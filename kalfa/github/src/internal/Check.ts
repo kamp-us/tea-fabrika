@@ -10,7 +10,8 @@ type Method = "get" | "put" | "post" | "patch" | "delete";
 
 /** Every route text GitHub's description has, such as `"POST /repos/{owner}/{repo}/issues"`. */
 export type RouteName = {
-  [P in keyof paths & string]: { [V in Method & keyof paths[P]]: `${Uppercase<V>} ${P}` }[Method & keyof paths[P]];
+  [P in keyof paths & string]: { [V in Method & keyof paths[P]]: `${Uppercase<V>} ${P}` }[Method &
+    keyof paths[P]];
 }[keyof paths & string];
 
 type Operation<R extends RouteName> = R extends `${infer V} ${infer P}`
@@ -22,13 +23,17 @@ type Operation<R extends RouteName> = R extends `${infer V} ${infer P}`
   : never;
 
 /** The names inside a route text's braces: `"owner" | "repo" | "run_id"`. */
-export type PathNames<T> = T extends `${string}{${infer N}}${infer Rest}` ? N | PathNames<Rest> : never;
+export type PathNames<T> = T extends `${string}{${infer N}}${infer Rest}`
+  ? N | PathNames<Rest>
+  : never;
 
 type PathTypes<O> = O extends { readonly parameters: { readonly path: infer P } } ? P : unknown;
 
 /** The path parameters of a route: the names come from its text, and each value's type from the description. */
 export type Params<R extends RouteName> = {
-  readonly [K in PathNames<R>]: K extends keyof PathTypes<Operation<R>> ? PathTypes<Operation<R>>[K] : never;
+  readonly [K in PathNames<R>]: K extends keyof PathTypes<Operation<R>>
+    ? PathTypes<Operation<R>>[K]
+    : never;
 };
 
 export type QueryParams<R extends RouteName> =
@@ -41,24 +46,28 @@ export type QueryParams<R extends RouteName> =
 type HasRequired<T> = [T] extends [never] ? false : Partial<T> extends T ? false : true;
 
 type DescribedBody<R extends RouteName> = "requestBody" extends keyof Operation<R>
-  ? NonNullable<Operation<R>["requestBody"]> extends { readonly content: { readonly "application/json": infer B } }
+  ? NonNullable<Operation<R>["requestBody"]> extends {
+      readonly content: { readonly "application/json": infer B };
+    }
     ? B
     : never
   : never;
 
 // The installation route omits Repository Variables in this pinned description.
 type TokenBody = DescribedBody<"POST /app/installations/{installation_id}/access_tokens">;
-export type Body<R extends RouteName> = R extends "POST /app/installations/{installation_id}/access_tokens"
-  ? Omit<TokenBody, "permissions"> & {
-      permissions?: NonNullable<TokenBody["permissions"]> & { variables?: "read" | "write" };
-    }
-  : DescribedBody<R>;
+export type Body<R extends RouteName> =
+  R extends "POST /app/installations/{installation_id}/access_tokens"
+    ? Omit<TokenBody, "permissions"> & {
+        permissions?: NonNullable<TokenBody["permissions"]> & { variables?: "read" | "write" };
+      }
+    : DescribedBody<R>;
 
 export type BodyRequired<R extends RouteName> = "requestBody" extends keyof Operation<R>
   ? HasRequired<Pick<Operation<R>, "requestBody">>
   : false;
 
-type Responses<R extends RouteName> = Operation<R> extends { readonly responses: infer S } ? S : never;
+type Responses<R extends RouteName> =
+  Operation<R> extends { readonly responses: infer S } ? S : never;
 
 /** The 2xx statuses a route answers with. */
 export type SuccessStatus<R extends RouteName> = {
@@ -110,7 +119,9 @@ type IsRunTimeOnly<R extends RouteName> = [SuccessStatus<R>] extends [never]
     : true;
 
 /** The routes whose answer is checked at run time only: no 2xx status, a 2xx that is not JSON, or an open JSON object. */
-export type RunTimeOnly = { [R in RouteName]: IsRunTimeOnly<R> extends true ? R : never }[RouteName];
+export type RunTimeOnly = {
+  [R in RouteName]: IsRunTimeOnly<R> extends true ? R : never;
+}[RouteName];
 
 // A route GitHub answers only in text: it has a 2xx with a body, and none of them is JSON (`GET /zen`).
 type IsTextOnly<R extends RouteName> = [OtherStatus<R>] extends [never]
@@ -134,7 +145,11 @@ type Keys<D> = D extends unknown
   ? { [K in keyof D]-?: [Exclude<D[K], undefined>] extends [never] ? never : K }[keyof D]
   : never;
 
-type Child<D, K> = D extends unknown ? (K extends keyof D ? Exclude<D[K], undefined> : never) : never;
+type Child<D, K> = D extends unknown
+  ? K extends keyof D
+    ? Exclude<D[K], undefined>
+    : never
+  : never;
 
 // Walks the Schema's encoded type E beside the description's type D, and gives every key and value D does not have, or
 // `never` when none. The walk accepts anything where D is `unknown` or open, or where the caller reads E as `unknown`;
@@ -177,13 +192,17 @@ type Sent<T> =
       ? {
           -readonly [K in keyof T as IsOptional<T, K> extends true ? never : K]: Sent<T[K]>;
         } & {
-          -readonly [K in keyof T as IsOptional<T, K> extends true ? K : never]?: Sent<Exclude<T[K], undefined>>;
+          -readonly [K in keyof T as IsOptional<T, K> extends true ? K : never]?: Sent<
+            Exclude<T[K], undefined>
+          >;
         }
       : T;
 
 type Encoded<S extends Schema.Constraint> = Sent<S["Encoded"]>;
 
-type FitsQuery<R extends RouteName, Q extends Fields> = [Exclude<keyof Q, keyof QueryParams<R>>] extends [never]
+type FitsQuery<R extends RouteName, Q extends Fields> = [
+  Exclude<keyof Q, keyof QueryParams<R>>,
+] extends [never]
   ? [Encoded<Schema.Struct<Q>>] extends [QueryParams<R>]
     ? unknown
     : Refused<"a query value it never takes, or a required one left out or declared optional">
@@ -195,9 +214,9 @@ type FitsPayload<R extends RouteName, P extends Schema.Constraint> = [Encoded<P>
     : Refused<"a payload key its body does not have">
   : Refused<"a payload that is missing a key its body requires, or has a value it never takes">;
 
-type FitsAnswer<R extends RouteName, S extends Schema.Constraint> = [Walk<S["Encoded"], Answer<R>, true>] extends [
-  never,
-]
+type FitsAnswer<R extends RouteName, S extends Schema.Constraint> = [
+  Walk<S["Encoded"], Answer<R>, true>,
+] extends [never]
   ? unknown
   : Refused<"an answer field or value it never sends">;
 
@@ -217,7 +236,9 @@ type FitsText<S extends Schema.Constraint> = [S["Encoded"]] extends [string]
   ? unknown
   : Refused<"a text answer is read from text, so its Schema must start at a string">;
 
-type SuccessPart<R extends RouteName, S extends Schema.Constraint, B extends "json" | "text"> = [B] extends ["text"]
+type SuccessPart<R extends RouteName, S extends Schema.Constraint, B extends "json" | "text"> = [
+  B,
+] extends ["text"]
   ? { readonly success?: S & FitsText<S> }
   : IsRunTimeOnly<R> extends true
     ? { readonly success?: S }
@@ -265,13 +286,17 @@ type MayBeLeftOut<O extends Settings, K extends keyof Settings> = O extends unkn
  * How a route's answer is read: every `body` its options may say, and `"json"` when they may say none. The type is a union
  * that holds the value, however the options were built.
  */
-export type BodyKind<O extends Settings> = Said<O, "body"> | (true extends MayBeLeftOut<O, "body"> ? "json" : never);
+export type BodyKind<O extends Settings> =
+  | Said<O, "body">
+  | (true extends MayBeLeftOut<O, "body"> ? "json" : never);
 
 /**
  * Who a route's request is sent as: every `auth` its options may say, and `"login"` when they may say none. The type is a
  * union that holds the value, however the options were built.
  */
-export type AuthKind<O extends Settings> = Said<O, "auth"> | (true extends MayBeLeftOut<O, "auth"> ? "login" : never);
+export type AuthKind<O extends Settings> =
+  | Said<O, "auth">
+  | (true extends MayBeLeftOut<O, "auth"> ? "login" : never);
 
 /** What a caller may pass to `route` after the route text, each part by the description's rules. */
 type Declaration<
@@ -301,7 +326,8 @@ type Needs<R extends RouteName, O extends Settings> =
       : true;
 
 // A route GitHub answers only in text must say `body: "text"`; any other may say how its answer is read.
-type Given<R extends RouteName, O extends Settings> = IsTextOnly<R> extends true ? O & { readonly body: "text" } : O;
+type Given<R extends RouteName, O extends Settings> =
+  IsTextOnly<R> extends true ? O & { readonly body: "text" } : O;
 
 /** The arguments of `route` after the route text: present exactly when the description requires a part, or a setting is said. */
 export type Options<
@@ -317,7 +343,9 @@ export type Options<
 
 type Absent<K extends string> = { readonly [P in K]?: never };
 
-type ParamsIn<R extends RouteName> = [PathNames<R>] extends [never] ? Absent<"params"> : { readonly params: Params<R> };
+type ParamsIn<R extends RouteName> = [PathNames<R>] extends [never]
+  ? Absent<"params">
+  : { readonly params: Params<R> };
 
 type QueryIn<Q extends Schema.Constraint> = [keyof Q["Type"]] extends [never]
   ? Absent<"query">
@@ -348,9 +376,11 @@ export type Pageable<R extends RouteName, S extends Schema.Constraint> =
       : Refused<"pages sends the same request once per page, so only a GET can be read as pages">;
 
 /** What a caller hands `call`: each part is there exactly when the route declared it, and a payload is the decoded type. */
-export type Input<R extends RouteName, Q extends Schema.Constraint, P extends Schema.Constraint> = ParamsIn<R> &
-  QueryIn<Q> &
-  PayloadIn<R, P>;
+export type Input<
+  R extends RouteName,
+  Q extends Schema.Constraint,
+  P extends Schema.Constraint,
+> = ParamsIn<R> & QueryIn<Q> & PayloadIn<R, P>;
 
 /** What `call` gives: `void` with no success declared, the decoded success, or an `Option` of it beside a body-less 2xx. */
 export type Returned<R extends RouteName, S extends Schema.Constraint> = [S] extends [never]
@@ -360,10 +390,11 @@ export type Returned<R extends RouteName, S extends Schema.Constraint> = [S] ext
     : Option.Option<S["Type"]>;
 
 /** The services a route's Schemas need: to encode its query and payload, and to decode its success. */
-export type Needed<Q extends Schema.Constraint, P extends Schema.Constraint, S extends Schema.Constraint> =
-  | Q["EncodingServices"]
-  | P["EncodingServices"]
-  | S["DecodingServices"];
+export type Needed<
+  Q extends Schema.Constraint,
+  P extends Schema.Constraint,
+  S extends Schema.Constraint,
+> = Q["EncodingServices"] | P["EncodingServices"] | S["DecodingServices"];
 
 // An answer GitHub's description has, with every key optional at every depth: a test's fake gives part of one.
 type Partly<D> =
@@ -375,7 +406,8 @@ type Partly<D> =
 
 // What a fake may answer with a 2xx status that has a body: part of the description's answer, or any JSON for a route
 // checked at run time only.
-type Fakeable<R extends RouteName> = IsRunTimeOnly<R> extends true ? Schema.Json : Partly<Answer<R>>;
+type Fakeable<R extends RouteName> =
+  IsRunTimeOnly<R> extends true ? Schema.Json : Partly<Answer<R>>;
 
 /**
  * What a test's fake may answer for a route with the 2xx status `S`: `undefined` exactly when that status has no body, and
@@ -415,7 +447,9 @@ type Has<K, T> = [T] extends [never] ? "missing" : K extends keyof T ? 1 : 0;
 
 type DispatchBody<P> = P extends {
   readonly "/repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches": {
-    readonly post: { readonly requestBody: { readonly content: { readonly "application/json": infer B } } };
+    readonly post: {
+      readonly requestBody: { readonly content: { readonly "application/json": infer B } };
+    };
   };
 }
   ? B
@@ -432,7 +466,9 @@ type DispatchResponses<P> = P extends {
 type PullRequestAnswer<P> = P extends {
   readonly "/repos/{owner}/{repo}/pulls/{pull_number}": {
     readonly get: {
-      readonly responses: { readonly 200: { readonly content: { readonly "application/json": infer A } } };
+      readonly responses: {
+        readonly 200: { readonly content: { readonly "application/json": infer A } };
+      };
     };
   };
 }

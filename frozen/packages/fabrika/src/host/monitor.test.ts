@@ -1,6 +1,7 @@
 import { type DepKeyedSub, defineMachine, type Sub } from "@demlik/tea";
 import { Duration, Effect, Exit, Schema, Scope } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { defineProgram, end } from "../program/program.ts";
 import { input } from "../program/shape.ts";
 import { cast, envelope, Self, savedState, serve } from "./host.ts";
@@ -42,8 +43,13 @@ const step = (s: WatcherState, m: MonitorMsg): [WatcherState, MonitorCmd[]] => {
   const r = monitors(s.monitors, m);
   const o = r.outcome;
   const downs =
-    o?.kind === "down" ? [...s.downs, { target: o.target, incarnation: o.incarnation, reason: o.reason }] : s.downs;
-  return [{ monitors: r.monitors, downs, noprocs: s.noprocs + (o?.kind === "noproc" ? 1 : 0) }, [...r.cmds]];
+    o?.kind === "down"
+      ? [...s.downs, { target: o.target, incarnation: o.incarnation, reason: o.reason }]
+      : s.downs;
+  return [
+    { monitors: r.monitors, downs, noprocs: s.noprocs + (o?.kind === "noproc" ? 1 : 0) },
+    [...r.cmds],
+  ];
 };
 
 const watcher = defineMachine<WatcherState, MonitorMsg, MonitorCmd, RetrySub, undefined>({
@@ -122,7 +128,11 @@ const Body = Schema.Struct({
 });
 
 const counter = defineMachine({
-  types: { model: {} as typeof Count.Type, msg: {} as { type: "inc"; rev: number }, ctx: undefined },
+  types: {
+    model: {} as typeof Count.Type,
+    msg: {} as { type: "inc"; rev: number },
+    ctx: undefined,
+  },
   cmds: [],
   init: (loaded) => [loaded ?? { n: 0, cursor: 0 }, []],
   update: { inc: (s, m) => (m.rev <= s.cursor ? [s, []] : [{ n: s.n + 1, cursor: m.rev }, []]) },
@@ -136,7 +146,11 @@ const target = defineProgram({
   main: ({ serve }) =>
     Effect.gen(function* () {
       const self = yield* Self;
-      const handle = yield* self.run(counter, { schema: Count, cursor: (s) => s.cursor }, { ctx: undefined });
+      const handle = yield* self.run(
+        counter,
+        { schema: Count, cursor: (s) => s.cursor },
+        { ctx: undefined },
+      );
       const machine = yield* handle.ready;
       yield* serve({
         inbox: (e) =>
@@ -243,7 +257,13 @@ describe("monitor", () => {
     let at = 0;
 
     for (let i = 1; i <= 7; i++) {
-      s = up(s, { type: "monitored", ref: `c#${i}`, how: "noproc", incarnation: null, at }).monitors;
+      s = up(s, {
+        type: "monitored",
+        ref: `c#${i}`,
+        how: "noproc",
+        incarnation: null,
+        at,
+      }).monitors;
       const w = s.watches[0];
       waits.push((w?.due ?? 0) - at);
       at = w?.due ?? 0;
@@ -256,7 +276,13 @@ describe("monitor", () => {
     // 99's fixed retry is still there when asked for.
     const fixed = update({ retryMs: 50, maxRetryMs: 50 });
     let f = fixed(noMonitors, { type: "watch", target: "c" }).monitors;
-    f = fixed(f, { type: "monitored", ref: "c#1", how: "noproc", incarnation: null, at: 0 }).monitors;
+    f = fixed(f, {
+      type: "monitored",
+      ref: "c#1",
+      how: "noproc",
+      incarnation: null,
+      at: 0,
+    }).monitors;
     f = fixed(f, { type: "retry_due", ref: "c#1" }).monitors;
     f = fixed(f, {
       type: "monitored",
@@ -287,7 +313,9 @@ describe("monitor", () => {
         ] as const) {
           const scope = yield* Scope.make();
           scopes.set(holder, scope);
-          yield* serve({ name, holder, program: target, ttlMs: 400, renewEveryMs: 100 }).pipe(Scope.provide(scope));
+          yield* serve({ name, holder, program: target, ttlMs: 400, renewEveryMs: 100 }).pipe(
+            Scope.provide(scope),
+          );
         }
 
         const on = (n: number) =>
@@ -304,7 +332,9 @@ describe("monitor", () => {
           yield* Scope.close(owner, Exit.void);
         }
 
-        yield* until(Effect.map(ledger.lease("t:1"), (l) => l !== null && l.holder !== held?.holder));
+        yield* until(
+          Effect.map(ledger.lease("t:1"), (l) => l !== null && l.holder !== held?.holder),
+        );
         yield* cast("t:1", "x1", {}, "sender");
         yield* sleep(300);
         const afterTakeover = yield* downsOf;

@@ -2,8 +2,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+
 import { Duration, Effect, Fiber, Layer } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { memoryLedger } from "../../asks/ledger.ts";
 import { fakeEnv, makeLaneHome } from "./lane-fixture.ts";
 import {
@@ -87,7 +89,9 @@ describe("a lane, on what the real agents answered", () => {
         story: { ...PASSED_CI, refusesBranchDelete: true },
         picks: YES,
       });
-      expect(ran.calls.filter((call) => call.kind === "ref_delete")).toMatchObject([{ refused: true }]);
+      expect(ran.calls.filter((call) => call.kind === "ref_delete")).toMatchObject([
+        { refused: true },
+      ]);
       expect(ran.lines.at(-1)).toContain("ended: done");
       expect(leftBehind(ran.dir)).toEqual(NOTHING);
     });

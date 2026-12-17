@@ -5,7 +5,17 @@
  * which lint keeps out of this file, since the package's own files import no workspace package. R1 checks this stand-in
  * against a real temp folder, so a law that reads from it is as true as one on a disk.
  */
-import { Effect, FileSystem, Layer, Match, Path, PlatformError, Queue, Schema, Stream } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Layer,
+  Match,
+  Path,
+  PlatformError,
+  Queue,
+  Schema,
+  Stream,
+} from "effect";
 
 export interface Disk {
   /** The text of each file, by the path the program reads it from. */
@@ -23,7 +33,9 @@ export const make = (disk: Disk): FileSystem.FileSystem =>
     exists: (path) => {
       const fault = disk.broken?.[path];
 
-      return fault === undefined ? Effect.succeed(disk.files[path] !== undefined) : Effect.fail(fault);
+      return fault === undefined
+        ? Effect.succeed(disk.files[path] !== undefined)
+        : Effect.fail(fault);
     },
     readFileString: (path) => {
       const fault = disk.broken?.[path];
@@ -216,7 +228,14 @@ export const live = (seed: LiveSeed = {}): Effect.Effect<LiveDisk> =>
             return fault === undefined ? noop.watch(path) : Stream.fail(fault);
           }
 
-          const watcher: Watcher = { folder: folders.has(path), path, id, owed: 0, alive: true, give: () => {} };
+          const watcher: Watcher = {
+            folder: folders.has(path),
+            path,
+            id,
+            owed: 0,
+            alive: true,
+            give: () => {},
+          };
 
           return Stream.callback<FileSystem.WatchEvent, PlatformError.PlatformError>((queue) =>
             Effect.acquireRelease(
@@ -444,7 +463,8 @@ type Entry =
   | { readonly kind: "folder" }
   | { readonly kind: "link"; readonly target: string };
 
-const up = (path: string) => (path.lastIndexOf("/") <= 0 ? "/" : path.slice(0, path.lastIndexOf("/")));
+const up = (path: string) =>
+  path.lastIndexOf("/") <= 0 ? "/" : path.slice(0, path.lastIndexOf("/"));
 
 const words = (path: string) => path.split("/").filter((word) => word !== "");
 
@@ -525,7 +545,10 @@ export const writable = (seed: Seed = {}): Writable => {
     });
 
   /** The folder a new entry goes in: it must be there, and be a folder. */
-  const parent = (method: string, path: string): Effect.Effect<void, PlatformError.PlatformError> => {
+  const parent = (
+    method: string,
+    path: string,
+  ): Effect.Effect<void, PlatformError.PlatformError> => {
     const folder = resolve(up(path));
     const entry = folder === "/" ? { kind: "folder" } : entries.get(folder);
 
@@ -608,8 +631,10 @@ export const writable = (seed: Seed = {}): Writable => {
   const fileSystem = FileSystem.makeNoop({
     exists: (path) => call("exists", path, () => Effect.succeed(entries.has(resolve(path)))),
     readFileString: (path) => read("readFileString", path),
-    readFile: (path) => Effect.map(read("readFile", path), (text) => new TextEncoder().encode(text)),
-    writeFileString: (path, text, options) => write("writeFileString", path, text, flagged(options?.flag)),
+    readFile: (path) =>
+      Effect.map(read("readFile", path), (text) => new TextEncoder().encode(text)),
+    writeFileString: (path, text, options) =>
+      write("writeFileString", path, text, flagged(options?.flag)),
     writeFile: (path, data, options) =>
       write("writeFile", path, new TextDecoder().decode(data), flagged(options?.flag)),
     rename: (from, to) =>
@@ -635,7 +660,10 @@ export const writable = (seed: Seed = {}): Writable => {
           }
 
           // A folder takes everything below it along.
-          const carried = moving.kind === "folder" ? below(old).map((path) => [path, entries.get(path)] as const) : [];
+          const carried =
+            moving.kind === "folder"
+              ? below(old).map((path) => [path, entries.get(path)] as const)
+              : [];
 
           entries.delete(old);
 
@@ -658,7 +686,9 @@ export const writable = (seed: Seed = {}): Writable => {
         const held = entries.get(at);
 
         if (held === undefined) {
-          return options?.force === true ? Effect.void : Effect.fail(failure("NotFound", "remove", path));
+          return options?.force === true
+            ? Effect.void
+            : Effect.fail(failure("NotFound", "remove", path));
         }
 
         if (held.kind === "folder" && options?.recursive !== true && below(at).length > 0) {
@@ -702,7 +732,9 @@ export const writable = (seed: Seed = {}): Writable => {
       call("realPath", path, () => {
         const at = resolve(path);
 
-        return at === "/" || entries.has(at) ? Effect.succeed(at) : Effect.fail(failure("NotFound", "realPath", path));
+        return at === "/" || entries.has(at)
+          ? Effect.succeed(at)
+          : Effect.fail(failure("NotFound", "realPath", path));
       }),
     readLink: (path) =>
       call("readLink", path, () => {
@@ -728,7 +760,8 @@ export const writable = (seed: Seed = {}): Writable => {
           entries.set(at, { kind: "link", target });
         }),
       ),
-    readDirectory: (path) => Effect.map(listing("readDirectory", path), (found) => found.map(({ name }) => name)),
+    readDirectory: (path) =>
+      Effect.map(listing("readDirectory", path), (found) => found.map(({ name }) => name)),
     readDirectoryEntries: (path) =>
       Effect.map(listing("readDirectoryEntries", path), (found) =>
         found.map(({ name, held }) => ({ name, type: type(held) })),
@@ -739,11 +772,17 @@ export const writable = (seed: Seed = {}): Writable => {
     fileSystem,
     layer: Layer.merge(Layer.succeed(FileSystem.FileSystem)(fileSystem), Path.layer),
     files: Effect.sync(() =>
-      Object.fromEntries([...entries].flatMap(([path, held]) => (held.kind === "file" ? [[path, held.text]] : []))),
+      Object.fromEntries(
+        [...entries].flatMap(([path, held]) => (held.kind === "file" ? [[path, held.text]] : [])),
+      ),
     ),
-    folders: Effect.sync(() => [...entries].flatMap(([path, held]) => (held.kind === "folder" ? [path] : [])).sort()),
+    folders: Effect.sync(() =>
+      [...entries].flatMap(([path, held]) => (held.kind === "folder" ? [path] : [])).sort(),
+    ),
     links: Effect.sync(() =>
-      Object.fromEntries([...entries].flatMap(([path, held]) => (held.kind === "link" ? [[path, held.target]] : []))),
+      Object.fromEntries(
+        [...entries].flatMap(([path, held]) => (held.kind === "link" ? [[path, held.target]] : [])),
+      ),
     ),
   };
 };
@@ -824,7 +863,11 @@ export const hooked = (
     ),
     remove: around(
       (path, options) => fs.remove(path, options),
-      (path, options) => ({ method: "remove", path, ...(options?.recursive === true ? { recursive: true } : {}) }),
+      (path, options) => ({
+        method: "remove",
+        path,
+        ...(options?.recursive === true ? { recursive: true } : {}),
+      }),
     ),
     rename: around(
       (from, to) => fs.rename(from, to),

@@ -1,8 +1,10 @@
 import { Socket } from "node:net";
+
 import { runMain } from "@effect/platform-node/NodeRuntime";
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Effect, Exit, Schedule } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
 import { runChild } from "../../child.ts";
 
 // The guard: the builder's own parent. It is a process of its own, started by
@@ -238,9 +240,13 @@ if (import.meta.main) {
     process.exit(2);
   }
 
-  runMain(guard(asked.lock, asked.wait, asked.command, asked.args).pipe(Effect.provide(nodeServices)), {
-    disableErrorReporting: true,
-    // The agent's own exit code, so the SDK reads how it ended as before.
-    teardown: (exit, onExit) => onExit(Exit.isSuccess(exit) && typeof exit.value === "number" ? exit.value : CUT),
-  });
+  runMain(
+    guard(asked.lock, asked.wait, asked.command, asked.args).pipe(Effect.provide(nodeServices)),
+    {
+      disableErrorReporting: true,
+      // The agent's own exit code, so the SDK reads how it ended as before.
+      teardown: (exit, onExit) =>
+        onExit(Exit.isSuccess(exit) && typeof exit.value === "number" ? exit.value : CUT),
+    },
+  );
 }

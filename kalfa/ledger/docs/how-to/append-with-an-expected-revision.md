@@ -12,9 +12,9 @@ The code asks for the `RemoteLedger`, so it runs the same on every provider, the
 The head revision is the last entry's revision, or `0` for an empty stream:
 
 ```ts
-import { Console, Effect, Stream } from "effect";
 import { EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
+import { Console, Effect, Stream } from "effect";
 
 const FOUNDERS = "project/p1/founders";
 

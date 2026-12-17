@@ -1,5 +1,6 @@
 import { Effect, Schema, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { memoryTracing } from "../../shell/trace/otel.ts";
 import { type Heard, NO_LIMITS, type Stop, type Turn } from "../agent/turn.ts";
 import { heardTrace } from "./heard.ts";
@@ -130,7 +131,11 @@ describe("a turn heard on our agent interface, as spans", () => {
   });
 
   it("settles a tool still open at a clean end as ok, with nothing come back", async () => {
-    const { tools } = await traced([tool("in_progress"), said("Done."), ended("end_turn", { note: "ok" })]);
+    const { tools } = await traced([
+      tool("in_progress"),
+      said("Done."),
+      ended("end_turn", { note: "ok" }),
+    ]);
     expect(tools).toHaveLength(1);
     expect(tools[0]?.status).not.toBe(2);
     expect(tools[0]?.attributes[OUTPUT]).toBe("null");
@@ -156,7 +161,10 @@ describe("a turn heard on our agent interface, as spans", () => {
   it("closes the model call at an end with no message, carrying the turn's tokens", async () => {
     const { chats, runs } = await traced([ended("end_turn", { note: "ok" })]);
     expect(chats).toHaveLength(1);
-    expect(JSON.parse(String(chats[0]?.attributes[OUTPUT]))).toEqual({ content: "", toolCalls: [] });
+    expect(JSON.parse(String(chats[0]?.attributes[OUTPUT]))).toEqual({
+      content: "",
+      toolCalls: [],
+    });
     expect(chats[0]?.attributes["gen_ai.usage.input_tokens"]).toBe(5);
     expect(chats[0]?.attributes["gen_ai.usage.output_tokens"]).toBe(3);
     expect(runs).toHaveLength(1);

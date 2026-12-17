@@ -20,6 +20,7 @@ import {
   Schema,
   Stream,
 } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -57,14 +58,24 @@ import {
 import { bodyLines } from "./Channel.test-support.ts";
 import { type AppendCall, Appended, Line, Name, Waited } from "./internal/wire.ts";
 import * as LedgerObject from "./LedgerObject.ts";
-import { type BreakPoint, objectServices, type StandIn, standInScoped } from "./Storage.test-support.ts";
+import {
+  type BreakPoint,
+  objectServices,
+  type StandIn,
+  standInScoped,
+} from "./Storage.test-support.ts";
 
 /** The runs of the drawn laws here. */
 /** The Ledger object's layer on a new stand-in storage, with these settings and admissions. */
-const onStandIn = <const A extends ReadonlyArray<AnyAdmission> = readonly []>(settings: Settings, admissions?: A) =>
+const onStandIn = <const A extends ReadonlyArray<AnyAdmission> = readonly []>(
+  settings: Settings,
+  admissions?: A,
+) =>
   Layer.unwrap(
     Effect.map(standInScoped(), (standIn) =>
-      LedgerObject.layer(standIn.state, settings, admissions).pipe(Layer.provide(objectServices(standIn))),
+      LedgerObject.layer(standIn.state, settings, admissions).pipe(
+        Layer.provide(objectServices(standIn)),
+      ),
     ),
   );
 
@@ -86,7 +97,10 @@ LedgerTest.suite("O1 the Ledger object", object, suiteOptions);
 LedgerTest.transactions("O1 the Ledger object", object, suiteOptions);
 LedgerTest.spans("O1 the Ledger object", object, suiteOptions);
 LedgerTest.waits("O1 the Ledger object", object, suiteOptions);
-LedgerTest.follows("O1 the Ledger object", object, { runs: { fast: 3, full: 50 }, timeout: 120_000 });
+LedgerTest.follows("O1 the Ledger object", object, {
+  runs: { fast: 3, full: 50 },
+  timeout: 120_000,
+});
 LedgerTest.streams("O1 the Ledger object", object, suiteOptions);
 LedgerTest.stamps("O1 the Ledger object", object, suiteOptions);
 LedgerTest.admissions("O1 and O3 the Ledger object", admitted, suiteOptions);
@@ -106,7 +120,11 @@ const CHARGED = "ops/s";
 const FREE = "free/s";
 
 /** One operation of (f), run to its end. */
-const operate = (ledger: Service, operation: Operation, texture: FaultTexture): Effect.Effect<unknown, unknown> => {
+const operate = (
+  ledger: Service,
+  operation: Operation,
+  texture: FaultTexture,
+): Effect.Effect<unknown, unknown> => {
   const appends = Arr.range(1, texture.size).map((n) => ({
     stream: n % 2 === 0 ? FREE : CHARGED,
     id: EntryId.make(`t-${n}-${texture.word}`),
@@ -188,11 +206,17 @@ const ownCount = (standIn: StandIn) => {
   const queries = standIn.queries();
   const sweep = queries.findIndex((query) => query.includes("ledger_parked"));
 
-  return { execs: sweep === -1 ? queries.length : sweep, transactions: standIn.counted().transactions };
+  return {
+    execs: sweep === -1 ? queries.length : sweep,
+    transactions: standIn.counted().transactions,
+  };
 };
 
 /** Every break point of an operation that made `execs` execs and `transactions` transactions on a clean run. */
-const breakPoints = (counted: { readonly execs: number; readonly transactions: number }): ReadonlyArray<BreakPoint> => [
+const breakPoints = (counted: {
+  readonly execs: number;
+  readonly transactions: number;
+}): ReadonlyArray<BreakPoint> => [
   ...Arr.range(1, counted.execs).map((n) => ({ at: "exec" as const, n })),
   ...(counted.transactions > 0 ? [{ at: "begin" as const }, { at: "commit" as const }] : []),
 ];
@@ -214,7 +238,9 @@ const renderings = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
     Inspectable.toStringUnknown(error),
     JSON.stringify(error) ?? "",
     String(error),
-    ...(Predicate.hasProperty(error, "cause") ? [Inspectable.toStringUnknown(error.cause), String(error.cause)] : []),
+    ...(Predicate.hasProperty(error, "cause")
+      ? [Inspectable.toStringUnknown(error.cause), String(error.cause)]
+      : []),
   ];
 };
 
@@ -234,9 +260,10 @@ it.effect.prop(
         const counted = yield* faultWorld(texture, ({ ledger, standIn }) =>
           Effect.gen(function* () {
             standIn.reset();
-            expect(Exit.isSuccess(yield* Effect.exit(operate(ledger, operation, texture))), `${operation}: clean`).toBe(
-              true,
-            );
+            expect(
+              Exit.isSuccess(yield* Effect.exit(operate(ledger, operation, texture))),
+              `${operation}: clean`,
+            ).toBe(true);
 
             return ownCount(standIn);
           }),
@@ -264,11 +291,15 @@ it.effect.prop(
                   Redacted.value(error.cause) === thrown,
                 `${name}: its hidden cause is the thrown value itself`,
               ).toBe(true);
-              expect(standIn.rows(), `${name}: the storage holds what it held before`).toEqual(before);
+              expect(standIn.rows(), `${name}: the storage holds what it held before`).toEqual(
+                before,
+              );
               seen.push(...renderings(exit));
 
               if (WRITES.includes(operation)) {
-                const next = yield* Effect.exit(send(ledger, stream, `next-${texture.word}`, entryOf("next")));
+                const next = yield* Effect.exit(
+                  send(ledger, stream, `next-${texture.word}`, entryOf("next")),
+                );
                 // A charged append keeps its charge first, so its own place is one after it.
                 const position = before.length + (stream === CHARGED ? 2 : 1);
 
@@ -307,7 +338,9 @@ const built = (settings: Settings) =>
           Effect.gen(function* () {
             const ledger = Context.get(
               yield* Layer.build(
-                LedgerObject.layer(standIn.state, settings).pipe(Layer.provide(objectServices(standIn))),
+                LedgerObject.layer(standIn.state, settings).pipe(
+                  Layer.provide(objectServices(standIn)),
+                ),
               ),
               RemoteLedger,
             );
@@ -331,13 +364,17 @@ it.effect.prop(
   ({ above, within }) =>
     Effect.gen(function* () {
       expect(LedgerObject.ROW_LIMIT, "the platform's row limit").toBe(2_000_000);
-      expect(defaults.limits.bytes, "the default fits a row").toBeLessThanOrEqual(LedgerObject.ROW_LIMIT);
+      expect(defaults.limits.bytes, "the default fits a row").toBeLessThanOrEqual(
+        LedgerObject.ROW_LIMIT,
+      );
 
       for (const limit of [above, LedgerObject.ROW_LIMIT + 1, Number.MAX_SAFE_INTEGER]) {
         const { exit, table } = yield* built({ limits: { bytes: limit } });
 
         expect(answerKind(exit), `${limit}: the build dies`).toBe("defect");
-        expect(defectText(exit), `${limit}: the defect names limits.bytes`).toMatch(/limits\.bytes/u);
+        expect(defectText(exit), `${limit}: the defect names limits.bytes`).toMatch(
+          /limits\.bytes/u,
+        );
         expect(defectText(exit), `${limit}: the defect names the value`).toContain(String(limit));
         expect(defectText(exit), `${limit}: the defect names the row limit`).toContain("2,000,000");
         expect(table, `${limit}: no table was made`).toBe(false);
@@ -346,9 +383,10 @@ it.effect.prop(
       for (const limit of [within, 1, LedgerObject.ROW_LIMIT - 1, LedgerObject.ROW_LIMIT]) {
         const { exit } = yield* built({ limits: { bytes: limit } });
 
-        expect(Exit.isSuccess(exit) ? exit.value : defectText(exit), `${limit}: builds; an entry is kept`).toBe(
-          limit < 7 ? "TooBig" : "placed",
-        );
+        expect(
+          Exit.isSuccess(exit) ? exit.value : defectText(exit),
+          `${limit}: builds; an entry is kept`,
+        ).toBe(limit < 7 ? "TooBig" : "placed");
       }
 
       for (const limit of SCHEMA_BAD) {
@@ -373,9 +411,10 @@ it.effect(
       // vector: the platform's answers R2 measured; the two encodings a database can have.
       const utf8 = yield* built(defaults);
 
-      expect(Exit.isSuccess(utf8.exit) ? utf8.exit.value : defectText(utf8.exit), "UTF-8: an entry is kept").toBe(
-        "placed",
-      );
+      expect(
+        Exit.isSuccess(utf8.exit) ? utf8.exit.value : defectText(utf8.exit),
+        "UTF-8: an entry is kept",
+      ).toBe("placed");
 
       const utf16 = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -383,7 +422,11 @@ it.effect(
 
           return yield* Effect.exit(
             Effect.scoped(
-              Layer.build(LedgerObject.layer(standIn.state, defaults).pipe(Layer.provide(objectServices(standIn)))),
+              Layer.build(
+                LedgerObject.layer(standIn.state, defaults).pipe(
+                  Layer.provide(objectServices(standIn)),
+                ),
+              ),
             ),
           );
         }),
@@ -397,12 +440,15 @@ it.effect(
 // ---- O5: serve
 
 /** A test admission that refuses every entry of a stream under `refused/`, with a reason. */
-class Refuses extends Context.Service<Refuses, LedgerAdmission>()("@kalfa/ledger/cloudflare/Object.test/Refuses") {}
+class Refuses extends Context.Service<Refuses, LedgerAdmission>()(
+  "@kalfa/ledger/cloudflare/Object.test/Refuses",
+) {}
 
 const refusesLayer = Layer.succeed(
   Refuses,
   Refuses.of({
-    admit: (entry) => (entry.stream.startsWith("refused/") ? Result.fail("no entry here") : Result.void),
+    admit: (entry) =>
+      entry.stream.startsWith("refused/") ? Result.fail("no entry here") : Result.void,
   }),
 );
 
@@ -433,7 +479,9 @@ const compared = (exit: Exit.Exit<unknown, unknown>): string => {
 
     return JSON.stringify(
       Array.isArray(value)
-        ? value.map((each) => (Predicate.hasProperty(each, "arrivedAt") ? { ...each, arrivedAt: 0 } : each))
+        ? value.map((each) =>
+            Predicate.hasProperty(each, "arrivedAt") ? { ...each, arrivedAt: 0 } : each,
+          )
         : Option.isOption(value)
           ? Option.getOrNull(value)
           : value,
@@ -488,13 +536,20 @@ const servedAndMemory = (texture: Drawn<typeof serveTexture>) =>
       MemoryLedger.layer(settings, [Refuses]).pipe(Layer.provide(refusesLayer)),
     );
     const calls = yield* LedgerObject.serve;
-    const pairs: Array<{ readonly name: string; readonly served: string; readonly memory: string }> = [];
+    const pairs: Array<{
+      readonly name: string;
+      readonly served: string;
+      readonly memory: string;
+    }> = [];
 
     const append = (name: string, call: typeof AppendCall.Encoded) =>
       Effect.gen(function* () {
         const raw = yield* Effect.exit(Effect.promise(() => calls.append(call)));
 
-        expect(Exit.isSuccess(raw), `${name}: serve answers as data, never through the error channel`).toBe(true);
+        expect(
+          Exit.isSuccess(raw),
+          `${name}: serve answers as data, never through the error channel`,
+        ).toBe(true);
 
         const served = Exit.isSuccess(raw)
           ? yield* Schema.decodeUnknownEffect(Appended)(raw.value).pipe(Effect.orDie)
@@ -545,7 +600,13 @@ const servedAndMemory = (texture: Drawn<typeof serveTexture>) =>
       body: JSON.stringify("x".repeat(texture.limit)),
       metadata: "{}",
     });
-    yield* append("an admission refuses", { stream: "refused/a", id: "q", type: "T", body: "{}", metadata: "{}" });
+    yield* append("an admission refuses", {
+      stream: "refused/a",
+      id: "q",
+      type: "T",
+      body: "{}",
+      metadata: "{}",
+    });
     yield* append("a stale head", {
       stream: "b",
       id: "stale",
@@ -577,7 +638,9 @@ const servedAndMemory = (texture: Drawn<typeof serveTexture>) =>
             // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a revision sent past its brand, as the wire carries it
             call.after as Revision,
             // oxlint-disable-next-line fabrika/no-type-assertions -- edge: types sent as the wire carries them, empty included
-            call.types === undefined ? undefined : { types: call.types as [string, ...Array<string>] },
+            call.types === undefined
+              ? undefined
+              : { types: call.types as [string, ...Array<string>] },
           ),
         ),
       );
@@ -601,7 +664,9 @@ const servedAndMemory = (texture: Drawn<typeof serveTexture>) =>
 
       pairs.push({
         name: `wait ${stream}`,
-        served: compared(Exit.map(served, (waited) => (waited._tag === "Ready" ? waited.revision : null))),
+        served: compared(
+          Exit.map(served, (waited) => (waited._tag === "Ready" ? waited.revision : null)),
+        ),
         memory: compared(Exit.map(twin, Option.getOrNull)),
       });
     }
@@ -631,8 +696,14 @@ const BAD_CALLS = [
   { call: "append", value: { stream: 1, id: "x", type: "T", body: "{}", metadata: "{}" } },
   { call: "append", value: { stream: "a", id: 7, type: "T", body: "{}", metadata: "{}" } },
   { call: "append", value: { stream: "a", id: "x", type: ["T"], body: "{}", metadata: "{}" } },
-  { call: "append", value: { stream: "a", id: "x", type: "T", body: "{}", metadata: "{}", expectedRevision: "1" } },
-  { call: "append", value: { stream: "a", id: "x", type: "T", body: "{}", metadata: "{}", expectedRevision: 1.5 } },
+  {
+    call: "append",
+    value: { stream: "a", id: "x", type: "T", body: "{}", metadata: "{}", expectedRevision: "1" },
+  },
+  {
+    call: "append",
+    value: { stream: "a", id: "x", type: "T", body: "{}", metadata: "{}", expectedRevision: 1.5 },
+  },
   { call: "read", value: { stream: "a", after: "0" } },
   { call: "wait", value: { stream: "a" } },
   { call: "streams", value: { prefix: 7 } },
@@ -646,11 +717,17 @@ it.effect.prop(
   ({ texture }) =>
     Effect.gen(function* () {
       const pairs = yield* servedAndMemory(texture).pipe(
-        Effect.provide(onStandIn({ limits: { bytes: texture.limit } }, [Refuses]).pipe(Layer.provide(refusesLayer))),
+        Effect.provide(
+          onStandIn({ limits: { bytes: texture.limit } }, [Refuses]).pipe(
+            Layer.provide(refusesLayer),
+          ),
+        ),
       );
 
       for (const pair of pairs) {
-        expect(pair.served, `${pair.name}: what serve answered, as the memory ledger answers`).toBe(pair.memory);
+        expect(pair.served, `${pair.name}: what serve answered, as the memory ledger answers`).toBe(
+          pair.memory,
+        );
       }
 
       const calls = yield* LedgerObject.serve.pipe(Effect.provide(onStandIn(defaults)));
@@ -661,9 +738,10 @@ it.effect.prop(
         const exit = yield* Effect.exit(Effect.promise(() => calls[bad.call](bad.value as never)));
 
         expect(answerKind(exit), `${bad.call} ${JSON.stringify(bad.value)}: dies`).toBe("defect");
-        expect(defectText(exit), `${bad.call} ${JSON.stringify(bad.value)}: the defect names the call`).toContain(
-          bad.call,
-        );
+        expect(
+          defectText(exit),
+          `${bad.call} ${JSON.stringify(bad.value)}: the defect names the call`,
+        ).toContain(bad.call);
       }
     }),
   draw({ fast: 5, full: 100 }, 120_000),
@@ -678,7 +756,11 @@ it.effect(
         // scenario: one append and one read on a storage armed to throw; the secret is fixed text no answer may carry.
         const standIn = yield* standInScoped();
         const calls = yield* LedgerObject.serve.pipe(
-          Effect.provide(LedgerObject.layer(standIn.state, defaults).pipe(Layer.provide(objectServices(standIn)))),
+          Effect.provide(
+            LedgerObject.layer(standIn.state, defaults).pipe(
+              Layer.provide(objectServices(standIn)),
+            ),
+          ),
         );
         const secret = "s3cr3t-at-the-storage";
 
@@ -690,12 +772,17 @@ it.effect(
 
         standIn.arm({ at: "exec", n: 1 }, new Error(secret));
 
-        const lines = yield* bodyLines(yield* Effect.promise(() => calls.read({ stream: "a", after: 0 })));
-
-        expect(JSON.stringify([appended, lines]), "no answer holds the thrown text").not.toContain(secret);
-        expect(answerKind(yield* Schema.decodeUnknownEffect(Appended)(appended).pipe(Effect.orDie)), "the append").toBe(
-          "StorageFailed",
+        const lines = yield* bodyLines(
+          yield* Effect.promise(() => calls.read({ stream: "a", after: 0 })),
         );
+
+        expect(JSON.stringify([appended, lines]), "no answer holds the thrown text").not.toContain(
+          secret,
+        );
+        expect(
+          answerKind(yield* Schema.decodeUnknownEffect(Appended)(appended).pipe(Effect.orDie)),
+          "the append",
+        ).toBe("StorageFailed");
         expect(answerKind(yield* linesOf(lines, decodeLine)), "the read").toBe("StorageFailed");
       }),
     ),

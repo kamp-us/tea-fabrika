@@ -5,6 +5,7 @@ import { Effect, Exit, FileSystem, Layer, Path, Schedule, Scope } from "effect";
 import { ChildProcess } from "effect/process";
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { describe, expect, it } from "vitest";
+
 import { attach } from "../attach.ts";
 import { projectHome } from "../project.test-support.ts";
 import { type Reached, reach } from "./socket.ts";
@@ -73,7 +74,8 @@ const hostProcess = (home: string) =>
     });
   });
 
-const running = (host: ChildProcessHandle) => host.isRunning.pipe(Effect.orElseSucceed(() => false));
+const running = (host: ChildProcessHandle) =>
+  host.isRunning.pipe(Effect.orElseSucceed(() => false));
 
 /** The pid in the home's pid file, or "" when there is none. */
 const pidIn = (file: string) =>
@@ -110,7 +112,11 @@ const settle = (sock: string, pidFile: string, hosts: ReadonlyArray<ChildProcess
       const reached = yield* reach(sock);
       const pid = yield* pidIn(pidFile);
       const named: Settled["pid"] =
-        pid === "" ? "none" : alive.some((h) => String(h.pid) === pid) ? "the one running" : "another";
+        pid === ""
+          ? "none"
+          : alive.some((h) => String(h.pid) === pid)
+            ? "the one running"
+            : "another";
       return { running: alive.length, sock: reached, pid: named } satisfies Settled;
     });
     const deadline = Date.now() + SETTLE_MS;
@@ -175,7 +181,9 @@ const appsAtOnce = Effect.gen(function* () {
   });
   const tries = yield* Effect.all(
     Array.from({ length: N }, () =>
-      attach({ home, deliver: () => {}, start, project: { key: project.key, paths } }).pipe(Effect.exit),
+      attach({ home, deliver: () => {}, start, project: { key: project.key, paths } }).pipe(
+        Effect.exit,
+      ),
     ),
     { concurrency: "unbounded" },
   );
@@ -203,7 +211,9 @@ describe("one host per home", () => {
   it.each([1, 2])("six apps attaching at once all come up, on one host (part %i)", async () => {
     const seen = await go(rounds(3, appsAtOnce));
     // Each app may start a host; every host started but one exits.
-    expect(seen.map(({ started: _started, ...rest }) => rest)).toEqual(seen.map(() => ({ up: N, ...ONE_HOST })));
+    expect(seen.map(({ started: _started, ...rest }) => rest)).toEqual(
+      seen.map(() => ({ up: N, ...ONE_HOST })),
+    );
 
     for (const round of seen) {
       expect(round.started).toBeGreaterThanOrEqual(1);

@@ -5,6 +5,7 @@ import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import { Add, Adds, Signed } from "./Access.ts";
 
 const checked = {
@@ -54,7 +55,10 @@ describe("P10 passkey records", () => {
         };
 
         expect(Schema.decodeUnknownSync(Add)(add)).toEqual(add);
-        const command = { ...add, saw: { ...add.saw, method: "command", kept: null, typed: false } };
+        const command = {
+          ...add,
+          saw: { ...add.saw, method: "command", kept: null, typed: false },
+        };
         expect(Schema.decodeUnknownSync(Add)(command)).toEqual(command);
       }),
       { seed: 119120, includeErrorInReport: true, examples: [[commonExample, "sheet", "test"]] },
@@ -74,7 +78,9 @@ describe("P10 passkey records", () => {
       .chain((full) =>
         fc
           .subarray(Rec.keys(full), { maxLength: 6 })
-          .map((keys) => Rec.fromEntries(Arr.map(keys, (key) => [key, full[key as keyof typeof full]]))),
+          .map((keys) =>
+            Rec.fromEntries(Arr.map(keys, (key) => [key, full[key as keyof typeof full]])),
+          ),
       );
 
     fc.assert(
@@ -93,11 +99,14 @@ describe("P10 passkey records", () => {
   });
   it("question 19: Signed keeps checked backup state and zero counter beside the original bytes", () => {
     fc.assert(
-      fc.property(fc.record({ text, armored: text, signer: text, passkey: checkedArb }), (input) => {
-        const decoded = Schema.decodeSync(Signed)(input);
-        expect(decoded).toEqual(input);
-        expect(Schema.encodeSync(Signed)(decoded)).toEqual(input);
-      }),
+      fc.property(
+        fc.record({ text, armored: text, signer: text, passkey: checkedArb }),
+        (input) => {
+          const decoded = Schema.decodeSync(Signed)(input);
+          expect(decoded).toEqual(input);
+          expect(Schema.encodeSync(Signed)(decoded)).toEqual(input);
+        },
+      ),
       {
         seed: 119120,
         includeErrorInReport: true,

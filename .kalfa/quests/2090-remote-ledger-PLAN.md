@@ -169,11 +169,18 @@ const Ref = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 export const Sent = Schema.Union([
   Schema.TaggedStruct("Open", { log: Log }),
   Schema.TaggedStruct("Append", {
-    ref: Ref, stream: Schema.String, id: Schema.String, entry: NewEntry,
+    ref: Ref,
+    stream: Schema.String,
+    id: Schema.String,
+    entry: NewEntry,
     expectedRevision: Schema.optionalKey(Schema.Int),
   }),
-  Schema.TaggedStruct("Read", { ref: Ref, stream: Schema.String, after: Schema.Int,
-    types: Schema.optionalKey(Schema.Array(Schema.String)) }),
+  Schema.TaggedStruct("Read", {
+    ref: Ref,
+    stream: Schema.String,
+    after: Schema.Int,
+    types: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
   Schema.TaggedStruct("Wait", { ref: Ref, stream: Schema.String, after: Schema.Int }),
   Schema.TaggedStruct("Streams", { ref: Ref, prefix: Schema.String }),
   Schema.TaggedStruct("Interrupt", { ref: Ref }),
@@ -183,11 +190,17 @@ const defect = Schema.Defect();
 
 // What the app's half answers. Each names the call's ref. A read gives `Line`s then `Ended`; a list gives `Name`s then `Ended`.
 export const Answer = Schema.Union([
-  Schema.TaggedStruct("Appended", { ref: Ref, exit: Schema.Exit(Placed, Schema.Union([...Refusal.members, ...Failure.members]), defect) }),
+  Schema.TaggedStruct("Appended", {
+    ref: Ref,
+    exit: Schema.Exit(Placed, Schema.Union([...Refusal.members, ...Failure.members]), defect),
+  }),
   Schema.TaggedStruct("Waited", { ref: Ref, exit: Schema.Exit(Revision, Failure, defect) }),
   Schema.TaggedStruct("Line", { ref: Ref, entry: Entry }),
   Schema.TaggedStruct("Name", { ref: Ref, name: Schema.NonEmptyString }),
-  Schema.TaggedStruct("Ended", { ref: Ref, exit: Schema.Exit(Schema.Void, Schema.Union([EmptyTypes, ...Failure.members]), defect) }),
+  Schema.TaggedStruct("Ended", {
+    ref: Ref,
+    exit: Schema.Exit(Schema.Void, Schema.Union([EmptyTypes, ...Failure.members]), defect),
+  }),
 ]);
 ```
 
@@ -226,17 +239,21 @@ The texts and order are the stub's, taken from `cloudflare/Stub.ts` on main. The
 ### The command's half: `kalfa/ledger/src/transport/Remote.ts`
 
 ```ts
-export const layer = (log: Log) => Layer.effect(RemoteLedger, Effect.gen(function* () {
-  const outbox = yield* Queue.unbounded<Traced<Sent>>();          // Open first, then calls and interrupts
-  const pending = new Map<number, Pending>();                     // ref -> one waiting call (Deferred) or a read's Queue
-  let next = 0;
-  // The pipeline, forked in the layer's scope: outbox -> encodeTraced(Sent) -> Transport.socket -> decode(Schema.Json) -> route.
-  // route: decode Answer; find pending by ref; a tag that does not fit the call's kind, or an Answer that does not decode
-  // but has a readable ref, fails that call BadRow; an unknown ref is dropped (a late answer). When the pipeline ends,
-  // cleanly or not, every pending call fails Unreachable and so does every later call.
-  // On "spans" the whole pipeline and every call run under Effect.withTracerEnabled(false).
-  return RemoteLedger.of({ append, read, wait, streams });
-}));
+export const layer = (log: Log) =>
+  Layer.effect(
+    RemoteLedger,
+    Effect.gen(function* () {
+      const outbox = yield* Queue.unbounded<Traced<Sent>>(); // Open first, then calls and interrupts
+      const pending = new Map<number, Pending>(); // ref -> one waiting call (Deferred) or a read's Queue
+      let next = 0;
+      // The pipeline, forked in the layer's scope: outbox -> encodeTraced(Sent) -> Transport.socket -> decode(Schema.Json) -> route.
+      // route: decode Answer; find pending by ref; a tag that does not fit the call's kind, or an Answer that does not decode
+      // but has a readable ref, fails that call BadRow; an unknown ref is dropped (a late answer). When the pipeline ends,
+      // cleanly or not, every pending call fails Unreachable and so does every later call.
+      // On "spans" the whole pipeline and every call run under Effect.withTracerEnabled(false).
+      return RemoteLedger.of({ append, read, wait, streams });
+    }),
+  );
 ```
 
 One call, for example `wait`:
@@ -260,7 +277,7 @@ read's and a list's span lasts their stream's life. No stream name, id, type, bo
 export const serve = Effect.gen(function* () {
   const logs = yield* Logs;
   const answers = yield* Queue.unbounded<Answer>();
-  const calls = yield* FiberMap.make<number>();                  // ref -> the call's fiber; closed with the connection
+  const calls = yield* FiberMap.make<number>(); // ref -> the call's fiber; closed with the connection
   // frames: Transport.socket(Stream.fromQueue(answers).pipe(encode(Answer))).pipe(decodeTraced(Schema.Json))
   // The first frame must decode as Open: it picks logs[log] and, for "spans", the tracer stays off from here on.
   // A first frame that is not an Open ends the connection, with a span event `ledger.serve.refused`.
@@ -324,43 +341,43 @@ so 2091 can call it once per frame inside the Ledger's object and answer a parke
 All run in Node on every pull request, over `MemorySocket.pair` with `Format.layerJsonRpc`. No host-only law: the
 two halves touch no platform. Workerd is 2091's.
 
-| Law | What it holds | Kind | Inputs | Plant (the wrong product rule that turns it red) |
-| --- | --- | --- | --- | --- |
-| T1 | `layer` is `(log: Log) => Layer<RemoteLedger, Unreachable, Socket.Socket \| Format>`; `serve` is `Effect<void, never, Socket.Socket \| Format \| Logs>`; `Log` is `"app" \| "spans"`; the layer gives no `Ledger` (no `transaction`); `Logs.layer` joins both layers' errors and needs. | type | a type is one value | Type `layer`'s error as `Unreachable \| Socket.SocketError`; give `Ledger` as well as `RemoteLedger`. |
-| L1 | Files under `kalfa/ledger/src/transport/` import, of kalfa's packages, only `@kalfa/transport` and the Ledger's own files. | lint (`lint:layers`: new `kalfa-ledger-transport` entry in `layer-rules.json`, imports `kalfa-ledger` and `kalfa-transport`) | none: a rule | `import * as Hidden from "@kalfa/diagnostics/Hidden"` in `Remote.ts`. |
-| L2 | No file of the Ledger outside `src/transport/` imports `@kalfa/transport`. | lint (the same `layer-rules.json`: `kalfa-ledger` keeps only `kalfa-diagnostics`) | none: a rule | Import `Traced` from `@kalfa/transport` in `internal/remote.ts`. |
-| P1 (amended) | The manifest exports `./transport`. `@kalfa/transport` is an optional peer (`workspace:*`) and a dev dependency, never a dependency. | test | one manifest | Put `@kalfa/transport` in `dependencies`. |
-| F1 | `LedgerTest.suite`, `waits` and `streams` pass through the two halves: a memory ledger in `Logs.app`, `serve` on one end of the pair, `layer("app")` on the other. | test | the suites' own generators, 100 runs | Send `after` as `after + 1`; end a read at its first `Ended`-less page; forget to run `readChecked` (the guard laws see a far `EmptyTypes` instead of a local die). |
-| F2 | A far append through the halves gives exactly what the same append to the app's layer gives: `Placed` for one that is admitted, and the same `AdmissionRefused { admission, reason }` for one that is refused, with nothing kept. | test | (f), 100 runs | In `answer`, map every failure of the append to `Unreachable`; call the memory ledger with no admissions instead of `logs.app`. |
-| F3 | Every answer of (a) reaches the caller as the call's own value or error, tag for tag. | test (a stand-in app end that answers by hand) | (a), 100 runs | Decode `Appended.exit` with `Failure` only (a refusal comes back as `BadRow`). |
-| F4 | For each answer of (b) with a readable `ref`, that call fails `BadRow` and other calls on the connection still answer. An answer for an unknown `ref` changes nothing. A frame with no `ref` or not the format's fails every pending call `BadRow`, and later calls `Unreachable`. | test | (b), 100 runs | Let a mismatched tag through (`Name` answers a wait as a revision); fail the connection on an unknown `ref`. |
-| F5 | For each drop point of (c), the call in flight fails plain `Unreachable` (a read after its n lines), every later call fails `Unreachable` without waiting, and no call hangs. A layer built over an already-closed socket fails `Unreachable` at once. | test | (c), 100 runs | Map a clean close (1000) to the read's normal end (a read cut short looks whole); leave pending calls waiting when the pipeline ends. |
-| F6 | Calls at once: a wait open on S does not hold up appends, reads and lists on the same connection. The wait answers after the append past it. Answers in any order reach their own calls. | test | (h), 100 runs | Run calls one at a time in `serve` (a `Stream.mapEffect` with no concurrency): the append behind the wait never answers, so the law's timeout fires. |
-| F7 | Interrupting a far wait, or stopping a read after one line (`Stream.take(1)`), sends `Interrupt`, and the app's running-call count goes back to 0. Closing the connection interrupts every running call on the app's side. | test (the app's ledger is wrapped in a recorder that counts running waits and reads, per the pattern `a-law-watches-calls-with-a-recorder`) | scenario, plus (c)'s close points | Drop the `onInterrupt` that sends `Interrupt`: the app keeps a wait fiber running. |
-| F8 | Direct writes, decision 0081: two command halves on two connections each read the stream, then each appends its own id with no expected revision. Both answer `Placed` and both entries are kept. | test | scenario, drawn entries, 50 runs | Make the command's half add the head of its last read as `expectedRevision` (the second append is refused with `RevisionConflict`). |
-| F9 | The trace crosses. With a current span, the app's provider `ledger.<call>` span is a child of the command's client span, and a test stamp in the app's layer that writes the current trace id fills the command's trace id. With no span, or with `DisablePropagation`, the frame has no `traceparent` and the app's span is a root. A `traceparent` that is not W3C answers as usual. | test (an in-memory tracer on each side) | (d), (a), 50 runs | Write the call with plain `encode` (no trace); run `answer` without `withParentSpan`. |
-| F10 | On `spans`, neither half makes a `ledger.*` span. The command's half makes no span at all, and its frames carry no `traceparent`. The app's half makes no span but the connection's one `transport.socket`. On `app`, both make theirs. | test | (e) times (a), 50 runs | Run the app's calls with the tracer on whatever the opening says. |
-| F11 | Each far call on `app` ends exactly one `ledger.<call>` span of kind `client` on the command's side, with `rpc.system.name` `kalfa_transport` and `rpc.method` `Ledger/<call>`. `error.type` is set exactly when it failed (`_OTHER` for a defect). A read's span ends when its stream ends. No span holds a stream, id, type, body or metadata. | test | (a), 50 runs | Name the span `ledger.call`; put the stream name on it. |
-| F12 | Frames from a hand-written client: a call before `Open` and an `Open` with an unknown log end the connection, so the client's next call is `Unreachable`. A second `Open` and a bad call with a `ref` get one defect answer for that `ref`. A value with no `ref` and an `Interrupt` for no running call change nothing. Two calls with one `ref`: the first is interrupted and the second answers. In every case, other calls keep answering. | test (a hand-written client end over the pair) | (g), 100 runs | Serve calls before `Open` against `logs.app` (a spans client's first frame lost goes to the app's log); die `serve` on a bad call. |
-| F13 | `Logs.layer` builds each log's layer once. Two connections served from one `Logs` see the same ledger: an append on one is read on the other. | test | scenario | Build the app layer inside `serve` (each connection gets its own empty ledger). |
+| Law          | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                  | Kind                                                                                                                                        | Inputs                               | Plant (the wrong product rule that turns it red)                                                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1           | `layer` is `(log: Log) => Layer<RemoteLedger, Unreachable, Socket.Socket \| Format>`; `serve` is `Effect<void, never, Socket.Socket \| Format \| Logs>`; `Log` is `"app" \| "spans"`; the layer gives no `Ledger` (no `transaction`); `Logs.layer` joins both layers' errors and needs.                                                                                                                                                        | type                                                                                                                                        | a type is one value                  | Type `layer`'s error as `Unreachable \| Socket.SocketError`; give `Ledger` as well as `RemoteLedger`.                                                               |
+| L1           | Files under `kalfa/ledger/src/transport/` import, of kalfa's packages, only `@kalfa/transport` and the Ledger's own files.                                                                                                                                                                                                                                                                                                                     | lint (`lint:layers`: new `kalfa-ledger-transport` entry in `layer-rules.json`, imports `kalfa-ledger` and `kalfa-transport`)                | none: a rule                         | `import * as Hidden from "@kalfa/diagnostics/Hidden"` in `Remote.ts`.                                                                                               |
+| L2           | No file of the Ledger outside `src/transport/` imports `@kalfa/transport`.                                                                                                                                                                                                                                                                                                                                                                     | lint (the same `layer-rules.json`: `kalfa-ledger` keeps only `kalfa-diagnostics`)                                                           | none: a rule                         | Import `Traced` from `@kalfa/transport` in `internal/remote.ts`.                                                                                                    |
+| P1 (amended) | The manifest exports `./transport`. `@kalfa/transport` is an optional peer (`workspace:*`) and a dev dependency, never a dependency.                                                                                                                                                                                                                                                                                                           | test                                                                                                                                        | one manifest                         | Put `@kalfa/transport` in `dependencies`.                                                                                                                           |
+| F1           | `LedgerTest.suite`, `waits` and `streams` pass through the two halves: a memory ledger in `Logs.app`, `serve` on one end of the pair, `layer("app")` on the other.                                                                                                                                                                                                                                                                             | test                                                                                                                                        | the suites' own generators, 100 runs | Send `after` as `after + 1`; end a read at its first `Ended`-less page; forget to run `readChecked` (the guard laws see a far `EmptyTypes` instead of a local die). |
+| F2           | A far append through the halves gives exactly what the same append to the app's layer gives: `Placed` for one that is admitted, and the same `AdmissionRefused { admission, reason }` for one that is refused, with nothing kept.                                                                                                                                                                                                              | test                                                                                                                                        | (f), 100 runs                        | In `answer`, map every failure of the append to `Unreachable`; call the memory ledger with no admissions instead of `logs.app`.                                     |
+| F3           | Every answer of (a) reaches the caller as the call's own value or error, tag for tag.                                                                                                                                                                                                                                                                                                                                                          | test (a stand-in app end that answers by hand)                                                                                              | (a), 100 runs                        | Decode `Appended.exit` with `Failure` only (a refusal comes back as `BadRow`).                                                                                      |
+| F4           | For each answer of (b) with a readable `ref`, that call fails `BadRow` and other calls on the connection still answer. An answer for an unknown `ref` changes nothing. A frame with no `ref` or not the format's fails every pending call `BadRow`, and later calls `Unreachable`.                                                                                                                                                             | test                                                                                                                                        | (b), 100 runs                        | Let a mismatched tag through (`Name` answers a wait as a revision); fail the connection on an unknown `ref`.                                                        |
+| F5           | For each drop point of (c), the call in flight fails plain `Unreachable` (a read after its n lines), every later call fails `Unreachable` without waiting, and no call hangs. A layer built over an already-closed socket fails `Unreachable` at once.                                                                                                                                                                                         | test                                                                                                                                        | (c), 100 runs                        | Map a clean close (1000) to the read's normal end (a read cut short looks whole); leave pending calls waiting when the pipeline ends.                               |
+| F6           | Calls at once: a wait open on S does not hold up appends, reads and lists on the same connection. The wait answers after the append past it. Answers in any order reach their own calls.                                                                                                                                                                                                                                                       | test                                                                                                                                        | (h), 100 runs                        | Run calls one at a time in `serve` (a `Stream.mapEffect` with no concurrency): the append behind the wait never answers, so the law's timeout fires.                |
+| F7           | Interrupting a far wait, or stopping a read after one line (`Stream.take(1)`), sends `Interrupt`, and the app's running-call count goes back to 0. Closing the connection interrupts every running call on the app's side.                                                                                                                                                                                                                     | test (the app's ledger is wrapped in a recorder that counts running waits and reads, per the pattern `a-law-watches-calls-with-a-recorder`) | scenario, plus (c)'s close points    | Drop the `onInterrupt` that sends `Interrupt`: the app keeps a wait fiber running.                                                                                  |
+| F8           | Direct writes, decision 0081: two command halves on two connections each read the stream, then each appends its own id with no expected revision. Both answer `Placed` and both entries are kept.                                                                                                                                                                                                                                              | test                                                                                                                                        | scenario, drawn entries, 50 runs     | Make the command's half add the head of its last read as `expectedRevision` (the second append is refused with `RevisionConflict`).                                 |
+| F9           | The trace crosses. With a current span, the app's provider `ledger.<call>` span is a child of the command's client span, and a test stamp in the app's layer that writes the current trace id fills the command's trace id. With no span, or with `DisablePropagation`, the frame has no `traceparent` and the app's span is a root. A `traceparent` that is not W3C answers as usual.                                                         | test (an in-memory tracer on each side)                                                                                                     | (d), (a), 50 runs                    | Write the call with plain `encode` (no trace); run `answer` without `withParentSpan`.                                                                               |
+| F10          | On `spans`, neither half makes a `ledger.*` span. The command's half makes no span at all, and its frames carry no `traceparent`. The app's half makes no span but the connection's one `transport.socket`. On `app`, both make theirs.                                                                                                                                                                                                        | test                                                                                                                                        | (e) times (a), 50 runs               | Run the app's calls with the tracer on whatever the opening says.                                                                                                   |
+| F11          | Each far call on `app` ends exactly one `ledger.<call>` span of kind `client` on the command's side, with `rpc.system.name` `kalfa_transport` and `rpc.method` `Ledger/<call>`. `error.type` is set exactly when it failed (`_OTHER` for a defect). A read's span ends when its stream ends. No span holds a stream, id, type, body or metadata.                                                                                               | test                                                                                                                                        | (a), 50 runs                         | Name the span `ledger.call`; put the stream name on it.                                                                                                             |
+| F12          | Frames from a hand-written client: a call before `Open` and an `Open` with an unknown log end the connection, so the client's next call is `Unreachable`. A second `Open` and a bad call with a `ref` get one defect answer for that `ref`. A value with no `ref` and an `Interrupt` for no running call change nothing. Two calls with one `ref`: the first is interrupted and the second answers. In every case, other calls keep answering. | test (a hand-written client end over the pair)                                                                                              | (g), 100 runs                        | Serve calls before `Open` against `logs.app` (a spans client's first frame lost goes to the app's log); die `serve` on a bad call.                                  |
+| F13          | `Logs.layer` builds each log's layer once. Two connections served from one `Logs` see the same ledger: an append on one is read on the other.                                                                                                                                                                                                                                                                                                  | test                                                                                                                                        | scenario                             | Build the app layer inside `serve` (each connection gets its own empty ledger).                                                                                     |
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/ledger/src/transport/index.ts` | new: the entry point, re-exports `layer`, `serve`, `Logs`, `Log` | ~25 |
-| `kalfa/ledger/src/transport/Remote.ts` | new: `layer(log)`, the router, the four calls, client spans | ~190 |
-| `kalfa/ledger/src/transport/Serve.ts` | new: `serve`, `Logs` and `Logs.layer` | ~120 |
-| `kalfa/ledger/src/transport/internal/wire.ts` | new: `Log`, `Sent`, `Answer` | ~60 |
-| `kalfa/ledger/src/transport/internal/answer.ts` | new: `answer(ledger, call)`, one call to its answers, no socket | ~70 |
-| `kalfa/ledger/src/internal/remote.ts` | new: the stub's checks and answer checks, shared (the stub keeps its copy for now) | ~90 |
-| `kalfa/ledger/package.json` | `./transport` export; `@kalfa/transport` optional peer and dev dependency | ~8 |
-| `layer-rules.json` | `kalfa-ledger-transport` entry, above `kalfa-ledger` | ~6 |
-| `kalfa/ledger/README.md` | a section "The Ledger over a connection": the two halves, the log, `Unreachable`, spans | docs |
-| `kalfa/ledger/GLOSSARY.md` | new words below | docs |
-| `.changeset/ledger-transport.md` | `"@kalfa/ledger": minor` | docs |
-| `kalfa/ledger/src/transport/*.test.ts`, `*.types.test.ts`, `Wire.test-support.ts` | T1, F1 to F13; a hand-answering app end and a hand-written client end over `MemorySocket.pair` | tests |
-| `kalfa/ledger/src/Package.test.ts` | P1 amended | tests |
+| File                                                                              | Change                                                                                         | Product lines expected |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/ledger/src/transport/index.ts`                                             | new: the entry point, re-exports `layer`, `serve`, `Logs`, `Log`                               | ~25                    |
+| `kalfa/ledger/src/transport/Remote.ts`                                            | new: `layer(log)`, the router, the four calls, client spans                                    | ~190                   |
+| `kalfa/ledger/src/transport/Serve.ts`                                             | new: `serve`, `Logs` and `Logs.layer`                                                          | ~120                   |
+| `kalfa/ledger/src/transport/internal/wire.ts`                                     | new: `Log`, `Sent`, `Answer`                                                                   | ~60                    |
+| `kalfa/ledger/src/transport/internal/answer.ts`                                   | new: `answer(ledger, call)`, one call to its answers, no socket                                | ~70                    |
+| `kalfa/ledger/src/internal/remote.ts`                                             | new: the stub's checks and answer checks, shared (the stub keeps its copy for now)             | ~90                    |
+| `kalfa/ledger/package.json`                                                       | `./transport` export; `@kalfa/transport` optional peer and dev dependency                      | ~8                     |
+| `layer-rules.json`                                                                | `kalfa-ledger-transport` entry, above `kalfa-ledger`                                           | ~6                     |
+| `kalfa/ledger/README.md`                                                          | a section "The Ledger over a connection": the two halves, the log, `Unreachable`, spans        | docs                   |
+| `kalfa/ledger/GLOSSARY.md`                                                        | new words below                                                                                | docs                   |
+| `.changeset/ledger-transport.md`                                                  | `"@kalfa/ledger": minor`                                                                       | docs                   |
+| `kalfa/ledger/src/transport/*.test.ts`, `*.types.test.ts`, `Wire.test-support.ts` | T1, F1 to F13; a hand-answering app end and a hand-written client end over `MemorySocket.pair` | tests                  |
+| `kalfa/ledger/src/Package.test.ts`                                                | P1 amended                                                                                     | tests                  |
 
 About 560 product lines and 1,000 to 1,300 test lines. Five to seven agent hours.
 

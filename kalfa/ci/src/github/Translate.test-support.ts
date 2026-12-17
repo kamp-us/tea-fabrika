@@ -7,7 +7,9 @@
 // read what the host reads. The three real-run vectors are read here too.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { Arbitrary, Array as Arr, Match, Schema } from "effect";
+
 import { between, HEX, pick, text } from "../BuildHost.test-support.ts";
 
 // ---- runs and jobs: the plan's classes (e) to (g)
@@ -49,7 +51,10 @@ interface WireAnnotation {
 const TIME_LIMIT_TEXT = "The job has exceeded the maximum execution time of 17m0s";
 
 /** The two other notes a canceled job carries in real runs: who canceled the run, and the step that stopped. */
-const OTHER_NOTES: ReadonlyArray<string> = ["The run was canceled by @a-person.", "The operation was canceled."];
+const OTHER_NOTES: ReadonlyArray<string> = [
+  "The run was canceled by @a-person.",
+  "The operation was canceled.",
+];
 
 /** The conclusions a job ends with. */
 const JOB_CONCLUSIONS = [
@@ -80,7 +85,11 @@ const JOB_NAMES = [
 /** What a translation law draws once: up to six jobs, which are asked, the times, a commit and a run attempt. */
 export const runTexture = Arbitrary.all({
   jobs: Arbitrary.array(
-    Arbitrary.all({ name: pick(JOB_NAMES), conclusion: pick(JOB_CONCLUSIONS), asked: pick([true, false]) }),
+    Arbitrary.all({
+      name: pick(JOB_NAMES),
+      conclusion: pick(JOB_CONCLUSIONS),
+      asked: pick([true, false]),
+    }),
     {
       minLength: 0,
       maxLength: 6,
@@ -104,7 +113,11 @@ export type Expected =
   | { readonly kind: "none" }
   | { readonly kind: "HostRunning"; readonly at: string }
   | { readonly kind: "HostCanceled"; readonly at: string }
-  | { readonly kind: "HostEnded"; readonly at: string; readonly jobs: Readonly<Record<string, "passed" | "failed">> };
+  | {
+      readonly kind: "HostEnded";
+      readonly at: string;
+      readonly jobs: Readonly<Record<string, "passed" | "failed">>;
+    };
 
 /** One case of a translation law: the run and its jobs as GitHub sends them, the annotations of each canceled job, the jobs asked, and the answer. */
 export interface RunCase {
@@ -169,7 +182,10 @@ const drawnJobs = (
       name,
       status,
       conclusion: ended,
-      completed_at: ended === null ? null : iso(texture.started + (Arr.getUnsafe(texture.gaps, index % 8) % 60)),
+      completed_at:
+        ended === null
+          ? null
+          : iso(texture.started + (Arr.getUnsafe(texture.gaps, index % 8) % 60)),
       steps: [{ name: "Set up job", status: "completed", conclusion: "success" }],
     };
   });
@@ -177,7 +193,9 @@ const drawnJobs = (
 
 /** The names a texture asks for: the drawn jobs marked asked whose name a JobName takes, and one asked job GitHub never lists. */
 const askedFrom = (texture: RunTexture, jobs: ReadonlyArray<WireJob>): ReadonlyArray<string> => [
-  ...jobs.filter((job, index) => texture.jobs[index]?.asked === true && isJobName(job.name)).map((job) => job.name),
+  ...jobs
+    .filter((job, index) => texture.jobs[index]?.asked === true && isJobName(job.name))
+    .map((job) => job.name),
   "never-listed",
 ];
 
@@ -201,7 +219,9 @@ const runFrom = (
     conclusion,
     created_at: iso(createdAt(texture, attempt)),
     updated_at: iso(texture.started + 3600),
-    ...((given.startedKnown ?? texture.startedKnown) ? { run_started_at: iso(texture.started) } : {}),
+    ...((given.startedKnown ?? texture.startedKnown)
+      ? { run_started_at: iso(texture.started) }
+      : {}),
     run_attempt: attempt,
   };
 };
@@ -213,12 +233,24 @@ const runningAt = (run: WireRun): string => run.run_started_at ?? run.created_at
  * The plan's class (e2): a running run on a first attempt and on a re-run, each with and without `run_started_at`, so its creation, its start and its
  * last change are three times.
  */
-const startCases = (texture: RunTexture, asked: ReadonlyArray<string>, jobs: ReadonlyArray<WireJob>) =>
+const startCases = (
+  texture: RunTexture,
+  asked: ReadonlyArray<string>,
+  jobs: ReadonlyArray<WireJob>,
+) =>
   [
     { label: "in_progress, attempt 1, run_started_at sent", attempt: 1, startedKnown: true },
     { label: "in_progress, attempt 1, no run_started_at", attempt: 1, startedKnown: false },
-    { label: "in_progress, a re-run, run_started_at sent", attempt: texture.rerun, startedKnown: true },
-    { label: "in_progress, a re-run, no run_started_at", attempt: texture.rerun, startedKnown: false },
+    {
+      label: "in_progress, a re-run, run_started_at sent",
+      attempt: texture.rerun,
+      startedKnown: true,
+    },
+    {
+      label: "in_progress, a re-run, no run_started_at",
+      attempt: texture.rerun,
+      startedKnown: false,
+    },
   ].map((each): RunCase => {
     const run = runFrom(texture, "in_progress", null, each);
 
@@ -319,7 +351,11 @@ const added = (
   status: "completed",
   conclusion,
   completed_at: iso(at),
-  steps: steps.map((each, index) => ({ name: `step ${index}`, status: "completed", conclusion: each })),
+  steps: steps.map((each, index) => ({
+    name: `step ${index}`,
+    status: "completed",
+    conclusion: each,
+  })),
 });
 
 /** What a cancel law draws once: the run's own texture, the canceled jobs and their times, the gaps around the first cancel, and step lists. */
@@ -330,7 +366,10 @@ export const cancelTexture = Arbitrary.all({
     Arbitrary.all({
       after: between(0, 120),
       before: Arbitrary.array(pick(["success", "skipped"]), { minLength: 0, maxLength: 3 }),
-      tail: Arbitrary.array(pick(["success", "skipped", "failure", "cancelled", null]), { minLength: 0, maxLength: 3 }),
+      tail: Arbitrary.array(pick(["success", "skipped", "failure", "cancelled", null]), {
+        minLength: 0,
+        maxLength: 3,
+      }),
     }),
     { minLength: 1, maxLength: 3 },
   ),
@@ -338,7 +377,10 @@ export const cancelTexture = Arbitrary.all({
   late: between(1, 300),
   later: between(1, 120),
   ahead: Arbitrary.array(pick(["success", "skipped"]), { minLength: 0, maxLength: 3 }),
-  behind: Arbitrary.array(pick(["success", "skipped", "failure", "cancelled", null]), { minLength: 0, maxLength: 3 }),
+  behind: Arbitrary.array(pick(["success", "skipped", "failure", "cancelled", null]), {
+    minLength: 0,
+    maxLength: 3,
+  }),
 });
 
 type CancelTexture = typeof cancelTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
@@ -356,7 +398,11 @@ const ended = (
   status: "completed",
   conclusion,
   completed_at: at === null ? null : iso(at),
-  steps: steps.map((each, index) => ({ name: `step ${index}`, status: "completed", conclusion: each })),
+  steps: steps.map((each, index) => ({
+    name: `step ${index}`,
+    status: "completed",
+    conclusion: each,
+  })),
 });
 
 /** One cancel case: its run, and whether the build ended (true) or was canceled (false), as the plan's D3 says. */
@@ -383,14 +429,19 @@ export const cancelCases = (texture: CancelTexture): ReadonlyArray<CancelCase> =
 
   const cancels = (times: boolean): ReadonlyArray<WireJob> =>
     texture.cancels.map((each, index) =>
-      ended(base + 10 + index, `cancel-${index}`, "cancelled", times ? first + (index === 0 ? 0 : each.after) : null, [
-        ...each.before,
+      ended(
+        base + 10 + index,
+        `cancel-${index}`,
         "cancelled",
-        ...each.tail,
-      ]),
+        times ? first + (index === 0 ? 0 : each.after) : null,
+        [...each.before, "cancelled", ...each.tail],
+      ),
     );
 
-  const required = ended(base + 9, "ci-required", "failure", last + texture.late + 120, ["success", "failure"]);
+  const required = ended(base + 9, "ci-required", "failure", last + texture.late + 120, [
+    "success",
+    "failure",
+  ]);
 
   const make = (
     label: string,
@@ -409,7 +460,13 @@ export const cancelCases = (texture: CancelTexture): ReadonlyArray<CancelCase> =
     const canceledNotes = Object.fromEntries(
       all
         .filter((job) => job.conclusion === "cancelled")
-        .map((job) => [job.id, [{ message: Arr.getUnsafe(OTHER_NOTES, 0), annotation_level: "failure" }]] as const),
+        .map(
+          (job) =>
+            [
+              job.id,
+              [{ message: Arr.getUnsafe(OTHER_NOTES, 0), annotation_level: "failure" }],
+            ] as const,
+        ),
     );
 
     return {
@@ -442,7 +499,10 @@ export const cancelCases = (texture: CancelTexture): ReadonlyArray<CancelCase> =
     make("a job failed after the first cancel, before a later one", false, [
       ...cancels(true),
       ended(base + 2, "typecheck", "failure", first + texture.late, ["success", "failure"]),
-      ended(base + 3, "later-cancel", "cancelled", first + texture.late + texture.later, ["success", "cancelled"]),
+      ended(base + 3, "later-cancel", "cancelled", first + texture.late + texture.later, [
+        "success",
+        "cancelled",
+      ]),
       required,
     ]),
     make("no canceled job has a time, and a job failed", true, [...cancels(false), required]),
@@ -473,9 +533,14 @@ export const cancelCases = (texture: CancelTexture): ReadonlyArray<CancelCase> =
       },
       new Set([base + 1]),
     ),
-    make("a canceled job with another note", false, [...cancels(true), own(["success", "cancelled"]), required], {
-      [base + 1]: OTHER_NOTES.map((message) => ({ message, annotation_level: "failure" })),
-    }),
+    make(
+      "a canceled job with another note",
+      false,
+      [...cancels(true), own(["success", "cancelled"]), required],
+      {
+        [base + 1]: OTHER_NOTES.map((message) => ({ message, annotation_level: "failure" })),
+      },
+    ),
     make("no job failed", false, cancels(true)),
   ];
 };
@@ -501,4 +566,6 @@ const VectorFile = Schema.fromJsonString(
 
 /** A vector by its file name in `vectors/`. */
 export const vector = (name: "run-freeze-cancel" | "run-stop-the-run" | "run-time-limit"): Vector =>
-  Schema.decodeUnknownSync(VectorFile)(readFileSync(join(import.meta.dirname, "vectors", `${name}.json`), "utf8"));
+  Schema.decodeUnknownSync(VectorFile)(
+    readFileSync(join(import.meta.dirname, "vectors", `${name}.json`), "utf8"),
+  );

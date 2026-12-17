@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -24,13 +25,41 @@ import {
 import { doorOf, layerHttp } from "@kampus/fabrika-old/http";
 import { layerSqliteSync } from "@kampus/fabrika-old/sqlite";
 import { startTwin } from "@kampus/ledger-server/twin";
-import { Author, fold, pullRequestsOf, ROOT, readRow, type Shown, tracker } from "@tea-fabrika/tracker";
-import { Context, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Scope, Stream } from "effect";
+import {
+  Author,
+  fold,
+  pullRequestsOf,
+  ROOT,
+  readRow,
+  type Shown,
+  tracker,
+} from "@tea-fabrika/tracker";
+import {
+  Context,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import { ChildProcess } from "effect/process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { attach } from "../attach.ts";
 import { projectHome } from "../project.test-support.ts";
-import { CONNECTION_FILE, connect, connectAndRestart, hostLedger, invite, loginWith, members } from "./connection.ts";
+import {
+  CONNECTION_FILE,
+  connect,
+  connectAndRestart,
+  hostLedger,
+  invite,
+  loginWith,
+  members,
+} from "./connection.ts";
 import { move, readLaptop } from "./move.ts";
 
 // Two people on one laptop, sharing one ledger server: its twin, in Miniflare, from the same
@@ -87,7 +116,10 @@ const person = (name: string) => ({ home: join(root, name, "home"), key: join(ro
 
 /** A fresh Ed25519 key, written as `ssh-keygen` writes one, and listed by the fake GitHub. */
 const keyFor = async (login: string, id: number) => {
-  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
   writeFileSync(person(login).key, await keyFileText(pair, `${login}@laptop`), { mode: 0o600 });
   const line = keyLineOf(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
   users.set(login, { id, keys: [line] });
@@ -128,7 +160,10 @@ const run = <A, E>(e: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Sc
 const trackerAt = (home: string, id: string) => trackerOn(hostLedger(home), id);
 
 /** The tracker on `ledger`, writing as its `Author`. */
-const trackerOn = <E>(ledger: Layer.Layer<Ledger | Author, E, FileSystem.FileSystem | Path.Path>, id: string) =>
+const trackerOn = <E>(
+  ledger: Layer.Layer<Ledger | Author, E, FileSystem.FileSystem | Path.Path>,
+  id: string,
+) =>
   Effect.gen(function* () {
     const services = yield* Layer.build(Layer.merge(ledger, pullRequestsOf([])));
     const started = yield* start(tracker, {}, {}, { id, storage: memoryStorage() }).pipe(
@@ -147,8 +182,10 @@ const trackerOn = <E>(ledger: Layer.Layer<Ledger | Author, E, FileSystem.FileSys
     }
 
     type Inputs = (typeof tracker)["inputs"];
-    const say = <K extends keyof Inputs & string>(input: K, value: PayloadOf<Inputs[K]>): Effect.Effect<unknown> =>
-      offer(r, input, value);
+    const say = <K extends keyof Inputs & string>(
+      input: K,
+      value: PayloadOf<Inputs[K]>,
+    ): Effect.Effect<unknown> => offer(r, input, value);
     const until = (ok: (shown: Shown) => boolean) =>
       r.machines.tickets.changes.pipe(
         Stream.filter((s) => s !== null),
@@ -165,7 +202,9 @@ const trackerOn = <E>(ledger: Layer.Layer<Ledger | Author, E, FileSystem.FileSys
   });
 
 const timelineOf = (shown: Shown) =>
-  shown.page.kind === "ticket" ? (shown.page.opened?.ticket.timeline.map((e) => [e.by, e.fact.type]) ?? []) : [];
+  shown.page.kind === "ticket"
+    ? (shown.page.opened?.ticket.timeline.map((e) => [e.by, e.fact.type]) ?? [])
+    : [];
 
 describe("two people on one ledger server", () => {
   it("the founder connects and invites; the invited one joins; a stranger is refused", async () => {
@@ -174,7 +213,9 @@ describe("two people on one ledger server", () => {
     const carol = person("carol");
 
     // Bob tries before anyone invited him: refused, and nothing is kept in his home.
-    const early = await run(connect(bob.home, { address, login: "bob", key: bob.key }).pipe(Effect.flip));
+    const early = await run(
+      connect(bob.home, { address, login: "bob", key: bob.key }).pipe(Effect.flip),
+    );
     expect(early._tag).toBe("DoorRefused");
 
     expect(await run(connect(alice.home, { address, login: "alice", key: alice.key }))).toEqual({
@@ -195,10 +236,14 @@ describe("two people on one ledger server", () => {
     });
 
     // Carol has a key GitHub lists, but nobody invited her.
-    const refused = await run(connect(carol.home, { address, login: "carol", key: carol.key }).pipe(Effect.flip));
+    const refused = await run(
+      connect(carol.home, { address, login: "carol", key: carol.key }).pipe(Effect.flip),
+    );
     expect(refused).toMatchObject({ _tag: "DoorRefused", status: 401 });
     // Bob's key does not sign for alice either.
-    const wrongKey = await run(connect(carol.home, { address, login: "alice", key: bob.key }).pipe(Effect.flip));
+    const wrongKey = await run(
+      connect(carol.home, { address, login: "alice", key: bob.key }).pipe(Effect.flip),
+    );
     expect(wrongKey).toMatchObject({ _tag: "DoorRefused", status: 401 });
     const kept = await run(
       Effect.gen(function* () {
@@ -217,7 +262,9 @@ describe("two people on one ledger server", () => {
         yield* a.say("file", { title: "Login fails", body: "On main." });
 
         // Bob's tracker sees it on its own poll.
-        yield* b.until((s) => s.page.kind === "list" && s.page.tickets.some((t) => t.title === "Login fails"));
+        yield* b.until(
+          (s) => s.page.kind === "list" && s.page.tickets.some((t) => t.title === "Login fails"),
+        );
         yield* b.say("comment", { ticket: 1, body: "Seen it too." });
 
         yield* a.say("query", { ticket: 1 });
@@ -295,7 +342,10 @@ describe("moving alice's laptop ledger to the server, then bob", () => {
     await run(
       Effect.gen(function* () {
         const agent = yield* trackerOn(
-          Layer.merge(layerSqliteSync({ path: file, tickMs: 1000 }), Layer.succeed(Author, { kind: "agent", id: "x" })),
+          Layer.merge(
+            layerSqliteSync({ path: file, tickMs: 1000 }),
+            Layer.succeed(Author, { kind: "agent", id: "x" }),
+          ),
           "tracker:x",
         );
         yield* agent.until((s) => s.ready);
@@ -394,7 +444,9 @@ describe("moving alice's laptop ledger to the server, then bob", () => {
 
         const sealing = yield* doorAs("m-seal", "alice");
         const imported = yield* sealing.door.importChunk(sealing.token, [ONE]);
-        const wrong = yield* sealing.door.seal(sealing.token, { count: 1, hash: "0".repeat(64) }).pipe(Effect.flip);
+        const wrong = yield* sealing.door
+          .seal(sealing.token, { count: 1, hash: "0".repeat(64) })
+          .pipe(Effect.flip);
         const still = yield* sealing.door.moveProgress(sealing.token);
         const right = yield* sealing.door.seal(sealing.token, {
           count: 1,
@@ -479,7 +531,10 @@ describe("a host's session on the server", () => {
         const l = yield* davesLedger;
         yield* l.read(0, 1, "notes/");
         yield* takeOff;
-        return [yield* Effect.flip(l.read(0, 100, "notes/")), yield* Effect.flip(l.read(0, 100, "notes/"))];
+        return [
+          yield* Effect.flip(l.read(0, 100, "notes/")),
+          yield* Effect.flip(l.read(0, 100, "notes/")),
+        ];
       }).pipe(Effect.scoped),
     );
 
@@ -499,7 +554,9 @@ describe("a host's session on the server", () => {
 //   that host logs in at the server as it starts: it uses the new ledger, with no restart by hand
 
 describe("connecting while the app runs", () => {
-  const spawner = NodeChildProcessSpawner.layer.pipe(Layer.provideMerge(Layer.mergeAll(platform, pullRequestsOf([]))));
+  const spawner = NodeChildProcessSpawner.layer.pipe(
+    Layer.provideMerge(Layer.mergeAll(platform, pullRequestsOf([]))),
+  );
   /** A host process on `home`, as the app starts one (host/stop.test.ts). Killed with the scope. */
   const hostProcess = (home: string) =>
     Effect.gen(function* () {
@@ -568,7 +625,11 @@ describe("connecting while the app runs", () => {
   it("with no host running, nothing is stopped: the app uses it when it starts", async () => {
     const home = join(root, "alice", "idle");
     const connected = await run(
-      connectAndRestart(home, { address: `${base}/idle`, login: "alice", key: person("alice").key }),
+      connectAndRestart(home, {
+        address: `${base}/idle`,
+        login: "alice",
+        key: person("alice").key,
+      }),
     );
     expect(connected).toEqual({ who: { kind: "user", id: "github:7" }, host: "none" });
   });

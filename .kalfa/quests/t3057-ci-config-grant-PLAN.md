@@ -80,8 +80,15 @@ type VariableHash =
 
 type VariableWrite =
   | { readonly _tag: "VariableWriteStarted"; readonly old: VariableHash; readonly next: Sha256 }
-  | { readonly _tag: "VariableWriteFinished"; readonly result: "written" | "unchanged" | "failed" | "unknown" }
-  | { readonly _tag: "VariableWriteResolved"; readonly blocked: AskId; readonly observed: VariableHash };
+  | {
+      readonly _tag: "VariableWriteFinished";
+      readonly result: "written" | "unchanged" | "failed" | "unknown";
+    }
+  | {
+      readonly _tag: "VariableWriteResolved";
+      readonly blocked: AskId;
+      readonly observed: VariableHash;
+    };
 ```
 
 Use Code hosting's existing typed reader and writer pattern. Put GET and the typed create and update
@@ -180,16 +187,16 @@ one Code hosting operation and keeps the full repository Variables credential in
 
 ## Laws
 
-| Law | Kind | What must hold | Plant that turns it red |
-| --- | --- | --- | --- |
-| V1 | Test | Old grant and health contracts still work. Only the signed, exact write body enters its handler. | (a) Skip sign-in, let tagged invalid input fall back to a plain grant, accept another name or repository, or accept the bare action. |
-| V2 | Test | Worker and strict resolver agree. Invalid values send no host request. The rollout option only affects unknown keys on the CLI. | (b) Skip a format or relation, use inherited membership, leak an unsafe key, or select the compatibility option in the Worker. |
-| V3 | Test | Permission checks and records come before key fetch. The token scope is exact. Each call checks expiry and scope. Old asks retain their permissions. | (c) Use the generic reader or admin, ignore a stray Variables permission, weaken the repository comparison, or only check expiry at mint. |
-| V4 | Type | The pinned route types check bodies and statuses. The new scope permits only the verified field and level. The write record model carries hashes and no raw value. | Fixed compiler examples. Declare a wrong success status, remove Variables from the typed payload, widen the key or level, or add a raw field. |
-| V5 | Test | GET comes first. Missing creates, present updates, equal bytes skip the write. A possible write never retries the mutation. | (d) Treat all GET errors as absence, ignore a wrong name, use an App JWT for the write, or send PATCH after POST conflict or a lost reply. |
-| V6 | Test | Every mutation has a kept hash pair and ask ID first. Success waits for a kept result. Only the owner can resolve the matching blocked ask. | (d), (e) Hash parsed JSON, treat absence as empty, swap hashes, skip revision checking, repeat a host mutation on failed append, or accept recovery from the writer or for a different ask. |
-| V7 | Lint | Login, Secrets and grant provisioning stay behind the existing import guard. | Fixed import example because this is a module rule. Import the App client in the route. |
-| V8 | Test | A full Worker ask reaches the typed GitHub stand-in and ledger. The issued token is revoked and raw values stay out of records, traces and the reply. | (b), (c), (d), (e) Skip the Worker validation or scoped layer, drop revocation, or leak values on a host or ledger failure. |
+| Law | Kind | What must hold                                                                                                                                                     | Plant that turns it red                                                                                                                                                                     |
+| --- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V1  | Test | Old grant and health contracts still work. Only the signed, exact write body enters its handler.                                                                   | (a) Skip sign-in, let tagged invalid input fall back to a plain grant, accept another name or repository, or accept the bare action.                                                        |
+| V2  | Test | Worker and strict resolver agree. Invalid values send no host request. The rollout option only affects unknown keys on the CLI.                                    | (b) Skip a format or relation, use inherited membership, leak an unsafe key, or select the compatibility option in the Worker.                                                              |
+| V3  | Test | Permission checks and records come before key fetch. The token scope is exact. Each call checks expiry and scope. Old asks retain their permissions.               | (c) Use the generic reader or admin, ignore a stray Variables permission, weaken the repository comparison, or only check expiry at mint.                                                   |
+| V4  | Type | The pinned route types check bodies and statuses. The new scope permits only the verified field and level. The write record model carries hashes and no raw value. | Fixed compiler examples. Declare a wrong success status, remove Variables from the typed payload, widen the key or level, or add a raw field.                                               |
+| V5  | Test | GET comes first. Missing creates, present updates, equal bytes skip the write. A possible write never retries the mutation.                                        | (d) Treat all GET errors as absence, ignore a wrong name, use an App JWT for the write, or send PATCH after POST conflict or a lost reply.                                                  |
+| V6  | Test | Every mutation has a kept hash pair and ask ID first. Success waits for a kept result. Only the owner can resolve the matching blocked ask.                        | (d), (e) Hash parsed JSON, treat absence as empty, swap hashes, skip revision checking, repeat a host mutation on failed append, or accept recovery from the writer or for a different ask. |
+| V7  | Lint | Login, Secrets and grant provisioning stay behind the existing import guard.                                                                                       | Fixed import example because this is a module rule. Import the App client in the route.                                                                                                     |
+| V8  | Test | A full Worker ask reaches the typed GitHub stand-in and ledger. The issued token is revoked and raw values stay out of records, traces and the reply.              | (b), (c), (d), (e) Skip the Worker validation or scoped layer, drop revocation, or leak values on a host or ledger failure.                                                                 |
 
 Run the stand-in laws first. Extend `fabrikalfa/src/grant.integration.test.ts` in CI's local Cloudflare
 runtime for bundling, Web Crypto and the Durable Object ledger binding. A route test cannot cover
@@ -198,13 +205,13 @@ rollout remain separate checks.
 
 ## Files
 
-| Files | Work | Product lines expected |
-| --- | --- | ---: |
-| `.github/ci/config.mjs`, `config-value.mjs`, `config.test.ts`, optional `config-value.d.mts` | Extract the pure resolver and prove CLI parity. | 35 added or changed, about 145 moved |
-| `kalfa/github/src/Login.ts` and adjacent laws | Recognize the verified scope. | 1–10 |
-| `kalfa/codehost/src/internal/{action,write}.ts`, `CodeHost.ts`, `Write.ts`, `github/{Permissions,Routes,CodeHostGitHub,RepositoryVariables}.ts` and adjacent laws | Grant action, typed variable calls and scoped adapter. | 140–220 |
-| `fabrikalfa/src/{Ask,Grant,Model,Record,RepositoryVariable}.ts`, adjacent unit, type and Worker laws | Sign-in, policy, validation and write records. | 200–300 |
-| `fabrikalfa/.fabrikalfa/fabrikalfa.toml`, Code hosting and fabrikalfa glossaries, deploy runbook | Named relation, terms, rollout and recovery. | 25–45 |
+| Files                                                                                                                                                             | Work                                                   |               Product lines expected |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | -----------------------------------: |
+| `.github/ci/config.mjs`, `config-value.mjs`, `config.test.ts`, optional `config-value.d.mts`                                                                      | Extract the pure resolver and prove CLI parity.        | 35 added or changed, about 145 moved |
+| `kalfa/github/src/Login.ts` and adjacent laws                                                                                                                     | Recognize the verified scope.                          |                                 1–10 |
+| `kalfa/codehost/src/internal/{action,write}.ts`, `CodeHost.ts`, `Write.ts`, `github/{Permissions,Routes,CodeHostGitHub,RepositoryVariables}.ts` and adjacent laws | Grant action, typed variable calls and scoped adapter. |                              140–220 |
+| `fabrikalfa/src/{Ask,Grant,Model,Record,RepositoryVariable}.ts`, adjacent unit, type and Worker laws                                                              | Sign-in, policy, validation and write records.         |                              200–300 |
+| `fabrikalfa/.fabrikalfa/fabrikalfa.toml`, Code hosting and fabrikalfa glossaries, deploy runbook                                                                  | Named relation, terms, rollout and recovery.           |                                25–45 |
 
 ## Size
 

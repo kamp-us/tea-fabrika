@@ -219,7 +219,8 @@ export type ExitResult =
 
 export type MonitorResult =
   /** `incarnation: null`: the name was not running, and a DOWN `noproc` went to the inbox. */
-  { ok: true; incarnation: number | null; written: readonly Written[] } | { ok: false; why: "fenced" };
+  | { ok: true; incarnation: number | null; written: readonly Written[] }
+  | { ok: false; why: "fenced" };
 
 export type LinkResult = { ok: true } | { ok: false; why: "fenced" } | { ok: false; why: "noproc" };
 export type FlagResult = { ok: true } | { ok: false; why: "fenced" };
@@ -540,7 +541,10 @@ const marks = (xs: readonly string[]) => xs.map(() => "?").join(", ");
 /** The registered name `stream` sits under (or is), or null. */
 const ownerOf = (db: Db, stream: string): string | null => {
   const over = namesOver(stream);
-  const row = db.all(`SELECT name FROM names WHERE name IN (${marks(over)}) ORDER BY length(name) LIMIT 1`, ...over)[0];
+  const row = db.all(
+    `SELECT name FROM names WHERE name IN (${marks(over)}) ORDER BY length(name) LIMIT 1`,
+    ...over,
+  )[0];
   return row ? str(row.name) : null;
 };
 
@@ -560,8 +564,13 @@ const isOpenInbox = (db: Db, rules: Rules, stream: string): boolean => {
 /** Would `name` sit inside a registered name, around one, or on an inbox? */
 const nested = (db: Db, name: string): boolean => {
   const outer = namesOver(name).slice(0, -1);
-  const inside = outer.length > 0 && !!db.all(`SELECT 1 FROM names WHERE name IN (${marks(outer)})`, ...outer)[0];
-  const around = !!db.all("SELECT 1 FROM names WHERE name >= ?1 || '/' AND name < ?1 || '0'", name)[0];
+  const inside =
+    outer.length > 0 &&
+    !!db.all(`SELECT 1 FROM names WHERE name IN (${marks(outer)})`, ...outer)[0];
+  const around = !!db.all(
+    "SELECT 1 FROM names WHERE name >= ?1 || '/' AND name < ?1 || '0'",
+    name,
+  )[0];
   return inside || around || isInbox(name);
 };
 
@@ -616,10 +625,18 @@ const insert = `INSERT INTO events (stream, rev, writer, kind, at, data, id)
 	RETURNING pos, rev`;
 
 const seen = (db: Db, stream: string, id: string | null) =>
-  id === null ? null : (db.all("SELECT pos, rev FROM events WHERE stream = ? AND id = ?", stream, id)[0] ?? null);
+  id === null
+    ? null
+    : (db.all("SELECT pos, rev FROM events WHERE stream = ? AND id = ?", stream, id)[0] ?? null);
 
 /** The ledger's own writes (registrations, claims, cancels, expiries): no name check, no fence. */
-const write = (db: Db, now: number, stream: string, expected: Expected, event: Event): AppendResult => {
+const write = (
+  db: Db,
+  now: number,
+  stream: string,
+  expected: Expected,
+  event: Event,
+): AppendResult => {
   const id = event.id ?? null;
   const repeat = seen(db, stream, id);
 
@@ -628,7 +645,16 @@ const write = (db: Db, now: number, stream: string, expected: Expected, event: E
   }
 
   const data = JSON.stringify(event.data ?? {});
-  const row = db.all(insert, stream, expected === "any" ? null : expected, event.writer, event.kind, now, data, id)[0];
+  const row = db.all(
+    insert,
+    stream,
+    expected === "any" ? null : expected,
+    event.writer,
+    event.kind,
+    now,
+    data,
+    id,
+  )[0];
 
   if (row) {
     return { ok: true, pos: num(row.pos), rev: num(row.rev), dup: false };
@@ -703,7 +729,10 @@ export const importEvent = (db: Db, e: Moving): ImportResult => {
   }
 
   if (e.rev !== revOf(db, e.stream) + 1) {
-    return { ok: false, why: `${e.stream} rev ${e.rev} does not follow rev ${revOf(db, e.stream)}` };
+    return {
+      ok: false,
+      why: `${e.stream} rev ${e.rev} does not follow rev ${revOf(db, e.stream)}`,
+    };
   }
 
   if (e.kind === "registered") {
@@ -739,7 +768,14 @@ export const importEvent = (db: Db, e: Moving): ImportResult => {
 
 export const appendWith =
   (rules: Rules) =>
-  (db: Db, now: number, stream: string, expected: Expected, event: Event, fence: number | null = null): AppendResult =>
+  (
+    db: Db,
+    now: number,
+    stream: string,
+    expected: Expected,
+    event: Event,
+    fence: number | null = null,
+  ): AppendResult =>
     db.tx(() => {
       if (!rules.fenceFirst) {
         const repeat = seen(db, stream, event.id ?? null);
@@ -798,7 +834,8 @@ export const LEDGER_KINDS: readonly string[] = [
   "limit",
 ];
 
-export const isLedgerWord = (e: Event): boolean => e.writer === "ledger" || LEDGER_KINDS.includes(e.kind);
+export const isLedgerWord = (e: Event): boolean =>
+  e.writer === "ledger" || LEDGER_KINDS.includes(e.kind);
 
 export const claimWith =
   (rules: Rules) =>
@@ -831,10 +868,19 @@ export const claimWith =
         return { ok: false, why: "down", pos: proc.down };
       }
 
-      const live = db.all("SELECT holder, expires_at FROM leases WHERE stream = ? AND expires_at > ?", name, now)[0];
+      const live = db.all(
+        "SELECT holder, expires_at FROM leases WHERE stream = ? AND expires_at > ?",
+        name,
+        now,
+      )[0];
 
       if (live) {
-        return { ok: false, why: "held", holder: str(live.holder), expiresAt: num(live.expires_at) };
+        return {
+          ok: false,
+          why: "held",
+          holder: str(live.holder),
+          expiresAt: num(live.expires_at),
+        };
       }
 
       // The fence this claim ends: the newest one, live or past its end.
@@ -879,7 +925,14 @@ export const claim = claimWith(RULES);
  * `lease_resumed`, so a reader of the name's stream sees the gap close. A cancel since the claim
  * is a `stop`, whether its lease row is still there or not.
  */
-export function renew(db: Db, now: number, name: string, fence: number, ttlMs: number, graceMs: number): RenewResult {
+export function renew(
+  db: Db,
+  now: number,
+  name: string,
+  fence: number,
+  ttlMs: number,
+  graceMs: number,
+): RenewResult {
   return db.tx(() => {
     if (fencedName(db, fence) !== name) {
       return { ok: false, why: "lost" };
@@ -894,10 +947,19 @@ export function renew(db: Db, now: number, name: string, fence: number, ttlMs: n
         return { ok: false, why: "stop" };
       }
 
-      db.all("UPDATE leases SET expires_at = ? WHERE stream = ? AND fence = ?", expiresAt, name, fence);
+      db.all(
+        "UPDATE leases SET expires_at = ? WHERE stream = ? AND fence = ?",
+        expiresAt,
+        name,
+        fence,
+      );
     } else {
       // The expiry job wrote `lease_expired` and took the row away; no claim came since.
-      const cancelled = db.all("SELECT 1 FROM events WHERE stream = ? AND kind = 'cancel' AND pos > ?", name, fence)[0];
+      const cancelled = db.all(
+        "SELECT 1 FROM events WHERE stream = ? AND kind = 'cancel' AND pos > ?",
+        name,
+        fence,
+      )[0];
 
       if (cancelled) {
         return { ok: false, why: "stop" };
@@ -917,7 +979,11 @@ export function renew(db: Db, now: number, name: string, fence: number, ttlMs: n
         fence,
       );
       const data = { fence, holder, expiresAt };
-      pushed(written, name, write(db, now, name, "any", { kind: "lease_resumed", writer: "ledger", data }));
+      pushed(
+        written,
+        name,
+        write(db, now, name, "any", { kind: "lease_resumed", writer: "ledger", data }),
+      );
     }
 
     scheduleExpiry(db, name, expiresAt + graceMs);
@@ -942,7 +1008,10 @@ export function cancel(db: Db, now: number, name: string, writer: string): Cance
 
 /** The process behind a registered name, or null: nobody registered it. */
 export const processOf = (db: Db, name: string): ProcessInfo | null => {
-  const row = db.all("SELECT name, parent, incarnation, down, trap_exit FROM names WHERE name = ?", name)[0];
+  const row = db.all(
+    "SELECT name, parent, incarnation, down, trap_exit FROM names WHERE name = ?",
+    name,
+  )[0];
   return row
     ? {
         name: str(row.name),
@@ -1183,7 +1252,13 @@ export const exitWith =
         const landed = at ? (JSON.parse(str(at.data)) as { fence?: number | null }) : null;
 
         if (landed?.fence === fence) {
-          return { ok: true, pos: proc.down, incarnation: proc.incarnation, dup: true, written: [] };
+          return {
+            ok: true,
+            pos: proc.down,
+            incarnation: proc.incarnation,
+            dup: true,
+            written: [],
+          };
         }
       }
 
@@ -1219,7 +1294,11 @@ export const monitorWith =
         return { ok: false, why: "fenced" };
       }
 
-      const held = db.all("SELECT incarnation FROM monitors WHERE watcher = ? AND ref = ?", watcher, ref)[0];
+      const held = db.all(
+        "SELECT incarnation FROM monitors WHERE watcher = ? AND ref = ?",
+        watcher,
+        ref,
+      )[0];
 
       if (held) {
         return { ok: true, incarnation: num(held.incarnation), written: [] };
@@ -1399,7 +1478,13 @@ export const startChildWith =
         }
 
         pushed(written, child, res);
-        db.all("INSERT INTO names (name, pos, at, parent) VALUES (?, ?, ?, ?)", child, res.pos, now, me);
+        db.all(
+          "INSERT INTO names (name, pos, at, parent) VALUES (?, ?, ?, ?)",
+          child,
+          res.pos,
+          now,
+          me,
+        );
 
         if (limits !== null) {
           keepLimits(db, child, limits, now);
@@ -1448,7 +1533,11 @@ export const startChildWith =
           id: `restarted:${incarnation}`,
         });
         pushed(written, child, res);
-        db.all("UPDATE names SET incarnation = ?, down = 0, trap_exit = 0 WHERE name = ?", incarnation, child);
+        db.all(
+          "UPDATE names SET incarnation = ?, down = 0, trap_exit = 0 WHERE name = ?",
+          incarnation,
+          child,
+        );
         linkBoth(db, me, child);
         return { ok: true, incarnation, started: true, written };
       }
@@ -1505,7 +1594,8 @@ export const exitChildWith =
       }
 
       const written: Written[] = [];
-      const trapped = c.trapExit && (signal === "shutdown" ? rules.shutdownTrappable : !rules.killUntrappable);
+      const trapped =
+        c.trapExit && (signal === "shutdown" ? rules.shutdownTrappable : !rules.killUntrappable);
 
       if (trapped) {
         const parent = processOf(db, me);
@@ -1564,9 +1654,11 @@ type Caps = {
 
 const NOTHING = { usd: 0, tokens: 0 };
 
-const orNull = (v: Value | undefined): number | null => (v === null || v === undefined ? null : num(v));
+const orNull = (v: Value | undefined): number | null =>
+  v === null || v === undefined ? null : num(v);
 
-const isLimitKind = (v: string): v is LimitKind => v === "usd" || v === "tokens" || v === "wall" || v === "children";
+const isLimitKind = (v: string): v is LimitKind =>
+  v === "usd" || v === "tokens" || v === "wall" || v === "children";
 
 const capsOf = (db: Db, name: string): Caps | null => {
   const r = db.all(
@@ -1639,7 +1731,11 @@ const standing = (c: Caps, kind: LimitKind, now: number): Over => {
  * The outermost limit in `chain` that `ask` more would cross, or that is crossed already: a wall
  * time that has run out, or spend past its max. The outermost, because ending it ends the rest.
  */
-const overOf = (chain: readonly Caps[], now: number, ask: { usd: number; tokens: number }): Over | null => {
+const overOf = (
+  chain: readonly Caps[],
+  now: number,
+  ask: { usd: number; tokens: number },
+): Over | null => {
   for (let i = chain.length - 1; i >= 0; i--) {
     const a = chain[i];
 
@@ -1744,7 +1840,14 @@ const keepLimits = (db: Db, name: string, l: Limits, now: number): void => {
  * reason `limit:<kind>` (a kill: no trap stops it), and one `limit` record in its `/dead`. No
  * crash is in it, so no message strikes (`MAX_DELIVERIES` is never reached here).
  */
-const endFor = (db: Db, rules: Rules, now: number, chain: readonly Caps[], over: Over, written: Written[]): void => {
+const endFor = (
+  db: Db,
+  rules: Rules,
+  now: number,
+  chain: readonly Caps[],
+  over: Over,
+  written: Written[],
+): void => {
   if (over.kind === "children") {
     return;
   }
@@ -1873,7 +1976,11 @@ export const chargeWith =
         return { ok: true, dup: true, over: null, written: [] };
       }
 
-      const held = db.all("SELECT data FROM events WHERE stream = ? AND id = ?", spend, `hold:${fence}:${id}`)[0];
+      const held = db.all(
+        "SELECT data FROM events WHERE stream = ? AND id = ?",
+        spend,
+        `hold:${fence}:${id}`,
+      )[0];
       const h = held ? (JSON.parse(str(held.data)) as { usd?: number; tokens?: number }) : {};
       const paid = { usd: micros(cost.usd), tokens: cost.tokens ?? 0 };
       const written: Written[] = [];
@@ -2022,7 +2129,11 @@ export const runDueWith =
           return;
         }
 
-        const lease = db.all("SELECT fence, holder FROM leases WHERE stream = ? AND expires_at <= ?", stream, now)[0];
+        const lease = db.all(
+          "SELECT fence, holder FROM leases WHERE stream = ? AND expires_at <= ?",
+          stream,
+          now,
+        )[0];
 
         if (lease) {
           const fence = num(lease.fence);
@@ -2077,11 +2188,20 @@ export const read = (db: Db, fromPos: number, limit: number, prefix: string | nu
 
 /** One stream after `fromRev`, in rev order. `limit` -1: all of it. */
 export const readStream = (db: Db, stream: string, fromRev = 0, limit = -1) =>
-  db.all("SELECT * FROM events WHERE stream = ? AND rev > ? ORDER BY rev LIMIT ?", stream, fromRev, limit);
+  db.all(
+    "SELECT * FROM events WHERE stream = ? AND rev > ? ORDER BY rev LIMIT ?",
+    stream,
+    fromRev,
+    limit,
+  );
 
 /** The last `count` events of one stream, in rev order: EventStoreDB's read backwards. */
 export const readLast = (db: Db, stream: string, count: number) =>
-  db.all("SELECT * FROM (SELECT * FROM events WHERE stream = ? ORDER BY rev DESC LIMIT ?) ORDER BY rev", stream, count);
+  db.all(
+    "SELECT * FROM (SELECT * FROM events WHERE stream = ? ORDER BY rev DESC LIMIT ?) ORDER BY rev",
+    stream,
+    count,
+  );
 
 export const lease = (db: Db, name: string): SqlRow | null =>
   db.all("SELECT * FROM leases WHERE stream = ?", name)[0] ?? null;

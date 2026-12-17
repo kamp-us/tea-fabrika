@@ -7,8 +7,12 @@ https://github.com/kamp-us/tea-fabrika/issues/2804. One pull request, `Closes #2
 ```ts
 // The whole idea. JSON Schema has no "each name once" for a list, so the file holds a table keyed by name. A table
 // cannot hold a name twice (TOML refuses it), and the value the app reads stays today's list, so no reader changes.
-const Table = Schema.Record(JobName, Schema.Struct({ counts: Schema.Boolean })).check(atLeastOneCounts);
-export const Jobs = Table.pipe(Schema.decodeTo(JobList, SchemaTransformation.transform({ decode: toList, encode: toTable })));
+const Table = Schema.Record(JobName, Schema.Struct({ counts: Schema.Boolean })).check(
+  atLeastOneCounts,
+);
+export const Jobs = Table.pipe(
+  Schema.decodeTo(JobList, SchemaTransformation.transform({ decode: toList, encode: toTable })),
+);
 
 // .demo/demo.toml                          what CI.layer gets, as today
 // [ci.jobs]
@@ -120,12 +124,12 @@ Every other setting of these groups names its rule today (`ci.classes` twice: "E
 
 ## Why a table: the shapes, probed
 
-| Shape for `ci.jobs` | `jsonSchema` | Editor (ajv 2020-12) agrees with the start | Verdict |
-| --- | --- | --- | --- |
-| Today: list, two bare filters | throws | n/a | the bug |
-| List, "counts" as `contains`, uniqueness kept bare | throws | n/a | uniqueness has no form |
-| List, uniqueness annotated `{ uniqueItems: true }` | written | no: a name twice with two `counts` is taken by the editor only | refused by 0089 |
-| Table keyed by name, `not` over `additionalProperties` for "counts" | written | yes, every class probed | **chosen** |
+| Shape for `ci.jobs`                                                 | `jsonSchema` | Editor (ajv 2020-12) agrees with the start                     | Verdict                |
+| ------------------------------------------------------------------- | ------------ | -------------------------------------------------------------- | ---------------------- |
+| Today: list, two bare filters                                       | throws       | n/a                                                            | the bug                |
+| List, "counts" as `contains`, uniqueness kept bare                  | throws       | n/a                                                            | uniqueness has no form |
+| List, uniqueness annotated `{ uniqueItems: true }`                  | written      | no: a name twice with two `counts` is taken by the editor only | refused by 0089        |
+| Table keyed by name, `not` over `additionalProperties` for "counts" | written      | yes, every class probed                                        | **chosen**             |
 
 For secrets the same table works: `propertyNames` (the name's pattern and `maxLength`) and `additionalProperties`
 (store and item). Effect's own reader reads it, so secrets needs no ajv.
@@ -147,10 +151,13 @@ Value side, two ways, both probed:
 ```ts
 // "At least one job counts", as JSON Schema says it: not every job's counts is false. An empty table fails it too.
 const atLeastOneCounts = Schema.makeFilter(
-  (table: Readonly<Record<string, { readonly counts: boolean }>>) => Object.values(table).some((job) => job.counts),
+  (table: Readonly<Record<string, { readonly counts: boolean }>>) =>
+    Object.values(table).some((job) => job.counts),
   {
     expected: "at least one job that counts",
-    toJsonSchema: () => ({ not: { additionalProperties: { properties: { counts: { const: false } } } } }),
+    toJsonSchema: () => ({
+      not: { additionalProperties: { properties: { counts: { const: false } } } },
+    }),
   },
 );
 
@@ -179,7 +186,8 @@ export const Jobs = Schema.Record(JobName, Schema.Struct({ counts: Schema.Boolea
   )
   .annotate({
     title: "a table of jobs, at least one that counts",
-    description: "Write each job as its name = { counts = true } or { counts = false }, under [ci.jobs].",
+    description:
+      "Write each job as its name = { counts = true } or { counts = false }, under [ci.jobs].",
   });
 ```
 
@@ -191,18 +199,32 @@ as { name, counts }". `Values` does not change.
 
 ```ts
 const RouteList = Schema.Array(Route).check(
-  Schema.makeFilter((routes: ReadonlyArray<{ readonly name: string }>) => new Set(routes.map((r) => r.name)).size === routes.length,
-    { expected: "one route for each name" }),
+  Schema.makeFilter(
+    (routes: ReadonlyArray<{ readonly name: string }>) =>
+      new Set(routes.map((r) => r.name)).size === routes.length,
+    { expected: "one route for each name" },
+  ),
 );
 
-export const Routes = Schema.Record(Name.SecretName, Schema.Struct({ store: Name.StoreId, item: Schema.NonEmptyString }))
-  .pipe(Schema.decodeTo(RouteList, SchemaTransformation.transform({
-    decode: (table) => Object.entries(table).map(([name, { store, item }]) => ({ name, store, item })),
-    encode: (routes) => Object.fromEntries(routes.map(({ name, store, item }) => [name, { store, item }])),
-  })))
+export const Routes = Schema.Record(
+  Name.SecretName,
+  Schema.Struct({ store: Name.StoreId, item: Schema.NonEmptyString }),
+)
+  .pipe(
+    Schema.decodeTo(
+      RouteList,
+      SchemaTransformation.transform({
+        decode: (table) =>
+          Object.entries(table).map(([name, { store, item }]) => ({ name, store, item })),
+        encode: (routes) =>
+          Object.fromEntries(routes.map(({ name, store, item }) => [name, { store, item }])),
+      }),
+    ),
+  )
   .annotate({
     title: "a table of routes, one for each secret name",
-    description: 'Write each route as "<name>" = { store = "<store id>", item = "<item>" }, under [secrets.routes].',
+    description:
+      'Write each route as "<name>" = { store = "<store id>", item = "<item>" }, under [secrets.routes].',
   });
 ```
 
@@ -287,17 +309,17 @@ ci draws use `settingsTexture`, `settingsFrom`, `BAD_JOBS`, `JOB_FIRST` from `ka
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (wrong product code that turns it red) | File |
-| --- | --- | --- | --- | --- |
-| A7 (edited): `toToml` writes `[ci.jobs]` as a table; each of (a) is read back in the table's order; each of (b) stops the start, reason `invalid`, naming `ci.jobs`; each of (c) stops it, reason `syntax`; the rest as today | test | (a) (b) (c) | as today, plus: decode in sorted name order: the whole-number job of (a) is not first and `lint` order breaks, red; leave the old list shape taken (a union with today's list): (b)'s list is taken, red | kalfa/ci/src/Settings.test.ts |
-| A11, ci.jobs has an exact JSON Schema: for a group of `Settings.all`, `SettingGroup.jsonSchema` is written for both files, and ajv's 2020-12 validator, compiled from it, takes `{ ci: { jobs: v } }` exactly when `Schema.toCodecJson(jobs.schema)` decodes `v` with excess keys refused | test | (a) (b) | drop `toJsonSchema` from `atLeastOneCounts`: throws, red; write it as `{ minProperties: 1 }`: ajv takes (b)'s none-that-counts table, red; key schema `Schema.String`: (b)'s bad name taken by both, so A7 is red | kalfa/ci/src/Settings.test.ts |
-| A12, the list side keeps "each name once": encoding each of (g) with `jobs.schema` fails, and encoding (a)'s list gives back its table | test | (a) (g) | drop `JobList`'s filter: (g) encodes to a table with one name gone, red | kalfa/ci/src/Settings.test.ts |
-| A13, every refusal names its rule: for each setting of `Settings.all` and `GitHubSettings.all`, a refused value from its class ((b), a lookback over 400 days from (d), and today's refused values for the others) stops the start with a fault that holds the setting's name and does not hold "Its schema names no rule."; `ci.jobs`' fault holds "a table of jobs", `ci.github.lookback`'s holds "at most 400 days" | test | (b) (d) | drop `Jobs`' `.annotate`: "names no rule", red; keep `Lookback`'s inherited title: `401 days` says "is not a length of time above zero", red | kalfa/ci/src/Settings.test.ts and kalfa/ci/src/github/Settings.test.ts |
-| A14, lookback is one exact pattern: `Lookback` takes each of (d) exactly when `boundedRule` does; for a group of `GitHubSettings.all`, `jsonSchema` is written for both files, and the editor read back by Effect's reader (`editorFor`, patterns applied) agrees with the setting on (d) | test | (d) | weeks' last branch `14[0-3]`: `57.143 weeks` taken, red; days' limit as `0*400(?:\.\d{1,3})?`: `400.001 days` taken, red; keep today's bare filter: throws, red; bound from 401 days: `400.5 days` taken, red | kalfa/ci/src/github/Settings.test.ts |
-| B2 (unchanged): the github settings read back | test | as today | as today | kalfa/ci/src/github/Settings.test.ts |
-| V1 (edited): routes are written as tables, read back in the table's order; refused names, store ids, an empty or missing item are refused as today; the "two routes for one name" cases move to V3 | test | (e) (f) | as today, minus the duplicate plant | kalfa/secrets/src/Settings.test.ts |
-| V2, secrets.routes has an exact JSON Schema: for a group of `SecretsSettings.all`, `jsonSchema` is written for both files, and the editor read back by Effect's reader agrees with `Schema.toCodecJson(routes.schema)` on (e) and (f) | test | (e) (f) | drop `Name.ts`'s `toJsonSchema` on the cap: throws, red; write it as `[{ maxLength: 256 }, true]` or `{}`: throws, or the editor takes (f)'s 257-character name, red; keep today's list: throws, red | kalfa/secrets/src/Settings.test.ts |
-| V3, one route for each name, by shape and by name: encoding each of (g) fails; a file that writes one name twice stops the start, reason `syntax`; a file with each of (f) stops it, reason `invalid`, the fault holding "secrets.routes is not a table of routes" and not "Its schema names no rule." | test | (f) (g) | drop `RouteList`'s filter: (g) encodes, red; drop `Routes`' `.annotate`: "names no rule", red | kalfa/secrets/src/Settings.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                    | Kind | Inputs      | Plant (wrong product code that turns it red)                                                                                                                                                                      | File                                                                   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| A7 (edited): `toToml` writes `[ci.jobs]` as a table; each of (a) is read back in the table's order; each of (b) stops the start, reason `invalid`, naming `ci.jobs`; each of (c) stops it, reason `syntax`; the rest as today                                                                                                                                                                                          | test | (a) (b) (c) | as today, plus: decode in sorted name order: the whole-number job of (a) is not first and `lint` order breaks, red; leave the old list shape taken (a union with today's list): (b)'s list is taken, red          | kalfa/ci/src/Settings.test.ts                                          |
+| A11, ci.jobs has an exact JSON Schema: for a group of `Settings.all`, `SettingGroup.jsonSchema` is written for both files, and ajv's 2020-12 validator, compiled from it, takes `{ ci: { jobs: v } }` exactly when `Schema.toCodecJson(jobs.schema)` decodes `v` with excess keys refused                                                                                                                              | test | (a) (b)     | drop `toJsonSchema` from `atLeastOneCounts`: throws, red; write it as `{ minProperties: 1 }`: ajv takes (b)'s none-that-counts table, red; key schema `Schema.String`: (b)'s bad name taken by both, so A7 is red | kalfa/ci/src/Settings.test.ts                                          |
+| A12, the list side keeps "each name once": encoding each of (g) with `jobs.schema` fails, and encoding (a)'s list gives back its table                                                                                                                                                                                                                                                                                 | test | (a) (g)     | drop `JobList`'s filter: (g) encodes to a table with one name gone, red                                                                                                                                           | kalfa/ci/src/Settings.test.ts                                          |
+| A13, every refusal names its rule: for each setting of `Settings.all` and `GitHubSettings.all`, a refused value from its class ((b), a lookback over 400 days from (d), and today's refused values for the others) stops the start with a fault that holds the setting's name and does not hold "Its schema names no rule."; `ci.jobs`' fault holds "a table of jobs", `ci.github.lookback`'s holds "at most 400 days" | test | (b) (d)     | drop `Jobs`' `.annotate`: "names no rule", red; keep `Lookback`'s inherited title: `401 days` says "is not a length of time above zero", red                                                                      | kalfa/ci/src/Settings.test.ts and kalfa/ci/src/github/Settings.test.ts |
+| A14, lookback is one exact pattern: `Lookback` takes each of (d) exactly when `boundedRule` does; for a group of `GitHubSettings.all`, `jsonSchema` is written for both files, and the editor read back by Effect's reader (`editorFor`, patterns applied) agrees with the setting on (d)                                                                                                                              | test | (d)         | weeks' last branch `14[0-3]`: `57.143 weeks` taken, red; days' limit as `0*400(?:\.\d{1,3})?`: `400.001 days` taken, red; keep today's bare filter: throws, red; bound from 401 days: `400.5 days` taken, red     | kalfa/ci/src/github/Settings.test.ts                                   |
+| B2 (unchanged): the github settings read back                                                                                                                                                                                                                                                                                                                                                                          | test | as today    | as today                                                                                                                                                                                                          | kalfa/ci/src/github/Settings.test.ts                                   |
+| V1 (edited): routes are written as tables, read back in the table's order; refused names, store ids, an empty or missing item are refused as today; the "two routes for one name" cases move to V3                                                                                                                                                                                                                     | test | (e) (f)     | as today, minus the duplicate plant                                                                                                                                                                               | kalfa/secrets/src/Settings.test.ts                                     |
+| V2, secrets.routes has an exact JSON Schema: for a group of `SecretsSettings.all`, `jsonSchema` is written for both files, and the editor read back by Effect's reader agrees with `Schema.toCodecJson(routes.schema)` on (e) and (f)                                                                                                                                                                                  | test | (e) (f)     | drop `Name.ts`'s `toJsonSchema` on the cap: throws, red; write it as `[{ maxLength: 256 }, true]` or `{}`: throws, or the editor takes (f)'s 257-character name, red; keep today's list: throws, red              | kalfa/secrets/src/Settings.test.ts                                     |
+| V3, one route for each name, by shape and by name: encoding each of (g) fails; a file that writes one name twice stops the start, reason `syntax`; a file with each of (f) stops it, reason `invalid`, the fault holding "secrets.routes is not a table of routes" and not "Its schema names no rule."                                                                                                                 | test | (f) (g)     | drop `RouteList`'s filter: (g) encodes, red; drop `Routes`' `.annotate`: "names no rule", red                                                                                                                     | kalfa/secrets/src/Settings.test.ts                                     |
 
 Lint, type or test: each law reads what a schema takes, writes or says, which no lint rule sees, so each is a test.
 The value types do not change, and their readers hold that already: `CI.ts:293-303` calls `.some` and `.filter` on
@@ -316,22 +338,22 @@ are, and https://github.com/kamp-us/tea-fabrika/pull/2940 is not touched.
 
 ## Files
 
-| File | Product lines expected | What |
-| --- | --- | --- |
-| kalfa/ci/src/Settings.ts | about +25 net | `atLeastOneCounts`, `JobList`, `Jobs` as a table decoded to the list, title and description; `jobs`' description; module doc |
-| kalfa/ci/src/Settings.test-support.ts | 0 (about 30 test) | `toToml` writes a table; `settingsFrom` in table order; (a) gains `constructor` and `7`; (b) gains the extra key, non-boolean `counts` and the old list; (c) split out |
-| kalfa/ci/src/Settings.test.ts | 0 (about 110 test) | A7 edited, A11, A12, A13 for ci's group |
-| kalfa/ci/package.json, pnpm-lock.yaml | 0 (1 line, lockfile) | `ajv: catalog:` in devDependencies |
-| kalfa/ci/README.md | 0 (about 6 prose) | line 44's order sentence; the settings table's `ci.jobs` row; a TOML example |
-| kalfa/ci/src/github/Settings.ts | about +30, -10 | `upTo`, `atMost`, the unit limits from `LONGEST_LOOKBACK`, `BOUND`, `Lookback` as a pattern with title and description |
-| kalfa/ci/src/github/Settings.test-support.ts | 0 (about 40 test) | `boundedRule` (today's rule), class (d) |
-| kalfa/ci/src/github/Settings.test.ts | 0 (about 50 test) | A13 for the github group, A14 |
-| kalfa/secrets/src/Settings.ts | about +20 net | `RouteList`, `Routes` as a table decoded to the list, title and description |
-| kalfa/secrets/src/Name.ts | +2 | the cap's `toJsonSchema` and its comment |
-| kalfa/secrets/src/Settings.test-support.ts | 0 (about 25 test, new) | a group start over a file in memory; `toTable` |
-| kalfa/secrets/src/Settings.test.ts | 0 (about 90 test) | V1 edited, V2, V3 |
-| kalfa/secrets/src/Fetch.test-support.ts | 0 (1 test line) | `settings` decodes the table made from its routes |
-| kalfa/secrets/README.md | 0 (about 6 prose) | the TOML example as `[secrets.routes."transport/turn-key"]`; line 71 |
+| File                                         | Product lines expected | What                                                                                                                                                                   |
+| -------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/ci/src/Settings.ts                     | about +25 net          | `atLeastOneCounts`, `JobList`, `Jobs` as a table decoded to the list, title and description; `jobs`' description; module doc                                           |
+| kalfa/ci/src/Settings.test-support.ts        | 0 (about 30 test)      | `toToml` writes a table; `settingsFrom` in table order; (a) gains `constructor` and `7`; (b) gains the extra key, non-boolean `counts` and the old list; (c) split out |
+| kalfa/ci/src/Settings.test.ts                | 0 (about 110 test)     | A7 edited, A11, A12, A13 for ci's group                                                                                                                                |
+| kalfa/ci/package.json, pnpm-lock.yaml        | 0 (1 line, lockfile)   | `ajv: catalog:` in devDependencies                                                                                                                                     |
+| kalfa/ci/README.md                           | 0 (about 6 prose)      | line 44's order sentence; the settings table's `ci.jobs` row; a TOML example                                                                                           |
+| kalfa/ci/src/github/Settings.ts              | about +30, -10         | `upTo`, `atMost`, the unit limits from `LONGEST_LOOKBACK`, `BOUND`, `Lookback` as a pattern with title and description                                                 |
+| kalfa/ci/src/github/Settings.test-support.ts | 0 (about 40 test)      | `boundedRule` (today's rule), class (d)                                                                                                                                |
+| kalfa/ci/src/github/Settings.test.ts         | 0 (about 50 test)      | A13 for the github group, A14                                                                                                                                          |
+| kalfa/secrets/src/Settings.ts                | about +20 net          | `RouteList`, `Routes` as a table decoded to the list, title and description                                                                                            |
+| kalfa/secrets/src/Name.ts                    | +2                     | the cap's `toJsonSchema` and its comment                                                                                                                               |
+| kalfa/secrets/src/Settings.test-support.ts   | 0 (about 25 test, new) | a group start over a file in memory; `toTable`                                                                                                                         |
+| kalfa/secrets/src/Settings.test.ts           | 0 (about 90 test)      | V1 edited, V2, V3                                                                                                                                                      |
+| kalfa/secrets/src/Fetch.test-support.ts      | 0 (1 test line)        | `settings` decodes the table made from its routes                                                                                                                      |
+| kalfa/secrets/README.md                      | 0 (about 6 prose)      | the TOML example as `[secrets.routes."transport/turn-key"]`; line 71                                                                                                   |
 
 Nothing in `kalfa/git`, `kalfa/config`, `CI*.ts` or `Slots*.ts`. No changeset (the repo has none).
 

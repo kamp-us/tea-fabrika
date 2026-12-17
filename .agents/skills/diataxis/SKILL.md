@@ -11,10 +11,10 @@ Apply the Diátaxis systematic framework to structure and write documentation.
 
 Diátaxis identifies exactly four types, defined by two axes:
 
-|  | **Acquisition** (study) | **Application** (work) |
-|---|---|---|
-| **Action** (doing) | **Tutorial** | **How-to guide** |
-| **Cognition** (thinking) | **Explanation** | **Reference** |
+|                          | **Acquisition** (study) | **Application** (work) |
+| ------------------------ | ----------------------- | ---------------------- |
+| **Action** (doing)       | **Tutorial**            | **How-to guide**       |
+| **Cognition** (thinking) | **Explanation**         | **Reference**          |
 
 ### 1. Tutorials: learning-oriented
 
@@ -58,7 +58,7 @@ Write explanation as discursive treatment that deepens understanding. Answer "Ca
 
 - Make connections to related topics
 - Provide context: why things are so
-- Talk *about* the subject (title: "About X")
+- Talk _about_ the subject (title: "About X")
 - Admit opinion and perspective
 - Keep closely bounded; don't absorb other types
 
@@ -98,14 +98,14 @@ User asks: "Write a getting-started guide for our CLI tool."
 
 ## Common Mistakes
 
-| Mistake | Why it fails | Fix |
-|---------|-------------|-----|
-| Tutorial that explains everything | Explanation breaks the learning flow; the learner loses focus | Move explanation to a separate doc, link to it |
-| How-to guide that teaches basics | Competent users don't need onboarding; it wastes their time | Assume competence, or split into tutorial + how-to |
-| Reference with opinions and advice | Users consulting reference need facts, not guidance | Move advice to explanation |
-| Explanation mixed into reference | Dilutes both: reference becomes verbose, explanation can't develop | Separate into distinct documents |
-| "Getting started" that's actually a feature tour | No learning goal, no coherent journey; the user doesn't acquire skill | Pick one thing the user will accomplish, build toward it |
-| Creating empty Tutorials/How-to/Reference/Explanation sections | Structure without content is useless scaffolding | Write content first, let structure emerge |
+| Mistake                                                        | Why it fails                                                          | Fix                                                      |
+| -------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------- |
+| Tutorial that explains everything                              | Explanation breaks the learning flow; the learner loses focus         | Move explanation to a separate doc, link to it           |
+| How-to guide that teaches basics                               | Competent users don't need onboarding; it wastes their time           | Assume competence, or split into tutorial + how-to       |
+| Reference with opinions and advice                             | Users consulting reference need facts, not guidance                   | Move advice to explanation                               |
+| Explanation mixed into reference                               | Dilutes both: reference becomes verbose, explanation can't develop    | Separate into distinct documents                         |
+| "Getting started" that's actually a feature tour               | No learning goal, no coherent journey; the user doesn't acquire skill | Pick one thing the user will accomplish, build toward it |
+| Creating empty Tutorials/How-to/Reference/Explanation sections | Structure without content is useless scaffolding                      | Write content first, let structure emerge                |
 
 ## Critical Rules
 
@@ -117,17 +117,17 @@ User asks: "Write a getting-started guide for our CLI tool."
 
 Load reference files on demand for detailed guidance:
 
-| Topic | File |
-|---|---|
-| Writing tutorials | `references/tutorials.md` |
-| Writing how-to guides | `references/how-to-guides.md` |
-| Writing reference docs | `references/reference.md` |
-| Writing explanation | `references/explanation.md` |
-| The compass decision tool | `references/compass.md` |
-| Tutorials vs how-to distinction | `references/tutorials-how-to.md` |
+| Topic                                | File                                  |
+| ------------------------------------ | ------------------------------------- |
+| Writing tutorials                    | `references/tutorials.md`             |
+| Writing how-to guides                | `references/how-to-guides.md`         |
+| Writing reference docs               | `references/reference.md`             |
+| Writing explanation                  | `references/explanation.md`           |
+| The compass decision tool            | `references/compass.md`               |
+| Tutorials vs how-to distinction      | `references/tutorials-how-to.md`      |
 | Reference vs explanation distinction | `references/reference-explanation.md` |
-| Workflow methodology | `references/how-to-use-diataxis.md` |
-| Why Diátaxis works (foundations) | `references/foundations.md` |
-| The two-dimensional map | `references/map.md` |
-| Quality in documentation | `references/quality.md` |
-| Complex hierarchies | `references/complex-hierarchies.md` |
+| Workflow methodology                 | `references/how-to-use-diataxis.md`   |
+| Why Diátaxis works (foundations)     | `references/foundations.md`           |
+| The two-dimensional map              | `references/map.md`                   |
+| Quality in documentation             | `references/quality.md`               |
+| Complex hierarchies                  | `references/complex-hierarchies.md`   |

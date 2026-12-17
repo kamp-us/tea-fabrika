@@ -4,12 +4,15 @@ Fix [#2363](https://github.com/kamp-us/tea-fabrika/issues/2363) in `@kalfa/confi
 
 ```ts
 // Sketch: reuse the folder and lock scopes for the second attempt, not the first attempt's ownership.
-return yield* attempt.pipe(
-  Effect.retry({
-    times: 1,
-    while: lockParentWasMissing,
-  }),
-  Effect.catchTag("PlatformError", (cause) => Effect.fail(unwritten(call, cause))),
+return (
+  yield *
+  attempt.pipe(
+    Effect.retry({
+      times: 1,
+      while: lockParentWasMissing,
+    }),
+    Effect.catchTag("PlatformError", (cause) => Effect.fail(unwritten(call, cause))),
+  )
 );
 ```
 
@@ -29,12 +32,12 @@ Base: `9f5a8b136608f5ee59f72861448f1d9cc29bab94` on `origin/main`; branch `umut/
 
 [`repoPlace` and `userPlace`](../../kalfa/config/src/internal/place.ts#L62-L103) already decide what a set may make. Keep that policy:
 
-| Selected place | What can be made again |
-| --- | --- |
-| Repo configuration | Only `<repo>/.<app>`, including a repo path given relative to the working directory. |
-| User configuration under `HOME` | Only `$HOME/.<app>`, not `HOME` itself. |
-| User configuration under `$<APP>_HOME` | Nothing. The selected folder is not ours to create, even if `HOME` is also set. |
-| No home | No file path, no disk work. The current set failure and remove behavior stay. |
+| Selected place                                         | What can be made again                                                                                                              |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Repo configuration                                     | Only `<repo>/.<app>`, including a repo path given relative to the working directory.                                                |
+| User configuration under `HOME`                        | Only `$HOME/.<app>`, not `HOME` itself.                                                                                             |
+| User configuration under `$<APP>_HOME`                 | Nothing. The selected folder is not ours to create, even if `HOME` is also set.                                                     |
+| No home                                                | No file path, no disk work. The current set failure and remove behavior stay.                                                       |
 | Resolved lock parent different from the allowed folder | Nothing. Keep the existing resolved target and failure behavior; do not create a target's folder or retry against a different path. |
 
 The path to make comes only from `Place.folder`. Compare the parent of the actual lock path to that folder with the existing `Path` service, not by a prefix match or by deriving a folder to create from the lock. `Path.join` built the allowed folder; when `realPath` falls back to the located file path, its parent is the matching folder even for a relative repo. A different resolved parent is not eligible; do not add a filesystem lookup to establish equivalence. This is the existing folder policy applied to the retry, not a new path rule for ordinary sets.
@@ -47,7 +50,11 @@ Keep `Place`, `Call`, `Made`, `SettingsError`, and `Diagnostic.Place` as they ar
 
 ```ts
 // Sketch: names and types at the seam, not an implementation.
-type Attempt = Effect.Effect<boolean, SettingsError | PlatformError.PlatformError, FileSystem.FileSystem>;
+type Attempt = Effect.Effect<
+  boolean,
+  SettingsError | PlatformError.PlatformError,
+  FileSystem.FileSystem
+>;
 
 // `onDisk`, after the existing one-time path resolution and no-path branch.
 // Outer scope: folder(fs, call, place.folder) for set, none for remove.
@@ -87,22 +94,22 @@ Use `CleanupDraw.fields`, `sceneFor`, `Reach`, and existing in-memory disk and e
 
 All laws are tests of observable behavior through `SettingGroup.set` and `SettingGroup.remove`. `CL1` to `CL3` fail on the base because it never enters recovery. `CL4` extends the boundary checks: run its paired eligible case as a positive control, and plant each guard separately to prove the refusal assertions, rather than claiming those assertions already fail on main.
 
-| Law | Check and input | What must hold | Plant that makes it red |
-| --- | --- | --- | --- |
-| CL1: the first lost folder is made again | Test, (a) | B's first mkdir found the folder, A actually removed it while B was held, and B's first `wx` returned `NotFound`. Only then one mkdir and one exclusive `wx` succeed. A's answer matches A alone; B's answer and one `config.set` span match a successful set. Exactly one rename publishes the pure edit of B's value, with no lock left, no other disk change, and no warning from the recovered attempt. | Keep the old `take` mapping for (a); skip the second mkdir for (a); retry by dropping `wx` or escaping the lock before the edit for (a). |
-| CL2: only the owner cleans up the second attempt | Test, (b), (c) | Failed B cleans a folder only if B made it, and only while empty, after releasing any lock it acquired. A held lock and config retain their exact bytes and the refusal names the lock. On success in the pre-existing folder, the old text is read under lock, its unrelated text remains, and only B's setting changes. On cleanup refusal one `Warn` is captured and the original failure still wins. | Forget ownership from the retry for (b); treat `AlreadyExists` as ownership for (c); clean up a lock B did not take for (c); skip the lock release or remove the folder before it for (b); use recursive removal or swallow the cleanup warning for (b); use empty text rather than rereading after `wx` for (c). |
-| CL3: a retry ends at its own result | Test, (d), (b), (c) | Exactly one retry after first `wx` `NotFound`; no third attempt, no `wx` after a refused second mkdir, and no replay after lock acquisition. Compare the lone returned `SettingsError`, its structured `place` and reason, and presentation against the same final failure in the existing failure path, without requiring stack or exact new wording. Check the exhausted `NotFound` keeps the existing missing-folder presentation and the final cause stays hidden as in the current disk laws. | Allow a third attempt for (d); return the first failure instead of the second mkdir or held-lock failure for (d) or (c); let a post-lock write or rename `NotFound` trigger recovery for (b). |
-| CL4: nothing else enters recovery | Test, (e), (f), with (a) as the positive control | On the same eligible set, other lock refusals and an owned first folder do not retry. Ineligible paths and remove retain their original effects and diagnostic places. For remove of a missing file or folder, the existing empty edit still checks the setting and file scope; no folder is created. | Drop the `NotFound` check for (e); allow retry of a first attempt that owns its folder for (e); ignore `Place.folder` for the explicit home or compare against the display instead of actual lock parent for (f); let remove use the set retry path for (f); start retry before the no-path or first-mkdir guards for (f). |
+| Law                                              | Check and input                                  | What must hold                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Plant that makes it red                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------ | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CL1: the first lost folder is made again         | Test, (a)                                        | B's first mkdir found the folder, A actually removed it while B was held, and B's first `wx` returned `NotFound`. Only then one mkdir and one exclusive `wx` succeed. A's answer matches A alone; B's answer and one `config.set` span match a successful set. Exactly one rename publishes the pure edit of B's value, with no lock left, no other disk change, and no warning from the recovered attempt.                                                                                        | Keep the old `take` mapping for (a); skip the second mkdir for (a); retry by dropping `wx` or escaping the lock before the edit for (a).                                                                                                                                                                                   |
+| CL2: only the owner cleans up the second attempt | Test, (b), (c)                                   | Failed B cleans a folder only if B made it, and only while empty, after releasing any lock it acquired. A held lock and config retain their exact bytes and the refusal names the lock. On success in the pre-existing folder, the old text is read under lock, its unrelated text remains, and only B's setting changes. On cleanup refusal one `Warn` is captured and the original failure still wins.                                                                                           | Forget ownership from the retry for (b); treat `AlreadyExists` as ownership for (c); clean up a lock B did not take for (c); skip the lock release or remove the folder before it for (b); use recursive removal or swallow the cleanup warning for (b); use empty text rather than rereading after `wx` for (c).          |
+| CL3: a retry ends at its own result              | Test, (d), (b), (c)                              | Exactly one retry after first `wx` `NotFound`; no third attempt, no `wx` after a refused second mkdir, and no replay after lock acquisition. Compare the lone returned `SettingsError`, its structured `place` and reason, and presentation against the same final failure in the existing failure path, without requiring stack or exact new wording. Check the exhausted `NotFound` keeps the existing missing-folder presentation and the final cause stays hidden as in the current disk laws. | Allow a third attempt for (d); return the first failure instead of the second mkdir or held-lock failure for (d) or (c); let a post-lock write or rename `NotFound` trigger recovery for (b).                                                                                                                              |
+| CL4: nothing else enters recovery                | Test, (e), (f), with (a) as the positive control | On the same eligible set, other lock refusals and an owned first folder do not retry. Ineligible paths and remove retain their original effects and diagnostic places. For remove of a missing file or folder, the existing empty edit still checks the setting and file scope; no folder is created.                                                                                                                                                                                              | Drop the `NotFound` check for (e); allow retry of a first attempt that owns its folder for (e); ignore `Place.folder` for the explicit home or compare against the display instead of actual lock parent for (f); let remove use the set retry path for (f); start retry before the no-path or first-mkdir guards for (f). |
 
 Keep CU1 and every existing CU2 turn unchanged in meaning, including the `Warn` level from #3121. D2–D11, the public disk type laws, and CLI place and refusal laws still apply. Their existing plants are not new work. No new host-only law: the stand-in models both the missing-parent `wx` and the empty-only removal. Existing integration coverage of the adapter does not need to change or run locally for this proof.
 
 ## Files
 
-| File | Product lines expected | What changes |
-| --- | ---: | --- |
-| `kalfa/config/src/internal/disk.ts` | 20–35 | Scope one attempt, keep the eligible lock error typed until the bounded retry ends, and reuse existing error mapping and releases. |
-| `kalfa/config/src/SettingGroup.cleanup.test-support.ts` | 0 | Extend the existing `race` with the gated pre-lock turn and targeted retry observations. Keep existing turn assertions and leave `TURNS` unchanged; the integration law iterates it. |
-| `kalfa/config/src/SettingGroup.cleanup.test.ts` | 0 | Add the retry properties using the cleanup fixtures and existing disk support. Keep the new cases distinct from CU1 and CU2. |
+| File                                                    | Product lines expected | What changes                                                                                                                                                                         |
+| ------------------------------------------------------- | ---------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `kalfa/config/src/internal/disk.ts`                     |                  20–35 | Scope one attempt, keep the eligible lock error typed until the bounded retry ends, and reuse existing error mapping and releases.                                                   |
+| `kalfa/config/src/SettingGroup.cleanup.test-support.ts` |                      0 | Extend the existing `race` with the gated pre-lock turn and targeted retry observations. Keep existing turn assertions and leave `TURNS` unchanged; the integration law iterates it. |
+| `kalfa/config/src/SettingGroup.cleanup.test.ts`         |                      0 | Add the retry properties using the cleanup fixtures and existing disk support. Keep the new cases distinct from CU1 and CU2.                                                         |
 
 No change to `place.ts`, the CLI, the `RemoveEmptyDir` edge, dependencies, configs, or test depth defaults.
 

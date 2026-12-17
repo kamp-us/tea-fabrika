@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { AdmissionRefused, defaults, EntryId, RemoteLedger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Arbitrary, Cause, Context, Effect, Exit, Layer, Option, Schema } from "effect";
+
 import { Process } from "./index.ts";
 import { JournalLedger, ProcessLedger } from "./ledger.ts";
 import * as ProgramView from "./view.ts";
@@ -36,7 +37,9 @@ import {
 const KEY = "@kalfa/program/view/InboxAdmission";
 
 /** A new memory ledger with the inbox admission over `programs`, as its `RemoteLedger`. */
-const admittedLedger = (programs: ReadonlyArray<Parameters<typeof ProgramView.admissions>[0][number]>) => {
+const admittedLedger = (
+  programs: ReadonlyArray<Parameters<typeof ProgramView.admissions>[0][number]>,
+) => {
   const admitted = ProgramView.admissions(programs);
 
   return MemoryLedger.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer));
@@ -56,14 +59,19 @@ it.effect.prop(
   { drawn: cases },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const listed = drawn.listed.map((name) => PROGRAMS.find((one) => one.name === name)?.program ?? board);
+      const listed = drawn.listed.map(
+        (name) => PROGRAMS.find((one) => one.name === name)?.program ?? board,
+      );
       const ledger = yield* ledgerOf(admittedLedger(listed));
       const newest = newestProgram(drawn.facts);
 
       yield* writeFacts(ledger, drawn.name, drawn.facts);
 
       // The facts stream comes last: a body placed there is no fact, and would change every later answer.
-      const streams: ReadonlyArray<StreamKind> = [...STREAMS.filter((kind) => kind !== "processes"), "processes"];
+      const streams: ReadonlyArray<StreamKind> = [
+        ...STREAMS.filter((kind) => kind !== "processes"),
+        "processes",
+      ];
       let n = 0;
 
       for (const kind of streams) {
@@ -89,10 +97,14 @@ it.effect.prop(
           if (Exit.isFailure(exit)) {
             const error = Cause.findErrorOption(exit.cause);
 
-            expect(Option.isSome(error) && isRefused(error.value), `an admission's refusal: ${seen}`).toBe(true);
-            expect(Option.isSome(error) && isRefused(error.value) && error.value.admission, `the key: ${seen}`).toBe(
-              KEY,
-            );
+            expect(
+              Option.isSome(error) && isRefused(error.value),
+              `an admission's refusal: ${seen}`,
+            ).toBe(true);
+            expect(
+              Option.isSome(error) && isRefused(error.value) && error.value.admission,
+              `the key: ${seen}`,
+            ).toBe(KEY);
             expect(after, `the head did not move: ${seen}`).toBe(before);
           } else {
             expect(after, `one entry more: ${seen}`).toBe(before + 1);
@@ -142,12 +154,19 @@ it.effect(
     // scenario: the build either dies or not; no generated input changes what two programs of one name are.
     Effect.gen(function* () {
       const clash = yield* Effect.exit(Layer.build(admittedLedger([board, otherBoard])));
-      const twice = yield* Effect.exit(Layer.build(admittedLedger([board, board, supervisedBoard])));
+      const twice = yield* Effect.exit(
+        Layer.build(admittedLedger([board, board, supervisedBoard])),
+      );
 
-      expect(Exit.isFailure(clash) && Cause.hasDies(clash.cause), "two programs of one name die").toBe(true);
+      expect(
+        Exit.isFailure(clash) && Cause.hasDies(clash.cause),
+        "two programs of one name die",
+      ).toBe(true);
       const defect = Exit.isFailure(clash) ? Cause.squash(clash.cause) : undefined;
 
-      expect(defect instanceof Error && defect.message, "the defect names the name").toContain("board");
+      expect(defect instanceof Error && defect.message, "the defect names the name").toContain(
+        "board",
+      );
       expect(Exit.isSuccess(twice), "one program listed twice builds").toBe(true);
     }).pipe(Effect.scoped),
 );
@@ -176,7 +195,10 @@ it.effect.prop(
 
       for (const [n, body] of bodiesOf(drawn.fitting).entries()) {
         const exit = yield* Effect.exit(
-          ledger.append(`inbox/${name}`, EntryId.make(`press-${n}`), { type: "press", body: body.json }),
+          ledger.append(`inbox/${name}`, EntryId.make(`press-${n}`), {
+            type: "press",
+            body: body.json,
+          }),
         );
 
         expect(

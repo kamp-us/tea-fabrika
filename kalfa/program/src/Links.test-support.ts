@@ -2,8 +2,18 @@
 // generators of the plan, a plain model of how a pid's end travels along links, with no Effect in it, and the small tools a law reads the
 // registry with. The package names no app's words, so every program here is made up.
 import { Arbitrary, type Duration, Effect, Option, Schema } from "effect";
+
 import { Process, Program } from "./index.ts";
-import { between, Lab, nameOf, notesOf, pick, policyOf, registryOf, type Bench } from "./Process.test-support.ts";
+import {
+  between,
+  Lab,
+  nameOf,
+  notesOf,
+  pick,
+  policyOf,
+  registryOf,
+  type Bench,
+} from "./Process.test-support.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 213901;
@@ -22,7 +32,10 @@ class Crash extends Error {
 // ---- the messages a node is told
 
 /** Link to the live process of `target`; on the first run of this link only, die after it when `dieOnce`. */
-export const LinkTo = Schema.TaggedStruct("link_to", { target: Schema.String, dieOnce: Schema.Boolean });
+export const LinkTo = Schema.TaggedStruct("link_to", {
+  target: Schema.String,
+  dieOnce: Schema.Boolean,
+});
 
 /** Remove the tie to `pid`. */
 export const UnlinkFrom = Schema.TaggedStruct("unlink_from", { pid: Process.Pid });
@@ -97,7 +110,9 @@ export const node = Program.make("node", { args: NodeArgs }).pipe(
 
 /** A node that traps exits, by listing the exit message among its inputs, nested in a union. */
 export const trapper = Program.make("trapper", { args: NodeArgs }).pipe(
-  Program.inputs(Schema.Union([Command, Process.Exit]), (message, { args }) => act(message, args.label)),
+  Program.inputs(Schema.Union([Command, Process.Exit]), (message, { args }) =>
+    act(message, args.label),
+  ),
 );
 
 /** A node of either kind, supervised or not: a supervised one restarts after a defect of its own, with no wait. */
@@ -125,7 +140,9 @@ export const startNode = (
       { id: `start:${label}` },
     );
 
-    return answer._tag === "started" ? answer.pid : yield* Effect.die(new Error(`${label} did not start`));
+    return answer._tag === "started"
+      ? answer.pid
+      : yield* Effect.die(new Error(`${label} did not start`));
   });
 
 /** The Exits a node read, in order. */
@@ -142,7 +159,9 @@ export const exitOf = (name: Name) =>
       : Effect.sync(() => {
           const exit = registry.lastExit(name);
 
-          return exit?._tag === "ended" ? Option.some({ pid: exit.last, reason: exit.reason }) : Option.none();
+          return exit?._tag === "ended"
+            ? Option.some({ pid: exit.last, reason: exit.reason })
+            : Option.none();
         });
   });
 
@@ -168,7 +187,11 @@ const CLASSES = ["Crash", "Error", "TypeError", "Boom"] as const;
 export const reasons: Arbitrary.Arbitrary<ExitReason> = Arbitrary.all({
   reason: Arbitrary.schema(Process.ExitReason),
   named: pick(CLASSES),
-}).pipe(Arbitrary.map(({ reason, named }) => (reason._tag === "defect" ? { _tag: "defect", class: named } : reason)));
+}).pipe(
+  Arbitrary.map(({ reason, named }) =>
+    reason._tag === "defect" ? { _tag: "defect", class: named } : reason,
+  ),
+);
 
 // ---- (g): link graphs
 
@@ -193,11 +216,16 @@ interface Graph {
 
 /** (g) A link graph. */
 export const graphs: Arbitrary.Arbitrary<Graph> = Arbitrary.all({
-  nodes: Arbitrary.array(Arbitrary.all({ traps: pick([true, false]), supervised: pick([true, false]) }), {
-    minLength: 2,
-    maxLength: 5,
+  nodes: Arbitrary.array(
+    Arbitrary.all({ traps: pick([true, false]), supervised: pick([true, false]) }),
+    {
+      minLength: 2,
+      maxLength: 5,
+    },
+  ),
+  links: Arbitrary.array(Arbitrary.all({ from: between(0, 4), to: between(0, 4) }), {
+    maxLength: 8,
   }),
-  links: Arbitrary.array(Arbitrary.all({ from: between(0, 4), to: between(0, 4) }), { maxLength: 8 }),
   end: pick(FIRST_ENDS),
   at: between(0, 4),
 }).pipe(
@@ -356,7 +384,10 @@ export const SCHEMA_KINDS = ["alone", "union", "nested", "copy", "none"] as cons
 type SchemaKind = (typeof SCHEMA_KINDS)[number];
 
 /** The exit message built apart, with the same tag and fields: it fits every Exit, and is not the one the package exports. */
-const ExitCopy = Schema.TaggedStruct("exit", { pid: Schema.optionalKey(Process.Pid), reason: Process.ExitReason });
+const ExitCopy = Schema.TaggedStruct("exit", {
+  pid: Schema.optionalKey(Process.Pid),
+  reason: Process.ExitReason,
+});
 
 /** Something else a program may read. */
 const Other = Schema.TaggedStruct("other", {});
@@ -384,7 +415,10 @@ export const listing = (kind: SchemaKind, label: string) => {
 
   switch (kind) {
     case "alone":
-      return Program.supervise(Program.make("listing").pipe(Program.inputs(Process.Exit, step)), restart);
+      return Program.supervise(
+        Program.make("listing").pipe(Program.inputs(Process.Exit, step)),
+        restart,
+      );
     case "union":
       return Program.supervise(
         Program.make("listing").pipe(Program.inputs(Schema.Union([Other, Process.Exit]), step)),
@@ -392,7 +426,9 @@ export const listing = (kind: SchemaKind, label: string) => {
       );
     case "nested":
       return Program.supervise(
-        Program.make("listing").pipe(Program.inputs(Schema.Union([Schema.Union([Other, Process.Exit]), Other]), step)),
+        Program.make("listing").pipe(
+          Program.inputs(Schema.Union([Schema.Union([Other, Process.Exit]), Other]), step),
+        ),
         restart,
       );
     case "copy":
@@ -406,4 +442,5 @@ export const listing = (kind: SchemaKind, label: string) => {
 };
 
 /** Whether a kind lists the exit message itself. */
-export const listsExit = (kind: SchemaKind): boolean => kind === "alone" || kind === "union" || kind === "nested";
+export const listsExit = (kind: SchemaKind): boolean =>
+  kind === "alone" || kind === "union" || kind === "nested";

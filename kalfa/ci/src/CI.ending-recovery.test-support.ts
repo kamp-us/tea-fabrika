@@ -4,6 +4,7 @@
 import { expect } from "@effect/vitest";
 import { BadRow, type EntryId, RemoteLedger, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { Arbitrary, Array as Arr, Context, DateTime, Effect, Redacted } from "effect";
+
 import { type BuildId, type Report } from "./Build.ts";
 import { asBuildId, buildText, commitsFrom } from "./BuildHost.test-support.ts";
 import { BuildHost, HostRunning } from "./BuildHost.ts";
@@ -24,7 +25,11 @@ export const offline = new Unreachable({ cause });
 export const broken = new BadRow({ cause });
 
 export const ending = (build: BuildId, report: Report | "cancel") =>
-  toEntry(report === "cancel" ? Canceled.make({ build, canceler: "person" }) : Ended.make({ build, jobs: report }));
+  toEntry(
+    report === "cancel"
+      ? Canceled.make({ build, canceler: "person" })
+      : Ended.make({ build, jobs: report }),
+  );
 
 export const scene = (drawn: Drawn, slots: number) =>
   Effect.gen(function* () {
@@ -66,12 +71,16 @@ export const scene = (drawn: Drawn, slots: number) =>
       Effect.map((all) =>
         all
           .filter(({ call }) => call !== "holds")
-          .map(({ call, about }) => (call === "start" || call === "cancel" ? [call, about] : [call])),
+          .map(({ call, about }) =>
+            call === "start" || call === "cancel" ? [call, about] : [call],
+          ),
       ),
     );
     const warnings = () => logs.lines.filter(({ level }) => level === "Warn");
-    const rows = (id: EntryId) => stored.pipe(Effect.map((all) => all.filter((entry) => entry.id === id)));
-    const waitRunning = (build: BuildId) => quiet(Effect.map(get(build), (now) => now._tag === "Running"));
+    const rows = (id: EntryId) =>
+      stored.pipe(Effect.map((all) => all.filter((entry) => entry.id === id)));
+    const waitRunning = (build: BuildId) =>
+      quiet(Effect.map(get(build), (now) => now._tag === "Running"));
 
     return {
       ledger,

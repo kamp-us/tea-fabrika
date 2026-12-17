@@ -54,13 +54,13 @@ And, deep quality is **conditional** upon functional quality. Documentation can 
 
 Finally, all of the characteristics of functional quality appear to us, as documentation creators, as burdens and **constraints**. Each one of them represents a test or challenge we might fail. Characteristics such as anticipating needs or flow, on the other hand, represent **liberation**, the work of creativity or taste. To attain functional quality in our work, we must _conform_ to constraints; to attain deep quality we must _invent_.
 
-| Functional quality | Deep quality |
-|---|---|
-| independent characteristics | interdependent characteristics |
-| objective | subjective |
-| measured against the world | assessed against the human |
+| Functional quality          | Deep quality                        |
+| --------------------------- | ----------------------------------- |
+| independent characteristics | interdependent characteristics      |
+| objective                   | subjective                          |
+| measured against the world  | assessed against the human          |
 | a condition of deep quality | conditional upon functional quality |
-| aspects of constraint | aspects of liberation |
+| aspects of constraint       | aspects of liberation               |
 
 ## How we recognise deep quality
 

@@ -1,9 +1,29 @@
 import { inspect } from "node:util";
+
 // E2, the two failures a store side has: a store that cannot answer (`StoreFailed`) and a recorder that cannot write (`RecordFailed`). Each is a
 // tagged error that keeps its cause, hidden in a `Redacted` that gives it back on purpose, and is caught by its tag.
 import { expect, it } from "@effect/vitest";
-import { AdmissionRefused, BadRow, IdReused, StorageFailed, TooBig, Unreachable } from "@kalfa/ledger";
-import { Arbitrary, Cause, Effect, Exit, Formatter, Option, Predicate, Redacted, Schema, type Tracer } from "effect";
+import {
+  AdmissionRefused,
+  BadRow,
+  IdReused,
+  StorageFailed,
+  TooBig,
+  Unreachable,
+} from "@kalfa/ledger";
+import {
+  Arbitrary,
+  Cause,
+  Effect,
+  Exit,
+  Formatter,
+  Option,
+  Predicate,
+  Redacted,
+  Schema,
+  type Tracer,
+} from "effect";
+
 import * as Errors from "./Errors.ts";
 import * as Name from "./Name.ts";
 import {
@@ -40,7 +60,11 @@ it.effect.prop(
   { drawn: causes },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const cause = { error: new Error(drawn.word), text: drawn.word, record: { reason: drawn.word } }[drawn.form];
+      const cause = {
+        error: new Error(drawn.word),
+        text: drawn.word,
+        record: { reason: drawn.word },
+      }[drawn.form];
 
       const store = new Errors.StoreFailed({ cause: Redacted.make(cause) });
       const record = new Errors.RecordFailed({ cause: Redacted.make(cause) });
@@ -56,7 +80,9 @@ it.effect.prop(
 
       // The cause is kept hidden, and read on purpose it is the one the error was made with.
       expect(
-        [store.cause, record.cause, caught].map((held) => Redacted.isRedacted(held) && Redacted.value(held) === cause),
+        [store.cause, record.cause, caught].map(
+          (held) => Redacted.isRedacted(held) && Redacted.value(held) === cause,
+        ),
         "the store's cause, the recorder's, and the one caught by its tag",
       ).toEqual([true, true, true]);
 
@@ -121,17 +147,25 @@ it.effect.prop(
     Effect.sync(() => {
       const found = needles(wordValue(drawn.word));
       const classes = causeClasses(drawn);
-      expect(classes.map((each) => each.id).join(""), "the generator reaches every class").toBe("etrl");
+      expect(classes.map((each) => each.id).join(""), "the generator reaches every class").toBe(
+        "etrl",
+      );
 
       const secret = Schema.decodeUnknownSync(Name.SecretName)(acceptedNames(names)[0]?.text);
       const store = Schema.decodeUnknownSync(Name.StoreId)(acceptedStoreIds(names)[2]);
 
       const json = <S extends Plain>(schema: S) => ({
-        write: (error: S["Type"]): Schema.Json => Schema.encodeUnknownSync(Schema.toCodecJson(schema))(error),
-        read: (wire: Schema.Json): S["Type"] => Schema.decodeUnknownSync(Schema.toCodecJson(schema))(wire),
+        write: (error: S["Type"]): Schema.Json =>
+          Schema.encodeUnknownSync(Schema.toCodecJson(schema))(error),
+        read: (wire: Schema.Json): S["Type"] =>
+          Schema.decodeUnknownSync(Schema.toCodecJson(schema))(wire),
       });
 
-      const Every = Schema.Union([Errors.StoreFailed, Errors.RecordFailed, Errors.SecretsUnavailable]);
+      const Every = Schema.Union([
+        Errors.StoreFailed,
+        Errors.RecordFailed,
+        Errors.SecretsUnavailable,
+      ]);
 
       const crossing = Schema.toCodecJson(Schema.Exit(Schema.Void, Every, Schema.Defect()));
 
@@ -145,13 +179,17 @@ it.effect.prop(
         const failures = [
           {
             reason: storeFailed,
-            write: (): Schema.Json => Schema.encodeUnknownSync(Schema.toCodecJson(Errors.StoreFailed))(storeFailed),
-            read: (wire: Schema.Json) => Schema.decodeUnknownSync(Schema.toCodecJson(Errors.StoreFailed))(wire),
+            write: (): Schema.Json =>
+              Schema.encodeUnknownSync(Schema.toCodecJson(Errors.StoreFailed))(storeFailed),
+            read: (wire: Schema.Json) =>
+              Schema.decodeUnknownSync(Schema.toCodecJson(Errors.StoreFailed))(wire),
           },
           {
             reason: recordFailed,
-            write: (): Schema.Json => Schema.encodeUnknownSync(Schema.toCodecJson(Errors.RecordFailed))(recordFailed),
-            read: (wire: Schema.Json) => Schema.decodeUnknownSync(Schema.toCodecJson(Errors.RecordFailed))(wire),
+            write: (): Schema.Json =>
+              Schema.encodeUnknownSync(Schema.toCodecJson(Errors.RecordFailed))(recordFailed),
+            read: (wire: Schema.Json) =>
+              Schema.decodeUnknownSync(Schema.toCodecJson(Errors.RecordFailed))(wire),
           },
         ];
 
@@ -165,7 +203,10 @@ it.effect.prop(
           ]);
 
           const read = readBack(wire);
-          expect([read._tag, empty(read.cause)], `${named}: read back`).toEqual([reason._tag, true]);
+          expect([read._tag, empty(read.cause)], `${named}: read back`).toEqual([
+            reason._tag,
+            true,
+          ]);
 
           const unavailable = new Errors.SecretsUnavailable({ secret, store, reason });
           const wrapped = json(Errors.SecretsUnavailable).write(unavailable);
@@ -199,7 +240,9 @@ it.effect.prop(
           ).toEqual(["SecretsUnavailable", secret, store, reason._tag, true]);
 
           for (const error of [reason, unavailable]) {
-            const crossed = Schema.decodeUnknownSync(crossing)(Schema.encodeUnknownSync(crossing)(Exit.fail(error)));
+            const crossed = Schema.decodeUnknownSync(crossing)(
+              Schema.encodeUnknownSync(crossing)(Exit.fail(error)),
+            );
 
             expect(
               [
@@ -246,7 +289,9 @@ it.effect.prop(
     Effect.gen(function* () {
       const found = needles(wordValue(drawn.word));
       const classes = causeClasses(drawn);
-      expect(classes.map((each) => each.id).join(""), "the generator reaches every class").toBe("etrl");
+      expect(classes.map((each) => each.id).join(""), "the generator reaches every class").toBe(
+        "etrl",
+      );
 
       const secret = Schema.decodeUnknownSync(Name.SecretName)(acceptedNames(names)[0]?.text);
       const store = Schema.decodeUnknownSync(Name.StoreId)(acceptedStoreIds(names)[2]);
@@ -266,11 +311,15 @@ it.effect.prop(
 
           const printed = Cause.pretty(Cause.fail(error));
 
-          expect(printed, `${named}: a print names the failure`).toContain(`[cause]: ${reason._tag}`);
+          expect(printed, `${named}: a print names the failure`).toContain(
+            `[cause]: ${reason._tag}`,
+          );
           expect(printed, `${named}: a print ends at the placeholder`).toMatch(PLACEHOLDER);
 
           // The span: one that ends with the failure, read as the exporter reads it.
-          const { spans } = yield* watched(Effect.exit(Effect.fail(error).pipe(Effect.withSpan("unavailable"))));
+          const { spans } = yield* watched(
+            Effect.exit(Effect.fail(error).pipe(Effect.withSpan("unavailable"))),
+          );
 
           expect(
             spans.map((span) => span.name),
@@ -279,8 +328,12 @@ it.effect.prop(
 
           const texts = spans.flatMap(exported);
 
-          expect(texts.join("\n"), `${named}: the exception names the failure`).toContain(reason._tag);
-          expect(texts.join("\n"), `${named}: the exception ends at the placeholder`).toMatch(PLACEHOLDER);
+          expect(texts.join("\n"), `${named}: the exception names the failure`).toContain(
+            reason._tag,
+          );
+          expect(texts.join("\n"), `${named}: the exception ends at the placeholder`).toMatch(
+            PLACEHOLDER,
+          );
 
           // No form of the word shows in any rendering, the exception, the codecs or any property the error reaches.
           expect(
@@ -326,18 +379,26 @@ it.effect.prop(
         const error = new Errors.SecretsRefused({ secret, store, reason });
 
         expect(error.cause, `${reason._tag}: the cause is the reason`).toBe(reason);
-        expect(error.reason, `${reason._tag}: the reason is the Ledger's own class`).toBeInstanceOf(reason.constructor);
-        expect(Cause.pretty(Cause.fail(error)), `${reason._tag}: a print names the refusal`).toContain(
-          `[cause]: ${reason._tag}`,
-        );
-
-        const { spans } = yield* watched(Effect.exit(Effect.fail(error).pipe(Effect.withSpan("refused"))));
-
-        expect(spans.flatMap(exported).join("\n"), `${reason._tag}: the exception names the refusal`).toContain(
-          reason._tag,
+        expect(error.reason, `${reason._tag}: the reason is the Ledger's own class`).toBeInstanceOf(
+          reason.constructor,
         );
         expect(
-          sortedFields(Schema.encodeSync(Schema.toCodecJson(Errors.SecretsRefused))(error)).map(([key]) => key),
+          Cause.pretty(Cause.fail(error)),
+          `${reason._tag}: a print names the refusal`,
+        ).toContain(`[cause]: ${reason._tag}`);
+
+        const { spans } = yield* watched(
+          Effect.exit(Effect.fail(error).pipe(Effect.withSpan("refused"))),
+        );
+
+        expect(
+          spans.flatMap(exported).join("\n"),
+          `${reason._tag}: the exception names the refusal`,
+        ).toContain(reason._tag);
+        expect(
+          sortedFields(Schema.encodeSync(Schema.toCodecJson(Errors.SecretsRefused))(error)).map(
+            ([key]) => key,
+          ),
           `${reason._tag}: the wire holds the tag, the secret, the store and the reason`,
         ).toEqual(["_tag", "reason", "secret", "store"]);
       }
@@ -359,37 +420,71 @@ it.effect.prop(
   { texture: nameTexture },
   ({ texture }) =>
     Effect.gen(function* () {
-      const names = acceptedNames(texture).map((each) => Schema.decodeUnknownSync(Name.SecretName)(each.text));
-      const stores = acceptedStoreIds(texture).map((each) => Schema.decodeUnknownSync(Name.StoreId)(each));
+      const names = acceptedNames(texture).map((each) =>
+        Schema.decodeUnknownSync(Name.SecretName)(each.text),
+      );
+      const stores = acceptedStoreIds(texture).map((each) =>
+        Schema.decodeUnknownSync(Name.StoreId)(each),
+      );
 
       for (const [index, secret] of names.entries()) {
         const store = stores[index % stores.length] ?? Name.StoreId.make("memory");
         const taken = new Errors.NameTaken({ secret, store, item: `${texture.word}-item` });
-        const cannot = new Errors.StoreCannot({ secret, store, reason: index % 2 === 0 ? "login" : "algorithm" });
+        const cannot = new Errors.StoreCannot({
+          secret,
+          store,
+          reason: index % 2 === 0 ? "login" : "algorithm",
+        });
 
         const wires = {
           taken: Schema.encodeUnknownSync(Errors.NameTaken)(taken),
           cannot: Schema.encodeUnknownSync(Errors.StoreCannot)(cannot),
         };
 
-        expect(fieldsOf(wires.taken), "NameTaken: its fields").toEqual(["_tag", "item", "secret", "store"]);
-        expect(fieldsOf(wires.cannot), "StoreCannot: its fields").toEqual(["_tag", "reason", "secret", "store"]);
-        expect(Schema.decodeUnknownSync(Errors.NameTaken)(wires.taken), "NameTaken: read back equal").toEqual(taken);
-        expect(Schema.decodeUnknownSync(Errors.StoreCannot)(wires.cannot), "StoreCannot: read back equal").toEqual(
-          cannot,
-        );
-        expect([taken instanceof Error, cannot instanceof Error], "both are errors").toEqual([true, true]);
+        expect(fieldsOf(wires.taken), "NameTaken: its fields").toEqual([
+          "_tag",
+          "item",
+          "secret",
+          "store",
+        ]);
+        expect(fieldsOf(wires.cannot), "StoreCannot: its fields").toEqual([
+          "_tag",
+          "reason",
+          "secret",
+          "store",
+        ]);
+        expect(
+          Schema.decodeUnknownSync(Errors.NameTaken)(wires.taken),
+          "NameTaken: read back equal",
+        ).toEqual(taken);
+        expect(
+          Schema.decodeUnknownSync(Errors.StoreCannot)(wires.cannot),
+          "StoreCannot: read back equal",
+        ).toEqual(cannot);
+        expect([taken instanceof Error, cannot instanceof Error], "both are errors").toEqual([
+          true,
+          true,
+        ]);
 
         const caught = yield* failingToMake(taken).pipe(
-          Effect.catchTags({ StoreCannot: () => Effect.succeed("cannot"), NameTaken: () => Effect.succeed("taken") }),
+          Effect.catchTags({
+            StoreCannot: () => Effect.succeed("cannot"),
+            NameTaken: () => Effect.succeed("taken"),
+          }),
         );
 
         const caughtCannot = yield* failingToMake(cannot).pipe(
-          Effect.catchTags({ StoreCannot: () => Effect.succeed("cannot"), NameTaken: () => Effect.succeed("taken") }),
+          Effect.catchTags({
+            StoreCannot: () => Effect.succeed("cannot"),
+            NameTaken: () => Effect.succeed("taken"),
+          }),
         );
 
         expect([taken._tag, cannot._tag], "each its own tag").toEqual(["NameTaken", "StoreCannot"]);
-        expect([caught, caughtCannot], "each is caught by its own tag").toEqual(["taken", "cannot"]);
+        expect([caught, caughtCannot], "each is caught by its own tag").toEqual([
+          "taken",
+          "cannot",
+        ]);
 
         const reads = (schema: typeof Errors.NameTaken | typeof Errors.StoreCannot, wire: object) =>
           Option.isSome(Schema.decodeUnknownOption(schema)(wire));
@@ -412,15 +507,25 @@ it.effect.prop(
           ).toBe(false);
         }
 
-        expect(reads(Errors.StoreCannot, { ...wires.cannot, reason: texture.word }), "a reason off the list").toBe(
-          false,
-        );
+        expect(
+          reads(Errors.StoreCannot, { ...wires.cannot, reason: texture.word }),
+          "a reason off the list",
+        ).toBe(false);
         expect(reads(Errors.StoreCannot, wires.taken), "one is not the other").toBe(false);
 
-        const generates = { _tag: "RouteRefused", secret, store, reason: "port", port: "generates" };
+        const generates = {
+          _tag: "RouteRefused",
+          secret,
+          store,
+          reason: "port",
+          port: "generates",
+        };
 
         expect(
-          Option.map(Schema.decodeUnknownOption(Errors.RouteRefused)(generates), (error) => error.port),
+          Option.map(
+            Schema.decodeUnknownOption(Errors.RouteRefused)(generates),
+            (error) => error.port,
+          ),
           "RouteRefused reads the port generates",
         ).toEqual(Option.some("generates"));
       }

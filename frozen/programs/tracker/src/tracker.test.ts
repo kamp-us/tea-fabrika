@@ -12,9 +12,15 @@ import {
 import { memoryService } from "@kampus/fabrika-old/memory";
 import { hashOf } from "@kampus/pipeline/tickets/approval";
 import type { CodeFact, PrFact } from "@kampus/pipeline/tickets/ticket";
-import { Tickets, ticketsOnLedger, Watcher, watcherOnLedger } from "@kampus/pipeline/tickets/tickets";
+import {
+  Tickets,
+  ticketsOnLedger,
+  Watcher,
+  watcherOnLedger,
+} from "@kampus/pipeline/tickets/tickets";
 import { Effect, Layer, Option, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { headOf, lineOf } from "./head.ts";
 import { Author, type PullRequest, pickOf, pullRequestsOf, tracker } from "./index.ts";
 import { type Shown, shownOf, statusOf, type Tracker } from "./machine.ts";
@@ -42,7 +48,11 @@ const OWNER: Writer = { kind: "user", id: "owner" };
 const saw = { title: "Login fails", body: "" };
 
 const services = (ledger: Ledger["Service"], author: Writer) =>
-  Layer.mergeAll(Layer.succeed(Ledger, ledger), Layer.succeed(Author, author), pullRequestsOf([PR]));
+  Layer.mergeAll(
+    Layer.succeed(Ledger, ledger),
+    Layer.succeed(Author, author),
+    pullRequestsOf([PR]),
+  );
 
 /** One run of the tracker on `ledger`, as `author`, with a way to tell it and to wait for a view. */
 const session = (ledger: Ledger["Service"], id = "tracker:test", author: Writer = OWNER) =>
@@ -86,7 +96,9 @@ describe("the tracker", () => {
           yield* say("comment", { ticket: 1, body: "Seen it too." });
           yield* say("close", { ticket: 2 });
           // The close is the last write asked for: once it is read back, they all are.
-          const shown = yield* until((s) => listed(s).some(([n, , state]) => n === 2 && state === "closed"));
+          const shown = yield* until((s) =>
+            listed(s).some(([n, , state]) => n === 2 && state === "closed"),
+          );
           yield* say("quit", null);
           return { list: listed(shown), ended: (yield* run.ended).kind };
         }).pipe(Effect.scoped);
@@ -209,8 +221,13 @@ describe("the tracker", () => {
             task: null,
             log: null,
           });
-        }).pipe(Effect.provide(ticketsOnLedger(lane)), Effect.provide(Layer.succeed(Ledger, ledger)));
-        const shown = yield* until((s) => s.page.kind === "list" && s.page.tickets[0]?.head._tag === "running");
+        }).pipe(
+          Effect.provide(ticketsOnLedger(lane)),
+          Effect.provide(Layer.succeed(Ledger, ledger)),
+        );
+        const shown = yield* until(
+          (s) => s.page.kind === "list" && s.page.tickets[0]?.head._tag === "running",
+        );
         const head = shown.page.kind === "list" ? shown.page.tickets[0]?.head : undefined;
         return head === undefined ? null : lineOf(head, String);
       }).pipe(Effect.scoped),
@@ -340,7 +357,9 @@ describe("the tracker", () => {
         yield* say("file", { title: "Login fails", body: "" });
         yield* say("file", { title: "Docs typo", body: "" });
         yield* say("close", { ticket: 2 });
-        const open = yield* until((s) => s.page.kind === "list" && s.page.counts.closed === 1 && s.github.read);
+        const open = yield* until(
+          (s) => s.page.kind === "list" && s.page.counts.closed === 1 && s.github.read,
+        );
         yield* say("query", { status: "open", find: "  LOGIN " });
         const found = yield* until((s) => s.filter.find === "  LOGIN ");
         yield* say("query", { status: "closed", find: "  LOGIN " });
@@ -430,7 +449,8 @@ describe("the tracker's areas, through its inputs", () => {
 
   /** One session's ledger state, as its machine holds it, once `ok` says so. */
   const state =
-    (run: { machines: { tickets: { changes: Stream.Stream<Tracker | null> } } }) => (ok: (s: Tracker) => boolean) =>
+    (run: { machines: { tickets: { changes: Stream.Stream<Tracker | null> } } }) =>
+    (ok: (s: Tracker) => boolean) =>
       run.machines.tickets.changes.pipe(
         Stream.filter((s): s is Tracker => s !== null && ok(s)),
         Stream.runHead,
@@ -469,7 +489,11 @@ describe("the tracker's areas, through its inputs", () => {
     );
     expect(seen.shown).toEqual([{ _tag: "titles", word: "lane", tickets: 3 }]);
     expect(seen.rows).toEqual([
-      ["area_made", "user:owner", { _tag: "area_made", area: 1, name: "lane", suggested: seen.shown?.[0] }],
+      [
+        "area_made",
+        "user:owner",
+        { _tag: "area_made", area: 1, name: "lane", suggested: seen.shown?.[0] },
+      ],
       ["area_made", "user:owner", { _tag: "area_made", area: 2, name: "desk" }],
       ["area_renamed", "user:owner", { _tag: "area_renamed", area: 1, name: "lane work" }],
       ["area_merged", "user:owner", { _tag: "area_merged", area: 2, into: 1 }],
@@ -493,7 +517,9 @@ describe("the tracker's areas, through its inputs", () => {
         yield* until((s) => (onboarding(s)?.length ?? 0) > 0);
         yield* say("skip_onboarding", null);
         const skipped = yield* state(run)((s) => s.skipped);
-        const rows = yield* ledger.readStream(AREAS_INBOX, 0, -1).pipe(Effect.orElseSucceed(() => []));
+        const rows = yield* ledger
+          .readStream(AREAS_INBOX, 0, -1)
+          .pipe(Effect.orElseSucceed(() => []));
         return { after: onboarding(shownOf(skipped)), rows: rows.length };
       }).pipe(Effect.scoped),
     );
@@ -506,7 +532,9 @@ describe("the tracker's areas, through its inputs", () => {
   it("reads an area's inputs, and refuses a blank or too long name", () => {
     const read = (type: string, value: unknown) => readInput(tracker, { type, value }).kind;
     expect(read("make_area", { name: "lane" })).toBe("read");
-    expect(read("make_area", { name: "fabrika", suggested: { _tag: "folder", path: "apps/fabrika" } })).toBe("read");
+    expect(
+      read("make_area", { name: "fabrika", suggested: { _tag: "folder", path: "apps/fabrika" } }),
+    ).toBe("read");
     expect(read("make_area", { name: "" })).toBe("refused");
     expect(read("make_area", { name: " lane" })).toBe("refused");
     expect(read("make_area", { name: "x".repeat(33) })).toBe("refused");

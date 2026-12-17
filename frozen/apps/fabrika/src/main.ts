@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+
 import { refuse as refuseSaved } from "@demlik/tea";
 import { run } from "@demlik/tea/effect";
 import { backoffDelay, defaultRng } from "@demlik/tea/retry-backoff";
@@ -26,6 +27,7 @@ import {
   session,
   shell,
 } from "electron";
+
 import { type Ask, type AsksNow, keysOf, newAsks, noticeOf } from "./asks.ts";
 import { attach, NoHello, NoHost, restart } from "./attach.ts";
 import { isPortName, PORT_CHANNEL } from "./bridge.ts";
@@ -145,7 +147,9 @@ if (launch.kind === "quiet") {
 
 // Before `ready`, as Electron asks: a standard, secure scheme, so the page's own files have
 // an origin of their own and run as on https.
-protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true } }]);
+protocol.registerSchemesAsPrivileged([
+  { scheme: SCHEME, privileges: { standard: true, secure: true } },
+]);
 
 /** The person's own browser: Electron hands the URL to the system, which opens its default one. */
 const browser = Browser.of({
@@ -179,7 +183,9 @@ const guard = () => {
       return { action: "deny" };
     });
   });
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, decide) => decide(false));
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, decide) =>
+    decide(false),
+  );
   session.defaultSession.setPermissionCheckHandler(() => false);
 };
 
@@ -228,7 +234,9 @@ const deskWindow = (preload: string, icon: string, launch: Launch) => {
     window.showInactive();
   }
 
-  window.loadURL(DESK).catch((cause) => console.error(`fabrika: the window could not load ${DESK}`, cause));
+  window
+    .loadURL(DESK)
+    .catch((cause) => console.error(`fabrika: the window could not load ${DESK}`, cause));
   return window;
 };
 
@@ -401,10 +409,16 @@ const main = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const clock = yield* Effect.clockWith(Effect.succeed);
   const now = () => clock.currentTimeMillisUnsafe();
-  const ctx = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | Path.Path | FileSystem.FileSystem>();
+  const ctx = yield* Effect.context<
+    ChildProcessSpawner.ChildProcessSpawner | Path.Path | FileSystem.FileSystem
+  >();
   /** Run one piece of work in the background, with the app's platform. */
   const fork = <A, E>(
-    body: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner | Path.Path | FileSystem.FileSystem>,
+    body: Effect.Effect<
+      A,
+      E,
+      ChildProcessSpawner.ChildProcessSpawner | Path.Path | FileSystem.FileSystem
+    >,
   ) => Effect.runFork(body.pipe(Effect.provideContext(ctx)));
 
   // ------------------------------------------------------------ the app's own files
@@ -436,7 +450,8 @@ const main = Effect.gen(function* () {
 
   const windows = new Map<string, Win>();
   /** A project's window, by its key. */
-  const windowOf = (key: string): Win | undefined => [...windows.values()].find((w) => w.key === key);
+  const windowOf = (key: string): Win | undefined =>
+    [...windows.values()].find((w) => w.key === key);
   /** The window that asked for each project still opening: welcome becomes it. */
   const askedFrom = new Map<string, string>();
   /**
@@ -446,7 +461,11 @@ const main = Effect.gen(function* () {
    */
   const refusedOpening = new Set<string>();
   /** The opening a refused move waits on, for Try Again. */
-  let retryable: { readonly project: Project; readonly source: Source; readonly picked: Picked | null } | null = null;
+  let retryable: {
+    readonly project: Project;
+    readonly source: Source;
+    readonly picked: Picked | null;
+  } | null = null;
   /** The projects machine's model, as it last changed. */
   let model: Projects | null = null;
 
@@ -636,7 +655,11 @@ const main = Effect.gen(function* () {
       const tryWith = (how: typeof attach | typeof restart) =>
         Effect.gen(function* () {
           const one = yield* Scope.fork(link);
-          const exit = yield* how(options).pipe(Scope.provide(one), Effect.provideContext(ctx), Effect.exit);
+          const exit = yield* how(options).pipe(
+            Scope.provide(one),
+            Effect.provideContext(ctx),
+            Effect.exit,
+          );
 
           if (Exit.isFailure(exit)) {
             yield* Scope.close(one, exit);
@@ -777,7 +800,14 @@ const main = Effect.gen(function* () {
       askedFrom.set(project.key, win.id);
     }
 
-    dispatch({ type: "open", project, source, ...(picked === null ? {} : { picked }), said: Date.now(), by: PERSON });
+    dispatch({
+      type: "open",
+      project,
+      source,
+      ...(picked === null ? {} : { picked }),
+      said: Date.now(),
+      by: PERSON,
+    });
   };
 
   /** A folder, checked: a project, or a refusal in words (none names the folder). */
@@ -785,7 +815,8 @@ const main = Effect.gen(function* () {
     fork(
       Project.check(folder).pipe(
         Effect.match({
-          onFailure: (e) => refuse(win, { _tag: "folder", why: e instanceof ProjectRefused ? e.why : String(e) }),
+          onFailure: (e) =>
+            refuse(win, { _tag: "folder", why: e instanceof ProjectRefused ? e.why : String(e) }),
           onSuccess: (project) => openChecked(win, project, source, picked),
         }),
       ),
@@ -849,7 +880,8 @@ const main = Effect.gen(function* () {
               .showMessageBox({
                 type: "question",
                 message: "Move your saved work into this project?",
-                detail: "The old host still runs. Restarting it stops its running jobs; their saved work stays.",
+                detail:
+                  "The old host still runs. Restarting it stops its running jobs; their saved work stays.",
                 buttons: ["Restart and Move", "Not Now"],
                 defaultId: 0,
                 cancelId: 1,
@@ -920,7 +952,9 @@ const main = Effect.gen(function* () {
       }
 
       const read = decodeSession(raw);
-      return Exit.isSuccess(read) ? restored(read.value) : refuseSaved("session.json does not read");
+      return Exit.isSuccess(read)
+        ? restored(read.value)
+        : refuseSaved("session.json does not read");
     },
   };
 
@@ -1108,7 +1142,9 @@ const main = Effect.gen(function* () {
     const win = [...windows.values()].find((w) => fromItsPage(w.window, event));
 
     if (win === undefined) {
-      console.warn(`fabrika: refused a hello from ${event.senderFrame?.url ?? "a frame that is gone"}`);
+      console.warn(
+        `fabrika: refused a hello from ${event.senderFrame?.url ?? "a frame that is gone"}`,
+      );
       return;
     }
 
@@ -1178,7 +1214,9 @@ const main = Effect.gen(function* () {
 }).pipe(
   Effect.scoped,
   Effect.provide(
-    NodeChildProcessSpawner.layer.pipe(Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+    NodeChildProcessSpawner.layer.pipe(
+      Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
+    ),
   ),
 );
 

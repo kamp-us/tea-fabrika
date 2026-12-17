@@ -7,6 +7,7 @@
 // the law, see it red, undo it.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import {
   asWas,
   check,
@@ -85,7 +86,9 @@ for (const part of PARTS) {
         for (const [n, s] of scenes.entries()) {
           const at = placeFor(s.app, siteFor(draw, s.file, n), draw.disk.moved);
 
-          for (const state of s.bare ? (["file", "no-file", "no-folder", "no-parent"] as const) : (["file"] as const)) {
+          for (const state of s.bare
+            ? (["file", "no-file", "no-folder", "no-parent"] as const)
+            : (["file"] as const)) {
             const seed = seedFor(at, state, held(draw, s.text));
             const text = state === "file" ? s.text : "";
             const named = `${s.target.name} in ${at.site} ${state}`;
@@ -118,14 +121,25 @@ for (const part of PARTS) {
             asWas(set, named);
 
             if (s.removes) {
-              const remove = yield* run({ group: s.group, setting: s.target, place: at, seed, op: { kind: "remove" } });
+              const remove = yield* run({
+                group: s.group,
+                setting: s.target,
+                place: at,
+                seed,
+                op: { kind: "remove" },
+              });
               const pureRemove = yield* doRemove(s.group, text, s.file, s.target);
 
               expect(pureRemove._tag, `${named}: the in-memory remove refuses`).toBe("error");
-              expect(remove.answer._tag, `${named}: the disk remove refuses, whatever the disk holds`).toBe("failed");
+              expect(
+                remove.answer._tag,
+                `${named}: the disk remove refuses, whatever the disk holds`,
+              ).toBe("failed");
 
               if (pureRemove._tag === "error" && remove.answer._tag === "failed") {
-                expect(remove.answer.reason, `${named}: the remove's reason`).toBe(pureRemove.reason);
+                expect(remove.answer.reason, `${named}: the remove's reason`).toBe(
+                  pureRemove.reason,
+                );
                 expect(remove.answer.line, `${named}: the remove's line`).toBe(pureRemove.line);
               }
 
@@ -158,7 +172,13 @@ for (const part of PARTS) {
     DiskDraw.fields,
     (draw) =>
       Effect.gen(function* () {
-        const reach = new Reach<string>(["u:repo", ...USER_PLACES, "v:no-file", "v:no-folder", "v:no-parent"]);
+        const reach = new Reach<string>([
+          "u:repo",
+          ...USER_PLACES,
+          "v:no-file",
+          "v:no-folder",
+          "v:no-parent",
+        ]);
 
         for (const [n, p] of valued(draw).entries()) {
           const group = groupFor(p);
@@ -183,13 +203,17 @@ for (const part of PARTS) {
 
             if (made) {
               expect(set.answer, named).toEqual(done);
-              expect(set.after.files, `${named}: the file is made with the edit's text and no lock is left`).toEqual({
+              expect(
+                set.after.files,
+                `${named}: the file is made with the edit's text and no lock is left`,
+              ).toEqual({
                 [path]: wanted,
               });
               // The one folder is made, and nothing above it.
-              expect(set.after.folders, `${named}: the app's own folder is made, and no other`).toEqual(
-                [...new Set([...set.before.folders, dir])].sort(),
-              );
+              expect(
+                set.after.folders,
+                `${named}: the app's own folder is made, and no other`,
+              ).toEqual([...new Set([...set.before.folders, dir])].sort());
             } else {
               expect(set.answer._tag, `${named}: a missing home or parent fails`).toBe("failed");
 
@@ -222,7 +246,9 @@ for (const part of PARTS) {
                 expect(failed.after.folders, `${after}: the folder this call made is gone`).toEqual(
                   failed.before.folders,
                 );
-                expect(failed.after.files, `${after}: no file or lock is left`).toEqual(failed.before.files);
+                expect(failed.after.files, `${after}: no file or lock is left`).toEqual(
+                  failed.before.files,
+                );
               }
             }
 
@@ -341,7 +367,10 @@ for (const part of PARTS) {
           const at = placeFor(s.app, siteFor(draw, s.file, n), draw.disk.moved);
           const seed = seedFor(at, "file", held(draw, s.text));
 
-          for (const op of [{ kind: "set", value: draw.values.port }, { kind: "remove" }] as const) {
+          for (const op of [
+            { kind: "set", value: draw.values.port },
+            { kind: "remove" },
+          ] as const) {
             closes(
               yield* run({ group: s.group, setting: s.target, place: at, seed, op }),
               at.name,
@@ -362,7 +391,11 @@ for (const part of PARTS) {
 
           const failures = [
             ["a held lock", seedFor(at, "lock", base), "v:lock"],
-            ["a refused read", seedFor(at, "file", base, [readRefused(path, draw.disk.read)]), "w:read"],
+            [
+              "a refused read",
+              seedFor(at, "file", base, [readRefused(path, draw.disk.read)]),
+              "w:read",
+            ],
             [
               "a refused lock",
               seedFor(at, "file", base, [createRefused(`${path}.lock`, draw.disk.create)]),
@@ -372,12 +405,23 @@ for (const part of PARTS) {
           ] as const;
 
           for (const [cause, seed, id] of failures) {
-            closes(yield* run({ group, setting, place: at, seed, op }), at.name, `${label(p, at)} ${cause}`);
+            closes(
+              yield* run({ group, setting, place: at, seed, op }),
+              at.name,
+              `${label(p, at)} ${cause}`,
+            );
             reach.mark(id);
           }
 
           closes(
-            yield* run({ group, setting, place: at, seed: seedFor(at, "file", base), unreadable: true, op }),
+            yield* run({
+              group,
+              setting,
+              place: at,
+              seed: seedFor(at, "file", base),
+              unreadable: true,
+              op,
+            }),
             // The file may be `$<APP>_HOME/<app>.toml` or `~/.<app>/<app>.toml`: no path is known to name.
             at.file === "repo" ? "The repo configuration" : "The user configuration",
             `${label(p, at)} an environment that cannot be read`,
@@ -388,7 +432,11 @@ for (const part of PARTS) {
           if (p.file === "user") {
             const none = placeFor(p.app, "no-home", draw.disk.moved);
 
-            closes(yield* run({ group, setting, place: none, seed: {}, op }), none.name, `${label(p, none)} no home`);
+            closes(
+              yield* run({ group, setting, place: none, seed: {}, op }),
+              none.name,
+              `${label(p, none)} no home`,
+            );
             reach.mark("u:no-home");
           }
 

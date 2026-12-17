@@ -5,22 +5,22 @@ The bottom part of [`@kampus/fabrika`](../../README.md). It was the package `@te
 A program is a thing you start: a name, a description, typed flags, inputs and outputs, and `main`. It runs tea machines but is not one.
 
 ```ts
-import {call, defineProgram, input, output} from "@kampus/fabrika";
-import {Effect, Schema} from "effect";
+import { call, defineProgram, input, output } from "@kampus/fabrika";
+import { Effect, Schema } from "effect";
 
 const double = defineProgram({
-	name: "double",
-	description: "Doubles each number it is told, and ends when its input closes.",
-	inputs: {n: input(Schema.Int, "A number to double.")},
-	outputs: {n: output(Schema.Int, "The number, doubled.")},
-	main: ({serve, send}) => serve({n: (n) => send("n", n * 2)}),
+  name: "double",
+  description: "Doubles each number it is told, and ends when its input closes.",
+  inputs: { n: input(Schema.Int, "A number to double.") },
+  outputs: { n: output(Schema.Int, "The number, doubled.") },
+  main: ({ serve, send }) => serve({ n: (n) => send("n", n * 2) }),
 });
 
-yield* call(double, {}, {told: {n: [1, 2, 3]}});
+yield * call(double, {}, { told: { n: [1, 2, 3] } });
 // {kind: "called", ended: {kind: "ended", unread: {}},
 //  heard: [{name: "n", value: 2}, {name: "n", value: 4}, {name: "n", value: 6}]}
 
-yield* call(double, {}, {told: {n: [1.5]}});
+yield * call(double, {}, { told: { n: [1.5] } });
 // {kind: "bad_shape", name: "n", why: "Expected an integer"}: nothing ran
 ```
 
@@ -35,18 +35,18 @@ yield* call(double, {}, {told: {n: [1.5]}});
 
 Everything but Node's storage is on the top level, `@kampus/fabrika`. Each file, one line:
 
-| Import | File | What it gives |
-|---|---|---|
-| `@kampus/fabrika` | `program.ts` | `defineProgram`, `kind`, `start`, `tell`, `offer`, `pipe`, `call`, `readFlags`, `withDefaults`, `listing`, `fork` and `end` for `serve`, the `MailboxFull` error, and the run types (`Run`, `Running`, `Ended`, `Mailbox`, ...) |
-| `@kampus/fabrika` | `shape.ts` | `flag`, `input` (with its `ack` and `control`), `output`, `defaulted`, `CAPACITY`, and `fit`, the check that one output fits another program's input |
-| `@kampus/fabrika` | `person.ts` | How tsh shows an output's values to a person: a table view, a line, or none (`Person`, `TableView`, `Tone`). One the terminal cannot draw is refused when the output is declared |
-| `@kampus/fabrika` | `listed.ts` | `listed(program, layer)`: a program packed with the services it asks for, as one entry a host can start |
-| `@kampus/fabrika` | `storage.ts` | `Storage`, where runs keep what must outlive the process: `memoryStorage`, `storageOf`, `folderStorage` |
-| `@kampus/fabrika/storage/node` | `storage-node.ts` | `fileStorage(dir)`: storage in a folder, over Node's file system |
-| `@kampus/fabrika` | `trace.ts` | Spans and events in Effect's own terms, `runTraced`, and the attribute names (`ATTR`). A trace's id comes from `trace-id.ts`: tea's `runTraceId`, copied so the top level loads no OpenTelemetry |
-| `@kampus/fabrika` | `view.ts` | A program's window, from its side: `readInput` (what a window sent, read by the program's inputs), `WindowProps`, `InputMsgOf`, `ViewDataOf`. The view itself is declared in `defineProgram` and read with `viewOf` (`program.ts`) |
-| `@kampus/fabrika` | `ear.ts` | `ear()`: a listener for tests that keeps what it hears |
-| `@kampus/fabrika` | `mortal.ts` | `mortalDisk()`: a disk for tests that kill a process mid-write |
+| Import                         | File              | What it gives                                                                                                                                                                                                                      |
+| ------------------------------ | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@kampus/fabrika`              | `program.ts`      | `defineProgram`, `kind`, `start`, `tell`, `offer`, `pipe`, `call`, `readFlags`, `withDefaults`, `listing`, `fork` and `end` for `serve`, the `MailboxFull` error, and the run types (`Run`, `Running`, `Ended`, `Mailbox`, ...)    |
+| `@kampus/fabrika`              | `shape.ts`        | `flag`, `input` (with its `ack` and `control`), `output`, `defaulted`, `CAPACITY`, and `fit`, the check that one output fits another program's input                                                                               |
+| `@kampus/fabrika`              | `person.ts`       | How tsh shows an output's values to a person: a table view, a line, or none (`Person`, `TableView`, `Tone`). One the terminal cannot draw is refused when the output is declared                                                   |
+| `@kampus/fabrika`              | `listed.ts`       | `listed(program, layer)`: a program packed with the services it asks for, as one entry a host can start                                                                                                                            |
+| `@kampus/fabrika`              | `storage.ts`      | `Storage`, where runs keep what must outlive the process: `memoryStorage`, `storageOf`, `folderStorage`                                                                                                                            |
+| `@kampus/fabrika/storage/node` | `storage-node.ts` | `fileStorage(dir)`: storage in a folder, over Node's file system                                                                                                                                                                   |
+| `@kampus/fabrika`              | `trace.ts`        | Spans and events in Effect's own terms, `runTraced`, and the attribute names (`ATTR`). A trace's id comes from `trace-id.ts`: tea's `runTraceId`, copied so the top level loads no OpenTelemetry                                   |
+| `@kampus/fabrika`              | `view.ts`         | A program's window, from its side: `readInput` (what a window sent, read by the program's inputs), `WindowProps`, `InputMsgOf`, `ViewDataOf`. The view itself is declared in `defineProgram` and read with `viewOf` (`program.ts`) |
+| `@kampus/fabrika`              | `ear.ts`          | `ear()`: a listener for tests that keeps what it hears                                                                                                                                                                             |
+| `@kampus/fabrika`              | `mortal.ts`       | `mortalDisk()`: a disk for tests that kill a process mid-write                                                                                                                                                                     |
 
 Not exported, used by the files above:
 
@@ -71,11 +71,14 @@ The rules of a run are in the comment at the top of `program.ts`:
 - A bare `tell(...)` or `offer(...)` statement makes the Effect and drops it, so nothing is told. `pnpm lint` refuses one (`oxlint-plugins/no-bare-tell.ts`).
 
 ```ts
-const word = yield* tell(run, "n", 7);   // "queued" | "closed" | "stopped" | "bad_shape" | "no_cell"; fails MailboxFull
-const again = yield* tell(run, "n", 8).pipe(
-	Effect.catchTag("MailboxFull", () => offer(run, "n", 8)),   // wait for room instead
-);
+const word = yield * tell(run, "n", 7); // "queued" | "closed" | "stopped" | "bad_shape" | "no_cell"; fails MailboxFull
+const again =
+  yield *
+  tell(run, "n", 8).pipe(
+    Effect.catchTag("MailboxFull", () => offer(run, "n", 8)), // wait for room instead
+  );
 ```
+
 - Each machine kind names its state's Effect Schema as `state`. Every save is encoded through it, and a save that does not fit is a bug: the run dies, and the old value stays.
 - A state that holds a secret (an Effect `Redacted`) is never saved, by any storage: the run dies and says why. Effect Schema writes a `Redacted` either as its plain text or as `"<redacted>"`, which never reads back, so refusing is the one answer that cannot leak (`secrets.ts`). Keep where to find a secret, not the secret.
 - A storage may also keep steps (`Handle.step`): one per Msg each machine folds, with the state after it and the Cmds it started. A job's record does (`../host/traces.ts`); memory and folder storage keep none.
@@ -88,6 +91,7 @@ machines: {count: kind({machine: count, state: Total, parent: "main", ...})}
 yield* machines.count.get("total").start();   // kept {sum: 2}: fails StateRefused, "count run total was saved by older code, ..."
 yield* machines.count.list;                   // [{kind: "refused", id: "total", why: "..."}, {kind: "kept", id: "b", state: {total: 3}}]
 ```
+
 - `pipe` is `from | to`: it starts `from` wired into `to`'s input, and that input closes when the last writer ends.
 - A program may have a window: a pure `view` of one of its machines, with an Effect Schema for what it picks. No React here; the window is a React component on `<package>/window`, and it sends the program its own inputs. A `view` that names no machine of the program is refused.
 
@@ -104,10 +108,10 @@ const Window = ({view, send}: WindowProps<typeof counter>) => ...;   // view: {n
 
 ## Commands
 
-| What | Command |
-|---|---|
-| Typecheck the package | `pnpm --filter @kampus/fabrika typecheck` |
-| Test this part | `pnpm vitest run packages/fabrika/src/program` |
-| Lint (whole repo, with the layer check) | `pnpm lint` |
+| What                                    | Command                                        |
+| --------------------------------------- | ---------------------------------------------- |
+| Typecheck the package                   | `pnpm --filter @kampus/fabrika typecheck`      |
+| Test this part                          | `pnpm vitest run packages/fabrika/src/program` |
+| Lint (whole repo, with the layer check) | `pnpm lint`                                    |
 
 Tests sit beside the code as `*.test.ts`. None needs a key or the network.

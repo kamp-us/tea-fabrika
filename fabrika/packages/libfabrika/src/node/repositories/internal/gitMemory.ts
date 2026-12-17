@@ -117,7 +117,8 @@ const treeOrder = (a: readonly [string, Entry], b: readonly [string, Entry]) => 
   return left < right ? -1 : left > right ? 1 : 0;
 };
 
-const sameEntry = (a: Entry | undefined, b: Entry | undefined) => a?.mode === b?.mode && a?.id === b?.id;
+const sameEntry = (a: Entry | undefined, b: Entry | undefined) =>
+  a?.mode === b?.mode && a?.id === b?.id;
 
 /**
  * Builds the `git` part of the in-memory spawner: one world of stores and worktrees, keyed by their
@@ -137,7 +138,9 @@ export const make = Effect.fnUntraced(function* () {
   let pid = 1;
 
   // Paths: everything is keyed by its real path, as git reports it.
-  const canonical: (location: string) => Effect.Effect<string> = Effect.fnUntraced(function* (location: string) {
+  const canonical: (location: string) => Effect.Effect<string> = Effect.fnUntraced(function* (
+    location: string,
+  ) {
     const real = yield* fs.realPath(location).pipe(Effect.option);
 
     if (real._tag === "Some") {
@@ -146,7 +149,9 @@ export const make = Effect.fnUntraced(function* () {
 
     const parent = path.dirname(location);
 
-    return parent === location ? location : path.join(yield* canonical(parent), path.basename(location));
+    return parent === location
+      ? location
+      : path.join(yield* canonical(parent), path.basename(location));
   });
 
   // Objects.
@@ -215,8 +220,8 @@ export const make = Effect.fnUntraced(function* () {
     return into;
   };
 
-  const build: (store: Store, index: ReadonlyMap<string, Entry>) => Effect.Effect<string> = Effect.fnUntraced(
-    function* (store: Store, index: ReadonlyMap<string, Entry>) {
+  const build: (store: Store, index: ReadonlyMap<string, Entry>) => Effect.Effect<string> =
+    Effect.fnUntraced(function* (store: Store, index: ReadonlyMap<string, Entry>) {
       const entries = new Map<string, Entry>();
       const folders = new Map<string, Map<string, Entry>>();
 
@@ -238,8 +243,7 @@ export const make = Effect.fnUntraced(function* () {
       }
 
       return yield* write(store, { type: "tree", entries });
-    },
-  );
+    });
 
   const lookup = (store: Store, tree: string, file: string): Entry | null => {
     const parts = Str.split(file, "/");
@@ -271,7 +275,8 @@ export const make = Effect.fnUntraced(function* () {
 
     while (pending.length > 0) {
       const next = pending.pop();
-      const object = next === undefined || to.objects.has(next) ? undefined : from.objects.get(next);
+      const object =
+        next === undefined || to.objects.has(next) ? undefined : from.objects.get(next);
 
       if (next === undefined || object === undefined) {
         continue;
@@ -316,7 +321,11 @@ export const make = Effect.fnUntraced(function* () {
 
   // Revisions: HEAD, a branch, a full ref or a full id, then `^`, `^N`, `~N` and `^{commit}`.
   const headCommit = (place: Place) =>
-    place.head === null ? null : "ref" in place.head ? (place.refs.get(place.head.ref) ?? null) : place.head.commit;
+    place.head === null
+      ? null
+      : "ref" in place.head
+        ? (place.refs.get(place.head.ref) ?? null)
+        : place.head.commit;
 
   const revision = (place: Place, spelled: string): string | null => {
     const match = /^(.*?)((?:\^\{commit\}|\^[0-9]*|~[0-9]*)*)$/.exec(spelled);
@@ -327,7 +336,10 @@ export const make = Effect.fnUntraced(function* () {
         ? headCommit(place)
         : (place.refs.get(base) ??
           place.refs.get(`refs/heads/${base}`) ??
-          (place.store.objects.has(base) && base.length === (place.store.format === "sha1" ? 40 : 64) ? base : null));
+          (place.store.objects.has(base) &&
+          base.length === (place.store.format === "sha1" ? 40 : 64)
+            ? base
+            : null));
 
     const steps = Function.pipe(match?.[2] ?? "", Str.match(/\^\{commit\}|\^[0-9]*|~[0-9]*/g));
 
@@ -374,7 +386,10 @@ export const make = Effect.fnUntraced(function* () {
 
       if (stat.type === "SymbolicLink") {
         const target = encoder.encode(yield* fs.readLink(location));
-        into.set(file, { mode: "120000", id: yield* write(store, { type: "blob", bytes: target }) });
+        into.set(file, {
+          mode: "120000",
+          id: yield* write(store, { type: "blob", bytes: target }),
+        });
       } else if (stat.type === "Directory") {
         yield* scan(root, file, into, store);
       } else if (stat.type === "File") {
@@ -446,7 +461,10 @@ export const make = Effect.fnUntraced(function* () {
     next: ReadonlyMap<string, Entry>,
     force: boolean,
   ) {
-    const current = flatten(worktree.store, readCommit(worktree.store, checkedOut(worktree))?.tree ?? "");
+    const current = flatten(
+      worktree.store,
+      readCommit(worktree.store, checkedOut(worktree))?.tree ?? "",
+    );
 
     for (const file of new Set([...worktree.index.keys(), ...current.keys()])) {
       if (!next.has(file) && (force || !sameEntry(current.get(file), next.get(file)))) {
@@ -464,10 +482,15 @@ export const make = Effect.fnUntraced(function* () {
   });
 
   const checkedOut = (worktree: Worktree) =>
-    "ref" in worktree.head ? (worktree.store.refs.get(worktree.head.ref) ?? null) : worktree.head.commit;
+    "ref" in worktree.head
+      ? (worktree.store.refs.get(worktree.head.ref) ?? null)
+      : worktree.head.commit;
 
   // Locations.
-  const locate = Effect.fnUntraced(function* (cwd: string, env: Record<string, string | undefined>) {
+  const locate = Effect.fnUntraced(function* (
+    cwd: string,
+    env: Record<string, string | undefined>,
+  ) {
     const objects = env.GIT_OBJECT_DIRECTORY;
 
     if (objects !== undefined) {
@@ -478,7 +501,13 @@ export const make = Effect.fnUntraced(function* () {
       // A borrowed object store in a throwaway bare folder: no refs, no config of its own.
       return store === undefined
         ? null
-        : { store, refs: new Map<string, string>(), config: new Map<string, string>(), worktree: null, head: null };
+        : {
+            store,
+            refs: new Map<string, string>(),
+            config: new Map<string, string>(),
+            worktree: null,
+            head: null,
+          };
     }
 
     let location = yield* canonical(cwd);
@@ -529,7 +558,8 @@ export const make = Effect.fnUntraced(function* () {
         );
 
   /** A remote's configured address; a name with none is read as a path, as git reads it. */
-  const resolveRemote = (place: Place | null, remote: string) => place?.config.get(`remote.${remote}.url`) ?? remote;
+  const resolveRemote = (place: Place | null, remote: string) =>
+    place?.config.get(`remote.${remote}.url`) ?? remote;
 
   // Commands. Each answers like git: an exit code, standard output and standard error.
   type Run = (
@@ -597,9 +627,16 @@ export const make = Effect.fnUntraced(function* () {
       const target = Arr.filter(rest, (a) => !Function.pipe(a, Str.startsWith("--")));
       const bare = set.has("--bare");
       const worktreeInit =
-        set.size === 0 && rest.length === 3 && formatOption !== undefined && branchOption !== undefined;
+        set.size === 0 &&
+        rest.length === 3 &&
+        formatOption !== undefined &&
+        branchOption !== undefined;
 
-      if ((!bare && !worktreeInit) || target.length !== 1 || (format !== "sha1" && format !== "sha256")) {
+      if (
+        (!bare && !worktreeInit) ||
+        target.length !== 1 ||
+        (format !== "sha1" && format !== "sha256")
+      ) {
         return yield* unsupported(["init", ...args]);
       }
 
@@ -655,7 +692,9 @@ export const make = Effect.fnUntraced(function* () {
         format: origin.format,
         objects: new Map(),
         refs: new Map(),
-        config: new Map([["remote.origin.url", isUrl(source) ? source : path.resolve(cwd, source)]]),
+        config: new Map([
+          ["remote.origin.url", isUrl(source) ? source : path.resolve(cwd, source)],
+        ]),
         head: { ref: branch },
       };
 
@@ -692,12 +731,19 @@ export const make = Effect.fnUntraced(function* () {
         return fatal(NOT_A_REPOSITORY);
       }
 
-      const under = Arr.join(Str.split(path.relative(worktree.root, yield* canonical(cwd)), path.sep), "/");
+      const under = Arr.join(
+        Str.split(path.relative(worktree.root, yield* canonical(cwd)), path.sep),
+        "/",
+      );
 
       const inside = (file: string) =>
         under === "" || file === under || Function.pipe(file, Str.startsWith(`${under}/`));
 
-      if (rest.length > 1 || (rest.length === 1 && rest[0] !== ".") || (rest.length === 0 && set.size === 0)) {
+      if (
+        rest.length > 1 ||
+        (rest.length === 1 && rest[0] !== ".") ||
+        (rest.length === 0 && set.size === 0)
+      ) {
         return yield* unsupported(["add", ...args]);
       }
 
@@ -744,7 +790,10 @@ export const make = Effect.fnUntraced(function* () {
         return fatal(NOT_A_REPOSITORY);
       }
 
-      const under = Arr.join(Str.split(path.relative(worktree.root, yield* canonical(cwd)), path.sep), "/");
+      const under = Arr.join(
+        Str.split(path.relative(worktree.root, yield* canonical(cwd)), path.sep),
+        "/",
+      );
       const files = Arr.map(rest, (file) => (under === "" ? file : `${under}/${file}`));
       const missing = Arr.findFirst(files, (file) => !worktree.index.has(file));
 
@@ -752,7 +801,10 @@ export const make = Effect.fnUntraced(function* () {
         return fatal(`pathspec '${missing.value}' did not match any files`);
       }
 
-      const committed = flatten(worktree.store, readCommit(worktree.store, checkedOut(worktree))?.tree ?? "");
+      const committed = flatten(
+        worktree.store,
+        readCommit(worktree.store, checkedOut(worktree))?.tree ?? "",
+      );
 
       // Git keeps a file whose staged or unstaged changes the removal would lose.
       for (const file of files) {
@@ -798,19 +850,31 @@ export const make = Effect.fnUntraced(function* () {
 
       const parent = checkedOut(worktree);
       const tree = yield* build(worktree.store, worktree.index);
-      const before = readCommit(worktree.store, parent)?.tree ?? (yield* build(worktree.store, new Map()));
+      const before =
+        readCommit(worktree.store, parent)?.tree ?? (yield* build(worktree.store, new Map()));
 
       if (!set.has("--allow-empty") && tree === before) {
         return answer(1, "nothing to commit, working tree clean\n");
       }
 
-      const id = yield* commitNow(worktree.store, tree, parent === null ? [] : [parent], rest[1] ?? "", env);
+      const id = yield* commitNow(
+        worktree.store,
+        tree,
+        parent === null ? [] : [parent],
+        rest[1] ?? "",
+        env,
+      );
       advance(worktree, id);
 
       const name =
-        "ref" in worktree.head ? Function.pipe(worktree.head.ref, Str.replace(/^refs\/heads\//, "")) : "detached HEAD";
+        "ref" in worktree.head
+          ? Function.pipe(worktree.head.ref, Str.replace(/^refs\/heads\//, ""))
+          : "detached HEAD";
 
-      return answer(0, set.has("-q") ? "" : `[${name} ${Function.pipe(id, Str.slice(0, 7))}] ${rest[1] ?? ""}\n`);
+      return answer(
+        0,
+        set.has("-q") ? "" : `[${name} ${Function.pipe(id, Str.slice(0, 7))}] ${rest[1] ?? ""}\n`,
+      );
     }),
     revert: Effect.fnUntraced(function* (args, _cwd, env, here) {
       const worktree = here?.worktree;
@@ -836,7 +900,9 @@ export const make = Effect.fnUntraced(function* () {
         return yield* unsupported(["revert", ...args]);
       }
 
-      const tree = readCommit(worktree.store, commit.parents[0])?.tree ?? (yield* build(worktree.store, new Map()));
+      const tree =
+        readCommit(worktree.store, commit.parents[0])?.tree ??
+        (yield* build(worktree.store, new Map()));
       const subject = Str.split(commit.message, "\n")[0];
       const current = flatten(worktree.store, commit.tree);
       const next = flatten(worktree.store, tree);
@@ -914,7 +980,10 @@ export const make = Effect.fnUntraced(function* () {
 
       if (!force) {
         // Refuse, as git does, when a file that would change on disk holds changes.
-        const current = flatten(worktree.store, readCommit(worktree.store, checkedOut(worktree))?.tree ?? "");
+        const current = flatten(
+          worktree.store,
+          readCommit(worktree.store, checkedOut(worktree))?.tree ?? "",
+        );
         const next = flatten(worktree.store, readCommit(worktree.store, target)?.tree ?? "");
 
         for (const file of new Set([...current.keys(), ...next.keys()])) {
@@ -934,12 +1003,20 @@ export const make = Effect.fnUntraced(function* () {
         }
       }
 
-      yield* switchTree(worktree, flatten(worktree.store, readCommit(worktree.store, target)?.tree ?? ""), force);
+      yield* switchTree(
+        worktree,
+        flatten(worktree.store, readCommit(worktree.store, target)?.tree ?? ""),
+        force,
+      );
 
       if (create !== null && name !== null) {
         worktree.store.refs.set(`refs/heads/${name}`, target);
         worktree.head = { ref: `refs/heads/${name}` };
-      } else if (!set.has("--detach") && spelled !== undefined && worktree.store.refs.has(`refs/heads/${spelled}`)) {
+      } else if (
+        !set.has("--detach") &&
+        spelled !== undefined &&
+        worktree.store.refs.has(`refs/heads/${spelled}`)
+      ) {
         worktree.head = { ref: `refs/heads/${spelled}` };
       } else if (spelled !== undefined || set.has("--detach")) {
         worktree.head = { commit: target };
@@ -973,11 +1050,24 @@ export const make = Effect.fnUntraced(function* () {
 
       yield* fs.makeDirectory(location, { recursive: true });
       const root = yield* canonical(location);
-      const linked: Worktree = { root, store: worktree.store, head: { commit: target }, index: new Map() };
+      const linked: Worktree = {
+        root,
+        store: worktree.store,
+        head: { commit: target },
+        index: new Map(),
+      };
       worktrees.set(root, linked);
-      yield* switchTree(linked, flatten(worktree.store, readCommit(worktree.store, target)?.tree ?? ""), true);
+      yield* switchTree(
+        linked,
+        flatten(worktree.store, readCommit(worktree.store, target)?.tree ?? ""),
+        true,
+      );
 
-      return answer(0, "", `Preparing worktree (detached HEAD ${Function.pipe(target, Str.slice(0, 7))})\n`);
+      return answer(
+        0,
+        "",
+        `Preparing worktree (detached HEAD ${Function.pipe(target, Str.slice(0, 7))})\n`,
+      );
     }),
     push: Effect.fnUntraced(function* (args, cwd, _env, here) {
       const { set, rest } = flags(args, ["-q", "--quiet", "--force", "-f"]);
@@ -988,7 +1078,10 @@ export const make = Effect.fnUntraced(function* () {
 
       if (
         rest.length !== 2 ||
-        Arr.some(rest, (a) => Function.pipe(a, Str.startsWith("-")) || Function.pipe(a, Str.includes(":")))
+        Arr.some(
+          rest,
+          (a) => Function.pipe(a, Str.startsWith("-")) || Function.pipe(a, Str.includes(":")),
+        )
       ) {
         return yield* unsupported(["push", ...args]);
       }
@@ -1017,7 +1110,12 @@ export const make = Effect.fnUntraced(function* () {
 
       copy(here.store, target, id);
 
-      if (old !== undefined && !set.has("--force") && !set.has("-f") && !descends(target, old, id)) {
+      if (
+        old !== undefined &&
+        !set.has("--force") &&
+        !set.has("-f") &&
+        !descends(target, old, id)
+      ) {
         return answer(1, "", ` ! [rejected]        ${branch} -> ${branch} (non-fast-forward)\n`);
       }
 
@@ -1086,7 +1184,10 @@ export const make = Effect.fnUntraced(function* () {
       const head = remoteHead(source);
       const id = "ref" in head ? source.refs.get(head.ref) : head.commit;
 
-      return answer(0, id === undefined ? "" : `${"ref" in head ? `ref: ${head.ref}\tHEAD\n` : ""}${id}\tHEAD\n`);
+      return answer(
+        0,
+        id === undefined ? "" : `${"ref" in head ? `ref: ${head.ref}\tHEAD\n` : ""}${id}\tHEAD\n`,
+      );
     }),
     "rev-parse": Effect.fnUntraced(function* (args, _cwd, _env, here) {
       if (here === null) {
@@ -1218,16 +1319,24 @@ export const make = Effect.fnUntraced(function* () {
       const end = set.has("-z") ? "\0" : "\n";
 
       // Git walks the tree once: each path found is listed once, in tree order, whatever order it was asked in.
-      const found = Arr.map([...new Set(files)], (file) => [file, lookup(here.store, tree, file)] as const);
+      const found = Arr.map(
+        [...new Set(files)],
+        (file) => [file, lookup(here.store, tree, file)] as const,
+      );
       const listed =
         files.length === 0
           ? [...readTree(here.store, tree)].sort(treeOrder)
-          : Arr.filter(found, (pair): pair is readonly [string, Entry] => pair[1] !== null).sort(treeOrder);
+          : Arr.filter(found, (pair): pair is readonly [string, Entry] => pair[1] !== null).sort(
+              treeOrder,
+            );
 
       return answer(
         0,
         Arr.join(
-          Arr.map(listed, ([file, entry]) => `${entry.mode} ${objectType(entry.mode)} ${entry.id}\t${file}${end}`),
+          Arr.map(
+            listed,
+            ([file, entry]) => `${entry.mode} ${objectType(entry.mode)} ${entry.id}\t${file}${end}`,
+          ),
           "",
         ),
       );
@@ -1243,7 +1352,9 @@ export const make = Effect.fnUntraced(function* () {
 
       const object = here.store.objects.get(args[1] ?? "");
 
-      return object?.type === "blob" ? answer(0, object.bytes) : fatal(`git cat-file ${args[1]}: bad file`);
+      return object?.type === "blob"
+        ? answer(0, object.bytes)
+        : fatal(`git cat-file ${args[1]}: bad file`);
     }),
   };
 
@@ -1253,14 +1364,20 @@ export const make = Effect.fnUntraced(function* () {
     const env = Rec.fromEntries(
       Arr.filter(
         Rec.toEntries(command.options.env ?? {}),
-        (pair): pair is [string, string | undefined] => Predicate.isString(pair[1]) || pair[1] === undefined,
+        (pair): pair is [string, string | undefined] =>
+          Predicate.isString(pair[1]) || pair[1] === undefined,
       ),
     );
 
     // Memory git reads no secret: a redacted word or variable stays unread, and the law that sent
     // one belongs on real git.
-    if (words.length !== command.args.length || Rec.keys(env).length !== Rec.keys(command.options.env ?? {}).length) {
-      return yield* Effect.die(new Error("git memory: unsupported command: a redacted argument or variable"));
+    if (
+      words.length !== command.args.length ||
+      Rec.keys(env).length !== Rec.keys(command.options.env ?? {}).length
+    ) {
+      return yield* Effect.die(
+        new Error("git memory: unsupported command: a redacted argument or variable"),
+      );
     }
 
     const cwd = command.options.cwd ?? (yield* fs.realPath("."));
@@ -1271,7 +1388,10 @@ export const make = Effect.fnUntraced(function* () {
     while (start < words.length) {
       if (SAFE_GLOBALS.has(words[start] ?? "")) {
         start++;
-      } else if (words[start] === "-c" && Function.pipe(words[start + 1] ?? "", Str.includes("="))) {
+      } else if (
+        words[start] === "-c" &&
+        Function.pipe(words[start + 1] ?? "", Str.includes("="))
+      ) {
         start += 2;
       } else {
         break;
@@ -1298,7 +1418,10 @@ export const make = Effect.fnUntraced(function* () {
         ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(pid++),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(done.code)),
-          exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(done.code) }),
+          exitStatus: Effect.succeed({
+            _tag: "Exited",
+            code: ChildProcessSpawner.ExitCode(done.code),
+          }),
           isRunning: Effect.succeed(false),
           kill: () => Effect.void,
           stdin: Sink.drain,

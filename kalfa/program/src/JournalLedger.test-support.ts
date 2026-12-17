@@ -31,6 +31,7 @@ import {
 } from "effect";
 import { Base64Url } from "effect/encoding";
 import { HttpClient } from "effect/http";
+
 import { Journal } from "./Journal.ts";
 import * as JournalLedger from "./JournalLedger.ts";
 import { between, pick } from "./laws/support.test-support.ts";
@@ -41,13 +42,16 @@ import * as State from "./State.ts";
 
 /** One memory ledger, built in the law's scope, as the service a stand-in wraps. */
 export const memoryLedger = (settings?: Parameters<typeof MemoryLedger.layer>[0]) =>
-  Effect.map(Layer.build(MemoryLedger.layer(settings)), (built) => Context.get(built, RemoteLedger));
+  Effect.map(Layer.build(MemoryLedger.layer(settings)), (built) =>
+    Context.get(built, RemoteLedger),
+  );
 
 /** The journal on the ledger over one `RemoteLedger` service: a new build each time a life provides it. */
 export const journalOn = (
   ledger: RemoteLedger["Service"],
   settings: JournalLedger.Settings = JournalLedger.defaults,
-): Layer.Layer<Journal> => JournalLedger.layer(settings).pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger)));
+): Layer.Layer<Journal> =>
+  JournalLedger.layer(settings).pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger)));
 
 /** Every entry of a stream, oldest first. */
 export const entriesOf = (ledger: RemoteLedger["Service"], stream: string) =>
@@ -55,7 +59,9 @@ export const entriesOf = (ledger: RemoteLedger["Service"], stream: string) =>
 
 /** Every stream the ledger holds, under a prefix, sorted. */
 export const streamsOf = (ledger: RemoteLedger["Service"], prefix: string) =>
-  Effect.map(Stream.runCollect(ledger.streams(prefix)).pipe(Effect.orDie), (names) => names.toSorted());
+  Effect.map(Stream.runCollect(ledger.streams(prefix)).pipe(Effect.orDie), (names) =>
+    names.toSorted(),
+  );
 
 /** A place on the journal stream of `name`, opened on a new build of the journal over the ledger, in the law's scope. */
 export const placeOf = (ledger: RemoteLedger["Service"], name: string) =>
@@ -210,7 +216,14 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble, hold
             const failure = failureOf(trouble.failure);
 
             given.push(failure);
-            note({ kind: "read", stream, after, id: undefined, expectedRevision: undefined, answer: failure._tag });
+            note({
+              kind: "read",
+              stream,
+              after,
+              id: undefined,
+              expectedRevision: undefined,
+              answer: failure._tag,
+            });
 
             return Stream.fail(failure);
           }
@@ -218,7 +231,14 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble, hold
           const entries = yield* Stream.runCollect(ledger.read(stream, after, options));
 
           note(
-            { kind: "read", stream, after, id: undefined, expectedRevision: undefined, answer: "read" },
+            {
+              kind: "read",
+              stream,
+              after,
+              id: undefined,
+              expectedRevision: undefined,
+              answer: "read",
+            },
             entries.filter((entry) => entry.type !== "opened").length,
           );
           seen.set(stream, entries.at(-1)?.revision ?? after);
@@ -246,7 +266,11 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble, hold
           return yield* new IdReused({});
         }
 
-        if (trouble?._tag === "Conflicts" && index >= trouble.at && index < trouble.at + trouble.times) {
+        if (
+          trouble?._tag === "Conflicts" &&
+          index >= trouble.at &&
+          index < trouble.at + trouble.times
+        ) {
           const head = (yield* entriesOf(ledger, stream)).length;
 
           answered("RevisionConflict");
@@ -317,7 +341,8 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble, hold
 
 /** Text with each lone surrogate, half of a character and no text, put as the replacement character. */
 // The compiler's ES2023 library has no type for toWellFormed; the pinned Node runs it.
-const wellFormed = (text: string): string => (text as string & { toWellFormed(): string }).toWellFormed();
+const wellFormed = (text: string): string =>
+  (text as string & { toWellFormed(): string }).toWellFormed();
 
 /** A process name: plain, with `/` in it, empty, or of non-ASCII text. */
 const NAMES = ["counting", "a/b", "", "név-ü", "日本/語", "x", "journal", "with space"] as const;
@@ -335,14 +360,17 @@ export const names: Arbitrary.Arbitrary<ReadonlyArray<string>> = Arbitrary.all({
     // A name is text: a lone surrogate is no character, and no stream name.
     const name = wellFormed(`${base}${tail}`);
 
-    return [...new Set([name, `${name}/journal`, `journal/${name}`, "", wellFormed(`${other}${tail}`)])];
+    return [
+      ...new Set([name, `${name}/journal`, `journal/${name}`, "", wellFormed(`${other}${tail}`)]),
+    ];
   }),
 );
 
 /** One drawn process name, of any of the kinds `names` gives. */
-export const oneName: Arbitrary.Arbitrary<string> = Arbitrary.all({ all: names, at: between(0, 4) }).pipe(
-  Arbitrary.map(({ all, at }) => all[at % all.length] ?? "counting"),
-);
+export const oneName: Arbitrary.Arbitrary<string> = Arbitrary.all({
+  all: names,
+  at: between(0, 4),
+}).pipe(Arbitrary.map(({ all, at }) => all[at % all.length] ?? "counting"));
 
 /** Where a trouble falls: a whole number the law takes modulo the count of calls a clean life makes. */
 export const spots: Arbitrary.Arbitrary<number> = between(0, 1_000);
@@ -378,7 +406,11 @@ export const countCalls = <A>(life: (ledger: RemoteLedger["Service"]) => Effect.
 export const shapeOf = (entries: Iterable<Entry>) =>
   [...entries].map(({ id, revision, type, body }) => ({ id, revision, type, body }));
 
-const TakenOverShape = Schema.Struct({ _tag: Schema.Literal("TakenOver"), open: Schema.Finite, newest: Schema.Finite });
+const TakenOverShape = Schema.Struct({
+  _tag: Schema.Literal("TakenOver"),
+  open: Schema.Finite,
+  newest: Schema.Finite,
+});
 
 /**
  * How a life ended, as the takeover laws compare it: `kept` when it ended well, the open and the newest open its `TakenOver` names, or its
@@ -391,7 +423,9 @@ export const takenOverOf = (exit: Exit.Exit<unknown, unknown>) => {
 
   const defect = Cause.squash(exit.cause);
 
-  return Schema.is(TakenOverShape)(defect) ? { open: defect.open, newest: defect.newest } : String(defect);
+  return Schema.is(TakenOverShape)(defect)
+    ? { open: defect.open, newest: defect.newest }
+    : String(defect);
 };
 
 /** The first defect of a life, when it is a `ProgramUnavailable`. */

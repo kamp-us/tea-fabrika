@@ -7,6 +7,7 @@
  * `Journal.layerMemory` keeps steps for the app's life and is lost when the app stops, and `@kalfa/program/ledger` keeps them on the Ledger.
  */
 import { Context, type Effect, Layer, type Scope } from "effect";
+
 import { memoryText, onceMore, openOn } from "./internal/journal.ts";
 import { TakenOver as TakenOverError } from "./internal/owned.ts";
 

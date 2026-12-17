@@ -31,8 +31,8 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
@@ -88,20 +88,29 @@ const subjectFor = (person: string) => `person:${person}`;
 const rows = (role: "none" | "member" | "admin"): ReadonlyArray<Relation.Change> => [
   {
     id: "owner",
-    row: Relation.Row.cases.related.make({ subject: subjectFor(FOUNDER), relation: "owner", object: FABRIKA }),
+    row: Relation.Row.cases.related.make({
+      subject: subjectFor(FOUNDER),
+      relation: "owner",
+      object: FABRIKA,
+    }),
   },
   ...(role === "none"
     ? []
     : [
         {
           id: `other-${role}`,
-          row: Relation.Row.cases.related.make({ subject: subjectFor(OTHER), relation: role, object: FABRIKA }),
+          row: Relation.Row.cases.related.make({
+            subject: subjectFor(OTHER),
+            relation: role,
+            object: FABRIKA,
+          }),
         },
       ]),
 ];
 
 /** 0170's first rule, applied to a watch: any member, owner and admins included, may watch. */
-const allowed = (role: "none" | "member" | "admin", holder: Holder) => holder === "founder" || role !== "none";
+const allowed = (role: "none" | "member" | "admin", holder: Holder) =>
+  holder === "founder" || role !== "none";
 
 const from = (parent: string | null): From => ({
   by: "SHA256:program-writer",
@@ -116,7 +125,11 @@ const from = (parent: string | null): From => ({
 const quiet = Layer.succeed(Doorbell, { ring: () => Effect.void });
 
 /** An input the test delivered, as the gateway keeps it. */
-type Input = { readonly process: string; readonly sender: Sender; state: "live" | "removed" | "ended" };
+type Input = {
+  readonly process: string;
+  readonly sender: Sender;
+  state: "live" | "removed" | "ended";
+};
 
 /** The gateway's answer: none unless the input was delivered to that process. */
 const gateway = (inputs: ReadonlyMap<string, Input>) =>
@@ -150,10 +163,15 @@ const ids = (values: ReadonlyArray<string>) => {
 };
 
 /** The real ledger, process manager and watch service on one Sql, with memory relations and the test's gateway. */
-const stack = (sql: Sql, changes: ReadonlyArray<Relation.Change>, inputs: ReadonlyMap<string, Input>) => {
-  const data = Layer.merge(LedgerSql.layer(sql, { reader: "connection:test" }), LedgerTransactionSql.layer(sql)).pipe(
-    Layer.provide(quiet),
-  );
+const stack = (
+  sql: Sql,
+  changes: ReadonlyArray<Relation.Change>,
+  inputs: ReadonlyMap<string, Input>,
+) => {
+  const data = Layer.merge(
+    LedgerSql.layer(sql, { reader: "connection:test" }),
+    LedgerTransactionSql.layer(sql),
+  ).pipe(Layer.provide(quiet));
 
   return MonitorsLedger.layer({ fabrika: FABRIKA }).pipe(
     Layer.provideMerge(
@@ -161,7 +179,10 @@ const stack = (sql: Sql, changes: ReadonlyArray<Relation.Change>, inputs: Readon
         {
           owner: Owner.cases.brain.make({}),
           // SAFETY: PIDS holds 40 ids, so the brain's session at index 39 is present.
-          recipient: Recipient.cases.client.make({ client: "window-a", session: PIDS[39] as string }),
+          recipient: Recipient.cases.client.make({
+            client: "window-a",
+            session: PIDS[39] as string,
+          }),
           by: BRAIN,
         },
         ids(PIDS),
@@ -175,7 +196,9 @@ const stack = (sql: Sql, changes: ReadonlyArray<Relation.Change>, inputs: Readon
 /** Every row of every table, so "nothing was written" covers whatever table a watch might use. */
 const snapshot = (sql: Sql): Record<string, ReadonlyArray<Record<string, SqlValue>>> => {
   const tables = sql
-    .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .exec(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
     .map((row) => String(row.name));
 
   return Rec.fromEntries(tables.map((table) => [table, sql.exec(`SELECT * FROM "${table}"`)]));
@@ -197,7 +220,10 @@ const decodeDown = Schema.decodeUnknownOption(Schema.Struct({ m: Down }));
 
 const names = (body: unknown, ref: string) => Option.exists(decodeRef(body), (b) => b.ref === ref);
 
-type Answer = Exit.Exit<{ readonly ref: string; readonly process: string; readonly name: string }, MonitorsError>;
+type Answer = Exit.Exit<
+  { readonly ref: string; readonly process: string; readonly name: string },
+  MonitorsError
+>;
 
 /**
  * One store and its stack, built once so the memory relations keep what a law writes. `start`,
@@ -241,7 +267,10 @@ const world = Effect.fnUntraced(function* (
 
   let n = 0;
 
-  const start = (name: string, options: { readonly requester?: string; readonly member?: Sender } = {}) =>
+  const start = (
+    name: string,
+    options: { readonly requester?: string; readonly member?: Sender } = {},
+  ) =>
     run(
       ProcessManager.use((p) =>
         p.start(
@@ -287,7 +316,11 @@ const world = Effect.fnUntraced(function* (
   const down = (process: string) =>
     run(
       ProcessManager.use((p) =>
-        p.down(process, { reason: "step", crashes: 6, until: 1_794_099_700_000 } satisfies DownPolicy, from(null)),
+        p.down(
+          process,
+          { reason: "step", crashes: 6, until: 1_794_099_700_000 } satisfies DownPolicy,
+          from(null),
+        ),
       ),
     ).pipe(Effect.orDie);
 
@@ -300,10 +333,18 @@ const world = Effect.fnUntraced(function* (
   };
 
   /** A watch as the runner makes it: this life is the watcher, a fresh Cmd id is the ref. */
-  const watch = (watcher: string, name: string, parent: string | null, id = `${watcher}/${++n}/0`) =>
+  const watch = (
+    watcher: string,
+    name: string,
+    parent: string | null,
+    id = `${watcher}/${++n}/0`,
+  ) =>
     run(
       Monitors.use((m) =>
-        m.monitor({ id, name, watcher: Recipient.cases.process.make({ process: watcher }) }, from(parent)),
+        m.monitor(
+          { id, name, watcher: Recipient.cases.process.make({ process: watcher }) },
+          from(parent),
+        ),
       ),
     ).pipe(
       Effect.exit,
@@ -318,27 +359,33 @@ type World = Effect.Success<ReturnType<typeof world>>;
 
 /** The `monitored` rows the brain wrote for `ref`. */
 const monitoredRows = (w: World, ref: string) =>
-  Effect.map(w.rows(["processes"]), (rows) => rows.filter((row) => row.tag === "monitored" && names(row.body, ref)));
+  Effect.map(w.rows(["processes"]), (rows) =>
+    rows.filter((row) => row.tag === "monitored" && names(row.body, ref)),
+  );
 
 /** The rows a watch put in the watcher's inbox: its answer message, and the `DOWN`s for its ref. */
 const inboxRows = (w: World, watcherName: string, ref: string) =>
   Effect.map(w.rows([`${watcherName}/inbox`]), (inbox) => ({
     answers: inbox.filter((row) => row.id === `${ref}/answer`),
     downs: inbox.filter(
-      (row) => row.tag === "send" && Option.exists(decodeDown(row.body), (sent) => sent.m.ref === ref),
+      (row) =>
+        row.tag === "send" && Option.exists(decodeDown(row.body), (sent) => sent.m.ref === ref),
     ),
   }));
 
 const refusal = (answer: Answer): string | undefined => {
-  const error = Exit.isFailure(answer) ? Option.getOrUndefined(Cause.findErrorOption(answer.cause)) : undefined;
+  const error = Exit.isFailure(answer)
+    ? Option.getOrUndefined(Cause.findErrorOption(answer.cause))
+    : undefined;
 
   return error instanceof MonitorsError ? error.reason : undefined;
 };
 
 const watched = (answer: Answer, label: string) => {
-  expect(Exit.isSuccess(answer), `${label}; got ${Exit.isFailure(answer) ? Cause.pretty(answer.cause) : ""}`).toBe(
-    true,
-  );
+  expect(
+    Exit.isSuccess(answer),
+    `${label}; got ${Exit.isFailure(answer) ? Cause.pretty(answer.cause) : ""}`,
+  ).toBe(true);
   const value = Exit.isSuccess(answer) ? answer.value : expect.fail(label);
   expect(Predicate.isTagged(value, "monitored"), `${label}: the answer is monitored`).toBe(true);
 
@@ -346,7 +393,13 @@ const watched = (answer: Answer, label: string) => {
 };
 
 /** A refusal is `MonitorsError` with its reason, and writes nothing. */
-const refused = (w: World, answer: Answer, before: ReturnType<typeof snapshot>, reason: string, label: string) => {
+const refused = (
+  w: World,
+  answer: Answer,
+  before: ReturnType<typeof snapshot>,
+  reason: string,
+  label: string,
+) => {
   expect(refusal(answer), `${label}: refused ${reason}`).toBe(reason);
   expect(snapshot(w.sql), `${label}: a refusal writes nothing`).toEqual(before);
 };
@@ -356,14 +409,18 @@ const encodeSender = Schema.encodeSync(Sender);
 // Effect Arbitrary has no fast-check adapter: one seed draws one value from the schema's own Arbitrary.
 const generated = <S extends Schema.Top>(schema: S): fc.Arbitrary<S["Type"]> =>
   fc.nat().map((seed) => {
-    const [value] = Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }));
+    const [value] = Effect.runSync(
+      Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }),
+    );
 
     // SAFETY: the sample is drawn from `Arbitrary.schema(schema)`, so it is a value of the schema's type.
     return value as S["Type"];
   });
 
 /** A registered name the boot names never take. */
-const Name = generated(ProcessName).filter((name) => !["watcher:1", "parent:1", "other:1"].includes(name));
+const Name = generated(ProcessName).filter(
+  (name) => !["watcher:1", "parent:1", "other:1"].includes(name),
+);
 
 const M1Case = fc.record({
   name: Name,
@@ -394,14 +451,20 @@ const m1 = (open: Effect.Effect<Store, never, Scope.Scope>) =>
     const { id, answer } = yield* w.watch(watcher, c.name, parent);
     const label = `M1: ${c.via} watch on ${c.name} after ${c.restarts} restarts`;
     const value = watched(answer, label);
-    expect(value, `${label}: the answer names the ref, the current life and the name`).toMatchObject({
+    expect(
+      value,
+      `${label}: the answer names the ref, the current life and the name`,
+    ).toMatchObject({
       ref: id,
       process: life,
       name: c.name,
     });
     const written = yield* monitoredRows(w, id);
     expect(written.length, `${label}: exactly one monitored row`).toBe(1);
-    expect(written[0]?.body, `${label}: the row binds the current life for the watcher`).toMatchObject({
+    expect(
+      written[0]?.body,
+      `${label}: the row binds the current life for the watcher`,
+    ).toMatchObject({
       ref: id,
       process: life,
       name: c.name,
@@ -409,9 +472,14 @@ const m1 = (open: Effect.Effect<Store, never, Scope.Scope>) =>
     });
 
     if (c.via === "related") {
-      expect(written[0]?.body, `${label}: a watch with no member records none`).not.toHaveProperty("member");
+      expect(written[0]?.body, `${label}: a watch with no member records none`).not.toHaveProperty(
+        "member",
+      );
     } else {
-      expect(written[0]?.body, `${label}: the row records the member it was checked against`).toMatchObject({
+      expect(
+        written[0]?.body,
+        `${label}: the row records the member it was checked against`,
+      ).toMatchObject({
         member: encodeSender(member),
       });
     }
@@ -542,7 +610,13 @@ const m5 = (open: Effect.Effect<Store, never, Scope.Scope>) =>
 
     const before = snapshot(w.sql);
     const { answer } = yield* w.watch(watcher, c.bad ? c.badName : c.name, parent);
-    refused(w, answer, before, firstRefusal(c), `M5: ${Formatter.format({ ...c, name: c.bad ? c.badName : c.name })}`);
+    refused(
+      w,
+      answer,
+      before,
+      firstRefusal(c),
+      `M5: ${Formatter.format({ ...c, name: c.bad ? c.badName : c.name })}`,
+    );
   });
 
 const M6Case = fc.record({
@@ -564,7 +638,10 @@ const m6 = (open: Effect.Effect<Store, never, Scope.Scope>) =>
   Effect.fnUntraced(function* (c: M6Case) {
     const w = yield* world(open, rows(c.role));
     // The other key kind for the recorded member, so a sender and a recorded member never look alike.
-    const recorded = c.recorded === "none" ? undefined : senderFrom(c.recorded, c.as === "person" ? "agent" : "person");
+    const recorded =
+      c.recorded === "none"
+        ? undefined
+        : senderFrom(c.recorded, c.as === "person" ? "agent" : "person");
     const starter = c.pair === "starter" ? yield* w.start("parent:1") : undefined;
 
     const watcher = yield* w.start("watcher:1", {
@@ -575,10 +652,14 @@ const m6 = (open: Effect.Effect<Store, never, Scope.Scope>) =>
     // SAFETY: in the starter case `starter` was set by the start above, so it holds that process id.
     const target = yield* Match.value(c.pair).pipe(
       Match.when("child", () =>
-        w.start("child:1", { requester: watcher }).pipe(Effect.map((life) => ({ name: "child:1", life }))),
+        w
+          .start("child:1", { requester: watcher })
+          .pipe(Effect.map((life) => ({ name: "child:1", life }))),
       ),
       Match.when("starter", () => Effect.succeed({ name: "parent:1", life: starter as string })),
-      Match.orElse(() => w.start("other:1").pipe(Effect.map((life) => ({ name: "other:1", life })))),
+      Match.orElse(() =>
+        w.start("other:1").pipe(Effect.map((life) => ({ name: "other:1", life }))),
+      ),
     );
 
     const sender = c.sender === "none" ? undefined : senderFrom(c.sender, c.as);
@@ -589,7 +670,9 @@ const m6 = (open: Effect.Effect<Store, never, Scope.Scope>) =>
     const { id, answer } = yield* w.watch(watcher, target.name, parent);
 
     const ok =
-      member === undefined ? c.pair !== "unrelated" : allowed(c.role, member.for === FOUNDER ? "founder" : "other");
+      member === undefined
+        ? c.pair !== "unrelated"
+        : allowed(c.role, member.for === FOUNDER ? "founder" : "other");
 
     if (!ok) {
       refused(w, answer, before, "forbidden", label);
@@ -597,13 +680,18 @@ const m6 = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       return;
     }
 
-    expect(watched(answer, label), `${label}: watches`).toMatchObject({ ref: id, process: target.life });
+    expect(watched(answer, label), `${label}: watches`).toMatchObject({
+      ref: id,
+      process: target.life,
+    });
     const row = (yield* monitoredRows(w, id))[0]?.body;
 
     if (member === undefined) {
       expect(row, `${label}: no member is recorded`).not.toHaveProperty("member");
     } else {
-      expect(row, `${label}: the member checked is the one recorded`).toMatchObject({ member: encodeSender(member) });
+      expect(row, `${label}: the member checked is the one recorded`).toMatchObject({
+        member: encodeSender(member),
+      });
     }
   });
 
@@ -619,7 +707,9 @@ const prop = <A>(
     () =>
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
-        const property = fc.asyncProperty(arbitrary, (c) => Effect.runPromiseWith(context)(Effect.scoped(law(c))));
+        const property = fc.asyncProperty(arbitrary, (c) =>
+          Effect.runPromiseWith(context)(Effect.scoped(law(c))),
+        );
 
         const checks = {
           seed: SEED,
@@ -656,9 +746,39 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       m5(open),
       [
         // pinned: the plan's reason for the order, a denied member must not learn the name is missing.
-        [{ bad: false, badName: "", stale: "no", denied: true, via: "sender", missing: true, name: "tracker:1" }],
-        [{ bad: true, badName: "Upper:1", stale: "exited", denied: true, via: "recorded", missing: true, name: "x:1" }],
-        [{ bad: false, badName: "", stale: "cause", denied: true, via: "sender", missing: false, name: "x:1" }],
+        [
+          {
+            bad: false,
+            badName: "",
+            stale: "no",
+            denied: true,
+            via: "sender",
+            missing: true,
+            name: "tracker:1",
+          },
+        ],
+        [
+          {
+            bad: true,
+            badName: "Upper:1",
+            stale: "exited",
+            denied: true,
+            via: "recorded",
+            missing: true,
+            name: "x:1",
+          },
+        ],
+        [
+          {
+            bad: false,
+            badName: "",
+            stale: "cause",
+            denied: true,
+            via: "sender",
+            missing: false,
+            name: "x:1",
+          },
+        ],
       ],
     );
     // Plants: skip the check when there is no member; read the program's member, not the cause's sender.

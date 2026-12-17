@@ -24,8 +24,6 @@ Node 26 runs a TypeScript file as it is, so we need no build step.
 Make a file named `repo.ts` with this text:
 
 ```ts
-import { Effect, Option, Schema } from "effect";
-import * as Digest from "effect/crypto/Digest";
 import * as Commit from "@kalfa/git/Commit";
 import * as CommitEdit from "@kalfa/git/CommitEdit";
 import * as MemoryRepository from "@kalfa/git/memory";
@@ -33,6 +31,8 @@ import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
 import * as Settings from "@kalfa/git/Settings";
 import * as Tree from "@kalfa/git/Tree";
+import { Effect, Option, Schema } from "effect";
+import * as Digest from "effect/crypto/Digest";
 
 const settings = Schema.decodeUnknownSync(Settings.Settings)({
   limits: {
@@ -53,13 +53,25 @@ const settings = Schema.decodeUnknownSync(Settings.Settings)({
 const text = new TextEncoder();
 const app = Schema.decodeSync(Tree.Path)("config/app.toml");
 const main = Ref.toRef(Schema.decodeSync(Ref.BranchName)("main"));
-const ada = new Commit.Signature({ name: "Ada", email: "ada@example.test", at: { seconds: 0, offset: "+0000" } });
+const ada = new Commit.Signature({
+  name: "Ada",
+  email: "ada@example.test",
+  at: { seconds: 0, offset: "+0000" },
+});
 
 // A store with one commit, which holds one file, and main pointing at it.
 const seed = Effect.gen(function* () {
-  const files = new Map([[app, { mode: "100644" as const, content: text.encode("port = 3000\n") }]]);
+  const files = new Map([
+    [app, { mode: "100644" as const, content: text.encode("port = 3000\n") }],
+  ]);
   const { store, id: tree } = yield* MemoryRepository.tree(MemoryRepository.empty, files);
-  const first = yield* MemoryRepository.commit({ tree, parents: [], author: ada, committer: ada, message: "Start\n" });
+  const first = yield* MemoryRepository.commit({
+    tree,
+    parents: [],
+    author: ada,
+    committer: ada,
+    message: "Start\n",
+  });
   const held = yield* Effect.fromResult(MemoryRepository.add(store, first));
   return yield* Effect.fromResult(MemoryRepository.point(held, main, first.id));
 });
@@ -104,11 +116,13 @@ That commit id is the one git itself gives the same commit: the memory store com
 Now we change the port. Add these lines at the end of `program`, after the `readText` line:
 
 ```ts
-  const changes = new Map([[app, text.encode("port = 4000\n")]]);
-  const next = yield* CommitEdit.commitEdit({ parent: tip.commit, changes, message: "Use port 4000\n", author: ada });
-  yield* repo.moveRef({ ref: main, from: Option.some(tip.commit), to: next.id });
-  console.log("main moved to a new commit on", next.parents);
-  console.log(yield* repo.readText(next.id, app));
+const changes = new Map([[app, text.encode("port = 4000\n")]]);
+const next =
+  yield *
+  CommitEdit.commitEdit({ parent: tip.commit, changes, message: "Use port 4000\n", author: ada });
+yield * repo.moveRef({ ref: main, from: Option.some(tip.commit), to: next.id });
+console.log("main moved to a new commit on", next.parents);
+console.log(yield * repo.readText(next.id, app));
 ```
 
 `commitEdit` writes one commit with the file changed and moves nothing. `moveRef` then points `main` at it, but only if
@@ -134,8 +148,9 @@ The new commit's id changes on every run, since its committer time is the clock'
 Now we pretend we are a second writer who read `main` before the change. Add these lines at the end of `program`:
 
 ```ts
-  const refused = yield* Effect.flip(repo.moveRef({ ref: main, from: Option.some(tip.commit), to: next.id }));
-  console.log(refused);
+const refused =
+  yield * Effect.flip(repo.moveRef({ ref: main, from: Option.some(tip.commit), to: next.id }));
+console.log(refused);
 ```
 
 `Effect.flip` turns the failure into the answer, so we can print it. Run it once more:

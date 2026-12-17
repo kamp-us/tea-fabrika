@@ -15,8 +15,12 @@ type Refusal =
  * The no to give. `cancels`: the option ids that end the maker's turn, from its harness row.
  * `reject_once` first, then `reject_always`, never an allow, never an id in `cancels`.
  */
-export const refusal = (options: readonly acp.PermissionOption[], cancels: readonly string[]): Refusal => {
-  const keeps = (kind: string) => options.find((o) => o.kind === kind && !cancels.includes(o.optionId));
+export const refusal = (
+  options: readonly acp.PermissionOption[],
+  cancels: readonly string[],
+): Refusal => {
+  const keeps = (kind: string) =>
+    options.find((o) => o.kind === kind && !cancels.includes(o.optionId));
   const no = keeps("reject_once") ?? keeps("reject_always");
   return no === undefined ? { _tag: "cannot" } : { _tag: "refuse", optionId: no.optionId };
 };

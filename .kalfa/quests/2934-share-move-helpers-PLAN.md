@@ -91,17 +91,18 @@ for (const [key, forged] of keys) {
     const ask = askOf(world, each);
     const label = `${each.label} ${key}`;
 
-    yield* tampered(
-      label,
-      ask,
-      forged,
-      move,
-      Effect.gen(function* () {
-        asMade(`${label}, ${move.label}`, world, each, ask);
-        yield* grantsChecked(`${label}, ${move.label}`, world, each, ask);
-      }),
-      AccessGrant.Ask.prototype,
-    );
+    yield *
+      tampered(
+        label,
+        ask,
+        forged,
+        move,
+        Effect.gen(function* () {
+          asMade(`${label}, ${move.label}`, world, each, ask);
+          yield* grantsChecked(`${label}, ${move.label}`, world, each, ask);
+        }),
+        AccessGrant.Ask.prototype,
+      );
   }
 }
 ```
@@ -150,12 +151,14 @@ each test; a config kept out of the repo adds that file to the package's own con
 // <scratch>/count.setup.ts
 import { afterEach, expect } from "vitest";
 afterEach((ctx) => {
-  console.log(`EXPECTS\t${ctx.task.file.name}\t${ctx.task.name.split(" ")[0]}\t${expect.getState().assertionCalls}`);
+  console.log(
+    `EXPECTS\t${ctx.task.file.name}\t${ctx.task.name.split(" ")[0]}\t${expect.getState().assertionCalls}`,
+  );
 });
 
+import base from "<repo>/kalfa/codehost/vitest.config.ts";
 // <scratch>/count.config.ts (put the repo's absolute path where <repo> is)
 import { mergeConfig } from "vitest/config";
-import base from "<repo>/kalfa/codehost/vitest.config.ts";
 export default mergeConfig(base, {
   root: "<repo>/kalfa/codehost",
   test: { setupFiles: [new URL("./count.setup.ts", import.meta.url).pathname] },
@@ -167,15 +170,15 @@ From `kalfa/codehost`:
 
 Baseline on `8e5a4bb`, run twice with the same result (the seed is fixed):
 
-| File | Law | `expect` calls |
-| --- | --- | --- |
-| `src/Frozen.test.ts` | V13 | 303544 |
-| `src/Write.test.ts` | F9 | 123800 |
-| `src/github/Frozen.test.ts` | F10 | 11000 |
-| `src/MemoryHost.test.ts` | H11 | 63100 |
-| `src/github/Commit.test.ts` | H11 | 63100 |
-| `src/MemoryHost.test.ts` | W7 | 37900 |
-| `src/github/CodeHostGitHub.test.ts` | W7 | 37900 |
+| File                                | Law | `expect` calls |
+| ----------------------------------- | --- | -------------- |
+| `src/Frozen.test.ts`                | V13 | 303544         |
+| `src/Write.test.ts`                 | F9  | 123800         |
+| `src/github/Frozen.test.ts`         | F10 | 11000          |
+| `src/MemoryHost.test.ts`            | H11 | 63100          |
+| `src/github/Commit.test.ts`         | H11 | 63100          |
+| `src/MemoryHost.test.ts`            | W7  | 37900          |
+| `src/github/CodeHostGitHub.test.ts` | W7  | 37900          |
 
 After the change, all seven numbers must be the same. A lower one means a check was lost; stop and find it. Run counts
 need no separate check: every law keeps `RUNS`, and the count above already multiplies by them. Put the after-table in
@@ -185,20 +188,20 @@ the pull request body.
 
 No new law. The existing ones are the contract; each must stay green with the same count.
 
-| Law | Kind | Generated inputs | Plant that turns it red (run once, then revert) |
-| --- | --- | --- | --- |
-| V13 (changed, `Frozen.test.ts`) | test | Yes, as today: `grantScene`, 100 runs, `SEED` | Product plants, as the V13 header lists, rerun two: drop `Object.freeze(this.prototype)` in `AccessGrant.ts`, (o2) red; drop the freeze of `attributes`, (i3), (i4) red. Test-code plant (t1): in `tampered`, compare to `Object.prototype` and ignore the argument: V13 (k) red on the first ask, (i1) red, (o1) red |
-| F9, F10, H11, W7 (unchanged calls) | test | Yes, as today | Test-code plant (t2): change the default to `null`: all four red ("its prototype is the expected one"). Proves the default is what they check |
+| Law                                | Kind | Generated inputs                              | Plant that turns it red (run once, then revert)                                                                                                                                                                                                                                                                       |
+| ---------------------------------- | ---- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V13 (changed, `Frozen.test.ts`)    | test | Yes, as today: `grantScene`, 100 runs, `SEED` | Product plants, as the V13 header lists, rerun two: drop `Object.freeze(this.prototype)` in `AccessGrant.ts`, (o2) red; drop the freeze of `attributes`, (i3), (i4) red. Test-code plant (t1): in `tampered`, compare to `Object.prototype` and ignore the argument: V13 (k) red on the first ask, (i1) red, (o1) red |
+| F9, F10, H11, W7 (unchanged calls) | test | Yes, as today                                 | Test-code plant (t2): change the default to `null`: all four red ("its prototype is the expected one"). Proves the default is what they check                                                                                                                                                                         |
 
 Plants (t1) and (t2) are in test code because the change is in test code: they prove the new argument is read, and the
 default is what the old callers get. Neither is committed.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/codehost/src/Moves.test-support.ts` | `tampered` takes `prototype = Object.prototype` last and checks it; doc and header name V13 | 0 (test support, about +4) |
-| `kalfa/codehost/src/Frozen.test.ts` | drop `Held`, `heldOf`, `putBack`, `kept`; (k), (i), (o1), (o2) call `tampered`; header names `tampered` | 0 (test, about -60) |
+| File                                       | Change                                                                                                  | Product lines expected     |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `kalfa/codehost/src/Moves.test-support.ts` | `tampered` takes `prototype = Object.prototype` last and checks it; doc and header name V13             | 0 (test support, about +4) |
+| `kalfa/codehost/src/Frozen.test.ts`        | drop `Held`, `heldOf`, `putBack`, `kept`; (k), (i), (o1), (o2) call `tampered`; header names `tampered` | 0 (test, about -60)        |
 
 Not touched: `CodeHostTest.ts`, `HostCommitTest.ts`, `Write.test.ts`, `github/Frozen.test.ts`, every `AccessGrant*` file.
 

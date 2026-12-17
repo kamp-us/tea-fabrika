@@ -25,8 +25,8 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { ChildProcess } from "effect/process";
-
 import { describe, expect } from "vitest";
+
 import { noTracking, scopedEnv } from "./env.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
@@ -119,7 +119,9 @@ const wire = async (instance: Instance, key: Key, tab: string) => {
         platform: "headless",
         os: "linux",
         sentAt: SENT,
-        signed: await Effect.runPromise(key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`)),
+        signed: await Effect.runPromise(
+          key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`),
+        ),
       },
     }),
   );
@@ -135,9 +137,12 @@ const alive = (pid: number) =>
     Effect.gen(function* () {
       const ps = yield* ChildProcess.make("ps", ["-o", "pid=", "-p", String(pid)]);
 
-      const [text] = yield* Effect.all([Stream.mkString(Stream.decodeText(ps.stdout)), ps.exitCode], {
-        concurrency: 2,
-      });
+      const [text] = yield* Effect.all(
+        [Stream.mkString(Stream.decodeText(ps.stdout)), ps.exitCode],
+        {
+          concurrency: 2,
+        },
+      );
 
       return Str.trim(text) === String(pid);
     }),
@@ -149,10 +154,13 @@ type Fact = { readonly _tag: string; readonly body: Record<string, unknown> };
 const brain = async (instance: Instance): Promise<ReadonlyArray<Fact> | null> => {
   try {
     // SAFETY: the audit read answers the stream's rows as an array.
-    return Arr.map((await instance.project(PROJECT).read("gateway/brain", 0, "audit")) as Array<any>, (row) => ({
-      _tag: row._tag,
-      body: row.body,
-    }));
+    return Arr.map(
+      (await instance.project(PROJECT).read("gateway/brain", 0, "audit")) as Array<any>,
+      (row) => ({
+        _tag: row._tag,
+        body: row.body,
+      }),
+    );
   } catch {
     return null;
   }
@@ -211,7 +219,10 @@ const world = (kib: (pid: number) => number | null) =>
     const key = yield* SshsigTest.identity;
     // Held until the scope closes, after the instance that binds it (finalizers run in reverse).
     const at = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
-    yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+    yield* fs.symlink(
+      path.resolve(import.meta.dirname, "../node_modules"),
+      path.join(home, "node_modules"),
+    );
     const built = yield* build({ out: path.join(home, "dist") });
 
     const platform = Layer.mergeAll(
@@ -268,7 +279,9 @@ describe("the memory restart on real workerd, fabrika/", () => {
           ),
         );
 
-        const first = Option.getOrThrow(Arr.findFirst(before.last!, (fact) => fact._tag === "started")).body;
+        const first = Option.getOrThrow(
+          Arr.findFirst(before.last!, (fact) => fact._tag === "started"),
+        ).body;
         const old = Number(first.pid);
         expect(yield* alive(old), "the first workerd runs").toBe(true);
         expect(socket.open(), "the door's WebSocket is open").toBe(true);
@@ -304,7 +317,10 @@ describe("the memory restart on real workerd, fabrika/", () => {
               const facts = await brain(instance);
 
               const next = Option.getOrUndefined(
-                Arr.findFirst(facts ?? [], (fact) => fact._tag === "started" && fact.body.after === first.start),
+                Arr.findFirst(
+                  facts ?? [],
+                  (fact) => fact._tag === "started" && fact.body.after === first.start,
+                ),
               );
 
               return next === undefined ? null : { facts: facts!, next: next.body };
@@ -330,16 +346,26 @@ describe("the memory restart on real workerd, fabrika/", () => {
         // The bug: a call dials the old control port while the old workerd drains.
         expect(seen.refused, `info calls refused at the control port in ${elapsed} ms`).toBe(0);
         expect(seen.other, "info calls that failed some other way").toBe(0);
-        expect(gone.after, "the old workerd ended within a sample, the grace and two seconds").not.toBeNull();
+        expect(
+          gone.after,
+          "the old workerd ended within a sample, the grace and two seconds",
+        ).not.toBeNull();
         expect(replaced.after, "a replacement started").not.toBeNull();
         expect(answered.last, "the replacement answers info").toBe("answered");
         const next = Number(replaced.last!.next.pid);
         expect(next).not.toBe(old);
         expect(yield* alive(next), "the new workerd runs").toBe(true);
         // A WebSocket keeps workerd draining, so the grace runs out and the kill is recorded.
-        expect(sequence(replaced.last!.facts, first.start)).toEqual(["replacing", "killed", "exited", "restarting"]);
+        expect(sequence(replaced.last!.facts, first.start)).toEqual([
+          "replacing",
+          "killed",
+          "exited",
+          "restarting",
+        ]);
         expect(
-          Option.getOrUndefined(Arr.findFirst(replaced.last!.facts, (fact) => fact._tag === "replacing"))?.body,
+          Option.getOrUndefined(
+            Arr.findFirst(replaced.last!.facts, (fact) => fact._tag === "replacing"),
+          )?.body,
         ).toMatchObject({
           pid: old,
           reason: "memory",
@@ -348,7 +374,9 @@ describe("the memory restart on real workerd, fabrika/", () => {
           grace: GRACE,
         });
         expect(
-          Option.getOrUndefined(Arr.findFirst(replaced.last!.facts, (fact) => fact._tag === "exited"))?.body,
+          Option.getOrUndefined(
+            Arr.findFirst(replaced.last!.facts, (fact) => fact._tag === "exited"),
+          )?.body,
         ).toMatchObject({
           reason: "memory",
           signal: "SIGKILL",
@@ -377,7 +405,9 @@ describe("the memory restart on real workerd, fabrika/", () => {
           ),
         );
 
-        const first = Option.getOrThrow(Arr.findFirst(before.last!, (fact) => fact._tag === "started")).body;
+        const first = Option.getOrThrow(
+          Arr.findFirst(before.last!, (fact) => fact._tag === "started"),
+        ).body;
         const old = Number(first.pid);
         sizes.set(old, OVER);
         // `watch` polls with plain Promises, so each look runs with this law's services.
@@ -396,7 +426,10 @@ describe("the memory restart on real workerd, fabrika/", () => {
             async () => {
               const facts = await brain(instance);
 
-              return Arr.some(facts ?? [], (fact) => fact._tag === "started" && fact.body.after === first.start)
+              return Arr.some(
+                facts ?? [],
+                (fact) => fact._tag === "started" && fact.body.after === first.start,
+              )
                 ? facts
                 : null;
             },
@@ -408,11 +441,16 @@ describe("the memory restart on real workerd, fabrika/", () => {
         expect(gone.after, "the old workerd ended").not.toBeNull();
         expect(gone.after!, "it ended before the grace ran out").toBeLessThan(1000 + GRACE);
         expect(replaced.after, "a replacement started").not.toBeNull();
-        expect(sequence(replaced.last!, first.start)).toEqual(["replacing", "exited", "restarting"]);
+        expect(sequence(replaced.last!, first.start)).toEqual([
+          "replacing",
+          "exited",
+          "restarting",
+        ]);
         // workerd takes SIGTERM as its drain and then exits by itself, so its exit names no signal. The
         // plan expected `signal: SIGTERM`; the first run on workerd 1.20261026.1 showed none.
         expect(
-          Option.getOrUndefined(Arr.findFirst(replaced.last!, (fact) => fact._tag === "exited"))?.body,
+          Option.getOrUndefined(Arr.findFirst(replaced.last!, (fact) => fact._tag === "exited"))
+            ?.body,
         ).toMatchObject({
           reason: "memory",
           signal: null,

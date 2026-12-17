@@ -10,6 +10,7 @@ import type * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
 import type * as KeyValueStore from "effect/persistence/KeyValueStore";
 import type * as PlatformError from "effect/PlatformError";
+
 import type { Rev } from "../Rev.ts";
 import type { Command, Result } from "../tasks/Task.ts";
 import type * as CommandsFront from "./Commands.ts";
@@ -43,11 +44,15 @@ it("type: T1 Journal and Commands speak their own errors and shared names only, 
   expectTypeOf<Extract<JournalError, KeyValueStore.KeyValueStoreError>>().toEqualTypeOf<never>();
   expectTypeOf<JournalError["reason"]>().toEqualTypeOf<"storage" | "bad_entry">();
   // The five steps a task's entry may stand at, each keeping its execution and the client's own clock.
-  expectTypeOf<Entry["_tag"]>().toEqualTypeOf<"prepared" | "executing" | "result" | "acknowledged" | "held">();
+  expectTypeOf<Entry["_tag"]>().toEqualTypeOf<
+    "prepared" | "executing" | "result" | "acknowledged" | "held"
+  >();
   // A finish refused for good keeps the brain's reason, and every entry after `executing` keeps
   // when the command started.
   expectTypeOf<Extract<Entry, { _tag: "held" }>["reason"]>().toEqualTypeOf<string>();
-  expectTypeOf<Extract<Entry, { _tag: "result" }>["startedAt"]>().toEqualTypeOf<string | undefined>();
+  expectTypeOf<Extract<Entry, { _tag: "result" }>["startedAt"]>().toEqualTypeOf<
+    string | undefined
+  >();
   expectTypeOf<Entry["execution"]>().toEqualTypeOf<string>();
   expectTypeOf<Entry["at"]>().toEqualTypeOf<string>();
   expectTypeOf<Extract<Entry, { _tag: "result" }>["result"]>().toEqualTypeOf<Result>();

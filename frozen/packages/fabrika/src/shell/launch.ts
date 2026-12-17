@@ -1,4 +1,5 @@
 import { join } from "node:path";
+
 import type { Show } from "./short.ts";
 
 // What the launcher (./main.ts) reads before it starts tsh: how it was

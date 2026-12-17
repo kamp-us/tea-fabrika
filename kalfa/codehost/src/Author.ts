@@ -8,6 +8,7 @@
  * stood there, so the ghost is a case of its own and never an empty `Option`.
  */
 import { Schema } from "effect";
+
 import { HostAccount } from "./HostAccount.ts";
 
 /**
@@ -15,16 +16,22 @@ import { HostAccount } from "./HostAccount.ts";
  *
  * @category models
  */
-export class Account extends Schema.TaggedClass<Account, { readonly brand: unique symbol }>()("Account", {
-  account: HostAccount,
-}) {}
+export class Account extends Schema.TaggedClass<Account, { readonly brand: unique symbol }>()(
+  "Account",
+  {
+    account: HostAccount,
+  },
+) {}
 
 /**
  * The stand-in for an author the host no longer has. It holds nothing.
  *
  * @category models
  */
-export class Ghost extends Schema.TaggedClass<Ghost, { readonly brand: unique symbol }>()("Ghost", {}) {}
+export class Ghost extends Schema.TaggedClass<Ghost, { readonly brand: unique symbol }>()(
+  "Ghost",
+  {},
+) {}
 
 /**
  * Schema for an author: an account or the ghost. Match it with `Author.match`.

@@ -1,8 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Effect, FileSystem, Path } from "effect";
 import { describe, expect, it, vi } from "vitest";
+
 import { MutationRunner } from "./services.ts";
 import { strykerRunner } from "./stryker.ts";
 
@@ -80,7 +82,9 @@ describe("a tool that never starts", () => {
   }, 120_000);
 
   it("fails the repo's tests when the test tool is missing, instead of calling them red", async () => {
-    const ran = await inCopy({ tests: [MISSING], typecheck: ["tsc"] }, (runner) => runner.tests("h").pipe(Effect.flip));
+    const ran = await inCopy({ tests: [MISSING], typecheck: ["tsc"] }, (runner) =>
+      runner.tests("h").pipe(Effect.flip),
+    );
     expect(ran).toEqual({ _tag: "could_not_run" });
   });
 });

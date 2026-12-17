@@ -11,7 +11,20 @@
 // drawn value itself.
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { Arbitrary, Context, DateTime, Duration, Effect, Hash, Layer, Match, Option, Ref, Schema } from "effect";
+import {
+  Arbitrary,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Hash,
+  Layer,
+  Match,
+  Option,
+  Ref,
+  Schema,
+} from "effect";
+
 import * as Author from "../Author.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { between, changeId, scene, type World, worldFrom } from "../CodeHost.test-support.ts";
@@ -116,7 +129,9 @@ const repositoryId = (path: string): number => (Hash.string(path) >>> 1) + 1;
 
 /** The text with every letter in the other case: GitHub's spelling of a repository the caller wrote another way. */
 const otherCase = (text: string): string =>
-  [...text].map((each) => (each === each.toUpperCase() ? each.toLowerCase() : each.toUpperCase())).join("");
+  [...text]
+    .map((each) => (each === each.toUpperCase() ? each.toLowerCase() : each.toUpperCase()))
+    .join("");
 
 const MERGED_AT = "2026-11-29T10:00:00Z";
 
@@ -129,7 +144,8 @@ const numbers = (page: ReadonlyArray<PullJson>) => page.map((pull) => ({ number:
  * One pull, as JSON text. GitHub sends `head.repo: null` for a gone fork past its own description on both pull routes, and `user: null` past it
  * on this one, where the description's user is never null; the typed fake checks the description. P1 keeps every other field exact.
  */
-export const onePull = (pull: PullJson): GitHubTest.Answer => raw(OnePull.route, 200, JSON.stringify(pull));
+export const onePull = (pull: PullJson): GitHubTest.Answer =>
+  raw(OnePull.route, 200, JSON.stringify(pull));
 
 /**
  * Pulls in pages, as JSON text, since a gone fork's `head.repo: null` is past the description here too; a `user: null` is within it on the list.
@@ -150,7 +166,10 @@ export const pullPages = (list: PullPages): GitHubTest.Answer => {
 
 /** GitHub's JSON of a held change request: its own repository in another letter case, a fork's by its exact path, `null` for a gone fork and for the ghost. */
 export const toPull = (changeRequest: ChangeRequest.ChangeRequest): PullJson => {
-  const own = { id: repositoryId(changeRequest.id.repository), full_name: otherCase(changeRequest.id.repository) };
+  const own = {
+    id: repositoryId(changeRequest.id.repository),
+    full_name: otherCase(changeRequest.id.repository),
+  };
   const merged = changeRequest._tag === "Merged";
 
   return {
@@ -159,7 +178,8 @@ export const toPull = (changeRequest: ChangeRequest.ChangeRequest): PullJson => 
     draft: changeRequest._tag === "Draft",
     merged_at: merged ? MERGED_AT : null,
     // GitHub's test merge: a commit id on a pull that is not merged says nothing.
-    merge_commit_sha: changeRequest._tag === "Merged" ? changeRequest.mergedAs : changeRequest.newest,
+    merge_commit_sha:
+      changeRequest._tag === "Merged" ? changeRequest.mergedAs : changeRequest.newest,
     title: changeRequest.title,
     body: changeRequest.description === "" ? null : changeRequest.description,
     user: Author.Author.match(changeRequest.author, {
@@ -172,7 +192,8 @@ export const toPull = (changeRequest: ChangeRequest.ChangeRequest): PullJson => 
       label: `x:${changeRequest.source.name}`,
       repo: Option.match(changeRequest.source.repository, {
         onNone: () => null,
-        onSome: (path) => (path === changeRequest.id.repository ? own : { id: repositoryId(path), full_name: path }),
+        onSome: (path) =>
+          path === changeRequest.id.repository ? own : { id: repositoryId(path), full_name: path },
       }),
     },
     base: { ref: changeRequest.target, sha: changeRequest.newest, repo: own },
@@ -191,11 +212,17 @@ interface Held {
 }
 
 /** The cell the subject's fake GitHub answers from, and its controls. */
-class Hosted extends Context.Service<Hosted, Ref.Ref<Held>>()("@kalfa/codehost/github/test/Hosted") {}
+class Hosted extends Context.Service<Hosted, Ref.Ref<Held>>()(
+  "@kalfa/codehost/github/test/Hosted",
+) {}
 
-export const asked = (request: GitHub.Request): string => `${request.params["owner"]}/${request.params["repo"]}`;
+export const asked = (request: GitHub.Request): string =>
+  `${request.params["owner"]}/${request.params["repo"]}`;
 
-const inState = (state: GitHub.QueryValue | undefined, changeRequest: ChangeRequest.ChangeRequest): boolean =>
+const inState = (
+  state: GitHub.QueryValue | undefined,
+  changeRequest: ChangeRequest.ChangeRequest,
+): boolean =>
   state === "open"
     ? changeRequest._tag === "Draft" || changeRequest._tag === "Open"
     : state === "closed"
@@ -203,7 +230,10 @@ const inState = (state: GitHub.QueryValue | undefined, changeRequest: ChangeRequ
       : true;
 
 /** In pages of `size`, at least one: GitHub answers an empty list with one page of `[]`. */
-const chunked = <A>(items: ReadonlyArray<A>, size: number): readonly [ReadonlyArray<A>, ...Array<ReadonlyArray<A>>] => {
+const chunked = <A>(
+  items: ReadonlyArray<A>,
+  size: number,
+): readonly [ReadonlyArray<A>, ...Array<ReadonlyArray<A>>] => {
   const [first = [], ...rest] = Array.from({ length: Math.ceil(items.length / size) }, (_, index) =>
     items.slice(index * size, (index + 1) * size),
   );
@@ -215,7 +245,8 @@ const chunked = <A>(items: ReadonlyArray<A>, size: number): readonly [ReadonlyAr
 const failure = (route: GitHub.RouteName, error: Errors.ReadError): GitHubTest.Answer =>
   Match.valueTags(error, {
     HostUnavailable: () => raw(route, 503, ""),
-    HostRefused: () => raw(route, 403, JSON.stringify({ message: "Resource not accessible by integration" })),
+    HostRefused: () =>
+      raw(route, 403, JSON.stringify({ message: "Resource not accessible by integration" })),
     HostUnreadable: () => raw(route, 200, "{ not json"),
     TooMany: () => ({
       route,
@@ -230,10 +261,14 @@ const answersFor = (now: Held, request: GitHub.Request): ReadonlyArray<GitHubTes
   const one = now.failing.get("changeRequest");
   const many = now.failing.get("changeRequests");
   const found = now.held.find(
-    (each) => each.id.repository === asked(request) && String(each.id.number) === request.params["pull_number"],
+    (each) =>
+      each.id.repository === asked(request) &&
+      String(each.id.number) === request.params["pull_number"],
   );
   const listed = now.held
-    .filter((each) => each.id.repository === asked(request) && inState(request.query["state"], each))
+    .filter(
+      (each) => each.id.repository === asked(request) && inState(request.query["state"], each),
+    )
     .toSorted((a, b) => b.id.number - a.id.number);
 
   return [
@@ -278,7 +313,8 @@ export const subject: CodeHostTest.Subject<Hosted> = {
       Ref.update(cell, (now) => ({
         ...now,
         held: now.held.map((each) =>
-          each.id.repository === changeRequest.id.repository && each.id.number === changeRequest.id.number
+          each.id.repository === changeRequest.id.repository &&
+          each.id.number === changeRequest.id.number
             ? changeRequest
             : each,
         ),
@@ -289,7 +325,10 @@ export const subject: CodeHostTest.Subject<Hosted> = {
       Ref.update(cell, (now) => {
         const next = new Map(now.failing);
 
-        Option.match(error, { onNone: () => next.delete(name), onSome: (each) => next.set(name, each) });
+        Option.match(error, {
+          onNone: () => next.delete(name),
+          onSome: (each) => next.set(name, each),
+        });
 
         return { ...now, failing: next };
       }),
@@ -314,11 +353,15 @@ export const recorded = (inner: Layer.Layer<GitHub.GitHub>): Layer.Layer<GitHub.
       const sent = yield* Sent;
 
       return GitHub.GitHub.of({
-        send: (request) => Ref.update(sent, (all) => [...all, request]).pipe(Effect.andThen(fake.send(request))),
+        send: (request) =>
+          Ref.update(sent, (all) => [...all, request]).pipe(Effect.andThen(fake.send(request))),
         poll: fake.poll,
       });
     }),
-  ).pipe(Layer.provide(inner), Layer.provideMerge(Layer.effect(Sent, Ref.make<ReadonlyArray<GitHub.Request>>([]))));
+  ).pipe(
+    Layer.provide(inner),
+    Layer.provideMerge(Layer.effect(Sent, Ref.make<ReadonlyArray<GitHub.Request>>([]))),
+  );
 
 /** The requests sent so far. */
 export const sent: Effect.Effect<ReadonlyArray<GitHub.Request>, never, Sent> = Sent.use(Ref.get);
@@ -365,7 +408,10 @@ const written = (spec: Written): ChangeRequest.ChangeRequest => {
     Match.when("Draft", () => new ChangeRequest.Draft(fields)),
     Match.when("Open", () => new ChangeRequest.Open(fields)),
     Match.when("Closed", () => new ChangeRequest.Closed(fields)),
-    Match.when("Merged", () => new ChangeRequest.Merged({ ...fields, mergedAs: commit(spec.mergedAs) })),
+    Match.when(
+      "Merged",
+      () => new ChangeRequest.Merged({ ...fields, mergedAs: commit(spec.mergedAs) }),
+    ),
     Match.exhaustive,
   );
 };
@@ -390,10 +436,38 @@ const CLASSES: ReadonlyArray<{
 }> = [
   { label: "an open draft", state: "open", draft: true, merged: false, sha: false, tag: "Draft" },
   { label: "an open pull", state: "open", draft: false, merged: false, sha: false, tag: "Open" },
-  { label: "an open pull with no draft key", state: "open", draft: undefined, merged: false, sha: false, tag: "Open" },
-  { label: "a closed draft", state: "closed", draft: true, merged: false, sha: false, tag: "Closed" },
-  { label: "a closed pull with a test merge", state: "closed", draft: false, merged: false, sha: true, tag: "Closed" },
-  { label: "an open pull with a test merge", state: "open", draft: false, merged: false, sha: true, tag: "Open" },
+  {
+    label: "an open pull with no draft key",
+    state: "open",
+    draft: undefined,
+    merged: false,
+    sha: false,
+    tag: "Open",
+  },
+  {
+    label: "a closed draft",
+    state: "closed",
+    draft: true,
+    merged: false,
+    sha: false,
+    tag: "Closed",
+  },
+  {
+    label: "a closed pull with a test merge",
+    state: "closed",
+    draft: false,
+    merged: false,
+    sha: true,
+    tag: "Closed",
+  },
+  {
+    label: "an open pull with a test merge",
+    state: "open",
+    draft: false,
+    merged: false,
+    sha: true,
+    tag: "Open",
+  },
   { label: "a merged pull", state: "closed", draft: false, merged: true, sha: true, tag: "Merged" },
 ];
 
@@ -419,7 +493,11 @@ export const casesOf = (world: World, from: number): ReadonlyArray<Case> => {
     name: `${world.marker} ${world.scene.words[0]}`,
   });
 
-  const FROM = { own: "the repository itself", fork: "a fork", gone: "a fork that is gone" } as const;
+  const FROM = {
+    own: "the repository itself",
+    fork: "a fork",
+    gone: "a fork that is gone",
+  } as const;
 
   return CLASSES.flatMap((each, c) =>
     SOURCES.flatMap((source, s) =>
@@ -435,7 +513,11 @@ export const casesOf = (world: World, from: number): ReadonlyArray<Case> => {
             id: changeId(repository, number),
             source: new ChangeRequest.SourceBranch({
               repository:
-                source === "own" ? Option.some(repository) : source === "fork" ? Option.some(other) : Option.none(),
+                source === "own"
+                  ? Option.some(repository)
+                  : source === "fork"
+                    ? Option.some(other)
+                    : Option.none(),
               name: branch(name),
             }),
             target: "main",
@@ -479,16 +561,30 @@ export const casesOf = (world: World, from: number): ReadonlyArray<Case> => {
 /** The classes (A), (B), (C) and (K) a list of cases reaches, each read off GitHub's JSON, in the plan's order. */
 export const reachedCases = (cases: ReadonlyArray<Case>, world: World): string => {
   const pulls = cases.map((each) => each.pull);
-  const ownRepo = (pull: PullJson) => pull.head.repo !== null && pull.head.repo.id === pull.base.repo.id;
+  const ownRepo = (pull: PullJson) =>
+    pull.head.repo !== null && pull.head.repo.id === pull.base.repo.id;
 
   const classes: ReadonlyArray<readonly [string, boolean]> = [
     ["A1", pulls.some((p) => p.state === "open" && p.draft === true)],
-    ["A2", pulls.some((p) => p.state === "open" && p.draft === false && p.merge_commit_sha === null)],
+    [
+      "A2",
+      pulls.some((p) => p.state === "open" && p.draft === false && p.merge_commit_sha === null),
+    ],
     ["A3", pulls.some((p) => p.state === "open" && p.draft === undefined)],
     ["A4", pulls.some((p) => p.state === "closed" && p.draft === true && p.merged_at === null)],
-    ["A5", pulls.some((p) => p.state === "closed" && p.merged_at === null && p.merge_commit_sha !== null)],
+    [
+      "A5",
+      pulls.some(
+        (p) => p.state === "closed" && p.merged_at === null && p.merge_commit_sha !== null,
+      ),
+    ],
     ["A6", pulls.some((p) => p.state === "open" && p.merge_commit_sha !== null)],
-    ["A7", pulls.some((p) => p.state === "closed" && p.merged_at !== null && p.merge_commit_sha !== null)],
+    [
+      "A7",
+      pulls.some(
+        (p) => p.state === "closed" && p.merged_at !== null && p.merge_commit_sha !== null,
+      ),
+    ],
     ["B1", pulls.some((p) => ownRepo(p) && p.base.repo.full_name !== world.repository)],
     ["B2", pulls.some((p) => p.head.repo !== null && !ownRepo(p))],
     ["B3", pulls.some((p) => p.head.repo === null)],
@@ -512,9 +608,20 @@ export const worlds: Arbitrary.Arbitrary<World> = scene.pipe(Arbitrary.map(world
 /** A readable pull's JSON as a plain object, so one field can be broken past what GitHub's description types. */
 type Loose = Record<string, Schema.Json>;
 
-const loose = (value: object): Loose => Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(value);
+const loose = (value: object): Loose =>
+  Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(value);
 
-const REQUIRED = ["number", "state", "title", "body", "user", "head", "base", "merged_at", "merge_commit_sha"] as const;
+const REQUIRED = [
+  "number",
+  "state",
+  "title",
+  "body",
+  "user",
+  "head",
+  "base",
+  "merged_at",
+  "merge_commit_sha",
+] as const;
 
 /** One unreadable answer: its class and its JSON. */
 interface Unreadable {
@@ -550,14 +657,28 @@ export const unreadable = (
     // It has its merge commit, so only the open state is wrong.
     {
       label: "merged and still open",
-      json: { ...json, state: "open", merged_at: MERGED_AT, merge_commit_sha: `b${world.scene.hexes[1]}` },
+      json: {
+        ...json,
+        state: "open",
+        merged_at: MERGED_AT,
+        merge_commit_sha: `b${world.scene.hexes[1]}`,
+      },
     },
     { label: "a state GitHub never sends", json: { ...json, state: "merged" } },
-    { label: "a source branch git refuses", json: headWith("ref", `${world.scene.branches[0]}..x`) },
-    { label: "a newest commit that is not a commit id", json: headWith("sha", `z${world.scene.hexes[0].slice(0, 6)}`) },
+    {
+      label: "a source branch git refuses",
+      json: headWith("ref", `${world.scene.branches[0]}..x`),
+    },
+    {
+      label: "a newest commit that is not a commit id",
+      json: headWith("sha", `z${world.scene.hexes[0].slice(0, 6)}`),
+    },
     {
       label: "a fork whose name is not a repository path",
-      json: headWith("repo", { id: repositoryId(world.other), full_name: `x${world.scene.parts[0]}` }),
+      json: headWith("repo", {
+        id: repositoryId(world.other),
+        full_name: `x${world.scene.parts[0]}`,
+      }),
     },
     { label: `a required field left out (${required})`, json: missing },
   ];
@@ -576,7 +697,10 @@ export const unreadables = Arbitrary.all({
 // (E): each failure of the client
 // ---------------------------------------------------------------------------------------------------------
 
-type Expected = "HostUnavailable" | `HostRefused ${Errors.HostRefused["reason"]}` | "HostUnreadable";
+type Expected =
+  | "HostUnavailable"
+  | `HostRefused ${Errors.HostRefused["reason"]}`
+  | "HostUnreadable";
 
 /** One failure of the client, how a fake makes it on each route, and what each kind of read gives: an error's tag and a refusal's reason, or none. */
 interface ClientFailure {
@@ -592,7 +716,8 @@ const replying =
     GitHubTest.layer([raw(route, status, JSON.stringify(body), headers)], NEVER_WAIT);
 
 const failingWith =
-  (reason: (route: GitHub.RouteName) => GitHub.GitHubError | GitHub.RateLimited) => (route: GitHub.RouteName) =>
+  (reason: (route: GitHub.RouteName) => GitHub.GitHubError | GitHub.RateLimited) =>
+  (route: GitHub.RouteName) =>
     failing(reason(route));
 
 /** Every class of (E), with GitHub's text drawn around its words. */
@@ -603,7 +728,10 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
 
     return {
       label: `ClientError ${status}${message === undefined ? " with no message" : `: ${message}`}`,
-      answers: replying(status, message === undefined ? {} : { message, documentation_url: "https://docs.github.com" }),
+      answers: replying(
+        status,
+        message === undefined ? {} : { message, documentation_url: "https://docs.github.com" },
+      ),
       one: `HostRefused ${why}`,
       list: `HostRefused ${why}`,
     };
@@ -626,7 +754,10 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
       replying(
         403,
         { message: `API rate limit exceeded for installation ID ${word}.` },
-        { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(DateTime.toEpochMillis(until) / 1000) },
+        {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": String(DateTime.toEpochMillis(until) / 1000),
+        },
       ),
     ),
     refused(403, `API rate limit exceeded for installation ID ${word}.`),
@@ -648,7 +779,9 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
     unavailable("ServerError 503", replying(503, {})),
     unavailable(
       "Unavailable",
-      failingWith((route) => github(route, new GitHub.Unavailable({ mayHaveApplied: false, cause: new Error(word) }))),
+      failingWith((route) =>
+        github(route, new GitHub.Unavailable({ mayHaveApplied: false, cause: new Error(word) })),
+      ),
     ),
     {
       label: "Undecodable, side answer",
@@ -658,13 +791,17 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
     },
     {
       label: "Undecodable, side answer, from the service",
-      answers: failingWith((route) => github(route, new GitHub.Undecodable({ side: "answer", message: word }))),
+      answers: failingWith((route) =>
+        github(route, new GitHub.Undecodable({ side: "answer", message: word })),
+      ),
       one: "HostUnreadable",
       list: "HostUnreadable",
     },
     {
       label: "Undecodable, side input",
-      answers: failingWith((route) => github(route, new GitHub.Undecodable({ side: "input", message: word }))),
+      answers: failingWith((route) =>
+        github(route, new GitHub.Undecodable({ side: "input", message: word })),
+      ),
       one: "HostRefused login",
       list: "HostRefused login",
     },
@@ -678,13 +815,27 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
           new GitHub.ClientError({ status: 401, message: `Bad credentials ${word}` }),
           "HostRefused login",
         ],
-        ["Undecodable", new GitHub.Undecodable({ side: "answer", message: word }), "HostRefused login"],
-        ["ServerError 502", new GitHub.ServerError({ status: 502, mayHaveApplied: true }), "HostUnavailable"],
-        ["Unavailable", new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(word) }), "HostUnavailable"],
+        [
+          "Undecodable",
+          new GitHub.Undecodable({ side: "answer", message: word }),
+          "HostRefused login",
+        ],
+        [
+          "ServerError 502",
+          new GitHub.ServerError({ status: 502, mayHaveApplied: true }),
+          "HostUnavailable",
+        ],
+        [
+          "Unavailable",
+          new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(word) }),
+          "HostUnavailable",
+        ],
       ] as const
     ).map(([name, cause, expected]): ClientFailure => ({
       label: `LoginFailed, ${name}`,
-      answers: failingWith((route) => github(route, new GitHub.LoginFailed({ login: "installation", cause }))),
+      answers: failingWith((route) =>
+        github(route, new GitHub.LoginFailed({ login: "installation", cause })),
+      ),
       one: expected,
       list: expected,
     })),
@@ -734,9 +885,16 @@ export const pagings: Arbitrary.Arbitrary<Paging> = Arbitrary.all({
 export const pagedPulls = (
   paging: Paging,
   passing: number,
-): { readonly pulls: ReadonlyArray<PullJson>; readonly passed: ReadonlyArray<ChangeRequest.ChangeRequest> } => {
-  const open = casesOf(paging.world, 1).find((each) => each.expected._tag === "Open" && each.pull.body !== null);
-  const draft = casesOf(paging.world, 1).find((each) => each.expected._tag === "Draft" && each.pull.body !== null);
+): {
+  readonly pulls: ReadonlyArray<PullJson>;
+  readonly passed: ReadonlyArray<ChangeRequest.ChangeRequest>;
+} => {
+  const open = casesOf(paging.world, 1).find(
+    (each) => each.expected._tag === "Open" && each.pull.body !== null,
+  );
+  const draft = casesOf(paging.world, 1).find(
+    (each) => each.expected._tag === "Draft" && each.pull.body !== null,
+  );
 
   if (open === undefined || draft === undefined) {
     throw new Error("the cases hold an open pull and a draft");
@@ -773,7 +931,10 @@ export const stateFor = (states: ReadonlyArray<Tag> | undefined): "open" | "clos
         ? "closed"
         : "all";
 
-const stateLists = Arbitrary.array(Arbitrary.schema(ChangeRequest.State), { minLength: 1, maxLength: 5 });
+const stateLists = Arbitrary.array(Arbitrary.schema(ChangeRequest.State), {
+  minLength: 1,
+  maxLength: 5,
+});
 
 /** Drawn filters, with and without a source, and one of each kind the plan names so every run reaches them. */
 export const filterSets = Arbitrary.all({
@@ -788,7 +949,12 @@ export const filtersOf = (
   withSource: boolean,
 ): ReadonlyArray<ChangeRequest.Filter> => {
   const source = withSource
-    ? { source: new ChangeRequest.SourceBranch({ repository: Option.some(world.repository), name: world.shared }) }
+    ? {
+        source: new ChangeRequest.SourceBranch({
+          repository: Option.some(world.repository),
+          name: world.shared,
+        }),
+      }
     : {};
   const kinds: ReadonlyArray<ReadonlyArray<Tag> | undefined> = [
     undefined,
@@ -802,7 +968,10 @@ export const filtersOf = (
   return kinds.map((states) => {
     const [first, ...rest] = states ?? [];
 
-    return new ChangeRequest.Filter({ ...(first === undefined ? {} : { states: [first, ...rest] }), ...source });
+    return new ChangeRequest.Filter({
+      ...(first === undefined ? {} : { states: [first, ...rest] }),
+      ...source,
+    });
   });
 };
 
@@ -811,7 +980,10 @@ export const reachedFilters = (filters: ReadonlyArray<ChangeRequest.Filter>): st
   [
     ["none", filters.some((each) => each.states === undefined)],
     ["open", filters.some((each) => each.states !== undefined && stateFor(each.states) === "open")],
-    ["closed", filters.some((each) => each.states !== undefined && stateFor(each.states) === "closed")],
+    [
+      "closed",
+      filters.some((each) => each.states !== undefined && stateFor(each.states) === "closed"),
+    ],
     ["mixed", filters.some((each) => each.states !== undefined && stateFor(each.states) === "all")],
   ]
     .flatMap(([name, yes]) => (yes === true ? [name] : []))
@@ -827,10 +999,13 @@ export const OneIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_nu
 });
 
 /** The comment, on an issue or a pull request alike. */
-export const PostAComment = GitHub.route("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
-  payload: Schema.Struct({ body: Schema.String }),
-  success: Schema.Struct({ id: Schema.Int }),
-});
+export const PostAComment = GitHub.route(
+  "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+  {
+    payload: Schema.Struct({ body: Schema.String }),
+    success: Schema.Struct({ id: Schema.Int }),
+  },
+);
 
 /** GitHub's JSON of a pull request read as an issue: its number, and the `pull_request` key that says it is one. */
 export const pullAsIssue = (repository: string, number: number) => ({
@@ -892,13 +1067,19 @@ export const clientErrors = (
     },
     {
       label: "RateLimited",
-      error: (route) => new GitHub.RateLimited({ operation: route, until, limit: "secondary", resource: mark }),
+      error: (route) =>
+        new GitHub.RateLimited({ operation: route, until, limit: "secondary", resource: mark }),
       none: false,
     },
     // A login that failed when its token was asked again: a key that cannot sign, and a GitHub outage on the token route.
     {
       label: "LoginFailed, KeyRefused",
-      error: github(new GitHub.LoginFailed({ login: "installation", cause: new GitHub.KeyRefused({ message: mark }) })),
+      error: github(
+        new GitHub.LoginFailed({
+          login: "installation",
+          cause: new GitHub.KeyRefused({ message: mark }),
+        }),
+      ),
       none: false,
     },
     {

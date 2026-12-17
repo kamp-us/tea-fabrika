@@ -3,8 +3,15 @@ import { runEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Effect, FileSystem, Path } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 import { describe, expect, it } from "vitest";
+
 import { runChild } from "./child.ts";
-import { type Loaded, loadSettings, type Source, sourceLine, type Target } from "./settings-source.ts";
+import {
+  type Loaded,
+  loadSettings,
+  type Source,
+  sourceLine,
+  type Target,
+} from "./settings-source.ts";
 import { DEFAULT_SETTINGS, JSONC_MOVED, SETTINGS_FILE, SETTINGS_MOVED } from "./settings.ts";
 import { HOLDS_NOTHING } from "./setup.ts";
 
@@ -153,7 +160,10 @@ describe("fabrika.toml from a target repository", () => {
         yield* fs.makeDirectory(path.dirname(path.join(target.clone, SETTINGS_FILE)), {
           recursive: true,
         });
-        yield* fs.writeFileString(path.join(target.clone, SETTINGS_FILE), 'packs = ["@acme/uncommitted"]\n');
+        yield* fs.writeFileString(
+          path.join(target.clone, SETTINGS_FILE),
+          'packs = ["@acme/uncommitted"]\n',
+        );
         const second = yield* load(target);
         // The owner lands a change on main: the next start reads it.
         yield* sh(path.join(folder, "owner"), ["checkout", "-q", "main"]);
@@ -445,7 +455,10 @@ describe("the line tsh prints at start", () => {
       ".fabrika/fabrika.toml: acme/widgets@main (0123456), not there: every default",
     ],
     [{ from: "folder", file: FILE, found: true }, `.fabrika/fabrika.toml: ${FILE}`],
-    [{ from: "folder", file: FILE, found: false }, `.fabrika/fabrika.toml: ${FILE}, not there: every default`],
+    [
+      { from: "folder", file: FILE, found: false },
+      `.fabrika/fabrika.toml: ${FILE}, not there: every default`,
+    ],
   ])("%j prints %s", (source, line) => {
     expect(sourceLine(source)).toBe(line);
   });

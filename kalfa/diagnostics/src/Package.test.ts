@@ -7,6 +7,7 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
 import * as TestDiagnostics from "./TestDiagnostics.ts";
 
 // The one field of the manifest a law reads: D25 checks that `docs` ships.
@@ -52,21 +53,26 @@ it("D10 scenario: TestDiagnostics exports the service, its Layer and the read, a
 });
 
 /** The module could not be loaded: it is read here, inside the law that names it, so one missing file fails one law. */
-class ModuleMissing extends Schema.TaggedError<ModuleMissing, { readonly brand: unique symbol }>()("ModuleMissing", {
-  cause: Schema.Defect(),
-}) {}
+class ModuleMissing extends Schema.TaggedError<ModuleMissing, { readonly brand: unique symbol }>()(
+  "ModuleMissing",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 // D10, widened. Plant: export a third name from Hidden.ts, and it is in the failure.
-it.effect("D10 scenario: Hidden exports the cause schema and the placeholder text, and nothing else", () =>
-  Effect.gen(function* () {
-    // scenario: the module's own exports at head; no generated input says what a module exports.
-    const Hidden = yield* Effect.tryPromise({
-      try: () => import("./Hidden.ts"),
-      catch: (cause) => new ModuleMissing({ cause }),
-    });
+it.effect(
+  "D10 scenario: Hidden exports the cause schema and the placeholder text, and nothing else",
+  () =>
+    Effect.gen(function* () {
+      // scenario: the module's own exports at head; no generated input says what a module exports.
+      const Hidden = yield* Effect.tryPromise({
+        try: () => import("./Hidden.ts"),
+        catch: (cause) => new ModuleMissing({ cause }),
+      });
 
-    expect(Object.keys(Hidden).toSorted()).toEqual(["Cause", "placeholder"]);
-  }),
+      expect(Object.keys(Hidden).toSorted()).toEqual(["Cause", "placeholder"]);
+    }),
 );
 
 // What the package must not name: it holds nothing specific to the repo it sits in. In pieces, so this file
@@ -112,7 +118,9 @@ it.effect(
 
       // `-z` keeps a name with a space or a quote whole. A git that fails lists nothing, and the checks below are red.
       const listed = yield* spawner.string(
-        ChildProcess.make("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root }),
+        ChildProcess.make("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+          cwd: root,
+        }),
       );
       const files = listed.split("\0").filter((file) => file !== "");
 
@@ -134,9 +142,11 @@ it.effect(
       // pnpm makes node_modules in every package folder before a test runs, and git ignores it: it is the ignored
       // folder every run has, so a list that skipped git's ignores would hold it.
       expect(files.filter((file) => file.startsWith("node_modules/"))).toEqual([]);
-      expect(texts.filter(({ text }) => FORBIDDEN.some((word) => text.includes(word))).map(({ file }) => file)).toEqual(
-        [],
-      );
+      expect(
+        texts
+          .filter(({ text }) => FORBIDDEN.some((word) => text.includes(word)))
+          .map(({ file }) => file),
+      ).toEqual([]);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -146,7 +156,9 @@ it.effect("D24 scenario: the docs show each kind of place with its text form", (
     // scenario: the package's own README and docs at head; no generated input says what the docs show.
     const readme = yield* docsText;
 
-    const tags = ["repo", "home", "environment", "flag"].filter((tag) => !readme.includes(`_tag: "${tag}"`));
+    const tags = ["repo", "home", "environment", "flag"].filter(
+      (tag) => !readme.includes(`_tag: "${tag}"`),
+    );
 
     expect(tags).toEqual([]);
     // A home place is shown both ways: starting with the home folder, and starting with a variable.
@@ -185,29 +197,43 @@ const codeBlocks = (page: string): ReadonlyArray<string> =>
 // file, so an example cannot change in the docs without the compiler seeing it, and a block cannot leave the file.
 // Plant: edit one block of the tutorial so it no longer matches the types file, and that page and block are in the
 // failure; fence a block `typescript`, and that fence is in the failure. And in the types file: drop `: Diagnostic.Place` from one example, and `tsc` refuses `formatPlace` on it.
-it.effect("D24 scenario: every code block of the docs is in the file the compiler checks, each place typed", () =>
-  Effect.gen(function* () {
-    // scenario: the package's own docs and types file at head; no generated input says what a docs example holds.
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const root = yield* packageDir;
+it.effect(
+  "D24 scenario: every code block of the docs is in the file the compiler checks, each place typed",
+  () =>
+    Effect.gen(function* () {
+      // scenario: the package's own docs and types file at head; no generated input says what a docs example holds.
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* packageDir;
 
-    const pages = yield* docs;
-    const checked = layoutFree(yield* fs.readFileString(path.join(root, "src", "docs.types.test.ts")));
-    const blocks = pages.flatMap(({ file, text }) => codeBlocks(text).map((block) => ({ file, block })));
+      const pages = yield* docs;
+      const checked = layoutFree(
+        yield* fs.readFileString(path.join(root, "src", "docs.types.test.ts")),
+      );
+      const blocks = pages.flatMap(({ file, text }) =>
+        codeBlocks(text).map((block) => ({ file, block })),
+      );
 
-    // A code block fenced any other way would escape the check above, so each fence, backticks or tildes, indented or not, is `ts`, `sh` or `text`.
-    const fences = pages.flatMap(({ file, text }) =>
-      [...text.matchAll(/^\s*(?:```|~~~)(\S*)\s*$/gm)].map(([, language = ""], at) => ({ file, language, at })),
-    );
+      // A code block fenced any other way would escape the check above, so each fence, backticks or tildes, indented or not, is `ts`, `sh` or `text`.
+      const fences = pages.flatMap(({ file, text }) =>
+        [...text.matchAll(/^\s*(?:```|~~~)(\S*)\s*$/gm)].map(([, language = ""], at) => ({
+          file,
+          language,
+          at,
+        })),
+      );
 
-    expect(blocks.length).toBeGreaterThan(0);
-    expect(blocks.filter(({ block }) => !checked.includes(block))).toEqual([]);
-    // Fences come in pairs: an opening one names its language and the closing one is bare.
-    expect(fences.filter(({ language, at }) => at % 2 === 0 && !["ts", "sh", "text"].includes(language))).toEqual([]);
-    // A place written as a bare object is not typed, so the compiler would see only a string for its tag.
-    expect(checked).not.toMatch(/(?:const|let) \w+ = \{ _tag:/);
-  }).pipe(Effect.provide(NodeServices.layer)),
+      expect(blocks.length).toBeGreaterThan(0);
+      expect(blocks.filter(({ block }) => !checked.includes(block))).toEqual([]);
+      // Fences come in pairs: an opening one names its language and the closing one is bare.
+      expect(
+        fences.filter(
+          ({ language, at }) => at % 2 === 0 && !["ts", "sh", "text"].includes(language),
+        ),
+      ).toEqual([]);
+      // A place written as a bare object is not typed, so the compiler would see only a string for its tag.
+      expect(checked).not.toMatch(/(?:const|let) \w+ = \{ _tag:/);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 // What the docs show of a carried diagnostic: the getter on an error, the maker, the reader, the one way in, the

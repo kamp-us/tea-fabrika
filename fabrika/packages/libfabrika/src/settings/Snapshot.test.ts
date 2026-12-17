@@ -28,8 +28,8 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as TestConsole from "effect/testing/TestConsole";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
+
 import * as Declarations from "./Declarations.ts";
 import * as Setting from "./Fabrika.ts";
 import * as Sources from "./Fabrika.ts";
@@ -65,7 +65,11 @@ StartsTest.law(
   ([recipe, word, choice]) =>
     Effect.gen(function* () {
       const input = yield* StartsTest.input(recipe);
-      const files = [`${word}/fabrika.toml`, `~/${word}/fabrika.toml`, `$FABRIKA_HOME/${word}/fabrika.toml`];
+      const files = [
+        `${word}/fabrika.toml`,
+        `~/${word}/fabrika.toml`,
+        `$FABRIKA_HOME/${word}/fabrika.toml`,
+      ];
 
       const origins = Rec.fromEntries(
         Declarations.all.declarations.map((declaration, index) => {
@@ -75,10 +79,15 @@ StartsTest.law(
             declaration.path,
             Match.value(source).pipe(
               Match.when(0, () => Sources.Origin.cases.default.make({})),
-              Match.when(1, () => Sources.Origin.cases.flag.make({ name: `--${declaration.path}` })),
+              Match.when(1, () =>
+                Sources.Origin.cases.flag.make({ name: `--${declaration.path}` }),
+              ),
               Match.when(2, () => Sources.Origin.cases.env.make({ name: declaration.env })),
               Match.orElse(() =>
-                Sources.Origin.cases.file.make({ file: files[choice % files.length]!, line: 1 + (choice % 1000) }),
+                Sources.Origin.cases.file.make({
+                  file: files[choice % files.length]!,
+                  line: 1 + (choice % 1000),
+                }),
               ),
             ),
           ];
@@ -126,7 +135,12 @@ const savedFlow = fc.record({
 type SavedFlow = typeof savedFlow extends fc.Arbitrary<infer A> ? A : never;
 
 const save = (v: SavedFlow) => {
-  const meta = { doc: "A saved setting.", scope: ["repo"] as const, reload: "restart" as const, since: "1.2.3" };
+  const meta = {
+    doc: "A saved setting.",
+    scope: ["repo"] as const,
+    reload: "restart" as const,
+    since: "1.2.3",
+  };
 
   const settings = {
     record: Setting.make("limits.record", {
@@ -195,9 +209,19 @@ describe("T753 complete checked snapshots", () => {
       fc.asyncProperty(savedFlow, async (v) => {
         const flow = save(v);
         const made = await digest(Snapshot.make(flow.group, flow));
-        expect(made.values).toEqual({ "limits.record": String(v.count), "instance.port": v.port, "app.word": v.word });
-        const transported = Schema.decodeUnknownSync(Schema.fromJsonString(Snapshot.Snapshot))(JSON.stringify(made));
-        const wire = { ...transported, values: { ...transported.values }, origins: { ...transported.origins } };
+        expect(made.values).toEqual({
+          "limits.record": String(v.count),
+          "instance.port": v.port,
+          "app.word": v.word,
+        });
+        const transported = Schema.decodeUnknownSync(Schema.fromJsonString(Snapshot.Snapshot))(
+          JSON.stringify(made),
+        );
+        const wire = {
+          ...transported,
+          values: { ...transported.values },
+          origins: { ...transported.origins },
+        };
         const checked = await digest(Snapshot.read(flow.group, wire));
         expect(checked.values).toEqual(flow.values);
         expect(checked.snapshot).toEqual(made);
@@ -254,7 +278,11 @@ describe("T753 complete checked snapshots", () => {
             origins: { ...made.origins, [key]: { _tag: "file", file: REPO, line: "two" } },
           };
 
-          expect(Exit.isFailure(await digest(Snapshot.read(flow.group, invalidOrigin).pipe(Effect.exit)))).toBe(true);
+          expect(
+            Exit.isFailure(
+              await digest(Snapshot.read(flow.group, invalidOrigin).pipe(Effect.exit)),
+            ),
+          ).toBe(true);
         },
       ),
       check,
@@ -262,101 +290,123 @@ describe("T753 complete checked snapshots", () => {
 
   it("L6 canonical values alone determine the hash and corrupt values or hashes fail", () =>
     fc.assert(
-      fc.asyncProperty(fc.record({ scalar: savedFlow, object: objectFlow }), async ({ scalar: v, object }) => {
-        const flow = save(v);
-        const made = await digest(Snapshot.make(flow.group, flow));
+      fc.asyncProperty(
+        fc.record({ scalar: savedFlow, object: objectFlow }),
+        async ({ scalar: v, object }) => {
+          const flow = save(v);
+          const made = await digest(Snapshot.make(flow.group, flow));
 
-        const reversed = Setting.group(
-          Rec.fromEntries(v.order.map((name) => [name, flow.settings[name as keyof typeof flow.settings]])),
-        );
+          const reversed = Setting.group(
+            Rec.fromEntries(
+              v.order.map((name) => [name, flow.settings[name as keyof typeof flow.settings]]),
+            ),
+          );
 
-        const origins = Rec.fromEntries(
-          flow.group.declarations.map((d) => [d.path, Sources.Origin.cases.flag.make({ name: `--${d.path}` })]),
-        );
+          const origins = Rec.fromEntries(
+            flow.group.declarations.map((d) => [
+              d.path,
+              Sources.Origin.cases.flag.make({ name: `--${d.path}` }),
+            ]),
+          );
 
-        const other = await digest(Snapshot.make(reversed, { values: flow.values, origins }));
-        expect(other.hash).toBe(made.hash);
-        expect(other.origins).toEqual(origins);
+          const other = await digest(Snapshot.make(reversed, { values: flow.values, origins }));
+          expect(other.hash).toBe(made.hash);
+          expect(other.origins).toEqual(origins);
 
-        const reordered = {
-          ...made,
-          values: Rec.fromEntries(Rec.toEntries(made.values).reverse()),
-          origins: Rec.fromEntries(Rec.toEntries(origins).reverse()),
-        };
+          const reordered = {
+            ...made,
+            values: Rec.fromEntries(Rec.toEntries(made.values).reverse()),
+            origins: Rec.fromEntries(Rec.toEntries(origins).reverse()),
+          };
 
-        const checked = await digest(Snapshot.read(flow.group, reordered));
-        expect(checked.snapshot.hash).toBe(made.hash);
-        expect(checked.snapshot.origins).toEqual(origins);
-        // Effect accepts several integer spellings. Hash the canonical re-encoding, not that spelling.
-        const alternate = `0${v.count}`;
-        const byteCodec = Schema.toCodecJson(Schema.ByteSize);
-        const decoded = Schema.decodeUnknownExit(byteCodec)(alternate);
+          const checked = await digest(Snapshot.read(flow.group, reordered));
+          expect(checked.snapshot.hash).toBe(made.hash);
+          expect(checked.snapshot.origins).toEqual(origins);
+          // Effect accepts several integer spellings. Hash the canonical re-encoding, not that spelling.
+          const alternate = `0${v.count}`;
+          const byteCodec = Schema.toCodecJson(Schema.ByteSize);
+          const decoded = Schema.decodeUnknownExit(byteCodec)(alternate);
 
-        if (Exit.isSuccess(decoded)) {
-          const normalized = await digest(
-            Snapshot.read(flow.group, {
-              ...made,
-              values: { ...made.values, "limits.record": alternate },
+          if (Exit.isSuccess(decoded)) {
+            const normalized = await digest(
+              Snapshot.read(flow.group, {
+                ...made,
+                values: { ...made.values, "limits.record": alternate },
+              }),
+            );
+
+            expect(normalized.values.record).toBe(ByteSize.bytes(v.count));
+            expect(normalized.snapshot).toEqual(made);
+          }
+
+          const different = await digest(
+            Snapshot.make(flow.group, {
+              ...flow,
+              values: { ...flow.values, port: (v.port % 65535) + 1 },
             }),
           );
 
-          expect(normalized.values.record).toBe(ByteSize.bytes(v.count));
-          expect(normalized.snapshot).toEqual(made);
-        }
+          expect(different.hash).not.toBe(made.hash);
 
-        const different = await digest(
-          Snapshot.make(flow.group, { ...flow, values: { ...flow.values, port: (v.port % 65535) + 1 } }),
-        );
+          for (const corrupted of [
+            { ...made, hash: `${made.hash[0] === "0" ? "1" : "0"}${Str.slice(1)(made.hash)}` },
+            { ...made, values: { ...made.values, "instance.port": (v.port % 65535) + 1 } },
+            { ...made, values: { ...made.values, "limits.record": String(v.count + 1n) } },
+          ]) {
+            expect(
+              Exit.isFailure(await digest(Snapshot.read(flow.group, corrupted).pipe(Effect.exit))),
+            ).toBe(true);
+          }
 
-        expect(different.hash).not.toBe(made.hash);
+          const group = Setting.group({
+            ...flow.settings,
+            object: Setting.make("app.object", {
+              schema: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Int)),
+              default: {},
+              doc: "An object saved with its nested keys.",
+              scope: ["repo"],
+              reload: "restart",
+              since: "1.2.3",
+            }),
+          });
 
-        for (const corrupted of [
-          { ...made, hash: `${made.hash[0] === "0" ? "1" : "0"}${Str.slice(1)(made.hash)}` },
-          { ...made, values: { ...made.values, "instance.port": (v.port % 65535) + 1 } },
-          { ...made, values: { ...made.values, "limits.record": String(v.count + 1n) } },
-        ]) {
-          expect(Exit.isFailure(await digest(Snapshot.read(flow.group, corrupted).pipe(Effect.exit)))).toBe(true);
-        }
+          const objectOrigins = {
+            ...flow.origins,
+            "app.object": Sources.Origin.cases.default.make({}),
+          };
 
-        const group = Setting.group({
-          ...flow.settings,
-          object: Setting.make("app.object", {
-            schema: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Int)),
-            default: {},
-            doc: "An object saved with its nested keys.",
-            scope: ["repo"],
-            reload: "restart",
-            since: "1.2.3",
-          }),
-        });
+          const original = await digest(
+            Snapshot.make(group, {
+              values: { ...flow.values, object: object.value },
+              origins: objectOrigins,
+            }),
+          );
 
-        const objectOrigins = { ...flow.origins, "app.object": Sources.Origin.cases.default.make({}) };
+          const permuted = await digest(
+            Snapshot.make(group, {
+              values: { ...flow.values, object: object.reordered },
+              origins: objectOrigins,
+            }),
+          );
 
-        const original = await digest(
-          Snapshot.make(group, { values: { ...flow.values, object: object.value }, origins: objectOrigins }),
-        );
+          const reread = await digest(
+            Snapshot.read(group, {
+              ...original,
+              values: { ...original.values, "app.object": object.reordered },
+            }).pipe(Effect.exit),
+          );
 
-        const permuted = await digest(
-          Snapshot.make(group, { values: { ...flow.values, object: object.reordered }, origins: objectOrigins }),
-        );
+          expect({ hash: permuted.hash, readable: Exit.isSuccess(reread) }).toEqual({
+            hash: original.hash,
+            readable: true,
+          });
 
-        const reread = await digest(
-          Snapshot.read(group, {
-            ...original,
-            values: { ...original.values, "app.object": object.reordered },
-          }).pipe(Effect.exit),
-        );
-
-        expect({ hash: permuted.hash, readable: Exit.isSuccess(reread) }).toEqual({
-          hash: original.hash,
-          readable: true,
-        });
-
-        if (Exit.isSuccess(reread)) {
-          expect(reread.value.values).toEqual({ ...flow.values, object: object.value });
-          expect(reread.value.snapshot).toEqual(original);
-        }
-      }),
+          if (Exit.isSuccess(reread)) {
+            expect(reread.value.values).toEqual({ ...flow.values, object: object.value });
+            expect(reread.value.snapshot).toEqual(original);
+          }
+        },
+      ),
       check,
     ));
 });
@@ -375,7 +425,10 @@ const segment = fc.stringMatching(/^[a-z][a-z0-9]{0,5}$/);
 const declared = fc
   .uniqueArray(fc.tuple(segment, segment), { minLength: 1, maxLength: 3, selector: ([a]) => a })
   .chain((paths) =>
-    fc.tuple(fc.constant(paths), fc.array(fc.integer({ min: 1, max: 65535 }), { minLength: 3, maxLength: 3 })),
+    fc.tuple(
+      fc.constant(paths),
+      fc.array(fc.integer({ min: 1, max: 65535 }), { minLength: 3, maxLength: 3 }),
+    ),
   );
 
 const portGroup = (paths: ReadonlyArray<readonly [string, string]>) =>
@@ -398,34 +451,59 @@ const portGroup = (paths: ReadonlyArray<readonly [string, string]>) =>
 describe("the snapshot: encoded values by path, and a hash of the values alone", () => {
   it("equal values give one hash, whatever source and declaration order; other values another", () =>
     fc.assert(
-      fc.asyncProperty(declared, fc.integer({ min: 0, max: 2 }), async ([paths, values], changed) => {
-        const flags = Rec.fromEntries(paths.map(([a, b], n) => [`${a}.${b}`, String(values[n])]));
+      fc.asyncProperty(
+        declared,
+        fc.integer({ min: 0, max: 2 }),
+        async ([paths, values], changed) => {
+          const flags = Rec.fromEntries(paths.map(([a, b], n) => [`${a}.${b}`, String(values[n])]));
 
-        const env = Rec.fromEntries(
-          paths.map(([a, b], n) => [`FABRIKA_${Str.toUpperCase(a)}_${Str.toUpperCase(b)}`, String(values[n])]),
-        );
+          const env = Rec.fromEntries(
+            paths.map(([a, b], n) => [
+              `FABRIKA_${Str.toUpperCase(a)}_${Str.toUpperCase(b)}`,
+              String(values[n]),
+            ]),
+          );
 
-        const fromFlags = await snapshot(portGroup(paths), sources({ flags: Sources.flags(flags) }));
-        const fromEnv = await snapshot(portGroup([...paths].reverse()), sources({ env: Sources.env(env) }));
-        expect(fromFlags.values).toEqual(Rec.fromEntries(paths.map(([a, b], n) => [`${a}.${b}`, values[n]])));
-        expect(fromEnv.hash).toBe(fromFlags.hash);
-        expect(Rec.values(fromEnv.origins).map((o) => o._tag)).toEqual(paths.map(() => "env"));
+          const fromFlags = await snapshot(
+            portGroup(paths),
+            sources({ flags: Sources.flags(flags) }),
+          );
+          const fromEnv = await snapshot(
+            portGroup([...paths].reverse()),
+            sources({ env: Sources.env(env) }),
+          );
+          expect(fromFlags.values).toEqual(
+            Rec.fromEntries(paths.map(([a, b], n) => [`${a}.${b}`, values[n]])),
+          );
+          expect(fromEnv.hash).toBe(fromFlags.hash);
+          expect(Rec.values(fromEnv.origins).map((o) => o._tag)).toEqual(paths.map(() => "env"));
 
-        const at = changed % paths.length;
-        const other = { ...flags, [`${paths[at]![0]}.${paths[at]![1]}`]: String((values[at]! % 65535) + 1) };
-        const different = await snapshot(portGroup(paths), sources({ flags: Sources.flags(other) }));
-        expect(different.hash).not.toBe(fromFlags.hash);
+          const at = changed % paths.length;
+          const other = {
+            ...flags,
+            [`${paths[at]![0]}.${paths[at]![1]}`]: String((values[at]! % 65535) + 1),
+          };
+          const different = await snapshot(
+            portGroup(paths),
+            sources({ flags: Sources.flags(other) }),
+          );
+          expect(different.hash).not.toBe(fromFlags.hash);
 
-        // What a start saves is what a replay reads back, hash and all.
-        const saved = JSON.stringify(Schema.encodeSync(Snapshot.Snapshot)(fromFlags));
-        expect(Schema.decodeUnknownSync(Snapshot.Snapshot)(JSON.parse(saved))).toEqual(fromFlags);
-      }),
+          // What a start saves is what a replay reads back, hash and all.
+          const saved = JSON.stringify(Schema.encodeSync(Snapshot.Snapshot)(fromFlags));
+          expect(Schema.decodeUnknownSync(Snapshot.Snapshot)(JSON.parse(saved))).toEqual(fromFlags);
+        },
+      ),
       check,
     ));
 });
 
 /** Every form a secret may take in text: raw, JSON-escaped and URL-encoded. */
-const forms = (secret: string) => [secret, Str.slice(1, -1)(JSON.stringify(secret)), encodeURIComponent(secret)];
+const forms = (secret: string) => [
+  secret,
+  Str.slice(1, -1)(JSON.stringify(secret)),
+  encodeURIComponent(secret),
+];
 
 // Made-up secrets with the characters that make the three forms differ.
 const secret = fc
@@ -454,7 +532,12 @@ const spans = () => {
   const text = () =>
     ended
       .map((span) =>
-        printed({ name: span.name, attributes: [...span.attributes], events: span.events, status: span.status }),
+        printed({
+          name: span.name,
+          attributes: [...span.attributes],
+          events: span.events,
+          status: span.status,
+        }),
       )
       .join("\n");
 
@@ -490,7 +573,12 @@ describe("L14 [secrets], only declared settings reach values, errors and spans",
         fc
           .tuple(secret, fc.constantFrom("token", "key", "password"))
           .chain(([word, key]) => fc.tuple(fc.constant(word), fc.constant(key), placed(key, word))),
-        fc.constantFrom("GITHUB_TOKEN", "FABRIKA_TOKEN", "FABRIKA_INSTANCE_TOKEN", "CLOUDFLARE_API_TOKEN"),
+        fc.constantFrom(
+          "GITHUB_TOKEN",
+          "FABRIKA_TOKEN",
+          "FABRIKA_INSTANCE_TOKEN",
+          "CLOUDFLARE_API_TOKEN",
+        ),
         fc.integer({ min: 1, max: 65535 }),
         async ([word, _key, place], field, port) => {
           const env = { [field]: word, FABRIKA_INSTANCE_PORT: String(port) };
@@ -512,7 +600,10 @@ describe("L14 [secrets], only declared settings reach values, errors and spans",
               const made = yield* Snapshot.make(Declarations.all, resolved);
 
               return { resolved, made };
-            }).pipe(Effect.provide([TomlParser.layer, Digest.layerWebCrypto]), Effect.withTracer(tracer)),
+            }).pipe(
+              Effect.provide([TomlParser.layer, Digest.layerWebCrypto]),
+              Effect.withTracer(tracer),
+            ),
           );
 
           const outputs: Array<string> = [text()];
@@ -525,11 +616,15 @@ describe("L14 [secrets], only declared settings reach values, errors and spans",
           } else {
             expect(place.named).toBeDefined();
             const error = exit.cause.reasons.find((r) => r._tag === "Fail");
-            expect(error?._tag === "Fail" ? error.error : undefined).toBeInstanceOf(Files.SettingsError);
+            expect(error?._tag === "Fail" ? error.error : undefined).toBeInstanceOf(
+              Files.SettingsError,
+            );
             outputs.push(String(exit.cause), printed(error?._tag === "Fail" ? error.error : null));
             // The key is named; the value found there is not.
             expect(
-              error?._tag === "Fail" && Schema.is(Files.SettingsError)(error.error) ? error.error.message : "",
+              error?._tag === "Fail" && Schema.is(Files.SettingsError)(error.error)
+                ? error.error.message
+                : "",
             ).toContain(place.named);
           }
 
@@ -547,15 +642,25 @@ describe("L14 [secrets], only declared settings reach values, errors and spans",
 it("T753 L9 [secrets] malformed snapshots keep rejected values out of public diagnostics", () =>
   fc.assert(
     fc.asyncProperty(
-      fc.record({ flow: savedFlow, word: secret, field: fc.constantFrom("value", "extra", "origin", "hash") }),
+      fc.record({
+        flow: savedFlow,
+        word: secret,
+        field: fc.constantFrom("value", "extra", "origin", "hash"),
+      }),
       async ({ flow: v, word, field }) => {
         const flow = save(v);
         const made = await digest(Snapshot.make(flow.group, flow));
 
         const input = Match.value(field).pipe(
-          Match.when("value", () => ({ ...made, values: { ...made.values, "limits.record": word } })),
+          Match.when("value", () => ({
+            ...made,
+            values: { ...made.values, "limits.record": word },
+          })),
           Match.when("extra", () => ({ ...made, values: { ...made.values, unrelated: word } })),
-          Match.when("origin", () => ({ ...made, origins: { ...made.origins, "limits.record": { _tag: word } } })),
+          Match.when("origin", () => ({
+            ...made,
+            origins: { ...made.origins, "limits.record": { _tag: word } },
+          })),
           Match.orElse(() => ({ ...made, hash: word })),
         );
 
@@ -585,10 +690,16 @@ it("T753 L9 [secrets] malformed snapshots keep rejected values out of public dia
               Effect.exit,
             );
 
-            return { exit, stdout: yield* TestConsole.logLines, stderr: yield* TestConsole.errorLines };
+            return {
+              exit,
+              stdout: yield* TestConsole.logLines,
+              stderr: yield* TestConsole.errorLines,
+            };
           }).pipe(
             Effect.provideService(References.MinimumLogLevel, "All"),
-            Effect.provide(Layer.mergeAll(Digest.layerWebCrypto, TestConsole.layer, Logger.layer([logger]))),
+            Effect.provide(
+              Layer.mergeAll(Digest.layerWebCrypto, TestConsole.layer, Logger.layer([logger])),
+            ),
           ),
         );
 

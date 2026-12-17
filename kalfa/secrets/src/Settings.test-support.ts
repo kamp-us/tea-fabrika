@@ -2,7 +2,13 @@
 // settings file that holds them, and a group started on that file held in memory.
 import { SettingGroup } from "@kalfa/config";
 import { Array as Arr, ConfigProvider, Effect, FileSystem, Layer, Path } from "effect";
-import { acceptedNames, acceptedStoreIds, refusedNames, refusedStoreIds } from "./Secrets.test-support.ts";
+
+import {
+  acceptedNames,
+  acceptedStoreIds,
+  refusedNames,
+  refusedStoreIds,
+} from "./Secrets.test-support.ts";
 import * as SecretsSettings from "./Settings.ts";
 
 /** What the name laws draw once. */
@@ -38,7 +44,9 @@ const part = (texture: Texture, length: number): string =>
  */
 export const acceptedRoutes = (texture: Texture): ReadonlyArray<Route> => {
   const stores = acceptedStoreIds(texture);
-  const names = [...new Set([...acceptedNames(texture).map((each) => each.text), part(texture, 64), "7", "07"])];
+  const names = [
+    ...new Set([...acceptedNames(texture).map((each) => each.text), part(texture, 64), "7", "07"]),
+  ];
 
   return names.map((name, index) => ({
     name,
@@ -76,10 +84,12 @@ export const refusedTables = (texture: Texture): ReadonlyArray<RoutesCase> => {
   const route = { store: one?.store ?? "memory", item: one?.item ?? "item" };
 
   return [
-    ...[...refusedNames(texture), { id: "a 65-character part", text: part(texture, 65) }].map((each) => ({
-      label: `a name with ${each.id}`,
-      value: { [each.text]: route, ...others },
-    })),
+    ...[...refusedNames(texture), { id: "a 65-character part", text: part(texture, 65) }].map(
+      (each) => ({
+        label: `a name with ${each.id}`,
+        value: { [each.text]: route, ...others },
+      }),
+    ),
     ...refusedStoreIds(texture).map((each) => ({
       label: `a store id with ${each.id}`,
       value: { [name]: { ...route, store: each.text }, ...others },
@@ -137,7 +147,11 @@ export const toToml = (routes: ReadonlyArray<Route> | { readonly value: unknown 
       ? Object.entries(isTable(routes.value) ? routes.value : {})
       : routes.map(({ name, store, item }) => [name, { store, item }] as const);
 
-  return ["[secrets.routes]", ...entries.map(([name, each]) => `${quote(name)} = ${inline(each)}`), ""].join("\n");
+  return [
+    "[secrets.routes]",
+    ...entries.map(([name, each]) => `${quote(name)} = ${inline(each)}`),
+    "",
+  ].join("\n");
 };
 
 const group = SettingGroup.make("demo", ...SecretsSettings.all);
@@ -154,7 +168,8 @@ export const started = (toml: string) =>
             Layer.succeed(FileSystem.FileSystem)(
               FileSystem.makeNoop({
                 exists: (path) => Effect.succeed(path === FILE),
-                readFileString: (path) => (path === FILE ? Effect.succeed(toml) : Effect.die(`no file at ${path}`)),
+                readFileString: (path) =>
+                  path === FILE ? Effect.succeed(toml) : Effect.die(`no file at ${path}`),
               }),
             ),
             Path.layer,

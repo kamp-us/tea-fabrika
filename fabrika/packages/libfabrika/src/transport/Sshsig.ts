@@ -22,7 +22,18 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
-import { armor, type Bytes, field, holds, join, reader, same, subtle, u32, utf8 } from "./internal/binary.ts";
+import {
+  armor,
+  type Bytes,
+  field,
+  holds,
+  join,
+  reader,
+  same,
+  subtle,
+  u32,
+  utf8,
+} from "./internal/binary.ts";
 import { checkPasskey, passkeyBlob } from "./Webauthn.ts";
 
 const ED25519 = "ssh-ed25519";
@@ -50,7 +61,9 @@ const keyBlob = (line: string): Option.Option<Uint8Array> => {
     return Option.none();
   }
 
-  return Option.filter(Option.getSuccess(Base64.decode(base64)), (blob) => Option.isSome(ed25519(blob, 32)));
+  return Option.filter(Option.getSuccess(Base64.decode(base64)), (blob) =>
+    Option.isSome(ed25519(blob, 32)),
+  );
 };
 
 /**
@@ -65,7 +78,9 @@ const keyBlob = (line: string): Option.Option<Uint8Array> => {
  */
 export const KeyLine = Schema.String.pipe(
   Schema.check(
-    Schema.makeFilter((line: string) => (Option.isSome(keyBlob(line)) ? undefined : "an ssh-ed25519 key line")),
+    Schema.makeFilter((line: string) =>
+      Option.isSome(keyBlob(line)) ? undefined : "an ssh-ed25519 key line",
+    ),
   ),
   Schema.brand("KeyLine"),
 );
@@ -109,7 +124,11 @@ type Sshsig = {
 const read = (armored: string): Option.Option<Sshsig> =>
   Option.gen(function* () {
     const text = Str.trim(armored);
-    yield* holds(Str.startsWith(BEGIN)(text) && Str.endsWith(END)(text) && text.length >= BEGIN.length + END.length);
+    yield* holds(
+      Str.startsWith(BEGIN)(text) &&
+        Str.endsWith(END)(text) &&
+        text.length >= BEGIN.length + END.length,
+    );
     const body = Function.pipe(text, Str.slice(BEGIN.length, -END.length), Str.replace(/\s+/g, ""));
     const blob = yield* Option.getSuccess(Base64.decode(body));
     const fields = reader(blob);
@@ -225,7 +244,14 @@ export const verifySshsig = Effect.fn("transport.verifySshsig")(function* (a: {
             return bad;
           }
 
-          const key = yield* subtle("importKey", "raw", publicKey.value, { name: "Ed25519" }, false, ["verify"]);
+          const key = yield* subtle(
+            "importKey",
+            "raw",
+            publicKey.value,
+            { name: "Ed25519" },
+            false,
+            ["verify"],
+          );
           const ok = yield* subtle("verify", { name: "Ed25519" }, key, signature.value, bytes);
 
           return ok ? Checked.cases.key.make({ signer }) : bad;
@@ -287,6 +313,14 @@ export const writeSshsig = Effect.fn("transport.writeSshsig")(function* <E>(a: {
   const signature = join(field(ED25519), field(raw));
 
   return armor(
-    join(utf8("SSHSIG"), u32(1), field(key), field(a.space), field(""), field(SHA512.name), field(signature)),
+    join(
+      utf8("SSHSIG"),
+      u32(1),
+      field(key),
+      field(a.space),
+      field(""),
+      field(SHA512.name),
+      field(signature),
+    ),
   );
 });

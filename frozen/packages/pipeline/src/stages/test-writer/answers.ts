@@ -1,6 +1,7 @@
 import { defineMachine, type Sub } from "@demlik/tea";
 import type { DraftMsg, DraftRun } from "@kampus/fabrika-old/agents/claude";
 import { Schema } from "effect";
+
 import { type Refining, refiningOf } from "../../combos.ts";
 import type { Result } from "../../controls.ts";
 import { act, gather, intentOf, keptAct, keptCmd } from "../../primitives.ts";
@@ -62,7 +63,10 @@ export const commitAnswers = act("answers_commit", {
 
 type KillCmd = ReturnType<typeof kills.run>;
 
-export type AnswersCmd = ReturnType<typeof readAnswersTaken> | ReturnType<typeof commitAnswers> | KillCmd;
+export type AnswersCmd =
+  | ReturnType<typeof readAnswersTaken>
+  | ReturnType<typeof commitAnswers>
+  | KillCmd;
 
 export const AnswersReport = Schema.Struct({
   answered: Schema.NullOr(Answered),
@@ -224,10 +228,14 @@ export const answers = defineMachine({
         includes: s.ask.includes,
         taken: m.value,
       });
-      const refining = answering.start(s.key, filled, s.ask.tries) as Refining<typeof filled, typeof Answered.Type>;
+      const refining = answering.start(s.key, filled, s.ask.tries) as Refining<
+        typeof filled,
+        typeof Answered.Type
+      >;
       return [{ ...held(s), phase: "writing", refining }, []];
     },
-    answers_taken_err: (s): Step => (s.phase === "reading" ? end(s, stuckOutcome("run_failed")) : stay(s)),
+    answers_taken_err: (s): Step =>
+      s.phase === "reading" ? end(s, stuckOutcome("run_failed")) : stay(s),
     mutants_answer_tool: (s): Step => stay(s),
     mutants_answer_finished: drafted,
     mutants_answer_failed: drafted,
@@ -243,9 +251,13 @@ export const answers = defineMachine({
         return end(s, outcome, { answered: s.answered, commit: m.value });
       }
 
-      return [{ ...held(s), phase: "killing", answered: s.answered, commit: m.value, killing }, cmds];
+      return [
+        { ...held(s), phase: "killing", answered: s.answered, commit: m.value, killing },
+        cmds,
+      ];
     },
-    answers_commit_err: (s): Step => (s.phase === "committing" ? end(s, stuckOutcome("run_failed")) : stay(s)),
+    answers_commit_err: (s): Step =>
+      s.phase === "committing" ? end(s, stuckOutcome("run_failed")) : stay(s),
     mutant_kill_control_ok: (s, m): Step => ranKill(s, m.cmd, m.value),
     mutant_kill_control_err: (s, m): Step => ranKill(s, m.cmd, null),
   },

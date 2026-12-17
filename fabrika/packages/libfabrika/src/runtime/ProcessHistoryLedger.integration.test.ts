@@ -1,7 +1,19 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import * as fc from "fast-check";
-import { A, B, again, CRASHED, events, first, from, manager, storage, W } from "../processes/Process.test-support.ts";
+
+import {
+  A,
+  B,
+  again,
+  CRASHED,
+  events,
+  first,
+  from,
+  manager,
+  storage,
+  W,
+} from "../processes/Process.test-support.ts";
 import { BadRow, ProcessHistory } from "../processes/ProcessHistory.ts";
 import * as ProcessHistoryLedger from "../processes/ProcessHistoryLedger.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
@@ -34,7 +46,10 @@ describe("ProcessHistoryLedger reason replay", () => {
               const rows = (yield* events(NAME)).filter((row) => row._tag === "restarted");
               const [canonical, legacy] = rows;
               expect(rows).toHaveLength(2);
-              expect(rows.map((row) => row.body)).toMatchObject([{ reason: "restart" }, { reason }]);
+              expect(rows.map((row) => row.body)).toMatchObject([
+                { reason: "restart" },
+                { reason },
+              ]);
               const facts = (
                 [
                   [canonical!, A, B],
@@ -51,9 +66,9 @@ describe("ProcessHistoryLedger reason replay", () => {
               expect((yield* history).restarts).toEqual(facts);
               expect(Chaos.restarts(rows)).toEqual(facts);
 
-              const { reason: _reason, ...body } = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
-                legacy!.body,
-              );
+              const { reason: _reason, ...body } = Schema.decodeUnknownSync(
+                Schema.Record(Schema.String, Schema.Json),
+              )(legacy!.body);
               for (const malformed of invalidReasons(overlong)) {
                 const damaged = malformed === undefined ? body : { ...body, reason: malformed };
                 store.sql.exec(
@@ -66,14 +81,20 @@ describe("ProcessHistoryLedger reason replay", () => {
                   _tag: "Failure",
                   failure: { reason: expect.any(BadRow) },
                 });
-                expect(Chaos.restarts((yield* events(NAME)).filter((row) => row._tag === "restarted"))).toEqual(
-                  facts.slice(0, 1),
-                );
+                expect(
+                  Chaos.restarts((yield* events(NAME)).filter((row) => row._tag === "restarted")),
+                ).toEqual(facts.slice(0, 1));
               }
-            }).pipe(Effect.provide(ProcessHistoryLedger.layer.pipe(Layer.provideMerge(manager(store))))),
+            }).pipe(
+              Effect.provide(ProcessHistoryLedger.layer.pipe(Layer.provideMerge(manager(store)))),
+            ),
           );
         }),
-        { seed: 119120, numRuns: 40, examples: legacyReasonExamples.map((reason) => [reason, "x".repeat(258)]) },
+        {
+          seed: 119120,
+          numRuns: 40,
+          examples: legacyReasonExamples.map((reason) => [reason, "x".repeat(258)]),
+        },
       ),
     ),
   );

@@ -1,4 +1,5 @@
 import { Cause, Effect, Exit, Option, Predicate, Redacted, Schema, Tracer } from "effect";
+
 import { Attribute, FailureDetail, Scalar } from "../FinishedSpan.ts";
 import type { FinishedSpan } from "../FinishedSpan.ts";
 
@@ -17,7 +18,13 @@ const keepAttribute = (value: unknown): typeof Attribute.Type | undefined => {
     if (!Array.isArray(value)) return undefined;
     // Read data slots, not getters or an input array's methods.
     const length: unknown = Object.getOwnPropertyDescriptor(value, "length")?.value;
-    if (typeof length !== "number" || !Number.isInteger(length) || length < 0 || length > 0xffffffff) return undefined;
+    if (
+      typeof length !== "number" ||
+      !Number.isInteger(length) ||
+      length < 0 ||
+      length > 0xffffffff
+    )
+      return undefined;
     const items: Array<unknown> = [];
     for (let index = 0; index < length; index++) {
       const slot = Object.getOwnPropertyDescriptor(value, index);
@@ -40,7 +47,9 @@ const keepAttributes = (entries: Iterable<readonly [string, unknown]>, omittedKe
   return Object.fromEntries(kept);
 };
 
-function* recordEntries(record: Readonly<Record<string, unknown>>): Generator<readonly [string, unknown]> {
+function* recordEntries(
+  record: Readonly<Record<string, unknown>>,
+): Generator<readonly [string, unknown]> {
   let keys: Array<string>;
   try {
     keys = Object.getOwnPropertyNames(record);
@@ -57,7 +66,8 @@ function* recordEntries(record: Readonly<Record<string, unknown>>): Generator<re
   }
 }
 
-const keepRecord = (record: Readonly<Record<string, unknown>>) => keepAttributes(recordEntries(record));
+const keepRecord = (record: Readonly<Record<string, unknown>>) =>
+  keepAttributes(recordEntries(record));
 
 const spanRef = ({ traceId, spanId, sampled }: Tracer.AnySpan) => ({ traceId, spanId, sampled });
 
@@ -73,7 +83,9 @@ const errorType = (error: unknown): string => {
         for (const prototype of owners) {
           const name = Object.getOwnPropertyDescriptor(prototype, "name");
           if (name !== undefined)
-            return Object.hasOwn(name, "value") && typeof name.value === "string" ? name.value : "Error";
+            return Object.hasOwn(name, "value") && typeof name.value === "string"
+              ? name.value
+              : "Error";
         }
         return "Error";
       }
@@ -98,11 +110,19 @@ const ownData = (owner: object, key: PropertyKey): unknown => {
 };
 const isFailureDetail = Schema.is(FailureDetail);
 
-const snapshotRules = (rules: ReadonlyArray<FailureDetailRule>): ReadonlyArray<FailureDetailRule> => {
+const snapshotRules = (
+  rules: ReadonlyArray<FailureDetailRule>,
+): ReadonlyArray<FailureDetailRule> => {
   const snapshot: Array<FailureDetailRule> = [];
   try {
     const length = ownData(rules, "length");
-    if (typeof length !== "number" || !Number.isInteger(length) || length < 0 || length > 0xffffffff) return snapshot;
+    if (
+      typeof length !== "number" ||
+      !Number.isInteger(length) ||
+      length < 0 ||
+      length > 0xffffffff
+    )
+      return snapshot;
     for (let index = 0; index < length; index++) {
       try {
         const rule = ownData(rules, index);
@@ -110,12 +130,17 @@ const snapshotRules = (rules: ReadonlyArray<FailureDetailRule>): ReadonlyArray<F
         const span = ownData(rule, "span");
         const prototype = ownData(rule, "prototype");
         const source = ownData(rule, "detail");
-        if (typeof span !== "string" || !Predicate.isObjectKeyword(prototype) || !Predicate.isObjectKeyword(source))
+        if (
+          typeof span !== "string" ||
+          !Predicate.isObjectKeyword(prototype) ||
+          !Predicate.isObjectKeyword(source)
+        )
           continue;
         const detail: Record<string, unknown> = {};
         for (const key of ["reason", "explanation", "retryable"]) {
           const slot = Object.getOwnPropertyDescriptor(source, key);
-          if (slot !== undefined) detail[key] = Object.hasOwn(slot, "value") ? slot.value : undefined;
+          if (slot !== undefined)
+            detail[key] = Object.hasOwn(slot, "value") ? slot.value : undefined;
         }
         if (isFailureDetail(detail)) snapshot.push({ span, prototype, detail });
       } catch {
@@ -128,7 +153,11 @@ const snapshotRules = (rules: ReadonlyArray<FailureDetailRule>): ReadonlyArray<F
   return snapshot;
 };
 
-const detailOf = (rules: ReadonlyArray<FailureDetailRule>, span: string, cause: Cause.Cause<unknown>) => {
+const detailOf = (
+  rules: ReadonlyArray<FailureDetailRule>,
+  span: string,
+  cause: Cause.Cause<unknown>,
+) => {
   if (rules.length === 0 || cause.reasons.length !== 1) return;
   const [reason] = cause.reasons;
   if (reason === undefined || !Cause.isFailReason(reason)) return;
@@ -180,7 +209,10 @@ class CaptureSpan extends Tracer.NativeSpan {
       startTimeUnixNano: this.startTime,
       endTimeUnixNano: endTime,
       attributes,
-      links: this.links.map(({ span, attributes }) => ({ ...spanRef(span), attributes: keepRecord(attributes) })),
+      links: this.links.map(({ span, attributes }) => ({
+        ...spanRef(span),
+        attributes: keepRecord(attributes),
+      })),
       events: this.events.map(([name, timeUnixNano, attributes]) => ({
         name,
         timeUnixNano,
@@ -191,12 +223,18 @@ class CaptureSpan extends Tracer.NativeSpan {
   }
 }
 
-export const tracer = (store: Store, rules: ReadonlyArray<FailureDetailRule> = []): Tracer.Tracer => {
+export const tracer = (
+  store: Store,
+  rules: ReadonlyArray<FailureDetailRule> = [],
+): Tracer.Tracer => {
   const snapshot = snapshotRules(rules);
   const write = (finished: FinishedSpan) => {
     // The write's defect is not the exit of the span's program.
     void Effect.runSyncExit(
-      Effect.suspend(() => store.write(finished)).pipe(Effect.withTracerEnabled(false), Effect.withTracer(active)),
+      Effect.suspend(() => store.write(finished)).pipe(
+        Effect.withTracerEnabled(false),
+        Effect.withTracer(active),
+      ),
     );
   };
   const active = Tracer.make({ span: (options) => new CaptureSpan(options, write, snapshot) });

@@ -9,8 +9,8 @@ import * as Match from "effect/Match";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Status from "./LaunchdStatus.ts";
 
 const target = "gui/501/test.p19.brain";
@@ -98,7 +98,8 @@ const real = (state: string, pid: number | null) =>
 const decode = (code: number, stdout: string, stderr = "") =>
   Status.decode({ target, code, stdout: Redacted.make(stdout), stderr: Redacted.make(stderr) });
 
-const error = (exit: Exit.Exit<unknown, unknown>) => (Exit.isFailure(exit) ? Cause.squash(exit.cause) : null);
+const error = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.isFailure(exit) ? Cause.squash(exit.cause) : null;
 
 it.effect.prop(
   "L3 loaded waiting and running jobs retain exact checked fields",
@@ -137,7 +138,10 @@ it.effect.prop(
 
       for (const [code, out, err] of invalid) {
         const failure = error(yield* decode(code, out, err).pipe(Effect.exit));
-        expect(failure).toMatchObject({ _tag: "BrainControlError", reason: { cause: expect.anything() } });
+        expect(failure).toMatchObject({
+          _tag: "BrainControlError",
+          reason: { cause: expect.anything() },
+        });
       }
     }),
   { arbitrary: { seed: 119120, runs: 200 } },
@@ -160,7 +164,10 @@ it.effect.each([
       "Bad request.\n",
     ]) {
       const failure = error(yield* decode(113, "", err).pipe(Effect.exit));
-      expect(failure).toMatchObject({ _tag: "BrainControlError", reason: { _tag: "Command", code: 113 } });
+      expect(failure).toMatchObject({
+        _tag: "BrainControlError",
+        reason: { _tag: "Command", code: 113 },
+      });
     }
   }),
 );
@@ -206,21 +213,31 @@ it("L3 missing, duplicate, nested, ambiguous and wrong-target fields fail Unsupp
         const text = print(word, 81);
 
         const broken = Match.value(mutation).pipe(
-          Match.when("missing-program", () => Function.pipe(text, Str.replace(/\tprogram = .*\n/, ""))),
+          Match.when("missing-program", () =>
+            Function.pipe(text, Str.replace(/\tprogram = .*\n/, "")),
+          ),
           Match.when("duplicate-program", () =>
-            Function.pipe(text, Str.replace("\ttype =", `\tprogram = /test/${word}/Electron\n\ttype =`)),
+            Function.pipe(
+              text,
+              Str.replace("\ttype =", `\tprogram = /test/${word}/Electron\n\ttype =`),
+            ),
           ),
           Match.when("nested-program", () =>
             Function.pipe(
               text,
-              Str.replace(/\tprogram = .*\n/, `\tunrelated = {\n\t\tprogram = /test/${word}/Electron\n\t}\n`),
+              Str.replace(
+                /\tprogram = .*\n/,
+                `\tunrelated = {\n\t\tprogram = /test/${word}/Electron\n\t}\n`,
+              ),
             ),
           ),
           Match.when("argument", () =>
             Function.pipe(text, Str.replace(`/test/${word}/brain.mjs`, 'unbalanced "argument')),
           ),
           Match.when("target", () => Function.pipe(text, Str.replace(target, "gui/502/foreign"))),
-          Match.when("duplicate-pid", () => Function.pipe(text, Str.replace("\tpid = 81", "\tpid = 82\n\tpid = 81"))),
+          Match.when("duplicate-pid", () =>
+            Function.pipe(text, Str.replace("\tpid = 81", "\tpid = 82\n\tpid = 81")),
+          ),
           Match.orElse(() => Function.pipe(text, Str.slice(0, -3))),
         );
 

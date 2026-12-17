@@ -1,11 +1,17 @@
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import { parse, TomlError } from "smol-toml";
+
 import type { Where } from "../settings-source.ts";
 import { SETTINGS_FILE } from "../settings.ts";
 import type { Local } from "../setup.ts";
 import { cloneIn, urlOf } from "../stages/build/github.ts";
-import { DEFAULT_BUDGET, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS } from "../stages/review/reviewer.ts";
+import {
+  DEFAULT_BUDGET,
+  DEFAULT_EFFORT,
+  DEFAULT_MODEL,
+  EFFORTS,
+} from "../stages/review/reviewer.ts";
 
 // The settings fabrika's tsh reads for one repository, from one file:
 // `tsh.toml` in the folder tsh is started in. Every key may be left out, and a
@@ -52,7 +58,9 @@ const Mode = Schema.Literals(["read", "write"]);
 /** The file as written: every key may be left out, and no other key may be there. */
 const File = Schema.Struct({
   repo: Schema.optionalKey(
-    Schema.String.check(Schema.isPattern(/^[\w.-]+\/[\w.-]+$/, { message: "repo is <owner>/<name>" })),
+    Schema.String.check(
+      Schema.isPattern(/^[\w.-]+\/[\w.-]+$/, { message: "repo is <owner>/<name>" }),
+    ),
   ),
   work: Schema.optionalKey(Schema.String),
   clone: Schema.optionalKey(Schema.String),
@@ -138,7 +146,8 @@ export const configFrom = (
     const path = yield* Path.Path;
     const raw = yield* Effect.try({
       try: () => parse(text),
-      catch: (error) => invalid(error instanceof TomlError ? `not TOML: ${error.message}` : String(error)),
+      catch: (error) =>
+        invalid(error instanceof TomlError ? `not TOML: ${error.message}` : String(error)),
     });
 
     if (MOVED.some((key) => Object.hasOwn(raw, key))) {
@@ -159,7 +168,9 @@ export const configFrom = (
       Effect.mapError((error) => invalid(error.message)),
     );
     const at = (written: string) =>
-      written.startsWith("~/") ? path.join(places.user, written.slice(2)) : path.resolve(folder, written);
+      written.startsWith("~/")
+        ? path.join(places.user, written.slice(2))
+        : path.resolve(folder, written);
     const base = defaultConfig(places.home);
     const [owner, name] = file.repo?.split("/") ?? [];
     const repo = owner !== undefined && name !== undefined ? { owner, name } : null;
@@ -217,7 +228,10 @@ export const settingsWhere = (config: Pick<Config, "repo" | "clone">, start: str
  * The path's hash tells two folders with one name apart, and keeps the name
  * short however deep the folder is.
  */
-export const ledgerFile = (home: string, where: Where): Effect.Effect<string, never, Digest.Digest | Path.Path> =>
+export const ledgerFile = (
+  home: string,
+  where: Where,
+): Effect.Effect<string, never, Digest.Digest | Path.Path> =>
   Effect.gen(function* () {
     const path = yield* Path.Path;
 

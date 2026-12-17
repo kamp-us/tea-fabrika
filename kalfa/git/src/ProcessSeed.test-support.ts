@@ -18,6 +18,7 @@ import {
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
 import * as CommitId from "./CommitId.ts";
 import { holdGate, type FetchSeeded, type FetchSubject, type Hold } from "./Fetch.test-support.ts";
 import type { FileSpec, FlatSignature, History } from "./History.test-support.ts";
@@ -77,13 +78,15 @@ export const git = (
   ).pipe(Effect.orDie);
 
 /** An empty bare repository in a temp folder that goes away with the scope. */
-export const bareRepository: Effect.Effect<string, never, Needs | Scope.Scope> = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const dir = yield* fs.makeTempDirectoryScoped();
-  yield* git(dir, ["init", "--bare", "--quiet", dir]);
+export const bareRepository: Effect.Effect<string, never, Needs | Scope.Scope> = Effect.gen(
+  function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    yield* git(dir, ["init", "--bare", "--quiet", dir]);
 
-  return dir;
-}).pipe(Effect.orDie);
+    return dir;
+  },
+).pipe(Effect.orDie);
 
 const bytes = (...parts: ReadonlyArray<string | Uint8Array>): Uint8Array => {
   const chunks = parts.map((part) => (Predicate.isString(part) ? encoder.encode(part) : part));
@@ -149,24 +152,41 @@ interface RawEntry {
  * The fast-import stream of one commit that holds exactly these entries, with no parent: a `Path` cannot hold a byte that is not UTF-8, so a
  * name made of such bytes is written here and nowhere else. A path that holds a line break or starts with a quote is not written.
  */
-export const importCommit = (mark: number, ref: string, entries: ReadonlyArray<RawEntry>): Uint8Array =>
+export const importCommit = (
+  mark: number,
+  ref: string,
+  entries: ReadonlyArray<RawEntry>,
+): Uint8Array =>
   bytes(
     `commit ${ref}\nmark :${mark}\nauthor Ada <ada@example.test> 1700000000 +0000\ncommitter Ada <ada@example.test> 1700000000 +0000\ndata 2\nc${mark}\ndeleteall\n`,
     ...entries.flatMap((entry): ReadonlyArray<string | Uint8Array> =>
       entry.content instanceof Uint8Array
-        ? [`M ${entry.mode} inline `, entry.path, `\ndata ${entry.content.length}\n`, entry.content, "\n"]
+        ? [
+            `M ${entry.mode} inline `,
+            entry.path,
+            `\ndata ${entry.content.length}\n`,
+            entry.content,
+            "\n",
+          ]
         : [`M ${entry.mode} ${entry.content.commit} `, entry.path, "\n"],
     ),
     "\n",
   );
 
 /** Runs fast-import on a stream and gives the id of each mark, in mark order. */
-export const fastImport = (dir: string, stream: Uint8Array): Effect.Effect<ReadonlyArray<string>, never, Needs> =>
+export const fastImport = (
+  dir: string,
+  stream: Uint8Array,
+): Effect.Effect<ReadonlyArray<string>, never, Needs> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const marks = path.join(dir, "seed-marks");
-    yield* git(dir, ["fast-import", "--date-format=raw", "--quiet", `--export-marks=${marks}`], stream);
+    yield* git(
+      dir,
+      ["fast-import", "--date-format=raw", "--quiet", `--export-marks=${marks}`],
+      stream,
+    );
     const text = (yield* fs.exists(marks)) ? yield* fs.readFileString(marks) : "";
     const ids: Array<string> = [];
 
@@ -248,7 +268,10 @@ const seed = (
     const repository = yield* Effect.orDie(openRepository(dir, settings, wrap(fs)));
 
     const fingerprint = Effect.all(
-      [git(dir, ["for-each-ref", "--format=%(objectname) %(refname)"]), git(dir, ["count-objects", "-v"])],
+      [
+        git(dir, ["for-each-ref", "--format=%(objectname) %(refname)"]),
+        git(dir, ["count-objects", "-v"]),
+      ],
       { concurrency: 1 },
     ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
@@ -347,9 +370,9 @@ export const processFetchSubject: FetchSubject = {
       return yield* Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
 
-        const armed = yield* Cell.make<Option.Option<{ readonly at: Hold; readonly hold: Effect.Effect<void> }>>(
-          Option.none(),
-        );
+        const armed = yield* Cell.make<
+          Option.Option<{ readonly at: Hold; readonly hold: Effect.Effect<void> }>
+        >(Option.none());
 
         // The call that matches the armed place runs, and then waits there, once.
         const reached = (at: Hold | undefined) =>

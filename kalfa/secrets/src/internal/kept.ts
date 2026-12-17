@@ -3,6 +3,7 @@
  * once, and two names never wait on each other.
  */
 import { Effect, SynchronizedRef } from "effect";
+
 import type * as Name from "../Name.ts";
 
 type SecretName = typeof Name.SecretName.Type;
@@ -51,7 +52,9 @@ export const make: Effect.Effect<Kept> = Effect.sync(() => {
           ? Effect.void
           : SynchronizedRef.updateEffect(ref, (versions) =>
               // Checked again under the lock: a fiber that waited finds the version kept by the one before it.
-              versions.has(version) ? Effect.succeed(versions) : first.pipe(Effect.as(new Set([...versions, version]))),
+              versions.has(version)
+                ? Effect.succeed(versions)
+                : first.pipe(Effect.as(new Set([...versions, version]))),
             );
       }),
   };

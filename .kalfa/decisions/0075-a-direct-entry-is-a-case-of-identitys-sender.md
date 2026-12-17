@@ -7,7 +7,7 @@ A sketch of Identity's slot:
 ```ts
 type Sent =
   | { _tag: "stamped"; sender: Sender; actsFor: Human }
-  | { _tag: "direct"; sender: Sender; actsFor: Human; signature: Signature }
+  | { _tag: "direct"; sender: Sender; actsFor: Human; signature: Signature };
 ```
 
 How a direct write runs:

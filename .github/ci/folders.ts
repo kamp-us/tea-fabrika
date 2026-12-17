@@ -15,7 +15,9 @@ export type Miss = Rule & { readonly head: string };
 const isLiteral = (segment: string): boolean => segment !== "" && !/[*?[\]{}()!$]/.test(segment);
 
 /** The text between a brace list's `{` at index 0 and its matching `}`, and what follows the `}`. */
-const braceList = (path: string): { readonly inside: string; readonly after: string } | undefined => {
+const braceList = (
+  path: string,
+): { readonly inside: string; readonly after: string } | undefined => {
   let depth = 0;
 
   for (let index = 0; index < path.length; index++) {
@@ -65,10 +67,15 @@ const named = (glob: string): ReadonlyArray<string> => {
 export const heads = (glob: string): ReadonlyArray<string> => [...new Set(named(glob))];
 
 /** Each head of each rule that no tracked path starts with, whole segment against whole segment. */
-export const missing = (rules: ReadonlyArray<Rule>, tracked: ReadonlyArray<string>): ReadonlyArray<Miss> => {
+export const missing = (
+  rules: ReadonlyArray<Rule>,
+  tracked: ReadonlyArray<string>,
+): ReadonlyArray<Miss> => {
   const tops = new Set(tracked.map((path) => path.split("/")[0]));
 
-  return rules.flatMap((rule) => heads(rule.glob).flatMap((head) => (tops.has(head) ? [] : [{ ...rule, head }])));
+  return rules.flatMap((rule) =>
+    heads(rule.glob).flatMap((head) => (tops.has(head) ? [] : [{ ...rule, head }])),
+  );
 };
 
 /** Every tracked file and each folder above one, since a rule may name a folder. */
@@ -110,7 +117,9 @@ const alone = (glob: string): ReadonlyArray<string> => {
   const list = path.startsWith("{") ? braceList(path) : undefined;
 
   return list !== undefined && (list.after === "" || list.after.startsWith("/"))
-    ? members(list.inside).map((member) => `${glob.startsWith("!") ? "!" : ""}${member}${list.after}`)
+    ? members(list.inside).map(
+        (member) => `${glob.startsWith("!") ? "!" : ""}${member}${list.after}`,
+      )
     : [];
 };
 
@@ -119,7 +128,10 @@ const alone = (glob: string): ReadonlyArray<string> => {
  * member of its leading brace list is still named, with that list's first member that matches nothing alone, so a dead
  * member cannot hide behind a live one.
  */
-export const unmatched = (rules: ReadonlyArray<Rule>, tracked: ReadonlyArray<string>): ReadonlyArray<Rule> => {
+export const unmatched = (
+  rules: ReadonlyArray<Rule>,
+  tracked: ReadonlyArray<string>,
+): ReadonlyArray<Rule> => {
   const all = places(tracked);
   const misses = (glob: string) => {
     const bare = pattern(glob);

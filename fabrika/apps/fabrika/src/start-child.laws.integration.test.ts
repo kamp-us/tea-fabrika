@@ -3,7 +3,6 @@
 // sockets, object storage, alarms and the private local instance capability, set up as ticket 402's
 // supervision test is. Needs ports and its own processes, so it runs in the step's container (0045).
 import { it as effectIt, layer } from "@effect/vitest";
-
 import type { Descriptor } from "@kampus/libfabrika";
 import { Writer } from "@kampus/libfabrika/access/SessionManager";
 import { Started } from "@kampus/libfabrika/processes/Children";
@@ -11,7 +10,12 @@ import { letterLine } from "@kampus/libfabrika/processes/Mailbox";
 import { Recipient } from "@kampus/libfabrika/processes/Process";
 import * as StartChild from "@kampus/libfabrika/runtime/StartChild";
 import { SpanRow } from "@kampus/libfabrika/telemetry/Trace";
-import { configureProcess, ProcessService, ProjectService, savedAlarm } from "@kampus/libfabrika/workers/runtime";
+import {
+  configureProcess,
+  ProcessService,
+  ProjectService,
+  savedAlarm,
+} from "@kampus/libfabrika/workers/runtime";
 import { runsFor } from "@kampus/vitest";
 import {
   Array as Arr,
@@ -35,6 +39,7 @@ import {
 } from "effect";
 import * as fc from "fast-check";
 import { assert, describe, expect, expectTypeOf, it, vi } from "vitest";
+
 import {
   childProject,
   childInstance,
@@ -48,9 +53,12 @@ import {
 } from "./start-child.test-support.ts";
 
 /** A public call's rejection, kept whole in `cause`, so a law reads exactly what the caller got. */
-class Rejected extends Schema.TaggedError<Rejected, { readonly brand: unique symbol }>()("Rejected", {
-  cause: Schema.Defect(),
-}) {}
+class Rejected extends Schema.TaggedError<Rejected, { readonly brand: unique symbol }>()(
+  "Rejected",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
@@ -64,10 +72,22 @@ const Tag = Schema.TaggedUnion({
 
 // Each built-in program's hash is the SHA-256 of its source, as `BuiltProgram` requires.
 const CODE = vi.hoisted(() => ({
-  counter: { hash: "efe899c74558f20b08bbc19bf0228c0c25bddb7871d80bd34ac8b33c030b3698", source: "counter" },
-  checklist: { hash: "6da624dba5235ba1f3901c904a78ea41debbfb0d8a488aeba7063dba508d9211", source: "checklist" },
-  tezgah: { hash: "a789b5dbd2d82dbed50bc81e9689731dfbb2e3a068c8373ee22182129a7ceb41", source: "tezgah" },
-  child: { hash: "ddc9e669194254cef019a29d3619a2c16592e5d52e1a81e98b01bd52319149a3", source: "child" },
+  counter: {
+    hash: "efe899c74558f20b08bbc19bf0228c0c25bddb7871d80bd34ac8b33c030b3698",
+    source: "counter",
+  },
+  checklist: {
+    hash: "6da624dba5235ba1f3901c904a78ea41debbfb0d8a488aeba7063dba508d9211",
+    source: "checklist",
+  },
+  tezgah: {
+    hash: "a789b5dbd2d82dbed50bc81e9689731dfbb2e3a068c8373ee22182129a7ceb41",
+    source: "tezgah",
+  },
+  child: {
+    hash: "ddc9e669194254cef019a29d3619a2c16592e5d52e1a81e98b01bd52319149a3",
+    source: "child",
+  },
 }));
 
 vi.mock("virtual:fabrika-built", () => ({
@@ -101,10 +121,17 @@ const now = () => DateTime.toEpochMillis(DateTime.nowUnsafe());
  * A real 5 ms pause on Effect's live clock, whatever clock the law runs on: the test clock under
  * `it.effect`, the live one inside a fast-check run.
  */
-const realPause = Effect.sleep("5 millis").pipe(Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()));
+const realPause = Effect.sleep("5 millis").pipe(
+  Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+);
 
 /** Polls an observable fact. A timeout fails with the last observed state. */
-const until = async <A>(label: string, look: () => Promise<A>, done: (value: A) => boolean, ms = WAIT): Promise<A> => {
+const until = async <A>(
+  label: string,
+  look: () => Promise<A>,
+  done: (value: A) => boolean,
+  ms = WAIT,
+): Promise<A> => {
   const end = now() + ms;
   let last: { value: A } | { error: string } | null = null;
 
@@ -221,7 +248,9 @@ const hello = async (
         platform: "headless",
         os: "linux",
         sentAt: SENT,
-        signed: await Effect.runPromise(key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`)),
+        signed: await Effect.runPromise(
+          key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`),
+        ),
       })
     ).error,
   ).toBeUndefined();
@@ -247,7 +276,9 @@ const world = (
 
         const connect = (tab: string) =>
           // SAFETY: Instance is this same instance type plus any member by name, so the law can reach its private local capability.
-          Effect.runPromiseWith(context)(Scope.provide(scope)(wire(fixture.instance as Instance, fixture.key, tab)));
+          Effect.runPromiseWith(context)(
+            Scope.provide(scope)(wire(fixture.instance as Instance, fixture.key, tab)),
+          );
 
         yield* Effect.promise(() => test(fixture, connect));
       }),
@@ -261,7 +292,12 @@ const helpers = ({ instance, hashes, from }: Fixture) => {
   return {
     start: async (name: string, program: "starter" | "child") => {
       const started = await project().start(
-        { _tag: "first", id: `start-${name}`, name, code: { program: `p42/${program}`, hash: hashes[program] } },
+        {
+          _tag: "first",
+          id: `start-${name}`,
+          name,
+          code: { program: `p42/${program}`, hash: hashes[program] },
+        },
         from,
       );
 
@@ -269,10 +305,15 @@ const helpers = ({ instance, hashes, from }: Fixture) => {
     },
     facts: async (stream: string) =>
       // SAFETY: the audit read answers the stream's rows as an array.
-      Arr.map((await project().read(stream, 0, "audit")) as Array<any>, (row) => ({ ...row.body, _tag: row._tag })),
+      Arr.map((await project().read(stream, 0, "audit")) as Array<any>, (row) => ({
+        ...row.body,
+        _tag: row._tag,
+      })),
     live: async (name: string): Promise<string | undefined> =>
       // SAFETY: info answers the project's process rows as an array.
-      Option.getOrUndefined(Arr.findFirst((await project().info()) as Array<any>, (row) => row.name === name))?.process,
+      Option.getOrUndefined(
+        Arr.findFirst((await project().info()) as Array<any>, (row) => row.name === name),
+      )?.process,
   };
 };
 
@@ -281,7 +322,11 @@ const Secret = fc
   .tuple(fc.stringMatching(/^sk-[A-Za-z0-9]{24}$/), fc.constantFrom('"', "/%? ", "\n"))
   .map(([word, suffix]) => word + suffix);
 
-const forms = (text: string) => [text, Str.slice(1, -1)(JSON.stringify(text)), encodeURIComponent(text)];
+const forms = (text: string) => [
+  text,
+  Str.slice(1, -1)(JSON.stringify(text)),
+  encodeURIComponent(text),
+];
 
 // Effect Arbitrary has no command-walk generator or fast-check adapter.
 const SecretPick = fc.record({ point: fc.nat(), encoding: fc.integer({ min: 0, max: 2 }) });
@@ -314,7 +359,9 @@ const outputText = (value: unknown): Array<string> => {
 
   if (Predicate.isObjectOrArray(value)) {
     return Arr.flatMap(
-      Arr.isArray(value) ? Arr.map(value, (entry, at): [string, unknown] => [`${at}`, entry]) : Rec.toEntries(value),
+      Arr.isArray(value)
+        ? Arr.map(value, (entry, at): [string, unknown] => [`${at}`, entry])
+        : Rec.toEntries(value),
       ([key, entry]) => [key, ...outputText(entry)],
     );
   }
@@ -350,7 +397,9 @@ const projectSecrets = Effect.fnUntraced(function* (
     runtime = yield* Scope.provide(scope)(fixture.acquire());
   });
 
-  const project = yield* Effect.promise(() => runtime.runPromise(ProjectService.pipe(Effect.provide(logging))));
+  const project = yield* Effect.promise(() =>
+    runtime.runPromise(ProjectService.pipe(Effect.provide(logging))),
+  );
 
   let child = {
     id: `${project.boot.process}/1/0`,
@@ -390,18 +439,31 @@ const projectSecrets = Effect.fnUntraced(function* (
   });
 
   const placed = Effect.fnUntraced(function* () {
-    const starts = yield* Effect.promise(() => runtime.runPromise(project.read(`processes/${child.name}`, 0, "audit")));
+    const starts = yield* Effect.promise(() =>
+      runtime.runPromise(project.read(`processes/${child.name}`, 0, "audit")),
+    );
     const saved = Arr.filter(starts, (row) => row._tag === "started");
     expect(saved, "L11: the failing path follows a committed child start").toHaveLength(1);
-    pid = (yield* Schema.decodeUnknownEffect(Schema.Struct({ process: Schema.String }))(saved[0]?.body)).process;
+    pid = (yield* Schema.decodeUnknownEffect(Schema.Struct({ process: Schema.String }))(
+      saved[0]?.body,
+    )).process;
   });
 
   const remaining = new Set<ChildFailure>(
     Match.value(path).pipe(
       Match.when("descriptor", (): ReadonlyArray<ChildFailure> => ["owner", "descriptor"]),
       Match.when("recovery", (): ReadonlyArray<ChildFailure> => ["exists", "owner", "descriptor"]),
-      Match.when("configuration", (): ReadonlyArray<ChildFailure> => ["pending", "configure", "ack"]),
-      Match.orElse((): ReadonlyArray<ChildFailure> => ["exit_write", "down", "watch_cleanup", "retire"]),
+      Match.when("configuration", (): ReadonlyArray<ChildFailure> => [
+        "pending",
+        "configure",
+        "ack",
+      ]),
+      Match.orElse((): ReadonlyArray<ChildFailure> => [
+        "exit_write",
+        "down",
+        "watch_cleanup",
+        "retire",
+      ]),
     ),
   );
 
@@ -465,11 +527,17 @@ const projectSecrets = Effect.fnUntraced(function* (
     if (path === "exit") {
       // A completed exit is irreversible. Each remaining failure needs a live child, with both
       // an inbound watch to signal and an outbound watch to remove in the same exit turn.
-      child = { ...child, id: `${project.boot.process}/${reached.size + 1}/0`, name: `child:secret:${reached.size}` };
+      child = {
+        ...child,
+        id: `${project.boot.process}/${reached.size + 1}/0`,
+        name: `child:secret:${reached.size}`,
+      };
 
       const started = yield* Effect.promise(() =>
         runtime.runPromise(
-          ProjectService.use((p) => p.processChild(child, fixture.from)).pipe(Effect.provide(logging)),
+          ProjectService.use((p) => p.processChild(child, fixture.from)).pipe(
+            Effect.provide(logging),
+          ),
         ),
       );
 
@@ -478,7 +546,9 @@ const projectSecrets = Effect.fnUntraced(function* (
       const process = pid ?? "";
 
       const watched = yield* Effect.promise(() =>
-        runtime.runPromise(ProjectService.use((p) => p.processMonitor(`in-${reached.size}`, process, fixture.from))),
+        runtime.runPromise(
+          ProjectService.use((p) => p.processMonitor(`in-${reached.size}`, process, fixture.from)),
+        ),
       );
 
       expect(watched).toMatchObject({ _tag: "ok" });
@@ -486,7 +556,11 @@ const projectSecrets = Effect.fnUntraced(function* (
     }
 
     const marker = forms(secret)[pick.encoding] ?? secret;
-    const error = Object.assign(new Error(`SQLITE_FULL at ${marker}`), { name: marker, code: marker, errcode: marker });
+    const error = Object.assign(new Error(`SQLITE_FULL at ${marker}`), {
+      name: marker,
+      code: marker,
+      errcode: marker,
+    });
     fixture.fail(point, error, path === "exit" || point === "owner" ? undefined : pid);
     const outcome = yield* call();
     expect(fixture.hit(), `L11: ${path}/${point} was reached`).toBe(true);
@@ -504,16 +578,22 @@ const projectSecrets = Effect.fnUntraced(function* (
         _tag: "Success",
         success: { _tag: "ok" },
       });
-      const rows = yield* Effect.promise(() => runtime.runPromise(project.read(`processes/${child.name}`, 0, "audit")));
+      const rows = yield* Effect.promise(() =>
+        runtime.runPromise(project.read(`processes/${child.name}`, 0, "audit")),
+      );
       expect(
         Arr.filter(rows, (row) => row._tag === "exited"),
         "L11: retry writes one normal exit",
       ).toMatchObject([{ body: { process: pid, reason: { _tag: "normal" } } }]);
-      const watches = yield* Effect.promise(() => runtime.runPromise(project.read("processes", 0, "audit")));
+      const watches = yield* Effect.promise(() =>
+        runtime.runPromise(project.read("processes", 0, "audit")),
+      );
       expect(
         Arr.filter(
           watches,
-          (row) => row._tag === "demonitored" && Str.includes(`out-${reached.size}`)(JSON.stringify(row.body)),
+          (row) =>
+            row._tag === "demonitored" &&
+            Str.includes(`out-${reached.size}`)(JSON.stringify(row.body)),
         ),
       ).toHaveLength(1);
       inspectRows();
@@ -525,12 +605,14 @@ const projectSecrets = Effect.fnUntraced(function* (
 
   yield* Effect.promise(() => fc.asyncModelRun(() => ({ model: {}, real: { step } }), tape));
   expect(reached.size, "L11: every available failure operation was exercised").toBe(expected);
-  expect(Arr.filter(fixture.configured, (c) => c.descriptor.name === child.name).length).toBeGreaterThan(0);
+  expect(
+    Arr.filter(fixture.configured, (c) => c.descriptor.name === child.name).length,
+  ).toBeGreaterThan(0);
 
   const recorded = Arr.flatMap(fixture.recorded, (batch) =>
-    Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ span: SpanRow, content: Schema.NullOr(Schema.String) })))(
-      batch,
-    ),
+    Schema.decodeUnknownSync(
+      Schema.Array(Schema.Struct({ span: SpanRow, content: Schema.NullOr(Schema.String) })),
+    )(batch),
   );
 
   expect(recorded.length, "L11: real stored spans were inspected").toBeGreaterThan(0);
@@ -540,7 +622,10 @@ const projectSecrets = Effect.fnUntraced(function* (
 
   for (const text of outputs[output]) {
     for (const form of secretForms) {
-      assert(!Str.includes(form)(text), `L11: ${path} leaked storage text or metadata into ${output}`);
+      assert(
+        !Str.includes(form)(text),
+        `L11: ${path} leaked storage text or metadata into ${output}`,
+      );
     }
   }
 });
@@ -641,7 +726,9 @@ const storageCall = Effect.fnUntraced(function* (
       // 762), so wait for it, or the migration would mark an undelivered start as delivered.
       // The pause is a real one, since this law runs on the test clock, which never moves by itself.
       for (let tries = 0; fixture.undelivered() > 0; tries++) {
-        expect(tries, "L11: the boot's own start is delivered before the migration").toBeLessThan(1000);
+        expect(tries, "L11: the boot's own start is delivered before the migration").toBeLessThan(
+          1000,
+        );
         yield* realPause;
       }
 
@@ -651,7 +738,9 @@ const storageCall = Effect.fnUntraced(function* (
 
     if (path === "ended") {
       yield* Effect.promise(() =>
-        runtime.runPromise(ProjectService.use((p) => p.processExit(pid, { _tag: "normal" }, fixture.from))),
+        runtime.runPromise(
+          ProjectService.use((p) => p.processExit(pid, { _tag: "normal" }, fixture.from)),
+        ),
       );
     }
 
@@ -699,7 +788,9 @@ const storageCall = Effect.fnUntraced(function* (
         return p.processExit(pid, { _tag: "normal" }, fixture.from);
       default:
         return p.processChild(
-          path === "already" || path === "ended" ? { ...child, id: `${project.boot.process}/2/0` } : child,
+          path === "already" || path === "ended"
+            ? { ...child, id: `${project.boot.process}/2/0` }
+            : child,
           fixture.from,
         );
     }
@@ -709,7 +800,11 @@ const storageCall = Effect.fnUntraced(function* (
 
   const logging = Logger.layer([
     Logger.make((options) => {
-      printed.push(Logger.formatSimple.log(options), Logger.formatLogFmt.log(options), Logger.formatJson.log(options));
+      printed.push(
+        Logger.formatSimple.log(options),
+        Logger.formatLogFmt.log(options),
+        Logger.formatJson.log(options),
+      );
     }),
   ]);
 
@@ -787,7 +882,10 @@ const storageSecrets = Effect.fnUntraced(function* (part: StoragePath) {
     )
     .filter((commands) => [...commands].length >= perWalk);
 
-  const law = Effect.fnUntraced(function* (secret: string, commands: Iterable<fc.AsyncCommand<object, SecretWalk>>) {
+  const law = Effect.fnUntraced(function* (
+    secret: string,
+    commands: Iterable<fc.AsyncCommand<object, SecretWalk>>,
+  ) {
     let moves = 0;
 
     const step = Effect.fnUntraced(function* (pick: SecretPick) {
@@ -830,7 +928,10 @@ const storageSecrets = Effect.fnUntraced(function* (part: StoragePath) {
 
             if (Result.isFailure(outcome)) {
               const error = outcome.failure.cause;
-              outputs.reply.push(error instanceof Error ? error.message : String(error), String(error));
+              outputs.reply.push(
+                error instanceof Error ? error.message : String(error),
+                String(error),
+              );
             } else {
               outputs.reply.push(...outputText(outcome.success));
             }
@@ -853,7 +954,9 @@ const storageSecrets = Effect.fnUntraced(function* (part: StoragePath) {
       outputs.log.push(...(printed ?? []));
 
       for (const [output, texts] of Rec.toEntries(outputs)) {
-        if (Arr.some(texts, (text) => Arr.some(forms(secret), (form) => Str.includes(form)(text)))) {
+        if (
+          Arr.some(texts, (text) => Arr.some(forms(secret), (form) => Str.includes(form)(text)))
+        ) {
           leaks.add(`${cut.path}/${cut.operation} ${cut.statement} -> ${output}`);
         }
       }
@@ -867,7 +970,9 @@ const storageSecrets = Effect.fnUntraced(function* (part: StoragePath) {
 
   yield* Effect.promise(() =>
     fc.assert(
-      fc.asyncProperty(Secret, tape, (secret, commands) => Effect.runPromiseWith(context)(law(secret, commands))),
+      fc.asyncProperty(Secret, tape, (secret, commands) =>
+        Effect.runPromiseWith(context)(law(secret, commands)),
+      ),
       // Every storage operation in every flow must be cut once, which takes all 100 walks at this seed.
       { seed: 119120, numRuns: runsFor({ fast: 100, full: 100 }), endOnFailure: true },
     ),
@@ -936,17 +1041,31 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
 
           expect(fixture.hit(), "L10: the cut reached the descriptor write").toBe(true);
           expect(cut._tag).toBe("Failure");
-          const starts = yield* Effect.promise(() => first.runPromise(project.read("processes/child:cut", 0, "audit")));
+          const starts = yield* Effect.promise(() =>
+            first.runPromise(project.read("processes/child:cut", 0, "audit")),
+          );
           const committed = Arr.filter(starts, (row) => row._tag === "started");
-          expect(committed, "L10: the child start committed before the descriptor failed").toHaveLength(1);
-          const input = yield* Effect.promise(() => first.runPromise(project.read("child:cut/inbox", 0, "audit")));
+          expect(
+            committed,
+            "L10: the child start committed before the descriptor failed",
+          ).toHaveLength(1);
+          const input = yield* Effect.promise(() =>
+            first.runPromise(project.read("child:cut/inbox", 0, "audit")),
+          );
           expect(input, "L10: the first letter committed with the start").toHaveLength(1);
-          expect(Arr.filter(fixture.configured, (call) => call.descriptor.name === child.name)).toEqual([]);
+          expect(
+            Arr.filter(fixture.configured, (call) => call.descriptor.name === child.name),
+          ).toEqual([]);
           yield* Scope.close(scope, Exit.void);
           const reopened = yield* fixture.acquire();
           const recovered = yield* Effect.promise(() => reopened.runPromise(ProjectService));
-          const reply = yield* Effect.promise(() => reopened.runPromise(recovered.processChild(child, fixture.from)));
-          expect(reply, "L10: retry finds the saved start with its original revision").toMatchObject({
+          const reply = yield* Effect.promise(() =>
+            reopened.runPromise(recovered.processChild(child, fixture.from)),
+          );
+          expect(
+            reply,
+            "L10: retry finds the saved start with its original revision",
+          ).toMatchObject({
             _tag: "ok",
             value: { _tag: "started", name: child.name, rev: committed[0]?.rev },
           });
@@ -956,8 +1075,9 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
           ).toEqual([
             {
               descriptor: {
-                id: (yield* Schema.decodeUnknownEffect(Schema.Struct({ process: Schema.String }))(committed[0]?.body))
-                  .process,
+                id: (yield* Schema.decodeUnknownEffect(Schema.Struct({ process: Schema.String }))(
+                  committed[0]?.body,
+                )).process,
                 name: child.name,
                 program: "p42/child",
                 build: CODE.child.hash,
@@ -967,7 +1087,9 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
             },
           ]);
           expect(
-            yield* Effect.promise(() => reopened.runPromise(recovered.read("child:cut/inbox", 0, "audit"))),
+            yield* Effect.promise(() =>
+              reopened.runPromise(recovered.read("child:cut/inbox", 0, "audit")),
+            ),
           ).toEqual(input);
         }),
       ),
@@ -1004,7 +1126,10 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
       name: "child:alarm",
       program: "p42/child",
       build: "p42-alarm",
-      owner: Writer.cases.person.make({ key: "SHA256:test", for: "person_01m6v5270hf3c8x2q7w9z4k5mn" }),
+      owner: Writer.cases.person.make({
+        key: "SHA256:test",
+        for: "person_01m6v5270hf3c8x2q7w9z4k5mn",
+      }),
     };
 
     await Effect.runPromise(
@@ -1030,7 +1155,8 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
                 }),
               ),
             ),
-            (runtime: ManagedRuntime.ManagedRuntime<ProcessService, never>) => runtime.disposeEffect,
+            (runtime: ManagedRuntime.ManagedRuntime<ProcessService, never>) =>
+              runtime.disposeEffect,
           );
 
           const first = yield* Effect.result(configureProcess(ctx, descriptor, runtime, true));
@@ -1039,7 +1165,10 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
           expect(wake).toBeTypeOf("number");
           expect(armed).toBeUndefined();
           yield* configureProcess(ctx, descriptor, runtime, true);
-          expect(armed, "L10: retry arms the first wake even though its saved value already exists").toBe(wake);
+          expect(
+            armed,
+            "L10: retry arms the first wake even though its saved value already exists",
+          ).toBe(wake);
           expect(values.get("descriptor")).toEqual(descriptor);
           expect(yield* savedAlarm(ctx)).toBe(wake);
         }),
@@ -1066,7 +1195,10 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
 
       for (const [n, ask] of asks.entries()) {
         expect(
-          await client.call("process.send", letter(starter, `desk-s1-${n}`, { ...Tag.cases.start.make({}), ...ask })),
+          await client.call(
+            "process.send",
+            letter(starter, `desk-s1-${n}`, { ...Tag.cases.start.make({}), ...ask }),
+          ),
           "the starter takes the founder's letter",
         ).toMatchObject({ result: { _tag: "accepted" } });
       }
@@ -1079,22 +1211,32 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
 
       // SAFETY: the wait above returned once `told` held every ask, so it is an array.
       const told = view.result.view.told as Array<unknown>;
-      expect(told, "L1: no start was refused, though no grant names its program").not.toContain("forbidden");
+      expect(told, "L1: no start was refused, though no grant names its program").not.toContain(
+        "forbidden",
+      );
 
       for (const [n, ask] of asks.entries()) {
         expect(
           Schema.decodeUnknownOption(Started)(told[n])._tag,
           `L1: the start of ${ask.program} answers in Started's shape`,
         ).toBe("Some");
-        expect(told[n], `L1: ${ask.program} started fresh`).toMatchObject({ _tag: "started", name: ask.name });
+        expect(told[n], `L1: ${ask.program} started fresh`).toMatchObject({
+          _tag: "started",
+          name: ask.name,
+        });
         expect(await live(ask.name), `L1: ${ask.name} is live`).toBeDefined();
-        const lines = Arr.filter(await facts(`processes/${ask.name}`), (fact) => fact._tag === "started");
-        expect(lines, "L2: the start's requester is the starter's life, the program that asked").toMatchObject([
-          { requester: { process: starter } },
-        ]);
-        expect(lines[0]?.member, `L1, L2: the started line of ${ask.name} names the founder as member`).toEqual(
-          founder,
+        const lines = Arr.filter(
+          await facts(`processes/${ask.name}`),
+          (fact) => fact._tag === "started",
         );
+        expect(
+          lines,
+          "L2: the start's requester is the starter's life, the program that asked",
+        ).toMatchObject([{ requester: { process: starter } }]);
+        expect(
+          lines[0]?.member,
+          `L1, L2: the started line of ${ask.name} names the founder as member`,
+        ).toEqual(founder);
       }
 
       // The starts were allowed because of this one row: no grant names either program.
@@ -1107,7 +1249,12 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
         })),
         "L1: the boot's one relation row makes the founder the fabrika's owner",
       ).toEqual([
-        { _tag: "related", subject: `person:${founder.for}`, relation: "owner", object: `fabrika:${PROJECT}` },
+        {
+          _tag: "related",
+          subject: `person:${founder.for}`,
+          relation: "owner",
+          object: `fabrika:${PROJECT}`,
+        },
       ]);
     }, []);
   });
@@ -1147,7 +1294,8 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
         Arr.filter(
           after,
           (frame) =>
-            Str.includes(String(child))(JSON.stringify(frame)) || Str.includes("child:1")(JSON.stringify(frame)),
+            Str.includes(String(child))(JSON.stringify(frame)) ||
+            Str.includes("child:1")(JSON.stringify(frame)),
         ),
         "L9: no frame about the child reaches any client",
       ).toEqual([]);
@@ -1177,7 +1325,10 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
 
       for (let n = 0; n < 2; n++) {
         expect(
-          await client.call("process.send", letter(other ?? "", `other-inc-${n}`, Tag.cases.inc.make({}))),
+          await client.call(
+            "process.send",
+            letter(other ?? "", `other-inc-${n}`, Tag.cases.inc.make({})),
+          ),
         ).toMatchObject({
           result: { _tag: "accepted" },
         });
@@ -1189,7 +1340,9 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
         (frame) => frame.result?.view?.count === 2,
       );
 
-      expect(await client.call("process.send", letter(peer, "peer-inc", Tag.cases.inc.make({})))).toMatchObject({
+      expect(
+        await client.call("process.send", letter(peer, "peer-inc", Tag.cases.inc.make({}))),
+      ).toMatchObject({
         result: { _tag: "accepted" },
       });
 
@@ -1224,8 +1377,12 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
         (frame) => frame.result?.view?.count === 1,
       );
 
-      expect(view, "L10: the child's first letter is its input").toMatchObject({ result: { view: { count: 1 } } });
-      expect(await client.call("process.send", letter(first, "inc-1", Tag.cases.inc.make({})))).toMatchObject({
+      expect(view, "L10: the child's first letter is its input").toMatchObject({
+        result: { view: { count: 1 } },
+      });
+      expect(
+        await client.call("process.send", letter(first, "inc-1", Tag.cases.inc.make({}))),
+      ).toMatchObject({
         result: { _tag: "accepted" },
       });
       await until(
@@ -1240,14 +1397,17 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
         (frame) => frame.result?.view?.asked === 1 && frame.result?.view?.told?.length === 1,
       );
 
-      expect(starterView.result.view.told).toMatchObject([{ _tag: "started", process: first, name: "child:1" }]);
+      expect(starterView.result.view.told).toMatchObject([
+        { _tag: "started", process: first, name: "child:1" },
+      ]);
 
       // A throw restarts it: one restarted fact naming the old life, in the child's own name.
       await client.call("process.send", letter(first, "throw-1", Tag.cases.throw.make({})));
 
       const [restarted] = await until(
         "one restarted fact after the child's throw",
-        async () => Arr.filter(await facts("processes/child:1"), (fact) => fact._tag === "restarted"),
+        async () =>
+          Arr.filter(await facts("processes/child:1"), (fact) => fact._tag === "restarted"),
         (rows) => rows.length >= 1,
       );
 
@@ -1267,7 +1427,9 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
       // Its starter and the other program keep their lives and their counts.
       expect(await live("starter:1"), "L10: the starter keeps its life").toBe(starter);
       expect(await live("counter:1"), "L10: another program keeps its life").toBe(other);
-      expect(await live("child:boot"), "L10: another life of the child's program stays live").toBe(peer);
+      expect(await live("child:boot"), "L10: another life of the child's program stays live").toBe(
+        peer,
+      );
       expect(
         (await client.call("view.open", { pid: starter })).result?.view,
         "L10: the starter keeps its saved state after the child throws",
@@ -1300,11 +1462,21 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
 // this app included, decodes a refusal by its name. The type half is compiled, never executed: the
 // lead and CI run the compiler; Vitest does not typecheck.
 const checkRefusalTypes = () => {
-  expectTypeOf<(typeof StartChild.stopChild.errTags)[number]>().toEqualTypeOf<"not_child" | "noproc">();
-  expectTypeOf<typeof StartChild.StartRefusal.Type>().toEqualTypeOf<
-    "no_program" | "forbidden" | "stale_sender" | "bad_name" | "bad_input" | "id_reused" | "name_taken"
+  expectTypeOf<(typeof StartChild.stopChild.errTags)[number]>().toEqualTypeOf<
+    "not_child" | "noproc"
   >();
-  expectTypeOf<(typeof StartChild.startChild.errTags)[number]>().toEqualTypeOf<typeof StartChild.StartRefusal.Type>();
+  expectTypeOf<typeof StartChild.StartRefusal.Type>().toEqualTypeOf<
+    | "no_program"
+    | "forbidden"
+    | "stale_sender"
+    | "bad_name"
+    | "bad_input"
+    | "id_reused"
+    | "name_taken"
+  >();
+  expectTypeOf<(typeof StartChild.startChild.errTags)[number]>().toEqualTypeOf<
+    typeof StartChild.StartRefusal.Type
+  >();
   // A refusal widened to `string` would let this through.
   // @ts-expect-error a stop refusal is one of its names, never any string
   const widened: (typeof StartChild.stopChild.errTags)[number] = "anything";
@@ -1320,7 +1492,10 @@ describe("Desk S1: start and stop refusals decode by name", () => {
     fc.assert(
       fc.property(fc.constantFrom(...named), fc.string(), (reason, other) => {
         const decoded = Schema.decodeOption(Schema.Union([stops, StartChild.StartRefusal]))(reason);
-        expect(decoded._tag === "Some" ? decoded.value : null, `L4: ${reason} decodes by name`).toBe(reason);
+        expect(
+          decoded._tag === "Some" ? decoded.value : null,
+          `L4: ${reason} decodes by name`,
+        ).toBe(reason);
         // SAFETY: `includes` only compares; any string may be looked for in the list of names.
         expect(
           Schema.is(Schema.Union([stops, StartChild.StartRefusal]))(other),
@@ -1329,8 +1504,9 @@ describe("Desk S1: start and stop refusals decode by name", () => {
       }),
       { seed: 119120, numRuns: 200 },
     );
-    expect(new Set(StartChild.stopChild.errTags), "L4: stop_child declares both of its refusals").toEqual(
-      new Set(["not_child", "noproc"]),
-    );
+    expect(
+      new Set(StartChild.stopChild.errTags),
+      "L4: stop_child declares both of its refusals",
+    ).toEqual(new Set(["not_child", "noproc"]));
   });
 });

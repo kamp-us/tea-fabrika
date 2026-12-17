@@ -8,12 +8,15 @@ https://github.com/kamp-us/tea-fabrika/issues/2053, is closed.
 ```ts
 // The whole idea. Sketch.
 const ClientKey = SigningKey.make("identity/client", {
-  algorithm: Signature.ed25519, sign: MaySignAsClient, rotate: MayManageKeys, place: "memory",
+  algorithm: Signature.ed25519,
+  sign: MaySignAsClient,
+  rotate: MayManageKeys,
+  place: "memory",
 });
 
-yield* ClientKey.generate.pipe(MayManageKeys.guard(subject, ClientKey.object));
+yield * ClientKey.generate.pipe(MayManageKeys.guard(subject, ClientKey.object));
 // Effect<PublicKey, NameTaken | StoreCannot | SecretsUnavailable | SecretsRefused, Secrets | RelationshipStore | ...>
-yield* ClientKey.rotate.pipe(MayManageKeys.guard(subject, ClientKey.object));
+yield * ClientKey.rotate.pipe(MayManageKeys.guard(subject, ClientKey.object));
 // Effect<PublicKey, SecretMissing | StoreCannot | SecretsUnavailable | SecretsRefused, ...>
 
 // The store's third port. The store makes the key (inside itself, or in our process and writes it at once) and gives back
@@ -63,14 +66,14 @@ Calls under 80%, each my lean while the owner is away:
 
 Built by 2053, 2474 (https://github.com/kamp-us/tea-fabrika/pull/2751) and 2107 (https://github.com/kamp-us/tea-fabrika/pull/2775):
 
-| Acceptance line | State |
-|---|---|
+| Acceptance line                                                                                   | State                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | When a given signing key shows a new version, Secrets records one `Rotated` when it first sees it | **Built.** `internal/use.ts:159-172`: the first sign of a version reads the kept keys and records `Rotated` when older ones are kept, under the name's lock (`internal/kept.ts`). On the ledger the id `rotated:v:<version>` makes a resend one entry (`LedgerSlots.ts:107-118`). Laws K2, K9, L5. Only a sign sees it; `publicKey` and `publicKeys` record nothing, which the README says. |
-| Kalfa has no rotate call for a secret or a given signing key | **Built.** `SigningKey.types.test.ts:132-136` refuses `AppKey.generate` and `AppKey.rotate`. |
-| A declaration names the loosest place it accepts; a looser store is `RouteRefused` | **Built** for both kinds: `internal/start.ts:98-105`, law R4. The client-key law (place memory, 0074) is new. |
-| `Rotated` holds the name, the store and the version | **Built:** `Recorder.ts:44-49`, law R6. `Generated` is new. |
-| Every older version's public key stays readable and an old signature checks | **Built** for a given key: the `PublicKeys` slot, `publicKeys`, `Signer.verify`, law L6. New: the same after `rotate`. |
-| `SigningKey.make(name, { algorithm, sign, rotate, place })` | **Declared only** (`SigningKey.ts:162-191`, "generate and rotate come with their own ticket"). |
+| Kalfa has no rotate call for a secret or a given signing key                                      | **Built.** `SigningKey.types.test.ts:132-136` refuses `AppKey.generate` and `AppKey.rotate`.                                                                                                                                                                                                                                                                                                |
+| A declaration names the loosest place it accepts; a looser store is `RouteRefused`                | **Built** for both kinds: `internal/start.ts:98-105`, law R4. The client-key law (place memory, 0074) is new.                                                                                                                                                                                                                                                                               |
+| `Rotated` holds the name, the store and the version                                               | **Built:** `Recorder.ts:44-49`, law R6. `Generated` is new.                                                                                                                                                                                                                                                                                                                                 |
+| Every older version's public key stays readable and an old signature checks                       | **Built** for a given key: the `PublicKeys` slot, `publicKeys`, `Signer.verify`, law L6. New: the same after `rotate`.                                                                                                                                                                                                                                                                      |
+| `SigningKey.make(name, { algorithm, sign, rotate, place })`                                       | **Declared only** (`SigningKey.ts:162-191`, "generate and rotate come with their own ticket").                                                                                                                                                                                                                                                                                              |
 
 Not built: `generate`, `rotate`, the `generates` port, the mark, `NameTaken`, `StoreCannot`, `Generated` and its ledger entry,
 `Signer.generate`, the memory store's third port, the `/test` laws for it, `RouteRefused` port `generates`, the two spans.
@@ -109,13 +112,13 @@ Not built: `generate`, `rotate`, the `generates` port, the mark, `NameTaken`, `S
 
 ## How others do it
 
-| Who | Generate and rotate | What we take |
-|---|---|---|
+| Who                             | Generate and rotate                                                                                                                                                                                                                                                                | What we take                                                                                                                               |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | HashiCorp Vault, transit engine | `POST transit/keys/:name` makes a key of a named type, not exportable unless asked. `POST transit/keys/:name/rotate` makes a new version under the same name; the latest version signs, older ones still verify. An imported key rotates only when imported with `allow_rotation`. | The whole shape: name, new version, newest signs, old ones check. The mark is our `allow_rotation`: a key put in by hand is never rotated. |
-| AWS KMS | `CreateKey` with a key spec makes an asymmetric key inside KMS; only `GetPublicKey` gives anything out. Asymmetric keys have no automatic rotation: you make a new key and move the alias. IAM gates every call. | The store's own login is the gate; only the public key leaves. |
-| Google Cloud KMS | A key holds versions; `CreateCryptoKeyVersion` adds one; for asymmetric keys the caller names the version. | A version per key; we keep "newest signs" as the ticket says. |
-| WebCrypto | `generateKey(params, extractable, usages)`: for a key pair, `extractable` applies to the private key; the public key is always exportable. | `Signer.generate` asks for `extractable: false`, so no code of ours can turn the private key into bytes. |
-| Elm, Erlang/OTP | No key store. The OTP lesson already in use: one owner per name serializes "first time" work (`internal/kept.ts`). | Rotate's record and keep run under the name's lock. |
+| AWS KMS                         | `CreateKey` with a key spec makes an asymmetric key inside KMS; only `GetPublicKey` gives anything out. Asymmetric keys have no automatic rotation: you make a new key and move the alias. IAM gates every call.                                                                   | The store's own login is the gate; only the public key leaves.                                                                             |
+| Google Cloud KMS                | A key holds versions; `CreateCryptoKeyVersion` adds one; for asymmetric keys the caller names the version.                                                                                                                                                                         | A version per key; we keep "newest signs" as the ticket says.                                                                              |
+| WebCrypto                       | `generateKey(params, extractable, usages)`: for a key pair, `extractable` applies to the private key; the public key is always exportable.                                                                                                                                         | `Signer.generate` asks for `extractable: false`, so no code of ours can turn the private key into bytes.                                   |
+| Elm, Erlang/OTP                 | No key store. The OTP lesson already in use: one owner per name serializes "first time" work (`internal/kept.ts`).                                                                                                                                                                 | Rotate's record and keep run under the name's lock.                                                                                        |
 
 The Vault and KMS rows come from those vendors' pages as I know them; the vendor sites could not be reached from this session,
 so they were not read again here. The WebCrypto row was checked against Effect's own use of it, read above.
@@ -129,19 +132,28 @@ so they were not read again here. The WebCrypto row was checked against Effect's
 export class Taken extends Data.TaggedClass("Taken")<{}> {}
 
 /** The store answered and will not: its own login does not allow it, or it cannot make a key of this algorithm. */
-export class Cannot extends Data.TaggedClass("Cannot")<{ readonly reason: "login" | "algorithm" }> {}
+export class Cannot extends Data.TaggedClass("Cannot")<{
+  readonly reason: "login" | "algorithm";
+}> {}
 
 /** What a store saves with each key it makes. A key put by hand has none, and rotate answers Missing for it. */
-export const Mark = Schema.Struct({ maker: Schema.Literal("kalfa"), algorithm: Signature.AlgorithmName });
+export const Mark = Schema.Struct({
+  maker: Schema.Literal("kalfa"),
+  algorithm: Signature.AlgorithmName,
+});
 
 /** The port of a store that makes signing keys. Only the public key comes back. */
 export interface Generates<Item, R> {
   readonly generate: (
-    item: Item, name: SecretName, algorithm: Signature.Algorithm,
+    item: Item,
+    name: SecretName,
+    algorithm: Signature.Algorithm,
   ) => Effect.Effect<Found<PublicKey> | Taken | Cannot, Errors.StoreFailed, R>;
   /** A new version at an item that holds a key this store made with a mark of this algorithm. */
   readonly rotate: (
-    item: Item, name: SecretName, algorithm: Signature.Algorithm,
+    item: Item,
+    name: SecretName,
+    algorithm: Signature.Algorithm,
   ) => Effect.Effect<Found<PublicKey> | Missing | Cannot, Errors.StoreFailed, R>;
 }
 
@@ -219,12 +231,22 @@ runs, once on the real one with a few.
 `src/Errors.ts`:
 
 ```ts
-export class NameTaken extends Schema.TaggedError<NameTaken, { readonly brand: unique symbol }>()("NameTaken", {
-  secret: Name.SecretName, store: Name.StoreId, item: Schema.String,
-}) {}
+export class NameTaken extends Schema.TaggedError<NameTaken, { readonly brand: unique symbol }>()(
+  "NameTaken",
+  {
+    secret: Name.SecretName,
+    store: Name.StoreId,
+    item: Schema.String,
+  },
+) {}
 
-export class StoreCannot extends Schema.TaggedError<StoreCannot, { readonly brand: unique symbol }>()("StoreCannot", {
-  secret: Name.SecretName, store: Name.StoreId, reason: Schema.Literals(["login", "algorithm"]),
+export class StoreCannot extends Schema.TaggedError<
+  StoreCannot,
+  { readonly brand: unique symbol }
+>()("StoreCannot", {
+  secret: Name.SecretName,
+  store: Name.StoreId,
+  reason: Schema.Literals(["login", "algorithm"]),
 }) {}
 
 // RouteRefused.port gains "generates".
@@ -236,7 +258,12 @@ doc becomes "met a version newer than the ones kept, or was rotated".
 `src/SigningKey.ts`:
 
 ```ts
-export interface Generated<N extends string, A extends Signature.Algorithm, I, J> extends SigningKey<A, I> {
+export interface Generated<
+  N extends string,
+  A extends Signature.Algorithm,
+  I,
+  J,
+> extends SigningKey<A, I> {
   readonly kind: "generated";
   readonly name: N;
   readonly object: `secret:${N}`;
@@ -266,7 +293,10 @@ sign's list already carries it. 90% sure.
 export type Routed = Data.TaggedEnum<{
   Secret: Address & { readonly holds: Store.Holds<any, any> };
   Key: Address & { readonly signs: Store.Signs<any, any> };
-  Generated: Address & { readonly signs: Store.Signs<any, any>; readonly generates: Store.Generates<any, any> };
+  Generated: Address & {
+    readonly signs: Store.Signs<any, any>;
+    readonly generates: Store.Generates<any, any>;
+  };
 }>;
 ```
 
@@ -278,19 +308,32 @@ For a signing key the checks run in this order: `signs` (port `signs`), then, fo
 
 ```ts
 export const generate = (world: World) =>
-  Effect.fn("secrets.generate")(function* (key: SigningKey.Generated<string, Signature.Algorithm, any, any>, proof: Name.Proof) {
+  Effect.fn("secrets.generate")(function* (
+    key: SigningKey.Generated<string, Signature.Algorithm, any, any>,
+    proof: Name.Proof,
+  ) {
     const routed = yield* generatedRoute(world, key); // dies for a key not declared
-    yield* prove(key, proof);                         // dies for another object, before any store is asked
+    yield* prove(key, proof); // dies for another object, before any store is asked
     const { name, store, unavailable, fromSlot } = about(key, routed);
     yield* Effect.annotateCurrentSpan({ "kalfa.secrets.name": name, "kalfa.secrets.store": store });
-    const answer = yield* ask(() => routed.generates.generate(routed.item, name, key.algorithm), world.context, unavailable);
-    if (answer instanceof Store.Taken) return yield* new Errors.NameTaken({ secret: name, store, item: routed.text });
-    if (answer instanceof Store.Cannot) return yield* new Errors.StoreCannot({ secret: name, store, reason: answer.reason });
+    const answer = yield* ask(
+      () => routed.generates.generate(routed.item, name, key.algorithm),
+      world.context,
+      unavailable,
+    );
+    if (answer instanceof Store.Taken)
+      return yield* new Errors.NameTaken({ secret: name, store, item: routed.text });
+    if (answer instanceof Store.Cannot)
+      return yield* new Errors.StoreCannot({ secret: name, store, reason: answer.reason });
     const publicKey = answer.value;
     yield* Effect.annotateCurrentSpan("kalfa.secrets.version", publicKey.version);
     // Outside the lock: a sign of this version that wins the lock keeps the key, and Generated is still recorded once.
-    yield* world.recorder.record(new Recorder.Generated({ name, store, version: publicKey.version })).pipe(Effect.mapError(fromSlot));
-    yield* world.kept.once(name, publicKey.version, world.publicKeys.keep(name, publicKey)).pipe(Effect.mapError(fromSlot));
+    yield* world.recorder
+      .record(new Recorder.Generated({ name, store, version: publicKey.version }))
+      .pipe(Effect.mapError(fromSlot));
+    yield* world.kept
+      .once(name, publicKey.version, world.publicKeys.keep(name, publicKey))
+      .pipe(Effect.mapError(fromSlot));
     return publicKey;
   });
 
@@ -298,10 +341,16 @@ export const rotate = (world: World) =>
   Effect.fn("secrets.rotate")(function* (key, proof) {
     // ...route, prove, span, ask routed.generates.rotate; Missing is SecretMissing with its reason, Cannot is StoreCannot.
     // Inside the lock: a sign of the new version that wins it records the same Rotated, so the name gets one, never two.
-    yield* world.kept.once(name, version, Effect.gen(function* () {
-      yield* world.recorder.record(new Recorder.Rotated({ name, store, version }));
-      yield* world.publicKeys.keep(name, publicKey);
-    })).pipe(Effect.mapError(fromSlot));
+    yield* world.kept
+      .once(
+        name,
+        version,
+        Effect.gen(function* () {
+          yield* world.recorder.record(new Recorder.Rotated({ name, store, version }));
+          yield* world.publicKeys.keep(name, publicKey);
+        }),
+      )
+      .pipe(Effect.mapError(fromSlot));
     return publicKey;
   });
 ```
@@ -352,24 +401,24 @@ New ids: `A` for generate and rotate (unused in the package), M3 for the store l
 the ledger, D10 for the errors. Every new law is a new file or a new block in a file under 1,000 lines; `Sign.test.ts` is not
 touched.
 
-| Law | Kind | Inputs | What holds | Plant (the wrong product rule that turns it red) |
-|---|---|---|---|---|
-| M3 generates (`/test`) | test, prop | (g), (r), (a) | Store side, on any subject: generate on (g1), (g2) gives `Found` whose key signs bytes that check against it; on (g3) to (g7) `Taken`, and the item's old key still signs with its old version. Rotate on (r1), (r2) `Missing absent`; (r3), (r4), (r5), (r8), (r9) `Missing kind` and `current` unchanged ("a key put in by hand is never rotated"); (r7) `Missing algorithm`; (r6) `Found` with a new version, `current` is it, the new key signs, and the old public key does not check the new signature. Three rotates give four distinct versions. | `generate` answers `Found` over a value (g3); only a key counts as taken (g3); a removed item counts as taken (g2); rotate checks the key's algorithm, not the mark (r4); the mark is kept per item, so a hand put over a made key keeps it (r8); rotate answers `absent` for a value (r3); rotate gives the old version again (r6) |
-| S6 generate (`Signer`) | test, prop | (a), drawn bytes | `Signer.generate` gives a key that signs and checks with `verify` against `{ fingerprint(spki), algorithm, spki }`; two calls give two SPKIs; a watched `WebCrypto` sees one `generateKey` with `extractable: false` and usages `sign`, `verify`, no PKCS#8 `exportKey` and no PKCS#8 `importKey`; the RSA key's SPKI decodes to a 3072-bit modulus and exponent 65537; `JSON.stringify`, `String` and `util.inspect` of the key show only its algorithm. | `extractable: true`; make the key with Effect's `generateKeyPair` (an export shows up, and the key is extractable); a 2048-bit modulus; return a key object with no rendering guard |
-| A1 generate | test, prop | (g), (a), (n) | Over `Secrets.layer` on memory: generate on (g1), (g2) returns a value whose keys are exactly `version`, `algorithm`, `spki`, equal to the store's `current`; the facts are `[Generated{name, memory, v}]`; the slot holds that one key; a sign after it records `Signed` and no `Rotated`. On (g3) to (g7) it fails `NameTaken{secret, store, item}` with the route's item text, records nothing, keeps nothing. | record `Rotated` in place of `Generated`; return the `PrivateKey` or the whole `Found`; skip the keep (the slot is empty); answer `SecretsUnavailable` for `Taken`; record before the store answers (a fact on `Taken`) |
-| A2 rotate | test, prop | (r), (a), (n) | Rotate on (r6) returns the new public key; the facts gain exactly one `Rotated{name, memory, v2}`, and a sign after it adds only `Signed`. On (r1) to (r5), (r7) to (r9) it fails `SecretMissing` with the store's reason and the route's item, records and keeps nothing. | map `Missing kind` to `absent`; record `Rotated` outside `kept.once` (a sign right after records a second, red here once the keep is also skipped); keep the new key before `Rotated` (order) |
-| A3 newest signs | test, prop | (a), (n), drawn bytes | generate, sign, rotate, sign, rotate, sign: three distinct versions, each sign's version is the newest; `publicKeys` is `[v3, v2, v1]`; each signature checks with its own version's key and with no newer one; the facts are exactly `Generated v1, Signed v1, Rotated v2, Signed v2, Rotated v3, Signed v3`. | rotate does not keep (the sign records a second `Rotated`); the memory store keeps signing with the first key; `publicKeys` from the store only |
-| A4 proof and gate | test, prop | (p), (f) | A proof for another key's object, and a key not in `declared`, die naming the objects before the port is asked (a spy port counts 0). With the right proof, a store answering `Cannot login` or `Cannot algorithm` gives `StoreCannot` with that reason; no fact, no keep. | check the proof after the store (count 1); map `Cannot` to `SecretsUnavailable`; take a proof for the `sign` object of another name |
-| A5 failures | test, prop | (f) | A store that fails gives `SecretsUnavailable{StoreFailed}` and no fact; a store that throws in each of the three ways dies `StoreFailed`; a recorder that fails gives `SecretsUnavailable{RecordFailed}`, keeps nothing, and the store holds the new key (`current` is it); a refusal gives `SecretsRefused`; a keep that fails gives `SecretsUnavailable` and the next sign keeps it. | keep before recording (a key kept after a failed record); swallow a record failure and return the key; map a refusal to `SecretsUnavailable` |
-| A6 races | test, prop | (c) | (c1) a rotate and a sign of its new version at once leave one `Rotated`; (c2) a generate and a sign of its version at once leave one `Generated` and no `Rotated`; (c3) two names rotate at once and neither waits on the other's lock. Built on a store whose port answers and then waits on a latch, as K9 does. | record `Rotated` outside the lock (c1: two); record `Generated` inside the lock (c2: none when the sign wins); one lock for all names (c3) |
-| A7 spans | test, prop | (n), (f) | `secrets.generate` and `secrets.rotate` carry exactly `kalfa.secrets.name`, `kalfa.secrets.store` and, on success only, `kalfa.secrets.version`; the store's own span and the ledger's `ledger.append` are children. | drop the version; add `kalfa.secrets.algorithm`; name it `secrets.make`; annotate the version before the store answered |
-| A8 types | type | none | `generate` and `rotate` have the success and error types above and need `J \| Secrets`; providing the sign proof `I` alone still leaves `J`; `Generated` has no `Context.Key` named `rotate`; a given key still has neither call (kept lines). `Store.make` with `generates` puts its needs in `Store.Needs`; `Store.Needs<typeof SecretsMemory.store>` is `Contents \| Signer`. `catchTag("NameTaken")` and `catchTag("StoreCannot")` compile. | type generate as needing `I`; drop `SecretsRefused`; leave `RGenerates` out of `Store.make` |
-| A9 client key | test, scenario | the one name 0074 sets; no other input changes what it shows | `SigningKey.make("identity/client", { algorithm: ed25519, sign, rotate, place: "memory" })` routed to memory starts and generates; the same key with `place: "runtime"` stops at `RouteRefused place memory`. | skip the place check for generated keys; compare the ranks the other way |
-| R7 start, generated | test, prop | (s) | A generated key to a store with `signs` and no `generates` is `RouteRefused` port `generates`; to a store with neither (Cloudflare included) port `signs`; to a looser store, after both ports, `place`; a given key to a store with no `generates` builds. The first problem in declared order, as R1. | skip the `generates` check; ask `generates` of a given key too; check `generates` before `signs`; check the place first |
-| L14 ledger | test, prop | (l), (n) | (l1) a generate leaves `Generated` then `PublicKey` on `secrets/keys/<name>`, under `generated:v:<v>` and `public-key:v:<v>`, the body exactly `_tag`, `name`, `store`, `version`; nothing on the uses stream. (l2) a wrapper that sends each append twice still leaves one of each. (l3) a rotate in one `Secrets.layer` build and a first sign of that version in another over one ledger leave one `Rotated`. (l4) on the keeping slots before `connect`, a generate fails `SecretsUnavailable{Unreachable}` and the memory store holds the new key. `publicKeys` skips `Generated`. | a random id for `Generated` (l2: two); `Generated` on the uses stream; its id from `rotated` (a rotated version and a generated one meet); the keeping slots keep `Generated` (l4) |
-| D10 errors | test, prop | names from (n) | `NameTaken` and `StoreCannot` are tagged errors caught by their tags, encode as exactly their fields, read back equal, and refuse a name or store that is none and a reason off the list; `RouteRefused` reads port `generates`. | add a `value` field; take any text as a reason; drop `generates` from the port literals |
-| R6, E1, D6, SigningKey types (changed) | test and type | as today | R6 also covers `Generated` (its fields, its tag, no other tag reads as it). E1: the root gives `NameTaken` and `StoreCannot`. D6: `Store.make` takes three ports. `SigningKey.types.test.ts:82` changes to the new calls. | as the law's own list |
-| K2, K9, L5 and the rest (kept) | test | as today | The sign's order and the once-per-name lock are unchanged; every helper that starts memory adds `Signer.layer`. | record `Rotated` after the keep |
+| Law                                    | Kind           | Inputs                                                       | What holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Plant (the wrong product rule that turns it red)                                                                                                                                                                                                                                                                                    |
+| -------------------------------------- | -------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M3 generates (`/test`)                 | test, prop     | (g), (r), (a)                                                | Store side, on any subject: generate on (g1), (g2) gives `Found` whose key signs bytes that check against it; on (g3) to (g7) `Taken`, and the item's old key still signs with its old version. Rotate on (r1), (r2) `Missing absent`; (r3), (r4), (r5), (r8), (r9) `Missing kind` and `current` unchanged ("a key put in by hand is never rotated"); (r7) `Missing algorithm`; (r6) `Found` with a new version, `current` is it, the new key signs, and the old public key does not check the new signature. Three rotates give four distinct versions.                                | `generate` answers `Found` over a value (g3); only a key counts as taken (g3); a removed item counts as taken (g2); rotate checks the key's algorithm, not the mark (r4); the mark is kept per item, so a hand put over a made key keeps it (r8); rotate answers `absent` for a value (r3); rotate gives the old version again (r6) |
+| S6 generate (`Signer`)                 | test, prop     | (a), drawn bytes                                             | `Signer.generate` gives a key that signs and checks with `verify` against `{ fingerprint(spki), algorithm, spki }`; two calls give two SPKIs; a watched `WebCrypto` sees one `generateKey` with `extractable: false` and usages `sign`, `verify`, no PKCS#8 `exportKey` and no PKCS#8 `importKey`; the RSA key's SPKI decodes to a 3072-bit modulus and exponent 65537; `JSON.stringify`, `String` and `util.inspect` of the key show only its algorithm.                                                                                                                               | `extractable: true`; make the key with Effect's `generateKeyPair` (an export shows up, and the key is extractable); a 2048-bit modulus; return a key object with no rendering guard                                                                                                                                                 |
+| A1 generate                            | test, prop     | (g), (a), (n)                                                | Over `Secrets.layer` on memory: generate on (g1), (g2) returns a value whose keys are exactly `version`, `algorithm`, `spki`, equal to the store's `current`; the facts are `[Generated{name, memory, v}]`; the slot holds that one key; a sign after it records `Signed` and no `Rotated`. On (g3) to (g7) it fails `NameTaken{secret, store, item}` with the route's item text, records nothing, keeps nothing.                                                                                                                                                                       | record `Rotated` in place of `Generated`; return the `PrivateKey` or the whole `Found`; skip the keep (the slot is empty); answer `SecretsUnavailable` for `Taken`; record before the store answers (a fact on `Taken`)                                                                                                             |
+| A2 rotate                              | test, prop     | (r), (a), (n)                                                | Rotate on (r6) returns the new public key; the facts gain exactly one `Rotated{name, memory, v2}`, and a sign after it adds only `Signed`. On (r1) to (r5), (r7) to (r9) it fails `SecretMissing` with the store's reason and the route's item, records and keeps nothing.                                                                                                                                                                                                                                                                                                              | map `Missing kind` to `absent`; record `Rotated` outside `kept.once` (a sign right after records a second, red here once the keep is also skipped); keep the new key before `Rotated` (order)                                                                                                                                       |
+| A3 newest signs                        | test, prop     | (a), (n), drawn bytes                                        | generate, sign, rotate, sign, rotate, sign: three distinct versions, each sign's version is the newest; `publicKeys` is `[v3, v2, v1]`; each signature checks with its own version's key and with no newer one; the facts are exactly `Generated v1, Signed v1, Rotated v2, Signed v2, Rotated v3, Signed v3`.                                                                                                                                                                                                                                                                          | rotate does not keep (the sign records a second `Rotated`); the memory store keeps signing with the first key; `publicKeys` from the store only                                                                                                                                                                                     |
+| A4 proof and gate                      | test, prop     | (p), (f)                                                     | A proof for another key's object, and a key not in `declared`, die naming the objects before the port is asked (a spy port counts 0). With the right proof, a store answering `Cannot login` or `Cannot algorithm` gives `StoreCannot` with that reason; no fact, no keep.                                                                                                                                                                                                                                                                                                              | check the proof after the store (count 1); map `Cannot` to `SecretsUnavailable`; take a proof for the `sign` object of another name                                                                                                                                                                                                 |
+| A5 failures                            | test, prop     | (f)                                                          | A store that fails gives `SecretsUnavailable{StoreFailed}` and no fact; a store that throws in each of the three ways dies `StoreFailed`; a recorder that fails gives `SecretsUnavailable{RecordFailed}`, keeps nothing, and the store holds the new key (`current` is it); a refusal gives `SecretsRefused`; a keep that fails gives `SecretsUnavailable` and the next sign keeps it.                                                                                                                                                                                                  | keep before recording (a key kept after a failed record); swallow a record failure and return the key; map a refusal to `SecretsUnavailable`                                                                                                                                                                                        |
+| A6 races                               | test, prop     | (c)                                                          | (c1) a rotate and a sign of its new version at once leave one `Rotated`; (c2) a generate and a sign of its version at once leave one `Generated` and no `Rotated`; (c3) two names rotate at once and neither waits on the other's lock. Built on a store whose port answers and then waits on a latch, as K9 does.                                                                                                                                                                                                                                                                      | record `Rotated` outside the lock (c1: two); record `Generated` inside the lock (c2: none when the sign wins); one lock for all names (c3)                                                                                                                                                                                          |
+| A7 spans                               | test, prop     | (n), (f)                                                     | `secrets.generate` and `secrets.rotate` carry exactly `kalfa.secrets.name`, `kalfa.secrets.store` and, on success only, `kalfa.secrets.version`; the store's own span and the ledger's `ledger.append` are children.                                                                                                                                                                                                                                                                                                                                                                    | drop the version; add `kalfa.secrets.algorithm`; name it `secrets.make`; annotate the version before the store answered                                                                                                                                                                                                             |
+| A8 types                               | type           | none                                                         | `generate` and `rotate` have the success and error types above and need `J \| Secrets`; providing the sign proof `I` alone still leaves `J`; `Generated` has no `Context.Key` named `rotate`; a given key still has neither call (kept lines). `Store.make` with `generates` puts its needs in `Store.Needs`; `Store.Needs<typeof SecretsMemory.store>` is `Contents \| Signer`. `catchTag("NameTaken")` and `catchTag("StoreCannot")` compile.                                                                                                                                         | type generate as needing `I`; drop `SecretsRefused`; leave `RGenerates` out of `Store.make`                                                                                                                                                                                                                                         |
+| A9 client key                          | test, scenario | the one name 0074 sets; no other input changes what it shows | `SigningKey.make("identity/client", { algorithm: ed25519, sign, rotate, place: "memory" })` routed to memory starts and generates; the same key with `place: "runtime"` stops at `RouteRefused place memory`.                                                                                                                                                                                                                                                                                                                                                                           | skip the place check for generated keys; compare the ranks the other way                                                                                                                                                                                                                                                            |
+| R7 start, generated                    | test, prop     | (s)                                                          | A generated key to a store with `signs` and no `generates` is `RouteRefused` port `generates`; to a store with neither (Cloudflare included) port `signs`; to a looser store, after both ports, `place`; a given key to a store with no `generates` builds. The first problem in declared order, as R1.                                                                                                                                                                                                                                                                                 | skip the `generates` check; ask `generates` of a given key too; check `generates` before `signs`; check the place first                                                                                                                                                                                                             |
+| L14 ledger                             | test, prop     | (l), (n)                                                     | (l1) a generate leaves `Generated` then `PublicKey` on `secrets/keys/<name>`, under `generated:v:<v>` and `public-key:v:<v>`, the body exactly `_tag`, `name`, `store`, `version`; nothing on the uses stream. (l2) a wrapper that sends each append twice still leaves one of each. (l3) a rotate in one `Secrets.layer` build and a first sign of that version in another over one ledger leave one `Rotated`. (l4) on the keeping slots before `connect`, a generate fails `SecretsUnavailable{Unreachable}` and the memory store holds the new key. `publicKeys` skips `Generated`. | a random id for `Generated` (l2: two); `Generated` on the uses stream; its id from `rotated` (a rotated version and a generated one meet); the keeping slots keep `Generated` (l4)                                                                                                                                                  |
+| D10 errors                             | test, prop     | names from (n)                                               | `NameTaken` and `StoreCannot` are tagged errors caught by their tags, encode as exactly their fields, read back equal, and refuse a name or store that is none and a reason off the list; `RouteRefused` reads port `generates`.                                                                                                                                                                                                                                                                                                                                                        | add a `value` field; take any text as a reason; drop `generates` from the port literals                                                                                                                                                                                                                                             |
+| R6, E1, D6, SigningKey types (changed) | test and type  | as today                                                     | R6 also covers `Generated` (its fields, its tag, no other tag reads as it). E1: the root gives `NameTaken` and `StoreCannot`. D6: `Store.make` takes three ports. `SigningKey.types.test.ts:82` changes to the new calls.                                                                                                                                                                                                                                                                                                                                                               | as the law's own list                                                                                                                                                                                                                                                                                                               |
+| K2, K9, L5 and the rest (kept)         | test           | as today                                                     | The sign's order and the once-per-name lock are unchanged; every helper that starts memory adds `Signer.layer`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | record `Rotated` after the keep                                                                                                                                                                                                                                                                                                     |
 
 No law here runs on the host: no launchd, no Electron, no real process or signal. RSA generation is slow (3072 bits); M3 and S6
 draw RSA in a few runs only, and the core laws run on the stand-in `Signer`, which gains a `generate` that counts.
@@ -398,34 +447,34 @@ draw RSA in a few runs only, and the core laws run on the stand-in `Signer`, whi
 
 ## Files
 
-| File | Change | Product lines expected | Slice |
-|---|---|---|---|
-| `kalfa/secrets/src/Store.ts` | `Taken`, `Cannot`, `Mark`, `Generates`, `generates` on `Store` and `make`; header says three ports | 60 | 1 |
-| `kalfa/secrets/src/Signer.ts` | `generate` | 45 | 1 |
-| `kalfa/secrets/src/MemoryStore.ts` | the mark on `Key`, `Contents.generate` and `rotate`, the `generates` port | 80 | 1 |
-| `kalfa/secrets/src/StoreTest.ts` | `GeneratesSubject`, `generatesSuite` (M3); grows to about 790 lines | 200 (exported laws) | 1 |
-| `kalfa/secrets/src/Signer.test-support.ts` | `standIn` gains `generate`; `watchedCrypto` watches `generateKey` | test, 50 | 1 |
-| `kalfa/secrets/src/MemoryStore.test.ts` | runs `generatesSuite` twice | test, 30 | 1 |
-| `kalfa/secrets/src/SignerGenerate.test.ts` | new: S6 | test, 180 | 1 |
-| `kalfa/secrets/src/Store.types.test.ts` | D6 with three ports, memory's needs | test, 25 | 1 |
-| `Fetch.test-support.ts`, `Sign.test-support.ts`, `LedgerSlots.test-support.ts`, `Leak.test-support.ts`, `LedgerKeeping.test.ts`, `Store.types.test.ts` | each start over memory adds `Signer.layer` | test, 15 | 1 |
-| `kalfa/secrets/README.md` | the memory store's third port, the `/test` M3 suite | prose, 15 | 1 |
-| `kalfa/secrets/src/Errors.ts` | `NameTaken`, `StoreCannot`, port `generates` | 35 | 2 |
-| `kalfa/secrets/src/Recorder.ts` | `Generated`, the union, `Rotated`'s doc | 15 | 2 |
-| `kalfa/secrets/src/SigningKey.ts` | `generate` and `rotate` on `Generated`; the proof key held, not exposed | 40 | 2 |
-| `kalfa/secrets/src/Secrets.ts` | `Use.generate`, `Use.rotate`, wired | 25 | 2 |
-| `kalfa/secrets/src/internal/start.ts` | `Routed.Generated`, the `generates` check | 25 | 2 |
-| `kalfa/secrets/src/internal/use.ts` | `generate`, `rotate`, `keyRoute` for both cases; grows to about 350 lines | 110 | 2 |
-| `kalfa/secrets/src/LedgerSlots.ts` | `GENERATED` and its `factEntry` case | 10 | 2 |
-| `kalfa/secrets/src/Generate.test-support.ts` | new: the declared generated key, its proof key, a spy and a latched generating store, the (g), (r), (f) classes | test, 300 | 2 |
-| `kalfa/secrets/src/Generate.test.ts` | new: A1 to A5, A7, A9 | test, 650 | 2 |
-| `kalfa/secrets/src/GenerateRace.test.ts` | new: A6 | test, 200 | 2 |
-| `kalfa/secrets/src/LedgerGenerated.test.ts` | new: L14 | test, 220 | 2 |
-| `kalfa/secrets/src/Generate.types.test.ts` | new: A8 | test, 80 | 2 |
-| `kalfa/secrets/src/Start.test.ts` | R7 | test, 90 | 2 |
-| `Errors.test.ts`, `Recorder.test.ts`, `Package.test.ts`, `SigningKey.types.test.ts` | D10, R6, E1, the rotate lines | test, 110 | 2 |
-| `kalfa/secrets/README.md` | "Generate and rotate" section; drop "not built yet"; the ledger's `Generated` id; the keeping slots refuse it | prose, 50 | 2 |
-| `kalfa/secrets/GLOSSARY.md` | **Mark** | prose, 3 | 1 |
+| File                                                                                                                                                   | Change                                                                                                          | Product lines expected | Slice |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ---------------------- | ----- |
+| `kalfa/secrets/src/Store.ts`                                                                                                                           | `Taken`, `Cannot`, `Mark`, `Generates`, `generates` on `Store` and `make`; header says three ports              | 60                     | 1     |
+| `kalfa/secrets/src/Signer.ts`                                                                                                                          | `generate`                                                                                                      | 45                     | 1     |
+| `kalfa/secrets/src/MemoryStore.ts`                                                                                                                     | the mark on `Key`, `Contents.generate` and `rotate`, the `generates` port                                       | 80                     | 1     |
+| `kalfa/secrets/src/StoreTest.ts`                                                                                                                       | `GeneratesSubject`, `generatesSuite` (M3); grows to about 790 lines                                             | 200 (exported laws)    | 1     |
+| `kalfa/secrets/src/Signer.test-support.ts`                                                                                                             | `standIn` gains `generate`; `watchedCrypto` watches `generateKey`                                               | test, 50               | 1     |
+| `kalfa/secrets/src/MemoryStore.test.ts`                                                                                                                | runs `generatesSuite` twice                                                                                     | test, 30               | 1     |
+| `kalfa/secrets/src/SignerGenerate.test.ts`                                                                                                             | new: S6                                                                                                         | test, 180              | 1     |
+| `kalfa/secrets/src/Store.types.test.ts`                                                                                                                | D6 with three ports, memory's needs                                                                             | test, 25               | 1     |
+| `Fetch.test-support.ts`, `Sign.test-support.ts`, `LedgerSlots.test-support.ts`, `Leak.test-support.ts`, `LedgerKeeping.test.ts`, `Store.types.test.ts` | each start over memory adds `Signer.layer`                                                                      | test, 15               | 1     |
+| `kalfa/secrets/README.md`                                                                                                                              | the memory store's third port, the `/test` M3 suite                                                             | prose, 15              | 1     |
+| `kalfa/secrets/src/Errors.ts`                                                                                                                          | `NameTaken`, `StoreCannot`, port `generates`                                                                    | 35                     | 2     |
+| `kalfa/secrets/src/Recorder.ts`                                                                                                                        | `Generated`, the union, `Rotated`'s doc                                                                         | 15                     | 2     |
+| `kalfa/secrets/src/SigningKey.ts`                                                                                                                      | `generate` and `rotate` on `Generated`; the proof key held, not exposed                                         | 40                     | 2     |
+| `kalfa/secrets/src/Secrets.ts`                                                                                                                         | `Use.generate`, `Use.rotate`, wired                                                                             | 25                     | 2     |
+| `kalfa/secrets/src/internal/start.ts`                                                                                                                  | `Routed.Generated`, the `generates` check                                                                       | 25                     | 2     |
+| `kalfa/secrets/src/internal/use.ts`                                                                                                                    | `generate`, `rotate`, `keyRoute` for both cases; grows to about 350 lines                                       | 110                    | 2     |
+| `kalfa/secrets/src/LedgerSlots.ts`                                                                                                                     | `GENERATED` and its `factEntry` case                                                                            | 10                     | 2     |
+| `kalfa/secrets/src/Generate.test-support.ts`                                                                                                           | new: the declared generated key, its proof key, a spy and a latched generating store, the (g), (r), (f) classes | test, 300              | 2     |
+| `kalfa/secrets/src/Generate.test.ts`                                                                                                                   | new: A1 to A5, A7, A9                                                                                           | test, 650              | 2     |
+| `kalfa/secrets/src/GenerateRace.test.ts`                                                                                                               | new: A6                                                                                                         | test, 200              | 2     |
+| `kalfa/secrets/src/LedgerGenerated.test.ts`                                                                                                            | new: L14                                                                                                        | test, 220              | 2     |
+| `kalfa/secrets/src/Generate.types.test.ts`                                                                                                             | new: A8                                                                                                         | test, 80               | 2     |
+| `kalfa/secrets/src/Start.test.ts`                                                                                                                      | R7                                                                                                              | test, 90               | 2     |
+| `Errors.test.ts`, `Recorder.test.ts`, `Package.test.ts`, `SigningKey.types.test.ts`                                                                    | D10, R6, E1, the rotate lines                                                                                   | test, 110              | 2     |
+| `kalfa/secrets/README.md`                                                                                                                              | "Generate and rotate" section; drop "not built yet"; the ledger's `Generated` id; the keeping slots refuse it   | prose, 50              | 2     |
+| `kalfa/secrets/GLOSSARY.md`                                                                                                                            | **Mark**                                                                                                        | prose, 3               | 1     |
 
 Product code, slice 1: about 185 lines plus the 200 lines of `/test`. Slice 2: about 260 lines.
 

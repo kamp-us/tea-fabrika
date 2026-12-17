@@ -3,6 +3,7 @@
 // compile error. The helper holds the law's lines and takes its values as parameters, and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, type Effect, Effect as E, type Option, type Result, Schema } from "effect";
+
 import type { SignInRefused, UnknownKey } from "./Errors.ts";
 import type * as Ids from "./Ids.ts";
 import type { Project } from "./Project.ts";
@@ -14,7 +15,9 @@ class SecretMissing extends Schema.TaggedError<SecretMissing, { readonly brand: 
   {},
 ) {}
 
-class MaySignWith extends Context.Service<MaySignWith, { readonly name: string }>()("MaySignWith") {}
+class MaySignWith extends Context.Service<MaySignWith, { readonly name: string }>()(
+  "MaySignWith",
+) {}
 
 // Y4. Plant: make `check` answer an Effect (the answer lines fail); type the failure `unknown`; make `window`'s key optional (the no-key window line compiles).
 const signInTypes = (
@@ -32,7 +35,9 @@ const signInTypes = (
   expectTypeOf(SignIn.check(project, proof, challenge)).toEqualTypeOf<
     Result.Result<Sender, UnknownKey | SignInRefused>
   >();
-  expectTypeOf(SignIn.check(project, proof, challenge)).not.toExtend<Effect.Effect<unknown, unknown, unknown>>();
+  expectTypeOf(SignIn.check(project, proof, challenge)).not.toExtend<
+    Effect.Effect<unknown, unknown, unknown>
+  >();
   expectTypeOf(SignIn.check(project, proof, challenge)).not.toExtend<PromiseLike<unknown>>();
   expectTypeOf(project.sender(key)).toEqualTypeOf<Option.Option<Sender>>();
 

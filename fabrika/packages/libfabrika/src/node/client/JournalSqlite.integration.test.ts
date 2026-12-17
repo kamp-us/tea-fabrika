@@ -28,8 +28,8 @@ import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { Journal } from "../../client/Journal.ts";
 import * as JournalStore from "../../client/JournalStore.ts";
 import { property } from "../../Testing.test-support.ts";
@@ -56,9 +56,14 @@ const everyKeyWhole = (label: string) =>
       expect(entry?._tag, `J2: ${task} ${label} holds a whole result entry`).toBe("result");
 
       const n =
-        entry?._tag === "result" ? Number(Function.pipe(entry.execution, Str.replace(/^execution-/, ""))) : Number.NaN;
+        entry?._tag === "result"
+          ? Number(Function.pipe(entry.execution, Str.replace(/^execution-/, "")))
+          : Number.NaN;
 
-      expect(Number.isInteger(n) && n % TASKS.length === place, `J2: ${task} ${label} holds its own write`).toBe(true);
+      expect(
+        Number.isInteger(n) && n % TASKS.length === place,
+        `J2: ${task} ${label} holds its own write`,
+      ).toBe(true);
       const result = entry?._tag === "result" ? entry.result : null;
       const version = result?._tag === "exited" ? result.version : "";
       expect(

@@ -19,7 +19,9 @@ const catchUp = (start: Comment.Since) =>
     let since = start;
 
     while (true) {
-      const page = yield* host.get(Read.Read.issueComments(repository, new Comment.Filter({ updatedSince: since })));
+      const page = yield* host.get(
+        Read.Read.issueComments(repository, new Comment.Filter({ updatedSince: since })),
+      );
       for (const each of page.comments) seen.set(each.id, each); // an edited one comes again: keep the last of each id
       if (Option.isNone(page.next)) {
         const last = page.comments.at(-1);
@@ -50,7 +52,9 @@ const onIssue = new Comment.Filter({
   issue: Issue.IssueNumber.make(3),
   updatedSince: Comment.Since.from(DateTime.makeUnsafe("2026-01-01T00:00:00Z")),
 });
-const page = CodeHost.CodeHost.use((host) => host.get(Read.Read.issueComments(repository, onIssue)));
+const page = CodeHost.CodeHost.use((host) =>
+  host.get(Read.Read.issueComments(repository, onIssue)),
+);
 ```
 
 An issue the host does not have gives an empty page, not a failure.

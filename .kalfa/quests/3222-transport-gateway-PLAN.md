@@ -86,14 +86,19 @@ declare const WebSocketPair: typeof cf.WebSocketPair;
 declare const Response: typeof cf.Response;
 
 /** What a gateway needs of a held socket: four calls of the platform's own socket. */
-export type HeldSocket = Pick<cf.WebSocket, "send" | "close" | "serializeAttachment" | "deserializeAttachment">;
+export type HeldSocket = Pick<
+  cf.WebSocket,
+  "send" | "close" | "serializeAttachment" | "deserializeAttachment"
+>;
 
 export class Hibernation extends Context.Service<
   Hibernation,
   { readonly upgrade: Effect.Effect<readonly [cf.Response, HeldSocket]> }
 >()("@kalfa/transport/cloudflare/Hibernation") {
   /** The Cloudflare Layer, from the object's own `ctx`. One span, `transport.upgrade`, as today. */
-  static readonly layer = (state: Pick<cf.DurableObjectState, "acceptWebSocket">): Layer.Layer<Hibernation> =>
+  static readonly layer = (
+    state: Pick<cf.DurableObjectState, "acceptWebSocket">,
+  ): Layer.Layer<Hibernation> =>
     Layer.succeed(
       Hibernation,
       Hibernation.of({
@@ -151,21 +156,32 @@ export const attach = (socket: HeldSocket): Attached => ({ ... });
   `decode`). Every internal function that took `HeldSocket` takes `Attached`.
 
 ```ts
-export class Gateway extends Context.Service<Gateway, {
-  readonly upgrade: (options?: { readonly traceFrames?: boolean }) => Effect.Effect<cf.Response>;
-  readonly webSocketMessage: (socket: HeldSocket, message: string | ArrayBuffer) => Effect.Effect<void>;
-  readonly webSocketClose: (socket: HeldSocket, code: number, reason: string, wasClean: boolean) => Effect.Effect<void>;
-  readonly webSocketError: (socket: HeldSocket, cause: unknown) => Effect.Effect<void>;
-}>()("@kalfa/transport/cloudflare/Gateway") {}
+export class Gateway extends Context.Service<
+  Gateway,
+  {
+    readonly upgrade: (options?: { readonly traceFrames?: boolean }) => Effect.Effect<cf.Response>;
+    readonly webSocketMessage: (
+      socket: HeldSocket,
+      message: string | ArrayBuffer,
+    ) => Effect.Effect<void>;
+    readonly webSocketClose: (
+      socket: HeldSocket,
+      code: number,
+      reason: string,
+      wasClean: boolean,
+    ) => Effect.Effect<void>;
+    readonly webSocketError: (socket: HeldSocket, cause: unknown) => Effect.Effect<void>;
+  }
+>()("@kalfa/transport/cloudflare/Gateway") {}
 ```
 
 ### An app's class (README and the workerd test class; not product code)
 
 ```ts
-import { DurableObject } from "cloudflare:workers";
-import { Layer, ManagedRuntime } from "effect";
 import { Format } from "@kalfa/transport";
 import { Gateway, Hibernation, serve } from "@kalfa/transport/cloudflare";
+import { DurableObject } from "cloudflare:workers";
+import { Layer, ManagedRuntime } from "effect";
 
 const handlers = serve({ frame: (connection, text) => connection.send(text) });
 
@@ -183,7 +199,9 @@ export class Chat extends DurableObject<Env> {
     return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketMessage(ws, message)));
   }
   webSocketClose(ws: WebSocket, code: number, reason: string, wasClean: boolean) {
-    return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)));
+    return this.gateway.runPromise(
+      Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)),
+    );
   }
   webSocketError(ws: WebSocket, error: unknown) {
     return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketError(ws, error)));
@@ -248,19 +266,19 @@ Every law runs on the stand-in on every pull request. The G and M suites also ru
 port; the laptop never runs them). No stand-in can replace those two: their point is that the stand-in keeps what the
 platform does.
 
-| Law | Kind | File | What it holds | Inputs | Plant (the wrong product code that turns it red) |
-| --- | --- | --- | --- | --- | --- |
-| W1 (new) | property | `cloudflare/Attachment.test.ts` | Over a raw `HeldSocket` stand-in object, `attach` gives each class its outcome: a value that encodes and fits reads back equal; every failure is an `AttachmentError` (its `_tag`, and `Schema.is(AttachmentError)`) with the class's reason; a failed write keeps the value before; a read runs when the Effect runs | (v1) to (v6), each from every draw | Read `null` as a value to decode (v4 red); map a `serializeAttachment` throw to `encode` (v3 red); fail with a plain `Error` (every refusal class red); read in `attach` instead of in the Effect (v1's "read after write" red) |
-| W2 (new) | property | `cloudflare/Attachment.test.ts` | `send` and `close` call the raw socket once each with the same arguments, and a throwing `send` is a defect, not a failure | (s) | Wrap `send` in `Effect.try` (the defect check red); drop `reason` from `close` |
-| M1 to M5 (amended) | property, both worlds | `PlatformLaws.test-support.ts`, `platform-gateway.test-support.ts` | Today's laws, with each refusal reported as `{ refused, kalfa: true }` where `kalfa` is `Schema.is(AttachmentError)(error)`, in place of `alchemy: true` | today's (r) and the attachment draws | Same as W1's third plant, now red on workerd too; a stand-in `serializeAttachment` with no size check (the `big` case red on the stand-in only, so the workerd run is what keeps the stand-in honest) |
-| G1 to G12 (unchanged laws, new class on workerd) | property, both worlds | `GatewayLaws.test-support.ts`, run by `Gateway.test.ts` and the integration file | Today's laws; on workerd the gateway now sits in a plain `extends DurableObject` class bound by `Cloudflare.DurableObject("GatewayGate")` | today's | In the test class, call `upgrade` but not the slot in `webSocketMessage`: every frame law red on workerd. In `Gateway.ts`, skip `attach` in `webSocketClose` and read the raw `deserializeAttachment()` result as state: G10 and the close laws red |
-| Leak (amended) | property | `cloudflare/Leak.test.ts` | A `NoteError`'s hidden cause is kalfa's `AttachmentError`, and no rendering shows the note | today's | Put the raw thrown error in the `NoteError` cause (the "kalfa's own error" check red) |
-| D4a (rewritten) | type | `cloudflare/Gateway.types.test.ts` | A plain class (`CloudflareWorkersModule.DurableObject`) calls the four slots from its own methods with its own `ws`; `cf.WebSocket` extends `HeldSocket`; `HeldSocket` equals `Pick<cf.WebSocket, 4 keys>`; a plain object with four sync calls fits; `Hibernation.layer` takes `ctx`; `upgrade` gives `Effect<cf.Response>` | no generator: types | Type a slot's socket as `Attached` (the class's call with `ws` fails); give `upgrade` `HttpServerResponse` (the class's `fetch` return fails); widen `HeldSocket` to the whole `cf.WebSocket` (the plain-object line fails) |
-| D1, D3, D9, D10 | type | same file | Unchanged | - | Unchanged |
-| P1 (amended) | scenario | `Package.test.ts` | Peers are exactly `effect`; no `peerDependenciesMeta`; Alchemy's two packages are dev dependencies at `catalog:`; the platform's types a dev dependency at an exact version and no peer | the manifest at head: no generator says what a manifest holds | Keep `alchemy` an optional peer; make the platform's types a range; put them in the dependencies |
-| P4 (new) | scenario | `Package.test.ts` | No product file under `src` (P2's `productFiles`) imports `@alchemy.run/*`, `alchemy` or `alchemy/*`, or `cloudflare:workers`; every import of `@cloudflare/workers-types` in a product file is `import type`; the README's code blocks name no Alchemy module | the files at head | `import type { WebSocketAttachmentError } from "@alchemy.run/cloudflare"` back in `Gateway.ts`; `import * as cf from "@cloudflare/workers-types"` (a value import) in `Hibernation.ts`; `import { DurableObject } from "cloudflare:workers"` in `MemoryGateway.ts` |
-| P3, E1 | scenario | `Package.test.ts` | Unchanged: `/cloudflare` exports the same seven names, the error classes are still `FormatError`, `NoSharedVersion`, `NoteError` | - | Export `AttachmentError` from the index (both red) |
-| K1 to K3 | property | `Kept.test.ts` | Unchanged; the recording attachment is typed `Pick<Attached, "getAttachment" \| "setAttachment">` | - | Unchanged |
+| Law                                              | Kind                  | File                                                                             | What it holds                                                                                                                                                                                                                                                                                                                | Inputs                                                        | Plant (the wrong product code that turns it red)                                                                                                                                                                                                                   |
+| ------------------------------------------------ | --------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| W1 (new)                                         | property              | `cloudflare/Attachment.test.ts`                                                  | Over a raw `HeldSocket` stand-in object, `attach` gives each class its outcome: a value that encodes and fits reads back equal; every failure is an `AttachmentError` (its `_tag`, and `Schema.is(AttachmentError)`) with the class's reason; a failed write keeps the value before; a read runs when the Effect runs        | (v1) to (v6), each from every draw                            | Read `null` as a value to decode (v4 red); map a `serializeAttachment` throw to `encode` (v3 red); fail with a plain `Error` (every refusal class red); read in `attach` instead of in the Effect (v1's "read after write" red)                                    |
+| W2 (new)                                         | property              | `cloudflare/Attachment.test.ts`                                                  | `send` and `close` call the raw socket once each with the same arguments, and a throwing `send` is a defect, not a failure                                                                                                                                                                                                   | (s)                                                           | Wrap `send` in `Effect.try` (the defect check red); drop `reason` from `close`                                                                                                                                                                                     |
+| M1 to M5 (amended)                               | property, both worlds | `PlatformLaws.test-support.ts`, `platform-gateway.test-support.ts`               | Today's laws, with each refusal reported as `{ refused, kalfa: true }` where `kalfa` is `Schema.is(AttachmentError)(error)`, in place of `alchemy: true`                                                                                                                                                                     | today's (r) and the attachment draws                          | Same as W1's third plant, now red on workerd too; a stand-in `serializeAttachment` with no size check (the `big` case red on the stand-in only, so the workerd run is what keeps the stand-in honest)                                                              |
+| G1 to G12 (unchanged laws, new class on workerd) | property, both worlds | `GatewayLaws.test-support.ts`, run by `Gateway.test.ts` and the integration file | Today's laws; on workerd the gateway now sits in a plain `extends DurableObject` class bound by `Cloudflare.DurableObject("GatewayGate")`                                                                                                                                                                                    | today's                                                       | In the test class, call `upgrade` but not the slot in `webSocketMessage`: every frame law red on workerd. In `Gateway.ts`, skip `attach` in `webSocketClose` and read the raw `deserializeAttachment()` result as state: G10 and the close laws red                |
+| Leak (amended)                                   | property              | `cloudflare/Leak.test.ts`                                                        | A `NoteError`'s hidden cause is kalfa's `AttachmentError`, and no rendering shows the note                                                                                                                                                                                                                                   | today's                                                       | Put the raw thrown error in the `NoteError` cause (the "kalfa's own error" check red)                                                                                                                                                                              |
+| D4a (rewritten)                                  | type                  | `cloudflare/Gateway.types.test.ts`                                               | A plain class (`CloudflareWorkersModule.DurableObject`) calls the four slots from its own methods with its own `ws`; `cf.WebSocket` extends `HeldSocket`; `HeldSocket` equals `Pick<cf.WebSocket, 4 keys>`; a plain object with four sync calls fits; `Hibernation.layer` takes `ctx`; `upgrade` gives `Effect<cf.Response>` | no generator: types                                           | Type a slot's socket as `Attached` (the class's call with `ws` fails); give `upgrade` `HttpServerResponse` (the class's `fetch` return fails); widen `HeldSocket` to the whole `cf.WebSocket` (the plain-object line fails)                                        |
+| D1, D3, D9, D10                                  | type                  | same file                                                                        | Unchanged                                                                                                                                                                                                                                                                                                                    | -                                                             | Unchanged                                                                                                                                                                                                                                                          |
+| P1 (amended)                                     | scenario              | `Package.test.ts`                                                                | Peers are exactly `effect`; no `peerDependenciesMeta`; Alchemy's two packages are dev dependencies at `catalog:`; the platform's types a dev dependency at an exact version and no peer                                                                                                                                      | the manifest at head: no generator says what a manifest holds | Keep `alchemy` an optional peer; make the platform's types a range; put them in the dependencies                                                                                                                                                                   |
+| P4 (new)                                         | scenario              | `Package.test.ts`                                                                | No product file under `src` (P2's `productFiles`) imports `@alchemy.run/*`, `alchemy` or `alchemy/*`, or `cloudflare:workers`; every import of `@cloudflare/workers-types` in a product file is `import type`; the README's code blocks name no Alchemy module                                                               | the files at head                                             | `import type { WebSocketAttachmentError } from "@alchemy.run/cloudflare"` back in `Gateway.ts`; `import * as cf from "@cloudflare/workers-types"` (a value import) in `Hibernation.ts`; `import { DurableObject } from "cloudflare:workers"` in `MemoryGateway.ts` |
+| P3, E1                                           | scenario              | `Package.test.ts`                                                                | Unchanged: `/cloudflare` exports the same seven names, the error classes are still `FormatError`, `NoSharedVersion`, `NoteError`                                                                                                                                                                                             | -                                                             | Export `AttachmentError` from the index (both red)                                                                                                                                                                                                                 |
+| K1 to K3                                         | property              | `Kept.test.ts`                                                                   | Unchanged; the recording attachment is typed `Pick<Attached, "getAttachment" \| "setAttachment">`                                                                                                                                                                                                                            | -                                                             | Unchanged                                                                                                                                                                                                                                                          |
 
 P4 is a test, not an oxlint rule: the root `.oxlintrc.json` overrides restate the whole `no-restricted-imports` list per
 file group (lines 290-430), and transport has no lint script of its own. A package law is about 25 lines beside P2,
@@ -288,31 +306,31 @@ All built on `../Transport.test-support.ts` (`word`, `between`, `wellFormedText`
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/transport/src/cloudflare/internal/attachment.ts` | new: `AttachmentError`, `Attached`, `attach` | about 75 |
-| `kalfa/transport/src/cloudflare/Hibernation.ts` | platform types, `layer(ctx)`, no Alchemy | about 55, rewritten |
-| `kalfa/transport/src/cloudflare/Gateway.ts` | no Alchemy; raw socket slots; `attach` at each slot; `cf.Response` | about 30 changed |
-| `kalfa/transport/src/cloudflare/internal/held.ts` | types and error swap | about 10 changed |
-| `kalfa/transport/src/cloudflare/MemoryGateway.ts` | raw sync socket; captured services; no Alchemy | about 70 changed |
-| `kalfa/transport/src/cloudflare/index.ts` | doc comments on `Hibernation` and `HeldSocket` | about 5 |
-| `kalfa/transport/package.json` | peers: `effect` only | about 12 removed |
-| `kalfa/transport/tsconfig.json` | `types` entry | 1 |
-| `kalfa/transport/README.md` | "The Cloudflare gateway": the plain class above, platform types, no Alchemy peers, compatibility date 2026-04-07 or later (3184 point 4: on an older date a client's close is seen as 1006, since the gateway does not echo it) | about 40 rewritten |
-| `kalfa/transport/GLOSSARY.md` | **Held socket** | 3 |
-| `.changeset/kalfa-transport-plain-gateway.md` | `"@kalfa/transport": minor`, one paragraph | 0 (note) |
-| `kalfa/transport/src/cloudflare/Attachment.test.ts` | new: W1, W2 | 0 |
-| `kalfa/transport/src/cloudflare/Gateway.types.test.ts` | D4a rewritten, Alchemy import gone | 0 |
-| `kalfa/transport/src/Package.test.ts` | P1 amended, P4 new | 0 |
-| `kalfa/transport/src/cloudflare/Leak.test.ts` | kalfa's error | 0 |
-| `kalfa/transport/src/Kept.test.ts` | the recording attachment's type | 0 |
-| `kalfa/transport/src/cloudflare/GatewayLaws.test-support.ts` | `faulty` and `tampered` on the raw sync calls | 0 |
-| `kalfa/transport/src/cloudflare/platform-gateway.test-support.ts` | `attach`, the `kalfa` key | 0 |
-| `kalfa/transport/src/cloudflare/PlatformLaws.test-support.ts` | `alchemy: true` becomes `kalfa: true`, and comments | 0 |
-| `kalfa/transport/src/cloudflare/gateway-worker.test-support.ts` | a plain `GatewayGate extends DurableObject` and a plain default `fetch` | 0 |
-| `kalfa/transport/src/cloudflare/platform-gateway-worker.test-support.ts` | the same, `PlatformGate` | 0 |
-| `kalfa/transport/src/cloudflare/GatewayLaws.integration.test.ts` | the stack deploys `Cloudflare.Worker("GatewayGateHost", { main, env: { GATES: Cloudflare.DurableObject("GatewayGate") }, dev, compatibility })` | 0 |
-| `kalfa/transport/src/cloudflare/PlatformLaws.integration.test.ts` | the same for `PlatformGate` | 0 |
+| File                                                                     | Change                                                                                                                                                                                                                          | Product lines expected |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/transport/src/cloudflare/internal/attachment.ts`                  | new: `AttachmentError`, `Attached`, `attach`                                                                                                                                                                                    | about 75               |
+| `kalfa/transport/src/cloudflare/Hibernation.ts`                          | platform types, `layer(ctx)`, no Alchemy                                                                                                                                                                                        | about 55, rewritten    |
+| `kalfa/transport/src/cloudflare/Gateway.ts`                              | no Alchemy; raw socket slots; `attach` at each slot; `cf.Response`                                                                                                                                                              | about 30 changed       |
+| `kalfa/transport/src/cloudflare/internal/held.ts`                        | types and error swap                                                                                                                                                                                                            | about 10 changed       |
+| `kalfa/transport/src/cloudflare/MemoryGateway.ts`                        | raw sync socket; captured services; no Alchemy                                                                                                                                                                                  | about 70 changed       |
+| `kalfa/transport/src/cloudflare/index.ts`                                | doc comments on `Hibernation` and `HeldSocket`                                                                                                                                                                                  | about 5                |
+| `kalfa/transport/package.json`                                           | peers: `effect` only                                                                                                                                                                                                            | about 12 removed       |
+| `kalfa/transport/tsconfig.json`                                          | `types` entry                                                                                                                                                                                                                   | 1                      |
+| `kalfa/transport/README.md`                                              | "The Cloudflare gateway": the plain class above, platform types, no Alchemy peers, compatibility date 2026-04-07 or later (3184 point 4: on an older date a client's close is seen as 1006, since the gateway does not echo it) | about 40 rewritten     |
+| `kalfa/transport/GLOSSARY.md`                                            | **Held socket**                                                                                                                                                                                                                 | 3                      |
+| `.changeset/kalfa-transport-plain-gateway.md`                            | `"@kalfa/transport": minor`, one paragraph                                                                                                                                                                                      | 0 (note)               |
+| `kalfa/transport/src/cloudflare/Attachment.test.ts`                      | new: W1, W2                                                                                                                                                                                                                     | 0                      |
+| `kalfa/transport/src/cloudflare/Gateway.types.test.ts`                   | D4a rewritten, Alchemy import gone                                                                                                                                                                                              | 0                      |
+| `kalfa/transport/src/Package.test.ts`                                    | P1 amended, P4 new                                                                                                                                                                                                              | 0                      |
+| `kalfa/transport/src/cloudflare/Leak.test.ts`                            | kalfa's error                                                                                                                                                                                                                   | 0                      |
+| `kalfa/transport/src/Kept.test.ts`                                       | the recording attachment's type                                                                                                                                                                                                 | 0                      |
+| `kalfa/transport/src/cloudflare/GatewayLaws.test-support.ts`             | `faulty` and `tampered` on the raw sync calls                                                                                                                                                                                   | 0                      |
+| `kalfa/transport/src/cloudflare/platform-gateway.test-support.ts`        | `attach`, the `kalfa` key                                                                                                                                                                                                       | 0                      |
+| `kalfa/transport/src/cloudflare/PlatformLaws.test-support.ts`            | `alchemy: true` becomes `kalfa: true`, and comments                                                                                                                                                                             | 0                      |
+| `kalfa/transport/src/cloudflare/gateway-worker.test-support.ts`          | a plain `GatewayGate extends DurableObject` and a plain default `fetch`                                                                                                                                                         | 0                      |
+| `kalfa/transport/src/cloudflare/platform-gateway-worker.test-support.ts` | the same, `PlatformGate`                                                                                                                                                                                                        | 0                      |
+| `kalfa/transport/src/cloudflare/GatewayLaws.integration.test.ts`         | the stack deploys `Cloudflare.Worker("GatewayGateHost", { main, env: { GATES: Cloudflare.DurableObject("GatewayGate") }, dev, compatibility })`                                                                                 | 0                      |
+| `kalfa/transport/src/cloudflare/PlatformLaws.integration.test.ts`        | the same for `PlatformGate`                                                                                                                                                                                                     | 0                      |
 
 The workerd classes reach their `log` and `stranger` sockets with `this.ctx.getWebSockets("log")`,
 `this.ctx.getTags(ws)` and a raw `WebSocketPair` accepted with a tag, in place of Alchemy's wrappers. The port moves

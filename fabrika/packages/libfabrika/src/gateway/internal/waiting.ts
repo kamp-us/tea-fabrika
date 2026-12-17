@@ -141,7 +141,8 @@ export const machine = Machine.make({
     expire: (s, m) => [expire(s, m.at), []],
     knock: (s, m) => {
       const live = expire(s, m.at);
-      const found = live._tag === "empty" ? Option.none() : Arr.findFirst(live.rows, (r) => r.key === m.key);
+      const found =
+        live._tag === "empty" ? Option.none() : Arr.findFirst(live.rows, (r) => r.key === m.key);
 
       if (live._tag === "waiting" && Option.isSome(found)) {
         const old = found.value;

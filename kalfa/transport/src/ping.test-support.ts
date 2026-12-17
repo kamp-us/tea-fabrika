@@ -4,9 +4,21 @@
 // is at its line cap: it imports that file's exports and never edits it. Every law runs under `it.effect`'s `TestClock`, so a
 // ping interval of ten minutes costs no real time.
 import { assert, expect } from "@effect/vitest";
-import { Arbitrary, Array as Arr, Cause, Clock, Duration, Effect, Exit, Option, Predicate, Stream } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Cause,
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  Stream,
+} from "effect";
 import type { Fiber, Scope } from "effect";
 import { Socket } from "effect/socket";
+
 import { Transport } from "./index.ts";
 import type { Format, Frame } from "./index.ts";
 import * as MemorySocket from "./MemorySocket.ts";
@@ -122,14 +134,18 @@ export const line = (program: FarProgram): Effect.Effect<Line, never, Format | S
         : Effect.succeed(first);
     }).pipe(
       Effect.tap((text) =>
-        Effect.flatMap(Clock.currentTimeMillis, (at) => Effect.sync(() => void seen.read.push({ at, text }))),
+        Effect.flatMap(Clock.currentTimeMillis, (at) =>
+          Effect.sync(() => void seen.read.push({ at, text })),
+        ),
       ),
     );
 
     const send = (chunks: ReadonlyArray<string | Uint8Array>) =>
       Effect.andThen(
         Effect.sync(() => {
-          seen.sent.push(...chunks.map((each) => (Predicate.isString(each) ? each : decoder().decode(each))));
+          seen.sent.push(
+            ...chunks.map((each) => (Predicate.isString(each) ? each : decoder().decode(each))),
+          );
         }),
         Arr.isReadonlyArrayNonEmpty(chunks) ? Effect.ignore(writer.writeAll(chunks)) : Effect.void,
       );
@@ -137,7 +153,9 @@ export const line = (program: FarProgram): Effect.Effect<Line, never, Format | S
     const noted = (cause: Cause.Cause<unknown>) =>
       Effect.sync(() => {
         const error = Cause.findErrorOption(cause);
-        const closed = Option.flatMap(error, (each) => (Socket.isSocketError(each) ? closeFrom(each) : Option.none()));
+        const closed = Option.flatMap(error, (each) =>
+          Socket.isSocketError(each) ? closeFrom(each) : Option.none(),
+        );
 
         if (Option.isSome(closed)) {
           seen.close = Option.orElse(seen.close, () => closed);
@@ -147,7 +165,10 @@ export const line = (program: FarProgram): Effect.Effect<Line, never, Format | S
       });
 
     yield* Effect.forkScoped(
-      program({ read, send, close: (code) => Effect.ignore(writer.write(new Socket.CloseEvent(code))) }, seen).pipe(
+      program(
+        { read, send, close: (code) => Effect.ignore(writer.write(new Socket.CloseEvent(code))) },
+        seen,
+      ).pipe(
         Effect.catchCause(noted),
         Effect.andThen(Effect.forever(read).pipe(Effect.catchCause(noted))),
       ),
@@ -400,12 +421,16 @@ export const failedWith = <A, E>(fiber: Fiber.Fiber<A, E>, name: string): E => {
 
   const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none();
 
-  return Option.getOrElse(error, () => assert.fail(`${name}: ended with no typed failure: ${String(exit)}`));
+  return Option.getOrElse(error, () =>
+    assert.fail(`${name}: ended with no typed failure: ${String(exit)}`),
+  );
 };
 
 /** Whether a value is the `Stalled` of Transport waiting for `waiting`, read by its tag and field: no class of the package is named. */
 export const isStalled = (error: unknown, waiting: "challenge" | "answer" | "pong"): boolean =>
-  Predicate.isTagged(error, "Stalled") && Predicate.hasProperty(error, "waiting") && error.waiting === waiting;
+  Predicate.isTagged(error, "Stalled") &&
+  Predicate.hasProperty(error, "waiting") &&
+  error.waiting === waiting;
 
 /** The pings a far end read, as the times it read them, counted from `from`. */
 export const pingTimes = (seen: FarSeen, from: number): ReadonlyArray<number> =>
@@ -416,7 +441,8 @@ export const dueTimes = (ping: number, count: number): ReadonlyArray<number> =>
   Array.from({ length: count }, (_, index) => (index + 1) * ping);
 
 /** The frames a far end sent after the hello that a chain must read: every one but the pongs. */
-export const valuesSent = (seen: FarSeen): ReadonlyArray<Frame> => seen.sent.slice(2).filter((text) => text !== PONG);
+export const valuesSent = (seen: FarSeen): ReadonlyArray<Frame> =>
+  seen.sent.slice(2).filter((text) => text !== PONG);
 
 // ---- a clock that counts the sleeps still waiting
 
@@ -451,7 +477,11 @@ export const countingClock = Effect.gen(function* () {
 export const ENDINGS = ["e: finished", "e: failed by a stage", "e: interrupted"] as const;
 
 /** The classes (t): the trace a chain runs under. */
-export const TRACES = ["t: a sampled span", "t: a span with a tracestate", "t: tracing off"] as const;
+export const TRACES = [
+  "t: a sampled span",
+  "t: a span with a tracestate",
+  "t: tracing off",
+] as const;
 
 /** Fails the law when a class the plan names is not among the classes a run made. */
 export const reaches = (made: ReadonlyArray<string>, wanted: ReadonlyArray<string>, law: string) =>

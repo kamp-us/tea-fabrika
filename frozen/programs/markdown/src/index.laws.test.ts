@@ -10,6 +10,7 @@ import {
 import type { MsgOf } from "@kampus/fabrika-old";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { markdown } from "./index.ts";
 import { Root } from "./root.ts";
 
@@ -46,7 +47,8 @@ const showsWhatItIsTold: Law = {
       ctx,
       lists,
       ({ msg, next, cmds }) =>
-        JSON.stringify(next.root) === JSON.stringify(Root.fromMarkdown(msg.text)) && cmds.length === 0,
+        JSON.stringify(next.root) === JSON.stringify(Root.fromMarkdown(msg.text)) &&
+        cmds.length === 0,
       OPTS,
     ),
 };
@@ -58,7 +60,9 @@ const startsEmpty: Law = {
       machine,
       ctx,
       lists,
-      (steps, last) => JSON.stringify(last.root) === JSON.stringify(Root.fromMarkdown(steps.at(-1)?.msg.text ?? "")),
+      (steps, last) =>
+        JSON.stringify(last.root) ===
+        JSON.stringify(Root.fromMarkdown(steps.at(-1)?.msg.text ?? "")),
       OPTS,
     ),
 };
@@ -84,7 +88,10 @@ const keepsTheFirst: Page = {
   },
 };
 
-const startsWithAHeading: Page = { ...page, init: () => [{ root: Root.fromMarkdown("# Page") }, []] };
+const startsWithAHeading: Page = {
+  ...page,
+  init: () => [{ root: Root.fromMarkdown("# Page") }, []],
+};
 
 describe("the markdown page's laws", () => {
   it.each(LAWS.map((law) => [law.name, law] as const))("%s", (_, law) => {

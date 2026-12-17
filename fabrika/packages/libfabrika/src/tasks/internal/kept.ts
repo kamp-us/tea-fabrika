@@ -33,7 +33,11 @@ export interface Kept<A> {
  *
  * @internal
  */
-export const make = <A>(capacity: number, init: A, step: (value: A, entry: Entry) => A): Kept<A> => {
+export const make = <A>(
+  capacity: number,
+  init: A,
+  step: (value: A, entry: Entry) => A,
+): Kept<A> => {
   // A Map keeps insertion order: a use moves its key to the end, so the first key is the oldest.
   const folds = new Map<string, Fold<A>>();
   const empty: Fold<A> = { rev: 0, value: init };

@@ -4,10 +4,22 @@
 // each draw, one input for every class it names, so every class is reached in every run.
 import { request } from "node:http";
 import { createServer } from "node:net";
+
 import { NodeSocket } from "@effect/platform-node";
-import { Arbitrary, Clock, Console, Deferred, Effect, Formatter, Option, Predicate, Queue } from "effect";
+import {
+  Arbitrary,
+  Clock,
+  Console,
+  Deferred,
+  Effect,
+  Formatter,
+  Option,
+  Predicate,
+  Queue,
+} from "effect";
 import type { Scope } from "effect";
 import { Socket } from "effect/socket";
+
 import { between, word } from "../Transport.test-support.ts";
 
 // ---- (r) the closes a socket can see
@@ -45,7 +57,12 @@ export interface Close {
 }
 
 /** The classes of (r) a law must reach, in order. */
-export const CLOSE_CLASSES = ["server 1000", "server 3000 to 4999", "client 1000", "client 3000 to 4999"] as const;
+export const CLOSE_CLASSES = [
+  "server 1000",
+  "server 3000 to 4999",
+  "client 1000",
+  "client 3000 to 4999",
+] as const;
 
 /**
  * Whether a platform `WebSocket` may close with `code`: 1000, or 3000 to 4999, as the WHATWG WebSocket standard says ("validate close code
@@ -53,7 +70,8 @@ export const CLOSE_CLASSES = ["server 1000", "server 3000 to 4999", "client 1000
  * 8.12.4: `if (code !== 1000 && (code < 3000 || code > 4999)) throw new DOMException('invalid code', 'InvalidAccessError')`. Node 26 carries
  * undici 8.12.2 inside it, and `new WebSocket(url).close(1001)` throws that error there too.
  */
-export const clientMayClose = (code: number): boolean => code === 1000 || (code >= 3000 && code <= 4999);
+export const clientMayClose = (code: number): boolean =>
+  code === 1000 || (code >= 3000 && code <= 4999);
 
 /**
  * One close for each class of (r), for each seed. The reasons are empty, ASCII, and letters past ASCII, each far under the 123
@@ -145,10 +163,16 @@ export const dial = (url: string): Effect.Effect<string> =>
     asked.end();
 
     return Effect.sync(() => asked.destroy());
-  }).pipe(Effect.timeoutOption("5 seconds"), Effect.map(Option.getOrElse(() => "no answer in 5 seconds")));
+  }).pipe(
+    Effect.timeoutOption("5 seconds"),
+    Effect.map(Option.getOrElse(() => "no answer in 5 seconds")),
+  );
 
 /** The client end of a socket that is already made, read in the background until the scope ends; `url` only names it in what it says. */
-export const clientOn = (socket: Socket.Socket, url: string): Effect.Effect<Client, Socket.SocketError, Scope.Scope> =>
+export const clientOn = (
+  socket: Socket.Socket,
+  url: string,
+): Effect.Effect<Client, Socket.SocketError, Scope.Scope> =>
   Effect.gen(function* () {
     const writer = yield* socket.writer;
 
@@ -200,7 +224,9 @@ export const clientOn = (socket: Socket.Socket, url: string): Effect.Effect<Clie
 
 /** Connects to `url` and reads it in the background until the scope ends. A failed open is told, with what the server answers. */
 export const connect = (url: string): Effect.Effect<Client, Socket.SocketError, Scope.Scope> =>
-  Effect.flatMap(Effect.provide(Socket.Socket, NodeSocket.layerWebSocket(url)), (socket) => clientOn(socket, url));
+  Effect.flatMap(Effect.provide(Socket.Socket, NodeSocket.layerWebSocket(url)), (socket) =>
+    clientOn(socket, url),
+  );
 
 /** A TCP port on 127.0.0.1 that was free a moment ago. The probe's Worker binds it right after, in this process's own run. */
 export const freePort: Effect.Effect<number> = Effect.callback<number>((resume) => {

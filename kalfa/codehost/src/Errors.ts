@@ -10,6 +10,7 @@
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import type { NoSuchCommit } from "@kalfa/git/Repository";
 import { Schema } from "effect";
+
 import { ChangeRequestId } from "./ChangeRequest.ts";
 import { Action } from "./internal/action.ts";
 import { Answered } from "./internal/answered.ts";
@@ -22,10 +23,10 @@ const fields = { cause: Schema.optional(Hidden.Cause) };
  *
  * @category errors
  */
-export class HostUnavailable extends Schema.TaggedError<HostUnavailable, { readonly brand: unique symbol }>()(
-  "HostUnavailable",
-  fields,
-) {}
+export class HostUnavailable extends Schema.TaggedError<
+  HostUnavailable,
+  { readonly brand: unique symbol }
+>()("HostUnavailable", fields) {}
 
 /**
  * The host said no, and `reason` says why, in the order a call meets them:
@@ -43,8 +44,20 @@ export class HostUnavailable extends Schema.TaggedError<HostUnavailable, { reado
  *
  * @category errors
  */
-export class HostRefused extends Schema.TaggedError<HostRefused, { readonly brand: unique symbol }>()("HostRefused", {
-  reason: Schema.Literals(["login", "grant", "expired", "missing", "kind", "moved", "letter_case", "denied"]),
+export class HostRefused extends Schema.TaggedError<
+  HostRefused,
+  { readonly brand: unique symbol }
+>()("HostRefused", {
+  reason: Schema.Literals([
+    "login",
+    "grant",
+    "expired",
+    "missing",
+    "kind",
+    "moved",
+    "letter_case",
+    "denied",
+  ]),
   ...fields,
 }) {}
 
@@ -53,19 +66,22 @@ export class HostRefused extends Schema.TaggedError<HostRefused, { readonly bran
  *
  * @category errors
  */
-export class HostUnreadable extends Schema.TaggedError<HostUnreadable, { readonly brand: unique symbol }>()(
-  "HostUnreadable",
-  fields,
-) {}
+export class HostUnreadable extends Schema.TaggedError<
+  HostUnreadable,
+  { readonly brand: unique symbol }
+>()("HostUnreadable", fields) {}
 
 /**
  * A list is longer than `codehost.list.most`. It is never cut: the failure holds the limit it passed.
  *
  * @category errors
  */
-export class TooMany extends Schema.TaggedError<TooMany, { readonly brand: unique symbol }>()("TooMany", {
-  most: Schema.Int,
-}) {}
+export class TooMany extends Schema.TaggedError<TooMany, { readonly brand: unique symbol }>()(
+  "TooMany",
+  {
+    most: Schema.Int,
+  },
+) {}
 
 /**
  * Every failure of a read.
@@ -79,10 +95,10 @@ export type ReadError = HostUnavailable | HostRefused | HostUnreadable | TooMany
  *
  * @category errors
  */
-export class WriteMayHaveApplied extends Schema.TaggedError<WriteMayHaveApplied, { readonly brand: unique symbol }>()(
-  "WriteMayHaveApplied",
-  fields,
-) {}
+export class WriteMayHaveApplied extends Schema.TaggedError<
+  WriteMayHaveApplied,
+  { readonly brand: unique symbol }
+>()("WriteMayHaveApplied", fields) {}
 
 /**
  * Every failure any write shares. Only `WriteMayHaveApplied` means something may have changed; the others mean nothing did.
@@ -92,30 +108,30 @@ export class WriteMayHaveApplied extends Schema.TaggedError<WriteMayHaveApplied,
 export type WriteError = HostUnavailable | HostRefused | WriteMayHaveApplied;
 
 /** A live change request already has these source and target branches. */
-export class AlreadyOpen extends Schema.TaggedError<AlreadyOpen, { readonly brand: unique symbol }>()(
-  "AlreadyOpen",
-  fields,
-) {}
+export class AlreadyOpen extends Schema.TaggedError<
+  AlreadyOpen,
+  { readonly brand: unique symbol }
+>()("AlreadyOpen", fields) {}
 
 /** The source branch or target branch does not exist. */
-export class NoSuchBranch extends Schema.TaggedError<NoSuchBranch, { readonly brand: unique symbol }>()(
-  "NoSuchBranch",
-  fields,
-) {}
+export class NoSuchBranch extends Schema.TaggedError<
+  NoSuchBranch,
+  { readonly brand: unique symbol }
+>()("NoSuchBranch", fields) {}
 
 const changeFields = { id: ChangeRequestId, ...fields };
 
 /** The host has no change request with this id. */
-export class NoSuchChangeRequest extends Schema.TaggedError<NoSuchChangeRequest, { readonly brand: unique symbol }>()(
-  "NoSuchChangeRequest",
-  changeFields,
-) {}
+export class NoSuchChangeRequest extends Schema.TaggedError<
+  NoSuchChangeRequest,
+  { readonly brand: unique symbol }
+>()("NoSuchChangeRequest", changeFields) {}
 
 /** The host already merged the change request. */
-export class ChangeRequestEnded extends Schema.TaggedError<ChangeRequestEnded, { readonly brand: unique symbol }>()(
-  "ChangeRequestEnded",
-  changeFields,
-) {}
+export class ChangeRequestEnded extends Schema.TaggedError<
+  ChangeRequestEnded,
+  { readonly brand: unique symbol }
+>()("ChangeRequestEnded", changeFields) {}
 
 export type OpenError = WriteError | AlreadyOpen | NoSuchBranch;
 export type CloseError = WriteError | NoSuchChangeRequest | ChangeRequestEnded;
@@ -128,16 +144,16 @@ export type PostCheckError = WriteError | NoSuchCommit;
  *
  * @category errors
  */
-export class GrantRefused extends Schema.TaggedError<GrantRefused, { readonly brand: unique symbol }>()(
-  "GrantRefused",
-  {
-    reason: Schema.Literals(["repositories", "narrower", "wider", "expired"]),
-    asked: Schema.Array(Action),
-    gives: Schema.Array(Action),
-    opened: Schema.Array(Action),
-    answered: Answered,
-  },
-) {}
+export class GrantRefused extends Schema.TaggedError<
+  GrantRefused,
+  { readonly brand: unique symbol }
+>()("GrantRefused", {
+  reason: Schema.Literals(["repositories", "narrower", "wider", "expired"]),
+  asked: Schema.Array(Action),
+  gives: Schema.Array(Action),
+  opened: Schema.Array(Action),
+  answered: Answered,
+}) {}
 
 /**
  * Every failure of an access grant. A grant reads no list, so it never fails `TooMany`, and a grant made but never received opens nothing, so it

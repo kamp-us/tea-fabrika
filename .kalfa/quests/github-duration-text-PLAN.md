@@ -10,12 +10,14 @@ https://github.com/kamp-us/tea-fabrika/issues/2733. One pull request, `Closes #2
 export const PollInterval = Setting.DurationText.pipe(Schema.brand("@kalfa/github/PollInterval"));
 
 // kalfa/config/src/internal/window.ts
-export const debounce = Setting.make("config.watch.debounce", DurationText).pipe(/* default and description as today */);
+export const debounce = Setting.make("config.watch.debounce", DurationText).pipe(
+  /* default and description as today */
+);
 
 Schema.is(PollInterval)("30 seconds"); // true
-Schema.is(PollInterval)("0 seconds");  // false (today: true)
+Schema.is(PollInterval)("0 seconds"); // false (today: true)
 Schema.is(PollInterval)("-5 seconds"); // false (today: true)
-Schema.is(PollInterval)("Infinity");   // false (today: true)
+Schema.is(PollInterval)("Infinity"); // false (today: true)
 ```
 
 ## Doubts, read first
@@ -128,7 +130,9 @@ after:  config.watch.debounce is not a length of time above zero. Write it as te
 const UNITS = "nanos?|micros?|millis?|seconds?|minutes?|hours?|days?|weeks?";
 
 // Never wait: a whole zero and a unit, as `0 seconds`. One pattern, so it has a JSON Schema form.
-const NoWait = Schema.String.check(Schema.isPattern(new RegExp(String.raw`^0+\s+(?:${UNITS})$`, "u")));
+const NoWait = Schema.String.check(
+  Schema.isPattern(new RegExp(String.raw`^0+\s+(?:${UNITS})$`, "u")),
+);
 
 /**
  * A length of time from 0 up, as `15 minutes`: `0 seconds` never waits, and any other length is config's duration text.
@@ -144,7 +148,8 @@ const NoWait = Schema.String.check(Schema.isPattern(new RegExp(String.raw`^0+\s+
 export const LongestWait = Schema.Union([NoWait, Setting.DurationText])
   .annotate({
     title: "a length of time from 0 up",
-    description: "Write it as text: 0 seconds to never wait, or a length above zero, such as 15 minutes.",
+    description:
+      "Write it as text: 0 seconds to never wait, or a length above zero, such as 15 minutes.",
   })
   .pipe(Schema.brand("@kalfa/github/LongestWait"));
 ```
@@ -156,13 +161,13 @@ picks how the code does what PR 2730 already decided ("0 seconds to never wait")
 
 What `LongestWait` takes today that it will refuse, each checked by hand on main:
 
-| Text | Effect reads it as | Today | After |
-| --- | --- | --- | --- |
-| `0.4 nanos`, `0.0000000004 seconds` | 0, so never wait | taken | refused |
-| `-0 seconds`, `-0.0 millis` | 0 | taken | refused |
-| `1.5 nanos` | 2 nanos (rounded) | taken | refused |
-| 25 digits of seconds | about 1e20 days | taken | refused (16 digits and up) |
-| 310 digits of nanos | about 1e296 days | taken | refused |
+| Text                                | Effect reads it as | Today | After                      |
+| ----------------------------------- | ------------------ | ----- | -------------------------- |
+| `0.4 nanos`, `0.0000000004 seconds` | 0, so never wait   | taken | refused                    |
+| `-0 seconds`, `-0.0 millis`         | 0                  | taken | refused                    |
+| `1.5 nanos`                         | 2 nanos (rounded)  | taken | refused                    |
+| 25 digits of seconds                | about 1e20 days    | taken | refused (16 digits and up) |
+| 310 digits of nanos                 | about 1e296 days   | taken | refused                    |
 
 ## One value traced: `github.poll-interval = "0 seconds"` in the repo file
 
@@ -197,16 +202,16 @@ cross product.
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (wrong product code that turns it red) | File |
-| --- | --- | --- | --- | --- |
-| G1, poll-interval is config's duration text: `github.poll-interval` takes a generated text exactly when `Setting.DurationText` does; zero, a negative length and `Infinity` are refused by name; the JSON Schema of a group of `pollInterval` and `redirects` is written for both files | test | Effect Arbitrary: (u) (d) (z) (g) (i) (n) (o) | keep today's bare `makeFilter` over `DurationFromString`: (z) (g) (i) taken, and `jsonSchema` throws, red; `Schema.String.check(Schema.isPattern(/^\d+ \w+$/u))`: (z) taken, red | kalfa/github/src/Settings.test.ts |
-| S1 (edited), the settings: poll-interval's refused list gains `0 seconds`, `-<drawn> <unit>` and `Infinity`, each message holding no part of the text | test | Effect Arbitrary, as today | today's `PollInterval`: `0 seconds` taken, red | kalfa/github/src/Settings.test.ts |
-| T19 (unchanged), the type: `GitHubLive.layer` takes `pollInterval` only as a `PollInterval`; a plain text does not compile | type | none: types | write `PollInterval = Setting.DurationText` with no brand: the `@ts-expect-error` line compiles, red | kalfa/github/src/GitHubLive.types.test.ts |
-| W1 (rewritten), the window is config's duration text: for every generated case, the window's check holds exactly when `Setting.DurationText`'s does; `0 millis`, `-<n> <unit>`, `Infinity` and `-Infinity` are refused by name; the check has a JSON Schema form | test | `TextDraw`, (e) | keep today's `Length` pattern: (z), negatives and infinities taken, red; a pattern that drops `weeks?`: `2 weeks` refused, red | kalfa/config/src/SettingGroup.text.test.ts |
-| W3 (edited), the window's refusal says what it wants: `WINDOWS_REFUSED` gains `0 millis`, `-5 seconds`, `Infinity` and `-Infinity`, and the message is DurationText's title and description, by file, variable and flag | test | `TextDraw`, as today | keep today's `Length`: `0 millis` starts, and the message says "a length of time." without "above zero", red | kalfa/config/src/SettingGroup.text.test.ts |
-| X1 (unchanged law, edited data), the editor agrees with the start: `WINDOWS_VALID` loses `-Infinity`, `Infinity` and `0 nanos` and gains `0.5 seconds` | test | `TextDraw`, as today | none new: the data change keeps X1 true after the build; with today's `Length` left in, X1 still passes, so W1 and W3 are the guards | kalfa/config/src/SettingGroup.text.test-support.ts |
-| G2 (slice 2), longest-wait is zero or duration text: `github.longest-wait` takes a generated text exactly when it is a whole zero with a unit or `Setting.DurationText` takes it; (q), negatives and infinities are refused by name; the JSON Schema of a group of `pollInterval`, `redirects` and `longestWait` is written for both files | test | Effect Arbitrary: (u) (d) (w) (q) (g) (i) (n) (o) | keep today's filter: (q) taken and `jsonSchema` throws, red; drop `NoWait` from the union: (w) refused, red; write `NoWait` as `^0+(?:\.\d+)?\s+...`: `0.4 nanos` taken, (q) red | kalfa/github/src/Settings.test.ts |
-| S1 (edited, slice 2): longest-wait's refused list gains (q) and a 16-digit amount; its taken list keeps `0 seconds` | test | Effect Arbitrary, as today | today's `LongestWait`: `0.4 nanos` taken, red | kalfa/github/src/Settings.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                        | Kind | Inputs                                            | Plant (wrong product code that turns it red)                                                                                                                                     | File                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| G1, poll-interval is config's duration text: `github.poll-interval` takes a generated text exactly when `Setting.DurationText` does; zero, a negative length and `Infinity` are refused by name; the JSON Schema of a group of `pollInterval` and `redirects` is written for both files                                                    | test | Effect Arbitrary: (u) (d) (z) (g) (i) (n) (o)     | keep today's bare `makeFilter` over `DurationFromString`: (z) (g) (i) taken, and `jsonSchema` throws, red; `Schema.String.check(Schema.isPattern(/^\d+ \w+$/u))`: (z) taken, red | kalfa/github/src/Settings.test.ts                  |
+| S1 (edited), the settings: poll-interval's refused list gains `0 seconds`, `-<drawn> <unit>` and `Infinity`, each message holding no part of the text                                                                                                                                                                                      | test | Effect Arbitrary, as today                        | today's `PollInterval`: `0 seconds` taken, red                                                                                                                                   | kalfa/github/src/Settings.test.ts                  |
+| T19 (unchanged), the type: `GitHubLive.layer` takes `pollInterval` only as a `PollInterval`; a plain text does not compile                                                                                                                                                                                                                 | type | none: types                                       | write `PollInterval = Setting.DurationText` with no brand: the `@ts-expect-error` line compiles, red                                                                             | kalfa/github/src/GitHubLive.types.test.ts          |
+| W1 (rewritten), the window is config's duration text: for every generated case, the window's check holds exactly when `Setting.DurationText`'s does; `0 millis`, `-<n> <unit>`, `Infinity` and `-Infinity` are refused by name; the check has a JSON Schema form                                                                           | test | `TextDraw`, (e)                                   | keep today's `Length` pattern: (z), negatives and infinities taken, red; a pattern that drops `weeks?`: `2 weeks` refused, red                                                   | kalfa/config/src/SettingGroup.text.test.ts         |
+| W3 (edited), the window's refusal says what it wants: `WINDOWS_REFUSED` gains `0 millis`, `-5 seconds`, `Infinity` and `-Infinity`, and the message is DurationText's title and description, by file, variable and flag                                                                                                                    | test | `TextDraw`, as today                              | keep today's `Length`: `0 millis` starts, and the message says "a length of time." without "above zero", red                                                                     | kalfa/config/src/SettingGroup.text.test.ts         |
+| X1 (unchanged law, edited data), the editor agrees with the start: `WINDOWS_VALID` loses `-Infinity`, `Infinity` and `0 nanos` and gains `0.5 seconds`                                                                                                                                                                                     | test | `TextDraw`, as today                              | none new: the data change keeps X1 true after the build; with today's `Length` left in, X1 still passes, so W1 and W3 are the guards                                             | kalfa/config/src/SettingGroup.text.test-support.ts |
+| G2 (slice 2), longest-wait is zero or duration text: `github.longest-wait` takes a generated text exactly when it is a whole zero with a unit or `Setting.DurationText` takes it; (q), negatives and infinities are refused by name; the JSON Schema of a group of `pollInterval`, `redirects` and `longestWait` is written for both files | test | Effect Arbitrary: (u) (d) (w) (q) (g) (i) (n) (o) | keep today's filter: (q) taken and `jsonSchema` throws, red; drop `NoWait` from the union: (w) refused, red; write `NoWait` as `^0+(?:\.\d+)?\s+...`: `0.4 nanos` taken, (q) red | kalfa/github/src/Settings.test.ts                  |
+| S1 (edited, slice 2): longest-wait's refused list gains (q) and a 16-digit amount; its taken list keeps `0 seconds`                                                                                                                                                                                                                        | test | Effect Arbitrary, as today                        | today's `LongestWait`: `0.4 nanos` taken, red                                                                                                                                    | kalfa/github/src/Settings.test.ts                  |
 
 Lint, type or test: each law reads what a schema takes, which no lint rule sees, so they are tests; the brand is a type
 fact and stays in T19. G1 and G2 build their group without `apiUrl`, because `ApiUrl` alone makes `jsonSchema` throw
@@ -221,14 +226,14 @@ may have no reader: drop whatever `pnpm lint` (`lint:dead`) flags. `durations` a
 
 ## Files
 
-| File | Slice | Product lines expected | What |
-| --- | --- | --- | --- |
-| kalfa/config/src/internal/window.ts | 1 | -8 (net) | drop `Pattern` and `Length`; `debounce` takes `DurationText`; doc comment |
-| kalfa/config/src/SettingGroup.text.test.ts | 1 | 0 (about 30 test) | W1 rewritten; W3's `WANTS`; header |
-| kalfa/config/src/SettingGroup.text.test-support.ts | 1 | 0 (about 10 test) | `WINDOWS_VALID`, `WINDOWS_REFUSED`; dead helpers out |
-| kalfa/github/src/Settings.ts | 1, 2 | slice 1: -7; slice 2: about +5 net | `PollInterval`; `LongestWait`, `NoWait`; imports |
-| kalfa/github/src/Settings.test.ts | 1, 2 | 0 (about 70 test) | G1, G2; S1's lists and plant comment |
-| kalfa/github/README.md | 1, 2 | 0 (about 4 prose) | "The settings": poll-interval is a length of time above zero, so zero, a negative one and `Infinity` stop the start; longest-wait is `0 seconds` or a length above zero |
+| File                                               | Slice | Product lines expected             | What                                                                                                                                                                    |
+| -------------------------------------------------- | ----- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/config/src/internal/window.ts                | 1     | -8 (net)                           | drop `Pattern` and `Length`; `debounce` takes `DurationText`; doc comment                                                                                               |
+| kalfa/config/src/SettingGroup.text.test.ts         | 1     | 0 (about 30 test)                  | W1 rewritten; W3's `WANTS`; header                                                                                                                                      |
+| kalfa/config/src/SettingGroup.text.test-support.ts | 1     | 0 (about 10 test)                  | `WINDOWS_VALID`, `WINDOWS_REFUSED`; dead helpers out                                                                                                                    |
+| kalfa/github/src/Settings.ts                       | 1, 2  | slice 1: -7; slice 2: about +5 net | `PollInterval`; `LongestWait`, `NoWait`; imports                                                                                                                        |
+| kalfa/github/src/Settings.test.ts                  | 1, 2  | 0 (about 70 test)                  | G1, G2; S1's lists and plant comment                                                                                                                                    |
+| kalfa/github/README.md                             | 1, 2  | 0 (about 4 prose)                  | "The settings": poll-interval is a length of time above zero, so zero, a negative one and `Infinity` stop the start; longest-wait is `0 seconds` or a length above zero |
 
 `kalfa/config/README.md` needs no change: it names no rule for the window. No changeset (the repo has none).
 

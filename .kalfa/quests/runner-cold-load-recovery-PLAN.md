@@ -78,10 +78,10 @@ type ColdLoad = {
 
 ## Laws
 
-| Law | Kind and inputs | Plant, applied on its own |
-| --- | --- | --- |
-| T3049 L1: a cold open whose loader returns the saved build records zero recovery saves. `open` succeeds, the `journal` charge list is `[]`, and the saved build stays A. | Test; (a). This is runtime behavior, not a lint or type rule. | **P1:** In `Runner.ts` `send`, replace `if (next !== s)` with `if (true)`. L1 fails at the charge list: it contains zero-write saves rather than being empty. Both `swapped` and `limited` are no-ops, as is `healthy` from `ensure`; do not assert the count under the plant. No SQL row need change. |
-| T3049 L2: a cold open whose loader returns a different build saves it to the same idle journal exactly once. After a successful `open`, check the reloaded build first, then check charges `[1]`. | Test; (b). | **P2:** In `Runner.ts` `load`, remove only the creation and send of `swapped`; leave the loader, `process.build` assignment, and `limited` in place. L2 fails at the storage read (A instead of B), while L1 still passes. |
+| Law                                                                                                                                                                                               | Kind and inputs                                               | Plant, applied on its own                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| T3049 L1: a cold open whose loader returns the saved build records zero recovery saves. `open` succeeds, the `journal` charge list is `[]`, and the saved build stays A.                          | Test; (a). This is runtime behavior, not a lint or type rule. | **P1:** In `Runner.ts` `send`, replace `if (next !== s)` with `if (true)`. L1 fails at the charge list: it contains zero-write saves rather than being empty. Both `swapped` and `limited` are no-ops, as is `healthy` from `ensure`; do not assert the count under the plant. No SQL row need change. |
+| T3049 L2: a cold open whose loader returns a different build saves it to the same idle journal exactly once. After a successful `open`, check the reloaded build first, then check charges `[1]`. | Test; (b).                                                    | **P2:** In `Runner.ts` `load`, remove only the creation and send of `swapped`; leave the loader, `process.build` assignment, and `limited` in place. L2 fails at the storage read (A instead of B), while L1 still passes.                                                                             |
 
 ## Generators
 
@@ -116,10 +116,10 @@ use those hosts for this proof.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/packages/libfabrika/src/runtime/RunnerCheckpointReads.laws.test.ts` | Add two scenarios and the journal charge observer using `Accounting` in a separate section. Leave the checkpoint read law unchanged. | 0 (about 55 to 75 test lines) |
-| `next/packages/libfabrika/src/runtime/RunnerWorld.test-support.ts` | Share fresh runner construction with `open`, accept the measured loader answer and account, expose a decoded recovery read. No change to existing fixture callers. | 0 (about 20 to 35 support lines) |
+| File                                                                      | Change                                                                                                                                                             | Product lines expected           |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| `next/packages/libfabrika/src/runtime/RunnerCheckpointReads.laws.test.ts` | Add two scenarios and the journal charge observer using `Accounting` in a separate section. Leave the checkpoint read law unchanged.                               | 0 (about 55 to 75 test lines)    |
+| `next/packages/libfabrika/src/runtime/RunnerWorld.test-support.ts`        | Share fresh runner construction with `open`, accept the measured loader answer and account, expose a decoded recovery read. No change to existing fixture callers. | 0 (about 20 to 35 support lines) |
 
 ## Size
 

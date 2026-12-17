@@ -8,6 +8,7 @@ import { Entry, Fact, kindOf, nameOf } from "@kampus/pipeline/tickets/ticket";
 import { Tickets, ticketsOnLedger } from "@kampus/pipeline/tickets/tickets";
 import { Effect, Option, Schema, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import {
   AGENT,
   FILED,
@@ -29,8 +30,11 @@ import { load, save } from "./machine.ts";
 import { rowsOf } from "./rows.ts";
 import { Write } from "./ticket.ts";
 
-const prepare: (ticket: number, ask: string, draft: unknown) => Effect.Effect<Sealed, unknown, Ledger | Author> =
-  prepareAsk;
+const prepare: (
+  ticket: number,
+  ask: string,
+  draft: unknown,
+) => Effect.Effect<Sealed, unknown, Ledger | Author> = prepareAsk;
 
 // The legacy facts do not contain the full plan. Supply the saved plan/display input,
 // as the real caller must before sealing it. Never manufacture an old recommendation.
@@ -44,7 +48,8 @@ const seed = Effect.gen(function* () {
   for (const [i, fact] of LEGACY_FACTS.entries()) {
     yield* ledger.send(INBOX, `legacy/${i}`, {
       kind: kindOf(Schema.decodeUnknownSync(Fact)(fact).type),
-      writer: fact.type === "filed" || fact.type === "answered" ? "user:owner" : "agent:lane for:owner",
+      writer:
+        fact.type === "filed" || fact.type === "answered" ? "user:owner" : "agent:lane for:owner",
       data: fact,
     });
   }
@@ -103,10 +108,17 @@ describe("ask desk P21: ticket 117 parked on plan v2", () => {
           base: HEAD,
           commits: [],
         });
-        expect(folded.held.carry).toMatchObject({ version: 2, decided: { questions: PLAN.questions } });
+        expect(folded.held.carry).toMatchObject({
+          version: 2,
+          decided: { questions: PLAN.questions },
+        });
         expect(folded.at).toEqual({ _tag: "run", step: "exam" });
-        expect(ticket.timeline.filter((e) => e.fact.type === "started" && e.fact.stage === "plan")).toHaveLength(2);
-        expect((yield* ledger.readStream(INBOX)).filter((r) => r.kind === "answered")).toHaveLength(2);
+        expect(
+          ticket.timeline.filter((e) => e.fact.type === "started" && e.fact.stage === "plan"),
+        ).toHaveLength(2);
+        expect((yield* ledger.readStream(INBOX)).filter((r) => r.kind === "answered")).toHaveLength(
+          2,
+        );
       }),
     );
   });

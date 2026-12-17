@@ -21,7 +21,7 @@ https://github.com/kamp-us/tea-fabrika/pull/1309, reviewed and not merged yet). 
 on it. Every code line cited here is read on that branch.
 
 Builds,,,,,,
- and
+and
 [brain, hands, window, agent](../../direction/brain-hands-window-agent.md). Row P39 of
 [`docs/plan/tier-1.md`](../tier-1.md).
 
@@ -107,12 +107,12 @@ Fetched on 2026-11-15, unless marked.
 
 **The other ways weighed for finding work:**
 
-| Way | What it costs | Why not |
-|---|---|---|
-| Give the hands a process id at start | Nothing on the wire | A process is a generation: it changes on every restart, so the hands go deaf |
-| Make `process` optional on `jobs.take` | One optional field | Two programs asking at once would answer `ambiguous`, and 0102's sketch names `process` |
-| Poll `jobs.take` per known process | No new call | Still needs the process list, and every poll wakes two Durable Objects (0105's cost) |
-| Let hands call `ledger.read` and `ledger.wait` | No new call | Opens every stream to a key 0102 says reads no person-only view |
+| Way                                            | What it costs       | Why not                                                                                 |
+| ---------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------- |
+| Give the hands a process id at start           | Nothing on the wire | A process is a generation: it changes on every restart, so the hands go deaf            |
+| Make `process` optional on `jobs.take`         | One optional field  | Two programs asking at once would answer `ambiguous`, and 0102's sketch names `process` |
+| Poll `jobs.take` per known process             | No new call         | Still needs the process list, and every poll wakes two Durable Objects (0105's cost)    |
+| Let hands call `ledger.read` and `ledger.wait` | No new call         | Opens every stream to a key 0102 says reads no person-only view                         |
 
 ## The shape
 
@@ -128,16 +128,16 @@ again, so it is libfabrika. "Client" means any of hands, a window or an agent at
 `next-jobs`, for the `Command`, `Result` and `Job` schemas. That is a downward import, and it is
 the only permission that widens.
 
-| Piece | Lives in | Layer |
-|---|---|---|
-| The hands machine | `client/HandsMachine.ts` | 7 |
-| Its start: socket, journal and command Cmds | `client/HandsStart.ts` | 7 |
-| The dial Sub both starts share | `client/internal/dial.ts`, moved out of `client/WindowStart.ts` | 7 |
-| The journal contract | `client/Journal.ts` | 7 |
-| The journal over `KeyValueStore` | `client/JournalStore.ts` | 7 |
-| The command contract | `client/Commands.ts` | 7 |
-| The `target:` stream, `forTarget` | `jobs/Jobs.ts`, `jobs/JobsLedger.ts` | 4 |
-| `jobs.list` and `jobs.wait` | `gateway/Jobs.ts`, `gateway/Gateway.ts` | 7 |
+| Piece                                       | Lives in                                                        | Layer |
+| ------------------------------------------- | --------------------------------------------------------------- | ----- |
+| The hands machine                           | `client/HandsMachine.ts`                                        | 7     |
+| Its start: socket, journal and command Cmds | `client/HandsStart.ts`                                          | 7     |
+| The dial Sub both starts share              | `client/internal/dial.ts`, moved out of `client/WindowStart.ts` | 7     |
+| The journal contract                        | `client/Journal.ts`                                             | 7     |
+| The journal over `KeyValueStore`            | `client/JournalStore.ts`                                        | 7     |
+| The command contract                        | `client/Commands.ts`                                            | 7     |
+| The `target:` stream, `forTarget`           | `jobs/Jobs.ts`, `jobs/JobsLedger.ts`                            | 4     |
+| `jobs.list` and `jobs.wait`                 | `gateway/Jobs.ts`, `gateway/Gateway.ts`                         | 7     |
 
 Nothing in `client/` imports `node:`, a socket of its own, or a file: a browser tab could run it,
 as 0102 requires ("A browser tab can be a `hands` client").
@@ -146,8 +146,8 @@ as 0102 requires ("A browser tab can be a `hands` client").
 
 ```ts
 // gateway/Jobs.ts, sketch. Both need a live `hands` grant and a hello, as the other jobs calls do.
-const List = Schema.Struct({});                      // strict: any field is bad_input
-const Waited = Schema.Struct({ after: Rev });        // strict: no stream, no key, no target
+const List = Schema.Struct({}); // strict: any field is bad_input
+const Waited = Schema.Struct({ after: Rev }); // strict: no stream, no key, no target
 
 const Listed = Schema.Struct({
   /** Open jobs whose target is the caller's key: requested, assigned or started. Pointers only. */
@@ -200,10 +200,13 @@ export class JournalError extends Schema.TaggedError<JournalError>()("JournalErr
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
-export class Journal extends Context.Service<Journal, {
-  readonly read: (job: string) => Effect.Effect<typeof Entry.Type | null, JournalError>;
-  readonly write: (job: string, entry: typeof Entry.Type) => Effect.Effect<void, JournalError>;
-}>()("@kampus/libfabrika/client/Journal") {}
+export class Journal extends Context.Service<
+  Journal,
+  {
+    readonly read: (job: string) => Effect.Effect<typeof Entry.Type | null, JournalError>;
+    readonly write: (job: string, entry: typeof Entry.Type) => Effect.Effect<void, JournalError>;
+  }
+>()("@kampus/libfabrika/client/Journal") {}
 ```
 
 `JournalStore.layer` builds it on `KeyValueStore.toSchemaStore(store, Entry)`, one key per job id.
@@ -214,12 +217,15 @@ the brain is the index, and the client reads the entry of the job the brain just
 
 ```ts
 // client/Commands.ts, sketch. The contract only. 4a has no live layer; 4b adds the Node one.
-export class Commands extends Context.Service<Commands, {
-  /** What this host can do, sent as the hello's `has`. A fact about the layer, never a setting. */
-  readonly has: ReadonlyArray<string>;
-  /** Runs one closed command once. A failure to start is a `failed` Result, never an error. */
-  readonly execute: (command: Command) => Effect.Effect<Result>;
-}>()("@kampus/libfabrika/client/Commands") {}
+export class Commands extends Context.Service<
+  Commands,
+  {
+    /** What this host can do, sent as the hello's `has`. A fact about the layer, never a setting. */
+    readonly has: ReadonlyArray<string>;
+    /** Runs one closed command once. A failure to start is a `failed` Result, never an error. */
+    readonly execute: (command: Command) => Effect.Effect<Result>;
+  }
+>()("@kampus/libfabrika/client/Commands") {}
 ```
 
 The name follows 0029's plural service names. It is not `Runner` (the program runner) and not
@@ -256,13 +262,13 @@ const Model = Schema.Struct({ link: Link, handshake: Handshake, work: Work, sent
 
 The recovery table, the heart of the machine. `recalling` reads the journal, then:
 
-| Brain says | Journal says | Next |
-|---|---|---|
-| `assigned` | nothing, or `prepared` with this execution | save `prepared`, then `jobs.started` |
-| `started` | `prepared` with this execution | save `executing`, then execute |
-| `started` | `executing` with this execution | result `unknown interrupted`, save it, then finish |
-| `started` | `result` or `acknowledged` with this execution | finish with the saved result |
-| `started` | nothing, or another execution | result `unknown interrupted`: the journal was lost, the command may have run |
+| Brain says | Journal says                                   | Next                                                                         |
+| ---------- | ---------------------------------------------- | ---------------------------------------------------------------------------- |
+| `assigned` | nothing, or `prepared` with this execution     | save `prepared`, then `jobs.started`                                         |
+| `started`  | `prepared` with this execution                 | save `executing`, then execute                                               |
+| `started`  | `executing` with this execution                | result `unknown interrupted`, save it, then finish                           |
+| `started`  | `result` or `acknowledged` with this execution | finish with the saved result                                                 |
+| `started`  | nothing, or another execution                  | result `unknown interrupted`: the journal was lost, the command may have run |
 
 `unknown` is the five-slice plan's rule: a crash just before the spawn may also read as unknown,
 and that is better than saying a command did not run when it may have.
@@ -337,21 +343,21 @@ delegates, and the in-memory socket's `drop`. The fake `Commands` lives in a tes
 is the only `Commands` layer in 4a. Each plant runs once, is recorded and is undone; no plant is
 committed.
 
-| Law | Kind | Generator | Plant that must fail | Law lives in | Runs |
-|---|---|---|---|---|---|
-| H1: the client calls `execute` only in `executing`, only after `jobs.started` answered ok and `executing` was saved, and at most once per job across every restart | test | @demlik/tea/pbt.arbGuidedSequence: Msgs picked from the current state on the real `init` and `update`, with answers, drops and journal results; 100 runs | Call `execute` before the `executing` write lands | `client/HandsMachine.laws.test.ts` | fast |
-| H2: after a cut at any journal or call boundary and a restart, the job ends `finished` with the fake's result when the journal held one, and with `unknown interrupted` when it held `executing` and no result | test | fc.commands: from the current state, cut before or after each journal write, each call and `execute`, then restart; 100 runs | Read `executing` without a result as nothing, so the command runs again | `client/HandsStart.laws.test.ts` | fast |
-| H3: a finish refused `unavailable` is sent again with the same result until ok; any other refusal holds the result and sends nothing more; a second, different result is never sent for one job | test | fc.commands: answer each finish ok, lost, `unavailable`, `not_allowed` or `conflict`, from the current state; 60 runs | Count `unavailable` as done and save `acknowledged` | `client/HandsMachine.laws.test.ts` | fast |
-| H4: the client runs only work assigned to its own key: an `idle`, a refusal, another key's assignment or an answer to a stale call id changes nothing it would execute | test | @demlik/tea/pbt.arbGuidedSequence: take answers for this key, another key, idle and refused, with stale call ids; 100 runs | Execute the job in any `assigned` answer, whoever it names | `client/HandsMachine.laws.test.ts` | fast |
-| H5: a dropped link during `executing` or `saving` lets the local work finish; on reconnect the client lists, takes and reports it, and runs nothing again | test | fc.commands: drop and reopen the socket at every state, with execution in flight; 60 runs | Move every work state to `offline` on a drop, losing the result | `client/HandsStart.laws.test.ts` | fast |
-| G1: `jobs.list` answers exactly the open jobs whose target is the caller's key; an accepted request writes one `target:` line in its own transaction and a repeat or refusal writes none; a window or agent key is refused | test | fc.array: requests for two hands keys, repeats, conflicts, finishes and collects, with list calls by each key and by a window key; 100 runs | Append the `target:` line on a repeated request too | `gateway/JobsTest.ts` and `jobs/JobsTest.ts` | file twin, as these suites run today |
-| G2: `jobs.wait { after }` answers `{ rev }` when the key's stream is past `after`, else parks and is rung by the next request for that key only; params with any other field are `bad_input` | test | fc.commands: wait, request for this key, request for another key, or wait with an extra `stream` or `key` field; 60 runs | Take the stream name from the params | `gateway/JobsTest.ts` | file twin, as the suite runs today |
-| E1: a requested job ends `finished` with the fake's result through the real client start, the in-memory socket, the real `Gateway` and `Jobs` on `:memory:`, with sockets dropped and answers lost at chosen points; `execute` runs once | test | fc.commands: request, drop the socket, lose an answer, restart the client, or let it run, from the current state; 60 runs | Leave `jobs.list` answering an empty list | `next/apps/fabrika/src/hands-client.test.ts` | fast |
-| S1: [secrets] the hands key's private bytes never appear in a frame the client writes, a journal entry, a ledger row or a span | test | fc.record: generated key pairs and job flows; scan every written frame, every journal value and every `job:` and `target:` row; 60 runs | Put the private key's armored text in the hello's `build` | `next/apps/fabrika/src/hands-client.test.ts` | fast |
-| B1: `client/` files import no `node:` module and no platform | lint | lint | Import `node:fs` in `client/JournalStore.ts` | existing `fabrika/no-node-imports` | lint |
-| K1: `client/` imports `jobs/` and `transport/`, never `gateway/` or `ledger/` | lint | lint | Import `gateway/Jobs.ts` in `client/HandsMachine.ts` | existing `pnpm lint:layers` | lint |
-| T1: `Journal` and `Commands` speak their own errors and shared names only, never `KeyValueStore`'s or `PlatformError` | type | type | Put `PlatformError` in `Journal.write`'s error channel | `client/Hands.types.test.ts` | typecheck |
-| W1: the window start behaves as before the dial moved: its laws run unchanged | test | scenario: the existing `client/WindowStart.laws.test.ts`, untouched, passes on the moved dial | Drop the jitter in the moved `dialWait` | `client/WindowStart.laws.test.ts` | fast |
+| Law                                                                                                                                                                                                                                      | Kind | Generator                                                                                                                                                | Plant that must fail                                                    | Law lives in                                 | Runs                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------ |
+| H1: the client calls `execute` only in `executing`, only after `jobs.started` answered ok and `executing` was saved, and at most once per job across every restart                                                                       | test | @demlik/tea/pbt.arbGuidedSequence: Msgs picked from the current state on the real `init` and `update`, with answers, drops and journal results; 100 runs | Call `execute` before the `executing` write lands                       | `client/HandsMachine.laws.test.ts`           | fast                                 |
+| H2: after a cut at any journal or call boundary and a restart, the job ends `finished` with the fake's result when the journal held one, and with `unknown interrupted` when it held `executing` and no result                           | test | fc.commands: from the current state, cut before or after each journal write, each call and `execute`, then restart; 100 runs                             | Read `executing` without a result as nothing, so the command runs again | `client/HandsStart.laws.test.ts`             | fast                                 |
+| H3: a finish refused `unavailable` is sent again with the same result until ok; any other refusal holds the result and sends nothing more; a second, different result is never sent for one job                                          | test | fc.commands: answer each finish ok, lost, `unavailable`, `not_allowed` or `conflict`, from the current state; 60 runs                                    | Count `unavailable` as done and save `acknowledged`                     | `client/HandsMachine.laws.test.ts`           | fast                                 |
+| H4: the client runs only work assigned to its own key: an `idle`, a refusal, another key's assignment or an answer to a stale call id changes nothing it would execute                                                                   | test | @demlik/tea/pbt.arbGuidedSequence: take answers for this key, another key, idle and refused, with stale call ids; 100 runs                               | Execute the job in any `assigned` answer, whoever it names              | `client/HandsMachine.laws.test.ts`           | fast                                 |
+| H5: a dropped link during `executing` or `saving` lets the local work finish; on reconnect the client lists, takes and reports it, and runs nothing again                                                                                | test | fc.commands: drop and reopen the socket at every state, with execution in flight; 60 runs                                                                | Move every work state to `offline` on a drop, losing the result         | `client/HandsStart.laws.test.ts`             | fast                                 |
+| G1: `jobs.list` answers exactly the open jobs whose target is the caller's key; an accepted request writes one `target:` line in its own transaction and a repeat or refusal writes none; a window or agent key is refused               | test | fc.array: requests for two hands keys, repeats, conflicts, finishes and collects, with list calls by each key and by a window key; 100 runs              | Append the `target:` line on a repeated request too                     | `gateway/JobsTest.ts` and `jobs/JobsTest.ts` | file twin, as these suites run today |
+| G2: `jobs.wait { after }` answers `{ rev }` when the key's stream is past `after`, else parks and is rung by the next request for that key only; params with any other field are `bad_input`                                             | test | fc.commands: wait, request for this key, request for another key, or wait with an extra `stream` or `key` field; 60 runs                                 | Take the stream name from the params                                    | `gateway/JobsTest.ts`                        | file twin, as the suite runs today   |
+| E1: a requested job ends `finished` with the fake's result through the real client start, the in-memory socket, the real `Gateway` and `Jobs` on `:memory:`, with sockets dropped and answers lost at chosen points; `execute` runs once | test | fc.commands: request, drop the socket, lose an answer, restart the client, or let it run, from the current state; 60 runs                                | Leave `jobs.list` answering an empty list                               | `next/apps/fabrika/src/hands-client.test.ts` | fast                                 |
+| S1: [secrets] the hands key's private bytes never appear in a frame the client writes, a journal entry, a ledger row or a span                                                                                                           | test | fc.record: generated key pairs and job flows; scan every written frame, every journal value and every `job:` and `target:` row; 60 runs                  | Put the private key's armored text in the hello's `build`               | `next/apps/fabrika/src/hands-client.test.ts` | fast                                 |
+| B1: `client/` files import no `node:` module and no platform                                                                                                                                                                             | lint | lint                                                                                                                                                     | Import `node:fs` in `client/JournalStore.ts`                            | existing `fabrika/no-node-imports`           | lint                                 |
+| K1: `client/` imports `jobs/` and `transport/`, never `gateway/` or `ledger/`                                                                                                                                                            | lint | lint                                                                                                                                                     | Import `gateway/Jobs.ts` in `client/HandsMachine.ts`                    | existing `pnpm lint:layers`                  | lint                                 |
+| T1: `Journal` and `Commands` speak their own errors and shared names only, never `KeyValueStore`'s or `PlatformError`                                                                                                                    | type | type                                                                                                                                                     | Put `PlatformError` in `Journal.write`'s error channel                  | `client/Hands.types.test.ts`                 | typecheck                            |
+| W1: the window start behaves as before the dial moved: its laws run unchanged                                                                                                                                                            | test | scenario: the existing `client/WindowStart.laws.test.ts`, untouched, passes on the moved dial                                                            | Drop the jitter in the moved `dialWait`                                 | `client/WindowStart.laws.test.ts`            | fast                                 |
 
 No law here needs a port, a real socket, a real process, workerd or a container. No law is
 host-only, and nothing runs on a person's Mac. The existing job, gateway and window laws stay as
@@ -366,35 +372,35 @@ the owner's Mac.
 
 Product lines count additions and deletions.
 
-| File | Change | Product lines expected | Owner |
-|---|---|---|---|
-| `next/packages/libfabrika/src/client/HandsMachine.ts` | New: the hands machine, its Model, Msgs and update | 320 | build |
-| `next/packages/libfabrika/src/client/HandsStart.ts` | New: the start, its Cmd interpreters | 170 | build |
-| `next/packages/libfabrika/src/client/internal/dial.ts` | New: the dial Sub, moved out of the window start | 90 | build |
-| `next/packages/libfabrika/src/client/WindowStart.ts` | Uses the moved dial | 90 | build |
-| `next/packages/libfabrika/src/client/Journal.ts` | New: the journal contract | 50 | build |
-| `next/packages/libfabrika/src/client/JournalStore.ts` | New: the journal over `KeyValueStore` | 45 | build |
-| `next/packages/libfabrika/src/client/Commands.ts` | New: the command contract | 25 | build |
-| `next/packages/libfabrika/src/jobs/Jobs.ts` | `targetStream`, `forTarget` | 15 | build |
-| `next/packages/libfabrika/src/jobs/JobsLedger.ts` | The `target:` line in the request transaction; `forTarget` | 40 | build |
-| `next/packages/libfabrika/src/gateway/Jobs.ts` | `jobs.list` | 30 | build |
-| `next/packages/libfabrika/src/gateway/Gateway.ts` | `jobs.wait` on the parked path, outside the write turn | 35 | build |
-| `next/packages/libfabrika/package.json` | Exports for the new `client/` files, if the map needs lines | 4 | build |
-| `layer-rules.json` | `next-client` imports gain `next-jobs` | tests | tests |
-| `next/apps/fabrika/src/exam/layers.test.ts` | Read-only boundary check; no change unless the new row needs one | tests | tests |
-| `next/packages/libfabrika/src/client/Commands.test-support.ts` | New: the fake `Commands`, with its cut points | tests | tests |
-| `next/packages/libfabrika/src/client/HandsMachine.laws.test.ts` | New: H1, H3, H4 | tests | tests |
-| `next/packages/libfabrika/src/client/HandsStart.laws.test.ts` | New: H2, H5 | tests | tests |
-| `next/packages/libfabrika/src/client/Hands.types.test.ts` | New: T1 | tests | tests |
-| `next/packages/libfabrika/src/client/WindowStart.laws.test.ts` | Read-only: W1, must pass unchanged | 0 | tests |
-| `next/packages/libfabrika/src/jobs/JobsTest.ts` | Extend: G1's stream half | tests | tests |
-| `next/packages/libfabrika/src/jobs/Jobs.types.test.ts` | Extend: `forTarget` in the contract | tests | tests |
-| `next/packages/libfabrika/src/gateway/JobsTest.ts` | Extend: G1's list half, G2 | tests | tests |
-| `next/apps/fabrika/src/hands-client.test.ts` | New: E1, S1 | tests | tests |
-| `.glossary/TERMS.md` | Rows: hands client, `jobs.list`, `jobs.wait`, `target:` stream, journal (client), `Commands` | docs | lead |
-| `direction/follows/kubernetes.md` | Row: list then watch, as the kubelet does; differs: no lease, no reassignment | docs | lead |
-| `docs/plan/tier-1.md` | P39: slice 4a landed, 4b waits on the owner; row stays open | docs | lead |
-| `docs/plan/README.md` | Where we are now | docs | lead |
+| File                                                            | Change                                                                                       | Product lines expected | Owner |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------- | ----- |
+| `next/packages/libfabrika/src/client/HandsMachine.ts`           | New: the hands machine, its Model, Msgs and update                                           | 320                    | build |
+| `next/packages/libfabrika/src/client/HandsStart.ts`             | New: the start, its Cmd interpreters                                                         | 170                    | build |
+| `next/packages/libfabrika/src/client/internal/dial.ts`          | New: the dial Sub, moved out of the window start                                             | 90                     | build |
+| `next/packages/libfabrika/src/client/WindowStart.ts`            | Uses the moved dial                                                                          | 90                     | build |
+| `next/packages/libfabrika/src/client/Journal.ts`                | New: the journal contract                                                                    | 50                     | build |
+| `next/packages/libfabrika/src/client/JournalStore.ts`           | New: the journal over `KeyValueStore`                                                        | 45                     | build |
+| `next/packages/libfabrika/src/client/Commands.ts`               | New: the command contract                                                                    | 25                     | build |
+| `next/packages/libfabrika/src/jobs/Jobs.ts`                     | `targetStream`, `forTarget`                                                                  | 15                     | build |
+| `next/packages/libfabrika/src/jobs/JobsLedger.ts`               | The `target:` line in the request transaction; `forTarget`                                   | 40                     | build |
+| `next/packages/libfabrika/src/gateway/Jobs.ts`                  | `jobs.list`                                                                                  | 30                     | build |
+| `next/packages/libfabrika/src/gateway/Gateway.ts`               | `jobs.wait` on the parked path, outside the write turn                                       | 35                     | build |
+| `next/packages/libfabrika/package.json`                         | Exports for the new `client/` files, if the map needs lines                                  | 4                      | build |
+| `layer-rules.json`                                              | `next-client` imports gain `next-jobs`                                                       | tests                  | tests |
+| `next/apps/fabrika/src/exam/layers.test.ts`                     | Read-only boundary check; no change unless the new row needs one                             | tests                  | tests |
+| `next/packages/libfabrika/src/client/Commands.test-support.ts`  | New: the fake `Commands`, with its cut points                                                | tests                  | tests |
+| `next/packages/libfabrika/src/client/HandsMachine.laws.test.ts` | New: H1, H3, H4                                                                              | tests                  | tests |
+| `next/packages/libfabrika/src/client/HandsStart.laws.test.ts`   | New: H2, H5                                                                                  | tests                  | tests |
+| `next/packages/libfabrika/src/client/Hands.types.test.ts`       | New: T1                                                                                      | tests                  | tests |
+| `next/packages/libfabrika/src/client/WindowStart.laws.test.ts`  | Read-only: W1, must pass unchanged                                                           | 0                      | tests |
+| `next/packages/libfabrika/src/jobs/JobsTest.ts`                 | Extend: G1's stream half                                                                     | tests                  | tests |
+| `next/packages/libfabrika/src/jobs/Jobs.types.test.ts`          | Extend: `forTarget` in the contract                                                          | tests                  | tests |
+| `next/packages/libfabrika/src/gateway/JobsTest.ts`              | Extend: G1's list half, G2                                                                   | tests                  | tests |
+| `next/apps/fabrika/src/hands-client.test.ts`                    | New: E1, S1                                                                                  | tests                  | tests |
+| `.glossary/TERMS.md`                                            | Rows: hands client, `jobs.list`, `jobs.wait`, `target:` stream, journal (client), `Commands` | docs                   | lead  |
+| `direction/follows/kubernetes.md`                               | Row: list then watch, as the kubelet does; differs: no lease, no reassignment                | docs                   | lead  |
+| `docs/plan/tier-1.md`                                           | P39: slice 4a landed, 4b waits on the owner; row stays open                                  | docs                   | lead  |
+| `docs/plan/README.md`                                           | Where we are now                                                                             | docs                   | lead  |
 
 ### Its edges
 
@@ -408,26 +414,26 @@ Product lines count additions and deletions.
 
 ## Is this a setting?
 
-| Choice | Setting? | Answer and why |
-|---|---|---|
-| How many jobs run at once | No | One is the only behavior built. Buildkite's `spawn` is a setting because it has more than one; ours becomes one when a second is built |
-| Retry spacing after a refusal or lost answer | No new one | `transport/Link.ts`'s `backoff` and `CAP`, already the client's numbers |
-| What the hands `has` | No | A fact about the `Commands` layer in use, as 0102 says `has` is "can" |
-| Where the journal lives | Yes, in 4b | A person-scoped path, declared once. 4a has no file, only layers |
-| The brain's address | No new one | 4b reads the existing `instance.port` |
-| Which hands key is asked | Already one | Slice 3's `hands.target`; this slice reads nothing of it |
-| The `target:` stream's name | No | A protocol fact, not a choice between behaviors |
-| A timeout on a parked wait | No | None is built. The link's ping keeps the socket honest; a timeout would be a new choice, and a setting, in the slice that adds it |
+| Choice                                       | Setting?    | Answer and why                                                                                                                         |
+| -------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| How many jobs run at once                    | No          | One is the only behavior built. Buildkite's `spawn` is a setting because it has more than one; ours becomes one when a second is built |
+| Retry spacing after a refusal or lost answer | No new one  | `transport/Link.ts`'s `backoff` and `CAP`, already the client's numbers                                                                |
+| What the hands `has`                         | No          | A fact about the `Commands` layer in use, as 0102 says `has` is "can"                                                                  |
+| Where the journal lives                      | Yes, in 4b  | A person-scoped path, declared once. 4a has no file, only layers                                                                       |
+| The brain's address                          | No new one  | 4b reads the existing `instance.port`                                                                                                  |
+| Which hands key is asked                     | Already one | Slice 3's `hands.target`; this slice reads nothing of it                                                                               |
+| The `target:` stream's name                  | No          | A protocol fact, not a choice between behaviors                                                                                        |
+| A timeout on a parked wait                   | No          | None is built. The link's ping keeps the socket honest; a timeout would be a new choice, and a setting, in the slice that adds it      |
 
 ## Records
 
 Facts that exist only when they happen, kept now:
 
-| Row | Where | Keeps | Why |
-|---|---|---|---|
-| The `target:` line (new) | `target:<fingerprint>`, written with `requested` | `id`, `process`, the writer facts of the request (`by`, `for`, `sentAt`, `seen`, `parent`, `traceId`, `build`), `rev`, `arrivedAt` | When each job was put before which key, in order: what a later lease or reassignment needs, and it cannot be rebuilt once keys change |
-| `taken`, `started`, `finished` (slice 1's events, now written by a real client) | `job:<cmd-id>` | The executor key, connection, `has`, hands build, execution id, the hands' `sentAt` and `seen` | Which machine, which build and what it claimed it could do, at each step |
-| Journal entries (new, local) | the hands' own `KeyValueStore` | Each step's execution id, the result, the brain's `rev` on ack, the client's own clock `at` | The only record of "the command was about to start" on the machine that ran it; it decides `unknown` |
+| Row                                                                             | Where                                            | Keeps                                                                                                                              | Why                                                                                                                                   |
+| ------------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| The `target:` line (new)                                                        | `target:<fingerprint>`, written with `requested` | `id`, `process`, the writer facts of the request (`by`, `for`, `sentAt`, `seen`, `parent`, `traceId`, `build`), `rev`, `arrivedAt` | When each job was put before which key, in order: what a later lease or reassignment needs, and it cannot be rebuilt once keys change |
+| `taken`, `started`, `finished` (slice 1's events, now written by a real client) | `job:<cmd-id>`                                   | The executor key, connection, `has`, hands build, execution id, the hands' `sentAt` and `seen`                                     | Which machine, which build and what it claimed it could do, at each step                                                              |
+| Journal entries (new, local)                                                    | the hands' own `KeyValueStore`                   | Each step's execution id, the result, the brain's `rev` on ack, the client's own clock `at`                                        | The only record of "the command was about to start" on the machine that ran it; it decides `unknown`                                  |
 
 Would a later piece need a field these rows can never get? Checked against 4b, slice 5 and Tier
 4's leases: a lease needs "when was it put before a key", which the `target:` line keeps. One fact
@@ -513,5 +519,19 @@ the hands is slice 3's call on 0171, unchanged here.
 ## Findings
 
 ```json
-{"_tag": "finding", "id": "2026-11-15-jobs-take-ambiguous-wedges", "date": "2026-11-15", "by": "plan", "model": "claude-opus-5-5", "rule": "bug", "location": {"path": "next/packages/libfabrika/src/gateway/JobAccess.ts", "line": 49}, "says": "In next/, when one process has two open jobs for the same hands key, jobs.take answers refused ambiguous every time, and no other call assigns a job, so neither job ever runs.", "proof": "gateway/JobAccess.ts:49 returns Result.fail(\"ambiguous\") whenever more than one candidate matches the process and key; gateway/Jobs.ts:87 turns that into refused { reason: \"ambiguous\" } and returns before any jobs.take; jobs.take is the only call that writes a taken event (gateway/Jobs.ts, jobs/JobsLedger.ts take). A program update that returns two hands Cmds makes two open jobs for one process (runtime/Runner.ts saves each Cmd under its own id).", "cost": "A program that asks the hands twice in one step waits forever with no error; the hands client in P39 slice 4 can only hold and wait.", "head": "c2b8345a6cfc07ad6680f0d7673fd72568d219ae", "ticket": null, "pr": "kamp-us/tea-fabrika#1309"}
+{
+  "_tag": "finding",
+  "id": "2026-11-15-jobs-take-ambiguous-wedges",
+  "date": "2026-11-15",
+  "by": "plan",
+  "model": "claude-opus-5-5",
+  "rule": "bug",
+  "location": { "path": "next/packages/libfabrika/src/gateway/JobAccess.ts", "line": 49 },
+  "says": "In next/, when one process has two open jobs for the same hands key, jobs.take answers refused ambiguous every time, and no other call assigns a job, so neither job ever runs.",
+  "proof": "gateway/JobAccess.ts:49 returns Result.fail(\"ambiguous\") whenever more than one candidate matches the process and key; gateway/Jobs.ts:87 turns that into refused { reason: \"ambiguous\" } and returns before any jobs.take; jobs.take is the only call that writes a taken event (gateway/Jobs.ts, jobs/JobsLedger.ts take). A program update that returns two hands Cmds makes two open jobs for one process (runtime/Runner.ts saves each Cmd under its own id).",
+  "cost": "A program that asks the hands twice in one step waits forever with no error; the hands client in P39 slice 4 can only hold and wait.",
+  "head": "c2b8345a6cfc07ad6680f0d7673fd72568d219ae",
+  "ticket": null,
+  "pr": "kamp-us/tea-fabrika#1309"
+}
 ```

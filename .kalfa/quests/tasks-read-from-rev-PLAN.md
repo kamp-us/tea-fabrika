@@ -79,16 +79,16 @@ No new stored shape. No change to the ledger, `LedgerTurn` or `ledgerStore.ts`.
 
 ### The numbers (before), on a 4-core cloud box, fast depth, main at `70e9290`
 
-| Counter | Value | How |
-| --- | --- | --- |
-| `Tasks.integration.test.ts` wall | Duration 71.8 s (tests 69.2 s) | command M1 below |
-| Unpaged range reads (`... ORDER BY rev` with no `LIMIT`) | 60,844 calls, 149,066 rows | M2 |
-| of those, on `job:` streams | 58,017 calls, 135,772 rows, all with `after = 0` (2.34 rows a read) | M2 |
-| `SELECT DISTINCT stream ...` (the `forProcess` listing) | 5,413 calls, 12,084 streams listed | M2 |
-| CPU in `saved` (inclusive) | 9.9 s of a 74.2 s profile | M3 |
-| of that: `turn.read` 6.1 s (SQL 3.6 s, `decodeRow` 2.5 s), `decodeStored` and `decodeEvent` 2.2 s, `fold` 1.5 s | | M3 |
-| CPU in all `TasksLedger.ts` frames (inclusive) | 11.8 s | M3 |
-| CPU in `turn.read` from any caller (inclusive) | 12.5 s | M3 |
+| Counter                                                                                                         | Value                                                               | How              |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ---------------- |
+| `Tasks.integration.test.ts` wall                                                                                | Duration 71.8 s (tests 69.2 s)                                      | command M1 below |
+| Unpaged range reads (`... ORDER BY rev` with no `LIMIT`)                                                        | 60,844 calls, 149,066 rows                                          | M2               |
+| of those, on `job:` streams                                                                                     | 58,017 calls, 135,772 rows, all with `after = 0` (2.34 rows a read) | M2               |
+| `SELECT DISTINCT stream ...` (the `forProcess` listing)                                                         | 5,413 calls, 12,084 streams listed                                  | M2               |
+| CPU in `saved` (inclusive)                                                                                      | 9.9 s of a 74.2 s profile                                           | M3               |
+| of that: `turn.read` 6.1 s (SQL 3.6 s, `decodeRow` 2.5 s), `decodeStored` and `decodeEvent` 2.2 s, `fold` 1.5 s |                                                                     | M3               |
+| CPU in all `TasksLedger.ts` frames (inclusive)                                                                  | 11.8 s                                                              | M3               |
+| CPU in `turn.read` from any caller (inclusive)                                                                  | 12.5 s                                                              | M3               |
 
 The ticket's 60,800 reads and 149,000 rows match M2 exactly, so this is the same workload.
 
@@ -132,7 +132,11 @@ A sketch. Names and lines may move in the build; the rules may not.
 import type { Entry } from "../../ledger/Log.ts";
 
 /** A task folded as far as one read got: the rev of the last entry folded, and what the fold made. */
-export type Fold<M, E> = { readonly rev: number; readonly model: M; readonly events: ReadonlyArray<E> };
+export type Fold<M, E> = {
+  readonly rev: number;
+  readonly model: M;
+  readonly events: ReadonlyArray<E>;
+};
 
 /**
  * The task folds one service life has read, at most `capacity` of them, the least recently used dropped first.
@@ -151,7 +155,11 @@ export class Kept<M, E> {
   ) {}
 
   /** The fold of `stream` through every committed entry now: the kept one, folded past its rev. Saved. */
-  committed(read: (stream: string, after: number) => Iterable<Entry>, key: string, stream: string): Fold<M, E> {
+  committed(
+    read: (stream: string, after: number) => Iterable<Entry>,
+    key: string,
+    stream: string,
+  ): Fold<M, E> {
     const kept = this.#folds.get(key) ?? this.empty;
     const fresh = [...read(stream, kept.rev)];
     const fold = fresh.length === 0 ? kept : this.forward(kept, fresh);
@@ -215,7 +223,10 @@ if (model.answer._tag === "accepted") {
   return Option.match(turn.get(stream(id), entryId), { onNone: storage, onSome: receipt(model) });
 }
 // A repeat: its first event is in the fold this turn just read.
-return Option.match(Arr.findFirst(before.events, (e) => e.event === stored._tag), { onNone: storage, onSome: receipt(model) });
+return Option.match(
+  Arr.findFirst(before.events, (e) => e.event === stored._tag),
+  { onNone: storage, onSome: receipt(model) },
+);
 ```
 
 What stays: `Stored`, `toMsg`, `toStored`, `step`, the `Task` answer shape, every error mapping, `forTarget`'s and
@@ -263,14 +274,14 @@ and A4, A6 to A12, G1, G2, W1, W2, W2b in `gateway/TasksTest.ts` (run by `node/g
 No existing `expect`, seed, run count, tape or timeout changes. The highest L number on main in these suites is L8
 (and L8b), checked with `git grep` on `origin/main`, so the new laws are L9 to L11.
 
-| Id | Law | Kind | Inputs | Plant that turns it red |
-| --- | --- | --- | --- | --- |
-| L9 | Within one service life, each entry of a task stream comes back from a range read (`turn.read`) at most once, whatever the tape of calls, retries, refusals, cuts and reads; a new life after `reopen` may read each once again | test, in `tasks/TasksTest.ts`, a new `prop` over the existing `Tape` | generated: classes (k), (m), (n), (q), (r) | (k) today's code: every read from rev 0. (m) `forward` folds from `rev >= kept.rev` (one row twice). (q) `call` finds a repeat's receipt with a second range read, as today |
-| L10 | A task advanced by another service life on the same store reads, in this life, exactly as the oracle saved it | test, in `tasks/TasksTest.ts`, a new `prop` whose tape has a new move `elsewhere` | generated: class (o) | (o) `committed` returns the kept fold without reading when one is kept |
-| L11 | `Kept` answers, for any sequence of keys and appends, the fold a fold from rev 0 answers; it asks the reader for rows past the kept rev for the `capacity` most recently used keys and past 0 for every other | test, `tasks/internal/kept.test.ts`, pure, a stand-in `read` over an in-memory log | generated: class (p) | (p1) never drop a key (size past capacity: an old key still reads past its rev). (p2) drop the newest key, not the oldest. (p3) a use does not move the key to the end |
-| L1, L2, L5, J2 | unchanged | test | unchanged | (m) and (q) also turn these red: a row folded twice doubles an event; a repeat's receipt taken from the wrong event breaks "answers the first receipt" |
-| L6 | unchanged | test | unchanged, class (n) | (n) save the fold made after the append (call `committed` again after `turn.append`): a cut turn leaves a kept fold with a rolled-back event, so the next read answers it |
-| L7 | unchanged | test | unchanged, class (r) | (r) keep `Kept` across `reopen` with the store swapped: not reachable in product code, which builds the layer again; L7 stays the guard that a new life reads from 0 |
+| Id             | Law                                                                                                                                                                                                                             | Kind                                                                               | Inputs                                     | Plant that turns it red                                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L9             | Within one service life, each entry of a task stream comes back from a range read (`turn.read`) at most once, whatever the tape of calls, retries, refusals, cuts and reads; a new life after `reopen` may read each once again | test, in `tasks/TasksTest.ts`, a new `prop` over the existing `Tape`               | generated: classes (k), (m), (n), (q), (r) | (k) today's code: every read from rev 0. (m) `forward` folds from `rev >= kept.rev` (one row twice). (q) `call` finds a repeat's receipt with a second range read, as today |
+| L10            | A task advanced by another service life on the same store reads, in this life, exactly as the oracle saved it                                                                                                                   | test, in `tasks/TasksTest.ts`, a new `prop` whose tape has a new move `elsewhere`  | generated: class (o)                       | (o) `committed` returns the kept fold without reading when one is kept                                                                                                      |
+| L11            | `Kept` answers, for any sequence of keys and appends, the fold a fold from rev 0 answers; it asks the reader for rows past the kept rev for the `capacity` most recently used keys and past 0 for every other                   | test, `tasks/internal/kept.test.ts`, pure, a stand-in `read` over an in-memory log | generated: class (p)                       | (p1) never drop a key (size past capacity: an old key still reads past its rev). (p2) drop the newest key, not the oldest. (p3) a use does not move the key to the end      |
+| L1, L2, L5, J2 | unchanged                                                                                                                                                                                                                       | test                                                                               | unchanged                                  | (m) and (q) also turn these red: a row folded twice doubles an event; a repeat's receipt taken from the wrong event breaks "answers the first receipt"                      |
+| L6             | unchanged                                                                                                                                                                                                                       | test                                                                               | unchanged, class (n)                       | (n) save the fold made after the append (call `committed` again after `turn.append`): a cut turn leaves a kept fold with a rolled-back event, so the next read answers it   |
+| L7             | unchanged                                                                                                                                                                                                                       | test                                                                               | unchanged, class (r)                       | (r) keep `Kept` across `reopen` with the store swapped: not reachable in product code, which builds the layer again; L7 stays the guard that a new life reads from 0        |
 
 How L9 counts: the law's store is `cutting(store.sql)` wrapped once more by a counting `exec` that, for each query
 matching `/FROM entries WHERE stream = \? AND rev > \?/` with a `job:` stream, records every returned row's `rev`
@@ -343,15 +354,15 @@ The before column above came from these exact commands. Wall time is noise on a 
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/packages/libfabrika/src/tasks/internal/kept.ts` | new: `Fold`, `Kept` (the sketch) | about 40 |
-| `next/packages/libfabrika/src/tasks/TasksLedger.ts` | `KEPT`, `EMPTY`, `forward`; `saved` and `call` through `kept.committed`; receipt by `turn.get` or the kept events; `fold` removed; header comment says what the layer keeps | about +30, -15 |
-| `next/packages/libfabrika/src/tasks/TasksTest.ts` | L9 (counting `exec`), L10 (second life, move `elsewhere`), `walk` options for both | 0 (about 90 test lines) |
-| `next/packages/libfabrika/src/tasks/internal/kept.test.ts` | new: L11 | 0 (about 70 test lines) |
-| `next/packages/libfabrika/src/ledger/internal/ledgerStore.ts` | none | 0 |
-| `next/packages/libfabrika/src/ledger/LedgerTransaction.ts` | none | 0 |
-| `layer-rules.json` (repo root) | none: the `next/packages/libfabrika/src/tasks` row covers `tasks/internal` | 0 |
+| File                                                          | Change                                                                                                                                                                      | Product lines expected  |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `next/packages/libfabrika/src/tasks/internal/kept.ts`         | new: `Fold`, `Kept` (the sketch)                                                                                                                                            | about 40                |
+| `next/packages/libfabrika/src/tasks/TasksLedger.ts`           | `KEPT`, `EMPTY`, `forward`; `saved` and `call` through `kept.committed`; receipt by `turn.get` or the kept events; `fold` removed; header comment says what the layer keeps | about +30, -15          |
+| `next/packages/libfabrika/src/tasks/TasksTest.ts`             | L9 (counting `exec`), L10 (second life, move `elsewhere`), `walk` options for both                                                                                          | 0 (about 90 test lines) |
+| `next/packages/libfabrika/src/tasks/internal/kept.test.ts`    | new: L11                                                                                                                                                                    | 0 (about 70 test lines) |
+| `next/packages/libfabrika/src/ledger/internal/ledgerStore.ts` | none                                                                                                                                                                        | 0                       |
+| `next/packages/libfabrika/src/ledger/LedgerTransaction.ts`    | none                                                                                                                                                                        | 0                       |
+| `layer-rules.json` (repo root)                                | none: the `next/packages/libfabrika/src/tasks` row covers `tasks/internal`                                                                                                  | 0                       |
 
 Not touched: `gateway/Tasks.ts`, `gateway/TasksTest.ts`, `node/gateway/Tasks.integration.test.ts`, anything in
 `processes/`, `runtime/Runner.ts`, `node/repositories/`.

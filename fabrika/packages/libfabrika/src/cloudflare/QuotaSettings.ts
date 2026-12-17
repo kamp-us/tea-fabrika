@@ -6,6 +6,7 @@ import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+
 import type { Allowance, Limits } from "../processes/Quotas.ts";
 import * as Declarations from "../settings/Declarations.ts";
 
@@ -21,11 +22,17 @@ const Instance = Schema.fromJsonString(Schema.Struct({ settings: Schema.Unknown 
 const allowance = (declared: Declared["recovery"]["project"]): Allowance => ({
   writes: declared.writes,
   bytes: ByteSize.toNumberUnsafe(declared.bytes),
-  message: { writes: declared.message.writes, bytes: ByteSize.toNumberUnsafe(declared.message.bytes) },
+  message: {
+    writes: declared.message.writes,
+    bytes: ByteSize.toNumberUnsafe(declared.message.bytes),
+  },
 });
 
 const refused = (cause: unknown) =>
-  new Snapshot.SnapshotError({ message: "The quota settings are invalid.", cause: Redacted.make(cause) });
+  new Snapshot.SnapshotError({
+    message: "The quota settings are invalid.",
+    cause: Redacted.make(cause),
+  });
 
 /**
  * Reads the quota limits from a settings snapshot: the program's writes and storage, and the
@@ -35,7 +42,9 @@ const refused = (cause: unknown) =>
  * @category constructors
  */
 export const read = Effect.fn("quota_settings.read")(function* (input: unknown) {
-  const saved = yield* Schema.decodeUnknownEffect(Schema.Json)(input).pipe(Effect.mapError(refused));
+  const saved = yield* Schema.decodeUnknownEffect(Schema.Json)(input).pipe(
+    Effect.mapError(refused),
+  );
   const checked = yield* Snapshot.read(Declarations.all, saved);
   const { writes, storage, recovery } = checked.values;
 
@@ -50,7 +59,10 @@ export const read = Effect.fn("quota_settings.read")(function* (input: unknown) 
 export const limits = (declared: Declared): Limits => ({
   writes: declared.writes,
   storage: ByteSize.toNumberUnsafe(declared.storage),
-  recovery: { project: allowance(declared.recovery.project), process: allowance(declared.recovery.process) },
+  recovery: {
+    project: allowance(declared.recovery.project),
+    process: allowance(declared.recovery.process),
+  },
 });
 
 /**

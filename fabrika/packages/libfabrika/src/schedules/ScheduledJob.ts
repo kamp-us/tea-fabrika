@@ -35,12 +35,12 @@ const Timer = Schema.TaggedStruct("timer", { at: Schema.Finite });
  *
  * @category errors
  */
-export class ScheduledJobError extends Schema.TaggedError<ScheduledJobError, { readonly brand: unique symbol }>()(
-  "ScheduledJobError",
-  {
-    reason: Schema.Literals(["bad_period"]),
-  },
-) {}
+export class ScheduledJobError extends Schema.TaggedError<
+  ScheduledJobError,
+  { readonly brand: unique symbol }
+>()("ScheduledJobError", {
+  reason: Schema.Literals(["bad_period"]),
+}) {}
 
 /**
  * Returns the time the runner should wake the job next, or null while the job is running.
@@ -81,12 +81,19 @@ export const make = <C extends AnyCmdDef>(config: {
 
   const nanos = Option.flatMap(duration, Duration.toNanos);
 
-  if (!Number.isSafeInteger(period) || period <= 0 || Option.isNone(nanos) || nanos.value % 1_000_000n !== 0n) {
+  if (
+    !Number.isSafeInteger(period) ||
+    period <= 0 ||
+    Option.isNone(nanos) ||
+    nanos.value % 1_000_000n !== 0n
+  ) {
     return Result.fail(ScheduledJobError.make({ reason: "bad_period" }));
   }
 
   const settle = (s: Model, m: { readonly at: number }): readonly [Model, readonly CmdOf<C>[]] =>
-    s._tag === "running" ? [Model.cases.idle.make({ next: m.at + s.period, period: s.period }), []] : [s, []];
+    s._tag === "running"
+      ? [Model.cases.idle.make({ next: m.at + s.period, period: s.period }), []]
+      : [s, []];
 
   const machine = Machine.make({
     model: Model,
@@ -97,7 +104,10 @@ export const make = <C extends AnyCmdDef>(config: {
     update: {
       timer: (s: Model, m: { readonly at: number }): readonly [Model, readonly CmdOf<C>[]] =>
         s._tag === "idle" && m.at >= s.next
-          ? [Model.cases.running.make({ due: m.at, period: s.period }), [config.work(m.at, s.period)]]
+          ? [
+              Model.cases.running.make({ due: m.at, period: s.period }),
+              [config.work(m.at, s.period)],
+            ]
           : [s, []],
       [config.cmd.okType]: settle,
       [config.cmd.errType]: settle,

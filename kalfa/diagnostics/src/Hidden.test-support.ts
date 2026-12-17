@@ -1,8 +1,18 @@
 // What the laws of `Hidden` (Hidden.ts) share: the causes a hidden cause is made over, the values a read may meet in the cause's place, the raw values
 // a run-time guard must refuse, the forms a drawn word is written in elsewhere, and `written`, every text a codec gives for an error. Each law applies
 // every class to each value it draws, so every class is reached in every run and no run can pass on less.
-import { Arbitrary, Array as Arr, Exit, Formatter, Predicate, Redacted, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Exit,
+  Formatter,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { Base64, Base64Url, Hex } from "effect/encoding";
+
 import { between, SEED } from "./Diagnostic.test-support.ts";
 
 export { SEED };
@@ -22,9 +32,10 @@ const marker: Arbitrary.Arbitrary<string> = Arbitrary.array(pick(ALNUM_ANY_CASE)
 }).pipe(Arbitrary.map((chars) => `qz9${chars.join("")}`));
 
 /** A label for a hidden cause: letters only, so no search for a word can find it. */
-const label: Arbitrary.Arbitrary<string> = Arbitrary.array(pick(LOWER), { minLength: 3, maxLength: 8 }).pipe(
-  Arbitrary.map((chars) => chars.join("")),
-);
+const label: Arbitrary.Arbitrary<string> = Arbitrary.array(pick(LOWER), {
+  minLength: 3,
+  maxLength: 8,
+}).pipe(Arbitrary.map((chars) => chars.join("")));
 
 /** What every law draws once: the word the causes quote, a label, the form a labeled cause is made over, a count and a number. */
 export const hiddenCauses = Arbitrary.all({
@@ -37,7 +48,10 @@ export const hiddenCauses = Arbitrary.all({
 type Texture = typeof hiddenCauses extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** A cause that quotes the word, as a store's own client makes one: an error, a text, or a record that holds the word two levels down. */
-type Quoted = Error | string | { readonly reason: string; readonly nested: { readonly reason: string } };
+type Quoted =
+  | Error
+  | string
+  | { readonly reason: string; readonly nested: { readonly reason: string } };
 
 /** A cause a hidden cause is made over, the class it is of, and the plain value inside. */
 interface Made {
@@ -71,7 +85,11 @@ export const causeClasses = (texture: Texture): ReadonlyArray<Made> => {
     { id: "e", plain: plain.e, hidden: Redacted.make(plain.e) },
     { id: "t", plain: plain.t, hidden: Redacted.make(plain.t) },
     { id: "r", plain: plain.r, hidden: Redacted.make(plain.r) },
-    { id: "l", plain: plain[texture.form], hidden: Redacted.make(plain[texture.form], { label: texture.label }) },
+    {
+      id: "l",
+      plain: plain[texture.form],
+      hidden: Redacted.make(plain[texture.form], { label: texture.label }),
+    },
     { id: "u", plain: undefined, hidden: Redacted.make(undefined) },
   ];
 };
@@ -128,8 +146,13 @@ export const needles = (word: string): ReadonlyArray<string> => [
 ];
 
 /** The needles that some text holds. */
-export const showsAny = (texts: ReadonlyArray<string>, found: ReadonlyArray<string>): ReadonlyArray<string> =>
-  found.filter((needle) => texts.some((each) => each.includes(needle))).map((needle) => needle.slice(0, 24));
+export const showsAny = (
+  texts: ReadonlyArray<string>,
+  found: ReadonlyArray<string>,
+): ReadonlyArray<string> =>
+  found
+    .filter((needle) => texts.some((each) => each.includes(needle)))
+    .map((needle) => needle.slice(0, 24));
 
 // ---- every text a codec gives for an error
 
@@ -169,14 +192,16 @@ export const written = <S extends Plain>(schema: S, error: S["Type"]): ReadonlyA
  */
 export const asRecord = (value: Written | object): WireRecord =>
   Object.fromEntries(
-    Object.entries(Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(value)).filter(
-      ([, each]) => each !== undefined,
-    ),
+    Object.entries(
+      Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(value),
+    ).filter(([, each]) => each !== undefined),
   );
 
 /** A wire object with its tag first, as a wire holds it: for a read, and for a law that compares the keys written. */
-export const taggedWire = (tag: string, fields: Readonly<Record<string, Schema.Json>>): Schema.JsonObject =>
-  Object.fromEntries([["_tag", tag], ...Object.entries(fields)]);
+export const taggedWire = (
+  tag: string,
+  fields: Readonly<Record<string, Schema.Json>>,
+): Schema.JsonObject => Object.fromEntries([["_tag", tag], ...Object.entries(fields)]);
 
 /** One codec that writes outward: its name, and how it writes and reads a value through a schema. */
 interface Codec {
@@ -214,7 +239,12 @@ const Issues = Schema.Array(
   Schema.Struct({
     message: Schema.String,
     path: Schema.optional(
-      Schema.Array(Schema.Union([Schema.String, Schema.Struct({ key: Schema.Union([Schema.String, Schema.Finite]) })])),
+      Schema.Array(
+        Schema.Union([
+          Schema.String,
+          Schema.Struct({ key: Schema.Union([Schema.String, Schema.Finite]) }),
+        ]),
+      ),
     ),
   }),
 );
@@ -230,7 +260,9 @@ export const refusal = (schema: Plain, wire: Schema.Json): Refusal | undefined =
   const issues = Schema.decodeUnknownSync(Issues)(result.issues);
 
   return {
-    paths: issues.map((issue) => (issue.path ?? []).map((step) => String(Predicate.isString(step) ? step : step.key))),
+    paths: issues.map((issue) =>
+      (issue.path ?? []).map((step) => String(Predicate.isString(step) ? step : step.key)),
+    ),
     messages: issues.map((issue) => issue.message),
   };
 };

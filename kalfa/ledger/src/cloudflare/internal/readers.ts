@@ -19,4 +19,6 @@ export const connectionOf = (reader: string): Option.Option<string> =>
 
 /** The defect a program's reader under the reserved prefix dies with, naming it. */
 export const reserved = (reader: string): Error =>
-  new Error(`reader ${reader} starts with ${CONNECTION_READER}, which only the Ledger object's connections may take`);
+  new Error(
+    `reader ${reader} starts with ${CONNECTION_READER}, which only the Ledger object's connections may take`,
+  );

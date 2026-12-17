@@ -3,8 +3,21 @@
 // in every run.
 import { Format, Transport } from "@kalfa/transport";
 import * as MemorySocket from "@kalfa/transport/memory";
-import { Arbitrary, Context, Effect, Exit, Layer, Option, Queue, Redacted, Schema, type Scope, Stream } from "effect";
+import {
+  Arbitrary,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Queue,
+  Redacted,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import { Socket } from "effect/socket";
+
 import { type Entry, Placed, Position, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import * as Errors from "../Errors.ts";
@@ -16,19 +29,24 @@ import { layer } from "./Remote.ts";
 import { Logs, serve } from "./Serve.ts";
 
 /** A socket and the format, as either half needs them. */
-export const wired = (socket: Socket.Socket) => Layer.merge(Layer.succeed(Socket.Socket, socket), Format.layerJsonRpc);
+export const wired = (socket: Socket.Socket) =>
+  Layer.merge(Layer.succeed(Socket.Socket, socket), Format.layerJsonRpc);
 
 /** The command's half over `socket`, built in the scope. */
 export const commandOver = (socket: Socket.Socket, log: Log) =>
-  Effect.map(Layer.build(layer(log).pipe(Layer.provide(wired(socket)))), (built) => Context.get(built, RemoteLedger));
+  Effect.map(Layer.build(layer(log).pipe(Layer.provide(wired(socket)))), (built) =>
+    Context.get(built, RemoteLedger),
+  );
 
 /** The app's half on `socket`, from `logs`, forked in the scope: its fiber, which ends when the connection does. */
 export const servedOn = (socket: Socket.Socket, logs: Logs["Service"]) =>
   Effect.forkScoped(serve.pipe(Effect.provide(wired(socket)), Effect.provideService(Logs, logs)));
 
 /** The `Logs` of two layers, built in the scope. */
-export const logsOf = <E1, E2>(app: Layer.Layer<RemoteLedger, E1>, spans: Layer.Layer<RemoteLedger, E2>) =>
-  Effect.map(Layer.build(Logs.layer({ app, spans })), (built) => Context.get(built, Logs));
+export const logsOf = <E1, E2>(
+  app: Layer.Layer<RemoteLedger, E1>,
+  spans: Layer.Layer<RemoteLedger, E2>,
+) => Effect.map(Layer.build(Logs.layer({ app, spans })), (built) => Context.get(built, Logs));
 
 /** Both halves over one new memory pair, for the scope: the app's half serving `logs`, and the command's half on `log`. */
 export const halves = (logs: Logs["Service"], log: Log = "app") =>
@@ -76,7 +94,9 @@ export interface RawEnd {
 const readTraceparent = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
-      params: Schema.Struct({ _meta: Schema.optionalKey(Schema.Struct({ traceparent: Schema.String })) }),
+      params: Schema.Struct({
+        _meta: Schema.optionalKey(Schema.Struct({ traceparent: Schema.String })),
+      }),
     }),
   ),
 );
@@ -98,7 +118,9 @@ export const rawEnd = (socket: Socket.Socket): Effect.Effect<RawEnd, never, Scop
           Effect.map((value): Received => ({
             value,
             traceparent: Option.getOrUndefined(
-              Option.flatMap(readTraceparent(frame), (read) => Option.fromNullishOr(read.params._meta?.traceparent)),
+              Option.flatMap(readTraceparent(frame), (read) =>
+                Option.fromNullishOr(read.params._meta?.traceparent),
+              ),
             ),
           })),
         ),
@@ -125,7 +147,8 @@ export const rawEnd = (socket: Socket.Socket): Effect.Effect<RawEnd, never, Scop
     return {
       received,
       next: Queue.take(incoming),
-      send: (value) => Effect.flatMap(frameOf(value), (frame) => Effect.ignore(writer.write(frame))),
+      send: (value) =>
+        Effect.flatMap(frameOf(value), (frame) => Effect.ignore(writer.write(frame))),
       sendText: (frame) => Effect.ignore(writer.write(frame)),
       close: (code) => Effect.ignore(writer.write(new Socket.CloseEvent(code))),
       ended: () => ended,
@@ -233,7 +256,11 @@ interface Drawn<A> {
 const failures = (texture: AnswerTexture): ReadonlyArray<Errors.Failure> => {
   const cause = Redacted.make(new Error(`storage said ${texture.word}-secret`));
 
-  return [new Errors.Unreachable({ cause }), new Errors.BadRow({ cause }), new Errors.StorageFailed({ cause })];
+  return [
+    new Errors.Unreachable({ cause }),
+    new Errors.BadRow({ cause }),
+    new Errors.StorageFailed({ cause }),
+  ];
 };
 
 /** (a) for an append: a `Placed`, each refusal (a `BadEntry` for each part), each failure, and a defect. */
@@ -243,15 +270,29 @@ export const appendExits = (
   {
     id: "a Placed",
     value: Exit.succeed(
-      Placed.make({ revision: Revision.make(texture.revision), position: Position.make(texture.position) }),
+      Placed.make({
+        revision: Revision.make(texture.revision),
+        position: Position.make(texture.position),
+      }),
     ),
   },
-  ...PARTS.map((part) => ({ id: `BadEntry ${part}`, value: Exit.fail(new Errors.BadEntry({ part })) })),
+  ...PARTS.map((part) => ({
+    id: `BadEntry ${part}`,
+    value: Exit.fail(new Errors.BadEntry({ part })),
+  })),
   { id: "IdReused", value: Exit.fail(new Errors.IdReused({})) },
-  { id: "TooBig", value: Exit.fail(new Errors.TooBig({ bytes: texture.bytes, limit: texture.limit })) },
+  {
+    id: "TooBig",
+    value: Exit.fail(new Errors.TooBig({ bytes: texture.bytes, limit: texture.limit })),
+  },
   {
     id: "AdmissionRefused",
-    value: Exit.fail(new Errors.AdmissionRefused({ admission: `@app/${texture.word}`, reason: `no ${texture.word}` })),
+    value: Exit.fail(
+      new Errors.AdmissionRefused({
+        admission: `@app/${texture.word}`,
+        reason: `no ${texture.word}`,
+      }),
+    ),
   },
   {
     id: "RevisionConflict",
@@ -267,14 +308,18 @@ export const appendExits = (
 ];
 
 /** (a) for a wait: a revision, each failure, and a defect. */
-export const waitExits = (texture: AnswerTexture): ReadonlyArray<Drawn<Exit.Exit<Revision, Errors.Failure>>> => [
+export const waitExits = (
+  texture: AnswerTexture,
+): ReadonlyArray<Drawn<Exit.Exit<Revision, Errors.Failure>>> => [
   { id: "a revision", value: Exit.succeed(Revision.make(texture.revision)) },
   ...failures(texture).map((failure) => ({ id: failure._tag, value: Exit.fail(failure) })),
   { id: "a defect", value: Exit.die(new Error(`the wait died: ${texture.word}`)) },
 ];
 
 /** The line counts (a) reads and lists with: 0, 1, the drawn count, and 300, more than one page at the default limit. */
-export const lineCounts = (texture: AnswerTexture): ReadonlyArray<number> => [...new Set([0, 1, texture.lines, 300])];
+export const lineCounts = (texture: AnswerTexture): ReadonlyArray<number> => [
+  ...new Set([0, 1, texture.lines, 300]),
+];
 
 /** `count` entries on one stream, as the wire carries them. */
 export const entriesOf = (texture: AnswerTexture, count: number): ReadonlyArray<Entry> =>

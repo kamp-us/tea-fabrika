@@ -9,6 +9,7 @@
  * A slot belongs to its stamp: what a writer sent under it is replaced, or removed when the stamp has nothing to say. The Ledger itself reads no slot.
  */
 import { Context, Effect, Layer, Option, type Schema, Tracer } from "effect";
+
 import type { Metadata, NewEntry } from "./Entry.ts";
 import * as Checks from "./internal/checks.ts";
 import { Ledger, RemoteLedger, type Step, type Transaction } from "./Ledger.ts";
@@ -43,11 +44,12 @@ const TypeId = "~@kalfa/ledger/LedgerMiddleware";
  *
  * @category models
  */
-export interface ServiceClass<Self, Name extends string, Slot extends string, Requires> extends Context.ServiceClass<
+export interface ServiceClass<
   Self,
-  Name,
-  LedgerMiddleware
-> {
+  Name extends string,
+  Slot extends string,
+  Requires,
+> extends Context.ServiceClass<Self, Name, LedgerMiddleware> {
   readonly slot: Slot;
   readonly [TypeId]?: { readonly requires: Requires };
 }
@@ -95,7 +97,9 @@ export const layer = <Self, Name extends string, Slot extends string, R>(
       const captured = Context.omit(Tracer.ParentSpan)(built);
 
       return tag.of({
-        fill: Effect.updateContext(fill, (caller: Context.Context<never>) => Context.merge(captured, caller)),
+        fill: Effect.updateContext(fill, (caller: Context.Context<never>) =>
+          Context.merge(captured, caller),
+        ),
       });
     }),
   );
@@ -147,11 +151,14 @@ const stampAll =
         Option.match(record(read.slots), {
           onNone: () => refusedAsRead(read),
           onSome: (slots) =>
-            fills.reduce<NewEntry>((stamped, each) => withSlot(stamped, each.slot, each.value(stamped)), {
-              type: read.type,
-              body: read.body,
-              metadata: slots,
-            }),
+            fills.reduce<NewEntry>(
+              (stamped, each) => withSlot(stamped, each.slot, each.value(stamped)),
+              {
+                type: read.type,
+                body: read.body,
+                metadata: slots,
+              },
+            ),
         }),
     });
 
@@ -160,7 +167,9 @@ const stampAll =
  *
  * @category constructors
  */
-export const stamp = <Self>(tag: ServiceClass<Self, string, string, unknown>): Effect.Effect<Stamp, never, Self> =>
+export const stamp = <Self>(
+  tag: ServiceClass<Self, string, string, unknown>,
+): Effect.Effect<Stamp, never, Self> =>
   Effect.flatMap(Effect.service(tag), (middleware) =>
     Effect.map(middleware.fill, (value) => stampAll([{ slot: tag.slot, value }])),
   );
@@ -186,16 +195,24 @@ const stamping = <const Tags extends ReadonlyArray<AnyService>>(tags: Tags) =>
     }
 
     const context = yield* Effect.context<Tags[number]["Identifier"]>();
-    const held = tags.map((tag) => ({ slot: tag.slot, fill: Context.getUnsafe(context, tag).fill }));
+    const held = tags.map((tag) => ({
+      slot: tag.slot,
+      fill: Context.getUnsafe(context, tag).fill,
+    }));
 
     return Effect.map(
-      Effect.forEach(held, (each) => Effect.map(each.fill, (value) => ({ slot: each.slot, value }))),
+      Effect.forEach(held, (each) =>
+        Effect.map(each.fill, (value) => ({ slot: each.slot, value })),
+      ),
       stampAll,
     );
   });
 
 /** The RemoteLedger whose appends are stamped first, each call's stamp read once; a wait, a read, a follow and a list are the inner ones. */
-const stampedRemote = (inner: RemoteLedger["Service"], read: Effect.Effect<Stamp>): RemoteLedger["Service"] =>
+const stampedRemote = (
+  inner: RemoteLedger["Service"],
+  read: Effect.Effect<Stamp>,
+): RemoteLedger["Service"] =>
   RemoteLedger.of({
     append: (stream, id, entry, options) =>
       Effect.flatMap(read, (each) => inner.append(stream, id, each(entry), options)),

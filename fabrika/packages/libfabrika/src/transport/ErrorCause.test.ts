@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import { Admissions } from "./Admissions.ts";
 import { checkHello, helloText } from "./Hello.ts";
 import { subtle } from "./internal/binary.ts";
@@ -33,7 +34,11 @@ const GeneratedFailure = Schema.TaggedUnion({
 });
 
 /** A property over generated input, each run an Effect on the real code. */
-const law = <T>(name: string, input: fc.Arbitrary<T>, check: (input: T) => Effect.Effect<void, unknown, never>) =>
+const law = <T>(
+  name: string,
+  input: fc.Arbitrary<T>,
+  check: (input: T) => Effect.Effect<void, unknown, never>,
+) =>
   it(name, () =>
     fc.assert(
       fc.asyncProperty(input, (value) => Effect.runPromise(check(value))),
@@ -50,7 +55,9 @@ const call = (method: Method, bytes: Uint8Array<ArrayBuffer>) => {
   }
 
   if (method === "importKey") {
-    return subtle("importKey", "raw", bytes, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    return subtle("importKey", "raw", bytes, { name: "ECDSA", namedCurve: "P-256" }, false, [
+      "verify",
+    ]);
   }
 
   return subtle("verify", { name: "ECDSA", hash: "SHA-256" }, {} as CryptoKey, bytes, bytes);
@@ -82,15 +89,22 @@ describe("T695, the WebCrypto edge keeps what WebCrypto rejected with", () => {
         }),
         { minLength: 1, maxLength: 4 },
       ),
-      bytes: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))), {
-        maxLength: 65,
-      }).pipe(Arbitrary.map((values) => new Uint8Array(values))),
+      bytes: Arbitrary.array(
+        Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))),
+        {
+          maxLength: 65,
+        },
+      ).pipe(Arbitrary.map((values) => new Uint8Array(values))),
     },
     ({ steps, bytes }) =>
       Effect.gen(function* () {
         for (const { method, failure } of steps) {
           const error = yield* Effect.flip(
-            rejecting<unknown, Effect.Error<ReturnType<typeof call>>>(method, failure, call(method, bytes)),
+            rejecting<unknown, Effect.Error<ReturnType<typeof call>>>(
+              method,
+              failure,
+              call(method, bytes),
+            ),
           );
 
           expect(error._tag).toBe("WebCryptoError");
@@ -143,7 +157,8 @@ describe("T695, the WebCrypto edge keeps what WebCrypto rejected with", () => {
             }).pipe(
               Effect.provide(
                 Layer.mock(Admissions, {
-                  admit: () => Effect.die("C6: admission must not be reached once digest is refused"),
+                  admit: () =>
+                    Effect.die("C6: admission must not be reached once digest is refused"),
                   consume: Effect.die("C6: no nonce is spent once digest is refused"),
                 }),
               ),
@@ -178,13 +193,19 @@ const integer = (raw: Uint8Array) => {
   return (bytes[0] ?? 0) >= 128 ? Buffer.concat([Buffer.from([0]), bytes]) : bytes;
 };
 
-class WebCryptoError extends Schema.TaggedError<WebCryptoError, { readonly brand: unique symbol }>()("WebCryptoError", {
+class WebCryptoError extends Schema.TaggedError<
+  WebCryptoError,
+  { readonly brand: unique symbol }
+>()("WebCryptoError", {
   message: Schema.String,
   cause: Schema.Defect(),
 }) {}
 
 const web = <A>(work: () => Promise<A>): Effect.Effect<A, WebCryptoError> =>
-  Effect.tryPromise({ try: work, catch: (cause) => WebCryptoError.make({ message: "test WebCrypto failed", cause }) });
+  Effect.tryPromise({
+    try: work,
+    catch: (cause) => WebCryptoError.make({ message: "test WebCrypto failed", cause }),
+  });
 
 /**
  * scenario: a passkey made when the law runs (WebCrypto, P-256) signs authenticator data and the
@@ -202,7 +223,9 @@ const signed = Effect.fnUntraced(function* (client: Uint8Array) {
   const blob = Buffer.concat([field(KEY), field("nistp256"), field(point), field(rp)]);
   const rpHash = Buffer.from(yield* web(() => crypto.subtle.digest("SHA-256", Buffer.from(rp))));
   const authenticatorData = Buffer.concat([rpHash, Buffer.from([5]), Buffer.from([0, 0, 0, 1])]);
-  const clientHash = Buffer.from(yield* web(() => crypto.subtle.digest("SHA-256", new Uint8Array(client))));
+  const clientHash = Buffer.from(
+    yield* web(() => crypto.subtle.digest("SHA-256", new Uint8Array(client))),
+  );
 
   const raw = new Uint8Array(
     yield* web(() =>
@@ -238,7 +261,9 @@ const damagedClients = fc.oneof(
     })
     .map((client) => ({ utf8: true, data: new TextEncoder().encode(JSON.stringify(client)) })),
   fc.string().map((s) => ({ utf8: true, data: new TextEncoder().encode(`{${s}`) })),
-  fc.uint8Array({ minLength: 1, maxLength: 16 }).map((b) => ({ utf8: false, data: Uint8Array.from([0xff, ...b]) })),
+  fc
+    .uint8Array({ minLength: 1, maxLength: 16 })
+    .map((b) => ({ utf8: false, data: Uint8Array.from([0xff, ...b]) })),
 );
 
 describe("T695, the passkey writer keeps why client data was refused", () => {

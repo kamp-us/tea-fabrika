@@ -17,6 +17,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, PlatformError } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import {
@@ -34,7 +35,14 @@ import {
   TURNS,
 } from "./SettingGroup.cleanup.test-support.ts";
 import { type Answer, names, placeFor, run } from "./SettingGroup.disk.test-support.ts";
-import { doSet, filePlace, mustText, Reach, targetSetting, valued } from "./SettingGroup.edit.test-support.ts";
+import {
+  doSet,
+  filePlace,
+  mustText,
+  Reach,
+  targetSetting,
+  valued,
+} from "./SettingGroup.edit.test-support.ts";
 
 const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 } };
 
@@ -72,7 +80,10 @@ it.effect.prop(
           const none = yield* cleanup(MemoryFiles.writable(), scene, fault, "none");
 
           for (const arrival of ARRIVALS) {
-            const found = arrival === "none" ? none : yield* cleanup(MemoryFiles.writable(), scene, fault, arrival);
+            const found =
+              arrival === "none"
+                ? none
+                : yield* cleanup(MemoryFiles.writable(), scene, fault, arrival);
 
             holdsCleanup(found, none.answer, scene, arrival, `${site} ${fault} ${arrival}`);
             reach.mark(`u:${site}`, `f:${fault}`, `a:${arrival}`);
@@ -129,7 +140,8 @@ it.live.prop(
 type Scene = ReturnType<typeof sceneFor>;
 type Raced = Effect.Success<ReturnType<typeof race>>;
 
-const bSteps = (found: Raced) => found.order.filter(({ writer }) => writer === "b").map(({ step }) => step);
+const bSteps = (found: Raced) =>
+  found.order.filter(({ writer }) => writer === "b").map(({ step }) => step);
 const wx = (step: MemoryFiles.Step) => step.method === "writeFileString" && step.flag === "wx";
 const stepName = (step: MemoryFiles.Step) => (wx(step) ? "wx" : step.method);
 
@@ -140,16 +152,20 @@ const holdsRecovered = Effect.fnUntraced(function* (scene: Scene, fault: (typeof
   const wanted = mustText(yield* doSet(scene.group, "", scene.file, scene.setting, scene.values.b));
 
   expect(found.held, `${label}: B waits at its first wx`).toBe(true);
-  expect(found.recovery.slice(0, 3), `${label}: A removes the folder before B's wx answers NotFound`).toEqual(
-    lostFolder,
-  );
+  expect(
+    found.recovery.slice(0, 3),
+    `${label}: A removes the folder before B's wx answers NotFound`,
+  ).toEqual(lostFolder);
   expect(shown(found.b), `${label}: B recovers`).toEqual(["done"]);
   expect(found.recovery.slice(3), `${label}: mkdir then one more wx`).toEqual([
     ["makeDirectory", "done"],
     ["wx", "done"],
   ]);
   expect(shown(found.a), `${label}: A's own error`).toEqual(shown(alone.answer));
-  expect(bSteps(found), `${label}: one path resolution, one locked edit and one publication`).toEqual([
+  expect(
+    bSteps(found),
+    `${label}: one path resolution, one locked edit and one publication`,
+  ).toEqual([
     { method: "realPath", path: scene.path },
     { method: "makeDirectory", path: scene.dir },
     { method: "writeFileString", path: scene.lock, flag: "wx" },
@@ -166,7 +182,9 @@ const holdsRecovered = Effect.fnUntraced(function* (scene: Scene, fault: (typeof
     folders: [...found.before.folders, absolute(scene.dir)].sort(),
   });
   expect(found.bLogs, `${label}: the completed recovery logs no failure`).toEqual([]);
-  expect(found.bSpans.map((span) => [span.name, Object.fromEntries(span.attributes), span.events])).toEqual([
+  expect(
+    found.bSpans.map((span) => [span.name, Object.fromEntries(span.attributes), span.events]),
+  ).toEqual([
     [
       "config.set",
       {
@@ -247,12 +265,17 @@ const tryAgain = Effect.fnUntraced(function* (
     ...(putText ? { [scene.path]: text } : {}),
     ...(cut === "held" ? { [scene.lock]: draw.disk.lock } : {}),
   };
-  const finalStep = cut === "mkdir" ? "makeDirectory" : cut === "rename" || cut === "writeFileString" ? cut : "wx";
+  const finalStep =
+    cut === "mkdir" ? "makeDirectory" : cut === "rename" || cut === "writeFileString" ? cut : "wx";
   const finalPath = finalStep === "makeDirectory" ? scene.dir : scene.lock;
   const failure = refusalAt(
     finalStep,
     finalPath,
-    cut === "wx" || cut === "unowned" ? draw.disk.create : cut === "mkdir" ? draw.disk.read : "NotFound",
+    cut === "wx" || cut === "unowned"
+      ? draw.disk.create
+      : cut === "mkdir"
+        ? draw.disk.read
+        : "NotFound",
   );
   const refuse = (step: MemoryFiles.Step) =>
     cut !== "held" && cut !== "existing" && step.path === finalPath && stepName(step) === finalStep
@@ -299,7 +322,10 @@ const tryAgain = Effect.fnUntraced(function* (
   // On a fresh attempt, the same final operation fails without a lost folder. For exhausted wx,
   // start without the folder so the fresh set owns it and the injected NotFound is not retryable.
   const parent = scene.site === "repo" ? scene.repo : scene.env.HOME;
-  const freshDisk = MemoryFiles.writable({ folders: [putFolder && cut !== "exhausted" ? scene.dir : parent], files });
+  const freshDisk = MemoryFiles.writable({
+    folders: [putFolder && cut !== "exhausted" ? scene.dir : parent],
+    files,
+  });
   const fresh = yield* setOn(peer, MemoryFiles.hooked(freshDisk, refuse), scene.values.b);
 
   return { found, fresh, peer, text, files, putFolder };
@@ -327,17 +353,29 @@ it.live.prop(
   CleanupDraw.fields,
   (draw) =>
     Effect.gen(function* () {
-      const owned = FINAL_CUTS.flatMap((cut) => OWNED_ARRIVALS.map((arrival) => ({ cut, arrival })));
-      const unowned = (["held", "unowned", "existing"] as const).map((cut) => ({ cut, arrival: "none" as const }));
+      const owned = FINAL_CUTS.flatMap((cut) =>
+        OWNED_ARRIVALS.map((arrival) => ({ cut, arrival })),
+      );
+      const unowned = (["held", "unowned", "existing"] as const).map((cut) => ({
+        cut,
+        arrival: "none" as const,
+      }));
       const cases = [...owned, ...unowned];
-      const reach = new Reach(SITES.flatMap((site) => cases.map(({ cut, arrival }) => `${site}:${cut}:${arrival}`)));
+      const reach = new Reach(
+        SITES.flatMap((site) => cases.map(({ cut, arrival }) => `${site}:${cut}:${arrival}`)),
+      );
 
       for (const site of SITES) {
         const scene = sceneFor(draw, site, "");
 
         for (const { cut, arrival } of cases) {
           const label = `${site}:${cut}:${arrival}` as const;
-          const { found, fresh, peer, text, files, putFolder } = yield* tryAgain(scene, draw, cut, arrival);
+          const { found, fresh, peer, text, files, putFolder } = yield* tryAgain(
+            scene,
+            draw,
+            cut,
+            arrival,
+          );
           const order = bSteps(found).map(stepName);
 
           expect(found.recovery[3], `${label}: second mkdir establishes ownership`).toEqual(
@@ -346,9 +384,17 @@ it.live.prop(
 
           if (cut === "existing") {
             expect(shown(found.b), `${label}: B finishes in the peer's folder`).toEqual(["done"]);
-            expect(order).toEqual([...recoveryPrefix, "wx", "readFileString", "writeFileString", "rename"]);
+            expect(order).toEqual([
+              ...recoveryPrefix,
+              "wx",
+              "readFileString",
+              "writeFileString",
+              "rename",
+            ]);
             expect(found.after.files).toEqual({
-              [scene.path]: mustText(yield* doSet(peer.group, text, scene.file, scene.setting, scene.values.b)),
+              [scene.path]: mustText(
+                yield* doSet(peer.group, text, scene.file, scene.setting, scene.values.b),
+              ),
             });
           } else {
             sameFailure(found.b, fresh.answer, scene.dir);
@@ -359,7 +405,12 @@ it.live.prop(
 
             const use =
               cut === "writeFileString" || cut === "rename"
-                ? ["readFileString", "writeFileString", ...(cut === "rename" ? ["rename"] : []), "remove"]
+                ? [
+                    "readFileString",
+                    "writeFileString",
+                    ...(cut === "rename" ? ["rename"] : []),
+                    "remove",
+                  ]
                 : [];
 
             expect(order, `${label}: release only what B acquired, lock before folder`).toEqual([
@@ -368,13 +419,20 @@ it.live.prop(
               ...use,
               ...(putFolder ? [] : ["remove"]),
             ]);
-            expect(found.after.files).toEqual(arrival === "sibling" ? { [scene.other]: scene.text } : files);
+            expect(found.after.files).toEqual(
+              arrival === "sibling" ? { [scene.other]: scene.text } : files,
+            );
           }
 
           expect(found.after.folders).toEqual(
-            [...found.before.folders, ...(putFolder || arrival !== "none" ? [scene.dir] : [])].sort(),
+            [
+              ...found.before.folders,
+              ...(putFolder || arrival !== "none" ? [scene.dir] : []),
+            ].sort(),
           );
-          expect(found.bLogs.map(({ level }) => level)).toEqual(arrival === "refused" ? ["WARN"] : []);
+          expect(found.bLogs.map(({ level }) => level)).toEqual(
+            arrival === "refused" ? ["WARN"] : [],
+          );
           reach.mark(label);
         }
       }
@@ -410,7 +468,10 @@ it.live.prop(
             const uses = bSteps(found)
               .filter((step) => !wx(step))
               .map(stepName)
-              .filter((step) => step === "readFileString" || step === "writeFileString" || step === "rename");
+              .filter(
+                (step) =>
+                  step === "readFileString" || step === "writeFileString" || step === "rename",
+              );
 
             expect(uses, `${label}: the locked edit is not replayed`).toEqual([
               "readFileString",
@@ -420,14 +481,17 @@ it.live.prop(
           }
 
           if (cut === "exhausted") {
-            expect(found.recovery.slice(3), `${label}: the peer owns the folder and B never takes the lock`).toEqual([
+            expect(
+              found.recovery.slice(3),
+              `${label}: the peer owns the folder and B never takes the lock`,
+            ).toEqual([
               ["makeDirectory", "AlreadyExists"],
               ["wx", "NotFound"],
             ]);
-            expect(bSteps(found).map(stepName), `${label}: B cleans up neither a lock nor the folder`).toEqual([
-              ...recoveryPrefix,
-              "wx",
-            ]);
+            expect(
+              bSteps(found).map(stepName),
+              `${label}: B cleans up neither a lock nor the folder`,
+            ).toEqual([...recoveryPrefix, "wx"]);
             expect(found.after, `${label}: the peer's empty folder remains`).toEqual({
               files: found.before.files,
               folders: [...found.before.folders, scene.dir].sort(),
@@ -472,7 +536,12 @@ it.live.prop(
 
       for (const site of SITES) {
         const scene = sceneFor(draw, site, "");
-        const allowed = { ...placeFor(app, site, draw.disk.moved), dir: scene.dir, path: scene.path, env: scene.env };
+        const allowed = {
+          ...placeFor(app, site, draw.disk.moved),
+          dir: scene.dir,
+          path: scene.path,
+          env: scene.env,
+        };
         const parent = site === "repo" ? scene.repo : scene.env.HOME;
         const target = `/dots/${draw.disk.dots}/${app}.toml`;
         const scoped = scene.setting.pipe(Setting.files([scene.file === "repo" ? "user" : "repo"]));
@@ -481,7 +550,11 @@ it.live.prop(
         for (const kind of cases) {
           const label = `${site}:${kind}` as const;
           const place =
-            kind === "explicit" ? explicit : kind === "no-home" || kind === "no-home-remove" ? noHome : allowed;
+            kind === "explicit"
+              ? explicit
+              : kind === "no-home" || kind === "no-home-remove"
+                ? noHome
+                : allowed;
           const lock = kind === "linked" ? `${target}.lock` : `${place.path}.lock`;
           const faults =
             kind === "refused" || kind === "owned" || kind === "linked"
@@ -490,11 +563,19 @@ it.live.prop(
                     method: "writeFileString" as const,
                     path: lock,
                     flag: "wx" as const,
-                    error: refusalAt("wx", lock, kind === "refused" ? draw.disk.create : "NotFound"),
+                    error: refusalAt(
+                      "wx",
+                      lock,
+                      kind === "refused" ? draw.disk.create : "NotFound",
+                    ),
                   },
                 ]
               : [];
-          const remove = kind === "remove" || kind === "scope" || kind === "no-file" || kind === "no-home-remove";
+          const remove =
+            kind === "remove" ||
+            kind === "scope" ||
+            kind === "no-file" ||
+            kind === "no-home-remove";
           const found = yield* run({
             group: kind === "scope" ? SettingGroup.make(app, ...settings) : scene.group,
             setting: kind === "scope" ? scoped : scene.setting,
@@ -507,7 +588,11 @@ it.live.prop(
                     ? []
                     : [parent],
               files:
-                kind === "held" ? { [scene.lock]: draw.disk.lock } : kind === "linked" ? { [target]: scene.text } : {},
+                kind === "held"
+                  ? { [scene.lock]: draw.disk.lock }
+                  : kind === "linked"
+                    ? { [target]: scene.text }
+                    : {},
               links: kind === "linked" ? { [scene.path]: target } : {},
               faults,
             },
@@ -535,7 +620,9 @@ it.live.prop(
             ...(kind === "owned" ? [["remove", scene.dir]] : []),
           ]);
           expect(
-            found.calls.filter(({ method }) => method === "writeFileString").map(({ args }) => args.slice(1)),
+            found.calls
+              .filter(({ method }) => method === "writeFileString")
+              .map(({ args }) => args.slice(1)),
           ).toEqual(expectedWx ? [["", { flag: "wx" }]] : []);
           expect(found.answer._tag, label).toBe(remove && kind !== "scope" ? "done" : "failed");
 

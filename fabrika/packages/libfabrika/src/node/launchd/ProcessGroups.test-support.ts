@@ -25,7 +25,10 @@ export const Saved = Schema.Array(Owned);
  * spawns can still sit in it. A root of 1 or below has the whole machine beneath it, so it owns
  * nothing.
  */
-export const descendants = (rows: ReadonlyArray<typeof Row.Type>, root: number): ReadonlyArray<number> => {
+export const descendants = (
+  rows: ReadonlyArray<typeof Row.Type>,
+  root: number,
+): ReadonlyArray<number> => {
   if (root <= 1) {
     return [];
   }

@@ -7,6 +7,7 @@
  * of its first header or its inline key as it writes it, never from the code under test.
  */
 import { Schema } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import { APP, folderOf, ROOT } from "./SettingGroup.nested.test-support.ts";
 
@@ -20,7 +21,8 @@ const Item = Schema.Struct({ name: Schema.String });
 /** A list of tables whose names are all different, with a rule it declares for its refusal. */
 const Distinct = Schema.Array(Item).check(
   Schema.makeFilter(
-    (list: ReadonlyArray<typeof Item.Type>) => new Set(list.map((item) => item.name)).size === list.length,
+    (list: ReadonlyArray<typeof Item.Type>) =>
+      new Set(list.map((item) => item.name)).size === list.length,
     {
       message: "Expected items of different names.",
     },
@@ -34,11 +36,18 @@ const Path = Schema.Struct({ path: Schema.String.check(Schema.isMaxLength(LONGES
 
 const described = Setting.withDescription("A list of tables.");
 
-const items = Setting.make("k.items", Distinct).pipe(described, Setting.withDefault([]), Setting.joined);
+const items = Setting.make("k.items", Distinct).pipe(
+  described,
+  Setting.withDefault([]),
+  Setting.joined,
+);
 
 const plain = Setting.make("k.plain", Schema.Array(Item)).pipe(described, Setting.withDefault([]));
 
-const flag = Setting.make("k.flag", Schema.Int).pipe(Setting.withDescription("A number."), Setting.withDefault(0));
+const flag = Setting.make("k.flag", Schema.Int).pipe(
+  Setting.withDescription("A number."),
+  Setting.withDefault(0),
+);
 
 const paths = Setting.make("k.paths", Schema.Array(Path)).pipe(
   described,
@@ -56,7 +65,9 @@ export const group = SettingGroup.make(APP, items, plain, flag, paths);
 
 const Folder = Schema.String.check(Schema.isPattern(/^[a-z]{3,6}$/u));
 
-const distinct = Schema.makeFilter((folders: ReadonlyArray<string>) => new Set(folders).size === folders.length);
+const distinct = Schema.makeFilter(
+  (folders: ReadonlyArray<string>) => new Set(folders).size === folders.length,
+);
 
 /** The forms a file writes its list in: (i) inline, (b) blocks, (c) blocks after comments, (t) blocks after a table with a plain key. */
 const Form = Schema.Literals(["inline", "blocks", "comments", "table"]);
@@ -96,7 +107,12 @@ interface Placed {
 const nameOf = (folders: ReadonlyArray<string>, index: number): string =>
   [...folders.slice(0, index), `.${APP}/${APP}.toml`].join("/");
 
-const names = (rank: number, key: string, count: number, extra: ReadonlyArray<string>): ReadonlyArray<string> => [
+const names = (
+  rank: number,
+  key: string,
+  count: number,
+  extra: ReadonlyArray<string>,
+): ReadonlyArray<string> => [
   ...Array.from({ length: count }, (_, n) => `r${rank}${key}${n}`),
   ...extra,
 ];
@@ -151,25 +167,26 @@ const render = (file: File, rank: number, extra: ReadonlyArray<string>) => {
 export const filesOf = (draw: Draw, clash = true): ReadonlyArray<Placed> => {
   const later = 1 + (draw.at % draw.folders.length);
 
-  return Array.from({ length: draw.folders.length + 1 }, (_, rank) => ({ rank, file: draw.files[rank] })).flatMap(
-    ({ rank, file }) => {
-      if (file === undefined || !(file.held || rank === 0 || rank === later)) {
-        return [];
-      }
+  return Array.from({ length: draw.folders.length + 1 }, (_, rank) => ({
+    rank,
+    file: draw.files[rank],
+  })).flatMap(({ rank, file }) => {
+    if (file === undefined || !(file.held || rank === 0 || rank === later)) {
+      return [];
+    }
 
-      const written = render(file, rank, clash && rank === later ? [`r0i0`] : []);
+    const written = render(file, rank, clash && rank === later ? [`r0i0`] : []);
 
-      return [
-        {
-          path: `${folderOf(draw.folders, rank)}/.${APP}/${APP}.toml`,
-          name: nameOf(draw.folders, rank),
-          text: written.text,
-          plain: file.plain,
-          lines: written.lines,
-        },
-      ];
-    },
-  );
+    return [
+      {
+        path: `${folderOf(draw.folders, rank)}/.${APP}/${APP}.toml`,
+        name: nameOf(draw.folders, rank),
+        text: written.text,
+        plain: file.plain,
+        lines: written.lines,
+      },
+    ];
+  });
 };
 
 /** The files of a draw as a disk keeps them, by path. */

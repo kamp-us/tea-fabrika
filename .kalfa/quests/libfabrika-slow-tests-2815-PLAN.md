@@ -20,12 +20,12 @@ all in `next/packages/libfabrika`. Installed (`pnpm-lock.yaml`): vitest 5.1.2, f
 
 ## The answer
 
-| File | Now (s, this box) | After repeated-work fixes (s, measured) | Then split? | Slowest file after (s) |
-|---|---:|---:|---|---:|
-| `src/tasks/internal/task.test.ts` | 37.4 | 1.4 | no | 1.4 |
-| `src/mcp/Tools.test.ts` | 96.1 | 58.1 | yes, 5 files | about 19 |
-| `src/cloudflare/reload.laws.test.ts` | 72.5 | about 66 (estimate) | yes, 4 files | about 20 |
-| `src/client/WindowMachine.laws.test.ts` | 58.4 | 36.7 | yes, 6 law files | about 16 |
+| File                                    | Now (s, this box) | After repeated-work fixes (s, measured) | Then split?      | Slowest file after (s) |
+| --------------------------------------- | ----------------: | --------------------------------------: | ---------------- | ---------------------: |
+| `src/tasks/internal/task.test.ts`       |              37.4 |                                     1.4 | no               |                    1.4 |
+| `src/mcp/Tools.test.ts`                 |              96.1 |                                    58.1 | yes, 5 files     |               about 19 |
+| `src/cloudflare/reload.laws.test.ts`    |              72.5 |                     about 66 (estimate) | yes, 4 files     |               about 20 |
+| `src/client/WindowMachine.laws.test.ts` |              58.4 |                                    36.7 | yes, 6 law files |               about 16 |
 
 "Now" is vitest's Duration. The "after" columns add up the per-test times from Vitest's JSON report, measured in a
 scratch worktree with the fixes applied (each law passed). The last column adds up each planned file's laws from that
@@ -89,7 +89,9 @@ export const fcTypeId = (prefix: string): fc.Arbitrary<string> => {
     return known;
   }
 
-  const made = fc.stringMatching(new RegExp(`^${prefix}_[0-7]${B32}{9}[ef]${B32}{2}[89abrstv]${B32}{12}$`));
+  const made = fc.stringMatching(
+    new RegExp(`^${prefix}_[0-7]${B32}{9}[ef]${B32}{2}[89abrstv]${B32}{12}$`),
+  );
   typeIds.set(prefix, made);
 
   return made;
@@ -150,13 +152,13 @@ export const validator = (schema: (typeof Tools.Tool.Type)["inputSchema"]) =>
 
 Five law files, each law moved whole, in main's order inside each file:
 
-| File | Laws (main's lines) | s after |
-|---|---|---:|
-| `src/mcp/Tools.list.test.ts` | T1 (249), vector T1 (375), P1 (834), P5 (976), V1 vectors (1032 to 1201), T3 (1216), W4 open (1341), W4 closed (1372), pinned and vector W4 (1408 to 1462), new L1 | about 3.4 |
-| `src/mcp/Tools.read.test.ts` | T2 parts 1 to 3 (283), T2 ps (357) | 18.6 |
-| `src/mcp/Tools.codec.test.ts` | P2 (871), P3 parts 1 to 3 (918) | 17.2 |
-| `src/mcp/Tools.schema.test.ts` | P4 parts 1 to 3 (943) | 14.8 |
-| `src/mcp/Tools.wire.test.ts` | W2 (1306), W5 vectors (1477) | 4.5 |
+| File                           | Laws (main's lines)                                                                                                                                                |   s after |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------: |
+| `src/mcp/Tools.list.test.ts`   | T1 (249), vector T1 (375), P1 (834), P5 (976), V1 vectors (1032 to 1201), T3 (1216), W4 open (1341), W4 closed (1372), pinned and vector W4 (1408 to 1462), new L1 | about 3.4 |
+| `src/mcp/Tools.read.test.ts`   | T2 parts 1 to 3 (283), T2 ps (357)                                                                                                                                 |      18.6 |
+| `src/mcp/Tools.codec.test.ts`  | P2 (871), P3 parts 1 to 3 (918)                                                                                                                                    |      17.2 |
+| `src/mcp/Tools.schema.test.ts` | P4 parts 1 to 3 (943)                                                                                                                                              |      14.8 |
+| `src/mcp/Tools.wire.test.ts`   | W2 (1306), W5 vectors (1477)                                                                                                                                       |       4.5 |
 
 ### reload
 
@@ -176,12 +178,12 @@ The row-to-entry mapping is shared with `entries()`. `checkPolicies` (line 461) 
 `entry(id)`. Every other `entries()` call stays, because those laws compare whole tables. Four law files, each with
 the same `describe("P15 slice 1: the brain installs and selects code")`, so every full test name stays the same:
 
-| File | Laws (main's lines) | s now |
-|---|---|---:|
-| `src/cloudflare/reload.starts.laws.test.ts` | L9/L12 first starts (865) | 18.7 (entry fix: about 17) |
-| `src/cloudflare/reload.boot.laws.test.ts` | L4/L9 boot order (672), L4 pending start (726) | 20.1 |
-| `src/cloudflare/reload.swaps.laws.test.ts` | L9/L12 swapped fact (938), L10 (1002), L3/L4 (1102), L6/L9 (1161), T833 (1222) | 17.8 |
-| `src/cloudflare/reload.walks.laws.test.ts` | L8 (1265), L9 walk (1290), L12 control (1338) | 8.6 |
+| File                                        | Laws (main's lines)                                                            |                      s now |
+| ------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------: |
+| `src/cloudflare/reload.starts.laws.test.ts` | L9/L12 first starts (865)                                                      | 18.7 (entry fix: about 17) |
+| `src/cloudflare/reload.boot.laws.test.ts`   | L4/L9 boot order (672), L4 pending start (726)                                 |                       20.1 |
+| `src/cloudflare/reload.swaps.laws.test.ts`  | L9/L12 swapped fact (938), L10 (1002), L3/L4 (1102), L6/L9 (1161), T833 (1222) |                       17.8 |
+| `src/cloudflare/reload.walks.laws.test.ts`  | L8 (1265), L9 walk (1290), L12 control (1338)                                  |                        8.6 |
 
 ### WindowMachine
 
@@ -201,7 +203,10 @@ export const keyed = (name: string) => {
 /** The name's newest trusted life: the same fact `filter(...).at(-1)` found, read from the end. */
 const lastLife = (w: Follow, name: string): string | null => {
   const body = Option.getOrUndefined(
-    Arr.findLast(lifeFacts(w, name), (f) => trusted(f.by) && (f._tag === "started" || f._tag === "restarted")),
+    Arr.findLast(
+      lifeFacts(w, name),
+      (f) => trusted(f.by) && (f._tag === "started" || f._tag === "restarted"),
+    ),
   )?.body;
 
   return body === undefined ? null : String(loose(body).process);
@@ -214,16 +219,16 @@ shared value per name is safe.
 Then the split. Three support files hold the harness, and six law files hold the laws. Line counts are main's
 ranges, plus imports:
 
-| File | From main | Lines | s after |
-|---|---|---:|---:|
-| `src/client/WindowMachine.test-support.ts` | header, Tag to `writes` (1 to 766) | about 770 | |
-| `src/client/WindowMachineFollow.test-support.ts` | slice 2's follow world and readers (2499 to 3128) | about 640 | |
-| `src/client/WindowMachineDesk.test-support.ts` | desk (3696 to 4061), focus (4205 to 4487), fold (4785 to 5027) harness | about 900 | |
-| `src/client/WindowMachine.connection.laws.test.ts` | L8 (767 to 1304), L9 (1306 to 1541) | about 790 | 15.7 |
-| `src/client/WindowMachine.frames.laws.test.ts` | frame harness (1542 to 1987), P18 L3, L6, L11 (1988 to 2169) | about 650 | 2.7 |
-| `src/client/WindowMachine.wire.laws.test.ts` | Wire and door families (2170 to 2471), P18 L10 (2472 to 2498) | about 350 | 0.2 |
-| `src/client/WindowMachine.follow.laws.test.ts` | slice 2, S1 to S8 (3129 to 3695) | about 590 | 14.0 |
-| `src/client/WindowMachine.desk.laws.test.ts` | Desk S2a and R (4062 to 4204), S3 (4488 to 4696), S9 (4697 to 4784), S4 (5028 to 5152) | about 590 | 3.9 |
+| File                                               | From main                                                                              |     Lines | s after |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------- | --------: | ------: |
+| `src/client/WindowMachine.test-support.ts`         | header, Tag to `writes` (1 to 766)                                                     | about 770 |         |
+| `src/client/WindowMachineFollow.test-support.ts`   | slice 2's follow world and readers (2499 to 3128)                                      | about 640 |         |
+| `src/client/WindowMachineDesk.test-support.ts`     | desk (3696 to 4061), focus (4205 to 4487), fold (4785 to 5027) harness                 | about 900 |         |
+| `src/client/WindowMachine.connection.laws.test.ts` | L8 (767 to 1304), L9 (1306 to 1541)                                                    | about 790 |    15.7 |
+| `src/client/WindowMachine.frames.laws.test.ts`     | frame harness (1542 to 1987), P18 L3, L6, L11 (1988 to 2169)                           | about 650 |     2.7 |
+| `src/client/WindowMachine.wire.laws.test.ts`       | Wire and door families (2170 to 2471), P18 L10 (2472 to 2498)                          | about 350 |     0.2 |
+| `src/client/WindowMachine.follow.laws.test.ts`     | slice 2, S1 to S8 (3129 to 3695)                                                       | about 590 |    14.0 |
+| `src/client/WindowMachine.desk.laws.test.ts`       | Desk S2a and R (4062 to 4204), S3 (4488 to 4696), S9 (4697 to 4784), S4 (5028 to 5152) | about 590 |     3.9 |
 
 `git mv WindowMachine.laws.test.ts WindowMachine.test-support.ts` keeps the history with the core harness. L8's first
 law also folds `follow`, so the connection file imports the follow support too. If a range above turns out to hold a
@@ -252,15 +257,15 @@ T2 part 2's tool call `sample_w3` on main, then after:
 No existing law's body changes; each moves whole to one file. The new laws guard the two "once" changes, as
 https://github.com/kamp-us/tea-fabrika/pull/2796 did for its own.
 
-| Id | Kind | Law | Generated inputs | Plant (the wrong code that turns it red) |
-|---|---|---|---|---|
-| S1 | test, `src/tasks/TasksTest.test.ts` (new) | `fcTypeId(p)` gives the same arbitrary each time for the same prefix (`toBe`). Each value it draws starts `p_` and decodes with `Id`'s TypeID schema for `p`, for every prefix drawn, the second asked included. | Yes: `(a)`, `(b)` | Build a new `stringMatching` per call: the `toBe` is red. Cache in one slot, not by prefix: `(b)`'s second prefix draws the first prefix's ids, red. |
-| L1 | test, `src/mcp/Tools.list.test.ts` | Listing the same program value twice gives the same tool objects (`toBe`) and the same names. A program spread into a new value with another Msg schema lists its own schema. A port that fails fails again, with the same reason and tool, on the second `list`, and `read` still refuses every tool of it as `unknown_tool`. | Yes: `(c)`, `(d)`, `(e)`, using T1's `Declarations` and `declaration`, seed 119120, 100 runs | Rebuild each call: `toBe` is red for `(c)`. Key the memo by `program.name`: `(d)` gets the first program's schema, red. Memo only successes and skip the port on a hit: `(e)`'s second `list` succeeds, red. |
-| R1 | test, every existing law | Each moved law passes unedited, and the existing laws hold that behavior did not change: Tools T1 to W5 for `list` and `read`, the S laws for `lastLife`, all reload laws for `entry(id)`. | As each law already draws | Change `findLast`'s predicate to drop `trusted`: a forged start becomes a life, and S3's decision check should go red (the builder confirms this plant). Make `entry` take the newest row, not the first: T833's `checkPolicies` build check is red. |
-| R2 | build step, not committed | The full names (describe plus title) of the 121 tests in the four files run exactly once each, all passing, and equal main's names as a multiset. Compare Vitest JSON reports: main's four files against the new files. | No: a one-time comparison with main | Leave `T2 ps` out of `Tools.read.test.ts`: 120 names, red. |
-| R3 | build step, not committed | The draws are unchanged: `fc.sample` of task.test's `Tape` at seed 119120, 100 runs, is the same JSON on main and on the branch; so are the first 50 `follows` folds' brain facts per name. | No: a one-time comparison with main | Reorder a record's keys in `fcRequest`: the JSON differs, red. |
-| R4 | lint, oxlint `max-lines` (exists) | Each new file is 1,000 lines or fewer, with no new override row. | No: a shape check | Put all four reload law groups back in one file with the harness: over 1,000 lines with no row, `pnpm lint` is red. |
-| R5 | measured, not a test | Each new file's time, alone on this box and in one `turbo run test --filter=@kampus/libfabrika`, goes in the PR body. The ticket's done-when is CI's fast-times table over 5 runs. | No | A file at or over 30 s here sends the build back to split it further before review. |
+| Id  | Kind                                      | Law                                                                                                                                                                                                                                                                                                                            | Generated inputs                                                                             | Plant (the wrong code that turns it red)                                                                                                                                                                                                             |
+| --- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | test, `src/tasks/TasksTest.test.ts` (new) | `fcTypeId(p)` gives the same arbitrary each time for the same prefix (`toBe`). Each value it draws starts `p_` and decodes with `Id`'s TypeID schema for `p`, for every prefix drawn, the second asked included.                                                                                                               | Yes: `(a)`, `(b)`                                                                            | Build a new `stringMatching` per call: the `toBe` is red. Cache in one slot, not by prefix: `(b)`'s second prefix draws the first prefix's ids, red.                                                                                                 |
+| L1  | test, `src/mcp/Tools.list.test.ts`        | Listing the same program value twice gives the same tool objects (`toBe`) and the same names. A program spread into a new value with another Msg schema lists its own schema. A port that fails fails again, with the same reason and tool, on the second `list`, and `read` still refuses every tool of it as `unknown_tool`. | Yes: `(c)`, `(d)`, `(e)`, using T1's `Declarations` and `declaration`, seed 119120, 100 runs | Rebuild each call: `toBe` is red for `(c)`. Key the memo by `program.name`: `(d)` gets the first program's schema, red. Memo only successes and skip the port on a hit: `(e)`'s second `list` succeeds, red.                                         |
+| R1  | test, every existing law                  | Each moved law passes unedited, and the existing laws hold that behavior did not change: Tools T1 to W5 for `list` and `read`, the S laws for `lastLife`, all reload laws for `entry(id)`.                                                                                                                                     | As each law already draws                                                                    | Change `findLast`'s predicate to drop `trusted`: a forged start becomes a life, and S3's decision check should go red (the builder confirms this plant). Make `entry` take the newest row, not the first: T833's `checkPolicies` build check is red. |
+| R2  | build step, not committed                 | The full names (describe plus title) of the 121 tests in the four files run exactly once each, all passing, and equal main's names as a multiset. Compare Vitest JSON reports: main's four files against the new files.                                                                                                        | No: a one-time comparison with main                                                          | Leave `T2 ps` out of `Tools.read.test.ts`: 120 names, red.                                                                                                                                                                                           |
+| R3  | build step, not committed                 | The draws are unchanged: `fc.sample` of task.test's `Tape` at seed 119120, 100 runs, is the same JSON on main and on the branch; so are the first 50 `follows` folds' brain facts per name.                                                                                                                                    | No: a one-time comparison with main                                                          | Reorder a record's keys in `fcRequest`: the JSON differs, red.                                                                                                                                                                                       |
+| R4  | lint, oxlint `max-lines` (exists)         | Each new file is 1,000 lines or fewer, with no new override row.                                                                                                                                                                                                                                                               | No: a shape check                                                                            | Put all four reload law groups back in one file with the harness: over 1,000 lines with no row, `pnpm lint` is red.                                                                                                                                  |
+| R5  | measured, not a test                      | Each new file's time, alone on this box and in one `turbo run test --filter=@kampus/libfabrika`, goes in the PR body. The ticket's done-when is CI's fast-times table over 5 runs.                                                                                                                                             | No                                                                                           | A file at or over 30 s here sends the build back to split it further before review.                                                                                                                                                                  |
 
 Why R5 is not a test: a time limit inside a law fails on a busy machine with no bug (`Base.ts` says the same for its
 60 s limit). The fast-times table is the check the ticket names.
@@ -278,19 +283,19 @@ Why R5 is not a test: a time limit inside a law fails on a busy machine with no 
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `next/packages/libfabrika/src/tasks/TasksTest.ts` | `fcTypeId` keeps one arbitrary per prefix | 0 (test support); +8 |
-| `next/packages/libfabrika/src/tasks/TasksTest.test.ts` | new: S1 | 0; about 30 |
-| `next/packages/libfabrika/src/mcp/Tools.ts` | `programTools` (memoized), `portTool`; `list` iterates them | about +20, −10 |
-| `next/packages/libfabrika/src/mcp/Tools.test.ts` → `Tools.test-support.ts` | `git mv`; keep the harness, export it; one Ajv; laws leave | 0; about −700 |
-| `next/packages/libfabrika/src/mcp/Tools.{list,read,codec,schema,wire}.test.ts` | new: laws moved whole; L1 in `list` | 0; about 750 together |
-| `next/packages/libfabrika/src/cloudflare/reload.laws.test.ts` → `reload.test-support.ts` | `git mv`; keep the harness; add `entry(id)`; laws leave | 0; about −820 |
-| `next/packages/libfabrika/src/cloudflare/reload.{starts,boot,swaps,walks}.laws.test.ts` | new: laws moved whole, each with `vi.mock` and the shared describe title | 0; about 850 together |
-| `next/packages/libfabrika/src/client/WindowMachine.laws.test.ts` → `WindowMachine.test-support.ts` | `git mv`; keep lines 1 to 766; `keyed` once per name | 0; about −4,380 |
-| `next/packages/libfabrika/src/client/WindowMachine{Follow,Desk}.test-support.ts` | new: harness moved; `lastLife` reads from the end | 0; about 1,540 |
-| `next/packages/libfabrika/src/client/WindowMachine.{connection,frames,wire,follow,desk}.laws.test.ts` | new: laws moved whole | 0; about 2,970 |
-| `.oxlintrc.json` | delete three override rows | 0; −10 |
+| File                                                                                                  | Change                                                                   | Product lines expected |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------- |
+| `next/packages/libfabrika/src/tasks/TasksTest.ts`                                                     | `fcTypeId` keeps one arbitrary per prefix                                | 0 (test support); +8   |
+| `next/packages/libfabrika/src/tasks/TasksTest.test.ts`                                                | new: S1                                                                  | 0; about 30            |
+| `next/packages/libfabrika/src/mcp/Tools.ts`                                                           | `programTools` (memoized), `portTool`; `list` iterates them              | about +20, −10         |
+| `next/packages/libfabrika/src/mcp/Tools.test.ts` → `Tools.test-support.ts`                            | `git mv`; keep the harness, export it; one Ajv; laws leave               | 0; about −700          |
+| `next/packages/libfabrika/src/mcp/Tools.{list,read,codec,schema,wire}.test.ts`                        | new: laws moved whole; L1 in `list`                                      | 0; about 750 together  |
+| `next/packages/libfabrika/src/cloudflare/reload.laws.test.ts` → `reload.test-support.ts`              | `git mv`; keep the harness; add `entry(id)`; laws leave                  | 0; about −820          |
+| `next/packages/libfabrika/src/cloudflare/reload.{starts,boot,swaps,walks}.laws.test.ts`               | new: laws moved whole, each with `vi.mock` and the shared describe title | 0; about 850 together  |
+| `next/packages/libfabrika/src/client/WindowMachine.laws.test.ts` → `WindowMachine.test-support.ts`    | `git mv`; keep lines 1 to 766; `keyed` once per name                     | 0; about −4,380        |
+| `next/packages/libfabrika/src/client/WindowMachine{Follow,Desk}.test-support.ts`                      | new: harness moved; `lastLife` reads from the end                        | 0; about 1,540         |
+| `next/packages/libfabrika/src/client/WindowMachine.{connection,frames,wire,follow,desk}.laws.test.ts` | new: laws moved whole                                                    | 0; about 2,970         |
+| `.oxlintrc.json`                                                                                      | delete three override rows                                               | 0; −10                 |
 
 Product code changes only in `Tools.ts`. It removes the repeated work `read` triggers and keeps every answer and
 the first-failure order (L1, and T1 to W5 unchanged).

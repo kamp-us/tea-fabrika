@@ -19,7 +19,8 @@ export type Reference<T extends string> = `${T}:${string}`;
 const isId = Schema.is(Schema.String.check(Schema.isPattern(/^[^\s#:]+$/u)));
 
 /** The message a text that is no reference is refused with. */
-export const refusal = (model: string, text: string): string => `"${text}" is no reference of model ${model}`;
+export const refusal = (model: string, text: string): string =>
+  `"${text}" is no reference of model ${model}`;
 
 /** Whether `text` is a reference of one of `types`: the text before the first `:` is one of them, and the id after it is a good id. */
 export const isReference = (text: string, types: ReadonlyArray<string>): boolean => {

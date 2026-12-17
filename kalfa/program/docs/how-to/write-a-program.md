@@ -9,8 +9,8 @@ Give the program one schema for everything it reads. For several kinds of messag
 Declare each state once, at the top level:
 
 ```ts
-import { Context, Effect, Schema, Stream } from "effect";
 import { Journal, Program, State } from "@kalfa/program";
+import { Context, Effect, Schema, Stream } from "effect";
 
 const Push = Schema.TaggedStruct("push", { item: Schema.String });
 const Pop = Schema.TaggedStruct("pop", {});
@@ -33,7 +33,9 @@ class Limit extends Context.Service<Limit, { readonly max: number }>()("app/Limi
 ## Build the program
 
 ```ts
-const stack = Program.make("stack", { args: Schema.Struct({ seed: Schema.Array(Schema.String) }) }).pipe(
+const stack = Program.make("stack", {
+  args: Schema.Struct({ seed: Schema.Array(Schema.String) }),
+}).pipe(
   Program.init(function* ({ args }) {
     yield* Items.set(args.seed); // the first step reads it
   }),
@@ -46,11 +48,14 @@ const stack = Program.make("stack", { args: Schema.Struct({ seed: Schema.Array(S
     yield* Items.update((items) => items.slice(0, -1));
     yield* Popped.update((n) => n + 1);
   }),
-  Program.outputs(Schema.Struct({ top: Schema.optionalKey(Schema.String), popped: Schema.Finite }), function* () {
-    const items = yield* Items;
-    const top = items.at(-1);
-    return { ...(top === undefined ? {} : { top }), popped: yield* Popped };
-  }),
+  Program.outputs(
+    Schema.Struct({ top: Schema.optionalKey(Schema.String), popped: Schema.Finite }),
+    function* () {
+      const items = yield* Items;
+      const top = items.at(-1);
+      return { ...(top === undefined ? {} : { top }), popped: yield* Popped };
+    },
+  ),
 );
 ```
 

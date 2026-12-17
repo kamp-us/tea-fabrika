@@ -6,6 +6,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import type { Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Effect, Layer } from "effect";
+
 import { Journal } from "./index.ts";
 import { onLedger, onMemory } from "./JournalLedger.test-support.ts";
 import * as JournalLedger from "./JournalLedger.ts";

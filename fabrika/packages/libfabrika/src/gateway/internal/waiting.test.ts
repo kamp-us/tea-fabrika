@@ -11,6 +11,7 @@ import { Option, Schema } from "effect";
 import * as Arr from "effect/Array";
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
+
 import * as Access from "../../access/Access.ts";
 import * as Waiting from "./waiting.ts";
 
@@ -97,20 +98,24 @@ describe("P10 waiting rows", () => {
   // >= 1 check; drop the cap's slice.
   it("p43: a cap below 1 is refused, and any cap n keeps the newest n rows", () => {
     fc.assert(
-      fc.property(fc.integer({ min: -5, max: 8 }), fc.integer({ min: 1, max: 6 }), (most, extra) => {
-        const raw = { rows: [], most, ttl: 600_000 };
+      fc.property(
+        fc.integer({ min: -5, max: 8 }),
+        fc.integer({ min: 1, max: 6 }),
+        (most, extra) => {
+          const raw = { rows: [], most, ttl: 600_000 };
 
-        if (most < 1) {
-          expect(() => Waiting.machine.init(null, { most, ttl: 600_000 })).toThrow();
-          expect(Schema.decodeUnknownOption(Waiting.Stored)(raw)).toEqual(Option.none());
+          if (most < 1) {
+            expect(() => Waiting.machine.init(null, { most, ttl: 600_000 })).toThrow();
+            expect(Schema.decodeUnknownOption(Waiting.Stored)(raw)).toEqual(Option.none());
 
-          return;
-        }
+            return;
+          }
 
-        const keys = Array.from({ length: most + extra }, (_, i) => `k${i}`);
-        const s = Arr.reduce(keys, state(600_000, most), (w, k, i) => knock(w, k, `${k}-tab`, i));
-        expect(Arr.map(s.rows, (r) => r.key)).toEqual(keys.slice(-most));
-      }),
+          const keys = Array.from({ length: most + extra }, (_, i) => `k${i}`);
+          const s = Arr.reduce(keys, state(600_000, most), (w, k, i) => knock(w, k, `${k}-tab`, i));
+          expect(Arr.map(s.rows, (r) => r.key)).toEqual(keys.slice(-most));
+        },
+      ),
       // pinned: a cap of 0. Before PR 516 the cap was any Int, and slice(-0) kept every row, so
       // 0 capped nothing.
       { seed: 119120, endOnFailure: true, numRuns: 100, examples: [[0, 3]] },
@@ -156,7 +161,8 @@ type Seed = Walk["seeds"][number];
 
 type Step = { readonly before: Model; readonly msg: Msg; readonly after: Model };
 
-const at = <A>(list: ReadonlyArray<A>, n: number): A | undefined => list[n % Math.max(1, list.length)];
+const at = <A>(list: ReadonlyArray<A>, n: number): A | undefined =>
+  list[n % Math.max(1, list.length)];
 
 type Memory = {
   now: number;
@@ -171,7 +177,10 @@ const resolve = (s: Model, seed: Seed, memory: Memory): Msg => {
   const gone = Arr.filter(memory.keys, (k) => !Arr.some(rows, (r) => r.key === k));
 
   const time = () => {
-    const t = row === undefined || seed.when === 2 ? memory.now + 1 + (seed.other % 5) : row.until + seed.when;
+    const t =
+      row === undefined || seed.when === 2
+        ? memory.now + 1 + (seed.other % 5)
+        : row.until + seed.when;
     memory.now = Math.max(memory.now, t);
 
     return t;
@@ -196,14 +205,19 @@ const resolve = (s: Model, seed: Seed, memory: Memory): Msg => {
       (r) => r.key,
     );
 
-    return { ...Tag.cases.accepted.make({}), keys: seed.fresh === 0 ? [...keys, absentKey()] : keys };
+    return {
+      ...Tag.cases.accepted.make({}),
+      keys: seed.fresh === 0 ? [...keys, absentKey()] : keys,
+    };
   }
 
   if (seed.kind === "leave") {
     const target = seed.fresh === 0 || row === undefined ? absentKey() : row.key;
 
     const client =
-      seed.other % 3 === 0 ? "nobody" : (at(row?.clients ?? [], seed.other) ?? at(rows[0]?.clients ?? [], 0) ?? "x");
+      seed.other % 3 === 0
+        ? "nobody"
+        : (at(row?.clients ?? [], seed.other) ?? at(rows[0]?.clients ?? [], 0) ?? "x");
 
     return { ...Tag.cases.leave.make({}), key: target, client };
   }
@@ -288,7 +302,9 @@ describe("ticket 707: the waiting machine walks", () => {
             expect(new Set(r.clients).size).toBe(r.clients.length);
           }
 
-          expect(Arr.map(encoded(after).rows, (r) => r.tabs)).toEqual(Arr.map(after.rows, (r) => r.clients.length));
+          expect(Arr.map(encoded(after).rows, (r) => r.tabs)).toEqual(
+            Arr.map(after.rows, (r) => r.clients.length),
+          );
 
           if (msg._tag !== "knock") {
             continue;
@@ -298,7 +314,9 @@ describe("ticket 707: the waiting machine walks", () => {
           const old = Option.getOrUndefined(Arr.findFirst(kept, (r) => r.key === msg.key));
 
           if (old !== undefined) {
-            const clients = old.clients.includes(msg.client) ? old.clients : [...old.clients, msg.client];
+            const clients = old.clients.includes(msg.client)
+              ? old.clients
+              : [...old.clients, msg.client];
             expect(after.rows).toEqual(Arr.map(kept, (r) => (r === old ? { ...old, clients } : r)));
           }
         }
@@ -435,7 +453,12 @@ it.prop(
     let [access] = Access.access.init(null, {});
     [access] = applyCell(Access.access, access, {
       ...Tag.cases.fold.make({}),
-      event: Access.MemberEvent.cases.founded.make({ id: "person-test", name: "test", keys: ["root"], window: null }),
+      event: Access.MemberEvent.cases.founded.make({
+        id: "person-test",
+        name: "test",
+        keys: ["root"],
+        window: null,
+      }),
     });
     const grants = new Map<string, "hands" | "window" | "agent">();
     const revoked = new Set<string>();
@@ -455,7 +478,8 @@ it.prop(
       const move = moves[choice % moves.length];
 
       if (move === "knock") {
-        const key = choice % 2 === 0 && rows.length > 0 ? rows[choice % rows.length]!.key : `key-${n}`;
+        const key =
+          choice % 2 === 0 && rows.length > 0 ? rows[choice % rows.length]!.key : `key-${n}`;
         const previous = Option.getOrUndefined(Arr.findFirst(rows, (row) => row.key === key));
         const as = (["hands", "window", "agent"] as const)[choice % 3]!;
         pending = step(pending, {
@@ -470,9 +494,9 @@ it.prop(
           pass: null,
           at,
         });
-        expect(Option.getOrUndefined(Arr.findFirst(pending.rows, (row) => row.key === key))?.as).toBe(
-          previous?.as ?? as,
-        );
+        expect(
+          Option.getOrUndefined(Arr.findFirst(pending.rows, (row) => row.key === key))?.as,
+        ).toBe(previous?.as ?? as);
         expect(Access.admitted(Access.members(access), key)).toEqual(
           grants.has(key) && !revoked.has(key)
             ? { key, person: "person-test", as: grants.get(key) }

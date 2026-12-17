@@ -4,6 +4,7 @@
 import { DurableObjectState as ObjectState } from "@alchemy.run/cloudflare/Workers/DurableObjectState";
 import { WorkerEnvironment } from "@alchemy.run/cloudflare/Workers/WorkerRuntime";
 import { Effect, Layer } from "effect";
+
 import { LedgerError } from "../ledger/Ledger.ts";
 import type { ProgramSource } from "./index.ts";
 import { Process, type ProcessShape } from "./objects.ts";
@@ -77,13 +78,18 @@ export const implementation = (options: {
     const service = ObjectService.make(
       ProcessService,
       processLayer(raw, bindings, options.programs, options.input(bindings)).pipe(
-        Layer.provide(Layer.merge(Layer.succeed(SinkLayer, sink), Layer.succeed(RunnerLayer, runner))),
+        Layer.provide(
+          Layer.merge(Layer.succeed(SinkLayer, sink), Layer.succeed(RunnerLayer, runner)),
+        ),
       ),
     );
 
     // `configure` saves the descriptor first, then runs the service's first turn from a context.
-    const context = { contextEffect: service.pipe(Effect.map((process) => ProcessService.context(process))) };
-    const use = <A, E>(call: (process: Service) => Effect.Effect<A, E>) => called(service.pipe(Effect.flatMap(call)));
+    const context = {
+      contextEffect: service.pipe(Effect.map((process) => ProcessService.context(process))),
+    };
+    const use = <A, E>(call: (process: Service) => Effect.Effect<A, E>) =>
+      called(service.pipe(Effect.flatMap(call)));
 
     return {
       alarm: () =>
@@ -112,4 +118,5 @@ export const implementation = (options: {
  *
  * @category layers
  */
-export const layer = (options: Parameters<typeof implementation>[0]) => Process.make(implementation(options));
+export const layer = (options: Parameters<typeof implementation>[0]) =>
+  Process.make(implementation(options));

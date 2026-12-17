@@ -125,21 +125,21 @@ Read in today's code: `apps/fabrika/src/window/terminal.ts`, `apps/fabrika/src/e
 
 **Against the real-terminal bar, what today's terminal lacks.** Each is in scope:
 
-| Gap | What a real terminal does | In v1 |
-|---|---|---|
-| Syntax highlighting | fish and zsh-syntax-highlighting color each word as you type | yes, S1 and S2 |
-| Ctrl-S, forward search | bash and fish step to newer matches | yes, S1 |
-| Undo, `C-_` and `C-x C-u` | readline's `undo` | yes, S1 |
-| Alt-., `yank-last-arg` | the last word of the previous line | yes, S1 |
-| Alt-Y, `yank-pop` | walk the kill ring | yes, S1, with a ring of 10 |
-| Alt-U, Alt-L, Alt-C | readline's case words | yes, S1 |
-| `M-<`, `M->` | first and last history line | yes, S1 |
-| Bracketed paste (mode 2004) | a pasted newline never runs a line (bash 5.1's default) | yes, S1 and S2 |
-| Font zoom | Ghostty's `increase_font_size`, `decrease_font_size`, `reset_font_size` | yes, S2, as `[terminal] keybind` actions |
-| Copy and paste keys | Ghostty's `copy_to_clipboard` and `paste_from_clipboard` | yes, S2; the builder checks what ghostty-web 0.4.0's selection gives first |
-| Settings | Ghostty reads a config file | yes, S2, `[terminal]` |
-| Ctrl-Z | bash suspends the foreground job | no: today's tsh does nothing on it, and the summon plan settles it |
-| fish's gray suggestion | fish's autosuggestion | no: bash has none, so a real terminal does not need it, and it was a parked PR 1254 idea |
+| Gap                         | What a real terminal does                                               | In v1                                                                                    |
+| --------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Syntax highlighting         | fish and zsh-syntax-highlighting color each word as you type            | yes, S1 and S2                                                                           |
+| Ctrl-S, forward search      | bash and fish step to newer matches                                     | yes, S1                                                                                  |
+| Undo, `C-_` and `C-x C-u`   | readline's `undo`                                                       | yes, S1                                                                                  |
+| Alt-., `yank-last-arg`      | the last word of the previous line                                      | yes, S1                                                                                  |
+| Alt-Y, `yank-pop`           | walk the kill ring                                                      | yes, S1, with a ring of 10                                                               |
+| Alt-U, Alt-L, Alt-C         | readline's case words                                                   | yes, S1                                                                                  |
+| `M-<`, `M->`                | first and last history line                                             | yes, S1                                                                                  |
+| Bracketed paste (mode 2004) | a pasted newline never runs a line (bash 5.1's default)                 | yes, S1 and S2                                                                           |
+| Font zoom                   | Ghostty's `increase_font_size`, `decrease_font_size`, `reset_font_size` | yes, S2, as `[terminal] keybind` actions                                                 |
+| Copy and paste keys         | Ghostty's `copy_to_clipboard` and `paste_from_clipboard`                | yes, S2; the builder checks what ghostty-web 0.4.0's selection gives first               |
+| Settings                    | Ghostty reads a config file                                             | yes, S2, `[terminal]`                                                                    |
+| Ctrl-Z                      | bash suspends the foreground job                                        | no: today's tsh does nothing on it, and the summon plan settles it                       |
+| fish's gray suggestion      | fish's autosuggestion                                                   | no: bash has none, so a real terminal does not need it, and it was a parked PR 1254 idea |
 
 ## How others do it
 
@@ -188,12 +188,18 @@ All sketches, `next/`. The package is `@kampus/fabsh` in `next/programs/fabsh`.
 ```ts
 // next/programs/fabsh/src/roles.ts: every word of a line gets exactly one role.
 export const Role = Schema.Union([
-  Schema.TaggedStruct("program", {}),   Schema.TaggedStruct("builtin", {}),
-  Schema.TaggedStruct("flag", {}),      Schema.TaggedStruct("argument", {}),
-  Schema.TaggedStruct("input", {}),     Schema.TaggedStruct("pipe", {}),
-  Schema.TaggedStruct("separator", {}), Schema.TaggedStruct("mention", {}),
-  Schema.TaggedStruct("room", {}),      Schema.TaggedStruct("string", {}),
-  Schema.TaggedStruct("substitution", {}), Schema.TaggedStruct("comment", {}),
+  Schema.TaggedStruct("program", {}),
+  Schema.TaggedStruct("builtin", {}),
+  Schema.TaggedStruct("flag", {}),
+  Schema.TaggedStruct("argument", {}),
+  Schema.TaggedStruct("input", {}),
+  Schema.TaggedStruct("pipe", {}),
+  Schema.TaggedStruct("separator", {}),
+  Schema.TaggedStruct("mention", {}),
+  Schema.TaggedStruct("room", {}),
+  Schema.TaggedStruct("string", {}),
+  Schema.TaggedStruct("substitution", {}),
+  Schema.TaggedStruct("comment", {}),
   Schema.TaggedStruct("error", { reason: Schema.String }),
 ]);
 export const Span = Schema.Struct({ start: Schema.Int, end: Schema.Int, role: Role });
@@ -206,7 +212,7 @@ export const Span = Schema.Struct({ start: Schema.Int, end: Schema.Int, role: Ro
 // SGR 30-37 and 90-97 name the theme's 16 colors, so the theme draws them (zsh-syntax-highlighting's fg=).
 const ANSI: Record<Role["_tag"], { readonly color: number; readonly underline: boolean }> = {
   program: { color: 32, underline: false }, // a sketch: the look step picks the map
-  error: { color: 31, underline: true },    // never color alone (WCAG 1.4.1)
+  error: { color: 31, underline: true }, // never color alone (WCAG 1.4.1)
   // ...
 };
 ```
@@ -234,7 +240,7 @@ type Mode =
 // A program says it has one; nothing of it is in the saved fold.
 export const fabsh = Program.make({
   name: "fabsh",
-  machine: fabshMachine,          // saved: jobs, the history it was last told, the last status
+  machine: fabshMachine, // saved: jobs, the history it was last told, the last status
   terminal: { editor: editorMachine, kept: 1024 * 1024 }, // in memory: the line, the screen's last bytes
   // inputs: submitted, history (from the history process), size, ...
 });
@@ -250,8 +256,12 @@ type HistoryModel = { lines: ReadonlyArray<string>; subscribers: ReadonlyArray<P
 ```ts
 // next/packages/libfabrika/src/settings/Declarations.ts: Ghostty's names under [terminal], each once.
 export const fontFamily = Setting.make("terminal.font-family", {
-  schema: Schema.String, default: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
-  doc: "The font the terminal draws with, as Ghostty's font-family.", scope: ["person"], reload: "live", since: "0.0.0",
+  schema: Schema.String,
+  default: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+  doc: "The font the terminal draws with, as Ghostty's font-family.",
+  scope: ["person"],
+  reload: "live",
+  since: "0.0.0",
 });
 // The keys, each as Ghostty spells it:
 //   font-family, font-size (13), theme ("light:fabrika-light,dark:fabrika"), cursor-style ("block"),
@@ -388,109 +398,109 @@ Today's files below are the behavior to rebuild under 0586, never imports into `
 
 ## Files
 
-| File | Owner | Slice | Product lines expected |
-|---|---|---|---|
-| next/programs/fabsh/package.json | tests | S1 | tests |
-| next/programs/fabsh/tsconfig.json | tests | S1 | tests |
-| next/programs/fabsh/README.md | build | S1, S2, S3 | docs |
-| next/programs/fabsh/src/words.ts | build | S1 | 160 |
-| next/programs/fabsh/src/grammar.ts | build | S1 | 450 |
-| next/programs/fabsh/src/check.ts | build | S1 | 400 |
-| next/programs/fabsh/src/roles.ts | build | S1 | 150 |
-| next/programs/fabsh/src/complete.ts | build | S1 | 280 |
-| next/programs/fabsh/src/reader.laws.test.ts | tests | S1 | tests |
-| next/programs/fabsh/src/complete.laws.test.ts | tests | S1 | tests |
-| next/programs/fabsh/src/editor/keys.ts | build | S1 | 200 |
-| next/programs/fabsh/src/editor/editor.ts | build | S1 | 820 |
-| next/programs/fabsh/src/editor/search.ts | build | S1 | 160 |
-| next/programs/fabsh/src/editor/screen.ts | build | S1 | 240 |
-| next/programs/fabsh/src/editor/cells.ts | build | S1 | 370 |
-| next/programs/fabsh/src/editor/cells.table.ts | build | S1 | 85 |
-| next/programs/fabsh/table.ts | build | S1 | 60 |
-| next/programs/fabsh/src/editor/editor.laws.test.ts | tests | S1 | tests |
-| next/programs/fabsh/src/editor/keys.laws.test.ts | tests | S1 | tests |
-| next/programs/fabsh/src/editor/cells.laws.test.ts | tests | S1 | tests |
-| next/programs/fabsh/src/editor/screen.laws.test.ts | tests | S1 | tests |
-| next/packages/libfabrika/src/runtime/Program.ts | build | S2 | 60 |
-| next/packages/libfabrika/src/runtime/Runner.ts | build | S2 | 180 |
-| next/packages/libfabrika/src/runtime/Terminal.ts | build | S2 | 120 |
-| next/packages/libfabrika/src/runtime/Terminal.laws.test.ts | tests | S2 | tests |
-| next/packages/libfabrika/src/gateway/Gateway.ts | build | S2 | 90 |
-| next/packages/libfabrika/src/gateway/Keys.laws.test.ts | tests | S2 | tests |
-| next/packages/libfabrika/src/client/WindowMachine.ts | build | S2 | 100 |
-| next/packages/libfabrika/src/client/WindowMachine.laws.test.ts | tests | S2 | tests |
-| next/packages/libfabrika/src/client/Prefix.ts | build | S2 | 20 |
-| next/packages/libfabrika/src/client/Prefix.laws.test.ts | tests | S2 | tests |
-| next/packages/libfabrika/src/settings/Declarations.ts | build | S2 | 200 |
-| next/packages/libfabrika/src/settings/Terminal.test.ts | tests | S2 | tests |
-| next/programs/fabsh/src/program.ts | build | S2, S3 | 500 |
-| next/programs/fabsh/src/program.laws.test.ts | tests | S2, S3 | tests |
-| next/programs/fabsh/src/history.ts | build | S2 | 130 |
-| next/programs/fabsh/src/history.laws.test.ts | tests | S2 | tests |
-| next/programs/fabsh/src/echo.ts | build | S2 | 160 |
-| next/programs/fabsh/src/echo.laws.test.ts | tests | S2 | tests |
-| next/programs/fabsh/src/window.ts | build | S2 | 400 |
-| next/programs/fabsh/src/window.laws.visual.test.ts | tests | S2, S3 | tests |
-| next/programs/tezgah/src/program.ts | build | S2, S3 | 140 |
-| next/programs/tezgah/src/program.laws.test.ts | tests | S2, S3 | tests |
-| next/programs/tezgah/README.md | build | S2, S3 | docs |
-| next/programs/fabsh/src/builtins.ts | build | S2, S3 | 380 |
-| next/programs/fabsh/src/jobs.ts | build | S3 | 320 |
-| next/programs/fabsh/src/run.ts | build | S3 | 300 |
-| next/programs/fabsh/src/builtins.laws.test.ts | tests | S2, S3 | tests |
-| next/programs/fabsh/src/jobs.laws.test.ts | tests | S3 | tests |
-| next/apps/fabrika/src/fabsh-runner.laws.integration.test.ts | tests | S3 | tests |
-| next/apps/fabrika/e2e/fabsh.visual.test.ts | tests | S4 | tests |
-| next/apps/fabrika/package.json | tests | S2 | tests |
-| layer-rules.json | tests | S1 | tests |
-| .oxlintrc.json | tests | S1 | tests |
-| pnpm-lock.yaml | tests | S1 | tests |
-| .glossary/TERMS.md | build | S1, S2 | docs |
-| direction/follows/README.md | build | S2 | docs |
-| docs/plan/tier-1.md | build | S1, S2, S3, S4 | docs |
+| File                                                           | Owner | Slice          | Product lines expected |
+| -------------------------------------------------------------- | ----- | -------------- | ---------------------- |
+| next/programs/fabsh/package.json                               | tests | S1             | tests                  |
+| next/programs/fabsh/tsconfig.json                              | tests | S1             | tests                  |
+| next/programs/fabsh/README.md                                  | build | S1, S2, S3     | docs                   |
+| next/programs/fabsh/src/words.ts                               | build | S1             | 160                    |
+| next/programs/fabsh/src/grammar.ts                             | build | S1             | 450                    |
+| next/programs/fabsh/src/check.ts                               | build | S1             | 400                    |
+| next/programs/fabsh/src/roles.ts                               | build | S1             | 150                    |
+| next/programs/fabsh/src/complete.ts                            | build | S1             | 280                    |
+| next/programs/fabsh/src/reader.laws.test.ts                    | tests | S1             | tests                  |
+| next/programs/fabsh/src/complete.laws.test.ts                  | tests | S1             | tests                  |
+| next/programs/fabsh/src/editor/keys.ts                         | build | S1             | 200                    |
+| next/programs/fabsh/src/editor/editor.ts                       | build | S1             | 820                    |
+| next/programs/fabsh/src/editor/search.ts                       | build | S1             | 160                    |
+| next/programs/fabsh/src/editor/screen.ts                       | build | S1             | 240                    |
+| next/programs/fabsh/src/editor/cells.ts                        | build | S1             | 370                    |
+| next/programs/fabsh/src/editor/cells.table.ts                  | build | S1             | 85                     |
+| next/programs/fabsh/table.ts                                   | build | S1             | 60                     |
+| next/programs/fabsh/src/editor/editor.laws.test.ts             | tests | S1             | tests                  |
+| next/programs/fabsh/src/editor/keys.laws.test.ts               | tests | S1             | tests                  |
+| next/programs/fabsh/src/editor/cells.laws.test.ts              | tests | S1             | tests                  |
+| next/programs/fabsh/src/editor/screen.laws.test.ts             | tests | S1             | tests                  |
+| next/packages/libfabrika/src/runtime/Program.ts                | build | S2             | 60                     |
+| next/packages/libfabrika/src/runtime/Runner.ts                 | build | S2             | 180                    |
+| next/packages/libfabrika/src/runtime/Terminal.ts               | build | S2             | 120                    |
+| next/packages/libfabrika/src/runtime/Terminal.laws.test.ts     | tests | S2             | tests                  |
+| next/packages/libfabrika/src/gateway/Gateway.ts                | build | S2             | 90                     |
+| next/packages/libfabrika/src/gateway/Keys.laws.test.ts         | tests | S2             | tests                  |
+| next/packages/libfabrika/src/client/WindowMachine.ts           | build | S2             | 100                    |
+| next/packages/libfabrika/src/client/WindowMachine.laws.test.ts | tests | S2             | tests                  |
+| next/packages/libfabrika/src/client/Prefix.ts                  | build | S2             | 20                     |
+| next/packages/libfabrika/src/client/Prefix.laws.test.ts        | tests | S2             | tests                  |
+| next/packages/libfabrika/src/settings/Declarations.ts          | build | S2             | 200                    |
+| next/packages/libfabrika/src/settings/Terminal.test.ts         | tests | S2             | tests                  |
+| next/programs/fabsh/src/program.ts                             | build | S2, S3         | 500                    |
+| next/programs/fabsh/src/program.laws.test.ts                   | tests | S2, S3         | tests                  |
+| next/programs/fabsh/src/history.ts                             | build | S2             | 130                    |
+| next/programs/fabsh/src/history.laws.test.ts                   | tests | S2             | tests                  |
+| next/programs/fabsh/src/echo.ts                                | build | S2             | 160                    |
+| next/programs/fabsh/src/echo.laws.test.ts                      | tests | S2             | tests                  |
+| next/programs/fabsh/src/window.ts                              | build | S2             | 400                    |
+| next/programs/fabsh/src/window.laws.visual.test.ts             | tests | S2, S3         | tests                  |
+| next/programs/tezgah/src/program.ts                            | build | S2, S3         | 140                    |
+| next/programs/tezgah/src/program.laws.test.ts                  | tests | S2, S3         | tests                  |
+| next/programs/tezgah/README.md                                 | build | S2, S3         | docs                   |
+| next/programs/fabsh/src/builtins.ts                            | build | S2, S3         | 380                    |
+| next/programs/fabsh/src/jobs.ts                                | build | S3             | 320                    |
+| next/programs/fabsh/src/run.ts                                 | build | S3             | 300                    |
+| next/programs/fabsh/src/builtins.laws.test.ts                  | tests | S2, S3         | tests                  |
+| next/programs/fabsh/src/jobs.laws.test.ts                      | tests | S3             | tests                  |
+| next/apps/fabrika/src/fabsh-runner.laws.integration.test.ts    | tests | S3             | tests                  |
+| next/apps/fabrika/e2e/fabsh.visual.test.ts                     | tests | S4             | tests                  |
+| next/apps/fabrika/package.json                                 | tests | S2             | tests                  |
+| layer-rules.json                                               | tests | S1             | tests                  |
+| .oxlintrc.json                                                 | tests | S1             | tests                  |
+| pnpm-lock.yaml                                                 | tests | S1             | tests                  |
+| .glossary/TERMS.md                                             | build | S1, S2         | docs                   |
+| direction/follows/README.md                                    | build | S2             | docs                   |
+| docs/plan/tier-1.md                                            | build | S1, S2, S3, S4 | docs                   |
 
 `cells.table.ts` is written by running `table.ts` against ghostty-web 0.4.0's own wasm, as today's
 table is made, never copied from today's file.
 
 ## Laws
 
-| # | Law | Kind | Generator | Inputs and runs | Plant | Slice |
-|---|---|---|---|---|---|---|
-| L1 | Every word of a parsed line gets exactly one role: the spans are in order, never overlap, and cover every character that is not a space | test | Effect Arbitrary: Schema.String | lines over tsh's characters, words, quotes and operators, 500 runs | drop the span of a closing quote | S1 |
-| L2 | A finished first word that names no program and no built-in is the error role, and a name in the list never is | test | Effect Arbitrary: Schema.Struct | a program list and a word drawn in or out of it, 300 runs | give an unknown first word the program role | S1 |
-| L3 | A theme change changes the drawn colors and never the roles: a line's bytes are the same under any two themes, and the color drawn for a role is that theme's palette at the role's index | test | Effect Arbitrary: Schema.Tuple | two themes from the design package's palettes and a line, 200 runs | write a theme's 24-bit color into the bytes | S2 |
-| L4 | A pipe whose writer's output fits no reader input, by 0550's needed-fields rule, is the error role on its `\|`, and one that fits never is | test | Effect Arbitrary: Schema.Struct | two declared shapes with fields added or removed, 300 runs | fit on an exact match, as today's tsh does | S1 |
-| L5 | The error role is underlined as well as colored, so color is never its only mark (WCAG 1.4.1) | test | Effect Arbitrary: Schema.String | unknown program words and lines, default runs; inspect their error SGR bytes | drop SGR 4 | S1 |
-| L6 | Each token's text comes from its own place on the line, and a word still being typed at the cursor is never the error role | test | Effect Arbitrary: Schema.String | lines cut at a random cursor, 300 runs | judge the word under the cursor | S1 |
-| L7 | Each Tab candidate starts with the word typed, and a line with one candidate put in reads that word in a role that is not error | test | Effect Arbitrary: Schema.Struct | program lists, jobs and a cut line, 300 runs | offer every program after a pipe | S1 |
-| L8 | After any keys at the prompt, the grid shows the prompt, then the line, and the cursor sits at the cell `spot` gives the left part | test | fc.commands | every bound key and text runs, at widths 10 to 200, 300 runs | count a wide character as one cell | S1 |
-| L9 | Kill then yank puts back what was killed; kills in a row join; Alt-Y walks the ring; undo returns each earlier line in order | test | fc.commands | kill, yank, yank-pop and undo keys on random lines, 300 runs | let a move between kills join them | S1 |
-| L10 | History keeps each line once, newest last, at most `terminal.history-limit`; Up then Down to the bottom gives back what was typed | test | fc.commands | configured limits including 1,000; submits and Up and Down keys, 300 runs | keep a repeated line twice | S1 |
-| L11 | Ctrl-R shows the newest line that holds the query, Ctrl-S the next newer one, and Esc, Ctrl-G or Ctrl-C give back the line typed before | test | fc.commands | queries and search keys over a random history, 300 runs | start the search from the oldest line | S1 |
-| L12 | Keys typed while a line runs go to the next prompt in order, and Ctrl-C drops them and reaches the process at once | test | @demlik/tea/pbt.arbMsgSequence | machine message walks, default runs | send Ctrl-C after what waits | S1 |
-| L13 | A paste inside bracketed-paste marks goes in as text, and none of its newlines submits a line | test | Effect Arbitrary: Schema.String | pasted texts with newlines, 300 runs | read a newline inside the marks as Enter | S1 |
-| L14 | `spot` counts cells as ghostty-web 0.4.0's wasm does, and the table matches the wasm code point by code point | test | vector: ghostty-web 0.4.0's wasm, read by `table.ts` | the wasm vectors, every code point | count U+FE0F as a cell after any character | S1 |
-| L15 | A program's text cannot move the cursor or retitle the window | test | Effect Arbitrary: Schema.String | texts with escape sequences, 300 runs | let OSC through | S1 |
-| L16 | No key frame is saved: after any keys and submits, the ledger and the process store hold each submitted line once and no key bytes and no partial line | test | fc.commands | keys, submits and restarts on the runner's stand-in, 200 runs | save the line in the saved model | S2 |
-| L17 | A submitted line reaches the process as one saved letter, as typed | test | Effect Arbitrary: Schema.String | lines, 300 runs | trim the line | S2 |
-| L18 | The gateway answers `process.keys` only for a live session on its own budget `gateway.keys-limit`, never spending `gateway.limit`, and records nothing | test | fc.commands | keys from live, ended and other sessions, 200 runs | spend `gateway.limit` | S2 |
-| L19 | Once the last key is confirmed, the line the window draws equals the process's line, whatever the order the screen frames arrive in | test | fc.commands | keys with confirms delayed, reordered and dropped, 300 runs | predict Tab | S2 |
-| L20 | A window that starts to watch a tile gets its screen first, then each frame after it in order, so two windows show the same screen | test | fc.commands | two windows attaching at random times, 200 runs | send frames before the screen | S2 |
-| L21 | A line submitted in one tile is in every tile's Up and Ctrl-R, and stays after a restart of the brain | test | fc.commands | submits in three tiles and restarts, on the runner's stand-in, 100 runs | keep the history in each fabsh process only | S2 |
-| L22 | All `[terminal]` keys round-trip through TOML; Ghostty-named keys read Ghostty's value forms, `history-limit` reads a positive integer, and unsupported terminal values are refused at their file, line and key with the reason | test | Effect Arbitrary: TerminalSettings | TerminalSettings values, default runs | accept `block_hollow` | S2 |
-| L23 | A tile opens ghostty-web with the settings' values, and a `live` change redraws the tile in the new look with what it showed | test | Effect Arbitrary: Schema.Struct | settings values, 100 runs | read font-size once at open | S2 |
-| L24 | Every role has one palette index and an underline choice | type | type | all role tags, compiler only | drop `room` from the map | S1 |
-| L25 | Nothing in `next/programs/fabsh` imports today's version | lint | lint | package imports, lint only | import `@kampus/fabrika-old` | S1 |
-| L26 | `help`, `programs` and `exit` answer as today's do; `programs` is the runner's loader table, sorted | test | Effect Arbitrary: Schema.Struct | loader tables, 100 runs | list only started programs | S2 |
-| L27 | A pipe, `summon`, `@name` or `#room` line is read and colored, and Enter refuses it in words that name the quest that builds it | test | Effect Arbitrary: Schema.Union | one line of each kind with random words, 100 runs | run the first program of a pipe | S2 |
-| L28 | The prefix pressed twice sends one Ctrl-B on to the tile, and the prefix alone never reaches it | test | @demlik/tea/pbt.arbMsgSequence | prefix message walks, default runs | pass the first Ctrl-B on | S2 |
-| L29 | A program with a view run in the foreground shows in the tile and the tile goes back to fabsh when it ends; Ctrl-C stops it; `&` gives the prompt back at once; `attach %n` brings it forward | test | fc.commands | starts, ends, Ctrl-C and attach on tezgah's stepper, 200 runs | leave the tile on the ended process | S3 |
-| L30 | A start from a line is checked against the member who typed it, and fabsh holds no start grant (0026) | test | fc.commands | lines from members with and without a role, 100 runs | judge the start by fabsh's own grant | S3 |
-| L31 | `;` runs each statement, `&&` only after status 0, `\|\|` only after another, and `$( )` puts a finished process's output into the line by its shape | test | fc.commands | chains of statements with random statuses, 200 runs | run `&&`'s right side on any status | S3 |
-| L32 | `jobs`, `ps`, `stop %n`, `tell %n` and `close %n` act on the job table every tile shares, and a job's `%n` is the same in each tile | test | fc.commands | jobs begun and ended across two tiles, 200 runs | number jobs per tile | S3 |
-| L33 | The screen's text region, the status region and the replies region hold the grid's text, at most once a frame, every 3 s and 50 lines | test | scenario: a long print, a status that changes each second, 60 replies | long print, status each second, 60 replies | write the status on each change | S2 |
-| L34 | The whole suite on a real local instance, in a browser tab | test | scenario: the suite's lines typed into a real tab | real-browser run of L19, L20 and L29 | none: it runs L19, L20, L29 against the real runner | S3 |
-| L35 | The same suite in the real built Electron app | test | scenario: the suite's lines typed into the real app | the L34 suite in the real app | none: it runs L34's steps there | S4 |
+| #   | Law                                                                                                                                                                                                                             | Kind | Generator                                                             | Inputs and runs                                                              | Plant                                               | Slice |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------- | ----- |
+| L1  | Every word of a parsed line gets exactly one role: the spans are in order, never overlap, and cover every character that is not a space                                                                                         | test | Effect Arbitrary: Schema.String                                       | lines over tsh's characters, words, quotes and operators, 500 runs           | drop the span of a closing quote                    | S1    |
+| L2  | A finished first word that names no program and no built-in is the error role, and a name in the list never is                                                                                                                  | test | Effect Arbitrary: Schema.Struct                                       | a program list and a word drawn in or out of it, 300 runs                    | give an unknown first word the program role         | S1    |
+| L3  | A theme change changes the drawn colors and never the roles: a line's bytes are the same under any two themes, and the color drawn for a role is that theme's palette at the role's index                                       | test | Effect Arbitrary: Schema.Tuple                                        | two themes from the design package's palettes and a line, 200 runs           | write a theme's 24-bit color into the bytes         | S2    |
+| L4  | A pipe whose writer's output fits no reader input, by 0550's needed-fields rule, is the error role on its `\|`, and one that fits never is                                                                                      | test | Effect Arbitrary: Schema.Struct                                       | two declared shapes with fields added or removed, 300 runs                   | fit on an exact match, as today's tsh does          | S1    |
+| L5  | The error role is underlined as well as colored, so color is never its only mark (WCAG 1.4.1)                                                                                                                                   | test | Effect Arbitrary: Schema.String                                       | unknown program words and lines, default runs; inspect their error SGR bytes | drop SGR 4                                          | S1    |
+| L6  | Each token's text comes from its own place on the line, and a word still being typed at the cursor is never the error role                                                                                                      | test | Effect Arbitrary: Schema.String                                       | lines cut at a random cursor, 300 runs                                       | judge the word under the cursor                     | S1    |
+| L7  | Each Tab candidate starts with the word typed, and a line with one candidate put in reads that word in a role that is not error                                                                                                 | test | Effect Arbitrary: Schema.Struct                                       | program lists, jobs and a cut line, 300 runs                                 | offer every program after a pipe                    | S1    |
+| L8  | After any keys at the prompt, the grid shows the prompt, then the line, and the cursor sits at the cell `spot` gives the left part                                                                                              | test | fc.commands                                                           | every bound key and text runs, at widths 10 to 200, 300 runs                 | count a wide character as one cell                  | S1    |
+| L9  | Kill then yank puts back what was killed; kills in a row join; Alt-Y walks the ring; undo returns each earlier line in order                                                                                                    | test | fc.commands                                                           | kill, yank, yank-pop and undo keys on random lines, 300 runs                 | let a move between kills join them                  | S1    |
+| L10 | History keeps each line once, newest last, at most `terminal.history-limit`; Up then Down to the bottom gives back what was typed                                                                                               | test | fc.commands                                                           | configured limits including 1,000; submits and Up and Down keys, 300 runs    | keep a repeated line twice                          | S1    |
+| L11 | Ctrl-R shows the newest line that holds the query, Ctrl-S the next newer one, and Esc, Ctrl-G or Ctrl-C give back the line typed before                                                                                         | test | fc.commands                                                           | queries and search keys over a random history, 300 runs                      | start the search from the oldest line               | S1    |
+| L12 | Keys typed while a line runs go to the next prompt in order, and Ctrl-C drops them and reaches the process at once                                                                                                              | test | @demlik/tea/pbt.arbMsgSequence                                        | machine message walks, default runs                                          | send Ctrl-C after what waits                        | S1    |
+| L13 | A paste inside bracketed-paste marks goes in as text, and none of its newlines submits a line                                                                                                                                   | test | Effect Arbitrary: Schema.String                                       | pasted texts with newlines, 300 runs                                         | read a newline inside the marks as Enter            | S1    |
+| L14 | `spot` counts cells as ghostty-web 0.4.0's wasm does, and the table matches the wasm code point by code point                                                                                                                   | test | vector: ghostty-web 0.4.0's wasm, read by `table.ts`                  | the wasm vectors, every code point                                           | count U+FE0F as a cell after any character          | S1    |
+| L15 | A program's text cannot move the cursor or retitle the window                                                                                                                                                                   | test | Effect Arbitrary: Schema.String                                       | texts with escape sequences, 300 runs                                        | let OSC through                                     | S1    |
+| L16 | No key frame is saved: after any keys and submits, the ledger and the process store hold each submitted line once and no key bytes and no partial line                                                                          | test | fc.commands                                                           | keys, submits and restarts on the runner's stand-in, 200 runs                | save the line in the saved model                    | S2    |
+| L17 | A submitted line reaches the process as one saved letter, as typed                                                                                                                                                              | test | Effect Arbitrary: Schema.String                                       | lines, 300 runs                                                              | trim the line                                       | S2    |
+| L18 | The gateway answers `process.keys` only for a live session on its own budget `gateway.keys-limit`, never spending `gateway.limit`, and records nothing                                                                          | test | fc.commands                                                           | keys from live, ended and other sessions, 200 runs                           | spend `gateway.limit`                               | S2    |
+| L19 | Once the last key is confirmed, the line the window draws equals the process's line, whatever the order the screen frames arrive in                                                                                             | test | fc.commands                                                           | keys with confirms delayed, reordered and dropped, 300 runs                  | predict Tab                                         | S2    |
+| L20 | A window that starts to watch a tile gets its screen first, then each frame after it in order, so two windows show the same screen                                                                                              | test | fc.commands                                                           | two windows attaching at random times, 200 runs                              | send frames before the screen                       | S2    |
+| L21 | A line submitted in one tile is in every tile's Up and Ctrl-R, and stays after a restart of the brain                                                                                                                           | test | fc.commands                                                           | submits in three tiles and restarts, on the runner's stand-in, 100 runs      | keep the history in each fabsh process only         | S2    |
+| L22 | All `[terminal]` keys round-trip through TOML; Ghostty-named keys read Ghostty's value forms, `history-limit` reads a positive integer, and unsupported terminal values are refused at their file, line and key with the reason | test | Effect Arbitrary: TerminalSettings                                    | TerminalSettings values, default runs                                        | accept `block_hollow`                               | S2    |
+| L23 | A tile opens ghostty-web with the settings' values, and a `live` change redraws the tile in the new look with what it showed                                                                                                    | test | Effect Arbitrary: Schema.Struct                                       | settings values, 100 runs                                                    | read font-size once at open                         | S2    |
+| L24 | Every role has one palette index and an underline choice                                                                                                                                                                        | type | type                                                                  | all role tags, compiler only                                                 | drop `room` from the map                            | S1    |
+| L25 | Nothing in `next/programs/fabsh` imports today's version                                                                                                                                                                        | lint | lint                                                                  | package imports, lint only                                                   | import `@kampus/fabrika-old`                        | S1    |
+| L26 | `help`, `programs` and `exit` answer as today's do; `programs` is the runner's loader table, sorted                                                                                                                             | test | Effect Arbitrary: Schema.Struct                                       | loader tables, 100 runs                                                      | list only started programs                          | S2    |
+| L27 | A pipe, `summon`, `@name` or `#room` line is read and colored, and Enter refuses it in words that name the quest that builds it                                                                                                 | test | Effect Arbitrary: Schema.Union                                        | one line of each kind with random words, 100 runs                            | run the first program of a pipe                     | S2    |
+| L28 | The prefix pressed twice sends one Ctrl-B on to the tile, and the prefix alone never reaches it                                                                                                                                 | test | @demlik/tea/pbt.arbMsgSequence                                        | prefix message walks, default runs                                           | pass the first Ctrl-B on                            | S2    |
+| L29 | A program with a view run in the foreground shows in the tile and the tile goes back to fabsh when it ends; Ctrl-C stops it; `&` gives the prompt back at once; `attach %n` brings it forward                                   | test | fc.commands                                                           | starts, ends, Ctrl-C and attach on tezgah's stepper, 200 runs                | leave the tile on the ended process                 | S3    |
+| L30 | A start from a line is checked against the member who typed it, and fabsh holds no start grant (0026)                                                                                                                           | test | fc.commands                                                           | lines from members with and without a role, 100 runs                         | judge the start by fabsh's own grant                | S3    |
+| L31 | `;` runs each statement, `&&` only after status 0, `\|\|` only after another, and `$( )` puts a finished process's output into the line by its shape                                                                            | test | fc.commands                                                           | chains of statements with random statuses, 200 runs                          | run `&&`'s right side on any status                 | S3    |
+| L32 | `jobs`, `ps`, `stop %n`, `tell %n` and `close %n` act on the job table every tile shares, and a job's `%n` is the same in each tile                                                                                             | test | fc.commands                                                           | jobs begun and ended across two tiles, 200 runs                              | number jobs per tile                                | S3    |
+| L33 | The screen's text region, the status region and the replies region hold the grid's text, at most once a frame, every 3 s and 50 lines                                                                                           | test | scenario: a long print, a status that changes each second, 60 replies | long print, status each second, 60 replies                                   | write the status on each change                     | S2    |
+| L34 | The whole suite on a real local instance, in a browser tab                                                                                                                                                                      | test | scenario: the suite's lines typed into a real tab                     | real-browser run of L19, L20 and L29                                         | none: it runs L19, L20, L29 against the real runner | S3    |
+| L35 | The same suite in the real built Electron app                                                                                                                                                                                   | test | scenario: the suite's lines typed into the real app                   | the L34 suite in the real app                                                | none: it runs L34's steps there                     | S4    |
 
 All property laws use `it.prop` or `it.effect.prop` through the shared test package.
 The Schema constructors in the table describe the inputs, not a second set of production types:
@@ -539,13 +549,13 @@ still apply: its own `FABRIKA_HOME` in a temp folder, never in the foreground.
 
 ## Is this a setting?
 
-| Choice | A setting? | Why |
-|---|---|---|
-| Font, size, theme, cursor, colors, scrollback, terminal keys | yes, `[terminal]` | 0586 |
-| History length | yes, `terminal.history-limit` | positive integer, default 1,000 from today's editor; declared once, person scope, read through the settings system. Ghostty has no command-history key; `history-limit` follows its `*-limit` spelling |
-| The role-to-palette map | no | the theme's 16 colors already are settings (`palette`); a second map would be two places to set one color |
-| `gateway.keys-limit` | yes | a budget per key, as `gateway.limit` is |
-| The prompt `fabsh$ ` | no | the summon guidelines' R5 fixes the word |
+| Choice                                                       | A setting?                    | Why                                                                                                                                                                                                    |
+| ------------------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Font, size, theme, cursor, colors, scrollback, terminal keys | yes, `[terminal]`             | 0586                                                                                                                                                                                                   |
+| History length                                               | yes, `terminal.history-limit` | positive integer, default 1,000 from today's editor; declared once, person scope, read through the settings system. Ghostty has no command-history key; `history-limit` follows its `*-limit` spelling |
+| The role-to-palette map                                      | no                            | the theme's 16 colors already are settings (`palette`); a second map would be two places to set one color                                                                                              |
+| `gateway.keys-limit`                                         | yes                           | a budget per key, as `gateway.limit` is                                                                                                                                                                |
+| The prompt `fabsh$ `                                         | no                            | the summon guidelines' R5 fixes the word                                                                                                                                                               |
 
 ## Clashes with the parked pull requests
 

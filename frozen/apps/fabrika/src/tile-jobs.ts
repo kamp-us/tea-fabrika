@@ -68,7 +68,10 @@ interface Seen {
 
 interface JobWatch {
   /** The host's table changed, or a run of this tile's tsh was seen: `mine` has every run it started. */
-  readonly table: (now: Shell.Jobs | null, mine: { readonly has: (run: string) => boolean }) => void;
+  readonly table: (
+    now: Shell.Jobs | null,
+    mine: { readonly has: (run: string) => boolean },
+  ) => void;
   /** One run of this tile's tsh ended, this way. */
   readonly ran: (run: string, ended: Ended<unknown>) => void;
 }
@@ -83,7 +86,11 @@ export interface JobNews {
  * Watch one tile's jobs: `tell` hears them each time they change, by `clock`'s time, and `news`
  * each job's begin and end.
  */
-export const watchJobs = (clock: () => number, tell: (jobs: TileJobs) => void, news?: JobNews): JobWatch => {
+export const watchJobs = (
+  clock: () => number,
+  tell: (jobs: TileJobs) => void,
+  news?: JobNews,
+): JobWatch => {
   const seen = new Map<number, Seen>();
   const ends = new Map<string, Ended<unknown>["kind"]>();
   let ended: JobEnded | null = null;

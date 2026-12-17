@@ -6,15 +6,24 @@ import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+
 import { Ledger, type LedgerError } from "../ledger/Ledger.ts";
 import { type Entry, valueFor } from "../ledger/Log.ts";
 import { inbox } from "./Mailbox.ts";
 import { ProcessEvent, ProcessTable } from "./Process.ts";
-import { BadRow, ProcessHistory, ProcessHistoryError, Storage, Unreachable } from "./ProcessHistory.ts";
+import {
+  BadRow,
+  ProcessHistory,
+  ProcessHistoryError,
+  Storage,
+  Unreachable,
+} from "./ProcessHistory.ts";
 
 const Send = Schema.Struct({ m: Schema.Json });
 
-const Position = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
+const Position = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+);
 
 const badRow = (cause: unknown) => new ProcessHistoryError({ reason: new BadRow({ cause }) });
 
@@ -87,9 +96,9 @@ export const layer: Layer.Layer<ProcessHistory, never, Ledger> = Layer.effect(
             continue;
           }
 
-          const event = yield* Schema.decodeUnknownEffect(ProcessEvent.cases.restarted)(valueFor(entry)).pipe(
-            Effect.mapError(badRow),
-          );
+          const event = yield* Schema.decodeUnknownEffect(ProcessEvent.cases.restarted)(
+            valueFor(entry),
+          ).pipe(Effect.mapError(badRow));
 
           if (entry.stream === ProcessTable.events(event.name)) {
             restarts.push({
@@ -108,7 +117,9 @@ export const layer: Layer.Layer<ProcessHistory, never, Ledger> = Layer.effect(
           boundary,
           processStream,
           processBoundary,
-          letters: letters.filter((entry) => entry._tag === "send").map(({ id, pos }) => ({ id, pos })),
+          letters: letters
+            .filter((entry) => entry._tag === "send")
+            .map(({ id, pos }) => ({ id, pos })),
           restarts,
         };
       }),

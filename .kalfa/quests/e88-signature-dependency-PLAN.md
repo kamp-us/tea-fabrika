@@ -37,10 +37,10 @@ its validation. Elm and OTP need no machine change for this test-support depende
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| tsconfig.base.json | tests | config | Add only the exact effect/crypto/Signature entry to the existing chosen-dependency setting. |
-| field/runs/ | lead | records | Save the actual correction and later compiler result without rewriting earlier rows. |
+| File               | Owner | Product lines expected | Change                                                                                      |
+| ------------------ | ----- | ---------------------- | ------------------------------------------------------------------------------------------- |
+| tsconfig.base.json | tests | config                 | Add only the exact effect/crypto/Signature entry to the existing chosen-dependency setting. |
+| field/runs/        | lead  | records                | Save the actual correction and later compiler result without rewriting earlier rows.        |
 
 The single existing E88 fix agent handles this bounded correction under0177. All other existing
 ownership remains. No product implementation, dependency version, layer rule, checker severity,
@@ -48,9 +48,9 @@ lock or test assertion changes.
 
 ## Laws
 
-| Law | Kind | Generator | Plant |
-|---|---|---|---|
-| The planned Signature seed helper typechecks while unstableApiUsage remains an error and other unchosen modules still fail | type | type | Remove only the selected Signature entry in a disposable validation copy; the same five diagnostics return. Restore before publication. |
+| Law                                                                                                                        | Kind | Generator | Plant                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------- | ---- | --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| The planned Signature seed helper typechecks while unstableApiUsage remains an error and other unchosen modules still fail | type | type      | Remove only the selected Signature entry in a disposable validation copy; the same five diagnostics return. Restore before publication. |
 
 This is a type/compiler rule, not a source-text test. It adds no new runtime law.
 
@@ -84,7 +84,7 @@ correctly; the existing seed/proof properties and remote interoperability law ke
 ## Size
 
 1. One config line plus the correction record, zero product lines. About0.1agent hour,95% confidence.
-The helper/module choice and original recovery budget are unchanged. This records no measured spend.
+   The helper/module choice and original recovery budget are unchanged. This records no measured spend.
 
 Estimate: 1 steps, $1
 

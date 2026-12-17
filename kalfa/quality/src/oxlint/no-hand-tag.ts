@@ -17,6 +17,7 @@
  */
 import type { CreateRule } from "@oxlint/plugins";
 import { Predicate } from "effect";
+
 import { type Node, pathIn } from "./internal/Syntax.ts";
 
 const TAG = "_tag";
@@ -34,7 +35,11 @@ const written = (node: Node, constants: ReadonlyMap<string, string>): string | n
     return node.expressions.length === 0 ? (node.quasis[0]?.value.cooked ?? null) : null;
   }
 
-  if (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression" || node.type === "TSNonNullExpression") {
+  if (
+    node.type === "TSAsExpression" ||
+    node.type === "TSSatisfiesExpression" ||
+    node.type === "TSNonNullExpression"
+  ) {
     return written(node.expression, constants);
   }
 
@@ -46,7 +51,8 @@ const readConstants = (body: ReadonlyArray<Node>): ReadonlyMap<string, string> =
   const found = new Map<string, string>();
 
   for (const statement of body) {
-    const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+    const declaration =
+      statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
 
     if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const") {
       continue;

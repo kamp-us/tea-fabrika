@@ -36,12 +36,12 @@ It also shows us the _qualities_ of craft that define each of them. When the ide
 
 The map of the territory of craft is what gives us the familiar Diátaxis map of documentation. The map is in effect an answer to the question: what must documentation do to align with these qualities of skill, and to what need is it oriented in each case?
 
-| Need | Addressed in | The user | The documentation |
-|---|---|---|---|
-| Learning | Tutorials | Acquires their craft | Informs action |
-| Goals | How-to guides | Applies their craft | Informs action |
-| Information | Reference | Applies their craft | Informs cognition |
-| Understanding | Explanation | Acquires their craft | Informs cognition |
+| Need          | Addressed in  | The user             | The documentation |
+| ------------- | ------------- | -------------------- | ----------------- |
+| Learning      | Tutorials     | Acquires their craft | Informs action    |
+| Goals         | How-to guides | Applies their craft  | Informs action    |
+| Information   | Reference     | Applies their craft  | Informs cognition |
+| Understanding | Explanation   | Acquires their craft | Informs cognition |
 
 The Diátaxis map of documentation is a memorable and approachable idea. But, a map is only reliable if it adequately describes a reality. Diátaxis is underpinned by a systematic description and analysis of generalised **user needs**.
 

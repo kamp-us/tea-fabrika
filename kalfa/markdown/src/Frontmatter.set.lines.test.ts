@@ -9,6 +9,7 @@
 import { it } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
 import { Effect } from "effect";
+
 import { answerFrontmatter, labeled, PARTS, runs } from "./Frontmatter.set.checks.test-support.ts";
 import * as Support from "./Frontmatter.set.test-support.ts";
 import * as Base from "./Frontmatter.test-support.ts";
@@ -28,10 +29,17 @@ for (const part of PARTS) {
         const seen = new Set<string>();
 
         for (const c of cases) {
-          const answer = yield* labeled(c.name, Frontmatter.set(Support.fileText(c.typed, c.body), c.values, Base.S1));
+          const answer = yield* labeled(
+            c.name,
+            Frontmatter.set(Support.fileText(c.typed, c.body), c.values, Base.S1),
+          );
 
           if (c.typed.fence === "---\r\n") {
-            strictEqual(hasLoneLineFeed(answer), false, `${c.name}: a line feed with no carriage return before it`);
+            strictEqual(
+              hasLoneLineFeed(answer),
+              false,
+              `${c.name}: a line feed with no carriage return before it`,
+            );
           } else {
             strictEqual(
               answerFrontmatter(answer, c.name).includes("\r"),

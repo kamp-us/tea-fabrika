@@ -1,5 +1,6 @@
 import { defineMachine } from "@demlik/tea";
 import { Schema } from "effect";
+
 import { entity, value } from "../entity.ts";
 import { CriterionId, criterionId, Owner, VerdictId, verdictId } from "../ids.ts";
 import { wordsOf } from "./mark.ts";
@@ -102,7 +103,10 @@ const nextVerdict = (b: Book): VerdictId => verdictId(`v${b.verdicts.length + 1}
 const added = (b: Book, m: Extract<CriteriaMsg, { type: "added" }>): Book => ({
   ...b,
   next: b.next + 1,
-  live: [...b.live, { id: nextId(b), task: m.task, wordings: [{ version: 1, text: m.text, by: m.by }] }],
+  live: [
+    ...b.live,
+    { id: nextId(b), task: m.task, wordings: [{ version: 1, text: m.text, by: m.by }] },
+  ],
 });
 
 const reworded = (b: Book, m: Extract<CriteriaMsg, { type: "reworded" }>): Book => ({
@@ -114,13 +118,18 @@ const reworded = (b: Book, m: Extract<CriteriaMsg, { type: "reworded" }>): Book 
       return e;
     }
 
-    return { ...e, wordings: [...e.wordings, { version: now.version + 1, text: m.text, by: m.by }] };
+    return {
+      ...e,
+      wordings: [...e.wordings, { version: now.version + 1, text: m.text, by: m.by }],
+    };
   }),
 });
 
 const removed = (b: Book, m: Extract<CriteriaMsg, { type: "removed" }>): Book => {
   const gone = b.live.find((e) => e.id === m.id);
-  return gone === undefined ? b : { ...b, live: b.live.filter((e) => e !== gone), retired: [...b.retired, gone] };
+  return gone === undefined
+    ? b
+    : { ...b, live: b.live.filter((e) => e !== gone), retired: [...b.retired, gone] };
 };
 
 /** A row is filed only for an id the book gave, at a wording it had. */
@@ -220,10 +229,17 @@ export function withRound(b: Book, r: Round): Book {
           r.found.some((f) => says(f)(e)),
         ),
   );
-  const judged = [...r.rows.map((row): CriteriaMsg => ({ type: "judged", row })), ...again].reduce(apply, b);
+  const judged = [...r.rows.map((row): CriteriaMsg => ({ type: "judged", row })), ...again].reduce(
+    apply,
+    b,
+  );
   const fresh = [...new Set(r.found.map(wordsOf))].filter((f) => !ours.some(says(f)));
   return fresh.reduce(
-    (book, text) => apply(apply(book, { type: "added", task: r.task, text, by: "review" }), row(nextId(book), 1, true)),
+    (book, text) =>
+      apply(
+        apply(book, { type: "added", task: r.task, text, by: "review" }),
+        row(nextId(book), 1, true),
+      ),
     judged,
   );
 }
@@ -260,7 +276,9 @@ export interface Standing extends Current {
 export const standingAt = (b: Book, head: string): readonly Standing[] =>
   currentOf(b).map((c) => {
     const verdict =
-      b.verdicts.findLast((v) => v.criterion === c.id && v.version === c.version && v.head === head) ?? null;
+      b.verdicts.findLast(
+        (v) => v.criterion === c.id && v.version === c.version && v.head === head,
+      ) ?? null;
     return { ...c, state: verdict?.grade === "pass" ? "met" : "open", verdict };
   });
 

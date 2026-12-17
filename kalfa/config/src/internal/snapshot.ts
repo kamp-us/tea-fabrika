@@ -4,6 +4,7 @@
 import { Effect, Equal, Option, Predicate, Redacted, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as Rec from "effect/Record";
+
 import type * as Setting from "../Declaration.ts";
 import { Origin } from "../Sources.ts";
 import type { Group } from "./check.ts";
@@ -24,7 +25,8 @@ export const Snapshot = Schema.Struct({
 
 export type Snapshot = typeof Snapshot.Type;
 
-const byKey = ([a]: readonly [string, unknown], [b]: readonly [string, unknown]) => (a < b ? -1 : 1);
+const byKey = ([a]: readonly [string, unknown], [b]: readonly [string, unknown]) =>
+  a < b ? -1 : 1;
 
 /** The SHA-256 of the values, keys sorted at every depth. Needs the `Digest` service. */
 export const hash = Effect.fnUntraced(function* (values: Snapshot["values"]) {
@@ -67,7 +69,8 @@ export const make = Effect.fnUntraced(function* (app: string, taken: ReadonlyArr
 });
 
 /** Whether two snapshots say the same thing: one hash and equal origins. */
-export const same = (a: Snapshot, b: Snapshot): boolean => a.hash === b.hash && Equal.equals(a.origins, b.origins);
+export const same = (a: Snapshot, b: Snapshot): boolean =>
+  a.hash === b.hash && Equal.equals(a.origins, b.origins);
 
 /** Whether a start of `app` could give `setting` this origin. */
 export const fits = (app: string, setting: Setting.Any, origin: Origin): boolean =>
@@ -82,7 +85,8 @@ export const fits = (app: string, setting: Setting.Any, origin: Origin): boolean
 export const read = Effect.fnUntraced(function* (group: Group, input: unknown, closing: string) {
   const { app, settings } = group;
   const strict = { onExcessProperty: "error" } as const;
-  const refuse = (text: string, cause?: unknown) => stop(app, "snapshot", text, undefined, cause, closing);
+  const refuse = (text: string, cause?: unknown) =>
+    stop(app, "snapshot", text, undefined, cause, closing);
 
   const found = yield* Schema.decodeUnknownEffect(Snapshot)(input, strict).pipe(
     Effect.mapError((error) => refuse("this is not a snapshot.", Redacted.make(error))),
@@ -95,7 +99,8 @@ export const read = Effect.fnUntraced(function* (group: Group, input: unknown, c
   const names = settings.map((setting) => setting.name);
 
   const holds = (record: object) =>
-    Object.keys(record).length === names.length && names.every((name) => Object.hasOwn(record, name));
+    Object.keys(record).length === names.length &&
+    names.every((name) => Object.hasOwn(record, name));
 
   if (!holds(found.values) || !holds(found.origins)) {
     return yield* refuse(`the snapshot does not hold ${app}'s settings.`);
@@ -116,7 +121,10 @@ export const read = Effect.fnUntraced(function* (group: Group, input: unknown, c
 
         const decoded = yield* Schema.decodeUnknownEffect(codec(setting))(given, strict).pipe(
           Effect.mapError((error) =>
-            refuse(`${setting.name}: the snapshot's value is refused by its schema.`, Redacted.make(error)),
+            refuse(
+              `${setting.name}: the snapshot's value is refused by its schema.`,
+              Redacted.make(error),
+            ),
           ),
         );
 
@@ -125,7 +133,9 @@ export const read = Effect.fnUntraced(function* (group: Group, input: unknown, c
         // Only a schema cast to lie about its type decodes anything but plain data: the program's author made that.
         if (Option.isNone(value)) {
           return yield* Effect.die(
-            new Error(`Settings cannot be declared: ${setting.name}'s schema gives a value that is not plain data.`),
+            new Error(
+              `Settings cannot be declared: ${setting.name}'s schema gives a value that is not plain data.`,
+            ),
           );
         }
 
@@ -142,7 +152,10 @@ export const read = Effect.fnUntraced(function* (group: Group, input: unknown, c
         Effect.map(
           Schema.encodeUnknownEffect(codec(setting))(value).pipe(
             Effect.mapError((error) =>
-              refuse(`${setting.name}: the snapshot's value is refused by its schema.`, Redacted.make(error)),
+              refuse(
+                `${setting.name}: the snapshot's value is refused by its schema.`,
+                Redacted.make(error),
+              ),
             ),
           ),
           (text) => [setting.name, text] as const,

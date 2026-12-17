@@ -6,6 +6,7 @@ import { Snapshot } from "@kalfa/config/Snapshot";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
 import * as Id from "../Id.ts";
 import type { Line } from "../ledger/Log.ts";
 import { Hash, ObjectId, Branch } from "../repositories/Repositories.ts";
@@ -114,9 +115,12 @@ export type Recorded = Omit<Line, "_tag" | "body">;
  *
  * @category errors
  */
-export class Storage extends Schema.TaggedError<Storage, { readonly brand: unique symbol }>()("Storage", {
-  cause: Schema.Defect(),
-}) {}
+export class Storage extends Schema.TaggedError<Storage, { readonly brand: unique symbol }>()(
+  "Storage",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * Error for a saved history, or an event about to be written, that cannot be trusted: an entry
@@ -125,12 +129,12 @@ export class Storage extends Schema.TaggedError<Storage, { readonly brand: uniqu
  *
  * @category errors
  */
-export class InvalidHistory extends Schema.TaggedError<InvalidHistory, { readonly brand: unique symbol }>()(
-  "InvalidHistory",
-  {
-    cause: Schema.Defect(),
-  },
-) {}
+export class InvalidHistory extends Schema.TaggedError<
+  InvalidHistory,
+  { readonly brand: unique symbol }
+>()("InvalidHistory", {
+  cause: Schema.Defect(),
+}) {}
 
 /**
  * Error for any `RepositoryTrust` failure. `reason` holds `Storage` or `InvalidHistory`, with its
@@ -138,12 +142,12 @@ export class InvalidHistory extends Schema.TaggedError<InvalidHistory, { readonl
  *
  * @category errors
  */
-export class RepositoryTrustError extends Schema.TaggedError<RepositoryTrustError, { readonly brand: unique symbol }>()(
-  "RepositoryTrustError",
-  {
-    reason: Schema.Union([Storage, InvalidHistory]),
-  },
-) {}
+export class RepositoryTrustError extends Schema.TaggedError<
+  RepositoryTrustError,
+  { readonly brand: unique symbol }
+>()("RepositoryTrustError", {
+  reason: Schema.Union([Storage, InvalidHistory]),
+}) {}
 
 /**
  * Service that keeps repository trust: a person's accepted or denied answer for one clone, saved
@@ -163,11 +167,17 @@ export class RepositoryTrust extends Context.Service<
      * Every event saved for this clone's key and this person, oldest first, each checked against
      * the ones before it. It fails rather than answer a history it cannot vouch for.
      */
-    readonly history: (key: string, person: string) => Effect.Effect<ReadonlyArray<Event>, RepositoryTrustError>;
+    readonly history: (
+      key: string,
+      person: string,
+    ) => Effect.Effect<ReadonlyArray<Event>, RepositoryTrustError>;
     /**
      * Appends one event. A `decision` or an `opened` must match its saved `selected` event, and is
      * written with that event's id as `parent` and with its `traceId`.
      */
-    readonly write: (event: Event, recorded: Recorded) => Effect.Effect<Receipt, RepositoryTrustError>;
+    readonly write: (
+      event: Event,
+      recorded: Recorded,
+    ) => Effect.Effect<Receipt, RepositoryTrustError>;
   }
 >()("@kampus/libfabrika/packs/RepositoryTrust") {}

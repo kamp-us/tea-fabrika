@@ -12,9 +12,9 @@ decide, append once with an expected revision). The branch `umut/t2142-takeover`
 ```ts
 // The whole idea, as a sketch. Read against Effect 4.1.3, tea 0.31.0 (patched) and main; nothing was run.
 // Two places open the journal of one process. Each open is counted on the journal itself.
-const tab1 = yield* journal.open("tracker:1#7f3a");   // appends opened:1, owns the journal
+const tab1 = yield * journal.open("tracker:1#7f3a"); // appends opened:1, owns the journal
 // ... tab 1 runs steps ...
-const tab2 = yield* journal.open("tracker:1#7f3a");   // reads, appends opened:2: the newest open owns it now
+const tab2 = yield * journal.open("tracker:1#7f3a"); // reads, appends opened:2: the newest open owns it now
 // tab 2's life boots on the log, and runs again the step tab 1 was on, if its message was saved.
 // tab 1's next save conflicts, reads again, sees opened:2, writes nothing and throws:
 //   Journal.TakenOver { key: "tracker:1#7f3a", open: 1, newest: 2 }
@@ -164,22 +164,28 @@ the pid out of its table without a down message or an exit signal.
  * A save refused because the journal was opened again since this copy opened it: the newest open owns it. Nothing of
  * the save was written. A life that dies of it ends as taken over and is never restarted.
  */
-export class TakenOver extends Schema.TaggedError<TakenOver, { readonly brand: unique symbol }>()("TakenOver", {
-  /** The key the journal was opened under. */
-  key: Schema.String,
-  /** This copy's open. */
-  open: Schema.Int,
-  /** The newest open the journal holds. */
-  newest: Schema.Int,
-}) {}
+export class TakenOver extends Schema.TaggedError<TakenOver, { readonly brand: unique symbol }>()(
+  "TakenOver",
+  {
+    /** The key the journal was opened under. */
+    key: Schema.String,
+    /** This copy's open. */
+    open: Schema.Int,
+    /** The newest open the journal holds. */
+    newest: Schema.Int,
+  },
+) {}
 
-export class Journal extends Context.Service<Journal, {
-  /**
-   * Opens the journal under `key` for as long as the scope lasts, and counts the open on it: the newest open owns the
-   * journal, and an older copy's next save is refused with `TakenOver`. A restart on the same open is no new open.
-   */
-  readonly open: (key: string) => Effect.Effect<Opened, never, Scope.Scope>;
-}>()("@kalfa/program/Journal") {
+export class Journal extends Context.Service<
+  Journal,
+  {
+    /**
+     * Opens the journal under `key` for as long as the scope lasts, and counts the open on it: the newest open owns the
+     * journal, and an older copy's next save is refused with `TakenOver`. A restart on the same open is no new open.
+     */
+    readonly open: (key: string) => Effect.Effect<Opened, never, Scope.Scope>;
+  }
+>()("@kalfa/program/Journal") {
   static readonly TakenOver = TakenOver;
   /** A journal in memory: one log per key, lost when the app stops. A second open of a key takes it over. */
   static readonly layerMemory: Layer.Layer<Journal>;
@@ -268,8 +274,7 @@ The process `tracker:1`, started in place `tab-1` with journal key `tracker:1#7f
    to 3. Nothing is owed. The life is ready.
 5. In `tab-1`, message `m2` arrives. tea appends its message with expected tea head 3; the wrapper's last read says
    newest open 1, its own, so it appends with `expectedRevision: 4`. The Ledger answers `RevisionConflict`, actual 5.
-6. tea throws its conflict; the guard calls again. tea reads again: the wrapper reads revisions 1 to 5, sees newest open
-   2. tea decides again and writes; the wrapper throws `TakenOver { key: "tracker:1#7f3a", open: 1, newest: 2 }` and
+6. tea throws its conflict; the guard calls again. tea reads again: the wrapper reads revisions 1 to 5, sees newest open 2. tea decides again and writes; the wrapper throws `TakenOver { key: "tracker:1#7f3a", open: 1, newest: 2 }` and
    appends nothing.
 7. The life dies with that defect. `tracker:1` is supervised, so supervise records
    `taken_over { program: "tracker", process: "tracker:1", pid, at }` and ends without a restart. The registry in
@@ -315,23 +320,23 @@ save. Had the body held no random id, `tab-3`'s append would have been a resend 
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (product code made wrong, and what turns red) | File |
-| --- | --- | --- | --- | --- |
-| O1, the newest open owns: for every (s) and (c), the older copy's next save is refused, nothing of it is written, and its life ends with the defect `TakenOver { open, newest }`, never `ProgramUnavailable`; the newer open's life runs the step the older copy was on once (when its message was saved) and its outputs and values equal a plain fold | test, in the suite every journal passes, 50 runs | (s), (c), (j) | decide the owner by a time in the open: red on (c) moved back; check ownership only at open: red, the older save is kept; map `TakenOver` to `ProgramUnavailable`: red; let tea see `opened` records: red, `invalid_ordering`; count an `opened` record as `found`: red on J10's span | kalfa/program/src/laws/takeover.ts |
-| O2, a stale copy waking cannot take it back: for every (w), each save of the older open is refused, the newer owner's values are unchanged, and a new open made after it owns again | test, in the suite, 50 runs | (w), (c), (j) | count a new open at each new life of an old open: red; refuse only after a conflict, never on a read that shows a newer open: red on the new-life case | kalfa/program/src/laws/takeover.ts |
-| O3, opens are counted on the journal: for every (m), only the last open's saves are kept, every earlier open's tried save is refused, and the opens' counts run 1 to n | test, in the suite, 50 runs | (m), (j) | keep the count in the layer, not on the log: red on the ledger rebuilt-layer case and on a second layer; let an open reuse the newest count: red | kalfa/program/src/laws/takeover.ts |
-| O4, two processes of one program never take each other over: for every (n), both run their messages side by side to the end, each with what a plain fold of its own messages gives, and neither life ends with `TakenOver` | test, in the suite and in the registry, 30 runs | (n), (j) | key the open count by the program's name or by the process name without its start id: red; on the ledger, key the open's id by the process name: red | kalfa/program/src/laws/takeover.ts, kalfa/program/src/Takeover.test.ts |
-| O5, the ledger's held save: for every (h), the older copy's append conflicts, it reads the stream once more, and is refused as stale; the stream holds only the newer open's saves after its open; with (h0) the copy reads again and its save is kept | test, 50 runs | (h) | treat every conflict as stale: red on (h0); skip the read after a conflict: red, refused on a stale view or saved over the newer open | kalfa/program/src/JournalLedger.test.ts |
-| O6, two opens at once on the ledger: for every (o), the two opens hold different counts, exactly one of them is newest, each open's entry id is `opened:<count>`, and the older's first save is refused | test, 50 runs | (o) | write the open with no random id: red on (o1), both own count n; build the id from a random value: red on the id; answer `IdReused` on an open as a defect: red on (o1) | kalfa/program/src/JournalLedger.test.ts |
-| O7, the log's open records are checked: for every (f), the life ends with a defect that names the stream before its first step and appends nothing; for every (i), the life ends with `IdReused` as its defect and is not retried | test, 30 runs | (f), (i) | skip the open's schema: red on (f); answer every `IdReused` as a conflict: red on (i), the save loops to `ProgramUnavailable` | kalfa/program/src/JournalLedger.test.ts |
-| O8, the pid stays in the old place: for every (p), on each (j), the taken-over child's exit reason is `taken_over`; no watcher gets a down message, no partner gets an exit signal or ends; the Supervisor holds one `taken_over` record with the child's program, name and pid and no `restart` or `stop` after it; `whereis` in that place answers none; a later start of the name is a fresh start | test, 30 runs per journal | (p), (j) | send `taken_over` through `exited`: red, a partner ends; classify `TakenOver` as `defect`: red, a watcher gets a down message and supervise restarts; restart on it: red, a `restart` record | kalfa/program/src/Takeover.test.ts |
-| O9, a start taken over before ready: a child whose journal is opened again during its init answers `not_started { defect: { class: "TakenOver" } }`, on each (j) | test, scenario per journal | (j), (s4) | hand out the pid before ready: red | kalfa/program/src/Takeover.test.ts |
-| O10, a timer moves with the journal (only if 2141 is on main, doubt 5): a timer the older copy set fires once, on the newer owner, at its time, and never on the older copy | test, 30 runs per journal | (c), (j) | drop the Model's timers at a new open: red | kalfa/program/src/laws/timers.ts or the follow-up |
-| O11 type: `Supervisor.Entry` is `restart`, `stop` or `taken_over`; `Journal.TakenOver` is exported from the root; `Process.Down`'s reason still leaves `taken_over` out | type | none | leave `TakenOver` out of `Entry`: red | kalfa/program/src/Supervise.types.test.ts |
-| L11, rewritten: a second open of a key still open, in the same layer or another, succeeds and takes it over; the first open's next save is refused | test, 30 runs | 2140's names | keep the lock: red | kalfa/program/src/JournalLedger.test.ts |
-| L4, its table gains `opened:<count>`, an entry whose type is `opened` | test, as before | as before | as before | kalfa/program/src/JournalLedger.test.ts |
-| I3, rewritten: two processes of one program, started as two children under two names on one memory journal, each run their own init once with their own args | test, as before | as before, plus (n) | keep a ran-init flag at module level: red | kalfa/program/src/Init.test.ts |
-| Every other law, unchanged in meaning | test | as before | as before | kalfa/program/src/*.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                   | Kind                                             | Inputs              | Plant (product code made wrong, and what turns red)                                                                                                                                                                                                                                   | File                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| O1, the newest open owns: for every (s) and (c), the older copy's next save is refused, nothing of it is written, and its life ends with the defect `TakenOver { open, newest }`, never `ProgramUnavailable`; the newer open's life runs the step the older copy was on once (when its message was saved) and its outputs and values equal a plain fold                                               | test, in the suite every journal passes, 50 runs | (s), (c), (j)       | decide the owner by a time in the open: red on (c) moved back; check ownership only at open: red, the older save is kept; map `TakenOver` to `ProgramUnavailable`: red; let tea see `opened` records: red, `invalid_ordering`; count an `opened` record as `found`: red on J10's span | kalfa/program/src/laws/takeover.ts                                     |
+| O2, a stale copy waking cannot take it back: for every (w), each save of the older open is refused, the newer owner's values are unchanged, and a new open made after it owns again                                                                                                                                                                                                                   | test, in the suite, 50 runs                      | (w), (c), (j)       | count a new open at each new life of an old open: red; refuse only after a conflict, never on a read that shows a newer open: red on the new-life case                                                                                                                                | kalfa/program/src/laws/takeover.ts                                     |
+| O3, opens are counted on the journal: for every (m), only the last open's saves are kept, every earlier open's tried save is refused, and the opens' counts run 1 to n                                                                                                                                                                                                                                | test, in the suite, 50 runs                      | (m), (j)            | keep the count in the layer, not on the log: red on the ledger rebuilt-layer case and on a second layer; let an open reuse the newest count: red                                                                                                                                      | kalfa/program/src/laws/takeover.ts                                     |
+| O4, two processes of one program never take each other over: for every (n), both run their messages side by side to the end, each with what a plain fold of its own messages gives, and neither life ends with `TakenOver`                                                                                                                                                                            | test, in the suite and in the registry, 30 runs  | (n), (j)            | key the open count by the program's name or by the process name without its start id: red; on the ledger, key the open's id by the process name: red                                                                                                                                  | kalfa/program/src/laws/takeover.ts, kalfa/program/src/Takeover.test.ts |
+| O5, the ledger's held save: for every (h), the older copy's append conflicts, it reads the stream once more, and is refused as stale; the stream holds only the newer open's saves after its open; with (h0) the copy reads again and its save is kept                                                                                                                                                | test, 50 runs                                    | (h)                 | treat every conflict as stale: red on (h0); skip the read after a conflict: red, refused on a stale view or saved over the newer open                                                                                                                                                 | kalfa/program/src/JournalLedger.test.ts                                |
+| O6, two opens at once on the ledger: for every (o), the two opens hold different counts, exactly one of them is newest, each open's entry id is `opened:<count>`, and the older's first save is refused                                                                                                                                                                                               | test, 50 runs                                    | (o)                 | write the open with no random id: red on (o1), both own count n; build the id from a random value: red on the id; answer `IdReused` on an open as a defect: red on (o1)                                                                                                               | kalfa/program/src/JournalLedger.test.ts                                |
+| O7, the log's open records are checked: for every (f), the life ends with a defect that names the stream before its first step and appends nothing; for every (i), the life ends with `IdReused` as its defect and is not retried                                                                                                                                                                     | test, 30 runs                                    | (f), (i)            | skip the open's schema: red on (f); answer every `IdReused` as a conflict: red on (i), the save loops to `ProgramUnavailable`                                                                                                                                                         | kalfa/program/src/JournalLedger.test.ts                                |
+| O8, the pid stays in the old place: for every (p), on each (j), the taken-over child's exit reason is `taken_over`; no watcher gets a down message, no partner gets an exit signal or ends; the Supervisor holds one `taken_over` record with the child's program, name and pid and no `restart` or `stop` after it; `whereis` in that place answers none; a later start of the name is a fresh start | test, 30 runs per journal                        | (p), (j)            | send `taken_over` through `exited`: red, a partner ends; classify `TakenOver` as `defect`: red, a watcher gets a down message and supervise restarts; restart on it: red, a `restart` record                                                                                          | kalfa/program/src/Takeover.test.ts                                     |
+| O9, a start taken over before ready: a child whose journal is opened again during its init answers `not_started { defect: { class: "TakenOver" } }`, on each (j)                                                                                                                                                                                                                                      | test, scenario per journal                       | (j), (s4)           | hand out the pid before ready: red                                                                                                                                                                                                                                                    | kalfa/program/src/Takeover.test.ts                                     |
+| O10, a timer moves with the journal (only if 2141 is on main, doubt 5): a timer the older copy set fires once, on the newer owner, at its time, and never on the older copy                                                                                                                                                                                                                           | test, 30 runs per journal                        | (c), (j)            | drop the Model's timers at a new open: red                                                                                                                                                                                                                                            | kalfa/program/src/laws/timers.ts or the follow-up                      |
+| O11 type: `Supervisor.Entry` is `restart`, `stop` or `taken_over`; `Journal.TakenOver` is exported from the root; `Process.Down`'s reason still leaves `taken_over` out                                                                                                                                                                                                                               | type                                             | none                | leave `TakenOver` out of `Entry`: red                                                                                                                                                                                                                                                 | kalfa/program/src/Supervise.types.test.ts                              |
+| L11, rewritten: a second open of a key still open, in the same layer or another, succeeds and takes it over; the first open's next save is refused                                                                                                                                                                                                                                                    | test, 30 runs                                    | 2140's names        | keep the lock: red                                                                                                                                                                                                                                                                    | kalfa/program/src/JournalLedger.test.ts                                |
+| L4, its table gains `opened:<count>`, an entry whose type is `opened`                                                                                                                                                                                                                                                                                                                                 | test, as before                                  | as before           | as before                                                                                                                                                                                                                                                                             | kalfa/program/src/JournalLedger.test.ts                                |
+| I3, rewritten: two processes of one program, started as two children under two names on one memory journal, each run their own init once with their own args                                                                                                                                                                                                                                          | test, as before                                  | as before, plus (n) | keep a ran-init flag at module level: red                                                                                                                                                                                                                                             | kalfa/program/src/Init.test.ts                                         |
+| Every other law, unchanged in meaning                                                                                                                                                                                                                                                                                                                                                                 | test                                             | as before           | as before                                                                                                                                                                                                                                                                             | kalfa/program/src/*.test.ts                                            |
 
 All laws run on the memory journal or on `@kalfa/ledger/memory`, with `TestClock`. No law needs a host, a real process or
 a signal. Issue 2146 runs the same suite over the Ledger's stub on Cloudflare later.
@@ -345,18 +350,18 @@ meaning, and lists each such law in the PR body.
 
 ## Acceptance criteria and their laws
 
-| Acceptance line | Laws |
-| --- | --- |
-| Opens are counted, never compared by clock; a stale copy waking up cannot take the process back | O1 (c), O2, O3 |
-| The older copy's save is refused and writes nothing; the step it was on runs on the new owner | O1 (s) |
-| `supervise`'s Schedule does not restart the older copy; the Supervisor records `taken_over` | O8 |
-| The pid stays; no `Process.Down` is sent and no link fires | O8 (old side; the new side is doubt 3's follow-up) |
-| A timer moves with the journal to the new owner | O10, or the follow-up (doubt 5) |
-| The takeover rules are laws in `@kalfa/program/test`, and both journals pass them | O1 to O4 in `suite`, run by `Journal.test.ts` and `JournalLedger.test.ts` |
-| On the ledger journal, read, check, append once with the revision read; a conflict reads again (0090) | O5 |
-| Two opens saving at the same time on the ledger's memory adapter; only the newest open's save is kept; the older ends taken over, not as a failed save | O5 (h), O6 |
-| The id of the entry that records an open is built from the open's count (1864) | O6 |
-| Two processes of one program, each with its own journal, never take each other over | O4 |
+| Acceptance line                                                                                                                                        | Laws                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| Opens are counted, never compared by clock; a stale copy waking up cannot take the process back                                                        | O1 (c), O2, O3                                                            |
+| The older copy's save is refused and writes nothing; the step it was on runs on the new owner                                                          | O1 (s)                                                                    |
+| `supervise`'s Schedule does not restart the older copy; the Supervisor records `taken_over`                                                            | O8                                                                        |
+| The pid stays; no `Process.Down` is sent and no link fires                                                                                             | O8 (old side; the new side is doubt 3's follow-up)                        |
+| A timer moves with the journal to the new owner                                                                                                        | O10, or the follow-up (doubt 5)                                           |
+| The takeover rules are laws in `@kalfa/program/test`, and both journals pass them                                                                      | O1 to O4 in `suite`, run by `Journal.test.ts` and `JournalLedger.test.ts` |
+| On the ledger journal, read, check, append once with the revision read; a conflict reads again (0090)                                                  | O5                                                                        |
+| Two opens saving at the same time on the ledger's memory adapter; only the newest open's save is kept; the older ends taken over, not as a failed save | O5 (h), O6                                                                |
+| The id of the entry that records an open is built from the open's count (1864)                                                                         | O6                                                                        |
+| Two processes of one program, each with its own journal, never take each other over                                                                    | O4                                                                        |
 
 ## What sibling lanes need from this (merge points)
 
@@ -372,28 +377,28 @@ meaning, and lists each such law in the PR body.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| kalfa/program/src/internal/owned.ts | new: `claim`, the owned text journal, the `opened` schema | about 110 |
-| kalfa/program/src/internal/journal.ts | always fenced and guarded; drop the unfenced branch; `found` counts tea's records | about +10, -30 |
-| kalfa/program/src/Journal.ts | `TakenOver`; `layerMemory` keyed, fenced, claimed; docs | about +45, -10 |
-| kalfa/program/src/internal/ledger.ts | `opened` frame and id; `IdReused` on an open is a conflict | about +15 |
-| kalfa/program/src/JournalLedger.ts | `open` claims; drop `take`; docs | about +8, -25 |
-| kalfa/program/src/internal/exit.ts | `taken_over` from a `TakenOver` die | about +8 |
-| kalfa/program/src/internal/process.ts | each store failure dies with what the journal threw | about +6 |
-| kalfa/program/src/internal/supervise.ts | record `taken_over`, no restart | about +15 |
-| kalfa/program/src/Supervisor.ts | `TakenOver` record, `Entry` of three | about +22 |
-| kalfa/program/src/internal/registry.ts | `Life` case, `settle` branch | about +20, -5 |
-| kalfa/program/src/index.ts | export `TakenOver` with `Journal` | about +1 |
-| kalfa/program/src/laws/takeover.ts | new: O1 to O4 | 0 (test, about 380) |
-| kalfa/program/src/laws/journal.ts, laws/support.ts, ProgramTest.ts | call the takeover laws in `suite`; the release ending; docs | 0 (test, about 50) |
-| kalfa/program/src/JournalLedger.test.ts, JournalLedger.test-support.ts | O5 to O7, L11, L4; `Hold`, `Reused` | 0 (test, about 200) |
-| kalfa/program/src/Takeover.test.ts, Takeover.test-support.ts | new: O8, O9 | 0 (test, about 330) |
-| kalfa/program/src/Init.test.ts | I3 rewritten | 0 (test, about ±30) |
-| kalfa/program/src/Supervise.types.test.ts, Package.test.ts | O11; the export | 0 (test, about 20) |
-| kalfa/program/GLOSSARY.md | **Open** new; **Taken over** and **Supervisor** reworded | 0 (docs, about 12) |
-| kalfa/program/README.md | a takeover section; the L11 line; Init's two-processes line | 0 (docs, about 25) |
-| .changeset/kalfa-program-takeover.md | new | 0 |
+| File                                                                   | Change                                                                            | Product lines expected |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------- |
+| kalfa/program/src/internal/owned.ts                                    | new: `claim`, the owned text journal, the `opened` schema                         | about 110              |
+| kalfa/program/src/internal/journal.ts                                  | always fenced and guarded; drop the unfenced branch; `found` counts tea's records | about +10, -30         |
+| kalfa/program/src/Journal.ts                                           | `TakenOver`; `layerMemory` keyed, fenced, claimed; docs                           | about +45, -10         |
+| kalfa/program/src/internal/ledger.ts                                   | `opened` frame and id; `IdReused` on an open is a conflict                        | about +15              |
+| kalfa/program/src/JournalLedger.ts                                     | `open` claims; drop `take`; docs                                                  | about +8, -25          |
+| kalfa/program/src/internal/exit.ts                                     | `taken_over` from a `TakenOver` die                                               | about +8               |
+| kalfa/program/src/internal/process.ts                                  | each store failure dies with what the journal threw                               | about +6               |
+| kalfa/program/src/internal/supervise.ts                                | record `taken_over`, no restart                                                   | about +15              |
+| kalfa/program/src/Supervisor.ts                                        | `TakenOver` record, `Entry` of three                                              | about +22              |
+| kalfa/program/src/internal/registry.ts                                 | `Life` case, `settle` branch                                                      | about +20, -5          |
+| kalfa/program/src/index.ts                                             | export `TakenOver` with `Journal`                                                 | about +1               |
+| kalfa/program/src/laws/takeover.ts                                     | new: O1 to O4                                                                     | 0 (test, about 380)    |
+| kalfa/program/src/laws/journal.ts, laws/support.ts, ProgramTest.ts     | call the takeover laws in `suite`; the release ending; docs                       | 0 (test, about 50)     |
+| kalfa/program/src/JournalLedger.test.ts, JournalLedger.test-support.ts | O5 to O7, L11, L4; `Hold`, `Reused`                                               | 0 (test, about 200)    |
+| kalfa/program/src/Takeover.test.ts, Takeover.test-support.ts           | new: O8, O9                                                                       | 0 (test, about 330)    |
+| kalfa/program/src/Init.test.ts                                         | I3 rewritten                                                                      | 0 (test, about ±30)    |
+| kalfa/program/src/Supervise.types.test.ts, Package.test.ts             | O11; the export                                                                   | 0 (test, about 20)     |
+| kalfa/program/GLOSSARY.md                                              | **Open** new; **Taken over** and **Supervisor** reworded                          | 0 (docs, about 12)     |
+| kalfa/program/README.md                                                | a takeover section; the L11 line; Init's two-processes line                       | 0 (docs, about 25)     |
+| .changeset/kalfa-program-takeover.md                                   | new                                                                               | 0                      |
 
 Total product code: about 260 lines added, about 70 removed.
 

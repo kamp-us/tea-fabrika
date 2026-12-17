@@ -16,8 +16,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { Doorbell } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
@@ -120,7 +120,10 @@ const layer = (sql: Sql, next: Effect.Effect<string>) =>
         {
           owner: Owner.cases.brain.make({}),
           // SAFETY: PIDS holds 40 ids, so index 3, the brain's session here, is present.
-          recipient: Recipient.cases.client.make({ client: "window-a", session: PIDS[3] as string }),
+          recipient: Recipient.cases.client.make({
+            client: "window-a",
+            session: PIDS[3] as string,
+          }),
           by: BRAIN,
         },
         next,
@@ -128,9 +131,10 @@ const layer = (sql: Sql, next: Effect.Effect<string>) =>
         Layer.provideMerge(
           Mailbox.layer.pipe(
             Layer.provideMerge(
-              Layer.mergeAll(LedgerSql.layer(sql, { reader: "connection:test" }), LedgerTransactionSql.layer(sql)).pipe(
-                Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })),
-              ),
+              Layer.mergeAll(
+                LedgerSql.layer(sql, { reader: "connection:test" }),
+                LedgerTransactionSql.layer(sql),
+              ).pipe(Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void }))),
             ),
           ),
         ),
@@ -153,14 +157,19 @@ const mail = (open: Effect.Effect<Store, never, Scope.Scope>) =>
     const next = Effect.suspend(() => {
       const pid = PIDS[pids++];
 
-      return pid === undefined ? Effect.die(new Error("test exhausted its process IDs")) : Effect.succeed(pid);
+      return pid === undefined
+        ? Effect.die(new Error("test exhausted its process IDs"))
+        : Effect.succeed(pid);
     });
 
     const context = yield* Layer.build(layer(sql, next));
 
     for (const name of [REQUESTER, RESPONDER]) {
       yield* ProcessManager.use((p) =>
-        p.start(Start.cases.first.make({ id: `start:${name}`, name, code: CODE }), from({ by: BRAIN })),
+        p.start(
+          Start.cases.first.make({ id: `start:${name}`, name, code: CODE }),
+          from({ by: BRAIN }),
+        ),
       ).pipe(Effect.provide(context), Effect.orDie);
     }
 
@@ -176,7 +185,10 @@ const mail = (open: Effect.Effect<Store, never, Scope.Scope>) =>
 
     const deliver = Effect.fnUntraced(function* (delivery: Delivery) {
       const before = { ...count };
-      const answer = yield* ProgramMail.use((m) => m.deliver(delivery)).pipe(Effect.provide(context), Effect.result);
+      const answer = yield* ProgramMail.use((m) => m.deliver(delivery)).pipe(
+        Effect.provide(context),
+        Effect.result,
+      );
 
       return { answer, rows: count.rows - before.rows, bytes: count.bytes - before.bytes };
     });
@@ -317,13 +329,20 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
         property(
           fc.record({
             sizes: fc.tuple(fc.integer({ min: 1, max: DEEP }), fc.integer({ min: 1, max: DEEP })),
-            share: fc.tuple(fc.double({ min: 0, max: 1, noNaN: true }), fc.double({ min: 0, max: 1, noNaN: true })),
+            share: fc.tuple(
+              fc.double({ min: 0, max: 1, noNaN: true }),
+              fc.double({ min: 0, max: 1, noNaN: true }),
+            ),
             bodies: Bodies,
           }),
           ({ sizes, share, bodies }) =>
             Effect.gen(function* () {
               const { fresh, fill, ack } = yield* mail(open);
-              const counts: Array<{ readonly inbox: number; readonly acked: number; readonly rows: number }> = [];
+              const counts: Array<{
+                readonly inbox: number;
+                readonly acked: number;
+                readonly rows: number;
+              }> = [];
               // Each stream starts with one entry: an empty stream may answer its newest entry with no
               // row at all, a constant difference, never growth. The law is about growth.
               yield* fill(16);
@@ -351,7 +370,10 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                 }
 
                 const { answer, rows } = yield* fresh(bodies[counts.length % bodies.length]);
-                accepted(answer, `the counted delivery at ${pos} letters, ${acked} acked, is accepted`);
+                accepted(
+                  answer,
+                  `the counted delivery at ${pos} letters, ${acked} acked, is accepted`,
+                );
                 pos++;
                 counts.push({ inbox: pos - 1, acked, rows });
               }
@@ -373,7 +395,10 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       () =>
         property(
           fc.record({
-            sizes: fc.array(fc.integer({ min: 4 * 1_024, max: 1_024 * 1_024 }), { minLength: 1, maxLength: 3 }),
+            sizes: fc.array(fc.integer({ min: 4 * 1_024, max: 1_024 * 1_024 }), {
+              minLength: 1,
+              maxLength: 3,
+            }),
             history: fc.integer({ min: 0, max: 8 }),
           }),
           ({ sizes, history }) =>

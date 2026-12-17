@@ -2,6 +2,7 @@
 // not by a test run: each `@ts-expect-error` below is a mistake the plan names, and it must stay a compile error. The helper holds the law's lines and
 // takes its values as parameters, and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
+
 import type * as Settings from "./Settings.ts";
 
 // A place that asks for settings, the way a layer's constructor does.
@@ -11,7 +12,11 @@ const asked = (settings: Settings.Settings): Settings.Settings => settings;
 // text line compiles); drop `bytes` from `limits` (the `{ limits: {} }` line compiles); add a second required limit (the literal line fails).
 const settingsTypes = (written: Settings.Settings, count: number) => {
   // Every way settings can be written and be right: a literal, a variable of the type, and a widened number.
-  const ok = [asked({ limits: { bytes: 64 } }), asked(written), asked({ limits: { bytes: count } })];
+  const ok = [
+    asked({ limits: { bytes: 64 } }),
+    asked(written),
+    asked({ limits: { bytes: count } }),
+  ];
 
   // Every way they can be written and be wrong.
   // @ts-expect-error settings have limits
@@ -23,7 +28,9 @@ const settingsTypes = (written: Settings.Settings, count: number) => {
   // @ts-expect-error bytes is given, or the settings are not
   const undefinedBytes = asked({ limits: { bytes: undefined } });
 
-  expectTypeOf<Settings.Settings>().toEqualTypeOf<{ readonly limits: { readonly bytes: number } }>();
+  expectTypeOf<Settings.Settings>().toEqualTypeOf<{
+    readonly limits: { readonly bytes: number };
+  }>();
 
   return [ok, none, noBytes, textBytes, undefinedBytes];
 };

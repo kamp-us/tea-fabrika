@@ -6,6 +6,7 @@
  * A comment's target says which kind it is on, `OnChangeRequest` or `OnIssue`, since some hosts keep the two in two number lists. Its text is Markdown, kept byte for byte, and holds a character that is not white space. Posting the same text again posts a second comment: a comment has no key the host could tell a retry by. A comment write answers a posted comment, its id and link; a read answers the whole comment. A comment read gives one `Page` at a time, oldest update first, and says where the next one starts with a `Since`, by the same keyset rule an issue read keeps, its tie broken by the comment's id.
  */
 import { type DateTime, Option, Schema } from "effect";
+
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Keyset from "./internal/keyset.ts";
@@ -19,7 +20,9 @@ const VISIBLE = /[^\p{White_Space}]/u;
  *
  * @category models
  */
-export const Text = Schema.String.check(Schema.isPattern(VISIBLE)).pipe(Schema.brand("@kalfa/codehost/CommentText"));
+export const Text = Schema.String.check(Schema.isPattern(VISIBLE)).pipe(
+  Schema.brand("@kalfa/codehost/CommentText"),
+);
 
 export type Text = typeof Text.Type;
 
@@ -28,7 +31,9 @@ export type Text = typeof Text.Type;
  *
  * @category models
  */
-export const CommentId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("@kalfa/codehost/CommentId"));
+export const CommentId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("@kalfa/codehost/CommentId"),
+);
 
 export type CommentId = typeof CommentId.Type;
 
@@ -48,19 +53,22 @@ export type Link = typeof Link.Type;
  *
  * @category models
  */
-export class OnChangeRequest extends Schema.TaggedClass<OnChangeRequest, { readonly brand: unique symbol }>()(
-  "OnChangeRequest",
-  { id: ChangeRequest.ChangeRequestId },
-) {}
+export class OnChangeRequest extends Schema.TaggedClass<
+  OnChangeRequest,
+  { readonly brand: unique symbol }
+>()("OnChangeRequest", { id: ChangeRequest.ChangeRequestId }) {}
 
 /**
  * A comment's target: the issue of this id.
  *
  * @category models
  */
-export class OnIssue extends Schema.TaggedClass<OnIssue, { readonly brand: unique symbol }>()("OnIssue", {
-  id: Issue.IssueId,
-}) {}
+export class OnIssue extends Schema.TaggedClass<OnIssue, { readonly brand: unique symbol }>()(
+  "OnIssue",
+  {
+    id: Issue.IssueId,
+  },
+) {}
 
 /**
  * Schema for a comment's target, told apart by `_tag`.
@@ -76,7 +84,9 @@ export type Target = typeof Target.Type;
  *
  * @category models
  */
-export class Posted extends Schema.Class<Posted, { readonly brand: unique symbol }>("@kalfa/codehost/CommentPosted")({
+export class Posted extends Schema.Class<Posted, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/CommentPosted",
+)({
   id: CommentId,
   link: Link,
 }) {}
@@ -90,7 +100,9 @@ export class Posted extends Schema.Class<Posted, { readonly brand: unique symbol
  *
  * @category models
  */
-export class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>("@kalfa/codehost/Comment")({
+export class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/Comment",
+)({
   id: CommentId,
   on: Target,
   link: Link,
@@ -101,7 +113,10 @@ export class Comment extends Schema.Class<Comment, { readonly brand: unique symb
 }) {}
 
 // A comment's place in a read: its update time, and its id to break a tie.
-const stampOf = (comment: Comment): Keyset.Stamp<CommentId> => ({ at: comment.updatedAt, key: comment.id });
+const stampOf = (comment: Comment): Keyset.Stamp<CommentId> => ({
+  at: comment.updatedAt,
+  key: comment.id,
+});
 
 /**
  * Where a comment read starts: comments updated after `at`, and those updated exactly at `at` whose ids are not in `given`.
@@ -112,7 +127,9 @@ const stampOf = (comment: Comment): Keyset.Stamp<CommentId> => ({ at: comment.up
  *
  * @category models
  */
-export class Since extends Schema.Class<Since, { readonly brand: unique symbol }>("@kalfa/codehost/CommentSince")({
+export class Since extends Schema.Class<Since, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/CommentSince",
+)({
   at: Schema.DateTimeUtc,
   given: Schema.UniqueArray(CommentId),
 }) {
@@ -136,7 +153,9 @@ export class Since extends Schema.Class<Since, { readonly brand: unique symbol }
  *
  * @category models
  */
-export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>("@kalfa/codehost/CommentFilter")({
+export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/CommentFilter",
+)({
   issue: Schema.optionalKey(Issue.IssueNumber),
   updatedSince: Since,
 }) {
@@ -155,7 +174,9 @@ export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol
  *
  * @category models
  */
-export class Page extends Schema.Class<Page, { readonly brand: unique symbol }>("@kalfa/codehost/CommentPage")({
+export class Page extends Schema.Class<Page, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/CommentPage",
+)({
   comments: Schema.Array(Comment),
   next: Schema.OptionFromNullOr(Since),
 }) {

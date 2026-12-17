@@ -46,7 +46,11 @@ const TokenCredentials = Layer.effect(Credentials.Credentials)(
     return {
       ask: (url: Remote.Url) =>
         URL.canParse(url) && new URL(url).host === "git.example.test"
-          ? Effect.succeed(Option.some(new Credentials.Credential({ username: "x-access-token", password: token })))
+          ? Effect.succeed(
+              Option.some(
+                new Credentials.Credential({ username: "x-access-token", password: token }),
+              ),
+            )
           : Effect.succeed(Option.none()),
     };
   }),

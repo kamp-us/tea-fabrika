@@ -13,24 +13,29 @@ inbox entry ids it answers, using the step's delivery id. A lane for 2129 (journ
 this plan stays out of the journal laws and does not touch `Journal.ts` (`## Working beside 2129`).
 
 ```ts
+import { Journal, Program } from "@kalfa/program";
 // The whole idea, as a sketch. Read against Effect 4.1.3 and tea 0.31.0 as installed; nothing was run.
 import { Effect, Schema, Stream } from "effect";
-import { Journal, Program } from "@kalfa/program";
 
 const Refresh = Schema.TaggedStruct("refresh", {});
 
 const board = Program.make("board").pipe(
   Program.inputs(Refresh, function* () {
-    const step = yield* Program.Step;   // only Tool and other packages' /program entry points do this, in real code
-    step.id;                             // "press-7f3a": the inbox entry id the runner handed in
-    step.metadata;                       // { identity: {...} }: carried, never read by the core
+    const step = yield* Program.Step; // only Tool and other packages' /program entry points do this, in real code
+    step.id; // "press-7f3a": the inbox entry id the runner handed in
+    step.metadata; // { identity: {...} }: carried, never read by the core
   }),
 );
 // board() : <E2, R2>(input: Stream<Refresh | Program.Delivery<Refresh>, E2, R2>) => Stream<never, E2, R2 | Journal>
 //                                                                                         ^ no Program.Step: the run provides it
 
 // A runner (2143, 2146) hands each inbox entry in with its own id and metadata:
-Stream.make(Program.deliver(Refresh.make({}), { id: Program.DeliveryId.make("press-7f3a"), metadata: { identity: {} } }));
+Stream.make(
+  Program.deliver(Refresh.make({}), {
+    id: Program.DeliveryId.make("press-7f3a"),
+    metadata: { identity: {} },
+  }),
+);
 // A plain stream needs nothing: each message gets a fresh id, minted when it arrives, and metadata {}.
 Stream.make(Refresh.make({}));
 ```
@@ -214,31 +219,51 @@ does not compile. `init` does not change: a `Program.Step` it reads stays in `R`
 
 ```ts
 // machine.ts: the input message and the step Cmd carry the delivery.
-const Input = Schema.TaggedStruct("input", { message: Schema.Unknown, id: Schema.String, metadata: Schema.Unknown });
+const Input = Schema.TaggedStruct("input", {
+  message: Schema.Unknown,
+  id: Schema.String,
+  metadata: Schema.Unknown,
+});
 const Step = Cmd.make("step", {
-  input: Schema.Struct({ message: Schema.Unknown, id: Schema.String, metadata: Schema.Unknown, states: Model }),
+  input: Schema.Struct({
+    message: Schema.Unknown,
+    id: Schema.String,
+    metadata: Schema.Unknown,
+    states: Model,
+  }),
   ok: Schema.Struct({ writes: Model }),
   err: [],
 });
 // update.input: (model, m) => [model, [Step({ message: m.message, id: m.id, metadata: m.metadata, states: model })]]
-export const arrival = (message: Message, id: DeliveryId, metadata: Metadata) => Input.make({ message, id, metadata });
+export const arrival = (message: Message, id: DeliveryId, metadata: Metadata) =>
+  Input.make({ message, id, metadata });
 ```
 
 ```ts
 // process.ts: one arrival, then the step, then the outputs labelled with the step's id.
-const arrive = (program: string, value: unknown): Effect.Effect<{ message; id: DeliveryId; metadata: Metadata }> =>
+const arrive = (
+  program: string,
+  value: unknown,
+): Effect.Effect<{ message; id: DeliveryId; metadata: Metadata }> =>
   isDelivery(value)
     ? value.id === undefined
       ? mint.pipe(Effect.map((id) => ({ message: value.message, id, metadata: value.metadata })))
       : Schema.is(DeliveryId)(value.id)
         ? Effect.succeed({ message: value.message, id: value.id, metadata: value.metadata })
-        : Effect.die(new Error(`program ${program}: a delivery id must be 1 to 255 letters, digits, -, _, . or :`))
+        : Effect.die(
+            new Error(
+              `program ${program}: a delivery id must be 1 to 255 letters, digits, -, _, . or :`,
+            ),
+          )
     : mint.pipe(Effect.map((id) => ({ message: value, id, metadata: {} })));
 
 const mint = Effect.map(WebCrypto.asEffect(), (crypto) => crypto.randomUUID() as DeliveryId);
 
 /** Inside the package only: an output and the delivery id of the step it follows. */
-export interface Shown { readonly answers: DeliveryId; readonly value: unknown }
+export interface Shown {
+  readonly answers: DeliveryId;
+  readonly value: unknown;
+}
 // runProcess emits Shown; Program.ts's build maps it to `value` for the public stream.
 // classify reports a typed error inside Effect.provideService(Step, { id, metadata }).
 ```
@@ -303,22 +328,22 @@ package may not import `@kalfa/ledger` (law P1), so the id alphabet is drawn loc
 Every law runs in memory on every pull request. None is host-only. Type laws sit in `Step.types.test.ts` in the form
 of `Program.types.test.ts` (each refusal one line, its `@ts-expect-error` above it, inside a thunk never called).
 
-| Law | Kind | Generator | Plant | Where |
-|---|---|---|---|---|
-| DT1, a step's read is the run's: a step that reads `Program.Step` (with a state and `HttpClient`) gives a run whose requirements are exactly `R2 \| HttpClient \| Journal`; it runs with those provided | type | type | take `Step` out at the run call (`Exclude<R, State.Any \| State.Write \| Step>`) and not at `inputs`: DT2 compiles, red; leave it in at `inputs`: this line red | kalfa/program/src/Step.types.test.ts |
-| DT2, init has no step: an init that reads `Program.Step` gives a run whose requirements hold `Program.Step`; providing only `Journal` does not compile | type | type | exclude `Step` at the run call: red | kalfa/program/src/Step.types.test.ts |
-| DT3, outputs have no step: `yield* Program.Step` inside `outputs` does not compile | type | type | widen `outputs`' body to `State.Any \| Step`: red | kalfa/program/src/Step.types.test.ts |
-| DT4, outside a program it is missing: `Effect.runPromise(Program.Step.asEffect())` does not compile; with `Effect.provideService(Program.Step, ...)` it does | type | type | make `Step` a `Context.Reference` with a default: red | kalfa/program/src/Step.types.test.ts |
-| DT5, deliveries are typed: `deliver(m, { id: "x" })` with a plain string does not compile; a metadata slot holding a function or a `Date` does not compile; a `Stream<Delivery<Other>>` into the program does not compile; `Stream<In \| Delivery<In>>` compiles and the stream's error and requirements are as for `Stream<In>` | type | type | type `id` as `string`: red; type `metadata` as `Record<string, unknown>`: red; take `Stream<unknown>`: the `Other` line red | kalfa/program/src/Step.types.test.ts |
-| D1, a plain message gets a fresh id and no metadata: for every drawn run, each step reads `Program.Step` once; its id passes `Schema.is(DeliveryId)`, its metadata has no own key, and every id in the run differs from every other; across two processes too. 100 runs | test | (a), (b) | mint a fixed id: (a) red; mint a counter per process (`"1"`, `"2"`): (b) red; mint `String(Date.now())`: (a) red within one run; give `metadata: undefined`: red | kalfa/program/src/Step.test.ts |
-| D2, a runner's delivery is carried untouched: for every drawn delivery, the step reads the exact id handed in (`===`) and metadata that is the same object, every drawn slot kept, `__proto__` included as an own key. 100 runs | test | (c), (d) | mint even when an id is given: (c) red; copy the metadata with `Object.assign({}, m)` (the `__proto__` slot is lost): (d) red; drop the `program` slot ("the core takes its own"): (d) red | kalfa/program/src/Step.test.ts |
-| D3, each step sees its own delivery: in every drawn mixed stream, the k-th step reads the k-th value's id and metadata; a plain value after a delivery gets a fresh id and `{}`; a delivery with no id gets a fresh id and its own metadata; an id handed twice runs two steps, each reading it; the outputs equal the plain fold of the same messages. 100 runs | test | (e) | keep the last delivery in a process variable and give it to the next plain value: red; drop a message whose id was seen: the twice line red; provide the delivery one step late: red | kalfa/program/src/Step.test.ts |
-| D4, a typed error is reported with its own step: for every drawn mixed stream with failing steps, each typed error reaches the reporter once, and `Context.getOption(fiber.context, Program.Step)` there is the failed step's own id and metadata; the next step reads its own; a dying step ends the stream and nothing is reported. 100 runs | test | (f) | report outside the provided `Step`: the reporter reads none, red; provide the step before it: red | kalfa/program/src/Step.test.ts |
-| D5, each output says which step it follows: for every drawn mixed stream with failing steps, the internal `runProcess` stream gives one `Shown` per step that ended well, in order, each with that step's id, and no `Shown` for a failed step; the public stream gives the same values with no label. 100 runs | test | (e), (f) | label each output with the last arrived id instead of the step's: red when a step fails before it (f); emit a `Shown` for a failed step: red | kalfa/program/src/Step.test.ts |
-| D6, a bad id ends the process: for every drawn bad id, a stream of good messages, then the bad delivery, then more, runs the good steps and their outputs, then ends with the defect `program <program>: a delivery id must be 1 to 255 letters, digits, -, _, . or :`; no step body runs for the bad one or after it. 6 cases, each with drawn neighbors, 100 runs | test | (g) | skip the check: the step runs, red; copy the pattern with `/` allowed: `a/b` red; with `{0,255}`: `""` red | kalfa/program/src/Step.test.ts |
-| D7, the id's shape: `DeliveryId` takes every drawn good id and refuses every drawn bad one. 100 runs | test | (c), (g) | `{1,256}`: the 256 case red; drop `:` from the alphabet: the child-id case red | kalfa/program/src/Step.test.ts |
-| D8, the span: each `program.step` span carries `kalfa.program.delivery` equal to its step's id, plain or delivered; `program.init`, `program.outputs` and the state calls carry none; no attribute of any span holds a drawn metadata value. Read from the in-memory tracer (`tracing`). 100 runs | test | (d), (e) | put the id on `program.run` instead: red; add the metadata as an attribute: red; set the id on init's span: red | kalfa/program/src/Step.test.ts |
-| P2, changed: `Program`'s keys are exactly `DeliveryId`, `Metadata`, `Step`, `deliver`, `init`, `inputs`, `make` and `outputs` | scenario: the root at head | scenario: the source at head | drop the `Step` export: red; export `isDelivery`: red | kalfa/program/src/Package.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                 | Kind                       | Generator                    | Plant                                                                                                                                                                                      | Where                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
+| DT1, a step's read is the run's: a step that reads `Program.Step` (with a state and `HttpClient`) gives a run whose requirements are exactly `R2 \| HttpClient \| Journal`; it runs with those provided                                                                                                                                                             | type                       | type                         | take `Step` out at the run call (`Exclude<R, State.Any \| State.Write \| Step>`) and not at `inputs`: DT2 compiles, red; leave it in at `inputs`: this line red                            | kalfa/program/src/Step.types.test.ts |
+| DT2, init has no step: an init that reads `Program.Step` gives a run whose requirements hold `Program.Step`; providing only `Journal` does not compile                                                                                                                                                                                                              | type                       | type                         | exclude `Step` at the run call: red                                                                                                                                                        | kalfa/program/src/Step.types.test.ts |
+| DT3, outputs have no step: `yield* Program.Step` inside `outputs` does not compile                                                                                                                                                                                                                                                                                  | type                       | type                         | widen `outputs`' body to `State.Any \| Step`: red                                                                                                                                          | kalfa/program/src/Step.types.test.ts |
+| DT4, outside a program it is missing: `Effect.runPromise(Program.Step.asEffect())` does not compile; with `Effect.provideService(Program.Step, ...)` it does                                                                                                                                                                                                        | type                       | type                         | make `Step` a `Context.Reference` with a default: red                                                                                                                                      | kalfa/program/src/Step.types.test.ts |
+| DT5, deliveries are typed: `deliver(m, { id: "x" })` with a plain string does not compile; a metadata slot holding a function or a `Date` does not compile; a `Stream<Delivery<Other>>` into the program does not compile; `Stream<In \| Delivery<In>>` compiles and the stream's error and requirements are as for `Stream<In>`                                    | type                       | type                         | type `id` as `string`: red; type `metadata` as `Record<string, unknown>`: red; take `Stream<unknown>`: the `Other` line red                                                                | kalfa/program/src/Step.types.test.ts |
+| D1, a plain message gets a fresh id and no metadata: for every drawn run, each step reads `Program.Step` once; its id passes `Schema.is(DeliveryId)`, its metadata has no own key, and every id in the run differs from every other; across two processes too. 100 runs                                                                                             | test                       | (a), (b)                     | mint a fixed id: (a) red; mint a counter per process (`"1"`, `"2"`): (b) red; mint `String(Date.now())`: (a) red within one run; give `metadata: undefined`: red                           | kalfa/program/src/Step.test.ts       |
+| D2, a runner's delivery is carried untouched: for every drawn delivery, the step reads the exact id handed in (`===`) and metadata that is the same object, every drawn slot kept, `__proto__` included as an own key. 100 runs                                                                                                                                     | test                       | (c), (d)                     | mint even when an id is given: (c) red; copy the metadata with `Object.assign({}, m)` (the `__proto__` slot is lost): (d) red; drop the `program` slot ("the core takes its own"): (d) red | kalfa/program/src/Step.test.ts       |
+| D3, each step sees its own delivery: in every drawn mixed stream, the k-th step reads the k-th value's id and metadata; a plain value after a delivery gets a fresh id and `{}`; a delivery with no id gets a fresh id and its own metadata; an id handed twice runs two steps, each reading it; the outputs equal the plain fold of the same messages. 100 runs    | test                       | (e)                          | keep the last delivery in a process variable and give it to the next plain value: red; drop a message whose id was seen: the twice line red; provide the delivery one step late: red       | kalfa/program/src/Step.test.ts       |
+| D4, a typed error is reported with its own step: for every drawn mixed stream with failing steps, each typed error reaches the reporter once, and `Context.getOption(fiber.context, Program.Step)` there is the failed step's own id and metadata; the next step reads its own; a dying step ends the stream and nothing is reported. 100 runs                      | test                       | (f)                          | report outside the provided `Step`: the reporter reads none, red; provide the step before it: red                                                                                          | kalfa/program/src/Step.test.ts       |
+| D5, each output says which step it follows: for every drawn mixed stream with failing steps, the internal `runProcess` stream gives one `Shown` per step that ended well, in order, each with that step's id, and no `Shown` for a failed step; the public stream gives the same values with no label. 100 runs                                                     | test                       | (e), (f)                     | label each output with the last arrived id instead of the step's: red when a step fails before it (f); emit a `Shown` for a failed step: red                                               | kalfa/program/src/Step.test.ts       |
+| D6, a bad id ends the process: for every drawn bad id, a stream of good messages, then the bad delivery, then more, runs the good steps and their outputs, then ends with the defect `program <program>: a delivery id must be 1 to 255 letters, digits, -, _, . or :`; no step body runs for the bad one or after it. 6 cases, each with drawn neighbors, 100 runs | test                       | (g)                          | skip the check: the step runs, red; copy the pattern with `/` allowed: `a/b` red; with `{0,255}`: `""` red                                                                                 | kalfa/program/src/Step.test.ts       |
+| D7, the id's shape: `DeliveryId` takes every drawn good id and refuses every drawn bad one. 100 runs                                                                                                                                                                                                                                                                | test                       | (c), (g)                     | `{1,256}`: the 256 case red; drop `:` from the alphabet: the child-id case red                                                                                                             | kalfa/program/src/Step.test.ts       |
+| D8, the span: each `program.step` span carries `kalfa.program.delivery` equal to its step's id, plain or delivered; `program.init`, `program.outputs` and the state calls carry none; no attribute of any span holds a drawn metadata value. Read from the in-memory tracer (`tracing`). 100 runs                                                                   | test                       | (d), (e)                     | put the id on `program.run` instead: red; add the metadata as an attribute: red; set the id on init's span: red                                                                            | kalfa/program/src/Step.test.ts       |
+| P2, changed: `Program`'s keys are exactly `DeliveryId`, `Metadata`, `Step`, `deliver`, `init`, `inputs`, `make` and `outputs`                                                                                                                                                                                                                                       | scenario: the root at head | scenario: the source at head | drop the `Step` export: red; export `isDelivery`: red                                                                                                                                      | kalfa/program/src/Package.test.ts    |
 
 The 2126, 2128 and 2127 laws stay as they are: every existing test feeds plain values, so each still holds with the id
 minted and unused. The hacker's program (`Hacker.test.ts`) still needs only `effect` and `@kalfa/program`.
@@ -326,19 +351,19 @@ minted and unused. The hacker's program (`Hacker.test.ts`) still needs only `eff
 **If 2129 is on main when the build starts,** one more law lands here; if not, it goes in the 2129 lane's PR when that
 one merges this in:
 
-| Law | Kind | Generator | Plant | Where |
-|---|---|---|---|---|
+| Law                                                                                                                                                                                                                            | Kind | Generator     | Plant                                                                                                             | Where                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | DR, a recovered step reads its first run's delivery: for every drawn run cut inside step k, the second life's step k reads the same id and metadata as the cut one, for a plain value (the minted id) and a delivery. 100 runs | test | (a), (c), (d) | mint in the step cell instead of at arrival: the plain case red; leave id and metadata out of the `step` Cmd: red | kalfa/program/src/Step.test.ts |
 
 ## Acceptance criteria and their laws
 
-| Criterion | Laws |
-|---|---|
-| `Program.Step` is in a step's requirements only when the step reads it, and the program provides it for each message | DT1, D1, D2, D3 |
-| Code outside a step that reads `Program.Step` does not compile without providing it | DT2, DT3, DT4 |
-| A message from a plain stream gets a delivery id; its metadata is empty. A test can hand a step metadata | D1, D2, D3, DT5 |
-| The core reads no field of the metadata; it only carries it | D2 (the same object, every slot, `program` and `__proto__` among them), D8 |
-| (Brief) the id ties to an inbox entry id, for 3225 | D2, D4, D5 |
+| Criterion                                                                                                            | Laws                                                                       |
+| -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `Program.Step` is in a step's requirements only when the step reads it, and the program provides it for each message | DT1, D1, D2, D3                                                            |
+| Code outside a step that reads `Program.Step` does not compile without providing it                                  | DT2, DT3, DT4                                                              |
+| A message from a plain stream gets a delivery id; its metadata is empty. A test can hand a step metadata             | D1, D2, D3, DT5                                                            |
+| The core reads no field of the metadata; it only carries it                                                          | D2 (the same object, every slot, `program` and `__proto__` among them), D8 |
+| (Brief) the id ties to an inbox entry id, for 3225                                                                   | D2, D4, D5                                                                 |
 
 ## Working beside 2129
 
@@ -371,21 +396,21 @@ merges main in. To keep that small:
 
 ## Files
 
-| File | Owner | Product lines expected | What |
-|---|---|---|---|
-| kalfa/program/src/Step.ts | build | 55 | `DeliveryId`, `Metadata`, `Step`, `Delivery`, `deliver`, module doc |
-| kalfa/program/src/internal/delivery.ts | build | 10 | the `Delivery` symbol and `isDelivery`, kept off the root |
-| kalfa/program/src/Program.ts | build | 15 | re-exports; `In \| Delivery<In>` in the run call; `Exclude<…, Step>` in both `inputs` overloads; the build maps `Shown` to its value; module doc |
-| kalfa/program/src/internal/process.ts | build | 30 | `arrive` (unwrap, check, mint), `Shown`, labelled outputs, the report inside `provideService(Step, …)` |
-| kalfa/program/src/internal/machine.ts | build | 6 | `id` and `metadata` on `Input` and the `step` Cmd; `arrival` takes them |
-| kalfa/program/src/internal/step.ts | build | 12 | `StepInput.delivery`; the step's context holds `Step`; the span attribute |
-| kalfa/program/src/index.ts | build | 2 | the module doc names the delivery id |
-| kalfa/program/README.md | build | docs | a section: a step's delivery id and metadata, `Program.deliver`, what a plain stream gets, the span attribute |
-| kalfa/program/GLOSSARY.md | build | docs | Delivery id, Delivery, Metadata (`## New words`) |
-| kalfa/program/src/Step.types.test.ts | tests | tests | DT1 to DT5 |
-| kalfa/program/src/Step.test.ts | tests | tests | D1 to D8 (and DR if 2129 landed) |
-| kalfa/program/src/Step.test-support.ts | tests | tests | generators (a) to (g), a program whose step records its `Program.Step`, a recording reporter that reads `fiber.context` |
-| kalfa/program/src/Package.test.ts | tests | tests | P2's key list |
+| File                                   | Owner | Product lines expected | What                                                                                                                                             |
+| -------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| kalfa/program/src/Step.ts              | build | 55                     | `DeliveryId`, `Metadata`, `Step`, `Delivery`, `deliver`, module doc                                                                              |
+| kalfa/program/src/internal/delivery.ts | build | 10                     | the `Delivery` symbol and `isDelivery`, kept off the root                                                                                        |
+| kalfa/program/src/Program.ts           | build | 15                     | re-exports; `In \| Delivery<In>` in the run call; `Exclude<…, Step>` in both `inputs` overloads; the build maps `Shown` to its value; module doc |
+| kalfa/program/src/internal/process.ts  | build | 30                     | `arrive` (unwrap, check, mint), `Shown`, labelled outputs, the report inside `provideService(Step, …)`                                           |
+| kalfa/program/src/internal/machine.ts  | build | 6                      | `id` and `metadata` on `Input` and the `step` Cmd; `arrival` takes them                                                                          |
+| kalfa/program/src/internal/step.ts     | build | 12                     | `StepInput.delivery`; the step's context holds `Step`; the span attribute                                                                        |
+| kalfa/program/src/index.ts             | build | 2                      | the module doc names the delivery id                                                                                                             |
+| kalfa/program/README.md                | build | docs                   | a section: a step's delivery id and metadata, `Program.deliver`, what a plain stream gets, the span attribute                                    |
+| kalfa/program/GLOSSARY.md              | build | docs                   | Delivery id, Delivery, Metadata (`## New words`)                                                                                                 |
+| kalfa/program/src/Step.types.test.ts   | tests | tests                  | DT1 to DT5                                                                                                                                       |
+| kalfa/program/src/Step.test.ts         | tests | tests                  | D1 to D8 (and DR if 2129 landed)                                                                                                                 |
+| kalfa/program/src/Step.test-support.ts | tests | tests                  | generators (a) to (g), a program whose step records its `Program.Step`, a recording reporter that reads `fiber.context`                          |
+| kalfa/program/src/Package.test.ts      | tests | tests                  | P2's key list                                                                                                                                    |
 
 ## Existing tools
 

@@ -45,13 +45,13 @@ export type Snapshot = typeof Snapshot.Type;
  *
  * @category errors
  */
-export class SnapshotError extends Schema.TaggedError<SnapshotError, { readonly brand: unique symbol }>()(
-  "SnapshotError",
-  {
-    message: Schema.String,
-    cause: Schema.optional(Hidden.Cause),
-  },
-) {}
+export class SnapshotError extends Schema.TaggedError<
+  SnapshotError,
+  { readonly brand: unique symbol }
+>()("SnapshotError", {
+  message: Schema.String,
+  cause: Schema.optional(Hidden.Cause),
+}) {}
 
 const declaredOrigin = (declaration: Setting.Setting<unknown>) =>
   Origin.check(
@@ -97,12 +97,15 @@ export const make = Effect.fnUntraced(function* <A, R extends Record<string, Set
   group: Setting.Group<A, R>,
   resolved: Resolved<A>,
 ) {
-  const encoded: Snapshot["values"] = yield* Schema.encodeUnknownEffect(Codec.values(group))(resolved.values).pipe(
-    Effect.orDie,
-  );
+  const encoded: Snapshot["values"] = yield* Schema.encodeUnknownEffect(Codec.values(group))(
+    resolved.values,
+  ).pipe(Effect.orDie);
 
   const values = Rec.fromEntries(
-    Rec.toEntries(group.settings).map(([name, d]) => [d.path, Option.getOrThrow(Rec.get(encoded, name))]),
+    Rec.toEntries(group.settings).map(([name, d]) => [
+      d.path,
+      Option.getOrThrow(Rec.get(encoded, name)),
+    ]),
   );
 
   const snapshot: Snapshot = {
@@ -148,20 +151,33 @@ export const read = Effect.fnUntraced(function* <A, R extends Record<string, Set
       cause: Redacted.make(cause),
     });
 
-  const saved = yield* Schema.decodeUnknownEffect(envelope)(input, strict).pipe(Effect.mapError(refused));
+  const saved = yield* Schema.decodeUnknownEffect(envelope)(input, strict).pipe(
+    Effect.mapError(refused),
+  );
   const codec = Codec.values(group);
-  const named = Rec.fromEntries(Rec.toEntries(group.settings).map(([name, d]) => [name, saved.values[d.path]]));
-  const values = yield* Schema.decodeUnknownEffect(codec)(named, strict).pipe(Effect.mapError(refused));
-  const encoded: Snapshot["values"] = yield* Schema.encodeEffect(codec)(values).pipe(Effect.mapError(refused));
+  const named = Rec.fromEntries(
+    Rec.toEntries(group.settings).map(([name, d]) => [name, saved.values[d.path]]),
+  );
+  const values = yield* Schema.decodeUnknownEffect(codec)(named, strict).pipe(
+    Effect.mapError(refused),
+  );
+  const encoded: Snapshot["values"] = yield* Schema.encodeEffect(codec)(values).pipe(
+    Effect.mapError(refused),
+  );
 
   const canonical = Rec.fromEntries(
-    Rec.toEntries(group.settings).map(([name, d]) => [d.path, Option.getOrThrow(Rec.get(encoded, name))]),
+    Rec.toEntries(group.settings).map(([name, d]) => [
+      d.path,
+      Option.getOrThrow(Rec.get(encoded, name)),
+    ]),
   );
 
   const canonicalHash = yield* hash(canonical);
 
   if (saved.hash !== canonicalHash) {
-    return yield* new SnapshotError({ message: "The saved settings hash does not match their values." });
+    return yield* new SnapshotError({
+      message: "The saved settings hash does not match their values.",
+    });
   }
 
   const snapshot: Snapshot = { values: canonical, origins: saved.origins, hash: canonicalHash };

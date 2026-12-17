@@ -14,6 +14,7 @@
 import type { Ledger, Self } from "@kampus/fabrika-old";
 import { Effect, Exit, FileSystem, Option, type Path, Schema, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
+
 import { runLow } from "../child.ts";
 import { sessionOf } from "../combos.ts";
 import { criterionId, PlanId, type PlanId as PlanIdType, TaskId } from "../ids.ts";
@@ -83,7 +84,9 @@ const unmerged = (git: Git, tree: string) =>
 
 /** In the copy at `base`: merge `main` in, and leave the result for the caller. True: it merged clean. */
 const mergeIn = (git: Git, tree: string, main: string) =>
-  git.git(["-C", tree, "merge", "--no-commit", "--no-ff", "-q", main]).pipe(Effect.map((ran) => ran.code === 0));
+  git
+    .git(["-C", tree, "merge", "--no-commit", "--no-ff", "-q", main])
+    .pipe(Effect.map((ran) => ran.code === 0));
 
 /** The resolver's brief: the conflicts, as one task a builder can do in the copy. */
 const resolveBrief = (ask: ResolveAsk, tree: string, name: string) => ({
@@ -126,7 +129,12 @@ export const resolveTurn =
   ): Effect.Effect<
     Turn,
     never,
-    Builder | BuildWork | Outside | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+    | Builder
+    | BuildWork
+    | Outside
+    | FileSystem.FileSystem
+    | Path.Path
+    | ChildProcessSpawner.ChildProcessSpawner
   > =>
     Effect.gen(function* () {
       const read = readResolveAsk(ask.brief);
@@ -193,7 +201,8 @@ const handlers = (o: {
       }
 
       yield* copyAt(git, remote, tree, head);
-      const merged = (yield* git.git(["-C", tree, "merge-base", "--is-ancestor", main, head])).code === 0;
+      const merged =
+        (yield* git.git(["-C", tree, "merge-base", "--is-ancestor", main, head])).code === 0;
       const drops = cmd.drop === null ? [] : yield* dropsOf(cmd, head, main);
       return { branch: head, main, merged, drops };
     }).pipe(Effect.provideContext(o.context));
@@ -201,7 +210,14 @@ const handlers = (o: {
   /** The task's commits on the branch, newest first, that no revert on the branch names yet. */
   const dropsOf = (ask: CatchupAsk, head: string, main: string) =>
     Effect.gen(function* () {
-      const log = yield* git.ok(["-C", tree, "log", "--no-merges", "--format=%H%x1f%s%x1f%b%x1e", `${main}..${head}`]);
+      const log = yield* git.ok([
+        "-C",
+        tree,
+        "log",
+        "--no-merges",
+        "--format=%H%x1f%s%x1f%b%x1e",
+        `${main}..${head}`,
+      ]);
       const commits = log
         .split("\x1e")
         .map((c) => c.trim())
@@ -211,9 +227,13 @@ const handlers = (o: {
           return { sha, subject, body };
         });
       const reverted = new Set(
-        commits.flatMap((c) => [...c.body.matchAll(/This reverts commit ([0-9a-f]{40})/g)].map((m) => m[1])),
+        commits.flatMap((c) =>
+          [...c.body.matchAll(/This reverts commit ([0-9a-f]{40})/g)].map((m) => m[1]),
+        ),
       );
-      return commits.filter((c) => c.subject.startsWith(`${ask.drop}: `) && !reverted.has(c.sha)).map((c) => c.sha);
+      return commits
+        .filter((c) => c.subject.startsWith(`${ask.drop}: `) && !reverted.has(c.sha))
+        .map((c) => c.sha);
     });
 
   const tryIt = (cmd: ReturnType<typeof tryMerge>) =>
@@ -259,10 +279,14 @@ const handlers = (o: {
         if (cmd.lockfile) {
           // Main's lockfile, then made again from the merged manifests: never merged by hand.
           yield* git.ok(["-C", tree, "checkout", "--theirs", "--", LOCKFILE]);
-          const made = yield* runLow("pnpm", ["install", "--lockfile-only", "--offline", "--ignore-scripts"], {
-            cwd: tree,
-            env: o.work.env,
-          }).pipe(Effect.mapError((): PushErr => ({ _tag: "lockfile_failed" })));
+          const made = yield* runLow(
+            "pnpm",
+            ["install", "--lockfile-only", "--offline", "--ignore-scripts"],
+            {
+              cwd: tree,
+              env: o.work.env,
+            },
+          ).pipe(Effect.mapError((): PushErr => ({ _tag: "lockfile_failed" })));
 
           if (made.code !== 0) {
             return yield* refuse("lockfile_failed");

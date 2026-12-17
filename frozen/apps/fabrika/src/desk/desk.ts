@@ -2,6 +2,7 @@ import { defineMachine, noop } from "@demlik/tea";
 import { Cmd } from "@demlik/tea/effect";
 import { isAgentName } from "@kampus/fabrika-old";
 import { Effect, Option, Schema, SchemaTransformation } from "effect";
+
 import { TileJobs } from "../tile-jobs.ts";
 import { bindingFor, type Does as Command, commandOn, defaults, Key, type Keys } from "./keymap.ts";
 import { type Does, REPEAT_MS, SHOWS } from "./keys.ts";
@@ -242,7 +243,10 @@ export const TileIdSchema = Schema.String.check(Schema.isPattern(/^t[0-9]{1,9}$/
 
 /** An agent's name: small letters, digits, dots, dashes and underscores. */
 const AgentNameSchema = Schema.String.check(
-  Schema.makeFilter((name) => isAgentName(name) || "an agent's name: small letters, digits, dots, dashes, underscores"),
+  Schema.makeFilter(
+    (name) =>
+      isAgentName(name) || "an agent's name: small letters, digits, dots, dashes, underscores",
+  ),
 );
 
 /** Each agent's own tile, by its name. */
@@ -436,7 +440,8 @@ const blank = (n: number): Workspace => ({
 export const tilesOf = (ws: Workspace): readonly TileNode[] => [...tiles(ws.layout.root)];
 
 /** The active workspace. The desk keeps `active` naming one; the first stands in if not. */
-export const activeOf = (s: Open): Workspace => s.workspaces.find((ws) => ws.id === s.active) ?? s.workspaces[0];
+export const activeOf = (s: Open): Workspace =>
+  s.workspaces.find((ws) => ws.id === s.active) ?? s.workspaces[0];
 
 /** The workspace a tile is in, or none. */
 export const whereIs = (s: Open, tile: TileId): Workspace | undefined =>
@@ -486,11 +491,15 @@ const keep = (s: Open): readonly DeskCmd[] => [save({ desk: savedOf(s) })];
 const drop = (s: Open, ws: Workspace, doomed: readonly TileId[]): Desk => {
   const all = tilesOf(ws).map((t) => t.id);
   const left = all.filter((id) => !doomed.includes(id));
-  const jobs = Object.fromEntries(Object.entries(s.jobs).filter(([tile]) => !doomed.includes(tile)));
+  const jobs = Object.fromEntries(
+    Object.entries(s.jobs).filter(([tile]) => !doomed.includes(tile)),
+  );
   const closing = s.closing.filter((tile) => !doomed.includes(tile));
   const ask = s.ask !== null && doomed.includes(s.ask) ? null : s.ask;
   // A tile that goes takes its agent's name with it: the next `line` opens a fresh one.
-  const agents = Object.fromEntries(Object.entries(s.agents).filter(([, tile]) => !doomed.includes(tile)));
+  const agents = Object.fromEntries(
+    Object.entries(s.agents).filter(([, tile]) => !doomed.includes(tile)),
+  );
 
   if (left.length === 0) {
     const at = s.workspaces.findIndex((w) => w.id === ws.id);
@@ -501,7 +510,8 @@ const drop = (s: Open, ws: Workspace, doomed: readonly TileId[]): Desk => {
     }
 
     const workspaces: Open["workspaces"] = [first, ...rest];
-    const active = s.active !== ws.id ? s.active : (workspaces[Math.min(at, workspaces.length - 1)] ?? first).id;
+    const active =
+      s.active !== ws.id ? s.active : (workspaces[Math.min(at, workspaces.length - 1)] ?? first).id;
     return { ...s, workspaces, active, jobs, closing, ask, agents };
   }
 
@@ -764,7 +774,8 @@ const went = (s: Open, tile: TileId): readonly [Open, readonly DeskCmd[]] => {
     return [s, []];
   }
 
-  const layout = ws.layout.zoomed === null || ws.layout.zoomed === tile ? ws.layout : unzoom(ws.layout);
+  const layout =
+    ws.layout.zoomed === null || ws.layout.zoomed === tile ? ws.layout : unzoom(ws.layout);
   const next = { ...withWorkspace(s, { ...ws, layout, focused: tile }), active: ws.id, ask: null };
   return [next, keep(next)];
 };
@@ -831,7 +842,8 @@ const typed = (s: Open, tile: TileId, does: Does): Step => {
   }
 
   const [here, moved] = went(s, tile);
-  const ready = here.prefix.armed || here.ask !== null ? { ...here, prefix: DISARMED, ask: null } : here;
+  const ready =
+    here.prefix.armed || here.ask !== null ? { ...here, prefix: DISARMED, ask: null } : here;
   const [next, cmds] = act(ready, does);
 
   if (next.at !== "open") {
@@ -905,7 +917,8 @@ const boundOn = (keys: Keys, key: Key) => {
 };
 
 /** The tile whose tsh runs what this tile shows: its own, or the one its line was typed in. */
-const tshOf = (tile: TileNode): TileId => (tile.shows.kind === "window" ? tile.shows.line.from : tile.id);
+const tshOf = (tile: TileNode): TileId =>
+  tile.shows.kind === "window" ? tile.shows.line.from : tile.id;
 
 /**
  * A key with the prefix not armed: the prefix arms it; a desk key pressed alone runs its command;
@@ -967,7 +980,13 @@ export const route = (s: Open, key: string, at: number): Routed => {
     }
 
     const [next, cmds] = act(disarmed, bound.binding.does);
-    return desk([next.at === "open" ? { ...next, prefix: { armed: true, until: at + REPEAT_MS } } : next, cmds], bound);
+    return desk(
+      [
+        next.at === "open" ? { ...next, prefix: { armed: true, until: at + REPEAT_MS } } : next,
+        cmds,
+      ],
+      bound,
+    );
   }
 
   if (key === keys.prefix) {
@@ -986,7 +1005,9 @@ export const route = (s: Open, key: string, at: number): Routed => {
   const [next, cmds] = act(disarmed, bound.binding.does);
   return desk(
     [
-      next.at === "open" && bound.binding.repeats ? { ...next, prefix: { armed: true, until: at + REPEAT_MS } } : next,
+      next.at === "open" && bound.binding.repeats
+        ? { ...next, prefix: { armed: true, until: at + REPEAT_MS } }
+        : next,
       cmds,
     ],
     bound,
@@ -1022,7 +1043,8 @@ const clicked = (s: Open, tile: TileId): Step => {
     return [s, []];
   }
 
-  const layout = ws.layout.zoomed === null || ws.layout.zoomed === tile ? ws.layout : unzoom(ws.layout);
+  const layout =
+    ws.layout.zoomed === null || ws.layout.zoomed === tile ? ws.layout : unzoom(ws.layout);
   const next = { ...withWorkspace(s, { ...ws, layout, focused: tile }), ask: null };
   return [next, keep(next)];
 };
@@ -1049,7 +1071,10 @@ const covered = (s: Open, tile: TileId, runs: readonly [Shown, ...Shown[]]): Ste
     tint: freeTint([ws.layout]),
     letter: freeLetter([ws.layout]),
     orientation: LINE,
-    ids: { tiles: Array.from({ length: more }, (_, k) => `t${s.next + k}`), container: `c${s.next}` },
+    ids: {
+      tiles: Array.from({ length: more }, (_, k) => `t${s.next + k}`),
+      container: `c${s.next}`,
+    },
     area: s.area,
   });
 
@@ -1109,7 +1134,9 @@ const over = (s: Open, run: string): Step => {
 
 /** A tile the main process says is closing: its question is "stop it now?" from here on. */
 const closingNow = (s: Open, tile: TileId): Step =>
-  whereIs(s, tile) === undefined || s.closing.includes(tile) ? [s, []] : [{ ...s, closing: [...s.closing, tile] }, []];
+  whereIs(s, tile) === undefined || s.closing.includes(tile)
+    ? [s, []]
+    : [{ ...s, closing: [...s.closing, tile] }, []];
 
 export const deskMachine = defineMachine({
   types: { model: {} as Desk, msg: {} as DeskMsg },
@@ -1150,7 +1177,9 @@ export const deskMachine = defineMachine({
     area: onOpen((s, m) => [{ ...s, area: { width: m.width, height: m.height } }, []]),
     over: onOpen((s, m) => over(s, m.run)),
     jobs: onOpen((s, m) =>
-      whereIs(s, m.tile) === undefined ? [s, []] : [{ ...s, jobs: { ...s.jobs, [m.tile]: m.jobs } }, []],
+      whereIs(s, m.tile) === undefined
+        ? [s, []]
+        : [{ ...s, jobs: { ...s.jobs, [m.tile]: m.jobs } }, []],
     ),
     closing: onOpen((s, m) => closingNow(s, m.tile)),
     ended: onOpen((s, m) => goneTile(s, m.tile)),
@@ -1187,7 +1216,9 @@ const TILE_ID = /^t([0-9]{1,9})$/;
  * agents are read on their own (`agentsBack`), so a desk kept before agents had tiles, or with a
  * name that does not read, still comes back whole.
  */
-const decodeSaved = Schema.decodeUnknownOption(savedWith(KeptLayoutSchema, Schema.optionalKey(Schema.Unknown)));
+const decodeSaved = Schema.decodeUnknownOption(
+  savedWith(KeptLayoutSchema, Schema.optionalKey(Schema.Unknown)),
+);
 const decodeAgents = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.String));
 
 /**
@@ -1197,7 +1228,9 @@ const decodeAgents = Schema.decodeUnknownOption(Schema.Record(Schema.String, Sch
 const agentsBack = (raw: unknown, workspaces: readonly Workspace[]): Open["agents"] => {
   const kept = Option.getOrElse(decodeAgents(raw ?? {}), () => ({}));
   const shells = new Set(
-    workspaces.flatMap((ws) => tilesOf(ws).flatMap((t) => (t.shows.kind === "window" ? [] : [t.id]))),
+    workspaces.flatMap((ws) =>
+      tilesOf(ws).flatMap((t) => (t.shows.kind === "window" ? [] : [t.id])),
+    ),
   );
   const named = new Set<TileId>();
   const agents: Record<AgentName, TileId> = {};

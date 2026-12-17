@@ -9,7 +9,18 @@
  * runs in its own span, `records.kinds` or `records.list`, and no file text, prompt or summary goes in a span.
  */
 import { SettingGroup } from "@kalfa/config";
-import { Array as Arr, Context, Effect, FileSystem, Layer, Option, Order, Path, Schema } from "effect";
+import {
+  Array as Arr,
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Order,
+  Path,
+  Schema,
+} from "effect";
+
 import { RecordKind, Summary } from "./RecordKind.ts";
 import * as Settings from "./Settings.ts";
 
@@ -18,7 +29,9 @@ import * as Settings from "./Settings.ts";
  *
  * @category models
  */
-export class Record extends Schema.Class<Record, { readonly brand: unique symbol }>("@kalfa/records/Record")({
+export class Record extends Schema.Class<Record, { readonly brand: unique symbol }>(
+  "@kalfa/records/Record",
+)({
   path: Schema.String,
   summary: Schema.Option(Summary),
 }) {}
@@ -28,7 +41,10 @@ export class Record extends Schema.Class<Record, { readonly brand: unique symbol
  *
  * @category errors
  */
-export class UnknownKind extends Schema.TaggedError<UnknownKind, { readonly brand: unique symbol }>()("UnknownKind", {
+export class UnknownKind extends Schema.TaggedError<
+  UnknownKind,
+  { readonly brand: unique symbol }
+>()("UnknownKind", {
   kind: Schema.String,
 }) {}
 
@@ -53,7 +69,9 @@ const strictWalk = (fs: FileSystem.FileSystem): FileSystem.FileSystem =>
   FileSystem.make({
     ...fs,
     readDirectoryEntries: (folder) =>
-      fs.readDirectoryEntries(folder).pipe(Effect.catchReason("PlatformError", "PermissionDenied", Effect.die)),
+      fs
+        .readDirectoryEntries(folder)
+        .pipe(Effect.catchReason("PlatformError", "PermissionDenied", Effect.die)),
   });
 
 const make = (repo: string) =>
@@ -83,7 +101,9 @@ const make = (repo: string) =>
       }
 
       // A folder that is not there, or is a file, holds no record: the walk gives none.
-      const found = yield* walk.glob(RecordKind.files, { root: path.join(repo, kind.path) }).pipe(Effect.orDie);
+      const found = yield* walk
+        .glob(RecordKind.files, { root: path.join(repo, kind.path) })
+        .pipe(Effect.orDie);
 
       const records = yield* Effect.forEach(
         found,
@@ -135,5 +155,7 @@ export class Records extends Context.Service<
     readonly repo?: string;
     readonly here?: string;
   }): Layer.Layer<Records, SettingGroup.SettingsError, FileSystem.FileSystem | Path.Path> =>
-    Layer.effect(Records, make(options.repo ?? ".")).pipe(Layer.provide(SettingGroup.layer(Settings.group, options)));
+    Layer.effect(Records, make(options.repo ?? ".")).pipe(
+      Layer.provide(SettingGroup.layer(Settings.group, options)),
+    );
 }

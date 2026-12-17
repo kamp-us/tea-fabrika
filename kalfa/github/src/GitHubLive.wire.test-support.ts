@@ -15,6 +15,7 @@ import {
 } from "effect";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
+
 import { untyped } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import { liveSettings, reply, type Step } from "./GitHubLive.test-support.ts";
@@ -253,10 +254,15 @@ const drive = <A, E>(
             currentTimeNanos: Effect.sync(wallNanos),
             currentTimeNanosUnsafe: wallNanos,
           }),
-      sleep: (duration) => Queue.offer(asleep, Duration.toMillis(duration)).pipe(Effect.andThen(clock.sleep(duration))),
+      sleep: (duration) =>
+        Queue.offer(asleep, Duration.toMillis(duration)).pipe(
+          Effect.andThen(clock.sleep(duration)),
+        ),
     };
 
-    const fiber = yield* Effect.forkChild(program.pipe(Effect.provideService(Clock.Clock, telling)));
+    const fiber = yield* Effect.forkChild(
+      program.pipe(Effect.provideService(Clock.Clock, telling)),
+    );
     const slept: Array<number> = [];
 
     for (;;) {
@@ -296,7 +302,9 @@ export const stepAnswer = (steps: ReadonlyArray<Step>) => (_seen: Seen, index: n
   const step = steps[index];
 
   return step === undefined || step === "fails"
-    ? Promise.reject(new TypeError(step === undefined ? "the script has no step here" : "fetch failed"))
+    ? Promise.reject(
+        new TypeError(step === undefined ? "the script has no step here" : "fetch failed"),
+      )
     : reply(step.body === "" ? null : step.body, step.status, step.headers);
 };
 
@@ -349,7 +357,11 @@ export const waitedLive = <A, E>(
       wallOffset,
     );
 
-    return { ...run, sent: stand.seen.map((request, index) => ({ at: times[index] ?? -1, request })), spans };
+    return {
+      ...run,
+      sent: stand.seen.map((request, index) => ({ at: times[index] ?? -1, request })),
+      spans,
+    };
   });
 
 /** Runs `program` over the fake of these answers, driven, with when each request was asked and what it was. */
@@ -374,9 +386,16 @@ export const waitedFake = <A, E>(
     }));
 
     // The setting's default when no longest wait is given: the fake is built as a caller builds it.
-    const layer = longestWait === undefined ? GitHubTest.layer(recorded) : GitHubTest.layer(recorded, { longestWait });
+    const layer =
+      longestWait === undefined
+        ? GitHubTest.layer(recorded)
+        : GitHubTest.layer(recorded, { longestWait });
 
-    const run = yield* drive(program.pipe(Effect.provide(layer), Effect.withTracer(tracer)), undefined, wallOffset);
+    const run = yield* drive(
+      program.pipe(Effect.provide(layer), Effect.withTracer(tracer)),
+      undefined,
+      wallOffset,
+    );
 
     return { ...run, sent, spans };
   });

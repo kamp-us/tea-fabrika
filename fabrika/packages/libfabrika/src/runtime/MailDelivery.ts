@@ -5,6 +5,7 @@
  */
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
+
 import { type Delivery, MailRefusal } from "../processes/ProgramMail.ts";
 import { type Queued } from "./Send.ts";
 
@@ -21,10 +22,13 @@ import { type Queued } from "./Send.ts";
  *
  * @category errors
  */
-export class MailDeliveryError extends Schema.TaggedError<MailDeliveryError>()("MailDeliveryError", {
-  reason: Schema.Union([MailRefusal, Schema.Literals(["full", "storage", "unavailable"])]),
-  cause: Schema.optionalKey(Schema.Defect()),
-}) {}
+export class MailDeliveryError extends Schema.TaggedError<MailDeliveryError>()(
+  "MailDeliveryError",
+  {
+    reason: Schema.Union([MailRefusal, Schema.Literals(["full", "storage", "unavailable"])]),
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
+) {}
 
 /**
  * One saved Send: its command ID, the life that runs it, its operands and the writer's own facts.

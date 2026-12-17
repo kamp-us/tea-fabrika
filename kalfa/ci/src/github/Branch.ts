@@ -8,6 +8,7 @@
  * one file name, at most 255 bytes on the common file systems. The two directions are one bijection: `build` reads back exactly the names `branch` makes.
  */
 import { Option, Schema } from "effect";
+
 import { BuildId } from "../Build.ts";
 
 /**
@@ -15,7 +16,9 @@ import { BuildId } from "../Build.ts";
  *
  * @category models
  */
-export const BranchPrefix = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]+(?:\/[A-Za-z0-9-]+)*$/u))
+export const BranchPrefix = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9-]+(?:\/[A-Za-z0-9-]+)*$/u),
+)
   .annotate({
     title: "a branch prefix with one or more nonempty parts",
     description:
@@ -94,5 +97,8 @@ export const build = (prefix: BranchPrefix, name: string): Option.Option<BuildId
   );
 
   // Only the one name `branch` writes for an id reads back as it: a cut in another place, or a part too long or too short, is none.
-  return Option.filter(read, (text): text is BuildId => isBuildId(text) && branch(prefix, text) === name);
+  return Option.filter(
+    read,
+    (text): text is BuildId => isBuildId(text) && branch(prefix, text) === name,
+  );
 };

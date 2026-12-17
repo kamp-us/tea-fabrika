@@ -1,7 +1,15 @@
 import { defineMachine, type Sub } from "@demlik/tea";
 import type { DraftMsg, DraftRun } from "@kampus/fabrika-old/agents/claude";
 import { Schema } from "effect";
-import { createRefineLoop, inFlight, type Refining, type Remember, remember, written as wrote } from "../../combos.ts";
+
+import {
+  createRefineLoop,
+  inFlight,
+  type Refining,
+  type Remember,
+  remember,
+  written as wrote,
+} from "../../combos.ts";
 import { act, checkRun, gather, intentOf } from "../../primitives.ts";
 import { Pointer, Property, PropertyId, type WriterBrief, writer } from "./brief.ts";
 import {
@@ -70,7 +78,9 @@ export const commitTests = act("tests_commit", {
 export const onBase = checkRun("tests_on_base", {
   input: Schema.Struct({
     commit: Schema.String,
-    tests: Schema.Array(Schema.Struct({ property: PropertyId, file: Schema.String, name: Schema.String })),
+    tests: Schema.Array(
+      Schema.Struct({ property: PropertyId, file: Schema.String, name: Schema.String }),
+    ),
   }),
   verdict: Results,
 });
@@ -252,7 +262,11 @@ function draftMsg(s: TestWriter, m: Exclude<WriterMsg, { type: "tests_write_tool
         { written: next.output, problems: next.problems, tries: next.tries, costUsd },
       );
     case "failed":
-      return end(s, { kind: "stuck", why: "draft_failed" }, { problems: [next.error], tries: next.tries, costUsd });
+      return end(
+        s,
+        { kind: "stuck", why: "draft_failed" },
+        { problems: [next.error], tries: next.tries, costUsd },
+      );
   }
 }
 
@@ -333,7 +347,8 @@ export const testWriter = defineMachine({
       });
       return writing(s, brief);
     },
-    tests_taken_err: (s): Step => (s.phase === "reading" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s)),
+    tests_taken_err: (s): Step =>
+      s.phase === "reading" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s),
 
     tests_write_tool: (s): Step => stay(s),
     tests_write_finished: (s, m): Step => draftMsg(s, m),
@@ -353,7 +368,9 @@ export const testWriter = defineMachine({
       return [{ ...drafted(s), phase: "running", commit: m.value, asked }, [asked]];
     },
     tests_commit_err: (s): Step =>
-      s.phase === "committing" ? end(s, { kind: "stuck", why: "commit_failed" }, spent(s)) : stay(s),
+      s.phase === "committing"
+        ? end(s, { kind: "stuck", why: "commit_failed" }, spent(s))
+        : stay(s),
 
     tests_on_base_ok: (s, m): Step => {
       if (s.phase !== "running") {
@@ -459,7 +476,9 @@ export const testWriter = defineMachine({
       const first = firstOf(s.found);
       return end(
         s,
-        first === null ? { kind: "done", part: false, commit: s.commit } : { kind: "ask", who: "owner", for: first },
+        first === null
+          ? { kind: "done", part: false, commit: s.commit }
+          : { kind: "ask", who: "owner", for: first },
         report,
       );
     },

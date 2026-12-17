@@ -1,9 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import { NoSuchCommit } from "@kalfa/git/Repository";
 import { Effect, HashMap, Option, Redacted, Result } from "effect";
+
 import * as Check from "./Check.ts";
 import { SEED, withMost } from "./CodeHost.test-support.ts";
-import { lawsRun, POST_CHECK_LAWS, postChecks, type PostCheckSubject } from "./CodeHostTest.test-support.ts";
+import {
+  lawsRun,
+  POST_CHECK_LAWS,
+  postChecks,
+  type PostCheckSubject,
+} from "./CodeHostTest.test-support.ts";
 import { HostRefused, HostUnavailable, HostUnreadable } from "./Errors.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { postCheckScene, row } from "./PostCheck.test-support.ts";
@@ -74,11 +80,16 @@ it.effect.prop(
         Object.fromEntries(
           [...repositories].map(([path, { checks }]) => [
             path,
-            Object.fromEntries([...checks].map(([commit, rows]) => [commit, plainChecks([...rows.values()])])),
+            Object.fromEntries(
+              [...checks].map(([commit, rows]) => [commit, plainChecks([...rows.values()])]),
+            ),
           ]),
         ),
       );
-      const expectedRows = { [repository]: { [head]: [prior] }, [other]: { [elsewhere]: [across] } };
+      const expectedRows = {
+        [repository]: { [head]: [prior] },
+        [other]: { [elsewhere]: [across] },
+      };
       expect(yield* storedRows).toEqual(expectedRows);
 
       const unavailable = new HostUnavailable({});
@@ -92,8 +103,12 @@ it.effect.prop(
         yield* setTrouble(Option.some(trouble));
         for (const commit of [elsewhere, absent]) {
           const failure = yield* Effect.flip(Check.postCheck(repository, commit, post));
-          expect(failure).toMatchObject({ _tag: error._tag, ...("reason" in error ? { reason: error.reason } : {}) });
-          if (error.cause !== undefined) expect("cause" in failure && failure.cause).toBe(error.cause);
+          expect(failure).toMatchObject({
+            _tag: error._tag,
+            ...("reason" in error ? { reason: error.reason } : {}),
+          });
+          if (error.cause !== undefined)
+            expect("cause" in failure && failure.cause).toBe(error.cause);
           expect(yield* storedRows).toEqual(expectedRows);
         }
         yield* setTrouble(Option.none());

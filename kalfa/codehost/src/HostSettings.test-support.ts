@@ -1,5 +1,6 @@
 import { BranchName } from "@kalfa/git/Ref";
 import { Arbitrary, Redacted, Schema } from "effect";
+
 import { path, wordPart } from "./CodeHost.test-support.ts";
 import * as Errors from "./Errors.ts";
 
@@ -61,5 +62,16 @@ export const hostSettingsWorld = ({
     new Errors.HostUnreadable({ cause: Redacted.make(causeMarker) }),
   ];
 
-  return { repository, twin, neighbor, missing, current, changed, uniform, failures, branchMarker, causeMarker };
+  return {
+    repository,
+    twin,
+    neighbor,
+    missing,
+    current,
+    changed,
+    uniform,
+    failures,
+    branchMarker,
+    causeMarker,
+  };
 };

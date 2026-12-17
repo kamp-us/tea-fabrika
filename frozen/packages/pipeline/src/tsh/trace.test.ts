@@ -1,9 +1,19 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { runTraceId } from "@demlik/tea/otel";
 import * as OtelTracer from "@effect/opentelemetry/OtelTracer";
-import { ear, HostJobs, memoryStorage, openJobs, Shell, type Storage, start, tell } from "@kampus/fabrika-old";
+import {
+  ear,
+  HostJobs,
+  memoryStorage,
+  openJobs,
+  Shell,
+  type Storage,
+  start,
+  tell,
+} from "@kampus/fabrika-old";
 import { agentTrace } from "@kampus/fabrika-old/agents/trace";
 import { endpointOf, memoryTracing } from "@kampus/fabrika-old/otel";
 import { fileStorage } from "@kampus/fabrika-old/storage/node";
@@ -11,9 +21,17 @@ import { SpanStatusCode } from "@opentelemetry/api";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { Duration, Effect, Layer, Option, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { codeHostOn } from "../code-host-github.ts";
 import { CodeHost } from "../services.ts";
-import { changed, HEADS, RUBRICS, RUBRICS_WORD, recorded, recordedGh } from "../stages/review/scripted.ts";
+import {
+  changed,
+  HEADS,
+  RUBRICS,
+  RUBRICS_WORD,
+  recorded,
+  recordedGh,
+} from "../stages/review/scripted.ts";
 import type { PrFacts } from "../stages/ship/facts.ts";
 import { refOf } from "../stages/traced.ts";
 import { FABRIKA_VIEWING } from "../trace/viewing.ts";
@@ -105,7 +123,8 @@ const opened = (draft: boolean) =>
 const recordedGitHub = () => {
   const host = Layer.succeed(CodeHost, {
     pullRequests: () => Effect.succeed([]),
-    prFacts: (pr: string) => Effect.succeed(pr === url(3) ? { ...clear, checks: "stuck" as const } : clear),
+    prFacts: (pr: string) =>
+      Effect.succeed(pr === url(3) ? { ...clear, checks: "stuck" as const } : clear),
     change: (pr, head) => {
       const { gh } = recordedGh("final", { now: HEADS.final, change: opened(pr === url(2)) });
       return codeHostOn(gh, { own: [], reviewers: [] }).change(pr, head);
@@ -135,12 +154,15 @@ const isTshRun = (span: ReadableSpan) => span.attributes["tea.program.name"] ===
 const drawn = (spans: readonly ReadableSpan[]): string => {
   const ids = new Set(spans.map(idOf));
   const line = (span: ReadableSpan, depth: number): string[] => {
-    const events = span.events.length === 0 ? "" : `  · ${span.events.map((e) => e.name).join(", ")}`;
+    const events =
+      span.events.length === 0 ? "" : `  · ${span.events.map((e) => e.name).join(", ")}`;
     const links = span.links.length === 0 ? "" : `  ↔ ${span.links.length} link`;
     return [
       `${"  ".repeat(depth)}${String(serviceOf(span))}  ${span.name}${red(span) ? " !" : ""}${links}${events}`,
       ...childrenOf(spans, span)
-        .toSorted((a, b) => a.startTime[1] - b.startTime[1] + (a.startTime[0] - b.startTime[0]) * 1e9)
+        .toSorted(
+          (a, b) => a.startTime[1] - b.startTime[1] + (a.startTime[0] - b.startTime[0]) * 1e9,
+        )
         .flatMap((c) => line(c, depth + 1)),
     ];
   };
@@ -207,7 +229,10 @@ describe("tracing: the user's job", () => {
 
     // One run span per program, each a child of the line, linked to each other both ways.
     const runsUnder = childrenOf(inLine, root);
-    expect(runsUnder.map((s) => s.attributes["tea.program.name"]).toSorted()).toEqual(["review-scripted", "ship"]);
+    expect(runsUnder.map((s) => s.attributes["tea.program.name"]).toSorted()).toEqual([
+      "review-scripted",
+      "ship",
+    ]);
     const review = runsUnder.find((s) => serviceOf(s) === "review-scripted");
     const ship = runsUnder.find((s) => serviceOf(s) === "ship");
 
@@ -219,7 +244,9 @@ describe("tracing: the user's job", () => {
     expect(review.links.map((l) => [l.context.spanId, l.attributes?.["tea.pipe.output"]])).toEqual([
       [idOf(ship), "passed"],
     ]);
-    expect(ship.links.map((l) => [l.context.spanId, l.attributes?.["tea.pipe.input"]])).toEqual([[idOf(review), "pr"]]);
+    expect(ship.links.map((l) => [l.context.spanId, l.attributes?.["tea.pipe.input"]])).toEqual([
+      [idOf(review), "pr"],
+    ]);
 
     // Each told value is an event: three PRs told to review, two passed on, two told to ship.
     const names = (span: ReadableSpan) => span.events.map((e) => e.name);
@@ -263,7 +290,8 @@ describe("tracing: the user's job", () => {
 
     // Names, tags and ids only. What was told on the line (the rubric folder, the flags'
     // values) is on the line's span and nowhere else; no PR body or reviewer text anywhere.
-    const exported = (of: readonly ReadableSpan[]) => JSON.stringify(of.map((s) => [s.name, s.attributes, s.events]));
+    const exported = (of: readonly ReadableSpan[]) =>
+      JSON.stringify(of.map((s) => [s.name, s.attributes, s.events]));
     const rest = inLine.filter((s) => s !== root);
     expect(exported(rest)).not.toContain(RUBRICS);
     expect(exported(rest)).not.toContain("--budget");

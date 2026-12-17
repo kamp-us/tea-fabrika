@@ -4,10 +4,12 @@
 // made there is one nobody sweeps.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { RuntimeLifecycle, type RuntimeEvent } from "@alchemy.run/cloudflare-runtime/core/Runtime";
 import { Array as Arr, Clock, Context, Effect, Match, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { inject } from "vitest";
+
 import { localInstance } from "../src/local-instance.ts";
 import { alive, GRACE } from "./suite-root.sweep.ts";
 
@@ -20,22 +22,30 @@ const isStarted = Schema.is(Schema.Int.check(Schema.isGreaterThan(0)));
  *  debug sees it, and a normal run is not filled with one stack per late note. */
 const quietly = (services: Context.Context<never>) => (work: Effect.Effect<void>) =>
   Effect.runSyncWith(services)(
-    work.pipe(Effect.catchCause((cause) => Effect.logDebug("suite root: a late note or forget was dropped", cause))),
+    work.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logDebug("suite root: a late note or forget was dropped", cause),
+      ),
+    ),
   );
 
 /** Main Vitest provided no suite root: the package config lost its globalSetup. */
-export class SuiteRootMissing extends Schema.TaggedError<SuiteRootMissing, { readonly brand: unique symbol }>()(
-  "SuiteRootMissing",
-  {},
-) {}
+export class SuiteRootMissing extends Schema.TaggedError<
+  SuiteRootMissing,
+  { readonly brand: unique symbol }
+>()("SuiteRootMissing", {}) {}
 
 /** The suite root of this main Vitest process, an absolute path. */
-export class SuiteRoot extends Schema.Class<SuiteRoot, { readonly brand: unique symbol }>("SuiteRoot")({
+export class SuiteRoot extends Schema.Class<SuiteRoot, { readonly brand: unique symbol }>(
+  "SuiteRoot",
+)({
   path: Schema.String.check(Schema.isPattern(/^\//)),
 }) {
   /** The root at `path`, or SuiteRootMissing when `path` is not an absolute path. */
   static readonly from = (path: unknown) =>
-    Schema.decodeUnknownEffect(SuiteRoot)({ path }).pipe(Effect.mapError(() => SuiteRootMissing.make({})));
+    Schema.decodeUnknownEffect(SuiteRoot)({ path }).pipe(
+      Effect.mapError(() => SuiteRootMissing.make({})),
+    );
 
   /** The root main Vitest provided this worker. */
   static readonly provided = Effect.suspend(() => SuiteRoot.from(inject("suiteRoot")));
@@ -72,7 +82,9 @@ export class SuiteRoot extends Schema.Class<SuiteRoot, { readonly brand: unique 
       // Registered after the spawner's own release, so it runs first. A kill fails only once the child
       // has exited, so forgetting then never drops a live pid.
       yield* Effect.acquireRelease(this.note(child.pid), () =>
-        child.kill({ forceKillAfter: GRACE }).pipe(Effect.ignore, Effect.andThen(this.forget(child.pid))),
+        child
+          .kill({ forceKillAfter: GRACE })
+          .pipe(Effect.ignore, Effect.andThen(this.forget(child.pid))),
       );
 
       return child;
@@ -136,7 +148,9 @@ export class SuiteRoot extends Schema.Class<SuiteRoot, { readonly brand: unique 
     return Effect.gen({ self: this }, function* () {
       // Opened before the instance, so its release runs after the instance's own (finalizers run in reverse).
       const { listener, workerd } = yield* this.watch();
-      const instance = yield* localInstance(...args).pipe(Effect.provideService(RuntimeLifecycle, listener));
+      const instance = yield* localInstance(...args).pipe(
+        Effect.provideService(RuntimeLifecycle, listener),
+      );
 
       return { instance, workerd };
     });

@@ -5,14 +5,19 @@
  * `RunFolderMissing`.
  */
 import { homedir } from "node:os";
+
 import * as Arbitrary from "effect/Arbitrary";
 import fc from "fast-check";
 import { inject } from "vitest";
+
 import { freshHome } from "./Home.ts";
 import { provided } from "./RunFolder.ts";
 import { SEED } from "./Seed.ts";
 
-freshHome(process.env, provided(inject("runFolder")), { platform: process.platform, homedir: homedir() });
+freshHome(process.env, provided(inject("runFolder")), {
+  platform: process.platform,
+  homedir: homedir(),
+});
 
 fc.configureGlobal({ seed: SEED });
 

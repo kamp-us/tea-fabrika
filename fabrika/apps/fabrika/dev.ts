@@ -32,10 +32,13 @@ import { environment, present } from "./src/environment.ts";
 import { localInstance } from "./src/local-instance.ts";
 import { Founding } from "./src/settings.ts";
 
-class InstanceError extends Schema.TaggedError<InstanceError, { readonly brand: unique symbol }>()("InstanceError", {
-  reason: Schema.String,
-  cause: Schema.optionalKey(Schema.Defect()),
-}) {}
+class InstanceError extends Schema.TaggedError<InstanceError, { readonly brand: unique symbol }>()(
+  "InstanceError",
+  {
+    reason: Schema.String,
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
+) {}
 
 const VERSION = "0.0.0";
 
@@ -47,13 +50,21 @@ const settings = Rec.fromEntries(
   Arr.map(declarations, (d) => {
     const flag = Flag.String(d.path);
 
-    return [d.path, (d === Declarations.port ? Flag.withAlias(flag, "port") : flag).pipe(Flag.withDefault(undefined))];
+    return [
+      d.path,
+      (d === Declarations.port ? Flag.withAlias(flag, "port") : flag).pipe(
+        Flag.withDefault(undefined),
+      ),
+    ];
   }),
 );
 
 // The saved state of a home: its founding facts. A port saved there by an older start is read
 // only to say that it is no longer used.
-const Saved = Schema.Struct({ ...Founding.fields, port: Schema.optionalKey(Declarations.port.schema) });
+const Saved = Schema.Struct({
+  ...Founding.fields,
+  port: Schema.optionalKey(Declarations.port.schema),
+});
 
 // The settings flags are one nested record, so the start reads each by its declared path.
 const flags = {
@@ -204,7 +215,10 @@ const command = Command.make("dev", flags, (options) => {
             build: built.build,
             interactive: process.stdin.isTTY === true,
             confirm: (snapshot) =>
-              Prompt.Confirm({ message: `Trust ${snapshot.label} at ${snapshot.commit}?`, initial: false }),
+              Prompt.Confirm({
+                message: `Trust ${snapshot.label} at ${snapshot.commit}?`,
+                initial: false,
+              }),
           }).pipe(
             Effect.provide(
               RepositoryTrustLedger.layer.pipe(
@@ -223,9 +237,11 @@ const command = Command.make("dev", flags, (options) => {
 
         yield* Effect.forkScoped(
           Stream.runForEach(
-            watchPrograms({ ...built.watch, install: instance.install, failed: instance.failed }).pipe(
-              Stream.provideContext(instance.recording),
-            ),
+            watchPrograms({
+              ...built.watch,
+              install: instance.install,
+              failed: instance.failed,
+            }).pipe(Stream.provideContext(instance.recording)),
             (answer) =>
               Effect.sync(() => {
                 if (answer._tag === "same") {
@@ -286,7 +302,12 @@ const command = Command.make("dev", flags, (options) => {
       // The installed Node spawner closes the detached group even after its leader exits.
       const childProcess = yield* ChildProcess.make(
         process.execPath,
-        [path.resolve(import.meta.dirname, "dev.ts"), ...process.argv.slice(2), "--child", `--parent=${process.pid}`],
+        [
+          path.resolve(import.meta.dirname, "dev.ts"),
+          ...process.argv.slice(2),
+          "--child",
+          `--parent=${process.pid}`,
+        ],
         {
           detached: true,
           stdin: "inherit",

@@ -28,14 +28,17 @@ const VALUE = "ledger/value";
  * back: each still checks it.
  */
 export const Id = <const K extends string>(kind: OneKind<K>, pattern: RegExp) =>
-  Schema.toType(Schema.String.check(Schema.isPattern(pattern)).pipe(Schema.brand<K>(kind))).annotate({ [ID]: kind });
+  Schema.toType(
+    Schema.String.check(Schema.isPattern(pattern)).pipe(Schema.brand<K>(kind)),
+  ).annotate({ [ID]: kind });
 export type Id<K extends string> = ReturnType<typeof Id<K>>;
 
 /** One concrete kind, as `Schema.brand` asks: a single literal, never `string` or a union. */
 type OneKind<K extends string> = Parameters<typeof Schema.brand<K>>[0];
 
 /** An id from text, as a person or a log wrote it. Throws on text that is not one of its kind. */
-export const make = <K extends string>(id: Id<K>): ((text: string) => Id<K>["Type"]) => Schema.decodeUnknownSync(id);
+export const make = <K extends string>(id: Id<K>): ((text: string) => Id<K>["Type"]) =>
+  Schema.decodeUnknownSync(id);
 
 /** An id from text, or `null`: it is not one of its kind. */
 export const read = <K extends string>(id: Id<K>) => {
@@ -48,7 +51,8 @@ export const entity = <const K extends string, const F extends NoId>(id: Id<K>, 
   Schema.Struct({ id, ...fields }).annotate({ [ENTITY]: kindOf(id.ast) });
 
 /** A value: no id, and two with equal content are the same one. */
-export const value = <const F extends NoId>(fields: F) => Schema.Struct(fields).annotate({ [VALUE]: true });
+export const value = <const F extends NoId>(fields: F) =>
+  Schema.Struct(fields).annotate({ [VALUE]: true });
 
 /** Fields with no `id`: an entity's id is the one it was made with, and a value has none. */
 type NoId = Schema.Struct.Fields & { readonly id?: never };
@@ -60,7 +64,9 @@ export function kindOf(ast: SchemaAST.AST): string | null {
 }
 
 /** What a struct was made as: an entity of a kind, a value, or `null`: neither. */
-export function madeAs(ast: SchemaAST.AST): { readonly entity: string } | { readonly value: true } | null {
+export function madeAs(
+  ast: SchemaAST.AST,
+): { readonly entity: string } | { readonly value: true } | null {
   const m = marks(ast);
   const kind = m[ENTITY];
 

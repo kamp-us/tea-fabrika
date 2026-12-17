@@ -75,7 +75,11 @@ export const corner = (area: Area, size: Size): { readonly x: number; readonly y
   y: Math.max(area.y, area.y + area.height - size.height),
 });
 
-export const hidden = (area: Area, size: Size): Hidden => ({ opacity: 0, ignoreMouse: true, ...corner(area, size) });
+export const hidden = (area: Area, size: Size): Hidden => ({
+  opacity: 0,
+  ignoreMouse: true,
+  ...corner(area, size),
+});
 
 /** The environment for a test window: the parent's, minus FABRIKA_FOREGROUND, on this home. */
 export const quietEnv = (

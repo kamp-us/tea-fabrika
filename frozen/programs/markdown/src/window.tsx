@@ -1,7 +1,23 @@
 import type { WindowProps } from "@kampus/fabrika-old";
 import { Kbd } from "@manti-ui/react";
-import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { type Colors, colorsNow, loadColors, onColors, type Span, wantsColors } from "./highlight.ts";
+import {
+  Fragment,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+
+import {
+  type Colors,
+  colorsNow,
+  loadColors,
+  onColors,
+  type Span,
+  wantsColors,
+} from "./highlight.ts";
 import type { markdown } from "./index.ts";
 import type { Block, Code, Inline } from "./root.ts";
 
@@ -109,7 +125,13 @@ const spanOf = (span: Span, key: string): ReactNode =>
  * A fenced block, in color when `colors` is there and knows its language, else as plain text.
  * The same characters either way, so coloring it moves nothing on the page.
  */
-export function CodeBlock({ block, colors }: { readonly block: Code; readonly colors: Colors | null }) {
+export function CodeBlock({
+  block,
+  colors,
+}: {
+  readonly block: Code;
+  readonly colors: Colors | null;
+}) {
   const lines = useMemo(
     () => (colors === null || block.lang === null ? null : colors(block.value, block.lang)),
     [colors, block.value, block.lang],
@@ -164,7 +186,13 @@ function Drawn({ block }: { readonly block: Block }): ReactNode {
       const items = keyed(block.children, json).map(({ key, value: item }) => (
         <li key={key} className={item.checked === null ? undefined : "markdown-task"}>
           {item.checked === null ? null : (
-            <input className="markdown-box" type="checkbox" checked={item.checked} disabled readOnly />
+            <input
+              className="markdown-box"
+              type="checkbox"
+              checked={item.checked}
+              disabled
+              readOnly
+            />
           )}
           <Item blocks={item.children} tight={!block.spread} />
         </li>
@@ -272,12 +300,19 @@ export function MarkdownWindow({ view, send }: WindowProps<typeof markdown>) {
     e.currentTarget.scrollTo(to);
   };
   return (
-    <article ref={page} className="markdown" aria-label="markdown" tabIndex={0} onKeyDown={onKeyDown}>
+    <article
+      ref={page}
+      className="markdown"
+      aria-label="markdown"
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+    >
       <div className="markdown-body">
         <div className="markdown-page">
           {view.children.length === 0 ? (
             <p className="markdown-empty">
-              Nothing to show yet. Pipe text in, as <code>experiments | markdown</code>, or tell it <code>text</code>.
+              Nothing to show yet. Pipe text in, as <code>experiments | markdown</code>, or tell it{" "}
+              <code>text</code>.
             </p>
           ) : (
             <Blocks blocks={view.children} />

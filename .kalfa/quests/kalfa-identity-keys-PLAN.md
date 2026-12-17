@@ -3,8 +3,7 @@
 This is the kalfa packages (`kalfa/`), new work. It is not today's frozen version and not `next/`. The ticket is
 https://github.com/kamp-us/tea-fabrika/issues/2110, the first build ticket of `@kalfa/identity`. It has no blockers.
 Its parent is the settled protocol, https://github.com/kamp-us/tea-fabrika/issues/1766, with the owner's answers on its
-gaps (https://github.com/kamp-us/tea-fabrika/issues/1766#issuecomment-7084425950) and decisions 0022, 0085, 0086 and
-0091. Words: `kalfa/identity/GLOSSARY.md`. The folder holds only that glossary on main today, so this plan is the whole
+gaps (https://github.com/kamp-us/tea-fabrika/issues/1766#issuecomment-7084425950) and decisions 0022, 0085, 0086 and 0091. Words: `kalfa/identity/GLOSSARY.md`. The folder holds only that glossary on main today, so this plan is the whole
 ticket, one pull request that says `Closes #2110`.
 
 This is the second try. The first, https://github.com/kamp-us/tea-fabrika/pull/2408, was built and reviewed, then
@@ -22,13 +21,16 @@ The owner already said yes to `@noble/curves` for a synchronous Ed25519 check. 2
 import { Change, Project, Signed } from "@kalfa/identity";
 
 // A Signer is a key id and a sign function. Secrets (or a test) makes it; Identity never sees a private key.
-const created = yield* Signed.make(
-  Change.Created.make({ project, human, device: deviceId, sheet: sheetId }),
-  deviceSigner,
-); // Effect<Signed, E, R>: the signer's own error and needs, and one span, identity.sign
+const created =
+  yield *
+  Signed.make(
+    Change.Created.make({ project, human, device: deviceId, sheet: sheetId }),
+    deviceSigner,
+  ); // Effect<Signed, E, R>: the signer's own error and needs, and one span, identity.sign
 
 const started = Project.created(created); // Result<Project, ChangeRefused>, no Effect
-const laptop = yield* Signed.make(Change.Granted.make({ project, key: laptopId, kind: "human" }), deviceSigner);
+const laptop =
+  yield * Signed.make(Change.Granted.make({ project, key: laptopId, kind: "human" }), deviceSigner);
 const next = Result.flatMap(started, (p) => p.apply(laptop)); // Result<Project, ChangeRefused>
 
 // Signed holds the exact text that was signed:
@@ -41,8 +43,7 @@ Each is a call under 80% that this plan builds on. None blocks the build.
 
 - **A key of kind `human` cannot revoke itself (70%).** Same call as PR 2408, and the review held it: nothing in 1766 or
   in decisions 0022, 0070, 0085 and 0086 rules on it. It keeps one fact true: a human always holds at least one key of
-  kind `human` until a recovery. The cost: a human with one device cannot take that device out alone; the sheet (ticket
-  2114) can. Changing it later is one rule and one law, and no stored signature depends on it yet.
+  kind `human` until a recovery. The cost: a human with one device cannot take that device out alone; the sheet (ticket 2114) can. Changing it later is one rule and one law, and no stored signature depends on it yet.
 - **The timing law's line is 1,000 ms on the CI runner for a cold apply of 100 entries (75%).** The first build measured
   178 to 255 ms on a laptop and 169 ms in the review's one run. This plan adds a point check per new key (`## Calls
   taken`), which should add well under 20 ms. The line is far above both, so the law catches a wrong library or a check
@@ -171,8 +172,13 @@ kalfa/identity/
   "dependencies": { "@noble/curves": "2.4.0" },
   "peerDependencies": { "effect": "catalog:" },
   "devDependencies": {
-    "@effect/vitest": "catalog:", "@kalfa/quality": "workspace:*", "@types/node": "catalog:",
-    "effect": "catalog:", "oxc-parser": "catalog:", "typescript": "catalog:", "vitest": "catalog:"
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "oxc-parser": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "engines": { "node": ">=26" }
 }
@@ -202,7 +208,15 @@ another algorithm and gets its own prefix there.
 
 ```ts
 // a sketch
-export const Kind = Schema.Literals(["human", "window", "agent", "hands", "command", "passkey", "recovery"]);
+export const Kind = Schema.Literals([
+  "human",
+  "window",
+  "agent",
+  "hands",
+  "command",
+  "passkey",
+  "recovery",
+]);
 export const Origin = Schema.TaggedUnion({ created: {}, granted: { grantedBy: KeyId } });
 export const State = Schema.TaggedUnion({ in: {}, out: { revokedBy: KeyId, revokedKey: KeyId } });
 // revokedBy signed the revoke; revokedKey is the key it named: this key, or the key that let this one in.
@@ -214,7 +228,10 @@ export interface Key {
   readonly origin: Origin;
   readonly state: State;
 }
-export interface Human { readonly id: HumanId; readonly origin: typeof Origin.cases.created.Type } // 2113 adds invited
+export interface Human {
+  readonly id: HumanId;
+  readonly origin: typeof Origin.cases.created.Type;
+} // 2113 adds invited
 ```
 
 A key that is out stays in the project for good, so it can never come back, by a new grant or an old grant sent again.
@@ -277,22 +294,41 @@ Secrets.
 const TOKEN: unique symbol = Symbol("@kalfa/identity/Project"); // not exported
 
 export class Project {
-  private constructor(token: typeof TOKEN, id: ProjectId, humans: ReadonlyArray<Human>, keys: ReadonlyArray<Key>);
+  private constructor(
+    token: typeof TOKEN,
+    id: ProjectId,
+    humans: ReadonlyArray<Human>,
+    keys: ReadonlyArray<Key>,
+  );
   // throws (a defect) unless token === TOKEN; freezes humans, keys and every Key, its origin and its state
   static created(signed: Signed): Result.Result<Project, ChangeRefused>;
   apply(signed: Signed): Result.Result<Project, ChangeRefused>; // never changes `this`
   readonly id: ProjectId;
   readonly humans: ReadonlyArray<Human>;
-  readonly keys: ReadonlyArray<Key>;                            // in the order they came, in or out
+  readonly keys: ReadonlyArray<Key>; // in the order they came, in or out
   key(id: KeyId): Option.Option<Key>;
 }
 
 export const Reason = Schema.Literals([
-  "NotAChange", "NotCreated", "AlreadyCreated", "OtherProject", "UnknownKey", "KeyOut", "BadSignature",
-  "NotHuman", "KeyKnown", "NotIn", "SelfRevoke", "SheetNotRevoked",
+  "NotAChange",
+  "NotCreated",
+  "AlreadyCreated",
+  "OtherProject",
+  "UnknownKey",
+  "KeyOut",
+  "BadSignature",
+  "NotHuman",
+  "KeyKnown",
+  "NotIn",
+  "SelfRevoke",
+  "SheetNotRevoked",
 ]);
-export class ChangeRefused extends Schema.TaggedError<ChangeRefused, { readonly brand: unique symbol }>()(
-  "ChangeRefused", { reason: Reason }, // only the reason: no body, no signature, no key text
+export class ChangeRefused extends Schema.TaggedError<
+  ChangeRefused,
+  { readonly brand: unique symbol }
+>()(
+  "ChangeRefused",
+  { reason: Reason }, // only the reason: no body, no signature, no key text
 ) {}
 ```
 
@@ -336,12 +372,12 @@ check (`## Findings`, item 2).
 Private keys never enter Identity. It holds a `Signer`'s key id and calls its `sign`; it never stores the Signer. Law
 X1 holds that nothing else carries them.
 
-| Value | Where it may go | Where it never goes |
-|---|---|---|
-| A private key (device, client, sheet) | the Signer's closure, owned by Secrets or the test | any value Identity makes or keeps, a span, an error |
-| A public key (a `KeyId`) | changes, `Signed.key`, the project, the span's `kalfa.identity.key` | nowhere it is secret: it is public |
-| A signature | `Signed.signature` only | the project, a `Key`, `ChangeRefused`, a span |
-| The signed text | `Signed.body` | a span, `ChangeRefused` |
+| Value                                 | Where it may go                                                     | Where it never goes                                 |
+| ------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------- |
+| A private key (device, client, sheet) | the Signer's closure, owned by Secrets or the test                  | any value Identity makes or keeps, a span, an error |
+| A public key (a `KeyId`)              | changes, `Signed.key`, the project, the span's `kalfa.identity.key` | nowhere it is secret: it is public                  |
+| A signature                           | `Signed.signature` only                                             | the project, a `Key`, `ChangeRefused`, a span       |
+| The signed text                       | `Signed.body`                                                       | a span, `ChangeRefused`                             |
 
 ## One value traced: a laptop is let in, the first device is revoked, and old grants come back
 
@@ -410,33 +446,33 @@ is pure JavaScript in the process, plus Node's own crypto in the test support. R
 law, as Permissions does (`runsFor` is for laws over real input and output, `Depth.ts`). Each count is set so the file
 stays under about 10 s on a quiet box; with native signing in the test support, the plan's counts should fit.
 
-| Law | Kind | Generator | Plant | Where |
-|---|---|---|---|---|
-| I1, ids: `fromPublicKey` gives `ed25519:` and 43 base64url characters, and `publicKey` gives the same 32 bytes back; a key id with another prefix, 42 or 44 characters, a `=`, a character outside base64url, (u), (x) or (y) is refused; `ProjectId` and `HumanId` take 1 to 64 letters, digits, `-` and `_`, and refuse 0, 65 and any other character. 300 runs | test | Effect Arbitrary: ids, (u), (x), (y) | drop the write-back: (u) red; drop the point check: (x) red; decode with `zip215: true` and skip `isSmallOrder`: (y) red; let 44 characters through: red; let `.` into `HumanId`: red | src/Ids.test.ts |
-| C1, the exact bytes: `text` of a fixed `created` and a fixed `granted` is exactly the pinned text, keys in field order, one line feed | test | format: two changes and their texts, written by hand from decision 0085's rule | sort the keys by name: red; leave out the line feed: red; indent by two spaces: red | src/Change.test.ts |
-| C2, one text per change: `read(text(c))` gives `c` back for every change, and `read` refuses (i), (w) and a body naming an (x) or (y) key with `NotAChange`. 300 runs | test | Effect Arbitrary: changes, (i), (w), (x), (y) | read with `onExcessProperty: "ignore"` and no write-back: (i) red; widen `granted`'s kind to all seven: (w) red | src/Change.test.ts |
-| S1, what `make` signs: `Signed.body` is `text(change)`, `Signed.key` is the Signer's key, `Signed.signature` is what the Signer answered, and the Signer was called once, with exactly the UTF-8 bytes of the body. 200 runs | test | Effect Arbitrary: changes | sign the body without its line feed: red; call `sign` twice: red; put the change's own key in `Signed.key`: red | src/Signed.test.ts |
-| S2, Secrets' kind of signature checks here: an Ed25519 key made in the test by WebCrypto, through Effect's crypto as Secrets signs, is the Signer for a `created` and a `granted`; `Project.created` and `apply` take both, and refuse each with one byte of the body changed. 20 runs | test | Effect Arbitrary: changes | verify a SHA-512 hash of the body (Ed25519ph): red; verify with `zip215: true` and a small-order key: the strict line red | src/Signed.test.ts |
-| S3, the error is the Signer's: a Signer that fails with its own error makes `make` fail with that same value, no `Signed` is made, and the span ends with that error | test | Effect Arbitrary: signFlows | turn the error into a defect: red; catch it and answer a `Signed` with an empty signature: red | src/Signed.test.ts |
-| S4, a wrong-length signature gets past the types only as a defect: a Signer cast to answer 63 or 65 bytes makes `make` die, and no `Signed` is made | test | scenario: one Signer cast past its type per length; no generated input reaches past the types | build `Signed` with `makeUnsafe`, skipping the check: red | src/Signed.test.ts |
-| Y1, `make`'s types: a Signer literal over `Effect.succeed` gives `Effect<Signed, never, never>`; explicit `<E, R>` give `E` and `R`; a union error and two needs pass through whole; a Signer shaped like Secrets' sign (written in the test, needing a stand-in `Secrets` tag) shows its needs; a Signer without `key`, or whose `sign` takes a string, does not compile | type | type: the compiler is the generator | type `make`'s error as `unknown`: the union line red; drop `R`: the needs line red; make `key` optional: the no-key line compiles, red | src/Signed.types.test.ts |
-| Y2, the project's types: `Project.created` and `apply` answer `Result.Result<Project, ChangeRefused>`, neither holds an Effect or a Promise; `new Project(...)` does not compile; `reason` is exactly the twelve reasons; an `out` without `revokedBy` does not compile | type | type | make `apply` answer an Effect: red; make the constructor public: red; widen `reason` to `string`: red | src/Project.types.test.ts |
-| A1, created: an accepted `created` gives one human, the device key of kind `human` and the sheet of kind `recovery`, both in and from `created`; (s) and a tampered `created` are `BadSignature`, (t) is `KeyKnown`, (v) is `NotCreated`, (i) and a sheet of (x) are `NotAChange`. 200 runs | test | Effect Arbitrary: histories | drop the envelope-names-device check: (s) red; drop the device-is-not-sheet check: (t) red; take any change first: (v) red; give the sheet kind `human`: red | src/Project.test.ts |
-| A2, the signer's checks in `apply`, each with its reason: (f) `UnknownKey`, (e) `KeyOut`, (g) and (h) `BadSignature`, (i) `NotAChange`, (j) `OtherProject`, (k) `AlreadyCreated`, (d) `NotHuman`. 200 runs | test | Effect Arbitrary: histories | delete the in check: (e) red; sign over the body without its line feed: (g) red; verify against the first key of the project: (h) red; delete the project compare: (j) red; let a `created` through: (k) red; delete the kind check: (d) red; read the body before the key lookup: (f) red | src/Project.test.ts |
-| A6, a wrong-length signature on a `Signed` is refused, never thrown: (l) given to `apply` and `Project.created` answers `BadSignature` | test | Effect Arbitrary: (l) | delete the catch in `internal/ed25519.ts`: red with noble's `RangeError` | src/Project.test.ts |
-| G1, grants: a key of kind `human` lets in a new key of each of the five kinds, with its own human, granted by it, in; (m) and (n) are `KeyKnown`. 200 runs | test | Effect Arbitrary: histories | check only keys that are in: (n) red; delete the known check: (m) red; record the grant as by the first device: red | src/Project.test.ts |
-| R1, the cascade and the equal roots: after a revoke of K, K is out (revoked by the signer, key named K); every key that was in, of a client kind and granted by K is out, key named K; (a), (b) and the sheet are still in; (z) keeps its first reason. Expected out-lists written by hand from the rule, not from the model. 100 runs | test | Effect Arbitrary: histories, with fixed forks for (a), (b), (c) and (z) | take out every key K let in, of any kind: (a) red; take out every key of K's human: (b) red; take out only `window`: (c) red; drop the in check from the cascade: (z) red; record the key named as the signer: red | src/Revoke.test.ts |
-| R2, revoke refusals: (o) and (p) are `NotIn`, (q) is `SelfRevoke`, (r) is `SheetNotRevoked`. 100 runs | test | Effect Arbitrary: histories | treat a key never seen as in: (o) red; delete the in check: (p) red; delete the self check: (q) red; delete the sheet check: (r) red | src/Revoke.test.ts |
-| A3, the model: for every history, each step's answer (accepted, or refused with which reason) and every key's id, kind, human, origin and state after it equal the model's. 300 runs | test | Effect Arbitrary: histories | let a grant of kind `human` hang under its granter: (a) red; refuse a revoke whose key let nothing in: (c) red | src/Project.test.ts |
-| A4, a pure value: `apply` never changes the project it is called on, accepted or refused; the same `Signed` on the same project gives an equal answer twice; after any accepted history the one human holds at least one key of kind `human` that is in, and exactly one sheet that is in. 200 runs | test | Effect Arbitrary: histories | change the keys list in place and return `this`: red; allow (q): the last line red | src/Project.test.ts |
-| A5, frozen at runtime: after any accepted history, `keys`, `humans`, every `Key`, its `origin` and its `state` are frozen, a push or an assignment from untyped code throws, and `Reflect.construct(Project, [...])` without the token throws, so no project holds a key no change let in. 100 runs | test | Effect Arbitrary: histories | drop the freeze of each `Key`: red; drop the token check: the construct line red | src/Project.test.ts |
-| T1, the time: alone in its file so noble is cold, `Project.created` and 99 `apply`s of signed grants and revokes take under 1,000 ms, and the number is written into the test report with `annotate` | test | scenario: one history of 100 entries, keys from fixed seeds; no drawn input says what a cold start costs | check every signature ten times: red on the runner | src/Timing.test.ts |
-| T2, the span: `make` makes one span, `identity.sign`, with `kalfa.identity.change`, `kalfa.identity.project` and `kalfa.identity.key`, and it is the Signer's span's parent; `Project.created` and `apply` make none | test | Effect Arbitrary: changes | name it `identity.make`: red; leave out the project: red | src/Spans.test.ts |
-| X1, nothing but `Signed` carries a private key, a signature or the signed text: for every sign flow, no span name, attribute, event or end, no `ChangeRefused` as `String`, `JSON.stringify`, `Cause.pretty` and inspect, no property of the project or a `Key`, holds the test's private key bytes, the signature, or the body, as is, base64, base64url and hex. 200 runs | test | Effect Arbitrary: signFlows | annotate the span with the signature in base64url: red; put the body in `ChangeRefused`'s message: red; keep the signature on the `Key` it let in: red | src/Leak.test.ts |
-| P1, the manifest: a private package named `@kalfa/identity`; its one dependency is `@noble/curves` at exactly 2.4.0; `effect` is its one peer, not optional; no package of this repository in any list but `@kalfa/quality` in the dev list; its exports are the root and the manifest, each to a file that exists | test | scenario: the manifest at head | add `@kalfa/ledger` to the dependencies: red; write `^2.4.0`: red; add a `./memory` export: red | src/Package.test.ts |
-| P2, the root exports exactly `Change`, `ChangeRefused`, `HumanId`, `KeyId`, `Kind`, `Project`, `ProjectId` and `Signed` (types `Key`, `Human`, `Signer` beside them), and nothing from `internal/` | test | scenario: the root entry point | export `internal/ed25519.ts`'s `verifies`: red | src/Package.test.ts |
-| L1, the core stands alone: the product files import no `@kalfa/*`, `@kampus/*` or `@tea-fabrika/*`, no `@opentelemetry/*`, no Node module, no `effect/crypto` or its subpaths; every dynamic import names a quoted module; and no product file uses the global `crypto`, `console`, `process` or `Buffer` | test | scenario: each product file's imports read by `oxc-parser`, as Permissions' L1 | import `@kalfa/ledger` in `Project.ts`: red; import `effect/crypto/Signature` in `Signed.ts`: red; call `crypto.subtle` in `internal/ed25519.ts`: red | src/Package.test.ts |
-| L2, one file holds the curve: `@noble/curves` and `@noble/hashes` are imported by `src/internal/ed25519.ts` and no other product file | test | scenario: as L1 | import `@noble/curves/ed25519.js` in `Project.ts`: red | src/Package.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                         | Kind | Generator                                                                                                | Plant                                                                                                                                                                                                                                                                                      | Where                     |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| I1, ids: `fromPublicKey` gives `ed25519:` and 43 base64url characters, and `publicKey` gives the same 32 bytes back; a key id with another prefix, 42 or 44 characters, a `=`, a character outside base64url, (u), (x) or (y) is refused; `ProjectId` and `HumanId` take 1 to 64 letters, digits, `-` and `_`, and refuse 0, 65 and any other character. 300 runs           | test | Effect Arbitrary: ids, (u), (x), (y)                                                                     | drop the write-back: (u) red; drop the point check: (x) red; decode with `zip215: true` and skip `isSmallOrder`: (y) red; let 44 characters through: red; let `.` into `HumanId`: red                                                                                                      | src/Ids.test.ts           |
+| C1, the exact bytes: `text` of a fixed `created` and a fixed `granted` is exactly the pinned text, keys in field order, one line feed                                                                                                                                                                                                                                       | test | format: two changes and their texts, written by hand from decision 0085's rule                           | sort the keys by name: red; leave out the line feed: red; indent by two spaces: red                                                                                                                                                                                                        | src/Change.test.ts        |
+| C2, one text per change: `read(text(c))` gives `c` back for every change, and `read` refuses (i), (w) and a body naming an (x) or (y) key with `NotAChange`. 300 runs                                                                                                                                                                                                       | test | Effect Arbitrary: changes, (i), (w), (x), (y)                                                            | read with `onExcessProperty: "ignore"` and no write-back: (i) red; widen `granted`'s kind to all seven: (w) red                                                                                                                                                                            | src/Change.test.ts        |
+| S1, what `make` signs: `Signed.body` is `text(change)`, `Signed.key` is the Signer's key, `Signed.signature` is what the Signer answered, and the Signer was called once, with exactly the UTF-8 bytes of the body. 200 runs                                                                                                                                                | test | Effect Arbitrary: changes                                                                                | sign the body without its line feed: red; call `sign` twice: red; put the change's own key in `Signed.key`: red                                                                                                                                                                            | src/Signed.test.ts        |
+| S2, Secrets' kind of signature checks here: an Ed25519 key made in the test by WebCrypto, through Effect's crypto as Secrets signs, is the Signer for a `created` and a `granted`; `Project.created` and `apply` take both, and refuse each with one byte of the body changed. 20 runs                                                                                      | test | Effect Arbitrary: changes                                                                                | verify a SHA-512 hash of the body (Ed25519ph): red; verify with `zip215: true` and a small-order key: the strict line red                                                                                                                                                                  | src/Signed.test.ts        |
+| S3, the error is the Signer's: a Signer that fails with its own error makes `make` fail with that same value, no `Signed` is made, and the span ends with that error                                                                                                                                                                                                        | test | Effect Arbitrary: signFlows                                                                              | turn the error into a defect: red; catch it and answer a `Signed` with an empty signature: red                                                                                                                                                                                             | src/Signed.test.ts        |
+| S4, a wrong-length signature gets past the types only as a defect: a Signer cast to answer 63 or 65 bytes makes `make` die, and no `Signed` is made                                                                                                                                                                                                                         | test | scenario: one Signer cast past its type per length; no generated input reaches past the types            | build `Signed` with `makeUnsafe`, skipping the check: red                                                                                                                                                                                                                                  | src/Signed.test.ts        |
+| Y1, `make`'s types: a Signer literal over `Effect.succeed` gives `Effect<Signed, never, never>`; explicit `<E, R>` give `E` and `R`; a union error and two needs pass through whole; a Signer shaped like Secrets' sign (written in the test, needing a stand-in `Secrets` tag) shows its needs; a Signer without `key`, or whose `sign` takes a string, does not compile   | type | type: the compiler is the generator                                                                      | type `make`'s error as `unknown`: the union line red; drop `R`: the needs line red; make `key` optional: the no-key line compiles, red                                                                                                                                                     | src/Signed.types.test.ts  |
+| Y2, the project's types: `Project.created` and `apply` answer `Result.Result<Project, ChangeRefused>`, neither holds an Effect or a Promise; `new Project(...)` does not compile; `reason` is exactly the twelve reasons; an `out` without `revokedBy` does not compile                                                                                                     | type | type                                                                                                     | make `apply` answer an Effect: red; make the constructor public: red; widen `reason` to `string`: red                                                                                                                                                                                      | src/Project.types.test.ts |
+| A1, created: an accepted `created` gives one human, the device key of kind `human` and the sheet of kind `recovery`, both in and from `created`; (s) and a tampered `created` are `BadSignature`, (t) is `KeyKnown`, (v) is `NotCreated`, (i) and a sheet of (x) are `NotAChange`. 200 runs                                                                                 | test | Effect Arbitrary: histories                                                                              | drop the envelope-names-device check: (s) red; drop the device-is-not-sheet check: (t) red; take any change first: (v) red; give the sheet kind `human`: red                                                                                                                               | src/Project.test.ts       |
+| A2, the signer's checks in `apply`, each with its reason: (f) `UnknownKey`, (e) `KeyOut`, (g) and (h) `BadSignature`, (i) `NotAChange`, (j) `OtherProject`, (k) `AlreadyCreated`, (d) `NotHuman`. 200 runs                                                                                                                                                                  | test | Effect Arbitrary: histories                                                                              | delete the in check: (e) red; sign over the body without its line feed: (g) red; verify against the first key of the project: (h) red; delete the project compare: (j) red; let a `created` through: (k) red; delete the kind check: (d) red; read the body before the key lookup: (f) red | src/Project.test.ts       |
+| A6, a wrong-length signature on a `Signed` is refused, never thrown: (l) given to `apply` and `Project.created` answers `BadSignature`                                                                                                                                                                                                                                      | test | Effect Arbitrary: (l)                                                                                    | delete the catch in `internal/ed25519.ts`: red with noble's `RangeError`                                                                                                                                                                                                                   | src/Project.test.ts       |
+| G1, grants: a key of kind `human` lets in a new key of each of the five kinds, with its own human, granted by it, in; (m) and (n) are `KeyKnown`. 200 runs                                                                                                                                                                                                                  | test | Effect Arbitrary: histories                                                                              | check only keys that are in: (n) red; delete the known check: (m) red; record the grant as by the first device: red                                                                                                                                                                        | src/Project.test.ts       |
+| R1, the cascade and the equal roots: after a revoke of K, K is out (revoked by the signer, key named K); every key that was in, of a client kind and granted by K is out, key named K; (a), (b) and the sheet are still in; (z) keeps its first reason. Expected out-lists written by hand from the rule, not from the model. 100 runs                                      | test | Effect Arbitrary: histories, with fixed forks for (a), (b), (c) and (z)                                  | take out every key K let in, of any kind: (a) red; take out every key of K's human: (b) red; take out only `window`: (c) red; drop the in check from the cascade: (z) red; record the key named as the signer: red                                                                         | src/Revoke.test.ts        |
+| R2, revoke refusals: (o) and (p) are `NotIn`, (q) is `SelfRevoke`, (r) is `SheetNotRevoked`. 100 runs                                                                                                                                                                                                                                                                       | test | Effect Arbitrary: histories                                                                              | treat a key never seen as in: (o) red; delete the in check: (p) red; delete the self check: (q) red; delete the sheet check: (r) red                                                                                                                                                       | src/Revoke.test.ts        |
+| A3, the model: for every history, each step's answer (accepted, or refused with which reason) and every key's id, kind, human, origin and state after it equal the model's. 300 runs                                                                                                                                                                                        | test | Effect Arbitrary: histories                                                                              | let a grant of kind `human` hang under its granter: (a) red; refuse a revoke whose key let nothing in: (c) red                                                                                                                                                                             | src/Project.test.ts       |
+| A4, a pure value: `apply` never changes the project it is called on, accepted or refused; the same `Signed` on the same project gives an equal answer twice; after any accepted history the one human holds at least one key of kind `human` that is in, and exactly one sheet that is in. 200 runs                                                                         | test | Effect Arbitrary: histories                                                                              | change the keys list in place and return `this`: red; allow (q): the last line red                                                                                                                                                                                                         | src/Project.test.ts       |
+| A5, frozen at runtime: after any accepted history, `keys`, `humans`, every `Key`, its `origin` and its `state` are frozen, a push or an assignment from untyped code throws, and `Reflect.construct(Project, [...])` without the token throws, so no project holds a key no change let in. 100 runs                                                                         | test | Effect Arbitrary: histories                                                                              | drop the freeze of each `Key`: red; drop the token check: the construct line red                                                                                                                                                                                                           | src/Project.test.ts       |
+| T1, the time: alone in its file so noble is cold, `Project.created` and 99 `apply`s of signed grants and revokes take under 1,000 ms, and the number is written into the test report with `annotate`                                                                                                                                                                        | test | scenario: one history of 100 entries, keys from fixed seeds; no drawn input says what a cold start costs | check every signature ten times: red on the runner                                                                                                                                                                                                                                         | src/Timing.test.ts        |
+| T2, the span: `make` makes one span, `identity.sign`, with `kalfa.identity.change`, `kalfa.identity.project` and `kalfa.identity.key`, and it is the Signer's span's parent; `Project.created` and `apply` make none                                                                                                                                                        | test | Effect Arbitrary: changes                                                                                | name it `identity.make`: red; leave out the project: red                                                                                                                                                                                                                                   | src/Spans.test.ts         |
+| X1, nothing but `Signed` carries a private key, a signature or the signed text: for every sign flow, no span name, attribute, event or end, no `ChangeRefused` as `String`, `JSON.stringify`, `Cause.pretty` and inspect, no property of the project or a `Key`, holds the test's private key bytes, the signature, or the body, as is, base64, base64url and hex. 200 runs | test | Effect Arbitrary: signFlows                                                                              | annotate the span with the signature in base64url: red; put the body in `ChangeRefused`'s message: red; keep the signature on the `Key` it let in: red                                                                                                                                     | src/Leak.test.ts          |
+| P1, the manifest: a private package named `@kalfa/identity`; its one dependency is `@noble/curves` at exactly 2.4.0; `effect` is its one peer, not optional; no package of this repository in any list but `@kalfa/quality` in the dev list; its exports are the root and the manifest, each to a file that exists                                                          | test | scenario: the manifest at head                                                                           | add `@kalfa/ledger` to the dependencies: red; write `^2.4.0`: red; add a `./memory` export: red                                                                                                                                                                                            | src/Package.test.ts       |
+| P2, the root exports exactly `Change`, `ChangeRefused`, `HumanId`, `KeyId`, `Kind`, `Project`, `ProjectId` and `Signed` (types `Key`, `Human`, `Signer` beside them), and nothing from `internal/`                                                                                                                                                                          | test | scenario: the root entry point                                                                           | export `internal/ed25519.ts`'s `verifies`: red                                                                                                                                                                                                                                             | src/Package.test.ts       |
+| L1, the core stands alone: the product files import no `@kalfa/*`, `@kampus/*` or `@tea-fabrika/*`, no `@opentelemetry/*`, no Node module, no `effect/crypto` or its subpaths; every dynamic import names a quoted module; and no product file uses the global `crypto`, `console`, `process` or `Buffer`                                                                   | test | scenario: each product file's imports read by `oxc-parser`, as Permissions' L1                           | import `@kalfa/ledger` in `Project.ts`: red; import `effect/crypto/Signature` in `Signed.ts`: red; call `crypto.subtle` in `internal/ed25519.ts`: red                                                                                                                                      | src/Package.test.ts       |
+| L2, one file holds the curve: `@noble/curves` and `@noble/hashes` are imported by `src/internal/ed25519.ts` and no other product file                                                                                                                                                                                                                                       | test | scenario: as L1                                                                                          | import `@noble/curves/ed25519.js` in `Project.ts`: red                                                                                                                                                                                                                                     | src/Package.test.ts       |
 
 L1 and L2 are tests, not lint, and the design reference says a shape check is lint. Lint cannot hold them today: the
 repo's own oxlint plugins were cut (2610), root `.oxlintrc.json` is a central file decision 0098 says not to grow, and
@@ -508,35 +544,35 @@ key. Moving to the looser rule later accepts more, so no kept change would stop 
 
 ## Files
 
-| File | Product lines expected | What |
-|---|---|---|
-| kalfa/identity/package.json | config | new: private, `@noble/curves` 2.4.0 exact, peer `effect`, the root export, `test` and `typecheck` scripts; P1 pins it |
-| kalfa/identity/tsconfig.json | config | new, a copy of `kalfa/secrets/tsconfig.json` |
-| kalfa/identity/vitest.config.ts | config | new, a copy of `kalfa/secrets/vitest.config.ts` |
-| kalfa/identity/README.md | docs | new: the calls, the bytes, the check order, the key id, where each key goes, strict verify, T1's number |
-| kalfa/identity/GLOSSARY.md | docs | adds Change and Signer; Created names the sheet; Revoke names only client kinds |
-| kalfa/identity/src/index.ts | 15 | the root entry point |
-| kalfa/identity/src/Ids.ts | 60 | `ProjectId`, `HumanId`, `KeyId` with its three checks, `fromPublicKey`, `publicKey` |
-| kalfa/identity/src/Key.ts | 45 | `Kind`, `Origin`, `State`, `Key`, `Human` |
-| kalfa/identity/src/Change.ts | 55 | `Created`, `Granted`, `Revoked`, `Change`, `text`, `read` |
-| kalfa/identity/src/Signed.ts | 45 | `Signed`, `Signer`, `make` and its span |
-| kalfa/identity/src/Project.ts | 165 | `Project`, `created`, `apply`, `key`, the cascade, the freeze and the token |
-| kalfa/identity/src/Errors.ts | 30 | `ChangeRefused`, `Reason` |
-| kalfa/identity/src/internal/ed25519.ts | 30 | `isKey` and `verifies`, the only noble calls |
-| kalfa/identity/src/Keys.test-support.ts | tests | keys from seeds by `node:crypto`, the stand-in and failing Signers, a recording tracer |
-| kalfa/identity/src/History.test-support.ts | tests | `histories`, the model, classes (a) to (z), `signFlows` |
-| kalfa/identity/src/Ids.test.ts | tests | I1 |
-| kalfa/identity/src/Change.test.ts | tests | C1, C2 |
-| kalfa/identity/src/Signed.test.ts | tests | S1 to S4 |
-| kalfa/identity/src/Signed.types.test.ts | tests | Y1 |
-| kalfa/identity/src/Project.types.test.ts | tests | Y2 |
-| kalfa/identity/src/Project.test.ts | tests | A1 to A6, G1 |
-| kalfa/identity/src/Revoke.test.ts | tests | R1, R2 |
-| kalfa/identity/src/Timing.test.ts | tests | T1, alone in its file |
-| kalfa/identity/src/Spans.test.ts | tests | T2 |
-| kalfa/identity/src/Leak.test.ts | tests | X1 |
-| kalfa/identity/src/Package.test.ts | tests | P1, P2, L1, L2 |
-| pnpm-lock.yaml | generated | the one networked install: the importer and two noble packages, nothing else |
+| File                                       | Product lines expected | What                                                                                                                  |
+| ------------------------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| kalfa/identity/package.json                | config                 | new: private, `@noble/curves` 2.4.0 exact, peer `effect`, the root export, `test` and `typecheck` scripts; P1 pins it |
+| kalfa/identity/tsconfig.json               | config                 | new, a copy of `kalfa/secrets/tsconfig.json`                                                                          |
+| kalfa/identity/vitest.config.ts            | config                 | new, a copy of `kalfa/secrets/vitest.config.ts`                                                                       |
+| kalfa/identity/README.md                   | docs                   | new: the calls, the bytes, the check order, the key id, where each key goes, strict verify, T1's number               |
+| kalfa/identity/GLOSSARY.md                 | docs                   | adds Change and Signer; Created names the sheet; Revoke names only client kinds                                       |
+| kalfa/identity/src/index.ts                | 15                     | the root entry point                                                                                                  |
+| kalfa/identity/src/Ids.ts                  | 60                     | `ProjectId`, `HumanId`, `KeyId` with its three checks, `fromPublicKey`, `publicKey`                                   |
+| kalfa/identity/src/Key.ts                  | 45                     | `Kind`, `Origin`, `State`, `Key`, `Human`                                                                             |
+| kalfa/identity/src/Change.ts               | 55                     | `Created`, `Granted`, `Revoked`, `Change`, `text`, `read`                                                             |
+| kalfa/identity/src/Signed.ts               | 45                     | `Signed`, `Signer`, `make` and its span                                                                               |
+| kalfa/identity/src/Project.ts              | 165                    | `Project`, `created`, `apply`, `key`, the cascade, the freeze and the token                                           |
+| kalfa/identity/src/Errors.ts               | 30                     | `ChangeRefused`, `Reason`                                                                                             |
+| kalfa/identity/src/internal/ed25519.ts     | 30                     | `isKey` and `verifies`, the only noble calls                                                                          |
+| kalfa/identity/src/Keys.test-support.ts    | tests                  | keys from seeds by `node:crypto`, the stand-in and failing Signers, a recording tracer                                |
+| kalfa/identity/src/History.test-support.ts | tests                  | `histories`, the model, classes (a) to (z), `signFlows`                                                               |
+| kalfa/identity/src/Ids.test.ts             | tests                  | I1                                                                                                                    |
+| kalfa/identity/src/Change.test.ts          | tests                  | C1, C2                                                                                                                |
+| kalfa/identity/src/Signed.test.ts          | tests                  | S1 to S4                                                                                                              |
+| kalfa/identity/src/Signed.types.test.ts    | tests                  | Y1                                                                                                                    |
+| kalfa/identity/src/Project.types.test.ts   | tests                  | Y2                                                                                                                    |
+| kalfa/identity/src/Project.test.ts         | tests                  | A1 to A6, G1                                                                                                          |
+| kalfa/identity/src/Revoke.test.ts          | tests                  | R1, R2                                                                                                                |
+| kalfa/identity/src/Timing.test.ts          | tests                  | T1, alone in its file                                                                                                 |
+| kalfa/identity/src/Spans.test.ts           | tests                  | T2                                                                                                                    |
+| kalfa/identity/src/Leak.test.ts            | tests                  | X1                                                                                                                    |
+| kalfa/identity/src/Package.test.ts         | tests                  | P1, P2, L1, L2                                                                                                        |
+| pnpm-lock.yaml                             | generated              | the one networked install: the importer and two noble packages, nothing else                                          |
 
 ### Root files this needs, not planned here
 

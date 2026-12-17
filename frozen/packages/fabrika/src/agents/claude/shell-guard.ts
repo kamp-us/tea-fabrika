@@ -1,4 +1,5 @@
 import { isAbsolute, relative, resolve } from "node:path";
+
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 
 // The Check before each step of a shell: a pure function of one tool call,
@@ -48,7 +49,11 @@ const inside = (folder: string, path: string) => {
  * symbolic link: the reviewer's copy has them taken out before it starts
  * (`removeLinks`, in `@kampus/pipeline`'s src/stages/review/reviewer.ts).
  */
-function readOnlyRefusal(rules: GuardRules, tool: string, input: Readonly<Record<string, unknown>>): string | null {
+function readOnlyRefusal(
+  rules: GuardRules,
+  tool: string,
+  input: Readonly<Record<string, unknown>>,
+): string | null {
   if (tool === ANSWER || rules.opened?.includes(tool) === true) {
     return null;
   }
@@ -64,7 +69,11 @@ function readOnlyRefusal(rules: GuardRules, tool: string, input: Readonly<Record
     tool === "Glob" && text(input.pattern) !== null
       ? resolve(from, (input.pattern as string).split(/[*?[{]/)[0] ?? "")
       : from;
-  const asked = [text(input.file_path) === null ? null : resolve(rules.tree, input.file_path as string), from, looksIn];
+  const asked = [
+    text(input.file_path) === null ? null : resolve(rules.tree, input.file_path as string),
+    from,
+    looksIn,
+  ];
   const outside = asked.find((path) => path !== null && !inside(rules.tree, path));
   return outside === undefined || outside === null
     ? null
@@ -158,13 +167,20 @@ function approves(line: string): boolean {
     return true;
   }
 
-  const comments = (w: readonly string[]) => (w[1] === "pr" || w[1] === "issue") && w[2] === "comment";
-  const notes = all.some((w) => w.some((word) => /(^|\/)fabrika$/.test(bare(word))) && w.includes("note"));
+  const comments = (w: readonly string[]) =>
+    (w[1] === "pr" || w[1] === "issue") && w[2] === "comment";
+  const notes = all.some(
+    (w) => w.some((word) => /(^|\/)fabrika$/.test(bare(word))) && w.includes("note"),
+  );
   return line.includes(SELF_APPROVAL) && (gh.some((w) => comments(w) || posts(w)) || notes);
 }
 
 /** Why a tool call may not run, as a sentence the shell can act on, or `null`. */
-export function refusal(rules: GuardRules, tool: string, input: Readonly<Record<string, unknown>>): string | null {
+export function refusal(
+  rules: GuardRules,
+  tool: string,
+  input: Readonly<Record<string, unknown>>,
+): string | null {
   if (rules.readOnly === true) {
     return readOnlyRefusal(rules, tool, input);
   }
@@ -182,10 +198,16 @@ export function refusal(rules: GuardRules, tool: string, input: Readonly<Record<
     }
 
     const path = resolve(rules.tree, raw);
-    return writable(rules, path) ? null : `${raw} is outside your working copy. Write only inside ${rules.tree}.`;
+    return writable(rules, path)
+      ? null
+      : `${raw} is outside your working copy. Write only inside ${rules.tree}.`;
   }
 
-  if (tool === "Skill" && typeof input.skill === "string" && (rules.loaded ?? []).includes(input.skill)) {
+  if (
+    tool === "Skill" &&
+    typeof input.skill === "string" &&
+    (rules.loaded ?? []).includes(input.skill)
+  ) {
     return `The ${input.skill} skill is already in your context, above your brief. Follow it there; do not start it again.`;
   }
 
@@ -204,7 +226,8 @@ export function refusal(rules: GuardRules, tool: string, input: Readonly<Record<
   }
 
   for (const words of commands(input.command)) {
-    const has = (flag: string) => words.some((w) => bare(w) === flag || bare(w).startsWith(`${flag}=`));
+    const has = (flag: string) =>
+      words.some((w) => bare(w) === flag || bare(w).startsWith(`${flag}=`));
 
     if (words[0] === "gh" && words[1] === "pr" && words[2] === "merge") {
       return "Do not merge by hand. Only the ship verb lands a pull request, through the merge queue.";
@@ -244,7 +267,11 @@ export const guardHook =
       return {};
     }
 
-    const why = refusal(rules, input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>);
+    const why = refusal(
+      rules,
+      input.tool_name,
+      (input.tool_input ?? {}) as Record<string, unknown>,
+    );
 
     if (why === null) {
       return {};

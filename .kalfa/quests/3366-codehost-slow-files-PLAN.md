@@ -18,13 +18,13 @@ The laptop was loaded (load average about 29) and ran Node 22.22, while the repo
 the ticket's. Per-test times come from `vitest run <file> --reporter=json`; the hot spots come from a CPU profile
 (`--execArgv=--cpu-prof`) of each file alone.
 
-| File | CI median | Laptop | Where the time is |
-| --- | ---: | ---: | --- |
-| `src/github/Issues.test.ts` | 75.1 s | 38.5 s | The shared suite I1 to I8 runs twice, once per `since` mode: 15.6 s and 18.0 s. GI1 to GI6: 4.9 s. I2, I3 and I6 are about 2/3 of each suite. |
-| `src/github/CodeHostGitHub.test.ts` | 57.1 s | 26.7 s | Spread over 30 tests. No law is over 3.2 s and no helper is over 5% of the profile. |
-| `src/github/IssueComments.test.ts` | 29.6 s | 15.6 s | The fake's rows and Effect Schema decoding. |
-| `src/github/Commit.test.ts` | 29.0 s | 16.0 s | not profiled |
-| `src/github/Grants.test.ts` | 26.3 s | 15.4 s | not profiled |
+| File                                | CI median | Laptop | Where the time is                                                                                                                             |
+| ----------------------------------- | --------: | -----: | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/github/Issues.test.ts`         |    75.1 s | 38.5 s | The shared suite I1 to I8 runs twice, once per `since` mode: 15.6 s and 18.0 s. GI1 to GI6: 4.9 s. I2, I3 and I6 are about 2/3 of each suite. |
+| `src/github/CodeHostGitHub.test.ts` |    57.1 s | 26.7 s | Spread over 30 tests. No law is over 3.2 s and no helper is over 5% of the profile.                                                           |
+| `src/github/IssueComments.test.ts`  |    29.6 s | 15.6 s | The fake's rows and Effect Schema decoding.                                                                                                   |
+| `src/github/Commit.test.ts`         |    29.0 s | 16.0 s | not profiled                                                                                                                                  |
+| `src/github/Grants.test.ts`         |    26.3 s | 15.4 s | not profiled                                                                                                                                  |
 
 CI ran each file about 2 times slower than this laptop (75.1 / 38.5, 57.1 / 26.7). So a file needs about 13 s or less here
 to land under 30 s on CI, and 10 s or less to keep some room.
@@ -106,12 +106,19 @@ const rowOf = <A extends Issue.Issue | Pull>(each: A, make: (each: A) => Row): R
 };
 
 const rowsOf = (held: Held, repository: string): ReadonlyArray<Row> => [
-  ...held.issues.filter((each) => each.id.repository === repository).map((each) => rowOf(each, issueRowOf)),
-  ...held.pulls.filter((each) => each.repository === repository).map((each) => rowOf(each, pullRowOf)),
+  ...held.issues
+    .filter((each) => each.id.repository === repository)
+    .map((each) => rowOf(each, issueRowOf)),
+  ...held.pulls
+    .filter((each) => each.repository === repository)
+    .map((each) => rowOf(each, pullRowOf)),
 ];
 
 // In `listed`: the page body, byte for byte what `JSON.stringify(rows.map((row) => row.json))` wrote before.
-const body = `[${rows.slice((page - 1) * perPage, page * perPage).map((row) => row.text).join(",")}]`;
+const body = `[${rows
+  .slice((page - 1) * perPage, page * perPage)
+  .map((row) => row.text)
+  .join(",")}]`;
 // In `one`: raw(ONE, 200, row.text).
 ```
 
@@ -128,6 +135,7 @@ same options:
 // src/github/Issues.after.test.ts (and Issues.atOrAfter.test.ts, with "atOrAfter")
 // The shared issue laws I1 to I8 on GitHub, with `since` read as strict "after" (k). Issues.test.ts holds GI1 to GI6.
 import { expect, it } from "@effect/vitest";
+
 import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { issueSubject, RUNS } from "./Issues.test-support.ts";
 
@@ -145,11 +153,11 @@ and `MODES`; GI1 and GI4 still loop over both modes. Its header says where I1 to
 
 Each block moves whole, with its plant comment, using `git mv` for the file that keeps the most lines.
 
-| File | Laws | Laptop sum today |
-| --- | --- | ---: |
-| `CodeHostGitHub.test.ts` (stays) | H1 with the shared read suite C1 to C7, H2 to H8, K4 | 8.8 s |
-| `CodeHostGitHub.comments.test.ts` (new) | J4 with the shared comment suite W1 to W7, J1 to J3 | 10.5 s |
-| `CodeHostGitHub.forgers.test.ts` (new) | F2 and F6, each over `layer` and over `granted` | 7.4 s |
+| File                                    | Laws                                                 | Laptop sum today |
+| --------------------------------------- | ---------------------------------------------------- | ---------------: |
+| `CodeHostGitHub.test.ts` (stays)        | H1 with the shared read suite C1 to C7, H2 to H8, K4 |            8.8 s |
+| `CodeHostGitHub.comments.test.ts` (new) | J4 with the shared comment suite W1 to W7, J1 to J3  |           10.5 s |
+| `CodeHostGitHub.forgers.test.ts` (new)  | F2 and F6, each over `layer` and over `granted`      |            7.4 s |
 
 - J4's test today checks two tallies: `lawsRun("github comments")` and `lawsRun("github")`. The second repeats H1 and
   cannot hold in another file, since each file loads its own tally. It goes; H1 keeps that claim in the file where the
@@ -193,29 +201,29 @@ red. Then the same plant on the branch, running the new file: red again. Then th
 committed. If a listed plant does not turn the old law red on main, the builder picks another from that law's own
 `Plant:` comment and says so in the pull request.
 
-| Law | Kind | Old file to new file | Plant in product code | Red in |
-| --- | --- | --- | --- | --- |
-| I1 | test, generated (`issueWorlds`, 100 runs, per mode) | `Issues.test.ts` to `Issues.after.test.ts` and `Issues.atOrAfter.test.ts` | `Issues.issue` (`src/github/Issues.ts`): an assignee's `name` from `String(each.id)` instead of `each.login` | both mode files |
-| I2 | same | same | `Issues.scan`: `keeps: () => true` (the filter `matches` check dropped; a label holding a comma is not sent, so GitHub's page holds issues it does not pass) | both mode files |
-| I3 | same | same | `Keyset.askOf` (`src/github/Keyset.ts`): `since` sent as the point's own second, not one second early (the rest of a second missed when GitHub reads "after") | `Issues.after.test.ts` |
-| I3, mode (k) | same | same | `Keyset.scan`: drop the `Keyset.admits` check, so rows of the second already given come back | `Issues.atOrAfter.test.ts` |
-| I4 | same | same | `admits` in `src/internal/keyset.ts`: `isGreaterThan` only, the same-second branch dropped (an issue at exactly the start missed) | both mode files |
-| I5 | same | same | `Issues.scan`'s `read`: a module-level `Map` from number to the first issue read, returned for every later row of that number (an edited issue read as it was) | both mode files |
-| I6 | same | same | `Read.issues` (`src/Read.ts`): reuse the list reads' `TooMany` check | both mode files |
-| I7 | same | same | `Issues.scan`'s `request`: `Effect.catchTag("HostUnavailable", () => Effect.succeed([]))` (a 503 read as an empty page) | both mode files |
-| I8 | same | same | `Read.issue`: annotate the span with the issue's title | both mode files |
-| tally scenario, per mode | test, scenario: the suite's own tally | same | leave the `issueReads` call out of one mode file | that mode file |
-| GI1 | test, generated (`issueWorlds`) | stays in `Issues.test.ts`, faster fake | `Issues.scan`'s `read`: drop the `pull_request` check | `Issues.test.ts` |
-| GI4 | test, generated (drawn counts 101 to 199) | stays, faster fake | `Keyset.after`: always the next page number with the same `since` (page numbers followed; the issue that shifts back across the edge is missed) | `Issues.test.ts` |
-| GI5 | test, generated (`issueWorlds`) | stays, faster fake | `Keyset.askOf`: `since` as the point's own second | `Issues.test.ts` |
-| W1 to W7, through J4 | test, generated (`commentScene`, 100 runs) | `CodeHostGitHub.test.ts` to `CodeHostGitHub.comments.test.ts` | W1: trim the text in `/github`'s payload. W2: give every posted comment id 1. W3: `/github` skips the target check. W4: `/github` refuses a 403 as `login`. W5: map `Unclear` to `HostUnavailable`. W6: annotate the text. W7: hand out `{ ...writerOf("comment", ...) }` in the adapter. (Each from that law's `Plant:` comment in `src/CommentTest.test-support.ts`.) | comments file |
-| J4 tally | test, scenario | same | leave the `CodeHostTest.comments` call out | comments file |
-| J1 | test, generated | same | send `body: text.trim()` | comments file |
-| J2 | test, generated | same | map a post's `ServerError` to `HostUnavailable` | comments file |
-| J3 | test, generated | same | drop the cause in `readError` (`src/github/Client.ts`) | comments file |
-| F2, over `layer` and over `granted` | test, generated (`commentScene`, `commitScene`) | `CodeHostGitHub.test.ts` to `CodeHostGitHub.forgers.test.ts` | give `/github`'s comment writer a public field that holds its adapter function | forgers file |
-| F6, over `layer` and over `granted` | test, generated (`commitScene`, `commentScene`) | same | let a GitHub writer take its `GitHub` from the caller's context | forgers file |
-| IssueComments laws (slice 3) | test, generated | stay, faster fake | `IssueComments.comment` (`src/github/IssueComments.ts`): `updatedAt` read from `row.created_at` (an edited comment read as it was) | `IssueComments.test.ts` |
+| Law                                 | Kind                                                | Old file to new file                                                      | Plant in product code                                                                                                                                                                                                                                                                                                                                                   | Red in                     |
+| ----------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| I1                                  | test, generated (`issueWorlds`, 100 runs, per mode) | `Issues.test.ts` to `Issues.after.test.ts` and `Issues.atOrAfter.test.ts` | `Issues.issue` (`src/github/Issues.ts`): an assignee's `name` from `String(each.id)` instead of `each.login`                                                                                                                                                                                                                                                            | both mode files            |
+| I2                                  | same                                                | same                                                                      | `Issues.scan`: `keeps: () => true` (the filter `matches` check dropped; a label holding a comma is not sent, so GitHub's page holds issues it does not pass)                                                                                                                                                                                                            | both mode files            |
+| I3                                  | same                                                | same                                                                      | `Keyset.askOf` (`src/github/Keyset.ts`): `since` sent as the point's own second, not one second early (the rest of a second missed when GitHub reads "after")                                                                                                                                                                                                           | `Issues.after.test.ts`     |
+| I3, mode (k)                        | same                                                | same                                                                      | `Keyset.scan`: drop the `Keyset.admits` check, so rows of the second already given come back                                                                                                                                                                                                                                                                            | `Issues.atOrAfter.test.ts` |
+| I4                                  | same                                                | same                                                                      | `admits` in `src/internal/keyset.ts`: `isGreaterThan` only, the same-second branch dropped (an issue at exactly the start missed)                                                                                                                                                                                                                                       | both mode files            |
+| I5                                  | same                                                | same                                                                      | `Issues.scan`'s `read`: a module-level `Map` from number to the first issue read, returned for every later row of that number (an edited issue read as it was)                                                                                                                                                                                                          | both mode files            |
+| I6                                  | same                                                | same                                                                      | `Read.issues` (`src/Read.ts`): reuse the list reads' `TooMany` check                                                                                                                                                                                                                                                                                                    | both mode files            |
+| I7                                  | same                                                | same                                                                      | `Issues.scan`'s `request`: `Effect.catchTag("HostUnavailable", () => Effect.succeed([]))` (a 503 read as an empty page)                                                                                                                                                                                                                                                 | both mode files            |
+| I8                                  | same                                                | same                                                                      | `Read.issue`: annotate the span with the issue's title                                                                                                                                                                                                                                                                                                                  | both mode files            |
+| tally scenario, per mode            | test, scenario: the suite's own tally               | same                                                                      | leave the `issueReads` call out of one mode file                                                                                                                                                                                                                                                                                                                        | that mode file             |
+| GI1                                 | test, generated (`issueWorlds`)                     | stays in `Issues.test.ts`, faster fake                                    | `Issues.scan`'s `read`: drop the `pull_request` check                                                                                                                                                                                                                                                                                                                   | `Issues.test.ts`           |
+| GI4                                 | test, generated (drawn counts 101 to 199)           | stays, faster fake                                                        | `Keyset.after`: always the next page number with the same `since` (page numbers followed; the issue that shifts back across the edge is missed)                                                                                                                                                                                                                         | `Issues.test.ts`           |
+| GI5                                 | test, generated (`issueWorlds`)                     | stays, faster fake                                                        | `Keyset.askOf`: `since` as the point's own second                                                                                                                                                                                                                                                                                                                       | `Issues.test.ts`           |
+| W1 to W7, through J4                | test, generated (`commentScene`, 100 runs)          | `CodeHostGitHub.test.ts` to `CodeHostGitHub.comments.test.ts`             | W1: trim the text in `/github`'s payload. W2: give every posted comment id 1. W3: `/github` skips the target check. W4: `/github` refuses a 403 as `login`. W5: map `Unclear` to `HostUnavailable`. W6: annotate the text. W7: hand out `{ ...writerOf("comment", ...) }` in the adapter. (Each from that law's `Plant:` comment in `src/CommentTest.test-support.ts`.) | comments file              |
+| J4 tally                            | test, scenario                                      | same                                                                      | leave the `CodeHostTest.comments` call out                                                                                                                                                                                                                                                                                                                              | comments file              |
+| J1                                  | test, generated                                     | same                                                                      | send `body: text.trim()`                                                                                                                                                                                                                                                                                                                                                | comments file              |
+| J2                                  | test, generated                                     | same                                                                      | map a post's `ServerError` to `HostUnavailable`                                                                                                                                                                                                                                                                                                                         | comments file              |
+| J3                                  | test, generated                                     | same                                                                      | drop the cause in `readError` (`src/github/Client.ts`)                                                                                                                                                                                                                                                                                                                  | comments file              |
+| F2, over `layer` and over `granted` | test, generated (`commentScene`, `commitScene`)     | `CodeHostGitHub.test.ts` to `CodeHostGitHub.forgers.test.ts`              | give `/github`'s comment writer a public field that holds its adapter function                                                                                                                                                                                                                                                                                          | forgers file               |
+| F6, over `layer` and over `granted` | test, generated (`commitScene`, `commentScene`)     | same                                                                      | let a GitHub writer take its `GitHub` from the caller's context                                                                                                                                                                                                                                                                                                         | forgers file               |
+| IssueComments laws (slice 3)        | test, generated                                     | stay, faster fake                                                         | `IssueComments.comment` (`src/github/IssueComments.ts`): `updatedAt` read from `row.created_at` (an edited comment read as it was)                                                                                                                                                                                                                                      | `IssueComments.test.ts`    |
 
 Two checks on the memo itself, planted in test support, not product code:
 
@@ -236,18 +244,18 @@ One-time preservation checks, in the build, not committed (the 2812 way):
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | ---: |
-| `kalfa/codehost/src/github/Issues.test-support.ts` | `Row.text`, the `made` memo, `rowOf`, `issueRowOf`, `pullRowOf`; `listed` and `one` use the text; `RUNS` exported | 0 |
-| `kalfa/codehost/src/github/Issues.test.ts` | the mode loop and its scenarios leave; GI1 to GI6 stay; header | 0 |
-| `kalfa/codehost/src/github/Issues.after.test.ts` | new: the shared suite, `since` read as after | 0 |
-| `kalfa/codehost/src/github/Issues.atOrAfter.test.ts` | new: the shared suite, `since` read as at or after | 0 |
-| `kalfa/codehost/src/github/CodeHostGitHub.test.ts` | keeps H1, C1 to C7, H2 to H8, K4; header | 0 |
-| `kalfa/codehost/src/github/CodeHostGitHub.comments.test.ts` | new: J4 and W1 to W7, J1 to J3 | 0 |
-| `kalfa/codehost/src/github/CodeHostGitHub.forgers.test.ts` | new: F2, F6 | 0 |
-| `kalfa/codehost/src/Write.test.ts` | line 5's pointer to F6 | 0 |
-| `kalfa/codehost/src/github/Frozen.test.ts` | line 3's pointer to the "github comments" runner | 0 |
-| `kalfa/codehost/src/github/IssueComments.test-support.ts` | slice 3: the same memo in `paged` | 0 |
+| File                                                        | Change                                                                                                            | Product lines expected |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------: |
+| `kalfa/codehost/src/github/Issues.test-support.ts`          | `Row.text`, the `made` memo, `rowOf`, `issueRowOf`, `pullRowOf`; `listed` and `one` use the text; `RUNS` exported |                      0 |
+| `kalfa/codehost/src/github/Issues.test.ts`                  | the mode loop and its scenarios leave; GI1 to GI6 stay; header                                                    |                      0 |
+| `kalfa/codehost/src/github/Issues.after.test.ts`            | new: the shared suite, `since` read as after                                                                      |                      0 |
+| `kalfa/codehost/src/github/Issues.atOrAfter.test.ts`        | new: the shared suite, `since` read as at or after                                                                |                      0 |
+| `kalfa/codehost/src/github/CodeHostGitHub.test.ts`          | keeps H1, C1 to C7, H2 to H8, K4; header                                                                          |                      0 |
+| `kalfa/codehost/src/github/CodeHostGitHub.comments.test.ts` | new: J4 and W1 to W7, J1 to J3                                                                                    |                      0 |
+| `kalfa/codehost/src/github/CodeHostGitHub.forgers.test.ts`  | new: F2, F6                                                                                                       |                      0 |
+| `kalfa/codehost/src/Write.test.ts`                          | line 5's pointer to F6                                                                                            |                      0 |
+| `kalfa/codehost/src/github/Frozen.test.ts`                  | line 3's pointer to the "github comments" runner                                                                  |                      0 |
+| `kalfa/codehost/src/github/IssueComments.test-support.ts`   | slice 3: the same memo in `paged`                                                                                 |                      0 |
 
 Stays out: `kalfa/effect-peers` and `.github/ci/config.json` (ticket 3339's lane), `vitest.config.ts`, the package's
 `test` script, CI settings, every case count.

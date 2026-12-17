@@ -2,15 +2,12 @@
   "name": "@kampus/fabrika-old",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "Tools for building your own software factory on tea: programs, a host that runs them on one ledger, a shell, and agents.",
-  "engines": {
-    "node": ">=26"
-  },
   "files": [
     "dist",
     "!dist/.rsbuild"
   ],
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./memory": "./src/host/memory.ts",
@@ -119,6 +116,28 @@
     "@effect/platform-node": "catalog:old",
     "zod": "catalog:"
   },
+  "devDependencies": {
+    "@agentclientprotocol/sdk": "catalog:",
+    "@anthropic-ai/claude-agent-sdk": "catalog:",
+    "@anthropic-ai/sandbox-runtime": "catalog:",
+    "@demlik/tea": "catalog:old",
+    "@effect/opentelemetry": "catalog:old",
+    "@effect/vitest": "catalog:old",
+    "@modelcontextprotocol/client": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/exporter-trace-otlp-http": "catalog:",
+    "@opentelemetry/resources": "catalog:",
+    "@opentelemetry/sdk-trace-base": "catalog:",
+    "@rslib/core": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:old",
+    "esbuild": "catalog:",
+    "fast-check": "catalog:",
+    "miniflare": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
   "peerDependencies": {
     "@agentclientprotocol/sdk": "catalog:",
     "@anthropic-ai/claude-agent-sdk": "catalog:",
@@ -169,27 +188,8 @@
       "optional": true
     }
   },
-  "devDependencies": {
-    "@agentclientprotocol/sdk": "catalog:",
-    "@anthropic-ai/claude-agent-sdk": "catalog:",
-    "@anthropic-ai/sandbox-runtime": "catalog:",
-    "@demlik/tea": "catalog:old",
-    "@effect/opentelemetry": "catalog:old",
-    "@effect/vitest": "catalog:old",
-    "@modelcontextprotocol/client": "catalog:",
-    "@modelcontextprotocol/server": "catalog:",
-    "@opentelemetry/api": "catalog:",
-    "@opentelemetry/exporter-trace-otlp-http": "catalog:",
-    "@opentelemetry/resources": "catalog:",
-    "@opentelemetry/sdk-trace-base": "catalog:",
-    "@rslib/core": "catalog:",
-    "@types/node": "catalog:",
-    "effect": "catalog:old",
-    "esbuild": "catalog:",
-    "fast-check": "catalog:",
-    "miniflare": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
+  "engines": {
+    "node": ">=26"
   },
   "volta": {
     "extends": "../../package.json"

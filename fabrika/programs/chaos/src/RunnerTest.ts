@@ -3,7 +3,14 @@
 // into done; retry interrupted fire; leak a marker into each saved answer/view/report/reason.
 import { Outcome } from "@demlik/tea";
 import { describe, expect, it } from "@effect/vitest";
-import { Chaos, type Handler, type Incoming, Nemesis, type ProgramRunner, type Update } from "@kampus/libfabrika";
+import {
+  Chaos,
+  type Handler,
+  type Incoming,
+  Nemesis,
+  type ProgramRunner,
+  type Update,
+} from "@kampus/libfabrika";
 import { runsFor } from "@kampus/vitest";
 import {
   Array as Arr,
@@ -20,6 +27,7 @@ import {
   Schema,
 } from "effect";
 import type { Scope } from "effect";
+
 import { chaos } from "./program.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -109,7 +117,11 @@ const experiments = Arbitrary.all({
 });
 
 const uncertainExperiments = Arbitrary.flatMap(experiments, (input) =>
-  Arbitrary.map(bounded(1, input.most + 1), (ordinal) => ({ ...input, most: input.most + 1, ordinal })),
+  Arbitrary.map(bounded(1, input.most + 1), (ordinal) => ({
+    ...input,
+    most: input.most + 1,
+    ordinal,
+  })),
 );
 
 const experimentId = Schema.decodeSync(Chaos.ExperimentId)("chaos_0000000000e008000000000000");
@@ -118,7 +130,8 @@ const fireRequest = Schema.toType(Chaos.Fire);
 
 const now = () => Effect.succeed(Outcome.ok(100));
 
-const read = (world: World, binding: Chaos.Target) => () => world.check(binding).pipe(Effect.map(Outcome.ok));
+const read = (world: World, binding: Chaos.Target) => () =>
+  world.check(binding).pipe(Effect.map(Outcome.ok));
 
 const phase = Schema.decodeUnknownSync(chaos.state.schema);
 
@@ -133,7 +146,9 @@ const target = (process: string) =>
 
 const startTarget = Effect.fnUntraced(function* (world: World, checklist: unknown) {
   const session = yield* world.session(TARGET, "fabrika/checklist", checklist, {});
-  const added = yield* session.runner.msg(world.letter(100, { ...Tag.cases.add.make({}), name: "task" }));
+  const added = yield* session.runner.msg(
+    world.letter(100, { ...Tag.cases.add.make({}), name: "task" }),
+  );
   expect(added._tag).toBe("accepted");
 
   const checked = yield* session.runner.msg(
@@ -256,7 +271,10 @@ export const suite = (open: Open, checklist: unknown) =>
 
             const before = yield* runner.open("watch");
             const unsafe = { ...binding, [collision]: collision === "name" ? NAME : process };
-            expect(Schema.is(Chaos.Target)(unsafe), "the schema alone cannot check the trusted binding").toBe(true);
+            expect(
+              Schema.is(Chaos.Target)(unsafe),
+              "the schema alone cannot check the trusted binding",
+            ).toBe(true);
 
             const sent = yield* runner.msg(
               world.letter(1, {
@@ -319,7 +337,12 @@ export const suite = (open: Open, checklist: unknown) =>
               });
 
             const handlers = { now, fire, inspect: read(world, binding) };
-            const start = { ...Tag.cases.start.make({}), id: experimentId, ...input, target: binding };
+            const start = {
+              ...Tag.cases.start.make({}),
+              id: experimentId,
+              ...input,
+              target: binding,
+            };
 
             // Only the declared start fields are sent; test controls are never program inputs.
             const startInput = {
@@ -365,18 +388,25 @@ export const suite = (open: Open, checklist: unknown) =>
                   const observed = observations.at(-1);
 
                   if (observed === undefined) {
-                    return yield* Effect.die(new Error("the controlled fire did not observe storage"));
+                    return yield* Effect.die(
+                      new Error("the controlled fire did not observe storage"),
+                    );
                   }
 
                   const savedPhase = observed.model.phase;
                   expect(["active", "checking"]).toContain(savedPhase._tag);
 
                   if (savedPhase._tag !== "active" && savedPhase._tag !== "checking") {
-                    return yield* Effect.die(new Error("fire began before the experiment was saved"));
+                    return yield* Effect.die(
+                      new Error("fire began before the experiment was saved"),
+                    );
                   }
 
                   expect(savedPhase.experiment.asked).toContainEqual(
-                    expect.objectContaining({ ordinal: observed.request.ordinal, fault: observed.request.fault }),
+                    expect.objectContaining({
+                      ordinal: observed.request.ordinal,
+                      fault: observed.request.fault,
+                    }),
                   );
                   expect(observed.pos, "saved turn has an inbox letter").toBeDefined();
                   expect(observed.view, "view installed before outside effect").toBe(observed.pos);
@@ -410,10 +440,14 @@ export const suite = (open: Open, checklist: unknown) =>
             );
             const letters = yield* world.letters(NAME);
 
-            const answers = Arr.filter(letters, (l) => Schema.is(Schema.TaggedStruct("fire_ok", {}))(l.m));
+            const answers = Arr.filter(letters, (l) =>
+              Schema.is(Schema.TaggedStruct("fire_ok", {}))(l.m),
+            );
 
             expect(answers).toHaveLength(input.most);
-            const timers = Arr.filter(letters, (l) => Schema.is(Schema.TaggedStruct("timer", {}))(l.m));
+            const timers = Arr.filter(letters, (l) =>
+              Schema.is(Schema.TaggedStruct("timer", {}))(l.m),
+            );
             expect(timers).toHaveLength(input.most);
 
             for (const [index, answer] of answers.entries()) {
@@ -431,7 +465,10 @@ export const suite = (open: Open, checklist: unknown) =>
 
     it.effect.prop(
       "failed, refused, interrupted and missing fire results remain visible after reopen and later faults continue",
-      [uncertainExperiments, Arbitrary.schema(Schema.Literals(["refused", "off", "failed", "interrupted", "missing"]))],
+      [
+        uncertainExperiments,
+        Arbitrary.schema(Schema.Literals(["refused", "off", "failed", "interrupted", "missing"])),
+      ],
       ([input, mode]) =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -454,7 +491,9 @@ export const suite = (open: Open, checklist: unknown) =>
                   case "refused":
                     return Outcome.ok(Chaos.Fired.cases.refused.make({ reason: "stale" }));
                   case "off":
-                    return Outcome.err(Nemesis.NemesisError.make({ reason: Nemesis.Off.make({ cause: null }) }));
+                    return Outcome.err(
+                      Nemesis.NemesisError.make({ reason: Nemesis.Off.make({ cause: null }) }),
+                    );
                   case "failed":
                     return yield* Effect.die(new TypeError("controlled outside failure"));
                   case "interrupted":
@@ -471,7 +510,9 @@ export const suite = (open: Open, checklist: unknown) =>
             const handlers = { now, fire, inspect: read(world, binding) };
             const uncertain = mode === "missing" || mode === "interrupted";
             // The random cut can be before, on or after the uncertain fault, including the final one.
-            const cuts = [...new Set([input.cut % (input.most + 1), input.ordinal, input.most])].sort((a, b) => a - b);
+            const cuts = [
+              ...new Set([input.cut % (input.most + 1), input.ordinal, input.most]),
+            ].sort((a, b) => a - b);
 
             for (const [index, cut] of cuts.entries()) {
               yield* Effect.scoped(
@@ -492,9 +533,10 @@ export const suite = (open: Open, checklist: unknown) =>
                       }),
                     );
                   } else {
-                    expect(yield* world.snapshot(NAME), "reopen preserves the saved requests and answers").toEqual(
-                      before,
-                    );
+                    expect(
+                      yield* world.snapshot(NAME),
+                      "reopen preserves the saved requests and answers",
+                    ).toEqual(before);
                   }
 
                   while (calls.length < cut) {
@@ -502,7 +544,9 @@ export const suite = (open: Open, checklist: unknown) =>
                     expect(model.phase._tag).toBe("active");
 
                     if (model.phase._tag !== "active") {
-                      return yield* Effect.die(new Error("an unanswered fault blocked the remaining schedule"));
+                      return yield* Effect.die(
+                        new Error("an unanswered fault blocked the remaining schedule"),
+                      );
                     }
 
                     const { ordinal, deadline } = model.phase.experiment;
@@ -533,23 +577,34 @@ export const suite = (open: Open, checklist: unknown) =>
             // Interrupting the last fire also leaves its following check undispatched. That saved
             // checking phase is honest uncertainty; reopening must not guess or retry either Cmd.
             expect(final.phase._tag).toBe(
-              uncertain && input.ordinal === input.most ? "checking" : mode === "refused" ? "done" : "incomplete",
+              uncertain && input.ordinal === input.most
+                ? "checking"
+                : mode === "refused"
+                  ? "done"
+                  : "incomplete",
             );
             expect(chaos.wake(final)).toBeNull();
 
-            if (final.phase._tag === "idle" || final.phase._tag === "starting" || final.phase._tag === "stopped") {
+            if (
+              final.phase._tag === "idle" ||
+              final.phase._tag === "starting" ||
+              final.phase._tag === "stopped"
+            ) {
               return yield* Effect.die(new Error("the experiment lost its history"));
             }
 
             expect(Arr.map(final.phase.experiment.asked, (a) => a.ordinal)).toEqual(calls);
-            expect(Arr.map(final.phase.experiment.answers, (a) => a.ordinal).sort((a, b) => a - b)).toEqual(
-              Arr.filter(calls, (ordinal) => !uncertain || ordinal !== input.ordinal),
-            );
+            expect(
+              Arr.map(final.phase.experiment.answers, (a) => a.ordinal).sort((a, b) => a - b),
+            ).toEqual(Arr.filter(calls, (ordinal) => !uncertain || ordinal !== input.ordinal));
             const letters = yield* world.letters(NAME);
 
             const result = Arr.filter(
               Arr.map(letters, (l) => l.m),
-              (m) => Schema.is(Schema.Struct({ cmd: Schema.Struct({ ordinal: Schema.Literal(input.ordinal) }) }))(m),
+              (m) =>
+                Schema.is(
+                  Schema.Struct({ cmd: Schema.Struct({ ordinal: Schema.Literal(input.ordinal) }) }),
+                )(m),
             );
 
             if (mode === "missing" || mode === "interrupted") {
@@ -558,10 +613,16 @@ export const suite = (open: Open, checklist: unknown) =>
               expect(result).toHaveLength(1);
               expect(result[0]).toMatchObject(
                 mode === "refused"
-                  ? { ...Tag.cases.fire_ok.make({}), value: Chaos.Fired.cases.refused.make({ reason: "stale" }) }
+                  ? {
+                      ...Tag.cases.fire_ok.make({}),
+                      value: Chaos.Fired.cases.refused.make({ reason: "stale" }),
+                    }
                   : {
                       ...Tag.cases.fire_err.make({}),
-                      error: Schema.TaggedStruct(mode === "off" ? "NemesisError" : "handler_failed", {}).make({}),
+                      error: Schema.TaggedStruct(
+                        mode === "off" ? "NemesisError" : "handler_failed",
+                        {},
+                      ).make({}),
                       reason: mode === "off" ? "NemesisError" : "handler_failed",
                     },
               );
@@ -597,21 +658,27 @@ export const suite = (open: Open, checklist: unknown) =>
             const release = yield* Deferred.make<void>();
             const nextEntered = yield* Deferred.make<void>();
             const nextRelease = yield* Deferred.make<void>();
-            const nextId = Schema.decodeSync(Chaos.ExperimentId)("chaos_0000000000e008000000000001");
+            const nextId = Schema.decodeSync(Chaos.ExperimentId)(
+              "chaos_0000000000e008000000000001",
+            );
             const calls: Array<Chaos.Fire> = [];
 
             const fire: Handler<never> = (raw) =>
               Effect.gen(function* () {
                 const request = Schema.decodeUnknownSync(fireRequest)(raw);
                 calls.push(request);
-                expect(Arr.filter(calls, (c) => c.id === request.id && c.ordinal === request.ordinal)).toHaveLength(1);
+                expect(
+                  Arr.filter(calls, (c) => c.id === request.id && c.ordinal === request.ordinal),
+                ).toHaveLength(1);
 
                 if (request.id === experimentId && request.ordinal === input.ordinal) {
                   yield* Deferred.succeed(entered, undefined);
                   yield* Deferred.await(release);
 
                   if (outcome === "off") {
-                    return Outcome.err(Nemesis.NemesisError.make({ reason: Nemesis.Off.make({ cause: null }) }));
+                    return Outcome.err(
+                      Nemesis.NemesisError.make({ reason: Nemesis.Off.make({ cause: null }) }),
+                    );
                   }
 
                   if (outcome === "failed") {
@@ -632,10 +699,16 @@ export const suite = (open: Open, checklist: unknown) =>
               });
 
             const handlers = {
-              now: flow(Schema.decodeUnknownSync(Schema.Struct({ id: Chaos.ExperimentId })), (request) =>
-                Effect.succeed(
-                  Outcome.ok(request.id === nextId ? 100 + (input.most + 1) * (input.gap + input.late) : 100),
-                ),
+              now: flow(
+                Schema.decodeUnknownSync(Schema.Struct({ id: Chaos.ExperimentId })),
+                (request) =>
+                  Effect.succeed(
+                    Outcome.ok(
+                      request.id === nextId
+                        ? 100 + (input.most + 1) * (input.gap + input.late)
+                        : 100,
+                    ),
+                  ),
               ),
               fire,
               inspect: read(world, binding),
@@ -684,7 +757,9 @@ export const suite = (open: Open, checklist: unknown) =>
               return yield* Effect.die(new Error("the selected fault has no deadline"));
             }
 
-            const pending = yield* original.runner.due(deadline + input.late).pipe(Effect.forkScoped);
+            const pending = yield* original.runner
+              .due(deadline + input.late)
+              .pipe(Effect.forkScoped);
             yield* Deferred.await(entered);
             const cut = input.ordinal + (input.cut % (input.most - input.ordinal + 1));
             const saved = yield* world.snapshot(NAME);
@@ -697,7 +772,9 @@ export const suite = (open: Open, checklist: unknown) =>
               }),
             );
             const before = phase((yield* world.snapshot(NAME)).model);
-            expect(Arr.map(calls, (c) => c.ordinal)).toEqual(Array.from({ length: cut }, (_, n) => n + 1));
+            expect(Arr.map(calls, (c) => c.ordinal)).toEqual(
+              Array.from({ length: cut }, (_, n) => n + 1),
+            );
 
             yield* Effect.scoped(
               Effect.gen(function* () {
@@ -711,13 +788,17 @@ export const suite = (open: Open, checklist: unknown) =>
                 > | null = null;
 
                 if (delivery === "replaced") {
-                  expect((yield* runner.msg(world.letter(2, Tag.cases.stop.make({}))))._tag).toBe("accepted");
+                  expect((yield* runner.msg(world.letter(2, Tag.cases.stop.make({}))))._tag).toBe(
+                    "accepted",
+                  );
                   expect((yield* runner.msg(world.letter(3, start(nextId))))._tag).toBe("accepted");
                   yield* advance(runner, input.ordinal - 1);
                   const deadline = yield* nextDeadline(world);
 
                   if (deadline === null) {
-                    return yield* Effect.die(new Error("the new experiment lost its matching fault"));
+                    return yield* Effect.die(
+                      new Error("the new experiment lost its matching fault"),
+                    );
                   }
 
                   newer = yield* runner.due(deadline + input.late).pipe(Effect.forkScoped);
@@ -732,7 +813,10 @@ export const suite = (open: Open, checklist: unknown) =>
                 const after = phase((yield* world.snapshot(NAME)).model);
 
                 if (delivery === "replaced") {
-                  expect(after, "an old fire and its old check cannot settle the current experiment").toEqual(current);
+                  expect(
+                    after,
+                    "an old fire and its old check cannot settle the current experiment",
+                  ).toEqual(current);
                 } else {
                   if (
                     current.phase._tag === "idle" ||
@@ -746,14 +830,23 @@ export const suite = (open: Open, checklist: unknown) =>
                   }
 
                   expect(after.phase.experiment.asked).toEqual(current.phase.experiment.asked);
-                  expect(after.phase.experiment.schedule).toEqual(current.phase.experiment.schedule);
-                  expect(after.phase.experiment.answers).toHaveLength(current.phase.experiment.answers.length + 1);
-
-                  const answer = Option.getOrUndefined(
-                    Arr.findFirst(after.phase.experiment.answers, (a) => a.ordinal === input.ordinal),
+                  expect(after.phase.experiment.schedule).toEqual(
+                    current.phase.experiment.schedule,
+                  );
+                  expect(after.phase.experiment.answers).toHaveLength(
+                    current.phase.experiment.answers.length + 1,
                   );
 
-                  expect(answer?.result._tag).toBe(outcome === "off" || outcome === "failed" ? "failed" : "answered");
+                  const answer = Option.getOrUndefined(
+                    Arr.findFirst(
+                      after.phase.experiment.answers,
+                      (a) => a.ordinal === input.ordinal,
+                    ),
+                  );
+
+                  expect(answer?.result._tag).toBe(
+                    outcome === "off" || outcome === "failed" ? "failed" : "answered",
+                  );
                 }
 
                 if (newer !== null) {
@@ -768,7 +861,9 @@ export const suite = (open: Open, checklist: unknown) =>
             const final = phase((yield* world.snapshot(NAME)).model);
             expect(final.phase._tag).toBe(
               delivery === "replaced" ||
-                (outcome !== "off" && outcome !== "failed" && (cut < input.most || input.ordinal === input.most))
+                (outcome !== "off" &&
+                  outcome !== "failed" &&
+                  (cut < input.most || input.ordinal === input.most))
                 ? "done"
                 : "incomplete",
             );
@@ -778,25 +873,35 @@ export const suite = (open: Open, checklist: unknown) =>
                 Arr.filter(calls, (c) => c.id === experimentId),
                 (c) => c.ordinal,
               ),
-            ).toEqual(Array.from({ length: delivery === "replaced" ? cut : input.most }, (_, n) => n + 1));
+            ).toEqual(
+              Array.from({ length: delivery === "replaced" ? cut : input.most }, (_, n) => n + 1),
+            );
             expect(
               Arr.map(
                 Arr.filter(calls, (c) => c.id === nextId),
                 (c) => c.ordinal,
               ),
-            ).toEqual(Array.from({ length: delivery === "replaced" ? input.most : 0 }, (_, n) => n + 1));
+            ).toEqual(
+              Array.from({ length: delivery === "replaced" ? input.most : 0 }, (_, n) => n + 1),
+            );
 
             const late = Arr.filter(yield* world.letters(NAME), (letter) =>
               Schema.is(
                 Schema.Struct({
-                  cmd: Schema.Struct({ id: Schema.Literal(experimentId), ordinal: Schema.Literal(input.ordinal) }),
+                  cmd: Schema.Struct({
+                    id: Schema.Literal(experimentId),
+                    ordinal: Schema.Literal(input.ordinal),
+                  }),
                 }),
               )(letter.m),
             );
 
             expect(late).toHaveLength(1);
             expect(late[0]?.m).toMatchObject({
-              ...(outcome === "off" || outcome === "failed" ? Tag.cases.fire_err : Tag.cases.fire_ok).make({}),
+              ...(outcome === "off" || outcome === "failed"
+                ? Tag.cases.fire_err
+                : Tag.cases.fire_ok
+              ).make({}),
             });
             yield* Effect.scoped(
               Effect.gen(function* () {
@@ -827,7 +932,9 @@ export const suite = (open: Open, checklist: unknown) =>
               inspect: () =>
                 mode === "off"
                   ? Effect.succeed(
-                      Outcome.err(Nemesis.NemesisError.make({ reason: Nemesis.Off.make({ cause: null }) })),
+                      Outcome.err(
+                        Nemesis.NemesisError.make({ reason: Nemesis.Off.make({ cause: null }) }),
+                      ),
                     )
                   : Effect.die(new RangeError("controlled check failure")),
             };
@@ -869,7 +976,16 @@ export const suite = (open: Open, checklist: unknown) =>
       { arbitrary, timeout: 120_000 },
     );
 
-    for (const output of ["answers", "view", "report", "reasons", "attributes", "events", "links", "health"] as const) {
+    for (const output of [
+      "answers",
+      "view",
+      "report",
+      "reasons",
+      "attributes",
+      "events",
+      "links",
+      "health",
+    ] as const) {
       it.effect.prop(
         `[secrets] ${output} keeps body and private error markers out, including encoded forms`,
         [
@@ -880,13 +996,19 @@ export const suite = (open: Open, checklist: unknown) =>
         ([input, text, mode]) =>
           Effect.scoped(
             Effect.gen(function* () {
-              const hex = Array.from(new TextEncoder().encode(text), (b) => Str.padStart(2, "0")(b.toString(16)));
+              const hex = Array.from(new TextEncoder().encode(text), (b) =>
+                Str.padStart(2, "0")(b.toString(16)),
+              );
               const marker = `private-${Str.slice(0, 80)(Arr.join(hex, ""))}-end ?/+=%`;
               const world = yield* open;
               const binding = yield* startTarget(world, checklist);
               const body = yield* world.session(TARGET, "fabrika/checklist", checklist, {});
-              yield* body.runner.msg(world.letter(102, { ...Tag.cases.uncheck.make({}), name: "task" }));
-              yield* body.runner.msg(world.letter(103, { ...Tag.cases.check.make({}), name: "task", note: marker }));
+              yield* body.runner.msg(
+                world.letter(102, { ...Tag.cases.uncheck.make({}), name: "task" }),
+              );
+              yield* body.runner.msg(
+                world.letter(103, { ...Tag.cases.check.make({}), name: "task", note: marker }),
+              );
 
               const handlers: Readonly<Record<string, Handler<never>>> = {
                 now,
@@ -895,12 +1017,16 @@ export const suite = (open: Open, checklist: unknown) =>
                     Match.when("off", () =>
                       Effect.succeed(
                         Outcome.err(
-                          Nemesis.NemesisError.make({ reason: Nemesis.Off.make({ cause: new Error(marker) }) }),
+                          Nemesis.NemesisError.make({
+                            reason: Nemesis.Off.make({ cause: new Error(marker) }),
+                          }),
                         ),
                       ),
                     ),
                     Match.when("failed", () =>
-                      Effect.die(new URIError(`https://invalid.test/?private=${encodeURIComponent(marker)}`)),
+                      Effect.die(
+                        new URIError(`https://invalid.test/?private=${encodeURIComponent(marker)}`),
+                      ),
                     ),
                     Match.orElse(() =>
                       Effect.succeed(
@@ -939,7 +1065,9 @@ export const suite = (open: Open, checklist: unknown) =>
               const answers = Arr.filter(
                 letters,
                 (l) =>
-                  Predicate.hasProperty(l.m, "_tag") && Predicate.isString(l.m._tag) && /_(ok|err)$/.test(l.m._tag),
+                  Predicate.hasProperty(l.m, "_tag") &&
+                  Predicate.isString(l.m._tag) &&
+                  /_(ok|err)$/.test(l.m._tag),
               );
 
               expect(answers.length).toBeGreaterThanOrEqual(3);
@@ -950,14 +1078,18 @@ export const suite = (open: Open, checklist: unknown) =>
               const reasons = Arr.map(
                 answers,
                 (a) =>
-                  Schema.decodeUnknownSync(Schema.Struct({ reason: Schema.optional(Schema.String) }))(a.m).reason ??
-                  "ok",
+                  Schema.decodeUnknownSync(
+                    Schema.Struct({ reason: Schema.optional(Schema.String) }),
+                  )(a.m).reason ?? "ok",
               );
 
               expect(reasons).toHaveLength(answers.length);
               const { rows, health } = yield* recorded;
               const commands = Arr.filter(rows, (row) => row.name === "runner.cmd");
-              expect(commands.length, "real Cmd spans reached the stored job record").toBeGreaterThanOrEqual(3);
+              expect(
+                commands.length,
+                "real Cmd spans reached the stored job record",
+              ).toBeGreaterThanOrEqual(3);
               expect(health.length, "ended spans reached stored health").toBeGreaterThan(0);
 
               const outputs = {
@@ -974,7 +1106,9 @@ export const suite = (open: Open, checklist: unknown) =>
               noLeak(JSON.stringify(outputs[output]), marker, output);
 
               if (mode === "failed") {
-                expect(Arr.some(commands, (row) => row.attributes["error.type"] === "URIError")).toBe(true);
+                expect(
+                  Arr.some(commands, (row) => row.attributes["error.type"] === "URIError"),
+                ).toBe(true);
               }
 
               const saved = Formatter.formatJson(yield* world.letters(TARGET));

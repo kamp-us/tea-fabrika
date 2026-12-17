@@ -5,6 +5,7 @@
 // (0579); one that only reads the answer provides `Layer.mock(Admissions, ...)` (ticket 1067 slice 2).
 // Plants: accept the first version; omit one signed binding; consume before checking; admit verify.
 import { createHash } from "node:crypto";
+
 import { assert, describe, expect, it } from "@effect/vitest";
 import { Recorder } from "@kampus/vitest";
 import * as Arr from "effect/Array";
@@ -15,6 +16,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { AdmissionError, Admissions } from "./Admissions.ts";
 import { checkHello, sameOrigin, selectVersion } from "./Hello.ts";
 import { Admission, type Who } from "./Wire.ts";
@@ -69,12 +71,18 @@ const pack = (blob: Uint8Array, signature: Uint8Array, space: string = SPACE) =>
     ]),
   );
 
-class WebCryptoError extends Schema.TaggedError<WebCryptoError, { readonly brand: unique symbol }>()("WebCryptoError", {
+class WebCryptoError extends Schema.TaggedError<
+  WebCryptoError,
+  { readonly brand: unique symbol }
+>()("WebCryptoError", {
   message: Schema.String,
 }) {}
 
 const web = <A>(call: () => Promise<A>): Effect.Effect<A, WebCryptoError> =>
-  Effect.tryPromise({ try: call, catch: () => WebCryptoError.make({ message: "test WebCrypto failed" }) });
+  Effect.tryPromise({
+    try: call,
+    catch: () => WebCryptoError.make({ message: "test WebCrypto failed" }),
+  });
 
 const key = Effect.fn("test.key")(function* () {
   const pair = yield* web(() => crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]));
@@ -88,7 +96,9 @@ const key = Effect.fn("test.key")(function* () {
     sshFingerprint: fingerprint(blob),
     sign: (text: string, space: string = SPACE) =>
       web(() => crypto.subtle.sign("Ed25519", pair.privateKey, signedBytes(text, space))).pipe(
-        Effect.map((raw) => pack(blob, Buffer.concat([field("ssh-ed25519"), field(new Uint8Array(raw))]), space)),
+        Effect.map((raw) =>
+          pack(blob, Buffer.concat([field("ssh-ed25519"), field(new Uint8Array(raw))]), space),
+        ),
       ),
   };
 });
@@ -208,7 +218,9 @@ describe("P10 hello", () => {
             fingerprint: k.fingerprint,
           });
           expect(yield* Recorder.calls(Admissions)).toEqual([admit(k.fingerprint)]);
-        }).pipe(Effect.provide(admissions(Admission.cases.refused.make({ reason: "not_granted" }))));
+        }).pipe(
+          Effect.provide(admissions(Admission.cases.refused.make({ reason: "not_granted" }))),
+        );
       }),
     { arbitrary: { runs: 40, maxShrinks: 0 } },
   );
@@ -248,7 +260,9 @@ describe("P10 hello", () => {
     Effect.gen(function* () {
       const x = yield* setup();
       expect(
-        yield* checkHello({ hello: { ...x.hello, os: "unknown" }, ...x.trusted }).pipe(Effect.provide(x.admissions)),
+        yield* checkHello({ hello: { ...x.hello, os: "unknown" }, ...x.trusted }).pipe(
+          Effect.provide(x.admissions),
+        ),
       ).toMatchObject({
         _tag: "online",
         hello: { os: "unknown" },
@@ -308,7 +322,9 @@ describe("P10 hello", () => {
         fc.array(fc.integer({ min: 1, max: 9 })),
         (client, server) => {
           const common = Arr.filter([...new Set(client)], (v) => server.includes(v));
-          expect(selectVersion(client, server)).toEqual(common.length > 0 ? Math.max(...common) : null);
+          expect(selectVersion(client, server)).toEqual(
+            common.length > 0 ? Math.max(...common) : null,
+          );
         },
       ),
       { seed: 119120, numRuns: 100 },
@@ -381,7 +397,9 @@ describe("P10 hello", () => {
                     Match.orElse(() => ({})),
                   ),
                 });
-                expect(yield* Recorder.calls(Admissions)).toEqual(kind === "unknown" ? [admit(x.fingerprint)] : []);
+                expect(yield* Recorder.calls(Admissions)).toEqual(
+                  kind === "unknown" ? [admit(x.fingerprint)] : [],
+                );
               }).pipe(Effect.provide(kind === "unknown" ? admissions(value) : x.admissions));
             }),
           { concurrency: 1, discard: true },
@@ -399,7 +417,12 @@ describe("P10 hello", () => {
         hello: { ...x.hello, future: { rank: "person" }, ping: "1ms" },
       }).pipe(Effect.provide(x.admissions));
 
-      expect(result).toMatchObject({ _tag: "online", identity: x.identity, version: 2, ping: 10_000 });
+      expect(result).toMatchObject({
+        _tag: "online",
+        identity: x.identity,
+        version: 2,
+        ping: 10_000,
+      });
       assert(result._tag === "online");
       expect(result.hello).toMatchObject({ os: "ios", has: ["verify", "seal"] });
     }),
@@ -447,7 +470,9 @@ const oldSameOrigin = (a: Parameters<typeof sameOrigin>[0]): boolean => {
   const url = new URL(a.origin);
 
   return (
-    (url.protocol === "https:" || url.protocol === "http:") && url.origin === a.origin && a.origins.includes(url.origin)
+    (url.protocol === "https:" || url.protocol === "http:") &&
+    url.origin === a.origin &&
+    a.origins.includes(url.origin)
   );
 };
 
@@ -460,20 +485,35 @@ const Canonical = fc
     host: fc.oneof(fc.domain(), fc.constantFrom("127.0.0.1", "[::1]", "localhost", "fabrika.test")),
     port: fc.option(fc.integer({ min: 0, max: 65_535 }), { nil: undefined }),
   })
-  .map(({ protocol, host, port }) => `${protocol}://${host}${port === undefined ? "" : `:${port}`}`);
+  .map(
+    ({ protocol, host, port }) => `${protocol}://${host}${port === undefined ? "" : `:${port}`}`,
+  );
 
 /** Mutations around the boundaries the old check drew: empty, relative, port, path, case, credentials, protocol. */
 const Origin = fc.oneof(
   Canonical,
   fc.webUrl(),
   fc
-    .tuple(Canonical, fc.constantFrom("/", "/path", "?q", "#h", ":80", ":443", ":", " ", "\n", "%2e"))
+    .tuple(
+      Canonical,
+      fc.constantFrom("/", "/path", "?q", "#h", ":80", ":443", ":", " ", "\n", "%2e"),
+    )
     .map(([origin, tail]) => `${origin}${tail}`),
   Canonical.map((origin) => Str.toUpperCase(origin)),
   Canonical.map((origin) => Str.replace("://", "://user:pass@")(origin)),
   Canonical.map((origin) => Str.replace("://", ":")(origin)),
   Canonical.map((origin) => ` ${origin}`),
-  fc.constantFrom("", "null", "/", "/relative", "//fabrika.test", "fabrika.test", "https:", "https://", "not a URL"),
+  fc.constantFrom(
+    "",
+    "null",
+    "/",
+    "/relative",
+    "//fabrika.test",
+    "fabrika.test",
+    "https:",
+    "https://",
+    "not a URL",
+  ),
   fc.string(),
 );
 
@@ -554,11 +594,15 @@ it.effect.prop(
       expect(result).toMatchObject({ _tag: "online", identity, hello: { has, build } });
       const old = yield* setup();
       expect(
-        yield* checkHello({ ...old.trusted, hello: old.hello }).pipe(Effect.provide(old.admissions)),
+        yield* checkHello({ ...old.trusted, hello: old.hello }).pipe(
+          Effect.provide(old.admissions),
+        ),
       ).toMatchObject({ _tag: "online" });
       const bad = yield* setup();
       expect(
-        yield* checkHello({ ...bad.trusted, hello: { ...bad.hello, build: 42 } }).pipe(Effect.provide(bad.admissions)),
+        yield* checkHello({ ...bad.trusted, hello: { ...bad.hello, build: 42 } }).pipe(
+          Effect.provide(bad.admissions),
+        ),
       ).toMatchObject({
         _tag: "refused",
       });

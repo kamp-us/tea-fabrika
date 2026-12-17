@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
+
 import { Effect, Schema } from "effect";
 import { describe, expect } from "vitest";
+
 import { property } from "../../ask-desk.test-support.ts";
 import { sealAsk } from "../../tickets/ask.ts";
 import { type Pull, yesOf } from "./pulls.ts";
@@ -64,7 +66,9 @@ describe("ask desk P22: the merge read takes the sealed answer", () => {
     "binds a merge answer to the head the ask showed",
     { head: Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/)) },
     async ({ head }) => {
-      const ask = await Effect.runPromise(sealAsk({ ...merge, ask: "a-merge-1", evidence: { ...evidence, head } }));
+      const ask = await Effect.runPromise(
+        sealAsk({ ...merge, ask: "a-merge-1", evidence: { ...evidence, head } }),
+      );
       const timeline = [{ by: LANE, fact: ask }, said(ask, { _tag: "rec" })];
       expect(yesOf({ timeline }, { ...PULL, head })).toEqual({ _tag: "asked", head });
     },

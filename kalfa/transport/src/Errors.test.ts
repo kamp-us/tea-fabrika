@@ -3,6 +3,7 @@
 // cause at all, and this law fails the day someone adds one.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Predicate, Schema } from "effect";
+
 import * as Root from "./index.ts";
 import { FormatError, NoSharedVersion } from "./index.ts";
 import { between, helloDraw, SEED } from "./Transport.test-support.ts";
@@ -28,20 +29,26 @@ it.effect.prop(
         const error = new NoSharedVersion({ client: each, gateway: others });
         const json = written(error);
 
-        expect(Object.keys(Schema.is(Schema.Record(Schema.String, Schema.Unknown))(json) ? json : {}).sort()).toEqual([
-          "_tag",
-          "client",
-          "gateway",
-        ]);
-        expect(Schema.toEquivalence(NoSharedVersion)(read(json), error), "it reads back equal").toBe(true);
+        expect(
+          Object.keys(
+            Schema.is(Schema.Record(Schema.String, Schema.Unknown))(json) ? json : {},
+          ).sort(),
+        ).toEqual(["_tag", "client", "gateway"]);
+        expect(
+          Schema.toEquivalence(NoSharedVersion)(read(json), error),
+          "it reads back equal",
+        ).toBe(true);
       }
 
       for (const reason of ["text", "message", "method", "value"] as const) {
-        const json = Schema.encodeUnknownSync(Schema.toCodecJson(FormatError))(new FormatError({ reason }));
-        expect(Object.keys(Schema.is(Schema.Record(Schema.String, Schema.Unknown))(json) ? json : {}).sort()).toEqual([
-          "_tag",
-          "reason",
-        ]);
+        const json = Schema.encodeUnknownSync(Schema.toCodecJson(FormatError))(
+          new FormatError({ reason }),
+        );
+        expect(
+          Object.keys(
+            Schema.is(Schema.Record(Schema.String, Schema.Unknown))(json) ? json : {},
+          ).sort(),
+        ).toEqual(["_tag", "reason"]);
       }
 
       const errors = Object.entries(Root).filter(
@@ -57,7 +64,9 @@ it.effect.prop(
 
       for (const [name, value] of errors) {
         const names =
-          Predicate.hasProperty(value, "fields") && Predicate.isObject(value.fields) ? Object.keys(value.fields) : [];
+          Predicate.hasProperty(value, "fields") && Predicate.isObject(value.fields)
+            ? Object.keys(value.fields)
+            : [];
 
         expect(names.length > 0, `${name}: its fields are read`).toBe(true);
         expect(names, `${name}: no cause among its fields`).not.toContain("cause");

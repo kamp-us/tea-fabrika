@@ -6,7 +6,6 @@
  */
 import * as Arr from "effect/Array";
 import * as Digest from "effect/crypto/Digest";
-
 import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
@@ -33,9 +32,9 @@ export class BuildError extends Schema.TaggedError<BuildError>()("BuildError", {
  * @category combinators
  */
 export const hash = Effect.fn("build.hash")((text: string) =>
-  Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text))).pipe(
-    Effect.provide(Digest.layerWebCrypto),
-  ),
+  Digest.Digest.use((digest) =>
+    digest.digestHex(Digest.sha256, new TextEncoder().encode(text)),
+  ).pipe(Effect.provide(Digest.layerWebCrypto)),
 );
 
 /**
@@ -53,7 +52,9 @@ const hashed = <S extends Schema.Struct<{ readonly hash: typeof Hash }>>(
   schema.pipe(
     Schema.decode({
       decode: SchemaGetter.checkEffect((value: S["Type"]) =>
-        hash(text(value)).pipe(Effect.map((digest) => digest === value.hash || "hash does not match its text")),
+        hash(text(value)).pipe(
+          Effect.map((digest) => digest === value.hash || "hash does not match its text"),
+        ),
       ),
       encode: SchemaGetter.passthrough(),
     }),
@@ -66,7 +67,10 @@ const hashed = <S extends Schema.Struct<{ readonly hash: typeof Hash }>>(
  *
  * @category schemas
  */
-export const BuiltProgram = hashed(Schema.Struct({ hash: Hash, source: Schema.String }), (p) => p.source);
+export const BuiltProgram = hashed(
+  Schema.Struct({ hash: Hash, source: Schema.String }),
+  (p) => p.source,
+);
 
 /**
  * One built program, as `BuiltProgram` decodes it.
@@ -100,7 +104,10 @@ export type AssetType = typeof AssetType.Type;
  *
  * @category schemas
  */
-export const Asset = hashed(Schema.Struct({ hash: Hash, type: AssetType, body: Schema.String }), (a) => a.body);
+export const Asset = hashed(
+  Schema.Struct({ hash: Hash, type: AssetType, body: Schema.String }),
+  (a) => a.body,
+);
 
 /**
  * One served file, as `Asset` decodes it.
@@ -130,12 +137,14 @@ export const Built = Schema.Struct({
   // A refined key would drop a bad name or route quietly, so each record checks its keys instead.
   programs: Schema.Record(Schema.String, BuiltProgram).check(
     Schema.makeFilter(
-      (programs) => Arr.every(Rec.keys(programs), isProgramName) || "a program's name is not `pack/program`",
+      (programs) =>
+        Arr.every(Rec.keys(programs), isProgramName) || "a program's name is not `pack/program`",
     ),
   ),
   assets: Schema.Record(Schema.String, Asset).check(
     Schema.makeFilter(
-      (assets) => Arr.every(Rec.keys(assets), (route) => ROUTE.test(route)) || "an asset route is not a path",
+      (assets) =>
+        Arr.every(Rec.keys(assets), (route) => ROUTE.test(route)) || "an asset route is not a path",
     ),
   ),
 });

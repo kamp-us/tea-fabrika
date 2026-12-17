@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import type { AnyProgram, Inputs, Program, View } from "./program.ts";
 import { type PayloadOf, shapeOf } from "./shape.ts";
 
@@ -33,7 +34,8 @@ export interface ProgramCommand<M> {
 }
 
 /** What a program's window may send: one of its inputs. */
-export type InputMsgOf<P> = P extends Program<any, infer I, any, any, any, any> ? InputMsg<I> : never;
+export type InputMsgOf<P> =
+  P extends Program<any, infer I, any, any, any, any> ? InputMsg<I> : never;
 
 /** What a program's window is shown: its view's data. `never`: it has no window. */
 export type ViewDataOf<P> = P extends { readonly view: View<any, infer V> } ? V : never;

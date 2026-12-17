@@ -2,8 +2,8 @@
   "name": "@tea-fabrika/counter",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "A program with a window: it counts presses of +1 until done, and says the count. The fabrika app's first window.",
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./window": "./src/window.tsx"
@@ -13,9 +13,6 @@
     "@kampus/fabrika-old": "workspace:*",
     "effect": "catalog:old"
   },
-  "peerDependencies": {
-    "react": "catalog:"
-  },
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/react": "catalog:",
@@ -23,6 +20,9 @@
     "react": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
   },
   "volta": {
     "extends": "../../package.json"

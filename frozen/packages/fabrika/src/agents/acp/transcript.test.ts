@@ -1,8 +1,17 @@
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import { replay } from "@demlik/tea";
 import { describe, expect, it } from "vitest";
+
 import { acpEvents } from "./spans.ts";
-import { countsOf, type Seen, saidIn, seenOf, statusLine, type TranscriptMsg, transcript } from "./transcript.ts";
+import {
+  countsOf,
+  type Seen,
+  saidIn,
+  seenOf,
+  statusLine,
+  type TranscriptMsg,
+  transcript,
+} from "./transcript.ts";
 
 // The fold, row by row: scripted ACP updates in, the transcript out.
 
@@ -174,7 +183,13 @@ describe("the transcript fold", () => {
   });
 
   it("an ask answered leaves the open asks and is counted by its answer", () => {
-    const ask = { id: "ask-1", tool: "Write", title: "Write", kind: "edit", options: ["allow_once"] };
+    const ask = {
+      id: "ask-1",
+      tool: "Write",
+      title: "Write",
+      kind: "edit",
+      options: ["allow_once"],
+    };
     const s = fold([
       ...OPEN,
       turn(1),
@@ -191,20 +206,29 @@ describe("the transcript fold", () => {
     const s = fold([
       ...OPEN,
       turn(1),
-      seen({ sessionUpdate: "notice", severity: "warning", title: "Auto mode unavailable" }, chunk("hello", "m1")),
+      seen(
+        { sessionUpdate: "notice", severity: "warning", title: "Auto mode unavailable" },
+        chunk("hello", "m1"),
+      ),
     ]);
     expect(s.notices).toEqual([{ severity: "warning", title: "Auto mode unavailable", turn: 1 }]);
     expect(saidIn(s, 1)).toBe("hello");
   });
 
   it("an update kind the fold does not use is counted by its name", () => {
-    const s = fold([...OPEN, seen({ sessionUpdate: "available_commands_update", availableCommands: [] })]);
+    const s = fold([
+      ...OPEN,
+      seen({ sessionUpdate: "available_commands_update", availableCommands: [] }),
+    ]);
     expect(s.other).toEqual({ available_commands_update: 1 });
   });
 
   it("an update kind named as a name every object inherits is counted from 0, like any other", () => {
     const other = (what: string): Seen => ({ kind: "other", what });
-    const s = fold([...OPEN, { type: "seen", events: [other("constructor"), other("__proto__"), other("__proto__")] }]);
+    const s = fold([
+      ...OPEN,
+      { type: "seen", events: [other("constructor"), other("__proto__"), other("__proto__")] },
+    ]);
     // Each is an own key with its count, and the record is still a plain one.
     expect(Object.entries(s.other)).toEqual([
       ["constructor", 1],
@@ -234,7 +258,10 @@ describe("one turn as agent events", () => {
       ...events.seen(tool("t2", "pending"), 3),
       ...events.seen(tool("t1", "completed"), 4),
       ...events.seen(tool("t2", "failed"), 5),
-      ...events.end({ n: 1, stop: "end_turn", usage: { input: 5, output: 1, cached: 0, total: 6 } }, 6),
+      ...events.end(
+        { n: 1, stop: "end_turn", usage: { input: 5, output: 1, cached: 0, total: 6 } },
+        6,
+      ),
     ];
     expect(all.map((e) => e.type)).toEqual([
       "BrainStarted",

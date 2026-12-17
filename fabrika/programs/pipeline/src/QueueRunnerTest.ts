@@ -18,6 +18,7 @@ import {
 import type { Scope, Tracer } from "effect";
 import * as fc from "fast-check";
 import { vi } from "vitest";
+
 import * as Mail from "./Mail.ts";
 import type { queue } from "./Queue.ts";
 
@@ -74,7 +75,10 @@ export type World = {
     readonly read: (change: number) => Effect.Effect<{ readonly head: string } | undefined>;
   };
   readonly ci: {
-    readonly fail: (method: "start" | "at", fault: Fault<"unavailable" | "rate_limited">) => Effect.Effect<void>;
+    readonly fail: (
+      method: "start" | "at",
+      fault: Fault<"unavailable" | "rate_limited">,
+    ) => Effect.Effect<void>;
     readonly starts: () => ReadonlyArray<string>;
   };
   readonly moveMain: Effect.Effect<void>;
@@ -84,7 +88,10 @@ export type World = {
 
 export type Driver = {
   readonly open: (token?: Redacted.Redacted<string>) => Effect.Effect<World, unknown, Scope.Scope>;
-  readonly capture: () => { readonly tracer: Tracer.Tracer; readonly text: () => ReadonlyArray<string> };
+  readonly capture: () => {
+    readonly tracer: Tracer.Tracer;
+    readonly text: () => ReadonlyArray<string>;
+  };
   readonly unleaked: (outputs: ReadonlyArray<string>, secrets: ReadonlyArray<string>) => void;
 };
 
@@ -156,7 +163,9 @@ const q5Runs = runsFor({ fast: 20, full: 200 });
 const s2Runs = 40;
 
 // Effect Arbitrary has no command-list generator. A generated seed draws fast-check's tape.
-const tapes = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 ** 31 - 1 }))).pipe(
+const tapes = Arbitrary.schema(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 ** 31 - 1 })),
+).pipe(
   Arbitrary.map((seed) => {
     const tape = fc.sample(
       fc.commands(
@@ -199,7 +208,10 @@ export const suite = (driver: Driver) =>
           expect(refused.letters).toContainEqual(
             expect.objectContaining({
               name: "queue:1",
-              m: expect.objectContaining({ ...Tag.cases.start_child_err.make({}), reason: "forbidden" }),
+              m: expect.objectContaining({
+                ...Tag.cases.start_child_err.make({}),
+                reason: "forbidden",
+              }),
             }),
           );
           expect(refused.model?._tag).toBe("stopped");
@@ -213,7 +225,9 @@ export const suite = (driver: Driver) =>
           expect(replies(refused, change)).toEqual([]);
           yield* h.allowStart(true);
           yield* h.resume;
-          expect(Arr.map(started(yield* h.snapshot), (p) => p.name)).toEqual([`merger:${change}.2`]);
+          expect(Arr.map(started(yield* h.snapshot), (p) => p.name)).toEqual([
+            `merger:${change}.2`,
+          ]);
           yield* finish(h);
           const landed = yield* h.snapshot;
           expect(landed.model?._tag).toBe("idle");
@@ -240,10 +254,14 @@ export const suite = (driver: Driver) =>
           const answerIds: Array<string> = [];
 
           const inspect = (s: Snapshot, attempts: number, refused: number) => {
-            const queue = Option.getOrUndefined(Arr.findFirst(s.starts, (p) => p.name === "queue:1"));
+            const queue = Option.getOrUndefined(
+              Arr.findFirst(s.starts, (p) => p.name === "queue:1"),
+            );
             expect(queue).toBeDefined();
             const inbox = Arr.filter(s.letters, (l) => l.name === "queue:1");
-            const requests = Arr.filter(inbox, (l) => Schema.is(Schema.TaggedUnion({ enqueue: {}, resume: {} }))(l.m));
+            const requests = Arr.filter(inbox, (l) =>
+              Schema.is(Schema.TaggedUnion({ enqueue: {}, resume: {} }))(l.m),
+            );
 
             const answers = Arr.filter(inbox, (l) =>
               Schema.is(Schema.TaggedUnion({ start_child_ok: {}, start_child_err: {} }))(l.m),
@@ -262,7 +280,9 @@ export const suite = (driver: Driver) =>
                 cmd: Tag.cases.start_child.make({}),
                 reason: "forbidden",
               });
-              expect(Schema.decodeUnknownSync(Schema.Struct({ cmd: Schema.Unknown }))(answer.m).cmd).toEqual({
+              expect(
+                Schema.decodeUnknownSync(Schema.Struct({ cmd: Schema.Unknown }))(answer.m).cmd,
+              ).toEqual({
                 ...Tag.cases.start_child.make({}),
               });
             }
@@ -302,7 +322,9 @@ export const suite = (driver: Driver) =>
           yield* finish(h);
           const s = yield* h.snapshot;
           inspect(s, reopens.length + 1, reopens.length);
-          expect(Arr.map(started(s), (p) => p.name)).toEqual([`merger:${change}.${reopens.length + 1}`]);
+          expect(Arr.map(started(s), (p) => p.name)).toEqual([
+            `merger:${change}.${reopens.length + 1}`,
+          ]);
           expect(s.model?._tag).toBe("idle");
           expect(replies(s, change)).toHaveLength(1);
           expect(replies(s, change)[0]).toHaveProperty("_tag", "merged");
@@ -324,7 +346,11 @@ export const suite = (driver: Driver) =>
         yield* finish(h);
         const s = yield* h.snapshot;
         expect(s.model?._tag).toBe("idle");
-        expect(Arr.map(started(s), (p) => p.name)).toEqual(["merger:1.1", "merger:2.2", "merger:3.3"]);
+        expect(Arr.map(started(s), (p) => p.name)).toEqual([
+          "merger:1.1",
+          "merger:2.2",
+          "merger:3.3",
+        ]);
         expect(
           Arr.map(
             Arr.filter(h.host.calls(), (c) => c.method === "merge"),
@@ -335,11 +361,17 @@ export const suite = (driver: Driver) =>
         for (let change = 1; change <= 3; change++) {
           expect(replies(s, change)).toHaveLength(1);
           expect(replies(s, change)[0]).toHaveProperty("_tag", "merged");
-          expect(replies(s, change)[0]).toMatchObject({ ...Tag.cases.merged.make({}), ref: `own:${change}` });
+          expect(replies(s, change)[0]).toMatchObject({
+            ...Tag.cases.merged.make({}),
+            ref: `own:${change}`,
+          });
 
           const first = Arr.filter(
             s.letters,
-            (l) => l.name === `merger:${change}.${change}` && Predicate.hasProperty(l.m, "_tag") && l.m._tag === "land",
+            (l) =>
+              l.name === `merger:${change}.${change}` &&
+              Predicate.hasProperty(l.m, "_tag") &&
+              l.m._tag === "land",
           );
 
           expect(first).toHaveLength(1);
@@ -373,81 +405,89 @@ export const suite = (driver: Driver) =>
         allNormal(s);
       }),
     );
-    it.effect("scenario: QR3 main moves while checks run, so the new head is checked before merge", () =>
-      Effect.gen(function* () {
-        // This is the clash of 0146: checks on the old main cannot authorize a later landing.
-        const h = yield* driver.open();
-        yield* h.enqueue(1, "first");
-        yield* h.enqueue(2, "clash");
-        // Both original heads pass alone. The second must also pass with the first on main.
-        yield* h.green(1);
-        yield* h.green(2);
+    it.effect(
+      "scenario: QR3 main moves while checks run, so the new head is checked before merge",
+      () =>
+        Effect.gen(function* () {
+          // This is the clash of 0146: checks on the old main cannot authorize a later landing.
+          const h = yield* driver.open();
+          yield* h.enqueue(1, "first");
+          yield* h.enqueue(2, "clash");
+          // Both original heads pass alone. The second must also pass with the first on main.
+          yield* h.green(1);
+          yield* h.green(2);
 
-        for (let turn = 0; turn < 32; turn++) {
-          const current = yield* h.host.read(2);
+          for (let turn = 0; turn < 32; turn++) {
+            const current = yield* h.host.read(2);
 
-          if (current !== undefined && h.ci.starts().includes(current.head)) {
-            break;
+            if (current !== undefined && h.ci.starts().includes(current.head)) {
+              break;
+            }
+
+            yield* h.step;
           }
 
+          const before = yield* h.host.read(2);
+          expect(before).toBeDefined();
+          expect(h.ci.starts()).toContain(before?.head);
+          expect(replies(yield* h.snapshot, 1)).toHaveLength(1);
+          expect(Arr.filter(h.host.calls(), (c) => c.method === "merge" && c.change === 2)).toEqual(
+            [],
+          );
+          yield* h.green(2);
+          yield* h.moveMain;
           yield* h.step;
-        }
+          const after = yield* h.host.read(2);
+          expect(after?.head).not.toBe(before?.head);
+          expect(Arr.filter(h.host.calls(), (c) => c.method === "merge" && c.change === 2)).toEqual(
+            [],
+          );
+          expect(h.ci.starts()).toContain(after?.head);
+          yield* finish(h);
+          const s = yield* h.snapshot;
+          const answer = replies(s, 2)[0];
+          expect(answer).toHaveProperty("_tag", "merged");
+          expect(answer).toHaveProperty("head", after?.head);
 
-        const before = yield* h.host.read(2);
-        expect(before).toBeDefined();
-        expect(h.ci.starts()).toContain(before?.head);
-        expect(replies(yield* h.snapshot, 1)).toHaveLength(1);
-        expect(Arr.filter(h.host.calls(), (c) => c.method === "merge" && c.change === 2)).toEqual([]);
-        yield* h.green(2);
-        yield* h.moveMain;
-        yield* h.step;
-        const after = yield* h.host.read(2);
-        expect(after?.head).not.toBe(before?.head);
-        expect(Arr.filter(h.host.calls(), (c) => c.method === "merge" && c.change === 2)).toEqual([]);
-        expect(h.ci.starts()).toContain(after?.head);
-        yield* finish(h);
-        const s = yield* h.snapshot;
-        const answer = replies(s, 2)[0];
-        expect(answer).toHaveProperty("_tag", "merged");
-        expect(answer).toHaveProperty("head", after?.head);
+          if (answer?._tag === "merged") {
+            expect(answer.tree).toBe(answer.checked);
+          }
 
-        if (answer?._tag === "merged") {
-          expect(answer.tree).toBe(answer.checked);
-        }
-
-        expect(s.model?._tag).toBe("idle");
-        expect(
-          Arr.filter(h.host.calls(), (c) => c.method === "update" && c.change === 2).length,
-        ).toBeGreaterThanOrEqual(3);
-      }),
+          expect(s.model?._tag).toBe("idle");
+          expect(
+            Arr.filter(h.host.calls(), (c) => c.method === "update" && c.change === 2).length,
+          ).toBeGreaterThanOrEqual(3);
+        }),
     );
-    it.effect("scenario: QR4 an outside write after the last look stops the line until resume", () =>
-      Effect.gen(function* () {
-        // The squash can still race the last look. The post-merge tree comparison must catch it.
-        const h = yield* driver.open();
-        yield* h.enqueue(1, "drift");
-        yield* h.enqueue(2, "waiting");
-        yield* h.moveBeforeMerge;
-        yield* finish(h);
-        const s = yield* h.snapshot;
-        const answer = replies(s, 1)[0];
-        expect(s.model?._tag).toBe("stopped");
-        expect(answer?._tag).toBe("merged");
+    it.effect(
+      "scenario: QR4 an outside write after the last look stops the line until resume",
+      () =>
+        Effect.gen(function* () {
+          // The squash can still race the last look. The post-merge tree comparison must catch it.
+          const h = yield* driver.open();
+          yield* h.enqueue(1, "drift");
+          yield* h.enqueue(2, "waiting");
+          yield* h.moveBeforeMerge;
+          yield* finish(h);
+          const s = yield* h.snapshot;
+          const answer = replies(s, 1)[0];
+          expect(s.model?._tag).toBe("stopped");
+          expect(answer?._tag).toBe("merged");
 
-        if (answer?._tag === "merged") {
-          expect(answer.tree).not.toBe(answer.checked);
-          expect(s.model).toMatchObject({
-            reason: { commit: answer.commit, tree: answer.tree, checked: answer.checked },
-          });
-        }
+          if (answer?._tag === "merged") {
+            expect(answer.tree).not.toBe(answer.checked);
+            expect(s.model).toMatchObject({
+              reason: { commit: answer.commit, tree: answer.tree, checked: answer.checked },
+            });
+          }
 
-        expect(started(s)).toHaveLength(1);
-        expect(replies(s, 2)).toEqual([]);
-        yield* h.resume;
-        expect(started(yield* h.snapshot)).toHaveLength(2);
-        yield* finish(h);
-        expect(replies(yield* h.snapshot, 2)).toHaveLength(1);
-      }),
+          expect(started(s)).toHaveLength(1);
+          expect(replies(s, 2)).toEqual([]);
+          yield* h.resume;
+          expect(started(yield* h.snapshot)).toHaveLength(2);
+          yield* finish(h);
+          expect(replies(yield* h.snapshot, 2)).toHaveLength(1);
+        }),
     );
 
     it.effect.prop(
@@ -463,14 +503,16 @@ export const suite = (driver: Driver) =>
               (method) =>
                 Effect.acquireRelease(
                   Effect.sync(() =>
-                    vi.spyOn(console, method).mockImplementation((...args: ReadonlyArray<unknown>) => {
-                      logs.push(
-                        Arr.join(
-                          Arr.map(args, (arg) => `${String(arg)} ${JSON.stringify(arg)}`),
-                          " ",
-                        ),
-                      );
-                    }),
+                    vi
+                      .spyOn(console, method)
+                      .mockImplementation((...args: ReadonlyArray<unknown>) => {
+                        logs.push(
+                          Arr.join(
+                            Arr.map(args, (arg) => `${String(arg)} ${JSON.stringify(arg)}`),
+                            " ",
+                          ),
+                        );
+                      }),
                   ),
                   (spy) => Effect.sync(() => spy.mockRestore()),
                 ),
@@ -516,7 +558,10 @@ export const suite = (driver: Driver) =>
 
               for (const cell of cells) {
                 const state = seen.model;
-                const current = state?._tag === "landing" || state?._tag === "starting" ? state.current.change : null;
+                const current =
+                  state?._tag === "landing" || state?._tag === "starting"
+                    ? state.current.change
+                    : null;
                 const moves = ["enqueue", "drop", "tick", "fault", "green", "reopen"];
 
                 if (state?._tag === "stopped") {
@@ -526,9 +571,14 @@ export const suite = (driver: Driver) =>
                 const move = moves[cell.move % moves.length];
 
                 if (move === "enqueue") {
-                  yield* h.enqueue((cell.pick % 5) + 2, cell.pick % 2 === 0 ? `own:${cell.pick}` : null);
+                  yield* h.enqueue(
+                    (cell.pick % 5) + 2,
+                    cell.pick % 2 === 0 ? `own:${cell.pick}` : null,
+                  );
                 } else if (move === "drop") {
-                  yield* h.drop(current !== null && cell.pick % 2 === 0 ? current : (cell.pick % 5) + 2);
+                  yield* h.drop(
+                    current !== null && cell.pick % 2 === 0 ? current : (cell.pick % 5) + 2,
+                  );
                 } else if (move === "reopen") {
                   yield* h.reopen;
                 } else if (move === "resume") {
@@ -541,13 +591,18 @@ export const suite = (driver: Driver) =>
                   if (cell.pick % 2 === 0) {
                     yield* h.host.fail(
                       cell.pick % 3 === 0 ? "merge" : "update",
-                      cell.fault === "fault" ? { kind: "fault", reason: cell.reason } : { kind: cell.fault },
+                      cell.fault === "fault"
+                        ? { kind: "fault", reason: cell.reason }
+                        : { kind: cell.fault },
                     );
                   } else {
                     yield* h.ci.fail(
                       cell.pick % 3 === 0 ? "start" : "at",
                       cell.fault === "fault"
-                        ? { kind: "fault", reason: cell.reason === "refused" ? "unavailable" : cell.reason }
+                        ? {
+                            kind: "fault",
+                            reason: cell.reason === "refused" ? "unavailable" : cell.reason,
+                          }
                         : { kind: cell.fault },
                     );
                   }

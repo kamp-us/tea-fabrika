@@ -20,19 +20,19 @@ The core imports from this repository's packages only Source control (`@kalfa/gi
 ## Ask for a build and read it
 
 ```ts
-import { CI, Read } from "@kalfa/ci"
-import * as MemoryBuildHost from "@kalfa/ci/memory"
-import * as MemoryLedger from "@kalfa/ledger/memory"
+import { CI, Read } from "@kalfa/ci";
+import * as MemoryBuildHost from "@kalfa/ci/memory";
+import * as MemoryLedger from "@kalfa/ledger/memory";
 
 const program = Effect.gen(function* () {
-  const ci = yield* CI.CI
-  const build = yield* ci.request({ commit, class: "main" }, requestId) // build:<request id>
-  return yield* ci.get(Read.build(build)) // Waiting | Running | Passed | Failed | Canceled
-})
+  const ci = yield* CI.CI;
+  const build = yield* ci.request({ commit, class: "main" }, requestId); // build:<request id>
+  return yield* ci.get(Read.build(build)); // Waiting | Running | Passed | Failed | Canceled
+});
 
 const live = CI.layer(values, repository).pipe(
   Layer.provide([MemoryBuildHost.layer([commit]), MemoryLedger.layer()]),
-)
+);
 ```
 
 `CI.layer(values, repository)` takes checked settings and one repository, and needs a `BuildHost` and a `RemoteLedger`; a layer that gives the Ledger gives it too. It
@@ -88,13 +88,13 @@ head, the second append is the Ledger's resend of the first, and the host's find
 
 ```ts
 // The verdict: ask for a build and wait for it to end. It needs CI, as Effect's Workflow.execute needs its engine.
-const verdict = CI.verdict({ commit, class: "main" }, requestId) // Passed | Failed, or fails BuildCanceled
+const verdict = CI.verdict({ commit, class: "main" }, requestId); // Passed | Failed, or fails BuildCanceled
 
 // A watch: the answer now, then each answer that differs from the last.
-const page = Stream.unwrap(CI.CI.useSync((ci) => ci.watch(Read.slots))) // Stream<Slots, CiUnavailable>
+const page = Stream.unwrap(CI.CI.useSync((ci) => ci.watch(Read.slots))); // Stream<Slots, CiUnavailable>
 
 // The endings: each once, numbered 1, 2, 3 ... with no gaps. A reader saves the last number and resumes after it.
-const next = Stream.unwrap(CI.CI.useSync((ci) => ci.endings(Option.some(saved)))) // Stream<Numbered, CiUnavailable>
+const next = Stream.unwrap(CI.CI.useSync((ci) => ci.endings(Option.some(saved)))); // Stream<Numbered, CiUnavailable>
 ```
 
 - `watch(read)` folds CI's stream, answers the read, then waits with the Ledger's `wait` until the stream grows, reads
@@ -117,13 +117,13 @@ fold refuses, fails the call as `CiUnavailable` with a `BadRow`.
 `BuildHost` is what CI asks of the system that runs builds. A host serves one repository and one CI: a build id names
 one build only inside that host, so two repositories never share a host.
 
-| Call | What it does |
-|---|---|
-| `holds(commit)` | whether the host holds the commit, so a build of it can run |
-| `start(build, commit, jobs)` | starts the build, or finds the one started before under this build id |
-| `cancel(build)` | cancels a build; on the memory host a running one is then `HostCanceled`. The GitHub host fails it until ticket 2165 |
-| `list(since)` | each build whose last change is at or after `since`, once, as it is now |
-| `changes` | every change after the reader joined, in order |
+| Call                         | What it does                                                                                                         |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `holds(commit)`              | whether the host holds the commit, so a build of it can run                                                          |
+| `start(build, commit, jobs)` | starts the build, or finds the one started before under this build id                                                |
+| `cancel(build)`              | cancels a build; on the memory host a running one is then `HostCanceled`. The GitHub host fails it until ticket 2165 |
+| `list(since)`                | each build whose last change is at or after `since`, once, as it is now                                              |
+| `changes`                    | every change after the reader joined, in order                                                                       |
 
 A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`. A running
 build's `at` is when it started: it does not move while the build runs, and `list` and `changes` give the same one.
@@ -184,21 +184,21 @@ What the app must give it:
 - **A time limit on a step,** not only on a job, where a limit should end red: a job past its `timeout-minutes` ends
   `cancelled`, and only its note tells it from a cancel.
 
-| Setting | Value | Default |
-|---|---|---|
-| `ci.github.workflow` | the workflow file that is the build, as `check.yaml` | none: required |
-| `ci.github.branch-prefix` | the prefix of CI's branches: parts of letters, digits and `-`, joined by `/` | `kalfa-ci` |
-| `ci.github.page-size` | how many runs one page asks for, 1 to 100 | 100 |
-| `ci.github.lookback` | how far before `since` a list reads runs: a length above zero and at most 400 days (the longest GitHub keeps a run), as `6 hours` | `6 hours` |
+| Setting                   | Value                                                                                                                             | Default        |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `ci.github.workflow`      | the workflow file that is the build, as `check.yaml`                                                                              | none: required |
+| `ci.github.branch-prefix` | the prefix of CI's branches: parts of letters, digits and `-`, joined by `/`                                                      | `kalfa-ci`     |
+| `ci.github.page-size`     | how many runs one page asks for, 1 to 100                                                                                         | 100            |
+| `ci.github.lookback`      | how far before `since` a list reads runs: a length above zero and at most 400 days (the longest GitHub keeps a run), as `6 hours` | `6 hours`      |
 
 An app joins `Settings.all` from `@kalfa/ci/github` into its own group, beside `@kalfa/github`'s.
 
-| Span | Attributes |
-|---|---|
-| `ci.github.holds` | `vcs.ref.head.revision` |
-| `ci.github.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `vcs.ref.head.name` (CI's branch), `kalfa.ci.github.found`, and `kalfa.ci.github.run` when a run was found |
-| `ci.github.list` | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list`; a reader's first poll that answers adds `kalfa.ci.github.join_second` (how many runs it reported from the join's own second); each poll that answered with a `date` adds `kalfa.ci.github.skew` (how far GitHub's date is ahead of the host's clock, in milliseconds, unlike `@kalfa/github`'s `kalfa.github.skew`, in seconds) |
-| `ci.github.delete` | `cicd.pipeline.run.id`, `vcs.ref.head.name` |
+| Span               | Attributes                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ci.github.holds`  | `vcs.ref.head.revision`                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `ci.github.start`  | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `vcs.ref.head.name` (CI's branch), `kalfa.ci.github.found`, and `kalfa.ci.github.run` when a run was found                                                                                                                                                                                                                                                                                            |
+| `ci.github.list`   | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list`; a reader's first poll that answers adds `kalfa.ci.github.join_second` (how many runs it reported from the join's own second); each poll that answered with a `date` adds `kalfa.ci.github.skew` (how far GitHub's date is ahead of the host's clock, in milliseconds, unlike `@kalfa/github`'s `kalfa.github.skew`, in seconds) |
+| `ci.github.delete` | `cicd.pipeline.run.id`, `vcs.ref.head.name`                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 `@kalfa/github`'s `github.call` and `github.pages` spans are their children.
 
@@ -223,12 +223,12 @@ Each fact is one Ledger entry. The entry's `type` is the fact's tag and its body
 the fact's, or a fact under an id that is not its own (the table below), is a `SchemaError`. On CI's stream that is a
 `BadRow`.
 
-| Fact | Entry id | What it holds |
-|---|---|---|
-| `Requested` | the request id | the request id, commit, class, and each job with whether it counts, one at least that counts |
-| `Seated` | `child("seated", build)` | the build |
-| `Ended` | `child("ended", build)` | the build, and the host's verdict for each job |
-| `Canceled` | `child("ended", build)` | the build, and its canceler |
+| Fact        | Entry id                 | What it holds                                                                                |
+| ----------- | ------------------------ | -------------------------------------------------------------------------------------------- |
+| `Requested` | the request id           | the request id, commit, class, and each job with whether it counts, one at least that counts |
+| `Seated`    | `child("seated", build)` | the build                                                                                    |
+| `Ended`     | `child("ended", build)`  | the build, and the host's verdict for each job                                               |
+| `Canceled`  | `child("ended", build)`  | the build, and its canceler                                                                  |
 
 A cancel is kept under the same id as an ending, so the Ledger keeps at most one ending of either kind for a build: a
 second one with another body is `IdReused`, and the first stays.
@@ -264,29 +264,29 @@ fold.
 
 ## Errors
 
-| Error | When |
-|---|---|
-| `UnknownClass` | a class `ci.classes` does not list |
-| `UnknownJob` | a job `ci.jobs` does not list |
-| `NothingCounts` | the named jobs hold none that counts: it names them |
-| `NoSuchCommit` | a commit the host does not hold |
-| `NoSuchBuild` | no build of this id where the ask needs it |
-| `HostError` | the host could not do what it was asked |
-| `CiRefused` | the Ledger will not keep a fact: its `reason` is `AdmissionRefused`, `TooBig` or `IdReused` |
+| Error           | When                                                                                                                 |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `UnknownClass`  | a class `ci.classes` does not list                                                                                   |
+| `UnknownJob`    | a job `ci.jobs` does not list                                                                                        |
+| `NothingCounts` | the named jobs hold none that counts: it names them                                                                  |
+| `NoSuchCommit`  | a commit the host does not hold                                                                                      |
+| `NoSuchBuild`   | no build of this id where the ask needs it                                                                           |
+| `HostError`     | the host could not do what it was asked                                                                              |
+| `CiRefused`     | the Ledger will not keep a fact: its `reason` is `AdmissionRefused`, `TooBig` or `IdReused`                          |
 | `CiUnavailable` | CI could not answer now: its `reason` is `Unreachable`, `StorageFailed`, `BadRow`, `HostError` or `RevisionConflict` |
-| `BuildCanceled` | `verdict` of a build that was canceled: it names the build and its canceler |
+| `BuildCanceled` | `verdict` of a build that was canceled: it names the build and its canceler                                          |
 
 The reason of `CiRefused` and `CiUnavailable` is also their `cause`, so a print names it. A caller that retries reads
 the reason first: a retry never helps after `BadRow`.
 
 ## Settings
 
-| Setting | Value | Default |
-|---|---|---|
-| `ci.classes` | the priority classes, at least one, each once, highest first | `["fix", "main", "normal"]` |
-| `ci.slots` | how many builds run at once, a whole number from 1 | 5 |
-| `ci.jobs` | a table from each job's name to `{ counts }`, at least one that counts | none: required |
-| `ci.conflicts` | the most conflicts in a row one call takes, a whole number from 1 | 10 |
+| Setting        | Value                                                                  | Default                     |
+| -------------- | ---------------------------------------------------------------------- | --------------------------- |
+| `ci.classes`   | the priority classes, at least one, each once, highest first           | `["fix", "main", "normal"]` |
+| `ci.slots`     | how many builds run at once, a whole number from 1                     | 5                           |
+| `ci.jobs`      | a table from each job's name to `{ counts }`, at least one that counts | none: required              |
+| `ci.conflicts` | the most conflicts in a row one call takes, a whole number from 1      | 10                          |
 
 ```toml
 # The jobs, in the app's settings file: each name once, as a table can only hold it.
@@ -304,16 +304,16 @@ takes.
 Each call and host step is one span. No job list, fact body or setting value is ever an attribute, and a failed span
 also has `error.type`, the failure's tag.
 
-| Span | Attributes |
-|---|---|
-| `ci.request` | `vcs.ref.head.revision`, `kalfa.ci.request`, `kalfa.ci.class`; `cicd.pipeline.run.id` once known |
-| `ci.get` | `cicd.pipeline.run.id`; `cicd.pipeline.run.state` `pending` or `executing`, or `cicd.pipeline.result` `success`, `failure` or `cancellation` |
-| `ci.verdict` | `vcs.ref.head.revision`, `kalfa.ci.request`, `kalfa.ci.class`; `cicd.pipeline.run.id` once known; `cicd.pipeline.result` at the end. It is the parent of its `ci.request` and `ci.watch` |
-| `ci.watch` | `kalfa.ci.read` (`build` or `slots`); `cicd.pipeline.run.id` for a read of one build |
-| `ci.endings` | `kalfa.ci.after`, the number it resumes after, left out for none |
-| `ci.seat` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `kalfa.ci.class`, `kalfa.ci.expected_revision` |
-| `ci.holds` | `vcs.ref.head.revision` |
-| `ci.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision` |
+| Span         | Attributes                                                                                                                                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.request` | `vcs.ref.head.revision`, `kalfa.ci.request`, `kalfa.ci.class`; `cicd.pipeline.run.id` once known                                                                                                                           |
+| `ci.get`     | `cicd.pipeline.run.id`; `cicd.pipeline.run.state` `pending` or `executing`, or `cicd.pipeline.result` `success`, `failure` or `cancellation`                                                                               |
+| `ci.verdict` | `vcs.ref.head.revision`, `kalfa.ci.request`, `kalfa.ci.class`; `cicd.pipeline.run.id` once known; `cicd.pipeline.result` at the end. It is the parent of its `ci.request` and `ci.watch`                                   |
+| `ci.watch`   | `kalfa.ci.read` (`build` or `slots`); `cicd.pipeline.run.id` for a read of one build                                                                                                                                       |
+| `ci.endings` | `kalfa.ci.after`, the number it resumes after, left out for none                                                                                                                                                           |
+| `ci.seat`    | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `kalfa.ci.class`, `kalfa.ci.expected_revision`                                                                                                                            |
+| `ci.holds`   | `vcs.ref.head.revision`                                                                                                                                                                                                    |
+| `ci.start`   | `cicd.pipeline.run.id`, `vcs.ref.head.revision`                                                                                                                                                                            |
 | `ci.catchUp` | `kalfa.ci.facts` (endings and cancels it kept), `kalfa.ci.started` (builds it started), `kalfa.ci.listed` (builds the host listed); `kalfa.ci.since` when something ran. Each `ci.start` of a build it starts is its child |
 
 The `cicd.*` and `vcs.*` names are OpenTelemetry's; the core imports no telemetry package.

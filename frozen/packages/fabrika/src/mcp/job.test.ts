@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { BYTES_MAX, JOB, LAST_MAX, lastLines } from "./job.ts";
 
 // The `job` tool's answer holds a job's last lines, as tmux's `capture-pane -S -<n>` and
@@ -42,11 +43,15 @@ describe("a job's last lines", () => {
 
   it("is exactly the last n lines, in order, when they fit", () => {
     fc.assert(
-      fc.property(fc.array(arbLine, { maxLength: 200 }), fc.integer({ min: 1, max: 200 }), (printed, wanted) => {
-        const last = Math.min(wanted, LAST_MAX);
-        fc.pre(bytesOf(printed.slice(-last)) <= BYTES_MAX);
-        expect(lastLines(printed, last)).toEqual(printed.slice(-last));
-      }),
+      fc.property(
+        fc.array(arbLine, { maxLength: 200 }),
+        fc.integer({ min: 1, max: 200 }),
+        (printed, wanted) => {
+          const last = Math.min(wanted, LAST_MAX);
+          fc.pre(bytesOf(printed.slice(-last)) <= BYTES_MAX);
+          expect(lastLines(printed, last)).toEqual(printed.slice(-last));
+        },
+      ),
       OPTS,
     );
   });
@@ -57,35 +62,43 @@ describe("a job's last lines", () => {
       { weight: 1, arbitrary: fc.string({ minLength: 1, maxLength: 40_000, unit: "binary" }) },
     );
     fc.assert(
-      fc.property(fc.array(arbAny, { maxLength: 30 }), fc.integer({ min: 1, max: LAST_MAX }), (printed, last) => {
-        const got = lastLines(printed, last);
-        expect(got.length).toBeLessThanOrEqual(Math.min(last, printed.length));
-        expect(bytesOf(got)).toBeLessThanOrEqual(BYTES_MAX);
+      fc.property(
+        fc.array(arbAny, { maxLength: 30 }),
+        fc.integer({ min: 1, max: LAST_MAX }),
+        (printed, last) => {
+          const got = lastLines(printed, last);
+          expect(got.length).toBeLessThanOrEqual(Math.min(last, printed.length));
+          expect(bytesOf(got)).toBeLessThanOrEqual(BYTES_MAX);
 
-        // Something of the newest line always shows: a job that printed shows it printed.
-        if (printed.length > 0) {
-          expect(got.length).toBeGreaterThanOrEqual(1);
-        }
+          // Something of the newest line always shows: a job that printed shows it printed.
+          if (printed.length > 0) {
+            expect(got.length).toBeGreaterThanOrEqual(1);
+          }
 
-        for (const line of got) {
-          expect(line).not.toMatch(LONE_SURROGATE);
-        }
+          for (const line of got) {
+            expect(line).not.toMatch(LONE_SURROGATE);
+          }
 
-        const from = printed.length - got.length;
+          const from = printed.length - got.length;
 
-        if (got.length === 1) {
-          // Alone, the newest line may be cut at its end, as a terminal shows its start.
-          expect(printed[from]?.startsWith(got[0] ?? "")).toBe(true);
-        } else {
-          // Several: whole lines, the newest ones, as printed.
-          expect(got).toEqual(printed.slice(from));
-        }
+          if (got.length === 1) {
+            // Alone, the newest line may be cut at its end, as a terminal shows its start.
+            expect(printed[from]?.startsWith(got[0] ?? "")).toBe(true);
+          } else {
+            // Several: whole lines, the newest ones, as printed.
+            expect(got).toEqual(printed.slice(from));
+          }
 
-        // It stopped only where the next older line would not fit.
-        if (got.length >= 1 && got.length < Math.min(last, printed.length) && got[0] === printed[from]) {
-          expect(bytesOf([printed[from - 1] ?? "", ...got])).toBeGreaterThan(BYTES_MAX);
-        }
-      }),
+          // It stopped only where the next older line would not fit.
+          if (
+            got.length >= 1 &&
+            got.length < Math.min(last, printed.length) &&
+            got[0] === printed[from]
+          ) {
+            expect(bytesOf([printed[from - 1] ?? "", ...got])).toBeGreaterThan(BYTES_MAX);
+          }
+        },
+      ),
       OPTS,
     );
   });

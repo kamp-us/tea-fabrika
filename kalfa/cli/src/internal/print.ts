@@ -65,12 +65,20 @@ export const failure = (message: string): string => `kalfa: ${escape(message)}`;
  */
 export const warning = (message: string): string => `kalfa: warning: ${escape(message)}`;
 
-const print = Effect.fn("cli.print")(function* (counts: Ref.Ref<Counts>, reported: Diagnostic.Reported) {
+const print = Effect.fn("cli.print")(function* (
+  counts: Ref.Ref<Counts>,
+  reported: Diagnostic.Reported,
+) {
   // The code and the severity only: a message, a hint or a place may hold what a person typed.
-  yield* Effect.annotateCurrentSpan({ "kalfa.cli.code": reported.code, "kalfa.cli.severity": reported.severity });
+  yield* Effect.annotateCurrentSpan({
+    "kalfa.cli.code": reported.code,
+    "kalfa.cli.severity": reported.severity,
+  });
   yield* Console.error(line(reported));
   yield* Ref.update(counts, (seen) =>
-    reported.severity === "error" ? { ...seen, errors: seen.errors + 1 } : { ...seen, warnings: seen.warnings + 1 },
+    reported.severity === "error"
+      ? { ...seen, errors: seen.errors + 1 }
+      : { ...seen, warnings: seen.warnings + 1 },
   );
 });
 
@@ -90,7 +98,8 @@ export const diagnostics = (counts: Ref.Ref<Counts>): Layer.Layer<Diagnostics.Di
 export const presenter: Layer.Layer<never> = CliOutput.layerPresenter({
   present: (event) => {
     const asked =
-      Predicate.isTagged(event, "Version") || (Predicate.isTagged(event, "Help") && event.reason === "Requested");
+      Predicate.isTagged(event, "Version") ||
+      (Predicate.isTagged(event, "Help") && event.reason === "Requested");
 
     // effect/cli writes help with `Console.log`, so the same text goes to standard error through a console whose `log` is its `error`.
     return asked
@@ -99,7 +108,10 @@ export const presenter: Layer.Layer<never> = CliOutput.layerPresenter({
           CliOutput.defaultPresenter
             .present(event)
             .pipe(
-              Effect.provideService(Console.Console, Object.assign(Object.create(current), { log: current.error })),
+              Effect.provideService(
+                Console.Console,
+                Object.assign(Object.create(current), { log: current.error }),
+              ),
             ),
         );
   },

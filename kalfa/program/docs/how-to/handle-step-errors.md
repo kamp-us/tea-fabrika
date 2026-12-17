@@ -9,10 +9,12 @@ Fail the step with an error in its type. The process goes on, and the next messa
 failed step:
 
 ```ts
-import { Effect, ErrorReporter, Schema, Stream } from "effect";
 import { Journal, Program, State } from "@kalfa/program";
+import { Effect, ErrorReporter, Schema, Stream } from "effect";
 
-class TooBig extends Schema.TaggedError<TooBig, { readonly brand: unique symbol }>()("TooBig", { n: Schema.Finite }) {}
+class TooBig extends Schema.TaggedError<TooBig, { readonly brand: unique symbol }>()("TooBig", {
+  n: Schema.Finite,
+}) {}
 
 const Add = Schema.TaggedStruct("add", { n: Schema.Finite });
 const Total = State.make("total", { schema: Schema.Finite, defaultValue: () => 0 });

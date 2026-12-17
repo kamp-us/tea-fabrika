@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentSpans } from "@demlik/tea/otel";
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
@@ -20,6 +21,7 @@ import { TOOLS, temps } from "@kampus/fabrika-old/agents/sandbox";
 import { agentTrace } from "@kampus/fabrika-old/agents/trace";
 import { Clock, Context, Deferred, Effect, FileSystem, Layer, Queue, type Scope } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import type { Refused } from "../review/reviewer.ts";
 import { promptOf } from "./builder.ts";
 import { builderCheck, type Checked } from "./check.ts";
@@ -420,7 +422,13 @@ export const hookSettings = (tree: string, log: string = checksOf(tree)) => ({
         hooks: [
           {
             type: "command",
-            command: [process.execPath, "--disable-warning=ExperimentalWarning", CHECK_HOOK, tree, log]
+            command: [
+              process.execPath,
+              "--disable-warning=ExperimentalWarning",
+              CHECK_HOOK,
+              tree,
+              log,
+            ]
               .map(quoted)
               .join(" "),
           },
@@ -445,7 +453,10 @@ export const builderHarness = (
   tree: string,
   budget: number,
   guard: boolean,
-): { readonly harness: Spawnable; readonly meta: Readonly<Record<string, unknown>> | undefined } => {
+): {
+  readonly harness: Spawnable;
+  readonly meta: Readonly<Record<string, unknown>> | undefined;
+} => {
   const base = harnessOf("claude", tree, budget);
   const options = claudeOptions(tree, budget);
   const plain = {
@@ -475,7 +486,15 @@ export const builderHarness = (
  */
 export const underGuard = (harness: Spawnable, lock: string, wait: number): Spawnable => ({
   command: process.execPath,
-  args: ["--disable-warning=ExperimentalWarning", GUARD, lock, String(wait), "--", harness.command, ...harness.args],
+  args: [
+    "--disable-warning=ExperimentalWarning",
+    GUARD,
+    lock,
+    String(wait),
+    "--",
+    harness.command,
+    ...harness.args,
+  ],
   env: harness.env,
   lifeline: true,
 });
@@ -491,7 +510,8 @@ const spendOf = (turn: Turn): Ran["spend"] => ({
 
 /** Why a failed prompt failed, in the SDK path's words for a budget stop. */
 const overBudget = (turn: Turn) =>
-  turn.result?.subtype === "error_max_budget_usd" || (turn.error ?? "").includes("error_max_budget_usd");
+  turn.result?.subtype === "error_max_budget_usd" ||
+  (turn.error ?? "").includes("error_max_budget_usd");
 
 /** The check hook's log, line by line. A line that is not one is skipped: the log is written only by the hook. */
 export const checkedOf = (text: string): readonly Checked[] =>
@@ -522,7 +542,11 @@ export const draftAcp = (
   config: AcpBuilderConfig,
   brief: BuildBrief,
   settings: Settings,
-): Effect.Effect<BuildDrafted, never, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem> =>
+): Effect.Effect<
+  BuildDrafted,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
+> =>
   Effect.gen(function* () {
     // A log a run before left behind is not this run's.
     yield* takeChecks(brief.tree);

@@ -119,22 +119,22 @@ One pull request, two slices. It builds what
 - [0026](../../../.kalfa/decisions/0026-the-cause-signs-writes.md): a start is checked against the
   member whose input caused it; `fabsh` and the desk hold no start permission of their own; the
   first rule lets any member start any program; the answer and refusals keep their shape.
--: a restart or a boot start is the
+  -: a restart or a boot start is the
   brain's own; a timer's start is the process owner's; a process keeps the member whose input
   started it. This slice records that member. The timer rule itself is not built here.
 - [0026](../../../.kalfa/decisions/0026-the-cause-signs-writes.md),
   [0026](../../../.kalfa/decisions/0026-the-cause-signs-writes.md),: the gateway stamps the sender,
   `parent` names the cause, and one signing service, owned by the gateway, answers who signs. The
   start asks that same service, so there is still one authority on who sent an input.
--: one owner, admins and members. The model
+  -: one owner, admins and members. The model
   declares the three as relations on the fabrika object, as 0526 says.
 - [0022](../../../.kalfa/decisions/0022-each-client-has-own-key.md),,
   [0022](../../../.kalfa/decisions/0022-each-client-has-own-key.md): the key tree decides who may dial, and a
   `hands` key never writes as a person. The gateway's `membership` already refuses a `hands` key as
   a writer (`gateway/Gateway.ts:365`), so no `hands` key can be a start's sender.
--: `seen` never decides a grant. The
+  -: `seen` never decides a grant. The
   check reads rows by the referee's order only.
--,,,,: placement, the fold as a tea machine,
+  -,,,,: placement, the fold as a tea machine,
   Effect Schema, `_tag`.
 
 Choices this plan makes because a note already answers them (the
@@ -179,16 +179,16 @@ next/packages/libfabrika/src/permissions/
 
 `layer-rules.json` after the change. Only the numbers move; the order of every existing row is kept.
 
-| Row | Before | After |
-|---|---|---|
-| `next-permissions` (new) | none | 3 |
-| `next-processes`, `next-presence`, `next-jobs`, `next-packs` | 3 | 4 |
-| `next-access` | 4 | 5 |
-| `next-runtime` | 5 | 6 |
-| `next-door`, `next-desktop-core`, `next-schedules` | 6 | 7 |
-| `next-libfabrika-entry` | 7 | 8 |
-| `next-workers` | 8 | 9 |
-| `next-node` | 9 | 10 |
+| Row                                                          | Before | After |
+| ------------------------------------------------------------ | ------ | ----- |
+| `next-permissions` (new)                                     | none   | 3     |
+| `next-processes`, `next-presence`, `next-jobs`, `next-packs` | 3      | 4     |
+| `next-access`                                                | 4      | 5     |
+| `next-runtime`                                               | 5      | 6     |
+| `next-door`, `next-desktop-core`, `next-schedules`           | 6      | 7     |
+| `next-libfabrika-entry`                                      | 7      | 8     |
+| `next-workers`                                               | 8      | 9     |
+| `next-node`                                                  | 9      | 10    |
 
 `permissions/` is a coordination part in the exam's parts table
 (`next/apps/fabrika/src/exam/layers.test.ts`, `rowParts`): it imports only `ledger/`,
@@ -247,8 +247,16 @@ permission and object; a proof carries the object it checked and `recheck` reads
 // permissions/Relation.ts
 export const STREAM = "permissions/relations";
 export const Row = Schema.TaggedUnion({
-  related: { subject: Schema.NonEmptyString, relation: Schema.NonEmptyString, object: Schema.NonEmptyString },
-  unrelated: { subject: Schema.NonEmptyString, relation: Schema.NonEmptyString, object: Schema.NonEmptyString },
+  related: {
+    subject: Schema.NonEmptyString,
+    relation: Schema.NonEmptyString,
+    object: Schema.NonEmptyString,
+  },
+  unrelated: {
+    subject: Schema.NonEmptyString,
+    relation: Schema.NonEmptyString,
+    object: Schema.NonEmptyString,
+  },
 });
 /** One write: its entry id, chosen by the writer so a resend is one line, and its row. */
 export type Change = { readonly id: string; readonly row: typeof Row.Type };
@@ -266,7 +274,10 @@ export class Relations extends Context.Service<
     /** The live tuples inside the caller's own ledger turn. The memory layer ignores the turn. */
     readonly within: (turn: LedgerTurn) => Result.Result<Tuples, RelationsError>;
     /** Writes each change once, by its id, as the brain. */
-    readonly write: (changes: ReadonlyArray<Change>, writer: Omit<Line, "_tag" | "body">) => Effect.Effect<void, RelationsError>;
+    readonly write: (
+      changes: ReadonlyArray<Change>,
+      writer: Omit<Line, "_tag" | "body">,
+    ) => Effect.Effect<void, RelationsError>;
   }
 >()("@kampus/libfabrika/permissions/Relations") {}
 ```
@@ -318,7 +329,10 @@ export class Senders extends Context.Service<
   Senders,
   {
     /** Who sent `parent`, an input delivered to `process`; none when no member's input delivered there is behind it. */
-    readonly sender: (parent: string | null, process: string) => Effect.Effect<Option.Option<Sender>, SendersError>;
+    readonly sender: (
+      parent: string | null,
+      process: string,
+    ) => Effect.Effect<Option.Option<Sender>, SendersError>;
   }
 >()("@kampus/libfabrika/permissions/Senders") {}
 ```
@@ -348,7 +362,7 @@ start is judged in stays today's, with the permission step where the grant step 
      `forbidden`. `StartGrant` is not read.
    - no sender: `granted(requester's program, child's program)`, today's rule, unchanged.
    - `removed`: `forbidden`. `ended`: `stale_sender`.
-   Then whereis, unchanged.
+     Then whereis, unchanged.
 4. The write turn. A sender's start runs `place` under `Rebac.provide(proof)`. `place` reads the
    proof from its context, writes `member: proof.sender` into the `first` start, and hands
    `ProcessManager.start` a guard, `(turn) => Rebac.recheck(proof, relations.within(turn))`. A
@@ -360,13 +374,23 @@ start is judged in stays today's, with the permission step where the grant step 
 const place = Effect.fnUntraced(function* (child: Child, from: From) {
   const proof = yield* StartProgram; // Effect.Effect<…, …, StartProgram>
   return yield* manager.start(
-    Start.cases.first.make({ id: child.id, name: child.name, code: child.code, requester: child.requester, member: proof.sender }),
+    Start.cases.first.make({
+      id: child.id,
+      name: child.name,
+      code: child.code,
+      requester: child.requester,
+      member: proof.sender,
+    }),
     from,
     child.input === undefined ? undefined : { m: child.input },
-    (turn) => Result.match(relations.within(turn), { onSuccess: (t) => Rebac.recheck(proof, t), onFailure: () => false }),
+    (turn) =>
+      Result.match(relations.within(turn), {
+        onSuccess: (t) => Rebac.recheck(proof, t),
+        onFailure: () => false,
+      }),
   );
 });
-yield* place(child, from).pipe(Rebac.provide(proof)); // remove this provide and tsgo fails the file
+yield * place(child, from).pipe(Rebac.provide(proof)); // remove this provide and tsgo fails the file
 ```
 
 - `processes/internal/processTable.ts`: `Start.first` and the `started` event gain
@@ -421,12 +445,12 @@ key was removed between its input and the start, step 3 answers `removed`, and s
 
 ## The four lists in this slice
 
-| List | Today | In this pull request | Moves in |
-|---|---|---|---|
-| The key tree's `under` (`access/Access.ts`, `admitted` at line 716) | decides who may dial | unchanged; it is also the agent's own half of the cap, through the gateway's `membership` | its own pull request, with the `->` rewrite and agent rows |
-| `StartGrant` (`processes/Children.ts:33`, checked at `ChildrenLedger.ts:85`) | every start | only a start with no member's input behind it | its own pull request, after the open question |
-| Mail grants (`processes/ProgramMailLedger.ts`) | every letter between programs | unchanged | its own pull request |
-| `personOnly` (`gateway/Gateway.ts:304`, `runtime/Runner.ts:1997`) | person-only inputs | unchanged | its own pull request |
+| List                                                                         | Today                         | In this pull request                                                                      | Moves in                                                   |
+| ---------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| The key tree's `under` (`access/Access.ts`, `admitted` at line 716)          | decides who may dial          | unchanged; it is also the agent's own half of the cap, through the gateway's `membership` | its own pull request, with the `->` rewrite and agent rows |
+| `StartGrant` (`processes/Children.ts:33`, checked at `ChildrenLedger.ts:85`) | every start                   | only a start with no member's input behind it                                             | its own pull request, after the open question              |
+| Mail grants (`processes/ProgramMailLedger.ts`)                               | every letter between programs | unchanged                                                                                 | its own pull request                                       |
+| `personOnly` (`gateway/Gateway.ts:304`, `runtime/Runner.ts:1997`)            | person-only inputs            | unchanged                                                                                 | its own pull request                                       |
 
 No list grows a second home: each fact still has one source. `StartGrant` stops deciding the starts
 0170 gave to the member, which is the change 0170 asks for.
@@ -438,27 +462,27 @@ of `related` or `unrelated` over 3 persons and 2 fabrikas, written by the brain 
 0 to 30 long. The oracle in L1 is written in the test from Zanzibar's set meaning, never from the
 product's fold or walk.
 
-| # | Law | Kind (lint, type or test) | Generator | Plant | Fails on main |
-|---|---|---|---|---|---|
-| L1 | For any rows and any subject, permission and object of the test model, `within` gives a proof exactly when the oracle's set of holders (live tuples by the brain, closed under union) holds the subject | test, 200 runs, seed 119120 | fc.array: row histories as above, with fc.constantFrom picks of subject, permission and object | the fold applies a row whatever its `by` | no: new module |
-| L2 | A model whose permissions name each other in a loop ends every check, and a loop alone never holds | test, 100 runs | fc.array: rows over a test model where `a = b + x` and `b = a + y` | the walk drops its visited set | no: new module |
-| L3 | Every `Denied` carries the subject, permission and object that were asked, exactly | test, 100 runs | fc.array: row histories as in L1, with denied picks only | `Denied` takes its object from the model's first declared type | no: new module |
-| L4 | A proof is tied to its object: after a row for object A is removed, `recheck` of A's proof says no, and a proof for B is untouched; `proof.object` is the object checked | test, 100 runs, seed 119120 | fc.tuple: two objects, a row history, and a removal of one object's row | `recheck` checks the object of the last `within` call | no: new module |
-| L5 | An Effect that yields `StartProgram` keeps it in its requirements; `Rebac.provide(proof)` removes it; a proof of another right does not have the same type | type | type | widen the right's `Id` to `string` in `Permission` (phoenix issue 1483) | no: new module |
-| L6 | A type, relation or permission name that the model does not declare does not compile: `Model.ref("window", …)`, `p.union("drive")`, and a right `on: "fabrika"` with `permission: "view"` | type | type | type the builder's names as `string` | no: new module |
-| L7 | No code outside the module can make a proof: an object literal of `Proof` and a call of `mint` from outside both fail | type | type | export `mint` from `Rebac.ts` | no: new module |
-| L8 | The memory layer and the ledger layer agree: the same changes, with resent and reused ids, give the same `within` answer for every tuple, and the ledger skips rows by another writer | test, 100 runs, seed 119120 | fc.array: batches of changes, 0 to 20, with ids reused | the memory layer ignores `unrelated` | no: new module |
-| L9 | `sender(parent, process)` answers the same writer `signer` would sign for that input, refuses in the same cases, and writes no receipt: a `signer` after any number of `sender` calls still answers | test, 100 runs, seed 119120 | fc.array: cells of record, delivered, end, key removed, sender and signer, 1 to 30 long | implement `sender` by calling `signer` with a fixed kind | yes: `sender` does not exist |
-| L10 | A start whose cause is an input delivered to the requester is started exactly when the sender's person holds `start` on the fabrika, whatever the requester's program and whatever `StartGrant` says, empty list included | test, 100 runs, seed 119120 | fc.record: grants (0 to 4), sender (founding person, another person, an agent for either), owner row present or not, child program | also require `granted(program, program)` for a sender's start | yes: main answers `forbidden` for every ungranted program |
-| L11 | A start with no member's input behind it (`parent` null, or an input delivered to another process) answers exactly what main answers, by `StartGrant` | test, 100 runs | fc.record: grants (0 to 4), parent null or another process's input, child program | treat no sender as allowed | no: it pins today's rule |
-| L12 | A sender whose key was removed is refused `forbidden` even when a grant would let the program through, and a retry of a saved start id still answers its `started` after the removal | test, 50 runs | fc.record: grants, which key is removed, and whether the start was saved before | judge the sender before the saved-id check | no: new path |
-| L13 | A refusal keeps its shape: every refused start in L10 to L12 is `ChildrenError` with reason `forbidden` and no cause, writes nothing, and its span says reason `forbidden`; through `start_child` the Cmd answers `err: "forbidden"`, the same as a `StartGrant` refusal | test, 100 runs, seed 119120 | fc.record: the L10 to L12 cases that refuse | map `Denied` to a new reason `denied` | no: pins 0170's constraint |
-| L14 | The `started` line of a sender's start names that sender as `member`, both ids kept, and a start with no sender and no recorded member has no `member` | test, 100 runs | fc.record: sender kinds as in L10, and no-sender starts by a requester with no recorded member | write the requester's process as `member` | yes: main has no `member` |
-| L15 | A relation removed between the look turn and the write turn refuses the start `forbidden`, and nothing is written | test | scenario: a gate holds the start after its look turn; the memory store writes `unrelated` for the owner; the gate opens | drop the guard from `place` | no: new path |
-| L16 | The write step of a sender's start does not compile without its proof | type | type | delete `.pipe(Rebac.provide(...))` in `ChildrenLedger.ts`: tsgo reports `StartProgram` missing from the context | no: new path |
-| L17 | On a real local instance with no start grants, a person's input makes `p42/starter` start `p42/child`; the child's `started` line names the person as `member`; after two boots `permissions/relations` holds one owner row by the brain | test | scenario: `start-child.test-support.ts`'s instance with `starts: []`, booted twice | the boot writes the owner row with `sentAt` in its body, so the second boot is refused `id_reused` | yes: main answers `forbidden` |
-| L18 | On the same instance, an input whose sender's key is removed before its step runs makes the start answer `err: "forbidden"` through `start_child` | test | scenario: grant an agent, send its input, remove the agent, let the step run | treat `removed` as no sender | no: new path |
-| L19 | The renumbered layers keep every existing pair's order: for each two rows that had layers on main, one is below the other after exactly when it was before | test | pinned: main's layer table at 85cb7c224 | put `next-access` on layer 4, beside `next-processes` | no: guards the move |
+| #   | Law                                                                                                                                                                                                                                                                      | Kind (lint, type or test)   | Generator                                                                                                                          | Plant                                                                                                           | Fails on main                                             |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| L1  | For any rows and any subject, permission and object of the test model, `within` gives a proof exactly when the oracle's set of holders (live tuples by the brain, closed under union) holds the subject                                                                  | test, 200 runs, seed 119120 | fc.array: row histories as above, with fc.constantFrom picks of subject, permission and object                                     | the fold applies a row whatever its `by`                                                                        | no: new module                                            |
+| L2  | A model whose permissions name each other in a loop ends every check, and a loop alone never holds                                                                                                                                                                       | test, 100 runs              | fc.array: rows over a test model where `a = b + x` and `b = a + y`                                                                 | the walk drops its visited set                                                                                  | no: new module                                            |
+| L3  | Every `Denied` carries the subject, permission and object that were asked, exactly                                                                                                                                                                                       | test, 100 runs              | fc.array: row histories as in L1, with denied picks only                                                                           | `Denied` takes its object from the model's first declared type                                                  | no: new module                                            |
+| L4  | A proof is tied to its object: after a row for object A is removed, `recheck` of A's proof says no, and a proof for B is untouched; `proof.object` is the object checked                                                                                                 | test, 100 runs, seed 119120 | fc.tuple: two objects, a row history, and a removal of one object's row                                                            | `recheck` checks the object of the last `within` call                                                           | no: new module                                            |
+| L5  | An Effect that yields `StartProgram` keeps it in its requirements; `Rebac.provide(proof)` removes it; a proof of another right does not have the same type                                                                                                               | type                        | type                                                                                                                               | widen the right's `Id` to `string` in `Permission` (phoenix issue 1483)                                         | no: new module                                            |
+| L6  | A type, relation or permission name that the model does not declare does not compile: `Model.ref("window", …)`, `p.union("drive")`, and a right `on: "fabrika"` with `permission: "view"`                                                                                | type                        | type                                                                                                                               | type the builder's names as `string`                                                                            | no: new module                                            |
+| L7  | No code outside the module can make a proof: an object literal of `Proof` and a call of `mint` from outside both fail                                                                                                                                                    | type                        | type                                                                                                                               | export `mint` from `Rebac.ts`                                                                                   | no: new module                                            |
+| L8  | The memory layer and the ledger layer agree: the same changes, with resent and reused ids, give the same `within` answer for every tuple, and the ledger skips rows by another writer                                                                                    | test, 100 runs, seed 119120 | fc.array: batches of changes, 0 to 20, with ids reused                                                                             | the memory layer ignores `unrelated`                                                                            | no: new module                                            |
+| L9  | `sender(parent, process)` answers the same writer `signer` would sign for that input, refuses in the same cases, and writes no receipt: a `signer` after any number of `sender` calls still answers                                                                      | test, 100 runs, seed 119120 | fc.array: cells of record, delivered, end, key removed, sender and signer, 1 to 30 long                                            | implement `sender` by calling `signer` with a fixed kind                                                        | yes: `sender` does not exist                              |
+| L10 | A start whose cause is an input delivered to the requester is started exactly when the sender's person holds `start` on the fabrika, whatever the requester's program and whatever `StartGrant` says, empty list included                                                | test, 100 runs, seed 119120 | fc.record: grants (0 to 4), sender (founding person, another person, an agent for either), owner row present or not, child program | also require `granted(program, program)` for a sender's start                                                   | yes: main answers `forbidden` for every ungranted program |
+| L11 | A start with no member's input behind it (`parent` null, or an input delivered to another process) answers exactly what main answers, by `StartGrant`                                                                                                                    | test, 100 runs              | fc.record: grants (0 to 4), parent null or another process's input, child program                                                  | treat no sender as allowed                                                                                      | no: it pins today's rule                                  |
+| L12 | A sender whose key was removed is refused `forbidden` even when a grant would let the program through, and a retry of a saved start id still answers its `started` after the removal                                                                                     | test, 50 runs               | fc.record: grants, which key is removed, and whether the start was saved before                                                    | judge the sender before the saved-id check                                                                      | no: new path                                              |
+| L13 | A refusal keeps its shape: every refused start in L10 to L12 is `ChildrenError` with reason `forbidden` and no cause, writes nothing, and its span says reason `forbidden`; through `start_child` the Cmd answers `err: "forbidden"`, the same as a `StartGrant` refusal | test, 100 runs, seed 119120 | fc.record: the L10 to L12 cases that refuse                                                                                        | map `Denied` to a new reason `denied`                                                                           | no: pins 0170's constraint                                |
+| L14 | The `started` line of a sender's start names that sender as `member`, both ids kept, and a start with no sender and no recorded member has no `member`                                                                                                                   | test, 100 runs              | fc.record: sender kinds as in L10, and no-sender starts by a requester with no recorded member                                     | write the requester's process as `member`                                                                       | yes: main has no `member`                                 |
+| L15 | A relation removed between the look turn and the write turn refuses the start `forbidden`, and nothing is written                                                                                                                                                        | test                        | scenario: a gate holds the start after its look turn; the memory store writes `unrelated` for the owner; the gate opens            | drop the guard from `place`                                                                                     | no: new path                                              |
+| L16 | The write step of a sender's start does not compile without its proof                                                                                                                                                                                                    | type                        | type                                                                                                                               | delete `.pipe(Rebac.provide(...))` in `ChildrenLedger.ts`: tsgo reports `StartProgram` missing from the context | no: new path                                              |
+| L17 | On a real local instance with no start grants, a person's input makes `p42/starter` start `p42/child`; the child's `started` line names the person as `member`; after two boots `permissions/relations` holds one owner row by the brain                                 | test                        | scenario: `start-child.test-support.ts`'s instance with `starts: []`, booted twice                                                 | the boot writes the owner row with `sentAt` in its body, so the second boot is refused `id_reused`              | yes: main answers `forbidden`                             |
+| L18 | On the same instance, an input whose sender's key is removed before its step runs makes the start answer `err: "forbidden"` through `start_child`                                                                                                                        | test                        | scenario: grant an agent, send its input, remove the agent, let the step run                                                       | treat `removed` as no sender                                                                                    | no: new path                                              |
+| L19 | The renumbered layers keep every existing pair's order: for each two rows that had layers on main, one is below the other after exactly when it was before                                                                                                               | test                        | pinned: main's layer table at 85cb7c224                                                                                            | put `next-access` on layer 4, beside `next-processes`                                                           | no: guards the move                                       |
 
 What stays green, unchanged in what it checks: `processes/ChildrenTest.ts`,
 `processes/ProgramMailTest.ts`, `runtime/StartChildTest.ts` through `node/StartChild.test.ts`, and
@@ -492,48 +516,48 @@ in CI; they touch no launchd, no Electron and no owner's Mac.
 
 ## Files and ownership
 
-| File | Owner | Slice | Product lines expected | What |
-|---|---|---|---|---|
-| `next/packages/libfabrika/src/permissions/Rebac.ts` | build | 1 | 150 | `make`, `Ref`, `Permission`, `provide`, `recheck`, `Denied` |
-| `next/packages/libfabrika/src/permissions/Model.ts` | build | 1 | 25 | fabrika's model and `StartProgram` |
-| `next/packages/libfabrika/src/permissions/Relation.ts` | build | 1 | 40 | `STREAM`, `Row`, `Change`, `Tuples` |
-| `next/packages/libfabrika/src/permissions/Relations.ts` | build | 1 | 35 | the store's contract and `RelationsError` |
-| `next/packages/libfabrika/src/permissions/RelationsLedger.ts` | build | 1 | 60 | the ledger layer |
-| `next/packages/libfabrika/src/permissions/RelationsMemory.ts` | build | 1 | 35 | the memory layer |
-| `next/packages/libfabrika/src/permissions/Senders.ts` | build | 1 | 40 | `Sender`, `Senders`, `SendersError` |
-| `next/packages/libfabrika/src/permissions/internal/proof.ts` | build | 1 | 35 | the sealed `Proof` and `mint` |
-| `next/packages/libfabrika/src/permissions/internal/evaluate.ts` | build | 1 | 50 | the union walk with a visited set |
-| `next/packages/libfabrika/src/permissions/internal/relationsTable.ts` | build | 1 | 50 | the `relations` tea machine |
-| `next/packages/libfabrika/package.json` | build | 1 | 2 | export `./permissions/*`, hide `./permissions/internal/*` |
-| `.glossary/TERMS.md` | build | 1, 2 | docs | rows `proof` and `model (permissions)`; `relation` names its stream and its one writer; `process owner` says it is recorded as `member` on the `started` line |
-| `next/packages/libfabrika/src/access/SessionManager.ts` | build | 2 | 35 | `sender` on the contract and in its layer |
-| `next/packages/libfabrika/src/access/SessionSenders.ts` | build | 2 | 35 | `Senders` from a `sender` function |
-| `next/packages/libfabrika/src/gateway/Gateway.ts` | build | 2 | 10 | `sender` on the contract and in `make` |
-| `next/packages/libfabrika/src/cloudflare/bindings.ts` | build | 2 | 5 | `sender` on `GatewayCalls` |
-| `next/packages/libfabrika/src/processes/Children.ts` | build | 2 | 8 | the `forbidden` doc; `fabrika` in the layer's config type |
-| `next/packages/libfabrika/src/processes/ChildrenLedger.ts` | build | 2 | 70 | the sender, the permission step, `place` under the proof, the guard, spans |
-| `next/packages/libfabrika/src/processes/ProcessManager.ts` | build | 2 | 15 | the `guard` argument and `member` on `started` |
-| `next/packages/libfabrika/src/processes/Process.ts` | build | 2 | 2 | `ProcessError` reason `forbidden` |
-| `next/packages/libfabrika/src/processes/internal/processTable.ts` | build | 2 | 6 | `member` on `Start.first` and `started` |
-| `next/packages/libfabrika/src/cloudflare/runtime.ts` | build | 2 | 30 | the relations layer, the owner row at boot, `ChildrenLedger` after `door` |
-| `docs/plan/tier-1.md` | build | 2 | docs | line 87's "not built" becomes built, with what `StartGrant` still judges |
-| `layer-rules.json` | tests | 1 | tests | the new row and the renumbered layers |
-| `.oxlintrc.json` | tests | 1 | tests | `permissions` in the module, file-name and no-static-layer rules |
-| `next/apps/fabrika/src/exam/layers.test.ts` | tests | 1 | tests | the pinned table, `rowParts`, and L19 |
-| `next/packages/libfabrika/src/permissions/Rebac.test.ts` | tests | 1 | tests | new: L1 to L4 |
-| `next/packages/libfabrika/src/permissions/Rebac.types.test.ts` | tests | 1 | tests | new: L5 to L7 |
-| `next/packages/libfabrika/src/permissions/RelationsTest.ts` | tests | 1 | tests | new: L8 as `suite(open)` |
-| `next/packages/libfabrika/src/node/Relations.test.ts` | tests | 1 | tests | new: runs L8 on node:sqlite |
-| `next/packages/libfabrika/src/access/SessionSenderTest.ts` | tests | 2 | tests | new: L9 as `suite(open)` |
-| `next/packages/libfabrika/src/node/access/SessionSender.test.ts` | tests | 2 | tests | new: runs L9 on node:sqlite, as `node/access/SessionManager.test.ts` opens it |
-| `next/packages/libfabrika/src/processes/ChildrenMemberTest.ts` | tests | 2 | tests | new: L10 to L15 as `suite(open)` |
-| `next/packages/libfabrika/src/node/ChildrenMember.test.ts` | tests | 2 | tests | new: runs that suite |
-| `next/packages/libfabrika/src/processes/Children.types.test.ts` | tests | 2 | tests | new: L16 |
-| `next/apps/fabrika/src/start-member.laws.test.ts` | tests | 2 | tests | new: L17, L18 |
-| `next/apps/fabrika/src/start-child.test-support.ts` | tests | 2 | tests | a second boot and a key removal, if the support lacks them |
-| `next/packages/libfabrika/src/processes/ChildrenTest.ts` `next/packages/libfabrika/src/processes/ProgramMailTest.ts` `next/packages/libfabrika/src/node/StartChild.test.ts` | tests | 2 | tests | the new layer requirements only; no assertion changes |
-| `next/packages/libfabrika/src/node/IsolateUsage.test.ts` `next/packages/libfabrika/src/node/RunnerAdmission.test.ts` `next/packages/libfabrika/src/cloudflare/ProjectAuditTest.ts` | tests | 2 | tests | the fake doors add `sender` |
-| `next/apps/fabrika/src/start-child.laws.test.ts` `next/packages/libfabrika/src/runtime/StartChildTest.ts` `next/packages/libfabrika/src/node/access/SessionManager.test.ts` `next/packages/libfabrika/src/node/Children.test.ts` `next/packages/libfabrika/src/node/ProgramMail.test.ts` | tests | 2 | tests | not edited: existing laws, run to show they stay green |
+| File                                                                                                                                                                                                                                                                                     | Owner | Slice | Product lines expected | What                                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `next/packages/libfabrika/src/permissions/Rebac.ts`                                                                                                                                                                                                                                      | build | 1     | 150                    | `make`, `Ref`, `Permission`, `provide`, `recheck`, `Denied`                                                                                                   |
+| `next/packages/libfabrika/src/permissions/Model.ts`                                                                                                                                                                                                                                      | build | 1     | 25                     | fabrika's model and `StartProgram`                                                                                                                            |
+| `next/packages/libfabrika/src/permissions/Relation.ts`                                                                                                                                                                                                                                   | build | 1     | 40                     | `STREAM`, `Row`, `Change`, `Tuples`                                                                                                                           |
+| `next/packages/libfabrika/src/permissions/Relations.ts`                                                                                                                                                                                                                                  | build | 1     | 35                     | the store's contract and `RelationsError`                                                                                                                     |
+| `next/packages/libfabrika/src/permissions/RelationsLedger.ts`                                                                                                                                                                                                                            | build | 1     | 60                     | the ledger layer                                                                                                                                              |
+| `next/packages/libfabrika/src/permissions/RelationsMemory.ts`                                                                                                                                                                                                                            | build | 1     | 35                     | the memory layer                                                                                                                                              |
+| `next/packages/libfabrika/src/permissions/Senders.ts`                                                                                                                                                                                                                                    | build | 1     | 40                     | `Sender`, `Senders`, `SendersError`                                                                                                                           |
+| `next/packages/libfabrika/src/permissions/internal/proof.ts`                                                                                                                                                                                                                             | build | 1     | 35                     | the sealed `Proof` and `mint`                                                                                                                                 |
+| `next/packages/libfabrika/src/permissions/internal/evaluate.ts`                                                                                                                                                                                                                          | build | 1     | 50                     | the union walk with a visited set                                                                                                                             |
+| `next/packages/libfabrika/src/permissions/internal/relationsTable.ts`                                                                                                                                                                                                                    | build | 1     | 50                     | the `relations` tea machine                                                                                                                                   |
+| `next/packages/libfabrika/package.json`                                                                                                                                                                                                                                                  | build | 1     | 2                      | export `./permissions/*`, hide `./permissions/internal/*`                                                                                                     |
+| `.glossary/TERMS.md`                                                                                                                                                                                                                                                                     | build | 1, 2  | docs                   | rows `proof` and `model (permissions)`; `relation` names its stream and its one writer; `process owner` says it is recorded as `member` on the `started` line |
+| `next/packages/libfabrika/src/access/SessionManager.ts`                                                                                                                                                                                                                                  | build | 2     | 35                     | `sender` on the contract and in its layer                                                                                                                     |
+| `next/packages/libfabrika/src/access/SessionSenders.ts`                                                                                                                                                                                                                                  | build | 2     | 35                     | `Senders` from a `sender` function                                                                                                                            |
+| `next/packages/libfabrika/src/gateway/Gateway.ts`                                                                                                                                                                                                                                        | build | 2     | 10                     | `sender` on the contract and in `make`                                                                                                                        |
+| `next/packages/libfabrika/src/cloudflare/bindings.ts`                                                                                                                                                                                                                                    | build | 2     | 5                      | `sender` on `GatewayCalls`                                                                                                                                    |
+| `next/packages/libfabrika/src/processes/Children.ts`                                                                                                                                                                                                                                     | build | 2     | 8                      | the `forbidden` doc; `fabrika` in the layer's config type                                                                                                     |
+| `next/packages/libfabrika/src/processes/ChildrenLedger.ts`                                                                                                                                                                                                                               | build | 2     | 70                     | the sender, the permission step, `place` under the proof, the guard, spans                                                                                    |
+| `next/packages/libfabrika/src/processes/ProcessManager.ts`                                                                                                                                                                                                                               | build | 2     | 15                     | the `guard` argument and `member` on `started`                                                                                                                |
+| `next/packages/libfabrika/src/processes/Process.ts`                                                                                                                                                                                                                                      | build | 2     | 2                      | `ProcessError` reason `forbidden`                                                                                                                             |
+| `next/packages/libfabrika/src/processes/internal/processTable.ts`                                                                                                                                                                                                                        | build | 2     | 6                      | `member` on `Start.first` and `started`                                                                                                                       |
+| `next/packages/libfabrika/src/cloudflare/runtime.ts`                                                                                                                                                                                                                                     | build | 2     | 30                     | the relations layer, the owner row at boot, `ChildrenLedger` after `door`                                                                                     |
+| `docs/plan/tier-1.md`                                                                                                                                                                                                                                                                    | build | 2     | docs                   | line 87's "not built" becomes built, with what `StartGrant` still judges                                                                                      |
+| `layer-rules.json`                                                                                                                                                                                                                                                                       | tests | 1     | tests                  | the new row and the renumbered layers                                                                                                                         |
+| `.oxlintrc.json`                                                                                                                                                                                                                                                                         | tests | 1     | tests                  | `permissions` in the module, file-name and no-static-layer rules                                                                                              |
+| `next/apps/fabrika/src/exam/layers.test.ts`                                                                                                                                                                                                                                              | tests | 1     | tests                  | the pinned table, `rowParts`, and L19                                                                                                                         |
+| `next/packages/libfabrika/src/permissions/Rebac.test.ts`                                                                                                                                                                                                                                 | tests | 1     | tests                  | new: L1 to L4                                                                                                                                                 |
+| `next/packages/libfabrika/src/permissions/Rebac.types.test.ts`                                                                                                                                                                                                                           | tests | 1     | tests                  | new: L5 to L7                                                                                                                                                 |
+| `next/packages/libfabrika/src/permissions/RelationsTest.ts`                                                                                                                                                                                                                              | tests | 1     | tests                  | new: L8 as `suite(open)`                                                                                                                                      |
+| `next/packages/libfabrika/src/node/Relations.test.ts`                                                                                                                                                                                                                                    | tests | 1     | tests                  | new: runs L8 on node:sqlite                                                                                                                                   |
+| `next/packages/libfabrika/src/access/SessionSenderTest.ts`                                                                                                                                                                                                                               | tests | 2     | tests                  | new: L9 as `suite(open)`                                                                                                                                      |
+| `next/packages/libfabrika/src/node/access/SessionSender.test.ts`                                                                                                                                                                                                                         | tests | 2     | tests                  | new: runs L9 on node:sqlite, as `node/access/SessionManager.test.ts` opens it                                                                                 |
+| `next/packages/libfabrika/src/processes/ChildrenMemberTest.ts`                                                                                                                                                                                                                           | tests | 2     | tests                  | new: L10 to L15 as `suite(open)`                                                                                                                              |
+| `next/packages/libfabrika/src/node/ChildrenMember.test.ts`                                                                                                                                                                                                                               | tests | 2     | tests                  | new: runs that suite                                                                                                                                          |
+| `next/packages/libfabrika/src/processes/Children.types.test.ts`                                                                                                                                                                                                                          | tests | 2     | tests                  | new: L16                                                                                                                                                      |
+| `next/apps/fabrika/src/start-member.laws.test.ts`                                                                                                                                                                                                                                        | tests | 2     | tests                  | new: L17, L18                                                                                                                                                 |
+| `next/apps/fabrika/src/start-child.test-support.ts`                                                                                                                                                                                                                                      | tests | 2     | tests                  | a second boot and a key removal, if the support lacks them                                                                                                    |
+| `next/packages/libfabrika/src/processes/ChildrenTest.ts` `next/packages/libfabrika/src/processes/ProgramMailTest.ts` `next/packages/libfabrika/src/node/StartChild.test.ts`                                                                                                              | tests | 2     | tests                  | the new layer requirements only; no assertion changes                                                                                                         |
+| `next/packages/libfabrika/src/node/IsolateUsage.test.ts` `next/packages/libfabrika/src/node/RunnerAdmission.test.ts` `next/packages/libfabrika/src/cloudflare/ProjectAuditTest.ts`                                                                                                       | tests | 2     | tests                  | the fake doors add `sender`                                                                                                                                   |
+| `next/apps/fabrika/src/start-child.laws.test.ts` `next/packages/libfabrika/src/runtime/StartChildTest.ts` `next/packages/libfabrika/src/node/access/SessionManager.test.ts` `next/packages/libfabrika/src/node/Children.test.ts` `next/packages/libfabrika/src/node/ProgramMail.test.ts` | tests | 2     | tests                  | not edited: existing laws, run to show they stay green                                                                                                        |
 
 Placement by `next/AGENTS.md`'s libfabrika test: any client of libfabrika that runs a brain needs
 the model, the check and the start rule, so nothing goes in `next/apps/fabrika`. The rights a

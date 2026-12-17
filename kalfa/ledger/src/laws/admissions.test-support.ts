@@ -1,6 +1,17 @@
 // The admission laws (R3 to R11, ticket 2085). The laws hand the subject's ledger the test admissions themselves, so every provider runs them unchanged.
 import { describe, expect, it } from "@effect/vitest";
-import { Array as Arr, Cause, Effect, Exit, Layer, Option, Predicate, Result, Schema } from "effect";
+import {
+  Array as Arr,
+  Cause,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+} from "effect";
+
 import {
   ADMIT_STREAMS,
   admissionLists,
@@ -114,7 +125,11 @@ const appendAll = <E>(layer: Layer.Layer<Ledger, E>, moves: ReadonlyArray<Good>)
 
     for (const move of moves) {
       answers.push(
-        answered(yield* Effect.exit(send(ledger, move.stream, move.id, { type: move.type, body: move.body }))),
+        answered(
+          yield* Effect.exit(
+            send(ledger, move.stream, move.id, { type: move.type, body: move.body }),
+          ),
+        ),
       );
     }
 
@@ -133,7 +148,10 @@ const modeled = (rules: ReadonlyArray<Rule>, moves: ReadonlyArray<Good>) => {
 };
 
 /** The kind of the rule whose tag refused, for each refusal of a run. */
-const refusalKinds = (rules: ReadonlyArray<Rule>, answers: ReadonlyArray<string>): ReadonlyArray<string> =>
+const refusalKinds = (
+  rules: ReadonlyArray<Rule>,
+  answers: ReadonlyArray<string>,
+): ReadonlyArray<string> =>
   answers.flatMap((answer) =>
     RULE_TAGS.flatMap((tag, at) =>
       answer.includes(JSON.stringify(tag.key))
@@ -202,7 +220,12 @@ const sendAll = (ledger: Service, calls: ReadonlyArray<Sent>) =>
     (call) =>
       Effect.map(
         Effect.exit(
-          sendRaw(ledger, { stream: call.stream, id: call.entryId, entry: call.entry, options: call.options }),
+          sendRaw(ledger, {
+            stream: call.stream,
+            id: call.entryId,
+            entry: call.entry,
+            options: call.options,
+          }),
         ),
         answered,
       ),
@@ -210,20 +233,33 @@ const sendAll = (ledger: Service, calls: ReadonlyArray<Sent>) =>
   );
 
 /** The admission and reason of the refusal a call failed with, or nothing when it did not fail with an `AdmissionRefused`. */
-const admissionRefusal = (exit: Exit.Exit<unknown, unknown>): readonly [string, string] | undefined => {
-  const error = Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+const admissionRefusal = (
+  exit: Exit.Exit<unknown, unknown>,
+): readonly [string, string] | undefined => {
+  const error = Exit.isFailure(exit)
+    ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+    : undefined;
 
   return Schema.is(Errors.AdmissionRefused)(error) ? [error.admission, error.reason] : undefined;
 };
 
 /** Whether a value thrown or answered is an `Error`, and no refusal: what a call of a closed handle throws. */
-const isPlainError = (value: unknown): boolean => value instanceof Error && !Schema.is(Errors.Refusal)(value);
+const isPlainError = (value: unknown): boolean =>
+  value instanceof Error && !Schema.is(Errors.Refusal)(value);
 
-export const admissions = <E>(name: string, subject: AdmissionSubject<E>, options: SuiteOptions): void => {
+export const admissions = <E>(
+  name: string,
+  subject: AdmissionSubject<E>,
+  options: SuiteOptions,
+): void => {
   const run = draw(options.runs, options.timeout);
 
   /** The subject's ledger under a list of admissions, with their layers. */
-  const under = (rules: ReadonlyArray<Rule | Given>, seen: Recorder, bytes: number = ROOMY): Layer.Layer<Ledger, E> => {
+  const under = (
+    rules: ReadonlyArray<Rule | Given>,
+    seen: Recorder,
+    bytes: number = ROOMY,
+  ): Layer.Layer<Ledger, E> => {
     const made = admitting(rules, seen);
 
     return subject.ledger(settingsWithLimit(bytes), made.tags).pipe(Layer.provide(made.layer));
@@ -245,21 +281,26 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
             const got = yield* appendAll(under(listed.rules, seen), moves);
             const model = modeled(listed.rules, moves);
 
-            expect(got.answers, `${listed.id}: each append answers as the model says`).toEqual(model.answers);
+            expect(got.answers, `${listed.id}: each append answers as the model says`).toEqual(
+              model.answers,
+            );
             expect(
               seen.calls.map((each) => [each.admission, each.incoming]),
               `${listed.id}: the admissions called, in order, and what each was handed`,
             ).toEqual(model.calls.map((each) => [each.admission, each.incoming]));
 
             for (const call of seen.calls) {
-              const kept = got.log.find((each) => each.stream === call.incoming.stream && each.id === call.incoming.id);
+              const kept = got.log.find(
+                (each) => each.stream === call.incoming.stream && each.id === call.incoming.id,
+              );
 
               if (kept !== undefined) {
                 const { stream, id, type, body, metadata } = kept;
 
-                expect(call.incoming, `${listed.id}: ${id} was handed what it is kept with`).toEqual(
-                  viaText({ stream, id, type, body, metadata }),
-                );
+                expect(
+                  call.incoming,
+                  `${listed.id}: ${id} was handed what it is kept with`,
+                ).toEqual(viaText({ stream, id, type, body, metadata }));
               }
             }
 
@@ -278,7 +319,10 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
           const empty = yield* appendAll(subject.ledger(settingsWithLimit(ROOMY), []), moves);
           const none = yield* appendAll(subject.ledger(settingsWithLimit(ROOMY)), moves);
 
-          expect(empty, "(b) the empty list answers and keeps what the ledger with no list does").toEqual(none);
+          expect(
+            empty,
+            "(b) the empty list answers and keeps what the ledger with no list does",
+          ).toEqual(none);
           expect(
             none.answers.every((answer) => answer.startsWith("placed")),
             "(b) with no admission every good append is kept",
@@ -299,13 +343,17 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
           for (const listed of admissionLists(texture)) {
             const got = yield* appendAll(under(listed.rules, recorder()), moves);
 
-            expect(got.log, `${listed.id}: the log the model keeps`).toEqual(modeled(listed.rules, moves).log);
+            expect(got.log, `${listed.id}: the log the model keeps`).toEqual(
+              modeled(listed.rules, moves).log,
+            );
             expect(
               got.log.map((each) => each.position),
               `${listed.id}: no position was given to a refused append`,
             ).toEqual(got.log.map((_, at) => at + 1));
 
-            const quotas = listed.rules.flatMap((rule) => (rule.kind === "charge" ? [rule.quota] : []));
+            const quotas = listed.rules.flatMap((rule) =>
+              rule.kind === "charge" ? [rule.quota] : [],
+            );
 
             for (const [at, entry] of got.log.entries()) {
               if (QUOTAS.includes(entry.stream) || quotas.length === 0) {
@@ -318,7 +366,9 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
               expect(
                 before.map((each) => [each.stream, each.type, each.body]),
                 `${listed.id}: ${entry.id}'s charges sit just before it`,
-              ).toEqual(quotas.map((quota) => [quota, CHARGE_TYPE, { stream: entry.stream, id: entry.id }]));
+              ).toEqual(
+                quotas.map((quota) => [quota, CHARGE_TYPE, { stream: entry.stream, id: entry.id }]),
+              );
               charged.count += 1;
             }
           }
@@ -332,16 +382,21 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
           const one = yield* appendAll(under(forward, recorder()), made.moves);
           const other = yield* appendAll(under(backward, recorder()), made.moves);
 
-          expect(one.log, "(c) first, then second: the log the model keeps").toEqual(modeled(forward, made.moves).log);
+          expect(one.log, "(c) first, then second: the log the model keeps").toEqual(
+            modeled(forward, made.moves).log,
+          );
           expect(other.log, "(c) second, then first: the log the model keeps").toEqual(
             modeled(backward, made.moves).log,
           );
-          expect(uncharged(other.log), "(c) both orders keep the same entries at the same places").toEqual(
-            uncharged(one.log),
-          );
+          expect(
+            uncharged(other.log),
+            "(c) both orders keep the same entries at the same places",
+          ).toEqual(uncharged(one.log));
           expect(one.answers.map(unplaced), "(c) the same appends are kept in both orders").toEqual(
             other.answers.map((answer, at) =>
-              answer.includes("AdmissionRefused") ? unplaced(Arr.getUnsafe(one.answers, at)) : unplaced(answer),
+              answer.includes("AdmissionRefused")
+                ? unplaced(Arr.getUnsafe(one.answers, at))
+                : unplaced(answer),
             ),
           );
           expect(
@@ -363,8 +418,17 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
       ({ texture }) =>
         Effect.gen(function* () {
           const moves = admittedMoves(texture);
-          const refusesCharges: Rule = { kind: "refuse", types: [CHARGE_TYPE], reason: "no charge" };
-          const charge: Rule = { kind: "charge", quota: Arr.getUnsafe(QUOTAS, 0), limit: 1_000, reason: "full" };
+          const refusesCharges: Rule = {
+            kind: "refuse",
+            types: [CHARGE_TYPE],
+            reason: "no charge",
+          };
+          const charge: Rule = {
+            kind: "charge",
+            quota: Arr.getUnsafe(QUOTAS, 0),
+            limit: 1_000,
+            reason: "full",
+          };
 
           const lists = [
             ...admissionLists(texture),
@@ -387,7 +451,10 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
               ]),
             );
             expect(
-              seen.calls.filter((call) => call.incoming.type === CHARGE_TYPE || QUOTAS.includes(call.incoming.stream)),
+              seen.calls.filter(
+                (call) =>
+                  call.incoming.type === CHARGE_TYPE || QUOTAS.includes(call.incoming.stream),
+              ),
               `${listed.id}: no admission was asked about a charge`,
             ).toEqual([]);
 
@@ -408,7 +475,12 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
       { texture: twinTexture },
       ({ texture }) =>
         Effect.gen(function* () {
-          const charge: Rule = { kind: "charge", quota: Arr.getUnsafe(QUOTAS, 0), limit: 1_000_000, reason: "full" };
+          const charge: Rule = {
+            kind: "charge",
+            quota: Arr.getUnsafe(QUOTAS, 0),
+            limit: 1_000_000,
+            reason: "full",
+          };
           const pass: Rule = { kind: "pass" };
 
           const runOn = <X>(layer: Layer.Layer<Ledger, X>, calls: () => ReadonlyArray<Sent>) =>
@@ -416,7 +488,9 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
               const ledger = yield* Ledger;
               const made = calls();
               const answers = yield* sendAll(ledger, made);
-              const streams = made.flatMap((call) => (Predicate.isString(call.stream) ? [call.stream] : []));
+              const streams = made.flatMap((call) =>
+                Predicate.isString(call.stream) ? [call.stream] : [],
+              );
 
               return { answers, log: yield* admittedLog(ledger, streams) };
             }).pipe(Effect.provide(layer));
@@ -430,7 +504,12 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
             readonly bytes: number;
             readonly rules: ReadonlyArray<Rule>;
           }> = [
-            { id: "(d), (e) and (f)", calls: () => skippedCalls(texture), bytes: ROOMY, rules: [charge, pass] },
+            {
+              id: "(d), (e) and (f)",
+              calls: () => skippedCalls(texture),
+              bytes: ROOMY,
+              rules: [charge, pass],
+            },
             {
               id: "(f) the sizes",
               calls: () => sizes.map((each) => each.op),
@@ -459,7 +538,9 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
                 return rest;
               });
 
-            expect(unplacedLog(listed.log), `${id}: and keep the same entries`).toEqual(unplacedLog(none.log));
+            expect(unplacedLog(listed.log), `${id}: and keep the same entries`).toEqual(
+              unplacedLog(none.log),
+            );
 
             // The new entries that pass every check: what the ledger with no list kept.
             const fresh = none.log.map((each) => each.id);
@@ -517,15 +598,20 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
           for (const admission of [RuleOne.key, RuleTwo.key]) {
             const calls = seen.calls.filter((call) => call.admission === admission);
 
-            expect(calls.length, `${admission} was asked about every class once`).toBe(classes.length);
+            expect(calls.length, `${admission} was asked about every class once`).toBe(
+              classes.length,
+            );
 
             for (const [at, each] of classes.entries()) {
               const metadata = Arr.getUnsafe(calls, at).incoming.metadata;
 
-              expect(metadata, `${admission}, ${each.id}: the metadata the entry is kept with`).toEqual(
-                Arr.getUnsafe(kept, at).metadata,
+              expect(
+                metadata,
+                `${admission}, ${each.id}: the metadata the entry is kept with`,
+              ).toEqual(Arr.getUnsafe(kept, at).metadata);
+              expect(metadata, `${admission}, ${each.id}: and the metadata sent`).toEqual(
+                viaRecord(each.value ?? {}),
               );
-              expect(metadata, `${admission}, ${each.id}: and the metadata sent`).toEqual(viaRecord(each.value ?? {}));
             }
           }
 
@@ -548,7 +634,9 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
               LedgerMiddleware.wrap(Left).pipe(
                 Layer.provide(
                   Layer.merge(
-                    subject.ledger(settingsWithLimit(ROOMY), made.tags).pipe(Layer.provide(made.layer)),
+                    subject
+                      .ledger(settingsWithLimit(ROOMY), made.tags)
+                      .pipe(Layer.provide(made.layer)),
                     scripted(Left, { kind: "json", value: texture.stamp }, played()),
                   ),
                 ),
@@ -558,10 +646,13 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
 
           const handed = Arr.getUnsafe(stamped.calls, 0).incoming.metadata;
 
-          expect(handed, "through wrap(Left): the stamp's left, and the writer's other slot").toEqual(
-            viaRecord({ left: texture.stamp, other: texture.word }),
+          expect(
+            handed,
+            "through wrap(Left): the stamp's left, and the writer's other slot",
+          ).toEqual(viaRecord({ left: texture.stamp, other: texture.word }));
+          expect(handed, "and what the entry is kept with").toEqual(
+            Arr.getUnsafe(read, 0).metadata,
           );
-          expect(handed, "and what the entry is kept with").toEqual(Arr.getUnsafe(read, 0).metadata);
         }),
       run,
     );
@@ -574,8 +665,17 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
       ({ texture }) =>
         Effect.gen(function* () {
           const reason = `stop ${texture.word}`;
-          const charge: Rule = { kind: "charge", quota: Arr.getUnsafe(QUOTAS, 0), limit: 1_000, reason: "full" };
-          const rules: ReadonlyArray<Rule> = [charge, { kind: "refuse", types: [STOP_TYPE], reason }, { kind: "pass" }];
+          const charge: Rule = {
+            kind: "charge",
+            quota: Arr.getUnsafe(QUOTAS, 0),
+            limit: 1_000,
+            reason: "full",
+          };
+          const rules: ReadonlyArray<Rule> = [
+            charge,
+            { kind: "refuse", types: [STOP_TYPE], reason },
+            { kind: "pass" },
+          ];
           const refused = texture.stopAt >= 1 && texture.stopAt <= texture.appends;
 
           for (const way of STEP_WAYS) {
@@ -607,15 +707,22 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
             }
 
             if (way === "throws after its appends" && !refused) {
-              expect(answerKind(ran.exit), `${label}: the step threw, so the transaction dies`).toBe("defect");
-              expect(ran.after, `${label}: and keeps neither the appends nor their charges`).toEqual(ran.before);
+              expect(
+                answerKind(ran.exit),
+                `${label}: the step threw, so the transaction dies`,
+              ).toBe("defect");
+              expect(
+                ran.after,
+                `${label}: and keeps neither the appends nor their charges`,
+              ).toEqual(ran.before);
               continue;
             }
 
             if (!refused) {
-              expect(Exit.isSuccess(ran.exit) ? ran.exit.value : "failed", `${label}: the step's answer`).toBe(
-                texture.appends,
-              );
+              expect(
+                Exit.isSuccess(ran.exit) ? ran.exit.value : "failed",
+                `${label}: the step's answer`,
+              ).toBe(texture.appends);
 
               const kept = ran.after.slice(ran.before.length);
 
@@ -638,14 +745,19 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
               expect(
                 views.map((view) => [view.own.revision, Arr.getUnsafe(view.quotas, 0)]),
                 `${label}: each admission saw the step's earlier appends`,
-              ).toEqual(Arr.range(1, texture.appends).map((at) => [texture.held + at - 1, texture.held + at]));
+              ).toEqual(
+                Arr.range(1, texture.appends).map((at) => [
+                  texture.held + at - 1,
+                  texture.held + at,
+                ]),
+              );
               continue;
             }
 
-            expect(admissionRefusal(ran.exit), `${label}: the transaction fails with the refusal`).toEqual([
-              RuleTwo.key,
-              reason,
-            ]);
+            expect(
+              admissionRefusal(ran.exit),
+              `${label}: the transaction fails with the refusal`,
+            ).toEqual([RuleTwo.key, reason]);
             expect(ran.after, `${label}: and keeps nothing`).toEqual(ran.before);
 
             if (way !== "lets the refusal through" && way !== "throws after its appends") {
@@ -664,7 +776,10 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
             }
 
             if (way === "catches it and calls the handle again") {
-              expect(step.after.length, `${label}: the step called read, get, head and append again`).toBe(4);
+              expect(
+                step.after.length,
+                `${label}: the step called read, get, head and append again`,
+              ).toBe(4);
             }
           }
 
@@ -678,7 +793,12 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
 
               return { exit, after: yield* admittedLog(ledger) };
             }).pipe(
-              Effect.provide(under([{ kind: "reader", look: Arr.getUnsafe(LOOKS, texture.look), reason }], recorder())),
+              Effect.provide(
+                under(
+                  [{ kind: "reader", look: Arr.getUnsafe(LOOKS, texture.look), reason }],
+                  recorder(),
+                ),
+              ),
             );
 
             expect(
@@ -751,7 +871,12 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
       { texture: brokenTexture },
       ({ texture }) =>
         Effect.gen(function* () {
-          const charge: Rule = { kind: "charge", quota: Arr.getUnsafe(QUOTAS, 0), limit: 1_000, reason: "full" };
+          const charge: Rule = {
+            kind: "charge",
+            quota: Arr.getUnsafe(QUOTAS, 0),
+            limit: 1_000,
+            reason: "full",
+          };
 
           for (const way of BROKEN_WAYS) {
             for (const where of [
@@ -760,7 +885,10 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
               "a step's second tx.append, caught",
             ] as const) {
               const holder: Holder = { ledger: undefined };
-              const admission: Given = { kind: "given", admission: broken(way, holder, texture.word) };
+              const admission: Given = {
+                kind: "given",
+                admission: broken(way, holder, texture.word),
+              };
 
               const ran = yield* Effect.gen(function* () {
                 const ledger = yield* Ledger;
@@ -768,14 +896,20 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
                 holder.ledger = ledger;
 
                 if (where === "a plain append") {
-                  yield* send(ledger, STEP_STREAM, "g1", { type: "T", body: { leaf: texture.leaf } });
+                  yield* send(ledger, STEP_STREAM, "g1", {
+                    type: "T",
+                    body: { leaf: texture.leaf },
+                  });
                 }
 
                 const before = yield* admittedLog(ledger);
 
                 const call: Effect.Effect<unknown, Errors.Refusal | Errors.Failure> =
                   where === "a plain append"
-                    ? send(ledger, STEP_STREAM, "b1", { type: BREAK_TYPE, body: { leaf: texture.leaf } })
+                    ? send(ledger, STEP_STREAM, "b1", {
+                        type: BREAK_TYPE,
+                        body: { leaf: texture.leaf },
+                      })
                     : ledger.transaction(breakingStep(where.endsWith("caught"), texture.leaf));
 
                 const exit = yield* Effect.exit(call);
@@ -783,7 +917,9 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
                 return { before, exit, after: yield* admittedLog(ledger) };
               }).pipe(Effect.provide(under([charge, admission], recorder())));
 
-              if (way === "answers a failure whose reason is text when read once and a number after") {
+              if (
+                way === "answers a failure whose reason is text when read once and a number after"
+              ) {
                 // The reason is read once: the text it gave then is the refusal's reason, and nothing turns after.
                 expect(
                   admissionRefusal(ran.exit),
@@ -791,9 +927,10 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
                 ).toEqual([RuleTwo.key, texture.word]);
               } else {
                 expect(answerKind(ran.exit), `${way}, on ${where}: the call dies`).toBe("defect");
-                expect(defectText(ran.exit), `${way}, on ${where}: the defect names the admission`).toContain(
-                  RuleTwo.key,
-                );
+                expect(
+                  defectText(ran.exit),
+                  `${way}, on ${where}: the defect names the admission`,
+                ).toContain(RuleTwo.key);
               }
 
               expect(ran.after, `${way}, on ${where}: and nothing is kept`).toEqual(ran.before);
@@ -806,13 +943,17 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
             Effect.scoped(
               Effect.suspend(() =>
                 Layer.build(
-                  subject.ledger(settingsWithLimit(ROOMY), [RuleOne, RuleOne]).pipe(Layer.provide(made.layer)),
+                  subject
+                    .ledger(settingsWithLimit(ROOMY), [RuleOne, RuleOne])
+                    .pipe(Layer.provide(made.layer)),
                 ),
               ),
             ),
           );
 
-          expect(answerKind(exit), "(j) a list holding one tag twice: the build dies").toBe("defect");
+          expect(answerKind(exit), "(j) a list holding one tag twice: the build dies").toBe(
+            "defect",
+          );
           expect(defectText(exit), "(j) naming the key").toContain(RuleOne.key);
 
           // (j) a tag whose key is no text.
@@ -824,33 +965,49 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
                   Layer.build(
                     subject
                       .ledger(settingsWithLimit(ROOMY), [tag])
-                      .pipe(Layer.provide(Layer.succeed(tag, tag.of({ admit: () => Result.void })))),
+                      .pipe(
+                        Layer.provide(Layer.succeed(tag, tag.of({ admit: () => Result.void }))),
+                      ),
                   ),
                 ),
               ),
             );
 
-            expect(answerKind(exitOdd), `(j) a key that is ${odd.id}: the build dies`).toBe("defect");
-            expect(defectText(exitOdd), `(j) a key that is ${odd.id}: naming it as no text`).toMatch(/key/u);
-            expect(defectText(exitOdd), `(j) a key that is ${odd.id}: showing what it got`).toContain(odd.shown);
+            expect(answerKind(exitOdd), `(j) a key that is ${odd.id}: the build dies`).toBe(
+              "defect",
+            );
+            expect(
+              defectText(exitOdd),
+              `(j) a key that is ${odd.id}: naming it as no text`,
+            ).toMatch(/key/u);
+            expect(
+              defectText(exitOdd),
+              `(j) a key that is ${odd.id}: showing what it got`,
+            ).toContain(odd.shown);
           }
 
           // (j) a key that is a BigInt on one of its first reads and text on the others: the build dies, or the admission is named by the text it gave, and a
           // step that catches its refusal keeps nothing.
           for (const turnAt of [1, 2, 3, 4, 5, 6]) {
             const tag = turningTag(turnAt);
-            const refusing = tag.of({ admit: (entry) => (entry.type === STOP_TYPE ? Result.fail("no") : Result.void) });
+            const refusing = tag.of({
+              admit: (entry) => (entry.type === STOP_TYPE ? Result.fail("no") : Result.void),
+            });
 
             const ran = yield* Effect.exit(
               Effect.gen(function* () {
                 const ledger = yield* Ledger;
-                const plain = yield* Effect.exit(send(ledger, STEP_STREAM, "a", { type: STOP_TYPE, body: {} }));
+                const plain = yield* Effect.exit(
+                  send(ledger, STEP_STREAM, "a", { type: STOP_TYPE, body: {} }),
+                );
                 const stepped = yield* Effect.exit(ledger.transaction(blockedByStop()));
 
                 return { plain, stepped, log: yield* admittedLog(ledger) };
               }).pipe(
                 Effect.provide(
-                  subject.ledger(settingsWithLimit(ROOMY), [tag]).pipe(Layer.provide(Layer.succeed(tag, refusing))),
+                  subject
+                    .ledger(settingsWithLimit(ROOMY), [tag])
+                    .pipe(Layer.provide(Layer.succeed(tag, refusing))),
                 ),
               ),
             );
@@ -873,7 +1030,13 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
             expect(ran.value.log, `${label}: and nothing is kept`).toEqual([]);
           }
         }),
-      { ...run, arbitrary: { ...run.arbitrary, runs: Math.max(1, Math.round((run.arbitrary.runs * 2) / 3)) } },
+      {
+        ...run,
+        arbitrary: {
+          ...run.arbitrary,
+          runs: Math.max(1, Math.round((run.arbitrary.runs * 2) / 3)),
+        },
+      },
     );
 
     // Plant: hand every admission one parsed incoming entry (k); keep the entry from the incoming entry (k).
@@ -902,7 +1065,11 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
             }
 
             return yield* take(ledger, REQUESTS, asRevision(0));
-          }).pipe(Effect.provide(under([{ kind: "given", admission: scribbler }, { kind: "pass" }], seen)));
+          }).pipe(
+            Effect.provide(
+              under([{ kind: "given", admission: scribbler }, { kind: "pass" }], seen),
+            ),
+          );
 
           expect(
             seen.calls.map((call) => call.admission),

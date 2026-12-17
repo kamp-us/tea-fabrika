@@ -1,6 +1,7 @@
 // The wait laws (W1 to W5), through the RemoteLedger alone.
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, Deferred, Effect, Exit, Fiber, Inspectable, Scheduler } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import {
   BAD_AFTERS,
@@ -33,7 +34,12 @@ import {
   waitRaw,
   waitTexture,
 } from "../Wait.test-support.ts";
-import { type RemoteSubject, type SuiteOptions, onFreshRemote, upTo } from "./common.test-support.ts";
+import {
+  type RemoteSubject,
+  type SuiteOptions,
+  onFreshRemote,
+  upTo,
+} from "./common.test-support.ts";
 
 /** One wait a law opened: what it waits for, and its fiber. */
 interface Opened<A> {
@@ -72,7 +78,9 @@ interface Asked {
 /** Opens each wait in its own fiber, each with its own read right after its answer. */
 const openWaits = (ledger: Remote, asked: ReadonlyArray<Asked>) =>
   Effect.forEach(asked, (each) =>
-    Effect.forkChild(waitAndRead(ledger, each.stream, each.after)).pipe(Effect.map((fiber) => ({ ...each, fiber }))),
+    Effect.forkChild(waitAndRead(ledger, each.stream, each.after)).pipe(
+      Effect.map((fiber) => ({ ...each, fiber })),
+    ),
   );
 
 /** What a wait whose answer a law checks must say: a revision past its `after` and at most its stream's head now, which its own read held. */
@@ -86,7 +94,10 @@ const answeredRight = (
     answer.revision > each.after && answer.revision <= head,
     `${label}: ${each.id} answered ${answer.revision}, past ${each.after} and at most ${head}`,
   ).toBe(true);
-  expect(answer.read, `${label}: ${each.id}: its own read right after the answer holds it`).toContain(answer.revision);
+  expect(
+    answer.read,
+    `${label}: ${each.id}: its own read right after the answer holds it`,
+  ).toContain(answer.revision);
 };
 
 /** Lets the other fibers run, then holds that every wait `still` picks has not answered. */
@@ -120,12 +131,19 @@ export const waits = <E>(name: string, subject: RemoteSubject<E>, options: Suite
 
             for (const stream of inPlay(texture)) {
               const head = heads.of(stream);
-              const afters = new Set([0, Math.floor(head / 2), head - 1].filter((after) => after >= 0 && after < head));
+              const afters = new Set(
+                [0, Math.floor(head / 2), head - 1].filter((after) => after >= 0 && after < head),
+              );
 
               for (const after of afters) {
                 const answer = yield* waitAndRead(ledger, stream, after);
 
-                answeredRight({ id: `a wait on ${stream} after ${after}`, stream, after }, answer, head, "(a)");
+                answeredRight(
+                  { id: `a wait on ${stream} after ${after}`, stream, after },
+                  answer,
+                  head,
+                  "(a)",
+                );
               }
             }
           }),
@@ -148,7 +166,11 @@ export const waits = <E>(name: string, subject: RemoteSubject<E>, options: Suite
 
             const opened = yield* openWaits(ledger, [
               { id: "(b) a wait at the head", stream: WAITED, after: head },
-              { id: `(b) a wait ${texture.beyond} past the head`, stream: WAITED, after: head + texture.beyond },
+              {
+                id: `(b) a wait ${texture.beyond} past the head`,
+                stream: WAITED,
+                after: head + texture.beyond,
+              },
               { id: "(b) a wait at 0 on an empty stream", stream: UNWRITTEN, after: 0 },
             ]);
 
@@ -165,7 +187,10 @@ export const waits = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             for (const call of unkept(head, texture.leaf, said, (id, entry) =>
               countBytes(WAITED, id, entry.type, entry.body, {}),
             )) {
-              expect(answered(yield* Effect.exit(call.send(ledger))), `(d) ${call.id}: its answer`).toBe(call.answer);
+              expect(
+                answered(yield* Effect.exit(call.send(ledger))),
+                `(d) ${call.id}: its answer`,
+              ).toBe(call.answer);
               yield* stillOpen(opened, `(d) ${call.id}`);
             }
 
@@ -208,7 +233,11 @@ export const waits = <E>(name: string, subject: RemoteSubject<E>, options: Suite
               const room = heads.of(stream) + 4;
               const after = Arr.getUnsafe(texture.afters, at % texture.afters.length) % room;
 
-              return { id: `wait ${at} on ${stream}`, stream, after: at === 1 ? (after + 1) % room : after };
+              return {
+                id: `wait ${at} on ${stream}`,
+                stream,
+                after: at === 1 ? (after + 1) % room : after,
+              };
             });
 
             const opened = yield* openWaits(ledger, asked);
@@ -257,7 +286,12 @@ export const waits = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             }
 
             for (const each of opened) {
-              answeredRight(each, yield* Fiber.join(each.fiber), heads.of(each.stream), "(e) at the end");
+              answeredRight(
+                each,
+                yield* Fiber.join(each.fiber),
+                heads.of(each.stream),
+                "(e) at the end",
+              );
             }
           }),
           WAIT_LIMIT,
@@ -301,35 +335,52 @@ export const waits = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             );
 
             // (f) Waits interrupted while open, and a wait beside them that must still answer.
-            const interrupted = yield* Effect.forEach(upTo(2), () => Effect.forkChild(waitRaw(ledger, WAITED, head)));
+            const interrupted = yield* Effect.forEach(upTo(2), () =>
+              Effect.forkChild(waitRaw(ledger, WAITED, head)),
+            );
             const besideWait = yield* Effect.forkChild(waitRaw(ledger, beside, heads.of(beside)));
 
             yield* letOthersRun;
-            yield* Effect.forEach(interrupted, (fiber) => Fiber.interrupt(fiber), { discard: true });
+            yield* Effect.forEach(interrupted, (fiber) => Fiber.interrupt(fiber), {
+              discard: true,
+            });
 
             for (const step of upTo(3)) {
               const before = [...marks];
 
               // The append and the look at the marks in one run of this fiber, with no yield to the scheduler between them.
               const { placed, seen } = yield* Effect.gen(function* () {
-                const answer = yield* put(ledger, WAITED, `w${step}`, entryFor(`w${step}`, texture.leaf));
+                const answer = yield* put(
+                  ledger,
+                  WAITED,
+                  `w${step}`,
+                  entryFor(`w${step}`, texture.leaf),
+                );
 
                 return { placed: answer, seen: [...marks] };
               }).pipe(Effect.provideService(Scheduler.PreventSchedulerYield, true));
 
               heads.kept(WAITED);
 
-              expect([placed.revision, placed.position], `append ${step}: the log keeps counting`).toEqual([
-                heads.of(WAITED),
-                heads.log,
-              ]);
-              expect(seen, `append ${step}: no wait it woke left its mark before it answered`).toEqual(before);
+              expect(
+                [placed.revision, placed.position],
+                `append ${step}: the log keeps counting`,
+              ).toEqual([heads.of(WAITED), heads.log]);
+              expect(
+                seen,
+                `append ${step}: no wait it woke left its mark before it answered`,
+              ).toEqual(before);
 
               const woken = marking.filter((each) => each.after === heads.of(WAITED) - 1);
 
-              yield* Effect.forEach(woken, (each) => Deferred.await(each.marked), { discard: true });
+              yield* Effect.forEach(woken, (each) => Deferred.await(each.marked), {
+                discard: true,
+              });
 
-              expect(marks.toSorted(), `append ${step}: every woken wait left its mark afterwards`).toEqual(
+              expect(
+                marks.toSorted(),
+                `append ${step}: every woken wait left its mark afterwards`,
+              ).toEqual(
                 marking
                   .filter((each) => each.after < heads.of(WAITED))
                   .map((each) => each.id)
@@ -338,17 +389,22 @@ export const waits = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             }
 
             for (const fiber of interrupted) {
-              expect(Exit.hasInterrupts(yield* Fiber.await(fiber)), "(f) an interrupted wait ends interrupted").toBe(
-                true,
-              );
+              expect(
+                Exit.hasInterrupts(yield* Fiber.await(fiber)),
+                "(f) an interrupted wait ends interrupted",
+              ).toBe(true);
             }
 
             yield* put(ledger, beside, "w-beside", entryFor("w-beside", texture.leaf));
             heads.kept(beside);
 
-            expect(yield* Fiber.join(besideWait), "(f) the wait beside them answers").toBe(heads.of(beside));
+            expect(yield* Fiber.join(besideWait), "(f) the wait beside them answers").toBe(
+              heads.of(beside),
+            );
 
-            yield* Effect.forEach(marking, (each) => Fiber.interrupt(each.fiber), { discard: true });
+            yield* Effect.forEach(marking, (each) => Fiber.interrupt(each.fiber), {
+              discard: true,
+            });
           }),
           WAIT_LIMIT,
         ),
@@ -370,14 +426,20 @@ export const waits = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             const whole = (label: string) =>
               Effect.gen(function* () {
                 for (const stream of streams) {
-                  expect(yield* revisionsAfter(ledger, stream, 0), `${label}: ${stream} reads as it holds`).toEqual(
-                    upTo(heads.of(stream)),
-                  );
+                  expect(
+                    yield* revisionsAfter(ledger, stream, 0),
+                    `${label}: ${stream} reads as it holds`,
+                  ).toEqual(upTo(heads.of(stream)));
                 }
 
                 const answer = yield* waitAndRead(ledger, WAITED, 0);
 
-                answeredRight({ id: "a wait after 0", stream: WAITED, after: 0 }, answer, heads.of(WAITED), label);
+                answeredRight(
+                  { id: "a wait after 0", stream: WAITED, after: 0 },
+                  answer,
+                  heads.of(WAITED),
+                  label,
+                );
               });
 
             // (g) An after that is no revision.
@@ -385,8 +447,13 @@ export const waits = <E>(name: string, subject: RemoteSubject<E>, options: Suite
               const exit = yield* Effect.exit(waitRaw(ledger, WAITED, after));
               const shown = Inspectable.toStringUnknown(after);
 
-              expect(answerKind(exit), `(g) after ${shown}: a defect, no answer and no typed error`).toBe("defect");
-              expect(defectText(exit), `(g) after ${shown}: the defect names after`).toContain("after");
+              expect(
+                answerKind(exit),
+                `(g) after ${shown}: a defect, no answer and no typed error`,
+              ).toBe("defect");
+              expect(defectText(exit), `(g) after ${shown}: the defect names after`).toContain(
+                "after",
+              );
             }
 
             yield* whole("(g) after the bad afters");
@@ -395,11 +462,16 @@ export const waits = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             const refused = [
               ...refusedStreams(texture.shape),
               { id: "(e) a stream that is a symbol", value: Symbol("stream") },
-              { id: "(e) a stream that is a Proxy whose every look throws", value: everyLookThrows },
+              {
+                id: "(e) a stream that is a Proxy whose every look throws",
+                value: everyLookThrows,
+              },
             ];
 
             const fibers = yield* Effect.forEach(refused, (each) =>
-              Effect.forkChild(waitRaw(ledger, each.value, 0)).pipe(Effect.map((fiber) => ({ ...each, fiber }))),
+              Effect.forkChild(waitRaw(ledger, each.value, 0)).pipe(
+                Effect.map((fiber) => ({ ...each, fiber })),
+              ),
             );
 
             for (const stream of streams) {

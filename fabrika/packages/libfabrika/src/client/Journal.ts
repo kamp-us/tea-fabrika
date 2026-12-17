@@ -6,6 +6,7 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
 import { Rev } from "../Rev.ts";
 import { Result } from "../tasks/Task.ts";
 
@@ -34,7 +35,13 @@ export const Entry = Schema.TaggedUnion({
   executing: { execution: Execution, at: Schema.String },
   result: { execution: Execution, result: Result, ...Started, at: Schema.String },
   acknowledged: { execution: Execution, result: Result, rev: Rev, ...Started, at: Schema.String },
-  held: { execution: Execution, result: Result, reason: Schema.String, ...Started, at: Schema.String },
+  held: {
+    execution: Execution,
+    result: Result,
+    reason: Schema.String,
+    ...Started,
+    at: Schema.String,
+  },
 });
 
 /**
@@ -50,13 +57,13 @@ export type Entry = typeof Entry.Type;
  *
  * @category errors
  */
-export class JournalError extends Schema.TaggedError<JournalError, { readonly brand: unique symbol }>()(
-  "JournalError",
-  {
-    reason: Schema.Literals(["storage", "bad_entry"]),
-    cause: Schema.Defect(),
-  },
-) {}
+export class JournalError extends Schema.TaggedError<
+  JournalError,
+  { readonly brand: unique symbol }
+>()("JournalError", {
+  reason: Schema.Literals(["storage", "bad_entry"]),
+  cause: Schema.Defect(),
+}) {}
 
 /**
  * Service that keeps the hands client's journal: `read` answers a task's last entry, or null before

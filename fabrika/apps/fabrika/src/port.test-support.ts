@@ -11,6 +11,7 @@
 //   one. Another test process that wants the pair fails to bind the even one and moves on. The
 //   kernel is the lock: it holds across processes and lets go when a process dies.
 import { createServer, type Server } from "node:net";
+
 import { Effect } from "effect";
 
 const FIRST = 20000;
@@ -26,7 +27,9 @@ const listen = (port: number) =>
   Effect.callback<Server | null>((resume) => {
     const server = createServer();
     server.once("error", () => resume(Effect.succeed(null)));
-    server.listen({ port, host: "127.0.0.1", exclusive: true }, () => resume(Effect.succeed(server)));
+    server.listen({ port, host: "127.0.0.1", exclusive: true }, () =>
+      resume(Effect.succeed(server)),
+    );
   });
 
 const close = (server: Server) =>

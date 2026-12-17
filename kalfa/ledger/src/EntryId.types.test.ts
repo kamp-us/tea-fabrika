@@ -3,6 +3,7 @@
 // lines and takes its values as parameters, and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect, Option, Result } from "effect";
+
 import type { NewEntry } from "./Entry.ts";
 import * as EntryId from "./EntryId.ts";
 import type * as Ledger from "./Ledger.ts";
@@ -27,7 +28,9 @@ const idTypes = (
   entry: NewEntry,
 ) => {
   // `child` takes a name and a parent and gives an id: not an Effect, a Result or an Option, since it cannot fail.
-  expectTypeOf(EntryId.child).toEqualTypeOf<(name: EntryId.EntryName, parent: EntryId.EntryId) => EntryId.EntryId>();
+  expectTypeOf(EntryId.child).toEqualTypeOf<
+    (name: EntryId.EntryName, parent: EntryId.EntryId) => EntryId.EntryId
+  >();
   expectTypeOf(EntryId.child(name, id)).not.toExtend<Effect.Effect<unknown, unknown, unknown>>();
   expectTypeOf(EntryId.child(name, id)).not.toExtend<Result.Result<unknown, unknown>>();
   expectTypeOf(EntryId.child(name, id)).not.toExtend<Option.Option<unknown>>();

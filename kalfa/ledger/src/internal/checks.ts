@@ -9,6 +9,7 @@
  * `check` still reads each part as a caller from JavaScript may have written it, and refuses what the types forbid.
  */
 import { Data, Equal, Inspectable, Option, Predicate, Result, Schema } from "effect";
+
 import { Metadata, type NewEntry, type Placed, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { BadEntry, IdReused, RevisionConflict, TooBig } from "../Errors.ts";
@@ -69,7 +70,8 @@ const LONE_SURROGATE = /\p{Surrogate}/u;
  *
  * @category checks
  */
-export const isText = (value: string): boolean => Predicate.isString(value) && !LONE_SURROGATE.test(value);
+export const isText = (value: string): boolean =>
+  Predicate.isString(value) && !LONE_SURROGATE.test(value);
 
 /**
  * Text a store can keep that is not empty. A stream name and an entry type are this.
@@ -100,7 +102,8 @@ export const isNames = (value: ReadonlyArray<string>): boolean =>
   );
 
 /** What a read says of options it cannot look at. */
-const unreadable = (options: unknown): string => `options must be a record a read can look at: got ${shown(options)}`;
+const unreadable = (options: unknown): string =>
+  `options must be a record a read can look at: got ${shown(options)}`;
 
 /**
  * The `types` a read was told, read once, as a guard's message shows it on the way out: options whose read throws, a getter or a Proxy, are options that
@@ -126,7 +129,9 @@ export interface StepAsked {
  *
  * @category checks
  */
-export const readStepOptions = (options: StepReadOptions | undefined): Result.Result<StepAsked, string> =>
+export const readStepOptions = (
+  options: StepReadOptions | undefined,
+): Result.Result<StepAsked, string> =>
   Result.mapError(
     Result.try(() => ({ types: options?.types, limit: options?.limit })),
     () => unreadable(options),
@@ -149,7 +154,9 @@ export const badLimit = (limit: StepReadOptions["limit"]): Option.Option<string>
  * @category checks
  */
 export const badAfter = (after: Revision): Option.Option<string> =>
-  isRevision(after) ? Option.none() : Option.some("after must be a revision, a whole number from 0");
+  isRevision(after)
+    ? Option.none()
+    : Option.some("after must be a revision, a whole number from 0");
 
 /**
  * The `types` a plain read was told, read once and checked: options that cannot be read, or types that are no list of names, fail with the text a read dies
@@ -157,9 +164,13 @@ export const badAfter = (after: Revision): Option.Option<string> =>
  *
  * @category checks
  */
-export const readTypesChecked = (options: ReadOptions | undefined): Result.Result<ReadOptions["types"], string> =>
+export const readTypesChecked = (
+  options: ReadOptions | undefined,
+): Result.Result<ReadOptions["types"], string> =>
   Result.flatMap(readTypes(options), (types) =>
-    types === undefined || isNames(types) ? Result.succeed(types) : Result.fail("types must be a list of names"),
+    types === undefined || isNames(types)
+      ? Result.succeed(types)
+      : Result.fail("types must be a list of names"),
   );
 
 /**
@@ -168,7 +179,9 @@ export const readTypesChecked = (options: ReadOptions | undefined): Result.Resul
  * @category checks
  */
 export const badPrefix = (prefix: string): Option.Option<string> =>
-  Predicate.isString(prefix) ? Option.none() : Option.some(`prefix must be text: got ${shown(prefix)}`);
+  Predicate.isString(prefix)
+    ? Option.none()
+    : Option.some(`prefix must be text: got ${shown(prefix)}`);
 
 /** An object made by `{}` or with no prototype: the shape of JSON the checks read. */
 const isPlain = (value: object | null | undefined): boolean =>
@@ -189,7 +202,9 @@ const written = (
 ): Option.Option<string> => {
   const text = Result.try(() => (isJson(value) && also(value) ? JSON.stringify(value) : undefined));
 
-  return Result.isSuccess(text) && Predicate.isString(text.success) ? Option.some(text.success) : Option.none();
+  return Result.isSuccess(text) && Predicate.isString(text.success)
+    ? Option.some(text.success)
+    : Option.none();
 };
 
 /**
@@ -197,7 +212,8 @@ const written = (
  * getter or a `toJSON` that answers another value each time can pass the checks and still be written as text that is no record. Such text would kill every
  * later read of its stream, so it is refused here.
  */
-const readsBack = (text: string): boolean => Result.isSuccess(Result.try(() => parsedMetadata(text)));
+const readsBack = (text: string): boolean =>
+  Result.isSuccess(Result.try(() => parsedMetadata(text)));
 
 /** The three parts of a caller's entry, as step 3 read them: none is checked yet. */
 export interface Parts {
@@ -233,10 +249,13 @@ export const metadataText = (slots: Parts["slots"]): Option.Option<string> =>
   Option.filter(written(slots, isMetadata), readsBack);
 
 /** What `expectedRevision` is: left out, a revision, or a part that is wrong. */
-const readExpected = (given: Revision | undefined): Result.Result<Option.Option<Revision>, BadEntry> =>
+const readExpected = (
+  given: Revision | undefined,
+): Result.Result<Option.Option<Revision>, BadEntry> =>
   Option.match(Option.fromUndefinedOr(given), {
     onNone: () => Result.succeed(Option.none()),
-    onSome: (each) => (isRevision(each) ? Result.succeed(Option.some(each)) : refuse("expectedRevision")),
+    onSome: (each) =>
+      isRevision(each) ? Result.succeed(Option.some(each)) : refuse("expectedRevision"),
   });
 
 /** The parts of a call that a check read and found right, as it read them: what a span says of an append, so a span never reads the caller's entry again. */
@@ -253,7 +272,8 @@ export interface Turned {
   readonly seen: Seen;
 }
 
-const turned = (refusal: BadEntry | TooBig, seen: Seen): Result.Result<never, Turned> => Result.fail({ refusal, seen });
+const turned = (refusal: BadEntry | TooBig, seen: Seen): Result.Result<never, Turned> =>
+  Result.fail({ refusal, seen });
 
 /** What an entry that passed every check was read as. */
 export const seenIn = (checked: Checked): Seen => ({
@@ -309,7 +329,9 @@ export const check = (
   }
 
   const given = Result.try(() => options?.expectedRevision);
-  const expected = Result.isSuccess(given) ? readExpected(given.success) : refuse("expectedRevision");
+  const expected = Result.isSuccess(given)
+    ? readExpected(given.success)
+    : refuse("expectedRevision");
 
   if (Result.isFailure(expected)) {
     return turned(expected.failure, seen);
@@ -319,7 +341,10 @@ export const check = (
 
   const settled = {
     ...seen,
-    ...Option.match(expected.success, { onNone: () => ({}), onSome: (each) => ({ expected: each }) }),
+    ...Option.match(expected.success, {
+      onNone: () => ({}),
+      onSome: (each) => ({ expected: each }),
+    }),
   };
 
   return bytes > settings.limits.bytes

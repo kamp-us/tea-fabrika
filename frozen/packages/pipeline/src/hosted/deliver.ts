@@ -22,6 +22,7 @@ import {
   serve,
 } from "@kampus/fabrika-old";
 import { Duration, Effect, Schedule } from "effect";
+
 import { ensureName } from "../asks/ledger.ts";
 import type { PlanId } from "../ids.ts";
 import { kindOf, type LaneJob } from "../stages/lane/machine.ts";
@@ -90,7 +91,9 @@ export const serveLane = (lane: string, o: Hosting) =>
 
         switch (kindOf(name)) {
           case "plan":
-            yield* one(name, hostedStage(hostedPlan, say)).pipe(Effect.provideService(PlanHost, folded));
+            yield* one(name, hostedStage(hostedPlan, say)).pipe(
+              Effect.provideService(PlanHost, folded),
+            );
             return yield* one(child, agent(planTurn(o.agent)));
           case "catchup":
             yield* one(name, hostedStage(hostedCatchup, say));

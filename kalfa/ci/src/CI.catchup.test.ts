@@ -3,6 +3,7 @@
 // on every pull request, on the test's own clock.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Option } from "effect";
+
 import { commitsFrom } from "./BuildHost.test-support.ts";
 import {
   catchUpTexture,
@@ -36,7 +37,8 @@ it.effect.prop(
           const endedBefore = endingsIn(seen.before);
           const endedAfter = endingsIn(seen.after);
           const endedCaughtUp = endingsIn(seen.caughtUp);
-          const said = (build: string) => endedAfter.filter((each) => each.build === build).map((each) => each.said);
+          const said = (build: string) =>
+            endedAfter.filter((each) => each.build === build).map((each) => each.said);
 
           for (const [index, build] of seen.builds.entries()) {
             const fate = seen.fates.get(build);
@@ -48,22 +50,32 @@ it.effect.prop(
 
             if (fate === "end" || fate === "late") {
               if (JSON.stringify(said(build)) !== JSON.stringify([report])) {
-                problems.push(`${build} (${fate}): kept ${JSON.stringify(said(build))}, not its report once`);
+                problems.push(
+                  `${build} (${fate}): kept ${JSON.stringify(said(build))}, not its report once`,
+                );
               }
               if (fate === "end" && !endedCaughtUp.some((each) => each.build === build)) {
-                problems.push(`${build} (end): not kept by the catch-up, before the host said it again`);
+                problems.push(
+                  `${build} (end): not kept by the catch-up, before the host said it again`,
+                );
               }
             } else if (fate === "cancel") {
               if (!endedCaughtUp.some((each) => each.build === build)) {
-                problems.push(`${build} (cancel): not kept by the catch-up, before the host said it again`);
+                problems.push(
+                  `${build} (cancel): not kept by the catch-up, before the host said it again`,
+                );
               }
 
               if (JSON.stringify(said(build)) !== JSON.stringify(["canceled by person"])) {
-                problems.push(`${build} (cancel): kept ${JSON.stringify(said(build))}, not one cancel by a person`);
+                problems.push(
+                  `${build} (cancel): kept ${JSON.stringify(said(build))}, not one cancel by a person`,
+                );
               }
             } else if (fate === "run") {
               if (said(build).length > 0 || seen.settledTags[index] !== "Running") {
-                problems.push(`${build} (run): ${seen.settledTags[index]} with ${said(build).length} endings kept`);
+                problems.push(
+                  `${build} (run): ${seen.settledTags[index]} with ${said(build).length} endings kept`,
+                );
               }
             } else {
               // Not running at close: whatever the host says of it now, CI keeps nothing more.
@@ -78,7 +90,9 @@ it.effect.prop(
           }
 
           for (const stranger of seen.strangers) {
-            if (factsIn(seen.after).some(({ fact }) => "build" in fact && fact.build === stranger)) {
+            if (
+              factsIn(seen.after).some(({ fact }) => "build" in fact && fact.build === stranger)
+            ) {
               problems.push(`${stranger}: a build CI never asked for is on record`);
             }
           }
@@ -93,8 +107,12 @@ it.effect.prop(
             problems.push(`a slot is free while ${held.waiting} wait (${held.running} running)`);
           }
 
-          if (JSON.stringify(seen.numbers) !== JSON.stringify(endedAfter.map((_, index) => index + 1))) {
-            problems.push(`endings(none) gives ${seen.numbers.join(",")} for ${endedAfter.length} endings`);
+          if (
+            JSON.stringify(seen.numbers) !== JSON.stringify(endedAfter.map((_, index) => index + 1))
+          ) {
+            problems.push(
+              `endings(none) gives ${seen.numbers.join(",")} for ${endedAfter.length} endings`,
+            );
           }
 
           if (scene.endAll) {
@@ -110,7 +128,12 @@ it.effect.prop(
           expect(problems.join("\n"), `${scene.label}`).toBe("");
         }
 
-        expect([...reached].toSorted(), "every fate is reached").toEqual(["cancel", "end", "late", "run"]);
+        expect([...reached].toSorted(), "every fate is reached").toEqual([
+          "cancel",
+          "end",
+          "late",
+          "run",
+        ]);
       }),
     ),
   RUNS,

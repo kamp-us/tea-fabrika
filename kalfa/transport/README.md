@@ -6,13 +6,16 @@ WebSocket, the browser's, or the memory pair the package ships for tests. The `/
 plain Durable Object class mounts, so it holds client sockets while the object sleeps.
 
 ```ts
-import { Effect, Schema, Stream } from "effect";
 import { NodeSocket } from "@effect/platform-node";
 import { Format, Transport } from "@kalfa/transport";
+import { Effect, Schema, Stream } from "effect";
 
 const Progress = Schema.TaggedStruct("Progress", { done: Schema.Int, of: Schema.Int });
 
-const program = Stream.make(Progress.make({ done: 1, of: 2 }), Progress.make({ done: 2, of: 2 })).pipe(
+const program = Stream.make(
+  Progress.make({ done: 1, of: 2 }),
+  Progress.make({ done: 2, of: 2 }),
+).pipe(
   Transport.encode(Progress), // each value becomes one frame
   Transport.socket, // the frames go out, and the frames the far end sends come in
   Transport.decode(Progress), // each frame comes back as a Progress, or fails with FormatError

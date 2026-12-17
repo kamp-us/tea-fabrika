@@ -1,6 +1,7 @@
 import { Cause, Context, Effect, Exit, Option, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
+
 import type { DeliveryId } from "../Step.ts";
 import type { Answered } from "./machine.ts";
 
@@ -105,7 +106,9 @@ const answerOf = (
   }
 
   const error =
-    Cause.hasDies(exit.cause) || Cause.hasInterrupts(exit.cause) ? Option.none() : Cause.findErrorOption(exit.cause);
+    Cause.hasDies(exit.cause) || Cause.hasInterrupts(exit.cause)
+      ? Option.none()
+      : Cause.findErrorOption(exit.cause);
 
   return Option.match(error, {
     onNone: () => Effect.succeedNone,
@@ -121,14 +124,22 @@ const answerOf = (
 const fromSaved = (tool: Declared, answer: Answered["answer"]): Effect.Effect<unknown, unknown> =>
   answer._tag === "success"
     ? Schema.decodeUnknownEffect(json(tool.success))(answer.value).pipe(Effect.orDie)
-    : Schema.decodeUnknownEffect(json(tool.error))(answer.error).pipe(Effect.orDie, Effect.flatMap(Effect.fail));
+    : Schema.decodeUnknownEffect(json(tool.error))(answer.error).pipe(
+        Effect.orDie,
+        Effect.flatMap(Effect.fail),
+      );
 
 /**
  * One use, numbered `n`, of a step's tools, in a span named for the tool. A saved answer is checked against the tool's name, sent to the
  * journal again (its id is held, so nothing is written), and given back. Otherwise `execute` runs with the use's key; a success or a listed
  * typed error is kept on the journal before the use ends, and a defect or an interrupt keeps nothing.
  */
-const runUse = (tool: Declared, params: unknown, uses: Uses, n: number): Effect.Effect<unknown, unknown, unknown> =>
+const runUse = (
+  tool: Declared,
+  params: unknown,
+  uses: Uses,
+  n: number,
+): Effect.Effect<unknown, unknown, unknown> =>
   Effect.gen(function* () {
     const saved = uses.saved.find((answered) => answered.use === n);
 
@@ -156,7 +167,9 @@ const runUse = (tool: Declared, params: unknown, uses: Uses, n: number): Effect.
     }
 
     // The parameters go to their JSON form first, so one the schema cannot save is a defect before any outside work.
-    const encoded = yield* Schema.encodeUnknownEffect(json(tool.parameters))(params).pipe(Effect.orDie);
+    const encoded = yield* Schema.encodeUnknownEffect(json(tool.parameters))(params).pipe(
+      Effect.orDie,
+    );
     const exit = yield* Effect.exit(Effect.suspend(() => tool.execute(params, key)));
     const answer = yield* answerOf(tool, exit);
 

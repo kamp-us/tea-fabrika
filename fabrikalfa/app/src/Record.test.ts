@@ -5,6 +5,7 @@ import { child, EntryId, EntryName, RemoteLedger, Revision } from "@kalfa/ledger
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Predicate, Schema, Stream } from "effect";
+
 import * as Law from "./laws.test-support.ts";
 import {
   ChangeRequestCloseAttempt,
@@ -39,7 +40,9 @@ const common = Arbitrary.all({
   ask: Arbitrary.array(Law.pick([..."0123456789abcdef"]), { minLength: 32, maxLength: 32 }).pipe(
     Arbitrary.map((digits) => digits.join("")),
   ),
-  at: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4_102_444_800_000 }))),
+  at: Arbitrary.schema(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4_102_444_800_000 })),
+  ),
   repository: Arbitrary.schema(RepositoryPath.RepositoryPath),
   asked: actions,
   given: actions,
@@ -59,7 +62,10 @@ const common = Arbitrary.all({
       "key_missing",
       "login",
     ].map((reason) => ({ reason })),
-    ...Errors.HostRefused.fields.reason.literals.map((refused) => ({ reason: "host_refused", refused })),
+    ...Errors.HostRefused.fields.reason.literals.map((refused) => ({
+      reason: "host_refused",
+      refused,
+    })),
   ]),
   result: Law.pick(["allowed", "refused"] as const),
   subject: Law.askerName,
@@ -102,7 +108,11 @@ const kinds = common.pipe(
 // Plant: add the AccessGrant whole to `Granted` (its `secret` is a key).
 it.effect.prop(
   "R1: every record kind is kept as a ledger entry and read back equal, and no record's encoding has a key named secret, token, key or jwt at any depth",
-  { records: Arbitrary.array(kinds, { minLength: 1, maxLength: 3 }).pipe(Arbitrary.map((each) => each.flat())) },
+  {
+    records: Arbitrary.array(kinds, { minLength: 1, maxLength: 3 }).pipe(
+      Arbitrary.map((each) => each.flat()),
+    ),
+  },
   ({ records }) =>
     Effect.gen(function* () {
       const ledger = yield* RemoteLedger;
@@ -112,19 +122,26 @@ it.effect.prop(
         yield* keep(record, n + 1).pipe(Effect.orDie);
       }
 
-      const entries = yield* Stream.runCollect(ledger.read(STREAM, Revision.make(0))).pipe(Effect.orDie);
+      const entries = yield* Stream.runCollect(ledger.read(STREAM, Revision.make(0))).pipe(
+        Effect.orDie,
+      );
       const distinct = records.filter(
         (record, at) =>
           record._tag === "Decided" ||
-          records.findIndex((other) => other._tag === record._tag && other.ask === record.ask) === at,
+          records.findIndex((other) => other._tag === record._tag && other.ask === record.ask) ===
+            at,
       );
 
-      expect(new Set(records.map((record) => record._tag))).toEqual(new Set(["Decided", "Granted", "GrantFailed"]));
+      expect(new Set(records.map((record) => record._tag))).toEqual(
+        new Set(["Decided", "Granted", "GrantFailed"]),
+      );
       expect(entries.map((entry) => entry.type)).toEqual(distinct.map((record) => record._tag));
       expect(entries.map((entry) => decode(entry.body))).toEqual(distinct);
 
       for (const entry of entries) {
-        expect(keysOf(entry.body).filter((key) => SECRET_KEYS.includes(key.toLowerCase()))).toEqual([]);
+        expect(keysOf(entry.body).filter((key) => SECRET_KEYS.includes(key.toLowerCase()))).toEqual(
+          [],
+        );
       }
     }).pipe(Effect.provide(MemoryLedger.layer())),
   { arbitrary: { runs: runsFor({ fast: 50, full: 300 }), seed: Law.SEED } },
@@ -133,7 +150,10 @@ it.effect.prop(
 const writeFailures = [
   { reason: "host_unavailable" },
   { reason: "write_may_have_applied" },
-  ...Errors.HostRefused.fields.reason.literals.map((refused) => ({ reason: "host_refused", refused })),
+  ...Errors.HostRefused.fields.reason.literals.map((refused) => ({
+    reason: "host_refused",
+    refused,
+  })),
 ];
 
 it.effect.prop(
@@ -148,7 +168,11 @@ it.effect.prop(
       { reason: "too_many" },
       { reason: "no_such_branch" },
     ]),
-    closeWhy: Law.pick([...writeFailures, { reason: "no_such_change_request" }, { reason: "change_request_ended" }]),
+    closeWhy: Law.pick([
+      ...writeFailures,
+      { reason: "no_such_change_request" },
+      { reason: "change_request_ended" },
+    ]),
   },
   ({ drawn, number, branch, openWhy, closeWhy }) =>
     Effect.gen(function* () {
@@ -156,7 +180,11 @@ it.effect.prop(
       const encode = Schema.encodeSync(RecordJson);
       const at = new Date(drawn.at).toISOString();
       const on = { repository: drawn.repository, number };
-      const branches = { repository: drawn.repository, source: `work/${branch}`, target: `Main-${branch}` };
+      const branches = {
+        repository: drawn.repository,
+        source: `work/${branch}`,
+        target: `Main-${branch}`,
+      };
       const fields = { asker: drawn.asker, ask: `0${drawn.ask.slice(1)}`, at };
       const next = { ...fields, ask: `1${drawn.ask.slice(1)}` };
       const fixtures = [
@@ -171,7 +199,12 @@ it.effect.prop(
         },
         {
           name: "change-request-close-attempt",
-          body: { _tag: "ChangeRequestCloseAttempt", ...fields, for: on, result: { _tag: "Closed" } },
+          body: {
+            _tag: "ChangeRequestCloseAttempt",
+            ...fields,
+            for: on,
+            result: { _tag: "Closed" },
+          },
         },
         {
           name: "change-request-open-attempt",
@@ -184,7 +217,12 @@ it.effect.prop(
         },
         {
           name: "change-request-close-attempt",
-          body: { _tag: "ChangeRequestCloseAttempt", ...next, for: on, result: { _tag: "Failed", why: closeWhy } },
+          body: {
+            _tag: "ChangeRequestCloseAttempt",
+            ...next,
+            for: on,
+            result: { _tag: "Failed", why: closeWhy },
+          },
         },
         {
           name: "change-request-open-attempt",
@@ -217,9 +255,15 @@ it.effect.prop(
         }
         yield* keep(record, 0).pipe(Effect.orDie);
       }
-      const entries = yield* Stream.runCollect(ledger.read(STREAM, Revision.make(0))).pipe(Effect.orDie);
+      const entries = yield* Stream.runCollect(ledger.read(STREAM, Revision.make(0))).pipe(
+        Effect.orDie,
+      );
       expect(entries.map((entry) => [entry.id, entry.type, entry.body])).toEqual(
-        fixtures.map(({ name, body }) => [child(EntryName.make(name), EntryId.make(body.ask)), body._tag, body]),
+        fixtures.map(({ name, body }) => [
+          child(EntryName.make(name), EntryId.make(body.ask)),
+          body._tag,
+          body,
+        ]),
       );
       const reread = entries.map((entry) => decode(entry.body));
       expect(reread.map((record) => encode(record))).toEqual(fixtures.map(({ body }) => body));

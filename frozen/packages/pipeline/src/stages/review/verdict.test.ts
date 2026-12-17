@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { criterionId } from "../../ids.ts";
 import { nameOf } from "../outcome.ts";
 import { briefOf, WHOLE } from "./scripted.ts";
@@ -63,7 +64,13 @@ describe("one kind's verdict", () => {
   const table = ROWS.flatMap(([rowsName, rows], r) =>
     FINDINGS.map(
       ([findingsName, findings], f) =>
-        [rowsName, findingsName, rows, findings, (EXPECTED[r] as readonly Verdict[])[f] as Verdict] as const,
+        [
+          rowsName,
+          findingsName,
+          rows,
+          findings,
+          (EXPECTED[r] as readonly Verdict[])[f] as Verdict,
+        ] as const,
     ),
   );
 
@@ -84,7 +91,9 @@ describe("one kind's verdict", () => {
       { kind: "review-code", verdict: "fail" },
       { kind: "review-doc", verdict: "fail" },
     ]);
-    expect(verdictsOf(["review-code", "review-doc"], sheetOf([pass], [finding("review-doc", "open")]))).toEqual([
+    expect(
+      verdictsOf(["review-code", "review-doc"], sheetOf([pass], [finding("review-doc", "open")])),
+    ).toEqual([
       { kind: "review-code", verdict: "pass" },
       { kind: "review-doc", verdict: "fail" },
     ]);
@@ -113,7 +122,9 @@ describe("the criteria, open or met", () => {
         [finding("review-code", "open")],
       ),
     );
-    expect(judged.map((c) => (c.from === "ticket" ? [c.id, c.version, c.state] : [c.from, c.state]))).toEqual([
+    expect(
+      judged.map((c) => (c.from === "ticket" ? [c.id, c.version, c.state] : [c.from, c.state])),
+    ).toEqual([
       ["c4", 1, "open"],
       ["c1", 2, "met"],
       // One the review added has no id: no book gave it one.

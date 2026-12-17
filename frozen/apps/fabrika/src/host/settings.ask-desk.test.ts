@@ -2,11 +2,13 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, FileSystem, Result, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
+
 // Ticket 276 made `settingsSaves` the one settings reader, in place of `settingsFile`, with the
 // same poll and settle; these laws read it.
 import { type Setting, settingsSaves } from "./settings.ts";

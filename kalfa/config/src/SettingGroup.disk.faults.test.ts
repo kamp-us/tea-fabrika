@@ -7,6 +7,7 @@
 // the law, see it red, undo it.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import type * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import {
   asWas,
@@ -25,7 +26,13 @@ import {
   third,
   USER_PLACES,
 } from "./SettingGroup.disk.test-support.ts";
-import { groupFor, positions, Reach, targetSetting, valuesFor } from "./SettingGroup.edit.test-support.ts";
+import {
+  groupFor,
+  positions,
+  Reach,
+  targetSetting,
+  valuesFor,
+} from "./SettingGroup.edit.test-support.ts";
 
 // ---------------------------------------------------------------------------------------------
 // D3, the lock
@@ -63,11 +70,15 @@ it.effect.prop(
 
           if (found.answer._tag === "failed") {
             expect(found.answer.reason, `${named}: it is a write error`).toBe("write");
-            expect(names(found.answer, `${at.name}.lock`), `${named}: it names the lock`).toBe(true);
+            expect(names(found.answer, `${at.name}.lock`), `${named}: it names the lock`).toBe(
+              true,
+            );
           }
 
           asWas(found, named);
-          expect(found.after.files[`${path}.lock`], `${named}: the lock keeps its own text`).toBe(draw.disk.lock);
+          expect(found.after.files[`${path}.lock`], `${named}: the lock keeps its own text`).toBe(
+            draw.disk.lock,
+          );
           expect(found.after.files[path], `${named}: the file is unchanged`).toBe(
             withFile ? p.located.text : undefined,
           );
@@ -105,7 +116,13 @@ const faulted = (only: "w:read" | "w:lock-create") => (draw: DiskDraw) =>
           : ([createRefused(`${path}.lock`, draw.disk.create), "write"] as const);
 
       for (const op of [{ kind: "set", value }, { kind: "remove" }] as const) {
-        const found = yield* run({ group, setting, place: at, seed: seedFor(at, "file", base, [fault]), op });
+        const found = yield* run({
+          group,
+          setting,
+          place: at,
+          seed: seedFor(at, "file", base, [fault]),
+          op,
+        });
         const named = `${label(p, at, op.kind)} with ${only}`;
 
         expect(found.answer._tag, `${named}: the call fails`).toBe("failed");
@@ -115,12 +132,16 @@ const faulted = (only: "w:read" | "w:lock-create") => (draw: DiskDraw) =>
           expect(names(found.answer, at.name), `${named}: it names the file`).toBe(true);
 
           if (p.located.text !== "") {
-            expect(found.answer.printed, `${named}: it never holds the file's text`).not.toContain(p.located.text);
+            expect(found.answer.printed, `${named}: it never holds the file's text`).not.toContain(
+              p.located.text,
+            );
           }
         }
 
         asWas(found, named);
-        expect(found.after.files, `${named}: the file is as it was`).toEqual({ [path]: p.located.text });
+        expect(found.after.files, `${named}: the file is as it was`).toEqual({
+          [path]: p.located.text,
+        });
       }
 
       reach.mark(only, `u:${at.site}`, "v:file");

@@ -1,6 +1,7 @@
 // P12, fabrika/. Project and Connection use their real composition and SQLite services.
 // Only platform handles are supplied here. No sockets or substitute authority rules.
 import { DatabaseSync } from "node:sqlite";
+
 import type { Descriptor, Incoming, Sent } from "@kampus/libfabrika";
 import { SigningRefused } from "@kampus/libfabrika/access/SessionManager";
 import { revokeText } from "@kampus/libfabrika/access/Text";
@@ -39,10 +40,10 @@ import {
   Formatter,
   Record as Rec,
 } from "effect";
-
 import { Digest } from "effect/crypto";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
+
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { projectRuntime, settings, type Env } from "./runtime.ts";
 import { Settings } from "./settings.ts";
@@ -56,13 +57,18 @@ const Tag = Schema.TaggedUnion({
   inc: {},
 });
 
-class ReopenError extends Schema.TaggedError<ReopenError, { readonly brand: unique symbol }>()("ReopenError", {
-  message: Schema.String,
-  cause: Schema.Defect(),
-}) {}
+class ReopenError extends Schema.TaggedError<ReopenError, { readonly brand: unique symbol }>()(
+  "ReopenError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {}
 
 // SAFETY: the table starts with no program, and the code below writes only `{ hash, source }` rows into it.
-const table = vi.hoisted(() => ({ programs: {} as Record<string, { hash: string; source: string }> }));
+const table = vi.hoisted(() => ({
+  programs: {} as Record<string, { hash: string; source: string }>,
+}));
 
 vi.mock("./table.ts", () => table);
 
@@ -79,7 +85,9 @@ vi.mock("effect", async (importOriginal) => {
 /** A built program's table row: its hash is the SHA-256 of its source, as the builder's is. */
 const built = (source: string) =>
   Effect.runPromise(
-    Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(source))).pipe(
+    Digest.Digest.use((digest) =>
+      digest.digestHex(Digest.sha256, new TextEncoder().encode(source)),
+    ).pipe(
       Effect.map((hash) => ({ hash, source })),
       Effect.provide(Digest.layerWebCrypto),
     ),
@@ -102,7 +110,9 @@ const SENT = "2026-11-08T04:00:00.000Z";
 const generated = fc.record({
   letter: fc.uuid(),
   write: fc.uuid(),
-  trace: fc.uint8Array({ minLength: 16, maxLength: 16 }).map((bytes) => Buffer.from(bytes).toString("hex")),
+  trace: fc
+    .uint8Array({ minLength: 16, maxLength: 16 })
+    .map((bytes) => Buffer.from(bytes).toString("hex")),
   build: fc.uuid(),
   rev: fc.integer({ min: 1, max: 1_000_000 }),
 });
@@ -154,7 +164,11 @@ const law = (
   it(name, async ({ signal }) => {
     await fc.assert(
       fc.asyncProperty(generated, (input) => owned((open) => check(input, open), signal)),
-      { seed: 119120, numRuns: runsFor({ fast: 5, full: 20 }), examples: [[prepareInput], [approveInput]] },
+      {
+        seed: 119120,
+        numRuns: runsFor({ fast: 5, full: 20 }),
+        examples: [[prepareInput], [approveInput]],
+      },
     );
   });
 
@@ -202,7 +216,12 @@ interface WorldOptions {
 const buildLayer = Layer.buildWithMemoMap;
 
 // A world is opened in a scope, and that scope alone closes it (0061).
-const world = async (scope: Scope.Scope, trace = TRACE, build = "counter-b", options: WorldOptions = {}) => {
+const world = async (
+  scope: Scope.Scope,
+  trace = TRACE,
+  build = "counter-b",
+  options: WorldOptions = {},
+) => {
   // P40: the core counter's code is `fabrika/counter`; its registered name stays `counter:1`.
   table.programs["fabrika/counter"] = counterCode;
   // P14 slice 2: the app boots `checklist:1` after `counter:1`, so the table holds its program too.
@@ -258,7 +277,9 @@ const world = async (scope: Scope.Scope, trace = TRACE, build = "counter-b", opt
 
         const owned = () =>
           descriptors.get(storageKey) ??
-          Option.getOrUndefined(Arr.findLast([...descriptors.values()], (d) => d.name === storageKey));
+          Option.getOrUndefined(
+            Arr.findLast([...descriptors.values()], (d) => d.name === storageKey),
+          );
 
         return {
           configure: async (descriptor: Descriptor) => {
@@ -266,7 +287,9 @@ const world = async (scope: Scope.Scope, trace = TRACE, build = "counter-b", opt
               // The runtime's own build is awaited before its Effect runs, so the bound sits outside.
               const status = await Effect.runPromise(
                 Effect.promise(() =>
-                  runtime.runPromise(ProjectService.pipe(Effect.flatMap((p) => p.processStatus(descriptor.name)))),
+                  runtime.runPromise(
+                    ProjectService.pipe(Effect.flatMap((p) => p.processStatus(descriptor.name))),
+                  ),
                 ).pipe(Effect.timeoutOption(CALLBACK_GIVES_UP)),
               );
 
@@ -332,7 +355,9 @@ const world = async (scope: Scope.Scope, trace = TRACE, build = "counter-b", opt
   // The shared holder builds consumers on first entry, after the outer runtime starts.
   const startup = vi
     .spyOn(Layer, "buildWithMemoMap")
-    .mockImplementation((layer, memo, into) => buildLayer(layer.pipe(Layer.withParentSpan(span)), memo, into));
+    .mockImplementation((layer, memo, into) =>
+      buildLayer(layer.pipe(Layer.withParentSpan(span)), memo, into),
+    );
 
   let runtime = projectRuntime(ctx, env);
   const run = <A, E>(work: Effect.Effect<A, E, ProjectService>) => runtime.runPromise(work);
@@ -384,7 +409,9 @@ const world = async (scope: Scope.Scope, trace = TRACE, build = "counter-b", opt
           platform: "headless",
           os: "linux",
           sentAt: SENT,
-          signed: await Effect.runPromise(key.proof(`fabrika-hello\nhttp://127.0.0.1:18787\ntab-a\n${nonce}`)),
+          signed: await Effect.runPromise(
+            key.proof(`fabrika-hello\nhttp://127.0.0.1:18787\ntab-a\n${nonce}`),
+          ),
         },
         { url: "http://127.0.0.1:18787", tab: "tab-a", name: key.fingerprint },
       ),
@@ -420,7 +447,15 @@ const world = async (scope: Scope.Scope, trace = TRACE, build = "counter-b", opt
         )
       ).process,
     send: (pid: string, type: "throw" | "inc" | "prepare" | "approve", letter: string = type) =>
-      run(p.route(client, "process.send", { pid, letter, m: Tag.cases[type].make({}), sentAt: SENT, seen: 0 })),
+      run(
+        p.route(client, "process.send", {
+          pid,
+          letter,
+          m: Tag.cases[type].make({}),
+          sentAt: SENT,
+          seen: 0,
+        }),
+      ),
     revoke: async () => {
       const text = revokeText({
         id: "revoke-1",
@@ -479,14 +514,17 @@ StartsTest.law(
       expect(boot).toBeDefined();
       const requester = Recipient.cases.process.make({ process: boot!.process });
       const saved: Array<Child> = [];
-      const start = (child: Child) => Effect.promise(() => w.run(project.processChild(child, w.from)));
+      const start = (child: Child) =>
+        Effect.promise(() => w.run(project.processChild(child, w.from)));
 
       const checkSaved = Effect.fnUntraced(function* () {
         const rows = w.db.prepare("SELECT * FROM entries").all();
         expect(Arr.some(rows, (row) => row._tag === "instance_started")).toBe(true);
 
         for (const row of rows) {
-          const body = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(row.body);
+          const body = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(
+            row.body,
+          );
           expect(body).not.toHaveProperty("starts");
           expect(Formatter.formatJson(row)).not.toContain(`unused-${word}`);
           expect(Formatter.formatJson(row)).not.toContain(`unused-target-${word}`);
@@ -506,12 +544,18 @@ StartsTest.law(
         if (move === "reopen") {
           project = yield* Effect.promise(() => w.reopen());
         } else if (move === "repeat") {
-          expect(yield* start(saved[choice % saved.length]!)).toMatchObject({ _tag: "ok", value: { _tag: "started" } });
+          expect(yield* start(saved[choice % saved.length]!)).toMatchObject({
+            _tag: "ok",
+            value: { _tag: "started" },
+          });
         } else {
           const child = Child.make({
             id: `child-${word}-${index}`,
             name: `child:${index}`,
-            code: { program: move === "refuse" ? `ungranted-${word}` : "p12/approvals", hash: approvalCode.hash },
+            code: {
+              program: move === "refuse" ? `ungranted-${word}` : "p12/approvals",
+              hash: approvalCode.hash,
+            },
             requester,
           });
 
@@ -522,7 +566,10 @@ StartsTest.law(
             expect(reply).toMatchObject({ _tag: "ChildrenError", reason: "forbidden" });
             expect(w.db.prepare("SELECT count(*) AS total FROM entries").get()).toEqual(before);
           } else {
-            expect(reply).toMatchObject({ _tag: "ok", value: { _tag: "started", name: child.name } });
+            expect(reply).toMatchObject({
+              _tag: "ok",
+              value: { _tag: "started", name: child.name },
+            });
             saved.push(child);
           }
         }
@@ -580,7 +627,9 @@ const walk = async (w: Awaited<ReturnType<typeof world>>, tape: ReadonlyArray<nu
       const bent = bends[n % bends.length]!(names[Math.floor(n / bends.length) % names.length]!);
 
       const result = await w.run(
-        Effect.result(w.p.start(Start.cases.first.make({ id: `p40-${i}`, name: bent, code }), w.from)),
+        Effect.result(
+          w.p.start(Start.cases.first.make({ id: `p40-${i}`, name: bent, code }), w.from),
+        ),
       );
 
       expect(result, `${bent} is refused`).toMatchObject({ _tag: "Failure" });
@@ -588,7 +637,9 @@ const walk = async (w: Awaited<ReturnType<typeof world>>, tape: ReadonlyArray<nu
     }
 
     const info = await w.run(w.p.info);
-    expect(Arr.map(info, (p) => p.name).sort()).toEqual([...names, ...Arr.map(boots, (b) => b.name)].sort());
+    expect(Arr.map(info, (p) => p.name).sort()).toEqual(
+      [...names, ...Arr.map(boots, (b) => b.name)].sort(),
+    );
     expect(byName(others(info))).toEqual(byName(boots));
     expect(byName(others(w.configured))).toEqual(byName(boots));
     expect(Arr.every(w.configured, (d) => !Str.includes("/")(d.name))).toBe(true);
@@ -632,7 +683,13 @@ describe("P12 Project authority", () => {
     const w = await open();
     const event = BrainEvent.cases.stopped.make({ id: write, start: write, at: 1, reason: "stop" });
     await w.run(
-      w.p.brain(event).pipe(Effect.withParentSpan(Tracer.externalSpan({ traceId: trace, spanId: "00f067aa0ba902b7" }))),
+      w.p
+        .brain(event)
+        .pipe(
+          Effect.withParentSpan(
+            Tracer.externalSpan({ traceId: trace, spanId: "00f067aa0ba902b7" }),
+          ),
+        ),
     );
     const [row] = await w.run(w.p.read("gateway/brain", 0, "audit"));
     const { _tag, ...body } = event;
@@ -654,31 +711,41 @@ describe("P12 Project authority", () => {
       expect(entries).toHaveLength(2);
     },
   );
-  law("a program's person-only events require its own person-only input", async ({ letter, write }, open) => {
-    const w = await open(),
-      pid = await w.start();
+  law(
+    "a program's person-only events require its own person-only input",
+    async ({ letter, write }, open) => {
+      const w = await open(),
+        pid = await w.start();
 
-    await w.send(pid, "prepare", letter);
-    const parent = w.received[0]!.envelope.id;
-    const result = await w.run(Effect.exit(w.p.sign(pid, write, parent, "answered")));
-    expect(result).toMatchObject({ _tag: "Failure" });
-    const failure = Option.getOrThrow(Exit.findErrorOption(result));
-    expect(failure).toBeInstanceOf(SigningRefused);
-    expect(failure).toMatchObject({ reason: "person_only" });
-  });
-  law("a program's declared person-only input authorizes its person-only event", async ({ letter, write }, open) => {
-    const w = await open(),
-      pid = await w.start();
+      await w.send(pid, "prepare", letter);
+      const parent = w.received[0]!.envelope.id;
+      const result = await w.run(Effect.exit(w.p.sign(pid, write, parent, "answered")));
+      expect(result).toMatchObject({ _tag: "Failure" });
+      const failure = Option.getOrThrow(Exit.findErrorOption(result));
+      expect(failure).toBeInstanceOf(SigningRefused);
+      expect(failure).toMatchObject({ reason: "person_only" });
+    },
+  );
+  law(
+    "a program's declared person-only input authorizes its person-only event",
+    async ({ letter, write }, open) => {
+      const w = await open(),
+        pid = await w.start();
 
-    await w.send(pid, "approve", letter);
-    const result = await w.run(Effect.exit(w.p.sign(pid, write, w.received[0]!.envelope.id, "answered")));
-    expect(result).toMatchObject({ _tag: "Success", value: { by: { _tag: "person" } } });
-    // The saved delivery is independent evidence of the declaration used at admission.
-    const saved = w.db.prepare("SELECT saved FROM gateway_sessions WHERE parent=?").get(w.received[0]!.envelope.id);
-    expect(JSON.parse(String(saved!.saved))).toMatchObject({
-      input: { personOnly: true, process: pid },
-    });
-  });
+      await w.send(pid, "approve", letter);
+      const result = await w.run(
+        Effect.exit(w.p.sign(pid, write, w.received[0]!.envelope.id, "answered")),
+      );
+      expect(result).toMatchObject({ _tag: "Success", value: { by: { _tag: "person" } } });
+      // The saved delivery is independent evidence of the declaration used at admission.
+      const saved = w.db
+        .prepare("SELECT saved FROM gateway_sessions WHERE parent=?")
+        .get(w.received[0]!.envelope.id);
+      expect(JSON.parse(String(saved!.saved))).toMatchObject({
+        input: { personOnly: true, process: pid },
+      });
+    },
+  );
   law("input permission is checked again at the final append", async ({ letter }, open) => {
     const w = await open(),
       pid = w.p.boot.process;
@@ -715,79 +782,85 @@ describe("P12 Project authority", () => {
   });
 
   for (const operation of ["own", "inbox", "start", "exit"] as const) {
-    law(`the Project releases its write permit before notifying ${operation}`, async ({ write, letter }, open) => {
-      const w = await open(),
-        pid = w.p.boot.process;
+    law(
+      `the Project releases its write permit before notifying ${operation}`,
+      async ({ write, letter }, open) => {
+        const w = await open(),
+          pid = w.p.boot.process;
 
-      const stream = Match.value(operation).pipe(
-        Match.when("own", () => "events"),
-        Match.when("inbox", () => "counter:1/inbox"),
-        Match.when("start", () => "processes/approvals:1"),
-        Match.orElse(() => "processes/counter:1"),
-      );
-
-      const after = (await w.run(w.p.read(stream, 0, "audit"))).at(-1)?.rev ?? 0;
-      await w.run(w.p.wait(stream, after, "gateway-test"));
-      let reentered = false;
-      let inside = false;
-      w.ring(async () => {
-        if (inside) {
-          return;
-        }
-
-        inside = true;
-
-        const answer = await w.run(
-          w.p
-            .start(
-              Start.cases.first.make({
-                id: `nested:${write}`,
-                name: `nested:${write}`,
-                code: { program: "fabrika/counter", hash: counterCode.hash },
-              }),
-              w.from,
-            )
-            .pipe(Effect.timeoutOption("150 millis")),
+        const stream = Match.value(operation).pipe(
+          Match.when("own", () => "events"),
+          Match.when("inbox", () => "counter:1/inbox"),
+          Match.when("start", () => "processes/approvals:1"),
+          Match.orElse(() => "processes/counter:1"),
         );
 
-        reentered = Option.isSome(answer);
-      });
+        const after = (await w.run(w.p.read(stream, 0, "audit"))).at(-1)?.rev ?? 0;
+        await w.run(w.p.wait(stream, after, "gateway-test"));
+        let reentered = false;
+        let inside = false;
+        w.ring(async () => {
+          if (inside) {
+            return;
+          }
 
-      if (operation === "own") {
-        await w.run(w.p.own(pid, write, "events", { _tag: "noted" }));
-      } else if (operation === "start") {
-        await w.start();
-      } else if (operation === "exit") {
-        await w.run(w.p.exit(pid, { _tag: "normal" }, w.from));
-      } else {
-        await w.send(pid, "inc", letter);
-        await w.run(w.p.inbox(pid, w.received[0]!));
-      }
+          inside = true;
 
-      expect(reentered, "a ring can reenter Project without waiting on its caller").toBe(true);
-    });
+          const answer = await w.run(
+            w.p
+              .start(
+                Start.cases.first.make({
+                  id: `nested:${write}`,
+                  name: `nested:${write}`,
+                  code: { program: "fabrika/counter", hash: counterCode.hash },
+                }),
+                w.from,
+              )
+              .pipe(Effect.timeoutOption("150 millis")),
+          );
+
+          reentered = Option.isSome(answer);
+        });
+
+        if (operation === "own") {
+          await w.run(w.p.own(pid, write, "events", { _tag: "noted" }));
+        } else if (operation === "start") {
+          await w.start();
+        } else if (operation === "exit") {
+          await w.run(w.p.exit(pid, { _tag: "normal" }, w.from));
+        } else {
+          await w.send(pid, "inc", letter);
+          await w.run(w.p.inbox(pid, w.received[0]!));
+        }
+
+        expect(reentered, "a ring can reenter Project without waiting on its caller").toBe(true);
+      },
+    );
   }
 
-  law("reopening a project restores its process when the available bundle changes", async ({ build }, open) => {
-    const w = await open(TRACE, build),
-      before = await w.run(w.p.info),
-      configured = w.configured.length;
+  law(
+    "reopening a project restores its process when the available bundle changes",
+    async ({ build }, open) => {
+      const w = await open(TRACE, build),
+        before = await w.run(w.p.info),
+        configured = w.configured.length;
 
-    const result = await Effect.runPromiseExit(
-      Effect.tryPromise({
-        try: w.reopen,
-        catch: (cause) => ReopenError.make({ message: "project reopen failed", cause }),
-      }),
-    );
+      const result = await Effect.runPromiseExit(
+        Effect.tryPromise({
+          try: w.reopen,
+          catch: (cause) => ReopenError.make({ message: "project reopen failed", cause }),
+        }),
+      );
 
-    expect(result).toMatchObject({ _tag: "Success" });
+      expect(result).toMatchObject({ _tag: "Success" });
 
-    if (Exit.isSuccess(result)) {
-      expect(await w.run(result.value.info)).toEqual(before);
-      expect(w.configured).toHaveLength(configured);
-      expect(await w.run(result.value.read("processes/counter:1", 0, "audit"))).toHaveLength(1);
-    }
-  });
+      if (Exit.isSuccess(result)) {
+        expect(await w.run(result.value.info)).toEqual(before);
+        expect(w.configured).toHaveLength(configured);
+        expect(await w.run(result.value.read("processes/counter:1", 0, "audit"))).toHaveLength(1);
+      }
+    },
+  );
 
   // scenario: one fixed order, the Project's build and then a callback from its bootstrap's object,
   // so nothing is drawn (ticket 762, L10). A build that waits on that configure waits on itself.
@@ -796,12 +869,20 @@ describe("P12 Project authority", () => {
   }) => {
     await owned(async (open) => {
       const building = open(TRACE, "counter-b", { callback: true });
-      const built = await Effect.runPromise(Effect.promise(() => building).pipe(Effect.timeoutOption("3 seconds")));
+      const built = await Effect.runPromise(
+        Effect.promise(() => building).pipe(Effect.timeoutOption("3 seconds")),
+      );
       const w = await building;
-      expect(Option.isSome(built), "the Project's build waited on its own bootstrap's configure").toBe(true);
+      expect(
+        Option.isSome(built),
+        "the Project's build waited on its own bootstrap's configure",
+      ).toBe(true);
       expect(Arr.filter(w.configured, (d) => d.id === w.p.boot.process)).toHaveLength(1);
       // P14 slice 2: the boot is a list, so each entry's configure calls back once, in the list's order.
-      expect(w.statuses, "each boot entry's configure saw the Project answer its status").toMatchObject([
+      expect(
+        w.statuses,
+        "each boot entry's configure saw the Project answer its status",
+      ).toMatchObject([
         { _tag: "ok", value: { name: "counter:1", state: { process: w.p.boot.process } } },
         { _tag: "ok", value: { name: "checklist:1" } },
         { _tag: "ok", value: { name: tezgahName(PERSON) } },
@@ -817,11 +898,17 @@ describe("P12 Project authority", () => {
       await w.run(
         w.p
           .own(pid, write, "events", { _tag: "noted" })
-          .pipe(Effect.withParentSpan(Tracer.externalSpan({ traceId: trace, spanId: "00f067aa0ba902b7" }))),
+          .pipe(
+            Effect.withParentSpan(
+              Tracer.externalSpan({ traceId: trace, spanId: "00f067aa0ba902b7" }),
+            ),
+          ),
       );
       const [row] = await w.run(w.p.read("events", 0, "audit"));
       expect(row).toMatchObject(
-        field === "writer" ? { by: w.descriptors.get(pid)!.owner.key, for: PERSON, parent: null } : { traceId: trace },
+        field === "writer"
+          ? { by: w.descriptors.get(pid)!.owner.key, for: PERSON, parent: null }
+          : { traceId: trace },
       );
     });
   }
@@ -841,7 +928,9 @@ describe("P12 Project saved and wire readers", () => {
     });
   };
 
-  it("saved instance settings fail through the Project runtime's typed error channel", async ({ signal }) => {
+  it("saved instance settings fail through the Project runtime's typed error channel", async ({
+    signal,
+  }) => {
     const encoded = Schema.fromJsonString(Settings);
 
     const invalid = fc
@@ -872,14 +961,28 @@ describe("P12 Project saved and wire readers", () => {
           }
         }, signal),
       ),
-      { seed: 119120, numRuns: runsFor({ fast: 5, full: 20 }), examples: [["{"], ["{}"], ["null"]] },
+      {
+        seed: 119120,
+        numRuns: runsFor({ fast: 5, full: 20 }),
+        examples: [["{"], ["{}"], ["null"]],
+      },
     );
   });
 
-  for (const reader of ["bootstrap", "own descriptor", "pending descriptor", "own event"] as const) {
-    it(`${reader} rejects malformed saved or wire values with LedgerError, never a defect`, async ({ signal }) => {
+  for (const reader of [
+    "bootstrap",
+    "own descriptor",
+    "pending descriptor",
+    "own event",
+  ] as const) {
+    it(`${reader} rejects malformed saved or wire values with LedgerError, never a defect`, async ({
+      signal,
+    }) => {
       const event = Schema.Struct({ _tag: Schema.String });
-      const values = reader === "own event" ? fc.jsonValue().filter((value) => !Schema.is(event)(value)) : malformed;
+      const values =
+        reader === "own event"
+          ? fc.jsonValue().filter((value) => !Schema.is(event)(value))
+          : malformed;
       await fc.assert(
         fc.asyncProperty(values, (raw) =>
           owned(async (open) => {
@@ -903,7 +1006,9 @@ describe("P12 Project saved and wire readers", () => {
               const exit =
                 reader === "pending descriptor"
                   ? await w.reopenExit()
-                  : await w.run(Effect.exit(w.p.own(pid, "invalid-descriptor", "events", { _tag: "noted" })));
+                  : await w.run(
+                      Effect.exit(w.p.own(pid, "invalid-descriptor", "events", { _tag: "noted" })),
+                    );
 
               typed(exit);
             }
@@ -923,7 +1028,9 @@ describe("P12 WebCrypto failures", () => {
   );
 
   for (const edge of ["fingerprint", "archive checksum"] as const) {
-    it(`${edge} refuses every thrown or rejected failure with reason crypto`, async ({ signal }) => {
+    it(`${edge} refuses every thrown or rejected failure with reason crypto`, async ({
+      signal,
+    }) => {
       await fc.assert(
         fc.asyncProperty(failure, fc.boolean(), fc.uint8Array(), (value, throws, body) =>
           owned(async (open) => {
@@ -949,7 +1056,9 @@ describe("P12 WebCrypto failures", () => {
                 });
               } else {
                 const bucket = { put } as unknown as R2Bucket;
-                await expect(bucketCalls(bucket).put("measurements", body, Str.repeat(64)("0"))).rejects.toMatchObject({
+                await expect(
+                  bucketCalls(bucket).put("measurements", body, Str.repeat(64)("0")),
+                ).rejects.toMatchObject({
                   _tag: "LedgerError",
                   reason: "crypto",
                 });
@@ -981,75 +1090,78 @@ const online = (w: Awaited<ReturnType<typeof world>>, client: string): typeof At
 
 describe("P12 Connection recording", () => {
   for (const operation of ["ring", "probe", "close", "notify"] as const) {
-    law(`an authenticated ${operation} records through the project's sink`, async ({ letter, rev }, open) => {
-      const w = await open(),
-        db = new DatabaseSync(":memory:");
+    law(
+      `an authenticated ${operation} records through the project's sink`,
+      async ({ letter, rev }, open) => {
+        const w = await open(),
+          db = new DatabaseSync(":memory:");
 
-      let attached = online(w, letter);
+        let attached = online(w, letter);
 
-      const ws = {
-        deserializeAttachment: () => attached,
-        serializeAttachment: (a: typeof Attached.Type) => {
-          attached = a;
-        },
-        send: () => {
-          if (operation === "notify") {
-            throw new Error("delivery failed");
-          }
-        },
-        close: () => {},
-      };
-
-      const ctx = {
-        id: { name: "gateway-test" },
-        storage: storage(db),
-        getWebSockets: () => [ws],
-        getTags: () => ["session-test", "tab-a", w.key.fingerprint],
-        getWebSocketAutoResponseTimestamp: () => DateTime.toDateUtc(DateTime.makeUnsafe(42)),
-      } as unknown as DurableObjectState;
-
-      const project = {
-        getByName: () => ({
-          settingsStart: async () => StartsTest.reply(await Effect.runPromise(settings(w.env))),
-          leave: async () => {},
-          disconnect: async () => {},
-        }),
-      } as unknown as Env["PROJECT"];
-
-      const socket = ws as unknown as WebSocket;
-      const config = await Effect.runPromise(settings(w.env));
-      const runtime = connectionRuntime(ctx, { ...w.env, PROJECT: project }, config);
-
-      try {
-        const gateway = await runtime.runPromise(ConnectionService),
-          before = w.recorded.length;
-
-        const actions: Record<typeof operation, () => Effect.Effect<unknown, unknown>> = {
-          ring: () => gateway.ring("events", rev),
-          probe: () => gateway.probe("session-test"),
-          close: () => gateway.close(socket),
-          // A real news, so the send is reached and its failure is what the span records.
-          notify: () =>
-            gateway.notify(
-              letter,
-              News.cases.view.make({
-                update: { type: "patch", base: rev, rev: rev + 1, patch: [], pid: "process_a1" },
-              }),
-            ),
+        const ws = {
+          deserializeAttachment: () => attached,
+          serializeAttachment: (a: typeof Attached.Type) => {
+            attached = a;
+          },
+          send: () => {
+            if (operation === "notify") {
+              throw new Error("delivery failed");
+            }
+          },
+          close: () => {},
         };
 
-        await runtime.runPromise(Effect.exit(actions[operation]()));
-        const rows = w.recorded.slice(before);
-        expect(Arr.some(rows, (row) => row.name === `connection.${operation}`)).toBe(true);
+        const ctx = {
+          id: { name: "gateway-test" },
+          storage: storage(db),
+          getWebSockets: () => [ws],
+          getTags: () => ["session-test", "tab-a", w.key.fingerprint],
+          getWebSocketAutoResponseTimestamp: () => DateTime.toDateUtc(DateTime.makeUnsafe(42)),
+        } as unknown as DurableObjectState;
 
-        if (operation === "notify") {
-          expect(Arr.some(rows, (row) => !row.ok)).toBe(true);
+        const project = {
+          getByName: () => ({
+            settingsStart: async () => StartsTest.reply(await Effect.runPromise(settings(w.env))),
+            leave: async () => {},
+            disconnect: async () => {},
+          }),
+        } as unknown as Env["PROJECT"];
+
+        const socket = ws as unknown as WebSocket;
+        const config = await Effect.runPromise(settings(w.env));
+        const runtime = connectionRuntime(ctx, { ...w.env, PROJECT: project }, config);
+
+        try {
+          const gateway = await runtime.runPromise(ConnectionService),
+            before = w.recorded.length;
+
+          const actions: Record<typeof operation, () => Effect.Effect<unknown, unknown>> = {
+            ring: () => gateway.ring("events", rev),
+            probe: () => gateway.probe("session-test"),
+            close: () => gateway.close(socket),
+            // A real news, so the send is reached and its failure is what the span records.
+            notify: () =>
+              gateway.notify(
+                letter,
+                News.cases.view.make({
+                  update: { type: "patch", base: rev, rev: rev + 1, patch: [], pid: "process_a1" },
+                }),
+              ),
+          };
+
+          await runtime.runPromise(Effect.exit(actions[operation]()));
+          const rows = w.recorded.slice(before);
+          expect(Arr.some(rows, (row) => row.name === `connection.${operation}`)).toBe(true);
+
+          if (operation === "notify") {
+            expect(Arr.some(rows, (row) => !row.ok)).toBe(true);
+          }
+        } finally {
+          await runtime.dispose();
+          db.close();
         }
-      } finally {
-        await runtime.dispose();
-        db.close();
-      }
-    });
+      },
+    );
   }
 
   // Ticket 646: a call whose project route rejects answers its sender at once, and the cause is kept
@@ -1106,13 +1218,22 @@ describe("P12 Connection recording", () => {
     } as unknown as Env["PROJECT"];
 
     const socket = ws as unknown as WebSocket;
-    const runtime = connectionRuntime(ctx, { ...w.env, PROJECT: project }, await Effect.runPromise(settings(w.env)));
+    const runtime = connectionRuntime(
+      ctx,
+      { ...w.env, PROJECT: project },
+      await Effect.runPromise(settings(w.env)),
+    );
 
     try {
       const gateway = await runtime.runPromise(ConnectionService),
         before = w.recorded.length;
 
-      const frame = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ledger.read", params: { stream: "x", after: 0 } });
+      const frame = JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "ledger.read",
+        params: { stream: "x", after: 0 },
+      });
       await runtime.runPromise(gateway.message(socket, frame));
 
       return { sent, spans: w.recorded.slice(before) };
@@ -1152,7 +1273,10 @@ describe("P12 Connection recording", () => {
           expect(refused[0]).toMatchObject({ ok: false, attributes: { "error.type": kind.name } });
           // Failure text is deletable content (P37), never a span tag.
           expect(
-            Arr.filter(Rec.values(refused[0]!.attributes), (tag) => Predicate.isString(tag) && Str.includes(text)(tag)),
+            Arr.filter(
+              Rec.values(refused[0]!.attributes),
+              (tag) => Predicate.isString(tag) && Str.includes(text)(tag),
+            ),
           ).toEqual([]);
         }, signal),
       ),

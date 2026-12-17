@@ -6,6 +6,7 @@
  */
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
+
 import type { RunFolder } from "./RunFolder.ts";
 
 /** The XDG base folders a program reads before `HOME`, dropped so it falls back to the fresh one. */

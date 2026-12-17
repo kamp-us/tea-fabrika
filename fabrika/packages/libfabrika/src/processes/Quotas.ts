@@ -7,6 +7,7 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
 import type { Line } from "../ledger/Log.ts";
 
 /**
@@ -128,7 +129,13 @@ export interface Use {
 export interface Accounting {
   readonly check: Effect.Effect<void, QuotasError>;
   readonly recordFault: (fault: RecoveryReserveExhausted) => Effect.Effect<void, QuotasError>;
-  readonly change: (operation: string, writes: number, bytes: number, at: number, recovery?: boolean) => void;
+  readonly change: (
+    operation: string,
+    writes: number,
+    bytes: number,
+    at: number,
+    recovery?: boolean,
+  ) => void;
   readonly protect: <A>(step: () => A) => A;
   readonly status: Effect.Effect<
     {
@@ -158,12 +165,23 @@ export class Quotas extends Context.Service<
      * step charged together, placed after the `before` entries the caller writes first. A message
      * the inbox already took answers true. Nothing is saved.
      */
-    readonly admits: (name: string, id: string, line: Line, before: number) => Effect.Effect<boolean, QuotasError>;
+    readonly admits: (
+      name: string,
+      id: string,
+      line: Line,
+      before: number,
+    ) => Effect.Effect<boolean, QuotasError>;
     readonly ordinary: <A>(process: string, step: () => A) => A;
     readonly recovering: <A>(process: string, step: () => A) => A;
     readonly infrastructure: <A>(step: () => A) => A;
-    readonly runtime: <A, E, R>(process: string, work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+    readonly runtime: <A, E, R>(
+      process: string,
+      work: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
     /** Runs `work` as `process`'s program writing its own entries, as its checked writes are. */
-    readonly own: <A, E, R>(process: string, work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+    readonly own: <A, E, R>(
+      process: string,
+      work: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
   }
 >()("@kampus/libfabrika/processes/Quotas") {}

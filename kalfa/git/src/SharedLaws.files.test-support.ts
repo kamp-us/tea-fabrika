@@ -3,6 +3,7 @@
 // runs it on every adapter, and MemoryRepository.files.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import {
   blobId,
   readCarrier,
@@ -63,7 +64,9 @@ const sampled = (
 const largestContent = (carrier: TreeEditCarrier): number =>
   Math.max(
     ...carrier.cases.flatMap((each) =>
-      each.intent === "tree" ? each.changes.map(([, change]) => (change === "absent" ? 0 : change.length)) : [],
+      each.intent === "tree"
+        ? each.changes.map(([, change]) => (change === "absent" ? 0 : change.length))
+        : [],
     ),
   );
 
@@ -77,19 +80,26 @@ export const files: Laws = (subject, run) => {
     ({ texture }) =>
       Effect.gen(function* () {
         const carrier = everyReadClass(readCarrier(texture), ["(a)", "(b)"]);
-        const plain = (each: ReadCase) => each.expected.kind === "file" || each.expected.kind === "none";
+        const plain = (each: ReadCase) =>
+          each.expected.kind === "file" || each.expected.kind === "none";
 
         const reads = yield* Effect.scoped(
           Effect.gen(function* () {
             const seeded = yield* subject.seed(carrier.history, DEFAULT);
 
-            return yield* readAll(seeded, carrier, "reads", DEFAULT.limits.blob, { text: false, only: plain });
+            return yield* readAll(seeded, carrier, "reads", DEFAULT.limits.blob, {
+              text: false,
+              only: plain,
+            });
           }),
         );
 
         const files = carrier.cases.filter((each) => each.expected.kind === "file");
         expect(files.length, "the generator reaches files").toBeGreaterThan(20);
-        expect(reads - files.length, "the generator reaches paths that hold nothing").toBeGreaterThan(20);
+        expect(
+          reads - files.length,
+          "the generator reaches paths that hold nothing",
+        ).toBeGreaterThan(20);
         expect(
           files.some((each) => each.expected.kind === "file" && each.expected.bytes.length === 0),
           "the generator reaches an empty file",
@@ -121,11 +131,10 @@ export const files: Laws = (subject, run) => {
             : [],
         );
 
-        expect([...new Set(held)].sort(), "the generator reaches a folder, a link, and a path below a link").toEqual([
-          "folder at",
-          "link above",
-          "link at",
-        ]);
+        expect(
+          [...new Set(held)].sort(),
+          "the generator reaches a folder, a link, and a path below a link",
+        ).toEqual(["folder at", "link above", "link at"]);
       }),
     run,
   );
@@ -138,12 +147,16 @@ export const files: Laws = (subject, run) => {
     ({ texture }) =>
       Effect.gen(function* () {
         const carrier = readCarrier(texture);
-        const sizes = carrier.history.nodes.flatMap((node) => node.files.map((each) => each.content.length));
+        const sizes = carrier.history.nodes.flatMap((node) =>
+          node.files.map((each) => each.content.length),
+        );
         const most = Math.max(...sizes);
         expect(most, "the generator reaches a file past 1000 bytes").toBeGreaterThan(1000);
 
         const large = (limit: number) =>
-          carrier.cases.filter((each) => each.expected.kind === "file" && each.expected.bytes.length > limit).length;
+          carrier.cases.filter(
+            (each) => each.expected.kind === "file" && each.expected.bytes.length > limit,
+          ).length;
 
         expect(large(most), "no file is over the largest").toBe(0);
         expect(large(most - 1), "the largest is one byte over").toBeGreaterThan(0);
@@ -189,17 +202,25 @@ export const files: Laws = (subject, run) => {
                 const model = editWant(edits, each, limit);
                 const before = yield* seeded.fingerprint;
                 const result = yield* editing(seeded, each, k);
-                expectEdit(`${each.label}, a limit of ${limit} bytes`, result, model, answerTree(seeded, each));
+                expectEdit(
+                  `${each.label}, a limit of ${limit} bytes`,
+                  result,
+                  model,
+                  answerTree(seeded, each),
+                );
                 refusals += model.kind === "too-large" ? 1 : 0;
 
                 if (model.kind !== "files") {
-                  expect(yield* seeded.fingerprint, `${each.label}: a refused edit leaves the store as it was`).toEqual(
-                    before,
-                  );
+                  expect(
+                    yield* seeded.fingerprint,
+                    `${each.label}: a refused edit leaves the store as it was`,
+                  ).toEqual(before);
                 }
               }
 
-              expect(refusals > 0, `a limit of ${limit} bytes: some edit is too large`).toBe(limit < largest);
+              expect(refusals > 0, `a limit of ${limit} bytes: some edit is too large`).toBe(
+                limit < largest,
+              );
             }),
           );
         }
@@ -217,7 +238,9 @@ export const files: Laws = (subject, run) => {
         const shallow = cutShallow(carrier.history);
         expect(shallow, "the carrier has a commit with parents").toBeDefined();
         const first = carrier.cases[0];
-        const blob = carrier.history.nodes.flatMap((node) => node.files).find((each) => each.content.length > 0);
+        const blob = carrier.history.nodes
+          .flatMap((node) => node.files)
+          .find((each) => each.content.length > 0);
 
         const only = sampled(carrier, 1);
 
@@ -250,10 +273,15 @@ export const files: Laws = (subject, run) => {
 
                 for (const [call, effect] of calls) {
                   const error = yield* refused(effect, `${store.label}: ${call} of ${absent}`);
-                  expect(isMissing(error), `${store.label}: ${call} of ${absent} fails with NoSuchCommit`).toBe(true);
+                  expect(
+                    isMissing(error),
+                    `${store.label}: ${call} of ${absent} fails with NoSuchCommit`,
+                  ).toBe(true);
 
                   if (isMissing(error)) {
-                    expect(error.id, `${store.label}: ${call} names the id it was asked for`).toBe(absent);
+                    expect(error.id, `${store.label}: ${call} names the id it was asked for`).toBe(
+                      absent,
+                    );
                   }
                 }
               }
@@ -267,7 +295,9 @@ export const files: Laws = (subject, run) => {
         const cut = cutShallow(edits.history);
         expect(cut, "the edit carrier has a commit with parents").toBeDefined();
         const small: Repository.Edit = new Map([[pathFrom("some/new"), Uint8Array.of(1, 2)]]);
-        const blobFile = edits.history.nodes.flatMap((node) => node.files).find((each) => each.content.length > 0);
+        const blobFile = edits.history.nodes
+          .flatMap((node) => node.files)
+          .find((each) => each.content.length > 0);
 
         for (const store of [
           { label: "whole", history: edits.history },
@@ -306,13 +336,20 @@ export const files: Laws = (subject, run) => {
                   `${store.label}: editTree of ${absent}`,
                 );
 
-                expect(isMissing(error), `${store.label}: editTree of ${absent} fails with NoSuchCommit`).toBe(true);
+                expect(
+                  isMissing(error),
+                  `${store.label}: editTree of ${absent} fails with NoSuchCommit`,
+                ).toBe(true);
 
                 if (isMissing(error)) {
-                  expect(error.id, `${store.label}: editTree names the id it was asked for`).toBe(absent);
+                  expect(error.id, `${store.label}: editTree names the id it was asked for`).toBe(
+                    absent,
+                  );
                 }
 
-                expect(yield* seeded.fingerprint, `${store.label}: nothing was written`).toEqual(before);
+                expect(yield* seeded.fingerprint, `${store.label}: nothing was written`).toEqual(
+                  before,
+                );
               }
             }),
           );

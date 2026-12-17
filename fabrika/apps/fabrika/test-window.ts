@@ -1,11 +1,15 @@
 // fabrika/ only. Electron and its temporary home belong to the caller's scope.
 import { createRequire } from "node:module";
+
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { _electron, type ElectronApplication, type Page } from "playwright";
 
-class WindowFailed extends Schema.TaggedError<WindowFailed, { readonly brand: unique symbol }>()("WindowFailed", {
-  cause: Schema.Defect(),
-}) {}
+class WindowFailed extends Schema.TaggedError<WindowFailed, { readonly brand: unique symbol }>()(
+  "WindowFailed",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 export interface TestWindow {
   readonly app: ElectronApplication;

@@ -14,6 +14,7 @@ import { Context, Effect, FileSystem, Layer, Path, Queue, Schedule, Schema } fro
 import type { Scope } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { Socket } from "effect/socket";
+
 import { REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { ReportText } from "./gateway-wire.test-support.ts";
 import { gatewayLaws } from "./GatewayLaws.test-support.ts";
@@ -30,9 +31,12 @@ const IDLE = "12 seconds";
 const SETTLE = "3 seconds";
 
 /** A module that would not load. It is a fault of the set-up, so the layer dies with it. */
-class LoadFailed extends Schema.TaggedError<LoadFailed, { readonly brand: unique symbol }>()("LoadFailed", {
-  cause: Schema.Defect(),
-}) {}
+class LoadFailed extends Schema.TaggedError<LoadFailed, { readonly brand: unique symbol }>()(
+  "LoadFailed",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /** A module loaded now, after the environment is set. */
 const load = <A>(module: () => Promise<A>) =>
@@ -105,7 +109,11 @@ const deployed = Layer.effect(
         localState().pipe(
           Layer.provideMerge(
             Layer.mergeAll(
-              Layer.succeed(AlchemyContext, { dotAlchemy: path.join(home, ".alchemy"), dev: true, adopt: false }),
+              Layer.succeed(AlchemyContext, {
+                dotAlchemy: path.join(home, ".alchemy"),
+                dev: true,
+                adopt: false,
+              }),
               Layer.succeed(ArtifactStore, createArtifactStore()),
               Interaction.layerNonInteractive(),
               AuthProvidersLive,
@@ -144,7 +152,10 @@ const workerd: Effect.Effect<World, never, Deployed | Scope.Scope> = Effect.gen(
 
   // The log socket first, so no report can be made before it is there to carry it.
   const log = yield* Effect.orDie(
-    clientOn(yield* Effect.provide(Socket.Socket, NodeSocket.layerWebSocket(`${base}/log`)), `${base}/log`),
+    clientOn(
+      yield* Effect.provide(Socket.Socket, NodeSocket.layerWebSocket(`${base}/log`)),
+      `${base}/log`,
+    ),
   );
 
   yield* Effect.forkScoped(
@@ -166,7 +177,11 @@ const workerd: Effect.Effect<World, never, Deployed | Scope.Scope> = Effect.gen(
     // The fixture's `open` and `closed` are the Worker's own: a world on real workerd does what it does.
     script: REAL_SCRIPT,
     open: (options) =>
-      session(options === undefined ? "main" : `main?options=${encodeURIComponent(JSON.stringify(options))}`),
+      session(
+        options === undefined
+          ? "main"
+          : `main?options=${encodeURIComponent(JSON.stringify(options))}`,
+      ),
     stranger: session("stranger"),
     accept: (tags) => session(`stranger?tags=${encodeURIComponent(JSON.stringify(tags))}`),
     // A plain request the class's `fetch` answers by pushing, outside any socket event.
@@ -185,9 +200,12 @@ const workerd: Effect.Effect<World, never, Deployed | Scope.Scope> = Effect.gen(
   };
 });
 
-layer(deployed, { excludeTestServices: true, timeout: "120 seconds" })("G1 to G12 on real workerd", (it) => {
-  gatewayLaws(it.effect, () => workerd, { runs: 1, draws: 3, concurrency: "unbounded" });
-  pushLaws(it.effect, () => workerd, { runs: 1, draws: 3, concurrency: "unbounded" });
-  // G18 (ticket 2069): the platform answers the ping, awake and asleep, and no handler sees it. One run, in the same deploy.
-  pingLaws(it.effect, () => workerd, { runs: 1 });
-});
+layer(deployed, { excludeTestServices: true, timeout: "120 seconds" })(
+  "G1 to G12 on real workerd",
+  (it) => {
+    gatewayLaws(it.effect, () => workerd, { runs: 1, draws: 3, concurrency: "unbounded" });
+    pushLaws(it.effect, () => workerd, { runs: 1, draws: 3, concurrency: "unbounded" });
+    // G18 (ticket 2069): the platform answers the ping, awake and asleep, and no handler sees it. One run, in the same deploy.
+    pingLaws(it.effect, () => workerd, { runs: 1 });
+  },
+);

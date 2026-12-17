@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
@@ -29,6 +30,7 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
 import * as fc from "fast-check";
+
 import * as ClientManagerLedger from "../access/ClientManagerLedger.ts";
 import { NotGranted, SignRequest, Writer } from "../access/SessionManager.ts";
 import { grantText, revokeText } from "../access/Text.ts";
@@ -56,9 +58,12 @@ import type { GatewayError } from "./GatewayError.ts";
 import * as RateLimiterSql from "./RateLimiterSql.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
@@ -70,14 +75,18 @@ let Id: typeof import("../Id.ts");
 
 beforeEach(() =>
   Effect.gen(function* () {
-    ({ Gateway } = yield* promised(() => vi.importActual<typeof import("./Gateway.ts")>("./Gateway.ts")));
+    ({ Gateway } = yield* promised(() =>
+      vi.importActual<typeof import("./Gateway.ts")>("./Gateway.ts"),
+    ));
     Id = yield* promised(() => vi.importActual<typeof Id>("../Id.ts"));
   }),
 );
 
 const checks = { seed: 119120, numRuns: runsFor({ fast: 3, full: 25 }) };
 
-const effectPausedChecks = { arbitrary: { runs: runsFor({ fast: 3, full: 25 }), size: 30, maxShrinks: 0 } };
+const effectPausedChecks = {
+  arbitrary: { runs: runsFor({ fast: 3, full: 25 }), size: 30, maxShrinks: 0 },
+};
 
 const Uuid = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
@@ -93,7 +102,10 @@ const reached = (entered: Deferred.Deferred<void>) =>
     Deferred.await(entered).pipe(
       Effect.timeoutOrElse({
         duration: "5 seconds",
-        orElse: () => Effect.die(new Error("the paused hash was never reached through the WebCrypto reference")),
+        orElse: () =>
+          Effect.die(
+            new Error("the paused hash was never reached through the WebCrypto reference"),
+          ),
       }),
     ),
   );
@@ -143,18 +155,25 @@ const field = (value: string | Uint8Array) => {
   return Buffer.concat([u32(bytes.length), bytes]);
 };
 
-class WebCryptoError extends Schema.TaggedError<WebCryptoError, { readonly brand: unique symbol }>()("WebCryptoError", {
+class WebCryptoError extends Schema.TaggedError<
+  WebCryptoError,
+  { readonly brand: unique symbol }
+>()("WebCryptoError", {
   message: Schema.String,
 }) {}
 
 const web = <A>(call: () => Promise<A>) =>
-  Effect.tryPromise({ try: call, catch: () => WebCryptoError.make({ message: "test crypto failed" }) });
+  Effect.tryPromise({
+    try: call,
+    catch: () => WebCryptoError.make({ message: "test crypto failed" }),
+  });
 
 const key = Effect.fnUntraced(function* () {
   const pair = yield* web(() => crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]));
   const bytes = new Uint8Array(yield* web(() => crypto.subtle.exportKey("raw", pair.publicKey)));
   const blob = Buffer.concat([field("ssh-ed25519"), field(bytes)]);
-  const fp = (raw: Uint8Array) => `SHA256:${Str.replace(/=+$/, "")(createHash("sha256").update(raw).digest("base64"))}`;
+  const fp = (raw: Uint8Array) =>
+    `SHA256:${Str.replace(/=+$/, "")(createHash("sha256").update(raw).digest("base64"))}`;
 
   return {
     raw: Buffer.from(bytes).toString("base64url"),
@@ -217,13 +236,16 @@ const world = Effect.fnUntraced(function* (input: Schema.Codec<unknown, unknown>
   const controls = {
     letter: "",
     open: (_process: string, _client: string): Effect.Effect<Schema.Json> => Effect.succeed(null),
-    deliver: (_arg: Incoming): Effect.Effect<void | Sent, LedgerError | NotGranted | ProcessError | GatewayError> =>
+    deliver: (
+      _arg: Incoming,
+    ): Effect.Effect<void | Sent, LedgerError | NotGranted | ProcessError | GatewayError> =>
       Effect.void,
   };
 
   // A test process never loses power, so `TestDatabase.make` skips the sync and keeps the rollback
   // journal in memory. Every byte a law reads stays in the file and survives reopen.
-  const storage = () => TestDatabase.make(path).pipe(Effect.map((db) => ({ db, sql: nodeSql(db) })));
+  const storage = () =>
+    TestDatabase.make(path).pipe(Effect.map((db) => ({ db, sql: nodeSql(db) })));
   const first = yield* storage();
 
   const layers = (saved = first, beforeWrite: Effect.Effect<void> = Effect.void) => {
@@ -235,7 +257,9 @@ const world = Effect.fnUntraced(function* (input: Schema.Codec<unknown, unknown>
         Effect.map((ledger) => ({
           ...ledger,
           append: (...args: Parameters<typeof ledger.append>) =>
-            (args[0] === "gateway/hellos" ? beforeWrite : Effect.void).pipe(Effect.andThen(ledger.append(...args))),
+            (args[0] === "gateway/hellos" ? beforeWrite : Effect.void).pipe(
+              Effect.andThen(ledger.append(...args)),
+            ),
         })),
       ),
     ).pipe(Layer.provide(LedgerSql.layer(saved.sql, { reader: "p17" })), Layer.provide(quiet));
@@ -244,7 +268,8 @@ const world = Effect.fnUntraced(function* (input: Schema.Codec<unknown, unknown>
       LedgerTransaction,
       LedgerTransaction.pipe(
         Effect.map((transaction) => ({
-          transact: <A>(step: (turn: LedgerTurn) => A) => beforeWrite.pipe(Effect.andThen(transaction.transact(step))),
+          transact: <A>(step: (turn: LedgerTurn) => A) =>
+            beforeWrite.pipe(Effect.andThen(transaction.transact(step))),
         })),
       ),
     ).pipe(Layer.provide(LedgerTransactionSql.layer(saved.sql)), Layer.provide(quiet));
@@ -256,7 +281,9 @@ const world = Effect.fnUntraced(function* (input: Schema.Codec<unknown, unknown>
       SpanSink.layer(saved.sql, { object: processes.counter }),
       RecordManager.memory(4 * 1024 * 1024),
       Archive.memory,
-      Layer.succeed(MailWakeups, { wake: () => Effect.die("unexpected wake in legacy gateway law") }),
+      Layer.succeed(MailWakeups, {
+        wake: () => Effect.die("unexpected wake in legacy gateway law"),
+      }),
       Layer.succeed(Tasks, {
         request: () => Effect.die("unexpected task request in legacy gateway law"),
         take: () => Effect.die("unexpected task take in legacy gateway law"),
@@ -270,7 +297,12 @@ const world = Effect.fnUntraced(function* (input: Schema.Codec<unknown, unknown>
       ProcessIdGenerator.layer,
       Id.Generator.layer,
       RateLimiter.layer.pipe(
-        Layer.provide(RateLimiterSql.layer(saved.sql, { build: "test", policy: { limit: 100_000, window: 60_000 } })),
+        Layer.provide(
+          RateLimiterSql.layer(saved.sql, {
+            build: "test",
+            policy: { limit: 100_000, window: 60_000 },
+          }),
+        ),
       ),
     );
 
@@ -304,7 +336,8 @@ const world = Effect.fnUntraced(function* (input: Schema.Codec<unknown, unknown>
       audit: (_process, message) =>
         Schema.encodeUnknownEffect(Schema.toCodecJson(input))(message).pipe(
           Effect.mapError(
-            (cause) => new Audit.AuditError({ reason: new Audit.Output({ cause: Redacted.make(cause) }) }),
+            (cause) =>
+              new Audit.AuditError({ reason: new Audit.Output({ cause: Redacted.make(cause) }) }),
           ),
         ),
       events: { personOnly: [] },
@@ -397,7 +430,10 @@ const setup = Effect.fnUntraced(function* (w: World) {
 const request = (target: "counter" | "notes", id: string, text: string) => ({
   pid: processes[target],
   letter: id,
-  m: target === "counter" ? Input.cases.add.make({ n: text.length }) : Input.cases.save.make({ text }),
+  m:
+    target === "counter"
+      ? Input.cases.add.make({ n: text.length })
+      : Input.cases.save.make({ text }),
   sentAt,
   seen: 0,
 });
@@ -451,7 +487,9 @@ describe("P12, door laws retained after the library move", () => {
             // Plant: bypass the door's pid check and invoke the program directly.
             const open = (pid: string) =>
               plant
-                ? w.controls.open(pid, String(client)).pipe(Effect.map((result) => Answer.cases.ok.make({ result })))
+                ? w.controls
+                    .open(pid, String(client))
+                    .pipe(Effect.map((result) => Answer.cases.ok.make({ result })))
                 : door.route(client, "view.open", { pid });
 
             expect(yield* open(badPid)).toEqual({ _tag: "refused", reason: "bad_input" });
@@ -466,7 +504,9 @@ describe("P12, door laws retained after the library move", () => {
     fc.assert(viewOpen(), checks));
   it.live("the view.open law catches a bypassed pid check", () =>
     Effect.gen(function* () {
-      const result = yield* promised(() => fc.check(viewOpen(true), { ...checks, endOnFailure: true }));
+      const result = yield* promised(() =>
+        fc.check(viewOpen(true), { ...checks, endOnFailure: true }),
+      );
       expect(result.failed).toBe(true);
       expect(result.errorInstance).toMatchObject({ name: "AssertionError" });
     }),
@@ -486,7 +526,9 @@ describe("P12, door laws retained after the library move", () => {
             expect(result).toMatchObject({ _tag: "refused", reason: "not_granted" });
             const knocked = yield* door.knock(client, { label });
             assert(knocked._tag === "ok");
-            const { code } = yield* Schema.decodeUnknownEffect(Schema.Struct({ code: Schema.String }))(knocked.result);
+            const { code } = yield* Schema.decodeUnknownEffect(
+              Schema.Struct({ code: Schema.String }),
+            )(knocked.result);
 
             // Plants: ignore either the supplied fingerprint or the supplied code.
             const target = (fingerprint: string, suppliedCode: string) =>
@@ -509,14 +551,17 @@ describe("P12, door laws retained after the library move", () => {
         ),
     );
 
-  it("a grant target matches both the waiting fingerprint and its code", () => fc.assert(grantTarget(), checks));
+  it("a grant target matches both the waiting fingerprint and its code", () =>
+    fc.assert(grantTarget(), checks));
 
   for (const field of ["fingerprint", "code"] as const)
   // Pin each P12 grant-target bypass plant, retaining the generated law and both fields.
   {
     it.live(`pinned: P12 grant-target bypass, the law catches an ignored ${field}`, () =>
       Effect.gen(function* () {
-        const result = yield* promised(() => fc.check(grantTarget(field), { ...checks, endOnFailure: true }));
+        const result = yield* promised(() =>
+          fc.check(grantTarget(field), { ...checks, endOnFailure: true }),
+        );
         expect(result.failed).toBe(true);
         expect(result.errorInstance).toMatchObject({ name: "AssertionError" });
       }),
@@ -568,9 +613,9 @@ describe("P17a, revoke stops writes at the final door", () => {
               assert(saved?.id !== undefined, "input binding must have a saved id");
 
               const binding = {
-                ...(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)))(
-                  String(saved.value),
-                )),
+                ...(yield* Schema.decodeUnknownEffect(
+                  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
+                )(String(saved.value))),
                 [missing]: undefined,
               };
 
@@ -580,7 +625,9 @@ describe("P17a, revoke stops writes at the final door", () => {
                 saved.id,
               );
               const before = w.first.sql.exec("SELECT * FROM entries ORDER BY rev");
-              expect(yield* Effect.result(door.route(client.client, "process.send", params))).toMatchObject({
+              expect(
+                yield* Effect.result(door.route(client.client, "process.send", params)),
+              ).toMatchObject({
                 _tag: "Failure",
                 failure: { _tag: "LedgerError", reason: "bad_row" },
               });
@@ -600,14 +647,19 @@ describe("P17a, revoke stops writes at the final door", () => {
             const w = yield* world(),
               d = yield* setup(w);
 
-            const before = Arr.filter(yield* rows(w, "gateway/hellos"), (row) => row.by === w.old.fingerprint).length;
+            const before = Arr.filter(
+              yield* rows(w, "gateway/hellos"),
+              (row) => row.by === w.old.fingerprint,
+            ).length;
 
             const entered = yield* Deferred.make<void>(),
               release = yield* Deferred.make<void>();
 
             // Pause both write services before their real SQLite transaction. This also
             // reaches a hello once the builder moves it to appendAdmitted.
-            const gate = Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release)));
+            const gate = Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+            );
             const door = yield* Gateway.pipe(Effect.provide(w.layers(w.first, gate).layer));
             const pending = yield* Effect.forkChild(Effect.result(hello(door, w.old, tab)));
             yield* Deferred.await(entered);
@@ -625,7 +677,10 @@ describe("P17a, revoke stops writes at the final door", () => {
 
             const revoke = (yield* rows(w, "gateway/access")).at(-1);
             expect(revoke?._tag).toBe("revoked");
-            const hellos = Arr.filter(yield* rows(w, "gateway/hellos"), (row) => row.by === w.old.fingerprint);
+            const hellos = Arr.filter(
+              yield* rows(w, "gateway/hellos"),
+              (row) => row.by === w.old.fingerprint,
+            );
 
             const answer = Result.isFailure(result)
               ? Schema.is(NotGranted)(result.failure)
@@ -681,7 +736,10 @@ describe("P17a, revoke stops writes at the final door", () => {
 
             // Mutation regression: safe transformed input must stay in the authenticated log.
             const recorded = Option.getOrUndefined(
-              Arr.findFirst(yield* rows(w, "gateway/inputs"), (row) => row.id === incoming.envelope.id),
+              Arr.findFirst(
+                yield* rows(w, "gateway/inputs"),
+                (row) => row.id === incoming.envelope.id,
+              ),
             );
 
             expect(recorded).toMatchObject({
@@ -726,7 +784,9 @@ describe("P17a, revoke stops writes at the final door", () => {
         const pause = yield* paused(marker);
 
         const pending = yield* Effect.forkChild(
-          Effect.result(send(d.a, d.old, w, target, marker, token)).pipe(Effect.provide(WebCrypto.layer(pause.crypto))),
+          Effect.result(send(d.a, d.old, w, target, marker, token)).pipe(
+            Effect.provide(WebCrypto.layer(pause.crypto)),
+          ),
         );
 
         yield* reached(pause.entered);
@@ -784,7 +844,9 @@ describe("P17a, revoke stops writes at the final door", () => {
         const pause = yield* paused(marker);
 
         const pending = yield* Effect.forkChild(
-          Effect.result(send(d.a, d.old, w, target, marker, text)).pipe(Effect.provide(WebCrypto.layer(pause.crypto))),
+          Effect.result(send(d.a, d.old, w, target, marker, text)).pipe(
+            Effect.provide(WebCrypto.layer(pause.crypto)),
+          ),
         );
 
         // Request hashing follows online(); the settled reply is still pending.
@@ -845,7 +907,9 @@ describe("P17a, revoke stops writes at the final door", () => {
               const traceId = Str.replaceAll("-", "")(letter),
                 spanId = Str.slice(0, 16)(traceId);
 
-              const oldProcess = yield* ProcessIdGenerator.use((g) => g.next).pipe(Effect.provide(w.layers().env));
+              const oldProcess = yield* ProcessIdGenerator.use((g) => g.next).pipe(
+                Effect.provide(w.layers().env),
+              );
               const id = `in-${oldProcess}-${n}`;
 
               const from = {
@@ -884,7 +948,10 @@ describe("P17a, revoke stops writes at the final door", () => {
                   const placing = yield* ledger.append(
                     `${params.pid}/inbox`,
                     letter,
-                    lineFor({ ...from, parent: id }, Schema.TaggedStruct("send", { m: Input }).make({ m: params.m })),
+                    lineFor(
+                      { ...from, parent: id },
+                      Schema.TaggedStruct("send", { m: Input }).make({ m: params.m }),
+                    ),
                   );
 
                   expect(placing._tag).toBe("placed");
@@ -905,7 +972,9 @@ describe("P17a, revoke stops writes at the final door", () => {
                 process: params.pid,
                 name: params.m._tag,
                 personOnly: false,
-                digest: createHash("sha256").update(Formatter.formatJson(params)).digest("base64url"),
+                digest: createHash("sha256")
+                  .update(Formatter.formatJson(params))
+                  .digest("base64url"),
                 arrivedAt,
                 span: { traceId, spanId },
                 sentAt,
@@ -928,7 +997,9 @@ describe("P17a, revoke stops writes at the final door", () => {
 
               for (let retry = 0; retry < retries; retry++) {
                 // Plant: rebuild this old row with door and n before the duplicate check.
-                const answer = yield* Effect.result(door.route(client.client, "process.send", params));
+                const answer = yield* Effect.result(
+                  door.route(client.client, "process.send", params),
+                );
                 expect({
                   answer,
                   entries: saved.sql.exec("SELECT * FROM entries ORDER BY rev"),
@@ -980,9 +1051,9 @@ describe("P17a, revoke stops writes at the final door", () => {
                 });
               }
 
-              expect(Arr.map(yield* rows(w, `${processes[target]}/inbox`), (row) => row.id)).toEqual(
-                Array.from({ length: before }, (_, n) => `before-${n}`),
-              );
+              expect(
+                Arr.map(yield* rows(w, `${processes[target]}/inbox`), (row) => row.id),
+              ).toEqual(Array.from({ length: before }, (_, n) => `before-${n}`));
               expect((yield* send(d.b, d.other, w, target, "other-live", text))._tag).toBe("ok");
               expect((yield* d.b.accept(last(w)))._tag).toBe("placed");
             }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
@@ -1020,7 +1091,9 @@ describe("P17a, revoke stops writes at the final door", () => {
                 w.first.db.close();
               }
 
-              const door = reopen ? yield* Gateway.pipe(Effect.provide(w.layers(yield* w.storage()).layer)) : d.a;
+              const door = reopen
+                ? yield* Gateway.pipe(Effect.provide(w.layers(yield* w.storage()).layer))
+                : d.a;
               const result = yield* Effect.result(door.accept(incoming));
               expect(Result.isFailure(result)).toBe(revokeFirst);
 
@@ -1034,9 +1107,9 @@ describe("P17a, revoke stops writes at the final door", () => {
 
               const saved = reopen ? yield* w.storage() : w.first;
 
-              const stored = yield* Ledger.use((l) => Stream.runCollect(l.read(`${processes[target]}/inbox`, 0))).pipe(
-                Effect.provide(w.layers(saved).env),
-              );
+              const stored = yield* Ledger.use((l) =>
+                Stream.runCollect(l.read(`${processes[target]}/inbox`, 0)),
+              ).pipe(Effect.provide(w.layers(saved).env));
 
               expect(stored).toHaveLength(duplicate || !revokeFirst ? 1 : 0);
             }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
@@ -1046,7 +1119,12 @@ describe("P17a, revoke stops writes at the final door", () => {
       checks,
     ));
 
-  const causedEventPaused = (target: "counter" | "notes", revokeFirst: boolean, reopen: boolean, text: string) =>
+  const causedEventPaused = (
+    target: "counter" | "notes",
+    revokeFirst: boolean,
+    reopen: boolean,
+    text: string,
+  ) =>
     Effect.gen(function* () {
       const w = yield* world(),
         d = yield* setup(w);
@@ -1057,7 +1135,9 @@ describe("P17a, revoke stops writes at the final door", () => {
       const id = "queued-fact",
         parent = incoming.envelope.id;
 
-      yield* d.a.signer(parent, processes[target], "saved").pipe(Effect.provideService(SignRequest, { id }));
+      yield* d.a
+        .signer(parent, processes[target], "saved")
+        .pipe(Effect.provideService(SignRequest, { id }));
 
       if (reopen) {
         w.first.db.close();
@@ -1132,7 +1212,9 @@ describe("P17a, revoke stops writes at the final door", () => {
               yield* remove(d.b, w, "revoke");
 
               if (pending !== null) {
-                expect(yield* d.a.initialize(pending.client, pending.params, pending.trusted)).toMatchObject({
+                expect(
+                  yield* d.a.initialize(pending.client, pending.params, pending.trusted),
+                ).toMatchObject({
                   _tag: "refused",
                   reason: "not_granted",
                 });
@@ -1164,9 +1246,10 @@ describe("P17a, revoke stops writes at the final door", () => {
                 },
               });
 
-              expect((yield* d.b.grant({ text: textGrant, armored: yield* w.root.sign(textGrant) }))._tag).toBe(
-                "refused",
-              );
+              expect(
+                (yield* d.b.grant({ text: textGrant, armored: yield* w.root.sign(textGrant) }))
+                  ._tag,
+              ).toBe("refused");
               expect(yield* rows(w, `${processes[target]}/inbox`)).toHaveLength(attempts);
             }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
           );
@@ -1176,52 +1259,57 @@ describe("P17a, revoke stops writes at the final door", () => {
     ));
   it("the internal inbox operation refuses changed bindings and bodies before any append", () =>
     fc.assert(
-      fc.asyncProperty(fc.constantFrom("counter", "notes"), fc.string({ maxLength: 30 }), async (target, text) => {
-        await Effect.runPromise(
-          Effect.gen(function* () {
-            const w = yield* world(),
-              d = yield* setup(w);
+      fc.asyncProperty(
+        fc.constantFrom("counter", "notes"),
+        fc.string({ maxLength: 30 }),
+        async (target, text) => {
+          await Effect.runPromise(
+            Effect.gen(function* () {
+              const w = yield* world(),
+                d = yield* setup(w);
 
-            yield* send(d.a, d.old, w, target, "bound", text);
-            const incoming = last(w);
+              yield* send(d.a, d.old, w, target, "bound", text);
+              const incoming = last(w);
 
-            const malformed = yield* Effect.result(
-              d.a.accept({ ...incoming, envelope: { ...incoming.envelope, input: {} } }),
-            );
-
-            expect(malformed).toMatchObject({
-              _tag: "Failure",
-              failure: { _tag: "LedgerError", reason: "bad_row" },
-            });
-
-            for (const changed of [
-              { ...incoming, id: "another-letter" },
-              {
-                ...incoming,
-                envelope: {
-                  ...incoming.envelope,
-                  by: { ...incoming.envelope.by, key: w.other.fingerprint },
-                },
-              },
-              {
-                ...incoming,
-                envelope: {
-                  ...incoming.envelope,
-                  input: Input.cases.save.make({ text: `${text}-changed` }),
-                },
-              },
-            ]) {
-              const result = yield* Effect.result(d.a.accept(changed));
-              expect(Result.isFailure(result) || (Result.isSuccess(result) && result.success._tag === "refused")).toBe(
-                true,
+              const malformed = yield* Effect.result(
+                d.a.accept({ ...incoming, envelope: { ...incoming.envelope, input: {} } }),
               );
-            }
 
-            expect(yield* rows(w, `${processes[target]}/inbox`)).toEqual([]);
-            expect((yield* d.a.accept(incoming))._tag).toBe("placed");
-          }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
-        );
-      }),
+              expect(malformed).toMatchObject({
+                _tag: "Failure",
+                failure: { _tag: "LedgerError", reason: "bad_row" },
+              });
+
+              for (const changed of [
+                { ...incoming, id: "another-letter" },
+                {
+                  ...incoming,
+                  envelope: {
+                    ...incoming.envelope,
+                    by: { ...incoming.envelope.by, key: w.other.fingerprint },
+                  },
+                },
+                {
+                  ...incoming,
+                  envelope: {
+                    ...incoming.envelope,
+                    input: Input.cases.save.make({ text: `${text}-changed` }),
+                  },
+                },
+              ]) {
+                const result = yield* Effect.result(d.a.accept(changed));
+                expect(
+                  Result.isFailure(result) ||
+                    (Result.isSuccess(result) && result.success._tag === "refused"),
+                ).toBe(true);
+              }
+
+              expect(yield* rows(w, `${processes[target]}/inbox`)).toEqual([]);
+              expect((yield* d.a.accept(incoming))._tag).toBe("placed");
+            }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+          );
+        },
+      ),
       checks,
     ));
 });

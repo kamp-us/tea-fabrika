@@ -18,6 +18,7 @@ import {
   Schema,
 } from "effect";
 import * as fc from "fast-check";
+
 import * as ChangeKind from "./Change.ts";
 import * as Mail from "./Mail.ts";
 import { merger } from "./Merger.ts";
@@ -72,9 +73,12 @@ const world = fc.record({
   rounds: positive,
   empty: fc.tuple(fc.boolean(), fc.boolean(), fc.boolean()),
   paths: fc.option(
-    fc.array(fc.constantFrom("rows/x.json", "docs/a.md", "src/a.ts", ".dot", "docs/a b.md", "docs/[x].md"), {
-      maxLength: 6,
-    }),
+    fc.array(
+      fc.constantFrom("rows/x.json", "docs/a.md", "src/a.ts", ".dot", "docs/a b.md", "docs/[x].md"),
+      {
+        maxLength: 6,
+      },
+    ),
     { nil: null },
   ),
 });
@@ -106,7 +110,8 @@ const id = (w: World, char: string) => Schema.decodeSync(Commit)(Str.repeat(w.si
 
 const tree = (w: World, char: string) => Schema.decodeSync(Tree)(Str.repeat(w.size)(char));
 
-const land = (w: World) => Mail.Land.make({ ref: w.ref, change: 1, head: id(w, "a"), reply: "queue" });
+const land = (w: World) =>
+  Mail.Land.make({ ref: w.ref, change: 1, head: id(w, "a"), reply: "queue" });
 
 const equal = (a: Model, b: Model) => expect(a).toEqual(b);
 
@@ -123,9 +128,15 @@ const runAt = (w: World, choice: number) => ({
         ? Status.cases.queued.make({})
         : Status.cases.running.make({})
       : Status.cases.done.make({
-          conclusion: ["success", "failure", "timed_out", "skipped", "neutral", "cancelled", "startup_failure"][
-            choice % 7
-          ]! as (typeof Status.cases.done.Type)["conclusion"],
+          conclusion: [
+            "success",
+            "failure",
+            "timed_out",
+            "skipped",
+            "neutral",
+            "cancelled",
+            "startup_failure",
+          ][choice % 7]! as (typeof Status.cases.done.Type)["conclusion"],
         }),
 });
 
@@ -133,7 +144,12 @@ const valueFor = (
   w: World,
   cmd: Command,
   pick: number,
-): typeof Change.Type | typeof Updated.Type | typeof Checks.Type | typeof Merged.Type | typeof Queued.Type => {
+):
+  | typeof Change.Type
+  | typeof Updated.Type
+  | typeof Checks.Type
+  | typeof Merged.Type
+  | typeof Queued.Type => {
   if (cmd._tag === "change") {
     if (pick % 8 === 0) {
       return Change.cases.missing.make({ change: cmd.change });
@@ -153,11 +169,16 @@ const valueFor = (
     }
 
     if (pick % 7 === 1) {
-      return Updated.cases.conflict.make({ main: id(w, "d"), paths: pick % 2 === 0 ? [] : ["src/a.ts"] });
+      return Updated.cases.conflict.make({
+        main: id(w, "d"),
+        paths: pick % 2 === 0 ? [] : ["src/a.ts"],
+      });
     }
 
     if (pick % 7 === 2) {
-      return Updated.cases.closed.make({ state: (["draft", "closed", "merged"] as const)[pick % 3]! });
+      return Updated.cases.closed.make({
+        state: (["draft", "closed", "merged"] as const)[pick % 3]!,
+      });
     }
 
     return pick % 2 === 0
@@ -175,14 +196,20 @@ const valueFor = (
     }
 
     if (pick % 7 === 1) {
-      return Merged.cases.conflict.make({ main: id(w, "d"), paths: pick % 2 === 0 ? [] : ["src/a.ts"] });
+      return Merged.cases.conflict.make({
+        main: id(w, "d"),
+        paths: pick % 2 === 0 ? [] : ["src/a.ts"],
+      });
     }
 
     if (pick % 7 === 2) {
       return Merged.cases.closed.make({ state: pick % 2 === 0 ? "closed" : "draft" });
     }
 
-    return Merged.cases.merged.make({ commit: id(w, "f"), tree: tree(w, pick % 2 === 0 ? "e" : "9") });
+    return Merged.cases.merged.make({
+      commit: id(w, "f"),
+      tree: tree(w, pick % 2 === 0 ? "e" : "9"),
+    });
   }
 
   return Queued.make({ id: "queued" });
@@ -230,7 +257,8 @@ const guided = (p: Program, w: World) => {
 
   const cell = {
     draw,
-    make: (cmd: Command, cell: { pick: number; at: number }) => answer(p, w, cmd, cell.pick, cell.at),
+    make: (cmd: Command, cell: { pick: number; at: number }) =>
+      answer(p, w, cmd, cell.pick, cell.at),
   };
 
   const cells = { change: cell, update: cell, checks: cell, merge: cell, send: cell };
@@ -272,7 +300,10 @@ const guided = (p: Program, w: World) => {
           clock = at;
         } else if ("cmd" in event && event.cmd._tag !== "send") {
           const command = Option.getOrUndefined(
-            Arr.findFirst(out, (c) => c._tag === event.cmd._tag && "attempt" in c && c.attempt === model.attempt),
+            Arr.findFirst(
+              out,
+              (c) => c._tag === event.cmd._tag && "attempt" in c && c.attempt === model.attempt,
+            ),
           );
 
           if (command === undefined || model._tag === "idle" || model.step._tag !== "asking") {
@@ -282,7 +313,9 @@ const guided = (p: Program, w: World) => {
           clock = clamp(
             Math.max(
               clock,
-              event.at % 7 === 0 && model._tag === "checking" ? model.until : clock + (event.at % 10_000),
+              event.at % 7 === 0 && model._tag === "checking"
+                ? model.until
+                : clock + (event.at % 10_000),
             ),
           );
           // The drawn answer re-pointed at the Cmd really waiting: wire data, decoded as unknown.
@@ -322,7 +355,10 @@ const guided = (p: Program, w: World) => {
 
           msg = land(w);
           started = true;
-        } else if (model.step._tag === "waiting" || (model.step.at !== null && cell.pick % 7 === 0)) {
+        } else if (
+          model.step._tag === "waiting" ||
+          (model.step.at !== null && cell.pick % 7 === 0)
+        ) {
           clock = Math.max(clock, model.step.at!);
           msg = Schema.decodeSync(p.msg)({ ...Tag.cases.timer.make({}), at: clock });
         } else {
@@ -335,7 +371,12 @@ const guided = (p: Program, w: World) => {
           }
 
           clock = clamp(
-            Math.max(clock, model._tag === "checking" && cell.at % 3 === 0 ? model.until : clock + (cell.at % 10_000)),
+            Math.max(
+              clock,
+              model._tag === "checking" && cell.at % 3 === 0
+                ? model.until
+                : clock + (cell.at % 10_000),
+            ),
           );
           msg = answer(p, w, cmd, cell.pick, clock);
         }
@@ -409,7 +450,10 @@ const inspect = (p: Program, w: World, msgs: ReadonlyArray<Msg>, law: string) =>
       msg.cmd.attempt === prev.attempt &&
       (msg.value._tag === "current" || msg.value._tag === "updated")
     ) {
-      lastLook = msg.value._tag === "current" && green && checkedHead === msg.value.head ? msg.value.head : null;
+      lastLook =
+        msg.value._tag === "current" && green && checkedHead === msg.value.head
+          ? msg.value.head
+          : null;
 
       if (msg.value._tag === "updated") {
         green = false;
@@ -474,7 +518,10 @@ const inspect = (p: Program, w: World, msgs: ReadonlyArray<Msg>, law: string) =>
 
       if (prev._tag !== "idle" && next._tag === "idle") {
         expect(replies).toBe(1);
-        expect(sent[0]?._tag === "send" && sent[0].m).toMatchObject({ ref: prev.job.ref, change: prev.job.change });
+        expect(sent[0]?._tag === "send" && sent[0].m).toMatchObject({
+          ref: prev.job.ref,
+          change: prev.job.change,
+        });
       } else if (next._tag !== "idle") {
         expect(replies).toBe(0);
       }
@@ -486,11 +533,17 @@ const inspect = (p: Program, w: World, msgs: ReadonlyArray<Msg>, law: string) =>
           if (value._tag === "missing") {
             expect(next._tag).toBe("idle");
             expect(sent).toHaveLength(1);
-            expect(sent[0]?._tag === "send" && sent[0].m).toMatchObject({ _tag: "closed", state: "missing" });
+            expect(sent[0]?._tag === "send" && sent[0].m).toMatchObject({
+              _tag: "closed",
+              state: "missing",
+            });
           } else if (value._tag === "found" && value.state !== "open") {
             expect(next._tag).toBe("idle");
             expect(sent).toHaveLength(1);
-            expect(sent[0]?._tag === "send" && sent[0].m).toMatchObject({ _tag: "closed", state: value.state });
+            expect(sent[0]?._tag === "send" && sent[0].m).toMatchObject({
+              _tag: "closed",
+              state: value.state,
+            });
           }
         }
 
@@ -508,7 +561,10 @@ const inspect = (p: Program, w: World, msgs: ReadonlyArray<Msg>, law: string) =>
           if (msg.value._tag === "closed") {
             expect(next._tag).toBe("idle");
             expect(sent).toHaveLength(1);
-            expect(sent[0]?._tag === "send" && sent[0].m).toMatchObject({ _tag: "closed", state: msg.value.state });
+            expect(sent[0]?._tag === "send" && sent[0].m).toMatchObject({
+              _tag: "closed",
+              state: msg.value.state,
+            });
           }
         }
       }
@@ -526,7 +582,10 @@ const inspect = (p: Program, w: World, msgs: ReadonlyArray<Msg>, law: string) =>
 
       expect(p.wake(next)).toBe(next._tag === "idle" ? null : next.step.at);
 
-      if (msg._tag === "timer" && (prev._tag === "idle" || prev.step.at === null || msg.at < prev.step.at)) {
+      if (
+        msg._tag === "timer" &&
+        (prev._tag === "idle" || prev.step.at === null || msg.at < prev.step.at)
+      ) {
         equal(next, prev);
         expect(cmds).toEqual([]);
       }
@@ -547,7 +606,10 @@ const inspect = (p: Program, w: World, msgs: ReadonlyArray<Msg>, law: string) =>
       ) {
         expect(next._tag).toBe("idle");
         expect(sent).toHaveLength(1);
-        expect(sent[0]?._tag === "send" && sent[0].m).toMatchObject({ _tag: "moved", head: msg.value.head });
+        expect(sent[0]?._tag === "send" && sent[0].m).toMatchObject({
+          _tag: "moved",
+          head: msg.value.head,
+        });
         reached = true;
         expect(asked).toEqual([]);
       }
@@ -557,7 +619,10 @@ const inspect = (p: Program, w: World, msgs: ReadonlyArray<Msg>, law: string) =>
       reached = true;
       expect(next._tag).toBe("idle");
       expect(p.wake(next)).toBeNull();
-      expect(sent[0]?._tag === "send" && sent[0].m).toMatchObject({ _tag: "abandoned", ref: prev.job.ref });
+      expect(sent[0]?._tag === "send" && sent[0].m).toMatchObject({
+        _tag: "abandoned",
+        ref: prev.job.ref,
+      });
     }
 
     if (
@@ -607,7 +672,9 @@ const inspect = (p: Program, w: World, msgs: ReadonlyArray<Msg>, law: string) =>
         if (next._tag !== "idle") {
           expect(next.step._tag).toBe("waiting");
           expect(next.step.tries).toBe(prev.step.tries + 1);
-          expect(next.step.at).toBe(clamp(at + Math.min(w.poll * 1000 * 2 ** prev.step.tries, w.backoff * 1000)));
+          expect(next.step.at).toBe(
+            clamp(at + Math.min(w.poll * 1000 * 2 ** prev.step.tries, w.backoff * 1000)),
+          );
 
           if (taken && "error" in msg) {
             expect(next.step._tag === "waiting" && next.step.reason).toBe(msg.error._tag);
@@ -646,7 +713,9 @@ const inspect = (p: Program, w: World, msgs: ReadonlyArray<Msg>, law: string) =>
         }
 
         if (asked[0]?._tag === "checks") {
-          expect(asked[0].start).toBe(!(prev.step._tag === "waiting" && prev.step.reason === "pending"));
+          expect(asked[0].start).toBe(
+            !(prev.step._tag === "waiting" && prev.step.reason === "pending"),
+          );
         }
       }
 
@@ -723,7 +792,10 @@ describe("the merger, fabrika/", () => {
                   const prev = m.model;
 
                   const active = Option.getOrUndefined(
-                    Arr.findFirst(m.current, (c) => service(c) && "attempt" in c && c.attempt === prev.attempt),
+                    Arr.findFirst(
+                      m.current,
+                      (c) => service(c) && "attempt" in c && c.attempt === prev.attempt,
+                    ),
                   );
 
                   const late = Arr.filter(
@@ -742,7 +814,10 @@ describe("the merger, fabrika/", () => {
                     () =>
                       Schema.decodeSync(p.msg)({
                         ...Tag.cases.abandon.make({}),
-                        ref: cell.pick % 2 === 0 && prev._tag !== "idle" ? prev.job.ref : `${w.ref}other`,
+                        ref:
+                          cell.pick % 2 === 0 && prev._tag !== "idle"
+                            ? prev.job.ref
+                            : `${w.ref}other`,
                       }),
                   ];
 
@@ -760,10 +835,14 @@ describe("the merger, fabrika/", () => {
                   }
 
                   if (late.length > 0) {
-                    moves.push(() => answer(p, w, late[cell.pick % late.length]!, cell.pick, m.clock));
+                    moves.push(() =>
+                      answer(p, w, late[cell.pick % late.length]!, cell.pick, m.clock),
+                    );
                   }
 
-                  const send = Option.getOrUndefined(Arr.findFirst(m.history, (c) => c._tag === "send"));
+                  const send = Option.getOrUndefined(
+                    Arr.findFirst(m.history, (c) => c._tag === "send"),
+                  );
 
                   if (send !== undefined) {
                     moves.push(() => answer(p, w, send, cell.pick, m.clock));
@@ -772,7 +851,9 @@ describe("the merger, fabrika/", () => {
                   const msg = moves[cell.move % moves.length]!();
 
                   const refused = Match.value(msg).pipe(
-                    Match.discriminator("_tag")("land", () => (prev._tag !== "idle" ? "busy" : null)),
+                    Match.discriminator("_tag")("land", () =>
+                      prev._tag !== "idle" ? "busy" : null,
+                    ),
                     Match.discriminator("_tag")("abandon", (abandon) =>
                       prev._tag === "idle"
                         ? "idle"
@@ -849,7 +930,14 @@ describe("the merger, fabrika/", () => {
           expect(model).toMatchObject({ _tag: "idle", attempt: 0, late: 0 });
           fc.modelRun(
             () => ({
-              model: { model, history: [...initial], current: initial, clock: 0, asks: 0, replies: 0 },
+              model: {
+                model,
+                history: [...initial],
+                current: initial,
+                clock: 0,
+                asks: 0,
+                replies: 0,
+              },
               real: { p, w },
             }),
             commands,
@@ -892,11 +980,17 @@ const roundWalk = (p: Program, w: World) => {
               cmd,
               moved
                 ? Updated.cases.updated.make({
-                    head: Schema.decodeSync(Commit)(Str.padStart(w.size, "0")((cmd.attempt + 16).toString(16))),
+                    head: Schema.decodeSync(Commit)(
+                      Str.padStart(w.size, "0")((cmd.attempt + 16).toString(16)),
+                    ),
                     tree: tree(w, "e"),
                     main: id(w, "d"),
                   })
-                : Updated.cases.current.make({ head: cmd.head, tree: tree(w, "e"), main: id(w, "d") }),
+                : Updated.cases.current.make({
+                    head: cmd.head,
+                    tree: tree(w, "e"),
+                    main: id(w, "d"),
+                  }),
             ),
         },
         checks: {
@@ -945,7 +1039,9 @@ it("L15: updated heads spend the round budget; behind names the newest head and 
               bounded++;
               expect(next._tag).toBe("idle");
               expect(Arr.filter(cmds, service)).toEqual([]);
-              expect(Option.getOrUndefined(Arr.findFirst(cmds, (c) => c._tag === "send"))).toMatchObject({
+              expect(
+                Option.getOrUndefined(Arr.findFirst(cmds, (c) => c._tag === "send")),
+              ).toMatchObject({
                 m: {
                   ...Tag.cases.behind.make({}),
                   head: msg.value.head,
@@ -957,7 +1053,11 @@ it("L15: updated heads spend the round budget; behind names the newest head and 
               rounds++;
               expect(next).toMatchObject({ _tag: "checking", round: rounds, head: msg.value.head });
               expect(cmds).toContainEqual(
-                expect.objectContaining({ ...Tag.cases.checks.make({}), head: msg.value.head, start: true }),
+                expect.objectContaining({
+                  ...Tag.cases.checks.make({}),
+                  head: msg.value.head,
+                  start: true,
+                }),
               );
             }
           }
@@ -973,7 +1073,11 @@ it("L15: updated heads spend the round budget; behind names the newest head and 
             next._tag === "checking"
           ) {
             expect(cmds).toContainEqual(
-              expect.objectContaining({ ...Tag.cases.checks.make({}), head: msg.value.head, start: false }),
+              expect.objectContaining({
+                ...Tag.cases.checks.make({}),
+                head: msg.value.head,
+                start: false,
+              }),
             );
           }
         }
@@ -1017,13 +1121,20 @@ const oldCounts = { attempt: OldCount, late: OldCount };
 
 const oldWorking = { ...oldCounts, job: OldJob, step: OldStep };
 
-const oldPrepared = { ...oldWorking, kind: ChangeKind.Kind, checks: Schema.NonEmptyArray(ChangeKind.Check) };
+const oldPrepared = {
+  ...oldWorking,
+  kind: ChangeKind.Kind,
+  checks: Schema.NonEmptyArray(ChangeKind.Check),
+};
 
 const OldModel = Schema.TaggedUnion({
   idle: oldCounts,
   reading: {
     ...oldWorking,
-    step: Schema.Union([OldStep, Schema.TaggedStruct("asking", { tries: Schema.Literal(0), at: Schema.Null })]),
+    step: Schema.Union([
+      OldStep,
+      Schema.TaggedStruct("asking", { tries: Schema.Literal(0), at: Schema.Null }),
+    ]),
   },
   updating: oldPrepared,
   checking: { ...oldPrepared, head: Commit, tree: Tree, until: Schema.Finite },
@@ -1036,13 +1147,21 @@ it.prop(
   { old: Arbitrary.schema(OldModel).pipe(Arbitrary.filter(Schema.is(Schema.Json))) },
   ({ old }) => {
     const p = merger(Effect.runSync(Settings.all.parse(ConfigProvider.fromUnknown({}))));
-    const result = Saved.upgrade({ v: 1, build: "slice-1", model: old, after: 0 }, p.state, "slice-2");
+    const result = Saved.upgrade(
+      { v: 1, build: "slice-1", model: old, after: 0 },
+      p.state,
+      "slice-2",
+    );
     const model = Schema.decodeSync(p.state.schema)(result.saved.model);
     expect(result.saved.v).toBe(2);
     expect(model).toMatchObject(old);
 
     if (model._tag === "updating") {
-      expect(model).toMatchObject({ head: old._tag === "updating" ? old.job.head : null, round: 0, checked: null });
+      expect(model).toMatchObject({
+        head: old._tag === "updating" ? old.job.head : null,
+        round: 0,
+        checked: null,
+      });
     }
 
     if (model._tag === "checking") {

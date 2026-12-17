@@ -2,6 +2,7 @@ import type { JobTrace, Span } from "@kampus/fabrika-old";
 import { LANE } from "@kampus/pipeline/stages/traced";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { childrenOf } from "./ticket.ts";
 
 // The spans under a step, as a law: for any forest of spans, `childrenOf` says what a plain walk
@@ -51,7 +52,9 @@ const below = (spans: readonly Span[], id: string): readonly Span[] =>
 
 const reference = (record: JobTrace, run: string, from: number, to: number): readonly Span[] => {
   const root = rootOf(record, run, from, to);
-  return root === undefined ? [] : below(record.spans, root.span).toSorted((a, b) => a.start - b.start);
+  return root === undefined
+    ? []
+    : below(record.spans, root.span).toSorted((a, b) => a.start - b.start);
 };
 
 /**
@@ -79,7 +82,14 @@ const forest: fc.Arbitrary<JobTrace> = fc
     const id = (i: number) => (i + 1).toString(16).padStart(16, "0");
     const spans = drawn.map((d, i): Span => ({
       span: id(i),
-      parent: d.parent === "none" ? null : d.parent === "gone" ? "f".repeat(16) : i === 0 ? null : id(d.parent % i),
+      parent:
+        d.parent === "none"
+          ? null
+          : d.parent === "gone"
+            ? "f".repeat(16)
+            : i === 0
+              ? null
+              : id(d.parent % i),
       name: d.step ? STEP_SPAN : "turn",
       service: "pipeline",
       start: d.start,

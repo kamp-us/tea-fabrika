@@ -20,6 +20,7 @@ import {
 import { KeyFormat, SecureRandom, Signature as EffectSignature } from "effect/crypto";
 import { Hex } from "effect/encoding";
 import { TestClock } from "effect/testing";
+
 import * as Errors from "./Errors.ts";
 import { ITEM, memoryRoute, nameAt, refusedProofs } from "./Fetch.test-support.ts";
 import * as MemoryStore from "./MemoryStore.ts";
@@ -60,17 +61,27 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): Option.Option<E> =>
 /** Whether an exit is a defect and no failure, and the text it shows. */
 const defect = <A, E>(exit: Exit.Exit<A, E>): { readonly died: boolean; readonly text: string } =>
   Exit.isFailure(exit)
-    ? { died: Cause.hasDies(exit.cause) && !Cause.hasFails(exit.cause), text: Cause.pretty(exit.cause) }
+    ? {
+        died: Cause.hasDies(exit.cause) && !Cause.hasFails(exit.cause),
+        text: Cause.pretty(exit.cause),
+      }
     : { died: false, text: "" };
 
 /** The part of a `SecretMissing` or a `SecretsUnavailable` the laws compare. */
 const shape = (error: Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused) =>
   Predicate.isTagged(error, "SecretMissing")
-    ? { tag: error._tag, secret: error.secret, store: error.store, item: error.item, reason: error.reason }
+    ? {
+        tag: error._tag,
+        secret: error.secret,
+        store: error.store,
+        item: error.item,
+        reason: error.reason,
+      }
     : { tag: error._tag, secret: error.secret, store: error.store, reason: error.reason._tag };
 
-const name = (texture: typeof signTexture extends import("effect").Arbitrary.Arbitrary<infer A> ? A : never) =>
-  nameAt(texture.names, 0);
+const name = (
+  texture: typeof signTexture extends import("effect").Arbitrary.Arbitrary<infer A> ? A : never,
+) => nameAt(texture.names, 0);
 
 // K1. Plant: sign with the store's key whatever its algorithm (n signs); sign a value item's text as a key (m signs); give an empty signature for nothing
 // there (l gives one); cut the bytes at 4 KB (the 64 KB class does not check); give the algorithm of the first declaration whatever the key's; give the
@@ -96,23 +107,37 @@ it.effect.prop(
 
         const signed = yield* Effect.gen(function* () {
           const given = yield* signAs(key, objectFor(secret), each.bytes);
-          const kept = yield* PublicKeys.PublicKeys.use((slot) => slot.read(Name.SecretName.make(secret)));
+          const kept = yield* PublicKeys.PublicKeys.use((slot) =>
+            slot.read(Name.SecretName.make(secret)),
+          );
           const signer = yield* Signer.Signer;
 
           return {
             given,
             kept,
-            valid: yield* signer.verify(kept[0] ?? keptKey(held, "none"), given.signature, each.bytes),
+            valid: yield* signer.verify(
+              kept[0] ?? keptKey(held, "none"),
+              given.signature,
+              each.bytes,
+            ),
           };
-        }).pipe(Effect.provide(Layer.provideMerge(memorySigning([key], [memoryRoute(secret)], { keys }), stand.layer)));
+        }).pipe(
+          Effect.provide(
+            Layer.provideMerge(memorySigning([key], [memoryRoute(secret)], { keys }), stand.layer),
+          ),
+        );
 
         expect(signed.given.version, `${each.id}: the store's version`).toBe("1");
-        expect(signed.given.algorithm, `${each.id}: the declared algorithm`).toBe(Signature.rsaPkcs1v15Sha256);
+        expect(signed.given.algorithm, `${each.id}: the declared algorithm`).toBe(
+          Signature.rsaPkcs1v15Sha256,
+        );
         expect(
           signed.kept.map((kept) => ({ version: kept.version, algorithm: kept.algorithm })),
           `${each.id}: one public key kept, for the version that signed`,
         ).toEqual([{ version: "1", algorithm: "rsaPkcs1v15Sha256" }]);
-        expect(signed.valid, `${each.id}: the signature checks with the kept public key`).toBe(true);
+        expect(signed.valid, `${each.id}: the signature checks with the kept public key`).toBe(
+          true,
+        );
       }
 
       const nothing = [
@@ -127,18 +152,28 @@ it.effect.prop(
 
       for (const each of nothing) {
         const exit = yield* Effect.gen(function* () {
-          const result = yield* signAs(key, objectFor(secret), classes[2]?.bytes ?? new Uint8Array(0)).pipe(
-            Effect.exit,
-          );
+          const result = yield* signAs(
+            key,
+            objectFor(secret),
+            classes[2]?.bytes ?? new Uint8Array(0),
+          ).pipe(Effect.exit);
 
           const facts = yield* MemoryStore.Recorded.use((recorded) => recorded.facts);
-          const kept = yield* PublicKeys.PublicKeys.use((slot) => slot.read(Name.SecretName.make(secret)));
+          const kept = yield* PublicKeys.PublicKeys.use((slot) =>
+            slot.read(Name.SecretName.make(secret)),
+          );
 
           return { result, facts, kept };
         }).pipe(Effect.provide(memorySigning([key], [memoryRoute(secret)], each.put)));
 
         expect(Option.map(failure(exit.result), shape), `${each.id}: nothing to sign with`).toEqual(
-          Option.some({ tag: "SecretMissing", secret, store: "memory", item: ITEM, reason: each.reason }),
+          Option.some({
+            tag: "SecretMissing",
+            secret,
+            store: "memory",
+            item: ITEM,
+            reason: each.reason,
+          }),
         );
         expect(exit.facts, `${each.id}: a sign that signed nothing writes nothing`).toEqual([]);
         expect(exit.kept, `${each.id}: and keeps nothing`).toEqual([]);
@@ -148,7 +183,8 @@ it.effect.prop(
 );
 
 /** The tag and version of each fact, in order. */
-const tags = (facts: ReadonlyArray<Recorder.Fact>) => facts.map((fact) => ({ tag: fact._tag, version: fact.version }));
+const tags = (facts: ReadonlyArray<Recorder.Fact>) =>
+  facts.map((fact) => ({ tag: fact._tag, version: fact.version }));
 
 // K2. Plant: keep after returning (a keep that fails does not fail the sign); keep on every sign (the third sign keeps again); take a failed read as
 // nothing kept (a failed read keeps and signs); return the signature when the record fails; record before the store answers (a failed store leaves a
@@ -203,10 +239,16 @@ it.effect.prop(
 
       expect(trace.seen, "the order of each sign's calls").toEqual([
         { step: "first", log: ["sign", "read", "keep", "record:Signed", "returned"] },
-        { step: "new version", log: ["sign", "read", "record:Rotated", "keep", "record:Signed", "returned"] },
+        {
+          step: "new version",
+          log: ["sign", "read", "record:Rotated", "keep", "record:Signed", "returned"],
+        },
         { step: "same version", log: ["sign", "record:Signed", "returned"] },
       ]);
-      expect(tags(trace.facts), "the facts: each sign is recorded, and the new version once").toEqual([
+      expect(
+        tags(trace.facts),
+        "the facts: each sign is recorded, and the new version once",
+      ).toEqual([
         { tag: "Signed", version: "1" },
         { tag: "Rotated", version: "2" },
         { tag: "Signed", version: "2" },
@@ -221,8 +263,20 @@ it.effect.prop(
         readonly facts: number;
         readonly reason: string;
       }> = [
-        { id: "t", fault: { keep: texture.value }, calls: ["sign", "read", "keep"], facts: 0, reason: "RecordFailed" },
-        { id: "u", fault: { read: texture.value }, calls: ["sign", "read"], facts: 0, reason: "RecordFailed" },
+        {
+          id: "t",
+          fault: { keep: texture.value },
+          calls: ["sign", "read", "keep"],
+          facts: 0,
+          reason: "RecordFailed",
+        },
+        {
+          id: "u",
+          fault: { read: texture.value },
+          calls: ["sign", "read"],
+          facts: 0,
+          reason: "RecordFailed",
+        },
         {
           id: "s",
           fault: { record: texture.value },
@@ -246,7 +300,10 @@ it.effect.prop(
               [tracedMemory(calls)],
               [key],
               route,
-              Layer.mergeAll(MemoryStore.layer({ keys: { [ITEM]: one } }), slots(calls, each.fault)),
+              Layer.mergeAll(
+                MemoryStore.layer({ keys: { [ITEM]: one } }),
+                slots(calls, each.fault),
+              ),
             ),
           ),
         );
@@ -254,9 +311,15 @@ it.effect.prop(
         expect(
           Option.map(failure(ended.exit), shape),
           `${each.id}: no signature, and the reason is the slot's failure`,
-        ).toEqual(Option.some({ tag: "SecretsUnavailable", secret, store: "memory", reason: each.reason }));
-        expect(calls, `${each.id}: the calls up to the failure, and none after it`).toEqual(each.calls);
-        expect(ended.facts.length, `${each.id}: no fact of a sign that did not return`).toBe(each.facts);
+        ).toEqual(
+          Option.some({ tag: "SecretsUnavailable", secret, store: "memory", reason: each.reason }),
+        );
+        expect(calls, `${each.id}: the calls up to the failure, and none after it`).toEqual(
+          each.calls,
+        );
+        expect(ended.facts.length, `${each.id}: no fact of a sign that did not return`).toBe(
+          each.facts,
+        );
       }
 
       // A store that fails: no read, no keep and no fact.
@@ -279,7 +342,12 @@ it.effect.prop(
       );
 
       expect(Option.map(failure(stored.exit), shape), "r: the store's failure").toEqual(
-        Option.some({ tag: "SecretsUnavailable", secret, store: failing.id, reason: "StoreFailed" }),
+        Option.some({
+          tag: "SecretsUnavailable",
+          secret,
+          store: failing.id,
+          reason: "StoreFailed",
+        }),
       );
       expect(calls, "r: nothing is read, kept or recorded").toEqual([]);
 
@@ -301,11 +369,17 @@ it.effect.prop(
           [MemoryStore.store],
           [key],
           route,
-          Layer.mergeAll(MemoryStore.layer({ keys: { [ITEM]: one } }), MemoryStore.publicKeys, gated),
+          Layer.mergeAll(
+            MemoryStore.layer({ keys: { [ITEM]: one } }),
+            MemoryStore.publicKeys,
+            gated,
+          ),
         ),
       ).pipe(Effect.orDie);
 
-      const signing = yield* Effect.forkChild(signAs(key, objectFor(secret), bytes).pipe(Effect.provide(context)));
+      const signing = yield* Effect.forkChild(
+        signAs(key, objectFor(secret), bytes).pipe(Effect.provide(context)),
+      );
 
       yield* Deferred.await(started);
 
@@ -318,7 +392,10 @@ it.effect.prop(
 
       yield* TestClock.adjust("1 second");
 
-      expect(yield* Fiber.join(racing), "the signature is not given while the record is not written").toBe("waiting");
+      expect(
+        yield* Fiber.join(racing),
+        "the signature is not given while the record is not written",
+      ).toBe("waiting");
 
       yield* Deferred.succeed(gate, undefined);
 
@@ -352,7 +429,12 @@ it.effect.prop(
       const lasting = yield* Layer.build(signDeps({ keys: { [ITEM]: one } }));
 
       const build = Layer.build(
-        signEnvironment([MemoryStore.store], [key], [memoryRoute(secret)], Layer.succeedContext(lasting)),
+        signEnvironment(
+          [MemoryStore.store],
+          [key],
+          [memoryRoute(secret)],
+          Layer.succeedContext(lasting),
+        ),
       );
 
       // The first process signs version one, which keeps it and has no older key to rotate from.
@@ -362,14 +444,18 @@ it.effect.prop(
       // A restart: a fresh build signs version one again, which the slot holds, and then the store gets a new key and the build signs version two.
       const second = yield* build;
       yield* signAs(key, objectFor(secret), bytes).pipe(Effect.provide(second));
-      yield* MemoryStore.Contents.use((contents) => contents.putKey(ITEM, two)).pipe(Effect.provide(lasting));
-      yield* signAs(key, objectFor(secret), bytes).pipe(Effect.provide(second));
-
-      const facts = yield* MemoryStore.Recorded.use((recorded) => recorded.facts).pipe(Effect.provide(lasting));
-
-      const kept = yield* PublicKeys.PublicKeys.use((slot) => slot.read(Name.SecretName.make(secret))).pipe(
+      yield* MemoryStore.Contents.use((contents) => contents.putKey(ITEM, two)).pipe(
         Effect.provide(lasting),
       );
+      yield* signAs(key, objectFor(secret), bytes).pipe(Effect.provide(second));
+
+      const facts = yield* MemoryStore.Recorded.use((recorded) => recorded.facts).pipe(
+        Effect.provide(lasting),
+      );
+
+      const kept = yield* PublicKeys.PublicKeys.use((slot) =>
+        slot.read(Name.SecretName.make(secret)),
+      ).pipe(Effect.provide(lasting));
 
       expect(
         tags(facts),
@@ -418,8 +504,12 @@ it.effect.prop(
       const key = declareKey(secret);
       const stand = standIn();
       const bytes = bytesClasses(texture.bytes)[3]?.bytes ?? new Uint8Array(0);
-      const keys = [0, 1, 2].map((index) => stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, index)));
-      const texts = [0, 1, 2].map((index) => stand.text(Signature.rsaPkcs1v15Sha256, seedAt(texture, index), "pkcs8"));
+      const keys = [0, 1, 2].map((index) =>
+        stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, index)),
+      );
+      const texts = [0, 1, 2].map((index) =>
+        stand.text(Signature.rsaPkcs1v15Sha256, seedAt(texture, index), "pkcs8"),
+      );
 
       const versions = yield* Signer.Signer.use((signer) =>
         Effect.forEach(keys, (each) => signer.fingerprint(each.spki), { concurrency: 1 }),
@@ -440,7 +530,10 @@ it.effect.prop(
               Effect.sync(
                 () =>
                   new Store.Found({
-                    value: { value: Redacted.make(held, { label }), version: Name.Version.make("1") },
+                    value: {
+                      value: Redacted.make(held, { label }),
+                      version: Name.Version.make("1"),
+                    },
                   }),
               ),
           },
@@ -451,9 +544,12 @@ it.effect.prop(
       const lasting = yield* Layer.build(signDeps());
 
       const build = Layer.build(
-        signEnvironment([holding], [key], [memoryRoute(secret)], Layer.succeedContext(lasting)).pipe(
-          Layer.provide(stand.layer),
-        ),
+        signEnvironment(
+          [holding],
+          [key],
+          [memoryRoute(secret)],
+          Layer.succeedContext(lasting),
+        ).pipe(Layer.provide(stand.layer)),
       );
 
       let running = yield* build;
@@ -468,18 +564,22 @@ it.effect.prop(
       // What the recorder and the slot hold are what the model says.
       const matches = (label: string) =>
         Effect.gen(function* () {
-          const facts = yield* MemoryStore.Recorded.use((recorded) => recorded.facts).pipe(Effect.provide(lasting));
-
-          const kept = yield* PublicKeys.PublicKeys.use((slot) => slot.read(Name.SecretName.make(secret))).pipe(
+          const facts = yield* MemoryStore.Recorded.use((recorded) => recorded.facts).pipe(
             Effect.provide(lasting),
           );
 
-          expect(tags(facts), `${label}: Signed each time, Rotated once for a version the slot did not hold`).toEqual(
-            expected,
-          );
-          expect(kept, `${label}: each kept version once, in the order kept, with the public key that signed`).toEqual(
-            keptModel.map((each) => publicKeys[each]),
-          );
+          const kept = yield* PublicKeys.PublicKeys.use((slot) =>
+            slot.read(Name.SecretName.make(secret)),
+          ).pipe(Effect.provide(lasting));
+
+          expect(
+            tags(facts),
+            `${label}: Signed each time, Rotated once for a version the slot did not hold`,
+          ).toEqual(expected);
+          expect(
+            kept,
+            `${label}: each kept version once, in the order kept, with the public key that signed`,
+          ).toEqual(keptModel.map((each) => publicKeys[each]));
         });
 
       for (const [index, move] of drawn.entries()) {
@@ -525,7 +625,9 @@ it.effect.prop(
 
           const given = yield* signAs(key, objectFor(secret), bytes).pipe(Effect.provide(running));
 
-          expect(given.version, `move ${index}: the version of the key the store holds`).toBe(version);
+          expect(given.version, `move ${index}: the version of the key the store holds`).toBe(
+            version,
+          );
           yield* matches(`move ${index}`);
         }
       }
@@ -545,7 +647,9 @@ it.effect.prop(
       const secret = name(texture);
       const key = declareKey(secret);
       const stand = standIn();
-      const keys = [0, 1, 2].map((index) => stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, index)));
+      const keys = [0, 1, 2].map((index) =>
+        stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, index)),
+      );
       const bytes = bytesClasses(texture.bytes)[3]?.bytes ?? new Uint8Array(0);
       let next = 1;
 
@@ -565,7 +669,9 @@ it.effect.prop(
         const signer = yield* Signer.Signer;
         const first = yield* signAs(key, objectFor(secret), bytes);
         const second = yield* signAs(key, objectFor(secret), bytes);
-        const kept = yield* PublicKeys.PublicKeys.use((slot) => slot.read(Name.SecretName.make(secret)));
+        const kept = yield* PublicKeys.PublicKeys.use((slot) =>
+          slot.read(Name.SecretName.make(secret)),
+        );
 
         const checks = yield* Effect.forEach(
           [first, second],
@@ -576,10 +682,17 @@ it.effect.prop(
 
               return {
                 version: signed.version,
-                own: own === undefined ? "not kept" : yield* signer.verify(own, signed.signature, bytes),
-                others: yield* Effect.forEach(others, (other) => signer.verify(other, signed.signature, bytes), {
-                  concurrency: 1,
-                }),
+                own:
+                  own === undefined
+                    ? "not kept"
+                    : yield* signer.verify(own, signed.signature, bytes),
+                others: yield* Effect.forEach(
+                  others,
+                  (other) => signer.verify(other, signed.signature, bytes),
+                  {
+                    concurrency: 1,
+                  },
+                ),
               };
             }),
           { concurrency: 1 },
@@ -594,7 +707,9 @@ it.effect.prop(
             [memoryRoute(secret)],
             Layer.mergeAll(
               MemoryStore.layer({
-                keys: { [ITEM]: keys[0] ? keys[0] : stand.key(Signature.rsaPkcs1v15Sha256, "none") },
+                keys: {
+                  [ITEM]: keys[0] ? keys[0] : stand.key(Signature.rsaPkcs1v15Sha256, "none"),
+                },
               }),
               MemoryStore.recorder,
               MemoryStore.publicKeys,
@@ -702,7 +817,14 @@ it.effect.prop(
         const store = throwingSigning(thrown, way);
 
         const exit = yield* signAs(key, objectFor(secret), bytes).pipe(
-          Effect.provide(signEnvironment([store], [key], [{ name: secret, store: store.id, item: ITEM }], signDeps())),
+          Effect.provide(
+            signEnvironment(
+              [store],
+              [key],
+              [{ name: secret, store: store.id, item: ITEM }],
+              signDeps(),
+            ),
+          ),
           Effect.exit,
         );
 
@@ -752,7 +874,12 @@ it.effect.prop(
           // Neither read takes a proof: they need `Secrets` and nothing else.
           const exit = yield* each.read.pipe(
             Effect.provide(
-              signEnvironment([store], [key], [{ name: secret, store: store.id, item: ITEM }], signDeps()),
+              signEnvironment(
+                [store],
+                [key],
+                [{ name: secret, store: store.id, item: ITEM }],
+                signDeps(),
+              ),
             ),
             Effect.exit,
           );
@@ -790,7 +917,9 @@ it.effect.prop(
       const secret = name(texture);
       const key = declareKey(secret);
       const stand = standIn();
-      const keys = [0, 1, 2].map((index) => stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, index)));
+      const keys = [0, 1, 2].map((index) =>
+        stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, index)),
+      );
       const bytes = bytesClasses(texture.bytes)[3]?.bytes ?? new Uint8Array(0);
       const [one, two, three] = keys;
 
@@ -812,7 +941,9 @@ it.effect.prop(
         const facts = yield* MemoryStore.Recorded.use((recorded) => recorded.facts);
 
         return { current, all, facts };
-      }).pipe(Effect.provide(memorySigning([key], [memoryRoute(secret)], { keys: { [ITEM]: one } })));
+      }).pipe(
+        Effect.provide(memorySigning([key], [memoryRoute(secret)], { keys: { [ITEM]: one } })),
+      );
 
       expect(seen.current.version, "the current key is the last one put").toBe("3");
       expect(Hex.encode(seen.current.spki), "and its public key").toBe(Hex.encode(three.spki));
@@ -841,8 +972,17 @@ it.effect.prop(
         };
       }).pipe(Effect.provide(memorySigning([key], [memoryRoute(secret)])));
 
-      expect(Option.map(failure(empty.missing), shape), "nothing put: the public key is missing").toEqual(
-        Option.some({ tag: "SecretMissing", secret, store: "memory", item: ITEM, reason: "absent" }),
+      expect(
+        Option.map(failure(empty.missing), shape),
+        "nothing put: the public key is missing",
+      ).toEqual(
+        Option.some({
+          tag: "SecretMissing",
+          secret,
+          store: "memory",
+          item: ITEM,
+          reason: "absent",
+        }),
       );
       expect(empty.all, "and the list is empty").toEqual([]);
 
@@ -852,8 +992,9 @@ it.effect.prop(
       for (const ending of [["sign"], ["put"], []] as const) {
         const order = [...drawn, ...ending];
 
-        const made = Array.from({ length: order.filter((move) => move === "put").length + 1 }, (_, index) =>
-          stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, index)),
+        const made = Array.from(
+          { length: order.filter((move) => move === "put").length + 1 },
+          (_, index) => stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, index)),
         );
 
         const [first] = made;
@@ -901,7 +1042,9 @@ it.effect.prop(
             all: yield* key.publicKeys,
             facts: yield* MemoryStore.Recorded.use((recorded) => recorded.facts),
           };
-        }).pipe(Effect.provide(memorySigning([key], [memoryRoute(secret)], { keys: { [ITEM]: first } })));
+        }).pipe(
+          Effect.provide(memorySigning([key], [memoryRoute(secret)], { keys: { [ITEM]: first } })),
+        );
 
         const now = String(version);
         const newest = keptVersions.toReversed();
@@ -917,17 +1060,24 @@ it.effect.prop(
           seen.all.map((each) => each.version),
           `${label}: every kept version newest first, the current one in front when it was never kept`,
         ).toEqual(expected);
-        expect(new Set(seen.all.map((each) => each.version)).size, `${label}: no version twice`).toBe(seen.all.length);
+        expect(
+          new Set(seen.all.map((each) => each.version)).size,
+          `${label}: no version twice`,
+        ).toBe(seen.all.length);
         expect(
           seen.all.map((each) => Hex.encode(each.spki)),
           `${label}: each with its own public key`,
         ).toEqual(expected.map((each) => Hex.encode((made[Number(each) - 1] ?? first).spki)));
-        expect(tags(seen.facts), `${label}: the signs and the new versions are the only facts`).toEqual(
-          expectedFacts.map((each) => ({ tag: each.tag, version: each.version })),
-        );
+        expect(
+          tags(seen.facts),
+          `${label}: the signs and the new versions are the only facts`,
+        ).toEqual(expectedFacts.map((each) => ({ tag: each.tag, version: each.version })));
       }
 
-      expect(reached, "the endings reach a current key that was kept and one that never was").toEqual({
+      expect(
+        reached,
+        "the endings reach a current key that was kept and one that never was",
+      ).toEqual({
         keptCurrent: true,
         newCurrent: true,
       });
@@ -948,15 +1098,21 @@ it.effect(
 
       const { signed, kept } = yield* Effect.gen(function* () {
         const result = yield* signAs(key, objectFor(secret), VECTOR.payload);
-        const list = yield* PublicKeys.PublicKeys.use((slot) => slot.read(Name.SecretName.make(secret)));
+        const list = yield* PublicKeys.PublicKeys.use((slot) =>
+          slot.read(Name.SecretName.make(secret)),
+        );
 
         return { signed: result, kept: list };
-      }).pipe(Effect.provide(memorySigning([key], [memoryRoute(secret)], { keys: { [ITEM]: held } })));
+      }).pipe(
+        Effect.provide(memorySigning([key], [memoryRoute(secret)], { keys: { [ITEM]: held } })),
+      );
 
       const [only] = kept;
 
       expect(kept.length, "one public key is kept").toBe(1);
-      expect(Hex.encode(only?.spki ?? new Uint8Array(0)), "the vector's SPKI").toBe(Hex.encode(VECTOR.spki));
+      expect(Hex.encode(only?.spki ?? new Uint8Array(0)), "the vector's SPKI").toBe(
+        Hex.encode(VECTOR.spki),
+      );
 
       const verifier = yield* EffectSignature.Signature;
 
@@ -968,17 +1124,23 @@ it.effect(
 
       const changed = new Uint8Array([...VECTOR.payload, 33]);
 
-      expect(yield* verifier.verify(publicKey, signed.signature, VECTOR.payload), "Effect's own verify says true").toBe(
-        true,
+      expect(
+        yield* verifier.verify(publicKey, signed.signature, VECTOR.payload),
+        "Effect's own verify says true",
+      ).toBe(true);
+      expect(
+        yield* verifier.verify(publicKey, signed.signature, changed),
+        "and false for a changed payload",
+      ).toBe(false);
+      expect(Hex.encode(signed.signature), "and it is the known signature").toBe(
+        Hex.encode(VECTOR.signature),
       );
-      expect(yield* verifier.verify(publicKey, signed.signature, changed), "and false for a changed payload").toBe(
-        false,
-      );
-      expect(Hex.encode(signed.signature), "and it is the known signature").toBe(Hex.encode(VECTOR.signature));
     }).pipe(
       Effect.provide(
         Signer.layer.pipe(
-          Layer.provideMerge(EffectSignature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
+          Layer.provideMerge(
+            EffectSignature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
+          ),
         ),
       ),
     ),
@@ -994,8 +1156,12 @@ it.effect.prop(
       const ALLOWED = ["kalfa.secrets.name", "kalfa.secrets.store", "kalfa.secrets.version"];
       const bytes = bytesClasses(texture.bytes)[3]?.bytes ?? new Uint8Array(0);
 
-      const kalfaAttributes = (span: { readonly attributes: ReadonlyMap<string, unknown> } | undefined) =>
-        new Map([...(span?.attributes ?? [])].filter(([attribute]) => attribute.startsWith("kalfa.")));
+      const kalfaAttributes = (
+        span: { readonly attributes: ReadonlyMap<string, unknown> } | undefined,
+      ) =>
+        new Map(
+          [...(span?.attributes ?? [])].filter(([attribute]) => attribute.startsWith("kalfa.")),
+        );
 
       expect(
         SIGN_FLOW_IDS.filter((id) => ["success", "l", "r", "s"].includes(id)),
@@ -1034,8 +1200,13 @@ it.effect.prop(
         const ended = span?.status;
 
         if (Exit.isSuccess(result)) {
-          expect(attributes.get("kalfa.secrets.version"), `${id}: the version the store gave`).toBe("1");
-          expect(ended?._tag === "Ended" && Exit.isSuccess(ended.exit), `${id}: the span ends well`).toBe(true);
+          expect(attributes.get("kalfa.secrets.version"), `${id}: the version the store gave`).toBe(
+            "1",
+          );
+          expect(
+            ended?._tag === "Ended" && Exit.isSuccess(ended.exit),
+            `${id}: the span ends well`,
+          ).toBe(true);
         } else {
           const tag = id === "l" ? "SecretMissing" : "SecretsUnavailable";
 
@@ -1093,7 +1264,9 @@ it.effect.prop(
       }
 
       expect(
-        reads.spans.filter((span) => span.name === "secrets.public-key")[0]?.attributes.get("kalfa.secrets.version"),
+        reads.spans
+          .filter((span) => span.name === "secrets.public-key")[0]
+          ?.attributes.get("kalfa.secrets.version"),
         "a public key read gives the version it read",
       ).toBe("1");
     }),

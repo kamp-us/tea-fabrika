@@ -8,6 +8,7 @@
  * it reach each other, and nobody else does.
  */
 import { Effect, Equal, Layer, Option, Result, Schema } from "effect";
+
 import type { LedgerError } from "../ledger/Ledger.ts";
 import { LedgerTransaction, type LedgerTurn } from "../ledger/LedgerTransaction.ts";
 import { lineFor, valueFor } from "../ledger/Log.ts";
@@ -106,16 +107,25 @@ const saved = (
 
 /** `full` when the target's inbox holds `cap` unread letters or more, from two index reads: where
  *  the inbox ends, and how far its reader acked. */
-const capped = (turn: LedgerTurn, manager: typeof ProcessManager.Service, to: string, cap: number) => {
+const capped = (
+  turn: LedgerTurn,
+  manager: typeof ProcessManager.Service,
+  to: string,
+  cap: number,
+) => {
   const end = Option.getOrElse(turn.end(inbox(to)), () => 0);
   const acked = manager.ackedPos(turn, to);
 
-  return full(end, acked, cap) ? Option.some(ProgramMailError.full(unread(end, acked))) : Option.none();
+  return full(end, acked, cap)
+    ? Option.some(ProgramMailError.full(unread(end, acked)))
+    : Option.none();
 };
 
 /** The newest lifecycle rev of each name the send depends on: a change means look again. */
 const heads = (turn: LedgerTurn, names: ReadonlyArray<string>): string =>
-  JSON.stringify([ProcessTable.stream, ...names.map(ProcessTable.events)].map((stream) => turn.head(stream)));
+  JSON.stringify(
+    [ProcessTable.stream, ...names.map(ProcessTable.events)].map((stream) => turn.head(stream)),
+  );
 
 /**
  * Layer that provides `ProgramMail` on the ledger, through `LedgerTransaction` and `ProcessManager`.
@@ -220,7 +230,9 @@ export const layer = (config: {
               return yield* refuse("forbidden");
             }
 
-            const target = yield* manager.status(delivery.to).pipe(Effect.mapError((e) => lookup(e, "no_name")));
+            const target = yield* manager
+              .status(delivery.to)
+              .pipe(Effect.mapError((e) => lookup(e, "no_name")));
 
             const committed = yield* transact((turn) => {
               const commit = () => {
@@ -261,7 +273,9 @@ export const layer = (config: {
                 return saved(turn, delivery, m.value);
               };
 
-              return quotas === undefined ? commit() : quotas.ordinary(delivery.source.process, commit);
+              return quotas === undefined
+                ? commit()
+                : quotas.ordinary(delivery.source.process, commit);
             });
 
             if (Option.isSome(committed)) {
@@ -279,7 +293,11 @@ export const layer = (config: {
         Effect.tapError((error) =>
           Effect.annotateCurrentSpan(
             error.reason._tag === "full"
-              ? { [tag("answer")]: "full", [tag("unread")]: error.reason.unread, [tag("cap")]: config.cap }
+              ? {
+                  [tag("answer")]: "full",
+                  [tag("unread")]: error.reason.unread,
+                  [tag("cap")]: config.cap,
+                }
               : { [tag("answer")]: "refused", [tag("reason")]: error.reason._tag },
           ),
         ),

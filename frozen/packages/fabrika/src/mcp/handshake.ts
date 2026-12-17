@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { isAgentName } from "../host/door.ts";
 
 // The first line on the host's agents' socket, before any MCP message: who the agent is. The
@@ -17,7 +18,9 @@ export const AGENTS_PROTOCOL = 1;
 
 /** An agent's name, as the door takes one: small letters, digits, dots, dashes, underscores. */
 export const AgentName = Schema.String.check(
-  Schema.makeFilter((s) => isAgentName(s) || "an agent's name: small letters, digits, dots, dashes, underscores"),
+  Schema.makeFilter(
+    (s) => isAgentName(s) || "an agent's name: small letters, digits, dots, dashes, underscores",
+  ),
 );
 
 /** What the bridge says first. */

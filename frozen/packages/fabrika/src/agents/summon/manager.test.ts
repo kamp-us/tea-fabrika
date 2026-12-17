@@ -12,9 +12,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Duration, Effect, Exit, Fiber, Logger, type Scope, Stream } from "effect";
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
+
 import { memoryStorage, type Storage } from "../../program/storage.ts";
 import { SummonManager, type TurnNews } from "../../shell/summon.ts";
 import { summonManager } from "./manager.ts";
@@ -74,7 +76,11 @@ const kept = (folder: string) =>
     .join("\n");
 
 /** One host's life: the manager on `storage`, in `folder`, until `body` is done. */
-const hosted = <A, E>(storage: Storage, folder: string, body: Effect.Effect<A, E, SummonManager | Scope.Scope>) =>
+const hosted = <A, E>(
+  storage: Storage,
+  folder: string,
+  body: Effect.Effect<A, E, SummonManager | Scope.Scope>,
+) =>
   Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(summonManager({ storage, folder }))));
 
 /** Wait until `check` holds, `seconds` at most. */
@@ -123,7 +129,15 @@ const whyOf = (e: unknown) =>
 const TIME = 60_000;
 
 /** How a saved summon's folder may spell the host's root, or name another (T276 amendment 4, P16). */
-const SPELLINGS = ["itself", "link", "subfolder", "trailing", "tmp", "other root", "other worktree"] as const;
+const SPELLINGS = [
+  "itself",
+  "link",
+  "subfolder",
+  "trailing",
+  "tmp",
+  "other root",
+  "other worktree",
+] as const;
 type Spelling = (typeof SPELLINGS)[number];
 
 /**
@@ -181,7 +195,10 @@ const spelled = (spelling: Spelling): { root: string; saved: string; same: boole
 it("P16: a saved summon under the same root, by any spelling, comes up with its folder as saved; another root or worktree stays down", async () => {
   await fc.assert(
     fc.asyncProperty(
-      fc.record({ spelling: fc.constantFrom(...SPELLINGS), name: fc.stringMatching(/^[a-z][a-z0-9]{0,10}$/) }),
+      fc.record({
+        spelling: fc.constantFrom(...SPELLINGS),
+        name: fc.stringMatching(/^[a-z][a-z0-9]{0,10}$/),
+      }),
       async ({ spelling, name }) => {
         const { root, saved, same } = spelled(spelling);
         const storage = memoryStorage();
@@ -441,7 +458,9 @@ describe("S-7: a reply comes once, whole", () => {
       const said = news.filter((n) => n._tag === "said");
       expect(said).toHaveLength(1);
       const [reply] = said;
-      expect(reply?._tag === "said" ? reply.text : "").toContain("a.txt: The river is called Kura.");
+      expect(reply?._tag === "said" ? reply.text : "").toContain(
+        "a.txt: The river is called Kura.",
+      );
       expect(reply?._tag === "said" ? reply.text : "").toContain("b.txt: The bridge has 7 arches.");
       const tags = news.map((n) => n._tag);
       expect(tags[0]).toBe("told");
@@ -567,7 +586,10 @@ const fieldsOf = (line: string): Record<string, string> => {
 };
 
 /** One host's life, as `hosted`, and every log line it wrote. */
-const logged = async <A, E>(folder: string, body: Effect.Effect<A, E, SummonManager | Scope.Scope>) => {
+const logged = async <A, E>(
+  folder: string,
+  body: Effect.Effect<A, E, SummonManager | Scope.Scope>,
+) => {
   const lines: string[] = [];
   const caught = Logger.make((o) => {
     lines.push(Logger.formatSimple.log(o));
@@ -583,7 +605,8 @@ const logged = async <A, E>(folder: string, body: Effect.Effect<A, E, SummonMana
 };
 
 /** The fields of each line whose message is `message`. */
-const linesOf = (lines: readonly string[], message: string) => lines.map(fieldsOf).filter((f) => f.message === message);
+const linesOf = (lines: readonly string[], message: string) =>
+  lines.map(fieldsOf).filter((f) => f.message === message);
 
 describe("the host log records who answered and what a turn cost", () => {
   it(
@@ -680,7 +703,11 @@ describe("T237-4, the manager's side: a kept job finds its turn again", () => {
             .turn("scout", "", null, { run, turn: 1 })
             .pipe(Stream.runCollect, Effect.timeout(Duration.seconds(10)));
           const other = whyOf(
-            yield* Effect.flip(manager.turn("scout", "", null, { run: "another-run", turn: 1 }).pipe(Stream.runDrain)),
+            yield* Effect.flip(
+              manager
+                .turn("scout", "", null, { run: "another-run", turn: 1 })
+                .pipe(Stream.runDrain),
+            ),
           );
           // Long enough for the fake to note a prompt, had one been told.
           yield* Effect.sleep(Duration.seconds(1));

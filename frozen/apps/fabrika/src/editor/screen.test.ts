@@ -1,6 +1,7 @@
 import { fabrika, fabrikaLight, type Theme } from "@kampus/fabrika-design";
 import type { Shell } from "@kampus/fabrika-old";
 import { describe, expect, it } from "vitest";
+
 import { statusRow, table } from "./screen.ts";
 
 it("cuts a long status to one row and keeps the text before the ellipsis", () => {
@@ -107,7 +108,9 @@ const runsOf = (bytes: string) => {
 const rgbOf = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255);
 
 const luminance = (hex: string) => {
-  const [r = 0, g = 0, b = 0] = rgbOf(hex).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  const [r = 0, g = 0, b = 0] = rgbOf(hex).map((c) =>
+    c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4,
+  );
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 

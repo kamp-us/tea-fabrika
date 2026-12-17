@@ -25,7 +25,10 @@ export const pipeline = defineProgram({
   description:
     "Runs one tracker ticket through every step: triage, plan, the person's yes, the exam, the test writer, build, mutation, one review, push, the person's yes, merge. Typed again, it goes on from where it stood.",
   flags: {
-    ticket: flag(TicketNumber, "The tracker ticket to run. It must be yours, or an agent of yours."),
+    ticket: flag(
+      TicketNumber,
+      "The tracker ticket to run. It must be yours, or an agent of yours.",
+    ),
   },
   inputs: {},
   outputs: {

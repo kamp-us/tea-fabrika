@@ -21,7 +21,9 @@ const SHAPE = new RegExp(`^${PART}(?:/${PART})+$`, "u");
 const LONE_SURROGATE = /\p{Surrogate}/u;
 
 const isPath = (text: string): boolean =>
-  SHAPE.test(text) && !LONE_SURROGATE.test(text) && text.split("/").every((part) => part !== "." && part !== "..");
+  SHAPE.test(text) &&
+  !LONE_SURROGATE.test(text) &&
+  text.split("/").every((part) => part !== "." && part !== "..");
 
 /**
  * Schema for a repository path, as the host writes it.
@@ -30,7 +32,10 @@ const isPath = (text: string): boolean =>
  */
 export const RepositoryPath = Schema.String.check(
   // The pattern is only a hint for generated values; the filter still decides.
-  Schema.makeFilter(isPath, { title: "a repository path", arbitraryConstraint: { patterns: [SHAPE] } }),
+  Schema.makeFilter(isPath, {
+    title: "a repository path",
+    arbitraryConstraint: { patterns: [SHAPE] },
+  }),
 ).pipe(Schema.brand("@kalfa/codehost/RepositoryPath"));
 
 export type RepositoryPath = typeof RepositoryPath.Type;

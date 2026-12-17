@@ -5,8 +5,10 @@
 // to one compiler at a time across worktrees. Every line goes to stderr. `main` runs it as the process. Today's tooling (0113), following
 // fabrika/'s rules (0033).
 import { constants } from "node:os"; // edge: Effect has no table of signal numbers, for 128 plus a signal
+
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Config, Console, Effect, Exit, Layer, Predicate } from "effect";
+
 import { CHECK, INSTALL, PATCH } from "../typecheck.ts";
 import { type Command, Commands, Ended } from "./Commands.ts";
 import * as CommandsProcess from "./CommandsProcess.ts";
@@ -28,7 +30,8 @@ const COMPILER = setting("FABRIKA_TYPECHECK_COMPILER", "tsgo");
 // CI runs one job to a machine and skips the compiler wait, as the test config's guard reads CI (0410).
 const CI = setting("CI", "");
 
-const NO_FOLDER = "typecheck: node_modules is no folder; remove it and run pnpm install --offline --frozen-lockfile";
+const NO_FOLDER =
+  "typecheck: node_modules is no folder; remove it and run pnpm install --offline --frozen-lockfile";
 
 const INSTALL_FAILED =
   "typecheck: node_modules was a link and is removed, but the offline install failed; run pnpm install --frozen-lockfile";
@@ -136,19 +139,21 @@ const run = Effect.fnUntraced(function* (compiler: string, ci: boolean) {
 });
 
 /** The whole typecheck: its exit code, every line on stderr. A failure the run cannot read is exit 1. */
-export const program: Effect.Effect<number, never, Commands | Processes | NodeModules> = Effect.gen(function* () {
-  const compiler = yield* COMPILER;
-  const ci = (yield* CI) !== "";
+export const program: Effect.Effect<number, never, Commands | Processes | NodeModules> = Effect.gen(
+  function* () {
+    const compiler = yield* COMPILER;
+    const ci = (yield* CI) !== "";
 
-  // pnpm -r refuses a node_modules that is no folder (ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH). A link
-  // is replaced. Anything else that is no folder is not ours to remove, so say so before pnpm starts.
-  if ((yield* (yield* NodeModules).shape) === "other") {
-    yield* Console.error(NO_FOLDER);
-    return 1;
-  }
+    // pnpm -r refuses a node_modules that is no folder (ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH). A link
+    // is replaced. Anything else that is no folder is not ours to remove, so say so before pnpm starts.
+    if ((yield* (yield* NodeModules).shape) === "other") {
+      yield* Console.error(NO_FOLDER);
+      return 1;
+    }
 
-  return yield* run(compiler, ci);
-}).pipe(
+    return yield* run(compiler, ci);
+  },
+).pipe(
   Effect.catchTags({
     CommandError: (e) => failed(`typecheck: ${e.command}: ${e.reason}`),
     NodeModulesError: (e) => failed(`typecheck: ${e.reason}`),

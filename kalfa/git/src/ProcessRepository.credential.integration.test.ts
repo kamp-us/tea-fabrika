@@ -7,7 +7,13 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result, Schema, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { CREDENTIAL_CLASSES, credentialArb, credentialFrom, secretForms } from "./Credential.test-support.ts";
+
+import {
+  CREDENTIAL_CLASSES,
+  credentialArb,
+  credentialFrom,
+  secretForms,
+} from "./Credential.test-support.ts";
 import * as Credentials from "./Credentials.ts";
 import * as FetchTest from "./Fetch.test-support.ts";
 import { refsModel, textureArb } from "./History.test-support.ts";
@@ -61,9 +67,11 @@ const helperRun = (script: string, fd3: string, stdin: string) =>
   ).pipe(Effect.orDie);
 
 /** The helper run as git runs it: `sh -c '<helper> "$@"' <helper> <action>`. */
-const asGit = (action: string) => `exec sh -c '${HELPER_SH.replaceAll("'", `'\\''`)} "$@"' helper ${action}`;
+const asGit = (action: string) =>
+  `exec sh -c '${HELPER_SH.replaceAll("'", `'\\''`)} "$@"' helper ${action}`;
 
-const request = (protocol: string, host: string) => `protocol=${protocol}\nhost=${host}\nwwwauth[]=Basic realm="x"\n\n`;
+const request = (protocol: string, host: string) =>
+  `protocol=${protocol}\nhost=${host}\nwwwauth[]=Basic realm="x"\n\n`;
 
 // Plant (F28): in `HELPER`, read with `read` and no `-r`, so a `\` in a value is lost and the login is refused; drop `IFS=`, so a leading space is lost; drop the host check, so the helper answers another port; answer
 // every action, so `store` prints the credential; compare only the protocol, so the redirect target is asked and answered; wait for descriptor 3 to be read before the child may end, so the public fetch hangs to `TimedOut`;
@@ -90,10 +98,14 @@ it.effect.prop(
         const login = { username: drawn.username, password: drawn.password };
         const given = Option.some(credentialFrom(login));
 
-        const elsewhere = Option.some(credentialFrom({ username: login.username, password: `${login.password}x` }));
+        const elsewhere = Option.some(
+          credentialFrom({ username: login.username, password: `${login.password}x` }),
+        );
 
         const urlFor = (origin: string): Remote.Remote =>
-          Remote.url(Schema.decodeUnknownSync(Remote.Url)(`${origin}${HttpRemote.REPOSITORY_PATH}`));
+          Remote.url(
+            Schema.decodeUnknownSync(Remote.Url)(`${origin}${HttpRemote.REPOSITORY_PATH}`),
+          );
 
         // The call, with a slot that answers `answer`, by a URL or by the name `origin` the repository's config gives.
         const fetched = (via: Remote.Remote, answer: Option.Option<Credentials.Credential>) =>
@@ -101,7 +113,9 @@ it.effect.prop(
             const slot = yield* FetchTest.recorder(answer);
 
             return yield* Effect.result(
-              seeded.repository.fetch({ remote: via, under: refNameFrom(under) }).pipe(Effect.provide(slot.layer)),
+              seeded.repository
+                .fetch({ remote: via, under: refNameFrom(under) })
+                .pipe(Effect.provide(slot.layer)),
             );
           });
 
@@ -122,7 +136,9 @@ it.effect.prop(
           expect(Result.isFailure(result), `${place}: the call fails`).toBe(true);
 
           if (Result.isFailure(result)) {
-            expect(Schema.is(Remote.FetchFailed)(result.failure), `${place}: FetchFailed`).toBe(true);
+            expect(Schema.is(Remote.FetchFailed)(result.failure), `${place}: FetchFailed`).toBe(
+              true,
+            );
 
             const text = [
               String(result.failure),
@@ -132,9 +148,10 @@ it.effect.prop(
 
             for (const secret of [login.username, login.password, `${login.password}x`]) {
               for (const form of secretForms(secret)) {
-                expect(text.includes(form), `${place}: no value of the failure holds ${JSON.stringify(form)}`).toBe(
-                  false,
-                );
+                expect(
+                  text.includes(form),
+                  `${place}: no value of the failure holds ${JSON.stringify(form)}`,
+                ).toBe(false);
               }
             }
           }
@@ -144,7 +161,11 @@ it.effect.prop(
         const asking = yield* HttpRemote.serving(remote, login);
         const asked = urlFor(asking.origin);
         yield* expectAnswer("a login, by URL", yield* fetched(asked, given));
-        yield* git(local, ["config", "remote.origin.url", `${asking.origin}${HttpRemote.REPOSITORY_PATH}`]);
+        yield* git(local, [
+          "config",
+          "remote.origin.url",
+          `${asking.origin}${HttpRemote.REPOSITORY_PATH}`,
+        ]);
         yield* expectAnswer("a login, by name", yield* fetched(seeded.named, given));
 
         // No credential, and another password: the remote refuses, and no value is in what the call says.
@@ -153,7 +174,10 @@ it.effect.prop(
 
         // (w) the remote asks no login: a fetch that has a credential answers, with descriptor 3 never read.
         const open = yield* HttpRemote.serving(remote, undefined);
-        yield* expectAnswer("a remote that asks no login", yield* fetched(urlFor(open.origin), given));
+        yield* expectAnswer(
+          "a remote that asks no login",
+          yield* fetched(urlFor(open.origin), given),
+        );
 
         // (r) a redirect to another port: the second server asks for the login and sees none.
         const target = yield* HttpRemote.serving(remote, login);
@@ -172,7 +196,9 @@ it.effect.prop(
         const tools = yield* fs.makeTempDirectoryScoped();
         const markers = yield* fs.makeTempDirectoryScoped();
         const askpass = `${tools}/askpass`;
-        yield* fs.writeFileString(askpass, `#!/bin/sh\ntouch "${markers}/askpass"\necho x\n`, { mode: 0o755 });
+        yield* fs.writeFileString(askpass, `#!/bin/sh\ntouch "${markers}/askpass"\necho x\n`, {
+          mode: 0o755,
+        });
         const canary = `canary-${drawn.classes.length}-${Math.abs(login.username.length - login.password.length)}`;
 
         for (const prefix of ["http", `http.${checked.origin}/`]) {
@@ -181,10 +207,21 @@ it.effect.prop(
           yield* git(local, ["config", `${prefix}.sslVerify`, "false"]);
         }
 
-        yield* git(local, ["config", "credential.helper", `!touch "${markers}/helper"; echo password=wrong`]);
+        yield* git(local, [
+          "config",
+          "credential.helper",
+          `!touch "${markers}/helper"; echo password=wrong`,
+        ]);
         yield* git(local, ["config", "core.askPass", askpass]);
-        yield* expectAnswer("the config's ways in, by URL", yield* fetched(urlFor(checked.origin), given));
-        yield* git(local, ["config", "remote.origin.url", `${checked.origin}${HttpRemote.REPOSITORY_PATH}`]);
+        yield* expectAnswer(
+          "the config's ways in, by URL",
+          yield* fetched(urlFor(checked.origin), given),
+        );
+        yield* git(local, [
+          "config",
+          "remote.origin.url",
+          `${checked.origin}${HttpRemote.REPOSITORY_PATH}`,
+        ]);
         yield* expectAnswer("the config's ways in, by name", yield* fetched(seeded.named, given));
 
         expect(
@@ -192,7 +229,9 @@ it.effect.prop(
           "no request carried the canary header",
         ).toEqual([]);
         expect(yield* proxy.seen, "nothing reached the proxy").toEqual([]);
-        expect(yield* fs.readDirectory(markers), "no helper or ask-pass of the config ran").toEqual([]);
+        expect(yield* fs.readDirectory(markers), "no helper or ask-pass of the config ran").toEqual(
+          [],
+        );
 
         // The helper alone, under `sh`, as git runs it.
         const lines = `username=${login.username}\npassword=${login.password}\n`;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { checkTree } from "./invariants.ts";
 import {
   type ContainerNode,
@@ -79,7 +80,9 @@ describe("layout.split", () => {
   });
 
   it("nests a container when the orientation differs and the parent holds siblings", () => {
-    const tree = createTree(createContainer("root", "horizontal", [createTile("a"), createTile("b")]));
+    const tree = createTree(
+      createContainer("root", "horizontal", [createTile("a"), createTile("b")]),
+    );
 
     const next = split(tree, "a", "vertical", ids("a2", "c1"));
     const nested = next.root.children[0];
@@ -91,7 +94,9 @@ describe("layout.split", () => {
   });
 
   it("adds in place when the orientation already matches", () => {
-    const tree = createTree(createContainer("root", "horizontal", [createTile("a"), createTile("b")]));
+    const tree = createTree(
+      createContainer("root", "horizontal", [createTile("a"), createTile("b")]),
+    );
 
     const next = split(tree, "a", "horizontal", ids("a2", "c1"));
 
@@ -138,7 +143,10 @@ describe("layout.split", () => {
 describe("layout.remove", () => {
   it("drops an emptied container", () => {
     const tree = createTree(
-      createContainer("root", "horizontal", [createTile("a"), createContainer("s", "vertical", [createTile("b")])]),
+      createContainer("root", "horizontal", [
+        createTile("a"),
+        createContainer("s", "vertical", [createTile("b")]),
+      ]),
     );
 
     const next = remove(tree, "b");
@@ -413,7 +421,9 @@ describe("layout.setShows", () => {
       folded: false,
     });
     expect(covered.root.children[0]).toEqual(createTile("a"));
-    expect(find(setShows(covered, "b", { kind: "tsh", run: null }), (t) => t.id === "b")?.shows).toEqual({
+    expect(
+      find(setShows(covered, "b", { kind: "tsh", run: null }), (t) => t.id === "b")?.shows,
+    ).toEqual({
       kind: "tsh",
       run: null,
     });
@@ -443,7 +453,9 @@ describe("layout.layoutSignature", () => {
     expect(layoutSignature(zoom(tree, "a"))).not.toBe(base);
     expect(layoutSignature(fold(tree, "a"))).not.toBe(base);
     expect(
-      layoutSignature(setShows(tree, "a", { kind: "tsh", run: { id: "counter:1", program: "counter" } })),
+      layoutSignature(
+        setShows(tree, "a", { kind: "tsh", run: { id: "counter:1", program: "counter" } }),
+      ),
     ).not.toBe(base);
     expect(
       layoutSignature(
@@ -485,7 +497,10 @@ describe("layout.checkTree", () => {
         tag: "container",
         id: "root",
         orientation: "horizontal",
-        children: [createTile("a"), { tag: "container", id: "s", orientation: "vertical", children: [], sizes: {} }],
+        children: [
+          createTile("a"),
+          { tag: "container", id: "s", orientation: "vertical", children: [], sizes: {} },
+        ],
         sizes: { a: 50, s: 50, ghost: 0 },
       },
       "nope",
@@ -511,7 +526,10 @@ describe("layout.checkTree", () => {
 
   it("names a tree whose every tile is folded", () => {
     const tree = createTree(
-      createContainer("root", "horizontal", [createTile("a", undefined, true), createTile("b", undefined, true)]),
+      createContainer("root", "horizontal", [
+        createTile("a", undefined, true),
+        createTile("b", undefined, true),
+      ]),
     );
 
     expect(checkTree(tree)).toEqual([{ kind: "all-folded" }]);
@@ -529,4 +547,5 @@ describe("layout guards", () => {
   });
 });
 
-const sum = (container: ContainerNode) => Object.values(container.sizes).reduce((total, value) => total + value, 0);
+const sum = (container: ContainerNode) =>
+  Object.values(container.sizes).reduce((total, value) => total + value, 0);

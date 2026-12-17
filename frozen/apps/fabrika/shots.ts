@@ -1,13 +1,21 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+
 import { applyCell } from "@demlik/tea";
 import { Shown, shownOf } from "@tea-fabrika/ticket";
-import { type Model, nodesOf, Shown as TraceShown, shownOf as traceShownOf, treeOf } from "@tea-fabrika/trace";
+import {
+  type Model,
+  nodesOf,
+  Shown as TraceShown,
+  shownOf as traceShownOf,
+  treeOf,
+} from "@tea-fabrika/trace";
 import { TALLY_TRACE } from "@tea-fabrika/trace/tally";
 import { One, oneOf, tracker } from "@tea-fabrika/tracker";
 import { SEVEN, SEVEN_NOW, SEVEN_TRACE, trackerAtSeven } from "@tea-fabrika/tracker/seven";
 import { Schema } from "effect";
 import { chromium } from "playwright";
+
 import { type Desk, type DeskCmd, type DeskMsg, deskMachine } from "./src/desk/desk.ts";
 import { type ContainerNode, createContainer, createTile } from "./src/desk/layout/node.ts";
 import { readToPage, readToWindow } from "./src/messages.ts";
@@ -132,10 +140,15 @@ const column = (...folded: readonly Tile[]) => {
     throw new Error("three tiles");
   }
 
-  return createContainer("c1", "horizontal", [ticket, createContainer("c2", "vertical", [map, lanes])], {
-    t1: 42,
-    c2: 58,
-  });
+  return createContainer(
+    "c1",
+    "horizontal",
+    [ticket, createContainer("c2", "vertical", [map, lanes])],
+    {
+      t1: 42,
+      c2: 58,
+    },
+  );
 };
 
 /** One trace tile filling the row, with the ticket, the map and the ticket's trace folded beside it. */
@@ -183,7 +196,10 @@ const LINE = [
  */
 const deskAfter = (msgs: readonly DeskMsg[]) => {
   const [first] = deskMachine.init(null, undefined);
-  const desk = msgs.reduce<Desk>((s, m) => applyCell<Desk, DeskMsg, DeskCmd>(deskMachine, s, m)[0], first);
+  const desk = msgs.reduce<Desk>(
+    (s, m) => applyCell<Desk, DeskMsg, DeskCmd>(deskMachine, s, m)[0],
+    first,
+  );
   const msg = { type: "desk", desk, takes: { all: false, keys: ["<c-b>"] } };
   const read = readToPage(JSON.parse(JSON.stringify(msg)));
 
@@ -202,7 +218,10 @@ const split: readonly DeskMsg[] = [
 const shots = [
   {
     name: "ticket",
-    desk: deskWith(createContainer("c1", "horizontal", tilesOf(["t1", "t2", "t3"], ["t2", "t3"])), "t1"),
+    desk: deskWith(
+      createContainer("c1", "horizontal", tilesOf(["t1", "t2", "t3"], ["t2", "t3"])),
+      "t1",
+    ),
   },
   { name: "folded-column", desk: deskWith(column("t2", "t3"), "t1") },
   { name: "folded-trace", desk: deskWith(column("t3"), "t2") },

@@ -1,5 +1,6 @@
 Approved by the lead agent, builds ticket 1170; body 8ca16161e716
 Plancheck-Version: 3
+
 # Plan: ticket 1170, second sighting: the P8 SIGKILL law's journal never shows the blocked test, because installed Vitest 5.0.5 can hold a worker's last task update forever
 
 Today's CI tooling (the CI scripts and workflows, and the Vitest that both versions' tests run on). Every path and
@@ -25,7 +26,7 @@ weigh before signing.
    `.github/workflows/scheduled.yaml` on a branch runs `--project tooling` only
    (`scheduled.yaml:308`), and `.github/ci/proof.ts:58-61` leaves every `.integration.` file out of
    a changed set. That is decision
-'s binding constraint: no
+   's binding constraint: no
    branch proof run starts an `.integration.` law, with `scope: full` or not. So P8 runs only in
    main's full run. still wants
    signal proof on disposable CI before the first review, and says "a workflow that does not run a
@@ -91,15 +92,15 @@ weigh before signing.
 The brief's candidates, each against the code and the log. Line numbers are in the repo at
 `5c2dc31` or in installed Vitest 5.0.5 under `node_modules/vitest/dist/chunks/`.
 
-| Candidate | Evidence | Verdict |
-| --- | --- | --- |
-| The reporter holds back or throttles a write while the probe test is blocked | `progress-reporter.ts:33-42` appends each event at once, one `writeFileString(..., { flag: "a" })` under a one-permit semaphore; `:128-140` awaits it per callback. No buffer. The main process (`cli-api.De07GUeT.js:11766-11775`) awaits each reporter event in order | Ruled out for our code. The holding is one step earlier, in the worker |
-| The worker's throttle holds the last pack | `run.BPv-BBRv.js:3804-3818`: the trailing timer re-enters `call`; with `now - last > ms` false, `pendingCall ??=` schedules nothing. `:3821-3829` every task event goes through it; `:3558-3560`, `:3874`, `:4053` are the hook, `test-prepare` and `suite-prepare` calls the cutoff child makes, all within a few ms. Vitest 5.1.0 (published 2026-11-02) changed exactly this: its timer clears `pendingCall` before re-entering (5.1.0's `run.CjdgFZiW.js:3817-3820`); 5.1.0-beta.1 still had the old line (`run.BfrMbGVD.js:3817`). Read from the published npm tarballs | **Ruled in** |
-| An `fs.watch` event missed or coalesced between `collect` and `Queue.take` | Each `Queue.take` is followed by a whole re-read of the journal (`integration.test.ts:297-298`), so coalesced events lose nothing. Effect's watcher queues every change (`@effect/platform-node-shared/src/NodeFileSystem.ts:671-687`) into an unbounded queue (test `:277-280`) | Ruled out (90%) |
-| The watch armed after the needed appends | `onReady` runs after `NFS.watch` has returned, inside the acquire (`NodeFileSystem.ts:668-709`); the law reads the whole journal once after that (test `:282-283`), so an append before the watch is still seen | Ruled out |
-| The journal path outside the watched folder | `RUNNER_TEMP` is `scratch` for this probe (test `:121`, `:199`); the reporter writes `RUNNER_TEMP/vitest-progress.ndjson` (`progress-reporter.ts:12`); the law watches `scratch` (test `:278`) | Ruled out |
-| The condition names an event the reporter never writes in this order | The condition wants an active `test started` for `probe.test.ts` and a `hook beforeEach ended` (test `:285-296`). The reporter writes both (`progress-reporter.ts:159-173`), from `test-prepare` and `before-hook-end`, which Vitest sends in that order (`run.BPv-BBRv.js:3874`, then `:3895` on). Four green CI runs and 16 green box runs (below) reached it | Ruled out |
-| The log's `vitest-progress: metadata unavailable` lines | They come from the job's own outer reporter, not the child: the child's stderr is drained, and its project is named `tooling`. The outer run's integration file is in project `tooling-integration`, which `progress.ts:39` does not allow, so all 8 of that file's events are refused (the time table: `write_gap`, gap starts 2741, 2747, 2755). A green leg shows the same 8 lines | Not this cause; a finding row below |
+| Candidate                                                                    | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Verdict                                                                |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| The reporter holds back or throttles a write while the probe test is blocked | `progress-reporter.ts:33-42` appends each event at once, one `writeFileString(..., { flag: "a" })` under a one-permit semaphore; `:128-140` awaits it per callback. No buffer. The main process (`cli-api.De07GUeT.js:11766-11775`) awaits each reporter event in order                                                                                                                                                                                                                                                                                                      | Ruled out for our code. The holding is one step earlier, in the worker |
+| The worker's throttle holds the last pack                                    | `run.BPv-BBRv.js:3804-3818`: the trailing timer re-enters `call`; with `now - last > ms` false, `pendingCall ??=` schedules nothing. `:3821-3829` every task event goes through it; `:3558-3560`, `:3874`, `:4053` are the hook, `test-prepare` and `suite-prepare` calls the cutoff child makes, all within a few ms. Vitest 5.1.0 (published 2026-11-02) changed exactly this: its timer clears `pendingCall` before re-entering (5.1.0's `run.CjdgFZiW.js:3817-3820`); 5.1.0-beta.1 still had the old line (`run.BfrMbGVD.js:3817`). Read from the published npm tarballs | **Ruled in**                                                           |
+| An `fs.watch` event missed or coalesced between `collect` and `Queue.take`   | Each `Queue.take` is followed by a whole re-read of the journal (`integration.test.ts:297-298`), so coalesced events lose nothing. Effect's watcher queues every change (`@effect/platform-node-shared/src/NodeFileSystem.ts:671-687`) into an unbounded queue (test `:277-280`)                                                                                                                                                                                                                                                                                             | Ruled out (90%)                                                        |
+| The watch armed after the needed appends                                     | `onReady` runs after `NFS.watch` has returned, inside the acquire (`NodeFileSystem.ts:668-709`); the law reads the whole journal once after that (test `:282-283`), so an append before the watch is still seen                                                                                                                                                                                                                                                                                                                                                              | Ruled out                                                              |
+| The journal path outside the watched folder                                  | `RUNNER_TEMP` is `scratch` for this probe (test `:121`, `:199`); the reporter writes `RUNNER_TEMP/vitest-progress.ndjson` (`progress-reporter.ts:12`); the law watches `scratch` (test `:278`)                                                                                                                                                                                                                                                                                                                                                                               | Ruled out                                                              |
+| The condition names an event the reporter never writes in this order         | The condition wants an active `test started` for `probe.test.ts` and a `hook beforeEach ended` (test `:285-296`). The reporter writes both (`progress-reporter.ts:159-173`), from `test-prepare` and `before-hook-end`, which Vitest sends in that order (`run.BPv-BBRv.js:3874`, then `:3895` on). Four green CI runs and 16 green box runs (below) reached it                                                                                                                                                                                                              | Ruled out                                                              |
+| The log's `vitest-progress: metadata unavailable` lines                      | They come from the job's own outer reporter, not the child: the child's stderr is drained, and its project is named `tooling`. The outer run's integration file is in project `tooling-integration`, which `progress.ts:39` does not allow, so all 8 of that file's events are refused (the time table: `write_gap`, gap starts 2741, 2747, 2755). A green leg shows the same 8 lines                                                                                                                                                                                        | Not this cause; a finding row below                                    |
 
 Why the timer can run with `Date.now() - last` at exactly 100 or less: Node runs a 100 ms timer by
 its own millisecond loop clock, while the throttle counts `Date.now()`, another clock, both cut to
@@ -134,39 +135,39 @@ The declaration, a sketch:
 
 ```yaml
 # pnpm-workspace.yaml, patchedDependencies, a sketch of the comment
-  # A worker's task-update throttle (dist/chunks/run.BPv-BBRv.js) re-arms a trailing timer that
-  # runs early, so a test that never ends still has its start and hooks sent to the reporters.
-  # Vitest 5.1.0 ships the same change. Drop this at the bump to 5.1.0 or later.
-  vitest@5.0.5: patches/vitest@5.0.5.patch
+# A worker's task-update throttle (dist/chunks/run.BPv-BBRv.js) re-arms a trailing timer that
+# runs early, so a test that never ends still has its start and hooks sent to the reporters.
+# Vitest 5.1.0 ships the same change. Drop this at the bump to 5.1.0 or later.
+vitest@5.0.5: patches/vitest@5.0.5.patch
 ```
 
 The proof suite, a sketch of the new `host.yaml` job (doubt 1). Its shape copies the `box` job:
 
 ```yaml
-  p8:
-    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'p8'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: P8 law
-        env:
-          FABRIKA_TEST_DEPTH: full
-        run: |
-          git rev-parse HEAD > "$RUNNER_TEMP/p8-head.txt"
-          pnpm exec vitest run --project tooling-integration --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/p8.json" \
-            .github/ci/progress-reporter.integration.test.ts
-      - name: P8 proof
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: p8
-          path: ${{ runner.temp }}/p8*
-          if-no-files-found: error
+p8:
+  if: github.event_name == 'workflow_dispatch' && inputs.suite == 'p8'
+  runs-on: ubuntu-latest
+  timeout-minutes: 20
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - uses: ./.github/actions/pnpm
+    - run: pnpm install --frozen-lockfile
+    - name: P8 law
+      env:
+        FABRIKA_TEST_DEPTH: full
+      run: |
+        git rev-parse HEAD > "$RUNNER_TEMP/p8-head.txt"
+        pnpm exec vitest run --project tooling-integration --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/p8.json" \
+          .github/ci/progress-reporter.integration.test.ts
+    - name: P8 proof
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: p8
+        path: ${{ runner.temp }}/p8*
+        if-no-files-found: error
 ```
 
 `suite`'s options become `[l13, e88-r6, box, p8]`. `lintHost` gains H1's fourth option, H3's job
@@ -178,17 +179,17 @@ The failure line in the law (doubt 2), a sketch. The `expect` calls stay as they
 
 ```ts
 // In the cutoff branch. `seen` is set after every collect inside `observation`.
-const seen = yield* Ref.make<Timings | null>(null);
+const seen = yield * Ref.make<Timings | null>(null);
 // stderr: keep only the child reporter's own fixed advisory lines, which hold no path.
 const advisories: string[] = [];
 // ... handle.stderr.pipe(Stream.decodeText(), Stream.splitLines, Stream.runForEach(...)) ...
 
-before = yield* Effect.raceFirst(/* unchanged: timeoutOption("30 seconds") and the exit */);
+before = yield * Effect.raceFirst(/* unchanged: timeoutOption("30 seconds") and the exit */);
 
 if (before === null) {
-  const line = `CI_PROGRESS_CUTOFF ${JSON.stringify({ ...identities, last: yield* Ref.get(seen), advisories })}`;
+  const line = `CI_PROGRESS_CUTOFF ${JSON.stringify({ ...identities, last: yield * Ref.get(seen), advisories })}`;
   expect(line).not.toContain(scratch);
-  yield* Console.log(line);
+  yield * Console.log(line);
 }
 
 expect(before).not.toBeNull(); // unchanged, :312
@@ -220,11 +221,11 @@ fixtures and its config bytes, and P9 is untouched. A stand-in cannot replace P8
 in the real worker's timer and RPC and the proof needs a real kill (0581's reason, which the 1144
 plan already gave). Each plant is run once, on disposable CI only.
 
-| Law | Kind | Generator or reason | Check | Plant |
-| --- | --- | --- | --- | --- |
-| P8 a ready-observed SIGKILL child's journal shows the blocked test, then final JSON stays absent (unchanged) | test | scenario: a real Vitest child whose worker sends task updates through its own 100 ms throttle and RPC, then a real SIGKILL; no stand-in has the worker's timer, the main process or the kernel's file | Unchanged expectations at `:247` to `:367`; with the failure line, a `null` wait first prints `CI_PROGRESS_CUTOFF` with the last journal read and no machine path | A: the trailing timer at `ms / 2` with today's `??=` line (hunk below): red at `:312` on every run after about 31 s, and the printed journal holds `module started` but no `test started` and no `beforeEach` end. B: the same `ms / 2` with the fix: green |
-| H7 host.yaml's `p8` suite starts by hand only, runs only the P8 file at full depth on `ubuntu-latest`, fails on a red law and always uploads its proof | lint | lint | `lintHost` in `.github/ci/workflow-lint/host.ts`, through `host.test.ts`'s existing fixture style | Each once in `host.test.ts`: another test file in the command, `macos-15` or no time limit, `continue-on-error: true`, the upload on `success()`, `p8` missing from `suite`'s options |
-| H1 and H3 still hold for `l13`, `e88-r6` and `box` | lint | lint | The existing rules, with `p8` added to the option and job lists | The existing `host.test.ts` plants stay red |
+| Law                                                                                                                                                    | Kind | Generator or reason                                                                                                                                                                                   | Check                                                                                                                                                             | Plant                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P8 a ready-observed SIGKILL child's journal shows the blocked test, then final JSON stays absent (unchanged)                                           | test | scenario: a real Vitest child whose worker sends task updates through its own 100 ms throttle and RPC, then a real SIGKILL; no stand-in has the worker's timer, the main process or the kernel's file | Unchanged expectations at `:247` to `:367`; with the failure line, a `null` wait first prints `CI_PROGRESS_CUTOFF` with the last journal read and no machine path | A: the trailing timer at `ms / 2` with today's `??=` line (hunk below): red at `:312` on every run after about 31 s, and the printed journal holds `module started` but no `test started` and no `beforeEach` end. B: the same `ms / 2` with the fix: green |
+| H7 host.yaml's `p8` suite starts by hand only, runs only the P8 file at full depth on `ubuntu-latest`, fails on a red law and always uploads its proof | lint | lint                                                                                                                                                                                                  | `lintHost` in `.github/ci/workflow-lint/host.ts`, through `host.test.ts`'s existing fixture style                                                                 | Each once in `host.test.ts`: another test file in the command, `macos-15` or no time limit, `continue-on-error: true`, the upload on `success()`, `p8` missing from `suite`'s options                                                                       |
+| H1 and H3 still hold for `l13`, `e88-r6` and `box`                                                                                                     | lint | lint                                                                                                                                                                                                  | The existing rules, with `p8` added to the option and job lists                                                                                                   | The existing `host.test.ts` plants stay red                                                                                                                                                                                                                 |
 
 Plant A's hunk, in the plant's own patch file on a scratch branch (today's line, early timer):
 
@@ -243,25 +244,25 @@ timeout and unwritable probes under the same early timer, and they stay green.
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-| --- | --- | ---: | --- |
-| `patches/vitest@5.0.5.patch` (pnpm's name, read as `patches/vitest` by the path scan) | tests | 15 | New: the one hunk at the top, made with `pnpm patch` and `pnpm patch-commit` |
-| `pnpm-workspace.yaml` | tests | 4 | `patchedDependencies` gains `vitest@5.0.5` and its comment |
-| `pnpm-lock.yaml` | tests | 55 | The patch hash and every `vitest@5.0.5(...)` key that gains it, written by pnpm; mechanical |
-| `.github/workflows/host.yaml` | tests | 30 | The `p8` option and job (doubt 1), and the header comment's suite list |
-| `.github/ci/workflow-lint/host.ts` | tests | 20 | H1 and H3 lists gain `p8`; the new H7 rule |
-| `.github/ci/workflow-lint/host.test.ts` | tests | tests | H7's plants; H1 and H3 fixtures gain `p8` |
-| `.github/ci/progress-reporter.integration.test.ts` | tests | tests | The failure line only (doubt 2): `seen`, the stderr advisories and one guarded print before `:312`. No expectation, bound or fixture changes |
-| `.github/ci/progress-reporter.ts` | tests | 0 | Read only: the reporter, unchanged |
-| `.github/ci/progress.ts` | tests | 0 | Read only; its project list is the first finding row, not this ticket |
-| `.github/ci/proof.ts` | tests | 0 | Read only: why a branch proof run cannot run P8 |
-| `.github/workflows/scheduled.yaml` | tests | 0 | Read only: the brief's proof route, which runs `--project tooling` on a branch |
-| `.github/actions/pnpm` | tests | 0 | Read only: the setup step the `p8` job reuses |
-| `vitest.config.ts` | tests | 0 | Read only: project names and the 60-second test limit |
-| `package.json` | tests | 0 | Must not change (PR 1646 owns it) |
-| `.oxlintrc.json` | tests | 0 | Must not change (PR 1647 owns it) |
-| `docs/plan/README.md` | lead | docs | One sentence in the ticket 1144 paragraph: why a hung test could be missing from the journal, and the patch |
-| `docs/plan/quests/t1170-PLAN.md` | lead | docs | This plan |
+| File                                                                                  | Owner | Product lines expected | Change                                                                                                                                       |
+| ------------------------------------------------------------------------------------- | ----- | ---------------------: | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `patches/vitest@5.0.5.patch` (pnpm's name, read as `patches/vitest` by the path scan) | tests |                     15 | New: the one hunk at the top, made with `pnpm patch` and `pnpm patch-commit`                                                                 |
+| `pnpm-workspace.yaml`                                                                 | tests |                      4 | `patchedDependencies` gains `vitest@5.0.5` and its comment                                                                                   |
+| `pnpm-lock.yaml`                                                                      | tests |                     55 | The patch hash and every `vitest@5.0.5(...)` key that gains it, written by pnpm; mechanical                                                  |
+| `.github/workflows/host.yaml`                                                         | tests |                     30 | The `p8` option and job (doubt 1), and the header comment's suite list                                                                       |
+| `.github/ci/workflow-lint/host.ts`                                                    | tests |                     20 | H1 and H3 lists gain `p8`; the new H7 rule                                                                                                   |
+| `.github/ci/workflow-lint/host.test.ts`                                               | tests |                  tests | H7's plants; H1 and H3 fixtures gain `p8`                                                                                                    |
+| `.github/ci/progress-reporter.integration.test.ts`                                    | tests |                  tests | The failure line only (doubt 2): `seen`, the stderr advisories and one guarded print before `:312`. No expectation, bound or fixture changes |
+| `.github/ci/progress-reporter.ts`                                                     | tests |                      0 | Read only: the reporter, unchanged                                                                                                           |
+| `.github/ci/progress.ts`                                                              | tests |                      0 | Read only; its project list is the first finding row, not this ticket                                                                        |
+| `.github/ci/proof.ts`                                                                 | tests |                      0 | Read only: why a branch proof run cannot run P8                                                                                              |
+| `.github/workflows/scheduled.yaml`                                                    | tests |                      0 | Read only: the brief's proof route, which runs `--project tooling` on a branch                                                               |
+| `.github/actions/pnpm`                                                                | tests |                      0 | Read only: the setup step the `p8` job reuses                                                                                                |
+| `vitest.config.ts`                                                                    | tests |                      0 | Read only: project names and the 60-second test limit                                                                                        |
+| `package.json`                                                                        | tests |                      0 | Must not change (PR 1646 owns it)                                                                                                            |
+| `.oxlintrc.json`                                                                      | tests |                      0 | Must not change (PR 1647 owns it)                                                                                                            |
+| `docs/plan/README.md`                                                                 | lead  |                   docs | One sentence in the ticket 1144 paragraph: why a hung test could be missing from the journal, and the patch                                  |
+| `docs/plan/quests/t1170-PLAN.md`                                                      | lead  |                   docs | This plan                                                                                                                                    |
 
 Every changed path sits under the exam paths, so the tests step writes all of it and there is no
 build step, as in PR 1624. `package.json` and `.oxlintrc.json` do not change. If
@@ -298,11 +299,11 @@ first review, on disposable Linux CI through the new suite, started by hand with
 launchd read or owner's yes is due. The suite's concurrency group cancels a second start of the
 same suite at the same commit, so the runs below go one at a time.
 
-| Run | Ref | Expected |
-| --- | --- | --- |
+| Run         | Ref                                                                       | Expected                                                                                           |
+| ----------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | R1, plant A | a scratch branch from the step's head, the fix hunk swapped for plant A's | P8 red at `:312` after about 31 s; the `CI_PROGRESS_CUTOFF` line shows no `test started`; P9 green |
-| R2, plant B | a scratch branch from the step's head, fix plus `ms / 2` | P8 and P9 green |
-| R3 to R10 | the pull request's head | 8 green runs in a row of the whole file |
+| R2, plant B | a scratch branch from the step's head, fix plus `ms / 2`                  | P8 and P9 green                                                                                    |
+| R3 to R10   | the pull request's head                                                   | 8 green runs in a row of the whole file                                                            |
 
 The tests step prepares the two plant commits (each with its patch file and lockfile hash) on
 local scratch branches; the lead pushes them, starts R1 and R2, and deletes both branches after.

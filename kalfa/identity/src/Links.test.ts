@@ -4,6 +4,7 @@
 // keys, the sites, the ids and the times.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
+
 import { holdings } from "./Frozen.test-support.ts";
 import { answer, humanId, kept, N, sceneTexture } from "./History.test-support.ts";
 import { H } from "./Invite.test-support.ts";
@@ -39,7 +40,9 @@ const landed = (l: LFixture, move: LMove, note: string): LFixture => {
   const verdict = judgeL(l.state, move, l.at);
 
   if (Result.isFailure(applied) || verdict._ !== "ok") {
-    return expect.fail(`${note}: the project gave ${answer(applied)} and the model ${verdictOf(verdict)}`);
+    return expect.fail(
+      `${note}: the project gave ${answer(applied)} and the model ${verdictOf(verdict)}`,
+    );
   }
 
   return { ...l, project: applied.success, state: verdict.state };
@@ -59,7 +62,9 @@ const checkProbe = (l: LFixture, probe: LProbe): void => {
   const before = linksWhole(l.project);
 
   expect(tryL(l, probe.move), label).toBe(probe.reason);
-  expect(verdictOf(judgeL(l.state, probe.move, l.at)), `${label}: the model agrees`).toBe(probe.reason);
+  expect(verdictOf(judgeL(l.state, probe.move, l.at)), `${label}: the model agrees`).toBe(
+    probe.reason,
+  );
   expect(linksWhole(l.project), `${label}: the project tried on is as it was`).toEqual(before);
 };
 
@@ -86,22 +91,31 @@ it.effect.prop(
           human,
           linkedBy: ctx.world(move.signer).key,
         });
-        expect(linksWhole(project), `${note}: the links are the model's`).toEqual(linksExpected(ctx, after.state));
+        expect(linksWhole(project), `${note}: the links are the model's`).toEqual(
+          linksExpected(ctx, after.state),
+        );
         expect(project.links.length, `${note}: one link more`).toBe(s.project.links.length + 1);
 
         for (const [index, each] of s.project.links.entries()) {
-          expect(project.links[index], `${note}: link ${index} is the very value it was`).toBe(each);
+          expect(project.links[index], `${note}: link ${index} is the very value it was`).toBe(
+            each,
+          );
         }
 
         sameLists(s.project, project, note);
-        expect(project.behind(account), `${note}: behind is the signer's human`).toEqual(Option.some(human));
-        expect(accountsHeld(project, human).at(-1), `${note}: accounts holds it last`).toEqual(account);
+        expect(project.behind(account), `${note}: behind is the signer's human`).toEqual(
+          Option.some(human),
+        );
+        expect(accountsHeld(project, human).at(-1), `${note}: accounts holds it last`).toEqual(
+          account,
+        );
         expect(accountsHeld(project, human), `${note}: accounts are the model's`).toEqual(
           accountsExpected(after.state, h),
         );
-        expect(accountsHeld(project, humanId(ctx, other)), `${note}: the other human's accounts are unchanged`).toEqual(
-          accountsHeld(s.project, humanId(ctx, other)),
-        );
+        expect(
+          accountsHeld(project, humanId(ctx, other)),
+          `${note}: the other human's accounts are unchanged`,
+        ).toEqual(accountsHeld(s.project, humanId(ctx, other)));
       }
     }),
   runs(10),
@@ -117,7 +131,9 @@ it.effect.prop(
       const s = linkScene(scene, draw);
       const probes = linkProbes(s);
 
-      expect(new Set(probes.map((probe) => probe.cls)), "every class").toEqual(new Set(["(l2)", "(l3)"]));
+      expect(new Set(probes.map((probe) => probe.cls)), "every class").toEqual(
+        new Set(["(l2)", "(l3)"]),
+      );
 
       for (const probe of probes) {
         checkProbe(s, probe);
@@ -139,9 +155,10 @@ it.effect.prop(
       }
 
       for (const h of HUMANS) {
-        expect(accountsHeld(s.project, humanId(s.ctx, h)), `${h}: accounts are the model's`).toEqual(
-          accountsExpected(s.state, h),
-        );
+        expect(
+          accountsHeld(s.project, humanId(s.ctx, h)),
+          `${h}: accounts are the model's`,
+        ).toEqual(accountsExpected(s.state, h));
       }
 
       for (const site of s.drawn.sites) {

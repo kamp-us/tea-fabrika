@@ -16,26 +16,26 @@ config<const App extends string>(
 
 An `effect/cli` command named `config`, over every setting of every group given, joined.
 
-| Argument | Is |
-|---|---|
-| `app` | The app's name. Every group must be this app's. |
-| `groups` | Every group of the app. A key no group names is refused as `unknown`. |
-| `options.version` | The running app's version, checked against the repo's minimum. |
-| `options.repo` | The folder that holds `.<app>/`. The command reads no other folder, the current one included. |
+| Argument          | Is                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------- |
+| `app`             | The app's name. Every group must be this app's.                                               |
+| `groups`          | Every group of the app. A key no group names is refused as `unknown`.                         |
+| `options.version` | The running app's version, checked against the repo's minimum.                                |
+| `options.repo`    | The folder that holds `.<app>/`. The command reads no other folder, the current one included. |
 
 Throws an `Error` when a group is another app's, or when two groups declare settings with one name, a value and its
 table, or one environment variable. Two groups may share a field name.
 
 ## Subcommands
 
-| Subcommand | Prints |
-|---|---|
-| `get <name>` | The value as one line of JSON, as `"owner"`. |
-| `set <name> <value> [--file repo\|user]` | Nothing. |
-| `remove <name> [--file repo\|user]` | Nothing. |
-| `list` | Every setting: its value as JSON, where it came from, `live` or `restart` (and `file-only`), its description. |
-| `schema [--file repo\|user]` | `SettingGroup.jsonSchema` of the joined settings. The repo's when `--file` is left out. |
-| `reference` | `SettingGroup.reference` of the joined settings. |
+| Subcommand                               | Prints                                                                                                        |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `get <name>`                             | The value as one line of JSON, as `"owner"`.                                                                  |
+| `set <name> <value> [--file repo\|user]` | Nothing.                                                                                                      |
+| `remove <name> [--file repo\|user]`      | Nothing.                                                                                                      |
+| `list`                                   | Every setting: its value as JSON, where it came from, `live` or `restart` (and `file-only`), its description. |
+| `schema [--file repo\|user]`             | `SettingGroup.jsonSchema` of the joined settings. The repo's when `--file` is left out.                       |
+| `reference`                              | `SettingGroup.reference` of the joined settings.                                                              |
 
 - `set` reads `<value>` as an environment variable's text is read. A value the schema refuses fails before any file is
   touched, and the error never holds the text.
@@ -68,6 +68,6 @@ One optional `effect/cli` text flag per setting that is not file-only, for the a
 
 ## Types
 
-| Type | Is |
-|---|---|
+| Type       | Is                                                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `Flags<R>` | The record `flags` answers: one optional flag per setting a flag may set, by setting name. A file-only setting has no key. |

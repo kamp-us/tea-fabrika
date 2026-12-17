@@ -1,4 +1,5 @@
 import { Effect, Layer, Stream } from "effect";
+
 import { Ledger, readFacts } from "../../asks/ledger.ts";
 import { foldLedger, planFor } from "../../asks/rules.ts";
 import { currentOf } from "../../criteria/book.ts";
@@ -26,7 +27,8 @@ type Failed = { readonly _tag: "unknown" };
 const failed: Failed = { _tag: "unknown" };
 
 /** A lane's ticket as the machines name it. Nothing reads GitHub by this url. Pure. */
-export const ticketUrlOf = (repo: string, n: number): string => `https://github.com/${repo}/issues/${n}`;
+export const ticketUrlOf = (repo: string, n: number): string =>
+  `https://github.com/${repo}/issues/${n}`;
 
 const read = (url: string) =>
   Effect.gen(function* () {
@@ -34,8 +36,12 @@ const read = (url: string) =>
     return yield* tickets.read(numberOf(url)).pipe(Effect.mapError(() => failed));
   });
 
-const bodyOf = (ticket: { readonly timeline: readonly { readonly fact: { readonly type: string } }[] }) => {
-  const filed = ticket.timeline[0]?.fact as { readonly type: string; readonly body?: string } | undefined;
+const bodyOf = (ticket: {
+  readonly timeline: readonly { readonly fact: { readonly type: string } }[];
+}) => {
+  const filed = ticket.timeline[0]?.fact as
+    | { readonly type: string; readonly body?: string }
+    | undefined;
   return filed?.type === "filed" ? (filed.body ?? "") : "";
 };
 
@@ -139,7 +145,9 @@ export const laneBuildHost = Layer.effect(
           const approvals = yield* Effect.forEach(
             t.timeline,
             (e) =>
-              e.by.kind === "user" && e.fact.type === "answered" && readAnswer(t.timeline, e.fact)?.pick === "approve"
+              e.by.kind === "user" &&
+              e.fact.type === "answered" &&
+              readAnswer(t.timeline, e.fact)?.pick === "approve"
                 ? covers(e.fact, t)
                 : Effect.succeed(false),
             { concurrency: 1 },
@@ -167,7 +175,11 @@ export const laneBuildHost = Layer.effect(
               agentsMd: blob(yield* work.show(tip, "AGENTS.md")),
             }),
             plan:
-              track === undefined ? ("none" as const) : approved ? ("approved" as const) : ("not_approved" as const),
+              track === undefined
+                ? ("none" as const)
+                : approved
+                  ? ("approved" as const)
+                  : ("not_approved" as const),
           };
         }),
     };

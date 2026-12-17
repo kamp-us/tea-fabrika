@@ -15,9 +15,16 @@ shared law suites, where another lane works now.
 // The whole idea, a sketch. The GitHub layer now gives a CommitWriter too. Over it, the shared commit works as on /memory.
 const program = Effect.gen(function* () {
   const writer = yield* CodeHost.CommitWriter;
-  return yield* writer.write(Write.Write.commit(new HostCommit.HostCommit({
-    repository, on: new HostCommit.OnBranch({ branch, parent: seen }), changes, message,
-  })));
+  return yield* writer.write(
+    Write.Write.commit(
+      new HostCommit.HostCommit({
+        repository,
+        on: new HostCommit.OnBranch({ branch, parent: seen }),
+        changes,
+        message,
+      }),
+    ),
+  );
 }).pipe(Effect.provide(CodeHostGitHub.granted(grant, values))); // grant must open "push"
 
 // What it sends, in order, for an OnBranch ask (one call each unless said):
@@ -40,7 +47,7 @@ const program = Effect.gen(function* () {
   `@kalfa/github` speaks only REST, and teaching it GraphQL is a new protocol in that package, not a route
   declaration. So this pull request reads the ref, refuses `RefMoved` unless it is at `parent`, then PATCHes with
   `force: false`. What stays: in the one round trip between that read and the PATCH, a person who moves the branch
-  *back* to an ancestor of `parent` loses their move, since the PATCH is then a fast-forward. A move forward in that
+  _back_ to an ancestor of `parent` loses their move, since the PATCH is then a fast-forward. A move forward in that
   window is still refused (GitHub's 422). Law H2's class (j) is green, since the read sees every move made before
   the write starts. The elegant fix is its own ticket (Findings: move the ref step to `updateRefs`).
 - **A changed folder's tree is sent whole, and no entry is ever `sha: null`, 80%.** The ticket's box says "a removed
@@ -144,7 +151,14 @@ export const GetTree = GitHub.route("GET /repos/{owner}/{repo}/git/trees/{tree_s
   success: Schema.Struct({
     sha: ObjectId,
     truncated: Schema.Boolean,
-    tree: Schema.Array(Schema.Struct({ path: Schema.String, mode: Schema.String, type: Schema.String, sha: ObjectId })),
+    tree: Schema.Array(
+      Schema.Struct({
+        path: Schema.String,
+        mode: Schema.String,
+        type: Schema.String,
+        sha: ObjectId,
+      }),
+    ),
   }),
 });
 
@@ -156,19 +170,25 @@ export const PostBlob = GitHub.route("POST /repos/{owner}/{repo}/git/blobs", {
 /** A whole folder: never `base_tree`, never a `null` sha. */
 export const PostTree = GitHub.route("POST /repos/{owner}/{repo}/git/trees", {
   payload: Schema.Struct({
-    tree: Schema.Array(Schema.Struct({
-      path: Schema.String,                                       // one name, no slash
-      mode: Schema.Literals(["100644", "100755", "040000", "160000", "120000"]),
-      type: Schema.Literals(["blob", "tree", "commit"]),
-      sha: ObjectId,
-    })),
+    tree: Schema.Array(
+      Schema.Struct({
+        path: Schema.String, // one name, no slash
+        mode: Schema.Literals(["100644", "100755", "040000", "160000", "120000"]),
+        type: Schema.Literals(["blob", "tree", "commit"]),
+        sha: ObjectId,
+      }),
+    ),
   }),
   success: Schema.Struct({ sha: ObjectId }),
 });
 
 /** No author or committer: GitHub makes the commit as the token's account, at its own clock. */
 export const PostCommit = GitHub.route("POST /repos/{owner}/{repo}/git/commits", {
-  payload: Schema.Struct({ message: Schema.String, tree: ObjectId, parents: Schema.Tuple([CommitId]) }),
+  payload: Schema.Struct({
+    message: Schema.String,
+    tree: ObjectId,
+    parents: Schema.Tuple([CommitId]),
+  }),
   success: Schema.Struct({ sha: CommitId }),
 });
 
@@ -199,25 +219,38 @@ If `route`'s check refuses `Schema.Literal(false)` for `force` or `Schema.Tuple`
 
 ```ts
 // Sketch. `Ask` runs a call of the client with the layer's service, as in CodeHostGitHub.ts.
-type Kind = CommitEdit.Kind;                              // "file" | "folder" | "link" | "submodule"
-interface Entry { readonly name: string; readonly mode: Mode; readonly type: "blob" | "tree" | "commit"; readonly sha: ObjectId }
+type Kind = CommitEdit.Kind; // "file" | "folder" | "link" | "submodule"
+interface Entry {
+  readonly name: string;
+  readonly mode: Mode;
+  readonly type: "blob" | "tree" | "commit";
+  readonly sha: ObjectId;
+}
 // Every folder read along the changed paths, by its path ("" is the root): its full entry list as GitHub gave it.
 type Read = ReadonlyMap<string, ReadonlyArray<Entry>>;
 
-const KIND: Record<Mode, Kind> = { "100644": "file", "100755": "file", "040000": "folder", "120000": "link", "160000": "submodule" };
+const KIND: Record<Mode, Kind> = {
+  "100644": "file",
+  "100755": "file",
+  "040000": "folder",
+  "120000": "link",
+  "160000": "submodule",
+};
 
-export const commit = (ask: HostCommit.HostCommit): Effect.Effect<CommitId, HostCommit.Failure | WriteError, GitHub.GitHub> =>
+export const commit = (
+  ask: HostCommit.HostCommit,
+): Effect.Effect<CommitId, HostCommit.Failure | WriteError, GitHub.GitHub> =>
   Effect.gen(function* () {
     const { owner, repo } = split(ask.repository);
-    const base = yield* parentTree(owner, repo, ask.on.parent);           // 404: NoSuchCommit { id }
-    const read = yield* readAlong(owner, repo, base, ask.changes);        // one GET per folder the paths pass through
-    yield* CommitEdit.check(ask.changes, atOf(read));                     // NotAFile, then PathInTheWay; nothing written
-    const tree = yield* writeFolders(owner, repo, read, ask.changes);     // blobs, then changed folders deepest first
-    if (tree === base) return yield* new NoChange();                      // an empty edit sends no write at all
+    const base = yield* parentTree(owner, repo, ask.on.parent); // 404: NoSuchCommit { id }
+    const read = yield* readAlong(owner, repo, base, ask.changes); // one GET per folder the paths pass through
+    yield* CommitEdit.check(ask.changes, atOf(read)); // NotAFile, then PathInTheWay; nothing written
+    const tree = yield* writeFolders(owner, repo, read, ask.changes); // blobs, then changed folders deepest first
+    if (tree === base) return yield* new NoChange(); // an empty edit sends no write at all
     const made = yield* postCommit(owner, repo, ask.message, tree, ask.on.parent);
     yield* Match.valueTags(ask.on, {
-      OnBranch: ({ branch, parent }) => moveBranch(owner, repo, branch, parent, made),   // GET ref, then PATCH
-      NewBranch: ({ branch }) => makeBranch(owner, repo, branch, made),                  // matching-refs, then POST
+      OnBranch: ({ branch, parent }) => moveBranch(owner, repo, branch, parent, made), // GET ref, then PATCH
+      NewBranch: ({ branch }) => makeBranch(owner, repo, branch, made), // matching-refs, then POST
     });
     return made;
   });
@@ -250,18 +283,18 @@ Each answer is checked against the ask: a parent answer of another `sha`, a tree
 
 ### Errors, by step
 
-| Client failure | read step (commit, tree, ref, matching-refs) | object step (blob, tree, commit post) | ref step (PATCH, POST refs) |
-|---|---|---|---|
-| `RateLimited`, 429, rate-limit 403 | `HostUnavailable` | `HostUnavailable` | `HostUnavailable` |
-| `ClientError` 404 on the parent | `NoSuchCommit` | | |
-| `ClientError` 404 on the ref (OnBranch) | `RefMoved` | | |
-| other `ClientError` (401, 403, 404, 409 empty repository, 410) | `HostRefused` | `HostRefused` | `HostRefused` |
-| `ClientError` 422 | `HostRefused` | `HostRefused` (a ruleset, a blob too large) | read again: `RefMoved`, `RefInTheWay` or `HostRefused` |
-| `ServerError` 5xx | `HostUnavailable` | `HostUnavailable` | `WriteMayHaveApplied` |
-| `Unavailable` | `HostUnavailable` | `HostUnavailable` | `WriteMayHaveApplied` when `mayHaveApplied`, else `HostUnavailable` |
-| `Undecodable` input | `HostRefused` | `HostRefused` | `HostRefused` |
-| `Undecodable` answer, or an answer this side refuses (mode, `truncated`, other sha, sha256 id) | `HostUnavailable` | `HostUnavailable` | `WriteMayHaveApplied` |
-| `LoginFailed` | `loginError`, as reads | `loginError` | `loginError` |
+| Client failure                                                                                 | read step (commit, tree, ref, matching-refs) | object step (blob, tree, commit post)       | ref step (PATCH, POST refs)                                         |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------- |
+| `RateLimited`, 429, rate-limit 403                                                             | `HostUnavailable`                            | `HostUnavailable`                           | `HostUnavailable`                                                   |
+| `ClientError` 404 on the parent                                                                | `NoSuchCommit`                               |                                             |                                                                     |
+| `ClientError` 404 on the ref (OnBranch)                                                        | `RefMoved`                                   |                                             |                                                                     |
+| other `ClientError` (401, 403, 404, 409 empty repository, 410)                                 | `HostRefused`                                | `HostRefused`                               | `HostRefused`                                                       |
+| `ClientError` 422                                                                              | `HostRefused`                                | `HostRefused` (a ruleset, a blob too large) | read again: `RefMoved`, `RefInTheWay` or `HostRefused`              |
+| `ServerError` 5xx                                                                              | `HostUnavailable`                            | `HostUnavailable`                           | `WriteMayHaveApplied`                                               |
+| `Unavailable`                                                                                  | `HostUnavailable`                            | `HostUnavailable`                           | `WriteMayHaveApplied` when `mayHaveApplied`, else `HostUnavailable` |
+| `Undecodable` input                                                                            | `HostRefused`                                | `HostRefused`                               | `HostRefused`                                                       |
+| `Undecodable` answer, or an answer this side refuses (mode, `truncated`, other sha, sha256 id) | `HostUnavailable`                            | `HostUnavailable`                           | `WriteMayHaveApplied`                                               |
+| `LoginFailed`                                                                                  | `loginError`, as reads                       | `loginError`                                | `loginError`                                                        |
 
 Every error made from a client failure holds it as `Hidden.Cause`, as `readError` and `writeError` do now. The object
 step's 5xx is `HostUnavailable`, not `WriteMayHaveApplied`: a blob, tree or commit nobody points at changes nothing a
@@ -319,15 +352,18 @@ ref step to `updateRefs` closes it (Findings).
 interface FakeRepo {
   readonly blobs: ReadonlyMap<string, Uint8Array>;
   readonly trees: ReadonlyMap<string, ReadonlyArray<Entry>>;
-  readonly commits: ReadonlyMap<string, { readonly tree: string; readonly parents: ReadonlyArray<string>; readonly message: string }>;
-  readonly refs: ReadonlyMap<string, string>;                        // "refs/heads/<name>" to a commit id
+  readonly commits: ReadonlyMap<
+    string,
+    { readonly tree: string; readonly parents: ReadonlyArray<string>; readonly message: string }
+  >;
+  readonly refs: ReadonlyMap<string, string>; // "refs/heads/<name>" to a commit id
 }
 interface GitData {
-  readonly repos: ReadonlyMap<RepositoryPath, FakeRepo>;             // each repository its own objects, so (n) holds
-  readonly ids: ReadonlyMap<string, string>;                         // canonical text of a blob or tree to its id
-  readonly made: number;                                             // how many ids the fake minted
-  readonly trouble: Option.Option<CodeHostTest.Trouble>;             // on the two ref writes only
-  readonly before: Option.Option<(repo: FakeRepo) => FakeRepo>;      // a person's move, run once right before the next ref write
+  readonly repos: ReadonlyMap<RepositoryPath, FakeRepo>; // each repository its own objects, so (n) holds
+  readonly ids: ReadonlyMap<string, string>; // canonical text of a blob or tree to its id
+  readonly made: number; // how many ids the fake minted
+  readonly trouble: Option.Option<CodeHostTest.Trouble>; // on the two ref writes only
+  readonly before: Option.Option<(repo: FakeRepo) => FakeRepo>; // a person's move, run once right before the next ref write
   readonly refusals: ReadonlyMap<GitHub.RouteName, GitHubTest.Answer>; // a client failure at one step (c2)(c4)
 }
 ```
@@ -377,24 +413,24 @@ a `reachedGitData` that must give `c1c2c3c4c5c6c7c8`. Letters are new in this pa
 
 ## Laws
 
-| Law | Kind | Generator | Plant | Where |
-|---|---|---|---|---|
-| GC0, the shared commit laws run on GitHub: `hostCommits("github commits", commitSubject, …)`, and `lawsRun("github commits")` is `COMMIT_LAWS` | test | scenario: the suite's own tally | leave out the `hostCommits` call: red; give a replaced file `100644` (H1 (b) red); PATCH with no lease read (H2 (j) red); send `utf-8` blobs (H1 (f) red); keep a folder left empty (H1 (d) red) | src/github/CodeHostGitHub.test.ts |
-| GC1, what a commit sends: for each made ask of (c1)(c6), exactly the requests of the shape in order; each folder read once; blobs base64 of the exact bytes; tree posts deepest first, whole lists, never `base_tree`, never `null`; the commit post has the message byte for byte, `parents: [parent]` and no author or committer; the lease read is the last request before the ref write; the PATCH has `force: false`; `{ref}` is `heads/<branch>` as `encodeURIComponent` writes it. 100 runs | test | Effect Arbitrary: commitScene (c1)(c6) | read the ref first, before the blobs: red; send `base_tree` with a `null` sha for removed files: red; send `author`: red; encode the ref with `/` kept: red | src/github/CodeHostGitHub.test.ts |
-| GC2, no change writes nothing: each ask of H4's (i) and (e) alone sends no blob, tree, commit or ref write but the blobs it needs to compare; the empty edit sends only the parent and tree reads | test | Effect Arbitrary: commitScene (c1) | post the commit, then compare trees: red; post a tree for an unchanged folder: red | src/github/CodeHostGitHub.test.ts |
-| GC3, refused before any write: NoSuchCommit, each NotAFile and PathInTheWay of the world sends no POST or PATCH at all | test | Effect Arbitrary: commitScene (c1) | post the blobs before `check`: red | src/github/CodeHostGitHub.test.ts |
-| GC4, the race: each move of (c3) gives its error (a child of `parent`: `RefMoved`, the person's commit kept; the branch made: `RefMoved`; a branch in the way made: `RefInTheWay`; a 422 with the branch at `parent`: `HostRefused`), and nothing else moved | test | Effect Arbitrary: commitScene (c3) | send `force: true` (a forced move goes through): red; map every 422 at the ref step to `RefMoved`: red | src/github/CodeHostGitHub.test.ts |
-| GC5, each failure at each step: every class of (c2) gives the error of the table, a read or object step never gives `WriteMayHaveApplied`, no later step is sent after a failure, and each error holds that very client failure as its hidden cause | test | Effect Arbitrary: commitScene (c2) | use `writeError` for the blob post (5xx red); use `readError` at the PATCH (5xx red); drop the cause: red | src/github/CodeHostGitHub.test.ts |
-| GC6, answers refused on this side: each of (c4) gives `HostUnavailable` before the ref step and `WriteMayHaveApplied` at it, never a defect, never a commit | test | Effect Arbitrary: commitScene (c4) | read an unknown mode as a file: red; trust the PATCH's 200 without its sha: red | src/github/CodeHostGitHub.test.ts |
-| GC7, a submodule: each change of (c7) fails `NotAFile { holds: "submodule" }` and sends no write | test | Effect Arbitrary: commitScene (c7) | map `160000` to `file`: red | src/github/CodeHostGitHub.test.ts |
-| GC8, in the way over pages: (c8) names the first branch in the way by code points across pages, and never one that only shares the text | test | Effect Arbitrary: commitScene (c8) | count `tryx` for `try` (no `/` in the test): red; read only page one: red | src/github/CodeHostGitHub.test.ts |
-| GC9, folders left empty: (c5) makes a commit with neither folder, and the root's other entries have the very sha and mode they had | test | Effect Arbitrary: commitScene (c5) | prune only the deepest folder: red | src/github/CodeHostGitHub.test.ts |
-| H9 (changed), the types: `layer` and `granted` are `Layer<CodeHost \| CommentWriter \| CommitWriter, never, GitHub>`; a commit over `layer` is `Effect<CommitId, HostCommit.Failure \| WriteError, GitHub>`; `UpdateRef`'s payload with `force: true` does not compile | type | type | leave the commit writer out of `granted`: red; type `force` as `Boolean`: the `@ts-expect-error` is unused | src/github/CodeHostGitHub.types.test.ts |
-| Q3, a commit through `granted`: without `push` it fails `HostRefused` and sends nothing; on another repository or the asked path in another case, the same; at and after `expires`, the same; with `push` every request goes with the grant's secret and the commit is made | test | Effect Arbitrary: commitScene and the grant generators of Q2 | guard the commit with `["read"]`: red; guard it after the parent read: red | src/github/Grants.test.ts |
-| F2 (changed), a forger over GitHub: under the commit writer's key it finds the very value the package's key finds; the forge with no key finds `CodeHost`, `CommentWriter` and `CommitWriter`; probing every value with a drawn ask and its parts sends no POST or PATCH to a git route; the commit writer holds only `write` | test | Effect Arbitrary: commentScene, commitScene | give the commit writer a public field holding `Commit.commit`: red | src/github/CodeHostGitHub.test.ts |
-| F6 (changed), a fresh GitHub layer's commit writer, used inside an app over GitHub, sends nothing to the app's GitHub, and the app's recorder sees nothing; the app's own commit writer makes the commit there, once | test | Effect Arbitrary: commitScene | let a writer take its `GitHub` from the caller's context: red | src/github/CodeHostGitHub.test.ts |
-| F7 (changed), over GitHub by its commit writer too: a write built by hand is refused with nothing sent, or recorded and traced as exactly the ask GitHub was sent (repository from the path, branch from `{ref}`, parent from `parents`) | test | Effect Arbitrary: commitScene, commentScene | keep the caller's ask and not the write's own copy: red | src/github/CodeHostGitHub.test.ts |
-| T1, the try: on the real GitHub, the owner's one run | owner run | scenario: one real repository | see "The live try" | src/github/CodeHostGitHub.try.integration.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Kind      | Generator                                                    | Plant                                                                                                                                                                                            | Where                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| GC0, the shared commit laws run on GitHub: `hostCommits("github commits", commitSubject, …)`, and `lawsRun("github commits")` is `COMMIT_LAWS`                                                                                                                                                                                                                                                                                                                                                     | test      | scenario: the suite's own tally                              | leave out the `hostCommits` call: red; give a replaced file `100644` (H1 (b) red); PATCH with no lease read (H2 (j) red); send `utf-8` blobs (H1 (f) red); keep a folder left empty (H1 (d) red) | src/github/CodeHostGitHub.test.ts                 |
+| GC1, what a commit sends: for each made ask of (c1)(c6), exactly the requests of the shape in order; each folder read once; blobs base64 of the exact bytes; tree posts deepest first, whole lists, never `base_tree`, never `null`; the commit post has the message byte for byte, `parents: [parent]` and no author or committer; the lease read is the last request before the ref write; the PATCH has `force: false`; `{ref}` is `heads/<branch>` as `encodeURIComponent` writes it. 100 runs | test      | Effect Arbitrary: commitScene (c1)(c6)                       | read the ref first, before the blobs: red; send `base_tree` with a `null` sha for removed files: red; send `author`: red; encode the ref with `/` kept: red                                      | src/github/CodeHostGitHub.test.ts                 |
+| GC2, no change writes nothing: each ask of H4's (i) and (e) alone sends no blob, tree, commit or ref write but the blobs it needs to compare; the empty edit sends only the parent and tree reads                                                                                                                                                                                                                                                                                                  | test      | Effect Arbitrary: commitScene (c1)                           | post the commit, then compare trees: red; post a tree for an unchanged folder: red                                                                                                               | src/github/CodeHostGitHub.test.ts                 |
+| GC3, refused before any write: NoSuchCommit, each NotAFile and PathInTheWay of the world sends no POST or PATCH at all                                                                                                                                                                                                                                                                                                                                                                             | test      | Effect Arbitrary: commitScene (c1)                           | post the blobs before `check`: red                                                                                                                                                               | src/github/CodeHostGitHub.test.ts                 |
+| GC4, the race: each move of (c3) gives its error (a child of `parent`: `RefMoved`, the person's commit kept; the branch made: `RefMoved`; a branch in the way made: `RefInTheWay`; a 422 with the branch at `parent`: `HostRefused`), and nothing else moved                                                                                                                                                                                                                                       | test      | Effect Arbitrary: commitScene (c3)                           | send `force: true` (a forced move goes through): red; map every 422 at the ref step to `RefMoved`: red                                                                                           | src/github/CodeHostGitHub.test.ts                 |
+| GC5, each failure at each step: every class of (c2) gives the error of the table, a read or object step never gives `WriteMayHaveApplied`, no later step is sent after a failure, and each error holds that very client failure as its hidden cause                                                                                                                                                                                                                                                | test      | Effect Arbitrary: commitScene (c2)                           | use `writeError` for the blob post (5xx red); use `readError` at the PATCH (5xx red); drop the cause: red                                                                                        | src/github/CodeHostGitHub.test.ts                 |
+| GC6, answers refused on this side: each of (c4) gives `HostUnavailable` before the ref step and `WriteMayHaveApplied` at it, never a defect, never a commit                                                                                                                                                                                                                                                                                                                                        | test      | Effect Arbitrary: commitScene (c4)                           | read an unknown mode as a file: red; trust the PATCH's 200 without its sha: red                                                                                                                  | src/github/CodeHostGitHub.test.ts                 |
+| GC7, a submodule: each change of (c7) fails `NotAFile { holds: "submodule" }` and sends no write                                                                                                                                                                                                                                                                                                                                                                                                   | test      | Effect Arbitrary: commitScene (c7)                           | map `160000` to `file`: red                                                                                                                                                                      | src/github/CodeHostGitHub.test.ts                 |
+| GC8, in the way over pages: (c8) names the first branch in the way by code points across pages, and never one that only shares the text                                                                                                                                                                                                                                                                                                                                                            | test      | Effect Arbitrary: commitScene (c8)                           | count `tryx` for `try` (no `/` in the test): red; read only page one: red                                                                                                                        | src/github/CodeHostGitHub.test.ts                 |
+| GC9, folders left empty: (c5) makes a commit with neither folder, and the root's other entries have the very sha and mode they had                                                                                                                                                                                                                                                                                                                                                                 | test      | Effect Arbitrary: commitScene (c5)                           | prune only the deepest folder: red                                                                                                                                                               | src/github/CodeHostGitHub.test.ts                 |
+| H9 (changed), the types: `layer` and `granted` are `Layer<CodeHost \| CommentWriter \| CommitWriter, never, GitHub>`; a commit over `layer` is `Effect<CommitId, HostCommit.Failure \| WriteError, GitHub>`; `UpdateRef`'s payload with `force: true` does not compile                                                                                                                                                                                                                             | type      | type                                                         | leave the commit writer out of `granted`: red; type `force` as `Boolean`: the `@ts-expect-error` is unused                                                                                       | src/github/CodeHostGitHub.types.test.ts           |
+| Q3, a commit through `granted`: without `push` it fails `HostRefused` and sends nothing; on another repository or the asked path in another case, the same; at and after `expires`, the same; with `push` every request goes with the grant's secret and the commit is made                                                                                                                                                                                                                        | test      | Effect Arbitrary: commitScene and the grant generators of Q2 | guard the commit with `["read"]`: red; guard it after the parent read: red                                                                                                                       | src/github/Grants.test.ts                         |
+| F2 (changed), a forger over GitHub: under the commit writer's key it finds the very value the package's key finds; the forge with no key finds `CodeHost`, `CommentWriter` and `CommitWriter`; probing every value with a drawn ask and its parts sends no POST or PATCH to a git route; the commit writer holds only `write`                                                                                                                                                                      | test      | Effect Arbitrary: commentScene, commitScene                  | give the commit writer a public field holding `Commit.commit`: red                                                                                                                               | src/github/CodeHostGitHub.test.ts                 |
+| F6 (changed), a fresh GitHub layer's commit writer, used inside an app over GitHub, sends nothing to the app's GitHub, and the app's recorder sees nothing; the app's own commit writer makes the commit there, once                                                                                                                                                                                                                                                                               | test      | Effect Arbitrary: commitScene                                | let a writer take its `GitHub` from the caller's context: red                                                                                                                                    | src/github/CodeHostGitHub.test.ts                 |
+| F7 (changed), over GitHub by its commit writer too: a write built by hand is refused with nothing sent, or recorded and traced as exactly the ask GitHub was sent (repository from the path, branch from `{ref}`, parent from `parents`)                                                                                                                                                                                                                                                           | test      | Effect Arbitrary: commitScene, commentScene                  | keep the caller's ask and not the write's own copy: red                                                                                                                                          | src/github/CodeHostGitHub.test.ts                 |
+| T1, the try: on the real GitHub, the owner's one run                                                                                                                                                                                                                                                                                                                                                                                                                                               | owner run | scenario: one real repository                                | see "The live try"                                                                                                                                                                               | src/github/CodeHostGitHub.try.integration.test.ts |
 
 K4 (the entry point gives `layer`, `grants`, `granted`, and nothing else) is unchanged and must stay green. The F6
 and F7 GitHub cases need a recorder over GitHub's commit writer: `recordingCommits` in `Write.test-support.ts` is not
@@ -483,21 +519,21 @@ readable by id until its own cleanup, so the content is fixed text with nothing 
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/codehost/src/github/Routes.ts | build | 70 | the nine Git Data routes, with only the fields read |
-| kalfa/codehost/src/github/Commit.ts | build | 230 | new: the rule with GitHub's routes, the step errors, the answer checks |
-| kalfa/codehost/src/github/CodeHostGitHub.ts | build | 25 | the commit writer in `layer` and `granted` (guarded by `push`), the file and layer docs |
-| layer-rules.json | build | 1 | `kalfa-git` in `kalfa-codehost-github`'s imports |
-| kalfa/codehost/README.md | build | docs | "A host over GitHub": the commit, its routes, the race that stays, `push`; the try command |
-| kalfa/codehost/src/github/GitData.test-support.ts | tests | tests | new: the fake Git Data API, `commitSubject`, the recorder over the commit writer, (c1) to (c8), `reachedGitData` |
-| kalfa/codehost/src/github/CodeHostGitHub.test.ts | tests | tests | GC0 to GC9; F2, F6, F7 changed |
-| kalfa/codehost/src/github/CodeHostGitHub.types.test.ts | tests | tests | H9 changed |
-| kalfa/codehost/src/github/Grants.test.ts | tests | tests | Q3 |
-| kalfa/codehost/src/github/CodeHostGitHub.try.integration.test.ts | tests | tests | new: T1, the owner's try |
-| kalfa/codehost/src/github/Permissions.ts | none | 0 | no change: `push` is already `contents: write` |
-| kalfa/codehost/src/*.ts, MemoryHost.ts, CodeHostTest.ts, Write.test-support.ts, HostCommit.test-support.ts | none | 0 | no change: the other lane's |
-| kalfa/github/src/* | none | 0 | no change: every route is declared on Code hosting's side |
+| File                                                                                                       | Owner | Product lines expected | Change                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------- | ----- | ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| kalfa/codehost/src/github/Routes.ts                                                                        | build | 70                     | the nine Git Data routes, with only the fields read                                                              |
+| kalfa/codehost/src/github/Commit.ts                                                                        | build | 230                    | new: the rule with GitHub's routes, the step errors, the answer checks                                           |
+| kalfa/codehost/src/github/CodeHostGitHub.ts                                                                | build | 25                     | the commit writer in `layer` and `granted` (guarded by `push`), the file and layer docs                          |
+| layer-rules.json                                                                                           | build | 1                      | `kalfa-git` in `kalfa-codehost-github`'s imports                                                                 |
+| kalfa/codehost/README.md                                                                                   | build | docs                   | "A host over GitHub": the commit, its routes, the race that stays, `push`; the try command                       |
+| kalfa/codehost/src/github/GitData.test-support.ts                                                          | tests | tests                  | new: the fake Git Data API, `commitSubject`, the recorder over the commit writer, (c1) to (c8), `reachedGitData` |
+| kalfa/codehost/src/github/CodeHostGitHub.test.ts                                                           | tests | tests                  | GC0 to GC9; F2, F6, F7 changed                                                                                   |
+| kalfa/codehost/src/github/CodeHostGitHub.types.test.ts                                                     | tests | tests                  | H9 changed                                                                                                       |
+| kalfa/codehost/src/github/Grants.test.ts                                                                   | tests | tests                  | Q3                                                                                                               |
+| kalfa/codehost/src/github/CodeHostGitHub.try.integration.test.ts                                           | tests | tests                  | new: T1, the owner's try                                                                                         |
+| kalfa/codehost/src/github/Permissions.ts                                                                   | none  | 0                      | no change: `push` is already `contents: write`                                                                   |
+| kalfa/codehost/src/*.ts, MemoryHost.ts, CodeHostTest.ts, Write.test-support.ts, HostCommit.test-support.ts | none  | 0                      | no change: the other lane's                                                                                      |
+| kalfa/github/src/*                                                                                         | none  | 0                      | no change: every route is declared on Code hosting's side                                                        |
 
 ## Size
 

@@ -9,6 +9,7 @@ import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+
 import { LedgerError } from "../ledger/Ledger.ts";
 import { Waited } from "../ledger/Log.ts";
 import { ProcessIdGenerator } from "../processes/ProcessIdGenerator.ts";
@@ -36,10 +37,14 @@ import { Waits } from "./Waits.ts";
 import * as WaitsLive from "./WaitsLive.ts";
 
 /** The method each kind of view update is sent under, keyed by the update's own `type`. */
-const METHOD = { whole: "view.whole", patch: "view.patch" } as const satisfies Record<Published["type"], string>;
+const METHOD = { whole: "view.whole", patch: "view.patch" } as const satisfies Record<
+  Published["type"],
+  string
+>;
 
 /** One JSON-RPC notification, as the text a socket is sent. */
-const frame = (method: string, params: Schema.Json) => Formatter.formatJson({ jsonrpc: "2.0", method, params });
+const frame = (method: string, params: Schema.Json) =>
+  Formatter.formatJson({ jsonrpc: "2.0", method, params });
 
 // A route's answer, its rate failures counted as storage and its refusals tagged on the span.
 const routed = Effect.fnUntraced(function* (work: Effect.Effect<typeof Answer.Type, LedgerError>) {
@@ -57,7 +62,9 @@ const routed = Effect.fnUntraced(function* (work: Effect.Effect<typeof Answer.Ty
         : Effect.void,
     ),
     Effect.tapError((error) =>
-      Schema.is(RateCountFailure)(error) ? Effect.annotateCurrentSpan(REFUSED, "rate_limited") : Effect.void,
+      Schema.is(RateCountFailure)(error)
+        ? Effect.annotateCurrentSpan(REFUSED, "rate_limited")
+        : Effect.void,
     ),
   );
 });
@@ -68,7 +75,12 @@ const routed = Effect.fnUntraced(function* (work: Effect.Effect<typeof Answer.Ty
 // `reader`, the object where the socket is. A ready answer is decoded by `Waits`: one whose rev does
 // not decode is a `LedgerError` of reason `bad_row`, in the typed channel.
 const waitOn = (p: ProjectClient["Service"], waits: Waits["Service"]) =>
-  Effect.fnUntraced(function* (client: ConnectionId, stream: string, after: number, reader: string) {
+  Effect.fnUntraced(function* (
+    client: ConnectionId,
+    stream: string,
+    after: number,
+    reader: string,
+  ) {
     const asked = Str.startsWith(targetStream(""))(stream)
       ? p.route(client, "tasks.wait", { after }, reader)
       : p.route(client, "ledger.wait", { stream, after }, reader);
@@ -162,7 +174,9 @@ const gatewayLogic = Effect.fnUntraced(function* (ctx: DurableObjectState, env: 
   const make = Effect.fnUntraced(function* (ws: WebSocket) {
     const [session, tab, key] = yield* Schema.decodeUnknownEffect(
       Schema.Tuple([Schema.String, Schema.String, Schema.String]),
-    )(ctx.getTags(ws)).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
+    )(ctx.getTags(ws)).pipe(
+      Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
+    );
 
     const c = connection({
       reader: gateway,
@@ -236,14 +250,18 @@ const gatewayLogic = Effect.fnUntraced(function* (ctx: DurableObjectState, env: 
                 label: Schema.String,
                 as: Schema.optionalKey(Schema.Literals(["window", "agent", "hands"])),
               }),
-            )(params).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
+            )(params).pipe(
+              Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
+            );
 
             const result = yield* rpc(p.knock(client, input));
 
             if (result._tag === "ok") {
               const waiting = yield* Schema.decodeUnknownEffect(
                 Schema.Struct({ code: Schema.String, until: Schema.Number }),
-              )(result.result).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
+              )(result.result).pipe(
+                Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
+              );
 
               // The waiting room's notice goes to the knocking socket itself, beside the knock's answer.
               yield* Effect.try({
@@ -292,9 +310,11 @@ const gatewayLogic = Effect.fnUntraced(function* (ctx: DurableObjectState, env: 
 
   const close = Effect.fn("connection.close")(function* (ws: WebSocket) {
     const state = yield* attached(ws),
-      [session] = yield* Schema.decodeUnknownEffect(Schema.Tuple([Schema.String, Schema.String, Schema.String]))(
-        ctx.getTags(ws),
-      ).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
+      [session] = yield* Schema.decodeUnknownEffect(
+        Schema.Tuple([Schema.String, Schema.String, Schema.String]),
+      )(ctx.getTags(ws)).pipe(
+        Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
+      );
 
     yield* rpc(p.leave(state.client, session));
     // SAFETY: `Attached` decodes `client` as a plain string, but each writer of this socket's attachment puts a `ConnectionId` there: `fetch` saves the one `p.clientConnect()` returned, and `call` and the connection's `save` copy the `client` they read back.
@@ -376,9 +396,11 @@ const gatewayLogic = Effect.fnUntraced(function* (ctx: DurableObjectState, env: 
         return new Response("WebSocket required", { status: 426 });
       }
 
-      const segments = yield* Schema.decodeUnknownEffect(Schema.Tuple([Schema.String, Schema.String]))(
-        path.slice(2, 4),
-      ).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
+      const segments = yield* Schema.decodeUnknownEffect(
+        Schema.Tuple([Schema.String, Schema.String]),
+      )(path.slice(2, 4)).pipe(
+        Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
+      );
 
       const [key, tab] = yield* Effect.try({
         try: () => [decodeURIComponent(segments[0]), decodeURIComponent(segments[1])] as const,
@@ -418,7 +440,8 @@ const gatewayLogic = Effect.fnUntraced(function* (ctx: DurableObjectState, env: 
 
       return yield* (yield* attached(ws))._tag === "online" ? recorded(close(ws)) : close(ws);
     }),
-    ring: (stream: string, rev: number) => recorded(ring(stream, rev), (counted) => counted).pipe(Effect.asVoid),
+    ring: (stream: string, rev: number) =>
+      recorded(ring(stream, rev), (counted) => counted).pipe(Effect.asVoid),
     probe: (session: string) => recorded(probe(session)),
     notify: Effect.fnUntraced(function* (client: string, news: News) {
       const states = yield* Effect.forEach(ctx.getWebSockets(), attached, { concurrency: 1 });
@@ -451,7 +474,9 @@ export class ConnectionService extends Context.Service<
  * @category layers
  */
 export const gatewayLayer = (ctx: DurableObjectState, env: Env) =>
-  Layer.effect(ConnectionService, gatewayLogic(ctx, env)).pipe(Layer.provide(ProcessIdGenerator.layer));
+  Layer.effect(ConnectionService, gatewayLogic(ctx, env)).pipe(
+    Layer.provide(ProcessIdGenerator.layer),
+  );
 
 export const connectionLayer = (
   ctx: DurableObjectState,
@@ -470,4 +495,7 @@ export const connectionRuntime = (
   env: Env,
   config?: BrainOptions,
   input?: ProjectOptions["input"],
-) => SettingsRuntime.runtime(connectionLayer(ctx, env, config, input).pipe(Layer.provide(WaitsLive.layer)));
+) =>
+  SettingsRuntime.runtime(
+    connectionLayer(ctx, env, config, input).pipe(Layer.provide(WaitsLive.layer)),
+  );

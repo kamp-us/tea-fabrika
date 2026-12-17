@@ -5,8 +5,8 @@ import * as Exit from "effect/Exit";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { fcProcessIds } from "../Id.test-support.ts";
 import { Ledger } from "../ledger/Ledger.ts";
 import { lineFor } from "../ledger/Log.ts";
@@ -47,9 +47,18 @@ import {
 } from "./Process.ts";
 import { ProcessIdGenerator } from "./ProcessIdGenerator.ts";
 import { ProcessManager } from "./ProcessManager.ts";
-import { invalidReasons, legacyReasons, legacyReasonExamples, overlongReasons } from "./RestartReason.test-support.ts";
+import {
+  invalidReasons,
+  legacyReasons,
+  legacyReasonExamples,
+  overlongReasons,
+} from "./RestartReason.test-support.ts";
 
-const check = <A, E, R>(arb: fc.Arbitrary<A>, examples: NoInfer<A>[], law: (a: A) => Effect.Effect<void, E, R>) =>
+const check = <A, E, R>(
+  arb: fc.Arbitrary<A>,
+  examples: NoInfer<A>[],
+  law: (a: A) => Effect.Effect<void, E, R>,
+) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<R>();
     yield* Effect.promise(() =>
@@ -151,7 +160,10 @@ describe("P33, saved state and process authority", () => {
           yield* processes.start(first(undefined, undefined, { ...CODE, hash: build }), from());
           yield* processes.exit(A, exit, from());
           const table = new ProcessTable(store.rows(), BRAIN);
-          expect(() => table.down(B, policy.reason, brain().owner), "missing child is a typed refusal").not.toThrow();
+          expect(
+            () => table.down(B, policy.reason, brain().owner),
+            "missing child is a typed refusal",
+          ).not.toThrow();
           expect(table.down(B, policy.reason, brain().owner)).toMatchObject({
             _tag: "Failure",
             failure: { reason: "ended" },
@@ -170,7 +182,9 @@ describe("P33, saved state and process authority", () => {
           const life = rebuilt.life(A);
           expect(life).toMatchObject({ _tag: "Some", value: { state, exited: exit } });
           expect(table.fold(written).life(A)).toEqual(life);
-          expect(yield* ProcessManager.use((p) => p.resolve(A)).pipe(Effect.provide(manager(store)))).toMatchObject({
+          expect(
+            yield* ProcessManager.use((p) => p.resolve(A)).pipe(Effect.provide(manager(store))),
+          ).toMatchObject({
             state,
             restarts: [],
           });
@@ -178,7 +192,12 @@ describe("P33, saved state and process authority", () => {
           expect(written).toHaveLength(1);
           for (const reason of invalidReasons(overlong)) {
             const { crashes, until } = policy;
-            const body = { process: A, crashes, until, ...(reason === undefined ? {} : { reason }) };
+            const body = {
+              process: A,
+              crashes,
+              until,
+              ...(reason === undefined ? {} : { reason }),
+            };
             expect(() => table.fold([{ ...written[0]!, body }])).toThrow();
           }
         }).pipe(Effect.provide(manager(store)));
@@ -204,7 +223,9 @@ describe("P33, saved state and process authority", () => {
             processes.exit(A, copied(reason), from({ parent: null, for: "retry-person" })),
           );
 
-          expect(retried._tag, "ended exit is a no-op even with fresh caller metadata").toBe("Success");
+          expect(retried._tag, "ended exit is a no-op even with fresh caller metadata").toBe(
+            "Success",
+          );
           const changed = yield* Effect.result(processes.exit(A, other, from()));
           expect(changed).toMatchObject({ _tag: "Failure", failure: { reason: "ended" } });
           expect(store.rows()).toEqual(before);
@@ -215,56 +236,64 @@ describe("P33, saved state and process authority", () => {
 });
 
 describe("p79, process identity", () => {
-  it.effect("plant, key by build: actual starts use P10's distinct valid IDs on the same build", () =>
-    check(fc.integer({ min: 1, max: 40 }), [24], (count) =>
-      Effect.gen(function* () {
-        const generated = yield* ProcessIdGenerator;
-        const store = storage();
-        yield* Effect.gen(function* () {
-          const processes = yield* ProcessManager;
+  it.effect(
+    "plant, key by build: actual starts use P10's distinct valid IDs on the same build",
+    () =>
+      check(fc.integer({ min: 1, max: 40 }), [24], (count) =>
+        Effect.gen(function* () {
+          const generated = yield* ProcessIdGenerator;
+          const store = storage();
+          yield* Effect.gen(function* () {
+            const processes = yield* ProcessManager;
 
-          const answers = yield* Effect.forEach(
-            Array.from({ length: count }, (_, i) => i),
-            (i) => processes.start(first(`start:${i}`, `counter:${i}`), from()),
-            { concurrency: 1 },
-          );
+            const answers = yield* Effect.forEach(
+              Array.from({ length: count }, (_, i) => i),
+              (i) => processes.start(first(`start:${i}`, `counter:${i}`), from()),
+              { concurrency: 1 },
+            );
 
-          expect(new Set(answers.map((answer) => answer.process)).size).toBe(count);
+            expect(new Set(answers.map((answer) => answer.process)).size).toBe(count);
 
-          for (const answer of answers) {
-            expect(Schema.is(ProcessId)(answer.process)).toBe(true);
-          }
-        }).pipe(Effect.provide(manager(store, brain(), generated.next)));
-      }).pipe(Effect.provide(ProcessIdGenerator.layer)),
-    ),
+            for (const answer of answers) {
+              expect(Schema.is(ProcessId)(answer.process)).toBe(true);
+            }
+          }).pipe(Effect.provide(manager(store, brain(), generated.next)));
+        }).pipe(Effect.provide(ProcessIdGenerator.layer)),
+      ),
   );
-  it.effect("plant, accept a generated collision: no reservation or start is partially written", () =>
-    check(hash, [CODE.hash], (build) => {
-      const store = storage();
+  it.effect(
+    "plant, accept a generated collision: no reservation or start is partially written",
+    () =>
+      check(hash, [CODE.hash], (build) => {
+        const store = storage();
 
-      return Effect.gen(function* () {
-        yield* ProcessManager.use((p) => p.start(first(undefined, undefined, { ...CODE, hash: build }), from())).pipe(
-          Effect.provide(manager(store, brain(), ids(A).next)),
-        );
-        store.reopen();
-        const before = store.rows();
-        expect(
-          (yield* Effect.flip(
-            ProcessManager.use((p) => p.start(first("start:other", "counter:2"), from())).pipe(
-              Effect.provide(manager(store, brain(), ids(A).next)),
-            ),
-          )).reason,
-        ).toBe("id_collision");
-        expect(store.rows()).toEqual(before);
-      });
-    }),
+        return Effect.gen(function* () {
+          yield* ProcessManager.use((p) =>
+            p.start(first(undefined, undefined, { ...CODE, hash: build }), from()),
+          ).pipe(Effect.provide(manager(store, brain(), ids(A).next)));
+          store.reopen();
+          const before = store.rows();
+          expect(
+            (yield* Effect.flip(
+              ProcessManager.use((p) => p.start(first("start:other", "counter:2"), from())).pipe(
+                Effect.provide(manager(store, brain(), ids(A).next)),
+              ),
+            )).reason,
+          ).toBe("id_collision");
+          expect(store.rows()).toEqual(before);
+        });
+      }),
   );
   it.effect("plant, reuse a request ID with changed code or name: both changes are refused", () =>
     check(
       fc.tuple(
         fc
           .stringMatching(/^[a-z][a-z0-9:]{0,20}$/)
-          .filter((name) => !["counter:1", "processes", "gateway"].includes(name) && !Str.startsWith("client:")(name)),
+          .filter(
+            (name) =>
+              !["counter:1", "processes", "gateway"].includes(name) &&
+              !Str.startsWith("client:")(name),
+          ),
         hash.filter((build) => build !== CODE.hash),
       ),
       [["counter:2", "build-b"]],
@@ -288,30 +317,32 @@ describe("p79, process identity", () => {
       },
     ),
   );
-  it.effect("plant, retry allocates after wake: a rebuilt manager returns the saved answer without IDs", () =>
-    check(
-      fc.record({ sentAt: fc.string(), build: hash, seen: fc.nat() }),
-      [{ sentAt: "future", build: "new-writer", seen: 999 }],
-      (retryFrom) => {
-        const store = storage();
-        const unused = ids();
+  it.effect(
+    "plant, retry allocates after wake: a rebuilt manager returns the saved answer without IDs",
+    () =>
+      check(
+        fc.record({ sentAt: fc.string(), build: hash, seen: fc.nat() }),
+        [{ sentAt: "future", build: "new-writer", seen: 999 }],
+        (retryFrom) => {
+          const store = storage();
+          const unused = ids();
 
-        return Effect.gen(function* () {
-          const answer = yield* ProcessManager.use((p) => p.start(first(), from())).pipe(
-            Effect.provide(manager(store, brain(), ids(A).next)),
-          );
+          return Effect.gen(function* () {
+            const answer = yield* ProcessManager.use((p) => p.start(first(), from())).pipe(
+              Effect.provide(manager(store, brain(), ids(A).next)),
+            );
 
-          store.reopen();
+            store.reopen();
 
-          const retry = yield* ProcessManager.use((p) => p.start(first(), from(retryFrom))).pipe(
-            Effect.provide(manager(store, brain(), unused.next)),
-          );
+            const retry = yield* ProcessManager.use((p) => p.start(first(), from(retryFrom))).pipe(
+              Effect.provide(manager(store, brain(), unused.next)),
+            );
 
-          expect(retry).toEqual(answer);
-          expect(unused.calls()).toBe(0);
-        });
-      },
-    ),
+            expect(retry).toEqual(answer);
+            expect(unused.calls()).toBe(0);
+          });
+        },
+      ),
   );
 });
 
@@ -348,46 +379,62 @@ describe("p79, predecessors and live info", () => {
 
           expect(error.reason).toBe("name_taken");
           expect(store.rows()).toEqual(before);
-          expect((yield* events("counter:1")).filter((row) => row._tag === "restarted")).toEqual([]);
+          expect((yield* events("counter:1")).filter((row) => row._tag === "restarted")).toEqual(
+            [],
+          );
         }).pipe(Effect.provide(manager(store)));
       },
     ),
   );
-  it.effect("plant, two successors: concurrent attempts accept only one and reject a stale predecessor", () =>
-    check(
-      fc.uniqueArray(
-        fc.string().map((s) => `restart:${s}`),
-        { minLength: 2, maxLength: 2 },
+  it.effect(
+    "plant, two successors: concurrent attempts accept only one and reject a stale predecessor",
+    () =>
+      check(
+        fc.uniqueArray(
+          fc.string().map((s) => `restart:${s}`),
+          { minLength: 2, maxLength: 2 },
+        ),
+        [["restart:one", "restart:two"]],
+        (requests) => {
+          const store = storage();
+
+          return Effect.gen(function* () {
+            const processes = yield* ProcessManager;
+            yield* processes.start(first(), from());
+            yield* processes.exit(A, CRASHED, from());
+
+            const answers = yield* Effect.forEach(
+              requests,
+              (id) => Effect.exit(processes.start(again(A, id), from())),
+              {
+                concurrency: 2,
+              },
+            );
+
+            expect(answers.filter(Exit.isSuccess)).toHaveLength(1);
+            expect(answers.filter(Exit.isFailure)).toHaveLength(1);
+            const live = yield* processes.info;
+            expect(live).toHaveLength(1);
+            const current = live[0]!;
+            yield* processes.exit(current.process, CRASHED, from());
+            expect(
+              (yield* Effect.flip(processes.start(again(A, "restart:stale"), from()))).reason,
+            ).toBe("stale");
+            expect(
+              (yield* events("counter:1")).filter((row) => row._tag === "restarted"),
+            ).toHaveLength(1);
+          }).pipe(Effect.provide(manager(store)));
+        },
       ),
-      [["restart:one", "restart:two"]],
-      (requests) => {
-        const store = storage();
-
-        return Effect.gen(function* () {
-          const processes = yield* ProcessManager;
-          yield* processes.start(first(), from());
-          yield* processes.exit(A, CRASHED, from());
-
-          const answers = yield* Effect.forEach(requests, (id) => Effect.exit(processes.start(again(A, id), from())), {
-            concurrency: 2,
-          });
-
-          expect(answers.filter(Exit.isSuccess)).toHaveLength(1);
-          expect(answers.filter(Exit.isFailure)).toHaveLength(1);
-          const live = yield* processes.info;
-          expect(live).toHaveLength(1);
-          const current = live[0]!;
-          yield* processes.exit(current.process, CRASHED, from());
-          expect((yield* Effect.flip(processes.start(again(A, "restart:stale"), from()))).reason).toBe("stale");
-          expect((yield* events("counter:1")).filter((row) => row._tag === "restarted")).toHaveLength(1);
-        }).pipe(Effect.provide(manager(store)));
-      },
-    ),
   );
   it.effect("predecessor, exact restart total and bounded reason retry survive reopen", () =>
     check(
       fc.tuple(hash, legacyReasons, overlongReasons),
-      legacyReasonExamples.map((reason): [string, string, string] => ["build-b", reason, "x".repeat(258)]),
+      legacyReasonExamples.map((reason): [string, string, string] => [
+        "build-b",
+        reason,
+        "x".repeat(258),
+      ]),
       ([build, reason, overlong]) => {
         const store = storage();
         const request = { ...again(B), reason };
@@ -402,9 +449,14 @@ describe("p79, predecessors and live info", () => {
               from(),
             );
             yield* processes.exit(A, CRASHED, from());
-            const b = yield* processes.start(again(A, "restart:a", { ...CODE, hash: build }), from());
+            const b = yield* processes.start(
+              again(A, "restart:a", { ...CODE, hash: build }),
+              from(),
+            );
             expect(b.process).toBe(B);
-            expect(yield* processes.start(again(A, "restart:a", { ...CODE, hash: build }), from())).toEqual(b);
+            expect(
+              yield* processes.start(again(A, "restart:a", { ...CODE, hash: build }), from()),
+            ).toEqual(b);
             yield* processes.exit(B, CRASHED, from());
             const prefix = store.rows();
             const x = yield* processes.start(request, from());
@@ -430,7 +482,9 @@ describe("p79, predecessors and live info", () => {
                 asked: BRAIN,
               },
             ]);
-            expect(restarts.every((row) => row.parent === from().parent && row.build === "writer-build")).toBe(true);
+            expect(
+              restarts.every((row) => row.parent === from().parent && row.build === "writer-build"),
+            ).toBe(true);
             return { answer: x, committed, folded };
           }).pipe(Effect.provide(manager(store, brain(), next.next)));
           store.reopen();
@@ -497,21 +551,23 @@ describe("p79, predecessors and live info", () => {
       },
     ),
   );
-  it.effect("plant, overwrite exit reason: the first exact reason is durable and written once", () =>
-    check(fcExitReason, [SHUTDOWN], (reason) => {
-      const store = storage();
+  it.effect(
+    "plant, overwrite exit reason: the first exact reason is durable and written once",
+    () =>
+      check(fcExitReason, [SHUTDOWN], (reason) => {
+        const store = storage();
 
-      return Effect.gen(function* () {
-        const processes = yield* ProcessManager;
-        yield* processes.start(first(), from());
-        yield* processes.exit(A, reason, from());
-        yield* processes.exit(A, reason, from());
-        yield* Effect.exit(processes.exit(A, CRASHED, from()));
-        const exits = (yield* events("counter:1")).filter((row) => row._tag === "exited");
-        expect(exits.map((row) => row.body)).toEqual([{ process: A, reason, asked: BRAIN }]);
-        expect(yield* processes.info).toEqual([]);
-      }).pipe(Effect.provide(manager(store)));
-    }),
+        return Effect.gen(function* () {
+          const processes = yield* ProcessManager;
+          yield* processes.start(first(), from());
+          yield* processes.exit(A, reason, from());
+          yield* processes.exit(A, reason, from());
+          yield* Effect.exit(processes.exit(A, CRASHED, from()));
+          const exits = (yield* events("counter:1")).filter((row) => row._tag === "exited");
+          expect(exits.map((row) => row.body)).toEqual([{ process: A, reason, asked: BRAIN }]);
+          expect(yield* processes.info).toEqual([]);
+        }).pipe(Effect.provide(manager(store)));
+      }),
   );
 });
 
@@ -521,8 +577,12 @@ describe("p79, names, parents and replay", () => {
       const store = storage();
 
       return Effect.gen(function* () {
-        yield* ProcessManager.use((p) => p.start(first(), from())).pipe(Effect.provide(manager(store)));
-        yield* ProcessManager.use((p) => p.exit(A, NORMAL, from())).pipe(Effect.provide(manager(store)));
+        yield* ProcessManager.use((p) => p.start(first(), from())).pipe(
+          Effect.provide(manager(store)),
+        );
+        yield* ProcessManager.use((p) => p.exit(A, NORMAL, from())).pipe(
+          Effect.provide(manager(store)),
+        );
         store.reopen();
         const before = store.rows();
 
@@ -557,44 +617,54 @@ describe("p79, names, parents and replay", () => {
         const before = store.rows();
         expect(
           (yield* Effect.flip(
-            ProcessManager.use((p) => p.exit(A, KILL, from({ by }))).pipe(Effect.provide(manager(store, watcher(W)))),
+            ProcessManager.use((p) => p.exit(A, KILL, from({ by }))).pipe(
+              Effect.provide(manager(store, watcher(W))),
+            ),
           )).reason,
         ).toBe("not_parent");
         expect(store.rows()).toEqual(before);
-        yield* ProcessManager.use((p) => p.exit(A, NORMAL, from())).pipe(Effect.provide(manager(store)));
+        yield* ProcessManager.use((p) => p.exit(A, NORMAL, from())).pipe(
+          Effect.provide(manager(store)),
+        );
         expect(
           (yield* Effect.flip(
-            ProcessManager.use((p) => p.start(again(A), from({ by }))).pipe(Effect.provide(manager(store, watcher(W)))),
+            ProcessManager.use((p) => p.start(again(A), from({ by }))).pipe(
+              Effect.provide(manager(store, watcher(W))),
+            ),
           )).reason,
         ).toBe("not_parent");
       });
     }),
   );
-  it.effect("plant, reject additive tags or keep authority only in memory: replay skips unknown events", () =>
-    check(fc.jsonValue(), [{ v: 2 }], (body) => {
-      const store = storage();
+  it.effect(
+    "plant, reject additive tags or keep authority only in memory: replay skips unknown events",
+    () =>
+      check(fc.jsonValue(), [{ v: 2 }], (body) => {
+        const store = storage();
 
-      return Effect.gen(function* () {
-        yield* ProcessManager.use((p) => p.start(first(), from())).pipe(Effect.provide(manager(store)));
-        const before = store.rows();
-        const stream = before.find((row) => row._tag === "registered")!.stream;
-        yield* Ledger.use((ledger) =>
-          ledger.append(stream, "future", {
-            ...from(),
-            _tag: "future_process_fact",
-            body: Schema.decodeUnknownSync(Schema.Json)(body),
-          }),
-        ).pipe(Effect.provide(manager(store)));
-        store.reopen();
+        return Effect.gen(function* () {
+          yield* ProcessManager.use((p) => p.start(first(), from())).pipe(
+            Effect.provide(manager(store)),
+          );
+          const before = store.rows();
+          const stream = before.find((row) => row._tag === "registered")!.stream;
+          yield* Ledger.use((ledger) =>
+            ledger.append(stream, "future", {
+              ...from(),
+              _tag: "future_process_fact",
+              body: Schema.decodeUnknownSync(Schema.Json)(body),
+            }),
+          ).pipe(Effect.provide(manager(store)));
+          store.reopen();
 
-        const replayed = yield* Effect.exit(
-          ProcessManager.use((p) => p.isLive(A)).pipe(Effect.provide(manager(store))),
-        );
+          const replayed = yield* Effect.exit(
+            ProcessManager.use((p) => p.isLive(A)).pipe(Effect.provide(manager(store))),
+          );
 
-        expect(Exit.isSuccess(replayed) && replayed.value).toBe(true);
-        expect(store.rows().some((row) => row._tag === "future_process_fact")).toBe(true);
-      });
-    }),
+          expect(Exit.isSuccess(replayed) && replayed.value).toBe(true);
+          expect(store.rows().some((row) => row._tag === "future_process_fact")).toBe(true);
+        });
+      }),
   );
 });
 
@@ -612,7 +682,8 @@ const forger = (store: Storage, by: string, streamForLife: string) => ({
         lineFor(from({ by }), event),
       ),
     ).pipe(Effect.provide(manager(store))),
-  live: (process: string) => ProcessManager.use((p) => p.isLive(process)).pipe(Effect.provide(manager(store))),
+  live: (process: string) =>
+    ProcessManager.use((p) => p.isLive(process)).pipe(Effect.provide(manager(store))),
   downs: () => store.rows().filter((row) => row._tag === "send"),
 });
 
@@ -672,15 +743,24 @@ const lawsFor = (
     }),
     monitored: Effect.gen(function* () {
       yield* forge("processes", { _tag: "monitored", ref: "watch:1", process: A, to: toW });
-      yield* ProcessManager.use((p) => p.exit(A, CRASHED, from())).pipe(Effect.provide(manager(store)));
+      yield* ProcessManager.use((p) => p.exit(A, CRASHED, from())).pipe(
+        Effect.provide(manager(store)),
+      );
       expect(downs()).toEqual([]);
     }),
     demonitored: Effect.gen(function* () {
       yield* ProcessManager.use((p) => p.monitor("watch:1", A, from())).pipe(
         Effect.provide(manager(store, watcher(W))),
       );
-      yield* forge("processes", { _tag: "demonitored", ref: "watch:1", to: toW, reason: "canceled" });
-      yield* ProcessManager.use((p) => p.exit(A, CRASHED, from())).pipe(Effect.provide(manager(store)));
+      yield* forge("processes", {
+        _tag: "demonitored",
+        ref: "watch:1",
+        to: toW,
+        reason: "canceled",
+      });
+      yield* ProcessManager.use((p) => p.exit(A, CRASHED, from())).pipe(
+        Effect.provide(manager(store)),
+      );
       expect(downs()).toHaveLength(1);
     }),
   };
@@ -756,7 +836,9 @@ describe("P33, names and client ids are checked against a pattern", () => {
           const store = storage();
 
           return Effect.gen(function* () {
-            yield* ProcessManager.use((p) => p.start(first(), from())).pipe(Effect.provide(manager(store)));
+            yield* ProcessManager.use((p) => p.start(first(), from())).pipe(
+              Effect.provide(manager(store)),
+            );
             const before = store.rows();
 
             const caller = {
@@ -765,7 +847,9 @@ describe("P33, names and client ids are checked against a pattern", () => {
             };
 
             const error = yield* Effect.flip(
-              ProcessManager.use((p) => p.monitor("window:1", A, from())).pipe(Effect.provide(manager(store, caller))),
+              ProcessManager.use((p) => p.monitor("window:1", A, from())).pipe(
+                Effect.provide(manager(store, caller)),
+              ),
             );
 
             expect(error._tag).toBe("ProcessError");
@@ -778,29 +862,33 @@ describe("P33, names and client ids are checked against a pattern", () => {
 });
 
 describe("P33, the brain writes process events and `parent` keeps who asked", () => {
-  it.effect("a start by caller X is written as the brain's key, with a parent that leads to X", () =>
-    check(fc.string({ minLength: 1 }), ["SHA256:caller-x"], (X_KEY) => {
-      const store = storage();
-      const asked = `in-${W}-7`;
+  it.effect(
+    "a start by caller X is written as the brain's key, with a parent that leads to X",
+    () =>
+      check(fc.string({ minLength: 1 }), ["SHA256:caller-x"], (X_KEY) => {
+        const store = storage();
+        const asked = `in-${W}-7`;
 
-      return Effect.gen(function* () {
-        yield* Ledger.use((ledger) =>
-          ledger.append(
-            "caller-x/inbox",
-            asked,
-            lineFor(from({ by: X_KEY }), { _tag: "send", m: { start: "counter:1" } }),
-          ),
-        );
-        yield* ProcessManager.use((p) => p.start(first(), from({ by: X_KEY, parent: asked })));
-        const written = store.rows().filter((row) => Rec.has<string, unknown>(ProcessEvent.cases, row._tag));
-        expect(written.map((row) => row._tag)).toEqual(["registered", "started"]);
+        return Effect.gen(function* () {
+          yield* Ledger.use((ledger) =>
+            ledger.append(
+              "caller-x/inbox",
+              asked,
+              lineFor(from({ by: X_KEY }), { _tag: "send", m: { start: "counter:1" } }),
+            ),
+          );
+          yield* ProcessManager.use((p) => p.start(first(), from({ by: X_KEY, parent: asked })));
+          const written = store
+            .rows()
+            .filter((row) => Rec.has<string, unknown>(ProcessEvent.cases, row._tag));
+          expect(written.map((row) => row._tag)).toEqual(["registered", "started"]);
 
-        for (const row of written) {
-          expect(row.by).toBe(brain().by);
-          const cause = store.rows().find((entry) => entry.id === row.parent);
-          expect(cause?.by).toBe(X_KEY);
-        }
-      }).pipe(Effect.provide(manager(store, watcher(W))));
-    }),
+          for (const row of written) {
+            expect(row.by).toBe(brain().by);
+            const cause = store.rows().find((entry) => entry.id === row.parent);
+            expect(cause?.by).toBe(X_KEY);
+          }
+        }).pipe(Effect.provide(manager(store, watcher(W))));
+      }),
   );
 });

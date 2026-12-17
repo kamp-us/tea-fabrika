@@ -5,8 +5,10 @@
 // (ticket 3207; the readiness bar drops manifest tests). The words P2 looks for are written in pieces, so this file does not hold them whole.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer, Option, Schema } from "effect";
+
 import * as Program from "./index.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -78,7 +80,17 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
   expect(
     Object.keys(Program.Program).toSorted(),
     "Program has init, make, inputs, outputs and supervise, and a step's delivery: DeliveryId, Metadata, Step and deliver",
-  ).toEqual(["DeliveryId", "Metadata", "Step", "deliver", "init", "inputs", "make", "outputs", "supervise"]);
+  ).toEqual([
+    "DeliveryId",
+    "Metadata",
+    "Step",
+    "deliver",
+    "init",
+    "inputs",
+    "make",
+    "outputs",
+    "supervise",
+  ]);
   expect(Object.keys(Program.State).toSorted(), "State has make").toEqual(["make"]);
   expect(Object.keys(Program.Tool).toSorted(), "Tool has Key and make").toEqual(["Key", "make"]);
   expect(
@@ -88,7 +100,10 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
   expect(Object.keys(Program.Supervisor), "Supervisor carries its record schemas").toEqual(
     expect.arrayContaining(["Defect", "Entry", "Restart", "Stop", "TakenOver"]),
   );
-  expect(Object.keys(Program.Process), "Process carries its schemas, its in-step calls and its memory layer").toEqual(
+  expect(
+    Object.keys(Program.Process),
+    "Process carries its schemas, its in-step calls and its memory layer",
+  ).toEqual(
     expect.arrayContaining([
       "Down",
       "ExitReason",
@@ -128,7 +143,9 @@ it("K13 scenario: there is no trap flag: no name the root exports, and no member
     ...(typeof value === "object" || typeof value === "function" ? Object.keys(value) : []),
   ]);
 
-  expect(names, "the root's names and their members").toEqual(expect.arrayContaining(["Process", "Exit", "link"]));
+  expect(names, "the root's names and their members").toEqual(
+    expect.arrayContaining(["Process", "Exit", "link"]),
+  );
   expect(
     names.filter((name) => /trap/iu.test(name)),
     "none names a trap",
@@ -141,10 +158,17 @@ it.effect(
   () =>
     // scenario: the root entry point at head; no generated input says what a file exports.
     Effect.gen(function* () {
-      const child = Program.Program.make("child").pipe(Program.Program.inputs(Schema.Finite, () => Effect.void));
+      const child = Program.Program.make("child").pipe(
+        Program.Program.inputs(Schema.Finite, () => Effect.void),
+      );
       const answer = yield* Effect.flatMap(Program.Process, (process) =>
-        process.startChild({ name: Program.Process.Name.make("child:1"), program: child }, { id: "start" }),
-      ).pipe(Effect.provide(Layer.mergeAll(Program.Journal.layerMemory, Program.Process.layerMemory())));
+        process.startChild(
+          { name: Program.Process.Name.make("child:1"), program: child },
+          { id: "start" },
+        ),
+      ).pipe(
+        Effect.provide(Layer.mergeAll(Program.Journal.layerMemory, Program.Process.layerMemory())),
+      );
 
       expect(answer._tag, "the child started").toBe("started");
     }),
@@ -160,7 +184,9 @@ it.effect(
       expect(Object.keys(Program.Process), "Process carries the timer calls and schemas").toEqual(
         expect.arrayContaining(["Ref", "Timeout", "cancelTimer", "startTimer"]),
       );
-      expect(Object.keys(Program.Process), "one ref schema for monitors and timers").not.toContain("TimerRef");
+      expect(Object.keys(Program.Process), "one ref schema for monitors and timers").not.toContain(
+        "TimerRef",
+      );
 
       const memory = yield* Effect.promise(() => import("./SupervisorMemory.ts"));
       const names = Object.entries(memory).flatMap(([name, value]) => [
@@ -276,7 +302,10 @@ const ledgerFiles = (): ReadonlyArray<string> => {
     );
 
     return readdirSync(join(root, "..", "..", folder))
-      .filter((file) => name.test(file) && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"))
+      .filter(
+        (file) =>
+          name.test(file) && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"),
+      )
       .map((file) => join(folder, file));
   });
 };
@@ -285,7 +314,10 @@ const ledgerFiles = (): ReadonlyArray<string> => {
 it("ledger-entry scenario: the ledger entry point, `./src/ledger.ts`, exports exactly `InboxLedger`, `JournalLedger`, `ProcessLedger` and `SupervisorLedger`, each its own module whole", () => {
   // scenario: the entry point's source at head, read as text, since the core's laws import none of the ledger entry point.
   const text = readFileSync(join(root, "src", "ledger.ts"), "utf8");
-  const exported = [...text.matchAll(/^export\s+(.+?)\s+from\s+"([^"]+)";$/gms)].map((found) => [found[1], found[2]]);
+  const exported = [...text.matchAll(/^export\s+(.+?)\s+from\s+"([^"]+)";$/gms)].map((found) => [
+    found[1],
+    found[2],
+  ]);
 
   expect(exported, "its four namespaces, each a module whole").toEqual([
     ["* as InboxLedger", "./InboxLedger.ts"],
@@ -293,7 +325,10 @@ it("ledger-entry scenario: the ledger entry point, `./src/ledger.ts`, exports ex
     ["* as ProcessLedger", "./ProcessLedger.ts"],
     ["* as SupervisorLedger", "./SupervisorLedger.ts"],
   ]);
-  expect(text.match(/^export\s+(?:const|class|function|type|interface|let)\b/m), "nothing else").toBeNull();
+  expect(
+    text.match(/^export\s+(?:const|class|function|type|interface|let)\b/m),
+    "nothing else",
+  ).toBeNull();
 });
 
 // L15. Plant: import `@kalfa/ledger/memory` in `JournalLedger.ts`, and it is red; import it in `internal/ledger.ts`, and it is red; import it in
@@ -323,7 +358,12 @@ it("L15 scenario: the ledger entry point names no Ledger layer: no product file 
     ).toEqual([]);
   }
 
-  for (const file of ["InboxLedger.ts", "JournalLedger.ts", "ProcessLedger.ts", "SupervisorLedger.ts"]) {
+  for (const file of [
+    "InboxLedger.ts",
+    "JournalLedger.ts",
+    "ProcessLedger.ts",
+    "SupervisorLedger.ts",
+  ]) {
     const entry = importsOf(readFileSync(join(root, "src", file), "utf8"));
 
     expect(

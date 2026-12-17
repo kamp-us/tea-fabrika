@@ -23,7 +23,8 @@ const readme = () => {
 
 // tutorials/first-frontmatter.md.
 const tutorial = () => {
-  const note = "---\ntitle: Tea notes   # for the shelf\ntags: [green, black]\n---\nSteep for three minutes.\n";
+  const note =
+    "---\ntitle: Tea notes   # for the shelf\ntags: [green, black]\n---\nSteep for three minutes.\n";
 
   console.log(Frontmatter.split(note));
 
@@ -37,7 +38,9 @@ const tutorial = () => {
   const wrong = "---\ntitle: 7\ntags: []\n---\n";
 
   const refusal = Frontmatter.read(wrong, Note).pipe(
-    Effect.catchTag("BadFrontmatter", (error) => Effect.succeed(`${error.reason}: ${error.message}`)),
+    Effect.catchTag("BadFrontmatter", (error) =>
+      Effect.succeed(`${error.reason}: ${error.message}`),
+    ),
   );
 
   console.log(Effect.runSync(refusal));
@@ -63,7 +66,9 @@ const readDataOnAComment = () => {
     );
   // (comment: string) => Effect<Option<{ status: "proposed" | "accepted"; summary: string }>, BadFrontmatter>
 
-  const decided = dataOnTop("---\r\nstatus: accepted\r\nsummary: Ship it\r\n---\r\nWe agreed today.\r\n");
+  const decided = dataOnTop(
+    "---\r\nstatus: accepted\r\nsummary: Ship it\r\n---\r\nWe agreed today.\r\n",
+  );
   // Option.some({ status: "accepted", summary: "Ship it" })
 
   const plain = dataOnTop("Just a comment.");
@@ -72,9 +77,9 @@ const readDataOnAComment = () => {
   const report = (comment: string) =>
     dataOnTop(comment).pipe(
       Effect.catchTag("BadFrontmatter", (error) =>
-        Effect.logWarning(`data on top refused (${error.reason}, line ${error.line ?? "?"}): ${error.message}`).pipe(
-          Effect.as(Option.none()),
-        ),
+        Effect.logWarning(
+          `data on top refused (${error.reason}, line ${error.line ?? "?"}): ${error.message}`,
+        ).pipe(Effect.as(Option.none())),
       ),
     );
   // (comment: string) => Effect<Option<{ ... }>>
@@ -90,10 +95,16 @@ const writeAFile = () => {
     count: Schema.Int,
   });
 
-  const text = Frontmatter.write({ data: { id: "0146", status: "yes", count: 3 }, body: "# Entry\n" }, Entry);
+  const text = Frontmatter.write(
+    { data: { id: "0146", status: "yes", count: 3 }, body: "# Entry\n" },
+    Entry,
+  );
   // Result.succeed('---\nid: "0146"\nstatus: yes\ncount: 3\n---\n# Entry\n')
 
-  const refused = Frontmatter.write({ data: { id: "0147", status: "no", count: 1.5 }, body: "" }, Entry);
+  const refused = Frontmatter.write(
+    { data: { id: "0147", status: "no", count: 1.5 }, body: "" },
+    Entry,
+  );
 
   const message = Result.match(refused, {
     onSuccess: () => "written",
@@ -127,7 +138,10 @@ const setAValue = () => {
 const keepADate = () => {
   const Task = Schema.toCodecJson(Schema.Struct({ due: Schema.Date }));
 
-  const written = Frontmatter.write({ data: { due: new Date("2026-12-01T00:00:00Z") }, body: "" }, Task);
+  const written = Frontmatter.write(
+    { data: { due: new Date("2026-12-01T00:00:00Z") }, body: "" },
+    Task,
+  );
   // Result.succeed("---\ndue: 2026-12-01T00:00:00.000Z\n---\n")
 
   const due = Frontmatter.read("---\ndue: 2026-12-01T00:00:00.000Z\n---\n", Task).pipe(
@@ -140,7 +154,8 @@ const keepADate = () => {
 
 // how-to/find-a-heading.md.
 const findAHeading = () => {
-  const file = "---\ntitle: Tea notes\n---\n# Green tea\n\nSteep for **three** minutes.\n\n## Water\n\nNot boiling.\n";
+  const file =
+    "---\ntitle: Tea notes\n---\n# Green tea\n\nSteep for **three** minutes.\n\n## Water\n\nNot boiling.\n";
 
   const { body } = Frontmatter.split(file);
   const document = Markdown.parse(body);
@@ -155,7 +170,9 @@ const findAHeading = () => {
   const before = file.slice(0, file.length - body.length);
   const linesBefore = before.match(/\r\n|\r|\n/g)?.length ?? 0;
 
-  const water = document.children.find((part): part is Heading => part.type === "heading" && part.depth === 2);
+  const water = document.children.find(
+    (part): part is Heading => part.type === "heading" && part.depth === 2,
+  );
   const fileLine = (water?.position?.start.line ?? 0) + linesBefore;
   // 8: line 5 of the body, after the three lines of the frontmatter and its fences
 
@@ -172,8 +189,12 @@ it("P3 type: the docs' examples compile, with the types the docs give", () => {
       Frontmatter.BadFrontmatter
     >
   >();
-  expectTypeOf(readDataOnAComment().report).returns.toExtend<Effect.Effect<Option.Option<unknown>>>();
-  expectTypeOf(writeAFile().text).toEqualTypeOf<Result.Result<string, Frontmatter.BadFrontmatter>>();
+  expectTypeOf(readDataOnAComment().report).returns.toExtend<
+    Effect.Effect<Option.Option<unknown>>
+  >();
+  expectTypeOf(writeAFile().text).toEqualTypeOf<
+    Result.Result<string, Frontmatter.BadFrontmatter>
+  >();
   expectTypeOf(setAValue().accepted).toEqualTypeOf<
     Effect.Effect<string, Frontmatter.NoFrontmatter | Frontmatter.BadFrontmatter>
   >();

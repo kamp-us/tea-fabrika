@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { Clock, Effect } from "effect";
 import { TestClock } from "effect/testing";
+
 import { journalOn, memoryLedger, placeOf } from "./JournalLedger.test-support.ts";
 import { between, tracing } from "./laws/support.test-support.ts";
 import { Act, DAY, life, makeLab, timers } from "./laws/timers.test-support.ts";
@@ -24,7 +25,9 @@ it.effect.prop(
 
       expect(seen.endedFired, "a name started again gets no timeout").toEqual([]);
       expect(seen.early, "the restarted child's timeout is not early").toEqual([]);
-      expect(seen.restarted, "the restarted child's timeout comes, with its ref and point").toEqual(seen.want);
+      expect(seen.restarted, "the restarted child's timeout comes, with its ref and point").toEqual(
+        seen.want,
+      );
     }).pipe(Effect.scoped),
   check(30),
 );
@@ -43,7 +46,11 @@ it.effect.prop(
 
       yield* first.send(
         Program.deliver(
-          Act.make({ id: 0, calls: [{ _tag: "start", label: 0, when: { _tag: "millis", n: length } }], end: "ok" }),
+          Act.make({
+            id: 0,
+            calls: [{ _tag: "start", label: 0, when: { _tag: "millis", n: length } }],
+            end: "ok",
+          }),
           { id: Program.DeliveryId.make("act-0") },
         ),
       );
@@ -57,11 +64,13 @@ it.effect.prop(
 
       const spans = traced.spans();
       const step = spans.find(
-        (span) => span.name === "program.step" && span.attributes.get("kalfa.program.delivery") === "act-0",
+        (span) =>
+          span.name === "program.step" && span.attributes.get("kalfa.program.delivery") === "act-0",
       );
       const timeout = spans.find(
         (span) =>
-          span.name === "program.step" && span.attributes.get("kalfa.program.delivery") === `timer:${lab.refs.get(0)}`,
+          span.name === "program.step" &&
+          span.attributes.get("kalfa.program.delivery") === `timer:${lab.refs.get(0)}`,
       );
 
       expect(

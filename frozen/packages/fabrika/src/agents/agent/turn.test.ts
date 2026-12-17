@@ -1,5 +1,6 @@
 import { Effect, Exit, Schema, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { makeAgents } from "./core.ts";
 import { fakeAdapter, saying } from "./fake.ts";
 import { memorySessions } from "./sessions.ts";
@@ -66,7 +67,9 @@ describe("a turn's system prompt", () => {
 
     for (const [n, text] of BLANK.entries()) {
       const system = { _tag: "replace", text } as unknown as SystemPrompt;
-      const error = await Effect.runPromise(Effect.flip(Stream.runDrain(agents.run(turn(`b-${n}`, system)))));
+      const error = await Effect.runPromise(
+        Effect.flip(Stream.runDrain(agents.run(turn(`b-${n}`, system)))),
+      );
       expect(error).toMatchObject({ _tag: "AgentFailed", why: "system" });
     }
 

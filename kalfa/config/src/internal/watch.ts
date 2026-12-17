@@ -13,6 +13,7 @@ import {
   Stream,
   type Duration,
 } from "effect";
+
 import type { Place } from "./place.ts";
 
 /**
@@ -43,28 +44,36 @@ export const ticks = (
         stale: ReadonlyArray<string>,
       ): Stream.Stream<boolean, PlatformError.PlatformError> =>
         Stream.unwrap(
-          Effect.map(Effect.all([Deferred.make<void>(), Ref.make(false)], { concurrency: 1 }), ([installed, moved]) =>
-            Stream.merge(
-              fs
-                .watch(dir, {
-                  onReady: () => {
-                    Deferred.doneUnsafe(installed, Effect.void);
-                    Deferred.doneUnsafe(ready, Effect.void);
-                  },
-                })
-                .pipe(
-                  Stream.filter((event) => names.includes(path.basename(event.path))),
-                  Stream.tap((event) =>
-                    stale.includes(path.basename(event.path)) ? Ref.set(moved, true) : Effect.void,
+          Effect.map(
+            Effect.all([Deferred.make<void>(), Ref.make(false)], { concurrency: 1 }),
+            ([installed, moved]) =>
+              Stream.merge(
+                fs
+                  .watch(dir, {
+                    onReady: () => {
+                      Deferred.doneUnsafe(installed, Effect.void);
+                      Deferred.doneUnsafe(ready, Effect.void);
+                    },
+                  })
+                  .pipe(
+                    Stream.filter((event) => names.includes(path.basename(event.path))),
+                    Stream.tap((event) =>
+                      stale.includes(path.basename(event.path))
+                        ? Ref.set(moved, true)
+                        : Effect.void,
+                    ),
+                    Stream.debounce(window),
                   ),
-                  Stream.debounce(window),
+                Stream.fromEffect(Deferred.await(installed)),
+              ).pipe(
+                Stream.mapEffect(() =>
+                  Effect.zipWith(
+                    fs.exists(folder),
+                    Ref.getAndSet(moved, false),
+                    (there, changed) => there && !changed,
+                  ),
                 ),
-              Stream.fromEffect(Deferred.await(installed)),
-            ).pipe(
-              Stream.mapEffect(() =>
-                Effect.zipWith(fs.exists(folder), Ref.getAndSet(moved, false), (there, changed) => there && !changed),
               ),
-            ),
           ),
         );
 
@@ -86,7 +95,9 @@ export const ticks = (
         Stream.takeUntil((there) => !there),
         Stream.runLast,
         Effect.catch(lost),
-        Effect.flatMap(Option.match({ onNone: () => giveUp, onSome: (there) => (there ? giveUp : inParent) })),
+        Effect.flatMap(
+          Option.match({ onNone: () => giveUp, onSome: (there) => (there ? giveUp : inParent) }),
+        ),
       );
 
       // The folder is missing: wait for its parent to say it came back, then watch it.

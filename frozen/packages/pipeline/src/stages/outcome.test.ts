@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { type Name, nameOf, outcomesOf, type Parts, partsOf } from "./outcome.ts";
 import { isShipName, SHIP_NAMES, type ShipName, ShipOutcome } from "./ship/outcome.ts";
 
@@ -72,7 +73,9 @@ describe("how an outcome is spelled", () => {
   });
 
   it("passing on says who, then why; ending says why; a whole done has nothing to add", () => {
-    expect(nameOf({ kind: "send", to: "builder", why: "checks_red" })).toBe("send:builder:checks_red");
+    expect(nameOf({ kind: "send", to: "builder", why: "checks_red" })).toBe(
+      "send:builder:checks_red",
+    );
     expect(nameOf({ kind: "ask", who: "owner", for: "approval" })).toBe("ask:owner:approval");
     expect(nameOf({ kind: "done", part: false })).toBe("done");
     expect(nameOf({ kind: "done", part: true })).toBe("done:part");
@@ -129,9 +132,17 @@ describe("a name read back", () => {
       const { verb, who, why } = partsOf(nameOf(outcome));
 
       expect(verb).toBe(outcome.kind);
-      expect(who).toBe(outcome.kind === "send" ? outcome.to : outcome.kind === "ask" ? outcome.who : null);
+      expect(who).toBe(
+        outcome.kind === "send" ? outcome.to : outcome.kind === "ask" ? outcome.who : null,
+      );
       expect(why).toBe(
-        outcome.kind === "done" ? (outcome.part ? "part" : null) : outcome.kind === "ask" ? outcome.for : outcome.why,
+        outcome.kind === "done"
+          ? outcome.part
+            ? "part"
+            : null
+          : outcome.kind === "ask"
+            ? outcome.for
+            : outcome.why,
       );
       // And the parts spell the same name again.
       expect([verb, who, why].filter((part) => part !== null).join(":")).toBe(nameOf(outcome));
@@ -207,7 +218,11 @@ describe("the name's pattern is a type", () => {
     const done: ShipOutcome = { kind: "done", part: false };
 
     const decode = Schema.decodeUnknownOption(ShipOutcome);
-    expect([sent, asked, done].map((outcome) => decode(outcome)._tag)).toEqual(["None", "None", "None"]);
+    expect([sent, asked, done].map((outcome) => decode(outcome)._tag)).toEqual([
+      "None",
+      "None",
+      "None",
+    ]);
   });
 
   it("the parts of a name are typed from the name", () => {

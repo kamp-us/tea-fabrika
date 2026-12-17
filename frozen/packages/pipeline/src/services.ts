@@ -1,5 +1,6 @@
 import type { JevHttpReply, JevRequest } from "@demlik/tea/jev";
 import { Context, type Effect, type Stream } from "effect";
+
 import type { Change } from "./stages/review/pack.ts";
 import type { Merged, PrFacts, Rerun } from "./stages/ship/facts.ts";
 import type { OnMain, ReadyToMerge } from "./stages/ship/ready.ts";
@@ -41,25 +42,36 @@ export class CodeHost extends Context.Service<
      * replay of an older review. A part that cannot be read is `null` inside
      * the answer; only a pull request that cannot be read at all fails.
      */
-    readonly change: (pr: string, head: string | null) => Effect.Effect<Change, { readonly _tag: "unknown" }>;
+    readonly change: (
+      pr: string,
+      head: string | null,
+    ) => Effect.Effect<Change, { readonly _tag: "unknown" }>;
     /**
      * Says once, when no check of this head is still running. It does not say
      * how they went. `after`: runs that were started again; each must have
      * finished a later try than the one named, so an old red run is never
      * taken for the new one.
      */
-    readonly checksSettled: (pr: string, head: string, after: readonly Rerun[]) => Stream.Stream<void>;
+    readonly checksSettled: (
+      pr: string,
+      head: string,
+      after: readonly Rerun[],
+    ) => Stream.Stream<void>;
     /**
      * The open pull requests of one repository, newest first, as a list shows
      * them. `repo`: its URL, `https://github.com/<owner>/<name>`. The titles
      * are anyone's words: on a public repository a stranger can open one.
      */
-    readonly pullRequests: (repo: string) => Effect.Effect<readonly PullRequest[], { readonly _tag: "unknown" }>;
+    readonly pullRequests: (
+      repo: string,
+    ) => Effect.Effect<readonly PullRequest[], { readonly _tag: "unknown" }>;
     /** Says once how the pull request left the merge queue. `commit`: the commit on the base branch, which is not the head. */
     readonly leftQueue: (
       pr: string,
       head: string,
-    ) => Stream.Stream<{ readonly reading: "landed"; readonly commit: string } | { readonly reading: "ejected" }>;
+    ) => Stream.Stream<
+      { readonly reading: "landed"; readonly commit: string } | { readonly reading: "ejected" }
+    >;
   }
 >()("CodeHost") {}
 
@@ -99,7 +111,10 @@ export class CodeHostWrites extends Context.Service<
      */
     readonly enqueue: (
       ready: ReadyToMerge,
-    ) => Effect.Effect<"queued" | "head_moved" | "conflicts" | "no_queue", { readonly _tag: "unknown" }>;
+    ) => Effect.Effect<
+      "queued" | "head_moved" | "conflicts" | "no_queue",
+      { readonly _tag: "unknown" }
+    >;
     /**
      * Merge the proven head straight in, for a repository with no merge
      * queue. It takes only a proof tested on the main tip (`OnMain`): with
@@ -110,7 +125,10 @@ export class CodeHostWrites extends Context.Service<
      */
     readonly merge: (ready: OnMain) => Effect.Effect<Merged, { readonly _tag: "unknown" }>;
     /** Start the failed jobs of this head's runs again, and only those. It answers which runs, and the try each was on. */
-    readonly rerunChecks: (pr: string, head: string) => Effect.Effect<readonly Rerun[], { readonly _tag: "unknown" }>;
+    readonly rerunChecks: (
+      pr: string,
+      head: string,
+    ) => Effect.Effect<readonly Rerun[], { readonly _tag: "unknown" }>;
   }
 >()("CodeHostWrites") {}
 

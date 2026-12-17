@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { didYouMean } from "./did-you-mean.ts";
 import { type Command, parse, type Statement } from "./grammar.ts";
 import { words } from "./words.ts";
@@ -51,7 +52,9 @@ describe("words", () => {
   });
 
   it("reads a new line as ;, # as a comment, and $( as one operator even glued to a word", () => {
-    const ops = words("a\nb # c | d\npr=$(seq)").tokens.map((t) => (t.kind === "word" ? t.text : t.op));
+    const ops = words("a\nb # c | d\npr=$(seq)").tokens.map((t) =>
+      t.kind === "word" ? t.text : t.op,
+    );
     expect(ops).toEqual(["a", ";", "b", ";", "pr=", "$(", "seq", ")"]);
   });
 
@@ -113,7 +116,12 @@ describe("the grammar", () => {
       s.kind === "run" ? s.pipeline.commands[0].program.name : s.kind === "said" ? s.text : s.name;
     expect(all.map(word)).toEqual(["tally", "tell", "jobs"]);
     const tell = all[1];
-    expect(tell?.kind === "builtin" && tell.args.map((a) => a.name)).toEqual(["%1", "add", "2", "3"]);
+    expect(tell?.kind === "builtin" && tell.args.map((a) => a.name)).toEqual([
+      "%1",
+      "add",
+      "2",
+      "3",
+    ]);
     expect(statements("  # nothing here\n;;")).toEqual([]);
   });
 
@@ -121,7 +129,10 @@ describe("the grammar", () => {
     const all = statements("false && say --text no || say --text yes; jobs");
     expect(all.map((s) => s.after)).toEqual([null, "&&", "||", null]);
     // `||` is not two pipes, and `&&` not two jobs.
-    expect(words("a||b&&c").tokens.flatMap((t) => (t.kind === "op" ? [t.op] : []))).toEqual(["||", "&&"]);
+    expect(words("a||b&&c").tokens.flatMap((t) => (t.kind === "op" ? [t.op] : []))).toEqual([
+      "||",
+      "&&",
+    ]);
   });
 
   it.each([
@@ -154,7 +165,10 @@ describe("the grammar", () => {
   });
 
   it("a flag with no value that is a slip for --help says so", () => {
-    expect(parse("map --hlep")).toMatchObject({ why: "--hlep needs a value", didYouMean: "--help" });
+    expect(parse("map --hlep")).toMatchObject({
+      why: "--hlep needs a value",
+      didYouMean: "--help",
+    });
     expect(parse("seq --to")).not.toHaveProperty("didYouMean");
   });
 });

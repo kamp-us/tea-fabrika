@@ -2,13 +2,20 @@
 // stores that answer or that write down what they were asked, the starts the plan's classes (g) to (j) name, and the flows the leak laws watch.
 // They live apart from `Secrets.test-support.ts`, which the laws of the store side import: a law there must not wait for the declaring side.
 import { Arbitrary, Context, Effect, Layer, Predicate, Redacted, Schema, type Scope } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
 import type * as PublicKeys from "./PublicKeys.ts";
 import type * as Recorder from "./Recorder.ts";
 import * as Secret from "./Secret.ts";
-import { between, failingRecorder, failingStore, marker, nameTexture } from "./Secrets.test-support.ts";
+import {
+  between,
+  failingRecorder,
+  failingStore,
+  marker,
+  nameTexture,
+} from "./Secrets.test-support.ts";
 import * as Secrets from "./Secrets.ts";
 import * as SecretsSettings from "./Settings.ts";
 import * as Store from "./Store.ts";
@@ -16,7 +23,9 @@ import * as Store from "./Store.ts";
 // ---- the app's side: a proof key and a declaration
 
 /** The proof key of a test app, as `MayFetchSecret` is the real app's: a Context key whose value says which object its check was for. */
-class MayFetch extends Context.Service<MayFetch, { readonly object: string }>()("@kalfa/secrets/test/MayFetch") {}
+class MayFetch extends Context.Service<MayFetch, { readonly object: string }>()(
+  "@kalfa/secrets/test/MayFetch",
+) {}
 
 /** A secret declared from a drawn name. `Secret.make` takes a name written in code, so a drawn one is the one place the check is stepped over. */
 export const declare = (name: string) =>
@@ -29,7 +38,8 @@ type Declared = ReturnType<typeof declare>;
 export const proofFor = (name: string): string => `secret:${name}`;
 
 /** A fetch of `secret` with a proof for `object`: what the app's guard does, with the object it is given. */
-export const fetchAs = (secret: Declared, object: string) => secret.pipe(Effect.provideService(MayFetch, { object }));
+export const fetchAs = (secret: Declared, object: string) =>
+  secret.pipe(Effect.provideService(MayFetch, { object }));
 
 // ---- names
 
@@ -37,7 +47,8 @@ export const fetchAs = (secret: Declared, object: string) => secret.pipe(Effect.
 type Texture = typeof nameTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** The name `index` of a texture: every one is a name, and no two of a texture are alike. */
-export const nameAt = (texture: Texture, index: number): string => `${texture.segments.join("/")}/n${index}`;
+export const nameAt = (texture: Texture, index: number): string =>
+  `${texture.segments.join("/")}/n${index}`;
 
 // ---- routes and the settings that hold them
 
@@ -61,7 +72,11 @@ export const settings = (routes: ReadonlyArray<Route>): SecretsSettings.Values =
 export const ITEM = "app-key";
 
 /** A route for `name` to the memory store's `item`. */
-export const memoryRoute = (name: string, item: string = ITEM): Route => ({ name, store: "memory", item });
+export const memoryRoute = (name: string, item: string = ITEM): Route => ({
+  name,
+  store: "memory",
+  item,
+});
 
 // ---- stores that write down what they are asked
 
@@ -74,7 +89,10 @@ interface Spy<Item> {
 /** What a spy answers: a value that says which item it is for, as version 1. */
 const answer = (item: string | number, name: typeof Name.SecretName.Type): Store.Held =>
   new Store.Found({
-    value: { value: Redacted.make(`value-of-${item}`, { label: name }), version: Name.Version.make("1") },
+    value: {
+      value: Redacted.make(`value-of-${item}`, { label: name }),
+      version: Name.Version.make("1"),
+    },
   });
 
 /** A store whose items are any text but the empty one. */
@@ -152,7 +170,9 @@ export const memoryDeps = (values: Readonly<Record<string, string>> = {}) =>
   Layer.mergeAll(MemoryStore.layer({ values }), MemoryStore.recorder, MemoryStore.publicKeys);
 
 /** `Secrets.layer` over the given stores, declarations and routes, with its needs given by `deps`. */
-export const environment = <ROut extends Recorder.Recorder | PublicKeys.PublicKeys | MemoryStore.Contents>(
+export const environment = <
+  ROut extends Recorder.Recorder | PublicKeys.PublicKeys | MemoryStore.Contents,
+>(
   stores: ReadonlyArray<Store.Any>,
   declared: ReadonlyArray<Declared>,
   routes: ReadonlyArray<Route>,
@@ -220,7 +240,11 @@ export const starts = (drawn: StartDrawn): ReadonlyArray<Start> => {
   const bare = bareStore(`${word}-b`);
   const stores: ReadonlyArray<Store.Any> = [strings, numbers, bare];
 
-  const route = (index: number, store: string, item: string): Route => ({ name: nameAt(texture, index), store, item });
+  const route = (index: number, store: string, item: string): Route => ({
+    name: nameAt(texture, index),
+    store,
+    item,
+  });
 
   const around: ReadonlyArray<Route> = [
     { name: texture.segments.join("/"), store: strings.id, item: "prefix" },
@@ -241,17 +265,33 @@ export const starts = (drawn: StartDrawn): ReadonlyArray<Start> => {
     h: {
       secret: declare(nameAt(texture, 3)),
       routes: [route(3, `${word}-ghost`, "x")],
-      expected: { tag: "RouteRefused", secret: nameAt(texture, 3), store: `${word}-ghost`, reason: "store" },
+      expected: {
+        tag: "RouteRefused",
+        secret: nameAt(texture, 3),
+        store: `${word}-ghost`,
+        reason: "store",
+      },
     },
     i: {
       secret: declare(nameAt(texture, 4)),
       routes: [route(4, numbers.id, `${drawn.refused}x`)],
-      expected: { tag: "RouteRefused", secret: nameAt(texture, 4), store: numbers.id, reason: "item" },
+      expected: {
+        tag: "RouteRefused",
+        secret: nameAt(texture, 4),
+        store: numbers.id,
+        reason: "item",
+      },
     },
     j: {
       secret: declare(nameAt(texture, 5)),
       routes: [route(5, bare.id, "x")],
-      expected: { tag: "RouteRefused", secret: nameAt(texture, 5), store: bare.id, reason: "port", port: "holds" },
+      expected: {
+        tag: "RouteRefused",
+        secret: nameAt(texture, 5),
+        store: bare.id,
+        reason: "port",
+        port: "holds",
+      },
     },
   } as const;
 
@@ -270,11 +310,19 @@ export const starts = (drawn: StartDrawn): ReadonlyArray<Start> => {
     };
   };
 
-  const order = BAD_CLASSES.map((each, index) => ({ each, weight: drawn.weights[index] ?? 0, index })).sort(
-    (left, right) => (left.weight === right.weight ? left.index - right.index : left.weight - right.weight),
+  const order = BAD_CLASSES.map((each, index) => ({
+    each,
+    weight: drawn.weights[index] ?? 0,
+    index,
+  })).sort((left, right) =>
+    left.weight === right.weight ? left.index - right.index : left.weight - right.weight,
   );
 
-  const fine = [good(0), good(1), { secret: declare(nameAt(texture, 6)), route: route(6, numbers.id, "42") }];
+  const fine = [
+    good(0),
+    good(1),
+    { secret: declare(nameAt(texture, 6)), route: route(6, numbers.id, "42") },
+  ];
 
   return [
     ...BAD_CLASSES.map((each) => make(each, [each])),
@@ -399,10 +447,19 @@ export const built = (id: FlowId, text: string): Effect.Effect<Built, never, Sco
             [MemoryStore.store],
             [secret],
             [memoryRoute(FLOW_NAME)],
-            Layer.mergeAll(MemoryStore.layer({ values }), MemoryStore.publicKeys, failingRecorder(text)),
+            Layer.mergeAll(
+              MemoryStore.layer({ values }),
+              MemoryStore.publicKeys,
+              failingRecorder(text),
+            ),
           );
         default:
-          return environment([MemoryStore.store], [secret], [memoryRoute(FLOW_NAME)], memoryDeps(values));
+          return environment(
+            [MemoryStore.store],
+            [secret],
+            [memoryRoute(FLOW_NAME)],
+            memoryDeps(values),
+          );
       }
     };
 

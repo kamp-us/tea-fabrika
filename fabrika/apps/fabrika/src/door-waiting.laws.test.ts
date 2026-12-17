@@ -16,6 +16,7 @@
 // - W2, held read: a knock that reads the members before it writes its row (check, then register).
 //   A knock held right after that read, until the grant has drained, then writes a row nobody wakes.
 import { DatabaseSync } from "node:sqlite";
+
 import { describe, expect, it } from "@effect/vitest";
 import { Id } from "@kampus/libfabrika";
 import * as ClientManagerLedger from "@kampus/libfabrika/access/ClientManagerLedger";
@@ -35,6 +36,7 @@ import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
 import { runsFor } from "@kampus/vitest";
 import { Array as Arr, Context, Deferred, Effect, Layer, Order, Schema, Stream } from "effect";
 import { RateLimiter } from "effect/persistence";
+
 import { Gateway } from "./door.ts";
 
 const url = "https://fabrika.test/entry/l15",
@@ -73,7 +75,10 @@ const Draw = Schema.Struct({
   keep: Schema.Boolean,
 });
 
-const draws = Schema.Array(Draw).check(Schema.isMinLength(steps.length), Schema.isMaxLength(steps.length));
+const draws = Schema.Array(Draw).check(
+  Schema.isMinLength(steps.length),
+  Schema.isMaxLength(steps.length),
+);
 
 /**
  * Some of the steps in the order the draws sort them, with the grant always in, repaired so each
@@ -144,9 +149,12 @@ const lags = Schema.Array(Lag).check(Schema.isMinLength(3), Schema.isMaxLength(3
  * The gate a fiber's reads of the membership stream wait at, once each read has returned. Only the
  * fiber that `act` set it on is held; every other fiber reads straight through.
  */
-const Hold = Context.Reference<Deferred.Deferred<void> | null>("@kampus/fabrika/door-waiting.Hold", {
-  defaultValue: () => null,
-});
+const Hold = Context.Reference<Deferred.Deferred<void> | null>(
+  "@kampus/fabrika/door-waiting.Hold",
+  {
+    defaultValue: () => null,
+  },
+);
 
 const world = Effect.fnUntraced(function* (gaps: ReadonlyArray<number>, reached: Set<string>) {
   const root = yield* SshsigTest.identity,
@@ -187,7 +195,10 @@ const world = Effect.fnUntraced(function* (gaps: ReadonlyArray<number>, reached:
   const gap = Effect.suspend(() => {
     const times = gaps[reads++ % gaps.length] ?? 0;
 
-    return Effect.forEach(Arr.range(1, times), () => Effect.yieldNow, { concurrency: 1, discard: true });
+    return Effect.forEach(Arr.range(1, times), () => Effect.yieldNow, {
+      concurrency: 1,
+      discard: true,
+    });
   });
 
   // A held fiber stops right after its read of the members returned, so what it read stays what it
@@ -216,7 +227,9 @@ const world = Effect.fnUntraced(function* (gaps: ReadonlyArray<number>, reached:
             .append(...args)
             .pipe(
               Effect.tap(() =>
-                args[0] === "gateway/access" && granting.now ? Deferred.succeed(applied, undefined) : Effect.void,
+                args[0] === "gateway/access" && granting.now
+                  ? Deferred.succeed(applied, undefined)
+                  : Effect.void,
               ),
             ),
         read: (stream: string, after: Parameters<typeof actual.read>[1]) =>
@@ -224,7 +237,10 @@ const world = Effect.fnUntraced(function* (gaps: ReadonlyArray<number>, reached:
             ? Stream.unwrap(
                 gap.pipe(
                   Effect.as(
-                    Stream.concat(actual.read(stream, after), Stream.fromEffectDrain(hold.pipe(Effect.andThen(gap)))),
+                    Stream.concat(
+                      actual.read(stream, after),
+                      Stream.fromEffectDrain(hold.pipe(Effect.andThen(gap))),
+                    ),
                   ),
                 ),
               )
@@ -255,7 +271,9 @@ const world = Effect.fnUntraced(function* (gaps: ReadonlyArray<number>, reached:
     }),
     Id.Generator.layer,
     RateLimiter.layer.pipe(
-      Layer.provide(RateLimiterSql.layer(sql, { build: "test", policy: { limit: 100_000, window: 60_000 } })),
+      Layer.provide(
+        RateLimiterSql.layer(sql, { build: "test", policy: { limit: 100_000, window: 60_000 } }),
+      ),
     ),
   );
 
@@ -285,7 +303,16 @@ const world = Effect.fnUntraced(function* (gaps: ReadonlyArray<number>, reached:
     events: { personOnly: [] },
   }).pipe(Layer.provideMerge(env));
 
-  return { root, window, keys: { A: granted, B: granted, C: bystander }, notices, layer, applied, granting, drained };
+  return {
+    root,
+    window,
+    keys: { A: granted, B: granted, C: bystander },
+    notices,
+    layer,
+    applied,
+    granting,
+    drained,
+  };
 });
 
 type World = Effect.Success<ReturnType<typeof world>>;
@@ -325,7 +352,14 @@ const grant = Effect.fnUntraced(function* (door: Door, w: World) {
     to: "l15",
     as: "window",
     sentAt,
-    saw: { code: "123456", label: "Two tabs", location: "test", method: "compare", check: "touch", has: [] },
+    saw: {
+      code: "123456",
+      label: "Two tabs",
+      location: "test",
+      method: "compare",
+      check: "touch",
+      has: [],
+    },
   });
 
   expect((yield* door.grant({ text, armored: yield* w.root.proof(text) }))._tag).toBe("applied");
@@ -390,7 +424,9 @@ const play = Effect.fnUntraced(function* (
       const client = clients.get(peer);
 
       if (client === undefined) {
-        return yield* Effect.die(`the order ${Arr.join(Arr.map(order, named), ", ")} knocks before ${peer}'s hello`);
+        return yield* Effect.die(
+          `the order ${Arr.join(Arr.map(order, named), ", ")} knocks before ${peer}'s hello`,
+        );
       }
 
       const knocking = door.knock(client, { label: `tab ${peer}` }),
@@ -400,7 +436,9 @@ const play = Effect.fnUntraced(function* (
 
       if (answer._tag === "ok") {
         knocked.add(peer);
-        reached.add(grantTime.done ? "knock answered after the grant" : "knock answered before the grant");
+        reached.add(
+          grantTime.done ? "knock answered after the grant" : "knock answered before the grant",
+        );
       }
     });
 
@@ -442,7 +480,10 @@ const play = Effect.fnUntraced(function* (
     expect(watching._tag).toBe("watching");
 
     const woken = (peer: Peer) =>
-      Arr.filter(w.notices, (n) => n.client === ids[peer] && n.news._tag === "granted" && ids[peer] !== null).length;
+      Arr.filter(
+        w.notices,
+        (n) => n.client === ids[peer] && n.news._tag === "granted" && ids[peer] !== null,
+      ).length;
 
     const played: Played = {
       knocked,

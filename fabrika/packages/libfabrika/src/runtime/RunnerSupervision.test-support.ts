@@ -6,16 +6,33 @@ import { Effect, type Layer as LayerType, Layer, Schema } from "effect";
 import * as Arr from "effect/Array";
 import * as Formatter from "effect/Formatter";
 import * as Str from "effect/String";
+
 import { Mailbox, ProcessStore, SessionManager, Writer } from "../coordination/index.ts";
 import { Ledger, LedgerError } from "../ledger/Ledger.ts";
 import { InputId, lineFor } from "../ledger/Log.ts";
 import { nodeSql } from "../ledger/NodeSqlite.ts";
-import { A, brain, data, first, from, ids, PIDS, storage } from "../processes/Process.test-support.ts";
+import {
+  A,
+  brain,
+  data,
+  first,
+  from,
+  ids,
+  PIDS,
+  storage,
+} from "../processes/Process.test-support.ts";
 import { Down, Recipient } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import { mailChunk } from "../settings/Declarations.ts";
 import type { Sql, SqlValue } from "../Sql.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { type Descriptor, ProgramRunner } from "./Runner.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -56,7 +73,11 @@ const Msg = Schema.TaggedUnion({
   DOWN: { ref: Schema.String, process: Schema.String, reason: Down.fields.reason, to: Recipient },
 });
 
-export const work = Cmd.make("work", { input: Schema.Struct({}), ok: Schema.Null, err: ["failed"] });
+export const work = Cmd.make("work", {
+  input: Schema.Struct({}),
+  ok: Schema.Null,
+  err: ["failed"],
+});
 
 const write = Cmd.make("write", {
   input: Schema.Struct({ stream: Schema.String, write: Schema.Json }),
@@ -67,7 +88,9 @@ const write = Cmd.make("write", {
 const Saved = Schema.TaggedStruct("saved", { token: Schema.String });
 
 /** The wiring's policy. P34 amendment: its `maxDeliveries` may be absent (then 3). */
-export type WiringPolicy = Omit<typeof policy, "maxDeliveries"> & { readonly maxDeliveries?: number };
+export type WiringPolicy = Omit<typeof policy, "maxDeliveries"> & {
+  readonly maxDeliveries?: number;
+};
 
 /** Limits a law sets: the program's own `maxDeliveries`, and the wiring's policy. */
 type Limits = { readonly program?: number | undefined; readonly policy?: WiringPolicy };
@@ -86,7 +109,11 @@ type Wiring = {
   fault: (cut: string) => Effect.Effect<void, LedgerError>;
 };
 
-type StoreWrite = { readonly table: string; readonly process: SqlValue; readonly secondBind: SqlValue | undefined };
+type StoreWrite = {
+  readonly table: string;
+  readonly process: SqlValue;
+  readonly secondBind: SqlValue | undefined;
+};
 
 const storeDml =
   /^\s*(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+(process_state|process_checkpoint_parts|process_letters)\b/i;
@@ -113,7 +140,8 @@ const trailing = (sql: Sql, trail: Array<string | StoreWrite>): Sql => ({
   size: () => sql.size(),
 });
 
-const runnerLayer: (p: Descriptor, wiring: Wiring) => ReturnType<typeof ProgramRunner.layer> = ProgramRunner.layer;
+const runnerLayer: (p: Descriptor, wiring: Wiring) => ReturnType<typeof ProgramRunner.layer> =
+  ProgramRunner.layer;
 
 const worldWithSql = (
   { ledger, state, authority }: { ledger: Sql; state: Sql; authority: Sql },
@@ -188,7 +216,10 @@ const worldWithSql = (
   const alarms: Array<number | null> = [];
   let alarm: number | null = null;
 
-  const input = (id = "poison", m: unknown = { ...Tag.cases.poison.make({}), key: id }): Incoming => ({
+  const input = (
+    id = "poison",
+    m: unknown = { ...Tag.cases.poison.make({}), key: id },
+  ): Incoming => ({
     id,
     envelope: {
       id: Schema.decodeUnknownSync(InputId)(
@@ -222,7 +253,9 @@ const worldWithSql = (
           }
 
           if (controls.savedThrows) {
-            throw controls.error === null ? new RangeError("private saved failure") : thrown(controls.error);
+            throw controls.error === null
+              ? new RangeError("private saved failure")
+              : thrown(controls.error);
           }
 
           return [{ ...s, count: s.count + m.n }, []];
@@ -253,7 +286,12 @@ const worldWithSql = (
         work: (s) => [s, [work({})]],
         save: (s, m) => [
           s,
-          [write({ stream: "facts", write: { _tag: "own", event: Saved.make({ token: m.token }) } })],
+          [
+            write({
+              stream: "facts",
+              write: { _tag: "own", event: Saved.make({ token: m.token }) },
+            }),
+          ],
         ],
         refuse: (s) => [s, []],
         timer: (s, m) => {
@@ -262,7 +300,9 @@ const worldWithSql = (
           return [{ ...s, replies: s.replies + 1 }, []];
         },
         DOWN: (s, m) => {
-          controls.downs.push(Down.make({ ref: m.ref, process: m.process, reason: m.reason, to: m.to }));
+          controls.downs.push(
+            Down.make({ ref: m.ref, process: m.process, reason: m.reason, to: m.to }),
+          );
 
           return [{ ...s, replies: s.replies + 1 }, []];
         },
@@ -280,7 +320,8 @@ const worldWithSql = (
       state: { v: 1, schema: Model, upgrades: [] },
       msg: Msg,
       view: { data: Model, select: (s: Model) => s },
-      refuse: (_s: Model, m: typeof Msg.Type) => (m._tag === "refuse" ? { reason: refusalReason } : null),
+      refuse: (_s: Model, m: typeof Msg.Type) =>
+        m._tag === "refuse" ? { reason: refusalReason } : null,
       inputs: {
         add: { _tag: "write", schema: Msg, description: "Add", personOnly },
         poison: { _tag: "write", schema: Msg, description: "Poison", personOnly: false },
@@ -305,7 +346,9 @@ const worldWithSql = (
 
   const manager = () => ProcessManager.layer(brain(), next.next).pipe(Layer.provideMerge(base()));
 
-  const layer = (recording: LayerType.Layer<Recording> = Layer.succeed(Recording, { flush: Effect.void })) => {
+  const layer = (
+    recording: LayerType.Layer<Recording> = Layer.succeed(Recording, { flush: Effect.void }),
+  ) => {
     const loader = Layer.effect(
       ProgramLoader,
       Effect.gen(function* () {
@@ -352,7 +395,11 @@ const worldWithSql = (
           own: (id, stream, event) =>
             Effect.gen(function* () {
               controls.writes.push(id);
-              const answer = yield* ledger.append(stream, id, lineFor(from({ by: person.key, parent: null }), event));
+              const answer = yield* ledger.append(
+                stream,
+                id,
+                lineFor(from({ by: person.key, parent: null }), event),
+              );
 
               // Commit the real event, then lose only its reply.
               if (controls.loseWriteReply) {

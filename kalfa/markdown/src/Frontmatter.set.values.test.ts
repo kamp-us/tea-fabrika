@@ -9,7 +9,14 @@
 import { it } from "@effect/vitest";
 import { strictEqual } from "@effect/vitest/utils";
 import { Effect } from "effect";
-import { keepsBytes, labeled, PARTS, readsBack, runs } from "./Frontmatter.set.checks.test-support.ts";
+
+import {
+  keepsBytes,
+  labeled,
+  PARTS,
+  readsBack,
+  runs,
+} from "./Frontmatter.set.checks.test-support.ts";
 import * as Support from "./Frontmatter.set.test-support.ts";
 import * as Base from "./Frontmatter.test-support.ts";
 

@@ -11,9 +11,16 @@ import {
   Suggested,
   suggestionsOf,
 } from "@kampus/pipeline/tickets/area";
-import { Candidate, candidatesOf, hintsOf, openOf, Scored } from "@kampus/pipeline/tickets/duplicates";
+import {
+  Candidate,
+  candidatesOf,
+  hintsOf,
+  openOf,
+  Scored,
+} from "@kampus/pipeline/tickets/duplicates";
 import { Body, Entry, fold, Ticket, TicketNumber, Title } from "@kampus/pipeline/tickets/ticket";
 import { Schema } from "effect";
+
 import { Hint, hintsOn } from "./duplicates.ts";
 import { Head, headOf, OpenAsk, openAsksOf, SealedAsk, sealedAsksOf } from "./head.ts";
 import { PullRequest } from "./pull-requests.ts";
@@ -304,7 +311,8 @@ const shownAreas = (s: Tracker): Areas =>
  * The onboarding step is owed: the tracker shows a ticket but no area yet, and the person has not
  * skipped. With no ticket there is nothing to sort, and the empty list's own words come first.
  */
-const onboarding = (s: Tracker) => s.tickets.length > 0 && shownAreas(s).live.size === 0 && !s.skipped;
+const onboarding = (s: Tracker) =>
+  s.tickets.length > 0 && shownAreas(s).live.size === 0 && !s.skipped;
 
 /** The folders, the first time the step is owed: asked for once, while this tracker runs. */
 const askFolders = (s: Tracker): Step =>
@@ -327,7 +335,9 @@ const refusedOf = (s: Tracker, write: Write): string | null => {
  * back. `out`: a load was already out at the answer, so that one ends nothing.
  */
 const pendingArea = (s: Tracker, write: Write, area: AreaNumber, out: boolean): Tracker =>
-  isAreaWrite(write) ? { ...s, pending: [...s.pending, areaFact(write, area)], late: out ? s.late + 1 : s.late } : s;
+  isAreaWrite(write)
+    ? { ...s, pending: [...s.pending, areaFact(write, area)], late: out ? s.late + 1 : s.late }
+    : s;
 
 /**
  * A load came back read. It was sent after every pending fact's answer but the `late` ones, so it
@@ -345,7 +355,9 @@ const nextNumber = (s: Tracker) => (s.tickets.at(-1)?.number ?? 0) + 1;
 /** Send the first write waiting, if there is one. */
 const sendFirst = (s: Tracker): readonly SaveCmd[] => {
   const first = s.saving[0];
-  return first === undefined ? [] : [save({ id: first.id, write: first.write, next: nextNumber(s) })];
+  return first === undefined
+    ? []
+    : [save({ id: first.id, write: first.write, next: nextNumber(s) })];
 };
 
 /** A write landed or failed: the next one goes, and the ledger is read again. */
@@ -372,7 +384,9 @@ const problem = (s: Tracker, text: string): Tracker => ({
 
 /** Read the ledger again: now, or once the load that is out is back. */
 const reload = (s: Tracker): Step =>
-  s.load === "idle" ? [{ ...s, load: "busy" }, [load({ after: s.seen })]] : [{ ...s, load: "again" }, []];
+  s.load === "idle"
+    ? [{ ...s, load: "busy" }, [load({ after: s.seen })]]
+    : [{ ...s, load: "again" }, []];
 
 /** The ticket's hint is no longer out. */
 const hinted = (s: Tracker, ticket: number): Tracker => ({
@@ -451,7 +465,8 @@ export const tracker = defineMachine({
     folders_ok: (s, m): Step => [{ ...s, folders: { _tag: "read", folders: m.value.folders } }, []],
     folders_err: (s): Step => [{ ...s, folders: { _tag: "read", folders: [] } }, []],
     quit: (s): Step => [{ ...s, quitting: true }, []],
-    moved: (s): Step => (s.load === "idle" ? [{ ...s, load: "busy" }, [load({ after: s.seen })]] : [s, []]),
+    moved: (s): Step =>
+      s.load === "idle" ? [{ ...s, load: "busy" }, [load({ after: s.seen })]] : [s, []],
 
     load_ok: (s, m): Step => {
       const folded = fold(s.tickets, m.value.entries);
@@ -462,7 +477,9 @@ export const tracker = defineMachine({
         tickets: folded.tickets,
         areas: areas.areas,
         seen: Math.max(s.seen, m.value.last),
-        problems: [...s.problems, ...m.value.broken, ...folded.problems, ...areas.problems].slice(-PROBLEMS),
+        problems: [...s.problems, ...m.value.broken, ...folded.problems, ...areas.problems].slice(
+          -PROBLEMS,
+        ),
         unreachable: null,
       };
       const [asked, ask] = askFolders(next);
@@ -518,7 +535,10 @@ export const tracker = defineMachine({
     ],
     save_hints_ok: (s, m): Step => reload(hinted(s, m.cmd.ticket)),
     save_hints_err: (s, m): Step => [
-      problem(hinted(s, m.cmd.ticket), `the duplicate hints on #${m.cmd.ticket} were not saved: ${why(m.error)}`),
+      problem(
+        hinted(s, m.cmd.ticket),
+        `the duplicate hints on #${m.cmd.ticket} were not saved: ${why(m.error)}`,
+      ),
       [],
     ],
   },
@@ -633,7 +653,9 @@ export const settledOf = (shown: Shown): boolean => shown.ready && shown.saving.
  * tickets made 287,135 characters long. `failed` says why a write did not land; it leaves out the
  * write, which the agent sent itself.
  */
-export const wroteOf = (shown: Shown) => ({ failed: shown.failed === null ? null : { why: shown.failed.why } });
+export const wroteOf = (shown: Shown) => ({
+  failed: shown.failed === null ? null : { why: shown.failed.why },
+});
 
 /** What a `file` answers with: the number of the ticket it filed (`null`: it did not land), and `wroteOf`. */
 export const filedOf = (shown: Shown) => ({ filed: shown.filed, ...wroteOf(shown) });

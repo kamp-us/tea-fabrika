@@ -2,6 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import * as Files from "@kalfa/config/Files";
 import { ConfigProvider, Effect, Result, Schema, Match } from "effect";
+
 import * as Declarations from "./Declarations.ts";
 import * as Sources from "./Fabrika.ts";
 
@@ -20,7 +21,9 @@ it.effect.prop(
   ({ file, env, flag, source }) =>
     Effect.gen(function* () {
       const setting = Declarations.desktopLinkTtl;
-      const direct = yield* setting.parse(ConfigProvider.fromUnknown({ desktop: { "link-ttl": file } }));
+      const direct = yield* setting.parse(
+        ConfigProvider.fromUnknown({ desktop: { "link-ttl": file } }),
+      );
       expect(direct).toBe(file);
 
       const document = (value: number | undefined) => ({
@@ -30,7 +33,9 @@ it.effect.prop(
 
       const resolved = yield* Sources.resolve(Declarations.all, {
         flags: Sources.flags(source === "flag" ? { [setting.path]: String(flag) } : {}),
-        env: Sources.env(source === "flag" || source === "env" ? { [setting.env]: String(env) } : {}),
+        env: Sources.env(
+          source === "flag" || source === "env" ? { [setting.env]: String(env) } : {},
+        ),
         repo: Sources.file("repo.toml", document(undefined)),
         person: Sources.file("person.toml", document(source === "default" ? undefined : file)),
       });
@@ -88,7 +93,12 @@ it.effect.prop(
       expect(Schema.is(setting.schema)(bad)).toBe(false);
 
       const result = yield* setting
-        .parse(ConfigProvider.fromUnknown({ desktop: { "link-ttl": bad } }, { preserveEmptyStrings: true }))
+        .parse(
+          ConfigProvider.fromUnknown(
+            { desktop: { "link-ttl": bad } },
+            { preserveEmptyStrings: true },
+          ),
+        )
         .pipe(Effect.result);
 
       expect(result._tag).toBe("Failure");

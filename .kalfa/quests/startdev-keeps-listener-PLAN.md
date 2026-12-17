@@ -9,7 +9,10 @@ Installed: effect 4.1.3, `@alchemy.run/cloudflare-runtime` 2.0.0-beta.85 (patche
 // The whole idea. Alchemy calls one hook for every workerd start, exit, restart and stop. Today libfabrika's
 // startDev puts only its own observer there, so a caller's is lost. After this change both hear each event:
 // libfabrika's first, then the caller's, whose throw is logged and dropped, never thrown into Alchemy.
-yield* startDev(options, deploy).pipe(Effect.provideService(RuntimeLifecycle, (event) => heard.push(event)));
+yield *
+  startDev(options, deploy).pipe(
+    Effect.provideService(RuntimeLifecycle, (event) => heard.push(event)),
+  );
 // workerd start, pid 27001 -> libfabrika queues it (brain `started`), heard = [start]
 // caller throws on an exit -> one warning "a caller's runtime listener failed"; Alchemy's loop goes on
 ```
@@ -61,7 +64,7 @@ yield* startDev(options, deploy).pipe(Effect.provideService(RuntimeLifecycle, (e
 ```ts
 // Near the top of startDev, beside `context`.
 // A caller's own listener for Alchemy's workerd events. Alchemy's default does nothing.
-const listener = yield* RuntimeLifecycle;
+const listener = yield * RuntimeLifecycle;
 
 // Alchemy calls this inside workerd's start and its restart loop, where a throw fails the start or ends the loop.
 // So the caller's listener never throws into it: a failure is logged with the caller's own logger and dropped.
@@ -77,7 +80,7 @@ const local = Context.empty().pipe(
     // ...as today: observed, the clean cause on a start, Queue.offerUnsafe(events, observed)
     tell(event);
   }),
-  Context.add(ControlPlugin, { /* as today */ }),
+  Context.add(ControlPlugin, {/* as today */}),
 );
 ```
 
@@ -110,10 +113,10 @@ const local = Context.empty().pipe(
 
 ## Laws
 
-| Id | Kind | Where | Holds | Inputs | Plant (product rule that turns it red) |
-| --- | --- | --- | --- | --- | --- |
-| K1 | test, integration (stand-in deploy, no real process) | new `next/packages/libfabrika/src/node/dev/dev-listener.laws.integration.test.ts` | With a caller listener in place: the caller hears exactly the events Alchemy's hook was given, in order (the deploy's first start, then a tail the law fires through the same hook after startDev answered); the hook itself never throws; the brain still starts (`started` reached the `brain` call); and there is exactly one warning "a caller's runtime listener failed", on the logger the caller provided, per event the listener threw on. With no listener, the brain starts and no such warning is logged. | Generated: (a), (q), (t), (e) | (q)(e) main's `dev.ts`, caller's listener never read: `heard` is empty. (q) the caller's listener put in place of the driver's: startup never sees its start, the law's `Effect.timeout("30 seconds")` fails. (t) no catch: the first start's throw fails the deploy, or the law's own call of the hook throws. (t) a `try/catch` that rethrows anything not `instanceof Error`: a thrown string, `undefined` or plain object escapes. (t) catch with no log, or `Effect.runSync` without `context`: the warning never reaches the provided logger. (t)(e) the listener dropped after its first throw, as `gen_event` does: later tail events are not heard. (e) the caller called only for `start` events: an exit, restart or stop is not heard. (a) a warning logged for every event, or whenever the listener is the default: the no-listener run logs one. |
-| W2 | test, integration | `next/apps/fabrika/src/local-instance.integration.test.ts`, unchanged | A caller's listener hears the workerd start beside libfabrika's, which still starts the brain, also when it throws. | As today | (both) workaround kept beside the fix: the caller hears the start twice. Fix landed but `instance.ts` replaces `local`'s hook with only the caller's: brain never starts. |
+| Id  | Kind                                                 | Where                                                                             | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Inputs                        | Plant (product rule that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --- | ---------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| K1  | test, integration (stand-in deploy, no real process) | new `next/packages/libfabrika/src/node/dev/dev-listener.laws.integration.test.ts` | With a caller listener in place: the caller hears exactly the events Alchemy's hook was given, in order (the deploy's first start, then a tail the law fires through the same hook after startDev answered); the hook itself never throws; the brain still starts (`started` reached the `brain` call); and there is exactly one warning "a caller's runtime listener failed", on the logger the caller provided, per event the listener threw on. With no listener, the brain starts and no such warning is logged. | Generated: (a), (q), (t), (e) | (q)(e) main's `dev.ts`, caller's listener never read: `heard` is empty. (q) the caller's listener put in place of the driver's: startup never sees its start, the law's `Effect.timeout("30 seconds")` fails. (t) no catch: the first start's throw fails the deploy, or the law's own call of the hook throws. (t) a `try/catch` that rethrows anything not `instanceof Error`: a thrown string, `undefined` or plain object escapes. (t) catch with no log, or `Effect.runSync` without `context`: the warning never reaches the provided logger. (t)(e) the listener dropped after its first throw, as `gen_event` does: later tail events are not heard. (e) the caller called only for `start` events: an exit, restart or stop is not heard. (a) a warning logged for every event, or whenever the listener is the default: the no-listener run logs one. |
+| W2  | test, integration                                    | `next/apps/fabrika/src/local-instance.integration.test.ts`, unchanged             | A caller's listener hears the workerd start beside libfabrika's, which still starts the brain, also when it throws.                                                                                                                                                                                                                                                                                                                                                                                                  | As today                      | (both) workaround kept beside the fix: the caller hears the start twice. Fix landed but `instance.ts` replaces `local`'s hook with only the caller's: brain never starts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 K1 is an `it.live.prop` (`@effect/vitest`), seed 119120, `runsFor({ fast: 4, full: 12 })`, as W2 is. Live, not
 `it.effect`, for the same reason W2 gives: the "caller in place of the driver's" plant hangs, and only a live
@@ -137,10 +140,13 @@ const deploy = (local: Context.Context<never>) =>
   });
 // fetch stand-in: pushes each "brain" call's args[0] to `brain`, answers `{ value: [] }` for info, else null.
 // logger: Logger.make that pushes { level, message } to `logs`; provided with Logger.layer([logger]).
-yield* startDev({ name: "listener", port: 18787, build, home, ...BRAIN }, deploy).pipe(
-  listener._tag === "absent" ? Function.identity : Effect.provideService(RuntimeLifecycle, caller),
-  Effect.timeout("30 seconds"),
-);
+yield *
+  startDev({ name: "listener", port: 18787, build, home, ...BRAIN }, deploy).pipe(
+    listener._tag === "absent"
+      ? Function.identity
+      : Effect.provideService(RuntimeLifecycle, caller),
+    Effect.timeout("30 seconds"),
+  );
 for (const event of tail) expect(() => hook(event)).not.toThrow();
 // heard == [first start, ...tail]; brain tags contain "started";
 // warnings == number of events the listener threw on (0 for (a) and (q))
@@ -179,12 +185,12 @@ law's.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/packages/libfabrika/src/node/dev/dev.ts` | read `listener`, add `tell`, call it in the hook; one doc sentence | +12 |
-| `next/apps/fabrika/src/instance.ts` | drop the workaround; `stack(built, checked, local)` | -16 |
-| `next/packages/libfabrika/src/node/dev/dev-listener.laws.integration.test.ts` | new, K1 | 0 (about 130 test lines) |
-| `next/apps/fabrika/src/local-instance.integration.test.ts` | none; W2 must pass as it is | 0 |
+| File                                                                          | Change                                                             | Product lines expected   |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------ |
+| `next/packages/libfabrika/src/node/dev/dev.ts`                                | read `listener`, add `tell`, call it in the hook; one doc sentence | +12                      |
+| `next/apps/fabrika/src/instance.ts`                                           | drop the workaround; `stack(built, checked, local)`                | -16                      |
+| `next/packages/libfabrika/src/node/dev/dev-listener.laws.integration.test.ts` | new, K1                                                            | 0 (about 130 test lines) |
+| `next/apps/fabrika/src/local-instance.integration.test.ts`                    | none; W2 must pass as it is                                        | 0                        |
 
 No other `next/apps/fabrika` file is touched (another lane is editing its integration files).
 

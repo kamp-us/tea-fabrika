@@ -2,6 +2,7 @@
 // checkpoint to its successor's, reading a checkpoint only where the step uses it.
 import { type Context, Effect, Option, Schema, Stream } from "effect";
 import * as Match from "effect/Match";
+
 import type { History, ProcessStore } from "../../coordination/index.ts";
 import type { Origin } from "./supervisor.ts";
 
@@ -37,7 +38,9 @@ export const handOver = <E>(
         }
 
         const accepted = yield* Stream.runHead(
-          inbox(checkpoint.saved.after).pipe(Stream.filter((letter) => letter.id === prepared.value.id)),
+          inbox(checkpoint.saved.after).pipe(
+            Stream.filter((letter) => letter.id === prepared.value.id),
+          ),
         );
 
         if (Option.isSome(accepted)) {

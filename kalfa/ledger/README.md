@@ -6,8 +6,8 @@ while the stream is still there. A reader reads a stream back after a revision, 
 run on a ledger in memory, on SQLite, and on Cloudflare in a Durable Object of its own.
 
 ```ts
-import { Effect, Stream } from "effect";
 import { EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
+import { Effect, Stream } from "effect";
 
 const program = Effect.gen(function* () {
   const ledger = yield* RemoteLedger;
@@ -19,7 +19,9 @@ const program = Effect.gen(function* () {
     { expectedRevision: Revision.make(0) }, // kept only while the stream is empty
   );
 
-  const requests = yield* Stream.runCollect(ledger.read("ci/requests", Revision.make(0), { types: ["Requested"] }));
+  const requests = yield* Stream.runCollect(
+    ledger.read("ci/requests", Revision.make(0), { types: ["Requested"] }),
+  );
 
   return { placed, requests };
 });
@@ -47,13 +49,13 @@ The archive holds the built JavaScript, its types, and the source its maps point
 
 ## Entry points meant for outside use
 
-| Import | What it gives |
-| --- | --- |
-| `@kalfa/ledger` | `Ledger` and `RemoteLedger`; the ids, entries and settings; the errors; `followByWaiting`; the `LedgerMiddleware` (stamps) and `LedgerAdmission` modules. |
-| `@kalfa/ledger/memory` | `layer`: a new, empty ledger kept in the process, for tests and small tools. |
-| `@kalfa/ledger/sqlite` | `layer` on a synchronous SQLite the app owns, and adapters for `node:sqlite` and `better-sqlite3`. |
-| `@kalfa/ledger/cloudflare` | `LedgerObject`, the class a Worker binds as a SQLite Durable Object, and `stub`, how every other object reaches it. |
-| `@kalfa/ledger/transport` | The remote ledger over a connection: `layer`, the command's half, `serve`, the app's half, and `SignIn`. |
+| Import                     | What it gives                                                                                                                                             |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@kalfa/ledger`            | `Ledger` and `RemoteLedger`; the ids, entries and settings; the errors; `followByWaiting`; the `LedgerMiddleware` (stamps) and `LedgerAdmission` modules. |
+| `@kalfa/ledger/memory`     | `layer`: a new, empty ledger kept in the process, for tests and small tools.                                                                              |
+| `@kalfa/ledger/sqlite`     | `layer` on a synchronous SQLite the app owns, and adapters for `node:sqlite` and `better-sqlite3`.                                                        |
+| `@kalfa/ledger/cloudflare` | `LedgerObject`, the class a Worker binds as a SQLite Durable Object, and `stub`, how every other object reaches it.                                       |
+| `@kalfa/ledger/transport`  | The remote ledger over a connection: `layer`, the command's half, `serve`, the app's half, and `SignIn`.                                                  |
 
 `@kalfa/ledger/package.json` is exported for tools that read the manifest. `internal/` and the test files are private.
 

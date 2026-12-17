@@ -3,7 +3,14 @@
 // The adapter's stand-in laws run in six files by part, so each runs in its own worker (ticket 2856).
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Option, Result, Schema } from "effect";
-import { commitIdArb, NAME_CLASSES, nameCarrier, partArb, textureArb } from "./History.test-support.ts";
+
+import {
+  commitIdArb,
+  NAME_CLASSES,
+  nameCarrier,
+  partArb,
+  textureArb,
+} from "./History.test-support.ts";
 import { byBytes } from "./internal/object.ts";
 import {
   int,
@@ -30,31 +37,44 @@ import * as Tree from "./Tree.ts";
 interface Held {
   readonly trees: ReadonlyMap<
     string,
-    ReadonlyArray<{ readonly mode: string; readonly type: string; readonly id: string; readonly name: string }>
+    ReadonlyArray<{
+      readonly mode: string;
+      readonly type: string;
+      readonly id: string;
+      readonly name: string;
+    }>
   >;
   readonly blobs: ReadonlyMap<string, Uint8Array>;
   /** What `cat-file blob` prints for a blob, when it is not the blob's bytes. */
   readonly printed: ReadonlyMap<string, Uint8Array>;
 }
 
-const treeText = (entries: Held["trees"] extends ReadonlyMap<string, infer E> ? E : never): string =>
-  entries.map((each) => `${each.mode} ${each.type} ${each.id}\t${each.name}\0`).join("");
+const treeText = (
+  entries: Held["trees"] extends ReadonlyMap<string, infer E> ? E : never,
+): string => entries.map((each) => `${each.mode} ${each.type} ${each.id}\t${each.name}\0`).join("");
 
 const readScript = (commit: string, held: Held) => {
   // Each tree's `ls-tree -z` bytes, made once for the read and handed out as they are.
-  const listings = new Map([...held.trees].map(([id, entries]) => [id, encoder.encode(treeText(entries))]));
+  const listings = new Map(
+    [...held.trees].map(([id, entries]) => [id, encoder.encode(treeText(entries))]),
+  );
 
   return (call: Call): Reply => {
     switch (call.verb) {
       case "version":
         return { code: 0, stdout: "git version 2.40.1\n" };
       case "rev-parse":
-        return { code: 0, stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n" };
+        return {
+          code: 0,
+          stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n",
+        };
       case "ls-tree": {
         const id = call.rest.at(-1) ?? "";
         const listing = listings.get(id === commit ? (held.trees.keys().next().value ?? "") : id);
 
-        return listing === undefined ? { code: 128, stderr: "fatal: not a tree" } : { code: 0, stdout: listing };
+        return listing === undefined
+          ? { code: 128, stderr: "fatal: not a tree" }
+          : { code: 0, stdout: listing };
       }
 
       case "cat-file": {
@@ -78,7 +98,9 @@ const readScript = (commit: string, held: Held) => {
         const id = call.rest.at(-1) ?? "";
         const printed = held.printed.get(id) ?? held.blobs.get(id);
 
-        return printed === undefined ? { code: 128, stderr: "fatal: not a blob" } : { code: 0, stdout: printed };
+        return printed === undefined
+          ? { code: 128, stderr: "fatal: not a blob" }
+          : { code: 0, stdout: printed };
       }
 
       default:
@@ -190,7 +212,10 @@ it.effect.prop(
         };
 
         const trees = new Map(
-          Array.from({ length: depth }, (_, i) => [i === 0 ? commit : hexId("e", i), level(i)] as const),
+          Array.from(
+            { length: depth },
+            (_, i) => [i === 0 ? commit : hexId("e", i), level(i)] as const,
+          ),
         );
 
         const limits = new Map<string, number>([
@@ -207,7 +232,9 @@ it.effect.prop(
           ["bytes past the size in cat-file blob", Uint8Array.from([...bytes, 0x7a])],
         ]);
 
-        const printed = new Map<string, Uint8Array>(wrong.has(kind) ? [[blob, wrong.get(kind) ?? bytes]] : []);
+        const printed = new Map<string, Uint8Array>(
+          wrong.has(kind) ? [[blob, wrong.get(kind) ?? bytes]] : [],
+        );
 
         const held: Held = { trees, blobs: new Map([[blob, bytes]]), printed };
         const { repo, stand } = yield* open(readScript(commit, held), { blob: limit });
@@ -225,41 +252,70 @@ it.effect.prop(
             ["a submodule above the path", depth - 1],
           ]).get(kind) ?? depth;
 
-        const reads = (kind.startsWith("a file") && kind !== "a file above the last part") || kind.startsWith("bytes");
+        const reads =
+          (kind.startsWith("a file") && kind !== "a file above the last part") ||
+          kind.startsWith("bytes");
         const fetched = reads && kind !== "a file one byte over the limit";
 
-        const listed = Array.from({ length: shown }, (_, i) => ["ls-tree", "-z", i === 0 ? commit : hexId("e", i)]);
+        const listed = Array.from({ length: shown }, (_, i) => [
+          "ls-tree",
+          "-z",
+          i === 0 ? commit : hexId("e", i),
+        ]);
 
         expect(
           seen.map((each) => each.args.slice(START.length)),
           `${kind}: the commands`,
-        ).toEqual([CHECK, ...listed, ...(reads ? [CHECK] : []), ...(fetched ? [["cat-file", "blob", blob]] : [])]);
+        ).toEqual([
+          CHECK,
+          ...listed,
+          ...(reads ? [CHECK] : []),
+          ...(fetched ? [["cat-file", "blob", blob]] : []),
+        ]);
 
         expect(
           seen.some(
-            (each) => each.piped || [...each.args, new TextDecoder().decode(each.input)].join("\0").includes("zq"),
+            (each) =>
+              each.piped ||
+              [...each.args, new TextDecoder().decode(each.input)].join("\0").includes("zq"),
           ),
           `${kind}: no command or stdin holds a part of the path`,
         ).toBe(false);
-        expect(asked(seen[0]), `${kind}: known is asked about the commit`).toEqual(new Set([commit]));
+        expect(asked(seen[0]), `${kind}: known is asked about the commit`).toEqual(
+          new Set([commit]),
+        );
 
         if (reads) {
-          expect(asked(seen[1 + shown]), `${kind}: the size is asked of the file's blob`).toEqual(new Set([blob]));
+          expect(asked(seen[1 + shown]), `${kind}: the size is asked of the file's blob`).toEqual(
+            new Set([blob]),
+          );
         }
 
-        if (kind === "a file" || kind === "a file with no bytes" || kind === "a file of exactly the limit") {
+        if (
+          kind === "a file" ||
+          kind === "a file with no bytes" ||
+          kind === "a file of exactly the limit"
+        ) {
           expect(Result.isSuccess(result), `${kind}: answers`).toBe(true);
           expect(
             Result.isSuccess(result) ? Option.getOrUndefined(result.success) : undefined,
             `${kind}: the bytes`,
           ).toEqual(bytes);
         } else if (lack || kind === "a file above the last part") {
-          expect(Result.isSuccess(result) && Option.isNone(result.success), `${kind}: is none`).toBe(true);
+          expect(
+            Result.isSuccess(result) && Option.isNone(result.success),
+            `${kind}: is none`,
+          ).toBe(true);
         } else if (kind === "a file one byte over the limit") {
           expect(Result.isFailure(result), `${kind}: fails`).toBe(true);
 
           if (Result.isFailure(result)) {
-            expectFailure(result.failure, Repository.FileTooLarge, { path: names.join("/"), most: limit }, kind);
+            expectFailure(
+              result.failure,
+              Repository.FileTooLarge,
+              { path: names.join("/"), most: limit },
+              kind,
+            );
           }
         } else if (kind.startsWith("bytes")) {
           expect(Result.isFailure(result), `${kind}: fails`).toBe(true);
@@ -271,8 +327,14 @@ it.effect.prop(
           expect(Result.isFailure(result), `${kind}: fails`).toBe(true);
 
           if (Result.isFailure(result)) {
-            const holds = kind.includes("folder") ? "folder" : kind.includes("link") ? "link" : "submodule";
-            const named = kind.includes("above") ? names.slice(0, depth - 1).join("/") : names.join("/");
+            const holds = kind.includes("folder")
+              ? "folder"
+              : kind.includes("link")
+                ? "link"
+                : "submodule";
+            const named = kind.includes("above")
+              ? names.slice(0, depth - 1).join("/")
+              : names.join("/");
             expectFailure(result.failure, Repository.NotAFile, { path: named, holds }, kind);
           }
         }
@@ -303,7 +365,10 @@ const grow = (
       entries.push({ mode: "100644", type: "blob", id: each.blob, name: each.rel });
     } else {
       const head = each.rel.slice(0, slash);
-      folders.set(head, [...(folders.get(head) ?? []), { rel: each.rel.slice(slash + 1), blob: each.blob }]);
+      folders.set(head, [
+        ...(folders.get(head) ?? []),
+        { rel: each.rel.slice(slash + 1), blob: each.blob },
+      ]);
     }
   }
 
@@ -355,9 +420,10 @@ it.effect.prop(
         for (const each of carrier.cases.filter((one) => one.commit === k)) {
           const path = Schema.decodeUnknownSync(Tree.Path)(each.path);
           const read = yield* repo.readFile(commit, path);
-          expect(each.expected.kind === "file" || each.expected.kind === "none", `${each.label}: a file or none`).toBe(
-            true,
-          );
+          expect(
+            each.expected.kind === "file" || each.expected.kind === "none",
+            `${each.label}: a file or none`,
+          ).toBe(true);
           nones += each.expected.kind === "none" ? 1 : 0;
 
           expect(Option.getOrUndefined(read), `${each.label}: its own bytes, or none`).toEqual(

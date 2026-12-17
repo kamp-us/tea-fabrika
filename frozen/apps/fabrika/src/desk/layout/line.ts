@@ -148,12 +148,19 @@ export function extents(tree: LayoutTree, area: Area): ReadonlyMap<TileId, Area>
   return out;
 }
 
-function lay(container: ContainerNode, size: Area, walk: (node: LayoutNode, size: Area) => void): void {
+function lay(
+  container: ContainerNode,
+  size: Area,
+  walk: (node: LayoutNode, size: Area) => void,
+): void {
   const row = container.orientation === "horizontal";
   const open = container.children.filter((child) => !isFolded(child));
   const strips = container.children.length - open.length;
   const along = row ? size.width : size.height;
-  const left = Math.max(0, along - strips * STRIP[container.orientation] - Math.max(0, open.length - 1) * BORDER);
+  const left = Math.max(
+    0,
+    along - strips * STRIP[container.orientation] - Math.max(0, open.length - 1) * BORDER,
+  );
   const shares = openShares(container);
 
   for (const child of open) {
@@ -251,6 +258,11 @@ export const withLetters = (kept: LayoutTree<KeptLine>): LayoutTree => {
   const shows = (s: Shows<KeptLine>): Shows =>
     s.kind === "tsh" ? s : { ...s, line: { ...s.line, letter: letterOf(s.line) } };
   const lettered = (node: LayoutNode<KeptLine>): LayoutNode =>
-    node.tag === "tile" ? { ...node, shows: shows(node.shows) } : { ...node, children: node.children.map(lettered) };
-  return { root: { ...kept.root, children: kept.root.children.map(lettered) }, zoomed: kept.zoomed };
+    node.tag === "tile"
+      ? { ...node, shows: shows(node.shows) }
+      : { ...node, children: node.children.map(lettered) };
+  return {
+    root: { ...kept.root, children: kept.root.children.map(lettered) },
+    zoomed: kept.zoomed,
+  };
 };

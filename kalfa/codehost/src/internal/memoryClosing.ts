@@ -3,6 +3,7 @@
  * imports nothing from `MemoryHost.ts`, and takes any host that holds change requests, issues and links.
  */
 import { HashMap, Option } from "effect";
+
 import type * as ChangeRequest from "../ChangeRequest.ts";
 import type * as Issue from "../Issue.ts";
 import type * as Read from "../Read.ts";
@@ -10,7 +11,10 @@ import type { RepositoryPath } from "../RepositoryPath.ts";
 
 /** What the closing read needs of a host. */
 interface HeldClosing {
-  readonly changeRequests: HashMap.HashMap<ChangeRequest.ChangeRequestId, ChangeRequest.ChangeRequest>;
+  readonly changeRequests: HashMap.HashMap<
+    ChangeRequest.ChangeRequestId,
+    ChangeRequest.ChangeRequest
+  >;
   readonly issues: HashMap.HashMap<Issue.IssueId, Issue.Issue>;
   readonly closing: HashMap.HashMap<ChangeRequest.ChangeRequestId, ReadonlyArray<Issue.IssueId>>;
 }

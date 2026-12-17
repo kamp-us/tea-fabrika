@@ -19,9 +19,20 @@ import * as KeyFile from "@kampus/libfabrika/node/client/KeyFile";
 import * as Load from "@kampus/libfabrika/node/settings/Load";
 import { ClientKey } from "@kampus/libfabrika/transport/ClientKey";
 import { Link } from "@kampus/libfabrika/transport/Link";
-import { Record as Rec, Config, Effect, FileSystem, Layer, Path, Queue, Schema, Stream } from "effect";
+import {
+  Record as Rec,
+  Config,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  Queue,
+  Schema,
+  Stream,
+} from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { Socket } from "effect/socket";
+
 import { environment, present } from "./src/environment.ts";
 
 const VERSION = "0.0.0";
@@ -50,7 +61,8 @@ const lineFor = (link: Link, fingerprint: string): Line =>
   Link.matchOrElse(
     link,
     {
-      waiting_grant: (link) => Line.cases.waiting.make({ fingerprint, code: link.code, until: link.until }),
+      waiting_grant: (link) =>
+        Line.cases.waiting.make({ fingerprint, code: link.code, until: link.until }),
       online: () => Line.cases.online.make({ fingerprint }),
     },
     () => Line.cases.offline.make({ fingerprint }),
@@ -79,7 +91,9 @@ const hands = Effect.gen(function* () {
 
   const layers = Layer.mergeAll(
     KeyFile.layer({ file: path.join(folder, "key.json") }),
-    JournalStore.layer.pipe(Layer.provide(JournalSqlite.layer({ file: path.join(folder, "journal.sqlite") }))),
+    JournalStore.layer.pipe(
+      Layer.provide(JournalSqlite.layer({ file: path.join(folder, "journal.sqlite") })),
+    ),
     CommandsNode.layer,
     Socket.layerWebSocketConstructorGlobal,
     Id.Generator.layer,
@@ -101,7 +115,8 @@ const hands = Effect.gen(function* () {
     yield* Stream.callback<Line>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
-          const push = () => Queue.offerUnsafe(queue, lineFor(runtime.getState().link, fingerprint));
+          const push = () =>
+            Queue.offerUnsafe(queue, lineFor(runtime.getState().link, fingerprint));
           push();
 
           return runtime.subscribe(push);

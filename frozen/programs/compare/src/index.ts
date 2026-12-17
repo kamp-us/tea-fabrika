@@ -29,17 +29,28 @@ export const compare = defineProgram({
       Schema.UndefinedOr(Pick),
       "The first run: its label, such as 170-1, or its id. Left out: the one before the last.",
     ),
-    b: flag(Schema.UndefinedOr(Pick), "The second run: its label, such as 170-2, or its id. Left out: the last."),
+    b: flag(
+      Schema.UndefinedOr(Pick),
+      "The second run: its label, such as 170-2, or its id. Left out: the last.",
+    ),
   },
   inputs: {},
   outputs: {
-    comparison: output(Comparison, "Every metric in both runs, and the cases whose scores changed.", {
-      person: { line: Comparison.toLine },
-    }),
+    comparison: output(
+      Comparison,
+      "Every metric in both runs, and the cases whose scores changed.",
+      {
+        person: { line: Comparison.toLine },
+      },
+    ),
     // For a pipe or a window: tsh prints it only into one.
-    markdown: output(Schema.String, "The comparison as markdown: a table of metrics, then of cases.", {
-      person: "none",
-    }),
+    markdown: output(
+      Schema.String,
+      "The comparison as markdown: a table of metrics, then of cases.",
+      {
+        person: "none",
+      },
+    ),
   },
   main: ({ flags, send }) =>
     Effect.gen(function* () {
@@ -59,7 +70,12 @@ export const compare = defineProgram({
         });
       }
 
-      const comparison = Comparison.fromRuns(a, b, yield* experiments.cases(a.run), yield* experiments.cases(b.run));
+      const comparison = Comparison.fromRuns(
+        a,
+        b,
+        yield* experiments.cases(a.run),
+        yield* experiments.cases(b.run),
+      );
       yield* send("comparison", comparison);
       yield* send("markdown", Comparison.toMarkdown(comparison));
     }),

@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { TicketId } from "../../ids.ts";
 import type { Check } from "../../primitives.ts";
 import { type Criterion, criteriaOf, type Job, type PlanDraft, textOf } from "./plan.ts";
@@ -41,7 +42,8 @@ const PLAIN = new Set([
 ]);
 
 /** A token with a slash in it that is not a path: two plain words (`read/write`), or numbers (`2/6`). */
-const notAPath = (token: string): boolean => /^[a-z]+\/[a-z]+$/i.test(token) || !/[a-z]/i.test(token);
+const notAPath = (token: string): boolean =>
+  /^[a-z]+\/[a-z]+$/i.test(token) || !/[a-z]/i.test(token);
 
 /**
  * A token whose shape is a user's whatever the names: a command-line flag
@@ -49,7 +51,9 @@ const notAPath = (token: string): boolean => /^[a-z]+\/[a-z]+$/i.test(token) || 
  * or one of its subpaths (`@demlik/tea/otel`).
  */
 const userShaped = (token: string): boolean =>
-  /^--?[a-z][\w-]*(?:=\S*)?$/i.test(token) || token.includes("*") || /^@[\w-]+\/[\w.-]+(?:\/[\w.-]+)*$/.test(token);
+  /^--?[a-z][\w-]*(?:=\S*)?$/i.test(token) ||
+  token.includes("*") ||
+  /^@[\w-]+\/[\w.-]+(?:\/[\w.-]+)*$/.test(token);
 
 const FILE = /\b[\w-]+\.(?:[cm]?[jt]sx?|json|jsonc|md|mdx|ya?ml|toml|css|html|sh)\b/g;
 
@@ -71,9 +75,13 @@ const strip = (raw: string) => raw.replace(/^[("'[]+|[)"'\],.;:!?]+$/g, "");
  * packages show their users; those are left alone, as is anything shaped like
  * a flag, a glob or a package.
  */
-export function identifiersIn(text: string, names: ReadonlySet<string> = new Set()): readonly string[] {
+export function identifiersIn(
+  text: string,
+  names: ReadonlySet<string> = new Set(),
+): readonly string[] {
   // A folder is named the same with or without its slashes at either end.
-  const users = (name: string) => PLAIN.has(name) || names.has(name.replace(/^\/+|\/+$/g, "")) || userShaped(name);
+  const users = (name: string) =>
+    PLAIN.has(name) || names.has(name.replace(/^\/+|\/+$/g, "")) || userShaped(name);
   const found: string[] = [];
 
   // A single plain word in backticks is a code name; one a user meets is fine.
@@ -145,7 +153,9 @@ function shapeProblems(c: Criterion): readonly string[] {
   }
 
   if (STEP.test(result)) {
-    problems.push("its `result` reads as a step to take, not a result someone sees: say what is true after");
+    problems.push(
+      "its `result` reads as a step to take, not a result someone sees: say what is true after",
+    );
   }
 
   return problems;
@@ -254,7 +264,10 @@ export type Known = { readonly names: readonly string[] } | null;
 const isTicketId = Schema.is(TicketId);
 
 /** Each story's own problems, and the ids the plan has. */
-function storyProblems(plan: PlanDraft): { readonly problems: string[]; readonly ids: Set<string> } {
+function storyProblems(plan: PlanDraft): {
+  readonly problems: string[];
+  readonly ids: Set<string>;
+} {
   const problems: string[] = [];
   const ids = new Set<string>();
   plan.stories.forEach((story, i) => {
@@ -294,12 +307,16 @@ export const planProblems: Check<PlanDraft, Known> = (plan, known) => {
 
   for (const change of plan.exam ?? []) {
     if (/[\r\n]/.test(change.path)) {
-      problems.push(`A rule change's path holds a line break: ${JSON.stringify(change.path)}. A path is one line.`);
+      problems.push(
+        `A rule change's path holds a line break: ${JSON.stringify(change.path)}. A path is one line.`,
+      );
     }
 
     // A pull request shows a path in a code span, and a backtick would end the span early.
     if (change.path.includes("`")) {
-      problems.push(`A rule change's path holds a backtick: ${JSON.stringify(change.path)}. A path has none.`);
+      problems.push(
+        `A rule change's path holds a backtick: ${JSON.stringify(change.path)}. A path has none.`,
+      );
     }
   }
 
@@ -313,10 +330,15 @@ export const planProblems: Check<PlanDraft, Known> = (plan, known) => {
   }
 
   // A task's criteria and the plan's own are held alike: the job first, then single claims.
-  const claims = (at: string, owner: { readonly job: Job; readonly criteria: readonly Criterion[] }) =>
+  const claims = (
+    at: string,
+    owner: { readonly job: Job; readonly criteria: readonly Criterion[] },
+  ) =>
     criteriaOf<Criterion>(owner).forEach((c, i) => {
       const job = i === 0;
-      const which = job ? `${at}, its whole job ("${textOf(c)}")` : `${at}, criterion ${i} ("${textOf(c)}")`;
+      const which = job
+        ? `${at}, its whole job ("${textOf(c)}")`
+        : `${at}, criterion ${i} ("${textOf(c)}")`;
 
       for (const p of job ? jobProblems(owner.job) : claimProblems(c)) {
         problems.push(`${which}: ${p}.`);

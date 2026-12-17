@@ -1,9 +1,11 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { run } from "@demlik/tea/effect";
 import { Effect, Layer, Stream } from "effect";
 import { afterEach, describe, expect, expectTypeOf, it } from "vitest";
+
 import type { readChange, reviewKindsOf } from "./code-host-github.ts";
 import {
   type Accounts,
@@ -100,7 +102,9 @@ function fakeGh(answers: Answers) {
         onSuccess: (head) =>
           JSON.stringify({
             data: {
-              repository: { pullRequest: { headRefOid: head, baseRefName: answers.base ?? "main" } },
+              repository: {
+                pullRequest: { headRefOid: head, baseRefName: answers.base ?? "main" },
+              },
             },
           }),
       }),
@@ -112,7 +116,8 @@ function fakeGh(answers: Answers) {
 const factsOn = (pr: string, who = WHO, team?: string | "breaks") =>
   Effect.runPromise(readPrFacts(fakeGh(team === undefined ? { pr } : { pr, team }).gh, who)(PR));
 
-const failureOn = (pr: string | "breaks") => Effect.runPromise(Effect.flip(readPrFacts(fakeGh({ pr }).gh, WHO)(PR)));
+const failureOn = (pr: string | "breaks") =>
+  Effect.runPromise(Effect.flip(readPrFacts(fakeGh({ pr }).gh, WHO)(PR)));
 
 /**
  * A `CodeHost` that only reads facts: its two waits never say anything. With
@@ -156,7 +161,10 @@ const lookOn = (pr: string | "breaks", record: "proven" | "unproven" | "unknown"
 };
 
 /** A recorded answer with something changed: `repo` holds the three files, `pr` the pull request. */
-function changed(name: string, change: (pr: Record<string, any>, repo: Record<string, any>) => void): string {
+function changed(
+  name: string,
+  change: (pr: Record<string, any>, repo: Record<string, any>) => void,
+): string {
   const answer = JSON.parse(recorded(name));
   change(answer.data.repository.pullRequest, answer.data.repository);
   return JSON.stringify(answer);
@@ -334,10 +342,21 @@ describe("the facts of a recorded pull request", () => {
       "--jq",
       "{tested: .merge_base_commit.sha, tip: .base_commit.sha}",
     ]);
-    expect(where.slice(0, 8)).toEqual(["api", "graphql", "-f", "owner=example", "-f", "name=repo", "-F", "number=7"]);
+    expect(where.slice(0, 8)).toEqual([
+      "api",
+      "graphql",
+      "-f",
+      "owner=example",
+      "-f",
+      "name=repo",
+      "-F",
+      "number=7",
+    ]);
     expect(whole).toContain("codeowners=trunk:.github/CODEOWNERS");
     expect(whole).toContain("baseConfig=trunk:.fabrika/fabrika.toml");
-    expect(whole).toContain("headConfig=b22ac7cd48f740d4eb54f7c2ec1d4c5e7e85b0bf:.fabrika/fabrika.toml");
+    expect(whole).toContain(
+      "headConfig=b22ac7cd48f740d4eb54f7c2ec1d4c5e7e85b0bf:.fabrika/fabrika.toml",
+    );
     expect(whole).not.toContain(".fabrika.jsonc");
     expect(calls.flat().join(" ")).not.toMatch(/mutation/i);
   });
@@ -353,7 +372,9 @@ describe("the facts of a recorded pull request", () => {
   it("main moved on since the head left it: the facts say both commits; a compare that breaks or does not fit is a read that breaks", async () => {
     const behind = { tested: MAIN.tested, tip: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432" };
     const read = (main: string | "breaks") =>
-      Effect.runPromise(Effect.result(readPrFacts(fakeGh({ pr: recorded("open-clean"), main }).gh, WHO)(PR)));
+      Effect.runPromise(
+        Effect.result(readPrFacts(fakeGh({ pr: recorded("open-clean"), main }).gh, WHO)(PR)),
+      );
     const [moved, broke, misfit] = [
       await read(JSON.stringify(behind)),
       await read("breaks"),
@@ -428,7 +449,10 @@ describe("what the machine answers on each", () => {
 
   it("with its checks still running, the clean one would be waited on, and nothing is sent", async () => {
     const found = await lookOn(
-      changed("open-clean", (pr) => (pr.commits.nodes[0].commit.statusCheckRollup = { state: "PENDING" })),
+      changed(
+        "open-clean",
+        (pr) => (pr.commits.nodes[0].commit.statusCheckRollup = { state: "PENDING" }),
+      ),
     );
 
     expect(found).toMatchObject({ outcome: null, wouldSend: null, wouldWaitFor: "checks" });
@@ -436,7 +460,10 @@ describe("what the machine answers on each", () => {
 
   it("with red checks, the clean one would have them run again, and that write is not sent either", async () => {
     const found = await lookOn(
-      changed("open-clean", (pr) => (pr.commits.nodes[0].commit.statusCheckRollup = { state: "FAILURE" })),
+      changed(
+        "open-clean",
+        (pr) => (pr.commits.nodes[0].commit.statusCheckRollup = { state: "FAILURE" }),
+      ),
     );
     const head = "9eb6b52c75d64b555547780717bd43a2460bb658";
 
@@ -455,14 +482,18 @@ describe("what the machine answers on each", () => {
       changed(
         "open-awaiting-approval",
         (pr) =>
-          (pr.reviews.nodes = [{ state: "APPROVED", author: { __typename: "User", login }, commit: { oid: commit } }]),
+          (pr.reviews.nodes = [
+            { state: "APPROVED", author: { __typename: "User", login }, commit: { oid: commit } },
+          ]),
       );
     const head = "7c80607bd0e3131830e7e6afab7844125185e2f6";
     const asks = { kind: "ask", who: "owner", for: "approval" };
 
     expect((await lookOn(approve(head))).wouldSend).toMatchObject({ type: "ship_enqueue", head });
     // An approval of an earlier commit, or the author's own, or a stranger's, is not one.
-    expect((await lookOn(approve("122533139cb89aad3d7b542a65ff652721edd156"))).outcome).toEqual(asks);
+    expect((await lookOn(approve("122533139cb89aad3d7b542a65ff652721edd156"))).outcome).toEqual(
+      asks,
+    );
     expect((await lookOn(approve(head, "repo-owner"))).outcome).toEqual(asks);
     expect((await lookOn(approve(head, "someone-else"))).outcome).toEqual(asks);
   });
@@ -470,7 +501,9 @@ describe("what the machine answers on each", () => {
 
 describe("the reviews a pull request needs", () => {
   const dropVerdict = (kind: string) => (pr: Record<string, any>) =>
-    (pr.comments.nodes = pr.comments.nodes.filter((c: { body: string }) => !c.body.startsWith(`${kind}:`)));
+    (pr.comments.nodes = pr.comments.nodes.filter(
+      (c: { body: string }) => !c.body.startsWith(`${kind}:`),
+    ));
 
   it("two needed and both passed is passed", async () => {
     const facts = await factsOn(recorded("open-clean"));
@@ -524,7 +557,8 @@ describe("the reviews a pull request needs", () => {
   it("a change under a governed folder needs the governance review, by the head's rules alone", async () => {
     const answer = changed(
       "open-clean",
-      (_pr, repo) => (repo.headConfig.text = '[review]\ngoverned = [".fabrika/", "packages/tea/docs/"]\n'),
+      (_pr, repo) =>
+        (repo.headConfig.text = '[review]\ngoverned = [".fabrika/", "packages/tea/docs/"]\n'),
     );
 
     expect((await factsOn(answer)).reviews).toEqual(
@@ -565,7 +599,10 @@ describe("the reviews a pull request needs", () => {
       ],
       ["an empty file", (_pr, repo) => (repo.headConfig.text = "")],
       ["no [review]", (_pr, repo) => (repo.baseConfig.text = "[ship]\napproval = 'none'\n")],
-      ["an unknown table elsewhere", (_pr, repo) => (repo.baseConfig.text = "[failure]\nfloor = 1\n")],
+      [
+        "an unknown table elsewhere",
+        (_pr, repo) => (repo.baseConfig.text = "[failure]\nfloor = 1\n"),
+      ],
     ])("%s", async (_name, change) => {
       expect((await factsOn(changed("open-clean", change))).reviews).toEqual(TEXT_ONLY);
     });
@@ -605,9 +642,12 @@ describe("the reviews a pull request needs", () => {
 
     expect(kindsNeeded(["src/a.ts"], rules)).toEqual(["review-code"]);
     expect(kindsNeeded(["docs/a.md"], rules)).toEqual(["review-doc"]);
-    expect(kindsNeeded(["skills/x/SKILL.md", ".claude/agents/a.md", "claude-plugins/p/contract.md"], rules)).toEqual([
-      "review-skill",
-    ]);
+    expect(
+      kindsNeeded(
+        ["skills/x/SKILL.md", ".claude/agents/a.md", "claude-plugins/p/contract.md"],
+        rules,
+      ),
+    ).toEqual(["review-skill"]);
     expect(kindsNeeded(["apps/web/src/App.tsx"], rules)).toEqual(["review-code", "review-ui"]);
     // A test beside a rendered page is not rendered work.
     expect(kindsNeeded(["apps/web/src/App.test.tsx"], rules)).toEqual(["review-code"]);
@@ -623,7 +663,10 @@ describe("the rules of a change's two sides", () => {
     rules === null ? null : { governed: [...rules.governed].sort(), ui: [...rules.ui].sort() };
 
   it("is what both say, together", () => {
-    expect(sorted(rulesOfBoth([A, B]))).toEqual({ governed: ["a/", "b/"], ui: ["web-a/", "web-b/"] });
+    expect(sorted(rulesOfBoth([A, B]))).toEqual({
+      governed: ["a/", "b/"],
+      ui: ["web-a/", "web-b/"],
+    });
   });
 
   it("a head that empties a list takes nothing from the base's", () => {
@@ -724,11 +767,15 @@ describe("the owner's approval", () => {
       });
 
   it("is not needed when no changed file has an owner", async () => {
-    expect(await approval((pr) => (pr.files.nodes = [{ path: "apps/web/src/App.tsx" }]))).toBe("not_needed");
-    // A row with no owner takes a file out of a folder that has one.
-    expect(await approval((_pr, repo) => (repo.codeowners.text += "/.github/workflows/pr-cleanup.yml\n"))).toBe(
+    expect(await approval((pr) => (pr.files.nodes = [{ path: "apps/web/src/App.tsx" }]))).toBe(
       "not_needed",
     );
+    // A row with no owner takes a file out of a folder that has one.
+    expect(
+      await approval(
+        (_pr, repo) => (repo.codeowners.text += "/.github/workflows/pr-cleanup.yml\n"),
+      ),
+    ).toBe("not_needed");
   });
 
   it("is missing when a protected file changed and no owner approved this head", async () => {
@@ -758,17 +805,30 @@ describe("the owner's approval", () => {
   it("a repo's one owner approves their own pull request with the comment that names the commit", async () => {
     expect(await approval(() => {}, oneOwner)).toBe("missing");
     expect(await approval(says(`control-plane-self-approval @ ${head}`), oneOwner)).toBe("given");
-    expect(await approval(says("control-plane-self-approval @ 7c80607bd0"), oneOwner)).toBe("given");
+    expect(await approval(says("control-plane-self-approval @ 7c80607bd0"), oneOwner)).toBe(
+      "given",
+    );
     // For another commit, or said by someone who is not the owner: not an approval.
     expect(
-      await approval(says("control-plane-self-approval @ 122533139cb89aad3d7b542a65ff652721edd156"), oneOwner),
+      await approval(
+        says("control-plane-self-approval @ 122533139cb89aad3d7b542a65ff652721edd156"),
+        oneOwner,
+      ),
     ).toBe("missing");
-    expect(await approval(says(`control-plane-self-approval @ ${head}`, "someone-else"), oneOwner)).toBe("missing");
+    expect(
+      await approval(says(`control-plane-self-approval @ ${head}`, "someone-else"), oneOwner),
+    ).toBe("missing");
     // With two owners the comment is not enough: the other owner has to review.
     expect(await approval(says(`control-plane-self-approval @ ${head}`))).toBe("missing");
   });
 
-  it.each<[string, (pr: Record<string, any>, repo: Record<string, any>) => void, string | "breaks" | undefined]>([
+  it.each<
+    [
+      string,
+      (pr: Record<string, any>, repo: Record<string, any>) => void,
+      string | "breaks" | undefined,
+    ]
+  >([
     ["the repo has no CODEOWNERS", (_pr, repo) => (repo.codeowners = null), undefined],
     ["the owning team cannot be read", () => {}, "breaks"],
     ["the owning team is not there", () => {}, '{"data":{"organization":{"team":null}}}'],
@@ -816,7 +876,9 @@ describe("the owner's approval", () => {
   });
 
   it("on unknown, the machine cannot tell rather than asking an owner", async () => {
-    const found = await lookOn(changed("open-awaiting-approval", (_pr, repo) => (repo.codeowners = null)));
+    const found = await lookOn(
+      changed("open-awaiting-approval", (_pr, repo) => (repo.codeowners = null)),
+    );
 
     expect(found.outcome).toEqual({ kind: "stuck", why: "approval_unknown" });
   });
@@ -833,7 +895,10 @@ describe("an answer that cannot be read is the Cmd's err, never a throw", () => 
     ["a state GitHub does not have", changed("merged", (pr) => (pr.state = "LOCKED"))],
     [
       "checks of a commit that is not the head",
-      changed("merged", (pr) => (pr.commits.nodes[0].commit.oid = "0000000000000000000000000000000000000000")),
+      changed(
+        "merged",
+        (pr) => (pr.commits.nodes[0].commit.oid = "0000000000000000000000000000000000000000"),
+      ),
     ],
     ["no commit at all", changed("merged", (pr) => (pr.commits.nodes = []))],
     [
@@ -863,7 +928,9 @@ describe("an answer that cannot be read is the Cmd's err, never a throw", () => 
       },
     });
     const gh: Gh = (args) =>
-      Effect.succeed(args.some((arg) => arg.startsWith("codeowners=")) ? recorded("merged") : moved);
+      Effect.succeed(
+        args.some((arg) => arg.startsWith("codeowners=")) ? recorded("merged") : moved,
+      );
 
     expect(await Effect.runPromise(Effect.flip(readPrFacts(gh, WHO)(PR)))).toEqual(unknown);
   });
@@ -872,7 +939,9 @@ describe("an answer that cannot be read is the Cmd's err, never a throw", () => 
     const { gh, calls } = fakeGh({ pr: recorded("merged") });
 
     expect(
-      await Effect.runPromise(Effect.flip(readPrFacts(gh, WHO)("https://github.com/example/repo/issues/7"))),
+      await Effect.runPromise(
+        Effect.flip(readPrFacts(gh, WHO)("https://github.com/example/repo/issues/7")),
+      ),
     ).toEqual(unknown);
     expect(calls).toEqual([]);
     expect(prOf("https://github.com/example/repo/pull/7")).toEqual({
@@ -885,7 +954,9 @@ describe("an answer that cannot be read is the Cmd's err, never a throw", () => 
   it("the handler hands the service's failure on as it is", async () => {
     const host = hostOf(() => Effect.fail({ _tag: "unknown" as const }));
     const failure = await Effect.runPromise(
-      Effect.flip(shipReadInterpret.ship_facts(readShipFacts({ pr: PR }))).pipe(Effect.provide(host)),
+      Effect.flip(shipReadInterpret.ship_facts(readShipFacts({ pr: PR }))).pipe(
+        Effect.provide(host),
+      ),
     );
 
     expect(failure).toEqual(unknown);
@@ -989,7 +1060,9 @@ describe("the other facts, one at a time", () => {
   const user = { __typename: "User", login: "a-reviewer" };
 
   it("an unresolved thread only a bot wrote is the bot's", async () => {
-    const facts = await factsOn(changed("open-clean", (pr) => thread(pr, [{ body: "Unused variable.", author: bot }])));
+    const facts = await factsOn(
+      changed("open-clean", (pr) => thread(pr, [{ body: "Unused variable.", author: bot }])),
+    );
 
     expect(facts.comments).toEqual([{ id: "t1", by: "bot" }]);
   });
@@ -1001,26 +1074,37 @@ describe("the other facts, one at a time", () => {
       { id: "t1", by: "bot" },
     ]);
     expect(
-      (await factsOn(changed("open-clean", (pr) => thread(pr, [marked, { body: "I disagree.", author: user }]))))
-        .comments,
+      (
+        await factsOn(
+          changed("open-clean", (pr) =>
+            thread(pr, [marked, { body: "I disagree.", author: user }]),
+          ),
+        )
+      ).comments,
     ).toEqual([{ id: "t1", by: "person" }]);
   });
 
   it("a comment from an account that is gone counts as a person's", async () => {
-    const facts = await factsOn(changed("open-clean", (pr) => thread(pr, [{ body: "Why this way?", author: null }])));
+    const facts = await factsOn(
+      changed("open-clean", (pr) => thread(pr, [{ body: "Why this way?", author: null }])),
+    );
 
     expect(facts.comments).toEqual([{ id: "t1", by: "person" }]);
   });
 
   it("no check on the head reads as pending, never as green", async () => {
-    const facts = await factsOn(changed("open-clean", (pr) => (pr.commits.nodes[0].commit.statusCheckRollup = null)));
+    const facts = await factsOn(
+      changed("open-clean", (pr) => (pr.commits.nodes[0].commit.statusCheckRollup = null)),
+    );
 
     expect(facts.checks).toBe("pending");
   });
 
   it("a check that errored is red, and one still expected is pending", async () => {
     const withState = (state: string) =>
-      factsOn(changed("open-clean", (pr) => (pr.commits.nodes[0].commit.statusCheckRollup = { state })));
+      factsOn(
+        changed("open-clean", (pr) => (pr.commits.nodes[0].commit.statusCheckRollup = { state })),
+      );
 
     expect((await withState("ERROR")).checks).toBe("red");
     expect((await withState("EXPECTED")).checks).toBe("pending");
@@ -1028,7 +1112,9 @@ describe("the other facts, one at a time", () => {
 
   it("an author that is gone, or not one of the repo's own, is not ours", async () => {
     expect((await factsOn(changed("open-clean", (pr) => (pr.author = null)))).ours).toBe(false);
-    expect((await factsOn(recorded("open-clean"), { own: ["repo-owner"], reviewers: OWNERS })).ours).toBe(false);
+    expect(
+      (await factsOn(recorded("open-clean"), { own: ["repo-owner"], reviewers: OWNERS })).ours,
+    ).toBe(false);
   });
 });
 
@@ -1053,7 +1139,9 @@ describe("a repository's open pull requests", () => {
     const calls: (readonly string[])[] = [];
     const gh: Gh = (args) => {
       calls.push(args);
-      return answer === "breaks" ? Effect.fail({ _tag: "unknown" as const }) : Effect.succeed(answer);
+      return answer === "breaks"
+        ? Effect.fail({ _tag: "unknown" as const })
+        : Effect.succeed(answer);
     };
     return { gh, calls };
   };
@@ -1197,7 +1285,10 @@ describe("the folders under a repository's paths", () => {
 
   it("asks for a folder whose name starts with a dot, such as `.github`", async () => {
     const { gh, calls } = fakeGhOnDisk(TREES);
-    expect(await Effect.runPromise(foldersOn(gh, REPO, [".github"]))).toEqual([".github/tracker", ".github/map"]);
+    expect(await Effect.runPromise(foldersOn(gh, REPO, [".github"]))).toEqual([
+      ".github/tracker",
+      ".github/map",
+    ]);
     const query = calls()[0]?.find((a) => a.startsWith("query=")) ?? "";
     expect(query).toContain('f0: object(expression: "HEAD:.github")');
   });

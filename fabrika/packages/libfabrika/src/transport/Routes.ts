@@ -4,6 +4,7 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
 import type { Answer, RateCountFailure, Who } from "./Wire.ts";
 
 /**
@@ -11,9 +12,12 @@ import type { Answer, RateCountFailure, Who } from "./Wire.ts";
  *
  * @category errors
  */
-export class RouteError extends Schema.TaggedError<RouteError, { readonly brand: unique symbol }>()("RouteError", {
-  cause: Schema.Defect(),
-}) {}
+export class RouteError extends Schema.TaggedError<RouteError, { readonly brand: unique symbol }>()(
+  "RouteError",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * Answers one request by its method and params. `identity` is the connection's checked identity

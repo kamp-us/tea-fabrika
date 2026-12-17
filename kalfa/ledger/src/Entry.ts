@@ -7,6 +7,7 @@
  * keys and none of a sender's: who wrote it is a slot of its metadata.
  */
 import { Schema } from "effect";
+
 import { EntryId } from "./EntryId.ts";
 
 /**
@@ -14,7 +15,9 @@ import { EntryId } from "./EntryId.ts";
  *
  * @category models
  */
-export const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(Schema.brand("@kalfa/ledger/Revision"));
+export const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
+  Schema.brand("@kalfa/ledger/Revision"),
+);
 
 export type Revision = typeof Revision.Type;
 
@@ -23,7 +26,9 @@ export type Revision = typeof Revision.Type;
  *
  * @category models
  */
-export const Position = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(Schema.brand("@kalfa/ledger/Position"));
+export const Position = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
+  Schema.brand("@kalfa/ledger/Position"),
+);
 
 export type Position = typeof Position.Type;
 
@@ -77,7 +82,10 @@ export type Entry = typeof Entry.Type;
  *
  * @category models
  */
-export class Placed extends Schema.TaggedClass<Placed, { readonly brand: unique symbol }>()("Placed", {
-  revision: Revision,
-  position: Position,
-}) {}
+export class Placed extends Schema.TaggedClass<Placed, { readonly brand: unique symbol }>()(
+  "Placed",
+  {
+    revision: Revision,
+    position: Position,
+  },
+) {}

@@ -26,6 +26,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import * as Layout from "./Layout.ts";
 import { TileId, Workspace } from "./Workspace.ts";
 
@@ -46,7 +47,9 @@ const typeId = (prefix: string, n: number): string => {
   return `${prefix}_${suffix}`;
 };
 
-type Node = string | { readonly dir: string; readonly parts: ReadonlyArray<{ percent: number; inner: Node }> };
+type Node =
+  | string
+  | { readonly dir: string; readonly parts: ReadonlyArray<{ percent: number; inner: Node }> };
 
 type Space = {
   readonly id: string;
@@ -136,7 +139,9 @@ const after = (m: Model, r: Real, label: string) => {
   const shown = encode(r.w);
   expect(Layout.check(r.w), `L5: check after ${label}`).toEqual([]);
   expect(untidy(shown), `L5: the tree after ${label}`).toEqual([]);
-  expect([...order(shown.layout)].sort(), `L5: the live tiles after ${label}`).toEqual([...m.live].sort());
+  expect([...order(shown.layout)].sort(), `L5: the live tiles after ${label}`).toEqual(
+    [...m.live].sort(),
+  );
   expect(Layout.order(r.w.layout), `L5: reading order after ${label}`).toEqual(order(shown.layout));
 };
 
@@ -207,7 +212,12 @@ const broken = (w: Space, kind: (typeof BREAKS)[number], pick: number): Space | 
         ? null
         : {
             ...w,
-            layout: { ...root, parts: Arr.map(root.parts, (p, i) => (i === 0 ? { ...p, percent: p.percent + 1 } : p)) },
+            layout: {
+              ...root,
+              parts: Arr.map(root.parts, (p, i) =>
+                i === 0 ? { ...p, percent: p.percent + 1 } : p,
+              ),
+            },
           };
     case "twice": {
       const tiles = order(root);
@@ -260,7 +270,10 @@ describe("Desk S2a L5: the layout stays tidy", () => {
 
         // A schema that refuses the broken shape outright is stricter still.
         if (w._tag === "Some") {
-          expect(Layout.check(w.value).length, `L5: check sees ${kind} in ${JSON.stringify(bad)}`).toBeGreaterThan(0);
+          expect(
+            Layout.check(w.value).length,
+            `L5: check sees ${kind} in ${JSON.stringify(bad)}`,
+          ).toBeGreaterThan(0);
         }
       }),
       { seed: SEED, numRuns: 300 },
@@ -273,7 +286,12 @@ describe("Desk S2a L5: the layout stays tidy", () => {
 // gives each part its percent of what is left; a nested container loses its own gaps from its own
 // share. The law reads every container's extent back from its tiles' rectangles, so it checks the
 // drawing, not the arithmetic the product used.
-type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+type Box = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
 
 /** The smallest box around every tile under `node`, from the tiles' rectangles. */
 const extent = (node: Node, at: ReadonlyMap<string, Box>): Box => {
@@ -290,14 +308,21 @@ const extent = (node: Node, at: ReadonlyMap<string, Box>): Box => {
 };
 
 /** Every way the tiles' rectangles break the gap rule, empty when they keep it. */
-const gapBreaks = (layout: Node, at: ReadonlyMap<string, Box>, size: Box, gap: number): ReadonlyArray<string> => {
-  const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+const gapBreaks = (
+  layout: Node,
+  at: ReadonlyMap<string, Box>,
+  size: Box,
+  gap: number,
+): ReadonlyArray<string> => {
+  const near = (a: number, b: number) =>
+    Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
   const out: Array<string> = [];
   const whole = extent(layout, at);
 
   if (
-    !Arr.every([whole.x - size.x, whole.y - size.y, whole.width - size.width, whole.height - size.height], (d) =>
-      near(d, 0),
+    !Arr.every(
+      [whole.x - size.x, whole.y - size.y, whole.width - size.width, whole.height - size.height],
+      (d) => near(d, 0),
     )
   ) {
     out.push(`the tiles fill ${JSON.stringify(whole)}, the window ${JSON.stringify(size)}`);
@@ -322,7 +347,9 @@ const gapBreaks = (layout: Node, at: ReadonlyMap<string, Box>, size: Box, gap: n
       }
 
       if (!near(long(p), (left * node.parts[i]!.percent) / 100)) {
-        out.push(`${node.dir} part ${i} is ${long(p)} long, ${node.parts[i]!.percent}% of ${left} left after the gaps`);
+        out.push(
+          `${node.dir} part ${i} is ${long(p)} long, ${node.parts[i]!.percent}% of ${left} left after the gaps`,
+        );
       }
 
       if (
@@ -384,12 +411,22 @@ describe("Desk S2b: rects measure drawn tiles, with the frame's gap between part
           fc.modelRun(() => ({ model: { live: [t1], next: 2 }, real }), cmds);
           const layout = encode(real.w).layout;
           fc.pre(shortest(layout, width, height, gap) > 1);
-          const at = Layout.rects(real.w.layout, { width, height }, { gap }) as ReadonlyMap<string, Box>;
-          nested += !Predicate.isString(layout) && Arr.some(layout.parts, (p) => !Predicate.isString(p.inner)) ? 1 : 0;
-          expect([...at.keys()].sort(), "every tile has its rectangle").toEqual([...order(layout)].sort());
-          expect(gapBreaks(layout, at, { x: 0, y: 0, width, height }, gap), `gap ${gap} in ${width}x${height}`).toEqual(
-            [],
+          const at = Layout.rects(real.w.layout, { width, height }, { gap }) as ReadonlyMap<
+            string,
+            Box
+          >;
+          nested +=
+            !Predicate.isString(layout) &&
+            Arr.some(layout.parts, (p) => !Predicate.isString(p.inner))
+              ? 1
+              : 0;
+          expect([...at.keys()].sort(), "every tile has its rectangle").toEqual(
+            [...order(layout)].sort(),
           );
+          expect(
+            gapBreaks(layout, at, { x: 0, y: 0, width, height }, gap),
+            `gap ${gap} in ${width}x${height}`,
+          ).toEqual([]);
         },
       ),
       { seed: SEED, numRuns: 300 },
@@ -413,7 +450,11 @@ type Side = "left" | "right" | "up" | "down";
 const SIDES: ReadonlyArray<Side> = ["left", "right", "up", "down"];
 
 /** Each tile's box in the unit square, from the percents alone. */
-const unit = (node: Node, box: Box = { x: 0, y: 0, width: 1, height: 1 }, out = new Map<string, Box>()) => {
+const unit = (
+  node: Node,
+  box: Box = { x: 0, y: 0, width: 1, height: 1 },
+  out = new Map<string, Box>(),
+) => {
   if (Predicate.isString(node)) {
     out.set(node, box);
 
@@ -484,7 +525,10 @@ describe("Desk S3 L26: neighbor picks the tile with the most overlap on that sid
 
             if (shares.length === 0) {
               seen.edge++;
-              expect(got, `L26: ${from} is on the ${side} edge of ${JSON.stringify(layout)}`).toBeNull();
+              expect(
+                got,
+                `L26: ${from} is on the ${side} edge of ${JSON.stringify(layout)}`,
+              ).toBeNull();
               continue;
             }
 
@@ -511,13 +555,19 @@ describe("Desk S3 L26: neighbor picks the tile with the most overlap on that sid
 
         // A tile the layout does not hold has no neighbor.
         const ghost = tileId(typeId("tile", 70_000 + (pick % 1_000)));
-        expect(Layout.neighbor(real.w.layout, ghost, SIDES[pick % 4]!), "L26: a tile not in the layout").toBeNull();
+        expect(
+          Layout.neighbor(real.w.layout, ghost, SIDES[pick % 4]!),
+          "L26: a tile not in the layout",
+        ).toBeNull();
       }),
       { seed: SEED, numRuns: 300 },
     );
     expect(seen.found, "L26: the walks find neighbors").toBeGreaterThan(0);
     expect(seen.edge, "L26: the walks reach the workspace's edges").toBeGreaterThan(0);
-    expect(seen.uneven, "L26: the walks reach a side shared unevenly by two or more tiles").toBeGreaterThan(0);
+    expect(
+      seen.uneven,
+      "L26: the walks reach a side shared unevenly by two or more tiles",
+    ).toBeGreaterThan(0);
     expect(seen.tie, "L26: the walks reach a tie for the most overlap").toBeGreaterThan(0);
   });
 });

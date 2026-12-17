@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Effect, Stream } from "effect";
+
 import { claudeOptions, claudeSystem } from "../acp/harness.ts";
 import { type Adapter, failed, type Raw, type Tokens } from "../agent/turn.ts";
 import { extraTools, NotStarted, type Open, openLive } from "./draft.ts";
@@ -63,7 +65,9 @@ export const rawOf = (m: SDKMessage): Raw[] | { readonly broke: string } => {
     return [
       ...(text === "" ? [] : [{ _tag: "said", text } as const]),
       ...blocks.flatMap((b) =>
-        b.type === "tool_use" ? [{ _tag: "tool", id: b.id, title: b.name, status: "pending" } as const] : [],
+        b.type === "tool_use"
+          ? [{ _tag: "tool", id: b.id, title: b.name, status: "pending" } as const]
+          : [],
       ),
     ];
   }
@@ -89,7 +93,10 @@ export const rawOf = (m: SDKMessage): Raw[] | { readonly broke: string } => {
 
   const spent = { usd: m.total_cost_usd, requests: m.num_turns };
   const total: Raw = { _tag: "tokens", tokens: tokensOf(m.usage), whole: true };
-  const ended = (stop: "end_turn" | "over_budget" | "max_turn_requests", structured: unknown): Raw => ({
+  const ended = (
+    stop: "end_turn" | "over_budget" | "max_turn_requests",
+    structured: unknown,
+  ): Raw => ({
     _tag: "ended",
     stop,
     structured,
@@ -149,7 +156,10 @@ export const claudeAdapter = (config: ClaudeAdapterConfig = {}): Adapter => ({
 
       if (outside !== null) {
         return yield* Effect.fail(
-          failed("contain", `a stage's options may not name ${outside}; only ${EXTRA_OPTIONS.join(", ")}`),
+          failed(
+            "contain",
+            `a stage's options may not name ${outside}; only ${EXTRA_OPTIONS.join(", ")}`,
+          ),
         );
       }
 
@@ -214,7 +224,9 @@ export const claudeAdapter = (config: ClaudeAdapterConfig = {}): Adapter => ({
           }
 
           const raws = rawOf(m);
-          return Array.isArray(raws) ? Effect.succeed(raws) : Effect.fail(failed("broke", raws.broke));
+          return Array.isArray(raws)
+            ? Effect.succeed(raws)
+            : Effect.fail(failed("broke", raws.broke));
         }),
         Stream.flattenIterable,
       );
@@ -229,7 +241,10 @@ export const claudeAdapter = (config: ClaudeAdapterConfig = {}): Adapter => ({
             return;
           }
 
-          await Promise.race([q.interrupt().catch(() => undefined), new Promise((r) => setTimeout(r, 3_000))]);
+          await Promise.race([
+            q.interrupt().catch(() => undefined),
+            new Promise((r) => setTimeout(r, 3_000)),
+          ]);
           q.close();
         }),
       };

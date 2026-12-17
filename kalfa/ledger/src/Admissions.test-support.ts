@@ -2,7 +2,18 @@
 // generators of the plan's classes (a) to (l) and (y). Each law applies, to each drawn value, one value made for every class it names, so every class is
 // reached in every run. The rules are the test's own code: the model runs them on a list of entries, the ledger runs them inside its append, and the laws
 // compare the two.
-import { Arbitrary, Array as Arr, Context, Effect, Exit, Layer, Option, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Result,
+  Schema,
+} from "effect";
+
 import * as Entry from "./Entry.ts";
 import * as Errors from "./Errors.ts";
 import {
@@ -45,7 +56,13 @@ const BLOCK_TYPE = "Block";
 const BLOCK_ID = "blocker";
 
 /** The streams the `charge` rules write to, one per rule of a list. */
-export const QUOTAS: ReadonlyArray<string> = ["quota/0", "quota/1", "quota/2", "quota/3", "quota/4"];
+export const QUOTAS: ReadonlyArray<string> = [
+  "quota/0",
+  "quota/1",
+  "quota/2",
+  "quota/3",
+  "quota/4",
+];
 
 /** The type of a charge. */
 export const CHARGE_TYPE = "Charged";
@@ -57,15 +74,25 @@ export const ADMIT_STREAMS: ReadonlyArray<string> = [...STREAMS, BLOCK, ...QUOTA
 const REFUSABLE: ReadonlyArray<string> = [...TYPES, CHARGE_TYPE, BLOCK_TYPE];
 
 /** The five tags a list of test admissions is made of: the rule at place `k` of a list is the tag at place `k`. */
-export class RuleOne extends Context.Service<RuleOne, LedgerAdmission>()("@kalfa/ledger/test/RuleOne") {}
+export class RuleOne extends Context.Service<RuleOne, LedgerAdmission>()(
+  "@kalfa/ledger/test/RuleOne",
+) {}
 
-export class RuleTwo extends Context.Service<RuleTwo, LedgerAdmission>()("@kalfa/ledger/test/RuleTwo") {}
+export class RuleTwo extends Context.Service<RuleTwo, LedgerAdmission>()(
+  "@kalfa/ledger/test/RuleTwo",
+) {}
 
-export class RuleThree extends Context.Service<RuleThree, LedgerAdmission>()("@kalfa/ledger/test/RuleThree") {}
+export class RuleThree extends Context.Service<RuleThree, LedgerAdmission>()(
+  "@kalfa/ledger/test/RuleThree",
+) {}
 
-class RuleFour extends Context.Service<RuleFour, LedgerAdmission>()("@kalfa/ledger/test/RuleFour") {}
+class RuleFour extends Context.Service<RuleFour, LedgerAdmission>()(
+  "@kalfa/ledger/test/RuleFour",
+) {}
 
-class RuleFive extends Context.Service<RuleFive, LedgerAdmission>()("@kalfa/ledger/test/RuleFive") {}
+class RuleFive extends Context.Service<RuleFive, LedgerAdmission>()(
+  "@kalfa/ledger/test/RuleFive",
+) {}
 
 export const RULE_TAGS = [RuleOne, RuleTwo, RuleThree, RuleFour, RuleFive] as const;
 
@@ -73,10 +100,15 @@ export const RULE_TAGS = [RuleOne, RuleTwo, RuleThree, RuleFour, RuleFive] as co
 type RuleTag = (typeof RULE_TAGS)[number];
 
 /** An admission that lets every entry in, for the suites that run whole on a ledger with one admission (M3). */
-export class LetsAll extends Context.Service<LetsAll, LedgerAdmission>()("@kalfa/ledger/test/LetsAll") {}
+export class LetsAll extends Context.Service<LetsAll, LedgerAdmission>()(
+  "@kalfa/ledger/test/LetsAll",
+) {}
 
 /** Its layer. */
-export const letsAllLayer: Layer.Layer<LetsAll> = Layer.succeed(LetsAll, LetsAll.of({ admit: () => Result.void }));
+export const letsAllLayer: Layer.Layer<LetsAll> = Layer.succeed(
+  LetsAll,
+  LetsAll.of({ admit: () => Result.void }),
+);
 
 // ---- the rules
 
@@ -92,7 +124,12 @@ type Look = (typeof LOOKS)[number];
 export type Rule =
   | { readonly kind: "pass" }
   | { readonly kind: "refuse"; readonly types: ReadonlyArray<string>; readonly reason: string }
-  | { readonly kind: "charge"; readonly quota: string; readonly limit: number; readonly reason: string }
+  | {
+      readonly kind: "charge";
+      readonly quota: string;
+      readonly limit: number;
+      readonly reason: string;
+    }
   | { readonly kind: "reader"; readonly look: Look; readonly reason: string };
 
 /** Whether the watched stream shows the blocker, by the look the rule takes. */
@@ -184,7 +221,13 @@ export const recorder = (): Recorder => ({ calls: [], handles: [] });
 /** A copy of what an admission was handed, made when it was called, so a later change to the value shows. */
 const snapshot = (entry: Incoming): Handed =>
   asHanded(
-    viaText({ stream: entry.stream, id: entry.id, type: entry.type, body: entry.body, metadata: entry.metadata }),
+    viaText({
+      stream: entry.stream,
+      id: entry.id,
+      type: entry.type,
+      body: entry.body,
+      metadata: entry.metadata,
+    }),
   );
 
 /** An admission a law made itself, which no model runs: a broken one, or one that scribbles on what it is handed. It records nothing. */
@@ -229,7 +272,11 @@ export const admitting = (
   seen: Recorder,
 ): { readonly tags: ReadonlyArray<RuleTag>; readonly layer: RuleLayer } => {
   const at = (tag: RuleTag, place: number): LedgerAdmission =>
-    ruled(tag.key, Arr.get(rules, place).pipe(Option.getOrElse((): Rule | Given => ({ kind: "pass" }))), seen);
+    ruled(
+      tag.key,
+      Arr.get(rules, place).pipe(Option.getOrElse((): Rule | Given => ({ kind: "pass" }))),
+      seen,
+    );
 
   return {
     tags: RULE_TAGS.slice(0, rules.length),
@@ -251,7 +298,8 @@ const modelTx = (draft: Log, now: number): Transaction => ({
     entries: draft.filter((each) => each.stream === stream && each.revision > after),
     next: Option.none(),
   }),
-  get: (stream, id) => Option.fromUndefinedOr(draft.find((each) => each.stream === stream && each.id === id)),
+  get: (stream, id) =>
+    Option.fromUndefinedOr(draft.find((each) => each.stream === stream && each.id === id)),
   head: (stream) => {
     const newest = draft.findLast((each) => each.stream === stream);
 
@@ -265,7 +313,9 @@ const modelTx = (draft: Log, now: number): Transaction => ({
 
     return modeled.entry === undefined
       ? Result.fail(new Errors.IdReused({}))
-      : Result.succeed(Entry.Placed.make({ revision: modeled.entry.revision, position: modeled.entry.position }));
+      : Result.succeed(
+          Entry.Placed.make({ revision: modeled.entry.revision, position: modeled.entry.position }),
+        );
   },
 });
 
@@ -287,7 +337,9 @@ const incomingOf = (sent: Good): Incoming => ({
 });
 
 /** A charge's body read back: the stream and id of the entry it was made for. */
-export const chargeOf = Schema.decodeUnknownSync(Schema.Struct({ stream: Schema.String, id: Schema.String }));
+export const chargeOf = Schema.decodeUnknownSync(
+  Schema.Struct({ stream: Schema.String, id: Schema.String }),
+);
 
 /** The text `answered` gives an append that the admission `admission` refused. */
 const refusedBy = (admission: string, reason: string): string =>
@@ -344,10 +396,13 @@ const ruleTexture = Arbitrary.all({
 export const admittedTexture = Arbitrary.all({
   rules: Arbitrary.array(ruleTexture, { minLength: 0, maxLength: 4 }),
   streams: between(1, 4),
-  moves: Arbitrary.array(Arbitrary.all({ stream: between(0, 4), type: between(0, 3), leaf: between(0, 1000) }), {
-    minLength: 1,
-    maxLength: 20,
-  }),
+  moves: Arbitrary.array(
+    Arbitrary.all({ stream: between(0, 4), type: between(0, 3), leaf: between(0, 1000) }),
+    {
+      minLength: 1,
+      maxLength: 20,
+    },
+  ),
   blockAt: between(0, 20),
   reason: textBetween(NAME_CHARS, 1, 20),
   look: between(0, 2),
@@ -366,7 +421,12 @@ const asRule = (drawn: Drawn<typeof ruleTexture>, at: number): Rule => {
   }
 
   if (drawn.kind === 2) {
-    return { kind: "charge", quota: Arr.getUnsafe(QUOTAS, at), limit: drawn.limit, reason: drawn.reason };
+    return {
+      kind: "charge",
+      quota: Arr.getUnsafe(QUOTAS, at),
+      limit: drawn.limit,
+      reason: drawn.reason,
+    };
   }
 
   if (drawn.kind === 3) {
@@ -387,17 +447,34 @@ interface Listed {
  * (b), the empty list. Each run reaches every kind's refusal, and an entry kept with its charge.
  */
 export const admissionLists = (texture: AdmittedTexture): ReadonlyArray<Listed> => {
-  const charge: Rule = { kind: "charge", quota: Arr.getUnsafe(QUOTAS, 0), limit: 3, reason: `quota ${texture.reason}` };
+  const charge: Rule = {
+    kind: "charge",
+    quota: Arr.getUnsafe(QUOTAS, 0),
+    limit: 3,
+    reason: `quota ${texture.reason}`,
+  };
   const refuse: Rule = { kind: "refuse", types: ["Failed"], reason: `no ${texture.reason}` };
-  const reader = (look: Look): Rule => ({ kind: "reader", look, reason: `blocked ${texture.reason}` });
-  const four: ReadonlyArray<Rule> = [charge, refuse, reader(Arr.getUnsafe(LOOKS, texture.look)), { kind: "pass" }];
+  const reader = (look: Look): Rule => ({
+    kind: "reader",
+    look,
+    reason: `blocked ${texture.reason}`,
+  });
+  const four: ReadonlyArray<Rule> = [
+    charge,
+    refuse,
+    reader(Arr.getUnsafe(LOOKS, texture.look)),
+    { kind: "pass" },
+  ];
 
   return [
     { id: "the drawn list", rules: texture.rules.map(asRule) },
     { id: "charge, refuse, reader, pass", rules: four },
     // Reversed, each charge rule keeps its own quota stream: the rule at place 3 charges quota/0 as before.
     { id: "pass, reader, refuse, charge", rules: four.toReversed() },
-    ...LOOKS.map((each): Listed => ({ id: `pass, a reader by ${each}`, rules: [{ kind: "pass" }, reader(each)] })),
+    ...LOOKS.map((each): Listed => ({
+      id: `pass, a reader by ${each}`,
+      rules: [{ kind: "pass" }, reader(each)],
+    })),
     { id: "(b) the empty list", rules: [] },
   ];
 };
@@ -483,8 +560,14 @@ export const admittedMetadata = (
   { id: "left out", value: undefined },
   { id: "the empty record", value: {} },
   { id: "random slots", value: texture.slots },
-  { id: "a direct-shaped identity slot", value: { identity: { _tag: "direct", key: texture.word } } },
-  { id: "a stamped-shaped identity slot", value: { identity: { _tag: "stamped", by: texture.word }, other: 1 } },
+  {
+    id: "a direct-shaped identity slot",
+    value: { identity: { _tag: "direct", key: texture.word } },
+  },
+  {
+    id: "a stamped-shaped identity slot",
+    value: { identity: { _tag: "stamped", by: texture.word }, other: 1 },
+  },
 ];
 
 // ---- (h): steps that append under admissions
@@ -541,7 +624,10 @@ export const admittedStep =
       }
     }
 
-    if (way === "catches it and calls the handle again" && seen.appends.some((each) => each.threw)) {
+    if (
+      way === "catches it and calls the handle again" &&
+      seen.appends.some((each) => each.threw)
+    ) {
       seen.after.push(
         attempt(() => tx.read(STEP_STREAM, asRevision(0))),
         attempt(() => tx.get(STEP_STREAM, asId("s1"))),
@@ -624,7 +710,10 @@ type BrokenWay = (typeof BROKEN_WAYS)[number];
 export const BREAK_TYPE = "Break";
 
 /** What the broken law draws once: a word and a leaf. */
-export const brokenTexture = Arbitrary.all({ word: textBetween(NAME_CHARS, 1, 20), leaf: between(0, 1000) });
+export const brokenTexture = Arbitrary.all({
+  word: textBetween(NAME_CHARS, 1, 20),
+  leaf: between(0, 1000),
+});
 
 /** The ledger a re-entrant admission calls, set once the ledger is built. */
 export interface Holder {
@@ -694,7 +783,8 @@ const brokenAnswer = (
   const ledger = holder.ledger;
 
   if (ledger !== undefined) {
-    const inner = () => Effect.runSync(ledger.append("elsewhere", asId(`inner-${word}`), { type: "T", body: {} }));
+    const inner = () =>
+      Effect.runSync(ledger.append("elsewhere", asId(`inner-${word}`), { type: "T", body: {} }));
 
     if (way === "calls the ledger it runs in through Effect.runSync and catches the throw") {
       Result.try(inner);
@@ -749,10 +839,15 @@ export const admittedSecretTexture = Arbitrary.all({
 });
 
 /** The secret of (y). */
-export const admittedSecret = (texture: Drawn<typeof admittedSecretTexture>): string => stampSecret(texture.secret);
+export const admittedSecret = (texture: Drawn<typeof admittedSecretTexture>): string =>
+  stampSecret(texture.secret);
 
 /** The keys of (j) that are no text, as a tag made past the types may carry: what the build must refuse, each with what its refusal shows. */
-export const ODD_KEYS: ReadonlyArray<{ readonly id: string; readonly key: unknown; readonly shown: string }> = [
+export const ODD_KEYS: ReadonlyArray<{
+  readonly id: string;
+  readonly key: unknown;
+  readonly shown: string;
+}> = [
   { id: "a BigInt", key: 1n, shown: "1n" },
   { id: "a number", key: 7, shown: "7" },
   { id: "undefined", key: undefined, shown: "undefined" },
@@ -761,7 +856,8 @@ export const ODD_KEYS: ReadonlyArray<{ readonly id: string; readonly key: unknow
 ];
 
 /** A tag of `RuleOne`'s kind whose key is `key`, made past the types, as a caller from JavaScript can make one. */
-export const oddTag = (key: unknown): typeof RuleOne => Object.assign(Object.create(RuleOne), { key });
+export const oddTag = (key: unknown): typeof RuleOne =>
+  Object.assign(Object.create(RuleOne), { key });
 
 /** The text a turning tag's key gives before it turns. */
 export const TURNING_KEY = "@kalfa/ledger/test/Turning";

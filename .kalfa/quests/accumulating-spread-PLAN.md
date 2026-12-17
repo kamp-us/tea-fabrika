@@ -9,21 +9,21 @@ Plancheck-Version: 3
   // 0559: no reduce callback or loop spreads its running result back into itself. An error, with
   // no warn line and no inline ignore: a hit is rewritten, or it goes to the owner.
   "files": ["next/**", ".agents/**", "oxlint-plugins/**", ".github/ci/**"],
-  "rules": { "oxc/no-accumulating-spread": "error" }
+  "rules": { "oxc/no-accumulating-spread": "error" },
 }
 ```
 
 ```ts
 // A list that grows: it grows where it is (3 hits).
-let out: ReadonlyArray<Command> = [];      // today
+let out: ReadonlyArray<Command> = []; // today
 out = [...out, ...commands];
-const out: Array<Command> = [];            // after
+const out: Array<Command> = []; // after
 out.push(...commands);
 
 // A record whose keys never change: the loop keeps only the part that changes (8 hits).
-let current = baseFixture();               // today
+let current = baseFixture(); // today
 current = { ...current, k: current.k + g(fc.integer, { min: 1, max: 9 }) };
-let k = baseFixture().k;                   // after
+let k = baseFixture().k; // after
 k += g(fc.integer, { min: 1, max: 9 });
 const current = { ...baseFixture(), k };
 ```
@@ -61,7 +61,7 @@ touched, and keeps its 5 hits in 4 files.
   a config with only `"perf": "error"` fires it in oxlint 1.90.0). They turn its neighbor
   `oxc/no-map-spread` off by name and leave this one on. Run alone over the 585 files of the
   installed `effect/src`, the rule finds 0 hits. So by
-'s first step, the rule and a tree at
+  's first step, the rule and a tree at
   zero are what the Effect team does.
 - **How the Effect team writes the loop.** A list that grows is a `const` array and a `push`:
   `node_modules/effect/src/Array.ts:2647` (`out.push(a)` inside a `for`). This plan's three growing
@@ -85,14 +85,15 @@ touched, and keeps its 5 hits in 4 files.
 ## What is decided, in one place
 
 -, on main since 2026-11-15: the
-  rule is on as an error in `next/` and our tooling; all 11 hits are rewritten; no inline ignore,
-  no list, no warn level; a fix does not move the same copy where the rule does not look; a rewrite
-  that reads plainly worse goes to the owner with both versions; the plant lands with the config
-  line. It leaves to this plan where the line goes in `.oxlintrc.json`.
+rule is on as an error in `next/` and our tooling; all 11 hits are rewritten; no inline ignore,
+no list, no warn level; a fix does not move the same copy where the rule does not look; a rewrite
+that reads plainly worse goes to the owner with both versions; the plant lands with the config
+line. It leaves to this plan where the line goes in `.oxlintrc.json`.
 -: the Effect team's way first.
+
 - and: old breaks are fixed, never
   listed.
--: a planted line is the rule's test
+  -: a planted line is the rule's test
   input and stays.
 
 Choices this plan makes, each with how sure it is:
@@ -105,7 +106,7 @@ Choices this plan makes, each with how sure it is:
   change `.oxlintrc.json` between lines 735 and 1271. The start of `overrides` (line 422) is far
   from every one of them.
 - **`kalfa/` is not in `files` yet (80%).** 0559 names three tooling folders. `kalfa/`
- does not exist on main, so a glob for
+  does not exist on main, so a glob for
   it could not be planted, and a line with no plant has shown nothing. The pull request that makes
   the folder adds `kalfa/**` here and a row to law L2. The ticket body says so.
 - **All 11 land with the config line, in one pull request (90%).** 0559 allows "before or with".
@@ -235,21 +236,21 @@ let current = baseFixture();
 // ... in the loop
 current = { ...current, k: current.k + g(fc.integer, { min: 1, max: 9 }) };
 i.refusing.add("counter:1");
-const { digest: was } = yield* install(i, `before_boot_order_${n}`, current);
+const { digest: was } = yield * install(i, `before_boot_order_${n}`, current);
 // ...
 current = { ...current, k: current.k + g(fc.integer, { min: 1, max: 9 }) };
-const digest = yield* hash(sourceFor(current));
+const digest = yield * hash(sourceFor(current));
 
 // after
 let k = baseFixture().k;
 // ... in the loop
 k += g(fc.integer, { min: 1, max: 9 });
 i.refusing.add("counter:1");
-const { digest: was } = yield* install(i, `before_boot_order_${n}`, { ...baseFixture(), k });
+const { digest: was } = yield * install(i, `before_boot_order_${n}`, { ...baseFixture(), k });
 // ...
 k += g(fc.integer, { min: 1, max: 9 });
 const current = { ...baseFixture(), k };
-const digest = yield* hash(sourceFor(current));
+const digest = yield * hash(sourceFor(current));
 ```
 
 Hit 5, `:697`, spread at `:701` (saves that land while starts are pending):
@@ -261,8 +262,8 @@ let selected = i.builtHash;
 
 for (let n = g(fc.integer, { min: 1, max: 3 }); n > 0; n--) {
   current = { ...current, k: current.k + g(fc.integer, { min: 1, max: 9 }) };
-  yield* Effect.exit(install(i, `pending_save_${n}`, current));
-  selected = yield* hash(sourceFor(current));
+  yield * Effect.exit(install(i, `pending_save_${n}`, current));
+  selected = yield * hash(sourceFor(current));
 }
 
 // after
@@ -272,8 +273,8 @@ let selected = i.builtHash;
 for (let n = g(fc.integer, { min: 1, max: 3 }); n > 0; n--) {
   k += g(fc.integer, { min: 1, max: 9 });
   const current = { ...baseFixture(), k };
-  yield* Effect.exit(install(i, `pending_save_${n}`, current));
-  selected = yield* hash(sourceFor(current));
+  yield * Effect.exit(install(i, `pending_save_${n}`, current));
+  selected = yield * hash(sourceFor(current));
 }
 ```
 
@@ -290,8 +291,8 @@ current = {
   inputPersonOnly: !current.inputPersonOnly,
   eventPersonOnly: !current.eventPersonOnly,
 };
-selected = (yield* install(i, `start_install_${n}`, current)).digest; // hit 6
-const digest = yield* hash(sourceFor(current)); // hit 7
+selected = (yield * install(i, `start_install_${n}`, current)).digest; // hit 6
+const digest = yield * hash(sourceFor(current)); // hit 7
 
 // after
 let k = baseFixture().k;
@@ -299,9 +300,9 @@ let personOnly = false;
 // ... in the loop
 k += g(fc.integer, { min: 1, max: 9 });
 personOnly = !personOnly;
-selected = (yield* install(i, `start_install_${n}`, policyFixture(k, personOnly))).digest; // hit 6
+selected = (yield * install(i, `start_install_${n}`, policyFixture(k, personOnly))).digest; // hit 6
 const current = policyFixture(k, personOnly); // hit 7, read again at :912
-const digest = yield* hash(sourceFor(current));
+const digest = yield * hash(sourceFor(current));
 ```
 
 Both flags start `false` in `baseFixture` and turn over on the same line, so they are always equal:
@@ -314,14 +315,14 @@ Hit 8, `:1038`, spread at `:1043` (an install waiting for a process turn):
 let current = baseFixture();
 // ... in the loop
 current = { ...current, k: current.k + g(fc.integer, { min: 1, max: 9 }) };
-const digest = yield* hash(sourceFor(current));
+const digest = yield * hash(sourceFor(current));
 
 // after
 let k = baseFixture().k;
 // ... in the loop
 k += g(fc.integer, { min: 1, max: 9 });
 const current = { ...baseFixture(), k };
-const digest = yield* hash(sourceFor(current));
+const digest = yield * hash(sourceFor(current));
 ```
 
 Hit 9, `:1094`, spread at `:1101` (reopening with changed built-ins). `:1107` also reads `current`:
@@ -333,7 +334,7 @@ let current = baseFixture();
 if (g(fc.boolean)) {
   i.refusing.add("counter:1");
   current = { ...current, k: current.k + g(fc.integer, { min: 1, max: 9 }) };
-  const next = yield* install(i, `before_reopen_${n}`, current);
+  const next = yield * install(i, `before_reopen_${n}`, current);
   // ...
 }
 
@@ -345,7 +346,7 @@ let k = baseFixture().k;
 if (g(fc.boolean)) {
   i.refusing.add("counter:1");
   k += g(fc.integer, { min: 1, max: 9 });
-  const next = yield* install(i, `before_reopen_${n}`, { ...baseFixture(), k });
+  const next = yield * install(i, `before_reopen_${n}`, { ...baseFixture(), k });
   // ...
 }
 
@@ -360,7 +361,7 @@ loop, also reads `current`:
 let current = baseFixture();
 // ... in the loop
 current = { ...current, k: current.k + g(fc.integer, { min: 1, max: 9 }) };
-const next = yield* install(i, `refused_${n}`, current);
+const next = yield * install(i, `refused_${n}`, current);
 // ... after the loop
 const replacement = { ...current, k: current.k + g(fc.integer, { min: 10, max: 99 }) };
 
@@ -368,7 +369,7 @@ const replacement = { ...current, k: current.k + g(fc.integer, { min: 10, max: 9
 let k = baseFixture().k;
 // ... in the loop
 k += g(fc.integer, { min: 1, max: 9 });
-const next = yield* install(i, `refused_${n}`, { ...baseFixture(), k });
+const next = yield * install(i, `refused_${n}`, { ...baseFixture(), k });
 // ... after the loop
 const replacement = { ...baseFixture(), k: k + g(fc.integer, { min: 10, max: 99 }) };
 ```
@@ -477,16 +478,16 @@ of the loop. No report.
 
 ## Laws
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| L1, the rule refuses a self-spread in a `reduce` callback, in a loop over a list and in a loop over a record, and takes the three forms that replace them | test, of a lint rule | scenario: the real oxlint, run by `plants.test.ts` through the repository's own config over the planted file | delete the new override from the config: the three refused lines stop firing and L1 is red. Before the config line exists L1 is red the same way | `oxlint-plugins/builtin-plants.ts` |
-| L2, the rule fires on a planted self-spread in a folder under each of the override's four globs, and does not fire on the same line under `packages`, `programs` and `apps` | test, of a lint config | scenario: the real oxlint over one planted file per folder, as the "rules that apply by path" block already does | (a) move the rule to the root `rules`: the three rows for today's app turn red. (b) drop one folder from `files`: that folder's row turns red | `oxlint-plugins/plants.test.ts` |
-| L3, the tree is at zero: `pnpm lint` passes with the rule an error, and no `oxlint-disable` line names it | lint | lint | put back any one of the 11 self-spreads, for example `out = [...out, ...commands]`: `pnpm lint` exits 1 and names the file | the five test files below |
-| L4a, the merger's laws hold on the rewritten walk generator, 200 runs each, as today | test | @demlik/tea/pbt.arbGuidedSequence: the file's own `guided`, unchanged but for `out` | push to a fresh list in the tail loop in place of `out`: `out.findLast` finds no command for the current attempt and the walks stop short, so the laws that need a finished job are red | `next/programs/pipeline/src/Merger.laws.test.ts` |
-| L4b, the nested inline comment law holds, 100 runs, as today | test | Effect Arbitrary: Schema.Struct | `markers.push(before, after)` in place of `unshift` then `push`: the comments are checked in order, so the law is red | `next/packages/libfabrika/src/settings/TomlEdit.test.ts` |
-| L4c, a table with one bad key fails whole and a good table keeps every key, 100 runs, as today | test | fc.array: the file's own `rows` and `tape`, unchanged | assign the added program under an unqualified key (`programs[key.split("/")[1]!] = ...`): `decodeBuilt` fails on the even step and the law is red | `next/packages/libfabrika/src/runtime/Built.test.ts` |
-| L4d, the process table's fold laws hold on the rewritten `walk`, 100 runs each, and the pinned case of ticket 979 still passes | test | fc.record: the file's own `Walk`, unchanged | drop `current = put(current, name, process)`: the machine's `current` differs from the step's `after`, and the fold laws are red | `next/packages/libfabrika/src/processes/internal/processTable.laws.test.ts` |
-| L4e, the seven reload laws hold with the same installed sources as today, at their own counts (100 runs, and 50 runs for the last) | test | fc.gen: the file's own `law(g)`, unchanged | drop one `k += g(...)`: the install sends the selected source again and answers `same`, so `expect(...).toBe("loaded")` is red in hits 4, 9 and 10 | `next/packages/libfabrika/src/cloudflare/reload.laws.test.ts` |
+| Law                                                                                                                                                                         | Kind (lint, type or test?) | Generator                                                                                                        | Plant                                                                                                                                                                                   | Where                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| L1, the rule refuses a self-spread in a `reduce` callback, in a loop over a list and in a loop over a record, and takes the three forms that replace them                   | test, of a lint rule       | scenario: the real oxlint, run by `plants.test.ts` through the repository's own config over the planted file     | delete the new override from the config: the three refused lines stop firing and L1 is red. Before the config line exists L1 is red the same way                                        | `oxlint-plugins/builtin-plants.ts`                                          |
+| L2, the rule fires on a planted self-spread in a folder under each of the override's four globs, and does not fire on the same line under `packages`, `programs` and `apps` | test, of a lint config     | scenario: the real oxlint over one planted file per folder, as the "rules that apply by path" block already does | (a) move the rule to the root `rules`: the three rows for today's app turn red. (b) drop one folder from `files`: that folder's row turns red                                           | `oxlint-plugins/plants.test.ts`                                             |
+| L3, the tree is at zero: `pnpm lint` passes with the rule an error, and no `oxlint-disable` line names it                                                                   | lint                       | lint                                                                                                             | put back any one of the 11 self-spreads, for example `out = [...out, ...commands]`: `pnpm lint` exits 1 and names the file                                                              | the five test files below                                                   |
+| L4a, the merger's laws hold on the rewritten walk generator, 200 runs each, as today                                                                                        | test                       | @demlik/tea/pbt.arbGuidedSequence: the file's own `guided`, unchanged but for `out`                              | push to a fresh list in the tail loop in place of `out`: `out.findLast` finds no command for the current attempt and the walks stop short, so the laws that need a finished job are red | `next/programs/pipeline/src/Merger.laws.test.ts`                            |
+| L4b, the nested inline comment law holds, 100 runs, as today                                                                                                                | test                       | Effect Arbitrary: Schema.Struct                                                                                  | `markers.push(before, after)` in place of `unshift` then `push`: the comments are checked in order, so the law is red                                                                   | `next/packages/libfabrika/src/settings/TomlEdit.test.ts`                    |
+| L4c, a table with one bad key fails whole and a good table keeps every key, 100 runs, as today                                                                              | test                       | fc.array: the file's own `rows` and `tape`, unchanged                                                            | assign the added program under an unqualified key (`programs[key.split("/")[1]!] = ...`): `decodeBuilt` fails on the even step and the law is red                                       | `next/packages/libfabrika/src/runtime/Built.test.ts`                        |
+| L4d, the process table's fold laws hold on the rewritten `walk`, 100 runs each, and the pinned case of ticket 979 still passes                                              | test                       | fc.record: the file's own `Walk`, unchanged                                                                      | drop `current = put(current, name, process)`: the machine's `current` differs from the step's `after`, and the fold laws are red                                                        | `next/packages/libfabrika/src/processes/internal/processTable.laws.test.ts` |
+| L4e, the seven reload laws hold with the same installed sources as today, at their own counts (100 runs, and 50 runs for the last)                                          | test                       | fc.gen: the file's own `law(g)`, unchanged                                                                       | drop one `k += g(...)`: the install sends the selected source again and answers `same`, so `expect(...).toBe("loaded")` is red in hits 4, 9 and 10                                      | `next/packages/libfabrika/src/cloudflare/reload.laws.test.ts`               |
 
 - L1 to L3 are the new laws. L4a to L4e are laws that exist: the rewrite is in their generators, so
   the proof it kept them is that they pass at their fixed seed (119120) with the same number of
@@ -525,20 +526,20 @@ Three hits sit in folders the brief calls busy: `runtime` (hit 3), `processes` (
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| `.oxlintrc.json` | tests | none | the one override, first in `overrides` |
-| `oxlint-plugins/builtin-plants.ts` | tests | tests | the plant entry, in the `oxc` list (L1) |
-| `oxlint-plugins/plants.test.ts` | tests | tests | L2: seven rows in the "rules that apply by path" block, about 20 lines |
-| `oxlint-plugins/README.md` | tests | docs | in the `builtin-plants.ts` paragraph: the rule went on 2026-11-15 with 11 hits rewritten, scoped by an override, and the Effect team has it on |
-| `next/programs/pipeline/src/Merger.laws.test.ts` | tests | tests | hit 1, 3 lines |
-| `next/packages/libfabrika/src/settings/TomlEdit.test.ts` | tests | tests | hit 2, 3 lines |
-| `next/packages/libfabrika/src/runtime/Built.test.ts` | tests | tests | hit 3, 2 lines |
-| `next/packages/libfabrika/src/cloudflare/reload.laws.test.ts` | tests | tests | hits 4 to 10 and `policyFixture`, about 45 lines |
-| `next/packages/libfabrika/src/processes/internal/processTable.laws.test.ts` | tests | tests | hit 11, about 45 lines |
-| `.github/ci/**`, `.github/ci/`, `.github/ci` | tests | none | not changed: named by the override's `files`, and L2 plants a temp file there that it removes |
-| `oxlint-plugins/**`, `oxlint-plugins/` | tests | none | not changed beyond the three files above: named by the override's `files` |
-| `next/AGENTS.md` | build | docs | one row in "What lint holds", after the `fabrika/no-hand-tag` row: "No loop or `reduce` callback spreads its running result back into itself", check `oxc/no-accumulating-spread` |
+| File                                                                        | Owner | Product lines expected | Change                                                                                                                                                                            |
+| --------------------------------------------------------------------------- | ----- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.oxlintrc.json`                                                            | tests | none                   | the one override, first in `overrides`                                                                                                                                            |
+| `oxlint-plugins/builtin-plants.ts`                                          | tests | tests                  | the plant entry, in the `oxc` list (L1)                                                                                                                                           |
+| `oxlint-plugins/plants.test.ts`                                             | tests | tests                  | L2: seven rows in the "rules that apply by path" block, about 20 lines                                                                                                            |
+| `oxlint-plugins/README.md`                                                  | tests | docs                   | in the `builtin-plants.ts` paragraph: the rule went on 2026-11-15 with 11 hits rewritten, scoped by an override, and the Effect team has it on                                    |
+| `next/programs/pipeline/src/Merger.laws.test.ts`                            | tests | tests                  | hit 1, 3 lines                                                                                                                                                                    |
+| `next/packages/libfabrika/src/settings/TomlEdit.test.ts`                    | tests | tests                  | hit 2, 3 lines                                                                                                                                                                    |
+| `next/packages/libfabrika/src/runtime/Built.test.ts`                        | tests | tests                  | hit 3, 2 lines                                                                                                                                                                    |
+| `next/packages/libfabrika/src/cloudflare/reload.laws.test.ts`               | tests | tests                  | hits 4 to 10 and `policyFixture`, about 45 lines                                                                                                                                  |
+| `next/packages/libfabrika/src/processes/internal/processTable.laws.test.ts` | tests | tests                  | hit 11, about 45 lines                                                                                                                                                            |
+| `.github/ci/**`, `.github/ci/`, `.github/ci`                                | tests | none                   | not changed: named by the override's `files`, and L2 plants a temp file there that it removes                                                                                     |
+| `oxlint-plugins/**`, `oxlint-plugins/`                                      | tests | none                   | not changed beyond the three files above: named by the override's `files`                                                                                                         |
+| `next/AGENTS.md`                                                            | build | docs                   | one row in "What lint holds", after the `fabrika/no-hand-tag` row: "No loop or `reduce` callback spreads its running result back into itself", check `oxc/no-accumulating-spread` |
 
 Every changed file but `next/AGENTS.md` is an exam path, so the tests step owns it. The build step
 has one row of docs and the checks. That is thin on purpose: there is no product code to write.

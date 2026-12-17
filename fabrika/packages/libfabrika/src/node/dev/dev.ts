@@ -28,6 +28,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+
 import type { LedgerCalls } from "../../ledger/Ledger.ts";
 import type { Connections } from "../../presence/Connections.ts";
 import type { From } from "../../processes/Mailbox.ts";
@@ -41,7 +42,17 @@ import type { ProcessObjectCalls } from "../../runtime/ObjectCalls.ts";
 import { SpanSink } from "../../telemetry/Sink.ts";
 import { ControlPlugin } from "./ControlPlugin.ts";
 import { devRecording } from "./dev-recording.ts";
-import { DevMsg, type devLife, type DevState, latest, pending, Pid, reachable, recovering, target } from "./DevLife.ts";
+import {
+  DevMsg,
+  type devLife,
+  type DevState,
+  latest,
+  pending,
+  Pid,
+  reachable,
+  recovering,
+  target,
+} from "./DevLife.ts";
 import { brainOutbox, checkMemory, lifeCell, signal, terminate } from "./local-dev.ts";
 
 /**
@@ -50,14 +61,14 @@ import { brainOutbox, checkMemory, lifeCell, signal, terminate } from "./local-d
  *
  * @category errors
  */
-export class ControlError extends Schema.TaggedError<ControlError, { readonly brand: unique symbol }>()(
-  "ControlError",
-  {
-    reason: Schema.String,
-    /** The failure this error translates, kept in memory for diagnosis. */
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {}
+export class ControlError extends Schema.TaggedError<
+  ControlError,
+  { readonly brand: unique symbol }
+>()("ControlError", {
+  reason: Schema.String,
+  /** The failure this error translates, kept in memory for diagnosis. */
+  cause: Schema.optional(Schema.Defect()),
+}) {}
 
 type Target = "project" | "process" | "record" | "loader" | "bucket";
 
@@ -65,7 +76,9 @@ type Binding = Readonly<Record<string, (...args: ReadonlyArray<unknown>) => Prom
 
 /** Each call of `S` with its own arguments, answering what crossed the control socket, still undecoded. */
 type Undecoded<S> = {
-  readonly [K in keyof S]: S[K] extends (...args: infer A) => unknown ? (...args: A) => Promise<unknown> : never;
+  readonly [K in keyof S]: S[K] extends (...args: infer A) => unknown
+    ? (...args: A) => Promise<unknown>
+    : never;
 };
 
 /** The client's name at the door, as the Project object brands it. */
@@ -90,9 +103,19 @@ type ProjectDoor = LedgerCalls &
     readonly initialize: (
       client: ConnectionId,
       input: Schema.Json | undefined,
-      trusted: { readonly url: string; readonly tab: string; readonly name: string; readonly session?: string },
+      trusted: {
+        readonly url: string;
+        readonly tab: string;
+        readonly name: string;
+        readonly session?: string;
+      },
     ) => unknown;
-    readonly route: (client: ConnectionId, method: string, params: Schema.Json | undefined, reader?: string) => unknown;
+    readonly route: (
+      client: ConnectionId,
+      method: string,
+      params: Schema.Json | undefined,
+      reader?: string,
+    ) => unknown;
     readonly grant: (input: unknown) => unknown;
     readonly start: (request: Start, from: From) => unknown;
     readonly info: () => unknown;
@@ -130,7 +153,10 @@ export type DevProject = Undecoded<ProjectDoor> & {
  * @category models
  */
 export type DevProcess = Undecoded<
-  Pick<ProcessObjectCalls, "msg" | "open" | "due" | "restart" | "abort" | "activity" | "recover" | "savedAlarm">
+  Pick<
+    ProcessObjectCalls,
+    "msg" | "open" | "due" | "restart" | "abort" | "activity" | "recover" | "savedAlarm"
+  >
 > & { readonly alarm: () => Promise<unknown> };
 
 type Life = typeof devLife.model.Type;
@@ -162,9 +188,12 @@ const sample = (pid: number) =>
     Effect.gen(function* () {
       const child = yield* ChildProcess.make("ps", ["-o", "rss=", "-p", String(pid)]);
 
-      const [text, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], {
-        concurrency: 2,
-      });
+      const [text, code] = yield* Effect.all(
+        [Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode],
+        {
+          concurrency: 2,
+        },
+      );
 
       if (code !== 0) {
         return yield* ControlError.make({ reason: "sample" });
@@ -181,7 +210,9 @@ const bucketChecksum = Effect.fn(function* <E>(work: Effect.Effect<unknown, E>) 
     return null;
   }
 
-  const { sha256 } = yield* Schema.decodeUnknownEffect(Schema.Struct({ sha256: Schema.String }))(raw);
+  const { sha256 } = yield* Schema.decodeUnknownEffect(Schema.Struct({ sha256: Schema.String }))(
+    raw,
+  );
 
   const pairs: ReadonlyArray<string> = Option.getOrElse(
     Function.pipe(sha256, Str.match(/../g)),
@@ -329,7 +360,9 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
       Effect.mapError(fail),
     );
 
-    const raw = yield* response.json.pipe(Effect.mapError((cause) => ControlError.make({ reason: "bad_row", cause })));
+    const raw = yield* response.json.pipe(
+      Effect.mapError((cause) => ControlError.make({ reason: "bad_row", cause })),
+    );
 
     const answer = yield* Schema.decodeUnknownEffect(Response)(raw).pipe(
       Effect.mapError((cause) => ControlError.make({ reason: "bad_row", cause })),
@@ -365,13 +398,22 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
     method: string,
     args: ReadonlyArray<unknown>,
   ) {
-    return yield* dial(reachable(yield* SubscriptionRef.get(life)), target, project, name, method, args);
+    return yield* dial(
+      reachable(yield* SubscriptionRef.get(life)),
+      target,
+      project,
+      name,
+      method,
+      args,
+    );
   });
 
   const flush = outbox.flush((event) => callNow("project", config.name, "", "brain", [event]));
 
-  const recording = yield* devRecording(options.home, `brain:${config.name}`, (target, name, method, args) =>
-    callNow(target, config.name, name, method, args),
+  const recording = yield* devRecording(
+    options.home,
+    `brain:${config.name}`,
+    (target, name, method, args) => callNow(target, config.name, name, method, args),
   );
 
   const sink = Context.get(recording, SpanSink);
@@ -399,7 +441,9 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
   const tell = (event: RuntimeEvent) =>
     Effect.runSyncWith(context)(
       Effect.sync(() => listener(event)).pipe(
-        Effect.catchCause((cause) => Effect.logWarning("a caller's runtime listener failed", cause)),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("a caller's runtime listener failed", cause),
+        ),
       ),
     );
 
@@ -471,7 +515,9 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
 
   yield* Effect.addFinalizer(() => recorded(stopRuntime()).pipe(Effect.orDie));
 
-  const restartRuntime = Effect.fn("brain.restart")(function* (ready: Deferred.Deferred<void, ControlError>) {
+  const restartRuntime = Effect.fn("brain.restart")(function* (
+    ready: Deferred.Deferred<void, ControlError>,
+  ) {
     yield* Deferred.await(ready);
   });
 
@@ -533,7 +579,9 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
 
         const next = yield* ids.next;
         const at = yield* Clock.currentTimeMillis;
-        const [, up] = yield* send(DevMsg.cases.started.make({ start: next, pid, build: config.build, at }));
+        const [, up] = yield* send(
+          DevMsg.cases.started.make({ start: next, pid, build: config.build, at }),
+        );
 
         // Braked and stopping refuse a start.
         if (up._tag !== "spawned" && up._tag !== "online") {
@@ -614,7 +662,10 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
   // A replace's facts, each written in the step that moved the state and before its signal, so the
   // outbox reads in the order things happened. A full disk must not keep a runtime alive that is
   // past its limit, so a failed write is logged.
-  const record = Effect.fnUntraced(function* (prev: Life, next: typeof DevState.cases.replacing.Type) {
+  const record = Effect.fnUntraced(function* (
+    prev: Life,
+    next: typeof DevState.cases.replacing.Type,
+  ) {
     const start = next.session.start;
 
     if (next.signal === "SIGKILL") {
@@ -653,11 +704,17 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
   // One replace per start: the fold moves only the running process the sample read to
   // `replacing`, and `target` is null from then on, so the sampler cannot ask again until a new
   // process starts. The bounded stop runs in the brain's scope.
-  const replace = Effect.fnUntraced(function* (value: { readonly pid: number; readonly bytes: number }) {
+  const replace = Effect.fnUntraced(function* (value: {
+    readonly pid: number;
+    readonly bytes: number;
+  }) {
     const at = yield* Clock.currentTimeMillis;
     const replacement = latest(yield* SubscriptionRef.get(life)) ?? "";
     const sample = { pid: value.pid, bytes: value.bytes, at, replacement };
-    yield* Effect.forkIn(terminate({ life: cell, sample, grace: options.grace, signal, record }), scope);
+    yield* Effect.forkIn(
+      terminate({ life: cell, sample, grace: options.grace, signal, record }),
+      scope,
+    );
   });
 
   yield* Effect.forkScoped(
@@ -722,13 +779,16 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
           Effect.flatMap(Schema.decodeUnknownEffect(Installed)),
         ),
       ).pipe(Effect.mapError((cause) => ControlError.make({ reason: "install", cause }))),
-    failed: (fact: (typeof CodeEvent.cases)["code.failed"]["Type"]): Effect.Effect<void, ControlError> =>
+    failed: (
+      fact: (typeof CodeEvent.cases)["code.failed"]["Type"],
+    ): Effect.Effect<void, ControlError> =>
       recorded(call("project", config.name, "", "codeFailed", [fact]).pipe(Effect.asVoid)).pipe(
         Effect.mapError((cause) => ControlError.make({ reason: "install", cause })),
       ),
     url: `http://127.0.0.1:${config.port}`,
     project: (project: string): DevProject => {
-      const door = (method: string, args: ReadonlyArray<unknown>) => call("project", project, "", method, args);
+      const door = (method: string, args: ReadonlyArray<unknown>) =>
+        call("project", project, "", method, args);
 
       return proxy<DevProject>(door, {
         challenge: (...args) => Effect.runPromiseWith(context)(door("challenge", args)),
@@ -756,7 +816,8 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
           online: (...args) => Effect.runPromiseWith(context)(door("online", args)),
         }),
         forProcess: (pid: string) => {
-          const own = (method: string, args: ReadonlyArray<unknown>) => door(method, [pid, ...args]);
+          const own = (method: string, args: ReadonlyArray<unknown>) =>
+            door(method, [pid, ...args]);
 
           return proxy<ReturnType<DevProject["forProcess"]>>(own, {
             append: (...args) => Effect.runPromiseWith(context)(own("commit", args)),
@@ -765,7 +826,8 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
       });
     },
     process: (pid: string): DevProcess => {
-      const door = (method: string, args: ReadonlyArray<unknown>) => call("process", config.name, pid, method, args);
+      const door = (method: string, args: ReadonlyArray<unknown>) =>
+        call("process", config.name, pid, method, args);
 
       return proxy<DevProcess>(door, {
         msg: (...args) => Effect.runPromiseWith(context)(door("msg", args)),
@@ -785,9 +847,13 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
     },
     bucket: {
       put: (key: string, body: Uint8Array, options: { sha256: string }) =>
-        Effect.runPromiseWith(context)(call("bucket", config.name, "", "put", [key, [...body], options.sha256])),
+        Effect.runPromiseWith(context)(
+          call("bucket", config.name, "", "put", [key, [...body], options.sha256]),
+        ),
       head: (key: string) =>
-        Effect.runPromiseWith(context)(bucketChecksum(call("bucket", config.name, "", "head", [key]))),
+        Effect.runPromiseWith(context)(
+          bucketChecksum(call("bucket", config.name, "", "head", [key])),
+        ),
     },
   };
 });

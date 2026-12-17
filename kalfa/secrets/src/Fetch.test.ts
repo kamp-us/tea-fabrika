@@ -18,6 +18,7 @@ import {
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import type * as Errors from "./Errors.ts";
 import {
   built,
@@ -70,7 +71,10 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): Option.Option<E> =>
 /** Whether an exit is a defect and no failure, and the text it shows. */
 const defect = <A, E>(exit: Exit.Exit<A, E>): { readonly died: boolean; readonly text: string } =>
   Exit.isFailure(exit)
-    ? { died: Cause.hasDies(exit.cause) && !Cause.hasFails(exit.cause), text: Cause.pretty(exit.cause) }
+    ? {
+        died: Cause.hasDies(exit.cause) && !Cause.hasFails(exit.cause),
+        text: Cause.pretty(exit.cause),
+      }
     : { died: false, text: "" };
 
 /** The part of a `SecretMissing` the laws compare. */
@@ -110,7 +114,9 @@ it.effect.prop(
 
         const value = yield* fetchAs(listed, proofFor(name));
 
-        expect(Redacted.value(value), "the listed one fetches").toBe(`value-of-${drawn.names.word}`);
+        expect(Redacted.value(value), "the listed one fetches").toBe(
+          `value-of-${drawn.names.word}`,
+        );
       }).pipe(Effect.provide(world));
     }),
   { arbitrary: { runs: 100, seed: SEED } },
@@ -180,7 +186,10 @@ it.effect.prop(
       const secret = declare(name);
       const values = valueClasses(drawn);
 
-      expect(values.map((each) => each.id).join(""), "the generator reaches every value class").toBe("cdef");
+      expect(
+        values.map((each) => each.id).join(""),
+        "the generator reaches every value class",
+      ).toBe("cdef");
 
       const cases = [
         ...values.map((each) => ({ id: each.id, held: { [ITEM]: each.text }, text: each.text })),
@@ -199,7 +208,15 @@ it.effect.prop(
               Predicate.isTagged(error, "SecretMissing") ? missing(error) : error._tag,
             ),
             `${each.id}: nothing to give`,
-          ).toEqual(Option.some({ tag: "SecretMissing", secret: name, store: "memory", item: ITEM, reason: "absent" }));
+          ).toEqual(
+            Option.some({
+              tag: "SecretMissing",
+              secret: name,
+              store: "memory",
+              item: ITEM,
+              reason: "absent",
+            }),
+          );
         } else if (Exit.isSuccess(exit)) {
           const hidden = exit.value;
 
@@ -210,7 +227,9 @@ it.effect.prop(
             String(Redacted.make(each.text, { label: name })),
           );
         } else {
-          expect.unreachable(`${each.id}: the fetch failed: ${Cause.pretty(exit.cause).slice(0, 200)}`);
+          expect.unreachable(
+            `${each.id}: the fetch failed: ${Cause.pretty(exit.cause).slice(0, 200)}`,
+          );
         }
       }
 
@@ -252,11 +271,17 @@ it.effect.prop(
             [MemoryStore.store],
             [secret],
             [memoryRoute(name)],
-            Layer.mergeAll(MemoryStore.layer({ values: { [ITEM]: value.text } }), MemoryStore.publicKeys, gated),
+            Layer.mergeAll(
+              MemoryStore.layer({ values: { [ITEM]: value.text } }),
+              MemoryStore.publicKeys,
+              gated,
+            ),
           ),
         ).pipe(Effect.orDie);
 
-        const fetching = yield* Effect.forkChild(fetchAs(secret, proofFor(name)).pipe(Effect.provide(context)));
+        const fetching = yield* Effect.forkChild(
+          fetchAs(secret, proofFor(name)).pipe(Effect.provide(context)),
+        );
 
         yield* Deferred.await(started);
 
@@ -269,17 +294,25 @@ it.effect.prop(
 
         yield* TestClock.adjust("1 second");
 
-        expect(yield* Fiber.join(racing), `${value.id}: the value is not given while the record is not written`).toBe(
-          "waiting",
-        );
+        expect(
+          yield* Fiber.join(racing),
+          `${value.id}: the value is not given while the record is not written`,
+        ).toBe("waiting");
 
         yield* Deferred.succeed(gate, undefined);
 
         const given = yield* Fiber.join(fetching);
 
-        expect(Redacted.value(given), `${value.id}: the value comes back once the record is`).toBe(value.text);
+        expect(Redacted.value(given), `${value.id}: the value comes back once the record is`).toBe(
+          value.text,
+        );
         expect(
-          written.map((fact) => ({ tag: fact._tag, name: fact.name, store: fact.store, version: fact.version })),
+          written.map((fact) => ({
+            tag: fact._tag,
+            name: fact.name,
+            store: fact.store,
+            version: fact.version,
+          })),
           `${value.id}: exactly one fact, from the store's version`,
         ).toEqual([{ tag: "Fetched", name, store: "memory", version: "1" }]);
 
@@ -303,11 +336,23 @@ it.effect.prop(
         expect(
           Option.map(failure(unrecorded), (error) =>
             Predicate.isTagged(error, "SecretsUnavailable")
-              ? { tag: error._tag, secret: error.secret, store: error.store, reason: error.reason._tag }
+              ? {
+                  tag: error._tag,
+                  secret: error.secret,
+                  store: error.store,
+                  reason: error.reason._tag,
+                }
               : error._tag,
           ),
           `${value.id}: the recorder failed`,
-        ).toEqual(Option.some({ tag: "SecretsUnavailable", secret: name, store: "memory", reason: "RecordFailed" }));
+        ).toEqual(
+          Option.some({
+            tag: "SecretsUnavailable",
+            secret: name,
+            store: "memory",
+            reason: "RecordFailed",
+          }),
+        );
 
         // A store that fails: no value, the reason says the store failed, and no fact is written.
         const failing = failingStore(value.text);
@@ -331,11 +376,23 @@ it.effect.prop(
         expect(
           Option.map(failure(unread.exit), (error) =>
             Predicate.isTagged(error, "SecretsUnavailable")
-              ? { tag: error._tag, secret: error.secret, store: error.store, reason: error.reason._tag }
+              ? {
+                  tag: error._tag,
+                  secret: error.secret,
+                  store: error.store,
+                  reason: error.reason._tag,
+                }
               : error._tag,
           ),
           `${value.id}: the store failed`,
-        ).toEqual(Option.some({ tag: "SecretsUnavailable", secret: name, store: failing.id, reason: "StoreFailed" }));
+        ).toEqual(
+          Option.some({
+            tag: "SecretsUnavailable",
+            secret: name,
+            store: failing.id,
+            reason: "StoreFailed",
+          }),
+        );
         expect(unread.facts, `${value.id}: a fetch that read nothing writes nothing`).toEqual([]);
       }
     }),
@@ -367,17 +424,34 @@ it.effect.prop(
         yield* MemoryStore.Contents.use((contents) => contents.put(ITEM, second));
 
         const three = yield* fetch;
-        const versions = (yield* MemoryStore.Recorded.use((recorded) => recorded.facts)).map((fact) => fact.version);
+        const versions = (yield* MemoryStore.Recorded.use((recorded) => recorded.facts)).map(
+          (fact) => fact.version,
+        );
 
         return { values: [one, two, three], readsBefore, reads: counted.reads.count, versions };
       }).pipe(
-        Effect.provide(environment([counted.store], [secret], [memoryRoute(name)], memoryDeps({ [ITEM]: first }))),
+        Effect.provide(
+          environment(
+            [counted.store],
+            [secret],
+            [memoryRoute(name)],
+            memoryDeps({ [ITEM]: first }),
+          ),
+        ),
       );
 
-      expect(seen.values, "the value as the store holds it at each fetch").toEqual([first, first, second]);
+      expect(seen.values, "the value as the store holds it at each fetch").toEqual([
+        first,
+        first,
+        second,
+      ]);
       expect(seen.readsBefore, "two fetches read the store twice").toBe(2);
       expect(seen.reads, "and a third, a third time").toBe(3);
-      expect(seen.versions, "each fetch is recorded with the version it read").toEqual(["1", "1", "2"]);
+      expect(seen.versions, "each fetch is recorded with the version it read").toEqual([
+        "1",
+        "1",
+        "2",
+      ]);
     }),
   { arbitrary: { runs: 100, seed: SEED } },
 );
@@ -394,21 +468,26 @@ it.effect.prop(
       for (const id of ["success", "missing", "store", "record"] as const) {
         const flow = yield* built(id, value);
 
-        const { exit, spans } = yield* watched(fetchAs(flow.secret, flow.object).pipe(Effect.provide(flow.context)));
+        const { exit, spans } = yield* watched(
+          fetchAs(flow.secret, flow.object).pipe(Effect.provide(flow.context)),
+        );
 
         const fetched = spans.filter((span) => span.name === "secrets.fetch");
 
         expect(fetched.length, `${id}: one span for one fetch`).toBe(1);
 
         const [span] = fetched;
-        const attributes = new Map([...(span?.attributes ?? [])].filter(([key]) => key.startsWith("kalfa.")));
+        const attributes = new Map(
+          [...(span?.attributes ?? [])].filter(([key]) => key.startsWith("kalfa.")),
+        );
 
         expect([...attributes.keys()].sort(), `${id}: no kalfa attribute but the plan's`).toEqual(
           expect.arrayContaining(["kalfa.secrets.name", "kalfa.secrets.store"]),
         );
         expect(
           [...attributes.keys()].filter(
-            (key) => !["kalfa.secrets.name", "kalfa.secrets.store", "kalfa.secrets.version"].includes(key),
+            (key) =>
+              !["kalfa.secrets.name", "kalfa.secrets.store", "kalfa.secrets.version"].includes(key),
           ),
           `${id}: and no other`,
         ).toEqual([]);
@@ -418,8 +497,13 @@ it.effect.prop(
         const outcome = span?.status;
 
         if (Exit.isSuccess(exit)) {
-          expect(attributes.get("kalfa.secrets.version"), `${id}: the version the store gave`).toBe("1");
-          expect(outcome?._tag === "Ended" && Exit.isSuccess(outcome.exit), `${id}: the span ends well`).toBe(true);
+          expect(attributes.get("kalfa.secrets.version"), `${id}: the version the store gave`).toBe(
+            "1",
+          );
+          expect(
+            outcome?._tag === "Ended" && Exit.isSuccess(outcome.exit),
+            `${id}: the span ends well`,
+          ).toBe(true);
         } else {
           const given = failure(exit);
 
@@ -464,7 +548,12 @@ it.effect.prop(
           return { exit, facts };
         }).pipe(
           Effect.provide(
-            environment([MemoryStore.store], [secret], [memoryRoute(name)], signDeps({ keys: { [ITEM]: held } })),
+            environment(
+              [MemoryStore.store],
+              [secret],
+              [memoryRoute(name)],
+              signDeps({ keys: { [ITEM]: held } }),
+            ),
           ),
         );
 
@@ -473,8 +562,19 @@ it.effect.prop(
             Predicate.isTagged(error, "SecretMissing") ? missing(error) : error._tag,
           ),
           `${algorithm.name}: a key is never fetched`,
-        ).toEqual(Option.some({ tag: "SecretMissing", secret: name, store: "memory", item: ITEM, reason: "kind" }));
-        expect(seen.facts, `${algorithm.name}: and a fetch that gave nothing writes nothing`).toEqual([]);
+        ).toEqual(
+          Option.some({
+            tag: "SecretMissing",
+            secret: name,
+            store: "memory",
+            item: ITEM,
+            reason: "kind",
+          }),
+        );
+        expect(
+          seen.facts,
+          `${algorithm.name}: and a fetch that gave nothing writes nothing`,
+        ).toEqual([]);
       }
 
       // A value in another item still fetches, though a key sits in the first.
@@ -500,7 +600,9 @@ it.effect.prop(
 // ---- T3: a store's port runs in the caller's context
 
 /** A service a store's ports need, given to the start: which one the port read says whose context it ran in. */
-class Need extends Context.Service<Need, { readonly label: string }>()("@kalfa/secrets/test/Need") {}
+class Need extends Context.Service<Need, { readonly label: string }>()(
+  "@kalfa/secrets/test/Need",
+) {}
 
 /** A reference a store's port reads, as a log level or a log annotation is one. */
 const Mark = Context.Reference<string>("@kalfa/secrets/test/Mark", { defaultValue: () => "unset" });
@@ -547,7 +649,10 @@ const nestingStore = (id: string) => {
         port(
           "read",
           new Store.Found({
-            value: { value: Redacted.make(`value-of-${item}`, { label: name }), version: Name.Version.make("1") },
+            value: {
+              value: Redacted.make(`value-of-${item}`, { label: name }),
+              version: Name.Version.make("1"),
+            },
           }),
         ),
     },
@@ -556,7 +661,11 @@ const nestingStore = (id: string) => {
         port(
           "sign",
           new Store.Found({
-            value: { signature: new Uint8Array([1]), version: STAND_IN_KEY.version, publicKey: STAND_IN_KEY },
+            value: {
+              signature: new Uint8Array([1]),
+              version: STAND_IN_KEY.version,
+              publicKey: STAND_IN_KEY,
+            },
           }),
         ),
       current: () => port("current", new Store.Found({ value: STAND_IN_KEY })),
@@ -609,7 +718,9 @@ it.effect.prop(
         ),
       );
 
-      expect(cases.length, "the generator reaches every class of (u), (t), (r) and (s)").toBe(4 * 2 * 3 * 2);
+      expect(cases.length, "the generator reaches every class of (u), (t), (r) and (s)").toBe(
+        4 * 2 * 3 * 2,
+      );
 
       for (const { use, tracer, mark, need } of cases) {
         const id = `${use.id} ${tracer} ${mark} ${need}`;
@@ -630,7 +741,9 @@ it.effect.prop(
         ).pipe(
           Effect.provideService(Need, { label: start.need }),
           marked(mark !== "r2", start.mark),
-          Effect.map((context) => Context.make(Secrets.Secrets, Context.get(context, Secrets.Secrets))),
+          Effect.map((context) =>
+            Context.make(Secrets.Secrets, Context.get(context, Secrets.Secrets)),
+          ),
           Effect.orDie,
         );
 
@@ -652,22 +765,29 @@ it.effect.prop(
         };
 
         const call = (context: Context.Context<Secrets.Secrets>) => {
-          const used = run().pipe(marked(mark !== "r3", caller.mark), Effect.withSpan("app.request"));
-
-          return (need === "s2" ? used.pipe(Effect.provideService(Need, { label: caller.need })) : used).pipe(
-            Effect.provide(context),
+          const used = run().pipe(
+            marked(mark !== "r3", caller.mark),
+            Effect.withSpan("app.request"),
           );
+
+          return (
+            need === "s2" ? used.pipe(Effect.provideService(Need, { label: caller.need })) : used
+          ).pipe(Effect.provide(context));
         };
 
         const { exit, spans } =
           tracer === "t1"
             ? yield* watched(Effect.flatMap(build, call))
             : yield* Effect.flatMap(watched(build), (apart) =>
-                Exit.isSuccess(apart.exit) ? watched(call(apart.exit.value)) : Effect.die(`${id}: the start failed`),
+                Exit.isSuccess(apart.exit)
+                  ? watched(call(apart.exit.value))
+                  : Effect.die(`${id}: the start failed`),
               );
 
         if (Exit.isFailure(exit)) {
-          return expect.unreachable(`${id}: the use failed: ${Cause.pretty(exit.cause).slice(0, 300)}`);
+          return expect.unreachable(
+            `${id}: the use failed: ${Cause.pretty(exit.cause).slice(0, 300)}`,
+          );
         }
 
         const stores = spans.filter((span) => span.name === `test.store.${use.port}`);
@@ -680,23 +800,34 @@ it.effect.prop(
         const [storeSpan] = stores;
         const [useSpan] = uses;
         const parentOf = (span: (typeof spans)[number] | undefined) =>
-          Option.getOrUndefined(Option.flatMap(Option.fromNullishOr(span), (each) => each.parent))?.spanId;
+          Option.getOrUndefined(Option.flatMap(Option.fromNullishOr(span), (each) => each.parent))
+            ?.spanId;
 
-        expect(parentOf(storeSpan), `${id}: the store's span is a child of the use's`).toBe(useSpan?.spanId);
-        expect(storeSpan?.traceId, `${id}: in the use's trace`).toBe(useSpan?.traceId);
-        expect(parentOf(useSpan), `${id}: the use's span is a child of the caller's`).toBe(request?.spanId);
-        expect(useSpan?.attributes.get("test.store.port"), `${id}: the store's note lands on the use's span`).toBe(
-          use.port,
+        expect(parentOf(storeSpan), `${id}: the store's span is a child of the use's`).toBe(
+          useSpan?.spanId,
         );
+        expect(storeSpan?.traceId, `${id}: in the use's trace`).toBe(useSpan?.traceId);
+        expect(parentOf(useSpan), `${id}: the use's span is a child of the caller's`).toBe(
+          request?.spanId,
+        );
+        expect(
+          useSpan?.attributes.get("test.store.port"),
+          `${id}: the store's note lands on the use's span`,
+        ).toBe(use.port);
         expect(
           [...(useSpan?.attributes.keys() ?? [])].filter(
             (attribute) =>
               attribute.startsWith("kalfa.") &&
-              !["kalfa.secrets.name", "kalfa.secrets.store", "kalfa.secrets.version"].includes(attribute),
+              !["kalfa.secrets.name", "kalfa.secrets.store", "kalfa.secrets.version"].includes(
+                attribute,
+              ),
           ),
           `${id}: and no other kalfa attribute`,
         ).toEqual([]);
-        expect(nesting.seen, `${id}: the store read the caller's Mark over the start's, and its Need`).toEqual([
+        expect(
+          nesting.seen,
+          `${id}: the store read the caller's Mark over the start's, and its Need`,
+        ).toEqual([
           {
             port: use.port,
             need: need === "s2" ? caller.need : start.need,

@@ -46,7 +46,10 @@ Effect's tracer. With no store named, the spans go nowhere.
 import { Layer, Tracer } from "effect";
 
 // A store's entry, the ./spans of "kalfa": { "spans": "./spans" }: it exports `layer`, a Layer that gives a tracer.
-export const layer = Layer.succeed(Tracer.Tracer, Tracer.make({ span: (options) => new Tracer.NativeSpan(options) }));
+export const layer = Layer.succeed(
+  Tracer.Tracer,
+  Tracer.make({ span: (options) => new Tracer.NativeSpan(options) }),
+);
 ```
 
 - `kalfa` reads every manifest first, so it knows the store before anything runs. It loads the entry, builds the Layer,

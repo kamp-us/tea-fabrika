@@ -62,10 +62,13 @@ const rootForms = Effect.fnUntraced(function* (root: string) {
   const path = yield* Path.Path;
   const url = yield* path.toFileUrl(root);
 
-  return Arr.map([...new Set([root, Str.slice(1, -1)(Formatter.formatJson(root)), url.href])], (text) => ({
-    text,
-    bytes: encoder.encode(text),
-  }));
+  return Arr.map(
+    [...new Set([root, Str.slice(1, -1)(Formatter.formatJson(root)), url.href])],
+    (text) => ({
+      text,
+      bytes: encoder.encode(text),
+    }),
+  );
 });
 
 type Forms = ReadonlyArray<{
@@ -93,7 +96,11 @@ const byteHits = (file: string, bytes: Uint8Array, roots: Forms): Array<typeof H
       }
     }
 
-    return Arr.map(merged, ([offset]) => ({ file, place: Place.cases.byte.make({ offset }), root }));
+    return Arr.map(merged, ([offset]) => ({
+      file,
+      place: Place.cases.byte.make({ offset }),
+      root,
+    }));
   });
 
 /** Every text and blob cell of every table of the SQLite file at `copy` that holds a root. */
@@ -115,7 +122,8 @@ const cellHits = (file: string, copy: string, roots: Forms) =>
                 for (const { root, forms } of roots) {
                   const holds = Predicate.isString(value)
                     ? Arr.some(forms, ({ text }) => Str.includes(text)(value))
-                    : value instanceof Uint8Array && Arr.some(forms, ({ bytes }) => offsets(value, bytes).length > 0);
+                    : value instanceof Uint8Array &&
+                      Arr.some(forms, ({ bytes }) => offsets(value, bytes).length > 0);
 
                   if (holds) {
                     hits.push({ file, place: Place.cases.cell.make({ table, row, column }), root });
@@ -182,7 +190,10 @@ export const machinePaths = Effect.fn("portHome.machinePaths")(function* (
       }),
     );
 
-    hits.push(...cells, ...Arr.filter(raw, (hit) => !Arr.some(cells, (cell) => cell.root === hit.root)));
+    hits.push(
+      ...cells,
+      ...Arr.filter(raw, (hit) => !Arr.some(cells, (cell) => cell.root === hit.root)),
+    );
   }
 
   return hits;

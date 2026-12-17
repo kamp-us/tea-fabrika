@@ -12,9 +12,14 @@ request, from main.
 // The whole idea, a sketch. Today every call, fetch included, is cut at limits.time ("10 seconds" in the README).
 // After: fetch is cut at limits.remote; every other call keeps limits.time.
 export const make = (raw: Raw, settings: Settings.Settings): Repository["Service"] => {
-  const limitedBy = (after: Duration.Duration) => <A, E, R>(call: Effect.Effect<A, E, R>) =>
-    Effect.timeoutOrElse(call, { duration: after, orElse: () => Effect.fail(new TimedOut({ after })) });
-  const limited = limitedBy(Settings.timeLimit(settings));      // every local call, as today
+  const limitedBy =
+    (after: Duration.Duration) =>
+    <A, E, R>(call: Effect.Effect<A, E, R>) =>
+      Effect.timeoutOrElse(call, {
+        duration: after,
+        orElse: () => Effect.fail(new TimedOut({ after })),
+      });
+  const limited = limitedBy(Settings.timeLimit(settings)); // every local call, as today
   const remoteLimited = limitedBy(Settings.remoteLimit(settings)); // fetch now, push later
   // ...
   // fetch: remoteLimited(remoteUrl, slot.ask, raw.fetch), then uninterruptible(stow), as today
@@ -24,7 +29,7 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
 ```toml
 [limits]
 time = "10 seconds"
-remote = "10 minutes"   # new, required, no default
+remote = "10 minutes" # new, required, no default
 kill = "5 seconds"
 ```
 
@@ -105,15 +110,21 @@ export const Limits = Schema.Struct({
  * `killWait` does, so a missing or bad value fails with an error that names `limits.remote`.
  */
 export const remoteLimit = (settings: Settings): Duration.Duration =>
-  Schema.decodeUnknownSync(Schema.Struct({ limits: Schema.Struct({ remote: Schema.DurationFromString }) }))(settings)
-    .limits.remote;
+  Schema.decodeUnknownSync(
+    Schema.Struct({ limits: Schema.Struct({ remote: Schema.DurationFromString }) }),
+  )(settings).limits.remote;
 ```
 
 ```ts
 // kalfa/git/src/Repository.ts, a sketch of make. Both limits are decoded once, at the top, so a hand-built settings
 // value with no remote, or a remote that is no duration, throws when an adapter's layer calls make, naming limits.remote.
-const limitedBy = (after: Duration.Duration) => <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E | TimedOut, R> =>
-  Effect.timeoutOrElse(call, { duration: after, orElse: () => Effect.fail(new TimedOut({ after })) });
+const limitedBy =
+  (after: Duration.Duration) =>
+  <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E | TimedOut, R> =>
+    Effect.timeoutOrElse(call, {
+      duration: after,
+      orElse: () => Effect.fail(new TimedOut({ after })),
+    });
 const limited = limitedBy(Settings.timeLimit(settings));
 const remoteLimited = limitedBy(Settings.remoteLimit(settings));
 
@@ -132,11 +143,11 @@ in `make`, which both adapters call.
 
 The types this gives (`exactOptionalPropertyTypes` is on in the repo's base tsconfig):
 
-| Way the value is typed | `limits.remote` is |
-|---|---|
-| `Settings.Settings`, the decoded `Type` | `string`, required |
+| Way the value is typed                                | `limits.remote` is                                            |
+| ----------------------------------------------------- | ------------------------------------------------------------- |
+| `Settings.Settings`, the decoded `Type`               | `string`, required                                            |
 | `typeof Settings.Settings.Encoded`, what an app gives | `string`, required; a missing key or `undefined` does not fit |
-| `Settings.remoteLimit`'s answer | `Duration.Duration` |
+| `Settings.remoteLimit`'s answer                       | `Duration.Duration`                                           |
 
 A value an app builds by hand and never decodes can hold `remote: "ten"` or, cast, no `remote`. The type cannot stop
 that, so the run-time guard is the decode at the top of `make`. Law L2 holds it.
@@ -198,14 +209,14 @@ For G5:
 
 ## Laws
 
-| Law | Kind | Generator | Plant | Test file |
-|---|---|---|---|---|
-| L1, the two limits: on `Repository.make` over a stand-in `Raw` whose every call is `Effect.never`, with `settings({ time, remote })` for (a) and for (b). Each local call (`readCommit`, `readRefs`, `walk`, `mergeBases`, `isAncestor`, `patchId`, `rangePatchId`, `readFile`, `readText`, `diff`, `editTree`, `writeCommit`, `moveRef`, `mergeTrees`, `rebase`), given inputs that pass `make`'s own checks, is forked detached: after `TestClock.adjust(time - 1 ms)` it has not ended; after 1 ms more it has failed `TimedOut` whose `after` equals `limits.time`. `fetch`, hung at (d), (e) and (f) in turn: after `adjust(remote - 1 ms)` it has not ended; after 1 ms more it has failed `TimedOut` whose `after` equals `limits.remote`, and the stow never ran. The law counts every call and every hold it reached. 50 runs, seed 119120 | test (`it.effect.prop`, `TestClock`) | Effect Arbitrary: Arbitrary.all | keep `limited` (time) on `fetch`: ends at `time`, (a) and (b) red; `Duration.min(time, remote)` on fetch: (a) red; `Duration.max(time, remote)`: (b) red; give every call `remoteLimited`: each local call red in (a) and (b); give `rebase` (or `rangePatchId`) `remoteLimited`: (c) red; run `remoteUrl` under `limited` and only `raw.fetch` under `remoteLimited`: (d) red in both orders; ask the slot outside any limit: (e) never ends, the law's own guard reds it and it never hangs; fail fetch with `TimedOut { after: time }`: (f) red on the `after` check | kalfa/git/src/TimeLimits.test.ts |
-| L2, the guard: a `Settings.Settings` value built by hand and never decoded, (g) with no `remote` (cast) and (h) with `remote: "ten"`: `Repository.make(raw, bad)` throws an error whose text names `limits.remote`, and building the memory adapter's `layer` with it dies with the same text. A good value builds both | test (`it.effect`) | scenario: `settings()` spread by hand, `remote` removed or set to `"ten"` | (g) catch the decode in `make` and fall back to `limits.time`: make builds with no `remote`, red; (h) decode the bare text (`Schema.decodeUnknownSync(Schema.DurationFromString)(settings.limits.remote)`): the error does not name `limits.remote`, red; decode `remote` lazily inside `fetch`: make builds, red at both | kalfa/git/src/TimeLimits.test.ts |
-| G5, the settings, now with `remote`: every drawn limit set decodes with a drawn `remote` and keeps it as given; with `remote` left out it is refused; each bad `remote` (k) is refused; the other eight keys are each still refused when missing; `{ limits: {} }` and no `limits` are still refused. 100 runs, seed 119120 | test (`it.prop`), `limitsArb` gains `remote: durationTextArb` | Effect Arbitrary: limitsArb | give `remote` a default (`Schema.withDecodingDefaultKey`): a missing `remote` decodes, red; (k) declare `remote` as plain `Schema.String`: `"ten"` decodes, red; leave `remote` out of `Limits`: the drawn `remote` is not kept, red | kalfa/git/src/Values.test.ts |
-| T6, the types of `remote`: `Settings.Settings["limits"]["remote"]` is exactly `string` and required (a decoded value without it does not compile); the encoded form requires it too, and `remote: undefined` there does not compile; `Settings.remoteLimit` answers `Duration.Duration` | type (`expectTypeOf` and `@ts-expect-error`) | type | declare it `Schema.optionalKey(TimeText)`: the first `@ts-expect-error` goes unused, red; give it `withDecodingDefaultKey`: the encoded one goes unused, red; declare it `Schema.DurationFromString`: the decoded type is no `string`, red | kalfa/git/src/Values.types.test.ts |
-| F14, its bound follows the new setting: the law draws `remote` (2 to 3600 seconds) where it drew `time`, with the kill wait below it as now, and sets `time` by (i) and by (j) in turn. In both TimedOut endings, after `adjust(remote - 1 ms)` the call has not ended; then it ends within `limits.remote` plus two `limits.kill` waits and the stow, as today. Its title and messages say `limits.remote`. Every other ending and removal is checked as today. 50 runs, seed 119120 | test (`it.effect.prop`, `TestClock`) | Effect Arbitrary: Arbitrary.all | fetch keeps `limited` (time): (i) the call has ended 1 ms before `remote`, red; (j) it has not ended by `remote` plus the waits, red; F14's own plants stay as written | kalfa/git/src/ProcessFetch.test.ts |
-| F18, F19, F20 and F21 keep their laws and set `remote` where they set `time`, so the limit their clock moves by is the one fetch keeps. No assertion changes | test (as today) | Effect Arbitrary: Arbitrary.all | their own plants stay as written; with `time` left in place, F18's and F19's "the limit fires in the read" holds go red once fetch moves to `remoteLimited`, which is how the tests step shows the key move is needed | kalfa/git/src/FetchStow.test.ts, kalfa/git/src/Fetch.test-support.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Kind                                                          | Generator                                                                 | Plant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Test file                                                            |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| L1, the two limits: on `Repository.make` over a stand-in `Raw` whose every call is `Effect.never`, with `settings({ time, remote })` for (a) and for (b). Each local call (`readCommit`, `readRefs`, `walk`, `mergeBases`, `isAncestor`, `patchId`, `rangePatchId`, `readFile`, `readText`, `diff`, `editTree`, `writeCommit`, `moveRef`, `mergeTrees`, `rebase`), given inputs that pass `make`'s own checks, is forked detached: after `TestClock.adjust(time - 1 ms)` it has not ended; after 1 ms more it has failed `TimedOut` whose `after` equals `limits.time`. `fetch`, hung at (d), (e) and (f) in turn: after `adjust(remote - 1 ms)` it has not ended; after 1 ms more it has failed `TimedOut` whose `after` equals `limits.remote`, and the stow never ran. The law counts every call and every hold it reached. 50 runs, seed 119120 | test (`it.effect.prop`, `TestClock`)                          | Effect Arbitrary: Arbitrary.all                                           | keep `limited` (time) on `fetch`: ends at `time`, (a) and (b) red; `Duration.min(time, remote)` on fetch: (a) red; `Duration.max(time, remote)`: (b) red; give every call `remoteLimited`: each local call red in (a) and (b); give `rebase` (or `rangePatchId`) `remoteLimited`: (c) red; run `remoteUrl` under `limited` and only `raw.fetch` under `remoteLimited`: (d) red in both orders; ask the slot outside any limit: (e) never ends, the law's own guard reds it and it never hangs; fail fetch with `TimedOut { after: time }`: (f) red on the `after` check | kalfa/git/src/TimeLimits.test.ts                                     |
+| L2, the guard: a `Settings.Settings` value built by hand and never decoded, (g) with no `remote` (cast) and (h) with `remote: "ten"`: `Repository.make(raw, bad)` throws an error whose text names `limits.remote`, and building the memory adapter's `layer` with it dies with the same text. A good value builds both                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | test (`it.effect`)                                            | scenario: `settings()` spread by hand, `remote` removed or set to `"ten"` | (g) catch the decode in `make` and fall back to `limits.time`: make builds with no `remote`, red; (h) decode the bare text (`Schema.decodeUnknownSync(Schema.DurationFromString)(settings.limits.remote)`): the error does not name `limits.remote`, red; decode `remote` lazily inside `fetch`: make builds, red at both                                                                                                                                                                                                                                               | kalfa/git/src/TimeLimits.test.ts                                     |
+| G5, the settings, now with `remote`: every drawn limit set decodes with a drawn `remote` and keeps it as given; with `remote` left out it is refused; each bad `remote` (k) is refused; the other eight keys are each still refused when missing; `{ limits: {} }` and no `limits` are still refused. 100 runs, seed 119120                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | test (`it.prop`), `limitsArb` gains `remote: durationTextArb` | Effect Arbitrary: limitsArb                                               | give `remote` a default (`Schema.withDecodingDefaultKey`): a missing `remote` decodes, red; (k) declare `remote` as plain `Schema.String`: `"ten"` decodes, red; leave `remote` out of `Limits`: the drawn `remote` is not kept, red                                                                                                                                                                                                                                                                                                                                    | kalfa/git/src/Values.test.ts                                         |
+| T6, the types of `remote`: `Settings.Settings["limits"]["remote"]` is exactly `string` and required (a decoded value without it does not compile); the encoded form requires it too, and `remote: undefined` there does not compile; `Settings.remoteLimit` answers `Duration.Duration`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | type (`expectTypeOf` and `@ts-expect-error`)                  | type                                                                      | declare it `Schema.optionalKey(TimeText)`: the first `@ts-expect-error` goes unused, red; give it `withDecodingDefaultKey`: the encoded one goes unused, red; declare it `Schema.DurationFromString`: the decoded type is no `string`, red                                                                                                                                                                                                                                                                                                                              | kalfa/git/src/Values.types.test.ts                                   |
+| F14, its bound follows the new setting: the law draws `remote` (2 to 3600 seconds) where it drew `time`, with the kill wait below it as now, and sets `time` by (i) and by (j) in turn. In both TimedOut endings, after `adjust(remote - 1 ms)` the call has not ended; then it ends within `limits.remote` plus two `limits.kill` waits and the stow, as today. Its title and messages say `limits.remote`. Every other ending and removal is checked as today. 50 runs, seed 119120                                                                                                                                                                                                                                                                                                                                                               | test (`it.effect.prop`, `TestClock`)                          | Effect Arbitrary: Arbitrary.all                                           | fetch keeps `limited` (time): (i) the call has ended 1 ms before `remote`, red; (j) it has not ended by `remote` plus the waits, red; F14's own plants stay as written                                                                                                                                                                                                                                                                                                                                                                                                  | kalfa/git/src/ProcessFetch.test.ts                                   |
+| F18, F19, F20 and F21 keep their laws and set `remote` where they set `time`, so the limit their clock moves by is the one fetch keeps. No assertion changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | test (as today)                                               | Effect Arbitrary: Arbitrary.all                                           | their own plants stay as written; with `time` left in place, F18's and F19's "the limit fires in the read" holds go red once fetch moves to `remoteLimited`, which is how the tests step shows the key move is needed                                                                                                                                                                                                                                                                                                                                                   | kalfa/git/src/FetchStow.test.ts, kalfa/git/src/Fetch.test-support.ts |
 
 Lint, type or test? L1, L2, G5 and F14 are behavior, so tests. T6 is a shape the compiler checks, so type. No law is a
 lint rule: "fetch takes the remote limit" is one call site in one file, which L1 holds better than a source scan.
@@ -220,20 +231,20 @@ takes the key move with no edit of its own and runs in CI.
 
 ## Files
 
-| File | Change | Owner | Product lines expected |
-|---|---|---|---|
-| kalfa/git/src/Settings.ts | `Limits` gains `remote`, required; `remoteLimit`; doc comments | build | 14 |
-| kalfa/git/src/Repository.ts | `make`: `limitedBy`, `remoteLimited`, fetch takes it; docs of `TimedOut`, `fetch` and `make` | build | 10 |
-| kalfa/git/README.md | Settings example and text; Fetch section's two sentences on the limit | build | docs |
-| kalfa/git/src/TimeLimits.test.ts | new: L1 and L2 | tests | tests |
-| kalfa/git/src/Values.test.ts | G5 gains `remote` | tests | tests |
-| kalfa/git/src/Values.types.test.ts | T6 | tests | tests |
-| kalfa/git/src/History.test-support.ts | `limitsArb` gains `remote` | tests | tests |
-| kalfa/git/src/Repository.test-support.ts | `settings()` gains `remote`, default `"10 minutes"` | tests | tests |
-| kalfa/git/src/ProcessFetch.test.ts | F14 draws `remote`, (i) and (j); F19 and F20 set `remote` | tests | tests |
-| kalfa/git/src/FetchStow.test.ts | F18 sets `remote` | tests | tests |
-| kalfa/git/src/Fetch.test-support.ts | F21 sets `remote` | tests | tests |
-| .kalfa/quests/kalfa-git-remote-time-limit-PLAN.md | this plan | lead | docs |
+| File                                              | Change                                                                                       | Owner | Product lines expected |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----- | ---------------------- |
+| kalfa/git/src/Settings.ts                         | `Limits` gains `remote`, required; `remoteLimit`; doc comments                               | build | 14                     |
+| kalfa/git/src/Repository.ts                       | `make`: `limitedBy`, `remoteLimited`, fetch takes it; docs of `TimedOut`, `fetch` and `make` | build | 10                     |
+| kalfa/git/README.md                               | Settings example and text; Fetch section's two sentences on the limit                        | build | docs                   |
+| kalfa/git/src/TimeLimits.test.ts                  | new: L1 and L2                                                                               | tests | tests                  |
+| kalfa/git/src/Values.test.ts                      | G5 gains `remote`                                                                            | tests | tests                  |
+| kalfa/git/src/Values.types.test.ts                | T6                                                                                           | tests | tests                  |
+| kalfa/git/src/History.test-support.ts             | `limitsArb` gains `remote`                                                                   | tests | tests                  |
+| kalfa/git/src/Repository.test-support.ts          | `settings()` gains `remote`, default `"10 minutes"`                                          | tests | tests                  |
+| kalfa/git/src/ProcessFetch.test.ts                | F14 draws `remote`, (i) and (j); F19 and F20 set `remote`                                    | tests | tests                  |
+| kalfa/git/src/FetchStow.test.ts                   | F18 sets `remote`                                                                            | tests | tests                  |
+| kalfa/git/src/Fetch.test-support.ts               | F21 sets `remote`                                                                            | tests | tests                  |
+| .kalfa/quests/kalfa-git-remote-time-limit-PLAN.md | this plan                                                                                    | lead  | docs                   |
 
 No glossary change: `remote` is a setting key, as `kill` was, not a new domain word, and "Remote" is already in
 `kalfa/git/GLOSSARY.md`. No new package, so no lockfile change and no new layer rule. `ProcessRepository.ts` and
@@ -246,14 +257,14 @@ parallel on `fabrikalfa/kalfa-git-fetch-credential-2`. That branch did not exist
 written, so this list is from slice 2's outline in `.kalfa/quests/kalfa-git-fetch-credential-PLAN.md`, which names the
 transfer's environment, the URL rule and the scrub of `FetchFailed.stderr`.
 
-| Shared file | This plan | Slice 2, likely |
-|---|---|---|
+| Shared file                                            | This plan                                                            | Slice 2, likely                                                  |
+| ------------------------------------------------------ | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | kalfa/git/src/Settings.ts, kalfa/git/src/Repository.ts | `Limits`, `remoteLimit`; `make`'s limit lines and three doc comments | unlikely: the credential is handed in `raw.fetch`, not in `make` |
-| kalfa/git/README.md | Settings section; two sentences of the Fetch "Git" bullet | the Fetch section (askpass, `http://` to loopback) |
-| kalfa/git/src/ProcessFetch.test.ts | F14, F19 and F20's settings lines | new laws on the transfer's env and the scrub |
-| kalfa/git/src/Fetch.test-support.ts | F21's settings line | maybe new carrier laws |
-| kalfa/git/src/Repository.test-support.ts | `settings()` gains a key | only if slice 2 adds a limit |
-| everything else here | this plan's alone | not named in slice 2's outline |
+| kalfa/git/README.md                                    | Settings section; two sentences of the Fetch "Git" bullet            | the Fetch section (askpass, `http://` to loopback)               |
+| kalfa/git/src/ProcessFetch.test.ts                     | F14, F19 and F20's settings lines                                    | new laws on the transfer's env and the scrub                     |
+| kalfa/git/src/Fetch.test-support.ts                    | F21's settings line                                                  | maybe new carrier laws                                           |
+| kalfa/git/src/Repository.test-support.ts               | `settings()` gains a key                                             | only if slice 2 adds a limit                                     |
+| everything else here                                   | this plan's alone                                                    | not named in slice 2's outline                                   |
 
 Slice 2 changes `ProcessRepository.ts` and `Remote.ts`; this plan changes neither. The overlaps are a few lines each,
 in different hunks. This plan is smaller and touches fewer shared lines, so either order works; if this lands first,

@@ -6,7 +6,16 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, vi } from "vitest";
-import { AGENT, DRAFT, FILED, NOW, OWNER, policyFor, TOOK } from "../../../fixtures/ask-desk/cases.ts";
+
+import {
+  AGENT,
+  DRAFT,
+  FILED,
+  NOW,
+  OWNER,
+  policyFor,
+  TOOK,
+} from "../../../fixtures/ask-desk/cases.ts";
 import { property, ticketNumber } from "../../../fixtures/ask-desk/property.ts";
 import { pageOf, type Shown } from "./view.ts";
 import { TicketWindow } from "./window.tsx";
@@ -155,7 +164,10 @@ const ticketOf = (facts: readonly { readonly type: string }[]): Ticket => {
     Schema.decodeUnknownSync(Entry)({
       pos: i + 1,
       ticket: 102,
-      by: fact.type === "asked" || fact.type === "withdrawn" || fact.type === "started" ? AGENT : OWNER,
+      by:
+        fact.type === "asked" || fact.type === "withdrawn" || fact.type === "started"
+          ? AGENT
+          : OWNER,
       at: NOW - 60_000 + i,
       fact,
     }),
@@ -259,7 +271,9 @@ property(
     const unlike = await sealed(input.n, "unlike", different, input.count);
     const open = await sealed(input.n, "open", question, input.count);
     const end = (ask: Asked) =>
-      input.ending === "answered" ? answered(ask, input.choice) : { type: "withdrawn", ask: ask.ask, why: "expired" };
+      input.ending === "answered"
+        ? answered(ask, input.choice)
+        : { type: "withdrawn", ask: ask.ask, why: "expired" };
     const earlierEnd = end(earlier);
     const unlikeEnd = end(unlike);
     const past =
@@ -273,7 +287,8 @@ property(
 
     try {
       const rows = test.rows();
-      const rowAt = (fact: unknown) => rows.find((r) => r.attributes["aria-controls"] === `fact-${posOf(fact)}`);
+      const rowAt = (fact: unknown) =>
+        rows.find((r) => r.attributes["aria-controls"] === `fact-${posOf(fact)}`);
       // Today's rule, kept: the bar is the open ask, so its own asked row is not repeated.
       expect(rowAt(open), "the bar's own asked row stays out of Activity").toBeUndefined();
 

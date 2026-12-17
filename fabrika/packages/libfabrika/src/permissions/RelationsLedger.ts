@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import { LedgerTransaction, type LedgerTurn } from "../ledger/LedgerTransaction.ts";
 import { type Entry, lineFor, valueFor } from "../ledger/Log.ts";
 import { fold } from "./internal/relationsTable.ts";
@@ -29,7 +30,9 @@ const isRow = (entry: Entry): boolean => Rec.has<string, unknown>(Row.cases, ent
  *
  * @category layers
  */
-export const layer = (config: { readonly by: string }): Layer.Layer<Relations, never, LedgerTransaction> =>
+export const layer = (config: {
+  readonly by: string;
+}): Layer.Layer<Relations, never, LedgerTransaction> =>
   Layer.effect(
     Relations,
     Effect.gen(function* () {

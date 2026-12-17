@@ -1,7 +1,19 @@
 import { assert, expect, it } from "@effect/vitest";
 import { StorageFailed } from "@kalfa/ledger";
-import { Arbitrary, Context, DateTime, Effect, Exit, Option, Redacted, Ref, Schema, Array as Arr } from "effect";
+import {
+  Arbitrary,
+  Context,
+  DateTime,
+  Effect,
+  Exit,
+  Option,
+  Redacted,
+  Ref,
+  Schema,
+  Array as Arr,
+} from "effect";
 import { TestClock } from "effect/testing";
+
 import {
   HEX,
   ID_CHARS,
@@ -86,7 +98,9 @@ const scene = (drawn: RecoveryTexture, loseReply = false) =>
       open: copyOf(values, wrapped),
       startCalls: Ref.get(starts),
       calls: controls.calls,
-      facts: Effect.map(entriesIn(watched.inner, STREAM), (entries) => entries.map((entry) => entry.type)),
+      facts: Effect.map(entriesIn(watched.inner, STREAM), (entries) =>
+        entries.map((entry) => entry.type),
+      ),
       log: watched.log,
       trouble: watched.trouble,
       failStart: controls.fail("start", Option.some(loss)),
@@ -141,11 +155,15 @@ it.effect.prop(
             yield* TestClock.adjust("30 seconds");
             expect(yield* test.startCalls).toEqual([...failed, test.work]);
             expect(failed).toEqual(failed.map(() => test.work));
-            expect(yield* test.facts).toEqual(older ? ["Requested", "Requested", "Seated"] : ["Requested", "Seated"]);
-            expect((yield* test.calls).filter(({ call }) => call === "changes" || call === "list")).toEqual([
-              { call: "changes", about: "" },
+            expect(yield* test.facts).toEqual(
+              older ? ["Requested", "Requested", "Seated"] : ["Requested", "Seated"],
+            );
+            expect(
+              (yield* test.calls).filter(({ call }) => call === "changes" || call === "list"),
+            ).toEqual([{ call: "changes", about: "" }]);
+            expect(yield* test.snapshot).toMatchObject([
+              { _tag: "HostRunning", build: test.build },
             ]);
-            expect(yield* test.snapshot).toMatchObject([{ _tag: "HostRunning", build: test.build }]);
             if (!older) {
               yield* test.end;
               yield* eventually(
@@ -168,7 +186,9 @@ it.effect.prop(
       Effect.gen(function* () {
         const test = yield* scene(drawn, true);
         const ci = yield* test.open;
-        expect(failure(yield* Effect.exit(Effect.provide(test.ask, ci)))).toEqual(new CiUnavailable({ reason: loss }));
+        expect(failure(yield* Effect.exit(Effect.provide(test.ask, ci)))).toEqual(
+          new CiUnavailable({ reason: loss }),
+        );
         const first = yield* test.snapshot;
         expect(first).toMatchObject([{ _tag: "HostRunning", build: test.build }]);
 
@@ -201,7 +221,10 @@ it.effect.prop(
         yield* test.failStart;
         yield* test.endNewer;
         yield* eventually(
-          Effect.map(test.calls, (calls) => calls.filter(({ call }) => call === "start").length === 2),
+          Effect.map(
+            test.calls,
+            (calls) => calls.filter(({ call }) => call === "start").length === 2,
+          ),
           "reader attempts to start the waiting build",
         );
         expect(yield* test.startCalls).toEqual([test.newerWork, test.work]);
@@ -210,9 +233,9 @@ it.effect.prop(
         yield* test.restoreStart;
         yield* TestClock.adjust("1 second");
         expect(yield* test.startCalls).toEqual([test.newerWork, test.work, test.work]);
-        expect((yield* test.calls).filter(({ call }) => call === "changes" || call === "list")).toEqual([
-          { call: "changes", about: "" },
-        ]);
+        expect(
+          (yield* test.calls).filter(({ call }) => call === "changes" || call === "list"),
+        ).toEqual([{ call: "changes", about: "" }]);
         expect((yield* test.snapshot).filter(({ _tag }) => _tag === "HostRunning")).toMatchObject([
           { build: test.build },
         ]);
@@ -306,7 +329,11 @@ it.effect.prop(
             yield* TestClock.adjust("30 seconds");
 
             const wanted =
-              caseName === "append failed" ? [] : caseName === "open" ? [test.work, test.work] : [test.work];
+              caseName === "append failed"
+                ? []
+                : caseName === "open"
+                  ? [test.work, test.work]
+                  : [test.work];
             expect(yield* test.startCalls).toEqual(wanted);
           }),
         ),

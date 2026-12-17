@@ -19,6 +19,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
 import { isAgentName } from "../../host/door.ts";
 import { type Ended, type RunningOf, start } from "../../program/program.ts";
 import type { Storage } from "../../program/storage.ts";
@@ -195,7 +196,8 @@ const sorted = (
 const statusOf = (s: Transcript | null, n: number | null, ms: number): string => {
   const tools = s === null || n === null ? [] : s.tools.filter((t) => t.turn === n);
   const running = tools.findLast((t) => t.status === "pending" || t.status === "in_progress");
-  const doing = (s?.asks.length ?? 0) > 0 ? "asking you" : running === undefined ? "thinking" : running.title;
+  const doing =
+    (s?.asks.length ?? 0) > 0 ? "asking you" : running === undefined ? "thinking" : running.title;
   const count = tools.length === 0 ? [] : [`${tools.length} tool${tools.length === 1 ? "" : "s"}`];
   return [doing, ...count, `${Math.floor(ms / 1000)}s`].join(" · ");
 };
@@ -245,9 +247,12 @@ const rootOf = (folder: string) =>
         extendEnv: false,
       }),
     );
-    const [out, code] = yield* Effect.all([handle.stdout.pipe(Stream.decodeText(), Stream.mkString), handle.exitCode], {
-      concurrency: "unbounded",
-    });
+    const [out, code] = yield* Effect.all(
+      [handle.stdout.pipe(Stream.decodeText(), Stream.mkString), handle.exitCode],
+      {
+        concurrency: "unbounded",
+      },
+    );
     const top = out.trim();
     return Number(code) === 0 && top !== "" ? yield* fs.realPath(top) : null;
   }).pipe(
@@ -267,7 +272,9 @@ export const summonManager = (options: {
    * Keep a record of each summon and each ended turn, as the host's records keep them (the app's
    * host/records.ts): what a name meant at that time, and what the turn cost as the harness said.
    */
-  readonly record?: ((kind: "summon" | "turn", row: SummonRecord) => Effect.Effect<void>) | undefined;
+  readonly record?:
+    | ((kind: "summon" | "turn", row: SummonRecord) => Effect.Effect<void>)
+    | undefined;
 }): Layer.Layer<SummonManager | SummonedNow> =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -309,7 +316,11 @@ export const summonManager = (options: {
        * group (Effect's spawner: SIGTERM, then SIGKILL). Logged with why, so a pile of helpers can
        * be explained afterward. Closing a scope that is closed already does nothing more.
        */
-      const ended = (own: Scope.Closeable, name: Name, reason: "dismissed" | "down" | "refused" | "interrupted") =>
+      const ended = (
+        own: Scope.Closeable,
+        name: Name,
+        reason: "dismissed" | "down" | "refused" | "interrupted",
+      ) =>
         Scope.close(own, Exit.void).pipe(
           Effect.andThen(Effect.logInfo("helper ended")),
           Effect.annotateLogs({ name: name.name, run: name.run, agent: name.agent, reason }),
@@ -374,7 +385,10 @@ export const summonManager = (options: {
               opened: (o) => {
                 offers.set(name.agent, [...o.models, ...o.efforts]);
                 changed();
-                Deferred.doneUnsafe(l.opened, Exit.succeed({ models: o.models, efforts: o.efforts, model: o.model }));
+                Deferred.doneUnsafe(
+                  l.opened,
+                  Exit.succeed({ models: o.models, efforts: o.efforts, model: o.model }),
+                );
               },
               told: (t) => hear({ _tag: "told", turn: t.turn }),
               said: (text) => hear({ _tag: "said", text }),
@@ -428,13 +442,19 @@ export const summonManager = (options: {
           changed();
           yield* ended(l.scope, l.name, "dismissed");
           yield* PubSub.shutdown(l.heard);
-          yield* storage.remove(l.name.run).pipe(Effect.mapError((e) => new SummonRefused({ why: e.message })));
+          yield* storage
+            .remove(l.name.run)
+            .pipe(Effect.mapError((e) => new SummonRefused({ why: e.message })));
         });
 
       /** Ask a name's turn to end cancelled, and wait until it has. */
       const cancelTurn = (l: Live, accepted = false) =>
         Effect.gen(function* () {
-          if (l.acp === null || l.state === "down" || (!accepted && l.state !== "turn" && l.state !== "asking")) {
+          if (
+            l.acp === null ||
+            l.state === "down" ||
+            (!accepted && l.state !== "turn" && l.state !== "asking")
+          ) {
             return;
           }
 
@@ -466,7 +486,11 @@ export const summonManager = (options: {
        * Set a model and an effort on a name's open session, by acp's own inputs, and answer what
        * the harness says is set. Refused when it did not take one.
        */
-      const settle = (l: Live, o: Opened, words: { readonly model: string | null; readonly effort: string | null }) =>
+      const settle = (
+        l: Live,
+        o: Opened,
+        words: { readonly model: string | null; readonly effort: string | null },
+      ) =>
         Effect.gen(function* () {
           const set = { model: o.model, effort: null as string | null };
           const acp = l.acp;
@@ -582,11 +606,15 @@ export const summonManager = (options: {
         // with why, and its record stays for the next host, but its run ends. The close is forked
         // in the manager's scope, since this fiber is in the name's own and would cut itself off.
         yield* opening(agent).pipe(
-          Effect.flatMap((o) => settle(agent, o, { model: name.model.resolved, effort: name.effort.set })),
+          Effect.flatMap((o) =>
+            settle(agent, o, { model: name.model.resolved, effort: name.effort.set }),
+          ),
           Effect.exit,
           Effect.flatMap((done) =>
             readied(agent, Exit.asVoid(done)).pipe(
-              Effect.andThen(Exit.isFailure(done) ? Effect.forkIn(ended(run, name, "down"), scope) : Effect.void),
+              Effect.andThen(
+                Exit.isFailure(done) ? Effect.forkIn(ended(run, name, "down"), scope) : Effect.void,
+              ),
             ),
           ),
           Effect.forkIn(run),
@@ -660,7 +688,9 @@ export const summonManager = (options: {
                     yield* Effect.uninterruptible(
                       Effect.gen(function* () {
                         if (!(yield* kept.take(l.name))) {
-                          return yield* refuse(`${name} was summoned meanwhile: dismiss ${name} first`);
+                          return yield* refuse(
+                            `${name} was summoned meanwhile: dismiss ${name} first`,
+                          );
                         }
 
                         put(name, l);
@@ -674,7 +704,11 @@ export const summonManager = (options: {
                 (own, exit) =>
                   Exit.isSuccess(exit) || live.get(name)?.scope === own
                     ? Effect.void
-                    : ended(own, first, Cause.hasInterruptsOnly(exit.cause) ? "interrupted" : "refused").pipe(
+                    : ended(
+                        own,
+                        first,
+                        Cause.hasInterruptsOnly(exit.cause) ? "interrupted" : "refused",
+                      ).pipe(
                         Effect.andThen(storage.remove(first.run)),
                         Effect.catch((e) =>
                           Effect.logWarning("an unkept run's record was not removed").pipe(
@@ -763,7 +797,9 @@ export const summonManager = (options: {
               }
 
               if (resume !== undefined && resume.run !== l.name.run) {
-                return yield* refuse(`${name} is a different agent now: this job belongs to ${resume.run}`);
+                return yield* refuse(
+                  `${name} is a different agent now: this job belongs to ${resume.run}`,
+                );
               }
 
               const heard = yield* PubSub.subscribe(l.heard);
@@ -888,12 +924,18 @@ export const summonManager = (options: {
                       ? null
                       : {
                           _tag: "status",
-                          text: statusOf(acp.run.machines.transcript.state() as Transcript | null, mine, ms),
+                          text: statusOf(
+                            acp.run.machines.transcript.state() as Transcript | null,
+                            mine,
+                            ms,
+                          ),
                         },
                   ),
                 ),
                 Stream.filter((n): n is TurnNews => n !== null),
-                Stream.changesWith((a, b) => a._tag === "status" && b._tag === "status" && a.text === b.text),
+                Stream.changesWith(
+                  (a, b) => a._tag === "status" && b._tag === "status" && a.text === b.text,
+                ),
               );
               return Stream.merge(news, status, { haltStrategy: "left" });
             }),
@@ -905,7 +947,8 @@ export const summonManager = (options: {
 
             if (
               l === undefined ||
-              (mine !== undefined && (l.turn !== mine.turn || (mine.run !== undefined && l.name.run !== mine.run)))
+              (mine !== undefined &&
+                (l.turn !== mine.turn || (mine.run !== undefined && l.name.run !== mine.run)))
             ) {
               return Effect.void;
             }
@@ -923,7 +966,10 @@ export const summonManager = (options: {
 
             return acp.run
               .tell(allow ? "allow" : "refuse", ask)
-              .pipe(Effect.ignore, Effect.andThen(log("ask_answered", { name, ask, allow: String(allow), by })));
+              .pipe(
+                Effect.ignore,
+                Effect.andThen(log("ask_answered", { name, ask, allow: String(allow), by })),
+              );
           }),
       };
       return Context.make(SummonManager, manager).pipe(

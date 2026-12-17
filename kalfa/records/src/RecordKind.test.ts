@@ -8,6 +8,7 @@ import * as Markdown from "@kalfa/markdown/Markdown";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Effect, Option } from "effect";
 import { toString } from "mdast-util-to-string";
+
 import { anyBody } from "./RecordKind.bodies.test-support.ts";
 import {
   blocks,
@@ -21,7 +22,9 @@ import {
 } from "./Records.files.test-support.ts";
 import { Records } from "./Records.ts";
 
-const check = (fast: number, full: number) => ({ arbitrary: { seed: 2268, runs: runsFor({ fast, full }) } });
+const check = (fast: number, full: number) => ({
+  arbitrary: { seed: 2268, runs: runsFor({ fast, full }) },
+});
 
 /** The summary of each record of one kind, by path, as text or undefined. */
 const summaries = (kind: KindText, records: Readonly<Record<string, string>>) =>
@@ -29,13 +32,17 @@ const summaries = (kind: KindText, records: Readonly<Record<string, string>>) =>
     const service = yield* Records;
     const listed = yield* service.list(kind.name);
 
-    return Object.fromEntries(listed.map((record) => [record.path, Option.getOrUndefined(record.summary)]));
+    return Object.fromEntries(
+      listed.map((record) => [record.path, Option.getOrUndefined(record.summary)]),
+    );
   }).pipe(
     Effect.provide(
       recordsLayer({
         files: {
           [SETTINGS]: blocks([kind]),
-          ...Object.fromEntries(Object.entries(records).map(([name, text]) => [`${kind.path}${name}`, text])),
+          ...Object.fromEntries(
+            Object.entries(records).map(([name, text]) => [`${kind.path}${name}`, text]),
+          ),
         },
       }),
     ),
@@ -94,15 +101,26 @@ it.effect.prop(
   "L6: for a kind that names a value, a record's summary is that value when it is text that is not blank, trimmed, and none for an empty, blank, null, number, list or map value, a missing key, no frontmatter, an unclosed one and bad YAML, never the heading",
   {
     field: pick(["summary", "where", ...WORDS]),
-    files: Arbitrary.array(Arbitrary.all({ how: pick(VALUES), text: phrase }), { minLength: 1, maxLength: 8 }),
+    files: Arbitrary.array(Arbitrary.all({ how: pick(VALUES), text: phrase }), {
+      minLength: 1,
+      maxLength: 8,
+    }),
   },
   ({ field, files }) =>
     Effect.gen(function* () {
-      const drawn = files.map((each, n) => ({ name: `r${n}.md`, ...valueFile(each.how, field, each.text) }));
-      const got = yield* summaries(fieldKind(field), Object.fromEntries(drawn.map((each) => [each.name, each.file])));
+      const drawn = files.map((each, n) => ({
+        name: `r${n}.md`,
+        ...valueFile(each.how, field, each.text),
+      }));
+      const got = yield* summaries(
+        fieldKind(field),
+        Object.fromEntries(drawn.map((each) => [each.name, each.file])),
+      );
 
       expect(got).toEqual(
-        Object.fromEntries(drawn.map((each) => [`${fieldKind(field).path}${each.name}`, each.summary])),
+        Object.fromEntries(
+          drawn.map((each) => [`${fieldKind(field).path}${each.name}`, each.summary]),
+        ),
       );
     }),
   check(50, 200),
@@ -131,11 +149,17 @@ const bodyFile = (how: (typeof BODIES)[number], text: string) => {
     case "heading first":
       return { file: `# ${text}\n\nSome words.\n`, summary: text };
     case "after two header lines":
-      return { file: `Approved by the lead agent\nPlancheck-Version: 3\n\n# ${text}\n`, summary: text };
+      return {
+        file: `Approved by the lead agent\nPlancheck-Version: 3\n\n# ${text}\n`,
+        summary: text,
+      };
     case "setext":
       return { file: `${text}\n===\n\nSome words.\n`, summary: text };
     case "inline code, emphasis and a link":
-      return { file: `# Plan: \`${text}\` *and* [a link](https://example.com)\n`, summary: `Plan: ${text} and a link` };
+      return {
+        file: `# Plan: \`${text}\` *and* [a link](https://example.com)\n`,
+        summary: `Plan: ${text} and a link`,
+      };
     case "only in a backtick fence":
       return { file: `Words first.\n\n\`\`\`md\n# ${text}\n\`\`\`\n`, summary: undefined };
     case "only in a tilde fence":
@@ -163,22 +187,33 @@ const bodyFile = (how: (typeof BODIES)[number], text: string) => {
 it.effect.prop(
   "L7: for a kind that names no value, a record's summary is the text of the body's first level-one heading among the root's own parts, ATX or setext, after any header lines, and none when the only `# ` is in code, a quote, a list item or the frontmatter, is empty, or is a `##`",
   {
-    files: Arbitrary.array(Arbitrary.all({ how: pick(BODIES), text: phrase, frontmatter: pick([true, false]) }), {
-      minLength: 1,
-      maxLength: 8,
-    }),
+    files: Arbitrary.array(
+      Arbitrary.all({ how: pick(BODIES), text: phrase, frontmatter: pick([true, false]) }),
+      {
+        minLength: 1,
+        maxLength: 8,
+      },
+    ),
   },
   ({ files }) =>
     Effect.gen(function* () {
       const drawn = files.map((each, n) => {
         const { file, summary } = bodyFile(each.how, each.text);
-        const fenced = each.frontmatter && !file.startsWith("---") ? `---\nsummary: not this\n---\n${file}` : file;
+        const fenced =
+          each.frontmatter && !file.startsWith("---")
+            ? `---\nsummary: not this\n---\n${file}`
+            : file;
 
         return { name: `r${n}.md`, file: fenced, summary };
       });
-      const got = yield* summaries(HEADING_KIND, Object.fromEntries(drawn.map((each) => [each.name, each.file])));
+      const got = yield* summaries(
+        HEADING_KIND,
+        Object.fromEntries(drawn.map((each) => [each.name, each.file])),
+      );
 
-      expect(got).toEqual(Object.fromEntries(drawn.map((each) => [`${HEADING_KIND.path}${each.name}`, each.summary])));
+      expect(got).toEqual(
+        Object.fromEntries(drawn.map((each) => [`${HEADING_KIND.path}${each.name}`, each.summary])),
+      );
     }),
   check(50, 200),
 );
@@ -209,10 +244,15 @@ it.effect.prop(
         name: `r${n}.md`,
         file: each.frontmatter ? `---\nsummary: not this\n---\n${each.body}` : each.body,
       }));
-      const got = yield* summaries(HEADING_KIND, Object.fromEntries(drawn.map((each) => [each.name, each.file])));
+      const got = yield* summaries(
+        HEADING_KIND,
+        Object.fromEntries(drawn.map((each) => [each.name, each.file])),
+      );
 
       expect(got).toEqual(
-        Object.fromEntries(drawn.map((each) => [`${HEADING_KIND.path}${each.name}`, reference(each.file)])),
+        Object.fromEntries(
+          drawn.map((each) => [`${HEADING_KIND.path}${each.name}`, reference(each.file)]),
+        ),
       );
     }),
   check(100, 500),

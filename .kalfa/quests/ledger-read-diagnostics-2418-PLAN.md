@@ -7,7 +7,9 @@ For a plain read's invalid `after` or malformed `types`, name the bad part and w
 ```ts
 // Sketch: existing signatures, existing checks, fixed failure text for these two cases.
 declare function badAfter(after: Revision): Option.Option<string>;
-declare function readTypesChecked(options: ReadOptions | undefined): Result.Result<ReadOptions["types"], string>;
+declare function readTypesChecked(
+  options: ReadOptions | undefined,
+): Result.Result<ReadOptions["types"], string>;
 // Collect read("sample", 0, { types: [Symbol("sample-type")] }) past the types:
 // dies with Error("types must be a list of names")
 ```
@@ -31,10 +33,10 @@ Trace: collecting a read of `sample` with `after = 0` and `types = [Symbol("samp
 
 Use a supplemental `MemoryLedger.read.test.ts` on the exact base before the product edit, then after. Select only that file for focused evidence; existing A4 includes throwing fixtures. Use `it.effect`, `takeRaw`, and a fresh, empty `MemoryLedger.layer`. Read the actual `Error.message` from the die cause and verify no typed failure. Use case names or indexes in assertions, not rendered values. Review the two message expressions for absence of formatting or inspection: passive samples can prove no echo for those samples, not that a formatter was never attempted.
 
-| Law | Kind / input | Plant that turns it red |
-| --- | --- | --- |
-| A4 supplement: invalid `after` or malformed `types` dies with a fixed message naming the part, without input or a rendering fallback. | Test, (t), (v) | Restore `shown` or append the rejected string: red on (t) or (v). Clamp `after` or allow a non-string item: red on the corresponding case. |
-| A4 companion: `after` wins when both arguments are wrong; with a valid `after`, `[]` still fails as typed `EmptyTypes` with its own message. | Test, (p), (e) | Check `types` before `after`: red on (p). Treat `[]` as omitted or make it a defect: red on (e). |
+| Law                                                                                                                                          | Kind / input   | Plant that turns it red                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| A4 supplement: invalid `after` or malformed `types` dies with a fixed message naming the part, without input or a rendering fallback.        | Test, (t), (v) | Restore `shown` or append the rejected string: red on (t) or (v). Clamp `after` or allow a non-string item: red on the corresponding case. |
+| A4 companion: `after` wins when both arguments are wrong; with a valid `after`, `[]` still fails as typed `EmptyTypes` with its own message. | Test, (p), (e) | Check `types` before `after`: red on (p). Treat `[]` as omitted or make it a defect: red on (e).                                           |
 
 A2/A3 already hold valid reads. Keep existing A4 and the related step, wait and stub laws. Do not add callback inputs, traps, or an integration test. No live ledger or data.
 
@@ -51,10 +53,10 @@ Keep `Ledger.test-support.ts` and shared A4 unchanged, including the existing nu
 
 ## Files
 
-| Path under `kalfa/ledger/src/` | Product lines expected | Work |
-| --- | ---: | --- |
-| `internal/checks.ts` | 2–4 | Fixed `after` and malformed `types` messages. |
-| `MemoryLedger.read.test.ts` | 0 | Passive A4 supplement and companion scenario, about 50 test lines. |
+| Path under `kalfa/ledger/src/` | Product lines expected | Work                                                               |
+| ------------------------------ | ---------------------: | ------------------------------------------------------------------ |
+| `internal/checks.ts`           |                    2–4 | Fixed `after` and malformed `types` messages.                      |
+| `MemoryLedger.read.test.ts`    |                      0 | Passive A4 supplement and companion scenario, about 50 test lines. |
 
 No new Ledger glossary words. No changed public type or error class.
 

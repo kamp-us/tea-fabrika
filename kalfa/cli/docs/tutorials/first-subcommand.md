@@ -39,7 +39,9 @@ import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
 import { Console, Effect, Layer } from "effect";
 import { Command } from "effect/cli";
 
-export const KeyShape = Diagnostic.make("leak/key-shape", { explain: "A line has the shape of a private key." });
+export const KeyShape = Diagnostic.make("leak/key-shape", {
+  explain: "A line has the shape of a private key.",
+});
 
 const check = Command.make("check", {}, () =>
   Effect.gen(function* () {
@@ -54,10 +56,13 @@ const check = Command.make("check", {}, () =>
 );
 
 // Subcommand<"leak">
-export const subcommand = Subcommand.make(Command.make("leak").pipe(Command.withSubcommands([check])), {
-  layer: Layer.empty,
-  diagnostics: [KeyShape],
-});
+export const subcommand = Subcommand.make(
+  Command.make("leak").pipe(Command.withSubcommands([check])),
+  {
+    layer: Layer.empty,
+    diagnostics: [KeyShape],
+  },
+);
 ```
 
 `Subcommand.make` takes the command and the codes the package reports. The command's name, `leak`, is the root name:

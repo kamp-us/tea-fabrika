@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+
 import { DEPTH_VARIABLE, runsFor } from "@kalfa/quality/vitest";
 import { Schema } from "effect";
 import * as fc from "fast-check";
@@ -35,7 +36,12 @@ type StepRead =
       readonly old: Setting;
       readonly kalfa: Setting;
     }
-  | { readonly _tag: "unreadable"; readonly job: string; readonly step: string; readonly level: Level };
+  | {
+      readonly _tag: "unreadable";
+      readonly job: string;
+      readonly step: string;
+      readonly level: Level;
+    };
 
 type Fields = Readonly<Record<string, unknown>>;
 
@@ -75,7 +81,8 @@ const labelOf = (step: unknown, index: number): string => {
 const readSteps = (workflow: unknown): readonly StepRead[] => {
   const document = isFields(workflow) ? workflow : {};
   const runs = isFields(document["runs"]) ? document["runs"] : undefined;
-  const jobs: Fields = runs === undefined ? (isFields(document["jobs"]) ? document["jobs"] : {}) : { action: runs };
+  const jobs: Fields =
+    runs === undefined ? (isFields(document["jobs"]) ? document["jobs"] : {}) : { action: runs };
   const top = runs === undefined ? envOf(document) : {};
 
   return Object.entries(jobs).flatMap(([job, body]) => {
@@ -100,7 +107,9 @@ const readSteps = (workflow: unknown): readonly StepRead[] => {
       const old = merged(OLD, maps);
       const kalfa = merged(DEPTH_VARIABLE, maps);
 
-      return old === kalfa ? { _tag: "agree", job, step, depth: old } : { _tag: "differ", job, step, old, kalfa };
+      return old === kalfa
+        ? { _tag: "agree", job, step, depth: old }
+        : { _tag: "differ", job, step, old, kalfa };
     });
   });
 };
@@ -113,7 +122,12 @@ type Class = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i";
 type Value = string | boolean;
 
 /** A depth value as a workflow may spell it: the two words, an expression, and a YAML boolean. */
-const Value: fc.Arbitrary<Value> = fc.constantFrom<Value>("fast", "full", "${{ matrix.depth }}", true);
+const Value: fc.Arbitrary<Value> = fc.constantFrom<Value>(
+  "fast",
+  "full",
+  "${{ matrix.depth }}",
+  true,
+);
 
 const LEVELS: readonly Level[] = ["workflow", "job", "step"];
 
@@ -150,7 +164,11 @@ const build = (placement: Placement, noise: Record<string, Value>): Fields => {
     jobs: {
       j: {
         env: withNoise(placement.job),
-        steps: placement.steps.map((env, index) => ({ name: STEP_NAMES[index], env: withNoise(env), run: "true" })),
+        steps: placement.steps.map((env, index) => ({
+          name: STEP_NAMES[index],
+          env: withNoise(env),
+          run: "true",
+        })),
       },
     },
   };
@@ -186,11 +204,16 @@ const Count = fc.constantFrom(1, 2);
 
 const Draws: fc.Arbitrary<Draw> = fc.oneof(
   // (a) both names, the same value, at the same level
-  fc.record({ count: Count, level: AnyLevel, value: Value, noise: Noise }).map(({ count, level, value, noise }) => ({
-    kind: "a" as const,
-    workflow: build(put(put(empty(count), level, OLD, value), level, DEPTH_VARIABLE, value), noise),
-    expected: agreeAll(count, norm(value)),
-  })),
+  fc
+    .record({ count: Count, level: AnyLevel, value: Value, noise: Noise })
+    .map(({ count, level, value, noise }) => ({
+      kind: "a" as const,
+      workflow: build(
+        put(put(empty(count), level, OLD, value), level, DEPTH_VARIABLE, value),
+        noise,
+      ),
+      expected: agreeAll(count, norm(value)),
+    })),
   // (b) both names, the same value, at different levels: reaches the merge across levels
   fc
     .record({
@@ -201,15 +224,20 @@ const Draws: fc.Arbitrary<Draw> = fc.oneof(
     })
     .map(({ count, levels: [oldAt = "workflow", kalfaAt = "step"], value, noise }) => ({
       kind: "b" as const,
-      workflow: build(put(put(empty(count), oldAt, OLD, value), kalfaAt, DEPTH_VARIABLE, value), noise),
+      workflow: build(
+        put(put(empty(count), oldAt, OLD, value), kalfaAt, DEPTH_VARIABLE, value),
+        noise,
+      ),
       expected: agreeAll(count, norm(value)),
     })),
   // (c) the old name set, the kalfa name nowhere: reaches the presence check
-  fc.record({ count: Count, level: AnyLevel, value: Value, noise: Noise }).map(({ count, level, value, noise }) => ({
-    kind: "c" as const,
-    workflow: build(put(empty(count), level, OLD, value), noise),
-    expected: differAll(count, norm(value), undefined),
-  })),
+  fc
+    .record({ count: Count, level: AnyLevel, value: Value, noise: Noise })
+    .map(({ count, level, value, noise }) => ({
+      kind: "c" as const,
+      workflow: build(put(empty(count), level, OLD, value), noise),
+      expected: differAll(count, norm(value), undefined),
+    })),
   // (d) both set, different values: passes presence, reaches the equality
   fc
     .record({
@@ -221,7 +249,10 @@ const Draws: fc.Arbitrary<Draw> = fc.oneof(
     })
     .map(({ count, oldAt, kalfaAt, values: [old = "fast", kalfa = "full"], noise }) => ({
       kind: "d" as const,
-      workflow: build(put(put(empty(count), oldAt, OLD, old), kalfaAt, DEPTH_VARIABLE, kalfa), noise),
+      workflow: build(
+        put(put(empty(count), oldAt, OLD, old), kalfaAt, DEPTH_VARIABLE, kalfa),
+        noise,
+      ),
       expected: differAll(count, norm(old), norm(kalfa)),
     })),
   // (e) both set equal at the job; one step sets one name again to another value: reaches precedence
@@ -251,11 +282,13 @@ const Draws: fc.Arbitrary<Draw> = fc.oneof(
       };
     }),
   // (f) the kalfa name set, the old one nowhere: the two-way rule
-  fc.record({ count: Count, level: AnyLevel, value: Value, noise: Noise }).map(({ count, level, value, noise }) => ({
-    kind: "f" as const,
-    workflow: build(put(empty(count), level, DEPTH_VARIABLE, value), noise),
-    expected: differAll(count, undefined, norm(value)),
-  })),
+  fc
+    .record({ count: Count, level: AnyLevel, value: Value, noise: Noise })
+    .map(({ count, level, value, noise }) => ({
+      kind: "f" as const,
+      workflow: build(put(empty(count), level, DEPTH_VARIABLE, value), noise),
+      expected: differAll(count, undefined, norm(value)),
+    })),
   // (g) one level's env is an expression, the others draw like (a): reaches the shape check
   fc
     .record({
@@ -293,7 +326,13 @@ const Draws: fc.Arbitrary<Draw> = fc.oneof(
   })),
   // (i) the same value spelled two ways GitHub reads alike, a YAML boolean and its quoted text: reaches the normalizing
   fc
-    .record({ count: Count, oldAt: AnyLevel, kalfaAt: AnyLevel, quotedOld: fc.boolean(), noise: Noise })
+    .record({
+      count: Count,
+      oldAt: AnyLevel,
+      kalfaAt: AnyLevel,
+      quotedOld: fc.boolean(),
+      noise: Noise,
+    })
     .map(({ count, oldAt, kalfaAt, quotedOld, noise }) => ({
       kind: "i" as const,
       workflow: build(
@@ -321,15 +360,26 @@ it("D1: property: readSteps answers each drawn workflow as its class says, and e
         kinds.add(kind);
       }
 
-      expect({ kind, read: readSteps(parse(stringify(workflow))) }).toEqual({ kind, read: expected });
+      expect({ kind, read: readSteps(parse(stringify(workflow))) }).toEqual({
+        kind,
+        read: expected,
+      });
     }),
     {
       seed: 2743,
       numRuns: runsFor({ fast: 50, full: 500 }),
       examples: [
         // pinned: one per class
-        pinned("a", put(put(empty(1), "job", OLD, "full"), "job", DEPTH_VARIABLE, "full"), agreeAll(1, "full")),
-        pinned("b", put(put(empty(1), "workflow", OLD, "full"), "step", DEPTH_VARIABLE, "full"), agreeAll(1, "full")),
+        pinned(
+          "a",
+          put(put(empty(1), "job", OLD, "full"), "job", DEPTH_VARIABLE, "full"),
+          agreeAll(1, "full"),
+        ),
+        pinned(
+          "b",
+          put(put(empty(1), "workflow", OLD, "full"), "step", DEPTH_VARIABLE, "full"),
+          agreeAll(1, "full"),
+        ),
         pinned("c", put(empty(1), "job", OLD, "full"), differAll(1, "full", undefined)),
         pinned(
           "d",
@@ -348,11 +398,20 @@ it("D1: property: readSteps answers each drawn workflow as its class says, and e
           ],
         ),
         pinned("f", put(empty(1), "step", DEPTH_VARIABLE, "full"), differAll(1, undefined, "full")),
-        pinned("g", { ...put(put(empty(1), "step", OLD, "full"), "step", DEPTH_VARIABLE, "full"), job: "${{ x }}" }, [
-          { _tag: "unreadable", job: "j", step: "s1", level: "job" },
-        ]),
+        pinned(
+          "g",
+          {
+            ...put(put(empty(1), "step", OLD, "full"), "step", DEPTH_VARIABLE, "full"),
+            job: "${{ x }}",
+          },
+          [{ _tag: "unreadable", job: "j", step: "s1", level: "job" }],
+        ),
         pinned("h", empty(2), agreeAll(2, undefined)),
-        pinned("i", put(put(empty(1), "workflow", OLD, true), "job", DEPTH_VARIABLE, "true"), agreeAll(1, "true")),
+        pinned(
+          "i",
+          put(put(empty(1), "workflow", OLD, true), "job", DEPTH_VARIABLE, "true"),
+          agreeAll(1, "true"),
+        ),
       ],
     },
   );
@@ -384,7 +443,9 @@ it("format: a quoted and a bare `full` read alike, and a step is labeled by name
 
 /** Every workflow and composite action of this repo, by path from the root. */
 const ciFiles = (): string[] =>
-  globSync([".github/workflows/*.{yaml,yml}", ".github/actions/*/action.{yaml,yml}"], { cwd: repo }).toSorted();
+  globSync([".github/workflows/*.{yaml,yml}", ".github/actions/*/action.{yaml,yml}"], {
+    cwd: repo,
+  }).toSorted();
 
 it("D2: every step of every workflow and composite action runs with the two depth names equal, and the schedule's tests job runs at full", () => {
   const files = ciFiles();
@@ -422,19 +483,33 @@ it("D3: turbo hands @kalfa/quality's test task the kalfa depth name and hashes i
   );
   const dry = spawnSync(
     process.execPath,
-    [join(repo, "node_modules/turbo/bin/turbo"), "run", "test", `--filter=${quality.name}`, "--dry=json"],
+    [
+      join(repo, "node_modules/turbo/bin/turbo"),
+      "run",
+      "test",
+      `--filter=${quality.name}`,
+      "--dry=json",
+    ],
     {
       cwd: repo,
       encoding: "utf8",
-      env: { ...process.env, [OLD]: "full", [DEPTH_VARIABLE]: "full", TURBO_TELEMETRY_DISABLED: "1" },
+      env: {
+        ...process.env,
+        [OLD]: "full",
+        [DEPTH_VARIABLE]: "full",
+        TURBO_TELEMETRY_DISABLED: "1",
+      },
     },
   );
 
   expect(dry.status, dry.stderr).toBe(0);
-  const configured = Schema.decodeUnknownSync(Schema.fromJsonString(DryRun))(dry.stdout).globalCacheInputs
-    .environmentVariables.configured;
-  const hashOf = (name: string) => configured.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
+  const configured = Schema.decodeUnknownSync(Schema.fromJsonString(DryRun))(dry.stdout)
+    .globalCacheInputs.environmentVariables.configured;
+  const hashOf = (name: string) =>
+    configured.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
 
   expect(hashOf(OLD), `turbo hashes ${OLD}`).toBeDefined();
-  expect(hashOf(DEPTH_VARIABLE), `turbo hashes ${DEPTH_VARIABLE} as it does ${OLD}`).toBe(hashOf(OLD));
+  expect(hashOf(DEPTH_VARIABLE), `turbo hashes ${DEPTH_VARIABLE} as it does ${OLD}`).toBe(
+    hashOf(OLD),
+  );
 });

@@ -3,9 +3,20 @@
 // against a stand-in app end that answers by hand; W3 runs both halves. They run in Node on every pull request.
 import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
-import { Arbitrary, Context, type Duration, Effect, Exit, Fiber, Layer, Option, type Scope } from "effect";
+import {
+  Arbitrary,
+  Context,
+  type Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  type Scope,
+} from "effect";
 import type { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
+
 import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -14,7 +25,15 @@ import { RemoteLedger } from "../Ledger.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import type { Answer } from "./internal/wire.ts";
 import { layer } from "./Remote.ts";
-import { answerValue, counting, nextCall, rawEnd, type RawEnd, servedOn, wired } from "./Wire.test-support.ts";
+import {
+  answerValue,
+  counting,
+  nextCall,
+  rawEnd,
+  type RawEnd,
+  servedOn,
+  wired,
+} from "./Wire.test-support.ts";
 
 /** The command's half over `socket` with this recheck, built in the scope. */
 const commandWith = (socket: Socket.Socket, recheck: Duration.Input) =>
@@ -48,7 +67,9 @@ interface Asked {
 const nextAsked = (app: RawEnd, within: Duration.Input) =>
   nextCall(app).pipe(
     Effect.map(({ call }): Option.Option<Asked> =>
-      call._tag === "Wait" ? Option.some({ ref: call.ref, stream: call.stream, after: call.after }) : Option.none(),
+      call._tag === "Wait"
+        ? Option.some({ ref: call.ref, stream: call.stream, after: call.after })
+        : Option.none(),
     ),
     Effect.timeoutOption(within),
     Effect.map(Option.flatten),
@@ -62,7 +83,8 @@ const openWaits = (
   waits: ReadonlyArray<{ stream: number; after: number }>,
 ) =>
   Effect.gen(function* () {
-    const opened: Array<{ readonly asked: Asked; readonly fiber: Fiber.Fiber<Revision, unknown> }> = [];
+    const opened: Array<{ readonly asked: Asked; readonly fiber: Fiber.Fiber<Revision, unknown> }> =
+      [];
 
     for (const each of waits) {
       const stream = STREAMS[each.stream] ?? "w/a";
@@ -112,7 +134,9 @@ it.live.prop(
         const woken = STREAMS[texture.woken] ?? "w/a";
         const holding = opened.filter((each) => each.asked.stream === woken);
 
-        yield* app.send(answerValue({ _tag: "Wake", stream: woken, revision: Revision.make(texture.revision) }));
+        yield* app.send(
+          answerValue({ _tag: "Wake", stream: woken, revision: Revision.make(texture.revision) }),
+        );
 
         const again: Array<Asked> = [];
 
@@ -129,15 +153,26 @@ it.live.prop(
         ).toEqual(holding.map((each) => each.asked).toSorted((a, b) => a.ref - b.ref));
 
         // A Wake for a stream no wait holds, then nothing more is asked.
-        yield* app.send(answerValue({ _tag: "Wake", stream: "w/none", revision: Revision.make(texture.revision) }));
-        expect(yield* nextAsked(app, "100 millis"), "no wait asked again for another stream").toEqual(Option.none());
+        yield* app.send(
+          answerValue({
+            _tag: "Wake",
+            stream: "w/none",
+            revision: Revision.make(texture.revision),
+          }),
+        );
+        expect(
+          yield* nextAsked(app, "100 millis"),
+          "no wait asked again for another stream",
+        ).toEqual(Option.none());
 
         for (const [at, each] of opened.entries()) {
           yield* app.send(answerValue(answerOf(each.asked.ref, texture.revision + at)));
         }
 
         for (const [at, each] of opened.entries()) {
-          expect(yield* Fiber.join(each.fiber), `wait ${at} answered its own answer`).toBe(texture.revision + at);
+          expect(yield* Fiber.join(each.fiber), `wait ${at} answered its own answer`).toBe(
+            texture.revision + at,
+          );
         }
       }),
     ),
@@ -145,7 +180,9 @@ it.live.prop(
 );
 
 /** Lets the memory pair's fibers run, with the test clock still. */
-const letRun = Effect.forEach(Array.from({ length: 200 }), () => Effect.yieldNow, { discard: true });
+const letRun = Effect.forEach(Array.from({ length: 200 }), () => Effect.yieldNow, {
+  discard: true,
+});
 
 // W2. Plant: no recheck (the wait sends its Wait once, and the clock moving sends nothing more); take a new ref at each recheck.
 it.effect.prop(
@@ -201,7 +238,8 @@ it.live.prop(
         let started = 0;
         const recorded = RemoteLedger.of({
           ...watched.ledger,
-          wait: (stream, after) => Effect.suspend(() => ((started += 1), watched.ledger.wait(stream, after))),
+          wait: (stream, after) =>
+            Effect.suspend(() => ((started += 1), watched.ledger.wait(stream, after))),
         });
         const [client, gateway] = yield* MemorySocket.pair;
 
@@ -220,9 +258,10 @@ it.live.prop(
           yield* Effect.sleep("5 millis");
         }
 
-        expect(started, "the wait was asked again at each recheck, each time run anew under its ref").toBeGreaterThan(
-          rechecks,
-        );
+        expect(
+          started,
+          "the wait was asked again at each recheck, each time run anew under its ref",
+        ).toBeGreaterThan(rechecks);
         expect(most, "at most one wait runs in the app at a time").toBeLessThanOrEqual(1);
         yield* ledger.append("w/one", EntryId.make("one"), { type: "T", body: {} });
         expect(yield* Fiber.join(waiting), "the wait answered once, with the head").toBe(1);

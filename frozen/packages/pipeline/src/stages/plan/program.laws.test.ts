@@ -10,6 +10,7 @@ import { type MsgOf, memoryStorage } from "@kampus/fabrika-old";
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { plans86b } from "../../asks/cases.ts";
 import { type PlanState, plan, readFacts, readTicket } from "./machine.ts";
 import type { PlanDraft } from "./plan.ts";

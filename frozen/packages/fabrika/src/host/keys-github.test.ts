@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Clock, Effect, Layer, Logger, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
+
 import {
   isLogin,
   KEYS_CACHE_MS,
@@ -118,7 +119,13 @@ describe("GitHub's keys", () => {
       gh.users.set("alice-new", { id: 7, keys: ["ssh-ed25519 AAAA1"] });
       expect(yield* byId("github:7")).toMatchObject({ id: "github:7", name: "alice-new" });
       expect(yield* byId("github:8")).toBeNull();
-      expect(gh.state.asked).toEqual(["/user/7", "/users/alice/keys", "/user/7", "/users/alice-new/keys", "/user/8"]);
+      expect(gh.state.asked).toEqual([
+        "/user/7",
+        "/users/alice/keys",
+        "/user/7",
+        "/users/alice-new/keys",
+        "/user/8",
+      ]);
     }).pipe(Effect.provide(gh.layer({ cacheMs: 0 })));
   });
 
@@ -188,7 +195,9 @@ describe("GitHub's keys", () => {
         expect(gh.state.asked).toEqual(failMs === 0 ? ["/user/7", "/user/7"] : ["/user/7"]);
         gh.state.status = 200;
         yield* TestClock.adjust(failMs);
-        expect(yield* byId("github:7").pipe(Effect.provide(keys))).toMatchObject({ id: "github:7" });
+        expect(yield* byId("github:7").pipe(Effect.provide(keys))).toMatchObject({
+          id: "github:7",
+        });
       }
     }).pipe(Effect.scoped);
   });
@@ -383,7 +392,12 @@ describe("GitHub's keys with a token", () => {
         keys: ["ssh-ed25519 AAAA1"],
       });
       // Each call: once with the token, refused, then once without.
-      expect(gh.state.asked).toEqual(["/user/7", "/user/7", "/users/alice/keys", "/users/alice/keys"]);
+      expect(gh.state.asked).toEqual([
+        "/user/7",
+        "/user/7",
+        "/users/alice/keys",
+        "/users/alice/keys",
+      ]);
       expect(gh.state.auth).toEqual([`Bearer ${TOKEN}`, null, `Bearer ${TOKEN}`, null]);
       expect(gh.state.logs).toEqual([TOKEN_REFUSED, TOKEN_REFUSED]);
       expect(gh.state.logs.join("\n")).not.toContain(TOKEN);
@@ -423,8 +437,12 @@ describe("how long GitHub says to wait", () => {
   });
   it("reads the reset when no calls are left", () => {
     const reset = String(now / 1000 + 90);
-    expect(limitWait(403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset }, now)).toBe(90_000);
-    expect(limitWait(403, { "x-ratelimit-remaining": "3", "x-ratelimit-reset": reset }, now)).toBe(null);
+    expect(limitWait(403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset }, now)).toBe(
+      90_000,
+    );
+    expect(limitWait(403, { "x-ratelimit-remaining": "3", "x-ratelimit-reset": reset }, now)).toBe(
+      null,
+    );
   });
   it("waits at most an hour, never less than nothing, and only on 403 or 429", () => {
     expect(limitWait(429, { "retry-after": "999999" }, now)).toBe(LIMIT_WAIT_MS);
@@ -435,23 +453,36 @@ describe("how long GitHub says to wait", () => {
   it("reads digits as seconds, never as a year", () => {
     expect(limitWait(429, { "retry-after": "2027" }, now)).toBe(2_027_000);
   });
-  it.each(["1.5", "-5", "+5", "2027-01-01", "June 2027", "5s", "0x10", "1e3", "Sun, 06 Nov 1994", "tomorrow"])(
-    "reads retry-after %s as no header",
-    (after) => {
-      expect(limitWait(429, { "retry-after": after }, now)).toBe(null);
-      // And falls through to the reset, as with no retry-after at all.
-      const reset = String(now / 1000 + 90);
-      const headers = {
-        "retry-after": after,
-        "x-ratelimit-remaining": "0",
-        "x-ratelimit-reset": reset,
-      };
-      expect(limitWait(403, headers, now)).toBe(90_000);
+  it.each([
+    "1.5",
+    "-5",
+    "+5",
+    "2027-01-01",
+    "June 2027",
+    "5s",
+    "0x10",
+    "1e3",
+    "Sun, 06 Nov 1994",
+    "tomorrow",
+  ])("reads retry-after %s as no header", (after) => {
+    expect(limitWait(429, { "retry-after": after }, now)).toBe(null);
+    // And falls through to the reset, as with no retry-after at all.
+    const reset = String(now / 1000 + 90);
+    const headers = {
+      "retry-after": after,
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-reset": reset,
+    };
+    expect(limitWait(403, headers, now)).toBe(90_000);
+  });
+  it.each(["12.5", "-1", "1e12", "+99", "0x1"])(
+    "reads x-ratelimit-reset %s as no header",
+    (reset) => {
+      expect(
+        limitWait(403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset }, now),
+      ).toBe(null);
     },
   );
-  it.each(["12.5", "-1", "1e12", "+99", "0x1"])("reads x-ratelimit-reset %s as no header", (reset) => {
-    expect(limitWait(403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset }, now)).toBe(null);
-  });
   it("reads all three HTTP-date forms, and no others", () => {
     // 2001-09-09T01:46:47Z is now + 7 s.
     for (const date of [
@@ -476,7 +507,8 @@ describe("how long GitHub says to wait", () => {
   });
   it("takes a two-digit year as the latest, never more than 50 years ahead", () => {
     const at = Date.UTC(2026, 0, 1);
-    const wait = (yy: string) => limitWait(429, { "retry-after": `Thursday, 01-Jan-${yy} 00:00:05 GMT` }, at);
+    const wait = (yy: string) =>
+      limitWait(429, { "retry-after": `Thursday, 01-Jan-${yy} 00:00:05 GMT` }, at);
     expect(wait("26")).toBe(5000);
     // 2075 is less than 50 years ahead; 2077 is more: that is 1977, gone, so no wait.
     expect(wait("75")).toBe(LIMIT_WAIT_MS);
@@ -484,7 +516,8 @@ describe("how long GitHub says to wait", () => {
   });
   it("draws the 50-year line by the time, not the year", () => {
     const at = Date.UTC(2027, 0, 15);
-    const wait = (time: string) => limitWait(429, { "retry-after": `Friday, 15-Jan-77 ${time} GMT` }, at);
+    const wait = (time: string) =>
+      limitWait(429, { "retry-after": `Friday, 15-Jan-77 ${time} GMT` }, at);
     // Exactly 50 years ahead is still 2077: the longest wait.
     expect(wait("00:00:00")).toBe(LIMIT_WAIT_MS);
     // One second more is past the line: 1977, gone, so no wait.

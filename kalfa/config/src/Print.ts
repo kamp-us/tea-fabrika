@@ -6,6 +6,7 @@
  * Explicitly set keys show, and `all` adds the keys their defaults supply. Which rows show depends on each origin's `_tag`, never on a value, so a key set to its own default still shows, and `all` never changes what a row says.
  */
 import * as Str from "effect/String";
+
 import type { Row, Warning } from "./Reference.ts";
 import { Origin } from "./Sources.ts";
 
@@ -43,7 +44,9 @@ export const report = (rows: ReadonlyArray<Row>, options: { readonly all: boolea
   const list = rows[0]?.app.list;
 
   const rest =
-    hidden === 0 || list === undefined ? [] : [`Keys left at their defaults: ${hidden}. ${list} --all shows them.`];
+    hidden === 0 || list === undefined
+      ? []
+      : [`Keys left at their defaults: ${hidden}. ${list} --all shows them.`];
 
   return `${[...blocks, ...rest].join("\n\n")}\n`;
 };

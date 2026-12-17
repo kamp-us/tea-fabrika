@@ -1,6 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { type LawResult, layerPlanted } from "@kampus/fabrika-old/laws";
 import { layerInside, ledgerOptions } from "@kampus/fabrika-old/local";
 import { layerMemory, memoryService } from "@kampus/fabrika-old/memory";
@@ -8,6 +9,7 @@ import { layerSqlite } from "@kampus/fabrika-old/sqlite";
 import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { runPipelineLaws } from "./laws.ts";
 import { Ledger } from "./ledger.ts";
 
@@ -55,7 +57,9 @@ describe("the pipeline's laws", () => {
 
 describe("a planted mistake", () => {
   it("a ledger with no guard, where an unfenced write under a claimed name lands, breaks P2", async () => {
-    const rs = await lawsOn(layerPlanted("no guard (95 and 96: an unfenced write under a name lands)"));
+    const rs = await lawsOn(
+      layerPlanted("no guard (95 and 96: an unfenced write under a name lands)"),
+    );
     expect(brokenLaws(rs)).toContain("P2");
   });
 
@@ -66,7 +70,10 @@ describe("a planted mistake", () => {
       Effect.sync(() => {
         const inner = memoryService();
         const moved = (stream: string) =>
-          stream.replace(/^(pipeline\/ticket\/[^#]+#)(\d+)\//, (_, head, n) => `${head}${Number(n) + 1}/`);
+          stream.replace(
+            /^(pipeline\/ticket\/[^#]+#)(\d+)\//,
+            (_, head, n) => `${head}${Number(n) + 1}/`,
+          );
         return Ledger.of({
           ...inner,
           read: (from, limit, prefix) =>

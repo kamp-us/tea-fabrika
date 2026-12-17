@@ -60,15 +60,15 @@ libfabrika  Spawner.test-support.ts:104 ../../../../../../fixtures/next/hands/..
 A throwaway two-package pnpm workspace in the session's scratch folder, with this repo's `transit` and `test` shape and
 `node_modules/.bin/turbo` (2.11.13), `turbo run test --dry=json`, reading `b#test`'s hash. `b` depends on `a`.
 
-| Change | `b#test` hash | Means |
-|---|---|---|
-| none | `5be0e102...` | |
-| edit `a/src.ts` | `3620ed89...` (moved) | a dependency's own file reaches the dependent, through `transit` |
-| edit root `fx/data`, nothing declared | `5be0e102...` (same) | a root read is invisible: the stale-green risk |
-| `b/turbo.json` declares `$TURBO_ROOT$/fx/**`, then edit `fx/data` | `e1acb141...` then `e99e57f1...` | a declaration works |
-| `a/turbo.json` declares `$TURBO_ROOT$/fx/**`, then edit `fx/data` | `a#test` moves, `b#test` stays `2e75af1a...` | **a dependency's declared input does not reach its dependent** |
-| the file lives in `a/fixtures/`, then edit it | `a#test` and `b#test` both move | a moved file reaches both |
-| root `package.json` gets a field | `5be0e102...` (same) | root `package.json` is not in any task hash |
+| Change                                                            | `b#test` hash                                | Means                                                            |
+| ----------------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------- |
+| none                                                              | `5be0e102...`                                |                                                                  |
+| edit `a/src.ts`                                                   | `3620ed89...` (moved)                        | a dependency's own file reaches the dependent, through `transit` |
+| edit root `fx/data`, nothing declared                             | `5be0e102...` (same)                         | a root read is invisible: the stale-green risk                   |
+| `b/turbo.json` declares `$TURBO_ROOT$/fx/**`, then edit `fx/data` | `e1acb141...` then `e99e57f1...`             | a declaration works                                              |
+| `a/turbo.json` declares `$TURBO_ROOT$/fx/**`, then edit `fx/data` | `a#test` moves, `b#test` stays `2e75af1a...` | **a dependency's declared input does not reach its dependent**   |
+| the file lives in `a/fixtures/`, then edit it                     | `a#test` and `b#test` both move              | a moved file reaches both                                        |
+| root `package.json` gets a field                                  | `5be0e102...` (same)                         | root `package.json` is not in any task hash                      |
 
 And with `futureFlags.affectedUsingTaskInputs` (on in the root `turbo.json`), `turbo run test --affected` against a
 base where only root `fx/data` changed picks `b#test` once `b` declares it. So a declaration also feeds `--affected`.
@@ -96,17 +96,17 @@ default, so every other `*.test.*` file in the package is in scope, and so is ev
 
 What the passes found, each read sorted:
 
-| Read | Reader (cached) | Status | Plan |
-|---|---|---|---|
-| `fixtures/next/sshsig/*` | libfabrika `Sshsig.test-support.ts:24`, read at import; `SshsigWebauthn.test.ts:404` | undeclared | move into libfabrika |
-| the same, through `@kampus/libfabrika/transport/Sshsig.test-support` | fabrika `door-spans.test.ts`, `door-waiting.laws.test.ts`, `runtime-quotas.laws.test.ts` | undeclared, and a libfabrika declaration would not reach it | the move covers it |
-| `fixtures/next/hands/git-version.json` | libfabrika `Spawner.test-support.ts:104`, used by `CommandsNode.laws.test.ts`, `HandsSecrets.laws.test.ts` | undeclared | move into libfabrika |
-| `next/packages/libfabrika/src/**` by relative path | fabrika `exam/agent-may.test.ts`, `exam/agents.test.ts`, `exam/client-manager-contract.test.ts` | libfabrika is a fabrika dependency | hashed through `transit`; nothing |
-| `pnpm-workspace.yaml` | `kalfa/program`, `kalfa/github` `Package.test.ts` | declared | nothing |
-| `kalfa/quality/src/vitest/*` (the shared base and its setup file) | every package's `vitest.config.ts` | every package lists `@kalfa/quality` | nothing |
-| `tsconfig.base.json` | the TypeScript transform | `globalDependencies` | nothing |
-| root `package.json` | Vitest itself, once per run, in every package | not hashed; read by the tool, not by a test | nothing (see `## What this plan cannot tell us`) |
-| `next/**/*.tsx` globbed by fabrika `build.ts` | only `recordWire` and `childHome` call `build()` without `files`, and only integration files call them; `error-cause.test.ts` stubs the glob | not run by a cached test | nothing |
+| Read                                                                 | Reader (cached)                                                                                                                              | Status                                                      | Plan                                             |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------ |
+| `fixtures/next/sshsig/*`                                             | libfabrika `Sshsig.test-support.ts:24`, read at import; `SshsigWebauthn.test.ts:404`                                                         | undeclared                                                  | move into libfabrika                             |
+| the same, through `@kampus/libfabrika/transport/Sshsig.test-support` | fabrika `door-spans.test.ts`, `door-waiting.laws.test.ts`, `runtime-quotas.laws.test.ts`                                                     | undeclared, and a libfabrika declaration would not reach it | the move covers it                               |
+| `fixtures/next/hands/git-version.json`                               | libfabrika `Spawner.test-support.ts:104`, used by `CommandsNode.laws.test.ts`, `HandsSecrets.laws.test.ts`                                   | undeclared                                                  | move into libfabrika                             |
+| `next/packages/libfabrika/src/**` by relative path                   | fabrika `exam/agent-may.test.ts`, `exam/agents.test.ts`, `exam/client-manager-contract.test.ts`                                              | libfabrika is a fabrika dependency                          | hashed through `transit`; nothing                |
+| `pnpm-workspace.yaml`                                                | `kalfa/program`, `kalfa/github` `Package.test.ts`                                                                                            | declared                                                    | nothing                                          |
+| `kalfa/quality/src/vitest/*` (the shared base and its setup file)    | every package's `vitest.config.ts`                                                                                                           | every package lists `@kalfa/quality`                        | nothing                                          |
+| `tsconfig.base.json`                                                 | the TypeScript transform                                                                                                                     | `globalDependencies`                                        | nothing                                          |
+| root `package.json`                                                  | Vitest itself, once per run, in every package                                                                                                | not hashed; read by the tool, not by a test                 | nothing (see `## What this plan cannot tell us`) |
+| `next/**/*.tsx` globbed by fabrika `build.ts`                        | only `recordWire` and `childHome` call `build()` without `files`, and only integration files call them; `error-cause.test.ts` stubs the glob | not run by a cached test                                    | nothing                                          |
 
 | root `tsconfig.json` | Vite's tsconfig lookup, in `next/apps/fabrika` and `scripts` only (right after it opens the package's own `tsconfig.json` and `tsconfig.base.json`) | `scripts` declares it; fabrika does not | nothing (a tool read, see `## What this plan cannot tell us`) |
 
@@ -188,13 +188,13 @@ wrong, and they are the only readers. A committed test that runs `turbo --dry=js
 tooling for something the move makes true by construction (decision 0100), so the hash proof is a by-hand check
 recorded in the pull request body.
 
-| # | Law | Kind | Inputs | Plant (the wrong code that turns it red) |
-|---|---|---|---|---|
-| L1 | libfabrika's `Sshsig.test.ts` and `SshsigWebauthn.test.ts` pass, reading the vectors from `fixtures/sshsig/` | test (existing) | the saved vectors; not generated: the bytes a real `ssh-keygen` wrote are the subject | leave `VECTORS` at `../../../../../fixtures/next/sshsig` after the move: `readFileSync` throws `ENOENT` at import and the whole file is red |
-| L2 | libfabrika's `CommandsNode.laws.test.ts` and `HandsSecrets.laws.test.ts` pass, reading `fixtures/hands/git-version.json` | test (existing) | the saved git lines (the same reason) | leave the old six-`..` path in `Spawner.test-support.ts`: `ENOENT` at import |
-| L3 | fabrika's `door-spans.test.ts`, `door-waiting.laws.test.ts` and `runtime-quotas.laws.test.ts` pass through libfabrika's test support | test (existing) | as L1 | the same L1 plant turns these red too, which shows fabrika really reads the moved files |
-| L4 | editing one vector byte changes the `test` hash of both `@kampus/libfabrika` and `@kampus/fabrika` | by hand, in the pull request body | one byte of `good.sig` in a scratch edit, reverted | do the move but leave a copy of the vectors at the root with the old path in `Sshsig.test-support.ts`: the libfabrika edit leaves both hashes as they were |
-| L5 | no tracked file still names `fixtures/next/sshsig` or `fixtures/next/hands`, outside `.kalfa/quests/` (old plans keep their history) | by hand: `rg -n 'fixtures/next/(sshsig\|hands)' --glob '!.kalfa/quests/**'` prints nothing | | skip the `.gitattributes` comment |
+| #   | Law                                                                                                                                  | Kind                                                                                       | Inputs                                                                                | Plant (the wrong code that turns it red)                                                                                                                   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1  | libfabrika's `Sshsig.test.ts` and `SshsigWebauthn.test.ts` pass, reading the vectors from `fixtures/sshsig/`                         | test (existing)                                                                            | the saved vectors; not generated: the bytes a real `ssh-keygen` wrote are the subject | leave `VECTORS` at `../../../../../fixtures/next/sshsig` after the move: `readFileSync` throws `ENOENT` at import and the whole file is red                |
+| L2  | libfabrika's `CommandsNode.laws.test.ts` and `HandsSecrets.laws.test.ts` pass, reading `fixtures/hands/git-version.json`             | test (existing)                                                                            | the saved git lines (the same reason)                                                 | leave the old six-`..` path in `Spawner.test-support.ts`: `ENOENT` at import                                                                               |
+| L3  | fabrika's `door-spans.test.ts`, `door-waiting.laws.test.ts` and `runtime-quotas.laws.test.ts` pass through libfabrika's test support | test (existing)                                                                            | as L1                                                                                 | the same L1 plant turns these red too, which shows fabrika really reads the moved files                                                                    |
+| L4  | editing one vector byte changes the `test` hash of both `@kampus/libfabrika` and `@kampus/fabrika`                                   | by hand, in the pull request body                                                          | one byte of `good.sig` in a scratch edit, reverted                                    | do the move but leave a copy of the vectors at the root with the old path in `Sshsig.test-support.ts`: the libfabrika edit leaves both hashes as they were |
+| L5  | no tracked file still names `fixtures/next/sshsig` or `fixtures/next/hands`, outside `.kalfa/quests/` (old plans keep their history) | by hand: `rg -n 'fixtures/next/(sshsig\|hands)' --glob '!.kalfa/quests/**'` prints nothing |                                                                                       | skip the `.gitattributes` comment                                                                                                                          |
 
 L4, by hand: `turbo run test --filter=@kampus/fabrika... --dry=json | jq '.tasks[] | select(.task=="test") | {taskId, hash}'`
 before and after the byte edit, then `git checkout` the file.
@@ -205,11 +205,11 @@ The brief asks whether a law should hold this line for reads added later. No sta
 sandbox, and the custom lint rule that tried (`fabrika/declared-reads`) was deleted on purpose in
 https://github.com/kamp-us/tea-fabrika/pull/2639, so a new custom check would walk that back (decision 0100).
 
-| Option | What it catches | Cost | Lean |
-|---|---|---|---|
-| A. Nothing new; review and this sweep | the reads that exist today | none | **yes, 75%** |
-| B. The scheduled full run's `test` leg passes turbo's own `--force` (`.github/workflows/scheduled.yaml`, one flag) | a stale green from an undeclared read, as a red `ci-scheduled` issue within about an hour of the main push that caused it, but only once the read's file changes and breaks a test | that leg reruns every package's plain tests at full depth each run, with no cache hits; not measured (a `fast-times` labeled pull request's "whole-repo times" step runs the same forced command and would measure it) | maybe later |
-| C. A custom check (a lint rule, a traced run, a Vitest file-system guard) | new reads as they are written | a custom tool, against 0100 and pull request 2639 | no |
+| Option                                                                                                             | What it catches                                                                                                                                                                    | Cost                                                                                                                                                                                                                   | Lean         |
+| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| A. Nothing new; review and this sweep                                                                              | the reads that exist today                                                                                                                                                         | none                                                                                                                                                                                                                   | **yes, 75%** |
+| B. The scheduled full run's `test` leg passes turbo's own `--force` (`.github/workflows/scheduled.yaml`, one flag) | a stale green from an undeclared read, as a red `ci-scheduled` issue within about an hour of the main push that caused it, but only once the read's file changes and breaks a test | that leg reruns every package's plain tests at full depth each run, with no cache hits; not measured (a `fast-times` labeled pull request's "whole-repo times" step runs the same forced command and would measure it) | maybe later  |
+| C. A custom check (a lint rule, a traced run, a Vitest file-system guard)                                          | new reads as they are written                                                                                                                                                      | a custom tool, against 0100 and pull request 2639                                                                                                                                                                      | no           |
 
 Why A: the risk is narrow. Every cached test read today is inside its package, a declared dependency, or declared, and
 the two that were not had one reader each. The trace method above can be rerun by hand (about 45 minutes on a 4-core box,
@@ -218,15 +218,15 @@ CI time and the scheduled workflow, which is outside F1; I would ticket it only 
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `fixtures/next/sshsig/` (11 files) to `next/packages/libfabrika/fixtures/sshsig/` | `git mv`, bytes unchanged | 0 |
-| `fixtures/next/hands/git-version.json` to `next/packages/libfabrika/fixtures/hands/git-version.json` | `git mv` | 0 |
-| `next/packages/libfabrika/src/transport/Sshsig.test-support.ts` | path at line 24 and the comment at line 23 | 2 (test support) |
-| `next/packages/libfabrika/src/transport/SshsigWebauthn.test.ts` | path at line 404 | 1 (test) |
-| `next/packages/libfabrika/src/node/client/Spawner.test-support.ts` | path at line 104 and the comment at line 4 | 2 (test support) |
-| `next/packages/libfabrika/src/node/client/CommandsNode.integration.test.ts` | comment at line 4 names the new path | 1 (test) |
-| `.gitattributes` | comment at line 1 names the new path | 1 (config comment) |
+| File                                                                                                 | Change                                     | Product lines expected |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------ | ---------------------- |
+| `fixtures/next/sshsig/` (11 files) to `next/packages/libfabrika/fixtures/sshsig/`                    | `git mv`, bytes unchanged                  | 0                      |
+| `fixtures/next/hands/git-version.json` to `next/packages/libfabrika/fixtures/hands/git-version.json` | `git mv`                                   | 0                      |
+| `next/packages/libfabrika/src/transport/Sshsig.test-support.ts`                                      | path at line 24 and the comment at line 23 | 2 (test support)       |
+| `next/packages/libfabrika/src/transport/SshsigWebauthn.test.ts`                                      | path at line 404                           | 1 (test)               |
+| `next/packages/libfabrika/src/node/client/Spawner.test-support.ts`                                   | path at line 104 and the comment at line 4 | 2 (test support)       |
+| `next/packages/libfabrika/src/node/client/CommandsNode.integration.test.ts`                          | comment at line 4 names the new path       | 1 (test)               |
+| `.gitattributes`                                                                                     | comment at line 1 names the new path       | 1 (config comment)     |
 
 No product code changes. No `turbo.json` changes.
 

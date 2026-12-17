@@ -8,6 +8,7 @@ import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Array as Arr, Cause, Effect, Exit, Layer, Predicate, Tracer } from "effect";
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
+
 import {
   fields,
   FIELD_FAULTS,
@@ -35,7 +36,9 @@ import {
   WORDS,
 } from "./Records.files.test-support.ts";
 
-const check = (fast: number, full: number) => ({ arbitrary: { seed: 2272, runs: runsFor({ fast, full }) } });
+const check = (fast: number, full: number) => ({
+  arbitrary: { seed: 2272, runs: runsFor({ fast, full }) },
+});
 
 const NO_SUMMARY = "records/no-summary";
 const NO_FOLDER = "records/no-folder";
@@ -57,7 +60,9 @@ const run = (args: ReadonlyArray<string>, disk: Disk) =>
       return { exit, reported: yield* TestDiagnostics.reported };
     }).pipe(Effect.provide(Layer.merge(listLayers(disk), TestDiagnostics.layer)));
 
-    const printed = (yield* TestConsole.logLines).slice(logs).flatMap((line) => String(line).split(/\r\n|\n|\r/u));
+    const printed = (yield* TestConsole.logLines)
+      .slice(logs)
+      .flatMap((line) => String(line).split(/\r\n|\n|\r/u));
     const written = (yield* TestConsole.errorLines).slice(errors);
 
     return { exit, printed, written, reported };
@@ -69,7 +74,8 @@ const shape = ({ code, severity, place }: Diagnostic.Reported) => ({ code, sever
 const byCodeUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The drawn kinds, or one heading kind when none were drawn. */
-const some = (drawn: ReadonlyArray<KindText>): ReadonlyArray<KindText> => (drawn.length === 0 ? [HEADING_KIND] : drawn);
+const some = (drawn: ReadonlyArray<KindText>): ReadonlyArray<KindText> =>
+  drawn.length === 0 ? [HEADING_KIND] : drawn;
 
 /** A record's summary in these laws: made from its path, so each is its own. */
 const about = (path: string) => `About ${path.replaceAll(/[/.-]/gu, " ")}`;
@@ -77,14 +83,20 @@ const about = (path: string) => `About ${path.replaceAll(/[/.-]/gu, " ")}`;
 /** The disk of `kinds`, each with one record that has a summary, so its folder is there. */
 const filled = (all: ReadonlyArray<KindText>): Record<string, string> => ({
   [SETTINGS]: blocks(all),
-  ...Object.fromEntries(all.map((kind) => [`${kind.path}first.md`, withSummary(kind, about(`${kind.path}first.md`))])),
+  ...Object.fromEntries(
+    all.map((kind) => [`${kind.path}first.md`, withSummary(kind, about(`${kind.path}first.md`))]),
+  ),
 });
 
 /** Every error tag in a run's failure, the errors effect/cli wraps in its help included. */
 const tags = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
   Exit.isFailure(exit)
     ? exit.cause.reasons.flatMap((reason) => {
-        const stop = Cause.isFailReason(reason) ? reason.error : Cause.isDieReason(reason) ? reason.defect : undefined;
+        const stop = Cause.isFailReason(reason)
+          ? reason.error
+          : Cause.isDieReason(reason)
+            ? reason.defect
+            : undefined;
         const inner: ReadonlyArray<unknown> =
           Predicate.hasProperty(stop, "errors") && Array.isArray(stop.errors) ? stop.errors : [];
 
@@ -119,8 +131,13 @@ it.effect.prop(
       const kind = Arr.getUnsafe(all, chosen % all.length);
       const placed = files.map(({ shape, a, b, c }) => placeOf(shape, kind.path, a, b, c));
       // A path that is another drawn path's folder stays a folder: a disk holds no file and folder of one name.
-      const kept = placed.filter(({ path }) => !placed.some((other) => other.path.startsWith(`${path}/`)));
-      const disk: Record<string, string> = { [SETTINGS]: blocks(all), [`${kind.path}.keep/x.png`]: "" };
+      const kept = placed.filter(
+        ({ path }) => !placed.some((other) => other.path.startsWith(`${path}/`)),
+      );
+      const disk: Record<string, string> = {
+        [SETTINGS]: blocks(all),
+        [`${kind.path}.keep/x.png`]: "",
+      };
 
       for (const { path } of kept) {
         disk[path] = withSummary(kind, about(path));
@@ -132,11 +149,16 @@ it.effect.prop(
         }
       }
 
-      const expected = [...new Set(kept.filter((file) => file.record).map((file) => file.path))].sort(byCodeUnits);
+      const expected = [
+        ...new Set(kept.filter((file) => file.record).map((file) => file.path)),
+      ].sort(byCodeUnits);
       const { exit, printed, reported } = yield* run([kind.name], { files: disk });
 
       expect(Exit.isSuccess(exit), String(exit)).toBe(true);
-      expect(printed.map(fields)).toEqual([[kind.prompt], ...expected.map((path) => [path, about(path)])]);
+      expect(printed.map(fields)).toEqual([
+        [kind.prompt],
+        ...expected.map((path) => [path, about(path)]),
+      ]);
       expect(reported).toEqual([]);
     }),
   check(25, 100),
@@ -275,7 +297,10 @@ it.effect.prop(
   "L7 property: every line has exactly the fields its verb promises, three for a kind, one for the prompt and two for a record, and undoing the escape on each field gives back its text",
   {
     prompts: Arbitrary.array(unsafeText, { minLength: 2, maxLength: 2 }),
-    files: Arbitrary.array(Arbitrary.all({ stem: unsafeStem, summary: unsafeText }), { minLength: 1, maxLength: 5 }),
+    files: Arbitrary.array(Arbitrary.all({ stem: unsafeStem, summary: unsafeText }), {
+      minLength: 1,
+      maxLength: 5,
+    }),
   },
   ({ prompts, files }) =>
     Effect.gen(function* () {
@@ -305,8 +330,14 @@ it.effect.prop(
       const kind = yield* run([field.name], { files: disk });
       const sorted = [...expected].sort((a, b) => byCodeUnits(a[0], b[0]));
 
-      expect(kind.printed.map((line) => line.split("\t").length)).toEqual([1, ...sorted.map(() => 2)]);
-      expect(kind.printed.map(fields)).toEqual([[field.prompt], ...sorted.map(([path, summary]) => [path, summary])]);
+      expect(kind.printed.map((line) => line.split("\t").length)).toEqual([
+        1,
+        ...sorted.map(() => 2),
+      ]);
+      expect(kind.printed.map(fields)).toEqual([
+        [field.prompt],
+        ...sorted.map(([path, summary]) => [path, summary]),
+      ]);
     }),
   check(25, 100),
 );
@@ -342,7 +373,10 @@ it.effect.prop(
         expect(path === folder || path.startsWith(kind.path), `${kind.name}: ${path}`).toBe(true);
       }
 
-      const own = kind === LOGS ? 1 : (kind === HEADING_KIND ? notes : pages).filter((r) => r.fault !== "none").length;
+      const own =
+        kind === LOGS
+          ? 1
+          : (kind === HEADING_KIND ? notes : pages).filter((r) => r.fault !== "none").length;
 
       expect(reported.length).toBe(own);
     }),
@@ -376,7 +410,8 @@ it.effect.prop(
       const disk = filled(drawn);
 
       notes.forEach(({ name, fault }, n) => {
-        disk[`${HEADING_KIND.path}${name}-${n}.md`] = fault === "none" ? "# A note\n" : "No heading.\n";
+        disk[`${HEADING_KIND.path}${name}-${n}.md`] =
+          fault === "none" ? "# A note\n" : "No heading.\n";
       });
       disk["AGENTS.md"] = "x\n".repeat(201);
 
@@ -414,7 +449,9 @@ it.effect.prop(
 
       notes.forEach(({ name, fault }, n) => {
         disk[`${HEADING_KIND.path}${name}-${n}.md`] =
-          fault === "none" ? withSummary(HEADING_KIND, "A note") : withoutSummary(HEADING_KIND, fault);
+          fault === "none"
+            ? withSummary(HEADING_KIND, "A note")
+            : withoutSummary(HEADING_KIND, fault);
       });
 
       for (const args of [[], ...all.map((kind) => [kind.name]), ["Notes"]]) {
@@ -441,7 +478,10 @@ it.effect.prop(
       const all = some(drawn);
       const disk = filled(all);
 
-      disk[SETTINGS] = blocks([...all, { name: "check", path: "check-folder/", prompt: "Never listed." }]);
+      disk[SETTINGS] = blocks([
+        ...all,
+        { name: "check", path: "check-folder/", prompt: "Never listed." },
+      ]);
 
       for (const args of [[], [Arr.getUnsafe(all, 0).name]]) {
         const { exit, printed, reported } = yield* run(args, { files: disk });

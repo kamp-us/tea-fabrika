@@ -16,8 +16,8 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Id from "../Id.ts";
 import { Doorbell, Ledger, LedgerError } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
@@ -40,12 +40,17 @@ const Tag = Schema.TaggedUnion({
 
 export type Store = { readonly sql: Sql; readonly reopen: Effect.Effect<void> };
 
-class TrustLawFailed extends Schema.TaggedError<TrustLawFailed, { readonly brand: unique symbol }>()("TrustLawFailed", {
+class TrustLawFailed extends Schema.TaggedError<
+  TrustLawFailed,
+  { readonly brand: unique symbol }
+>()("TrustLawFailed", {
   cause: Schema.Defect(),
 }) {}
 
 // Effect 4 owns schema generation; fast-check chooses its seed and the operation tape.
-const generated = <S extends Schema.ConstraintDecoder<unknown>>(schema: S): fc.Arbitrary<S["Type"]> =>
+const generated = <S extends Schema.ConstraintDecoder<unknown>>(
+  schema: S,
+): fc.Arbitrary<S["Type"]> =>
   fc
     .nat()
     .map((seed) =>
@@ -64,7 +69,10 @@ const trace = fc.stringMatching(/^[1-9a-f][0-9a-f]{31}$/);
 
 const digest = fc.stringMatching(/^[0-9a-f]{64}$/);
 
-const tape = fc.array(fc.record({ move: fc.nat(), pick: fc.nat() }), { minLength: 1, maxLength: 12 });
+const tape = fc.array(fc.record({ move: fc.nat(), pick: fc.nat() }), {
+  minLength: 1,
+  maxLength: 12,
+});
 
 const settings = Effect.gen(function* () {
   const empty = { value: {}, spans: [] };
@@ -81,7 +89,11 @@ const settings = Effect.gen(function* () {
 
 export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
   const run = <A, E2, R2>(
-    body: (store: Store, trust: RepositoryTrust["Service"], ledger: Ledger["Service"]) => Effect.Effect<A, E2, R2>,
+    body: (
+      store: Store,
+      trust: RepositoryTrust["Service"],
+      ledger: Ledger["Service"],
+    ) => Effect.Effect<A, E2, R2>,
   ) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -94,147 +106,163 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
           ),
         );
 
-        return yield* body(store, Context.get(context, RepositoryTrust), Context.get(context, Ledger));
+        return yield* body(
+          store,
+          Context.get(context, RepositoryTrust),
+          Context.get(context, Ledger),
+        );
       }),
     );
 
   describe("T878 repository trust history", () => {
-    it.effect("L5: reopening preserves exact location/person consent; another clone or destination gets none", () =>
-      Effect.gen(function* () {
-        const context = yield* Effect.context<never>();
+    it.effect(
+      "L5: reopening preserves exact location/person consent; another clone or destination gets none",
+      () =>
+        Effect.gen(function* () {
+          const context = yield* Effect.context<never>();
 
-        const property = fc.asyncProperty(
-          repository,
-          person,
-          input,
-          input,
-          digest,
-          trace,
-          tape,
-          async (repoId, operator, selection, request, key, traceId, cells) =>
-            Effect.runPromiseWith(context)(
-              run((store, trust) =>
-                Effect.gen(function* () {
-                  const snapshot = yield* settings;
+          const property = fc.asyncProperty(
+            repository,
+            person,
+            input,
+            input,
+            digest,
+            trace,
+            tape,
+            async (repoId, operator, selection, request, key, traceId, cells) =>
+              Effect.runPromiseWith(context)(
+                run((store, trust) =>
+                  Effect.gen(function* () {
+                    const snapshot = yield* settings;
 
-                  const recorded = {
-                    by: "brain",
-                    for: operator,
-                    sentAt: "2026-11-12T00:00:00.000Z",
-                    seen: 0,
-                    parent: null,
-                    traceId,
-                    build: "fixture-build",
-                  };
+                    const recorded = {
+                      by: "brain",
+                      for: operator,
+                      sentAt: "2026-11-12T00:00:00.000Z",
+                      seen: 0,
+                      parent: null,
+                      traceId,
+                      build: "fixture-build",
+                    };
 
-                  const selected = Event.cases.selected.make({
-                    repository: repoId,
-                    key,
-                    label: "same-basename",
-                    branch: "release",
-                    commit: Function.pipe("a", Str.repeat(40)),
-                    hash: Function.pipe("b", Str.repeat(64)),
-                    present: true,
-                    settings: snapshot,
-                    request: selection,
-                  });
+                    const selected = Event.cases.selected.make({
+                      repository: repoId,
+                      key,
+                      label: "same-basename",
+                      branch: "release",
+                      commit: Function.pipe("a", Str.repeat(40)),
+                      hash: Function.pipe("b", Str.repeat(64)),
+                      present: true,
+                      settings: snapshot,
+                      request: selection,
+                    });
 
-                  const first = yield* trust.write(selected, recorded);
+                    const first = yield* trust.write(selected, recorded);
 
-                  const accepted = Event.cases.decision.make({
-                    repository: repoId,
-                    key,
-                    selection,
-                    request,
-                    commit: selected.commit,
-                    hash: selected.hash,
-                    decision: TrustDecision.cases.accepted.make({}),
-                    actor: operator,
-                    method: "terminal",
-                  });
+                    const accepted = Event.cases.decision.make({
+                      repository: repoId,
+                      key,
+                      selection,
+                      request,
+                      commit: selected.commit,
+                      hash: selected.hash,
+                      decision: TrustDecision.cases.accepted.make({}),
+                      actor: operator,
+                      method: "terminal",
+                    });
 
-                  yield* trust.write(accepted, { ...recorded, seen: first.rev, parent: selection });
+                    yield* trust.write(accepted, {
+                      ...recorded,
+                      seen: first.rev,
+                      parent: selection,
+                    });
 
-                  for (const cell of cells) {
-                    yield* store.reopen;
-                    const same = yield* trust.history(key, operator);
-                    expect(same).toContainEqual(selected);
-                    expect(same).toContainEqual(accepted);
-                    // Fingerprints distinguish another clone and a changed destination, even with the same safe label.
-                    const otherKey = `${cell.move % 2 === 0 ? "c" : "d"}${Function.pipe(key, Str.slice(1))}`;
+                    for (const cell of cells) {
+                      yield* store.reopen;
+                      const same = yield* trust.history(key, operator);
+                      expect(same).toContainEqual(selected);
+                      expect(same).toContainEqual(accepted);
+                      // Fingerprints distinguish another clone and a changed destination, even with the same safe label.
+                      const otherKey = `${cell.move % 2 === 0 ? "c" : "d"}${Function.pipe(key, Str.slice(1))}`;
 
-                    const distinct =
-                      otherKey === key
-                        ? `${Function.pipe(key, Str.slice(0, -1))}${Function.pipe(key, Str.endsWith("0")) ? "1" : "0"}`
-                        : otherKey;
+                      const distinct =
+                        otherKey === key
+                          ? `${Function.pipe(key, Str.slice(0, -1))}${Function.pipe(key, Str.endsWith("0")) ? "1" : "0"}`
+                          : otherKey;
 
-                    const otherLocation = yield* trust.history(distinct, operator);
-                    expect(otherLocation).toEqual([]);
+                      const otherLocation = yield* trust.history(distinct, operator);
+                      expect(otherLocation).toEqual([]);
 
-                    const otherPerson = Schema.decodeSync(Id.make("person"))(
-                      `${Function.pipe(operator, Str.slice(0, -1))}${Function.pipe(operator, Str.endsWith("0")) ? "1" : "0"}`,
-                    );
+                      const otherPerson = Schema.decodeSync(Id.make("person"))(
+                        `${Function.pipe(operator, Str.slice(0, -1))}${Function.pipe(operator, Str.endsWith("0")) ? "1" : "0"}`,
+                      );
 
-                    const otherIdentity = yield* trust.history(key, otherPerson);
-                    expect(otherIdentity).toEqual([]);
-                    // New commits do not change the lookup identity or rewrite the answered commit.
-                    expect(Arr.filter(same, (event) => event._tag === "decision")).toEqual([accepted]);
+                      const otherIdentity = yield* trust.history(key, otherPerson);
+                      expect(otherIdentity).toEqual([]);
+                      // New commits do not change the lookup identity or rewrite the answered commit.
+                      expect(Arr.filter(same, (event) => event._tag === "decision")).toEqual([
+                        accepted,
+                      ]);
 
-                    const reopened = Schema.decodeSync(Id.InputId)(
-                      `${Function.pipe(selection, Str.slice(0, -1))}${Function.pipe(selection, Str.endsWith("0")) ? "1" : "0"}`,
-                    );
+                      const reopened = Schema.decodeSync(Id.InputId)(
+                        `${Function.pipe(selection, Str.slice(0, -1))}${Function.pipe(selection, Str.endsWith("0")) ? "1" : "0"}`,
+                      );
 
-                    for (const candidate of [
-                      { key, person: operator, events: same, known: true },
-                      { key: distinct, person: operator, events: otherLocation, known: false },
-                      { key, person: otherPerson, events: otherIdentity, known: false },
-                    ]) {
-                      const session = yield* Open.session();
-                      yield* session.send({ ...Tag.cases.select.make({}), selection: reopened });
-                      yield* session.send({
-                        ...Tag.cases.checked.make({}),
-                        selection: reopened,
-                        snapshot: {
-                          repository: repoId,
-                          label: selected.label,
-                          branch: selected.branch,
-                          hash: selected.hash,
-                          present: selected.present,
-                          settings: snapshot,
-                          key: candidate.key,
-                          person: candidate.person,
-                          commit: Function.pipe(cell.pick % 2 === 0 ? "c" : "d", Str.repeat(40)),
-                        },
-                      });
-
-                      const state = yield* session.send({
-                        ...Tag.cases.history.make({}),
-                        selection: reopened,
-                        events: candidate.events,
-                      });
-
-                      expect(state._tag).toBe(candidate.known ? "saving" : "awaiting_trust");
-
-                      if (state._tag === "saving") {
-                        const ready = yield* session.send({
-                          ...Tag.cases.saved.make({}),
+                      for (const candidate of [
+                        { key, person: operator, events: same, known: true },
+                        { key: distinct, person: operator, events: otherLocation, known: false },
+                        { key, person: otherPerson, events: otherIdentity, known: false },
+                      ]) {
+                        const session = yield* Open.session();
+                        yield* session.send({ ...Tag.cases.select.make({}), selection: reopened });
+                        yield* session.send({
+                          ...Tag.cases.checked.make({}),
                           selection: reopened,
-                          request: reopened,
-                          receipt: first,
+                          snapshot: {
+                            repository: repoId,
+                            label: selected.label,
+                            branch: selected.branch,
+                            hash: selected.hash,
+                            present: selected.present,
+                            settings: snapshot,
+                            key: candidate.key,
+                            person: candidate.person,
+                            commit: Function.pipe(cell.pick % 2 === 0 ? "c" : "d", Str.repeat(40)),
+                          },
                         });
 
-                        expect(ready._tag).toBe("ready");
+                        const state = yield* session.send({
+                          ...Tag.cases.history.make({}),
+                          selection: reopened,
+                          events: candidate.events,
+                        });
+
+                        expect(state._tag).toBe(candidate.known ? "saving" : "awaiting_trust");
+
+                        if (state._tag === "saving") {
+                          const ready = yield* session.send({
+                            ...Tag.cases.saved.make({}),
+                            selection: reopened,
+                            request: reopened,
+                            receipt: first,
+                          });
+
+                          expect(ready._tag).toBe("ready");
+                        }
                       }
                     }
-                  }
-                }),
-              ).pipe(Effect.provide(Digest.layerWebCrypto)),
-            ),
-        );
+                  }),
+                ).pipe(Effect.provide(Digest.layerWebCrypto)),
+              ),
+          );
 
-        const check = async () => fc.assert(property, { seed: 119120, numRuns: runsFor({ fast: 30, full: 300 }) });
-        yield* Effect.tryPromise({ try: check, catch: (cause: unknown) => TrustLawFailed.make({ cause }) });
-      }),
+          const check = async () =>
+            fc.assert(property, { seed: 119120, numRuns: runsFor({ fast: 30, full: 300 }) });
+          yield* Effect.tryPromise({
+            try: check,
+            catch: (cause: unknown) => TrustLawFailed.make({ cause }),
+          });
+        }),
     );
 
     it.effect(
@@ -319,8 +347,12 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
                       }
 
                       const history = yield* trust.history(key, operator);
-                      expect(Arr.filter(history, (fact) => fact._tag === "decision")).toEqual([decision]);
-                      expect(Arr.filter(history, (fact) => fact._tag === "opened")).toEqual([opened]);
+                      expect(Arr.filter(history, (fact) => fact._tag === "decision")).toEqual([
+                        decision,
+                      ]);
+                      expect(Arr.filter(history, (fact) => fact._tag === "opened")).toEqual([
+                        opened,
+                      ]);
                     }
 
                     // The adapter's actual writes, observed before the real ledger sees them.
@@ -356,8 +388,12 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
               ),
           );
 
-          const check = async () => fc.assert(property, { seed: 119120, numRuns: runsFor({ fast: 30, full: 300 }) });
-          yield* Effect.tryPromise({ try: check, catch: (cause: unknown) => TrustLawFailed.make({ cause }) });
+          const check = async () =>
+            fc.assert(property, { seed: 119120, numRuns: runsFor({ fast: 30, full: 300 }) });
+          yield* Effect.tryPromise({
+            try: check,
+            catch: (cause: unknown) => TrustLawFailed.make({ cause }),
+          });
         }),
     );
 
@@ -433,7 +469,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
                       Effect.provideService(Ledger, broken),
                     );
 
-                    const result = yield* failed.write(event, { ...recorded, seen: receipt.rev }).pipe(Effect.exit);
+                    const result = yield* failed
+                      .write(event, { ...recorded, seen: receipt.rev })
+                      .pipe(Effect.exit);
                     expect(appends).toBe(1);
                     expect(Exit.isFailure(result)).toBe(true);
 
@@ -467,15 +505,21 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
                       Effect.provideService(Ledger, bad),
                     );
 
-                    expect(Exit.isFailure(yield* reader.history(key, operator).pipe(Effect.exit))).toBe(true);
+                    expect(
+                      Exit.isFailure(yield* reader.history(key, operator).pipe(Effect.exit)),
+                    ).toBe(true);
                   }
                 }),
               ).pipe(Effect.provide(Digest.layerWebCrypto)),
             ),
         );
 
-        const check = async () => fc.assert(property, { seed: 119120, numRuns: runsFor({ fast: 30, full: 300 }) });
-        yield* Effect.tryPromise({ try: check, catch: (cause: unknown) => TrustLawFailed.make({ cause }) });
+        const check = async () =>
+          fc.assert(property, { seed: 119120, numRuns: runsFor({ fast: 30, full: 300 }) });
+        yield* Effect.tryPromise({
+          try: check,
+          catch: (cause: unknown) => TrustLawFailed.make({ cause }),
+        });
       }),
     );
   });

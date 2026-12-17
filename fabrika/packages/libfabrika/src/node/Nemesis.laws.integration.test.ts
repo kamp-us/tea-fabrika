@@ -65,11 +65,18 @@ const from = {
 } as const;
 
 const ledgerLayer = (sql: Sql) =>
-  LedgerSql.layer(sql, { reader: process }).pipe(Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })));
+  LedgerSql.layer(sql, { reader: process }).pipe(
+    Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })),
+  );
 
 const reader = (sql: Sql) => Ledger.pipe(Effect.provide(ledgerLayer(sql)));
 
-const append = Effect.fnUntraced(function* (ledger: Ledger["Service"], stream: string, key: string, line: Line) {
+const append = Effect.fnUntraced(function* (
+  ledger: Ledger["Service"],
+  stream: string,
+  key: string,
+  line: Line,
+) {
   const placed = yield* ledger.append(stream, key, line);
   expect(placed._tag).toBe("placed");
 
@@ -88,12 +95,23 @@ const head = Effect.fnUntraced(function* (sql: Sql, stream: string) {
 }, Effect.orDie);
 
 const restart = (reason: string) =>
-  lineFor(from, ProcessEvent.cases.restarted.make({ name, after: process, process: successor, reason, build: "test" }));
+  lineFor(
+    from,
+    ProcessEvent.cases.restarted.make({
+      name,
+      after: process,
+      process: successor,
+      reason,
+      build: "test",
+    }),
+  );
 
 const seed = Effect.fnUntraced(function* (sql: Sql, count: number, body: string) {
   const transaction = yield* LedgerTransaction.pipe(
     Effect.provide(
-      LedgerTransactionSql.layer(sql).pipe(Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void }))),
+      LedgerTransactionSql.layer(sql).pipe(
+        Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })),
+      ),
     ),
   );
 
@@ -118,7 +136,15 @@ const seed = Effect.fnUntraced(function* (sql: Sql, count: number, body: string)
     place(
       `processes/${name}`,
       "start-0",
-      lineFor(from, ProcessEvent.cases.started.make({ process, name, program: "fabrika/checklist", hash: "test" })),
+      lineFor(
+        from,
+        ProcessEvent.cases.started.make({
+          process,
+          name,
+          program: "fabrika/checklist",
+          hash: "test",
+        }),
+      ),
       2 * count + 1,
       1,
     );
@@ -144,7 +170,15 @@ const singleSeed = Effect.fnUntraced(function* (sql: Sql, count: number, body: s
     ledger,
     `processes/${name}`,
     "start-0",
-    lineFor(from, ProcessEvent.cases.started.make({ process, name, program: "fabrika/checklist", hash: "test" })),
+    lineFor(
+      from,
+      ProcessEvent.cases.started.make({
+        process,
+        name,
+        program: "fabrika/checklist",
+        hash: "test",
+      }),
+    ),
   );
   const fact = yield* append(ledger, `processes/${name}`, "restart-1", restart("crash"));
 
@@ -198,7 +232,9 @@ it.effect.prop(
 
         for (const entries of [batchedRows, singleRows]) {
           expect(entries).toHaveLength(2 * count + 2);
-          expect(Arr.map(entries, ({ id, stream, rev, pos }) => ({ id, stream, rev, pos }))).toEqual(rows);
+          expect(
+            Arr.map(entries, ({ id, stream, rev, pos }) => ({ id, stream, rev, pos })),
+          ).toEqual(rows);
         }
 
         expect(batchedHeads).toEqual(singleHeads);
@@ -217,10 +253,15 @@ const service = Effect.fnUntraced(function* (
 ) {
   const ledger = yield* reader(sql);
   const failure = options.failure;
-  const lower = failure === undefined ? undefined : LedgerError.make({ reason: failure.reason, cause: failure.cause });
+  const lower =
+    failure === undefined
+      ? undefined
+      : LedgerError.make({ reason: failure.reason, cause: failure.cause });
 
   const affected =
-    failure !== undefined && Function.pipe(failure.part, Str.startsWith("inbox")) ? inbox(name) : `processes/${name}`;
+    failure !== undefined && Function.pipe(failure.part, Str.startsWith("inbox"))
+      ? inbox(name)
+      : `processes/${name}`;
 
   const controlled: Ledger["Service"] = {
     ...ledger,
@@ -241,7 +282,12 @@ const service = Effect.fnUntraced(function* (
 
         if (options.parked !== undefined) {
           expect(captured._tag).toBe("parked");
-          yield* append(ledger, stream, `late-${options.parked}`, letterLine(from, { n: options.parked }));
+          yield* append(
+            ledger,
+            stream,
+            `late-${options.parked}`,
+            letterLine(from, { n: options.parked }),
+          );
         }
 
         for (let i = 0; i < (options.tails ?? 0); i++) {
@@ -287,7 +333,10 @@ NemesisTest.suite({
 
     return {
       trace: <A, E, R>(work: Effect.Effect<A, E, R>) =>
-        work.pipe(Effect.withSpan("chaos.test", { attributes: { [PROCESS]: process } }), Effect.withTracer(tracer)),
+        work.pipe(
+          Effect.withSpan("chaos.test", { attributes: { [PROCESS]: process } }),
+          Effect.withTracer(tracer),
+        ),
       read: Effect.gen(function* () {
         const records = RecordManager.sql(() => sql, 1024 ** 3);
         yield* sink.flush.pipe(Effect.provide(Layer.merge(records, Archive.memory)));

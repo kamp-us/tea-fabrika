@@ -10,6 +10,7 @@ import { type MsgOf, memoryStorage } from "@kampus/fabrika-old";
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { criterionId } from "../../ids.ts";
 import { intentOf } from "../../primitives.ts";
 import type { Criterion } from "../review/pack.ts";
@@ -53,7 +54,10 @@ const ticket = (patch: Partial<Ticket> = {}): Ticket => ({
 });
 
 /** Tickets the gate lets through. */
-const GO: readonly Ticket[] = [ticket(), ticket({ prs: [{ url: "P", state: "open", head: "h0" }] })];
+const GO: readonly Ticket[] = [
+  ticket(),
+  ticket({ prs: [{ url: "P", state: "open", head: "h0" }] }),
+];
 
 /** Tickets it stops: no plan read, no criteria, criteria it would guess at, closed, merged. */
 const STOP: readonly Ticket[] = [
@@ -248,7 +252,10 @@ const refusedStaysRefused = (machine: Machine) =>
           return;
         }
 
-        expect(after).toMatchObject({ phase: "over", outcome: { kind: "stuck", why: "exam_touched" } });
+        expect(after).toMatchObject({
+          phase: "over",
+          outcome: { kind: "stuck", why: "exam_touched" },
+        });
       });
     }),
     { numRuns: 300, seed: 2 },

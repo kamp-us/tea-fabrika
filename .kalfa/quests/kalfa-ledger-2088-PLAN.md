@@ -24,31 +24,40 @@ refusal, failure, database) and the Shared names, `kalfa/GLOSSARY.md` (platform)
 ```ts
 // The whole idea, a sketch. Calls named here were read in effect 4.1.3 and @alchemy.run/cloudflare 2.0.0-beta.85;
 // nothing was type-checked.
-import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Layer } from "effect"
-import { defaults, EntryId, RemoteLedger, Revision } from "@kalfa/ledger"
-import * as LedgerCloudflare from "@kalfa/ledger/cloudflare"
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import { defaults, EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
+import * as LedgerCloudflare from "@kalfa/ledger/cloudflare";
+import { Effect, Layer } from "effect";
 
 // The app's class. It runs the Ledger and nothing of any program (decisions 0076 and 0090).
-export class AppLedger extends Cloudflare.DurableObject<AppLedger, LedgerCloudflare.Calls>()("AppLedger") {}
+export class AppLedger extends Cloudflare.DurableObject<AppLedger, LedgerCloudflare.Calls>()(
+  "AppLedger",
+) {}
 
 export const AppLedgerLive = AppLedger.make(
   Effect.succeed(
     Effect.gen(function* () {
-      const ledger = yield* Layer.build(LedgerCloudflare.layer(defaults, [Quota]).pipe(Layer.provide(quota)))
-      return yield* LedgerCloudflare.serve.pipe(Effect.provide(ledger)) // Calls: append, read, wait, streams
+      const ledger = yield* Layer.build(
+        LedgerCloudflare.layer(defaults, [Quota]).pipe(Layer.provide(quota)),
+      );
+      return yield* LedgerCloudflare.serve.pipe(Effect.provide(ledger)); // Calls: append, read, wait, streams
     }).pipe(Effect.orDie), // a build that fails is an object that refuses to start
   ),
-)
+);
 
 // A program's object, elsewhere in the Worker: it reads, decides, and appends once (decision 0090).
 const takeover = Effect.gen(function* () {
-  const ledger = yield* RemoteLedger
-  const head = yield* ledger.wait("program/p1/journal", Revision.make(0)) // or a read, then the head
-  return yield* ledger.append("program/p1/journal", EntryId.make("takeover-7"), { type: "TookOver", body: {} }, {
-    expectedRevision: head,
-  })
-}).pipe(Effect.provide(LedgerCloudflare.stub(yield* AppLedger.from(Host), "app")))
+  const ledger = yield* RemoteLedger;
+  const head = yield* ledger.wait("program/p1/journal", Revision.make(0)); // or a read, then the head
+  return yield* ledger.append(
+    "program/p1/journal",
+    EntryId.make("takeover-7"),
+    { type: "TookOver", body: {} },
+    {
+      expectedRevision: head,
+    },
+  );
+}).pipe(Effect.provide(LedgerCloudflare.stub(yield * AppLedger.from(Host), "app")));
 // Placed, or RevisionConflict decoded across the object call: never Unreachable, never BadRow
 ```
 
@@ -176,19 +185,24 @@ synchronous, and Alchemy types the platform's synchronous SQL as an Effect"), wi
 
 ```ts
 // internal/storage.ts, a sketch
-export const database: Effect.Effect<Database, never, Cloudflare.DurableObjectState | RuntimeContext> = Effect.gen(function* () {
-  const context = yield* Effect.context<Cloudflare.DurableObjectState | RuntimeContext>()
-  const { storage } = Context.get(context, Cloudflare.DurableObjectState)
+export const database: Effect.Effect<
+  Database,
+  never,
+  Cloudflare.DurableObjectState | RuntimeContext
+> = Effect.gen(function* () {
+  const context = yield* Effect.context<Cloudflare.DurableObjectState | RuntimeContext>();
+  const { storage } = Context.get(context, Cloudflare.DurableObjectState);
   const now = <A>(effect: Effect.Effect<A, never, RuntimeContext>): A => {
-    const exit = Effect.runSyncExitWith(context)(effect) // the edge
-    if (Exit.isSuccess(exit)) return exit.value
-    throw Option.getOrThrow(Cause.findDefect(exit.cause)) // the thrown value, as /sqlite needs it back
-  }
+    const exit = Effect.runSyncExitWith(context)(effect); // the edge
+    if (Exit.isSuccess(exit)) return exit.value;
+    throw Option.getOrThrow(Cause.findDefect(exit.cause)); // the thrown value, as /sqlite needs it back
+  };
   return {
-    run: (query, params) => now(Effect.flatMap(storage.sql.exec(query, ...params), (cursor) => cursor.toArray())),
+    run: (query, params) =>
+      now(Effect.flatMap(storage.sql.exec(query, ...params), (cursor) => cursor.toArray())),
     transaction: (body) => now(storage.transactionSync(body)),
-  }
-})
+  };
+});
 ```
 
 `/sqlite` then gives everything it gives on Node: the table, `StorageFailed`, `BadRow`, the gate, the admissions inside the
@@ -227,19 +241,34 @@ a structured clone carries it whole. Keys are short words.
 ```ts
 // Calls, as the stub sends them. body and metadata are the JSON text /sqlite keeps; check (steps 1 to 7) made them.
 export const AppendCall = Schema.Struct({
-  stream: Schema.String, id: Schema.String, type: Schema.String,
-  body: Schema.String, metadata: Schema.String,
+  stream: Schema.String,
+  id: Schema.String,
+  type: Schema.String,
+  body: Schema.String,
+  metadata: Schema.String,
   expectedRevision: Schema.optionalKey(Schema.Int),
-})
-export const ReadCall = Schema.Struct({ stream: Schema.String, after: Schema.Int, types: Schema.optionalKey(Schema.Array(Schema.String)) })
-export const WaitCall = Schema.Struct({ stream: Schema.String, after: Schema.Int })
-export const StreamsCall = Schema.Struct({ prefix: Schema.String })
+});
+export const ReadCall = Schema.Struct({
+  stream: Schema.String,
+  after: Schema.Int,
+  types: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export const WaitCall = Schema.Struct({ stream: Schema.String, after: Schema.Int });
+export const StreamsCall = Schema.Struct({ prefix: Schema.String });
 
 // Answers. A read and a list answer a stream of these, one per line; the stream ends after a failure or a defect.
-export const Appended = Schema.toCodecJson(Schema.Exit(Placed, Schema.Union([...Refusal.members, ...Failure.members]), Schema.Defect()))
-export const Waited = Schema.toCodecJson(Schema.Exit(Schema.Option(Revision), Failure, Schema.Defect())) // none: this turn ended, ask again
-export const Line = Schema.toCodecJson(Schema.Exit(Entry, Schema.Union([EmptyTypes, ...Failure.members]), Schema.Defect()))
-export const Name = Schema.toCodecJson(Schema.Exit(Schema.NonEmptyString, Failure, Schema.Defect()))
+export const Appended = Schema.toCodecJson(
+  Schema.Exit(Placed, Schema.Union([...Refusal.members, ...Failure.members]), Schema.Defect()),
+);
+export const Waited = Schema.toCodecJson(
+  Schema.Exit(Schema.Option(Revision), Failure, Schema.Defect()),
+); // none: this turn ended, ask again
+export const Line = Schema.toCodecJson(
+  Schema.Exit(Entry, Schema.Union([EmptyTypes, ...Failure.members]), Schema.Defect()),
+);
+export const Name = Schema.toCodecJson(
+  Schema.Exit(Schema.NonEmptyString, Failure, Schema.Defect()),
+);
 ```
 
 A failure's cause is `Hidden.Cause`, which writes `<redacted>` and reads back empty (`kalfa/ledger/src/Errors.ts`), so no
@@ -301,14 +330,14 @@ Alchemy's namespace value (`yield* AppLedger.from(Host)`) fits `namespace` as it
 
 ### What the ticket's rules become
 
-| Rule | Where it is held |
-| --- | --- |
+| Rule                                                                     | Where it is held                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The Ledger in a class of its own, no start-up code shared with a program | The app's class holds `layer` and `serve` alone. The fixture holds three program classes beside it (law C7). `lint:layers` keeps `kalfa/ledger/src` importing only `kalfa-diagnostics` (`layer-rules.json`, unchanged). |
-| An append runs no program code | `serve` takes data only (law C1's types); rule 1 of issue 1876 is the core's, kept by `/sqlite` (the W laws). |
-| A transaction and every admission run in the Ledger object | `layer` is the full Ledger with the app's admissions; the stub has neither (laws O1, O3, C5). |
-| `RemoteLedger`, no `transaction`, through the stub | `stub` gives `Layer<RemoteLedger>` (law C1). |
-| Refuses to start above the row limit | `layer` (laws O4 and C6). |
-| Only through Alchemy | The entry's imports; the patch for the one gap. |
+| An append runs no program code                                           | `serve` takes data only (law C1's types); rule 1 of issue 1876 is the core's, kept by `/sqlite` (the W laws).                                                                                                           |
+| A transaction and every admission run in the Ledger object               | `layer` is the full Ledger with the app's admissions; the stub has neither (laws O1, O3, C5).                                                                                                                           |
+| `RemoteLedger`, no `transaction`, through the stub                       | `stub` gives `Layer<RemoteLedger>` (law C1).                                                                                                                                                                            |
+| Refuses to start above the row limit                                     | `layer` (laws O4 and C6).                                                                                                                                                                                               |
+| Only through Alchemy                                                     | The entry's imports; the patch for the one gap.                                                                                                                                                                         |
 
 ## One value traced: a takeover append with an expected revision
 
@@ -372,33 +401,33 @@ port, so they run in the lead's proof run, on main's full run and in the schedul
 
 ### The Ledger object, on the stand-in storage (`Object.test.ts`)
 
-| Id | Law | Kind | Inputs | Plant |
-| --- | --- | --- | --- | --- |
-| O1 | Every suite in `/test` passes on `LedgerCloudflare.layer` over the stand-in storage: `suite`, `transactions`, `spans`, `waits`, `streams`, `stamps`, `admissions`, `admissionSpans`, with `wrap()` around the first three as the SQLite runs have it. | test | the suites' own generators, 100 runs | Run the adapter's `transaction` as `body()` with no `transactionSync` (a thrown step keeps its appends, the T laws); send `BEGIN` through `exec` (every append fails); answer `exec`'s cursor without `toArray` (A1). |
-| O2 | (f) A throw from the storage fails the call `StorageFailed`, keeps nothing (the log read after is the log before, charges included), and no span, log line or rendering of the failure holds the secret. A step that catches the throw still fails. | test | (f), 100 runs | Rethrow `exit.cause` as a new `Error(String(...))` in the adapter (the core's `Failed` mark is lost: a defect, not `StorageFailed`); let `transactionSync`'s die be a success. |
-| O3 | An admission given to `layer` runs inside the append, in the object: its charge and the entry are kept together or not at all. | test (O1's `admissions`) | the suite's own | Run the admissions in a second `transactionSync` after the entry's. |
-| O4 | (g) `layer` with a limit above `ROW_LIMIT` dies when built, with a defect naming `limits.bytes`, the value and `2,000,000`, and gives no ledger. A limit at or below it builds and keeps an entry. The schema's bad values die as every provider's do. `defaults.limits.bytes <= ROW_LIMIT`. | test | (g) | Compare with `>=` (the limit itself refuses); check after the database is made (the table is made, then it dies); leave the check out. |
-| O5 | `serve` decodes each call, and a call that is not the wire's shape dies naming the call; a call it can read answers what the RemoteLedger answers, as the wire writes it: the same `Placed`, refusal, failure, entries and names. | test | (a) built from a memory ledger's answers; hand-made bad calls | Answer a refusal through the error channel (Alchemy's envelope) and not as data: the stub then sees `Unreachable`. |
+| Id  | Law                                                                                                                                                                                                                                                                                          | Kind                     | Inputs                                                        | Plant                                                                                                                                                                                                                 |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O1  | Every suite in `/test` passes on `LedgerCloudflare.layer` over the stand-in storage: `suite`, `transactions`, `spans`, `waits`, `streams`, `stamps`, `admissions`, `admissionSpans`, with `wrap()` around the first three as the SQLite runs have it.                                        | test                     | the suites' own generators, 100 runs                          | Run the adapter's `transaction` as `body()` with no `transactionSync` (a thrown step keeps its appends, the T laws); send `BEGIN` through `exec` (every append fails); answer `exec`'s cursor without `toArray` (A1). |
+| O2  | (f) A throw from the storage fails the call `StorageFailed`, keeps nothing (the log read after is the log before, charges included), and no span, log line or rendering of the failure holds the secret. A step that catches the throw still fails.                                          | test                     | (f), 100 runs                                                 | Rethrow `exit.cause` as a new `Error(String(...))` in the adapter (the core's `Failed` mark is lost: a defect, not `StorageFailed`); let `transactionSync`'s die be a success.                                        |
+| O3  | An admission given to `layer` runs inside the append, in the object: its charge and the entry are kept together or not at all.                                                                                                                                                               | test (O1's `admissions`) | the suite's own                                               | Run the admissions in a second `transactionSync` after the entry's.                                                                                                                                                   |
+| O4  | (g) `layer` with a limit above `ROW_LIMIT` dies when built, with a defect naming `limits.bytes`, the value and `2,000,000`, and gives no ledger. A limit at or below it builds and keeps an entry. The schema's bad values die as every provider's do. `defaults.limits.bytes <= ROW_LIMIT`. | test                     | (g)                                                           | Compare with `>=` (the limit itself refuses); check after the database is made (the table is made, then it dies); leave the check out.                                                                                |
+| O5  | `serve` decodes each call, and a call that is not the wire's shape dies naming the call; a call it can read answers what the RemoteLedger answers, as the wire writes it: the same `Placed`, refusal, failure, entries and names.                                                            | test                     | (a) built from a memory ledger's answers; hand-made bad calls | Answer a refusal through the error channel (Alchemy's envelope) and not as data: the stub then sees `Unreachable`.                                                                                                    |
 
 ### The stub, on the channel (`Stub.test.ts`)
 
-| Id | Law | Kind | Inputs | Plant |
-| --- | --- | --- | --- | --- |
-| S1 | `suite`, `waits` and `streams` pass through `stub` over the channel to a Ledger object on the stand-in storage. | test | the suites' own, 100 runs | Send the caller's entry as it came (a body with a function rejects the clone: `Unreachable`, not `BadEntry`, in the suite's guard laws); decode a line's `arrivedAt` as text. |
-| S2 | (a) Every answer decodes to what the Ledger object answered: the same value, the same error with its fields, the same defect message. A failure's hidden cause is empty on the caller's side. | test | (a), 200 runs | Map every failure to `Unreachable`; read `cause` as it came. |
-| S3 | (b) An answer that does not decode fails `BadRow`, never a defect, never `Unreachable`, and its cause is hidden. | test | (b), 200 runs | `Effect.orDie` on the decode (the Effect RPC behavior); map a decode error to `Unreachable`. |
-| S4 | (c) A call that never reached the object, and a stream that broke, fail `Unreachable`; a line that is no JSON fails `BadRow`. Lines decoded before a break reach the caller first. | test | (c), 100 runs | Map `RpcCallError` to `BadRow`; drop the lines before the break. |
-| S5 | (d) Input past the types gets, through the stub, what it gets from the memory ledger: the same refusal with the same part, or a defect with the same message, and the channel sees no call. | test | (d), 200 runs | Check only the stream and id on the caller's side; give `types` its own message on the stub. |
-| S6 | (e) Two callers at one head: exactly one gets `Placed`; the other gets `RevisionConflict` with the expected revision and the head after the winner, unless both sent the same id and entry, when both get the first `Placed`. Never `Unreachable` or `BadRow`. | test | (e), 200 runs | Decide the conflict on the caller's side from a read made before; answer a refusal through Alchemy's envelope. |
-| S7 | Each stub call ends exactly one span, named `ledger.<call>`, kind `client`, with `rpc.system.name`, `rpc.method` and `server.address`, and `error.type` set exactly when it failed; the Ledger object's `ledger.<call>` span is its child. No stub span holds a stream, id, type, body, metadata or a drawn secret. A read's span ends when its stream ends. | test | (a), (c), (d), with the secrets | Put the stream name on the stub's span; end the read's span when the first line arrives; make one span per wait turn. |
-| S8 | (h) A wait answers once the stream grows, after any number of turns; an interrupted wait ends on the caller's side at once and leaves no wait in the Ledger object after one turn; a wait on a name no append would take sends no call. | test | (h), turns of 50 ms, 100 runs | Race nothing (an interrupted wait stays in the object until the stream grows); send a wait for a bad name. |
+| Id  | Law                                                                                                                                                                                                                                                                                                                                                          | Kind | Inputs                          | Plant                                                                                                                                                                         |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | `suite`, `waits` and `streams` pass through `stub` over the channel to a Ledger object on the stand-in storage.                                                                                                                                                                                                                                              | test | the suites' own, 100 runs       | Send the caller's entry as it came (a body with a function rejects the clone: `Unreachable`, not `BadEntry`, in the suite's guard laws); decode a line's `arrivedAt` as text. |
+| S2  | (a) Every answer decodes to what the Ledger object answered: the same value, the same error with its fields, the same defect message. A failure's hidden cause is empty on the caller's side.                                                                                                                                                                | test | (a), 200 runs                   | Map every failure to `Unreachable`; read `cause` as it came.                                                                                                                  |
+| S3  | (b) An answer that does not decode fails `BadRow`, never a defect, never `Unreachable`, and its cause is hidden.                                                                                                                                                                                                                                             | test | (b), 200 runs                   | `Effect.orDie` on the decode (the Effect RPC behavior); map a decode error to `Unreachable`.                                                                                  |
+| S4  | (c) A call that never reached the object, and a stream that broke, fail `Unreachable`; a line that is no JSON fails `BadRow`. Lines decoded before a break reach the caller first.                                                                                                                                                                           | test | (c), 100 runs                   | Map `RpcCallError` to `BadRow`; drop the lines before the break.                                                                                                              |
+| S5  | (d) Input past the types gets, through the stub, what it gets from the memory ledger: the same refusal with the same part, or a defect with the same message, and the channel sees no call.                                                                                                                                                                  | test | (d), 200 runs                   | Check only the stream and id on the caller's side; give `types` its own message on the stub.                                                                                  |
+| S6  | (e) Two callers at one head: exactly one gets `Placed`; the other gets `RevisionConflict` with the expected revision and the head after the winner, unless both sent the same id and entry, when both get the first `Placed`. Never `Unreachable` or `BadRow`.                                                                                               | test | (e), 200 runs                   | Decide the conflict on the caller's side from a read made before; answer a refusal through Alchemy's envelope.                                                                |
+| S7  | Each stub call ends exactly one span, named `ledger.<call>`, kind `client`, with `rpc.system.name`, `rpc.method` and `server.address`, and `error.type` set exactly when it failed; the Ledger object's `ledger.<call>` span is its child. No stub span holds a stream, id, type, body, metadata or a drawn secret. A read's span ends when its stream ends. | test | (a), (c), (d), with the secrets | Put the stream name on the stub's span; end the read's span when the first line arrives; make one span per wait turn.                                                         |
+| S8  | (h) A wait answers once the stream grows, after any number of turns; an interrupted wait ends on the caller's side at once and leaves no wait in the Ledger object after one turn; a wait on a name no append would take sends no call.                                                                                                                      | test | (h), turns of 50 ms, 100 runs   | Race nothing (an interrupted wait stays in the object until the stream grows); send a wait for a bad name.                                                                    |
 
 ### Types and the manifest
 
-| Id | Law | Kind | Inputs | Plant |
-| --- | --- | --- | --- | --- |
-| C1 | `stub` gives `Layer<RemoteLedger>`, so `(yield* Ledger)` under it does not compile; `Calls` has no `transaction` key; every parameter of every `Calls` member is JSON (`Schema.Json`); Alchemy's `DurableObject<Calls>` namespace fits `stub`'s first parameter. | type (`Cloudflare.types.test.ts`) | none: a type is one value | Give `stub` the type `Layer<Ledger \| RemoteLedger>`; add `transaction: (step: Step<unknown>) => ...` to `Calls`. |
-| P1 | (amended) The manifest adds the export `./cloudflare` to a file that exists; `@alchemy.run/cloudflare` and `alchemy` as optional peers (`catalog:`); `@alchemy.run/cloudflare`, `alchemy`, `@cloudflare/workers-types` (exact, as Transport's) and `@effect/platform-node` as dev dependencies; and the script `test:integration`. No `@cloudflare/workers-types` outside the dev dependencies. | test (the existing P1) | none: the manifest is one file | Make `alchemy` a required peer; put `@cloudflare/workers-types` in the dependencies; drop `./cloudflare`. |
+| Id  | Law                                                                                                                                                                                                                                                                                                                                                                                             | Kind                              | Inputs                         | Plant                                                                                                             |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| C1  | `stub` gives `Layer<RemoteLedger>`, so `(yield* Ledger)` under it does not compile; `Calls` has no `transaction` key; every parameter of every `Calls` member is JSON (`Schema.Json`); Alchemy's `DurableObject<Calls>` namespace fits `stub`'s first parameter.                                                                                                                                | type (`Cloudflare.types.test.ts`) | none: a type is one value      | Give `stub` the type `Layer<Ledger \| RemoteLedger>`; add `transaction: (step: Step<unknown>) => ...` to `Calls`. |
+| P1  | (amended) The manifest adds the export `./cloudflare` to a file that exists; `@alchemy.run/cloudflare` and `alchemy` as optional peers (`catalog:`); `@alchemy.run/cloudflare`, `alchemy`, `@cloudflare/workers-types` (exact, as Transport's) and `@effect/platform-node` as dev dependencies; and the script `test:integration`. No `@cloudflare/workers-types` outside the dev dependencies. | test (the existing P1)            | none: the manifest is one file | Make `alchemy` a required peer; put `@cloudflare/workers-types` in the dependencies; drop `./cloudflare`.         |
 
 ### On real workerd (`Probe.integration.test.ts`, `Laws.integration.test.ts`)
 
@@ -409,34 +438,34 @@ call; and the three program classes of issue 1876, `Thrower`, `Hanger` and `Spin
 over HTTP with `stub` itself, given `Calls` that post the wire to the Worker (`http-calls.test-support.ts`), so the laws
 run unchanged. Runs are few, as Transport's are: one fresh `Ledgers` object per run.
 
-| Id | Law | Kind | Inputs | Plant |
-| --- | --- | --- | --- | --- |
-| R1 | Probe, first: a wait parked by one caller is answered when a second caller appends, within one turn; a caller that drops its wait call leaves the object answering. Prints the facts as `R FACT` lines. | integration | one run | Not plantable: it measures the platform (D1). If red, stop (D1). |
-| R2 | Probe: the platform's answers to `PRAGMA encoding`, `STRICT`, `BEGIN` through `exec`, and `state.id.name` for an object got by name. | integration | one run | Not plantable: it measures. It picks the encoding check (above). |
-| R3 | Probe: an entry of exactly `ROW_LIMIT` counted bytes, in a stream and id of 1 character, is kept on a Ledger object at the default limit, and reads back. | integration | one run | Not plantable: it measures (D4). |
-| R4 | Probe: how long an append waits while a `Spinner` object spins 10 seconds; whether workerd stops a spin that never ends, and when. | integration | one run | Not plantable: it measures (D2). |
-| C2 | `suite`, `waits` and `streams` pass through the stub inside workerd. | integration | the suites' own, 3 runs, 180 s | Plant in `/sqlite`'s adapter on the platform: `transaction: (body) => body()` (the T-laws' all or nothing through the relay, A1's position after a failed append). |
-| C3 | (e) Two callers in two objects append with one `expectedRevision` at once: one `Placed`, one `RevisionConflict` decoded with both revisions, never `Unreachable` or `BadRow`. | integration | (e), 20 runs | Answer the refusal through Alchemy's envelope (it arrives as a plain object, not a `RevisionConflict`). |
-| C4 | A call to a `Calls` object that answers junk fails `BadRow`; a call to a `Thrower` that has the `Calls` shape fails `Unreachable`. | integration | (b) and (c), one each | Map Alchemy's `RpcCallError` to `BadRow`. |
-| C5 | A step run inside the Ledger object (a fixture method on `Ledgers` only) keeps every append when it returns and none when it throws, on the platform's own `transactionSync`. An admission's refusal crosses the stub as `AdmissionRefused` with its key and reason, and its charge is not kept. | integration | 5 runs | `transaction: (body) => body()` in the adapter. |
-| C6 | (g) A `Ledgers` object named with a limit of `ROW_LIMIT + 1` refuses to start: an append through the stub fails `Unreachable`. One named with `ROW_LIMIT` takes the append: `Placed`. | integration | two objects | Leave O4's check out of `layer`. |
-| C7 | The failing-class test (issue 1876): while a `Thrower` has thrown in its constructor, a `Hanger` holds a call that never ends, and a `Spinner` spins, a caller appends to the Ledger object and gets `Placed`, and a read after shows every entry kept before. The spin's bound is what R4 measured (D2). | integration | one run of each case | Build `Ledgers` and the program classes from one shared start-up Effect that dies when `Thrower`'s does. |
+| Id  | Law                                                                                                                                                                                                                                                                                                       | Kind        | Inputs                         | Plant                                                                                                                                                              |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R1  | Probe, first: a wait parked by one caller is answered when a second caller appends, within one turn; a caller that drops its wait call leaves the object answering. Prints the facts as `R FACT` lines.                                                                                                   | integration | one run                        | Not plantable: it measures the platform (D1). If red, stop (D1).                                                                                                   |
+| R2  | Probe: the platform's answers to `PRAGMA encoding`, `STRICT`, `BEGIN` through `exec`, and `state.id.name` for an object got by name.                                                                                                                                                                      | integration | one run                        | Not plantable: it measures. It picks the encoding check (above).                                                                                                   |
+| R3  | Probe: an entry of exactly `ROW_LIMIT` counted bytes, in a stream and id of 1 character, is kept on a Ledger object at the default limit, and reads back.                                                                                                                                                 | integration | one run                        | Not plantable: it measures (D4).                                                                                                                                   |
+| R4  | Probe: how long an append waits while a `Spinner` object spins 10 seconds; whether workerd stops a spin that never ends, and when.                                                                                                                                                                        | integration | one run                        | Not plantable: it measures (D2).                                                                                                                                   |
+| C2  | `suite`, `waits` and `streams` pass through the stub inside workerd.                                                                                                                                                                                                                                      | integration | the suites' own, 3 runs, 180 s | Plant in `/sqlite`'s adapter on the platform: `transaction: (body) => body()` (the T-laws' all or nothing through the relay, A1's position after a failed append). |
+| C3  | (e) Two callers in two objects append with one `expectedRevision` at once: one `Placed`, one `RevisionConflict` decoded with both revisions, never `Unreachable` or `BadRow`.                                                                                                                             | integration | (e), 20 runs                   | Answer the refusal through Alchemy's envelope (it arrives as a plain object, not a `RevisionConflict`).                                                            |
+| C4  | A call to a `Calls` object that answers junk fails `BadRow`; a call to a `Thrower` that has the `Calls` shape fails `Unreachable`.                                                                                                                                                                        | integration | (b) and (c), one each          | Map Alchemy's `RpcCallError` to `BadRow`.                                                                                                                          |
+| C5  | A step run inside the Ledger object (a fixture method on `Ledgers` only) keeps every append when it returns and none when it throws, on the platform's own `transactionSync`. An admission's refusal crosses the stub as `AdmissionRefused` with its key and reason, and its charge is not kept.          | integration | 5 runs                         | `transaction: (body) => body()` in the adapter.                                                                                                                    |
+| C6  | (g) A `Ledgers` object named with a limit of `ROW_LIMIT + 1` refuses to start: an append through the stub fails `Unreachable`. One named with `ROW_LIMIT` takes the append: `Placed`.                                                                                                                     | integration | two objects                    | Leave O4's check out of `layer`.                                                                                                                                   |
+| C7  | The failing-class test (issue 1876): while a `Thrower` has thrown in its constructor, a `Hanger` holds a call that never ends, and a `Spinner` spins, a caller appends to the Ledger object and gets `Placed`, and a read after shows every entry kept before. The spin's bound is what R4 measured (D2). | integration | one run of each case           | Build `Ledgers` and the program classes from one shared start-up Effect that dies when `Thrower`'s does.                                                           |
 
 ### Each acceptance criterion and its law
 
-| Criterion | Laws |
-| --- | --- |
-| The object serves append, read and streams across an object call; the same laws pass through the stub | S1, C2 |
-| A transaction and every admission run in the Ledger object | O1, O3, C5 |
-| The stub gives `RemoteLedger`, no `transaction`; read, decide, one append with `expectedRevision` | C1, S6 |
-| Two callers at one `expectedRevision`: one kept, `RevisionConflict` decoded, never `Unreachable` or `BadRow` | S6, C3 |
-| An answer that does not decode is `BadRow`; a call that never arrived is `Unreachable` | S3, S4, C4 |
-| No start-up code shared with a program; an append runs no program code | C1, C7, the `lint:layers` row |
-| The failing-class test | C7 (spin: D2) |
-| Refuses to start above the row limit; at or below starts | O4, C6 |
-| Only through Alchemy | the imports (reviewed); P1; the patch |
-| The laws run in Cloudflare's local runtime | C2 to C7 |
-| Spans: one `ledger.<call>` per stub call with RPC names; the object keeps #2082's | S7, O1's `spans` and `admissionSpans` |
+| Criterion                                                                                                    | Laws                                  |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
+| The object serves append, read and streams across an object call; the same laws pass through the stub        | S1, C2                                |
+| A transaction and every admission run in the Ledger object                                                   | O1, O3, C5                            |
+| The stub gives `RemoteLedger`, no `transaction`; read, decide, one append with `expectedRevision`            | C1, S6                                |
+| Two callers at one `expectedRevision`: one kept, `RevisionConflict` decoded, never `Unreachable` or `BadRow` | S6, C3                                |
+| An answer that does not decode is `BadRow`; a call that never arrived is `Unreachable`                       | S3, S4, C4                            |
+| No start-up code shared with a program; an append runs no program code                                       | C1, C7, the `lint:layers` row         |
+| The failing-class test                                                                                       | C7 (spin: D2)                         |
+| Refuses to start above the row limit; at or below starts                                                     | O4, C6                                |
+| Only through Alchemy                                                                                         | the imports (reviewed); P1; the patch |
+| The laws run in Cloudflare's local runtime                                                                   | C2 to C7                              |
+| Spans: one `ledger.<call>` per stub call with RPC names; the object keeps #2082's                            | S7, O1's `spans` and `admissionSpans` |
 
 ## Lint
 
@@ -468,32 +497,32 @@ a stamp's slot (decision 0078), so it is recorded where it belongs, by the calle
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/ledger/src/LedgerTest.ts` | slice 1: split into `src/laws/*.ts`; it re-exports them | -5,500 moved, leaves about 40 |
+| File                                                                                                         | Change                                                                                                                     | Product lines expected                            |
+| ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `kalfa/ledger/src/LedgerTest.ts`                                                                             | slice 1: split into `src/laws/*.ts`; it re-exports them                                                                    | -5,500 moved, leaves about 40                     |
 | `kalfa/ledger/src/laws/{common,suite,transactions,spans,waits,streams,stamps,admissions,admission-spans}.ts` | slice 1: moved from `LedgerTest.ts`, each under 1,000 lines; `suite` takes a `RemoteSubject`; G1 moves into `transactions` | test tooling, about 5,500 moved, about 20 changed |
-| `kalfa/ledger/src/internal/checks.ts` | the read, wait and list guards with their messages, shared by the core and the stub | 35 |
-| `kalfa/ledger/src/internal/provider.ts` | calls the shared guards | -25 |
-| `kalfa/ledger/src/SqliteLedger.ts` | only if R2 shows `PRAGMA encoding` refused: the byte-length check | 10 |
-| `kalfa/ledger/src/cloudflare/index.ts` | new: the entry point | 30 |
-| `kalfa/ledger/src/cloudflare/LedgerObject.ts` | new: `ROW_LIMIT`, `layer`, `serve`, `Calls` | 140 |
-| `kalfa/ledger/src/cloudflare/Stub.ts` | new: `stub`, its decode and its spans | 170 |
-| `kalfa/ledger/src/cloudflare/internal/wire.ts` | new: the call and answer schemas | 70 |
-| `kalfa/ledger/src/cloudflare/internal/storage.ts` | new: the `Database` over Alchemy's storage | 45 |
-| `kalfa/ledger/package.json` | `./cloudflare`; the two optional peers; four dev dependencies; `test:integration` | 12 |
-| `patches/@alchemy.run__cloudflare@2.0.0-beta.85.patch` | adds `transactionSync` to `DurableObjectStorage`, `src` and `lib` | patch, about 40 |
-| `pnpm-workspace.yaml` | the patch's comment names the new upstream issue | 3 |
-| `pnpm-lock.yaml` | the dev dependencies and the patch's hash | generated |
-| `kalfa/ledger/src/cloudflare/Object.test.ts` | new: O1 to O5 | tests only |
-| `kalfa/ledger/src/cloudflare/Stub.test.ts` | new: S1 to S8 | tests only |
-| `kalfa/ledger/src/cloudflare/Cloudflare.types.test.ts` | new: C1 | tests only |
-| `kalfa/ledger/src/cloudflare/{Storage,Channel,Answers}.test-support.ts` | new: the stand-in storage, the channel, generators (a) to (h) | tests only |
-| `kalfa/ledger/src/cloudflare/{Probe,Laws}.integration.test.ts` | new: R1 to R4, C2 to C7 | tests only |
-| `kalfa/ledger/src/cloudflare/{ledger-worker,http-calls,deploy}.test-support.ts` | new: the fixture Worker, `Calls` over HTTP, the Alchemy local-dev layer as Transport's | tests only |
-| `kalfa/ledger/src/Package.test.ts` | P1 amended | tests only |
-| `kalfa/ledger/README.md` | "The Ledger on Cloudflare" section; the package line names the optional Alchemy peers | prose |
-| `kalfa/ledger/GLOSSARY.md` | **Ledger object**, **Stub** | prose |
-| `.oxlintrc.json` | delete the `LedgerTest.ts` line (open question 3) | 1 |
+| `kalfa/ledger/src/internal/checks.ts`                                                                        | the read, wait and list guards with their messages, shared by the core and the stub                                        | 35                                                |
+| `kalfa/ledger/src/internal/provider.ts`                                                                      | calls the shared guards                                                                                                    | -25                                               |
+| `kalfa/ledger/src/SqliteLedger.ts`                                                                           | only if R2 shows `PRAGMA encoding` refused: the byte-length check                                                          | 10                                                |
+| `kalfa/ledger/src/cloudflare/index.ts`                                                                       | new: the entry point                                                                                                       | 30                                                |
+| `kalfa/ledger/src/cloudflare/LedgerObject.ts`                                                                | new: `ROW_LIMIT`, `layer`, `serve`, `Calls`                                                                                | 140                                               |
+| `kalfa/ledger/src/cloudflare/Stub.ts`                                                                        | new: `stub`, its decode and its spans                                                                                      | 170                                               |
+| `kalfa/ledger/src/cloudflare/internal/wire.ts`                                                               | new: the call and answer schemas                                                                                           | 70                                                |
+| `kalfa/ledger/src/cloudflare/internal/storage.ts`                                                            | new: the `Database` over Alchemy's storage                                                                                 | 45                                                |
+| `kalfa/ledger/package.json`                                                                                  | `./cloudflare`; the two optional peers; four dev dependencies; `test:integration`                                          | 12                                                |
+| `patches/@alchemy.run__cloudflare@2.0.0-beta.85.patch`                                                       | adds `transactionSync` to `DurableObjectStorage`, `src` and `lib`                                                          | patch, about 40                                   |
+| `pnpm-workspace.yaml`                                                                                        | the patch's comment names the new upstream issue                                                                           | 3                                                 |
+| `pnpm-lock.yaml`                                                                                             | the dev dependencies and the patch's hash                                                                                  | generated                                         |
+| `kalfa/ledger/src/cloudflare/Object.test.ts`                                                                 | new: O1 to O5                                                                                                              | tests only                                        |
+| `kalfa/ledger/src/cloudflare/Stub.test.ts`                                                                   | new: S1 to S8                                                                                                              | tests only                                        |
+| `kalfa/ledger/src/cloudflare/Cloudflare.types.test.ts`                                                       | new: C1                                                                                                                    | tests only                                        |
+| `kalfa/ledger/src/cloudflare/{Storage,Channel,Answers}.test-support.ts`                                      | new: the stand-in storage, the channel, generators (a) to (h)                                                              | tests only                                        |
+| `kalfa/ledger/src/cloudflare/{Probe,Laws}.integration.test.ts`                                               | new: R1 to R4, C2 to C7                                                                                                    | tests only                                        |
+| `kalfa/ledger/src/cloudflare/{ledger-worker,http-calls,deploy}.test-support.ts`                              | new: the fixture Worker, `Calls` over HTTP, the Alchemy local-dev layer as Transport's                                     | tests only                                        |
+| `kalfa/ledger/src/Package.test.ts`                                                                           | P1 amended                                                                                                                 | tests only                                        |
+| `kalfa/ledger/README.md`                                                                                     | "The Ledger on Cloudflare" section; the package line names the optional Alchemy peers                                      | prose                                             |
+| `kalfa/ledger/GLOSSARY.md`                                                                                   | **Ledger object**, **Stub**                                                                                                | prose                                             |
+| `.oxlintrc.json`                                                                                             | delete the `LedgerTest.ts` line (open question 3)                                                                          | 1                                                 |
 
 `layer-rules.json` and `boundary-rules.json` do not change: Alchemy is no package of this repository.
 

@@ -16,6 +16,7 @@ import type { Entry, Fact } from "@kampus/pipeline/tickets/ticket";
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import {
   duplicates,
   folders,
@@ -81,12 +82,16 @@ const after = fc.nat({ max: 30 });
 const saveOf = (i: string, w: Write, next: number) => save({ id: i, write: w, next });
 
 /** The ask for a duplicate hint on `t`, as an answer names it. */
-const asked = (t: number) => duplicates({ ticket: t, filed: { title: "Login fails", body: "" }, candidates: [] });
+const asked = (t: number) =>
+  duplicates({ ticket: t, filed: { title: "Login fails", body: "" }, candidates: [] });
 
 /** Jev's answers: none, or a few, some above the floor and some below. */
-const scores = fc.array(fc.record({ of: ticket, yes: fc.constantFrom(0.1, FLOOR - 0.01, FLOOR, 0.95) }), {
-  maxLength: 4,
-});
+const scores = fc.array(
+  fc.record({ of: ticket, yes: fc.constantFrom(0.1, FLOOR - 0.01, FLOOR, 0.95) }),
+  {
+    maxLength: 4,
+  },
+);
 
 /** One entry per Msg type, the Cmds' answers too: leaving one out does not compile. */
 const table: MsgArbitraryTable<Msg> = {
@@ -123,13 +128,17 @@ const table: MsgArbitraryTable<Msg> = {
     })
     .map(({ after: a, ...value }) => load.ok(load({ after: a }), value, 0)),
   load_err: after.map((a) => load.err(load({ after: a }), { _tag: "unreachable" }, 0)),
-  save_ok: fc.tuple(id, write, ticket).map(([i, w, t]) => save.ok(saveOf(i, w, t), { ticket: t }, 0)),
+  save_ok: fc
+    .tuple(id, write, ticket)
+    .map(([i, w, t]) => save.ok(saveOf(i, w, t), { ticket: t }, 0)),
   save_err: fc
     .tuple(id, write, fc.constantFrom("unreachable" as const, "refused" as const))
     .map(([i, w, tag]) => save.err(saveOf(i, w, 1), { _tag: tag }, 0)),
   duplicates_ok: fc
     .tuple(ticket, fc.oneof(fc.constant(null), scores))
-    .map(([t, s]) => duplicates.ok(asked(t), s === null ? { kind: "off" } : { kind: "scored", scores: s }, 0)),
+    .map(([t, s]) =>
+      duplicates.ok(asked(t), s === null ? { kind: "off" } : { kind: "scored", scores: s }, 0),
+    ),
   duplicates_err: ticket.map((t) => duplicates.err(asked(t), { _tag: "unreachable" }, 0)),
   save_hints_ok: ticket.map((t) => saveHints.ok(saveHints({ ticket: t, hints: [] }), {}, 0)),
   save_hints_err: fc
@@ -236,7 +245,10 @@ const inOrder = every(
   },
 );
 
-const quitStays = every("once asked to quit, it stays quitting", ({ prev, next }) => !prev.quitting || next.quitting);
+const quitStays = every(
+  "once asked to quit, it stays quitting",
+  ({ prev, next }) => !prev.quitting || next.quitting,
+);
 
 const oneReadOut = every(
   "one read of the ledger is out at a time: a read goes only when none is out, or when the one out came back",
@@ -254,10 +266,14 @@ const oneReadOut = every(
 
 const neverBack = every(
   "it never reads from before what it has seen: the place seen never goes back, and each read starts there",
-  (step) => step.next.seen >= step.prev.seen && loads(step).every((c) => c.after === step.next.seen),
+  (step) =>
+    step.next.seen >= step.prev.seen && loads(step).every((c) => c.after === step.next.seen),
 );
 
-const fewProblems = every(`it keeps at most ${PROBLEMS} problems`, ({ next }) => next.problems.length <= PROBLEMS);
+const fewProblems = every(
+  `it keeps at most ${PROBLEMS} problems`,
+  ({ next }) => next.problems.length <= PROBLEMS,
+);
 
 const quitFinishes: Law = {
   name: "a quit that was asked for does finish, once the ledger takes what is left to save",
@@ -306,7 +322,11 @@ const newsIsRead: Law = {
         let s = last;
 
         for (let i = 0; i < 3 && s.load !== "idle"; i += 1) {
-          const back = load.ok(load({ after: s.seen }), { entries: [], broken: [], last: s.seen, areas: [] }, 0);
+          const back = load.ok(
+            load({ after: s.seen }),
+            { entries: [], broken: [], last: s.seen, areas: [] },
+            0,
+          );
           s = drive(machine, s, [back]).s;
         }
 
@@ -327,10 +347,16 @@ const hintsOnlyOwnFiling = every(
     }
 
     const { prev, msg } = step;
-    const filing = msg.type === "save_ok" && answeredFront(step) && prev.saving[0]?.write.kind === "file";
+    const filing =
+      msg.type === "save_ok" && answeredFront(step) && prev.saving[0]?.write.kind === "file";
     // A save's answer names a ticket, or an area for a write to the areas: only a ticket is hinted.
     const ticket = filing && "ticket" in msg.value ? msg.value.ticket : null;
-    return ticket !== null && asks.length === 1 && asks[0]?.ticket === ticket && step.next.hinting.includes(ticket);
+    return (
+      ticket !== null &&
+      asks.length === 1 &&
+      asks[0]?.ticket === ticket &&
+      step.next.hinting.includes(ticket)
+    );
   },
 );
 
@@ -459,7 +485,9 @@ describe("the tracker's laws", () => {
   });
 
   it("each law is seen to fail on a planted mistake", () => {
-    const caught = Object.fromEntries(Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]));
+    const caught = Object.fromEntries(
+      Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]),
+    );
     expect(caught).toEqual({
       sendsEveryWrite: [oneSaveOut.name],
       writesAfterQuit: [inOrder.name, quitStays.name],

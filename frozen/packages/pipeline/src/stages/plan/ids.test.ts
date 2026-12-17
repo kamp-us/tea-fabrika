@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
+
 import { EMPTY } from "../../criteria/book.ts";
-import { type CriterionId, criterionId, questionId, storyId, type TaskId, taskId } from "../../ids.ts";
+import {
+  type CriterionId,
+  criterionId,
+  questionId,
+  storyId,
+  type TaskId,
+  taskId,
+} from "../../ids.ts";
 import { keptFrom, numbered, revisionOf, withIds } from "./ids.ts";
 import { changedLines, linesOf } from "./lines.ts";
 import type { Plan, RevisedTask, Revision } from "./plan.ts";
@@ -43,7 +51,14 @@ const idsOf = (plan: Plan) =>
 describe("a plan's criterion ids", () => {
   it("come from the book in reading order, the same on every run", () => {
     const plan = numbered(draft(["a", "b", "c"], ["d"]));
-    expect(idsOf(plan)).toEqual(["c1 v1 job 1", "c2 v1 a", "c3 v1 b", "c4 v1 c", "c5 v1 job 2", "c6 v1 d"]);
+    expect(idsOf(plan)).toEqual([
+      "c1 v1 job 1",
+      "c2 v1 a",
+      "c3 v1 b",
+      "c4 v1 c",
+      "c5 v1 job 2",
+      "c6 v1 d",
+    ]);
     expect(numbered(draft(["a", "b", "c"], ["d"]))).toEqual(plan);
   });
 
@@ -58,7 +73,10 @@ describe("a plan's criterion ids", () => {
     // A next version: a new claim at the top, one reworded, the rest as they were, ids kept.
     const next = nextOf(first.plan, (t) => ({
       ...t,
-      criteria: [claim("new"), ...t.criteria.map((c) => (c.when === "b" ? { ...c, result: "b says more" } : c))],
+      criteria: [
+        claim("new"),
+        ...t.criteria.map((c) => (c.when === "b" ? { ...c, result: "b says more" } : c)),
+      ],
     }));
     const again = withIds(first.book, next);
     expect(idsOf(again.plan)).toEqual([
@@ -103,9 +121,15 @@ describe("a plan's task ids", () => {
     }
 
     const again = withIds(first.book, { ...revision, tasks: [added, ...revision.tasks] });
-    expect(again.plan.tasks.map((t) => `${t.id} ${t.title}`)).toEqual(["t3 task 1", "t1 task 1", "t2 task 2"]);
+    expect(again.plan.tasks.map((t) => `${t.id} ${t.title}`)).toEqual([
+      "t3 task 1",
+      "t1 task 1",
+      "t2 task 2",
+    ]);
     // Each kept task keeps its criteria too.
-    expect(again.plan.tasks[1]?.criteria.map((c) => c.id)).toEqual(first.plan.tasks[0]?.criteria.map((c) => c.id));
+    expect(again.plan.tasks[1]?.criteria.map((c) => c.id)).toEqual(
+      first.plan.tasks[0]?.criteria.map((c) => c.id),
+    );
   });
 
   it("are never kept for a task the book holds nothing under, or twice in one version", () => {
@@ -145,20 +169,29 @@ describe("a plan's question ids", () => {
     const v1 = withIds(EMPTY, asking("a new export?", "a new flag?", "rename it?"));
     expect(said(v1.plan)).toEqual(["q1 a new export?", "q2 a new flag?", "q3 rename it?"]);
     const [q1, q2] = revisionOf(v1.plan).questions;
-    const v2 = withIds(v1.book, { ...revisionOf(v1.plan), questions: [ask("a second run?"), q2!, q1!] }, [v1.plan]);
+    const v2 = withIds(
+      v1.book,
+      { ...revisionOf(v1.plan), questions: [ask("a second run?"), q2!, q1!] },
+      [v1.plan],
+    );
     expect(said(v2.plan)).toEqual(["q4 a second run?", "q2 a new flag?", "q1 a new export?"]);
     // Version 3 asks the settled one again, keeping its old id: it is new, under q5.
     const v3 = withIds(
       v2.book,
       {
         ...revisionOf(v2.plan),
-        questions: [...revisionOf(v2.plan).questions, { ...ask("rename it?"), keeps: questionId("q3") }],
+        questions: [
+          ...revisionOf(v2.plan).questions,
+          { ...ask("rename it?"), keeps: questionId("q3") },
+        ],
       },
       [v1.plan, v2.plan],
     );
     expect(said(v3.plan).at(-1)).toBe("q5 rename it?");
     // The same versions give the same ids.
-    expect(withIds(EMPTY, asking("a new export?", "a new flag?", "rename it?")).plan).toEqual(v1.plan);
+    expect(withIds(EMPTY, asking("a new export?", "a new flag?", "rename it?")).plan).toEqual(
+      v1.plan,
+    );
   });
 
   it("name a question's line, so a question put in first moves no key", () => {
@@ -187,7 +220,10 @@ describe("a plan's lines", () => {
       book,
       nextOf(plan, (t) => ({
         ...t,
-        criteria: [claim("z"), ...t.criteria.map((c) => (c.when === "b" ? { ...c, result: "b2" } : c))],
+        criteria: [
+          claim("z"),
+          ...t.criteria.map((c) => (c.when === "b" ? { ...c, result: "b2" } : c)),
+        ],
       })),
     ).plan;
     const change = changedLines(plan, next);
@@ -227,7 +263,11 @@ describe("a plan's own criteria (its goal)", () => {
       throw new Error("no task");
     }
 
-    const next = withIds(book, { ...revision, tasks: [...revision.tasks, { ...third, title: "three" }] }, [plan]).plan;
+    const next = withIds(
+      book,
+      { ...revision, tasks: [...revision.tasks, { ...third, title: "three" }] },
+      [plan],
+    ).plan;
     expect(next.tasks.map((t) => t.id)).toEqual([taskId("t1"), taskId("t2"), taskId("t3")]);
     expect(next.goal?.job.id).toBe(criterionId("c5"));
   });
@@ -243,7 +283,10 @@ describe("a plan's own criteria (its goal)", () => {
 
     const next = withIds(
       book,
-      { ...revision, goal: { ...goal, criteria: goal.criteria.map((c) => ({ ...c, result: "new" })) } },
+      {
+        ...revision,
+        goal: { ...goal, criteria: goal.criteria.map((c) => ({ ...c, result: "new" })) },
+      },
       [plan],
     ).plan;
     expect(next.goal?.criteria.map((c) => `${c.id} v${c.version}`)).toEqual(["c6 v2"]);

@@ -9,6 +9,7 @@
 import { expect, it } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
 import { Effect, Predicate, Result } from "effect";
+
 import { answerFrontmatter, labeled, runs, short } from "./Frontmatter.set.checks.test-support.ts";
 import * as Support from "./Frontmatter.set.test-support.ts";
 import * as Base from "./Frontmatter.test-support.ts";
@@ -36,7 +37,11 @@ it.effect.prop(
 
       const s3 = yield* labeled(same.s3.name, same.s3.check);
 
-      strictEqual(s3.answer, same.s3.text, "S3: the text of a number the Schema reads the same changed");
+      strictEqual(
+        s3.answer,
+        same.s3.text,
+        "S3: the text of a number the Schema reads the same changed",
+      );
 
       for (const form of same.s3.forms) {
         seen.add(form);
@@ -48,7 +53,9 @@ it.effect.prop(
 );
 
 const nonEmptyCollection = (value: Support.Json): boolean =>
-  Array.isArray(value) ? value.length > 0 : Predicate.isObject(value) && Object.keys(value).length > 0;
+  Array.isArray(value)
+    ? value.length > 0
+    : Predicate.isObject(value) && Object.keys(value).length > 0;
 
 const leading = (line: string): number => line.length - line.trimStart().length;
 
@@ -76,7 +83,11 @@ it.effect.prop(
         const label = `${slot.form} set to ${short(value)}: ${short(written.text)}`;
         const one = written.text.replace(/\n$/u, "");
 
-        strictEqual(written.text.endsWith("\n"), slot.value.endsWith("\n"), `${label}: the line break after the value`);
+        strictEqual(
+          written.text.endsWith("\n"),
+          slot.value.endsWith("\n"),
+          `${label}: the line break after the value`,
+        );
 
         if (place.kind === "empty") {
           strictEqual(one, ` ${Support.flowText(value)}`, label);
@@ -89,9 +100,15 @@ it.effect.prop(
           const column = place.compact && !Array.isArray(value) ? 2 : place.column;
           const lines = one.split("\n");
 
-          strictEqual(leading(lines[0] ?? ""), Math.max(0, column - place.column), `${label}: first line`);
           strictEqual(
-            Array.isArray(value) ? (lines[0] ?? "").trimStart().startsWith("- ") : /^ *[a-z]+:/u.test(lines[0] ?? ""),
+            leading(lines[0] ?? ""),
+            Math.max(0, column - place.column),
+            `${label}: first line`,
+          );
+          strictEqual(
+            Array.isArray(value)
+              ? (lines[0] ?? "").trimStart().startsWith("- ")
+              : /^ *[a-z]+:/u.test(lines[0] ?? ""),
             true,
             `${label}: block style`,
           );

@@ -1,6 +1,7 @@
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, Effect, Layer, Match, Option, type Schema } from "effect";
+
 import { SEED, withMost } from "../CodeHost.test-support.ts";
 import type { ReviewCheckSeed, ReviewCheckSubject } from "../CodeHostTest.test-support.ts";
 import type { Errors, Review } from "../index.ts";
@@ -14,7 +15,9 @@ export const STATUS = "GET /repos/{owner}/{repo}/commits/{ref}/status";
 export const runs = 100;
 export const property = { arbitrary: { runs, seed: SEED } };
 export const host = (answers: ReadonlyArray<GitHubTest.Answer>, most: number) =>
-  CodeHostGitHub.layer(withMost(most)).pipe(Layer.provideMerge(recorded(GitHubTest.layer(answers, NEVER_WAIT))));
+  CodeHostGitHub.layer(withMost(most)).pipe(
+    Layer.provideMerge(recorded(GitHubTest.layer(answers, NEVER_WAIT))),
+  );
 
 export const reviewRow = (review: Review.Review, id: number) => ({
   id,
@@ -33,7 +36,12 @@ export const runRow = (
   id = 1,
 ) => ({ id, head_sha, name, status, conclusion, started_at, completed_at });
 
-export const statusAt = (context: string, state: string, updated_at = "2024-01-01T10:00:00Z", id = 1) => ({
+export const statusAt = (
+  context: string,
+  state: string,
+  updated_at = "2024-01-01T10:00:00Z",
+  id = 1,
+) => ({
   id,
   context,
   state,
@@ -46,7 +54,10 @@ export const statusPage = (sha: string, ...statuses: ReadonlyArray<Schema.Json>)
   statuses,
   state: "failure",
 });
-export const runPage = (...check_runs: ReadonlyArray<Schema.Json>) => ({ total_count: 0, check_runs });
+export const runPage = (...check_runs: ReadonlyArray<Schema.Json>) => ({
+  total_count: 0,
+  check_runs,
+});
 
 export const response = (body: Schema.Json, status = 200, headers?: GitHub.Reply["headers"]) =>
   raw(REVIEWS, status, JSON.stringify(body), headers).reply;
@@ -69,7 +80,9 @@ export const pages = (
     return response(
       value,
       200,
-      number < pages.length ? { link: `<https://api.github.com${request.path}?${query}>; rel="next"` } : {},
+      number < pages.length
+        ? { link: `<https://api.github.com${request.path}?${query}>; rel="next"` }
+        : {},
     )(request);
   },
 });
@@ -94,7 +107,9 @@ class Hosted extends Context.Service<Hosted, Held>()("@kalfa/codehost/github/tes
 
 const hold = (seed: ReviewCheckSeed): Held => ({
   reviews: new Map(seed.changeRequests.map(({ id }) => [changeKey(id.repository, id.number), []])),
-  checks: new Map(seed.commits.map(({ repository, commit }) => [commitKey(repository, commit), new Map()])),
+  checks: new Map(
+    seed.commits.map(({ repository, commit }) => [commitKey(repository, commit), new Map()]),
+  ),
   failing: new Map(),
 });
 
@@ -176,8 +191,13 @@ export const subject: ReviewCheckSubject<Hosted> = {
       Effect.sync(() => {
         const key = commitKey(repository, commit);
         const checks = new Map(held.checks.get(key));
-        const verdict = { Pending: null, Passed: "success", Failed: "failure", None: "neutral" }[check.state];
-        checks.set(check.name, runRow(commit, check.name, verdict === null ? "queued" : "completed", verdict));
+        const verdict = { Pending: null, Passed: "success", Failed: "failure", None: "neutral" }[
+          check.state
+        ];
+        checks.set(
+          check.name,
+          runRow(commit, check.name, verdict === null ? "queued" : "completed", verdict),
+        );
         held.checks.set(key, checks);
       }),
     ),

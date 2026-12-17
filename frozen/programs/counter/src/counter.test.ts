@@ -1,6 +1,7 @@
 import { call, memoryStorage, readInput, start, tell, viewOf } from "@kampus/fabrika-old";
 import { Effect, Fiber, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { counter } from "./index.ts";
 
 // The counter with no window: told its presses, as a window would send them, it counts and
@@ -11,7 +12,11 @@ const keeping = () => ({ id: "counter:test", storage: memoryStorage() });
 describe("counter", () => {
   it("counts the pluses until done, and says the count", async () => {
     const called = await Effect.runPromise(
-      call(counter, {}, { told: { press: ["plus", "plus", "done", "plus"] }, keeping: keeping() }).pipe(Effect.scoped),
+      call(
+        counter,
+        {},
+        { told: { press: ["plus", "plus", "done", "plus"] }, keeping: keeping() },
+      ).pipe(Effect.scoped),
     );
     expect(called.kind === "called" && called.heard).toEqual([{ name: "n", value: 2 }]);
   });

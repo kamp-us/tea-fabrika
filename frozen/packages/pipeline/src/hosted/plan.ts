@@ -12,6 +12,7 @@
 import { Ledger, type Self } from "@kampus/fabrika-old";
 import type { DraftRun } from "@kampus/fabrika-old/agents/claude";
 import { Effect, Exit, Schema, Stream } from "effect";
+
 import { readFacts } from "../asks/ledger.ts";
 import { foldLedger, foldsOf, latestOf } from "../asks/rules.ts";
 import { planOf, readTicketId } from "../ids.ts";
@@ -19,7 +20,13 @@ import { nameOf } from "../stages/outcome.ts";
 import { planInterpret, planSubscribe } from "../stages/plan/handlers.ts";
 import { type PlanMachineMsg, type PlanState, plan } from "../stages/plan/machine.ts";
 import { planMarkdown } from "../stages/plan/render.ts";
-import { type PlanFacts, PlanHost, type PlanMsg, Planner, Settings } from "../stages/plan/services.ts";
+import {
+  type PlanFacts,
+  PlanHost,
+  type PlanMsg,
+  Planner,
+  Settings,
+} from "../stages/plan/services.ts";
 import { issueUrl } from "../stages/sort/writes.ts";
 import { type AgentAsk, agentOf, askAgent, asWritten, digest, type Turn } from "./agent.ts";
 import { jsonJournal, type Stage } from "./stage.ts";
@@ -123,7 +130,12 @@ export const foldedPlanHost = (host: PlanHost["Service"], ledger: Ledger["Servic
           "its place in the plan and the verdicts it has.",
           "",
           planMarkdown(latest.data, `#${ticket.number}`),
-          ...folds.flatMap((f) => ["", `# Folded in: #${f.number} ${f.title.trim()}`, "", f.body.trim()]),
+          ...folds.flatMap((f) => [
+            "",
+            `# Folded in: #${f.number} ${f.title.trim()}`,
+            "",
+            f.body.trim(),
+          ]),
         ].join("\n");
         return { ...ticket, body };
       }),
@@ -153,7 +165,12 @@ export const planTurn =
       return { answer: msgs, cost: { usd, tokens }, agent };
     });
 
-export const hostedPlan: Stage<PlanState, PlanMachineMsg, PlanJob, PlanHost | PlanFacts | Self | Ledger> = {
+export const hostedPlan: Stage<
+  PlanState,
+  PlanMachineMsg,
+  PlanJob,
+  PlanHost | PlanFacts | Self | Ledger
+> = {
   kind: "plan",
   job: PlanJob,
   boot: (self) =>

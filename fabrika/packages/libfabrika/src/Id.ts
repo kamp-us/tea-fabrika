@@ -26,15 +26,21 @@ export type IdValue<P extends string> = Brand.Branded<string, P>;
 
 export type IdSchema<P extends string> = S.Codec<IdValue<P>, string>;
 
-export class IdError extends S.TaggedError<IdError, { readonly brand: unique symbol }>()("IdError", {
-  reason: S.Literals(["prefix", "clock", "entropy", "exhausted"]),
-  /** The failure this error translates, kept in memory for diagnosis. */
-  cause: S.optional(S.Defect()),
-}) {}
+export class IdError extends S.TaggedError<IdError, { readonly brand: unique symbol }>()(
+  "IdError",
+  {
+    reason: S.Literals(["prefix", "clock", "entropy", "exhausted"]),
+    /** The failure this error translates, kept in memory for diagnosis. */
+    cause: S.optional(S.Defect()),
+  },
+) {}
 
 /** The generator's real format check, which laws may record without replacing a method. */
 export interface Validation {
-  readonly decode: <P extends string>(schema: IdSchema<P>, encoded: string) => Effect.Effect<IdValue<P>, IdError>;
+  readonly decode: <P extends string>(
+    schema: IdSchema<P>,
+    encoded: string,
+  ) => Effect.Effect<IdValue<P>, IdError>;
 }
 
 export const Validation = Context.Reference<Validation>("@kampus/libfabrika/Id.Validation", {
@@ -59,7 +65,10 @@ const validPrefix = (prefix: string): boolean => /^[a-z](?:[a-z_]{0,61}[a-z])?$/
 const split = (id: string): readonly [string, string] =>
   Option.match(Str.lastIndexOf("_")(id), {
     onNone: (): readonly [string, string] => ["", id],
-    onSome: (separator): readonly [string, string] => [Str.slice(0, separator)(id), Str.slice(separator + 1)(id)],
+    onSome: (separator): readonly [string, string] => [
+      Str.slice(0, separator)(id),
+      Str.slice(separator + 1)(id),
+    ],
   });
 
 const valid = (id: string): boolean => {
@@ -83,11 +92,14 @@ const valid = (id: string): boolean => {
     return false;
   }
 
-  return Option.exists(Option.all(Arr.map([...suffix], (char) => Str.indexOf(char)(alphabet))), (digits) => {
-    const uuid = Arr.reduce(digits, 0n, (bits, digit) => (bits << 5n) | BigInt(digit));
+  return Option.exists(
+    Option.all(Arr.map([...suffix], (char) => Str.indexOf(char)(alphabet))),
+    (digits) => {
+      const uuid = Arr.reduce(digits, 0n, (bits, digit) => (bits << 5n) | BigInt(digit));
 
-    return ((uuid >> 76n) & 15n) === 7n && ((uuid >> 62n) & 3n) === 2n;
-  });
+      return ((uuid >> 76n) & 15n) === 7n && ((uuid >> 62n) & 3n) === 2n;
+    },
+  );
 };
 
 /** Any canonical TypeID containing a UUIDv7. Validation never trims or repairs input. */
@@ -204,13 +216,16 @@ export const Order = Ordering.make<Schema>((left, right) => {
   return Ordering.String(ls, rs) || Ordering.String(lp, rp);
 });
 
-const toRandom = (bytes: Uint8Array): bigint => bytes.reduce((n, byte) => (n << 8n) | BigInt(byte), 0n) & maxRandom;
+const toRandom = (bytes: Uint8Array): bigint =>
+  bytes.reduce((n, byte) => (n << 8n) | BigInt(byte), 0n) & maxRandom;
 
-const validClock = (now: number): boolean => Number.isSafeInteger(now) && now >= 0 && now <= maxTime;
+const validClock = (now: number): boolean =>
+  Number.isSafeInteger(now) && now >= 0 && now <= maxTime;
 
 // RFC 9562 5.7: 48 clock bits, version 7, 12 random bits, variant 10, 62 random bits.
 const encode = (at: number, random: bigint): string => {
-  let uuid = (BigInt(at) << 80n) | (7n << 76n) | ((random >> 62n) << 64n) | (2n << 62n) | (random & low62);
+  let uuid =
+    (BigInt(at) << 80n) | (7n << 76n) | ((random >> 62n) << 64n) | (2n << 62n) | (random & low62);
   let suffix = "";
 
   for (let i = 0; i < 26; i++) {
@@ -242,8 +257,8 @@ const advance = (last: Last, now: number, fresh: bigint | undefined): Last | und
 };
 
 /** The generator's service, drawing its random bits from SecureRandom. */
-export const makeGenerator: Effect.Effect<Generator["Service"], never, SecureRandom.SecureRandom> = Effect.gen(
-  function* () {
+export const makeGenerator: Effect.Effect<Generator["Service"], never, SecureRandom.SecureRandom> =
+  Effect.gen(function* () {
     const secure = yield* SecureRandom.SecureRandom;
     const semaphore = yield* Semaphore.make(1);
     let last: Last = { at: -1, random: 0n };
@@ -289,8 +304,7 @@ export const makeGenerator: Effect.Effect<Generator["Service"], never, SecureRan
         );
       }),
     };
-  },
-);
+  });
 
 /** One writer's clock and random state, shared across all its ID types. */
 export class Generator extends Context.Service<

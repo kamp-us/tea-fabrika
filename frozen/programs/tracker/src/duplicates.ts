@@ -1,7 +1,16 @@
 import { Jev } from "@kampus/pipeline/services";
 import { scoresOf } from "@kampus/pipeline/tickets/duplicates";
-import { factsOf, Says, State, type Ticket, TicketNumber, Title, Yes } from "@kampus/pipeline/tickets/ticket";
+import {
+  factsOf,
+  Says,
+  State,
+  type Ticket,
+  TicketNumber,
+  Title,
+  Yes,
+} from "@kampus/pipeline/tickets/ticket";
 import { Effect, Option, Schema } from "effect";
+
 import type { duplicates } from "./machine.ts";
 
 // The duplicate hint, on the tracker's side: the cell that asks Jev, and what a ticket's page

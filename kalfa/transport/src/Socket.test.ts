@@ -4,6 +4,7 @@
 import { assert, expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
 import { Socket } from "effect/socket";
+
 import { Format, Transport } from "./index.ts";
 import * as MemorySocket from "./MemorySocket.ts";
 import {
@@ -29,9 +30,12 @@ import {
   word,
 } from "./Transport.test-support.ts";
 
-class StageFailed extends Schema.TaggedError<StageFailed, { readonly brand: unique symbol }>()("StageFailed", {
-  word: Schema.String,
-}) {}
+class StageFailed extends Schema.TaggedError<StageFailed, { readonly brand: unique symbol }>()(
+  "StageFailed",
+  {
+    word: Schema.String,
+  },
+) {}
 
 /** An end that sends its next value only after it read the other end's last: the left sends first, the right answers each. */
 const lockstep = (rounds: number) =>
@@ -48,7 +52,8 @@ const lockstep = (rounds: number) =>
           send: first.stream,
           expected: rounds,
           chain: through(Message),
-          react: (_, index) => (index + 1 < rounds ? first.send(progressMessage(index + 1, 1)) : first.finish),
+          react: (_, index) =>
+            index + 1 < rounds ? first.send(progressMessage(index + 1, 1)) : first.finish,
         }),
         end({
           socket: far,
@@ -56,7 +61,10 @@ const lockstep = (rounds: number) =>
           expected: rounds,
           chain: through(Message),
           react: (_, index) =>
-            Effect.andThen(second.send(progressMessage(index, 2)), index + 1 >= rounds ? second.finish : Effect.void),
+            Effect.andThen(
+              second.send(progressMessage(index, 2)),
+              index + 1 >= rounds ? second.finish : Effect.void,
+            ),
         }),
       ],
       { concurrency: "unbounded" },
@@ -91,8 +99,16 @@ it.effect.prop(
       // Lockstep: an end sends its next value only after it read the other end's last.
       const [read, readFar] = finished(yield* settled(lockstep(rounds)), "lockstep");
 
-      assert.deepStrictEqual(read, sends(2, rounds), "the left end reads the right's answers in order");
-      assert.deepStrictEqual(readFar, sends(1, rounds), "the right end reads the left's values in order");
+      assert.deepStrictEqual(
+        read,
+        sends(2, rounds),
+        "the left end reads the right's answers in order",
+      );
+      assert.deepStrictEqual(
+        readFar,
+        sends(1, rounds),
+        "the right end reads the left's values in order",
+      );
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 200 } },
 );
@@ -112,9 +128,10 @@ const closedBy = <R = never>(
     const writer = yield* far.writer;
     const seen: Array<string> = [];
 
-    const farWrites = Effect.forEach(frames, (frame) => writer.write(frame), { concurrency: 1, discard: true }).pipe(
-      Effect.andThen(writer.write(close)),
-    );
+    const farWrites = Effect.forEach(frames, (frame) => writer.write(frame), {
+      concurrency: 1,
+      discard: true,
+    }).pipe(Effect.andThen(writer.write(close)));
 
     const nearReads = sending.pipe(
       Transport.socket,
@@ -154,23 +171,32 @@ it.effect.prop(
           const name = `code ${code}${reasoned ? " with a reason" : ""}`;
 
           const { exit, seen } = finished(
-            yield* settled(closedBy(frames, new Socket.CloseEvent(code, reasoned ? reason : undefined), later)),
+            yield* settled(
+              closedBy(frames, new Socket.CloseEvent(code, reasoned ? reason : undefined), later),
+            ),
             name,
           );
 
-          assert.deepStrictEqual(seen, frames, `${name}: every frame written before the close is read, in order`);
+          assert.deepStrictEqual(
+            seen,
+            frames,
+            `${name}: every frame written before the close is read, in order`,
+          );
           expect(failureFrom(exit).defect, `${name}: never a defect`).toBe(false);
 
           // A clean close ends the stream cleanly; any other fails it with the close, its code and its reason.
-          expect(Exit.isSuccess(exit), `${name}: a clean close, and only it, ends the stream cleanly`).toBe(
-            code === 1000,
-          );
+          expect(
+            Exit.isSuccess(exit),
+            `${name}: a clean close, and only it, ends the stream cleanly`,
+          ).toBe(code === 1000);
           // A stall is no close: only a socket `connect` gave can stall, and this pair never pings.
           const closed = Option.flatMap(failureFrom(exit).error, (error) =>
             Socket.isSocketError(error) ? closeFrom(error) : Option.none(),
           );
           expect(closed, `${name}: the close the stream fails with`).toEqual(
-            code === 1000 ? Option.none() : Option.some({ code, reason: reasoned ? reason : undefined }),
+            code === 1000
+              ? Option.none()
+              : Option.some({ code, reason: reasoned ? reason : undefined }),
           );
         }
       }
@@ -187,7 +213,9 @@ const lookAlikes = (reason: string) =>
     },
     {
       name: "a SocketError of close 1000",
-      failure: new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1000, closeReason: reason }) }),
+      failure: new Socket.SocketError({
+        reason: new Socket.SocketCloseError({ code: 1000, closeReason: reason }),
+      }),
     },
   ] as const;
 
@@ -197,7 +225,10 @@ it.effect.prop(
   { values: Arbitrary.array(message, { maxLength: 10 }), failure: word },
   ({ values, failure }) =>
     Effect.gen(function* () {
-      const failing = [{ name: "a tagged error", failure: new StageFailed({ word: failure }) }, ...lookAlikes(failure)];
+      const failing = [
+        { name: "a tagged error", failure: new StageFailed({ word: failure }) },
+        ...lookAlikes(failure),
+      ];
 
       for (const { name, failure: own } of failing) {
         const [near, far] = finished(
@@ -237,9 +268,10 @@ it.effect.prop(
           Option.exists(error, (each) => each === own),
           `${name}: the chain fails with the stage's own error`,
         );
-        expect(far, `${name}: the far end sees a clean close, after every value written before the failure`).toEqual(
-          Exit.succeed(values),
-        );
+        expect(
+          far,
+          `${name}: the far end sees a clean close, after every value written before the failure`,
+        ).toEqual(Exit.succeed(values));
       }
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 100 } },
@@ -250,7 +282,9 @@ const byteFrame = Arbitrary.all({
   text: wellFormedText,
   cut: Arbitrary.schema(Schema.Boolean),
   wanted: between(0, 1_000_000),
-}).pipe(Arbitrary.map(({ text, cut, wanted }) => ({ body: textMessage(`${text}é设😀`), cut, wanted })));
+}).pipe(
+  Arbitrary.map(({ text, cut, wanted }) => ({ body: textMessage(`${text}é设😀`), cut, wanted })),
+);
 
 /** The index of a UTF-8 continuation byte, where a write can cut a character in two. */
 const cutPoint = (bytes: Uint8Array, wanted: number): number => {
@@ -275,9 +309,15 @@ it.effect.prop(
       for (const { name, schema, values } of valueClasses(seeds)) {
         // Each value, then the first one repeated: runs of one value are among the frames.
         const run = [...values, ...Array.from({ length: repeats }, () => values[0])];
-        const frames = yield* Stream.fromIterable(run).pipe(Transport.encode(schema), Stream.runCollect);
+        const frames = yield* Stream.fromIterable(run).pipe(
+          Transport.encode(schema),
+          Stream.runCollect,
+        );
 
-        const together = yield* Stream.fromIterable(frames).pipe(Transport.decode(schema), Stream.runCollect);
+        const together = yield* Stream.fromIterable(frames).pipe(
+          Transport.decode(schema),
+          Stream.runCollect,
+        );
 
         const apart = yield* Effect.forEach(
           frames,
@@ -317,9 +357,10 @@ it.effect.prop(
         const { body, cut } = byteFrames[index] ?? byteFrames[0]!;
         const alone = new TextDecoder().decode(chunk);
 
-        expect(seen[index], `frames of bytes ${index}: the text of its own bytes and nothing of the frame before`).toBe(
-          alone,
-        );
+        expect(
+          seen[index],
+          `frames of bytes ${index}: the text of its own bytes and nothing of the frame before`,
+        ).toBe(alone);
 
         const read = yield* Stream.make(seen[index] ?? "").pipe(
           Transport.decode(Message),
@@ -369,9 +410,16 @@ it.effect.prop(
         String.fromCharCode(0xd83d),
       ];
 
-      const asText = finished(yield* settled(closedBy(sent, new Socket.CloseEvent(1000), later)), "text frames");
+      const asText = finished(
+        yield* settled(closedBy(sent, new Socket.CloseEvent(1000), later)),
+        "text frames",
+      );
 
-      assert.deepStrictEqual(asText.seen, sent, "text frames: the same strings, a BOM and lone surrogates included");
+      assert.deepStrictEqual(
+        asText.seen,
+        sent,
+        "text frames: the same strings, a BOM and lone surrogates included",
+      );
 
       const whole = finished(
         yield* settled(
@@ -393,12 +441,18 @@ it.effect.prop(
       const next = encoder.encode(texts[0] ?? "");
 
       const cutOff = finished(
-        yield* settled(closedBy([bytes.slice(0, point), next], new Socket.CloseEvent(1000), !later)),
+        yield* settled(
+          closedBy([bytes.slice(0, point), next], new Socket.CloseEvent(1000), !later),
+        ),
         "a frame cut in half a character",
       );
 
-      expect(Exit.isSuccess(cutOff.exit), "a frame cut in half a character: a clean close").toBe(true);
-      expect(cutOff.seen.length, "a frame cut in half a character: one frame for each write").toBe(2);
+      expect(Exit.isSuccess(cutOff.exit), "a frame cut in half a character: a clean close").toBe(
+        true,
+      );
+      expect(cutOff.seen.length, "a frame cut in half a character: one frame for each write").toBe(
+        2,
+      );
       expect(cutOff.seen[0], "a frame cut in half a character: the text of its own bytes").toBe(
         new TextDecoder().decode(bytes.slice(0, point)),
       );
@@ -426,8 +480,18 @@ it.effect.prop(
             // more than it is sent, so only the close can end its chain.
             const [, waited] = yield* Effect.all(
               [
-                end({ socket: first, send: Stream.fromIterable(values), expected: 0, chain: through(Message) }),
-                end({ socket: second, send: Stream.empty, expected: values.length + 1, chain: through(Message) }),
+                end({
+                  socket: first,
+                  send: Stream.fromIterable(values),
+                  expected: 0,
+                  chain: through(Message),
+                }),
+                end({
+                  socket: second,
+                  send: Stream.empty,
+                  expected: values.length + 1,
+                  chain: through(Message),
+                }),
               ],
               { concurrency: "unbounded" },
             );
@@ -465,8 +529,15 @@ it.effect.prop(
       );
 
       expect(failureFrom(exit).defect, "never a defect").toBe(false);
-      expect(Exit.isSuccess(exit), "the near chain ends cleanly, and never with the write error").toBe(true);
-      assert.deepStrictEqual(seen, sentBefore, "every frame the far end sent before its close is read, in order");
+      expect(
+        Exit.isSuccess(exit),
+        "the near chain ends cleanly, and never with the write error",
+      ).toBe(true);
+      assert.deepStrictEqual(
+        seen,
+        sentBefore,
+        "every frame the far end sent before its close is read, in order",
+      );
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 200 } },
 );

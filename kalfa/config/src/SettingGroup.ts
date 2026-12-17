@@ -12,6 +12,7 @@ import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+
 import type * as Setting from "./Declaration.ts";
 import * as change from "./internal/change.ts";
 import * as disk from "./internal/disk.ts";
@@ -57,7 +58,9 @@ export type {
 declare const IdentifierId: unique symbol;
 
 // A value's field is the last word of its name, hyphens joined: "delivery.carry-rule" is carryRule.
-type Joined<W extends string> = W extends `${infer Head}-${infer Tail}` ? `${Head}${Capitalize<Joined<Tail>>}` : W;
+type Joined<W extends string> = W extends `${infer Head}-${infer Tail}`
+  ? `${Head}${Capitalize<Joined<Tail>>}`
+  : W;
 
 type Field<N extends string> = N extends `${string}.${infer Rest}` ? Field<Rest> : Joined<N>;
 
@@ -66,7 +69,9 @@ type Field<N extends string> = N extends `${string}.${infer Rest}` ? Field<Rest>
  *
  * @category models
  */
-export type Read<S extends Setting.Any> = S["live"] extends true ? Live<Setting.Type<S>> : Setting.Type<S>;
+export type Read<S extends Setting.Any> = S["live"] extends true
+  ? Live<Setting.Type<S>>
+  : Setting.Type<S>;
 
 /**
  * What yielding a group gives: each setting's value under the last word of its name.
@@ -82,7 +87,9 @@ export type Values<R extends ReadonlyArray<Setting.Any>> = {
  *
  * @category models
  */
-export type Origins<R extends ReadonlyArray<Setting.Any>> = Readonly<Record<Watched<R>[number]["name"], Origin>>;
+export type Origins<R extends ReadonlyArray<Setting.Any>> = Readonly<
+  Record<Watched<R>[number]["name"], Origin>
+>;
 
 /**
  * What a program that reads a group needs: the group's layer.
@@ -98,11 +105,10 @@ export interface Identifier<App extends string, R> {
  *
  * @category models
  */
-export interface SettingGroup<App extends string, R extends ReadonlyArray<Setting.Any>> extends Effect.Effect<
-  Values<R>,
-  never,
-  Identifier<App, R>
-> {
+export interface SettingGroup<
+  App extends string,
+  R extends ReadonlyArray<Setting.Any>,
+> extends Effect.Effect<Values<R>, never, Identifier<App, R>> {
   readonly app: App;
   readonly settings: R;
 }
@@ -170,7 +176,10 @@ const refusal = (app: string, settings: ReadonlyArray<Setting.Any>) => {
 // SAFETY: `start` fills one field of `values` for each setting the program declared, named by `field`, with that
 // setting's value, and one origin for each setting read, named by the setting's name, the quiet window included for a
 // group with a live setting. `Values` and `Origins` are those same keys, written as types.
-const typed = <R extends ReadonlyArray<Setting.Any>>(app: string, started: Resolved): Started<R> => ({
+const typed = <R extends ReadonlyArray<Setting.Any>>(
+  app: string,
+  started: Resolved,
+): Started<R> => ({
   values: started.values as Values<R>,
   origins: Effect.map(started.origins, (origins) => origins as Origins<R>),
   snapshots: started.taken.pipe(
@@ -233,7 +242,11 @@ export const layer = <App extends string, R extends ReadonlyArray<Setting.Any>>(
 ): Layer.Layer<Identifier<App, R>, SettingsError, FileSystem.FileSystem | Path.Path> =>
   Layer.effect(
     key(group.app, group.settings),
-    start({ app: group.app, settings: watched(group.settings), others: "ignore" }, toml, options).pipe(
+    start(
+      { app: group.app, settings: watched(group.settings), others: "ignore" },
+      toml,
+      options,
+    ).pipe(
       Effect.map((started) => typed<R>(group.app, started)),
       Effect.withSpan("config.layer", { attributes: { "kalfa.config.app": group.app } }),
     ),
@@ -341,7 +354,10 @@ export interface Edit<R extends ReadonlyArray<Setting.Any>> {
   /**
    * The text with the setting's value replaced, or added where the file puts it. Fails with one `SettingsError`, and then no text comes back.
    */
-  readonly set: <S extends R[number]>(setting: S, value: Setting.Type<S>) => Effect.Effect<string, SettingsError>;
+  readonly set: <S extends R[number]>(
+    setting: S,
+    value: Setting.Type<S>,
+  ) => Effect.Effect<string, SettingsError>;
   /**
    * The text without the setting's key, or the same text when the key is not there.
    */
@@ -373,7 +389,10 @@ export const edit = <App extends string, R extends ReadonlyArray<Setting.Any>>(
   const place = { file, names: shown(group.app, toml) };
   const read = { app: group.app, settings: watched(group.settings), others: "ignore" } as const;
 
-  const traced = Effect.fn("config.edit")(function* (setting: Setting.Any, made: Effect.Effect<string, SettingsError>) {
+  const traced = Effect.fn("config.edit")(function* (
+    setting: Setting.Any,
+    made: Effect.Effect<string, SettingsError>,
+  ) {
     yield* Effect.annotateCurrentSpan({
       "kalfa.config.app": group.app,
       "kalfa.config.setting": setting.name,
@@ -434,7 +453,10 @@ export const set = Effect.fn("config.set")(function* <
  *
  * @category combinators
  */
-export const remove = Effect.fn("config.remove")(function* <App extends string, R extends ReadonlyArray<Setting.Any>>(
+export const remove = Effect.fn("config.remove")(function* <
+  App extends string,
+  R extends ReadonlyArray<Setting.Any>,
+>(
   group: SettingGroup<App, R>,
   setting: R[number],
   file: Setting.File,

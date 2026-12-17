@@ -5,7 +5,19 @@ import { expect, it } from "@effect/vitest";
 import { RemoteLedger } from "@kalfa/ledger";
 import { defaults, LedgerAdmission } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Result, Stream } from "effect";
+import {
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Result,
+  Stream,
+} from "effect";
+
 import { fetchAs, memoryRoute, proofFor, type Route, settings } from "./Fetch.test-support.ts";
 import {
   type AppendCall,
@@ -37,9 +49,17 @@ import * as Signer from "./Signer.ts";
 
 /** One process whose slots keep until `connect`: `Secrets` over the memory store's `contents`, and the keeping service. */
 const keepingOn = (contents: MemoryStore.Contents["Service"], app: Declared) =>
-  Secrets.layer({ stores: [MemoryStore.store], declared: [app.secret, app.key], settings: settings(app.routes) }).pipe(
+  Secrets.layer({
+    stores: [MemoryStore.store],
+    declared: [app.secret, app.key],
+    settings: settings(app.routes),
+  }).pipe(
     Layer.provideMerge(
-      Layer.mergeAll(Layer.succeed(MemoryStore.Contents, contents), Signer.layer, SecretsLedger.keeping),
+      Layer.mergeAll(
+        Layer.succeed(MemoryStore.Contents, contents),
+        Signer.layer,
+        SecretsLedger.keeping,
+      ),
     ),
   );
 
@@ -47,10 +67,13 @@ const sign = (app: Declared) => signAs(app.key, objectFor(app.keyName), new Uint
 
 /** Connects the keeping slots to `ledger`. */
 const connect = (ledger: RemoteLedger["Service"]) =>
-  SecretsLedger.Keeping.use((keeping) => keeping.connect).pipe(Effect.provideService(RemoteLedger, ledger));
+  SecretsLedger.Keeping.use((keeping) => keeping.connect).pipe(
+    Effect.provideService(RemoteLedger, ledger),
+  );
 
 /** Every stream the ledger holds. */
-const streamsOf = (ledger: RemoteLedger["Service"]) => Stream.runCollect(ledger.streams("")).pipe(Effect.orDie);
+const streamsOf = (ledger: RemoteLedger["Service"]) =>
+  Stream.runCollect(ledger.streams("")).pipe(Effect.orDie);
 
 /** An admission that refuses every kept key. */
 class RefuseKeys extends Context.Service<RefuseKeys, LedgerAdmission.LedgerAdmission>()(
@@ -69,7 +92,10 @@ const refusingKeys = MemoryLedger.layer(defaults, [RefuseKeys]).pipe(
 const inWorld = <A, E>(
   seed: string,
   ledger: Layer.Layer<RemoteLedger>,
-  program: (inner: RemoteLedger["Service"], contents: MemoryStore.Contents["Service"]) => Effect.Effect<A, E>,
+  program: (
+    inner: RemoteLedger["Service"],
+    contents: MemoryStore.Contents["Service"],
+  ) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
     const inner = yield* RemoteLedger;
@@ -79,7 +105,9 @@ const inWorld = <A, E>(
   }).pipe(
     Effect.provide(
       ledger.pipe(
-        Layer.provideMerge(MemoryStore.layer({ values: { value: "a value" }, keys: { key: keyRing(seed).key(1) } })),
+        Layer.provideMerge(
+          MemoryStore.layer({ values: { value: "a value" }, keys: { key: keyRing(seed).key(1) } }),
+        ),
       ),
     ),
   );
@@ -91,7 +119,11 @@ const sharingOn = (
   recorder: Recorder.Recorder["Service"],
   publicKeys: PublicKeys.PublicKeys["Service"],
 ) =>
-  Secrets.layer({ stores: [MemoryStore.store], declared: [app.secret, app.key], settings: settings(app.routes) }).pipe(
+  Secrets.layer({
+    stores: [MemoryStore.store],
+    declared: [app.secret, app.key],
+    settings: settings(app.routes),
+  }).pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(MemoryStore.Contents, contents),
@@ -104,7 +136,11 @@ const sharingOn = (
   );
 
 /** The keeping slots' public keys, with every read held until `count` reads have been made: so two first signs both read before either keeps. */
-const heldReads = (inner: PublicKeys.PublicKeys["Service"], all: Deferred.Deferred<void>, count: number) => {
+const heldReads = (
+  inner: PublicKeys.PublicKeys["Service"],
+  all: Deferred.Deferred<void>,
+  count: number,
+) => {
   let reads = 0;
 
   return PublicKeys.PublicKeys.of({
@@ -135,7 +171,9 @@ it.effect.prop(
       const app = declared(names.segments.join("/"));
       const signed = Array.from({ length: signs }, () => "Signed 1");
 
-      const signAll = Effect.forEach(Array.from({ length: signs }), () => sign(app), { discard: true });
+      const signAll = Effect.forEach(Array.from({ length: signs }), () => sign(app), {
+        discard: true,
+      });
 
       // (k1) Sign and never connect: the sign succeeds, nothing is appended, nothing fails.
       const k1 = yield* inWorld(seed, memoryLedger, (inner, contents) =>
@@ -175,7 +213,9 @@ it.effect.prop(
       const k3 = yield* inWorld(seed, memoryLedger, (inner, contents) =>
         Effect.gen(function* () {
           const calls: Array<AppendCall> = [];
-          const lost: Rules = { append: () => ({ how: "lost", error: failureOf("Unreachable", text) }) };
+          const lost: Rules = {
+            append: () => ({ how: "lost", error: failureOf("Unreachable", text) }),
+          };
 
           yield* Effect.gen(function* () {
             yield* signAll;
@@ -196,13 +236,17 @@ it.effect.prop(
       expect(
         k3.calls.map((call) => call.id),
         "k3: the second connect sends the same ids, in the same order",
-      ).toEqual([...k3.calls.slice(0, signs + 1), ...k3.calls.slice(0, signs + 1)].map((call) => call.id));
+      ).toEqual(
+        [...k3.calls.slice(0, signs + 1), ...k3.calls.slice(0, signs + 1)].map((call) => call.id),
+      );
 
       // (k4) A fetch before connect fails Unreachable and gives no value.
       const k4 = yield* inWorld(seed, memoryLedger, (inner, contents) =>
         Effect.gen(function* () {
           const exit = yield* Effect.exit(
-            fetchAs(app.secret, proofFor(app.secretName)).pipe(Effect.provide(keepingOn(contents, app))),
+            fetchAs(app.secret, proofFor(app.secretName)).pipe(
+              Effect.provide(keepingOn(contents, app)),
+            ),
           );
 
           return { exit, streams: yield* streamsOf(inner) };
@@ -219,7 +263,8 @@ it.effect.prop(
         Effect.gen(function* () {
           let broken = false;
           const ledger = wrapped(inner, {
-            append: () => (broken ? { how: "fail", error: failureOf("StorageFailed", text) } : { how: "pass" }),
+            append: () =>
+              broken ? { how: "fail", error: failureOf("StorageFailed", text) } : { how: "pass" },
           });
 
           return yield* Effect.gen(function* () {
@@ -236,9 +281,10 @@ it.effect.prop(
       );
 
       expect(life(k5.fetched), "k5: a fetch after connect is recorded").toEqual(["Fetched 1"]);
-      expect(Option.map(failureIn(k5.exit), shapeOf), "k5: a sign on a failing ledger fails").toEqual(
-        Option.some({ tag: "SecretsUnavailable", reason: "StorageFailed" }),
-      );
+      expect(
+        Option.map(failureIn(k5.exit), shapeOf),
+        "k5: a sign on a failing ledger fails",
+      ).toEqual(Option.some({ tag: "SecretsUnavailable", reason: "StorageFailed" }));
 
       // (k6) The ledger refuses the key: connect drops it, still sends each Signed, succeeds, and its span carries the refusal.
       const k6 = yield* inWorld(seed, refusingKeys, (inner, contents) =>
@@ -285,7 +331,9 @@ it.effect.prop(
 
           const down: Rules = {
             append: (call) =>
-              call.type === "Rotated" ? { how: "fail", error: failureOf("StorageFailed", text) } : { how: "pass" },
+              call.type === "Rotated"
+                ? { how: "fail", error: failureOf("StorageFailed", text) }
+                : { how: "pass" },
           };
 
           const afterFailed = yield* Effect.gen(function* () {
@@ -306,7 +354,9 @@ it.effect.prop(
         }),
       );
 
-      expect(life(k7.afterFailed), "k7: a Rotated that failed holds its key back").toEqual(["PublicKey 1"]);
+      expect(life(k7.afterFailed), "k7: a Rotated that failed holds its key back").toEqual([
+        "PublicKey 1",
+      ]);
       expect(life(k7.keys), "k7: Rotated, then the new key, once each").toEqual([
         "PublicKey 1",
         "Rotated 2",
@@ -356,7 +406,10 @@ it.effect.prop(
 
           const exits = yield* Effect.forEach(
             [0, 1],
-            () => Effect.exit(sign(app).pipe(Effect.provide(sharingOn(contents, app, recorder, shared)))),
+            () =>
+              Effect.exit(
+                sign(app).pipe(Effect.provide(sharingOn(contents, app, recorder, shared))),
+              ),
             { concurrency: "unbounded" },
           );
           const before = yield* slot.read(Name.SecretName.make(app.keyName));
@@ -409,7 +462,9 @@ const threeOn = (
     declared: [app.keys.m, app.keys.d, app.keys.f],
     settings: settings(app.routes),
   }).pipe(
-    Layer.provide(Layer.mergeAll(Layer.succeed(MemoryStore.Contents, contents), Signer.layer, slots)),
+    Layer.provide(
+      Layer.mergeAll(Layer.succeed(MemoryStore.Contents, contents), Signer.layer, slots),
+    ),
     Layer.orDie,
   );
 
@@ -427,7 +482,9 @@ const heldAfterKeep = (inner: PublicKeys.PublicKeys["Service"]) => {
         .keep(...args)
         .pipe(
           Effect.andThen(
-            Effect.suspend(() => (entered === undefined ? Effect.void : Deferred.succeed(entered, undefined))),
+            Effect.suspend(() =>
+              entered === undefined ? Effect.void : Deferred.succeed(entered, undefined),
+            ),
           ),
           Effect.andThen(Effect.never),
         ),
@@ -459,7 +516,8 @@ it.effect.prop(
     Effect.gen(function* () {
       const app = threeKeys(names.segments.join("/"));
       const drawn = drawnVersions();
-      const signWith = (key: ThreeKeys["keys"]["m"], name: string) => signAs(key, objectFor(name), new Uint8Array([1]));
+      const signWith = (key: ThreeKeys["keys"]["m"], name: string) =>
+        signAs(key, objectFor(name), new Uint8Array([1]));
 
       const ran = yield* inWorld(seed, memoryLedger, (inner, contents) =>
         Effect.gen(function* () {
@@ -506,9 +564,17 @@ it.effect.prop(
           }).pipe(Effect.provide(SecretsLedger.keeping));
 
           const of = (name: string) =>
-            Effect.all({ keys: entriesOf(inner, keysOf(name)), uses: entriesOf(inner, usesOf(name)) });
+            Effect.all({
+              keys: entriesOf(inner, keysOf(name)),
+              uses: entriesOf(inner, usesOf(name)),
+            });
 
-          return { exits, m: yield* of(app.names.m), d: yield* of(app.names.d), f: yield* of(app.names.f) };
+          return {
+            exits,
+            m: yield* of(app.names.m),
+            d: yield* of(app.names.d),
+            f: yield* of(app.names.f),
+          };
         }),
       );
 
@@ -526,7 +592,10 @@ it.effect.prop(
           "Rotated 2",
           "PublicKey 2",
         ]);
-        expect(ran[id].keys[1]?.body, `${id}: Rotated names the store the key was kept from`).toEqual({
+        expect(
+          ran[id].keys[1]?.body,
+          `${id}: Rotated names the store the key was kept from`,
+        ).toEqual({
           _tag: "Rotated",
           name: app.names[id],
           store,
@@ -535,7 +604,9 @@ it.effect.prop(
         expect(life(ran[id].uses), `${id}: only the strict phase's Signed`).toEqual(["Signed 1"]);
       }
 
-      expect(life(ran.f.keys), "f: no older key, so the key alone and no Rotated").toEqual(["PublicKey 2"]);
+      expect(life(ran.f.keys), "f: no older key, so the key alone and no Rotated").toEqual([
+        "PublicKey 2",
+      ]);
       expect(life(ran.f.uses), "f: the interrupted sign leaves no Signed").toEqual([]);
     }),
   { arbitrary: { runs: 100, seed: SEED } },

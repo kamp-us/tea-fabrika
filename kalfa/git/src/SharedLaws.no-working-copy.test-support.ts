@@ -3,8 +3,15 @@
 // runs it on every adapter, and MemoryRepository.no-working-copy.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import type * as CommitId from "./CommitId.ts";
-import { missingId, textureArb, TREE_ID, refQueries, type History } from "./History.test-support.ts";
+import {
+  missingId,
+  textureArb,
+  TREE_ID,
+  refQueries,
+  type History,
+} from "./History.test-support.ts";
 import {
   commitIdFrom,
   flatAt,
@@ -16,7 +23,14 @@ import {
   treeAt,
 } from "./Laws.test-support.ts";
 import * as Repository from "./Repository.ts";
-import { everyShape, DEFAULT, pathFrom, treeIdFrom, writeCall, type Laws } from "./SharedChecks.test-support.ts";
+import {
+  everyShape,
+  DEFAULT,
+  pathFrom,
+  treeIdFrom,
+  writeCall,
+  type Laws,
+} from "./SharedChecks.test-support.ts";
 
 /** A path of the history's files, drawn by `k`, or one no history holds. */
 const readPath = (history: History, k: number): string => {
@@ -63,7 +77,9 @@ export const noWorkingCopy: Laws = (subject, run) => {
           const n = shape.history.nodes.length;
 
           const pick = (k: number): CommitId.CommitId =>
-            n === 0 ? commitIdFrom(missingId(texture, k, [])) : idAt(seeded.ids, (texture.nums[k] ?? 0) % n);
+            n === 0
+              ? commitIdFrom(missingId(texture, k, []))
+              : idAt(seeded.ids, (texture.nums[k] ?? 0) % n);
 
           // Each of the ten reads is asked twice, on drawn commits, and the writes, edits and merges six times each: git runs a command for
           // each, and this law runs over every shape.
@@ -74,7 +90,10 @@ export const noWorkingCopy: Laws = (subject, run) => {
             const calls: ReadonlyArray<Effect.Effect<unknown, unknown>> = [
               seeded.repository.readCommit(x),
               seeded.repository.readRefs(
-                refNameFrom(refQueries(shape.history)[k % refQueries(shape.history).length] ?? "refs/heads/main"),
+                refNameFrom(
+                  refQueries(shape.history)[k % refQueries(shape.history).length] ??
+                    "refs/heads/main",
+                ),
               ),
               seeded.repository.walk({ include: [x], exclude: [y] }),
               seeded.repository.mergeBases(x, y),
@@ -89,7 +108,9 @@ export const noWorkingCopy: Laws = (subject, run) => {
             yield* Effect.exit(calls[k % calls.length] ?? Effect.void);
           }
 
-          expect(yield* seeded.fingerprint, `${shape.label}: the store is as it was`).toEqual(before);
+          expect(yield* seeded.fingerprint, `${shape.label}: the store is as it was`).toEqual(
+            before,
+          );
 
           // Writes, some of them refused: a commit is made, and no ref is moved by it.
           const lacking = treeIdFrom(missingId(texture, 5, []));
@@ -97,7 +118,12 @@ export const noWorkingCopy: Laws = (subject, run) => {
           for (let k = 0; k < 6; k++) {
             yield* Effect.exit(
               writeCall(seeded.repository, {
-                tree: k % 4 === 3 ? lacking : n === 0 ? treeIdFrom(TREE_ID) : treeAt(seeded.trees, k % n),
+                tree:
+                  k % 4 === 3
+                    ? lacking
+                    : n === 0
+                      ? treeIdFrom(TREE_ID)
+                      : treeAt(seeded.trees, k % n),
                 parents: n === 0 ? [] : [pick(k + 12)],
                 author: flatAt(texture, k),
                 message: `write ${k}\n`,

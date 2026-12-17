@@ -6,6 +6,7 @@
 // in `Moves.test-support.ts`. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, HashMap, Option, Schema } from "effect";
+
 import { SEED } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import {
@@ -32,7 +33,14 @@ import * as HostCommit from "./HostCommit.ts";
 import { CommentWrite, CommitWrite, writerOf } from "./internal/write.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { MOVES, tampered } from "./Moves.test-support.ts";
-import { commentHost, labels, probe, type Recorded, recordedMemory, seeded } from "./Write.test-support.ts";
+import {
+  commentHost,
+  labels,
+  probe,
+  type Recorded,
+  recordedMemory,
+  seeded,
+} from "./Write.test-support.ts";
 import * as Write from "./Write.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
@@ -46,12 +54,18 @@ it.effect.prop(
     Effect.gen(function* () {
       const commitWorlds = commitWorld(commits);
       const commentWorlds = commentWorld(comments);
-      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
-      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
+      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(
+        COMMIT_REACHED,
+      );
+      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(
+        COMMENT_REACHED,
+      );
 
       const posted = new Comment.Posted({
         id: Schema.decodeSync(Comment.CommentId)(comments.id),
-        link: Schema.decodeSync(Comment.Link)(`https://host.invalid/${commentWorlds.here}/issues/1#c-${comments.id}`),
+        link: Schema.decodeSync(Comment.Link)(
+          `https://host.invalid/${commentWorlds.here}/issues/1#c-${comments.id}`,
+        ),
       });
 
       const writes = [
@@ -64,18 +78,21 @@ it.effect.prop(
           commentWorlds.texts.map((text) => {
             const write = Write.Write.comment(target.on, text.text);
 
-            return [`comment ${target.label}, ${text.label}`, write, () => write.answered(posted)] as const;
+            return [
+              `comment ${target.label}, ${text.label}`,
+              write,
+              () => write.answered(posted),
+            ] as const;
           }),
         ),
       ];
 
       for (const [label, write, answered] of writes) {
         expect(yield* probe(write, []), `${label}: no key of a write gives an Effect`).toEqual([]);
-        expect(Reflect.ownKeys(write).toSorted(), `${label}: its own keys are answered, attributes and name`).toEqual([
-          "answered",
-          "attributes",
-          "name",
-        ]);
+        expect(
+          Reflect.ownKeys(write).toSorted(),
+          `${label}: its own keys are answered, attributes and name`,
+        ).toEqual(["answered", "attributes", "name"]);
         expect(
           Reflect.ownKeys(Reflect.getPrototypeOf(write) ?? {}),
           `${label}: its prototype's only key is constructor`,
@@ -113,8 +130,12 @@ it.effect.prop(
     Effect.gen(function* () {
       const commitWorlds = commitWorld(commits);
       const commentWorlds = commentWorld(comments);
-      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
-      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
+      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(
+        COMMIT_REACHED,
+      );
+      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(
+        COMMENT_REACHED,
+      );
 
       for (const each of commitWorlds.commits) {
         const seen: Array<Recorded> = [];
@@ -127,8 +148,15 @@ it.effect.prop(
           return { made, after: yield* MemoryHost.get };
         }).pipe(Effect.provide(recordedMemory(seeded(commitWorlds.seed), seen)));
 
-        expect(seen, `${each.label}: the recorder sees the write once, with its name and attributes`).toEqual([
-          { name: "commit", attributes: write.attributes, answered: { "vcs.ref.head.revision": made } },
+        expect(
+          seen,
+          `${each.label}: the recorder sees the write once, with its name and attributes`,
+        ).toEqual([
+          {
+            name: "commit",
+            attributes: write.attributes,
+            answered: { "vcs.ref.head.revision": made },
+          },
         ]);
         expect(
           Option.isSome(
@@ -151,11 +179,17 @@ it.effect.prop(
           return { posted, after: yield* MemoryHost.get };
         }).pipe(Effect.provide(recordedMemory(commentHost(commentWorlds.seed), seen)));
 
-        expect(seen, `${target.label}: the recorder sees the write once, with its name and attributes`).toEqual([
+        expect(
+          seen,
+          `${target.label}: the recorder sees the write once, with its name and attributes`,
+        ).toEqual([
           {
             name: "comment",
             attributes: write.attributes,
-            answered: { "kalfa.codehost.comment.id": posted.id, "kalfa.codehost.comment.link": posted.link },
+            answered: {
+              "kalfa.codehost.comment.id": posted.id,
+              "kalfa.codehost.comment.link": posted.link,
+            },
           },
         ]);
         expect(
@@ -182,12 +216,18 @@ it.effect.prop(
     Effect.gen(function* () {
       const commitWorlds = commitWorld(commits);
       const commentWorlds = commentWorld(comments);
-      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
-      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
+      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(
+        COMMIT_REACHED,
+      );
+      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(
+        COMMENT_REACHED,
+      );
 
       const posted = new Comment.Posted({
         id: Schema.decodeSync(Comment.CommentId)(comments.id),
-        link: Schema.decodeSync(Comment.Link)(`https://host.invalid/${commentWorlds.here}/issues/1#c-${comments.id}`),
+        link: Schema.decodeSync(Comment.Link)(
+          `https://host.invalid/${commentWorlds.here}/issues/1#c-${comments.id}`,
+        ),
       });
       // A forger's constructors make a real write, but of another ask: the fork, and an issue of the look-alike repository.
       const forgedWrite = {
@@ -211,7 +251,9 @@ it.effect.prop(
             for (const each of commitWorlds.commits) {
               const write = Write.Write.commit(each.ask);
 
-              expect(write, `(o1) ${each.label}: the commit is a real write`).toBeInstanceOf(CommitWrite);
+              expect(write, `(o1) ${each.label}: the commit is a real write`).toBeInstanceOf(
+                CommitWrite,
+              );
               expect(write.attributes, `(o1) ${each.label}: it names the ask`).toEqual(
                 new CommitWrite(each.ask).attributes,
               );
@@ -221,12 +263,14 @@ it.effect.prop(
               for (const text of commentWorlds.texts) {
                 const write = Write.Write.comment(target.on, text.text);
 
-                expect(write, `(o1) ${target.label}, ${text.label}: the comment is a real write`).toBeInstanceOf(
-                  CommentWrite,
-                );
-                expect(write.attributes, `(o1) ${target.label}, ${text.label}: it names the target`).toEqual(
-                  new CommentWrite({ on: target.on, text: text.text }).attributes,
-                );
+                expect(
+                  write,
+                  `(o1) ${target.label}, ${text.label}: the comment is a real write`,
+                ).toBeInstanceOf(CommentWrite);
+                expect(
+                  write.attributes,
+                  `(o1) ${target.label}, ${text.label}: it names the target`,
+                ).toEqual(new CommentWrite({ on: target.on, text: text.text }).attributes);
               }
             }
           }),
@@ -235,7 +279,10 @@ it.effect.prop(
         for (const each of commitWorlds.commits) {
           // (o2) a commit writer `writerOf` makes: the write after the move reaches its adapter, once.
           const calls: Calls = { asks: [] };
-          const writer = writerOf("commit", countingCommits(Effect.succeed(commitWorlds.c1), calls));
+          const writer = writerOf(
+            "commit",
+            countingCommits(Effect.succeed(commitWorlds.c1), calls),
+          );
 
           yield* tampered(
             `(o2) writerOf commit, ${each.label}`,
@@ -245,9 +292,10 @@ it.effect.prop(
             Effect.gen(function* () {
               yield* writer.write(Write.Write.commit(each.ask));
 
-              expect(calls.asks.map(encodedAsk), `(o2) ${each.label}: the adapter is handed the ask once`).toEqual([
-                encodedAsk(each.ask),
-              ]);
+              expect(
+                calls.asks.map(encodedAsk),
+                `(o2) ${each.label}: the adapter is handed the ask once`,
+              ).toEqual([encodedAsk(each.ask)]);
             }),
           );
         }

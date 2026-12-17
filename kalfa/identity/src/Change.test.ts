@@ -1,6 +1,7 @@
 // C1 and C2, the exact bytes of a change: the one text each change has, and the bodies that are not it. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
+
 import * as Change from "./Change.ts";
 import {
   changesFor,
@@ -27,7 +28,8 @@ const KEY_TWO = "ed25519:PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw";
 /** 64 bytes, 0 to 63, and their base64url text with no padding, written by hand. */
 const SIXTY_FOUR = Uint8Array.from({ length: 64 }, (_, index) => index);
 
-const SIXTY_FOUR_TEXT = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw";
+const SIXTY_FOUR_TEXT =
+  "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw";
 
 // C1. Plant: write the keys sorted by name (the `created` text turns); leave out the line feed; write with two spaces of indent; write `kind` before `key`; write `agent`
 // before `kind`; write `"agent":null` on a window grant (the old pin is red); write `brings` before `human`; write `"sheet":null` on an own accept; write `seen`
@@ -46,7 +48,9 @@ it("C1 format: the text of a created change, a granted change, an agent's grant,
     }),
   );
 
-  const grantedText = Change.text(Change.Granted.make({ project, key: key(KEY_TWO), kind: "window" }));
+  const grantedText = Change.text(
+    Change.Granted.make({ project, key: key(KEY_TWO), kind: "window" }),
+  );
   const revokedText = Change.text(Change.Revoked.make({ project, key: key(KEY_ONE) }));
   const agentText = Change.text(
     Change.Granted.make({
@@ -60,7 +64,9 @@ it("C1 format: the text of a created change, a granted change, an agent's grant,
   expect(createdText).toBe(
     `{"_tag":"created","project":"p1","human":"h1","device":"${KEY_ONE}","sheet":"${KEY_TWO}"}\n`,
   );
-  expect(grantedText).toBe(`{"_tag":"granted","project":"p1","key":"${KEY_TWO}","kind":"window"}\n`);
+  expect(grantedText).toBe(
+    `{"_tag":"granted","project":"p1","key":"${KEY_TWO}","kind":"window"}\n`,
+  );
   expect(revokedText).toBe(`{"_tag":"revoked","project":"p1","key":"${KEY_ONE}"}\n`);
   expect(agentText).toBe(
     `{"_tag":"granted","project":"p1","key":"${KEY_ONE}","kind":"agent","agent":{"id":"a1","name":"lead"}}\n`,
@@ -106,15 +112,26 @@ it("C1 format: the text of a created change, a granted change, an agent's grant,
   ).toBe(
     `{"_tag":"accepted","project":"p1","invite":"${KEY_ONE}","key":"${KEY_TWO}","kind":"command","inviteSignature":"${SIXTY_FOUR_TEXT}"}\n`,
   );
-  expect(Change.text(Change.Granted.make({ project, key: key(KEY_TWO), kind: "human", invite: key(KEY_ONE) }))).toBe(
+  expect(
+    Change.text(
+      Change.Granted.make({ project, key: key(KEY_TWO), kind: "human", invite: key(KEY_ONE) }),
+    ),
+  ).toBe(
     `{"_tag":"granted","project":"p1","key":"${KEY_TWO}","kind":"human","invite":"${KEY_ONE}"}\n`,
   );
   expect(
-    Change.text(Change.Added.make({ project, device: key(KEY_ONE), sheet: key(KEY_TWO), seen: Ids.Revision.make(7) })),
+    Change.text(
+      Change.Added.make({
+        project,
+        device: key(KEY_ONE),
+        sheet: key(KEY_TWO),
+        seen: Ids.Revision.make(7),
+      }),
+    ),
   ).toBe(`{"_tag":"added","project":"p1","device":"${KEY_ONE}","sheet":"${KEY_TWO}","seen":7}\n`);
-  expect(Change.text(Change.Added.make({ project, sheet: key(KEY_TWO), seen: Ids.Revision.make(7) }))).toBe(
-    `{"_tag":"added","project":"p1","sheet":"${KEY_TWO}","seen":7}\n`,
-  );
+  expect(
+    Change.text(Change.Added.make({ project, sheet: key(KEY_TWO), seen: Ids.Revision.make(7) })),
+  ).toBe(`{"_tag":"added","project":"p1","sheet":"${KEY_TWO}","seen":7}\n`);
   expect(Change.text(Change.Rotated.make({ project, key: key(KEY_ONE), next: key(KEY_TWO) }))).toBe(
     `{"_tag":"rotated","project":"p1","key":"${KEY_ONE}","next":"${KEY_TWO}"}\n`,
   );
@@ -146,11 +163,19 @@ it.effect.prop(
 
       const inviteChanges = inviteChangesFor(ctx);
 
-      expect(inviteChanges.length, "an invite of each kind, two accepts and a grant that names an invite").toBe(6);
+      expect(
+        inviteChanges.length,
+        "an invite of each kind, two accepts and a grant that names an invite",
+      ).toBe(6);
 
       const seen = Ids.Revision.make(scene.picks[0] ?? 0);
       const addedChanges = [
-        Change.Added.make({ project: ctx.project, device: ctx.world(40).key, sheet: ctx.world(41).key, seen }),
+        Change.Added.make({
+          project: ctx.project,
+          device: ctx.world(40).key,
+          sheet: ctx.world(41).key,
+          seen,
+        }),
         Change.Added.make({ project: ctx.project, sheet: ctx.world(41).key, seen }),
       ];
 
@@ -163,9 +188,10 @@ it.effect.prop(
       for (const change of [...changes, ...inviteChanges, ...addedChanges, rotatedChange]) {
         const read = Change.read(Change.text(change));
 
-        expect(Result.isSuccess(read) ? read.success : read.failure, `${change._tag}: its text reads back`).toEqual(
-          change,
-        );
+        expect(
+          Result.isSuccess(read) ? read.success : read.failure,
+          `${change._tag}: its text reads back`,
+        ).toEqual(change);
       }
 
       // An agent's grant with the scene's drawn ids and names: each reads back as itself.
@@ -176,9 +202,10 @@ it.effect.prop(
         });
         const read = Change.read(Change.text(named));
 
-        expect(Result.isSuccess(read) ? read.success : read.failure, `an agent's grant ${index} reads back`).toEqual(
-          named,
-        );
+        expect(
+          Result.isSuccess(read) ? read.success : read.failure,
+          `an agent's grant ${index} reads back`,
+        ).toEqual(named);
       }
 
       const grant = granted(ctx, 10, "window");
@@ -204,7 +231,10 @@ it.effect.prop(
           body: Change.text(granted(ctx, 10, "agent")).replace('"id":"a10"', '"id":"a 10"'),
         },
         { id: "a tag no change has", body: Change.text(grant).replace('"granted"', '"dropped"') },
-        { id: "a missing field", body: Change.text(revoked(ctx, 10)).replace(/,"key":"[^"]*"/u, "") },
+        {
+          id: "a missing field",
+          body: Change.text(revoked(ctx, 10)).replace(/,"key":"[^"]*"/u, ""),
+        },
         {
           id: "a key that is no key id",
           body: Change.text(revoked(ctx, 10)).replace(/"ed25519:[^"]*"/u, '"ed25519:AAAA"'),
@@ -219,7 +249,10 @@ it.effect.prop(
           const which = index === 0 ? "(x) no point" : `(y) small-order point ${index - 1}`;
 
           return [
-            { id: `revoked: ${which}`, body: Change.text(revoked(ctx, 10)).replace(/"ed25519:[^"]*"/u, named) },
+            {
+              id: `revoked: ${which}`,
+              body: Change.text(revoked(ctx, 10)).replace(/"ed25519:[^"]*"/u, named),
+            },
             {
               id: `created, the sheet: ${which}`,
               body: Change.text(created(ctx, 10, 11)).replace(/"ed25519:[^"]*"\}/u, `${named}}`),
@@ -249,7 +282,10 @@ it.effect.prop(
         },
         {
           id: "invited: an own key of kind agent",
-          body: (inviteChanges[2] ? Change.text(inviteChanges[2]) : "").replace('"kind":"command"', '"kind":"agent"'),
+          body: (inviteChanges[2] ? Change.text(inviteChanges[2]) : "").replace(
+            '"kind":"command"',
+            '"kind":"agent"',
+          ),
         },
         {
           id: "granted: an invite of null",
@@ -271,7 +307,10 @@ it.effect.prop(
         },
         {
           id: "added: a human named",
-          body: Change.text(addedChanges[0] ?? grant).replace('"device":', `"human":"${ctx.human}","device":`),
+          body: Change.text(addedChanges[0] ?? grant).replace(
+            '"device":',
+            `"human":"${ctx.human}","device":`,
+          ),
         },
         // A rotated change: a bent text of each, an extra key, `next` missing, and a `next` of null.
         ...FORMS.map((form) => ({ id: `rotated: ${form}`, body: formed(rotatedChange, form) })),
@@ -279,8 +318,14 @@ it.effect.prop(
           id: "rotated: an extra key",
           body: Change.text(rotatedChange).replace('"next":', `"human":"${ctx.human}","next":`),
         },
-        { id: "rotated: next missing", body: Change.text(rotatedChange).replace(/,"next":"[^"]*"/u, "") },
-        { id: "rotated: a next of null", body: Change.text(rotatedChange).replace(/"next":"[^"]*"/u, '"next":null') },
+        {
+          id: "rotated: next missing",
+          body: Change.text(rotatedChange).replace(/,"next":"[^"]*"/u, ""),
+        },
+        {
+          id: "rotated: a next of null",
+          body: Change.text(rotatedChange).replace(/"next":"[^"]*"/u, '"next":null'),
+        },
         { id: "empty", body: "" },
         { id: "only a line feed", body: "\n" },
         { id: "no object", body: "null\n" },
@@ -294,7 +339,12 @@ it.effect.prop(
       // The one text of a change reads, so the compare above refuses the others and not everything.
       expect(reading(Change.text(grant)), "the one text of a grant is a change").toBe("change");
       expect(
-        reading(Change.text(created(ctx, 10, 11)).replace(/"ed25519:[^"]*"\}/u, `"${ctx.world(12).key}"}`)),
+        reading(
+          Change.text(created(ctx, 10, 11)).replace(
+            /"ed25519:[^"]*"\}/u,
+            `"${ctx.world(12).key}"}`,
+          ),
+        ),
         "the same cut with a real key for the sheet is a change, so the point check is what refuses (x) and (y)",
       ).toBe("change");
     }),

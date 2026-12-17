@@ -9,6 +9,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import {
   Change,
   CodeHost,
@@ -39,7 +40,11 @@ export type Fault =
   | { readonly kind: "defect" }
   | { readonly kind: "interrupt" };
 
-export type Call = { readonly method: Method; readonly change: number; readonly head?: typeof Commit.Type };
+export type Call = {
+  readonly method: Method;
+  readonly change: number;
+  readonly head?: typeof Commit.Type;
+};
 
 export class Control extends Context.Service<
   Control,
@@ -59,7 +64,9 @@ export const tree = (hex: string) => Schema.decodeSync(Tree)(hex);
 
 const reasons = { unavailable: Unavailable, rate_limited: RateLimited, refused: Refused };
 
-export const layer = (options: { readonly token?: Redacted.Redacted<string> } = {}): Layer.Layer<CodeHost | Control> =>
+export const layer = (
+  options: { readonly token?: Redacted.Redacted<string> } = {},
+): Layer.Layer<CodeHost | Control> =>
   Layer.effectContext(
     Effect.sync(() => {
       const changes = new Map<number, ChangeData>();
@@ -91,10 +98,14 @@ export const layer = (options: { readonly token?: Redacted.Redacted<string> } = 
         Effect.suspend(() => {
           calls.push(call);
           const fault = faults[call.method].shift();
-          const cause = new Error(options.token === undefined ? "scripted host failure" : reveal(options.token));
+          const cause = new Error(
+            options.token === undefined ? "scripted host failure" : reveal(options.token),
+          );
 
           if (fault?.kind === "fault") {
-            return Effect.fail(CodeHostError.make({ reason: reasons[fault.reason].make({ cause }) }));
+            return Effect.fail(
+              CodeHostError.make({ reason: reasons[fault.reason].make({ cause }) }),
+            );
           }
 
           if (fault?.kind === "defect") {
@@ -117,7 +128,12 @@ export const layer = (options: { readonly token?: Redacted.Redacted<string> } = 
 
                 return found === undefined
                   ? Change.cases.missing.make({ change })
-                  : Change.cases.found.make({ change, head: found.head, state: found.state, paths: found.paths });
+                  : Change.cases.found.make({
+                      change,
+                      head: found.head,
+                      state: found.state,
+                      paths: found.paths,
+                    });
               }),
             ),
           ),
@@ -128,7 +144,9 @@ export const layer = (options: { readonly token?: Redacted.Redacted<string> } = 
                 const found = changes.get(change);
 
                 if (found === undefined) {
-                  return Effect.fail(CodeHostError.make({ reason: Refused.make({ cause: missing(change) }) }));
+                  return Effect.fail(
+                    CodeHostError.make({ reason: Refused.make({ cause: missing(change) }) }),
+                  );
                 }
 
                 if (found.state !== "open") {
@@ -146,11 +164,15 @@ export const layer = (options: { readonly token?: Redacted.Redacted<string> } = 
                 }
 
                 if (found.conflict !== null) {
-                  return Effect.succeed(Updated.cases.conflict.make({ main, paths: found.conflict }));
+                  return Effect.succeed(
+                    Updated.cases.conflict.make({ main, paths: found.conflict }),
+                  );
                 }
 
                 if (found.base === main) {
-                  return Effect.succeed(Updated.cases.current.make({ head, tree: found.tree, main }));
+                  return Effect.succeed(
+                    Updated.cases.current.make({ head, tree: found.tree, main }),
+                  );
                 }
 
                 const updated = Updated.cases.updated.make({
@@ -159,7 +181,12 @@ export const layer = (options: { readonly token?: Redacted.Redacted<string> } = 
                   main,
                 });
 
-                changes.set(change, { ...found, head: updated.head, tree: updated.tree, base: main });
+                changes.set(change, {
+                  ...found,
+                  head: updated.head,
+                  tree: updated.tree,
+                  base: main,
+                });
                 updates.set(Formatter.formatJson([change, head]), updated);
 
                 return Effect.succeed(updated);
@@ -179,7 +206,9 @@ export const layer = (options: { readonly token?: Redacted.Redacted<string> } = 
                 const found = changes.get(change);
 
                 if (found === undefined) {
-                  return Effect.fail(CodeHostError.make({ reason: Refused.make({ cause: missing(change) }) }));
+                  return Effect.fail(
+                    CodeHostError.make({ reason: Refused.make({ cause: missing(change) }) }),
+                  );
                 }
 
                 if (found.state === "draft" || found.state === "closed") {
@@ -191,10 +220,15 @@ export const layer = (options: { readonly token?: Redacted.Redacted<string> } = 
                 }
 
                 if (found.conflict !== null) {
-                  return Effect.succeed(Merged.cases.conflict.make({ main, paths: found.conflict }));
+                  return Effect.succeed(
+                    Merged.cases.conflict.make({ main, paths: found.conflict }),
+                  );
                 }
 
-                const merged = Merged.cases.merged.make({ commit: commit(fresh(head.length)), tree: found.tree });
+                const merged = Merged.cases.merged.make({
+                  commit: commit(fresh(head.length)),
+                  tree: found.tree,
+                });
                 changes.set(change, { ...found, state: "merged" });
                 main = merged.commit;
                 merges.set(Formatter.formatJson([change, head]), merged);
@@ -267,7 +301,8 @@ export const suite = (testLayer: Layer.Layer<CodeHost | Control>) =>
           const id = (cell.pick % 4) + 1;
           const found = m.changes.get(id);
           m.serial++;
-          const hex = (salt: number) => Str.padStart(m.size, "0")((m.serial * 16 + salt + 10).toString(16));
+          const hex = (salt: number) =>
+            Str.padStart(m.size, "0")((m.serial * 16 + salt + 10).toString(16));
 
           if (found === undefined || cell.move % 7 === 0) {
             const data: ChangeData = {
@@ -296,18 +331,26 @@ export const suite = (testLayer: Layer.Layer<CodeHost | Control>) =>
             const previous = m.updates.get(id);
 
             if (changed.state === "open" && previous?.answer._tag === "updated") {
-              expect(sync(r.host.update(id, previous.asked))).toEqual(Updated.cases.moved.make({ head: changed.head }));
+              expect(sync(r.host.update(id, previous.asked))).toEqual(
+                Updated.cases.moved.make({ head: changed.head }),
+              );
             }
           } else if (cell.move % 7 === 3) {
             const answer = sync(r.host.change(id));
             expect(Schema.is(Change)(answer)).toBe(true);
-            expect(answer).toMatchObject({ change: id, head: found.head, state: found.state, paths: found.paths });
+            expect(answer).toMatchObject({
+              change: id,
+              head: found.head,
+              state: found.state,
+              paths: found.paths,
+            });
           } else {
             const merging = cell.move % 7 === 4;
             const previous = merging ? m.merges.get(id) : m.updates.get(id);
 
             const head =
-              previous !== undefined && (cell.pick % 2 === 0 || (merging && found.state === "merged"))
+              previous !== undefined &&
+              (cell.pick % 2 === 0 || (merging && found.state === "merged"))
                 ? previous.asked
                 : cell.pick % 3 === 0
                   ? commit(hex(7))
@@ -337,7 +380,9 @@ export const suite = (testLayer: Layer.Layer<CodeHost | Control>) =>
               expect(answer).toEqual(Updated.cases.moved.make({ head: found.head }));
               expect(answer._tag === "moved" && answer.head).not.toBe(head);
             } else if (found.conflict !== null) {
-              expect(answer).toEqual(Updated.cases.conflict.make({ main: m.main, paths: found.conflict }));
+              expect(answer).toEqual(
+                Updated.cases.conflict.make({ main: m.main, paths: found.conflict }),
+              );
             } else if (merging) {
               expect(answer._tag).toBe("merged");
 
@@ -348,7 +393,9 @@ export const suite = (testLayer: Layer.Layer<CodeHost | Control>) =>
                 expect(sync(r.host.merge(id, head))).toEqual(answer);
               }
             } else if (found.base === m.main) {
-              expect(answer).toEqual(Updated.cases.current.make({ head, tree: found.tree, main: m.main }));
+              expect(answer).toEqual(
+                Updated.cases.current.make({ head, tree: found.tree, main: m.main }),
+              );
             } else {
               expect(answer._tag).toBe("updated");
 
@@ -360,10 +407,17 @@ export const suite = (testLayer: Layer.Layer<CodeHost | Control>) =>
                 expect(sync(r.host.update(id, head))).toEqual(answer);
 
                 if (cell.pick % 3 !== 0) {
-                  const pushed = { ...found, head: commit(hex(8)), tree: answer.tree, base: m.main };
+                  const pushed = {
+                    ...found,
+                    head: commit(hex(8)),
+                    tree: answer.tree,
+                    base: m.main,
+                  };
                   m.changes.set(id, pushed);
                   sync(r.control.put(pushed));
-                  expect(sync(r.host.update(id, head))).toEqual(Updated.cases.moved.make({ head: pushed.head }));
+                  expect(sync(r.host.update(id, head))).toEqual(
+                    Updated.cases.moved.make({ head: pushed.head }),
+                  );
                 }
               }
             }
@@ -390,19 +444,35 @@ export const suite = (testLayer: Layer.Layer<CodeHost | Control>) =>
         .map(command);
 
       // pinned: the host's first generated head used to equal an f-padded input in either hash format.
-      const collision = { move: 0, pick: 1, state: "open", head: Str.padStart(64, "f")("1"), conflict: null } as const;
+      const collision = {
+        move: 0,
+        pick: 1,
+        state: "open",
+        head: Str.padStart(64, "f")("1"),
+        conflict: null,
+      } as const;
       const collisionWalk = [command(collision), command({ ...collision, move: 5 })];
       fc.assert(
         fc.property(fc.commands([commandArb], { maxCommands: 70, size: "max" }), (commands) => {
           Effect.gen(function* () {
             const context = yield* Layer.build(testLayer);
-            const real = { host: Context.get(context, CodeHost), control: Context.get(context, Control) };
+            const real = {
+              host: Context.get(context, CodeHost),
+              control: Context.get(context, Control),
+            };
             expect(yield* real.host.change(1)).toEqual(Change.cases.missing.make({ change: 1 }));
             const main = commit(Str.repeat(size)("0"));
             yield* real.control.main(main);
             fc.modelRun(
               () => ({
-                model: { changes: new Map(), updates: new Map(), merges: new Map(), main, size, serial: 0 },
+                model: {
+                  changes: new Map(),
+                  updates: new Map(),
+                  merges: new Map(),
+                  main,
+                  size,
+                  serial: 0,
+                },
                 real,
               }),
               commands,

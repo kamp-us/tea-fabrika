@@ -22,6 +22,7 @@ import {
   Tracer,
 } from "effect";
 import type { Socket } from "effect/socket";
+
 import type { Entry } from "../Entry.ts";
 import type { EmptyTypes } from "../Errors.ts";
 import { BadRow, type Failure, Unreachable } from "../Errors.ts";
@@ -209,11 +210,14 @@ export const layer = (
         });
       };
 
-      const send = (value: Sent, trace: Option.Option<Tracer.ExternalSpan>) => Queue.offer(outbox, { value, trace });
+      const send = (value: Sent, trace: Option.Option<Tracer.ExternalSpan>) =>
+        Queue.offer(outbox, { value, trace });
 
       // The opening first; once the socket asks for the frame after it, the opening is written.
       const frames = Stream.concat(
-        Transport.encodeTraced(Sent)(Stream.succeed({ value: { _tag: "Open" as const, log }, trace: Option.none() })),
+        Transport.encodeTraced(Sent)(
+          Stream.succeed({ value: { _tag: "Open" as const, log }, trace: Option.none() }),
+        ),
         Stream.concat(
           Stream.fromEffect(Deferred.succeed(opened, undefined)).pipe(Stream.drain),
           Transport.encodeTraced(Sent)(Stream.fromQueue(outbox)),
@@ -227,9 +231,14 @@ export const layer = (
         Effect.onExit((exit) =>
           end(
             Exit.isFailure(exit) &&
-              Option.exists(Cause.findErrorOption(exit.cause), (error) => !Predicate.isTagged(error, "SocketError"))
+              Option.exists(
+                Cause.findErrorOption(exit.cause),
+                (error) => !Predicate.isTagged(error, "SocketError"),
+              )
               ? badRow(Cause.squash(exit.cause))
-              : unreachable(Exit.isFailure(exit) ? Cause.squash(exit.cause) : "the connection closed"),
+              : unreachable(
+                  Exit.isFailure(exit) ? Cause.squash(exit.cause) : "the connection closed",
+                ),
           ),
         ),
       );
@@ -242,14 +251,20 @@ export const layer = (
       // Built once the opening is written; a connection gone before that fails the build.
       yield* Effect.raceFirst(
         Deferred.await(opened),
-        Effect.andThen(Deferred.await(ended), Effect.fail(unreachable("the connection closed before it opened"))),
+        Effect.andThen(
+          Deferred.await(ended),
+          Effect.fail(unreachable("the connection closed before it opened")),
+        ),
       );
 
       /**
        * Sends the call of a new `ref` and waits for its answers in `pending`, for the scope: a call made once the connection is gone fails `Unreachable`
        * at once and sends nothing. When the scope closes on a call still waiting (an interrupt, or a read stopped early), the app is told to stop it.
        */
-      const ask = (call: (ref: number) => Call, waiting: Pending): Effect.Effect<number, Unreachable, Scope.Scope> =>
+      const ask = (
+        call: (ref: number) => Call,
+        waiting: Pending,
+      ): Effect.Effect<number, Unreachable, Scope.Scope> =>
         Effect.flatMap(currentTrace, (trace) =>
           Effect.acquireRelease(
             Effect.suspend(() => {
@@ -284,7 +299,9 @@ export const layer = (
 
             yield* ask(call, {
               deliver: (answer) =>
-                isIt(answer) && Deferred.doneUnsafe(answered, Effect.succeed(answer)) ? "last" : "misfit",
+                isIt(answer) && Deferred.doneUnsafe(answered, Effect.succeed(answer))
+                  ? "last"
+                  : "misfit",
               fail: (failure) => Deferred.doneUnsafe(answered, Effect.fail(failure)),
             });
 
@@ -311,7 +328,9 @@ export const layer = (
             const call = (ref: number): Call => ({ _tag: "Wait", ref, stream, after });
             const waiting: Pending = {
               deliver: (answer) =>
-                answer._tag === "Waited" && Deferred.doneUnsafe(answered, Effect.succeed(answer)) ? "last" : "misfit",
+                answer._tag === "Waited" && Deferred.doneUnsafe(answered, Effect.succeed(answer))
+                  ? "last"
+                  : "misfit",
               fail: (failure) => Deferred.doneUnsafe(answered, Effect.fail(failure)),
             };
             const ref = yield* ask(call, waiting);
@@ -352,7 +371,9 @@ export const layer = (
               fail: (failure) => Queue.failCauseUnsafe(inbox, Cause.fail(failure)),
             });
 
-            return Stream.fromQueue(inbox).pipe(Stream.takeUntil((answer) => answer._tag === "Ended"));
+            return Stream.fromQueue(inbox).pipe(
+              Stream.takeUntil((answer) => answer._tag === "Ended"),
+            );
           }),
         );
 
@@ -367,7 +388,12 @@ export const layer = (
           Effect.gen(function* () {
             const inbox = yield* Queue.unbounded<Entry, Failure>();
             const trace = yield* currentTrace;
-            const call = (ref: number, from: number): Call => ({ _tag: "Follow", ref, stream, after: from });
+            const call = (ref: number, from: number): Call => ({
+              _tag: "Follow",
+              ref,
+              stream,
+              after: from,
+            });
             /** The follow's `ref`, once `ask` made it: every re-ask goes under it. */
             let ref = 0;
             /** The revision of the last entry given. */
@@ -424,12 +450,20 @@ export const layer = (
       const traced =
         (call: string) =>
         <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-          quiet(effect.pipe(Effect.tapCause(Spans.markFailed), Effect.withSpan(`ledger.${call}`, spanOf(call))));
+          quiet(
+            effect.pipe(
+              Effect.tapCause(Spans.markFailed),
+              Effect.withSpan(`ledger.${call}`, spanOf(call)),
+            ),
+          );
 
       const tracedStream =
         (call: string) =>
         <A, E, R>(stream: Stream.Stream<A, E, R>) =>
-          stream.pipe(Stream.tapCause(Spans.markFailed), Stream.withSpan(`ledger.${call}`, spanOf(call)));
+          stream.pipe(
+            Stream.tapCause(Spans.markFailed),
+            Stream.withSpan(`ledger.${call}`, spanOf(call)),
+          );
 
       const quietStream = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
         log === "spans" ? Stream.provideService(stream, References.TracerEnabled, false) : stream;
@@ -475,7 +509,9 @@ export const layer = (
         wait: (stream, after) =>
           traced("wait")(
             Remote.wait(stream, after, (name, from) =>
-              Effect.flatMap(waited(name, from), (answer) => Effect.flatten(Remote.possible(answer.exit, answer))),
+              Effect.flatMap(waited(name, from), (answer) =>
+                Effect.flatten(Remote.possible(answer.exit, answer)),
+              ),
             ),
           ),
         streams: (prefix) =>
@@ -486,7 +522,9 @@ export const layer = (
                   Stream.flatMap((answer): Stream.Stream<string, Failure> =>
                     answer._tag === "Name"
                       ? Stream.succeed(answer.name)
-                      : Stream.catchTag(endOf(answer), "EmptyTypes", (error) => Stream.fail(badRow(error))),
+                      : Stream.catchTag(endOf(answer), "EmptyTypes", (error) =>
+                          Stream.fail(badRow(error)),
+                        ),
                   ),
                 ),
               ),

@@ -50,11 +50,10 @@ import {
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { Base64, Base64Url } from "effect/encoding";
-import { ChildProcess } from "effect/process";
-
 import { FetchHttpClient, HttpBody, HttpClient } from "effect/http";
-
+import { ChildProcess } from "effect/process";
 import * as fc from "fast-check";
+
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { keptEnv } from "./env.test-support.ts";
 import type { Project as LauncherProject } from "./hands-launcher.test-support.ts";
@@ -87,7 +86,14 @@ const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(Line));
 
 /** The key file the plan stores: WebCrypto's JWK, its private half `d` and its public half `x`. */
 const Stored = Schema.fromJsonString(
-  Schema.Struct({ jwk: Schema.Struct({ kty: Schema.String, crv: Schema.String, d: Schema.String, x: Schema.String }) }),
+  Schema.Struct({
+    jwk: Schema.Struct({
+      kty: Schema.String,
+      crv: Schema.String,
+      d: Schema.String,
+      x: Schema.String,
+    }),
+  }),
 );
 
 /** `SHA256:` and the unpadded base64 SHA-256 of a JWK's `x`, worked out here, not by the launcher. */
@@ -110,13 +116,19 @@ const method = (project: DevProject, name: Exclude<keyof LauncherProject, keyof 
   return picked;
 };
 
-class CallError extends Schema.TaggedError<CallError, { readonly brand: unique symbol }>()("CallError", {
-  message: Schema.String,
-  cause: Schema.Defect(),
-}) {}
+class CallError extends Schema.TaggedError<CallError, { readonly brand: unique symbol }>()(
+  "CallError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {}
 
 const call = <A>(label: string, invoke: () => Promise<A>) =>
-  Effect.tryPromise({ try: invoke, catch: (cause: unknown) => CallError.make({ message: label, cause }) });
+  Effect.tryPromise({
+    try: invoke,
+    catch: (cause: unknown) => CallError.make({ message: label, cause }),
+  });
 
 /** What one launch of the flow saw: every line, the key's two halves, the task, and every stored row. */
 type Seen = {
@@ -246,7 +258,10 @@ const flow = Effect.fnUntraced(
           _tag: "first",
           id: "start-wire",
           name: "wire:1",
-          code: { program: "fabrika/counter", hash: built.programs["fabrika/counter"]?.hash ?? "missing" },
+          code: {
+            program: "fabrika/counter",
+            hash: built.programs["fabrika/counter"]?.hash ?? "missing",
+          },
         },
         {
           by: root.fingerprint,
@@ -260,7 +275,10 @@ const flow = Effect.fnUntraced(
       ),
     );
     // The launcher's home: a fresh FABRIKA_HOME whose person file names the instance's port.
-    yield* fs.writeFileString(path.join(hands, "fabrika.toml"), `[instance]\nport = ${port.port}\n`);
+    yield* fs.writeFileString(
+      path.join(hands, "fabrika.toml"),
+      `[instance]\nport = ${port.port}\n`,
+    );
     const script = path.join(app, "hands.ts");
 
     const lines: Seen["lines"] = [],
@@ -277,9 +295,10 @@ const flow = Effect.fnUntraced(
           yield* fs.readFileString(path.join(hands, "hands", "key.json")),
         );
 
-        expect(yield* keyFingerprint(stored.jwk.x), "E2: the waiting line names the key file's own key").toBe(
-          waiting.fingerprint,
-        );
+        expect(
+          yield* keyFingerprint(stored.jwk.x),
+          "E2: the waiting line names the key file's own key",
+        ).toBe(waiting.fingerprint);
 
         const value = grantText({
           id: "grant-hands",
@@ -300,12 +319,19 @@ const flow = Effect.fnUntraced(
 
         const armored = yield* root.proof(value);
 
-        const reply = yield* HttpClient.post(`${url}/grant`, { body: HttpBody.jsonUnsafe({ text: value, armored }) });
+        const reply = yield* HttpClient.post(`${url}/grant`, {
+          body: HttpBody.jsonUnsafe({ text: value, armored }),
+        });
 
-        expect(reply.status >= 200 && reply.status < 300, "E2: the person key's grant is accepted").toBe(true);
+        expect(
+          reply.status >= 200 && reply.status < 300,
+          "E2: the person key's grant is accepted",
+        ).toBe(true);
         const online = yield* one.next("online");
         expect(online.fingerprint, "E2: online is the same key").toBe(waiting.fingerprint);
-        yield* call("task request failed", () => method(project, "requestHandsTask")(waiting.fingerprint));
+        yield* call("task request failed", () =>
+          method(project, "requestHandsTask")(waiting.fingerprint),
+        );
 
         let task = yield* Schema.decodeUnknownEffect(Task)(
           yield* call("task read failed", () => method(project, "readHandsTask")()),
@@ -349,16 +375,20 @@ const flow = Effect.fnUntraced(
     // opens read-only, with nothing set.
     const journal = yield* Effect.scoped(
       Effect.gen(function* () {
-        const db = yield* TestDatabase.open(path.join(hands, "hands", "journal.sqlite"), { readOnly: true }).pipe(
-          Effect.orDie,
-        );
+        const db = yield* TestDatabase.open(path.join(hands, "hands", "journal.sqlite"), {
+          readOnly: true,
+        }).pipe(Effect.orDie);
 
-        const tables = Arr.map(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all(), (row) =>
-          String(row["name"]),
+        const tables = Arr.map(
+          db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all(),
+          (row) => String(row["name"]),
         );
 
         return Rec.fromEntries(
-          Arr.map(tables, (t) => [t, db.prepare(`SELECT * FROM "${Str.replace(/"/g, '""')(t)}"`).all()]),
+          Arr.map(tables, (t) => [
+            t,
+            db.prepare(`SELECT * FROM "${Str.replace(/"/g, '""')(t)}"`).all(),
+          ]),
         );
       }),
     );
@@ -387,9 +417,10 @@ describe("P39 slice 4b: the hands launcher end to end", () => {
     () =>
       Effect.gen(function* () {
         const seen = yield* flow();
-        expect(seen.task.state._tag, `E2: the task ends finished: ${Formatter.format(seen.task.state)}`).toBe(
-          "finished",
-        );
+        expect(
+          seen.task.state._tag,
+          `E2: the task ends finished: ${Formatter.format(seen.task.state)}`,
+        ).toBe("finished");
         const result = seen.task.state._tag === "finished" ? seen.task.state.result : null;
         expect(result?._tag, "E2: real git exits").toBe("exited");
         expect(result?._tag === "exited" ? result.code : null, "E2: with code 0").toBe(0);
@@ -405,7 +436,9 @@ describe("P39 slice 4b: the hands launcher end to end", () => {
           "E2: the task was taken, started and finished once",
         ).toEqual(["requested", "taken", "started", "finished"]);
         expect(seen.task.state._tag === "finished" && seen.task.state.request.id).toBe(TASK);
-        expect(seen.task.state._tag === "finished" && seen.task.state.request.process).toBe(PROCESS);
+        expect(seen.task.state._tag === "finished" && seen.task.state.request.process).toBe(
+          PROCESS,
+        );
       }),
     600_000,
   );
@@ -440,7 +473,10 @@ describe("P39 slice 4b: the hands launcher end to end", () => {
                     task: seen.task,
                   };
 
-                  expect(seen.lines.length, `S2 (${launch}): the scan read real lines`).toBeGreaterThan(0);
+                  expect(
+                    seen.lines.length,
+                    `S2 (${launch}): the scan read real lines`,
+                  ).toBeGreaterThan(0);
 
                   for (const [name, value] of Rec.toEntries(outputs)) {
                     const text = yield* Schema.encodeEffect(
@@ -450,7 +486,10 @@ describe("P39 slice 4b: the hands launcher end to end", () => {
                     )(value);
 
                     for (const form of forms) {
-                      expect(Str.includes(form)(text), `S2: [secrets] the private half is not in ${name}`).toBe(false);
+                      expect(
+                        Str.includes(form)(text),
+                        `S2: [secrets] the private half is not in ${name}`,
+                      ).toBe(false);
                     }
                   }
                 }),

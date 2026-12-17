@@ -195,32 +195,41 @@ code. The transport and chunk cutter stay the same.
 // next/packages/libfabrika/src/runtime/Pipe.ts (new). The runner performs it itself.
 import { Cmd } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import { Unfit } from "../processes/Fit.ts";
 
 /** One end of a pipe: the registered name the asking program will start it under, its program, and
  *  the port. Nothing needs to run yet when the brain checks it. */
-const Writer = Schema.Struct({ name: Schema.String, program: Schema.String, output: Schema.NonEmptyString });
-const Reader = Schema.Struct({ name: Schema.String, program: Schema.String, input: Schema.NonEmptyString });
+const Writer = Schema.Struct({
+  name: Schema.String,
+  program: Schema.String,
+  output: Schema.NonEmptyString,
+});
+const Reader = Schema.Struct({
+  name: Schema.String,
+  program: Schema.String,
+  input: Schema.NonEmptyString,
+});
 
 /** pipe's operands: its two ends. The runner binds who asks. */
 export const PipeInput = Schema.Struct({ from: Writer, to: Reader });
 
 /** The answer. `piped` made it; `unfit` made nothing, and says the first field that failed. */
 export const Piped = Schema.TaggedUnion({
-  piped: { pipe: Schema.NonEmptyString },   // the pipe's id: this Cmd's own id, stable on a retry
-  unfit: { fit: Unfit },                     // does_not_fit or cannot_tell, with its path
+  piped: { pipe: Schema.NonEmptyString }, // the pipe's id: this Cmd's own id, stable on a retry
+  unfit: { fit: Unfit }, // does_not_fit or cannot_tell, with its path
 });
 
 /** Why a pipe is refused. Each is final, and a refusal writes nothing but its answer message. */
 export const PipeRefusal = Schema.Literals([
-  "bad_name",     // a name is not a process name, or both ends are one name
-  "no_program",   // a program is not in the loaded builds
+  "bad_name", // a name is not a process name, or both ends are one name
+  "no_program", // a program is not in the loaded builds
   "stale_sender", // the asking life ended, or the cause went to a life that ended
-  "forbidden",    // the member behind the Cmd may not pipe these two programs, or there is no member
-  "no_output",    // the writer declares no such output
-  "no_input",     // the reader declares no such piped input, or no DOWN input
-  "name_taken",   // a name already has a live process: a pipe is made before its ends start
-  "taken",        // that input already has a live pipe: a pipe never fans in (G6)
+  "forbidden", // the member behind the Cmd may not pipe these two programs, or there is no member
+  "no_output", // the writer declares no such output
+  "no_input", // the reader declares no such piped input, or no DOWN input
+  "name_taken", // a name already has a live process: a pipe is made before its ends start
+  "taken", // that input already has a live pipe: a pipe never fans in (G6)
 ]);
 
 export const pipe = Cmd.make("pipe", { input: Asked, ok: Piped, err: PipeRefusal.literals });
@@ -257,15 +266,15 @@ Both shapes are the two programs' declared shapes, as each one wrote it: the wri
 the reader's input, list or not. The wrapping is never part of the check. Both are the
 encoded side, which is what a message carries. v1 compares, reading the reader's node first:
 
-| The reader needs | It fits when the writer has | Else |
-|---|---|---|
-| `Unknown` or `Any` | anything | |
-| `String`, `Number`, `Boolean`, `Null` | the same node | `does_not_fit` |
-| a `Literal` | that literal, or a union of only that literal | `does_not_fit` |
-| a union of only literals (`Schema.Literals`) | a literal of the set, or a union of only literals, each in the set | `does_not_fit` |
-| a list (`Arrays` with only a `rest` node) | a list whose item fits the reader's item | `does_not_fit` |
+| The reader needs                             | It fits when the writer has                                                                                                                       | Else                                             |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `Unknown` or `Any`                           | anything                                                                                                                                          |                                                  |
+| `String`, `Number`, `Boolean`, `Null`        | the same node                                                                                                                                     | `does_not_fit`                                   |
+| a `Literal`                                  | that literal, or a union of only that literal                                                                                                     | `does_not_fit`                                   |
+| a union of only literals (`Schema.Literals`) | a literal of the set, or a union of only literals, each in the set                                                                                | `does_not_fit`                                   |
+| a list (`Arrays` with only a `rest` node)    | a list whose item fits the reader's item                                                                                                          | `does_not_fit`                                   |
 | a struct (`Objects` with no index signature) | a struct with each field the reader requires, required, and each fitting; a field the reader makes optional may be missing; extra fields are fine | `does_not_fit`, `has: "missing"` or `"optional"` |
-| a check on any node above | the same check, same persistence id and payload; the writer may carry more | `cannot_tell` |
+| a check on any node above                    | the same check, same persistence id and payload; the writer may carry more                                                                        | `cannot_tell`                                    |
 
 Everything else on the reader's side is `cannot_tell`, and refused (the note's lean, which 0550's
 "pipe stays typed" needs): a `Declaration` (`Schema.Date`, `Option`, a class), a `Suspend` or
@@ -280,7 +289,10 @@ fits(Arr(Struct({ id: Str, title: Str, state: Str })), Arr(Struct({ id: Str, tit
 // { _tag: "fits" }                                              extra `state` is fine
 fits(Arr(Struct({ id: Str, title: Str })), Arr(Struct({ id: Str, column: Str })));
 // { _tag: "does_not_fit", path: ["[]", "column"], need: "String", has: "missing" }
-fits(Arr(Struct({ state: Literals(["open", "closed"]) })), Arr(Struct({ state: Literals(["open", "closed", "late"]) })));
+fits(
+  Arr(Struct({ state: Literals(["open", "closed"]) })),
+  Arr(Struct({ state: Literals(["open", "closed", "late"]) })),
+);
 // { _tag: "fits" }                                              a smaller literal set fits a larger one
 fits(Arr(Struct({ n: Schema.Number })), Arr(Struct({ n: Schema.Int })));
 // { _tag: "cannot_tell", path: ["[]", "n"], shape: "check effect/schema/isInt" }
@@ -383,14 +395,14 @@ with a list in it, a tuple and `Schema.Unknown` are not lists by this test: such
 item, whatever it holds at run time.
 
 ```ts
-wrap(TicketNumber, 1041);            // [1041]
-wrap(Rows, [a, b, c]);               // [a, b, c]
-wrap(Rows, []);                      // []          one chunk message with no items
-wrap(Schema.Unknown, [1, 2]);        // [[1, 2]]    not declared a list, so one item
-unwrap(TicketNumber, [1041]);        // some(1041)
-unwrap(Rows, [a]);                   // some([a])   a list of one stays a list
-unwrap(Rows, []);                    // some([])    an empty list is a value
-unwrap(TicketNumber, []);            // none        no single value has no item
+wrap(TicketNumber, 1041); // [1041]
+wrap(Rows, [a, b, c]); // [a, b, c]
+wrap(Rows, []); // []          one chunk message with no items
+wrap(Schema.Unknown, [1, 2]); // [[1, 2]]    not declared a list, so one item
+unwrap(TicketNumber, [1041]); // some(1041)
+unwrap(Rows, [a]); // some([a])   a list of one stays a list
+unwrap(Rows, []); // some([])    an empty list is a value
+unwrap(TicketNumber, []); // none        no single value has no item
 ```
 
 ```ts
@@ -399,14 +411,14 @@ unwrap(TicketNumber, []);            // none        no single value has no item
 // a value on its way in. A sketch: the cases are built with `.make`, never a hand-written tag.
 export const machine = Machine.make({
   model: Schema.TaggedUnion({
-    empty: {},                                                               // nothing is arriving
+    empty: {}, // nothing is arriving
     arriving: { id: Schema.NonEmptyString, seq: Schema.Int, items: Schema.Array(Schema.Json) },
-    whole: { items: Schema.Array(Schema.Json) },                             // one send, complete, not handed yet
+    whole: { items: Schema.Array(Schema.Json) }, // one send, complete, not handed yet
   }),
   msg: Schema.Union([
     Schema.Struct({ type: Schema.Literal("chunk"), items: Schema.Array(Schema.Json), part: Part }),
-    Schema.Struct({ type: Schema.Literal("down") }),    // the writer's life ended
-    Schema.Struct({ type: Schema.Literal("handed") }),  // the runner gave the whole value to the program
+    Schema.Struct({ type: Schema.Literal("down") }), // the writer's life ended
+    Schema.Struct({ type: Schema.Literal("handed") }), // the runner gave the whole value to the program
   ]),
   cmds: [],
   init: (loaded) => [loaded ?? empty, []],
@@ -414,12 +426,13 @@ export const machine = Machine.make({
     chunk: (m, msg) => {
       const { id, seq, last } = msg.part;
       // seq 0 starts a new value and drops any other; seq n adds only to n - 1 of the same id.
-      const held = seq === 0 ? [] : m._tag === "arriving" && m.id === id && m.seq === seq - 1 ? m.items : null;
-      if (held === null) return [empty, []];             // a cut or stray chunk: nothing to hand
+      const held =
+        seq === 0 ? [] : m._tag === "arriving" && m.id === id && m.seq === seq - 1 ? m.items : null;
+      if (held === null) return [empty, []]; // a cut or stray chunk: nothing to hand
       const items = [...held, ...msg.items];
       return [last ? whole({ items }) : arriving({ id, seq, items }), []];
     },
-    down: () => [empty, []],     // a value still arriving is dropped; the program's own value is untouched
+    down: () => [empty, []], // a value still arriving is dropped; the program's own value is untouched
     handed: () => [empty, []],
   },
 });
@@ -435,13 +448,25 @@ reader's program holds (law R1).
 // next/packages/libfabrika/src/processes/Pipes.ts (new, contract only, 0095).
 export const PipeEvent = Schema.TaggedUnion({
   piped: {
-    pipe: Text,                                   // the pipe Cmd's id
+    pipe: Text, // the pipe Cmd's id
     // Both declared shapes, as the loader wrote them: the writer's output and the reader's input.
-    from: Schema.Struct({ name: ProcessName, program: ProgramName, output: Text, hash: Hash, shape: Schema.Json }),
-    to: Schema.Struct({ name: ProcessName, program: ProgramName, input: Text, hash: Hash, shape: Schema.Json }),
-    rule: Schema.Literal(RULE),                   // the rule that judged whether it fits
+    from: Schema.Struct({
+      name: ProcessName,
+      program: ProgramName,
+      output: Text,
+      hash: Hash,
+      shape: Schema.Json,
+    }),
+    to: Schema.Struct({
+      name: ProcessName,
+      program: ProgramName,
+      input: Text,
+      hash: Hash,
+      shape: Schema.Json,
+    }),
+    rule: Schema.Literal(RULE), // the rule that judged whether it fits
     requester: Schema.Struct({ name: ProcessName, process: ProcessId }),
-    member: Sender,                               // the member behind the Cmd, checked (0026)
+    member: Sender, // the member behind the Cmd, checked (0026)
   },
   unpiped: { pipe: Text, reason: Schema.Literals(["stopped"]) },
 });
@@ -451,11 +476,14 @@ export class PipesError extends Schema.TaggedError<PipesError>()("PipesError", {
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
-export class Pipes extends Context.Service<Pipes, {
-  readonly pipe: (ask: Ask, from: From) => Effect.Effect<typeof Piped.Type, PipesError>;
-  /** The pipes a name is an end of: each live one, and the last one made into each of its inputs. */
-  readonly list: (name: string) => Effect.Effect<ReadonlyArray<Listed>, PipesError>;
-}>()("@kampus/libfabrika/processes/Pipes") {}
+export class Pipes extends Context.Service<
+  Pipes,
+  {
+    readonly pipe: (ask: Ask, from: From) => Effect.Effect<typeof Piped.Type, PipesError>;
+    /** The pipes a name is an end of: each live one, and the last one made into each of its inputs. */
+    readonly list: (name: string) => Effect.Effect<ReadonlyArray<Listed>, PipesError>;
+  }
+>()("@kampus/libfabrika/processes/Pipes") {}
 // Ask = { id, from: Writer & { hash, shape: Json }, to: Reader & { hash, shape: Json }, requester }
 // The runner fills `hash` and `shape` from the loader, as it fills a start's hash today; a program never does.
 // Listed = { pipe, from, to, live: boolean }, with `from` and `to` as on the `piped` row.
@@ -508,10 +536,14 @@ follows it.
 // next/packages/libfabrika/src/processes/ProcessManager.ts, a sketch: inside the start and restart turns.
 // `pipes` folds the pipe stream in this turn (processes/internal/pipeTable.ts).
 for (const p of pipes(turn).touching(name)) {
-  const writer = table.live(p.from.name), reader = table.live(p.to.name);
-  if (Option.isNone(writer) || Option.isNone(reader)) continue;      // the other end has no life yet
-  monitorIn(turn, `${p.pipe}/${writer.value}`, writer.value, {       // a new ref per writer life
-    to: Recipient.cases.process.make({ process: reader.value }), name: p.from.name, member: p.member,
+  const writer = table.live(p.from.name),
+    reader = table.live(p.to.name);
+  if (Option.isNone(writer) || Option.isNone(reader)) continue; // the other end has no life yet
+  monitorIn(turn, `${p.pipe}/${writer.value}`, writer.value, {
+    // a new ref per writer life
+    to: Recipient.cases.process.make({ process: reader.value }),
+    name: p.from.name,
+    member: p.member,
   });
 }
 ```
@@ -523,20 +555,36 @@ reader restart gets its watch the same way, since the watch slice ends a watch w
 life (its law M9). The watch slice's `Watcher.answer` becomes optional: a brain-written watch has no
 Cmd to answer.
 
-
 ### The writer's runner wraps
 
 ```ts
 // next/packages/libfabrika/src/runtime/Runner.ts, a sketch. Host Cmds gain PIPE.
-const HOST = new Set([SEND, SEND_CHUNKS, START_CHILD, STOP_CHILD, EXIT, HANDS, MONITOR, DEMONITOR, PIPE]);
+const HOST = new Set([
+  SEND,
+  SEND_CHUNKS,
+  START_CHILD,
+  STOP_CHILD,
+  EXIT,
+  HANDS,
+  MONITOR,
+  DEMONITOR,
+  PIPE,
+]);
 
 /** After a step: each changed output with a live pipe owes one whole send to that pipe's reader. */
 const owe = (cmds: ReadonlyArray<Dispatched>, out: Out): ReadonlyArray<Dispatched> => [
   // Newest wins (0021): an owed send to this pipe that has not saved its seq 0 yet is dropped.
   ...cmds.filter((c) => !(c.out?.pipe === out.pipe && !started(c))),
-  dispatched({ id: `${process.id}/${out.pos}/out/${out.output}`,
-    cmd: { type: SEND_CHUNKS, to: out.to, as: out.input, items: PipeItems.wrap(out.shape, out.value) },
-    out: { pipe: out.pipe } }),
+  dispatched({
+    id: `${process.id}/${out.pos}/out/${out.output}`,
+    cmd: {
+      type: SEND_CHUNKS,
+      to: out.to,
+      as: out.input,
+      items: PipeItems.wrap(out.shape, out.value),
+    },
+    out: { pipe: out.pipe },
+  }),
 ];
 ```
 
@@ -569,20 +617,29 @@ const owe = (cmds: ReadonlyArray<Dispatched>, out: Out): ReadonlyArray<Dispatche
 // next/packages/libfabrika/src/runtime/Runner.ts, a sketch: one inbox message for a piped input.
 // `into` is the last pipe made into this input (Pipes.list); `arriving` is in the runner's checkpoint.
 const fold = (state: Live, input: string, message: Chunk.Chunk) => {
-  const next = step(PipeFold.machine, state.arriving[input], { type: "chunk", items: message.items, part: message.part });
-  if (next._tag !== "whole") return save({ ...state, arriving: { ...state.arriving, [input]: next } });  // steps no program
+  const next = step(PipeFold.machine, state.arriving[input], {
+    type: "chunk",
+    items: message.items,
+    part: message.part,
+  });
+  if (next._tag !== "whole")
+    return save({ ...state, arriving: { ...state.arriving, [input]: next } }); // steps no program
   const value = PipeItems.unwrap(into.from.shape, next.items);
   const handed = step(PipeFold.machine, next, { type: "handed" });
   return Option.match(value, {
     onNone: () => save({ ...state, arriving: { ...state.arriving, [input]: handed } }),
-    onSome: (v) => stepProgram({ type: input, value: v }, { ...state, arriving: { ...state.arriving, [input]: handed } }),
+    onSome: (v) =>
+      stepProgram(
+        { type: input, value: v },
+        { ...state, arriving: { ...state.arriving, [input]: handed } },
+      ),
   });
 };
 
 // next/packages/libfabrika/src/runtime/ProcessStore.ts: the checkpoint gains the values still arriving.
 export const Checkpoint = Schema.Struct({
   // ...today's keys...
-  arriving: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),  // by input; pipeFold's model
+  arriving: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)), // by input; pipeFold's model
 });
 ```
 
@@ -708,13 +765,13 @@ above. The ticket number is `Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))`
 
 ## Elm and OTP, piece by piece
 
-| Piece | Elm's answer | OTP's answer | Where we leave them |
-|---|---|---|---|
-| The output | a port: a whole typed value out, as a Cmd | a message sent to a pid | an output is model state picked by a selector, and the runner, never the program, sends it |
-| The reader's fold | none in the program: a port hands `update` one whole typed value | a `receive` loop that keeps state | we take Elm's for the program, which is handed one Msg per value; the fold of chunk messages is the runner's, one tea machine it steps |
-| The order and the end | none: no processes | per-pair order, one `DOWN` after the last message | we take OTP's; a watch is written for each life by the brain, since OTP's monitor never follows a name and the pipe must |
-| Back pressure | none | none: an unbounded mailbox | we leave both for Unix: a capped inbox and a writer that waits (0020) |
-| Whether a pipe fits | the compiler checks a port's type | none: messages are untyped | a structural check on declared shapes, since two packs are built apart |
+| Piece                 | Elm's answer                                                     | OTP's answer                                      | Where we leave them                                                                                                                    |
+| --------------------- | ---------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| The output            | a port: a whole typed value out, as a Cmd                        | a message sent to a pid                           | an output is model state picked by a selector, and the runner, never the program, sends it                                             |
+| The reader's fold     | none in the program: a port hands `update` one whole typed value | a `receive` loop that keeps state                 | we take Elm's for the program, which is handed one Msg per value; the fold of chunk messages is the runner's, one tea machine it steps |
+| The order and the end | none: no processes                                               | per-pair order, one `DOWN` after the last message | we take OTP's; a watch is written for each life by the brain, since OTP's monitor never follows a name and the pipe must               |
+| Back pressure         | none                                                             | none: an unbounded mailbox                        | we leave both for Unix: a capped inbox and a writer that waits (0020)                                                                  |
+| Whether a pipe fits   | the compiler checks a port's type                                | none: messages are untyped                        | a structural check on declared shapes, since two packs are built apart                                                                 |
 
 ## Every line that ends, stops or signals a process
 
@@ -751,33 +808,33 @@ with no seq 0 saved), how long a writer waited on `full`, a pipe's throughput.
 
 ## Laws
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where | Runs |
-|---|---|---|---|---|---|
-| S1, the whole pipe with no shell: a parent test program pipes a writer and a reader test program and starts the reader, then the writer, once for a pair with a list output and once for a pair with a struct output whose reader needs part of it; the writer's value changes three times while the reader's inbox is full, and the reader's program is handed the newest whole value; the writer crashes mid-send and the reader keeps the value it had; supervision restarts the writer, and the reader is handed the new life's first whole value and exactly one `DOWN` per life; a pipe that does not fit and a pipe the member may not make are each refused, with nothing on the pipe or relation streams and no start | test | scenario: two pairs of test programs and a parent, the five moves in order | (a) send every value, not the newest; (b) hand the reader a value at the first chunk; (c) watch only the first writer life; (d) write the `piped` row before checking that the pipe fits; (e) hand the reader's program the items in place of the value: S1 red | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| F1, a pipe that fits is sound: for generated writer and reader shapes from v1's grammar where `fits` answers `fits`, every value Effect Arbitrary makes from the writer schema, encoded, decodes with the reader schema. 200 runs | test | fc.letrec: v1 shape pairs, structs, lists, literals, literal sets, primitives, optional fields | (a) let an extra reader field through as fine; (b) treat a literal set as fitting a smaller set: F1 red | next/packages/libfabrika/src/processes/Fit.test.ts | laptop |
-| F2, a missing need: removing any one required field the reader needs from a fitting writer answers `does_not_fit` with that field's path and `has: "missing"`; making it optional answers `has: "optional"`. 200 runs | test | fc.letrec: v1 shape pairs and a field to drop | (a) skip nested structs; (b) report the parent's path: F2 red | next/packages/libfabrika/src/processes/Fit.test.ts | laptop |
-| F3, what v1 cannot tell: each reader shape outside v1 (`Declaration`, `Suspend`, tuple, `Record`, `NullOr`, a non-literal union, `TemplateLiteral`, `Enum`, a custom filter) answers `cannot_tell` at its path, even when the writer's shape is the same | test | scenario: one pair per shape, the plan's six examples | answer `fits` for two equal shapes: F3 red | next/packages/libfabrika/src/processes/Fit.test.ts | laptop |
-| F4, checks: a reader check the writer does not carry, same id and payload, answers `cannot_tell`; a writer with more checks than the reader fits. 100 runs | test | fc.constantFrom: isInt, isMinLength, isMaxLength, isPattern, isGreaterThanOrEqualTo | ignore checks: F4 red | next/packages/libfabrika/src/processes/Fit.test.ts | laptop |
-| F5, the declared shapes: a loaded program's `outputs[k].shape` and a piped input's `shape` equal `toJson(toRepresentation(...))` of the schema the program gave, list or not, with no list added for the pipe, and survive `fromJson`; a write port that `Piped.ports` did not make has no `shape` | test | scenario: a writer and a reader test program with a list port and a number port each, and the checklist | (a) read the type side, not the encoded side: F5 red on a `Schema.NumberFromString` field; (b) record a single value's shape as a list of it: F5 red | next/packages/libfabrika/src/runtime/Program.test.ts | laptop |
-| P1, a pipe is recorded: for generated members, programs and names that pass, `pipe` answers `piped` with its Cmd id and writes in one turn exactly one `piped` row with every fact (both code hashes, both declared shapes as the loader wrote them, `rule`, requester, member), one `related pipes_to` row and the answer message. 100 runs | test | fc.record: member, writer and reader programs, names | (a) drop `member` or `rule` from the row; (b) write the relation row in a second turn; (c) keep only the writer's shape: P1 red | next/packages/libfabrika/src/processes/PipesTest.ts, run by next/packages/libfabrika/src/node/Pipes.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| P2, the refusal order: a generated ask that fails more than one check gets the first of `bad_name`, `stale_sender`, `forbidden`, `no_output`, `no_input`, `name_taken`, `taken`, then `unfit`, and each writes nothing but its answer message. 100 runs | test | fc.record: bad name, stale requester, denied or missing member, missing ports, live name, piped input, unfit shapes | check that the pipe fits before the member: P2 red | next/packages/libfabrika/src/processes/PipesTest.ts, run by next/packages/libfabrika/src/node/Pipes.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| P3, a retry is one pipe: the same Cmd id asked again any number of times gives one `piped` row, one relation row and the same pipe id. 100 runs | test | fc.integer: retries 1 to 5 | mint a new id per try: P3 red | next/packages/libfabrika/src/processes/PipesTest.ts, run by next/packages/libfabrika/src/node/Pipes.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| P4, the right to send messages and the end: the writer's name may mail the reader's name only while the pipe is live; before `piped`, after the requester's `stop_child` of either end, and from reader to writer, a send is `forbidden`; a `stop_child` by any other process writes no `unpiped`. 100 runs | test | fc.commands: pipe, send, reverse send, stop either end, stop by another | (a) keep the right after `unpiped`; (b) grant both ways; (c) end the pipe on a crash: P4 red | next/packages/libfabrika/src/processes/ProgramMailTest.ts, run by next/packages/libfabrika/src/node/Pipes.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| W1, one DOWN per writer life: for a generated run of writer starts, crashes, restarts and chunked sends, the reader's program is handed exactly one `DOWN` per writer life, with ref `<pipe>/<process>`, that life's reason and the writer's name, after that life's last saved message; a life that crashes in the turn after its start gives `crashed`, never `noproc`. 100 runs | test | Effect Arbitrary: ExitReason | (a) write the watch in a turn after `started`; (b) reuse the pipe id as the ref: W1 red | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| W2, a reader restart: a new reader life gets a watch on the writer's live life in its restart turn, and gets the next `DOWN` | test | scenario: crash the reader once, then the writer | write the watch only on writer starts: W2 red | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| O1, newest wins: for a generated run of writer model changes against a slow reader with a small cap, for a list output and for a single value, each value the reader's program is handed equals one whole writer value, the handed values keep the writer's order, and the last one is the writer's last value. 100 runs | test | fc.commands: change, read, ack | (a) append a newer value to an owed one; (b) drop a send that already saved seq 0: O1 red | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| O2, a life's first value: a life whose output is not `null` at its first load sends it once; a wake of the same life sends nothing; a restart sends again from seq 0; a `null` value sends nothing; each for a list output and for a single value | test | scenario: start, sleep and wake, crash and restart, a null output | send on every load: O2 red | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| O3, exit flushes: a writer that exits with an owed send to a piped name gets its last value to the reader's program before its `DOWN normal`; one that is killed between two chunks of a list leaves the reader's program on the value it had | test | scenario: exit behind a full inbox, kill mid-send | let `exit` pass an owed send: O3 red | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| R1, a cut send hands nothing: for generated streams of chunks (whole sends, cut sends, interleaved ids, repeats, a `down` anywhere), the runner's fold is `whole` only right after the last chunk of a send whose every chunk came in order, and then holds exactly that send's items; a cut send, a stray chunk, a `down` and a new seq 0 each drop what was arriving and hand nothing, so the value a reader's program holds changes only to one whole sent value. 500 runs | test | fc.commands: chunk of a send, cut, stray chunk, down | (a) fold a chunk whose seq skips one; (b) keep what was arriving on `down`; (c) reach `whole` from a send with no seq 0: R1 red | next/packages/libfabrika/src/runtime/internal/pipeFold.test.ts | laptop |
-| X1, the wrapping round trip: for a generated declared shape, a generated value of it and a generated chunk size, `unwrap(shape, join(cut(wrap(shape, value))))` is that value, compared as JSON; a list goes as its items and anything else as one item. 500 runs | test | fc.letrec: declared shapes (a number, a string, a struct, a struct with a nullable field, a list, a list of lists, `Schema.Unknown`) with a value from Effect Arbitrary of each, and fc.constantFrom edges: an empty list, a list of one, a list of one `null`, a list that needs more than three chunks | (a) wrap by `Array.isArray` in place of the declared shape; (b) unwrap any list of one to its item; (c) join without the last chunk's items: X1 red | next/packages/libfabrika/src/runtime/internal/pipeItems.test.ts | laptop |
-| X2, a value arrives as it was given: through real runners, a writer and a reader test program that declare the same generated shape, with `mailbox.chunk` at 1 KiB; for each generated value the writer's selector gives (a number, a string, a struct, a struct with a `null` field, an empty list, a list of one, a list of lists, a list that needs several chunks), the Msg the reader's `update` is handed holds that value, compared as JSON, once, and no other Msg is handed for it. 30 runs | test | fc.letrec: X1's shapes and values, one pair of test programs built from each shape | (a) hand the reader the items (`[1041]` for `1041`); (b) step the reader at every chunk; (c) send an empty list as no message: X2 red | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| N1, nothing to send stays apart, on both ends: for a generated run of writer values drawn from `null`, `[]`, `[null]`, `[null, null]` and `[7]` (an output declared a list of nullable integers), and from `null` and `{note: null}` (an output declared a struct), against a reader that reads each one: a selector's `null` saves no message and hands the reader nothing; `[]` is handed as `[]`, `[null]` as `[null]`, and `{note: null}` as itself; the reader's log holds exactly the writer's values that are not `null`, at each change, in order. 50 runs | test | fc.constantFrom: the seven values above, drawn as a run of 1 to 12 values | (a) send a selector's `null` as an empty send; (b) hand nothing when the items are empty; (c) drop an item that is `null`: N1 red | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| A1, a reader of anything: for generated writer shapes, list or not, piped to a reader whose input is `Schema.Unknown`, the pipe fits, and the reader's program is handed the writer's value as the writer declared it: a single value unwrapped, a list as a list. 30 runs | test | fc.letrec: X1's shapes and values | (a) unwrap by the reader's declared shape; (b) refuse a list writer into a reader of anything: A1 red | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| B1, an item too big: a writer whose value holds one item whose message alone is over `mailbox.chunk` (a single value, or one item of a list at a generated index) saves no message, the reader's program is handed nothing and keeps the value it had, the writer life's stream holds one `cmd.answered` with `send_chunks_err` and reason `too_big`, the writer's program is not stepped with it and stays up, and its next value under the size arrives whole. 30 runs | test | fc.record: a chunk size from fc.integer 1,024 to 4,096, an item size around it, a list or a single value, the item's index | (a) step the writer's program with the answer; (b) save the chunks before the item that is too big: B1 red | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| G1, a piped input is a plain input: a `{type, value}` message sent straight to a reader's piped input steps its program as any write port; a chunk message for a piped input that never had a pipe is acked and hands nothing | test | scenario: one reader test program, a direct message, then a chunk message with no pipe | unwrap a chunk message with no pipe as a list: G1 red | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts | laptop, narrow path; the schedule on pull requests |
-| T1, the shapes: `pipe`'s input is only `{from, to}` with those keys, an output's selector must return its schema's type or `null`, and `ProcessCalls.monitor` still takes no `as` | type | type | add `requester` to `PipeInput`, or return a number from a list output's selector: tsc red | next/packages/libfabrika/src/runtime/Pipe.types.test.ts | laptop |
-| T2, a program sees only its declared shape: `Piped.input(t, S)`'s type is exactly `{type: t, value: S["Type"]}`; the ports `Piped.ports(t, S, d)` gives are keyed `t` and `DOWN` only; neither type has an `items` or a `part` key or names `Chunk` or `Part`; and `Output.make(S, select)` takes a selector of `S["Type"]` or `null`, never a list of it | type | type | add a `part` field to `Piped.input`, or make `Output.make` take a list of `S`: tsc red | next/packages/libfabrika/src/runtime/Pipe.types.test.ts | laptop |
-| H1, across objects: S1's first three moves on the real Worker runtime, with the writer and the reader in two Process objects: the reader's program is handed the whole value, the writer crashes once, and the reader gets one `DOWN` and the restarted writer's value. Host-only (workerd): CI's scheduled full run only, before the first review, never on the owner's Mac | test | scenario: the two test programs and the parent on one local instance on workerd | route `programPipe` to the object's own manager: no `piped` row, H1 red | next/apps/fabrika/src/worker-pipe.integration.test.ts | CI's full run only |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Kind (lint, type or test?) | Generator                                                                                                                                                                                                                                                                                                | Plant                                                                                                                                                                                                                                                           | Where                                                                                                                         | Runs                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| S1, the whole pipe with no shell: a parent test program pipes a writer and a reader test program and starts the reader, then the writer, once for a pair with a list output and once for a pair with a struct output whose reader needs part of it; the writer's value changes three times while the reader's inbox is full, and the reader's program is handed the newest whole value; the writer crashes mid-send and the reader keeps the value it had; supervision restarts the writer, and the reader is handed the new life's first whole value and exactly one `DOWN` per life; a pipe that does not fit and a pipe the member may not make are each refused, with nothing on the pipe or relation streams and no start | test                       | scenario: two pairs of test programs and a parent, the five moves in order                                                                                                                                                                                                                               | (a) send every value, not the newest; (b) hand the reader a value at the first chunk; (c) watch only the first writer life; (d) write the `piped` row before checking that the pipe fits; (e) hand the reader's program the items in place of the value: S1 red | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts           | laptop, narrow path; the schedule on pull requests |
+| F1, a pipe that fits is sound: for generated writer and reader shapes from v1's grammar where `fits` answers `fits`, every value Effect Arbitrary makes from the writer schema, encoded, decodes with the reader schema. 200 runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | test                       | fc.letrec: v1 shape pairs, structs, lists, literals, literal sets, primitives, optional fields                                                                                                                                                                                                           | (a) let an extra reader field through as fine; (b) treat a literal set as fitting a smaller set: F1 red                                                                                                                                                         | next/packages/libfabrika/src/processes/Fit.test.ts                                                                            | laptop                                             |
+| F2, a missing need: removing any one required field the reader needs from a fitting writer answers `does_not_fit` with that field's path and `has: "missing"`; making it optional answers `has: "optional"`. 200 runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | test                       | fc.letrec: v1 shape pairs and a field to drop                                                                                                                                                                                                                                                            | (a) skip nested structs; (b) report the parent's path: F2 red                                                                                                                                                                                                   | next/packages/libfabrika/src/processes/Fit.test.ts                                                                            | laptop                                             |
+| F3, what v1 cannot tell: each reader shape outside v1 (`Declaration`, `Suspend`, tuple, `Record`, `NullOr`, a non-literal union, `TemplateLiteral`, `Enum`, a custom filter) answers `cannot_tell` at its path, even when the writer's shape is the same                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | test                       | scenario: one pair per shape, the plan's six examples                                                                                                                                                                                                                                                    | answer `fits` for two equal shapes: F3 red                                                                                                                                                                                                                      | next/packages/libfabrika/src/processes/Fit.test.ts                                                                            | laptop                                             |
+| F4, checks: a reader check the writer does not carry, same id and payload, answers `cannot_tell`; a writer with more checks than the reader fits. 100 runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | test                       | fc.constantFrom: isInt, isMinLength, isMaxLength, isPattern, isGreaterThanOrEqualTo                                                                                                                                                                                                                      | ignore checks: F4 red                                                                                                                                                                                                                                           | next/packages/libfabrika/src/processes/Fit.test.ts                                                                            | laptop                                             |
+| F5, the declared shapes: a loaded program's `outputs[k].shape` and a piped input's `shape` equal `toJson(toRepresentation(...))` of the schema the program gave, list or not, with no list added for the pipe, and survive `fromJson`; a write port that `Piped.ports` did not make has no `shape`                                                                                                                                                                                                                                                                                                                                                                                                                             | test                       | scenario: a writer and a reader test program with a list port and a number port each, and the checklist                                                                                                                                                                                                  | (a) read the type side, not the encoded side: F5 red on a `Schema.NumberFromString` field; (b) record a single value's shape as a list of it: F5 red                                                                                                            | next/packages/libfabrika/src/runtime/Program.test.ts                                                                          | laptop                                             |
+| P1, a pipe is recorded: for generated members, programs and names that pass, `pipe` answers `piped` with its Cmd id and writes in one turn exactly one `piped` row with every fact (both code hashes, both declared shapes as the loader wrote them, `rule`, requester, member), one `related pipes_to` row and the answer message. 100 runs                                                                                                                                                                                                                                                                                                                                                                                   | test                       | fc.record: member, writer and reader programs, names                                                                                                                                                                                                                                                     | (a) drop `member` or `rule` from the row; (b) write the relation row in a second turn; (c) keep only the writer's shape: P1 red                                                                                                                                 | next/packages/libfabrika/src/processes/PipesTest.ts, run by next/packages/libfabrika/src/node/Pipes.integration.test.ts       | laptop, narrow path; the schedule on pull requests |
+| P2, the refusal order: a generated ask that fails more than one check gets the first of `bad_name`, `stale_sender`, `forbidden`, `no_output`, `no_input`, `name_taken`, `taken`, then `unfit`, and each writes nothing but its answer message. 100 runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | test                       | fc.record: bad name, stale requester, denied or missing member, missing ports, live name, piped input, unfit shapes                                                                                                                                                                                      | check that the pipe fits before the member: P2 red                                                                                                                                                                                                              | next/packages/libfabrika/src/processes/PipesTest.ts, run by next/packages/libfabrika/src/node/Pipes.integration.test.ts       | laptop, narrow path; the schedule on pull requests |
+| P3, a retry is one pipe: the same Cmd id asked again any number of times gives one `piped` row, one relation row and the same pipe id. 100 runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | test                       | fc.integer: retries 1 to 5                                                                                                                                                                                                                                                                               | mint a new id per try: P3 red                                                                                                                                                                                                                                   | next/packages/libfabrika/src/processes/PipesTest.ts, run by next/packages/libfabrika/src/node/Pipes.integration.test.ts       | laptop, narrow path; the schedule on pull requests |
+| P4, the right to send messages and the end: the writer's name may mail the reader's name only while the pipe is live; before `piped`, after the requester's `stop_child` of either end, and from reader to writer, a send is `forbidden`; a `stop_child` by any other process writes no `unpiped`. 100 runs                                                                                                                                                                                                                                                                                                                                                                                                                    | test                       | fc.commands: pipe, send, reverse send, stop either end, stop by another                                                                                                                                                                                                                                  | (a) keep the right after `unpiped`; (b) grant both ways; (c) end the pipe on a crash: P4 red                                                                                                                                                                    | next/packages/libfabrika/src/processes/ProgramMailTest.ts, run by next/packages/libfabrika/src/node/Pipes.integration.test.ts | laptop, narrow path; the schedule on pull requests |
+| W1, one DOWN per writer life: for a generated run of writer starts, crashes, restarts and chunked sends, the reader's program is handed exactly one `DOWN` per writer life, with ref `<pipe>/<process>`, that life's reason and the writer's name, after that life's last saved message; a life that crashes in the turn after its start gives `crashed`, never `noproc`. 100 runs                                                                                                                                                                                                                                                                                                                                             | test                       | Effect Arbitrary: ExitReason                                                                                                                                                                                                                                                                             | (a) write the watch in a turn after `started`; (b) reuse the pipe id as the ref: W1 red                                                                                                                                                                         | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts           | laptop, narrow path; the schedule on pull requests |
+| W2, a reader restart: a new reader life gets a watch on the writer's live life in its restart turn, and gets the next `DOWN`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | test                       | scenario: crash the reader once, then the writer                                                                                                                                                                                                                                                         | write the watch only on writer starts: W2 red                                                                                                                                                                                                                   | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts           | laptop, narrow path; the schedule on pull requests |
+| O1, newest wins: for a generated run of writer model changes against a slow reader with a small cap, for a list output and for a single value, each value the reader's program is handed equals one whole writer value, the handed values keep the writer's order, and the last one is the writer's last value. 100 runs                                                                                                                                                                                                                                                                                                                                                                                                       | test                       | fc.commands: change, read, ack                                                                                                                                                                                                                                                                           | (a) append a newer value to an owed one; (b) drop a send that already saved seq 0: O1 red                                                                                                                                                                       | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts           | laptop, narrow path; the schedule on pull requests |
+| O2, a life's first value: a life whose output is not `null` at its first load sends it once; a wake of the same life sends nothing; a restart sends again from seq 0; a `null` value sends nothing; each for a list output and for a single value                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | test                       | scenario: start, sleep and wake, crash and restart, a null output                                                                                                                                                                                                                                        | send on every load: O2 red                                                                                                                                                                                                                                      | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts           | laptop, narrow path; the schedule on pull requests |
+| O3, exit flushes: a writer that exits with an owed send to a piped name gets its last value to the reader's program before its `DOWN normal`; one that is killed between two chunks of a list leaves the reader's program on the value it had                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | test                       | scenario: exit behind a full inbox, kill mid-send                                                                                                                                                                                                                                                        | let `exit` pass an owed send: O3 red                                                                                                                                                                                                                            | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts           | laptop, narrow path; the schedule on pull requests |
+| R1, a cut send hands nothing: for generated streams of chunks (whole sends, cut sends, interleaved ids, repeats, a `down` anywhere), the runner's fold is `whole` only right after the last chunk of a send whose every chunk came in order, and then holds exactly that send's items; a cut send, a stray chunk, a `down` and a new seq 0 each drop what was arriving and hand nothing, so the value a reader's program holds changes only to one whole sent value. 500 runs                                                                                                                                                                                                                                                  | test                       | fc.commands: chunk of a send, cut, stray chunk, down                                                                                                                                                                                                                                                     | (a) fold a chunk whose seq skips one; (b) keep what was arriving on `down`; (c) reach `whole` from a send with no seq 0: R1 red                                                                                                                                 | next/packages/libfabrika/src/runtime/internal/pipeFold.test.ts                                                                | laptop                                             |
+| X1, the wrapping round trip: for a generated declared shape, a generated value of it and a generated chunk size, `unwrap(shape, join(cut(wrap(shape, value))))` is that value, compared as JSON; a list goes as its items and anything else as one item. 500 runs                                                                                                                                                                                                                                                                                                                                                                                                                                                              | test                       | fc.letrec: declared shapes (a number, a string, a struct, a struct with a nullable field, a list, a list of lists, `Schema.Unknown`) with a value from Effect Arbitrary of each, and fc.constantFrom edges: an empty list, a list of one, a list of one `null`, a list that needs more than three chunks | (a) wrap by `Array.isArray` in place of the declared shape; (b) unwrap any list of one to its item; (c) join without the last chunk's items: X1 red                                                                                                             | next/packages/libfabrika/src/runtime/internal/pipeItems.test.ts                                                               | laptop                                             |
+| X2, a value arrives as it was given: through real runners, a writer and a reader test program that declare the same generated shape, with `mailbox.chunk` at 1 KiB; for each generated value the writer's selector gives (a number, a string, a struct, a struct with a `null` field, an empty list, a list of one, a list of lists, a list that needs several chunks), the Msg the reader's `update` is handed holds that value, compared as JSON, once, and no other Msg is handed for it. 30 runs                                                                                                                                                                                                                           | test                       | fc.letrec: X1's shapes and values, one pair of test programs built from each shape                                                                                                                                                                                                                       | (a) hand the reader the items (`[1041]` for `1041`); (b) step the reader at every chunk; (c) send an empty list as no message: X2 red                                                                                                                           | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts           | laptop, narrow path; the schedule on pull requests |
+| N1, nothing to send stays apart, on both ends: for a generated run of writer values drawn from `null`, `[]`, `[null]`, `[null, null]` and `[7]` (an output declared a list of nullable integers), and from `null` and `{note: null}` (an output declared a struct), against a reader that reads each one: a selector's `null` saves no message and hands the reader nothing; `[]` is handed as `[]`, `[null]` as `[null]`, and `{note: null}` as itself; the reader's log holds exactly the writer's values that are not `null`, at each change, in order. 50 runs                                                                                                                                                             | test                       | fc.constantFrom: the seven values above, drawn as a run of 1 to 12 values                                                                                                                                                                                                                                | (a) send a selector's `null` as an empty send; (b) hand nothing when the items are empty; (c) drop an item that is `null`: N1 red                                                                                                                               | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts           | laptop, narrow path; the schedule on pull requests |
+| A1, a reader of anything: for generated writer shapes, list or not, piped to a reader whose input is `Schema.Unknown`, the pipe fits, and the reader's program is handed the writer's value as the writer declared it: a single value unwrapped, a list as a list. 30 runs                                                                                                                                                                                                                                                                                                                                                                                                                                                     | test                       | fc.letrec: X1's shapes and values                                                                                                                                                                                                                                                                        | (a) unwrap by the reader's declared shape; (b) refuse a list writer into a reader of anything: A1 red                                                                                                                                                           | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts           | laptop, narrow path; the schedule on pull requests |
+| B1, an item too big: a writer whose value holds one item whose message alone is over `mailbox.chunk` (a single value, or one item of a list at a generated index) saves no message, the reader's program is handed nothing and keeps the value it had, the writer life's stream holds one `cmd.answered` with `send_chunks_err` and reason `too_big`, the writer's program is not stepped with it and stays up, and its next value under the size arrives whole. 30 runs                                                                                                                                                                                                                                                       | test                       | fc.record: a chunk size from fc.integer 1,024 to 4,096, an item size around it, a list or a single value, the item's index                                                                                                                                                                               | (a) step the writer's program with the answer; (b) save the chunks before the item that is too big: B1 red                                                                                                                                                      | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts           | laptop, narrow path; the schedule on pull requests |
+| G1, a piped input is a plain input: a `{type, value}` message sent straight to a reader's piped input steps its program as any write port; a chunk message for a piped input that never had a pipe is acked and hands nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | test                       | scenario: one reader test program, a direct message, then a chunk message with no pipe                                                                                                                                                                                                                   | unwrap a chunk message with no pipe as a list: G1 red                                                                                                                                                                                                           | next/packages/libfabrika/src/runtime/PipeTest.ts, run by next/packages/libfabrika/src/node/Pipe.integration.test.ts           | laptop, narrow path; the schedule on pull requests |
+| T1, the shapes: `pipe`'s input is only `{from, to}` with those keys, an output's selector must return its schema's type or `null`, and `ProcessCalls.monitor` still takes no `as`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | type                       | type                                                                                                                                                                                                                                                                                                     | add `requester` to `PipeInput`, or return a number from a list output's selector: tsc red                                                                                                                                                                       | next/packages/libfabrika/src/runtime/Pipe.types.test.ts                                                                       | laptop                                             |
+| T2, a program sees only its declared shape: `Piped.input(t, S)`'s type is exactly `{type: t, value: S["Type"]}`; the ports `Piped.ports(t, S, d)` gives are keyed `t` and `DOWN` only; neither type has an `items` or a `part` key or names `Chunk` or `Part`; and `Output.make(S, select)` takes a selector of `S["Type"]` or `null`, never a list of it                                                                                                                                                                                                                                                                                                                                                                      | type                       | type                                                                                                                                                                                                                                                                                                     | add a `part` field to `Piped.input`, or make `Output.make` take a list of `S`: tsc red                                                                                                                                                                          | next/packages/libfabrika/src/runtime/Pipe.types.test.ts                                                                       | laptop                                             |
+| H1, across objects: S1's first three moves on the real Worker runtime, with the writer and the reader in two Process objects: the reader's program is handed the whole value, the writer crashes once, and the reader gets one `DOWN` and the restarted writer's value. Host-only (workerd): CI's scheduled full run only, before the first review, never on the owner's Mac                                                                                                                                                                                                                                                                                                                                                   | test                       | scenario: the two test programs and the parent on one local instance on workerd                                                                                                                                                                                                                          | route `programPipe` to the object's own manager: no `piped` row, H1 red                                                                                                                                                                                         | next/apps/fabrika/src/worker-pipe.integration.test.ts                                                                         | CI's full run only                                 |
 
 **Lint, type or test?** Each law was asked.
 
@@ -796,7 +853,7 @@ with no seq 0 saved), how long a writer waited on `full`, a pipe's throughput.
 
 **Where they run.** S1 is the pull request's whole vehicle, end to end, with no shell. It and the
 other suites run through `node/*.integration.test.ts` on node:sqlite in a temp folder, so under
- a pull request
+a pull request
 leaves them to the schedule; the tests and build steps run those paths narrowly on the laptop, since
 they need no real machine, signal or socket. F1 to F5, R1, X1, T1 and T2 are plain tests and type
 checks that run on the laptop and in every CI run. H1 is the only host-only law (workerd): CI's full
@@ -817,49 +874,49 @@ Each new choice was asked:
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/processes/Fit.ts | build | 170 | new: `fits`, `Fit`, `Unfit`, `RULE`, the v1 rules |
-| next/packages/libfabrika/src/processes/Pipes.ts | build | 90 | new: the `Pipes` contract, `PipeEvent` with both declared shapes, `PipesError` |
-| next/packages/libfabrika/src/processes/PipesLedger.ts | build | 200 | new: the checks in order, the one turn that writes, `list` |
-| next/packages/libfabrika/src/processes/internal/pipeTable.ts | build | 70 | new: the pipe stream's fold, read in a turn: the live pipes, and the last pipe into each input |
-| next/packages/libfabrika/src/processes/ProcessManager.ts | build | 45 | the pipe's watches in the start and restart turns |
-| next/packages/libfabrika/src/processes/ChildrenLedger.ts | build | 20 | `unpiped` in the requester's `stop_child` turn |
-| next/packages/libfabrika/src/processes/ProgramMailLedger.ts | build | 20 | a send passes on a live `pipes_to` row |
-| next/packages/libfabrika/src/permissions/Model.ts | build | 30 | the `name` type, `pipes_to`, `mail`, `pipe` and `PipePrograms` |
-| next/packages/libfabrika/src/runtime/Pipe.ts | build | 60 | new: `pipe`, its operands and answers |
-| next/packages/libfabrika/src/runtime/Piped.ts | build | 35 | new: what a reader declares, `input` and `ports`, in its declared shape |
-| next/packages/libfabrika/src/runtime/internal/pipeItems.ts | build | 35 | new: `listed`, `wrap` and `unwrap`, by the writer's declared shape |
-| next/packages/libfabrika/src/runtime/internal/pipeFold.ts | build | 60 | new: the tea machine that folds chunk messages in the reader's runner |
-| next/packages/libfabrika/src/runtime/Program.ts | build | 70 | `Output.make`, a write port's `value`, shapes at load, changed outputs per step |
-| next/packages/libfabrika/src/runtime/Execution.ts | build | 25 | `Declaration` gains a piped input's `shape` and `outputs`; a step's answer gains `outputs` |
-| next/packages/libfabrika/src/runtime/Entry.ts | build | 15 | the in-process loader fills the shapes |
-| next/packages/libfabrika/src/runtime/ProcessStore.ts | build | 8 | the checkpoint gains `arriving` |
-| next/packages/libfabrika/src/runtime/Runner.ts | build | 220 | the `pipe` performer; the writer's side: owed sends wrapped, a life's first value, `exit` waits, an answer recorded and never folded; the reader's side: the fold, the unwrap and one step per value |
-| next/packages/libfabrika/src/cloudflare/runtime.ts | build | 40 | `programPipe` and `programPipesList`, the remote `Pipes`, `PipesLedger` in the Project |
-| next/packages/libfabrika/src/cloudflare/bindings.ts | build | 5 | the two calls' types |
-| next/packages/libfabrika/src/cloudflare/platform.ts | build | 6 | the two calls' Promise edges, each one marked line |
-| next/apps/fabrika/src/brain.ts | build | 8 | the Project class forwards the two calls |
-| next/packages/libfabrika/src/index.ts | build | 4 | exports `Fit`, `Pipe`, `Piped`, `Pipes`; nothing from `runtime/internal/` |
-| next/programs/checklist/src/program.ts | build | 3 | `done` becomes `Output.make(Done, finished)` |
-| next/packages/libfabrika/src/processes/Fit.test.ts | tests | tests | F1 to F4 |
-| next/packages/libfabrika/src/runtime/Program.test.ts | tests | tests | F5 |
-| next/packages/libfabrika/src/processes/PipesTest.ts | tests | tests | P1 to P3 |
-| next/packages/libfabrika/src/processes/ProgramMailTest.ts | tests | tests | P4 |
-| next/packages/libfabrika/src/node/Pipes.integration.test.ts | tests | tests | runs `PipesTest` and P4 on node:sqlite |
-| next/packages/libfabrika/src/runtime/PipeTest.ts | tests | tests | S1, W1, W2, O1 to O3, X2, N1, A1, B1, G1, with a parent and writer and reader test programs |
-| next/packages/libfabrika/src/node/Pipe.integration.test.ts | tests | tests | runs `PipeTest` on node:sqlite |
-| next/packages/libfabrika/src/runtime/internal/pipeFold.test.ts | tests | tests | R1 |
-| next/packages/libfabrika/src/runtime/internal/pipeItems.test.ts | tests | tests | X1 |
-| next/packages/libfabrika/src/runtime/Pipe.types.test.ts | tests | tests | T1 and T2 |
-| next/apps/fabrika/src/worker-pipe.integration.test.ts | tests | tests | H1, CI's full run only |
-| next/packages/libfabrika/src/processes/ProcessMonitors.integration.test.ts | tests | tests | the watch slice's laws stay green with the optional `answer` |
-| next/packages/libfabrika/src/node/StartChild.integration.test.ts | tests | tests | no change: must stay green with the new `stop_child` turn |
-| next/packages/libfabrika/src/runtime/Chunk.test.ts | tests | tests | no change: ticket 1041's L1 and L2 stay as they are |
-| next/packages/libfabrika/src/runtime/ProgramMailTest.ts | tests | tests | no change: ticket 1041's L12 stays as it is |
-| layer-rules.json | tests | tests | no change expected: every new file sits in a module that has a row |
-| .glossary/TERMS.md | build | docs | rows `pipe (Cmd)` and `piped`; `pipe` gains the name of the rules for when a pipe fits |
-| direction/follows/otp.md | build | docs | a row for a watch per life under a name, where we leave OTP's monitor |
+| File                                                                       | Owner | Product lines expected | Change                                                                                                                                                                                               |
+| -------------------------------------------------------------------------- | ----- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/processes/Fit.ts                              | build | 170                    | new: `fits`, `Fit`, `Unfit`, `RULE`, the v1 rules                                                                                                                                                    |
+| next/packages/libfabrika/src/processes/Pipes.ts                            | build | 90                     | new: the `Pipes` contract, `PipeEvent` with both declared shapes, `PipesError`                                                                                                                       |
+| next/packages/libfabrika/src/processes/PipesLedger.ts                      | build | 200                    | new: the checks in order, the one turn that writes, `list`                                                                                                                                           |
+| next/packages/libfabrika/src/processes/internal/pipeTable.ts               | build | 70                     | new: the pipe stream's fold, read in a turn: the live pipes, and the last pipe into each input                                                                                                       |
+| next/packages/libfabrika/src/processes/ProcessManager.ts                   | build | 45                     | the pipe's watches in the start and restart turns                                                                                                                                                    |
+| next/packages/libfabrika/src/processes/ChildrenLedger.ts                   | build | 20                     | `unpiped` in the requester's `stop_child` turn                                                                                                                                                       |
+| next/packages/libfabrika/src/processes/ProgramMailLedger.ts                | build | 20                     | a send passes on a live `pipes_to` row                                                                                                                                                               |
+| next/packages/libfabrika/src/permissions/Model.ts                          | build | 30                     | the `name` type, `pipes_to`, `mail`, `pipe` and `PipePrograms`                                                                                                                                       |
+| next/packages/libfabrika/src/runtime/Pipe.ts                               | build | 60                     | new: `pipe`, its operands and answers                                                                                                                                                                |
+| next/packages/libfabrika/src/runtime/Piped.ts                              | build | 35                     | new: what a reader declares, `input` and `ports`, in its declared shape                                                                                                                              |
+| next/packages/libfabrika/src/runtime/internal/pipeItems.ts                 | build | 35                     | new: `listed`, `wrap` and `unwrap`, by the writer's declared shape                                                                                                                                   |
+| next/packages/libfabrika/src/runtime/internal/pipeFold.ts                  | build | 60                     | new: the tea machine that folds chunk messages in the reader's runner                                                                                                                                |
+| next/packages/libfabrika/src/runtime/Program.ts                            | build | 70                     | `Output.make`, a write port's `value`, shapes at load, changed outputs per step                                                                                                                      |
+| next/packages/libfabrika/src/runtime/Execution.ts                          | build | 25                     | `Declaration` gains a piped input's `shape` and `outputs`; a step's answer gains `outputs`                                                                                                           |
+| next/packages/libfabrika/src/runtime/Entry.ts                              | build | 15                     | the in-process loader fills the shapes                                                                                                                                                               |
+| next/packages/libfabrika/src/runtime/ProcessStore.ts                       | build | 8                      | the checkpoint gains `arriving`                                                                                                                                                                      |
+| next/packages/libfabrika/src/runtime/Runner.ts                             | build | 220                    | the `pipe` performer; the writer's side: owed sends wrapped, a life's first value, `exit` waits, an answer recorded and never folded; the reader's side: the fold, the unwrap and one step per value |
+| next/packages/libfabrika/src/cloudflare/runtime.ts                         | build | 40                     | `programPipe` and `programPipesList`, the remote `Pipes`, `PipesLedger` in the Project                                                                                                               |
+| next/packages/libfabrika/src/cloudflare/bindings.ts                        | build | 5                      | the two calls' types                                                                                                                                                                                 |
+| next/packages/libfabrika/src/cloudflare/platform.ts                        | build | 6                      | the two calls' Promise edges, each one marked line                                                                                                                                                   |
+| next/apps/fabrika/src/brain.ts                                             | build | 8                      | the Project class forwards the two calls                                                                                                                                                             |
+| next/packages/libfabrika/src/index.ts                                      | build | 4                      | exports `Fit`, `Pipe`, `Piped`, `Pipes`; nothing from `runtime/internal/`                                                                                                                            |
+| next/programs/checklist/src/program.ts                                     | build | 3                      | `done` becomes `Output.make(Done, finished)`                                                                                                                                                         |
+| next/packages/libfabrika/src/processes/Fit.test.ts                         | tests | tests                  | F1 to F4                                                                                                                                                                                             |
+| next/packages/libfabrika/src/runtime/Program.test.ts                       | tests | tests                  | F5                                                                                                                                                                                                   |
+| next/packages/libfabrika/src/processes/PipesTest.ts                        | tests | tests                  | P1 to P3                                                                                                                                                                                             |
+| next/packages/libfabrika/src/processes/ProgramMailTest.ts                  | tests | tests                  | P4                                                                                                                                                                                                   |
+| next/packages/libfabrika/src/node/Pipes.integration.test.ts                | tests | tests                  | runs `PipesTest` and P4 on node:sqlite                                                                                                                                                               |
+| next/packages/libfabrika/src/runtime/PipeTest.ts                           | tests | tests                  | S1, W1, W2, O1 to O3, X2, N1, A1, B1, G1, with a parent and writer and reader test programs                                                                                                          |
+| next/packages/libfabrika/src/node/Pipe.integration.test.ts                 | tests | tests                  | runs `PipeTest` on node:sqlite                                                                                                                                                                       |
+| next/packages/libfabrika/src/runtime/internal/pipeFold.test.ts             | tests | tests                  | R1                                                                                                                                                                                                   |
+| next/packages/libfabrika/src/runtime/internal/pipeItems.test.ts            | tests | tests                  | X1                                                                                                                                                                                                   |
+| next/packages/libfabrika/src/runtime/Pipe.types.test.ts                    | tests | tests                  | T1 and T2                                                                                                                                                                                            |
+| next/apps/fabrika/src/worker-pipe.integration.test.ts                      | tests | tests                  | H1, CI's full run only                                                                                                                                                                               |
+| next/packages/libfabrika/src/processes/ProcessMonitors.integration.test.ts | tests | tests                  | the watch slice's laws stay green with the optional `answer`                                                                                                                                         |
+| next/packages/libfabrika/src/node/StartChild.integration.test.ts           | tests | tests                  | no change: must stay green with the new `stop_child` turn                                                                                                                                            |
+| next/packages/libfabrika/src/runtime/Chunk.test.ts                         | tests | tests                  | no change: ticket 1041's L1 and L2 stay as they are                                                                                                                                                  |
+| next/packages/libfabrika/src/runtime/ProgramMailTest.ts                    | tests | tests                  | no change: ticket 1041's L12 stays as it is                                                                                                                                                          |
+| layer-rules.json                                                           | tests | tests                  | no change expected: every new file sits in a module that has a row                                                                                                                                   |
+| .glossary/TERMS.md                                                         | build | docs                   | rows `pipe (Cmd)` and `piped`; `pipe` gains the name of the rules for when a pipe fits                                                                                                               |
+| direction/follows/otp.md                                                   | build | docs                   | a row for a watch per life under a name, where we leave OTP's monitor                                                                                                                                |
 
 ## Calls taken
 
@@ -974,7 +1031,7 @@ below is decided by this plan.
 
 1. **This plan:** the pipe in the library.
 2. **Second: fabsh pipes its own built-ins,** with the last one's output printed in fabsh.
- says pipes work first for
+   says pipes work first for
    fabsh's built-ins, and that plan follows it as written. It waits on this plan and on fabsh v1's
    reader and job-control slices in [the current plan](https://github.com/kamp-us/tea-fabrika/pull/1434).
    an earlier decision keeps PRs 1232 and 1254 parked; this later slice builds neither branch.
@@ -1071,7 +1128,21 @@ here"; this plan settles neither.
 ## Findings
 
 ```json
-{"_tag": "finding", "id": "2026-11-15-pipe-hues-only-in-todays-app-css", "date": "2026-11-15", "by": "plan", "model": "claude-opus-5-5", "rule": "duplicate", "location": {"path": "apps/fabrika/src/window/window.css", "line": 333}, "says": "In today's version, the six pipe hues of 0478 are literal light-dark() values in the app's window.css and not tokens of the shared design package, so next/'s tuval can only copy them; once the third pipe slice adds them as tokens, today's CSS keeps a second copy.", "proof": "apps/fabrika/src/window/window.css line 333 opens [data-pipe=\"sky\"] with literal values, and the other five hues follow; the design package's color tokens folder holds no pipe token, and rg -i pipe packages/fabrika-design finds only a comment in tile-edge.toml (2026-11-15).", "cost": "Two copies of one hue table drift apart the first time one version's colors change.", "head": "0e36734b7539657f64bc0466b36517bb66291b8b", "ticket": null, "pr": null}
+{
+  "_tag": "finding",
+  "id": "2026-11-15-pipe-hues-only-in-todays-app-css",
+  "date": "2026-11-15",
+  "by": "plan",
+  "model": "claude-opus-5-5",
+  "rule": "duplicate",
+  "location": { "path": "apps/fabrika/src/window/window.css", "line": 333 },
+  "says": "In today's version, the six pipe hues of 0478 are literal light-dark() values in the app's window.css and not tokens of the shared design package, so next/'s tuval can only copy them; once the third pipe slice adds them as tokens, today's CSS keeps a second copy.",
+  "proof": "apps/fabrika/src/window/window.css line 333 opens [data-pipe=\"sky\"] with literal values, and the other five hues follow; the design package's color tokens folder holds no pipe token, and rg -i pipe packages/fabrika-design finds only a comment in tile-edge.toml (2026-11-15).",
+  "cost": "Two copies of one hue table drift apart the first time one version's colors change.",
+  "head": "0e36734b7539657f64bc0466b36517bb66291b8b",
+  "ticket": null,
+  "pr": null
+}
 ```
 
 ## Amendment A-Fits, 2026-11-15
@@ -1111,24 +1182,24 @@ Read from the code on 2026-11-15, at this branch's head. A port's shape is count
 construct it holds anywhere in it. "Real" is every declared input and output of today's programs and
 of `next/`'s; `next/` declares only one output today, and no chunk input outside test fixtures.
 
-| Construct | Real ports | v1 as planned | After this amendment |
-|---|---|---|---|
-| String, Number, Boolean, Null, Unknown | 78 | compares | compares |
-| an Effect check (isInt in 43 ports, isGreaterThanOrEqualTo 25, isMaxLength 14, isPattern 9, ...) | 49 | compares: same id and payload | compares: same Effect id and payload, in any order |
-| a literal set (`Schema.Literals`) | 15 | compares | compares, as a union |
-| an optional field (`optionalKey`) | 9 | compares | compares |
-| a list (`Schema.Array`) | 8 | compares | compares |
-| `NullOr(X)` | 12 | cannot tell | compares |
-| a union of structs tagged with `_tag` (`TaggedUnion`) | 4 | cannot tell | compares |
-| a union with no tag (`Union([String, Struct])`, `Union([Struct, Struct])`) | 4 | cannot tell | compares |
-| a single literal, sent into a reader that takes its primitive | 7 | does not fit | compares |
-| `TemplateLiteral` (an experiment's run id and label) | 3 | cannot tell | cannot tell |
-| a record (`Schema.Record`) | 2 | cannot tell | cannot tell |
-| a tuple or `NonEmptyArray` | 1 | cannot tell | cannot tell |
-| a custom filter (`Schema.makeFilter`, no id) | 1 | the loader throws | cannot tell |
-| a date, `Option`, a class, a transformation | 0 | cannot tell, or passes wrongly | cannot tell on a reader |
-| a branded id (`Schema.brand`) | 0 | compares as its base: a brand adds no check | the same |
-| recursion (`Suspend`, `Reference`) | 0 | cannot tell | cannot tell |
+| Construct                                                                                        | Real ports | v1 as planned                               | After this amendment                               |
+| ------------------------------------------------------------------------------------------------ | ---------- | ------------------------------------------- | -------------------------------------------------- |
+| String, Number, Boolean, Null, Unknown                                                           | 78         | compares                                    | compares                                           |
+| an Effect check (isInt in 43 ports, isGreaterThanOrEqualTo 25, isMaxLength 14, isPattern 9, ...) | 49         | compares: same id and payload               | compares: same Effect id and payload, in any order |
+| a literal set (`Schema.Literals`)                                                                | 15         | compares                                    | compares, as a union                               |
+| an optional field (`optionalKey`)                                                                | 9          | compares                                    | compares                                           |
+| a list (`Schema.Array`)                                                                          | 8          | compares                                    | compares                                           |
+| `NullOr(X)`                                                                                      | 12         | cannot tell                                 | compares                                           |
+| a union of structs tagged with `_tag` (`TaggedUnion`)                                            | 4          | cannot tell                                 | compares                                           |
+| a union with no tag (`Union([String, Struct])`, `Union([Struct, Struct])`)                       | 4          | cannot tell                                 | compares                                           |
+| a single literal, sent into a reader that takes its primitive                                    | 7          | does not fit                                | compares                                           |
+| `TemplateLiteral` (an experiment's run id and label)                                             | 3          | cannot tell                                 | cannot tell                                        |
+| a record (`Schema.Record`)                                                                       | 2          | cannot tell                                 | cannot tell                                        |
+| a tuple or `NonEmptyArray`                                                                       | 1          | cannot tell                                 | cannot tell                                        |
+| a custom filter (`Schema.makeFilter`, no id)                                                     | 1          | the loader throws                           | cannot tell                                        |
+| a date, `Option`, a class, a transformation                                                      | 0          | cannot tell, or passes wrongly              | cannot tell on a reader                            |
+| a branded id (`Schema.brand`)                                                                    | 0          | compares as its base: a brand adds no check | the same                                           |
+| recursion (`Suspend`, `Reference`)                                                               | 0          | cannot tell                                 | cannot tell                                        |
 
 Where each port is declared, by program:
 
@@ -1265,7 +1336,7 @@ fits(FromMore, From);
 **A literal into its primitive,** through rule 3:
 
 ```ts
-fits(Struct({ why: Schema.Literal("out_of_range") }), Struct({ why: Schema.String }));      // fits
+fits(Struct({ why: Schema.Literal("out_of_range") }), Struct({ why: Schema.String })); // fits
 fits(Struct({ why: Schema.Literal("out_of_range") }), Struct({ why: Schema.NonEmptyString }));
 // { _tag: "cannot_tell", path: ["why"], shape: "check effect/schema/isMinLength" }
 ```
@@ -1273,8 +1344,8 @@ fits(Struct({ why: Schema.Literal("out_of_range") }), Struct({ why: Schema.NonEm
 **A checked id across packs,** through rule 4:
 
 ```ts
-const TicketNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));          // pack A
-fits(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)), TicketNumber);  // fits
+const TicketNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)); // pack A
+fits(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)), TicketNumber); // fits
 fits(Schema.Int.check(Schema.isGreaterThan(0)), TicketNumber);
 // { _tag: "cannot_tell", path: [], shape: "check effect/schema/isGreaterThanOrEqualTo" }
 ```
@@ -1301,9 +1372,11 @@ fits(Struct({ at: Schema.Finite }), Struct({ at: Schema.Finite }));
 const Shape = Schema.NullOr(Schema.Struct({ doc: Schema.Json, decodes: Schema.NullOr(Path) }));
 // inputs[k].items: Schema.optionalKey(Shape)     outputs[k]: Schema.Struct({ shape: Shape })
 const shapeOf = (schema: Schema.Top) =>
-  Result.try(() => SchemaRepresentation.toJson(SchemaRepresentation.toRepresentation(schema.ast))).pipe(
+  Result.try(() =>
+    SchemaRepresentation.toJson(SchemaRepresentation.toRepresentation(schema.ast)),
+  ).pipe(
     Result.map((doc) => ({ doc, decodes: decodesAt(schema.ast) })),
-    Result.getOrNull,  // a custom filter: no persisted form, so the check answers cannot tell
+    Result.getOrNull, // a custom filter: no persisted form, so the check answers cannot tell
   );
 ```
 
@@ -1326,24 +1399,24 @@ and a check id that is not Effect's. Each new law below states the soundness pro
 pairs where `fits` answers `fits`, every value Effect Arbitrary makes from the writer's schema,
 encoded and sent through JSON text, decodes with the reader's schema.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where | Runs |
-|---|---|---|---|---|---|
-| F6, unions are sound: generated writer and reader pairs built from `NullOr`, `TaggedUnion`, untagged unions of structs and literal sets, where the reader may take more cases; a pass is sound as above; a writer case the reader takes nowhere answers `does_not_fit` at that case's path, and a `oneOf` reader union answers `cannot_tell`. 200 runs | test | fc.letrec: union shape pairs, with a case added to or dropped from either end | (a) pass a writer union when one case fits; (b) compare checks before the kind, so a null case answers `cannot_tell`: F6 red | next/packages/libfabrika/src/processes/Fit.test.ts | laptop |
-| F7, a reader's transformation: a reader field from `DateTimeUtcFromString`, `NumberFromString`, `Trim` or a `decodeTo` whose decode can fail answers `cannot_tell` at its path, while the same schema on the writer compares on its encoded side; a pass is sound as above. 100 runs | test | fc.constantFrom: the four transformations, each at a generated depth in a struct | read only the encoded document, with no `decodes`: a writer `String` into a reader `DateTimeUtcFromString` passes, F7 red | next/packages/libfabrika/src/processes/Fit.test.ts | laptop |
-| F8, checks across packs: Effect's own checks with equal payloads fit in any order; a payload that differs, or an id that is not Effect's (a check annotated with its own id), answers `cannot_tell`, even when both ends are equal; the ticket number spelled two ways fits; a pass is sound as above. 200 runs | test | fc.record: a base primitive, a subset and an order of Effect checks for each end, and an optional foreign id | (a) compare ids without payloads (`isMaxLength` 10 against 256); (b) trust any equal id: F8 red | next/packages/libfabrika/src/processes/Fit.test.ts | laptop |
-| F9, a port with no persisted form: a program whose output or chunk input holds a `Schema.makeFilter` check loads, with that port's shape `null`, and a pipe from or to it answers `cannot_tell` at the top; every other port of the same program keeps its shape | test | scenario: a test writer whose output carries the shell's `Table` shape, and a test reader of it | let `toJson` throw at load: F9 red | next/packages/libfabrika/src/runtime/Program.test.ts | laptop |
+| Law                                                                                                                                                                                                                                                                                                                                                    | Kind (lint, type or test?) | Generator                                                                                                    | Plant                                                                                                                        | Where                                                | Runs   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------ |
+| F6, unions are sound: generated writer and reader pairs built from `NullOr`, `TaggedUnion`, untagged unions of structs and literal sets, where the reader may take more cases; a pass is sound as above; a writer case the reader takes nowhere answers `does_not_fit` at that case's path, and a `oneOf` reader union answers `cannot_tell`. 200 runs | test                       | fc.letrec: union shape pairs, with a case added to or dropped from either end                                | (a) pass a writer union when one case fits; (b) compare checks before the kind, so a null case answers `cannot_tell`: F6 red | next/packages/libfabrika/src/processes/Fit.test.ts   | laptop |
+| F7, a reader's transformation: a reader field from `DateTimeUtcFromString`, `NumberFromString`, `Trim` or a `decodeTo` whose decode can fail answers `cannot_tell` at its path, while the same schema on the writer compares on its encoded side; a pass is sound as above. 100 runs                                                                   | test                       | fc.constantFrom: the four transformations, each at a generated depth in a struct                             | read only the encoded document, with no `decodes`: a writer `String` into a reader `DateTimeUtcFromString` passes, F7 red    | next/packages/libfabrika/src/processes/Fit.test.ts   | laptop |
+| F8, checks across packs: Effect's own checks with equal payloads fit in any order; a payload that differs, or an id that is not Effect's (a check annotated with its own id), answers `cannot_tell`, even when both ends are equal; the ticket number spelled two ways fits; a pass is sound as above. 200 runs                                        | test                       | fc.record: a base primitive, a subset and an order of Effect checks for each end, and an optional foreign id | (a) compare ids without payloads (`isMaxLength` 10 against 256); (b) trust any equal id: F8 red                              | next/packages/libfabrika/src/processes/Fit.test.ts   | laptop |
+| F9, a port with no persisted form: a program whose output or chunk input holds a `Schema.makeFilter` check loads, with that port's shape `null`, and a pipe from or to it answers `cannot_tell` at the top; every other port of the same program keeps its shape                                                                                       | test                       | scenario: a test writer whose output carries the shell's `Table` shape, and a test reader of it              | let `toJson` throw at load: F9 red                                                                                           | next/packages/libfabrika/src/runtime/Program.test.ts | laptop |
 
 F6 to F9 are about values, which no type or lint rule sees: tests.
 
 ### The change to the files table and the size
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/processes/Fit.ts | build | 80 | 80 more than in the Files section, 250 in all: unions on both ends, kind before checks, a literal as its primitive, Effect-only check ids, `decodes`, a `null` shape |
-| next/packages/libfabrika/src/runtime/Program.ts | build | 20 | 20 more, 90 in all: `shapeOf` with `decodes` and the `null` shape for a custom filter |
-| next/packages/libfabrika/src/runtime/Execution.ts | build | 5 | 5 more, 30 in all: `items` and `outputs[k].shape` become `Shape` |
-| next/packages/libfabrika/src/processes/Fit.test.ts | tests | tests | F1 to F4, and F6 to F8 |
-| next/packages/libfabrika/src/runtime/Program.test.ts | tests | tests | F5 and F9 |
+| File                                                 | Owner | Product lines expected | Change                                                                                                                                                               |
+| ---------------------------------------------------- | ----- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/processes/Fit.ts        | build | 80                     | 80 more than in the Files section, 250 in all: unions on both ends, kind before checks, a literal as its primitive, Effect-only check ids, `decodes`, a `null` shape |
+| next/packages/libfabrika/src/runtime/Program.ts      | build | 20                     | 20 more, 90 in all: `shapeOf` with `decodes` and the `null` shape for a custom filter                                                                                |
+| next/packages/libfabrika/src/runtime/Execution.ts    | build | 5                      | 5 more, 30 in all: `items` and `outputs[k].shape` become `Shape`                                                                                                     |
+| next/packages/libfabrika/src/processes/Fit.test.ts   | tests | tests                  | F1 to F4, and F6 to F8                                                                                                                                               |
+| next/packages/libfabrika/src/runtime/Program.test.ts | tests | tests                  | F5 and F9                                                                                                                                                            |
 
 The pull request grows from about 1,100 to about 1,205 product lines (Fit 250, Program 90,
 Execution 30). The step count and the estimate in the Size section stay as they are, 65% sure: the

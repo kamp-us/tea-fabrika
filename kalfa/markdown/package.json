@@ -1,31 +1,12 @@
 {
   "name": "@kalfa/markdown",
   "version": "0.1.1",
-  "type": "module",
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/markdown#readme",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/markdown"
-  },
-  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/markdown#readme",
-  "scripts": {
-    "build": "tsdown",
-    "prepack": "tsdown",
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "typecheck": "tsc --noEmit -p ."
-  },
-  "devDependencies": {
-    "@arethetypeswrong/core": "catalog:",
-    "@effect/platform-node": "catalog:",
-    "@effect/vitest": "catalog:",
-    "@kalfa/quality": "workspace:*",
-    "@types/node": "catalog:",
-    "effect": "catalog:",
-    "publint": "catalog:",
-    "tsdown": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
   },
   "files": [
     "dist",
@@ -34,6 +15,7 @@
     "!src/**/*.test.ts",
     "!src/**/*.test-support.ts"
   ],
+  "type": "module",
   "exports": {
     "./Frontmatter": "./src/Frontmatter.ts",
     "./Markdown": "./src/Markdown.ts",
@@ -47,12 +29,30 @@
     },
     "access": "public"
   },
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "tsdown",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "typecheck": "tsc --noEmit -p ."
+  },
   "dependencies": {
     "@types/mdast": "catalog:",
     "mdast-util-from-markdown": "catalog:",
     "mdast-util-gfm": "catalog:",
     "micromark-extension-gfm": "catalog:",
     "yaml": "catalog:"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/core": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "publint": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "peerDependencies": {
     "effect": "catalog:peers"

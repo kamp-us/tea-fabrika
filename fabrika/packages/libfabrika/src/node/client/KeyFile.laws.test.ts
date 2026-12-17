@@ -33,8 +33,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { property } from "../../Testing.test-support.ts";
 import { Admissions } from "../../transport/Admissions.ts";
 import { ClientKey, ClientKeyError, type Identity } from "../../transport/ClientKey.ts";
@@ -72,7 +72,9 @@ function handOff(this: Step, m: Model, r: Real) {
 const open = (r: Real, rejected: string | null) =>
   ClientKey.use((keys) => keys.current(rejected)).pipe(
     Effect.provide(
-      KeyFile.layer({ file: FILE }).pipe(Layer.provide(Layer.mergeAll(MemoryFiles.layer(r.disk), Path.layer))),
+      KeyFile.layer({ file: FILE }).pipe(
+        Layer.provide(Layer.mergeAll(MemoryFiles.layer(r.disk), Path.layer)),
+      ),
     ),
     Effect.exit,
   );
@@ -87,7 +89,9 @@ const same = (a: Uint8Array | undefined, b: Uint8Array | undefined) =>
 /** A hands start: `current` with no fingerprint, the stored key's, or another key's. */
 const openStep = (rejected: "none" | "stored" | "other"): Step => ({
   check: (m) =>
-    rejected === "stored" ? m.file !== null && !m.file.damaged && !m.file.wide && m.fingerprint !== null : true,
+    rejected === "stored"
+      ? m.file !== null && !m.file.damaged && !m.file.wide && m.fingerprint !== null
+      : true,
   run: handOff,
   toString: () => `open(${rejected})`,
   step: (m, r) => {
@@ -105,10 +109,15 @@ const openStep = (rejected: "none" | "stored" | "other"): Step => ({
       const exit = yield* open(r, fp);
 
       if (m.file === null) {
-        expect(Exit.isSuccess(exit), `K1: ${label}: no file makes a key, ${String(exit)}`).toBe(true);
+        expect(Exit.isSuccess(exit), `K1: ${label}: no file makes a key, ${String(exit)}`).toBe(
+          true,
+        );
         const id = Exit.isSuccess(exit) ? exit.value : null;
         expect(id?.found, "K1: the first open of an empty folder answers created").toBe("created");
-        expect((MemoryFiles.read(r.disk, FILE)?.mode ?? 0) & 0o777, "K1: a new key file has mode 0600").toBe(0o600);
+        expect(
+          (MemoryFiles.read(r.disk, FILE)?.mode ?? 0) & 0o777,
+          "K1: a new key file has mode 0600",
+        ).toBe(0o600);
         m.file = { damaged: false, wide: false };
         m.fingerprint = id?.fingerprint ?? null;
 
@@ -117,12 +126,19 @@ const openStep = (rejected: "none" | "stored" | "other"): Step => ({
 
       if (m.file.damaged || m.file.wide) {
         const error = keyError(exit);
-        expect(error, `K1: ${label}: a damaged or too open file is a key error, ${String(exit)}`).toBeInstanceOf(
-          ClientKeyError,
-        );
-        const allowed = [...(m.file.damaged ? ["DataError"] : []), ...(m.file.wide ? ["NotAllowedError"] : [])];
+        expect(
+          error,
+          `K1: ${label}: a damaged or too open file is a key error, ${String(exit)}`,
+        ).toBeInstanceOf(ClientKeyError);
+        const allowed = [
+          ...(m.file.damaged ? ["DataError"] : []),
+          ...(m.file.wide ? ["NotAllowedError"] : []),
+        ];
         expect(error?.op, "K1: the failure is reading the key").toBe("read");
-        expect(allowed, "K1: a damaged file is DataError, a too open file NotAllowedError").toContain(error?.error);
+        expect(
+          allowed,
+          "K1: a damaged file is DataError, a too open file NotAllowedError",
+        ).toContain(error?.error);
         const after = MemoryFiles.read(r.disk, FILE);
         expect(
           same(after?.bytes, before?.bytes),
@@ -137,11 +153,15 @@ const openStep = (rejected: "none" | "stored" | "other"): Step => ({
       const id = Exit.isSuccess(exit) ? exit.value : null;
 
       if (rejected === "stored") {
-        expect(id?.found, "K1: the stored key's own fingerprint, removed by the door, is replaced").toBe("replaced");
+        expect(
+          id?.found,
+          "K1: the stored key's own fingerprint, removed by the door, is replaced",
+        ).toBe("replaced");
         expect(id?.fingerprint, "K1: a replaced key is a new key").not.toBe(m.fingerprint);
-        expect((MemoryFiles.read(r.disk, FILE)?.mode ?? 0) & 0o777, "K1: a replacing key file has mode 0600").toBe(
-          0o600,
-        );
+        expect(
+          (MemoryFiles.read(r.disk, FILE)?.mode ?? 0) & 0o777,
+          "K1: a replacing key file has mode 0600",
+        ).toBe(0o600);
         m.fingerprint = id?.fingerprint ?? null;
 
         return "replaced";
@@ -149,9 +169,10 @@ const openStep = (rejected: "none" | "stored" | "other"): Step => ({
 
       expect(id?.found, `K1: ${label}: a good file is reused`).toBe("reused");
       expect(id?.fingerprint, "K1: reused means the same key").toBe(m.fingerprint);
-      expect(same(MemoryFiles.read(r.disk, FILE)?.bytes, before?.bytes), "K1: reusing never writes the file").toBe(
-        true,
-      );
+      expect(
+        same(MemoryFiles.read(r.disk, FILE)?.bytes, before?.bytes),
+        "K1: reusing never writes the file",
+      ).toBe(true);
 
       return `reused:${rejected}`;
     });
@@ -159,7 +180,10 @@ const openStep = (rejected: "none" | "stored" | "other"): Step => ({
 });
 
 /** Something else writes over the key file, keeping its mode. */
-const damageStep = (form: "bytes" | "truncated" | "empty-object" | "other-key-type", bytes: Uint8Array): Step => ({
+const damageStep = (
+  form: "bytes" | "truncated" | "empty-object" | "other-key-type",
+  bytes: Uint8Array,
+): Step => ({
   check: (m) => m.file !== null,
   run: handOff,
   toString: () => `damage(${form})`,
@@ -352,7 +376,10 @@ describe("P39 slice 4b: the hands key file", () => {
           ),
         );
 
-        expect(checked._tag, `K2: the door admits the key file's hello: ${Formatter.format(checked)}`).toBe("online");
+        expect(
+          checked._tag,
+          `K2: the door admits the key file's hello: ${Formatter.format(checked)}`,
+        ).toBe("online");
       }),
     { timeout: 120_000, arbitrary: { runs: 60 } },
   );

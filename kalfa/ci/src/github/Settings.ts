@@ -9,6 +9,7 @@
  */
 import { Setting, type SettingGroup } from "@kalfa/config";
 import { Duration, Schema } from "effect";
+
 import { BranchPrefix } from "./Branch.ts";
 
 /**
@@ -43,7 +44,9 @@ const UNITS = ["nano", "micro", "milli", "second", "minute", "hour", "day", "wee
 const atMost = (digits: string): string =>
   [
     ...[...digits].flatMap((digit, at) =>
-      digit === "0" ? [] : [String.raw`${digits.slice(0, at)}[0-${Number(digit) - 1}]\d{${digits.length - at - 1}}`],
+      digit === "0"
+        ? []
+        : [String.raw`${digits.slice(0, at)}[0-${Number(digit) - 1}]\d{${digits.length - at - 1}}`],
     ),
     digits,
   ].join("|");
@@ -60,7 +63,9 @@ const below = (limit: bigint): string => {
     const first = at === 0 ? 1 : 0;
     const last = Number(digit) - 1;
 
-    return last < first ? [] : [String.raw`${most.slice(0, at)}[${first}-${last}]\d{${most.length - at - 1}}`];
+    return last < first
+      ? []
+      : [String.raw`${most.slice(0, at)}[${first}-${last}]\d{${most.length - at - 1}}`];
   });
 
   return String.raw`(?:0|[1-9]\d{0,${most.length - 2}}|${[...same, most].join("|")})`;
@@ -73,7 +78,8 @@ const fractionUpTo = (digits: string): string =>
 /** The amounts of one unit within LONGEST_LOOKBACK, leading zeros allowed, as the duration text allows them. */
 const within = (unit: (typeof UNITS)[number]): string => {
   // The most, in thousandths of the unit: a fraction has at most three places, so this is the largest amount written.
-  const most = (Duration.toNanosUnsafe(LONGEST_LOOKBACK) * 1000n) / Duration.toNanosUnsafe(`1 ${unit}`);
+  const most =
+    (Duration.toNanosUnsafe(LONGEST_LOOKBACK) * 1000n) / Duration.toNanosUnsafe(`1 ${unit}`);
   const whole = most / 1000n;
   const part = `${most % 1000n}`.padStart(3, "0");
 
@@ -108,7 +114,9 @@ export const Lookback = Setting.DurationText.check(Schema.isPattern(BOUND))
  * @category settings
  */
 export const workflow = Setting.make("ci.github.workflow", Workflow).pipe(
-  Setting.withDescription("The workflow file a push to CI's branch starts as the build, as check.yaml."),
+  Setting.withDescription(
+    "The workflow file a push to CI's branch starts as the build, as check.yaml.",
+  ),
 );
 
 /**
@@ -155,4 +163,7 @@ export const all = [workflow, branchPrefix, pageSize, lookback] as const;
  *
  * @category models
  */
-export type Values = Pick<SettingGroup.Values<typeof all>, "workflow" | "branchPrefix" | "pageSize" | "lookback">;
+export type Values = Pick<
+  SettingGroup.Values<typeof all>,
+  "workflow" | "branchPrefix" | "pageSize" | "lookback"
+>;

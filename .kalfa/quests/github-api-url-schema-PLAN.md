@@ -8,13 +8,15 @@ only.
 // The whole idea. One `u`-flag pattern says the whole rule, so JsonSchema.make can write it exactly. The brand stays,
 // so `ApiUrl`'s type is `string & Brand<"@kalfa/github/ApiUrl">` as today, and `GitHubSettings.Values` and
 // `GitHubLive.layer`'s input do not change.
-export const ApiUrl = Schema.String.check(Schema.isPattern(ADDRESS_PATTERN, { message: `Expected ${ADDRESS}` }))
+export const ApiUrl = Schema.String.check(
+  Schema.isPattern(ADDRESS_PATTERN, { message: `Expected ${ADDRESS}` }),
+)
   .annotate({ title: "an https address", description: "Write it as https://, a host, ..." })
   .pipe(Schema.brand("@kalfa/github/ApiUrl"));
 
 Schema.is(ApiUrl)("https://ghe.example:8443/api/v3"); // true, as today
-Schema.is(ApiUrl)("https://user@ghe.example");        // false, as today
-Schema.is(ApiUrl)("HTTPS://ghe.example");             // false (today: true; see "Where a pattern and the URL parser part")
+Schema.is(ApiUrl)("https://user@ghe.example"); // false, as today
+Schema.is(ApiUrl)("HTTPS://ghe.example"); // false (today: true; see "Where a pattern and the URL parser part")
 SettingGroup.jsonSchema(SettingGroup.make("demo", ...GitHubSettings.all), "repo"); // written (today: throws)
 ```
 
@@ -111,11 +113,11 @@ So after 2769, `apiUrl` alone is the cause.
 
 ## How a URL rule gets an exact form: the three ways, probed
 
-| Way | `jsonSchema` | Editor agrees with the start | Verdict |
-| --- | --- | --- | --- |
-| Today: bare `makeFilter` over `URLFromString` | throws | n/a | the bug |
-| A loose pattern plus the URL check, the check given a `toJsonSchema: () => ({})` annotation so `loose` passes it | written | no: the editor takes `https://u@h.example`, the start refuses it (probed) | refused: a looser schema is what `JsonSchema.make` stops |
-| One `u`-flag pattern that is the whole rule | written | yes, on every class probed | **chosen** |
+| Way                                                                                                              | `jsonSchema` | Editor agrees with the start                                              | Verdict                                                  |
+| ---------------------------------------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Today: bare `makeFilter` over `URLFromString`                                                                    | throws       | n/a                                                                       | the bug                                                  |
+| A loose pattern plus the URL check, the check given a `toJsonSchema: () => ({})` annotation so `loose` passes it | written      | no: the editor takes `https://u@h.example`, the start refuses it (probed) | refused: a looser schema is what `JsonSchema.make` stops |
+| One `u`-flag pattern that is the whole rule                                                                      | written      | yes, on every class probed                                                | **chosen**                                               |
 
 The written JSON Schema of `api-url`, as the probe printed it (the source's `/` comes out as `\/`, valid in `u` mode):
 
@@ -136,7 +138,8 @@ No lookaround, so Effect's arbitrary can draw from it and any ECMA-262 validator
 ones probed):
 
 ```ts
-const ADDRESS = "an https address with no user, password, query or fragment, as https://api.github.com";
+const ADDRESS =
+  "an https address with no user, password, query or fragment, as https://api.github.com";
 
 // A host label (RFC 1123): letters, digits and inner hyphens, 1 to 63 long.
 const LABEL = String.raw`[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`;
@@ -173,7 +176,9 @@ const PATTERN = new RegExp(
  *
  * @category models
  */
-export const ApiUrl = Schema.String.check(Schema.isPattern(PATTERN, { message: `Expected ${ADDRESS}` }))
+export const ApiUrl = Schema.String.check(
+  Schema.isPattern(PATTERN, { message: `Expected ${ADDRESS}` }),
+)
   .annotate({
     title: "an https address",
     description:
@@ -198,30 +203,30 @@ rule." Neither shows the text.
 
 Run by hand against Node 26's `URL` (the parser `fetch` uses). "Now" is today's check, "after" the pattern.
 
-| Text | Now | After | What the URL parser makes of it |
-| --- | --- | --- | --- |
-| `https://api.github.com`, with or without `/` | takes | takes | as written |
-| `https://ghe.example:8443/api/v3/` | takes | takes | as written |
-| `https://10.0.0.5/api/v3` | takes | takes | as written |
-| `https://h.example:443` | takes | takes | port dropped (443 is https's own); host the same |
-| `https://API.GitHub.com` | takes | takes | host lowercased |
-| `https://xn--bcher-kva.example` (punycode) | takes | takes | as written |
-| `https://h.example/a%20b` | takes | takes | as written |
-| `https://h.example/../x`, `/%2e%2e/x`, `/a/./b` | takes | takes | dot segments folded; host the same |
-| `https://h.example//x`, `https://h.example/@evil.test` | takes | takes | path only; host the same |
-| `HTTPS://`, `Https://` | takes | **refuses** | scheme lowercased |
-| leading or trailing space, a tab inside | takes | **refuses** | spaces stripped, tabs removed anywhere |
-| `https:api.github.com`, `https:/h`, `https:///h`, `https:\\h`, `https://h\x` | takes | **refuses** | slashes added or fixed |
-| `https://@h`, `https://:@h` | takes | **refuses** | empty user and password |
-| `https://[::1]`, `https://[::1]:8443/api` | takes | **refuses** | IPv6 kept |
-| `https://127.1`, `https://0x7f.1`, `https://1.2.3`, `https://010.0.0.1` | takes | **refuses** | read as another IPv4 address (`127.0.0.1`, `1.2.0.3`, `8.0.0.1`) |
-| `https://h:0`, `https://h:08443`, `https://h:` | takes | **refuses** | port 0 kept, leading zero dropped, empty port dropped |
-| `https://h/a b`, `https://h/a%zz` | takes | **refuses** | space escaped, bare `%` kept |
-| `https://bücher.example` | takes | **refuses** | made punycode |
-| `https://h.example.` (trailing dot), `https://h_x.example` | takes | **refuses** | kept |
-| `https://%61pi.github.com` | takes | **refuses** | escape decoded: `api.github.com` |
-| `https://u@h`, `?`, `#`, `http:`, `ftp:`, no scheme, empty | refuses | refuses | the five rules |
-| `https://999.1.1.1`, `https://foo.123`, `https://h:65536`, `https://[:::]` | refuses | refuses | parse fails |
+| Text                                                                         | Now     | After       | What the URL parser makes of it                                  |
+| ---------------------------------------------------------------------------- | ------- | ----------- | ---------------------------------------------------------------- |
+| `https://api.github.com`, with or without `/`                                | takes   | takes       | as written                                                       |
+| `https://ghe.example:8443/api/v3/`                                           | takes   | takes       | as written                                                       |
+| `https://10.0.0.5/api/v3`                                                    | takes   | takes       | as written                                                       |
+| `https://h.example:443`                                                      | takes   | takes       | port dropped (443 is https's own); host the same                 |
+| `https://API.GitHub.com`                                                     | takes   | takes       | host lowercased                                                  |
+| `https://xn--bcher-kva.example` (punycode)                                   | takes   | takes       | as written                                                       |
+| `https://h.example/a%20b`                                                    | takes   | takes       | as written                                                       |
+| `https://h.example/../x`, `/%2e%2e/x`, `/a/./b`                              | takes   | takes       | dot segments folded; host the same                               |
+| `https://h.example//x`, `https://h.example/@evil.test`                       | takes   | takes       | path only; host the same                                         |
+| `HTTPS://`, `Https://`                                                       | takes   | **refuses** | scheme lowercased                                                |
+| leading or trailing space, a tab inside                                      | takes   | **refuses** | spaces stripped, tabs removed anywhere                           |
+| `https:api.github.com`, `https:/h`, `https:///h`, `https:\\h`, `https://h\x` | takes   | **refuses** | slashes added or fixed                                           |
+| `https://@h`, `https://:@h`                                                  | takes   | **refuses** | empty user and password                                          |
+| `https://[::1]`, `https://[::1]:8443/api`                                    | takes   | **refuses** | IPv6 kept                                                        |
+| `https://127.1`, `https://0x7f.1`, `https://1.2.3`, `https://010.0.0.1`      | takes   | **refuses** | read as another IPv4 address (`127.0.0.1`, `1.2.0.3`, `8.0.0.1`) |
+| `https://h:0`, `https://h:08443`, `https://h:`                               | takes   | **refuses** | port 0 kept, leading zero dropped, empty port dropped            |
+| `https://h/a b`, `https://h/a%zz`                                            | takes   | **refuses** | space escaped, bare `%` kept                                     |
+| `https://bücher.example`                                                     | takes   | **refuses** | made punycode                                                    |
+| `https://h.example.` (trailing dot), `https://h_x.example`                   | takes   | **refuses** | kept                                                             |
+| `https://%61pi.github.com`                                                   | takes   | **refuses** | escape decoded: `api.github.com`                                 |
+| `https://u@h`, `?`, `#`, `http:`, `ftp:`, no scheme, empty                   | refuses | refuses     | the five rules                                                   |
+| `https://999.1.1.1`, `https://foo.123`, `https://h:65536`, `https://[:::]`   | refuses | refuses     | parse fails                                                      |
 
 Every "refuses" in bold is a text that passes today's check and reaches the pattern: class (e) below. The token can
 only go where the text says in both versions, since today's check reads the same parser `fetch` does; the gain is that
@@ -265,16 +270,16 @@ The oracle for (a) and (e) is today's `isAddress`, moved into `GitHubLive.test-s
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (wrong product code that turns it red) | File |
-| --- | --- | --- | --- | --- |
-| A1, every address the pattern takes is safe: each text drawn from `ApiUrl`'s own pattern parses as `https:` with no user, password, query or fragment, on the host as written (lowercased), and today's check takes it; IPv4, port, path and `%` are each reached | test | (a) | host as `[^/?#]+`: a user `@` is drawn, red (191 of 200 draws, probed); IPv4 as `\d{1,3}(\.\d{1,3}){3}`: `999...` fails to parse, red (10/200); last label may be all digits: `x.5` fails, red (10/200); `?` among path characters, red (14/200); port as `\d{1,6}`: `546576` fails, red (15/200) | kalfa/github/src/Settings.test.ts |
-| A2, the addresses it must take: each of (k), (l) and (p) is taken | test | (k) (l) (p) | drop the port branch: (l) refused, red; drop the IPv4 branch: (p) refused, red; host as `[a-z0-9]`: the capital host in (p) refused, red | kalfa/github/src/Settings.test.ts |
-| A3, the odd spellings are refused by name: each of (e) is taken by today's check and refused by `ApiUrl`, and the message holds no part of the text | test | (e) | the `i` flag on the pattern: `HTTPS://` taken (and `jsonSchema` throws), red; `\s*` around the pattern: a leading space taken, red; a host branch `\[[0-9A-Fa-f:.]+\]`: `[::1]` taken, red; `_` among label characters, red | kalfa/github/src/Settings.test.ts |
-| A4, the package's group has a JSON Schema: for a group of `GitHubSettings.all`, `SettingGroup.jsonSchema` is written for both files, and the editor read back from it (Effect's reader, patterns applied, as config's `editorFor`) takes `{ github: { "api-url": t } }` exactly when `apiUrl.schema` takes `t` | test | (k) (l) (p) (m) (e) | keep today's `makeFilter`: throws, red; a loose pattern `^https:\/\/[^?#]*$` plus today's filter with `toJsonSchema: () => ({})`: written, but the editor takes `https://u@h.example`, red (probed) | kalfa/github/src/Settings.test.ts |
-| S4, scenario: a refused address names the rule: a group given `http://<marker>.<host>` for `github.api-url` in its repo file stops the start, reason `invalid`, at the key's line, the message holding "github.api-url is not an https address." and "no user, password, query or fragment", and not the marker | test | one drawn host and marker | drop `.annotate({ title, description })`: the message says "is not a valid value", red | kalfa/github/src/Settings.test.ts |
-| S1 (edited plant comment only): api-url's good and bad lists as today | test | as today | the old plant "check only that the text parses as a URL" no longer fits; write instead: a pattern with no `@` rule (`https://[^/?#]+`): the user cases pass, red | kalfa/github/src/Settings.test.ts |
-| G1, G2 (edited): their groups are the group of `GitHubSettings.all`; the comment "`apiUrl` stays out of these groups" goes | test | as today | as today | kalfa/github/src/Settings.test.ts |
-| T1, the type: `GitHubSettings.ApiUrl.Type` is `string & Brand.Brand<"@kalfa/github/ApiUrl">` | type | none: types | drop the brand: red | kalfa/github/src/GitHubLive.types.test.ts |
+| Law                                                                                                                                                                                                                                                                                                             | Kind | Inputs                    | Plant (wrong product code that turns it red)                                                                                                                                                                                                                                                      | File                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| A1, every address the pattern takes is safe: each text drawn from `ApiUrl`'s own pattern parses as `https:` with no user, password, query or fragment, on the host as written (lowercased), and today's check takes it; IPv4, port, path and `%` are each reached                                               | test | (a)                       | host as `[^/?#]+`: a user `@` is drawn, red (191 of 200 draws, probed); IPv4 as `\d{1,3}(\.\d{1,3}){3}`: `999...` fails to parse, red (10/200); last label may be all digits: `x.5` fails, red (10/200); `?` among path characters, red (14/200); port as `\d{1,6}`: `546576` fails, red (15/200) | kalfa/github/src/Settings.test.ts         |
+| A2, the addresses it must take: each of (k), (l) and (p) is taken                                                                                                                                                                                                                                               | test | (k) (l) (p)               | drop the port branch: (l) refused, red; drop the IPv4 branch: (p) refused, red; host as `[a-z0-9]`: the capital host in (p) refused, red                                                                                                                                                          | kalfa/github/src/Settings.test.ts         |
+| A3, the odd spellings are refused by name: each of (e) is taken by today's check and refused by `ApiUrl`, and the message holds no part of the text                                                                                                                                                             | test | (e)                       | the `i` flag on the pattern: `HTTPS://` taken (and `jsonSchema` throws), red; `\s*` around the pattern: a leading space taken, red; a host branch `\[[0-9A-Fa-f:.]+\]`: `[::1]` taken, red; `_` among label characters, red                                                                       | kalfa/github/src/Settings.test.ts         |
+| A4, the package's group has a JSON Schema: for a group of `GitHubSettings.all`, `SettingGroup.jsonSchema` is written for both files, and the editor read back from it (Effect's reader, patterns applied, as config's `editorFor`) takes `{ github: { "api-url": t } }` exactly when `apiUrl.schema` takes `t`  | test | (k) (l) (p) (m) (e)       | keep today's `makeFilter`: throws, red; a loose pattern `^https:\/\/[^?#]*$` plus today's filter with `toJsonSchema: () => ({})`: written, but the editor takes `https://u@h.example`, red (probed)                                                                                               | kalfa/github/src/Settings.test.ts         |
+| S4, scenario: a refused address names the rule: a group given `http://<marker>.<host>` for `github.api-url` in its repo file stops the start, reason `invalid`, at the key's line, the message holding "github.api-url is not an https address." and "no user, password, query or fragment", and not the marker | test | one drawn host and marker | drop `.annotate({ title, description })`: the message says "is not a valid value", red                                                                                                                                                                                                            | kalfa/github/src/Settings.test.ts         |
+| S1 (edited plant comment only): api-url's good and bad lists as today                                                                                                                                                                                                                                           | test | as today                  | the old plant "check only that the text parses as a URL" no longer fits; write instead: a pattern with no `@` rule (`https://[^/?#]+`): the user cases pass, red                                                                                                                                  | kalfa/github/src/Settings.test.ts         |
+| G1, G2 (edited): their groups are the group of `GitHubSettings.all`; the comment "`apiUrl` stays out of these groups" goes                                                                                                                                                                                      | test | as today                  | as today                                                                                                                                                                                                                                                                                          | kalfa/github/src/Settings.test.ts         |
+| T1, the type: `GitHubSettings.ApiUrl.Type` is `string & Brand.Brand<"@kalfa/github/ApiUrl">`                                                                                                                                                                                                                    | type | none: types               | drop the brand: red                                                                                                                                                                                                                                                                               | kalfa/github/src/GitHubLive.types.test.ts |
 
 Lint, type or test: A1 to A4 and S4 read what a schema takes or writes, which no lint rule sees, so they are tests; the
 brand is a type fact. The `@ts-expect-error` at `GitHubLive.types.test.ts:51` (a plain text is no `apiUrl`) stays and
@@ -286,13 +291,13 @@ test support is not exported; it imports `effect/JsonSchema` and `effect/SchemaR
 
 ## Files
 
-| File | Product lines expected | What |
-| --- | --- | --- |
-| kalfa/github/src/Settings.ts | about +20 net | `isAddress` out; `LABEL`, `TOP`, `OCTET`, `PORT`, `PCHAR`, `PATTERN`; `ApiUrl` as a pattern with title and description; doc comment; `Option` import out if unused |
-| kalfa/github/src/GitHubLive.test-support.ts | 0 (about 50 test) | `parsedRule` (today's `isAddress`), `moreAddresses` (p), `oddAddresses` (e) |
-| kalfa/github/src/Settings.test.ts | 0 (about 110 test) | A1 to A4, S4; G1 and G2 on the group of all; S1's plant comment; header line |
-| kalfa/github/src/GitHubLive.types.test.ts | 0 (about 3 test) | T1 |
-| kalfa/github/README.md | 0 (about 3 prose) | "The settings": `github.api-url` is `https://`, a host name or IPv4 address, an optional port and path, with no user, password, query or fragment |
+| File                                        | Product lines expected | What                                                                                                                                                               |
+| ------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| kalfa/github/src/Settings.ts                | about +20 net          | `isAddress` out; `LABEL`, `TOP`, `OCTET`, `PORT`, `PCHAR`, `PATTERN`; `ApiUrl` as a pattern with title and description; doc comment; `Option` import out if unused |
+| kalfa/github/src/GitHubLive.test-support.ts | 0 (about 50 test)      | `parsedRule` (today's `isAddress`), `moreAddresses` (p), `oddAddresses` (e)                                                                                        |
+| kalfa/github/src/Settings.test.ts           | 0 (about 110 test)     | A1 to A4, S4; G1 and G2 on the group of all; S1's plant comment; header line                                                                                       |
+| kalfa/github/src/GitHubLive.types.test.ts   | 0 (about 3 test)       | T1                                                                                                                                                                 |
+| kalfa/github/README.md                      | 0 (about 3 prose)      | "The settings": `github.api-url` is `https://`, a host name or IPv4 address, an optional port and path, with no user, password, query or fragment                  |
 
 No changeset (the repo has none). Nothing outside `kalfa/github`.
 

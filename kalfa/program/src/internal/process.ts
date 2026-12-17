@@ -1,7 +1,19 @@
 import { StoreRefusedError } from "@demlik/tea";
 import { Cmd, run, type StoreFailed } from "@demlik/tea/effect";
-import { Cause, Clock, Effect, ErrorReporter, Exit, FiberHandle, Option, Schema, Stream, type Tracer } from "effect";
+import {
+  Cause,
+  Clock,
+  Effect,
+  ErrorReporter,
+  Exit,
+  FiberHandle,
+  Option,
+  Schema,
+  Stream,
+  type Tracer,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
+
 import { Journal, type Opened } from "../Journal.ts";
 import type { HasInit } from "../Program.ts";
 import { DeliveryId, type Metadata, Step } from "../Step.ts";
@@ -126,7 +138,9 @@ const stopStart = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<
 const storeDefect = (failure: StoreFailed): Effect.Effect<never> => {
   const cause = failure.cause;
 
-  return Effect.die(cause instanceof StoreRefusedError && cause.cause !== undefined ? cause.cause : cause);
+  return Effect.die(
+    cause instanceof StoreRefusedError && cause.cause !== undefined ? cause.cause : cause,
+  );
 };
 
 /**
@@ -199,7 +213,11 @@ export const bootLife = (
     // How the last step ended: well, or with a typed error it reported, each with its delivery; or it died with this `Cause`.
     let ended:
       | { readonly _tag: "ok"; readonly delivery: StepDelivery }
-      | { readonly _tag: "refused"; readonly delivery: StepDelivery; readonly cause: Cause.Cause<unknown> }
+      | {
+          readonly _tag: "refused";
+          readonly delivery: StepDelivery;
+          readonly cause: Cause.Cause<unknown>;
+        }
       | { readonly _tag: "died"; readonly cause: Cause.Cause<unknown> }
       | undefined;
     // The metadata object each message in flight was handed in with, by its delivery id. The log keeps a copy in its JSON form, so a step of
@@ -224,7 +242,9 @@ export const bootLife = (
       const answers = Cmd.answers<Answered>(ctx);
 
       if (answers === undefined) {
-        return Effect.die(new Error(`program ${parts.name}: step ${id} cannot keep a tool's answer`));
+        return Effect.die(
+          new Error(`program ${parts.name}: step ${id} cannot keep a tool's answer`),
+        );
       }
 
       const saved = booting
@@ -236,7 +256,9 @@ export const bootLife = (
               return read.success
                 ? Effect.succeed<ReadonlyArray<Answered>>(read.data.answers[id] ?? [])
                 : Effect.die(
-                    new Error(`program ${parts.name}: the saved Model does not fit, so step ${id} has no answers`),
+                    new Error(
+                      `program ${parts.name}: the saved Model does not fit, so step ${id} has no answers`,
+                    ),
                   );
             },
           )
@@ -244,7 +266,8 @@ export const bootLife = (
 
       return Effect.map(
         saved,
-        (found) => new Uses(parts.name, id, found, (answered) => answers.save(answered, answered.use)),
+        (found) =>
+          new Uses(parts.name, id, found, (answered) => answers.save(answered, answered.use)),
       );
     };
 
@@ -359,7 +382,10 @@ export const bootLife = (
       interpret: { step, init },
     });
 
-    const live = yield* booted.ready.pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
+    const live = yield* booted.ready.pipe(
+      Effect.catchTag("StoreFailed", storeDefect),
+      Effect.orDie,
+    );
 
     booting = false;
 
@@ -398,10 +424,15 @@ export const bootLife = (
     });
 
     /** What a step that ended well shows: the output of the Model it left, with the step's delivery id. */
-    const outputs = (answers: DeliveryId): Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown> =>
+    const outputs = (
+      answers: DeliveryId,
+    ): Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown> =>
       Effect.map(
         present,
-        Option.match({ onNone: () => [], onSome: (value) => [{ _tag: "shown", answers, value } as const] }),
+        Option.match({
+          onNone: () => [],
+          onSome: (value) => [{ _tag: "shown", answers, value } as const],
+        }),
       );
 
     /**
@@ -421,7 +452,9 @@ export const bootLife = (
         case "ok":
           return outputs(last.delivery.id);
         case "refused":
-          return Effect.succeed([{ _tag: "refused", answers: last.delivery.id, cause: last.cause } as const]);
+          return Effect.succeed([
+            { _tag: "refused", answers: last.delivery.id, cause: last.cause } as const,
+          ]);
         case "died":
           return classify(parts.name, last.cause);
       }
@@ -472,13 +505,22 @@ export const bootLife = (
       Effect.gen(function* () {
         const json = yield* messages.save(timeoutOf(timer)).pipe(
           Effect.mapError(
-            () => new Error(`program ${parts.name}: a timer fired, and the program does not take Process.Timeout`),
+            () =>
+              new Error(
+                `program ${parts.name}: a timer fired, and the program does not take Process.Timeout`,
+              ),
           ),
           Effect.orDie,
         );
 
         yield* live
-          .dispatch(Fired.make({ ref: timer.ref, message: json, id: DeliveryId.make(`timer:${timer.ref}`) }))
+          .dispatch(
+            Fired.make({
+              ref: timer.ref,
+              message: json,
+              id: DeliveryId.make(`timer:${timer.ref}`),
+            }),
+          )
           .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
 
         return yield* settle();
@@ -559,9 +601,14 @@ export const runLife = (
       // A step run again at boot shows its end first; then the timers that fell due while the process was down, before any new message.
       const first = Stream.fromEffect(Effect.flatMap(life.recovered, then));
 
-      const taken = Stream.fromPull(Effect.succeed(Effect.map(feed.take, (event) => [event] as const))).pipe(
+      const taken = Stream.fromPull(
+        Effect.succeed(Effect.map(feed.take, (event) => [event] as const)),
+      ).pipe(
         Stream.mapEffect((event) =>
-          Effect.flatMap(event._tag === "message" ? life.handle(event.value) : Effect.succeed([]), then),
+          Effect.flatMap(
+            event._tag === "message" ? life.handle(event.value) : Effect.succeed([]),
+            then,
+          ),
         ),
       );
 

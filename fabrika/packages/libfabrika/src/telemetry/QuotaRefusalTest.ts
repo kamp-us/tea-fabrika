@@ -31,7 +31,9 @@ const Tape = Schema.Array(Schema.Struct({ pick: Nat, reopen: Schema.Boolean })).
 const counts = (sql: Sql) =>
   Rec.fromEntries(
     sql
-      .exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+      .exec(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      )
       .map(({ name }) => [
         String(name),
         sql.exec(`SELECT count(*) AS n FROM "${Str.replaceAll('"', '""')(String(name))}"`)[0]?.n,
@@ -100,7 +102,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             if (baseline === undefined) {
               baseline = now;
             } else {
-              expect(now, "every table has the same number of rows as after one pair").toEqual(baseline);
+              expect(now, "every table has the same number of rows as after one pair").toEqual(
+                baseline,
+              );
             }
 
             if (cell.reopen) {
@@ -122,7 +126,10 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             }
 
             for (const table of ["unsent", "health"]) {
-              const exists = store.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name=?", table);
+              const exists = store.sql.exec(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+                table,
+              );
 
               if (exists.length > 0) {
                 expect(store.sql.exec(`SELECT count(*) AS n FROM "${table}"`)[0]?.n).toBe(0);

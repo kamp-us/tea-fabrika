@@ -53,8 +53,16 @@ export const VECTORS = [
   { route: CANCEL, method: "POST", path: "/repos/{owner}/{repo}/actions/runs/{run_id}/cancel" },
   { route: CHECK_RUNS, method: "GET", path: "/repos/{owner}/{repo}/commits/{ref}/check-runs" },
   { route: CREATE_ISSUE, method: "POST", path: "/repos/{owner}/{repo}/issues" },
-  { route: INSTALLATION_TOKEN, method: "POST", path: "/app/installations/{installation_id}/access_tokens" },
-  { route: DISPATCH, method: "POST", path: "/repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches" },
+  {
+    route: INSTALLATION_TOKEN,
+    method: "POST",
+    path: "/app/installations/{installation_id}/access_tokens",
+  },
+  {
+    route: DISPATCH,
+    method: "POST",
+    path: "/repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches",
+  },
   { route: GET_BRANCH, method: "GET", path: "/repos/{owner}/{repo}/branches/{branch}" },
   { route: GET_PULL, method: "GET", path: "/repos/{owner}/{repo}/pulls/{pull_number}" },
   { route: ZEN, method: "GET", path: "/zen" },
@@ -62,7 +70,11 @@ export const VECTORS = [
   { route: DELETE_ORG, method: "DELETE", path: "/orgs/{org}" },
   { route: STAR, method: "PUT", path: "/user/starred/{owner}/{repo}" },
   { route: UPDATE_ISSUE, method: "PATCH", path: "/repos/{owner}/{repo}/issues/{issue_number}" },
-  { route: DELETE_COMMENT, method: "DELETE", path: "/repos/{owner}/{repo}/issues/comments/{comment_id}" },
+  {
+    route: DELETE_COMMENT,
+    method: "DELETE",
+    path: "/repos/{owner}/{repo}/issues/comments/{comment_id}",
+  },
 ] as const;
 
 /**

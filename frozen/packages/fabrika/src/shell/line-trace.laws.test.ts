@@ -2,6 +2,7 @@ import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, openJobs } from "../host/host-jobs.ts";
 import { ear } from "../program/ear.ts";
 import { start, tell } from "../program/program.ts";
@@ -26,7 +27,10 @@ const SMALL_LIST = programList(SMALL);
 const TSH = "tsh:line-trace";
 
 /** One line: `seq --to k`, then `double` as many times as `doubles`. */
-const Line = fc.record({ k: fc.integer({ min: 1, max: 4 }), doubles: fc.integer({ min: 0, max: 3 }) });
+const Line = fc.record({
+  k: fc.integer({ min: 1, max: 4 }),
+  doubles: fc.integer({ min: 0, max: 3 }),
+});
 type Line = { readonly k: number; readonly doubles: number };
 const textOf = (l: Line) => [`seq --to ${l.k}`, ...Array(l.doubles).fill("double")].join(" | ");
 
@@ -70,7 +74,9 @@ const oneTracePerLine = (lines: readonly Line[], spans: readonly ReadableSpan[])
 
   for (const root of roots) {
     const trace = traceOf(root);
-    const runs = spans.filter((s) => s.name === "run" && s.parentSpanContext?.spanId === root.spanContext().spanId);
+    const runs = spans.filter(
+      (s) => s.name === "run" && s.parentSpanContext?.spanId === root.spanContext().spanId,
+    );
     const first = runs.find((s) => s.attributes[ATTR.program] === "seq");
     const stages = String(root.attributes[ATTR.line]).split(" | ").length;
 
@@ -90,7 +96,11 @@ const oneTracePerLine = (lines: readonly Line[], spans: readonly ReadableSpan[])
   }
 
   const known = new Set([...lineTraces, runTraceId(TSH)]);
-  return roots.length === lines.length && lineTraces.size === lines.length && spans.every((s) => known.has(traceOf(s)));
+  return (
+    roots.length === lines.length &&
+    lineTraces.size === lines.length &&
+    spans.every((s) => known.has(traceOf(s)))
+  );
 };
 
 describe("a tsh line and its stages share one trace", () => {

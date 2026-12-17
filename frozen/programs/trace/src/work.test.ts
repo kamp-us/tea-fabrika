@@ -2,6 +2,7 @@ import type { JobTrace, Span } from "@kampus/fabrika-old";
 import { LANE } from "@kampus/pipeline/stages/traced";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { childrenOf } from "./ticket.ts";
 import { counted, OverCap } from "./work.test-support.ts";
 
@@ -47,9 +48,10 @@ describe("the counter is live (L2)", () => {
         const { value, work } = counted(() => childrenOf(record, RUN, 0, 1), Infinity);
         expect(value.length).toBe(n);
         // The index's pass over the record, then the walk over the step's children.
-        expect(work, `${work} units for ${record.spans.length} spans, ${n} under the step`).toBeGreaterThanOrEqual(
-          record.spans.length + n,
-        );
+        expect(
+          work,
+          `${work} units for ${record.spans.length} spans, ${n} under the step`,
+        ).toBeGreaterThanOrEqual(record.spans.length + n);
       }),
       runs,
     );
@@ -101,7 +103,9 @@ describe("every cost path is counted, and nothing else (L2)", () => {
   // touches every element: the callbacks never stop early. `concat`, `flat` and `flatMap` add their
   // result's length (GROWS). `splice`, `shift` and `unshift` change the length, so their charge is
   // the length before the call: after it, it would be 0, k - 1 and k + 3.
-  const LINEAR: Readonly<Record<string, readonly [args: readonly unknown[], cost: (k: number) => number]>> = {
+  const LINEAR: Readonly<
+    Record<string, readonly [args: readonly unknown[], cost: (k: number) => number]>
+  > = {
     concat: [[], (k) => 2 * k],
     slice: [[], (k) => k],
     splice: [[0], (k) => k],
@@ -137,7 +141,9 @@ describe("every cost path is counted, and nothing else (L2)", () => {
   it("scenario: the list here names 30 real Array.prototype methods", () => {
     const keys = Object.keys(LINEAR);
     expect(keys).toHaveLength(30);
-    expect(keys.filter((key) => typeof Reflect.get(Array.prototype, key) !== "function")).toEqual([]);
+    expect(keys.filter((key) => typeof Reflect.get(Array.prototype, key) !== "function")).toEqual(
+      [],
+    );
   });
 
   it("every LINEAR method costs its receiver's length before the call, and GROWS adds its result's", () => {
@@ -146,7 +152,11 @@ describe("every cost path is counted, and nothing else (L2)", () => {
         // Each method on its own fresh array: sort, splice and the rest change their receiver.
         const charged = Object.entries(LINEAR).map(([key, [args, cost]]) => {
           const xs = filled(k);
-          return [key, workOf(() => Reflect.apply(Reflect.get(xs, key), xs, args)), cost(k)] as const;
+          return [
+            key,
+            workOf(() => Reflect.apply(Reflect.get(xs, key), xs, args)),
+            cost(k),
+          ] as const;
         });
         expect(charged.filter(([, work, cost]) => work !== cost)).toEqual([]);
       }),
@@ -191,7 +201,9 @@ const TARGETS: readonly (readonly [string, object])[] = [
 const methods = (): ReadonlyMap<string, unknown> =>
   new Map(
     TARGETS.flatMap(([name, target]) =>
-      Reflect.ownKeys(target).map((key) => [`${name}.${String(key)}`, Reflect.get(target, key)] as const),
+      Reflect.ownKeys(target).map(
+        (key) => [`${name}.${String(key)}`, Reflect.get(target, key)] as const,
+      ),
     ),
   );
 

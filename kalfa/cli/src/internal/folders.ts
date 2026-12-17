@@ -6,6 +6,7 @@
  * The walk goes up from the folder `kalfa` was run in, once. The root is the nearest folder that holds `.git` (a folder, or a file in a linked worktree), else the nearest package's folder. The package is the nearest folder that holds `package.json`, never one above the root: its direct dependencies give the subcommands.
  */
 import { Effect, FileSystem, Option, Path } from "effect";
+
 import { Refused } from "./failure.ts";
 
 /** The folders of a run: the repo's root, the folder `kalfa` was run in, and the nearest package. */
@@ -20,7 +21,9 @@ export interface Found {
 const nowhere = () => new Refused({ reason: "no-manifest", packages: [] });
 
 /** Walks up from `here` once: the nearest `.git` is the root, else the nearest package's folder. */
-export const find = (here: string): Effect.Effect<Found, Refused, FileSystem.FileSystem | Path.Path> =>
+export const find = (
+  here: string,
+): Effect.Effect<Found, Refused, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;

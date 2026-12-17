@@ -11,6 +11,7 @@
  */
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import { ConfigProvider, Effect, Option, Schema } from "effect";
+
 import {
   command,
   denial,
@@ -170,7 +171,11 @@ const shown = (draw: PlaceDraw): Readonly<Record<Setting.File, string>> => ({
 const scopeText = (draw: PlaceDraw, files: ReadonlyArray<Setting.File>, withVariable: boolean) =>
   [...files.map((file) => shown(draw)[file]), ...(withVariable ? [`as ${variable(draw)}`] : [])]
     .map((place, n, all) =>
-      n === 0 ? place : n === all.length - 1 && place.startsWith("as ") ? `, or ${place}` : ` or ${place}`,
+      n === 0
+        ? place
+        : n === all.length - 1 && place.startsWith("as ")
+          ? `, or ${place}`
+          : ` or ${place}`,
     )
     .join("");
 
@@ -179,7 +184,8 @@ const environment = (name: string) => Diagnostic.Place.cases.environment.make({ 
 const flag = (name: string) => Diagnostic.Place.cases.flag.make({ name });
 
 /** The notes before a key, as the refusals laws write them. */
-const notes = (draw: PlaceDraw) => Array.from({ length: draw.pad }, (_, n) => `# note ${n}\n`).join("");
+const notes = (draw: PlaceDraw) =>
+  Array.from({ length: draw.pad }, (_, n) => `# note ${n}\n`).join("");
 
 const did = (draw: PlaceDraw) => `${draw.app} did not start.`;
 
@@ -208,7 +214,10 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
   // The user file's own name and path: under `HOME`, or under `$<APP>_HOME`.
   const userFilePath = (moved: boolean) => sitePath(draw, moved ? "app-home" : "home");
   const userFileName = (moved: boolean) => siteWords(draw, moved ? "app-home" : "home").file;
-  const homeEnv = (moved: boolean) => ({ HOME: draw.home, ...(moved ? { [homeVariable(draw)]: draw.moved } : {}) });
+  const homeEnv = (moved: boolean) => ({
+    HOME: draw.home,
+    ...(moved ? { [homeVariable(draw)]: draw.moved } : {}),
+  });
 
   const refusedIn = (file: Setting.File, moved: boolean): PlaceCase["run"] =>
     startOn(group, {
@@ -217,7 +226,8 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
       repo: draw.repo,
     });
 
-  const fileEnds = (file: Setting.File) => `The ${file === "repo" ? "repo" : "user"} configuration was not changed.`;
+  const fileEnds = (file: Setting.File) =>
+    `The ${file === "repo" ? "repo" : "user"} configuration was not changed.`;
 
   // (i) a value `config set` was given that the schema refuses: the file `--file` names, else the setting's first file.
   const settingFirstUser = one.setting.pipe(Setting.files(["user", "repo"]));
@@ -233,7 +243,10 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
   const order: Setting.Files = first === true ? ["user", "repo"] : ["repo", "user"];
   const firstFile = order[0];
 
-  const required = Setting.make(name, Schema.Finite).pipe(Setting.withDescription("A setting."), Setting.files(order));
+  const required = Setting.make(name, Schema.Finite).pipe(
+    Setting.withDescription("A setting."),
+    Setting.files(order),
+  );
 
   // (s) a file that is not TOML, the repo's or the user's.
   const brokenFile: Setting.File = second === true ? "user" : "repo";
@@ -288,11 +301,17 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
     {
       id: "s",
       reason: "syntax",
-      place: filePlace(brokenFile, brokenFile === "repo" ? repoName(draw) : userFileName(false), draw.pad + 2),
+      place: filePlace(
+        brokenFile,
+        brokenFile === "repo" ? repoName(draw) : userFileName(false),
+        draw.pad + 2,
+      ),
       fault: "this is not valid TOML.",
       closing: did(draw),
       run: startOn(ordinaryGroup, {
-        files: { [brokenFile === "repo" ? repoPath(draw) : userFilePath(false)]: fileText(draw, "}") },
+        files: {
+          [brokenFile === "repo" ? repoPath(draw) : userFilePath(false)]: fileText(draw, "}"),
+        },
         env: started(draw),
         repo: draw.repo,
       }),
@@ -309,7 +328,10 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
         {
           app: draw.app,
           groups: [ordinaryGroup],
-          files: { ...held.files, [userFilePath(false)]: `${notes(draw)}[unrelated]\nkeyword = 1\n` },
+          files: {
+            ...held.files,
+            [userFilePath(false)]: `${notes(draw)}[unrelated]\nkeyword = 1\n`,
+          },
           env: held.env,
           repo: draw.repo,
         },
@@ -351,7 +373,13 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
         { kind: "set", value: 2 },
         {
           files: held.files,
-          faults: [{ method: ["readFile", "readFileString"], path: repoPath(draw), error: denial(repoPath(draw)) }],
+          faults: [
+            {
+              method: ["readFile", "readFileString"],
+              path: repoPath(draw),
+              error: denial(repoPath(draw)),
+            },
+          ],
           env: held.env,
           repo: draw.repo,
         },
@@ -369,7 +397,11 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
         ordinaryGroup,
         ordinary,
         { kind: "set", value: 2 },
-        { files: { ...held.files, [`${repoPath(draw)}.lock`]: "" }, env: held.env, repo: draw.repo },
+        {
+          files: { ...held.files, [`${repoPath(draw)}.lock`]: "" },
+          env: held.env,
+          repo: draw.repo,
+        },
       ),
       needles: privates,
     },
@@ -435,7 +467,10 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
       place: environment(variable(draw)),
       fault: invalid(variable(draw), true),
       closing: did(draw),
-      run: startOn(group, { env: { ...started(draw), [variable(draw)]: one.text }, repo: draw.repo }),
+      run: startOn(group, {
+        env: { ...started(draw), [variable(draw)]: one.text },
+        repo: draw.repo,
+      }),
       needles: [...secrets, ...privates],
     },
     {
@@ -444,7 +479,11 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
       place: flag(`--${name}`),
       fault: invalid(`--${name}`, true),
       closing: did(draw),
-      run: startOn(group, { env: started(draw), flags: { [name]: Option.some(one.text) }, repo: draw.repo }),
+      run: startOn(group, {
+        env: started(draw),
+        flags: { [name]: Option.some(one.text) },
+        repo: draw.repo,
+      }),
       needles: [...secrets, ...privates],
     },
     {
@@ -488,7 +527,10 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
       // The message names the setting, and the place names its variable.
       fault: `${name} ${unanswered}`,
       closing: did(draw),
-      run: startOn(ordinaryGroup, { provider: failing(draw, settingSite, failure), repo: draw.repo }),
+      run: startOn(ordinaryGroup, {
+        provider: failing(draw, settingSite, failure),
+        repo: draw.repo,
+      }),
       needles: [...forms(draw.secret), ...privates],
     },
     {
@@ -498,7 +540,9 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
       fault: "no snapshot came before the stream ended.",
       closing: did(draw),
       run: Effect.map(
-        Effect.exit(openInbox(receiverGroup(draw.app, [{ name, kind: "number" }]), [], { ending: true })),
+        Effect.exit(
+          openInbox(receiverGroup(draw.app, [{ name, kind: "number" }]), [], { ending: true }),
+        ),
         (exit): Observed => ({
           exit,
           spans: [],
@@ -515,7 +559,11 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
       place: undefined,
       fault: `there is no setting ${typed}.`,
       closing: sub === "get" ? "Nothing was read." : "Nothing was changed.",
-      run: command({ app: draw.app, groups: [ordinaryGroup], ...held }, [sub, typed, ...(sub === "set" ? ["1"] : [])]),
+      run: command({ app: draw.app, groups: [ordinaryGroup], ...held }, [
+        sub,
+        typed,
+        ...(sub === "set" ? ["1"] : []),
+      ]),
       needles: privates,
     },
   ] satisfies ReadonlyArray<PlaceCase>;
@@ -529,7 +577,10 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
  * How today's message opens, by the rule the plan keeps: a fault found in a file opens with the file and its line when it has one, a variable's or a flag's fault names itself in the fault, and a missing setting's message has no opening, since its place says where to fix it and not where it was found.
  */
 const opening = (one: Pick<PlaceCase, "reason" | "place">) =>
-  one.place === undefined || one.place._tag === "environment" || one.place._tag === "flag" || one.reason === "missing"
+  one.place === undefined ||
+  one.place._tag === "environment" ||
+  one.place._tag === "flag" ||
+  one.reason === "missing"
     ? ""
     : `${one.place.path}${one.place.line === undefined ? "" : `, line ${one.place.line}`}: `;
 
@@ -537,7 +588,9 @@ const opening = (one: Pick<PlaceCase, "reason" | "place">) =>
 export const messageFor = (one: PlaceCase) => `${opening(one)}${one.fault}\n  ${one.closing}`;
 
 /** The nine codes and their hints, from the plan's table "The codes and hints": one code and one fixed sentence for each reason that can carry a place. */
-export const CODES: Readonly<Record<Exclude<Reason, "snapshot">, { readonly code: string; readonly hint: string }>> = {
+export const CODES: Readonly<
+  Record<Exclude<Reason, "snapshot">, { readonly code: string; readonly hint: string }>
+> = {
   version: {
     code: "config/version",
     hint: "Install a newer release of the app, or lower the repo's minimum version.",
@@ -552,7 +605,10 @@ export const CODES: Readonly<Record<Exclude<Reason, "snapshot">, { readonly code
   missing: { code: "config/missing", hint: "Set it in one of the places the message names." },
   read: { code: "config/read", hint: "Check that the app may read this place, then run it again." },
   edit: { code: "config/edit", hint: "Make this change by hand in the file." },
-  write: { code: "config/write", hint: "Check that the folder is there and may be written, then run it again." },
+  write: {
+    code: "config/write",
+    hint: "Check that the folder is there and may be written, then run it again.",
+  },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -596,7 +652,9 @@ export const badPlaces = (draw: PlaceDraw): ReadonlyArray<Bad> => {
     {
       id: "environment-line",
       // The type has no line for a variable, so the line is added to a made place.
-      bad: Object.assign(Diagnostic.Place.cases.environment.make({ name: variable(draw) }), { line: 1 }),
+      bad: Object.assign(Diagnostic.Place.cases.environment.make({ name: variable(draw) }), {
+        line: 1,
+      }),
       good: Diagnostic.Place.cases.environment.make({ name: variable(draw) }),
     },
   ];

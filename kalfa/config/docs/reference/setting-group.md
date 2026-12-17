@@ -40,12 +40,12 @@ Starts the group once and provides it to every program that reads it. In order, 
 4. finds, reads and checks the user configuration whole;
 5. resolves each setting by [precedence](names-and-files.md#precedence).
 
-| Option | Is |
-|---|---|
-| `version` | The running app's version. One that is not a version stops the program with a defect, not a `SettingsError`. |
-| `repo` | The folder that holds `.<app>/`. The current folder by default. |
-| `here` | The folder the program ran in: `repo`, or a folder inside it. `repo` by default, so only the root's file is read. A `here` outside `repo` stops the program with a defect. |
-| `flags` | What a command's handler got for `flags(group)` from [`@kalfa/config/Cli`](cli.md#flagsgroup). No flag was given when left out. |
+| Option    | Is                                                                                                                                                                         |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version` | The running app's version. One that is not a version stops the program with a defect, not a `SettingsError`.                                                               |
+| `repo`    | The folder that holds `.<app>/`. The current folder by default.                                                                                                            |
+| `here`    | The folder the program ran in: `repo`, or a folder inside it. `repo` by default, so only the root's file is read. A `here` outside `repo` stops the program with a defect. |
+| `flags`   | What a command's handler got for `flags(group)` from [`@kalfa/config/Cli`](cli.md#flagsgroup). No flag was given when left out.                                            |
 
 - It reads only the group's own keys. Every other key is left out, since another package of the app may own it.
 - It fails with one `SettingsError`, the first fault. See [errors](errors.md).
@@ -74,10 +74,10 @@ Starts the group from the stream's first item, for a process that cannot read fi
 
 ## Reading
 
-| Function | Answers | Needs |
-|---|---|---|
-| `yield* group` | `Values<R>` | the group's layer |
-| `origins(group)` | `Effect<Origins<R>>`, where each value came from, by setting name | the group's layer |
+| Function           | Answers                                                                                                                             | Needs                       |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `yield* group`     | `Values<R>`                                                                                                                         | the group's layer           |
+| `origins(group)`   | `Effect<Origins<R>>`, where each value came from, by setting name                                                                   | the group's layer           |
 | `snapshots(group)` | `Stream<Snapshot>`: the files now, then one more each time a taken change says something new: another value, or only another origin | the group's layer, `Digest` |
 
 A snapshot holds the files as last taken, so a restart setting that changed in a file shows its new value, though the
@@ -105,10 +105,10 @@ edit(group, text: string, file: "repo" | "user"): Edit<R>
 
 An `Edit` with two calls, each answering the new text or one `SettingsError`, and reading or writing no file:
 
-| Call | Answers |
-|---|---|
+| Call                  | Answers                                                                      |
+| --------------------- | ---------------------------------------------------------------------------- |
 | `set(setting, value)` | `Effect<string, SettingsError>`: the text with the value replaced, or added. |
-| `remove(setting)` | `Effect<string, SettingsError>`: the text without the key, or the same text. |
+| `remove(setting)`     | `Effect<string, SettingsError>`: the text without the key, or the same text. |
 
 Before the change, the setting must be the group's, the file one its scope allows, and the value one its schema takes.
 The whole text must pass the start's check, with this setting's old value left out. After the change, the new text must
@@ -160,10 +160,10 @@ Each call ends one span, `config.set` or `config.remove`, with `kalfa.config.app
 
 ## Documents
 
-| Function | Answers |
-|---|---|
+| Function                  | Answers                                                                                                                                                   |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `jsonSchema(group, file)` | The editor's JSON Schema of the `"repo"` or `"user"` file, as committed text. Throws an `Error` for a setting whose schema has no exact JSON Schema form. |
-| `reference(group)` | The Markdown reference: one section per setting, by name, ending in one line break. |
+| `reference(group)`        | The Markdown reference: one section per setting, by name, ending in one line break.                                                                       |
 
 - `jsonSchema` holds the settings the file's scope allows, each with its description and encoded default, and refuses
   any other key. The repo's also holds `<app>-version`, as a pattern that reads a version as a start does: each number
@@ -178,15 +178,15 @@ Each call ends one span, `config.set` or `config.remove`, with `kalfa.config.app
 
 ## Types
 
-| Type | Is |
-|---|---|
-| `SettingGroup<App, R>` | A group: an `Effect<Values<R>, never, Identifier<App, R>>` with `app` and `settings`. |
-| `Identifier<App, R>` | What a program that reads the group needs: the group's layer. |
-| `Values<R>` | Each setting's value under the last word of its name, hyphens joined: `delivery.branch-wait` is `branchWait`. |
-| `Read<S>` | One setting's value in `Values`: the plain value, or a `Live` for a live setting. |
-| `Live<A>` | An `Effect<A>` for the value now, with `changes`, a `Stream<A>` of the value now and each new value. |
-| `Origins<R>` | Each setting's origin, by setting name. |
-| `Snapshot` | `{ app, values, origins, hash }`, plain JSON. `hash` is the SHA-256 of the values. |
-| `FlagValues<R>` | What a command's handler gets for `Cli.flags(group)`, to pass as `layer`'s `flags`. |
-| `Edit<R>` | What `edit` answers. |
-| `SettingsError` | The one error. See [errors](errors.md). |
+| Type                   | Is                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `SettingGroup<App, R>` | A group: an `Effect<Values<R>, never, Identifier<App, R>>` with `app` and `settings`.                         |
+| `Identifier<App, R>`   | What a program that reads the group needs: the group's layer.                                                 |
+| `Values<R>`            | Each setting's value under the last word of its name, hyphens joined: `delivery.branch-wait` is `branchWait`. |
+| `Read<S>`              | One setting's value in `Values`: the plain value, or a `Live` for a live setting.                             |
+| `Live<A>`              | An `Effect<A>` for the value now, with `changes`, a `Stream<A>` of the value now and each new value.          |
+| `Origins<R>`           | Each setting's origin, by setting name.                                                                       |
+| `Snapshot`             | `{ app, values, origins, hash }`, plain JSON. `hash` is the SHA-256 of the values.                            |
+| `FlagValues<R>`        | What a command's handler gets for `Cli.flags(group)`, to pass as `layer`'s `flags`.                           |
+| `Edit<R>`              | What `edit` answers.                                                                                          |
+| `SettingsError`        | The one error. See [errors](errors.md).                                                                       |

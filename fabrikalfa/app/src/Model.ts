@@ -97,11 +97,14 @@ export class MayPutRefRule extends Permission<MayPutRefRule>()("fabrikalfa/MayPu
 }) {}
 
 /** @category permissions */
-export class MayPutHostSettings extends Permission<MayPutHostSettings>()("fabrikalfa/MayPutHostSettings", {
-  model,
-  on: "repository",
-  permission: "putHostSettings",
-}) {}
+export class MayPutHostSettings extends Permission<MayPutHostSettings>()(
+  "fabrikalfa/MayPutHostSettings",
+  {
+    model,
+    on: "repository",
+    permission: "putHostSettings",
+  },
+) {}
 
 export class MayPutRepositoryVariable extends Permission<MayPutRepositoryVariable>()(
   "fabrikalfa/MayPutRepositoryVariable",

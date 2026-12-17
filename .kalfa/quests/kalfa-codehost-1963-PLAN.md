@@ -14,8 +14,8 @@ const ask = new ChangeRequests.OpenAsk({
   draft: true,
 });
 
-const opened = yield* ChangeRequests.openOrFind(repository, ask);
-const closed = yield* ChangeRequests.close(opened.id, note);
+const opened = yield * ChangeRequests.openOrFind(repository, ask);
+const closed = yield * ChangeRequests.close(opened.id, note);
 ```
 
 Add the contract, the memory adapter and the shared tests to today's tooling in `kalfa/codehost`.
@@ -52,7 +52,9 @@ host already shows Closed. The GitHub adapter and the Worker use this contract i
 
 ```ts
 // Sketch. In ChangeRequest.ts, re-exported as ChangeRequests.OpenAsk.
-export class OpenAsk extends Schema.Class<OpenAsk, { readonly brand: unique symbol }>("@kalfa/codehost/OpenAsk")({
+export class OpenAsk extends Schema.Class<OpenAsk, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/OpenAsk",
+)({
   source: Schema.Struct({ repository: RepositoryPath, name: Ref.BranchName }),
   target: Ref.BranchName,
   title: Schema.String,
@@ -81,12 +83,22 @@ interface ChangeRequestWrites {
 }
 
 // ChangeRequests.ts, exported through the root module.
-declare const open: (repository: RepositoryPath, ask: OpenAsk) =>
-  Effect.Effect<Draft | Open, OpenError, CodeHost.OpenWriter>;
-declare const close: (id: ChangeRequestId, note?: Comment.Text) =>
-  Effect.Effect<Closed, CloseError, CodeHost.CloseWriter>;
-declare const openOrFind: (repository: RepositoryPath, ask: OpenAsk) =>
-  Effect.Effect<Draft | Open, ReadError | WriteError | NoSuchBranch, CodeHost.CodeHost | CodeHost.OpenWriter>;
+declare const open: (
+  repository: RepositoryPath,
+  ask: OpenAsk,
+) => Effect.Effect<Draft | Open, OpenError, CodeHost.OpenWriter>;
+declare const close: (
+  id: ChangeRequestId,
+  note?: Comment.Text,
+) => Effect.Effect<Closed, CloseError, CodeHost.CloseWriter>;
+declare const openOrFind: (
+  repository: RepositoryPath,
+  ask: OpenAsk,
+) => Effect.Effect<
+  Draft | Open,
+  ReadError | WriteError | NoSuchBranch,
+  CodeHost.CodeHost | CodeHost.OpenWriter
+>;
 ```
 
 Add `CodeHost.OpenWriter` and `CodeHost.CloseWriter` over `Write.Writer<"open">` and `Write.Writer<"close">`.
@@ -212,16 +224,16 @@ Shared examples use `ChangeRequestTest.ts` via `/test`. Give its subject a seede
 for the GitHub client stand-in later. Tests read the changed request through `CodeHost.get`. Keep the existing suite
 tally and assert all new shared laws were run.
 
-| Law | Kind and inputs | Wrong code that makes it fail |
-| --- | --- | --- |
-| CR1. Open returns the exact Draft or Open now held and leaves branches and older requests alone. Direct duplicate and missing branch give the right tags and change nothing. | Shared test, (a), (b), (c). The number-allocation detail is checked on memory. | Use target commit as newest, lose draft, look up a branch by name without its repository, skip either branch check, block a different target, reopen a duplicate, or allocate from another repo or the issue list. |
-| CR2. Close returns the same fields held as Closed. A note appears once per call and exactly on that id. Closed without a note is a no-op. Merged and missing fail with their own tags and post nothing. | Shared test, (f). | Refuse Closed with a note, post on Merged, confuse an issue for the request, match by number alone, trim the note, or post without one. |
-| CR3. A repeat of `openOrFind` returns the same live request without a second open. The first match is the lowest id under the exact source filter. A read error never leads to a write. | Shared repeat test and core call-log test, (a), (d), (e). | Filter by branch only, skip Draft, accept Closed or Merged, require asked target or text for reuse, choose the last match, or treat a failed list as empty. |
-| CR4. The duplicate race rereads exactly once. A match is returned. Empty reread gives `HostUnreadable` and a failed reread gives its actual read error. Every other write error is returned as is. | Core call-log test, (e). | Retry open, catch all failures into a read, skip the reread, use a different filter, or swallow its failure. |
-| CR5. Read back both unclear outcomes. Only an applied one keeps the new request or note. Other errors keep the exact previous state. | Shared test, (g), with a memory case for its legacy injected trouble. | Commit the state on every unclear answer, never commit it, classify a changed state as a definite refusal, leave a note after a domain error, or let a read report write ambiguity. |
-| CR6. The memory control changes exactly an existing live request, preserving its fields and adding the supplied merge commit. It fails on Merged, Closed and missing. | Memory-only test, (h), followed by the shared refusal path for close. | Merge a Closed request, overwrite an existing merge commit, change the wrong repo or set `mergedAs` to the newest source commit. |
+| Law                                                                                                                                                                                                                                  | Kind and inputs                                                                          | Wrong code that makes it fail                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CR1. Open returns the exact Draft or Open now held and leaves branches and older requests alone. Direct duplicate and missing branch give the right tags and change nothing.                                                         | Shared test, (a), (b), (c). The number-allocation detail is checked on memory.           | Use target commit as newest, lose draft, look up a branch by name without its repository, skip either branch check, block a different target, reopen a duplicate, or allocate from another repo or the issue list.                      |
+| CR2. Close returns the same fields held as Closed. A note appears once per call and exactly on that id. Closed without a note is a no-op. Merged and missing fail with their own tags and post nothing.                              | Shared test, (f).                                                                        | Refuse Closed with a note, post on Merged, confuse an issue for the request, match by number alone, trim the note, or post without one.                                                                                                 |
+| CR3. A repeat of `openOrFind` returns the same live request without a second open. The first match is the lowest id under the exact source filter. A read error never leads to a write.                                              | Shared repeat test and core call-log test, (a), (d), (e).                                | Filter by branch only, skip Draft, accept Closed or Merged, require asked target or text for reuse, choose the last match, or treat a failed list as empty.                                                                             |
+| CR4. The duplicate race rereads exactly once. A match is returned. Empty reread gives `HostUnreadable` and a failed reread gives its actual read error. Every other write error is returned as is.                                   | Core call-log test, (e).                                                                 | Retry open, catch all failures into a read, skip the reread, use a different filter, or swallow its failure.                                                                                                                            |
+| CR5. Read back both unclear outcomes. Only an applied one keeps the new request or note. Other errors keep the exact previous state.                                                                                                 | Shared test, (g), with a memory case for its legacy injected trouble.                    | Commit the state on every unclear answer, never commit it, classify a changed state as a definite refusal, leave a note after a domain error, or let a read report write ambiguity.                                                     |
+| CR6. The memory control changes exactly an existing live request, preserving its fields and adding the supplied merge commit. It fails on Merged, Closed and missing.                                                                | Memory-only test, (h), followed by the shared refusal path for close.                    | Merge a Closed request, overwrite an existing merge commit, change the wrong repo or set `mergedAs` to the newest source commit.                                                                                                        |
 | CR7. Each protected write reaches its own recorded writer and uses the copy it was made with. A wrong-kind or forged value never reaches the adapter. Direct calls and helper keep spans and recorded metadata free of private text. | Shared span and frozen-writer tests plus a core recording/copy test, (a), (e), (f), (i). | Expose or retain the caller's ask, look up one branch then write another, send a write to a writer's caller's host, skip the app recorder, allow a foreign class, add raw text to a span, or return a successful id attribute on error. |
-| CR8. Writer tags require their own write types and provide the exact answer and error unions. Read-only stays read-only. Memory controls never appear on a product service. | Type law and current K2/K3 module checks. Fixed contract, so no generated input. | Widen a writer to accept any write, give a read `WriteMayHaveApplied`, add a host merge, expose a private reader or omit a promised module or writer. |
+| CR8. Writer tags require their own write types and provide the exact answer and error unions. Read-only stays read-only. Memory controls never appear on a product service.                                                          | Type law and current K2/K3 module checks. Fixed contract, so no generated input.         | Widen a writer to accept any write, give a read `WriteMayHaveApplied`, add a host merge, expose a private reader or omit a promised module or writer.                                                                                   |
 
 Type tests update T4's exact memory layer type without dropping the existing requirements. Add the new
 constructors to T10's read-only checks. Package tests extend K2/K3's exact export lists. No new lint rule is
@@ -229,14 +241,14 @@ needed. Existing layer and import rules already cover the core, GitHub and the t
 
 ## Files
 
-| File in `kalfa/codehost` | Change | Product lines expected |
-| --- | --- | ---: |
-| `src/ChangeRequest.ts`, `src/ChangeRequests.ts`, `src/index.ts` | Add the Schema ask, once-written helper and root exports. | 75–115 |
-| `src/CodeHost.ts`, `src/Errors.ts`, `src/internal/write.ts`, `src/Write.ts` | Add the two protected kinds, errors and writer tags. | 115–160 |
-| `src/MemoryHost.ts` | Add the memory state rules, writer bindings, trouble mapping and merge control. | 100–145 |
-| `src/ChangeRequestTest.ts`, `src/ChangeRequest.test-support.ts`, `src/CodeHostTest.ts` | Add shared laws and generators in their own files. Re-export the runner and register its tally through the existing mechanism. | 0 |
-| `src/MemoryHost.test.ts`, `src/ChangeRequests.test.ts`, `src/CodeHost.types.test.ts`, `src/Package.test.ts` | Run the shared suite, pin the core call order and check the memory control and public contract. Keep larger memory-only tests in a separate file if required by the existing 1,000-line limit. | 0 |
-| `README.md`, `GLOSSARY.md` | Add calls, retry meaning, writer tags and lookup words. | 20–35 prose |
+| File in `kalfa/codehost`                                                                                    | Change                                                                                                                                                                                         | Product lines expected |
+| ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------: |
+| `src/ChangeRequest.ts`, `src/ChangeRequests.ts`, `src/index.ts`                                             | Add the Schema ask, once-written helper and root exports.                                                                                                                                      |                 75–115 |
+| `src/CodeHost.ts`, `src/Errors.ts`, `src/internal/write.ts`, `src/Write.ts`                                 | Add the two protected kinds, errors and writer tags.                                                                                                                                           |                115–160 |
+| `src/MemoryHost.ts`                                                                                         | Add the memory state rules, writer bindings, trouble mapping and merge control.                                                                                                                |                100–145 |
+| `src/ChangeRequestTest.ts`, `src/ChangeRequest.test-support.ts`, `src/CodeHostTest.ts`                      | Add shared laws and generators in their own files. Re-export the runner and register its tally through the existing mechanism.                                                                 |                      0 |
+| `src/MemoryHost.test.ts`, `src/ChangeRequests.test.ts`, `src/CodeHost.types.test.ts`, `src/Package.test.ts` | Run the shared suite, pin the core call order and check the memory control and public contract. Keep larger memory-only tests in a separate file if required by the existing 1,000-line limit. |                      0 |
+| `README.md`, `GLOSSARY.md`                                                                                  | Add calls, retry meaning, writer tags and lookup words.                                                                                                                                        |            20–35 prose |
 
 ## Size
 

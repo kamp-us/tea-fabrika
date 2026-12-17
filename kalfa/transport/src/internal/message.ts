@@ -4,6 +4,7 @@
  * @internal
  */
 import { Context, Effect, Option, Schema, Tracer } from "effect";
+
 import { Format, FormatError } from "../Format.ts";
 import type { Frame } from "../Frame.ts";
 import type { Traced } from "../Traced.ts";
@@ -42,9 +43,9 @@ export const receive =
         return yield* new FormatError({ reason: "method" });
       }
 
-      const value: S["Type"] = yield* Schema.decodeUnknownEffect(format.codecFor(schema))(read.value).pipe(
-        Effect.mapError(() => new FormatError({ reason: "value" })),
-      );
+      const value: S["Type"] = yield* Schema.decodeUnknownEffect(format.codecFor(schema))(
+        read.value,
+      ).pipe(Effect.mapError(() => new FormatError({ reason: "value" })));
 
       return { value, trace: read.trace };
     });

@@ -1,5 +1,6 @@
 import { structuralHash } from "@demlik/tea";
 import { noSpend, type Spend } from "@kampus/fabrika-old/agents/claude";
+
 import type { SortReply } from "../stages/sort/answer.ts";
 import { type Brief, sortProblems } from "../stages/sort/brief.ts";
 import {
@@ -13,7 +14,16 @@ import {
 } from "../stages/sort/machine.ts";
 import type { Settings, SortContext, SortTicket, SortWrite } from "../stages/sort/services.ts";
 import { outcomeOf, writesFor } from "../stages/sort/writes.ts";
-import { broke, type Law, law, type MsgOf, stepOf, type Update, type World, watched } from "./explore.ts";
+import {
+  broke,
+  type Law,
+  law,
+  type MsgOf,
+  stepOf,
+  type Update,
+  type World,
+  watched,
+} from "./explore.ts";
 
 // The sort machine under every order of messages: its world and its laws.
 //
@@ -173,28 +183,31 @@ export function sortLaws<S extends SortState>(): readonly Law<S, Msg, SortCmd>[]
         ? null
         : `sent ${sent.map((w) => w.op).join(", ")} where ${want?.op ?? "nothing"} was next`;
     }),
-    law<S, Msg, SortCmd>("an answer ends only once every write it makes went out", ({ prev, next }) => {
-      if (next.phase !== "over" || prev.phase === "over") {
-        return null;
-      }
+    law<S, Msg, SortCmd>(
+      "an answer ends only once every write it makes went out",
+      ({ prev, next }) => {
+        if (next.phase !== "over" || prev.phase === "over") {
+          return null;
+        }
 
-      const { outcome, report } = next;
+        const { outcome, report } = next;
 
-      if (outcome.kind === "stuck" || outcome.kind === "skip" || report.answer === null) {
-        return null;
-      }
+        if (outcome.kind === "stuck" || outcome.kind === "skip" || report.answer === null) {
+          return null;
+        }
 
-      const ticket = ticketOf(prev);
+        const ticket = ticketOf(prev);
 
-      if (ticket === null) {
-        return "ended with no ticket read";
-      }
+        if (ticket === null) {
+          return "ended with no ticket read";
+        }
 
-      const want = writesFor(ticket, report.answer);
-      return structuralHash(report.wrote) === structuralHash(want)
-        ? null
-        : `${report.wrote.length} of ${want.length} writes went out`;
-    }),
+        const want = writesFor(ticket, report.answer);
+        return structuralHash(report.wrote) === structuralHash(want)
+          ? null
+          : `${report.wrote.length} of ${want.length} writes went out`;
+      },
+    ),
     law<S, Msg, SortCmd>("a sorter Msg counts only for the run asked for", ({ prev, msg, next }) =>
       (msg.type === "sort_finished" || msg.type === "sort_failed") &&
       msg.id !== runIdOf(prev) &&
@@ -220,7 +233,8 @@ export function sortLaws<S extends SortState>(): readonly Law<S, Msg, SortCmd>[]
       0,
       (spent, { prev, msg, next }) => {
         const took =
-          (msg.type === "sort_finished" || msg.type === "sort_failed") && structuralHash(prev) !== structuralHash(next);
+          (msg.type === "sort_finished" || msg.type === "sort_failed") &&
+          structuralHash(prev) !== structuralHash(next);
         const now = took ? spent + msg.spend.costUsd : spent;
 
         if (next.phase !== "over" || prev.phase === "over") {
@@ -233,7 +247,9 @@ export function sortLaws<S extends SortState>(): readonly Law<S, Msg, SortCmd>[]
       },
     ),
     law<S, Msg, SortCmd>("an ended run sends nothing", ({ prev, cmds }) =>
-      prev.phase === "over" && cmds.length > 0 ? `${cmds.map((c) => c.type).join(", ")} after the run ended` : null,
+      prev.phase === "over" && cmds.length > 0
+        ? `${cmds.map((c) => c.type).join(", ")} after the run ended`
+        : null,
     ),
   ];
 }

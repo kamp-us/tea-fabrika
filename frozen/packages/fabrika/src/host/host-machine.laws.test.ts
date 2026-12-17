@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import { applyCell, subIdOf } from "@demlik/tea";
 import {
   arbConstantMsg,
@@ -14,6 +15,7 @@ import {
 } from "@demlik/tea/pbt";
 import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
+
 import type { Host, HostCmd, HostMsg, ProgramEnd } from "./host-machine.ts";
 import * as realHost from "./host-machine.ts";
 
@@ -70,7 +72,9 @@ async function plant(...edits: readonly (readonly [string, string])[]): Promise<
   }
 
   writeFileSync(join(dir, "host-machine.ts"), text);
-  const mod = (await import(/* @vite-ignore */ pathToFileURL(join(dir, "host-machine.ts")).href)) as typeof realHost;
+  const mod = (await import(
+    /* @vite-ignore */ pathToFileURL(join(dir, "host-machine.ts")).href
+  )) as typeof realHost;
   return { createHost: mod.createHost, programOf: mod.programOf };
 }
 
@@ -153,7 +157,10 @@ interface Law {
 }
 
 /** A law on every step of every walk: `why` says what went wrong, or null. */
-const stepLaw = (name: string, why: (mod: Mod, step: Step<Host, HostMsg, HostCmd>) => string | null): Law => ({
+const stepLaw = (
+  name: string,
+  why: (mod: Mod, step: Step<Host, HostMsg, HostCmd>) => string | null,
+): Law => ({
   name,
   check: (mod) =>
     propertyInvariant(
@@ -183,17 +190,21 @@ const unknownKeeps = stepLaw(
 );
 
 /** P2. A renew the ledger answers `lost`, or a newer claim in the tail, stops the program at once. */
-const lostStops = stepLaw("a lost renew or a newer claim stops the program at once", (mod, { prev, msg, next }) => {
-  if (prev.phase !== "owning") {
-    return null;
-  }
+const lostStops = stepLaw(
+  "a lost renew or a newer claim stops the program at once",
+  (mod, { prev, msg, next }) => {
+    if (prev.phase !== "owning") {
+      return null;
+    }
 
-  const lost =
-    (msg.type === "renew_lost" && msg.fence === prev.fence) || (msg.type === "seen_claim" && msg.fence > prev.fence);
-  return lost && mod.programOf(next) !== null
-    ? `after ${msg.type} ${msg.fence} the program still runs under fence ${prev.fence}`
-    : null;
-});
+    const lost =
+      (msg.type === "renew_lost" && msg.fence === prev.fence) ||
+      (msg.type === "seen_claim" && msg.fence > prev.fence);
+    return lost && mod.programOf(next) !== null
+      ? `after ${msg.type} ${msg.fence} the program still runs under fence ${prev.fence}`
+      : null;
+  },
+);
 
 /**
  * P3. Rule B: the expiry job's `lease_expired` for its own fence is not a lost lease while nobody
@@ -203,7 +214,10 @@ const lostStops = stepLaw("a lost renew or a newer claim stops the program at on
 const expiryKeeps = stepLaw(
   "its own fence's lease_expired, with no newer claim, does not stop the program",
   (mod, { prev, msg, next }) =>
-    prev.phase === "owning" && msg.type === "seen_expiry" && msg.fence === prev.fence && mod.programOf(next) === null
+    prev.phase === "owning" &&
+    msg.type === "seen_expiry" &&
+    msg.fence === prev.fence &&
+    mod.programOf(next) === null
       ? `seen_expiry ${msg.fence} stopped the program under fence ${prev.fence}, and nobody claimed`
       : null,
 );
@@ -289,7 +303,8 @@ type Event = Pending & { readonly n: number };
 /** Run `machine` in `world` until its program first stops, or the world's end. */
 function runIn(machine: Machine, world: World): Trace {
   const { every, ttl, drops, lag, lands, takeover } = world;
-  const horizon = Math.max(0, ...drops.map((d) => d.from + d.len)) + ttl + GRACE + 2 * every + lag + 1;
+  const horizon =
+    Math.max(0, ...drops.map((d) => d.from + d.len)) + ttl + GRACE + 2 * every + lag + 1;
   const down = (t: number) => drops.some((d) => d.from <= t && t < d.from + d.len);
   /** When a tail event written at `t` reaches the host: once its network is back. */
   const reach = (t: number) => {
@@ -461,7 +476,10 @@ function runIn(machine: Machine, world: World): Trace {
         taken = true;
       }
 
-      const msg: HostMsg = e.kind === "takeover" ? { type: "seen_claim", fence: 2 } : { type: "seen_expiry", fence: 1 };
+      const msg: HostMsg =
+        e.kind === "takeover"
+          ? { type: "seen_claim", fence: 2 }
+          : { type: "seen_expiry", fence: 1 };
       push({ at: reach(now), kind: "msg", msg });
       continue;
     }
@@ -504,7 +522,13 @@ function runIn(machine: Machine, world: World): Trace {
     }
   }
 
-  if (stop === null && programOn && s.phase === "owning" && horizon > s.until + GRACE && past === null) {
+  if (
+    stop === null &&
+    programOn &&
+    s.phase === "owning" &&
+    horizon > s.until + GRACE &&
+    past === null
+  ) {
     past = { at: horizon, until: s.until };
   }
 
@@ -552,33 +576,38 @@ const runsOnThroughGrace = timedLaw(
 );
 
 /** T2. And never later: past its lease's end plus the grace, the program is stopped. */
-const stopsByGrace = timedLaw("the program never runs past its lease's end plus 10 minutes", ({ past }) =>
-  past === null
-    ? null
-    : `the program still ran at ${past.at}, ${past.at - past.until - GRACE} ms past its lease's end ${past.until} plus the grace`,
+const stopsByGrace = timedLaw(
+  "the program never runs past its lease's end plus 10 minutes",
+  ({ past }) =>
+    past === null
+      ? null
+      : `the program still ran at ${past.at}, ${past.at - past.until - GRACE} ms past its lease's end ${past.until} plus the grace`,
 );
 
 /** T3. While away, it renews every second: after a renew with no answer, the next comes within 1 s. */
-const awayRenewsEachSecond = timedLaw("while away, it renews every second", ({ answers, sends, stop, horizon }) => {
-  for (const a of answers) {
-    if (a.type !== "renew_unknown") {
-      continue;
+const awayRenewsEachSecond = timedLaw(
+  "while away, it renews every second",
+  ({ answers, sends, stop, horizon }) => {
+    for (const a of answers) {
+      if (a.type !== "renew_unknown") {
+        continue;
+      }
+
+      const by = a.at + AWAY_EVERY;
+
+      if (by > horizon || (stop !== null && stop.at <= by)) {
+        continue;
+      }
+
+      if (!sends.some((x) => x.at >= a.at && x.at <= by)) {
+        const next = sends.find((x) => x.at > a.at)?.at;
+        return `after no answer at ${a.at}, the next renew came at ${next ?? "never"}${next === undefined ? "" : `, ${next - a.at} ms later`}: wanted within ${AWAY_EVERY} ms`;
+      }
     }
 
-    const by = a.at + AWAY_EVERY;
-
-    if (by > horizon || (stop !== null && stop.at <= by)) {
-      continue;
-    }
-
-    if (!sends.some((x) => x.at >= a.at && x.at <= by)) {
-      const next = sends.find((x) => x.at > a.at)?.at;
-      return `after no answer at ${a.at}, the next renew came at ${next ?? "never"}${next === undefined ? "" : `, ${next - a.at} ms later`}: wanted within ${AWAY_EVERY} ms`;
-    }
-  }
-
-  return null;
-});
+    return null;
+  },
+);
 
 /**
  * T4. A renew that comes back ends being away: when the last renew answered, renews keep their
@@ -648,10 +677,15 @@ const PLANTS: Record<string, () => Promise<Mod>> = {
   // A `lost` renew is not heard.
   lostMissed: () => plant(['(m.type === "renew_lost" && m.fence === fence) ||\n  ', ""]),
   // The lease clock is not heard: a host cut off for good runs its program on forever.
-  clockMissed: () => plant([' ||\n  (m.type === "lease_due" && m.fence === fence && m.until >= until + graceMs)', ""]),
+  clockMissed: () =>
+    plant([
+      ' ||\n  (m.type === "lease_due" && m.fence === fence && m.until >= until + graceMs)',
+      "",
+    ]),
   // It renews every second always, away or not: a quick fix for being away that floods the ledger.
   // Lane 18 split the clock's pace into `away` and not; the plant takes the away pace for both.
-  alwaysEachSecond: () => plant(["ms: s.away === true ? retryRenewMs : every,", "ms: Math.min(every, 1000),"]),
+  alwaysEachSecond: () =>
+    plant(["ms: s.away === true ? retryRenewMs : every,", "ms: Math.min(every, 1000),"]),
   // The next two came with lane 18: their laws were known bugs until then, which is how each was
   // seen to fail. Now they hold, so each needs a mistake of its own.
   // The ledger's own `lease_expired` of this fence ends the program, as before rule B.
@@ -671,18 +705,21 @@ describe("the host's laws for a short drop (lane 18, part 2), on createHost", ()
     law.check(real);
   });
 
-  it.each(BUGS.map(([law, how]) => [law.name, law, how] as const))("known bug: %s", (_, law, how) => {
-    let e: unknown = null;
+  it.each(BUGS.map(([law, how]) => [law.name, law, how] as const))(
+    "known bug: %s",
+    (_, law, how) => {
+      let e: unknown = null;
 
-    try {
-      law.check(real);
-    } catch (x) {
-      e = x;
-    }
+      try {
+        law.check(real);
+      } catch (x) {
+        e = x;
+      }
 
-    expect(e).toBeInstanceOf(Error);
-    expect(messageOf(e)).toMatch(how);
-  });
+      expect(e).toBeInstanceOf(Error);
+      expect(messageOf(e)).toMatch(how);
+    },
+  );
 
   // The exact laws each plant breaks.
   const CAUGHT: Record<string, readonly Law[]> = {
@@ -699,9 +736,12 @@ describe("the host's laws for a short drop (lane 18, part 2), on createHost", ()
 
   // One test per plant, so each has its own time limit and a failure names its plant. All the
   // plants in one test took 24 s on a laptop and ran past the 60 s limit on CI.
-  it.each(Object.entries(PLANTS))("the planted mistake %s fails only the laws it should", async (name, make) => {
-    expect(broken(await make())).toEqual((CAUGHT[name] ?? []).map((law) => law.name));
-  });
+  it.each(Object.entries(PLANTS))(
+    "the planted mistake %s fails only the laws it should",
+    async (name, make) => {
+      expect(broken(await make())).toEqual((CAUGHT[name] ?? []).map((law) => law.name));
+    },
+  );
 
   // Every plant has its list, and every law is caught by at least one plant: each plant's test
   // above checks that it breaks exactly its list, so the lists are what the plants break.

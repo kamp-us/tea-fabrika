@@ -9,6 +9,7 @@
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, DateTime, Effect, Layer, Match, Option } from "effect";
+
 import type * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import type * as Errors from "../Errors.ts";
 import { secondsOf } from "../Issue.test-support.ts";
@@ -50,11 +51,14 @@ interface Held {
 /** The fake's cell. */
 export class Hosted extends Context.Service<Hosted, Held>()("@kalfa/codehost/github/test/Issues") {}
 
-const iso = (seconds: number): string => DateTime.formatIso(DateTime.makeUnsafe(seconds * 1000)).replace(".000Z", "Z");
+const iso = (seconds: number): string =>
+  DateTime.formatIso(DateTime.makeUnsafe(seconds * 1000)).replace(".000Z", "Z");
 
 /** The text with every letter in the other case: GitHub's spelling of a repository the caller wrote another way. */
 const otherCase = (text: string): string =>
-  [...text].map((each) => (each === each.toUpperCase() ? each.toLowerCase() : each.toUpperCase())).join("");
+  [...text]
+    .map((each) => (each === each.toUpperCase() ? each.toLowerCase() : each.toUpperCase()))
+    .join("");
 
 /** Where GitHub's API lives: github.com's own, or a GitHub Enterprise server's, under `/api/v3`. */
 type ApiForm = "github.com" | "enterprise";
@@ -81,7 +85,8 @@ const REASONS: Readonly<Record<Issue.ClosedAs, ReadonlyArray<string | null | und
 /** GitHub's JSON of an issue. The forms GitHub writes one thing in take turns by the number: a label as text or an object, a reason left out or `null`. */
 export const issueRow = (issue: Issue.Issue): Record<string, unknown> => {
   const turn = issue.id.number % 3;
-  const reasons = issue._tag === "Closed" ? REASONS[issue.closedAs] : [turn === 0 ? "reopened" : null];
+  const reasons =
+    issue._tag === "Closed" ? REASONS[issue.closedAs] : [turn === 0 ? "reopened" : null];
   const reason = reasons[turn % reasons.length];
 
   return {
@@ -96,11 +101,22 @@ export const issueRow = (issue: Issue.Issue): Record<string, unknown> => {
     ),
     milestone: Option.match(issue.milestone, {
       onNone: () => null,
-      onSome: (each) => ({ id: each.number * 11, number: each.number, title: each.title, state: "open" }),
+      onSome: (each) => ({
+        id: each.number * 11,
+        number: each.number,
+        title: each.title,
+        state: "open",
+      }),
     }),
     ...(issue.assignees.length === 0 && turn === 1
       ? {}
-      : { assignees: issue.assignees.map((each) => ({ id: each.id, login: each.name, type: "User" })) }),
+      : {
+          assignees: issue.assignees.map((each) => ({
+            id: each.id,
+            login: each.name,
+            type: "User",
+          })),
+        }),
     locked: false,
     comments: 0,
     created_at: iso(secondsOf(issue.createdAt)),
@@ -122,7 +138,10 @@ export const pullRow = (pull: Pull): Record<string, unknown> => ({
   updated_at: iso(pull.at),
   closed_at: null,
   repository_url: repositoryUrl(pull.repository, formOf(pull.number)),
-  pull_request: { url: `https://api.github.com/repos/${pull.repository}/pulls/${pull.number}`, merged_at: null },
+  pull_request: {
+    url: `https://api.github.com/repos/${pull.repository}/pulls/${pull.number}`,
+    merged_at: null,
+  },
 });
 
 /** The pull requests the shared suite's fake adds: one beside each issue in its second, and 101 in the second three after the first. */
@@ -135,8 +154,16 @@ const pullsFor = (issues: ReadonlyArray<Issue.Issue>): ReadonlyArray<Pull> => {
     const from = PULLS_FROM + place * 1000;
 
     return [
-      ...here.map((each, index) => ({ repository, number: from + index, at: secondsOf(each.updatedAt) })),
-      ...Array.from({ length: 101 }, (_, index) => ({ repository, number: from + 200 + index, at: first + 3 })),
+      ...here.map((each, index) => ({
+        repository,
+        number: from + index,
+        at: secondsOf(each.updatedAt),
+      })),
+      ...Array.from({ length: 101 }, (_, index) => ({
+        repository,
+        number: from + 200 + index,
+        at: first + 3,
+      })),
     ];
   });
 };
@@ -187,8 +214,12 @@ const rowOf = <A extends Issue.Issue | Pull>(each: A, make: (each: A) => Row): R
 };
 
 const rowsOf = (held: Held, repository: string): ReadonlyArray<Row> => [
-  ...held.issues.filter((each) => each.id.repository === repository).map((each) => rowOf(each, issueRowOf)),
-  ...held.pulls.filter((each) => each.repository === repository).map((each) => rowOf(each, pullRowOf)),
+  ...held.issues
+    .filter((each) => each.id.repository === repository)
+    .map((each) => rowOf(each, issueRowOf)),
+  ...held.pulls
+    .filter((each) => each.repository === repository)
+    .map((each) => rowOf(each, pullRowOf)),
 ];
 
 const text = (value: GitHub.QueryValue | undefined): string | undefined =>
@@ -213,10 +244,15 @@ const listed = (held: Held, request: GitHub.Request): GitHubTest.Answer => {
   const rows = rowsOf(held, asked(request))
     .filter((row) => state === "all" || row.state === state)
     .filter(
-      (row) => labels === undefined || labels.every((one) => row.labels.some((each) => each.toLowerCase() === one)),
+      (row) =>
+        labels === undefined ||
+        labels.every((one) => row.labels.some((each) => each.toLowerCase() === one)),
     )
     .filter((row) => milestone === undefined || String(row.milestone) === milestone)
-    .filter((row) => sinceAt === undefined || (held.since === "after" ? row.at > sinceAt : row.at >= sinceAt))
+    .filter(
+      (row) =>
+        sinceAt === undefined || (held.since === "after" ? row.at > sinceAt : row.at >= sinceAt),
+    )
     .toSorted((a, b) => {
       const key = byUpdate ? a.at - b.at : a.created - b.created;
       return (ascending ? key : -key) || (reversed ? b.number - a.number : a.number - b.number);
@@ -231,7 +267,9 @@ const listed = (held: Held, request: GitHub.Request): GitHubTest.Answer => {
     page: String(page + 1),
   });
   const headers: Record<string, string> =
-    page * perPage < rows.length ? { link: `<https://api.github.com${request.path}?${next}>; rel="next"` } : {};
+    page * perPage < rows.length
+      ? { link: `<https://api.github.com${request.path}?${next}>; rel="next"` }
+      : {};
 
   return raw(LIST, 200, body, headers);
 };
@@ -240,14 +278,17 @@ const one = (held: Held, request: GitHub.Request): GitHubTest.Answer => {
   const number = Number(request.params["issue_number"]);
   const row = rowsOf(held, asked(request)).find((each) => each.number === number);
 
-  return row === undefined ? raw(ONE, 404, JSON.stringify({ message: "Not Found" })) : raw(ONE, 200, row.text);
+  return row === undefined
+    ? raw(ONE, 404, JSON.stringify({ message: "Not Found" }))
+    : raw(ONE, 200, row.text);
 };
 
 /** The reply GitHub gives for a read the subject was made to fail with this error. */
 const fault = (route: GitHub.RouteName, failure: Errors.ReadError): GitHubTest.Answer =>
   Match.valueTags(failure, {
     HostUnavailable: () => raw(route, 503, ""),
-    HostRefused: () => raw(route, 403, JSON.stringify({ message: "Resource not accessible by integration" })),
+    HostRefused: () =>
+      raw(route, 403, JSON.stringify({ message: "Resource not accessible by integration" })),
     HostUnreadable: () => raw(route, 200, "{ not json"),
     TooMany: () => ({
       route,
@@ -266,7 +307,8 @@ const answer = (held: Held, request: GitHub.Request): GitHubTest.Answer => {
 
   const reply = listed(held, request);
   held.listed += 1;
-  for (const edit of held.edits.filter((each) => each.after === held.listed)) change(held, edit.issue);
+  for (const edit of held.edits.filter((each) => each.after === held.listed))
+    change(held, edit.issue);
 
   return reply;
 };
@@ -286,7 +328,9 @@ export const fromCell: Layer.Layer<GitHub.GitHub, never, Hosted> = Layer.effect(
         send: (request) =>
           Effect.suspend(() => {
             const reply = answer(held, request);
-            return GitHub.GitHub.use((fake) => fake.send(request)).pipe(Effect.provide(GitHubTest.layer([reply])));
+            return GitHub.GitHub.use((fake) => fake.send(request)).pipe(
+              Effect.provide(GitHubTest.layer([reply])),
+            );
           }),
         poll: POLL,
       }),
@@ -308,7 +352,10 @@ export const cell = (
 /** The shared suite's subject: the layer under test over the fake, with a pull request beside each issue and a run of 101 in one second. */
 export const issueSubject = (since: SinceMode): CodeHostTest.IssueSubject<Hosted> => ({
   host: (held, settings) =>
-    CodeHostGitHub.layer(settings).pipe(Layer.provide(fromCell), Layer.provideMerge(cell(held, pullsFor(held), since))),
+    CodeHostGitHub.layer(settings).pipe(
+      Layer.provide(fromCell),
+      Layer.provideMerge(cell(held, pullsFor(held), since)),
+    ),
   change: (issue) => Hosted.use((held) => Effect.sync(() => change(held, issue))),
   fail: (name, error) =>
     Hosted.use((held) =>

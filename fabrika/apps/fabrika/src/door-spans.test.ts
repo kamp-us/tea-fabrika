@@ -1,6 +1,7 @@
 // T285, PR 1, fabrika/. These laws keep the five partial door spans at their current scope.
 // Plants: widen initialize, rename a span, lose its parent/link/tags, or recover inside it.
 import { DatabaseSync } from "node:sqlite";
+
 import { Id } from "@kampus/libfabrika";
 import { Saw } from "@kampus/libfabrika/access/Access";
 import * as ClientManagerLedger from "@kampus/libfabrika/access/ClientManagerLedger";
@@ -38,9 +39,9 @@ import {
 } from "effect";
 import { RateLimiter } from "effect/persistence";
 import { TestClock } from "effect/testing";
-
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { Gateway } from "./door.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -66,7 +67,10 @@ const text = fc.string({ minLength: 1, maxLength: 100 });
 const decodeText = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Json));
 
 // SQL columns and span fields can hold another JSON document.
-const texts = (value: Schema.Json, cache: Map<string, ReadonlyArray<string>>): ReadonlyArray<string> => {
+const texts = (
+  value: Schema.Json,
+  cache: Map<string, ReadonlyArray<string>>,
+): ReadonlyArray<string> => {
   if (Predicate.isString(value)) {
     const prior = cache.get(value);
 
@@ -97,12 +101,16 @@ const texts = (value: Schema.Json, cache: Map<string, ReadonlyArray<string>>): R
     : Predicate.isObject(value)
       ? // SAFETY: Array.isArray above took every array at runtime, but TypeScript keeps a readonly array in
         // this branch, so the cast says what the value is here: a Json object, whose values are Json.
-        Arr.flatMap(Rec.values(value as { readonly [key: string]: Schema.Json }), (part) => texts(part, cache))
+        Arr.flatMap(Rec.values(value as { readonly [key: string]: Schema.Json }), (part) =>
+          texts(part, cache),
+        )
       : [];
 };
 
 const hex = (bytes: number) =>
-  fc.uint8Array({ minLength: bytes, maxLength: bytes }).map((a) => `1${Buffer.from(a).toString("hex").slice(1)}`);
+  fc
+    .uint8Array({ minLength: bytes, maxLength: bytes })
+    .map((a) => `1${Buffer.from(a).toString("hex").slice(1)}`);
 
 const sample = fc.record({
   seed: fc.uint8Array({ minLength: 32, maxLength: 32 }),
@@ -130,7 +138,10 @@ const fixture = Effect.fnUntraced(function* (a: Sample) {
 
     return {
       ...sql,
-      exec: (query: string, ...params: Parameters<typeof sql.exec> extends [string, ...infer P] ? P : never) => {
+      exec: (
+        query: string,
+        ...params: Parameters<typeof sql.exec> extends [string, ...infer P] ? P : never
+      ) => {
         if (/^\s*(INSERT|UPDATE|REPLACE|DELETE)/i.test(query)) {
           writes.push(JSON.stringify([query, params]));
         }
@@ -166,7 +177,9 @@ const fixture = Effect.fnUntraced(function* (a: Sample) {
   const ledger = Layer.succeed(Ledger, {
     ...actual,
     append: (stream, id, line) =>
-      controls.fail === stream ? Effect.fail(new LedgerError({ reason: "storage" })) : actual.append(stream, id, line),
+      controls.fail === stream
+        ? Effect.fail(new LedgerError({ reason: "storage" }))
+        : actual.append(stream, id, line),
   });
 
   const transaction = Layer.effect(
@@ -246,7 +259,9 @@ const fixture = Effect.fnUntraced(function* (a: Sample) {
     deliver: () => {
       controls.deliveries++;
 
-      return controls.deliveryFails ? Effect.fail(new LedgerError({ reason: "unreachable" })) : Effect.void;
+      return controls.deliveryFails
+        ? Effect.fail(new LedgerError({ reason: "unreachable" }))
+        : Effect.void;
     },
     audit: (_process, message) => {
       controls.selections++;
@@ -284,7 +299,9 @@ const fixture = Effect.fnUntraced(function* (a: Sample) {
         Id.Generator.layer,
         records,
         archive,
-        Layer.succeed(MailWakeups, { wake: () => Effect.die("unexpected wake in legacy gateway law") }),
+        Layer.succeed(MailWakeups, {
+          wake: () => Effect.die("unexpected wake in legacy gateway law"),
+        }),
         Layer.succeed(Tasks, {
           request: () => Effect.die("unexpected task request in legacy gateway law"),
           take: () => Effect.die("unexpected task take in legacy gateway law"),
@@ -297,7 +314,12 @@ const fixture = Effect.fnUntraced(function* (a: Sample) {
         }),
         SpanSink.layer(sql, { object: PROCESS }),
         RateLimiter.layer.pipe(
-          Layer.provide(RateLimiterSql.layer(sql, { build: "test-build", policy: { limit: 100_000, window: 60_000 } })),
+          Layer.provide(
+            RateLimiterSql.layer(sql, {
+              build: "test-build",
+              policy: { limit: 100_000, window: 60_000 },
+            }),
+          ),
         ),
       ),
     ),
@@ -339,140 +361,190 @@ const parent = (a: Sample) => Tracer.externalSpan({ traceId: a.traceId, spanId: 
 it("A12 [secrets]: actual input rows, bindings, recording writes and span tags/events hold no submitted text", async () => {
   const reached = new Set<string>();
   await fc.assert(
-    fc.asyncProperty(sample, fc.array(fc.noBias(fc.nat()), { minLength: 6, maxLength: 20 }), (a, tape) =>
-      Effect.runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const w = yield* fixture(a);
-            yield* Effect.gen(function* () {
-              const d = yield* Gateway;
-              const client = yield* online(d, w, a);
-              const tracer = capture(yield* Tracer.Tracer);
-              const history: Array<{ id: string; body: string }> = [];
-              const bodies: Array<string> = [];
-              const decoded = new Map<string, ReadonlyArray<string>>();
+    fc.asyncProperty(
+      sample,
+      fc.array(fc.noBias(fc.nat()), { minLength: 6, maxLength: 20 }),
+      (a, tape) =>
+        Effect.runPromise(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const w = yield* fixture(a);
+              yield* Effect.gen(function* () {
+                const d = yield* Gateway;
+                const client = yield* online(d, w, a);
+                const tracer = capture(yield* Tracer.Tracer);
+                const history: Array<{ id: string; body: string }> = [];
+                const bodies: Array<string> = [];
+                const decoded = new Map<string, ReadonlyArray<string>>();
 
-              for (const [n, pick] of tape.entries()) {
-                const moves =
-                  history.length === 0
-                    ? ["send", "append_failed", "delivery_failed", "decode", "selector", "output"]
-                    : ["send", "append_failed", "delivery_failed", "decode", "selector", "output", "retry"];
+                for (const [n, pick] of tape.entries()) {
+                  const moves =
+                    history.length === 0
+                      ? ["send", "append_failed", "delivery_failed", "decode", "selector", "output"]
+                      : [
+                          "send",
+                          "append_failed",
+                          "delivery_failed",
+                          "decode",
+                          "selector",
+                          "output",
+                          "retry",
+                        ];
 
-                const move = moves[pick % moves.length]!;
-                reached.add(move);
+                  const move = moves[pick % moves.length]!;
+                  reached.add(move);
 
-                const input =
-                  move === "retry"
-                    ? history[Math.floor(pick / moves.length) % history.length]!
-                    : { id: `safe-${a.id}-${n}`, body: `BODY-${a.text}-${n} "/雪\n` };
+                  const input =
+                    move === "retry"
+                      ? history[Math.floor(pick / moves.length) % history.length]!
+                      : { id: `safe-${a.id}-${n}`, body: `BODY-${a.text}-${n} "/雪\n` };
 
-                if (move !== "retry") {
-                  bodies.push(input.body);
-                }
-
-                w.controls.fail = move === "append_failed" ? "gateway/inputs" : "";
-                w.controls.deliveryFails = move === "delivery_failed";
-                w.controls.audit = move === "retry" ? "selector" : move;
-                const beforeSelections = w.controls.selections;
-                const beforeDeliveries = w.controls.deliveries;
-                const beforeInputs = yield* Stream.runCollect((yield* Ledger).read("gateway/inputs", 0));
-
-                const exit = yield* Effect.exit(
-                  d
-                    .route(client, "process.send", {
-                      pid: PROCESS,
-                      letter: input.id,
-                      m: Input.cases.comment.make({ text: input.body }),
-                      sentAt: SENT,
-                      seen: 0,
-                    })
-                    .pipe(Effect.withTracer(tracer.tracer)),
-                );
-
-                const failedAudit = move === "decode" || move === "selector" || move === "output";
-                const errors: Array<string> = [];
-
-                if (failedAudit) {
-                  expect(Exit.isFailure(exit)).toBe(true);
-
-                  if (Exit.isFailure(exit)) {
-                    expect(Cause.hasDies(exit.cause)).toBe(false);
-                    const error = Cause.squash(exit.cause);
-                    expect(error).toBeInstanceOf(Audit.AuditError);
-                    errors.push(String(error), Formatter.formatJson(error), Cause.pretty(exit.cause));
+                  if (move !== "retry") {
+                    bodies.push(input.body);
                   }
 
-                  expect(w.controls.deliveries).toBe(beforeDeliveries);
-                  expect(yield* Stream.runCollect((yield* Ledger).read("gateway/inputs", 0))).toEqual(beforeInputs);
-                }
+                  w.controls.fail = move === "append_failed" ? "gateway/inputs" : "";
+                  w.controls.deliveryFails = move === "delivery_failed";
+                  w.controls.audit = move === "retry" ? "selector" : move;
+                  const beforeSelections = w.controls.selections;
+                  const beforeDeliveries = w.controls.deliveries;
+                  const beforeInputs = yield* Stream.runCollect(
+                    (yield* Ledger).read("gateway/inputs", 0),
+                  );
 
-                if (move === "retry") {
-                  expect(Exit.isSuccess(exit)).toBe(true);
-                  expect(w.controls.selections).toBe(beforeSelections);
-                }
+                  const exit = yield* Effect.exit(
+                    d
+                      .route(client, "process.send", {
+                        pid: PROCESS,
+                        letter: input.id,
+                        m: Input.cases.comment.make({ text: input.body }),
+                        sentAt: SENT,
+                        seen: 0,
+                      })
+                      .pipe(Effect.withTracer(tracer.tracer)),
+                  );
 
-                if (move === "send") {
-                  history.push(input);
-                }
+                  const failedAudit = move === "decode" || move === "selector" || move === "output";
+                  const errors: Array<string> = [];
 
-                // The route's last span is unsent until this flush. Keep its SQL writes too.
-                yield* (yield* SpanSink).flush;
-                yield* TestClock.adjust("32 days");
-                yield* Effect.void.pipe(Effect.withSpan("archive-control"));
-                yield* (yield* SpanSink).flush;
-                expect(w.archived.length).toBeGreaterThan(0);
+                  if (failedAudit) {
+                    expect(Exit.isFailure(exit)).toBe(true);
 
-                const cells = Arr.flatMap(w.databases, (db) =>
-                  Arr.flatMap(
-                    db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all(),
-                    ({ name }) => db.prepare(`SELECT * FROM "${String(name)}"`).all(),
-                  ),
-                );
+                    if (Exit.isFailure(exit)) {
+                      expect(Cause.hasDies(exit.cause)).toBe(false);
+                      const error = Cause.squash(exit.cause);
+                      expect(error).toBeInstanceOf(Audit.AuditError);
+                      errors.push(
+                        String(error),
+                        Formatter.formatJson(error),
+                        Cause.pretty(exit.cause),
+                      );
+                    }
 
-                const shown = yield* Schema.encodeEffect(
-                  Schema.fromJsonString(Schema.Unknown, {
-                    replacer: (_k, v: unknown) => (Predicate.isBigInt(v) ? String(v) : v),
-                  }),
-                )({
-                  spans: Arr.map(tracer.spans, (s) => ({ name: s.name, tags: [...s.attributes] })),
-                  events: tracer.events,
-                });
-
-                const outputs = Arr.flatMap(
-                  [...w.writes, ...w.archived, Formatter.formatJson(cells), shown, ...errors],
-                  (output) => texts(output, decoded),
-                );
-
-                for (const body of bodies) {
-                  for (const form of [body, Str.slice(1, -1)(Formatter.formatJson(body)), encodeURIComponent(body)]) {
-                    expect(Arr.filter(outputs, (output) => Str.includes(form)(output))).toEqual([]);
+                    expect(w.controls.deliveries).toBe(beforeDeliveries);
+                    expect(
+                      yield* Stream.runCollect((yield* Ledger).read("gateway/inputs", 0)),
+                    ).toEqual(beforeInputs);
                   }
-                }
 
-                // A successful control still records the required safe metadata.
-                if (move === "send") {
-                  const rows = Arr.filter(cells, (r) => r.stream === "gateway/inputs" && r._tag === "received");
-                  expect(rows.length).toBeGreaterThan(0);
-                  expect(
-                    yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(String(rows.at(-1)!.body)),
-                  ).toMatchObject({
-                    input: Tag.cases.comment.make({}),
+                  if (move === "retry") {
+                    expect(Exit.isSuccess(exit)).toBe(true);
+                    expect(w.controls.selections).toBe(beforeSelections);
+                  }
+
+                  if (move === "send") {
+                    history.push(input);
+                  }
+
+                  // The route's last span is unsent until this flush. Keep its SQL writes too.
+                  yield* (yield* SpanSink).flush;
+                  yield* TestClock.adjust("32 days");
+                  yield* Effect.void.pipe(Effect.withSpan("archive-control"));
+                  yield* (yield* SpanSink).flush;
+                  expect(w.archived.length).toBeGreaterThan(0);
+
+                  const cells = Arr.flatMap(w.databases, (db) =>
+                    Arr.flatMap(
+                      db
+                        .prepare(
+                          "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+                        )
+                        .all(),
+                      ({ name }) => db.prepare(`SELECT * FROM "${String(name)}"`).all(),
+                    ),
+                  );
+
+                  const shown = yield* Schema.encodeEffect(
+                    Schema.fromJsonString(Schema.Unknown, {
+                      replacer: (_k, v: unknown) => (Predicate.isBigInt(v) ? String(v) : v),
+                    }),
+                  )({
+                    spans: Arr.map(tracer.spans, (s) => ({
+                      name: s.name,
+                      tags: [...s.attributes],
+                    })),
+                    events: tracer.events,
                   });
+
+                  const outputs = Arr.flatMap(
+                    [...w.writes, ...w.archived, Formatter.formatJson(cells), shown, ...errors],
+                    (output) => texts(output, decoded),
+                  );
+
+                  for (const body of bodies) {
+                    for (const form of [
+                      body,
+                      Str.slice(1, -1)(Formatter.formatJson(body)),
+                      encodeURIComponent(body),
+                    ]) {
+                      expect(Arr.filter(outputs, (output) => Str.includes(form)(output))).toEqual(
+                        [],
+                      );
+                    }
+                  }
+
+                  // A successful control still records the required safe metadata.
+                  if (move === "send") {
+                    const rows = Arr.filter(
+                      cells,
+                      (r) => r.stream === "gateway/inputs" && r._tag === "received",
+                    );
+                    expect(rows.length).toBeGreaterThan(0);
+                    expect(
+                      yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
+                        String(rows.at(-1)!.body),
+                      ),
+                    ).toMatchObject({
+                      input: Tag.cases.comment.make({}),
+                    });
+                  }
                 }
-              }
-            }).pipe(Effect.provide(w.layer));
-          }),
-        ).pipe(Effect.provide(TestClock.layer())),
-      ),
+              }).pipe(Effect.provide(w.layer));
+            }),
+          ).pipe(Effect.provide(TestClock.layer())),
+        ),
     ),
     CHECK,
   );
   expect([...reached]).toEqual(
-    expect.arrayContaining(["send", "append_failed", "delivery_failed", "decode", "selector", "output", "retry"]),
+    expect.arrayContaining([
+      "send",
+      "append_failed",
+      "delivery_failed",
+      "decode",
+      "selector",
+      "output",
+      "retry",
+    ]),
   );
 });
 
-const checkSpan = (span: Tracer.Span, a: Sample, ok: boolean, attributes: Record<string, unknown> = {}) => {
+const checkSpan = (
+  span: Tracer.Span,
+  a: Sample,
+  ok: boolean,
+  attributes: Record<string, unknown> = {},
+) => {
   expect(span.traceId).toBe(a.traceId);
   expect(Option.getOrThrow(span.parent).spanId).toBe(a.spanId);
   expect(Rec.fromEntries(span.attributes)).toEqual(attributes);
@@ -483,7 +555,11 @@ const checkSpan = (span: Tracer.Span, a: Sample, ok: boolean, attributes: Record
   }
 };
 
-const hello = Effect.fnUntraced(function* (d: typeof Gateway.Service, k: SshsigTest.Identity, tab: string) {
+const hello = Effect.fnUntraced(function* (
+  d: typeof Gateway.Service,
+  k: SshsigTest.Identity,
+  tab: string,
+) {
   const client = yield* d.connect(),
     nonce = yield* d.challenge(client);
 
@@ -546,9 +622,16 @@ describe("door partial spans, fabrika/ tracing keep-laws", () => {
 
                   const h = yield* hello(d, w.stranger, a.text);
 
-                  for (const input of [h.input, { ...h.input, nonce: a.id }, { ...h.input, signed: a.text }, {}]) {
+                  for (const input of [
+                    h.input,
+                    { ...h.input, nonce: a.id },
+                    { ...h.input, signed: a.text },
+                    {},
+                  ]) {
                     expect(
-                      (yield* d.initialize(h.client, input, h.trusted).pipe(Effect.withTracer(c.tracer)))._tag,
+                      (yield* d
+                        .initialize(h.client, input, h.trusted)
+                        .pipe(Effect.withTracer(c.tracer)))._tag,
                     ).toBe("refused");
                   }
                 }
@@ -591,7 +674,10 @@ describe("door partial spans, fabrika/ tracing keep-laws", () => {
                 const spans = Arr.filter(c.spans, (s) => Str.startsWith("gateway.")(s.name));
                 expect(Arr.map(spans, (s) => s.name)).toEqual(["gateway.initialize"]);
                 checkSpan(spans[0]!, a, !fail);
-                const appends = Arr.filter(c.spans, (s) => s.name === "authorization.appendAdmitted");
+                const appends = Arr.filter(
+                  c.spans,
+                  (s) => s.name === "authorization.appendAdmitted",
+                );
                 const transactions = Arr.filter(c.spans, (s) => s.name === "ledger.transaction");
                 expect(appends).toHaveLength(1);
                 expect(transactions).toHaveLength(1);
@@ -647,9 +733,10 @@ describe("door partial spans, fabrika/ tracing keep-laws", () => {
                   sentAt: SENT,
                 });
 
-                expect((yield* d.grant({ text, armored: a.text }).pipe(Effect.withTracer(c.tracer)))._tag).toBe(
-                  "refused",
-                );
+                expect(
+                  (yield* d.grant({ text, armored: a.text }).pipe(Effect.withTracer(c.tracer)))
+                    ._tag,
+                ).toBe("refused");
                 expect(c.spans).toEqual([]);
                 w.controls.fail = fail ? "gateway/access" : "";
 
@@ -663,7 +750,9 @@ describe("door partial spans, fabrika/ tracing keep-laws", () => {
                 const spans = Arr.filter(c.spans, (s) => Str.startsWith("gateway.")(s.name));
                 expect(Arr.map(spans, (s) => s.name)).toEqual(["gateway.grant"]);
                 checkSpan(spans[0]!, a, !fail);
-                const write = Option.getOrThrow(Arr.findFirst(c.spans, (s) => s.name === "access.write"));
+                const write = Option.getOrThrow(
+                  Arr.findFirst(c.spans, (s) => s.name === "access.write"),
+                );
                 expect(Option.getOrThrow(write.parent).spanId).toBe(spans[0]!.spanId);
               }).pipe(Effect.provide(w.layer));
             }),
@@ -699,7 +788,9 @@ describe("door partial spans, fabrika/ tracing keep-laws", () => {
                 const spans = Arr.filter(c.spans, (s) => Str.startsWith("gateway.")(s.name));
                 expect(Arr.map(spans, (s) => s.name)).toEqual(["gateway.deny"]);
                 checkSpan(spans[0]!, a, true);
-                const write = Option.getOrThrow(Arr.findFirst(c.spans, (s) => s.name === "access.write"));
+                const write = Option.getOrThrow(
+                  Arr.findFirst(c.spans, (s) => s.name === "access.write"),
+                );
                 expect(write.traceId).toBe(a.traceId);
                 expect(Option.getOrThrow(write.parent).spanId).toBe(a.spanId);
                 expect(write.status._tag).toBe("Ended");
@@ -762,7 +853,9 @@ describe("door partial spans, fabrika/ tracing keep-laws", () => {
 
                     const spans = Arr.filter(c.spans, (s) => Str.startsWith("gateway.")(s.name));
                     expect(Arr.map(spans, (s) => s.name)).toEqual(
-                      call === "input_failed" ? ["gateway.input"] : ["gateway.input", "gateway.route"],
+                      call === "input_failed"
+                        ? ["gateway.input"]
+                        : ["gateway.input", "gateway.route"],
                     );
                     checkSpan(spans[0]!, a, call !== "input_failed");
 
@@ -783,11 +876,15 @@ describe("door partial spans, fabrika/ tracing keep-laws", () => {
                         attributes: l.attributes,
                       })),
                     ).toEqual([{ traceId: a.traceId, spanId: spans[0]!.spanId, attributes: {} }]);
-                    const recorded = yield* Stream.runCollect((yield* RecordManager).read(Chain.cases.spans.make({})));
+                    const recorded = yield* Stream.runCollect(
+                      (yield* RecordManager).read(Chain.cases.spans.make({})),
+                    );
 
                     for (const span of spans) {
                       expect(
-                        Option.getOrUndefined(Arr.findFirst(recorded, (r) => r.spanId === span.spanId)),
+                        Option.getOrUndefined(
+                          Arr.findFirst(recorded, (r) => r.spanId === span.spanId),
+                        ),
                       ).toMatchObject({
                         name: span.name,
                         ok: span === spans[0] || ok,

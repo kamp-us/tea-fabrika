@@ -3,6 +3,7 @@
  * `Name` per stream then `Ended`, and a follow a `Line` per entry for as long as it runs. A refusal, a failure and a defect are answers too, so the stream never fails.
  */
 import { Effect, Exit, Stream } from "effect";
+
 import type { Revision } from "../../Entry.ts";
 import type { EntryId } from "../../EntryId.ts";
 import type { ReadOptions, RemoteLedger } from "../../Ledger.ts";

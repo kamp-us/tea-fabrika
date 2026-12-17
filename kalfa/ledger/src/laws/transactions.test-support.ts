@@ -1,6 +1,18 @@
 // The transaction laws (T2 to T7, T10, T12, and L4 from `pages.test-support.ts`) and G1, one ledger under both keys: they need the Ledger itself, not the RemoteLedger alone.
 import { describe, expect, it } from "@effect/vitest";
-import { Array as Arr, Cause, Effect, Exit, Fiber, Inspectable, Option, Redacted, Result, Schema } from "effect";
+import {
+  Array as Arr,
+  Cause,
+  Effect,
+  Exit,
+  Fiber,
+  Inspectable,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import type { Placed } from "../Entry.ts";
 import * as Errors from "../Errors.ts";
@@ -97,7 +109,11 @@ import { stepPages } from "./pages.test-support.ts";
 import { TRANSACTION } from "./spans.test-support.ts";
 
 /** What the transaction of each end of a step answers: it returns, dies with an `Error` thrown, or fails with the refusal thrown. */
-const ENDED_AS: Record<End, string> = { returns: "ok", "throws an Error": "defect", "throws a refusal": "IdReused" };
+const ENDED_AS: Record<End, string> = {
+  returns: "ok",
+  "throws an Error": "defect",
+  "throws a refusal": "IdReused",
+};
 
 /** A transaction sent as written past the types: a step that answers a Promise or an Effect compiles as a plain function, and the ledger must still refuse it. */
 const sentPast = (
@@ -110,10 +126,9 @@ const sentPast = (
 const FIRST = REQUESTS;
 
 /** (m) The limits a step's read refuses, sent past the types: the settings' bad limits, drawn, and `null`. None is a whole number from 1. */
-const badStepLimits = (texture: Parameters<typeof badLimits>[0]): ReadonlyArray<Sample<unknown>> => [
-  ...badLimits(texture),
-  { id: "null", value: null },
-];
+const badStepLimits = (
+  texture: Parameters<typeof badLimits>[0],
+): ReadonlyArray<Sample<unknown>> => [...badLimits(texture), { id: "null", value: null }];
 
 /** (m) Options whose `types` reads as none and whose `limit` throws when it is read: the one read of the options meets it. */
 const limitSprung: unknown = {
@@ -157,7 +172,11 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                 }
 
                 // The clock goes forward, is held, and goes back, between transactions.
-                const times = [base + texture.forward, base + texture.forward, base + texture.forward - texture.back];
+                const times = [
+                  base + texture.forward,
+                  base + texture.forward,
+                  base + texture.forward - texture.back,
+                ];
 
                 for (const [round, at] of times.entries()) {
                   yield* clock(at);
@@ -172,7 +191,10 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                     return walked;
                   });
 
-                  expect(answer, `round ${round}: the transaction answers what the step returned`).toBe(returned[0]);
+                  expect(
+                    answer,
+                    `round ${round}: the transaction answers what the step returned`,
+                  ).toBe(returned[0]);
 
                   for (const each of answer.seen) {
                     expect(each.got, each.label).toEqual(each.expected);
@@ -228,33 +250,46 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                 const before = yield* everything(ledger, [FIRST, OTHER]);
                 const own: Array<Errors.Refusal> = [];
 
-                const exit = yield* Effect.exit(ledger.transaction(abandonStep(way, texture, own, FIRST, OTHER)));
+                const exit = yield* Effect.exit(
+                  ledger.transaction(abandonStep(way, texture, own, FIRST, OTHER)),
+                );
 
                 if (way.refusal) {
                   const refusal = way.own === undefined ? way.thrown : own[0];
 
-                  expect(Schema.is(Errors.Refusal)(refusal), `${way.id}: a refusal was thrown`).toBe(true);
+                  expect(
+                    Schema.is(Errors.Refusal)(refusal),
+                    `${way.id}: a refusal was thrown`,
+                  ).toBe(true);
                   expect(
                     Exit.isFailure(exit) && !Cause.hasDies(exit.cause),
                     `${way.id}: the transaction fails and does not die`,
                   ).toBe(true);
                   expect(answered(exit), `${way.id}: it fails with that refusal`).toBe(
-                    Schema.is(Errors.Refusal)(refusal) ? answered(Exit.fail(refusal)) : "no refusal",
+                    Schema.is(Errors.Refusal)(refusal)
+                      ? answered(Exit.fail(refusal))
+                      : "no refusal",
                   );
                 } else {
-                  const found = Exit.isFailure(exit) ? Cause.findDefect(exit.cause) : Result.fail(undefined);
+                  const found = Exit.isFailure(exit)
+                    ? Cause.findDefect(exit.cause)
+                    : Result.fail(undefined);
 
                   expect(answerKind(exit), `${way.id}: the transaction dies`).toBe("defect");
                   expect(
                     Result.isSuccess(found) ? found.success : "no defect",
                     `${way.id}: the defect holds what was thrown`,
                   ).toBe(way.thrown);
-                  expect(Exit.isFailure(exit) && Cause.hasFails(exit.cause), `${way.id}: no typed failure`).toBe(false);
+                  expect(
+                    Exit.isFailure(exit) && Cause.hasFails(exit.cause),
+                    `${way.id}: no typed failure`,
+                  ).toBe(false);
                 }
 
-                expect(yield* everything(ledger, [FIRST, OTHER]), `${way.id}: none of its appends was kept`).toEqual(
-                  before,
-                );
+                expect(
+                  yield* everything(ledger, [FIRST, OTHER]),
+                  `${way.id}: none of its appends was kept`,
+                ).toEqual(before);
                 expect(
                   answered(yield* Effect.exit(send(ledger, FIRST, "later", PLAIN))),
                   `${way.id}: the next append takes the place it would have had`,
@@ -321,26 +356,34 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                 Effect.gen(function* () {
                   const ledger = yield* Ledger;
 
-                  yield* Effect.forEach(group.ops.slice(0, group.from), (op) => Effect.exit(sendOp(ledger, op)), {
-                    concurrency: 1,
-                  });
+                  yield* Effect.forEach(
+                    group.ops.slice(0, group.from),
+                    (op) => Effect.exit(sendOp(ledger, op)),
+                    {
+                      concurrency: 1,
+                    },
+                  );
 
                   const rest = group.ops.slice(group.from);
 
                   const answers = insideStep
                     ? yield* ledger.transaction((tx) =>
                         rest.map((op) => {
-                          const result: Result.Result<Placed, Errors.BadEntry | Errors.TooBig | Errors.IdReused> =
-                            Reflect.apply(tx.append, tx, [op.stream, op.entryId, op.entry]);
+                          const result: Result.Result<
+                            Placed,
+                            Errors.BadEntry | Errors.TooBig | Errors.IdReused
+                          > = Reflect.apply(tx.append, tx, [op.stream, op.entryId, op.entry]);
 
                           return answered(
-                            Result.isSuccess(result) ? Exit.succeed(result.success) : Exit.fail(result.failure),
+                            Result.isSuccess(result)
+                              ? Exit.succeed(result.success)
+                              : Exit.fail(result.failure),
                           );
                         }),
                       )
-                    : (yield* Effect.forEach(rest, (op) => Effect.exit(sendOp(ledger, op)), { concurrency: 1 })).map(
-                        answered,
-                      );
+                    : (yield* Effect.forEach(rest, (op) => Effect.exit(sendOp(ledger, op)), {
+                        concurrency: 1,
+                      })).map(answered);
 
                   return { answers, log: yield* everything(ledger, group.streams) };
                 }),
@@ -350,7 +393,9 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
             const inside = yield* via(true);
             const outside = yield* via(false);
 
-            expect(inside.answers, `${group.id}: each append answers as it does outside`).toEqual(outside.answers);
+            expect(inside.answers, `${group.id}: each append answers as it does outside`).toEqual(
+              outside.answers,
+            );
             expect(inside.log, `${group.id}: the same log is left behind`).toEqual(outside.log);
             expect(
               inside.answers.some((each) => !each.startsWith("placed")),
@@ -380,9 +425,13 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
 
                 yield* send(ledger, FIRST, "h0", PLAIN);
 
-                const exit = yield* Effect.exit(ledger.transaction(endStep(end, texture, FIRST, handles)));
+                const exit = yield* Effect.exit(
+                  ledger.transaction(endStep(end, texture, FIRST, handles)),
+                );
 
-                expect(answerKind(exit), `${end}: the transaction ended as the step did`).toBe(ENDED_AS[end]);
+                expect(answerKind(exit), `${end}: the transaction ended as the step did`).toBe(
+                  ENDED_AS[end],
+                );
 
                 const after = yield* take(ledger, FIRST, asRevision(0));
                 const handle = handles[0];
@@ -409,7 +458,10 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                   }
                 }
 
-                expect(yield* take(ledger, FIRST, asRevision(0)), `${end}: a late call added nothing`).toEqual(after);
+                expect(
+                  yield* take(ledger, FIRST, asRevision(0)),
+                  `${end}: a late call added nothing`,
+                ).toEqual(after);
               }),
             );
           }
@@ -445,10 +497,14 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
               );
 
               expect(answerKind(exit), "an async step: the transaction dies").toBe("defect");
-              expect(defectText(exit), "an async step: the defect says a step is synchronous").toMatch(/synchronous/iu);
-              expect(yield* take(ledger, FIRST, asRevision(0)), "an async step keeps none of its appends").toEqual(
-                before,
-              );
+              expect(
+                defectText(exit),
+                "an async step: the defect says a step is synchronous",
+              ).toMatch(/synchronous/iu);
+              expect(
+                yield* take(ledger, FIRST, asRevision(0)),
+                "an async step keeps none of its appends",
+              ).toEqual(before);
               expect(
                 later.map((outcome) => outcome.threw),
                 "an async step's append after its await met a closed handle",
@@ -459,20 +515,26 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
               // A thenable whose then throws: the ledger dies saying a step is synchronous, not with what then threw, and the span says it was a defect.
               const watch = yield* watching;
 
-              const thenThrows = yield* Effect.exit(sentPast(ledger, throwingThenStep(texture, FIRST))).pipe(
-                Effect.withTracer(watch.tracer),
-              );
+              const thenThrows = yield* Effect.exit(
+                sentPast(ledger, throwingThenStep(texture, FIRST)),
+              ).pipe(Effect.withTracer(watch.tracer));
 
-              expect(answerKind(thenThrows), "a thenable whose then throws: the transaction dies").toBe("defect");
+              expect(
+                answerKind(thenThrows),
+                "a thenable whose then throws: the transaction dies",
+              ).toBe("defect");
               expect(
                 defectText(thenThrows),
                 "a thenable whose then throws: the defect says a step is synchronous",
               ).toMatch(/synchronous/iu);
-              expect(yield* take(ledger, FIRST, asRevision(0)), "a thenable whose then throws keeps nothing").toEqual(
-                before,
-              );
               expect(
-                watch.spans.filter((span) => span.name === "ledger.transaction").map(ledgerAttributes),
+                yield* take(ledger, FIRST, asRevision(0)),
+                "a thenable whose then throws keeps nothing",
+              ).toEqual(before);
+              expect(
+                watch.spans
+                  .filter((span) => span.name === "ledger.transaction")
+                  .map(ledgerAttributes),
                 "a thenable whose then throws: its span has error.type _OTHER",
               ).toStrictEqual([{ ...TRANSACTION, "error.type": "_OTHER" }]);
 
@@ -480,29 +542,44 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
               const getterWatch = yield* watching;
 
               const getterThrows = yield* Effect.exit(
-                Effect.suspend(() => Reflect.apply(ledger.transaction, ledger, [getterThenStep(texture, FIRST)])),
+                Effect.suspend(() =>
+                  Reflect.apply(ledger.transaction, ledger, [getterThenStep(texture, FIRST)]),
+                ),
               ).pipe(Effect.withTracer(getterWatch.tracer));
 
-              expect(answerKind(getterThrows), "a then getter that throws: the transaction dies").toBe("defect");
+              expect(
+                answerKind(getterThrows),
+                "a then getter that throws: the transaction dies",
+              ).toBe("defect");
               expect(
                 defectText(getterThrows),
                 "a then getter that throws: the defect says a step is synchronous",
               ).toMatch(/synchronous/iu);
-              expect(yield* take(ledger, FIRST, asRevision(0)), "a then getter that throws keeps nothing").toEqual(
-                before,
-              );
               expect(
-                getterWatch.spans.filter((span) => span.name === "ledger.transaction").map(ledgerAttributes),
+                yield* take(ledger, FIRST, asRevision(0)),
+                "a then getter that throws keeps nothing",
+              ).toEqual(before);
+              expect(
+                getterWatch.spans
+                  .filter((span) => span.name === "ledger.transaction")
+                  .map(ledgerAttributes),
                 "a then getter that throws: its span has error.type _OTHER",
               ).toStrictEqual([{ ...TRANSACTION, "error.type": "_OTHER" }]);
 
               const answersEffect = yield* Effect.exit(sentPast(ledger, effectStep(FIRST)));
 
-              expect(answerKind(answersEffect), "a step that answers an Effect: the transaction dies").toBe("defect");
-              expect(defectText(answersEffect), "an Effect step: the defect says a step is synchronous").toMatch(
-                /synchronous/iu,
-              );
-              expect(yield* take(ledger, FIRST, asRevision(0)), "an Effect step keeps nothing").toEqual(before);
+              expect(
+                answerKind(answersEffect),
+                "a step that answers an Effect: the transaction dies",
+              ).toBe("defect");
+              expect(
+                defectText(answersEffect),
+                "an Effect step: the defect says a step is synchronous",
+              ).toMatch(/synchronous/iu);
+              expect(
+                yield* take(ledger, FIRST, asRevision(0)),
+                "an Effect step keeps nothing",
+              ).toEqual(before);
             }),
           );
         }),
@@ -539,10 +616,15 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
               part: "limit",
               args: [FIRST, 0, { limit: value }],
             })),
-            { id: "options whose limit throws when it is read", part: "options", args: [FIRST, 0, limitSprung] },
+            {
+              id: "options whose limit throws when it is read",
+              part: "options",
+              args: [FIRST, 0, limitSprung],
+            },
           ];
 
-          const badRead = (tx: Transaction, args: ReadonlyArray<unknown>): Page => Reflect.apply(tx.read, tx, args);
+          const badRead = (tx: Transaction, args: ReadonlyArray<unknown>): Page =>
+            Reflect.apply(tx.read, tx, args);
 
           for (const each of bad) {
             yield* fresh(
@@ -562,7 +644,9 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                 });
 
                 const message =
-                  caught.thrown.threw && caught.thrown.value instanceof Error ? caught.thrown.value.message : undefined;
+                  caught.thrown.threw && caught.thrown.value instanceof Error
+                    ? caught.thrown.value.message
+                    : undefined;
 
                 expect(message, `${each.id}: the call throws an Error`).toBeDefined();
                 expect(message, `${each.id}: the Error names ${each.part}`).toContain(each.part);
@@ -578,8 +662,13 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                 );
 
                 expect(answerKind(exit), `${each.id}: the transaction dies`).toBe("defect");
-                expect(defectText(exit), `${each.id}: the defect names ${each.part}`).toContain(each.part);
-                expect(yield* take(ledger, FIRST, asRevision(0)), `${each.id}: nothing was kept`).toEqual(before);
+                expect(defectText(exit), `${each.id}: the defect names ${each.part}`).toContain(
+                  each.part,
+                );
+                expect(
+                  yield* take(ledger, FIRST, asRevision(0)),
+                  `${each.id}: nothing was kept`,
+                ).toEqual(before);
               }),
             );
           }
@@ -605,12 +694,18 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                     get: asked("get", [each.value, asId("h0")]),
                     head: asked("head", [each.value]),
                   })),
-                  ids: refused.ids.map((each) => ({ id: each.id, get: asked("get", [FIRST, each.value]) })),
+                  ids: refused.ids.map((each) => ({
+                    id: each.id,
+                    get: asked("get", [FIRST, each.value]),
+                  })),
                   again: tx.read(FIRST, asRevision(0)),
                 };
               });
 
-              expect(answer.streams.length, "the generator reaches every stream class").toBeGreaterThan(0);
+              expect(
+                answer.streams.length,
+                "the generator reaches every stream class",
+              ).toBeGreaterThan(0);
               expect(answer.ids.length, "the generator reaches every id class").toBeGreaterThan(0);
 
               for (const each of answer.streams) {
@@ -618,7 +713,10 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                   threw: false,
                   value: { entries: [], next: Option.none() },
                 });
-                expect(each.get, `a get under ${each.id}: none`).toEqual({ threw: false, value: Option.none() });
+                expect(each.get, `a get under ${each.id}: none`).toEqual({
+                  threw: false,
+                  value: Option.none(),
+                });
                 expect(each.head, `a head of ${each.id}: { 0, 0 }`).toEqual({
                   threw: false,
                   value: { revision: 0, position: 0 },
@@ -626,7 +724,10 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
               }
 
               for (const each of answer.ids) {
-                expect(each.get, `a get of ${each.id}: none`).toEqual({ threw: false, value: Option.none() });
+                expect(each.get, `a get of ${each.id}: none`).toEqual({
+                  threw: false,
+                  value: Option.none(),
+                });
               }
 
               expect(answer.again, "a later read is the same").toEqual(answer.first);
@@ -664,7 +765,10 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                       );
 
                       if (head.revision === 0) {
-                        tx.append(REQUESTS, asId(`founder${caller}`), { type: "Founded", body: { caller } });
+                        tx.append(REQUESTS, asId(`founder${caller}`), {
+                          type: "Founded",
+                          body: { caller },
+                        });
                       }
 
                       return { caller, founded: head.revision === 0, head, sawWinners };
@@ -680,10 +784,14 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                   expect(founders, "an empty stream: exactly one caller founds it").toHaveLength(1);
 
                   for (const other of answers.filter((answer) => !answer.founded)) {
-                    expect(other.head.revision, `caller ${other.caller} saw the stream founded`).toBe(1);
-                    expect(other.sawWinners, `caller ${other.caller} saw the winner's entry by its id`).toEqual(
-                      founders.map((winner) => winner.caller),
-                    );
+                    expect(
+                      other.head.revision,
+                      `caller ${other.caller} saw the stream founded`,
+                    ).toBe(1);
+                    expect(
+                      other.sawWinners,
+                      `caller ${other.caller} saw the winner's entry by its id`,
+                    ).toEqual(founders.map((winner) => winner.caller));
                   }
 
                   expect(
@@ -695,7 +803,9 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                   expect(entries, `${held} held: nothing was kept`).toEqual([]);
 
                   for (const other of answers) {
-                    expect(other.head.revision, `${held} held: every caller saw the head`).toBe(held);
+                    expect(other.head.revision, `${held} held: every caller saw the head`).toBe(
+                      held,
+                    );
                   }
                 }
               }),
@@ -742,20 +852,28 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                       `${id}: the inner defect says a step may not call the ledger`,
                     ).toMatch(/may not call the ledger/iu);
                   } else {
-                    expect(met?.threw, `${id}: the inner call threw, or answered an exit`).toBe(true);
+                    expect(met?.threw, `${id}: the inner call threw, or answered an exit`).toBe(
+                      true,
+                    );
                   }
 
                   expect(answerKind(exit), `${id}: the transaction dies`).toBe("defect");
 
                   if (way === "reads the exit") {
-                    expect(defectText(exit), `${id}: the defect says a step may not call the ledger`).toMatch(
-                      /may not call the ledger/iu,
-                    );
+                    expect(
+                      defectText(exit),
+                      `${id}: the defect says a step may not call the ledger`,
+                    ).toMatch(/may not call the ledger/iu);
                   }
 
-                  expect(yield* take(ledger, FIRST, asRevision(0)), `${id}: nothing was kept`).toEqual(before);
                   expect(
-                    watch.spans.filter((span) => span.name === "ledger.transaction").map(ledgerAttributes),
+                    yield* take(ledger, FIRST, asRevision(0)),
+                    `${id}: nothing was kept`,
+                  ).toEqual(before);
+                  expect(
+                    watch.spans
+                      .filter((span) => span.name === "ledger.transaction")
+                      .map(ledgerAttributes),
                     `${id}: the transaction's span has error.type _OTHER`,
                   ).toStrictEqual([{ ...TRANSACTION, "error.type": "_OTHER" }]);
 
@@ -801,7 +919,11 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                 answer: "ok",
                 step: (tx) => {
                   tx.append(elsewhere, asId("t-elsewhere"), entryFor("t-elsewhere", texture.leaf));
-                  tx.append(Arr.getUnsafe(NEAR, 1), asId("t-near"), entryFor("t-near", texture.leaf));
+                  tx.append(
+                    Arr.getUnsafe(NEAR, 1),
+                    asId("t-near"),
+                    entryFor("t-near", texture.leaf),
+                  );
 
                   return 1;
                 },
@@ -827,12 +949,16 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
             ];
 
             // The three in a drawn order.
-            const order = [...unwaking.slice(texture.beyond % 3), ...unwaking.slice(0, texture.beyond % 3)];
+            const order = [
+              ...unwaking.slice(texture.beyond % 3),
+              ...unwaking.slice(0, texture.beyond % 3),
+            ];
 
             for (const each of order) {
-              expect(answerKind(yield* Effect.exit(ledger.transaction(each.step))), `${each.id}: its answer`).toBe(
-                each.answer,
-              );
+              expect(
+                answerKind(yield* Effect.exit(ledger.transaction(each.step))),
+                `${each.id}: its answer`,
+              ).toBe(each.answer);
 
               yield* letOthersRun;
 
@@ -854,7 +980,10 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
               answer.revision > head && answer.revision <= head + kept,
               `(n) the step that keeps: answered ${answer.revision}, past ${head} and at most ${head + kept}`,
             ).toBe(true);
-            expect(answer.read, "(n) the waiter's own read right after the answer holds it").toContain(answer.revision);
+            expect(
+              answer.read,
+              "(n) the waiter's own read right after the answer holds it",
+            ).toContain(answer.revision);
           }),
           WAIT_LIMIT,
         ),
@@ -882,10 +1011,10 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
 
               heads.kept(stream);
 
-              expect([placed.revision, placed.position], `${label}: the place one handle would give`).toEqual([
-                heads.of(stream),
-                heads.log,
-              ]);
+              expect(
+                [placed.revision, placed.position],
+                `${label}: the place one handle would give`,
+              ).toEqual([heads.of(stream), heads.log]);
               expect(
                 yield* revisionsAfter(other, stream, heads.of(stream) - 1),
                 `${label}: read through the other`,
@@ -894,7 +1023,9 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                 yield* waitRaw(other, stream, heads.of(stream) - 1),
                 `${label}: waited for through the other`,
               ).toBe(heads.of(stream));
-              expect(yield* listRaw(other, stream), `${label}: listed through the other`).toContain(stream);
+              expect(yield* listRaw(other, stream), `${label}: listed through the other`).toContain(
+                stream,
+              );
             }
 
             for (const stream of streams) {
@@ -908,7 +1039,9 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
 
             const [first, second] = yield* Effect.forEach(handles, (handle) => listRaw(handle, ""));
 
-            expect(sorted(first ?? []), "both handles list the same streams").toEqual(sorted(second ?? []));
+            expect(sorted(first ?? []), "both handles list the same streams").toEqual(
+              sorted(second ?? []),
+            );
           }),
         ),
       run,

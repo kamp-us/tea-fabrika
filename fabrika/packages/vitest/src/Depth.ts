@@ -16,7 +16,8 @@ type Depth = typeof Depth.Type;
  *
  * @category decoding
  */
-export const decodeDepth = (value: string | undefined): Depth => Schema.decodeUnknownSync(Depth)(value ?? "fast");
+export const decodeDepth = (value: string | undefined): Depth =>
+  Schema.decodeUnknownSync(Depth)(value ?? "fast");
 
 /**
  * This run's depth, read once.
@@ -50,8 +51,16 @@ export interface Runs {
  * @category counts
  */
 export const runsAt = (at: Depth, { fast, full }: Runs): number => {
-  if (!Number.isInteger(fast) || !Number.isInteger(full) || full < 1 || fast > full || fast < Math.min(LEAST, full)) {
-    throw new Error(`runsFor: fast ${fast} must be a whole number from ${Math.min(LEAST, full)} to full ${full}`);
+  if (
+    !Number.isInteger(fast) ||
+    !Number.isInteger(full) ||
+    full < 1 ||
+    fast > full ||
+    fast < Math.min(LEAST, full)
+  ) {
+    throw new Error(
+      `runsFor: fast ${fast} must be a whole number from ${Math.min(LEAST, full)} to full ${full}`,
+    );
   }
 
   return at === "full" ? full : fast;

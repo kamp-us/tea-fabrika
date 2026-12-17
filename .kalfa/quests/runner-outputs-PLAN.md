@@ -203,13 +203,13 @@ export const outputsOn = (ledger: RemoteLedger["Service"], process: Name, parts:
 
 How one append ends:
 
-| Ledger answers | The writer |
-| --- | --- |
-| `Placed` | goes on |
-| `IdReused` | goes on: the entry under that id is there (C3) |
-| `Unreachable`, `StorageFailed` | fails `ProgramUnavailable`: `faultOf` reads it as `unavailable`, the row keeps its cursor, a wake `retry` later catches up (C4) |
-| `BadRow` | fails `ProgramUnavailable` with it: `faultOf` reads it as a defect, as today |
-| `AdmissionRefused`, `TooBig`, `BadEntry`, `RevisionConflict` | dies with the refusal: a defect, one `exited` fact naming its class (doubt 2) |
+| Ledger answers                                               | The writer                                                                                                                      |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `Placed`                                                     | goes on                                                                                                                         |
+| `IdReused`                                                   | goes on: the entry under that id is there (C3)                                                                                  |
+| `Unreachable`, `StorageFailed`                               | fails `ProgramUnavailable`: `faultOf` reads it as `unavailable`, the row keeps its cursor, a wake `retry` later catches up (C4) |
+| `BadRow`                                                     | fails `ProgramUnavailable` with it: `faultOf` reads it as a defect, as today                                                    |
+| `AdmissionRefused`, `TooBig`, `BadEntry`, `RevisionConflict` | dies with the refusal: a defect, one `exited` fact naming its class (doubt 2)                                                   |
 
 A shown value that its own schema refuses on encode dies too: the program showed a value its own `outputs` refuses.
 
@@ -218,25 +218,26 @@ A shown value that its own schema refuses on encode dies too: the program showed
 Before, each `Labelled` is dropped:
 
 ```ts
-yield* life.recovered;
-yield* life.fireDue;
+yield * life.recovered;
+yield * life.fireDue;
 // ...
-yield* life.handle(deliveryOf(entry, { inbox: true }));
-yield* life.fireDue;
+yield * life.handle(deliveryOf(entry, { inbox: true }));
+yield * life.fireDue;
 ```
 
 After:
 
 ```ts
 const outputs = outputsOn(ledger, row.process, parts);
-const recovered = yield* life.recovered;
+const recovered = yield * life.recovered;
 
-yield* outputs.write(recovered);
-yield* outputs.catchUp(Math.max(row.cursor, floor), life, new Set(recovered.map((end) => end.answers)));
-yield* outputs.write(yield* life.fireDue);
+yield * outputs.write(recovered);
+yield *
+  outputs.catchUp(Math.max(row.cursor, floor), life, new Set(recovered.map((end) => end.answers)));
+yield * outputs.write(yield * life.fireDue);
 // ...
-yield* outputs.write(yield* life.handle(deliveryOf(entry, { inbox: true })));
-yield* outputs.write(yield* life.fireDue);
+yield * outputs.write(yield * life.handle(deliveryOf(entry, { inbox: true })));
+yield * outputs.write(yield * life.fireDue);
 ```
 
 `lifeOnce` takes `row: Live`'s cursor through its caller; `serveLive` already passes the row it last put. `finish`
@@ -246,8 +247,14 @@ yield* outputs.write(yield* life.fireDue);
 ### Entries, from 3225 (unchanged)
 
 ```ts
-export const Shown = Schema.TaggedStruct("shown", { answers: Schema.Array(DeliveryId), value: Schema.Json });
-export const Refused = Schema.TaggedStruct("refused", { answers: DeliveryId, error: Schema.String });
+export const Shown = Schema.TaggedStruct("shown", {
+  answers: Schema.Array(DeliveryId),
+  value: Schema.Json,
+});
+export const Refused = Schema.TaggedStruct("refused", {
+  answers: DeliveryId,
+  error: Schema.String,
+});
 ```
 
 The writer encodes the body with `Schema.encodeSync(Schema.toCodecJson(OutputEntry))` and sets the entry's Ledger
@@ -270,11 +277,11 @@ under it (revision 4).
 The same press with the append in step 4 failing `Unreachable`:
 
 4'. `write` fails `ProgramUnavailable`; the life ends `unavailable`; the row keeps `cursor: 3`; the alarm is now plus
-   `retry`. The page shows `7f3a` waiting.
+`retry`. The page shows `7f3a` waiting.
 5'. The next wake boots the life: the journal holds step 4, so `life.cursor()` is 4 and `recovered` is `[]` (the step
-   was confirmed). `catchUp(3, ...)` reads `inbox/board-1` after 3 up to 4: `[7f3a]`. It appends `shown:7f3a` with
-   `answers: ["7f3a"]` and the current columns. If the first append had been kept and only its answer lost, the body is
-   the same, so the Ledger gives the first answer; with another body it answers `IdReused`, which counts as written.
+was confirmed). `catchUp(3, ...)` reads `inbox/board-1` after 3 up to 4: `[7f3a]`. It appends `shown:7f3a` with
+`answers: ["7f3a"]` and the current columns. If the first append had been kept and only its answer lost, the body is
+the same, so the Ledger gives the first answer; with another body it answers `IdReused`, which counts as written.
 6'. The page hears it; `7f3a` is answered.
 
 Had the step failed with `HostUnavailable`, step 4 appends `refused:7f3a` with
@@ -306,48 +313,48 @@ workerd, no port). Run each by path from `kalfa/program`, never a bare `vitest r
 `nice -n 15 pnpm exec vitest run src/cloudflare/Runner.outputs.test.ts`. C9 needs workerd: it runs only in CI, through
 `gh workflow run scheduled.yaml --ref umut/t3226-runner-outputs`.
 
-| Law | Kind | Statement | Inputs | Plant (the wrong rule that turns it red) |
-| --- | --- | --- | --- | --- |
-| O1 | test, property | With no Ledger trouble: after a final drain, `outputs/<name>` of each `shower` holds exactly one entry per step, in step order: for each inbox entry, a `shown` listing only its id when its step ended well, a `refused` with its id and `"Refused"` when it failed typed; for each timer, one entry answering `timer:<ref>`. Each `shown`'s `decodeEntry(view)` value equals the output of the plain fold of the messages up to that step. Each entry's Ledger `type` is its `_tag` and its id is `child(tag, deliveryId)`. A cut step's entry is written once. | (a)(d)(f) | write only inbox steps' ends (drop `fireDue`'s); write the batch's last end alone listing every id; write `value` without `showCodec` (red on the `DateTimeUtc` field); build the id as `` `shown:${id}` `` (red at 250+ characters) |
-| O2 | test, property | With any fault of (b) and the world's `Fails`: after a final drain, a page that `sent` every press and `heard` every entry of the stream in order has no waiting press; its `data` is the output of the final Model; no `add` press is named by a `refused`; every entry decodes with `decodeEntry(view)`; the process stays live (no `exited` fact) unless a `boom` killed it. | (a)(b)(d)(f) | no `catchUp`; `catchUp` from the Model's cursor instead of the row's (the gap is always empty); put the row's cursor before the writes |
-| O3 | test, scenario | The lost answer: an output append kept and answered `Unreachable`; the next wake's catch-up gets `IdReused` or the first answer, the process stays live, and the stream holds no second entry under that id. | (b), one fixed run per case, since the id rule has two cases | treat `IdReused` as a defect (red: an `exited` fact) |
-| O4 | test, property | A refusal of (e) on an output append: one `exited` fact with the pid and the refusal's class, the row deleted, no retry (no alarm `retry` ahead is set for it), and no entry under that step's id. | (e)(f) | map every refusal to `ProgramUnavailable` (red: the row stays, retried every `retry`) |
-| O5 | test, property | `readTag` of (c) gives the first typed failure's `_tag` when it is a string, else an `Error`'s `name`, else `typeof`. Pure. | (c) | `String(error)`; read `_tag` without the string check (red on the numeric `_tag`); take the last `Fail` reason |
-| O6 | test, property | A `counter` (no outputs) run through any script of (a), `fail` included, leaves `outputs/<name>` empty, and its typed failures still reach `ErrorReporter` once each. | (a)(f) | write `refused` for every program; skip the report when an entry is written |
-| O7 | test, property | Each typed failure on a `shower` reaches the app's `ErrorReporter` exactly once and is on the stream as one `refused`, in a run with no output faults. | (a)(f) | write the entry from a reporter instead of the `Labelled` stream (red on a second failure with the same error object) |
-| O8 | test, scenario | `outputStream(name)` is `outputs/` and the name whole, for a name with `/` and `:` in it; `@kalfa/program/view` exports it, and V13's exact export list (`ViewPackage.test.ts`) gains it. | no: one string rule and one list, read as they are | drop the slash (`outputs` + name); export it from `/ledger` only |
-| O9 | type | `Life.present` is `Option` of the program's erased output; `Outputs.write` takes `Labelled` only, so a raw output value does not compile in its place. | no: types | type `write`'s input as `unknown` |
-| C9 | integration | In workerd, a `RunnerObject` hosting `shower` over the real stub: three presses (`add`, `fail`, `add`) appended through the Ledger, a reset with `ctx.abort` after the first, then the two others: `outputs/<name>` holds `shown`, `refused`, `shown`, in order, each decoding with `decodeEntry`, each answering its press. | no: one platform run; the logic is O1 to O7's, so this only proves the stub carries the bodies and the real Ledger object keeps `outputs/` appends | drop the write in `lifeOnce` (red: the stream is empty) |
+| Law | Kind           | Statement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Inputs                                                                                                                                             | Plant (the wrong rule that turns it red)                                                                                                                                                                                             |
+| --- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| O1  | test, property | With no Ledger trouble: after a final drain, `outputs/<name>` of each `shower` holds exactly one entry per step, in step order: for each inbox entry, a `shown` listing only its id when its step ended well, a `refused` with its id and `"Refused"` when it failed typed; for each timer, one entry answering `timer:<ref>`. Each `shown`'s `decodeEntry(view)` value equals the output of the plain fold of the messages up to that step. Each entry's Ledger `type` is its `_tag` and its id is `child(tag, deliveryId)`. A cut step's entry is written once. | (a)(d)(f)                                                                                                                                          | write only inbox steps' ends (drop `fireDue`'s); write the batch's last end alone listing every id; write `value` without `showCodec` (red on the `DateTimeUtc` field); build the id as `` `shown:${id}` `` (red at 250+ characters) |
+| O2  | test, property | With any fault of (b) and the world's `Fails`: after a final drain, a page that `sent` every press and `heard` every entry of the stream in order has no waiting press; its `data` is the output of the final Model; no `add` press is named by a `refused`; every entry decodes with `decodeEntry(view)`; the process stays live (no `exited` fact) unless a `boom` killed it.                                                                                                                                                                                   | (a)(b)(d)(f)                                                                                                                                       | no `catchUp`; `catchUp` from the Model's cursor instead of the row's (the gap is always empty); put the row's cursor before the writes                                                                                               |
+| O3  | test, scenario | The lost answer: an output append kept and answered `Unreachable`; the next wake's catch-up gets `IdReused` or the first answer, the process stays live, and the stream holds no second entry under that id.                                                                                                                                                                                                                                                                                                                                                      | (b), one fixed run per case, since the id rule has two cases                                                                                       | treat `IdReused` as a defect (red: an `exited` fact)                                                                                                                                                                                 |
+| O4  | test, property | A refusal of (e) on an output append: one `exited` fact with the pid and the refusal's class, the row deleted, no retry (no alarm `retry` ahead is set for it), and no entry under that step's id.                                                                                                                                                                                                                                                                                                                                                                | (e)(f)                                                                                                                                             | map every refusal to `ProgramUnavailable` (red: the row stays, retried every `retry`)                                                                                                                                                |
+| O5  | test, property | `readTag` of (c) gives the first typed failure's `_tag` when it is a string, else an `Error`'s `name`, else `typeof`. Pure.                                                                                                                                                                                                                                                                                                                                                                                                                                       | (c)                                                                                                                                                | `String(error)`; read `_tag` without the string check (red on the numeric `_tag`); take the last `Fail` reason                                                                                                                       |
+| O6  | test, property | A `counter` (no outputs) run through any script of (a), `fail` included, leaves `outputs/<name>` empty, and its typed failures still reach `ErrorReporter` once each.                                                                                                                                                                                                                                                                                                                                                                                             | (a)(f)                                                                                                                                             | write `refused` for every program; skip the report when an entry is written                                                                                                                                                          |
+| O7  | test, property | Each typed failure on a `shower` reaches the app's `ErrorReporter` exactly once and is on the stream as one `refused`, in a run with no output faults.                                                                                                                                                                                                                                                                                                                                                                                                            | (a)(f)                                                                                                                                             | write the entry from a reporter instead of the `Labelled` stream (red on a second failure with the same error object)                                                                                                                |
+| O8  | test, scenario | `outputStream(name)` is `outputs/` and the name whole, for a name with `/` and `:` in it; `@kalfa/program/view` exports it, and V13's exact export list (`ViewPackage.test.ts`) gains it.                                                                                                                                                                                                                                                                                                                                                                         | no: one string rule and one list, read as they are                                                                                                 | drop the slash (`outputs` + name); export it from `/ledger` only                                                                                                                                                                     |
+| O9  | type           | `Life.present` is `Option` of the program's erased output; `Outputs.write` takes `Labelled` only, so a raw output value does not compile in its place.                                                                                                                                                                                                                                                                                                                                                                                                            | no: types                                                                                                                                          | type `write`'s input as `unknown`                                                                                                                                                                                                    |
+| C9  | integration    | In workerd, a `RunnerObject` hosting `shower` over the real stub: three presses (`add`, `fail`, `add`) appended through the Ledger, a reset with `ctx.abort` after the first, then the two others: `outputs/<name>` holds `shown`, `refused`, `shown`, in order, each decoding with `decodeEntry`, each answering its press.                                                                                                                                                                                                                                      | no: one platform run; the logic is O1 to O7's, so this only proves the stub carries the bodies and the real Ledger object keeps `outputs/` appends | drop the write in `lifeOnce` (red: the stream is empty)                                                                                                                                                                              |
 
 The stand-in is the proof for every rule; C9 runs because only workerd shows the entry bodies crossing a real object
 call and a real `LedgerObject` with the test Worker's admissions letting `outputs/` through.
 
 ## Files
 
-| File | What changes | Product lines expected |
-| --- | --- | --- |
-| `kalfa/program/src/internal/streams.ts` | `OUTPUTS`, `outputStream` | 6 |
-| `kalfa/program/src/internal/process.ts` | `Life.present`; `outputs` split over it | 15 |
-| `kalfa/program/src/cloudflare/internal/outputs.ts` | new: `readTag`, `outputsOn` (`write`, `catchUp`), the refusal table | 110 |
-| `kalfa/program/src/cloudflare/internal/runner.ts` | `lifeOnce` writes each end and catches up; header comment | 20 |
-| `kalfa/program/src/cloudflare/internal/hosted.ts` | the `cursor` comment says what it now promises | 3 |
-| `kalfa/program/src/view.ts` | export `outputStream` | 6 |
-| `kalfa/program/src/cloudflare/Runner.test-support.ts` | `shower` program, `fail` message; troubles on `outputs/` (fail the k-th, keep then lose the answer, hold then reset); an admission that refuses `outputs/` | test only, ~120 |
-| `kalfa/program/src/cloudflare/Runner.outputs.test.ts` | new: O1 to O4, O6, O7 | test only |
-| `kalfa/program/src/cloudflare/outputs.test.ts` | new: O5 | test only |
-| `kalfa/program/src/cloudflare/Outputs.types.test.ts` | new: O9 | test only |
-| `kalfa/program/src/ViewPackage.test.ts` | O8: the export list gains `outputStream`; the string rule | test only |
-| `kalfa/program/src/cloudflare/runner-worker.test-support.ts`, `Runner.integration.test.ts` | `shower` in the test Worker; C9 | test only |
-| `kalfa/program/docs/reference/streams.md` | a row for `outputs/<process name>`: written by the Cloudflare runner, `shown` and `refused` under `shown:<id>` / `refused:<id>`; drop "comes with the runner" | docs |
-| `kalfa/program/docs/reference/view.md` | Output entries: who writes them, the ids, the `error` rule (C5), `outputStream`; drop "Nothing on main writes these entries yet" | docs |
-| `kalfa/program/docs/reference/cloudflare.md` | "A wake" step 3: each step's end is appended to the output stream, and a gap is caught up; failures: a refused output append ends the process | docs |
-| `kalfa/program/docs/explanation/about-the-cloudflare-runner.md` | new section "Why an output is caught up, not resent": the two calls, the row's cursor as checkpoint, a lost `refused` read as done | docs |
-| `kalfa/program/docs/explanation/about-views.md` | replace "not on main yet" lines (two spots) with the runner's part | docs |
-| `kalfa/program/docs/how-to/run-a-page-loop.md` | drop the "written by hand" note; read `outputStream(name)` | docs |
-| `kalfa/program/docs/how-to/run-programs-on-cloudflare.md` | a short section "Read a pane's outputs", pointing at the page loop, and that only the runner should write `outputs/` (C9) | docs |
-| `kalfa/program/docs/how-to/handle-step-errors.md` | one line: on the runner, a typed failure is also a `refused` entry | docs |
-| `kalfa/program/GLOSSARY.md` | **Output stream** | docs |
-| `.changeset/kalfa-program-first-release.md` | the runner's line gains "and appends each step's output or refusal to the process's output stream" (the 2146 precedent: the private package's one note is amended) | note |
+| File                                                                                       | What changes                                                                                                                                                       | Product lines expected |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| `kalfa/program/src/internal/streams.ts`                                                    | `OUTPUTS`, `outputStream`                                                                                                                                          | 6                      |
+| `kalfa/program/src/internal/process.ts`                                                    | `Life.present`; `outputs` split over it                                                                                                                            | 15                     |
+| `kalfa/program/src/cloudflare/internal/outputs.ts`                                         | new: `readTag`, `outputsOn` (`write`, `catchUp`), the refusal table                                                                                                | 110                    |
+| `kalfa/program/src/cloudflare/internal/runner.ts`                                          | `lifeOnce` writes each end and catches up; header comment                                                                                                          | 20                     |
+| `kalfa/program/src/cloudflare/internal/hosted.ts`                                          | the `cursor` comment says what it now promises                                                                                                                     | 3                      |
+| `kalfa/program/src/view.ts`                                                                | export `outputStream`                                                                                                                                              | 6                      |
+| `kalfa/program/src/cloudflare/Runner.test-support.ts`                                      | `shower` program, `fail` message; troubles on `outputs/` (fail the k-th, keep then lose the answer, hold then reset); an admission that refuses `outputs/`         | test only, ~120        |
+| `kalfa/program/src/cloudflare/Runner.outputs.test.ts`                                      | new: O1 to O4, O6, O7                                                                                                                                              | test only              |
+| `kalfa/program/src/cloudflare/outputs.test.ts`                                             | new: O5                                                                                                                                                            | test only              |
+| `kalfa/program/src/cloudflare/Outputs.types.test.ts`                                       | new: O9                                                                                                                                                            | test only              |
+| `kalfa/program/src/ViewPackage.test.ts`                                                    | O8: the export list gains `outputStream`; the string rule                                                                                                          | test only              |
+| `kalfa/program/src/cloudflare/runner-worker.test-support.ts`, `Runner.integration.test.ts` | `shower` in the test Worker; C9                                                                                                                                    | test only              |
+| `kalfa/program/docs/reference/streams.md`                                                  | a row for `outputs/<process name>`: written by the Cloudflare runner, `shown` and `refused` under `shown:<id>` / `refused:<id>`; drop "comes with the runner"      | docs                   |
+| `kalfa/program/docs/reference/view.md`                                                     | Output entries: who writes them, the ids, the `error` rule (C5), `outputStream`; drop "Nothing on main writes these entries yet"                                   | docs                   |
+| `kalfa/program/docs/reference/cloudflare.md`                                               | "A wake" step 3: each step's end is appended to the output stream, and a gap is caught up; failures: a refused output append ends the process                      | docs                   |
+| `kalfa/program/docs/explanation/about-the-cloudflare-runner.md`                            | new section "Why an output is caught up, not resent": the two calls, the row's cursor as checkpoint, a lost `refused` read as done                                 | docs                   |
+| `kalfa/program/docs/explanation/about-views.md`                                            | replace "not on main yet" lines (two spots) with the runner's part                                                                                                 | docs                   |
+| `kalfa/program/docs/how-to/run-a-page-loop.md`                                             | drop the "written by hand" note; read `outputStream(name)`                                                                                                         | docs                   |
+| `kalfa/program/docs/how-to/run-programs-on-cloudflare.md`                                  | a short section "Read a pane's outputs", pointing at the page loop, and that only the runner should write `outputs/` (C9)                                          | docs                   |
+| `kalfa/program/docs/how-to/handle-step-errors.md`                                          | one line: on the runner, a typed failure is also a `refused` entry                                                                                                 | docs                   |
+| `kalfa/program/GLOSSARY.md`                                                                | **Output stream**                                                                                                                                                  | docs                   |
+| `.changeset/kalfa-program-first-release.md`                                                | the runner's line gains "and appends each step's output or refusal to the process's output stream" (the 2146 precedent: the private package's one note is amended) | note                   |
 
 ## Size
 

@@ -1,5 +1,6 @@
 import { defineProgram, flag, input, kind, output, type RefsOf } from "@kampus/fabrika-old";
 import { Clock, Effect, Random, Schema } from "effect";
+
 import { sessionOf } from "../../combos.ts";
 import { TicketUrl } from "../build/ticket.ts";
 import { nameOf } from "../outcome.ts";
@@ -77,10 +78,17 @@ const keyed = (ticket: string) =>
   });
 
 /** One plan machine run to its end, under `id`. */
-export const planToTheEnd = (id: string, ask: PlanAsk, settings: Settings, plans: RefsOf<typeof planKind>) =>
+export const planToTheEnd = (
+  id: string,
+  ask: PlanAsk,
+  settings: Settings,
+  plans: RefsOf<typeof planKind>,
+) =>
   Effect.gen(function* () {
     const key = yield* keyed(ask.ticket);
-    const runtime = yield* plans.get(id).start({ type: "start", ask, settings, key }, { conflict: "use_existing" });
+    const runtime = yield* plans
+      .get(id)
+      .start({ type: "start", ask, settings, key }, { conflict: "use_existing" });
     const end = yield* runtime.done();
 
     if (end.phase !== "over") {

@@ -1,9 +1,9 @@
 // P12, fabrika/. The public Worker route is plain libfabrika code. No socket or workerd class.
 // Builder contract: workers/fetch.ts exports fetch(request, env, config), returning an Effect.
 import { Cause, Effect, Exit } from "effect";
-
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
+
 import * as StartsTest from "../settings/StartsTest.ts";
 import * as Route from "./fetch.ts";
 import type { Env } from "./runtime.ts";
@@ -34,9 +34,9 @@ const law = (
 const world = async (
   port: number,
   name: string,
-  settingsStart: (reply: ReturnType<typeof StartsTest.reply>) => Promise<ReturnType<typeof StartsTest.reply>> = async (
-    reply,
-  ) => reply,
+  settingsStart: (
+    reply: ReturnType<typeof StartsTest.reply>,
+  ) => Promise<ReturnType<typeof StartsTest.reply>> = async (reply) => reply,
 ) => {
   const calls: Array<{ to: string; method: string; args: unknown[] }> = [];
   const response = new Response("gateway", { status: 202 });
@@ -104,13 +104,18 @@ describe("P12 public Worker fetch", () => {
     const fetch = Route.fetch;
 
     const bad = fc
-      .tuple(fc.string(), fc.constantFrom("%", "%G0", "%0G", "%C0%AF", "%E0%A4", "%ED%A0%80", "%F4%90%80%80"))
+      .tuple(
+        fc.string(),
+        fc.constantFrom("%", "%G0", "%0G", "%C0%AF", "%E0%A4", "%ED%A0%80", "%F4%90%80%80"),
+      )
       .map(([prefix, suffix]) => encodeURIComponent(prefix) + suffix);
 
     await fc.assert(
       fc.asyncProperty(bad, async (target) => {
         const w = await world(18787, "parse-test");
-        const exit = await Effect.runPromiseExit(fetch(w.request(`/grant/client/${target}`), w.env, w.config));
+        const exit = await Effect.runPromiseExit(
+          fetch(w.request(`/grant/client/${target}`), w.env, w.config),
+        );
         expect(Exit.isFailure(exit)).toBe(true);
         const cause = Exit.isFailure(exit) ? exit.cause : Cause.empty;
         expect(Cause.hasDies(cause)).toBe(false);
@@ -145,27 +150,37 @@ describe("P12 public Worker fetch", () => {
       { seed: 119120, numRuns: 20, examples: [["{"]] },
     );
   });
-  law("wrong hosts refuse every route before RPC or body work", async ({ port, name, body }, fetch) => {
-    const w = await world(port, name);
+  law(
+    "wrong hosts refuse every route before RPC or body work",
+    async ({ port, name, body }, fetch) => {
+      const w = await world(port, name);
 
-    for (const host of [
-      `localhost:${port}`,
-      `127.0.0.1:${port === 65535 ? port - 1 : port + 1}`,
-      "other.invalid",
-      `127.0.0.1:${port}.`,
-    ]) {
-      for (const path of ["/client/a", "/grant", "/grant/client/a", "/"]) {
-        const result = await Effect.runPromise(fetch(w.request(path, "POST", w.origin, host, body), w.env, w.config));
-        expect(result.status).toBe(421);
+      for (const host of [
+        `localhost:${port}`,
+        `127.0.0.1:${port === 65535 ? port - 1 : port + 1}`,
+        "other.invalid",
+        `127.0.0.1:${port}.`,
+      ]) {
+        for (const path of ["/client/a", "/grant", "/grant/client/a", "/"]) {
+          const result = await Effect.runPromise(
+            fetch(w.request(path, "POST", w.origin, host, body), w.env, w.config),
+          );
+          expect(result.status).toBe(421);
+        }
       }
-    }
 
-    expect(w.calls).toEqual([]);
-  });
+      expect(w.calls).toEqual([]);
+    },
+  );
   law("foreign origins refuse every route before RPC", async ({ port, name, body }, fetch) => {
     const w = await world(port, name);
 
-    for (const origin of [`https://127.0.0.1:${port}`, `http://localhost:${port}`, "null", "https://other.invalid"]) {
+    for (const origin of [
+      `https://127.0.0.1:${port}`,
+      `http://localhost:${port}`,
+      "null",
+      "https://other.invalid",
+    ]) {
       for (const path of ["/client/a", "/grant", "/grant/client/a", "/"]) {
         const result = await Effect.runPromise(
           fetch(w.request(path, "POST", origin, undefined, body), w.env, w.config),
@@ -177,38 +192,46 @@ describe("P12 public Worker fetch", () => {
 
     expect(w.calls).toEqual([]);
   });
-  law("a matching or absent origin forwards the exact client request and path", async ({ port, name, id }, fetch) => {
-    for (const originHeader of [null, `http://127.0.0.1:${port}`]) {
-      const w = await world(port, name),
-        path = `/client/${encodeURIComponent(id)}`;
+  law(
+    "a matching or absent origin forwards the exact client request and path",
+    async ({ port, name, id }, fetch) => {
+      for (const originHeader of [null, `http://127.0.0.1:${port}`]) {
+        const w = await world(port, name),
+          path = `/client/${encodeURIComponent(id)}`;
 
-      const request = w.request(path, "GET", originHeader);
-      const answer = await Effect.runPromise(fetch(request, w.env, w.config));
-      // T502 S1: the request crosses through Alchemy's typed stub, whose fetcher sends the object a
-      // copy of it with every part kept, and gives the object's answer back as a Response of its own.
-      expect(answer.status).toBe(w.response.status);
-      expect(await answer.text()).toBe("gateway");
-      expect(w.calls.map(({ to, method }) => ({ to, method }))).toEqual([{ to: path, method: "fetch" }]);
-      const sent: unknown = w.calls[0]?.args[0];
-      expect(sent).toBeInstanceOf(Request);
-      expect(sent instanceof Request ? [sent.method, sent.url, [...sent.headers]] : []).toEqual([
-        request.method,
-        request.url,
-        [...request.headers],
-      ]);
-    }
-  });
-  law("POST grant forwards parsed JSON only to the configured project", async ({ port, name, body }, fetch) => {
-    const w = await world(port, name);
+        const request = w.request(path, "GET", originHeader);
+        const answer = await Effect.runPromise(fetch(request, w.env, w.config));
+        // T502 S1: the request crosses through Alchemy's typed stub, whose fetcher sends the object a
+        // copy of it with every part kept, and gives the object's answer back as a Response of its own.
+        expect(answer.status).toBe(w.response.status);
+        expect(await answer.text()).toBe("gateway");
+        expect(w.calls.map(({ to, method }) => ({ to, method }))).toEqual([
+          { to: path, method: "fetch" },
+        ]);
+        const sent: unknown = w.calls[0]?.args[0];
+        expect(sent).toBeInstanceOf(Request);
+        expect(sent instanceof Request ? [sent.method, sent.url, [...sent.headers]] : []).toEqual([
+          request.method,
+          request.url,
+          [...request.headers],
+        ]);
+      }
+    },
+  );
+  law(
+    "POST grant forwards parsed JSON only to the configured project",
+    async ({ port, name, body }, fetch) => {
+      const w = await world(port, name);
 
-    const result = await Effect.runPromise(
-      fetch(w.request("/grant", "POST", w.origin, undefined, body), w.env, w.config),
-    );
+      const result = await Effect.runPromise(
+        fetch(w.request("/grant", "POST", w.origin, undefined, body), w.env, w.config),
+      );
 
-    expect(result.status).toBe(200);
-    expect(await result.json()).toEqual({ granted: body });
-    expect(w.calls).toEqual([{ to: name, method: "grant", args: [body] }]);
-  });
+      expect(result.status).toBe(200);
+      expect(await result.json()).toEqual({ granted: body });
+      expect(w.calls).toEqual([{ to: name, method: "grant", args: [body] }]);
+    },
+  );
   law(
     "GET grant client decodes its name and code, with empty code as the default",
     async ({ port, name, id, code }, fetch) => {
@@ -284,22 +307,25 @@ describe("P12 public Worker fetch", () => {
       { seed: 119120, numRuns: 20 },
     );
   });
-  law("unmatched routes and grant methods return the text response without RPC", async ({ port, name }, fetch) => {
-    const w = await world(port, name);
+  law(
+    "unmatched routes and grant methods return the text response without RPC",
+    async ({ port, name }, fetch) => {
+      const w = await world(port, name);
 
-    for (const [path, method] of [
-      ["/", "GET"],
-      ["/other", "POST"],
-      ["/grant", "GET"],
-      ["/grant/client/a", "POST"],
-      ["/client", "GET"],
-    ] as const) {
-      const result = await Effect.runPromise(fetch(w.request(path, method), w.env, w.config));
-      expect(result.status).toBe(200);
-      expect(result.headers.get("content-type")).toContain("text/plain");
-      expect(await result.text()).toBe("fabrika");
-    }
+      for (const [path, method] of [
+        ["/", "GET"],
+        ["/other", "POST"],
+        ["/grant", "GET"],
+        ["/grant/client/a", "POST"],
+        ["/client", "GET"],
+      ] as const) {
+        const result = await Effect.runPromise(fetch(w.request(path, method), w.env, w.config));
+        expect(result.status).toBe(200);
+        expect(result.headers.get("content-type")).toContain("text/plain");
+        expect(await result.text()).toBe("fabrika");
+      }
 
-    expect(w.calls).toEqual([]);
-  });
+      expect(w.calls).toEqual([]);
+    },
+  );
 });

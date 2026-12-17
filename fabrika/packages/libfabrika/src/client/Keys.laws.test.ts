@@ -25,8 +25,8 @@ import * as Arr from "effect/Array";
 import * as Function from "effect/Function";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import type { Binding } from "../runtime/Program.ts";
 import * as Keys from "./Keys.ts";
 import { Prefix } from "./Prefix.ts";
@@ -55,7 +55,15 @@ const CANNOT = Arr.flatMap(BACKENDS, (b) => Arr.map(b.backend.cannot, (key) => (
 const WORDS = ["split_right", "split_down", "close", "zoom", "fold", "detach"] as const;
 
 /** Keys no backend refuses: after the prefix, or alone keys a tile would type. */
-const FREE = ["<prefix>%", '<prefix>"', "<prefix>x", "<prefix>|", "<prefix>-", "<prefix>z", "<prefix>g"] as const;
+const FREE = [
+  "<prefix>%",
+  '<prefix>"',
+  "<prefix>x",
+  "<prefix>|",
+  "<prefix>-",
+  "<prefix>z",
+  "<prefix>g",
+] as const;
 
 const binding = (word: string, keys: ReadonlyArray<string>): Binding => ({
   does: `demo.${word}`,
@@ -66,7 +74,10 @@ const binding = (word: string, keys: ReadonlyArray<string>): Binding => ({
 
 /** Rows on keys no backend refuses, each command once and each key once. */
 const freeRows = fc
-  .uniqueArray(fc.integer({ min: 0, max: WORDS.length - 1 }), { minLength: 1, maxLength: WORDS.length })
+  .uniqueArray(fc.integer({ min: 0, max: WORDS.length - 1 }), {
+    minLength: 1,
+    maxLength: WORDS.length,
+  })
   .chain((words) =>
     fc
       .shuffledSubarray([...FREE], { minLength: words.length, maxLength: words.length })
@@ -81,7 +92,10 @@ describe("L15: a binding on a key the backend cannot have fails at load; a defau
     expect(CANNOT.length, "L15: some backend has keys it cannot have").toBeGreaterThan(0);
     const seen = { owned: 0, kept: 0 };
     // A browser tab on any other OS is not walked: the plan decides F6 for Windows and Linux only.
-    const decided = Arr.filter(BACKENDS, (b) => b.platform !== "browser" || b.os === "windows" || b.os === "linux");
+    const decided = Arr.filter(
+      BACKENDS,
+      (b) => b.platform !== "browser" || b.os === "windows" || b.os === "linux",
+    );
     fc.assert(
       fc.property(fc.constantFrom(...decided), ({ platform, os }) => {
         const owned = platform === "browser";
@@ -99,23 +113,33 @@ describe("L15: a binding on a key the backend cannot have fails at load; a defau
 
   it("L15: a person's row on a cannot key fails the load and names its command and its key, whatever rows sit beside it", () => {
     fc.assert(
-      fc.property(fc.constantFrom(...CANNOT), freeRows, fc.nat(), fc.constantFrom(...WORDS), (pick, rows, at, word) => {
-        const bad = binding(`${word}_mine`, [pick.key]);
-        const bindings = [...rows.slice(0, at % (rows.length + 1)), bad, ...rows.slice(at % (rows.length + 1))];
-        const loaded = Keys.load(bindings, pick.backend);
-        expect(
-          Result.isFailure(loaded),
-          `L15: ${pick.platform} on ${pick.os} loads a row on ${pick.key}, a key it cannot have`,
-        ).toBe(true);
+      fc.property(
+        fc.constantFrom(...CANNOT),
+        freeRows,
+        fc.nat(),
+        fc.constantFrom(...WORDS),
+        (pick, rows, at, word) => {
+          const bad = binding(`${word}_mine`, [pick.key]);
+          const bindings = [
+            ...rows.slice(0, at % (rows.length + 1)),
+            bad,
+            ...rows.slice(at % (rows.length + 1)),
+          ];
+          const loaded = Keys.load(bindings, pick.backend);
+          expect(
+            Result.isFailure(loaded),
+            `L15: ${pick.platform} on ${pick.os} loads a row on ${pick.key}, a key it cannot have`,
+          ).toBe(true);
 
-        if (Result.isFailure(loaded)) {
-          expect(loaded.failure, "L15: the failure names the command and the key").toMatchObject({
-            _tag: "cannot",
-            does: bad.does,
-            key: pick.key,
-          });
-        }
-      }),
+          if (Result.isFailure(loaded)) {
+            expect(loaded.failure, "L15: the failure names the command and the key").toMatchObject({
+              _tag: "cannot",
+              does: bad.does,
+              key: pick.key,
+            });
+          }
+        },
+      ),
       { seed: SEED, numRuns: Math.max(100, CANNOT.length * 4) },
     );
   });
@@ -125,7 +149,9 @@ describe("L15: a binding on a key the backend cannot have fails at load; a defau
       fc.property(fc.constantFrom(...CANNOT), freeRows, fc.nat(), (pick, rows, at) => {
         const i = at % rows.length;
         // One default sits on a key this backend cannot have, beside a key it can.
-        const defaults = Arr.map(rows, (r, j) => (j === i ? { ...r, keys: [pick.key, ...r.keys] } : r));
+        const defaults = Arr.map(rows, (r, j) =>
+          j === i ? { ...r, keys: [pick.key, ...r.keys] } : r,
+        );
         const shipped = Keys.ship(defaults, pick.backend);
         expect(
           Arr.map(shipped, (r) => [r.does, r.word, r.label]),
@@ -142,7 +168,10 @@ describe("L15: a binding on a key the backend cannot have fails at load; a defau
           );
         }
 
-        expect(Result.isSuccess(Keys.load(shipped, pick.backend)), "L15: shipped defaults load").toBe(true);
+        expect(
+          Result.isSuccess(Keys.load(shipped, pick.backend)),
+          "L15: shipped defaults load",
+        ).toBe(true);
       }),
       { seed: SEED, numRuns: Math.max(100, CANNOT.length * 4) },
     );
@@ -151,9 +180,10 @@ describe("L15: a binding on a key the backend cannot have fails at load; a defau
   it("L15: rows on keys the backend can have load on every backend", () => {
     fc.assert(
       fc.property(fc.constantFrom(...BACKENDS), freeRows, (b, rows) => {
-        expect(Result.isSuccess(Keys.load(rows, b.backend)), `L15: ${b.platform} on ${b.os} loads free rows`).toBe(
-          true,
-        );
+        expect(
+          Result.isSuccess(Keys.load(rows, b.backend)),
+          `L15: ${b.platform} on ${b.os} loads free rows`,
+        ).toBe(true);
       }),
       { seed: SEED, numRuns: 100 },
     );
@@ -187,15 +217,19 @@ describe("L16: the router takes 0272's steps 1, 2 and 6 in order", () => {
     expect(platform, "L16: a browser tab on Linux has a key it cannot have").toBeDefined();
 
     // Step 1: the platform's keys, in any prefix state.
-    expect(Keys.route(t, idle, null, { key: platform! }), "L16 step 1, idle").toMatchObject({ _tag: "platform" });
+    expect(Keys.route(t, idle, null, { key: platform! }), "L16 step 1, idle").toMatchObject({
+      _tag: "platform",
+    });
     expect(Keys.route(t, armed, null, { key: platform! }), "L16 step 1, armed").toMatchObject({
       _tag: "platform",
     });
 
     // Step 2: the prefix, before the tile could take the key.
-    expect(Keys.route(t, idle, null, { key: PREFIX }), "L16 step 2: the prefix arms").toMatchObject({
-      _tag: "prefix",
-    });
+    expect(Keys.route(t, idle, null, { key: PREFIX }), "L16 step 2: the prefix arms").toMatchObject(
+      {
+        _tag: "prefix",
+      },
+    );
     expect(Keys.route(t, armed, null, { key: "%" }), "L16 step 2: % after the prefix").toEqual({
       _tag: "command",
       does: "demo.split_right",
@@ -211,7 +245,10 @@ describe("L16: the router takes 0272's steps 1, 2 and 6 in order", () => {
 
     // Step 6: the focused tile's own content, for a key no step took.
     for (const key of ["a", "%", "x", "enter", "ctrl+c", "shift+a"]) {
-      expect(Keys.route(t, idle, null, { key }), `L16 step 6: ${key} while idle reaches the tile`).toEqual({
+      expect(
+        Keys.route(t, idle, null, { key }),
+        `L16 step 6: ${key} while idle reaches the tile`,
+      ).toEqual({
         _tag: "tile",
         key,
       });
@@ -232,7 +269,22 @@ describe("L14: the keys after the prefix (the router's half)", () => {
     ]);
 
     const pressed = fc.oneof(
-      fc.constantFrom(PREFIX, "escape", "%", "|", '"', "-", "x", "o", ";", "y", "n", "enter", "shift+x", "ctrl+x"),
+      fc.constantFrom(
+        PREFIX,
+        "escape",
+        "%",
+        "|",
+        '"',
+        "-",
+        "x",
+        "o",
+        ";",
+        "y",
+        "n",
+        "enter",
+        "shift+x",
+        "ctrl+x",
+      ),
       fc.string({ minLength: 1, maxLength: 3 }),
     );
 

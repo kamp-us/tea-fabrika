@@ -10,7 +10,7 @@ import { LedgerMiddleware } from "@kalfa/ledger";
 ## `Service`
 
 ```ts
-LedgerMiddleware.Service<Self, { requires?: R }>()(id, { slot })
+LedgerMiddleware.Service<Self, { requires?: R }>()(id, { slot });
 ```
 
 Declares a stamp's tag: a class whose service is a `LedgerMiddleware`. `slot` is a static of the class. `requires` is

@@ -22,7 +22,6 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import { parseSync } from "oxc-parser";
 import { type OxcError, transformSync } from "oxc-transform-react";
 
@@ -91,7 +90,8 @@ type Tree = any;
 
 const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 
-const lineAt = (text: string, at: number) => Function.pipe(text, Str.slice(0, at), Str.split("\n")).length;
+const lineAt = (text: string, at: number) =>
+  Function.pipe(text, Str.slice(0, at), Str.split("\n")).length;
 
 /** Whether a function body opens with `"use no memo"`, among its other directives. */
 const saysNoMemo = (body: Tree): boolean => {
@@ -199,7 +199,8 @@ const functions = (file: string, text: string): readonly Fn[] => {
 };
 
 /** oxc-transform-react 0.157.0 reports UTF-8 byte offsets; JavaScript strings count UTF-16 units. */
-const utf16 = (text: string, byte: number) => Buffer.from(text).subarray(0, byte).toString("utf8").length;
+const utf16 = (text: string, byte: number) =>
+  Buffer.from(text).subarray(0, byte).toString("utf8").length;
 
 /** The outermost function holding an offset: the Compiler compiles top-level components and hooks. */
 const outermost = (fns: readonly Fn[], at: number) =>
@@ -213,7 +214,10 @@ const checkFile = (file: string, text: string, rows: readonly Row[]): readonly F
 
   const compiled = new Set(
     Arr.map(
-      Arr.filter(functions(Function.pipe(file, Str.replace(/\.tsx$/, ".js")), out.code), (f) => f.cache),
+      Arr.filter(
+        functions(Function.pipe(file, Str.replace(/\.tsx$/, ".js")), out.code),
+        (f) => f.cache,
+      ),
       (f) => f.name,
     ),
   );
@@ -256,7 +260,8 @@ const checkFile = (file: string, text: string, rows: readonly Row[]): readonly F
           file,
           fn: fn.name,
           line: fn.line,
-          reason: "draws JSX and did not compile, and the Compiler said nothing. Has its output changed shape?",
+          reason:
+            "draws JSX and did not compile, and the Compiler said nothing. Has its output changed shape?",
         });
       }
     }
@@ -268,7 +273,8 @@ const checkFile = (file: string, text: string, rows: readonly Row[]): readonly F
         file,
         fn: row.fn,
         line: 0,
-        reason: 'a stale row in compiler-ledger.json: this function carries no "use no memo" now. Drop the row.',
+        reason:
+          'a stale row in compiler-ledger.json: this function carries no "use no memo" now. Drop the row.',
       });
     }
   }
@@ -283,7 +289,10 @@ const checkFile = (file: string, text: string, rows: readonly Row[]): readonly F
  *
  * @category checking
  */
-export const check = (files: ReadonlyMap<string, string>, ledger: readonly Row[]): readonly Finding[] => [
+export const check = (
+  files: ReadonlyMap<string, string>,
+  ledger: readonly Row[],
+): readonly Finding[] => [
   ...Arr.flatMap([...files], ([file, text]) =>
     checkFile(
       file,

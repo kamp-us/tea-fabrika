@@ -4,15 +4,15 @@ Plancheck-Version: 3
 ```yaml
 # .github/workflows/scheduled.yaml, sketch: the whole idea.
 on:
-  push: { branches: [main] }          # every push to main asks
-  schedule: [{ cron: "17 * * * *" }]  # the hourly catch-up, minute 17 as before
-  workflow_dispatch:                  # by hand, on main or a branch: unchanged
+  push: { branches: [main] } # every push to main asks
+  schedule: [{ cron: "17 * * * *" }] # the hourly catch-up, minute 17 as before
+  workflow_dispatch: # by hand, on main or a branch: unchanged
 env:
-  GAP_MINUTES: 60                     # the setting: no full run on main starts sooner
-concurrency: { group: scheduled, queue: max, cancel-in-progress: false }  # unchanged
+  GAP_MINUTES: 60 # the setting: no full run on main starts sooner
+concurrency: { group: scheduled, queue: max, cancel-in-progress: false } # unchanged
 jobs:
-  gate:   { steps: [checkout .github/ci, "node .github/ci/gate.mjs"] }   # says start=true or false
-  tests:  { needs: [gate], if: "needs.gate.outputs.start == 'true'" }    # the 9 legs, unchanged
+  gate: { steps: [checkout .github/ci, "node .github/ci/gate.mjs"] } # says start=true or false
+  tests: { needs: [gate], if: "needs.gate.outputs.start == 'true'" } # the 9 legs, unchanged
   report: { needs: [gate, tests], if: "always() && needs.gate.outputs.start != 'false'" }
 ```
 
@@ -26,9 +26,9 @@ sev skill's words. `next/` product code is not touched.
 Base read: `origin/main` at `82296f5cf` (an earlier decision merged). Every line cited is read there.
 
 Builds, which amends
- and
- in part. Reads,,,
- and, and pull requests
+and
+in part. Reads,,,
+and, and pull requests
 https://github.com/kamp-us/tea-fabrika/pull/1380 (`queue: max`, and the missing schedule slots) and
 https://github.com/kamp-us/tea-fabrika/pull/1383 (one matrix, a red run ends `failure`).
 
@@ -36,22 +36,22 @@ https://github.com/kamp-us/tea-fabrika/pull/1383 (one matrix, a red run ends `fa
 
 **The gate is a job inside `scheduled.yaml`, as 0581 draws it, not a second workflow that
 dispatches the first.** I weighed both (below). The one property that decides it: the bound in
-0581 is about when a run *starts*, and only a gate that runs while its own run holds the
+0581 is about when a run _starts_, and only a gate that runs while its own run holds the
 `scheduled` group sees every earlier run already finished. It reads, decides and starts the tests
 in one step of the group, so two pushes can never both start a run. A dispatching workflow decides
-outside the group, so it sees only when runs were *asked for*, and a run that waited 40 minutes
+outside the group, so it sees only when runs were _asked for_, and a run that waited 40 minutes
 behind branch runs would start minutes after the next one it allowed. 80% sure. What would change
 it: if the probe runs show a skipped run costs much more than about 30 seconds of the group.
 
 The five things the brief asked the plan to settle:
 
-| Question | Answer |
-|---|---|
-| How the gate starts the run | A `gate` job in `scheduled.yaml`, first in the run. The `tests` job needs it and runs only when it says `start=true`. No second workflow, no dispatch, no `actions: write` |
-| How the gate asks the API | `GET /repos/{repo}/actions/workflows/scheduled.yaml/runs` with `branch=main&status=completed`, and the same with `head_sha=<head>`, then each candidate's `GET /actions/runs/{id}/jobs?filter=latest`. The workflow's own token with `actions: read`, which it has today (SC3 does not change). It reads runs of every event, never only `schedule` ones, since GitHub fired 3 of the 8 due slots (pull request 1380) |
-| How "main's head has had no full run" is read | No run of `scheduled.yaml` on main at `GITHUB_SHA` whose `tests` legs ran and which did not end `cancelled` |
-| The report and the `ci-scheduled` issue on a skipped run | The report job does not run, so the issue is left exactly as it was. The run ends `success` with only the gate green (the probe confirms it). `lastGreen` in `scheduled.mjs` learns to step over such runs, so the issue's commit range stays right |
-| How a push storm stays at one run an hour | The `scheduled` group runs one run at a time, first in, first out (`queue: max`). Each push's gate runs only once every earlier run is done, and reads when the last full run started. Inside the hour it says `false`, and its run ends in about 30 seconds |
+| Question                                                 | Answer                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How the gate starts the run                              | A `gate` job in `scheduled.yaml`, first in the run. The `tests` job needs it and runs only when it says `start=true`. No second workflow, no dispatch, no `actions: write`                                                                                                                                                                                                                                            |
+| How the gate asks the API                                | `GET /repos/{repo}/actions/workflows/scheduled.yaml/runs` with `branch=main&status=completed`, and the same with `head_sha=<head>`, then each candidate's `GET /actions/runs/{id}/jobs?filter=latest`. The workflow's own token with `actions: read`, which it has today (SC3 does not change). It reads runs of every event, never only `schedule` ones, since GitHub fired 3 of the 8 due slots (pull request 1380) |
+| How "main's head has had no full run" is read            | No run of `scheduled.yaml` on main at `GITHUB_SHA` whose `tests` legs ran and which did not end `cancelled`                                                                                                                                                                                                                                                                                                           |
+| The report and the `ci-scheduled` issue on a skipped run | The report job does not run, so the issue is left exactly as it was. The run ends `success` with only the gate green (the probe confirms it). `lastGreen` in `scheduled.mjs` learns to step over such runs, so the issue's commit range stays right                                                                                                                                                                   |
+| How a push storm stays at one run an hour                | The `scheduled` group runs one run at a time, first in, first out (`queue: max`). Each push's gate runs only once every earlier run is done, and reads when the last full run started. Inside the hour it says `false`, and its run ends in about 30 seconds                                                                                                                                                          |
 
 ## How others do it
 
@@ -85,15 +85,15 @@ The five things the brief asked the plan to settle:
 
 ### The two ways, weighed
 
-| Property | Gate job in `scheduled.yaml` (picked) | Separate workflow that dispatches |
-|---|---|---|
-| The one-an-hour bound | Exact: the gate reads real start times, with every earlier run finished | Reads request times; a run that waited in the group starts later than counted, so two can start minutes apart |
-| Two pushes at once | Cannot both start: the group runs one gate at a time, and its tests run in the same slot | Needs its own group, and a run it dispatched must already show in the list when the next gate reads |
-| Token | `actions: read`, as today; nothing can cancel a run (SC3 holds as written) | `actions: write`, which can cancel runs: the thing SC3 exists to keep out |
-| Runner time per push | One small job, about 30 s | The same, one small job |
-| The `scheduled` group | Every push's run waits its turn and holds the group about 30 s | Only real full runs enter it |
-| Readers of the run list | A skipped run is a `success` run of `scheduled.yaml` on main; `lastGreen` and the gate step over it | Every run is a real full run; no reader changes |
-| Where the setting lives | In `scheduled.yaml`, beside the cron line, as 0581 says | In the gate workflow, so 0581's text would need amending |
+| Property                | Gate job in `scheduled.yaml` (picked)                                                               | Separate workflow that dispatches                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| The one-an-hour bound   | Exact: the gate reads real start times, with every earlier run finished                             | Reads request times; a run that waited in the group starts later than counted, so two can start minutes apart |
+| Two pushes at once      | Cannot both start: the group runs one gate at a time, and its tests run in the same slot            | Needs its own group, and a run it dispatched must already show in the list when the next gate reads           |
+| Token                   | `actions: read`, as today; nothing can cancel a run (SC3 holds as written)                          | `actions: write`, which can cancel runs: the thing SC3 exists to keep out                                     |
+| Runner time per push    | One small job, about 30 s                                                                           | The same, one small job                                                                                       |
+| The `scheduled` group   | Every push's run waits its turn and holds the group about 30 s                                      | Only real full runs enter it                                                                                  |
+| Readers of the run list | A skipped run is a `success` run of `scheduled.yaml` on main; `lastGreen` and the gate step over it | Every run is a real full run; no reader changes                                                               |
+| Where the setting lives | In `scheduled.yaml`, beside the cron line, as 0581 says                                             | In the gate workflow, so 0581's text would need amending                                                      |
 
 The cost I accept: a push storm adds about 30 s of group time per push, in front of branch runs.
 At about 30 merges a day that is about 15 minutes a day. The probe runs measure the real number.
@@ -155,7 +155,8 @@ the gate imports it.
 ```js
 // .github/ci/scheduled.mjs, sketch.
 /** Whether a run's jobs show its test legs ran: a leg `tests (<shard>)` exists. */
-export const isFull = (/** @type {readonly Job[]} */ jobs) => jobs.some((job) => /^tests \(.+\)$/.test(job.name));
+export const isFull = (/** @type {readonly Job[]} */ jobs) =>
+  jobs.some((job) => /^tests \(.+\)$/.test(job.name));
 ```
 
 ### The reader
@@ -249,13 +250,13 @@ changes: on a skipped run the report never starts.
 
 ### Who else reads these runs
 
-| Reader | What changes |
-|---|---|
-| `scheduled.mjs` `report` | Nothing; it runs only when the gate said start or failed. Its `needs` now holds `gate` too, which `verdict` reads like any job |
-| `scheduled.mjs` `lastGreen` | Steps over skipped runs (above) |
-| `Arm.ts` and `land.ts` (the lead's merge check) | Nothing: they read branch runs, which are all by hand, so the gate starts the tests and is one more green job |
-| The sev freeze (`Freeze.ts`) | Nothing: it cancels unfinished runs not on an allowed branch, push and catch-up runs included. After a sev0, the next push or catch-up starts main's run by itself; the hand start the script prints still works |
-| `ci-speed.ts` | Nothing: its stages read `check` runs |
+| Reader                                          | What changes                                                                                                                                                                                                     |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scheduled.mjs` `report`                        | Nothing; it runs only when the gate said start or failed. Its `needs` now holds `gate` too, which `verdict` reads like any job                                                                                   |
+| `scheduled.mjs` `lastGreen`                     | Steps over skipped runs (above)                                                                                                                                                                                  |
+| `Arm.ts` and `land.ts` (the lead's merge check) | Nothing: they read branch runs, which are all by hand, so the gate starts the tests and is one more green job                                                                                                    |
+| The sev freeze (`Freeze.ts`)                    | Nothing: it cancels unfinished runs not on an allowed branch, push and catch-up runs included. After a sev0, the next push or catch-up starts main's run by itself; the hand start the script prints still works |
+| `ci-speed.ts`                                   | Nothing: its stages read `check` runs                                                                                                                                                                            |
 
 ## One value traced through
 
@@ -290,23 +291,23 @@ The generator in `scheduled.test.ts` changes: it no longer varies the cron line 
 it hourly). It varies the cron's minute (1 to 59), `GAP_MINUTES` (60 to 1440), the group name, the
 legs at once and `if` spacing.
 
-| Law | Kind | Generator | Plant that must fail | Law lives in | Runs |
-|---|---|---|---|---|---|
-| SC1 (changed): `on` holds exactly `push` with `branches: [main]` and nothing else under it, one `schedule` whose cron is hourly at a minute from 1 to 59 (`M * * * *`), and `workflow_dispatch` | test | fc.tuple: the real workflow with the varied minute, gap, group, legs and spacing; 100 runs | Each alone: cron `17 */3 * * *`; cron `0 * * * *`; `paths-ignore` under `push`; `push` dropped | `.github/ci/workflow-lint/scheduled.test.ts` | lint, and the full run |
-| SC14 (new): a job `gate` with no `needs` and no `if`; its one `run` step has `id: decide`, runs `node .github/ci/gate.mjs`, and has env exactly `GITHUB_TOKEN`; the job's `outputs` is exactly `start: ${{ steps.decide.outputs.start }}`; its checkout is sparse on `.github/ci` | test | fc.tuple: as SC1; 100 runs | Each alone: the gate `needs: [tests]`; its output read from another step; its step without the token | `.github/ci/workflow-lint/scheduled.test.ts` | lint, and the full run |
-| SC15 (new): `tests` has `needs: [gate]` and `if: needs.gate.outputs.start == 'true'`, spaced any way | test | fc.tuple: as SC1; 100 runs | Each alone: `tests` with no `if`; `if: needs.gate.result == 'success'` | `.github/ci/workflow-lint/scheduled.test.ts` | lint, and the full run |
-| SC5 (changed): the report needs `gate` and `tests` and runs on `always() && needs.gate.outputs.start != 'false'`; the gate's step joins the report step and the time tables as the only steps that get the token | test | fc.tuple: as SC1; 100 runs | Each alone: report `if: always()` (a skipped run would judge and close the issue); the token on the gate's checkout | `.github/ci/workflow-lint/scheduled.test.ts` | lint, and the full run |
-| SC6 (changed): the jobs are `gate`, `tests` and `report`, and the machines at once, counted per step of the `needs` chain (a matrix its `max-parallel`, any other job 1, jobs at the same depth added), are at most 10 | test | fc.tuple: as SC1; 100 runs | `tests` without `needs` and `max-parallel: 10`, so it runs beside the gate: 11 | `.github/ci/workflow-lint/scheduled.test.ts` | lint, and the full run |
-| SC16 (new): the workflow's `env` is exactly `{ GAP_MINUTES: n }`, `n` a whole number of at least 60 (0581's binding constraint) | test | fc.tuple: as SC1, with the gap drawn from 60 to 1440; 100 runs | Each alone: `GAP_MINUTES: 30`; `GAP_MINUTES: "1h"`; the value moved to the gate step's env | `.github/ci/workflow-lint/scheduled.test.ts` | lint, and the full run |
-| SC2, SC3, SC12: unchanged; the gate keeps the workflow's read-only token, and `concurrency` stays `group: scheduled`, `queue: max`, `cancel-in-progress: false` | test | fc.tuple: as SC1; 100 runs | `permissions: { actions: write }` on the gate | `.github/ci/workflow-lint/scheduled.test.ts` | lint, and the full run |
-| G1: `decide` starts every `workflow_dispatch`; on push and schedule it skips when `tested`, skips when `now - last.at` is under the gap, and starts otherwise; it never throws | test | fc.record: event, now, gap 60 to 1440, `last` null or a time either side of the gap edge, `tested`; 200 runs | Compare with `<=` so a run exactly one gap after the last is skipped | `.github/ci/gate.test.ts` | the full run |
-| G2: in a model of the group (one slot, first in first out), any sequence of pushes, catch-ups and hand starts at generated times gives starts where no two non-hand starts on main are less than the gap apart, and, when every cron fires, every head that stays main's head gets a full run within one gap plus 60 minutes plus the wait for the runs ahead of it | test | fc.array: 1 to 60 events with times, event kinds and run lengths of 5 to 40 minutes; 200 runs | Read `last.at` as the run's creation time, not its start | `.github/ci/gate.test.ts` | the full run |
-| G3: the reader asks exactly the two run lists (`branch=main`, `status=completed`, the second with `head_sha` of `GITHUB_SHA`) and one jobs call per run walked, stops at the first full run, takes `last.at` as the earliest job start, and counts a run at the head only when it is full and not `cancelled` | test | fc.array: generated run lists of skipped, full, canceled and branch runs with their jobs, over a fake `fetch`; 100 runs | Each alone: drop `branch=main`, so a branch run counts; count a canceled run at the head as tested | `.github/ci/gate.test.ts` | the full run |
-| G4: [secrets] the token goes only in the `authorization` header: it is in no URL (as written and URL-encoded), no `GITHUB_OUTPUT` line, no summary line and no error message | test | fc.string: generated tokens, with characters that URL encoding changes; scanned in every request, both files and the thrown error; 100 runs | Put the token in the URL as `?access_token=` | `.github/ci/gate.test.ts` | the full run |
-| G5: a call that fails is tried 3 times; after the third failure the step exits non-zero and writes no `start` line, and after a success it writes exactly one `start=true` or `start=false` | test | fc.array: per call, a generated sequence of failures (status 500, 403, a timeout) and successes; 100 runs | Write `start=true` when the reader fails | `.github/ci/gate.test.ts` | the full run |
-| L1: `isFull` is true exactly when a job named `tests (<shard>)` is in the list; `lastGreen` returns the newest `success` run on main whose jobs are full, stepping over skipped ones, or null when none of the 100 is | test | fc.array: generated success runs, each skipped (one job `tests`, skipped) or full (legs `tests (1)` and so on), with their jobs answers over a fake `fetch`; 100 runs | Keep today's `lastGreen`, which takes the first `success` run | `.github/ci/scheduled.test.ts` | the full run |
-| L2: the sev script's full-run line no longer says "3-hour" | test | format: the sev script's line for a freeze that canceled main's run, as 0581 words it | Keep "start the 3-hour full run by hand" | `.agents/skills/sev/scripts/Incident.test.ts` | the merge line and the full run |
-| P1: the run's conclusion on GitHub, from probe runs of a throwaway copy of `scheduled.yaml` on a branch: a run whose gate said `false` ends `success` with `tests` and `report` skipped; a run whose gate step failed ends `failure`, with the report run and red | test | scenario: two `workflow_dispatch` runs of a copy whose gate prints a fixed answer, as pull request 1383's probe runs were made | The copy's report on `if: always()`, which must then run on the skipped run | the probe runs' ids, written into `scheduled.yaml`'s comment beside the gate | once, before the first review |
+| Law                                                                                                                                                                                                                                                                                                                                                                 | Kind | Generator                                                                                                                                                             | Plant that must fail                                                                                                | Law lives in                                                                 | Runs                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------- |
+| SC1 (changed): `on` holds exactly `push` with `branches: [main]` and nothing else under it, one `schedule` whose cron is hourly at a minute from 1 to 59 (`M * * * *`), and `workflow_dispatch`                                                                                                                                                                     | test | fc.tuple: the real workflow with the varied minute, gap, group, legs and spacing; 100 runs                                                                            | Each alone: cron `17 */3 * * *`; cron `0 * * * *`; `paths-ignore` under `push`; `push` dropped                      | `.github/ci/workflow-lint/scheduled.test.ts`                                 | lint, and the full run          |
+| SC14 (new): a job `gate` with no `needs` and no `if`; its one `run` step has `id: decide`, runs `node .github/ci/gate.mjs`, and has env exactly `GITHUB_TOKEN`; the job's `outputs` is exactly `start: ${{ steps.decide.outputs.start }}`; its checkout is sparse on `.github/ci`                                                                                   | test | fc.tuple: as SC1; 100 runs                                                                                                                                            | Each alone: the gate `needs: [tests]`; its output read from another step; its step without the token                | `.github/ci/workflow-lint/scheduled.test.ts`                                 | lint, and the full run          |
+| SC15 (new): `tests` has `needs: [gate]` and `if: needs.gate.outputs.start == 'true'`, spaced any way                                                                                                                                                                                                                                                                | test | fc.tuple: as SC1; 100 runs                                                                                                                                            | Each alone: `tests` with no `if`; `if: needs.gate.result == 'success'`                                              | `.github/ci/workflow-lint/scheduled.test.ts`                                 | lint, and the full run          |
+| SC5 (changed): the report needs `gate` and `tests` and runs on `always() && needs.gate.outputs.start != 'false'`; the gate's step joins the report step and the time tables as the only steps that get the token                                                                                                                                                    | test | fc.tuple: as SC1; 100 runs                                                                                                                                            | Each alone: report `if: always()` (a skipped run would judge and close the issue); the token on the gate's checkout | `.github/ci/workflow-lint/scheduled.test.ts`                                 | lint, and the full run          |
+| SC6 (changed): the jobs are `gate`, `tests` and `report`, and the machines at once, counted per step of the `needs` chain (a matrix its `max-parallel`, any other job 1, jobs at the same depth added), are at most 10                                                                                                                                              | test | fc.tuple: as SC1; 100 runs                                                                                                                                            | `tests` without `needs` and `max-parallel: 10`, so it runs beside the gate: 11                                      | `.github/ci/workflow-lint/scheduled.test.ts`                                 | lint, and the full run          |
+| SC16 (new): the workflow's `env` is exactly `{ GAP_MINUTES: n }`, `n` a whole number of at least 60 (0581's binding constraint)                                                                                                                                                                                                                                     | test | fc.tuple: as SC1, with the gap drawn from 60 to 1440; 100 runs                                                                                                        | Each alone: `GAP_MINUTES: 30`; `GAP_MINUTES: "1h"`; the value moved to the gate step's env                          | `.github/ci/workflow-lint/scheduled.test.ts`                                 | lint, and the full run          |
+| SC2, SC3, SC12: unchanged; the gate keeps the workflow's read-only token, and `concurrency` stays `group: scheduled`, `queue: max`, `cancel-in-progress: false`                                                                                                                                                                                                     | test | fc.tuple: as SC1; 100 runs                                                                                                                                            | `permissions: { actions: write }` on the gate                                                                       | `.github/ci/workflow-lint/scheduled.test.ts`                                 | lint, and the full run          |
+| G1: `decide` starts every `workflow_dispatch`; on push and schedule it skips when `tested`, skips when `now - last.at` is under the gap, and starts otherwise; it never throws                                                                                                                                                                                      | test | fc.record: event, now, gap 60 to 1440, `last` null or a time either side of the gap edge, `tested`; 200 runs                                                          | Compare with `<=` so a run exactly one gap after the last is skipped                                                | `.github/ci/gate.test.ts`                                                    | the full run                    |
+| G2: in a model of the group (one slot, first in first out), any sequence of pushes, catch-ups and hand starts at generated times gives starts where no two non-hand starts on main are less than the gap apart, and, when every cron fires, every head that stays main's head gets a full run within one gap plus 60 minutes plus the wait for the runs ahead of it | test | fc.array: 1 to 60 events with times, event kinds and run lengths of 5 to 40 minutes; 200 runs                                                                         | Read `last.at` as the run's creation time, not its start                                                            | `.github/ci/gate.test.ts`                                                    | the full run                    |
+| G3: the reader asks exactly the two run lists (`branch=main`, `status=completed`, the second with `head_sha` of `GITHUB_SHA`) and one jobs call per run walked, stops at the first full run, takes `last.at` as the earliest job start, and counts a run at the head only when it is full and not `cancelled`                                                       | test | fc.array: generated run lists of skipped, full, canceled and branch runs with their jobs, over a fake `fetch`; 100 runs                                               | Each alone: drop `branch=main`, so a branch run counts; count a canceled run at the head as tested                  | `.github/ci/gate.test.ts`                                                    | the full run                    |
+| G4: [secrets] the token goes only in the `authorization` header: it is in no URL (as written and URL-encoded), no `GITHUB_OUTPUT` line, no summary line and no error message                                                                                                                                                                                        | test | fc.string: generated tokens, with characters that URL encoding changes; scanned in every request, both files and the thrown error; 100 runs                           | Put the token in the URL as `?access_token=`                                                                        | `.github/ci/gate.test.ts`                                                    | the full run                    |
+| G5: a call that fails is tried 3 times; after the third failure the step exits non-zero and writes no `start` line, and after a success it writes exactly one `start=true` or `start=false`                                                                                                                                                                         | test | fc.array: per call, a generated sequence of failures (status 500, 403, a timeout) and successes; 100 runs                                                             | Write `start=true` when the reader fails                                                                            | `.github/ci/gate.test.ts`                                                    | the full run                    |
+| L1: `isFull` is true exactly when a job named `tests (<shard>)` is in the list; `lastGreen` returns the newest `success` run on main whose jobs are full, stepping over skipped ones, or null when none of the 100 is                                                                                                                                               | test | fc.array: generated success runs, each skipped (one job `tests`, skipped) or full (legs `tests (1)` and so on), with their jobs answers over a fake `fetch`; 100 runs | Keep today's `lastGreen`, which takes the first `success` run                                                       | `.github/ci/scheduled.test.ts`                                               | the full run                    |
+| L2: the sev script's full-run line no longer says "3-hour"                                                                                                                                                                                                                                                                                                          | test | format: the sev script's line for a freeze that canceled main's run, as 0581 words it                                                                                 | Keep "start the 3-hour full run by hand"                                                                            | `.agents/skills/sev/scripts/Incident.test.ts`                                | the merge line and the full run |
+| P1: the run's conclusion on GitHub, from probe runs of a throwaway copy of `scheduled.yaml` on a branch: a run whose gate said `false` ends `success` with `tests` and `report` skipped; a run whose gate step failed ends `failure`, with the report run and red                                                                                                   | test | scenario: two `workflow_dispatch` runs of a copy whose gate prints a fixed answer, as pull request 1383's probe runs were made                                        | The copy's report on `if: always()`, which must then run on the skipped run                                         | the probe runs' ids, written into `scheduled.yaml`'s comment beside the gate | once, before the first review   |
 
 P1 is not a host-only law: it runs on GitHub's runners, never on the owner's Mac, so 0178's wait
 does not apply. It is a measurement, as pull request 1383's five probe runs were. The tests step
@@ -314,55 +315,55 @@ starts it, and the build step writes the run ids into the workflow's comment.
 
 ## Files
 
-| File | Change | Product lines expected | Owner |
-|---|---|---|---|
-| `.github/workflows/scheduled.yaml` | Triggers, `GAP_MINUTES`, the `gate` job, the `needs` and `if` lines, the top comment's 3-hour wording and table | 45 | tests |
-| `.github/ci/gate.mjs` | New: `decide`, the reader, the output and summary lines | 150 | tests |
-| `.github/ci/gate.test.ts` | New: G1 to G5 | tests | tests |
-| `.github/ci/scheduled.mjs` | `isFull`; `lastGreen` steps over skipped runs; the header's 3-hour wording | 25 | tests |
-| `.github/ci/scheduled.test.ts` | L1 | tests | tests |
-| `.github/ci/workflow-lint/scheduled.ts` | SC1, SC5, SC6 changed; SC14, SC15, SC16 new | 80 | tests |
-| `.github/ci/workflow-lint/scheduled.test.ts` | The generator's new varied parts; plants for SC1, SC5, SC6, SC14 to SC16 | tests | tests |
-| `.github/ci/workflow-lint/issues.ts` | Comment: "the 3-hour run's report" becomes the full run's | 1 | tests |
-| `.github/workflows/check.yaml` | Comments only, lines 31 and 403: the full run starts on a push or the hourly catch-up | 3 | tests |
-| `.github/workflows/ci-speed.yaml` | Comment only, line 7 | 1 | tests |
-| `.github/ci/changes.mjs` | Comment only, line 241 | 1 | tests |
-| `.github/**` | The exam's folder: every file changed there is its own row above | 0 | tests |
-| `.github/`, `.github/ci` | The same folder, as the prose names it: no change beyond the rows above | 0 | tests |
-| `exam-paths.json` | Not changed: named only to say `.github/**` is the exam | 0 | tests |
-| `vitest.config.ts` | Not changed here: its 3-hour comment is slice 2's | 0 | tests |
-| `oxlint-plugins/` | Not changed here: its 3-hour wording is slice 2's | 0 | tests |
-| `.agents/skills/sev/scripts/Incident.ts` | The line it prints: "start the full run by hand" | 1 | build |
-| `.agents/skills/sev/scripts/Incident.test.ts` | L2: the two expected lines follow | tests | tests |
-| `.agents/skills/sev/SKILL.md` | "3-hour run" becomes "the full run" (lines 14, 22, 27, 101), with 0581 linked once | 5 | build |
-| `.agents/skills/sev/scripts/Level.ts` | Comment only, line 5 | 1 | build |
-| `.agents/skills/sev/scripts/Alerts.ts` | Comment only, line 2 | 1 | build |
-| `.glossary/TERMS.md` | Rows: full run (how it starts now), gate (full run), gap (full run) | docs | lead |
-| `docs/plan/README.md` | Where we are now, one line | docs | lead |
+| File                                          | Change                                                                                                          | Product lines expected | Owner |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------- | ----- |
+| `.github/workflows/scheduled.yaml`            | Triggers, `GAP_MINUTES`, the `gate` job, the `needs` and `if` lines, the top comment's 3-hour wording and table | 45                     | tests |
+| `.github/ci/gate.mjs`                         | New: `decide`, the reader, the output and summary lines                                                         | 150                    | tests |
+| `.github/ci/gate.test.ts`                     | New: G1 to G5                                                                                                   | tests                  | tests |
+| `.github/ci/scheduled.mjs`                    | `isFull`; `lastGreen` steps over skipped runs; the header's 3-hour wording                                      | 25                     | tests |
+| `.github/ci/scheduled.test.ts`                | L1                                                                                                              | tests                  | tests |
+| `.github/ci/workflow-lint/scheduled.ts`       | SC1, SC5, SC6 changed; SC14, SC15, SC16 new                                                                     | 80                     | tests |
+| `.github/ci/workflow-lint/scheduled.test.ts`  | The generator's new varied parts; plants for SC1, SC5, SC6, SC14 to SC16                                        | tests                  | tests |
+| `.github/ci/workflow-lint/issues.ts`          | Comment: "the 3-hour run's report" becomes the full run's                                                       | 1                      | tests |
+| `.github/workflows/check.yaml`                | Comments only, lines 31 and 403: the full run starts on a push or the hourly catch-up                           | 3                      | tests |
+| `.github/workflows/ci-speed.yaml`             | Comment only, line 7                                                                                            | 1                      | tests |
+| `.github/ci/changes.mjs`                      | Comment only, line 241                                                                                          | 1                      | tests |
+| `.github/**`                                  | The exam's folder: every file changed there is its own row above                                                | 0                      | tests |
+| `.github/`, `.github/ci`                      | The same folder, as the prose names it: no change beyond the rows above                                         | 0                      | tests |
+| `exam-paths.json`                             | Not changed: named only to say `.github/**` is the exam                                                         | 0                      | tests |
+| `vitest.config.ts`                            | Not changed here: its 3-hour comment is slice 2's                                                               | 0                      | tests |
+| `oxlint-plugins/`                             | Not changed here: its 3-hour wording is slice 2's                                                               | 0                      | tests |
+| `.agents/skills/sev/scripts/Incident.ts`      | The line it prints: "start the full run by hand"                                                                | 1                      | build |
+| `.agents/skills/sev/scripts/Incident.test.ts` | L2: the two expected lines follow                                                                               | tests                  | tests |
+| `.agents/skills/sev/SKILL.md`                 | "3-hour run" becomes "the full run" (lines 14, 22, 27, 101), with 0581 linked once                              | 5                      | build |
+| `.agents/skills/sev/scripts/Level.ts`         | Comment only, line 5                                                                                            | 1                      | build |
+| `.agents/skills/sev/scripts/Alerts.ts`        | Comment only, line 2                                                                                            | 1                      | build |
+| `.glossary/TERMS.md`                          | Rows: full run (how it starts now), gate (full run), gap (full run)                                             | docs                   | lead  |
+| `docs/plan/README.md`                         | Where we are now, one line                                                                                      | docs                   | lead  |
 
 The tests step owns every `.github/` file, product lines included: the whole folder is the exam
 (`exam-paths.json`). The build step owns the sev skill's words and its script line.
 
 ## Is this a setting?
 
-| Choice | Setting? | Answer and why |
-|---|---|---|
-| The gap, 60 minutes | Yes | `GAP_MINUTES` in `scheduled.yaml`, beside the cron line, as 0581 says. SC16 holds it at 60 or more, 0581's floor |
-| The catch-up's minute, 17 | Part of the cron line | 0581 fixes the cron hourly at minute 17. The minute may change in that line (SC1 lets 1 to 59), never to 0, which GitHub's docs name as the busiest |
-| How many times the gate tries a call, and their spacing | No | A detail of reading GitHub, as `scheduled.mjs`'s 10 s call limit is. No person picks it |
-| The walk's cap, 100 runs | No | GitHub's page size; past it the answer "no full run in the last 100 runs" is the same |
-| Whether a canceled run counts | No | A rule of what "had a full run" means, decided above with its percentage |
+| Choice                                                  | Setting?              | Answer and why                                                                                                                                      |
+| ------------------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The gap, 60 minutes                                     | Yes                   | `GAP_MINUTES` in `scheduled.yaml`, beside the cron line, as 0581 says. SC16 holds it at 60 or more, 0581's floor                                    |
+| The catch-up's minute, 17                               | Part of the cron line | 0581 fixes the cron hourly at minute 17. The minute may change in that line (SC1 lets 1 to 59), never to 0, which GitHub's docs name as the busiest |
+| How many times the gate tries a call, and their spacing | No                    | A detail of reading GitHub, as `scheduled.mjs`'s 10 s call limit is. No person picks it                                                             |
+| The walk's cap, 100 runs                                | No                    | GitHub's page size; past it the answer "no full run in the last 100 runs" is the same                                                               |
+| Whether a canceled run counts                           | No                    | A rule of what "had a full run" means, decided above with its percentage                                                                            |
 
 ## Records
 
 What is lost if not written now: why a push started no full run. The gate writes it each time,
 and GitHub keeps the run's log and summary for the repository's retention time.
 
-| Record | Where | Keeps |
-|---|---|---|
-| The gate's line | the gate job's summary and log | the event, the head, the answer and its reason, the last full run's id, head and start time, minutes since it, the gap |
-| The gate's answer | the job output `start` | `true` or `false`, read by the next jobs |
-| The skipped run | GitHub's run list | a `scheduled.yaml` run on main, `success`, with `tests` and `report` skipped: how many pushes the gap absorbed, rebuilt by anyone from the list |
+| Record            | Where                          | Keeps                                                                                                                                           |
+| ----------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| The gate's line   | the gate job's summary and log | the event, the head, the answer and its reason, the last full run's id, head and start time, minutes since it, the gap                          |
+| The gate's answer | the job output `start`         | `true` or `false`, read by the next jobs                                                                                                        |
+| The skipped run   | GitHub's run list              | a `scheduled.yaml` run on main, `success`, with `tests` and `report` skipped: how many pushes the gap absorbed, rebuilt by anyone from the list |
 
 No new field is stored by us. A count of skipped runs per hour is derived from the run list and can
 wait.
@@ -418,5 +419,19 @@ Each choice above is either 0581's text or how the code does what 0581 says, wit
 ## Findings
 
 ```json
-{"_tag":"finding","id":"2026-11-15-arm-comments-describe-old-full-run","date":"2026-11-15","by":"plan","model":"claude-opus-5-5","rule":"doc_drift","location":{"path":".agents/skills/lead/scripts/pr/Arm.ts","line":34},"says":"Arm.ts says scheduled.yaml's report job runs only on main and that a red leg's `stop the run` step cancels its own run; since pull request 1383 the report runs on every branch on `always()` and no step cancels the run, so SKIPPED_BY_DESIGN and the header describe a workflow that no longer exists.","proof":"Arm.ts line 34 reads \"(`if: always() && github.ref == 'refs/heads/main'`), so every green branch run skips it\" and line 9 names \"`stop the run`\"; .github/workflows/scheduled.yaml line 200 reads \"if: always()\" and workflow-lint SC4 fails any step that cancels the run.","cost":"A reader of the merge check trusts a skip rule and a cancel story that no longer happen, and may keep `report` in SKIPPED_BY_DESIGN, which would let a branch run whose report was skipped for a real fault count as green.","head":"82296f5cf0a6e9cb16c1217809ab5f7aa3576f5e","ticket":null,"pr":null}
+{
+  "_tag": "finding",
+  "id": "2026-11-15-arm-comments-describe-old-full-run",
+  "date": "2026-11-15",
+  "by": "plan",
+  "model": "claude-opus-5-5",
+  "rule": "doc_drift",
+  "location": { "path": ".agents/skills/lead/scripts/pr/Arm.ts", "line": 34 },
+  "says": "Arm.ts says scheduled.yaml's report job runs only on main and that a red leg's `stop the run` step cancels its own run; since pull request 1383 the report runs on every branch on `always()` and no step cancels the run, so SKIPPED_BY_DESIGN and the header describe a workflow that no longer exists.",
+  "proof": "Arm.ts line 34 reads \"(`if: always() && github.ref == 'refs/heads/main'`), so every green branch run skips it\" and line 9 names \"`stop the run`\"; .github/workflows/scheduled.yaml line 200 reads \"if: always()\" and workflow-lint SC4 fails any step that cancels the run.",
+  "cost": "A reader of the merge check trusts a skip rule and a cancel story that no longer happen, and may keep `report` in SKIPPED_BY_DESIGN, which would let a branch run whose report was skipped for a real fault count as green.",
+  "head": "82296f5cf0a6e9cb16c1217809ab5f7aa3576f5e",
+  "ticket": null,
+  "pr": null
+}
 ```

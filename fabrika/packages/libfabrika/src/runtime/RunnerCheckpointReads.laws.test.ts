@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
+
 import type { Accounting } from "../processes/Quotas.ts";
 import type { Sql } from "../Sql.ts";
 import { delivery, letterId, OWNER, PID, world } from "./RunnerWorld.test-support.ts";
@@ -120,11 +121,13 @@ it.effect("scenario: T3049 L1: a cold open on the saved build attempts no recove
   }),
 );
 
-it.effect("scenario: T3049 L2: a cold open on another build saves it in the same idle journal once", () =>
-  Effect.gen(function* () {
-    const { charges, saved } = yield* coldOpen("next");
-    expect(saved?.build, "persisted build").toBe("next");
-    expect(saved?.journal).toEqual(idle);
-    expect(charges, "journal save attempts").toEqual([1]);
-  }),
+it.effect(
+  "scenario: T3049 L2: a cold open on another build saves it in the same idle journal once",
+  () =>
+    Effect.gen(function* () {
+      const { charges, saved } = yield* coldOpen("next");
+      expect(saved?.build, "persisted build").toBe("next");
+      expect(saved?.journal).toEqual(idle);
+      expect(charges, "journal save attempts").toEqual([1]);
+    }),
 );

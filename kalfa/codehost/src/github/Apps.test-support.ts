@@ -5,6 +5,7 @@
 import { expect } from "@effect/vitest";
 import type * as GitHub from "@kalfa/github";
 import { Context, DateTime, Effect, type Exit, Layer, Option, Redacted } from "effect";
+
 import type * as AccessGrant from "../AccessGrant.ts";
 import { withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -16,7 +17,13 @@ import type * as Write from "../Write.ts";
 import { PostAComment, sent } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
 import { anyTarget } from "./CommentSteps.test-support.ts";
-import { gitData, gitDataHost, recordingCommits, seededData, type GitData } from "./GitData.test-support.ts";
+import {
+  gitData,
+  gitDataHost,
+  recordingCommits,
+  seededData,
+  type GitData,
+} from "./GitData.test-support.ts";
 import { grantOf } from "./Grants.test-support.ts";
 
 /** A host of `/github`, not yet over a `GitHub` service. */
@@ -78,8 +85,10 @@ export const holdsLogin = (
   ).toEqual(requests.map((request) => hostSends(grant, request)));
 
 /** The app over GitHub: the host over the context's GitHub, with the recorder of docs/how-to/record-every-write.md over its comment writer. */
-export const gitHubApp = (seen: Array<Recorded>, host: HostLayer = CodeHostGitHub.layer(withMost(1000))) =>
-  Layer.merge(host, recordingComments(seen).pipe(Layer.provide(host)));
+export const gitHubApp = (
+  seen: Array<Recorded>,
+  host: HostLayer = CodeHostGitHub.layer(withMost(1000)),
+) => Layer.merge(host, recordingComments(seen).pipe(Layer.provide(host)));
 
 /** The app over a fake Git Data API: the host over a fake that holds `data`, with the recorder of docs/how-to/record-every-write.md over its commit writer. */
 export const gitHubCommitApp = (data: GitData, seen: Array<Recorded>, host?: HostLayer) => {
@@ -117,7 +126,8 @@ export const freshCommits = (seed: Seed, github: HostLayer): ReadonlyArray<Fresh
   {
     label: "a fresh memory host's commit writer",
     own: false,
-    write: (write) => throughFresh(memory(), (built) => Context.get(built, CodeHost.CommitWriter), write),
+    write: (write) =>
+      throughFresh(memory(), (built) => Context.get(built, CodeHost.CommitWriter), write),
   },
   {
     label: "a fresh GitHub host's commit writer, over its own GitHub that holds the same commits",
@@ -136,7 +146,8 @@ export const freshComments = (github: HostLayer): ReadonlyArray<Fresh<"comment">
   {
     label: "a fresh memory host's comment writer",
     own: false,
-    write: (write) => throughFresh(memory(), (built) => Context.get(built, CodeHost.CommentWriter), write),
+    write: (write) =>
+      throughFresh(memory(), (built) => Context.get(built, CodeHost.CommentWriter), write),
   },
   {
     label: "a fresh GitHub host's comment writer",
@@ -151,4 +162,7 @@ export const freshComments = (github: HostLayer): ReadonlyArray<Fresh<"comment">
 ];
 
 /** The posts GitHub was sent. */
-export const posts = Effect.map(sent, (all) => all.filter((request) => request.route === PostAComment.route).length);
+export const posts = Effect.map(
+  sent,
+  (all) => all.filter((request) => request.route === PostAComment.route).length,
+);

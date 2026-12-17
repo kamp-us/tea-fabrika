@@ -16,13 +16,15 @@ module of `effect/cli` loaded.
 // Before: the root carried command-line code.
 import { SettingGroup } from "@kalfa/config";
 Command.make("demo", { settings: SettingGroup.flags(Delivery) }, ({ settings }) =>
-  program.pipe(Effect.provide(SettingGroup.layer(Delivery, { version, flags: settings }))));
+  program.pipe(Effect.provide(SettingGroup.layer(Delivery, { version, flags: settings }))),
+);
 
 // After: the flags come from the command-line entry; the layer is unchanged.
 import { SettingGroup } from "@kalfa/config";
 import { flags } from "@kalfa/config/Cli";
 Command.make("demo", { settings: flags(Delivery) }, ({ settings }) =>
-  program.pipe(Effect.provide(SettingGroup.layer(Delivery, { version, flags: settings }))));
+  program.pipe(Effect.provide(SettingGroup.layer(Delivery, { version, flags: settings }))),
+);
 ```
 
 Measured on main with a scratch probe (Node's `module.registerHooks`, a `load` hook): importing `src/index.ts` loads
@@ -82,6 +84,7 @@ import * as Command from "effect/cli/Command";
 import * as CommandSpec from "effect/cli/CommandSpec";
 import * as Flag from "effect/cli/Flag";
 import * as Option from "effect/Option";
+
 import type * as Setting from "../../Declaration.ts";
 import type { Text } from "../flags.ts";
 
@@ -120,9 +123,9 @@ import type { FlagValues } from "./internal/flags.ts";
 ### `src/Cli.ts`
 
 ```ts
-import { watched } from "./internal/window.ts";
-import type { Flags } from "./internal/flags.ts";
 import { make as build } from "./internal/cli/flags.ts";
+import type { Flags } from "./internal/flags.ts";
+import { watched } from "./internal/window.ts";
 
 export type {
   /** One `effect/cli` flag per setting a flag may set, by setting name. A file-only setting has no key, so a record that names one does not compile, and each other key is optional. @category models */
@@ -173,13 +176,13 @@ it. No change to `layer-rules.json` or `boundary-rules.json`.
 
 ## Laws
 
-| Id | Kind | Law | Plant (wrong product rule that turns it red) |
-|---|---|---|---|
-| L1 | test, `kalfa/config/src/index.load.test.ts` (new) | A fresh Node process that imports `src/index.ts` loads no module under the folder `effect/cli` resolves to, and the list it reports holds `src/index.ts` itself. | (a) Put `flags` back on `SettingGroup`, importing `make` from `./internal/cli/flags.ts`. (b) Write `SettingGroup.ts`'s import as `import { type FlagValues } from "./internal/flags.ts"` and give `internal/flags.ts` an inline `import { type Flag } from "effect/cli"`: the inline form keeps the module at run time (checked in a scratch run: `import { type T }` ran the module, `import type { T }` did not). (c) Add `export * as Cli from "./Cli.ts"` to `index.ts`. |
-| L1g | test, same file (guard) | The same probe over `src/Cli.ts` reports at least one module under that folder, so L1 cannot pass because the probe is blind. | Test-side guard, no product plant: break the probe's folder match or the hook, and L1g goes red where L1 would stay green. |
-| L2 | test, `SettingGroup.flags.test.ts` (calls repointed to `Cli.flags`) | F2 to F12 hold as today: one optional text flag per setting that is not file-only, named as the setting, refusing a name Effect keeps (`help`, `version`, ...), read first by the layer. | Drop the `reserved.has(s.name)` check in `internal/cli/flags.ts`: the refusal law (around line 1314) goes red. Make `kept()` return an empty set: the same law goes red. |
-| L3 | type, `SettingGroup.flags.types.test.ts` (F1, repointed) | `Command.Config.Infer<{ settings: Cli.Flags<R> }>["settings"]` equals `SettingGroup.FlagValues<R>`, for a named group and a wide one; a file-only setting has no key in either. | Drop the `fileOnly` filter from `FlagValues` in `internal/flags.ts`: line 113's equality goes red. |
-| L4 | lint, `pnpm lint:layers` (existing rule, no change) | No file of the `kalfa-config` layer imports `kalfa/config/src/internal/cli`. | Plant (a) above. This runs in the merge queue, not on the pull request; the builder runs it once with plant (a) to see it red. |
+| Id  | Kind                                                                | Law                                                                                                                                                                                      | Plant (wrong product rule that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1  | test, `kalfa/config/src/index.load.test.ts` (new)                   | A fresh Node process that imports `src/index.ts` loads no module under the folder `effect/cli` resolves to, and the list it reports holds `src/index.ts` itself.                         | (a) Put `flags` back on `SettingGroup`, importing `make` from `./internal/cli/flags.ts`. (b) Write `SettingGroup.ts`'s import as `import { type FlagValues } from "./internal/flags.ts"` and give `internal/flags.ts` an inline `import { type Flag } from "effect/cli"`: the inline form keeps the module at run time (checked in a scratch run: `import { type T }` ran the module, `import type { T }` did not). (c) Add `export * as Cli from "./Cli.ts"` to `index.ts`. |
+| L1g | test, same file (guard)                                             | The same probe over `src/Cli.ts` reports at least one module under that folder, so L1 cannot pass because the probe is blind.                                                            | Test-side guard, no product plant: break the probe's folder match or the hook, and L1g goes red where L1 would stay green.                                                                                                                                                                                                                                                                                                                                                   |
+| L2  | test, `SettingGroup.flags.test.ts` (calls repointed to `Cli.flags`) | F2 to F12 hold as today: one optional text flag per setting that is not file-only, named as the setting, refusing a name Effect keeps (`help`, `version`, ...), read first by the layer. | Drop the `reserved.has(s.name)` check in `internal/cli/flags.ts`: the refusal law (around line 1314) goes red. Make `kept()` return an empty set: the same law goes red.                                                                                                                                                                                                                                                                                                     |
+| L3  | type, `SettingGroup.flags.types.test.ts` (F1, repointed)            | `Command.Config.Infer<{ settings: Cli.Flags<R> }>["settings"]` equals `SettingGroup.FlagValues<R>`, for a named group and a wide one; a file-only setting has no key in either.          | Drop the `fileOnly` filter from `FlagValues` in `internal/flags.ts`: line 113's equality goes red.                                                                                                                                                                                                                                                                                                                                                                           |
+| L4  | lint, `pnpm lint:layers` (existing rule, no change)                 | No file of the `kalfa-config` layer imports `kalfa/config/src/internal/cli`.                                                                                                             | Plant (a) above. This runs in the merge queue, not on the pull request; the builder runs it once with plant (a) to see it red.                                                                                                                                                                                                                                                                                                                                               |
 
 Why no generated inputs: L1 observes one thing, the repo's real module graph, and there is no input space to sample;
 its plants are the three ways a load can come back. L2 and L3 already run over generated groups and keep their
@@ -196,6 +199,7 @@ root's files. L4 is the shape check that already exists; L1 is the run-time fact
 
 ```ts
 import { execFileSync } from "node:child_process";
+
 import { expect, it } from "@effect/vitest";
 
 const probe = [
@@ -227,25 +231,25 @@ const load = (entry: URL) =>
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `kalfa/config/src/internal/flags.ts` → `kalfa/config/src/internal/cli/flags.ts` | `git mv`, then cut to `make` and the lazy `kept`, `Text` imported as a type | about 8 changed |
-| `kalfa/config/src/internal/flags.ts` | new, types only: `Text`, `Flags`, `FlagValues` | about 20 (moved, not new logic) |
-| `kalfa/config/src/SettingGroup.ts` | `import type { FlagValues }`, `flags` and the `Flags` export go, two doc lines | about -15 |
-| `kalfa/config/src/Cli.ts` | `flags`, `Flags`, module doc line | about +22 |
-| `kalfa/config/src/index.load.test.ts` | new: L1 and L1g | 0 (test, about 45) |
-| `kalfa/config/src/SettingGroup.flags.test.ts` | `SettingGroup.flags(` → `Cli.flags(` at lines 255, 358, 1314, 1321; header comment lines 2 and 7 | 0 |
-| `kalfa/config/src/SettingGroup.flags.types.test.ts` | `SettingGroup.flags(` → `Cli.flags(` at 51, 53, 59, 65, 77, 81; `SettingGroup.Flags` → `Cli.Flags` at 102, 113; header lines 2 to 6 | 0 |
-| `kalfa/config/src/SettingGroup.live.types.test.ts` | lines 100, 108, 110 | 0 |
-| `kalfa/config/src/SettingGroup.live.test.ts` | line 1857 | 0 |
-| `kalfa/config/src/SettingGroup.types.test.ts` | line 170 | 0 |
-| `kalfa/config/src/SettingGroup.fileOnly.test.ts` | comment at line 5 names `SettingGroup.flags.test.ts`; still true, no change | 0 |
-| `kalfa/config/docs/reference/setting-group.md` | `## Flags` section (lines 97 to 106) goes; `layer`'s `flags` row (47) says "`flags(group)` from [`@kalfa/config/Cli`](cli.md#flagsgroup)"; the `Flags<R>` row (201) goes; the `FlagValues<R>` row (202) says "What a command's handler gets for `Cli.flags(group)`" | 0 (docs) |
-| `kalfa/config/docs/reference/cli.md` | import line `import { config, flags } from "@kalfa/config/Cli";`; new `## flags(group)` section (signature, one flag per setting not file-only, help text, the throw); a `## Types` table with `Flags<R>` | 0 (docs) |
-| `kalfa/config/docs/reference/index.md` | `SettingGroup` row (10) drops `flags`; `Cli` row (11) "The `config` command and its subcommands, and `flags`, one flag per setting." | 0 (docs) |
-| `kalfa/config/docs/reference/errors.md` | line 77: `SettingGroup.flags` → "`flags` from `@kalfa/config/Cli`" | 0 (docs) |
-| `kalfa/config/docs/how-to/declare-settings.md` | lines 103 to 115: import `flags` from `@kalfa/config/Cli`, use `flags(Delivery)`, one sentence that it lives there so a Worker that imports the root loads no command-line code | 0 (docs) |
-| `kalfa/config/README.md` | entries table, `@kalfa/config/Cli` row: "`config`, ..., and `flags`, one `effect/cli` flag per setting for your own command." | 0 (docs) |
+| File                                                                            | Change                                                                                                                                                                                                                                                              | Product lines expected          |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `kalfa/config/src/internal/flags.ts` → `kalfa/config/src/internal/cli/flags.ts` | `git mv`, then cut to `make` and the lazy `kept`, `Text` imported as a type                                                                                                                                                                                         | about 8 changed                 |
+| `kalfa/config/src/internal/flags.ts`                                            | new, types only: `Text`, `Flags`, `FlagValues`                                                                                                                                                                                                                      | about 20 (moved, not new logic) |
+| `kalfa/config/src/SettingGroup.ts`                                              | `import type { FlagValues }`, `flags` and the `Flags` export go, two doc lines                                                                                                                                                                                      | about -15                       |
+| `kalfa/config/src/Cli.ts`                                                       | `flags`, `Flags`, module doc line                                                                                                                                                                                                                                   | about +22                       |
+| `kalfa/config/src/index.load.test.ts`                                           | new: L1 and L1g                                                                                                                                                                                                                                                     | 0 (test, about 45)              |
+| `kalfa/config/src/SettingGroup.flags.test.ts`                                   | `SettingGroup.flags(` → `Cli.flags(` at lines 255, 358, 1314, 1321; header comment lines 2 and 7                                                                                                                                                                    | 0                               |
+| `kalfa/config/src/SettingGroup.flags.types.test.ts`                             | `SettingGroup.flags(` → `Cli.flags(` at 51, 53, 59, 65, 77, 81; `SettingGroup.Flags` → `Cli.Flags` at 102, 113; header lines 2 to 6                                                                                                                                 | 0                               |
+| `kalfa/config/src/SettingGroup.live.types.test.ts`                              | lines 100, 108, 110                                                                                                                                                                                                                                                 | 0                               |
+| `kalfa/config/src/SettingGroup.live.test.ts`                                    | line 1857                                                                                                                                                                                                                                                           | 0                               |
+| `kalfa/config/src/SettingGroup.types.test.ts`                                   | line 170                                                                                                                                                                                                                                                            | 0                               |
+| `kalfa/config/src/SettingGroup.fileOnly.test.ts`                                | comment at line 5 names `SettingGroup.flags.test.ts`; still true, no change                                                                                                                                                                                         | 0                               |
+| `kalfa/config/docs/reference/setting-group.md`                                  | `## Flags` section (lines 97 to 106) goes; `layer`'s `flags` row (47) says "`flags(group)` from [`@kalfa/config/Cli`](cli.md#flagsgroup)"; the `Flags<R>` row (201) goes; the `FlagValues<R>` row (202) says "What a command's handler gets for `Cli.flags(group)`" | 0 (docs)                        |
+| `kalfa/config/docs/reference/cli.md`                                            | import line `import { config, flags } from "@kalfa/config/Cli";`; new `## flags(group)` section (signature, one flag per setting not file-only, help text, the throw); a `## Types` table with `Flags<R>`                                                           | 0 (docs)                        |
+| `kalfa/config/docs/reference/index.md`                                          | `SettingGroup` row (10) drops `flags`; `Cli` row (11) "The `config` command and its subcommands, and `flags`, one flag per setting."                                                                                                                                | 0 (docs)                        |
+| `kalfa/config/docs/reference/errors.md`                                         | line 77: `SettingGroup.flags` → "`flags` from `@kalfa/config/Cli`"                                                                                                                                                                                                  | 0 (docs)                        |
+| `kalfa/config/docs/how-to/declare-settings.md`                                  | lines 103 to 115: import `flags` from `@kalfa/config/Cli`, use `flags(Delivery)`, one sentence that it lives there so a Worker that imports the root loads no command-line code                                                                                     | 0 (docs)                        |
+| `kalfa/config/README.md`                                                        | entries table, `@kalfa/config/Cli` row: "`config`, ..., and `flags`, one `effect/cli` flag per setting for your own command."                                                                                                                                       | 0 (docs)                        |
 
 No other doc names `flags`: `how-to/index.md` line 9 says "command-line flags" as a topic and stays true;
 `how-to/mount-the-config-command.md`, `explanation/` and `tutorials/` do not mention it. The docs are hand-written:

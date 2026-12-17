@@ -7,6 +7,7 @@ import { expect, it } from "@effect/vitest";
 import { child, type Entry, EntryId, EntryName } from "@kalfa/ledger";
 import { Arbitrary, Cause, Clock, DateTime, Effect, Option, Predicate, Result } from "effect";
 import { TestClock } from "effect/testing";
+
 import { DeliveryId } from "../Step.ts";
 import { decodeEntry, define, heard, page, type Page, sent } from "../view.ts";
 import {
@@ -58,7 +59,10 @@ const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345
 const ids: Arbitrary.Arbitrary<string> = Arbitrary.flatMap(
   oneOf([pick([1, 251, 252, 255]), between(1, 255)]),
   (length) =>
-    Arbitrary.map(Arbitrary.array(pick(ALPHABET), { minLength: length, maxLength: length }), (chars) => chars.join("")),
+    Arbitrary.map(
+      Arbitrary.array(pick(ALPHABET), { minLength: length, maxLength: length }),
+      (chars) => chars.join(""),
+    ),
 );
 
 /** A drawn id no earlier press of the script took: the same length when it can, its start changed to a count. */
@@ -109,14 +113,20 @@ const baseMoves: ReadonlyArray<Arbitrary.Arbitrary<Move>> = [
     }),
     (drawn): Move => ({ _tag: "append", ...drawn }),
   ),
-  Arbitrary.map(pick(["alarm", "stream", "start"] as const), (cause): Move => ({ _tag: "wake", cause })),
+  Arbitrary.map(pick(["alarm", "stream", "start"] as const), (cause): Move => ({
+    _tag: "wake",
+    cause,
+  })),
   Arbitrary.map(between(0, 2 * RECHECK), (millis): Move => ({ _tag: "advance", millis })),
   Arbitrary.map(pick([0]), (): Move => ({ _tag: "reset" })),
   // A cut step that fails typed when it runs again: its `refused` is the recovered end at the next boot (3226).
-  Arbitrary.map(Arbitrary.all({ to: between(0, 2), id: ids, fails: pick([false, true]) }), (drawn): Move => ({
-    _tag: "cut",
-    ...drawn,
-  })),
+  Arbitrary.map(
+    Arbitrary.all({ to: between(0, 2), id: ids, fails: pick([false, true]) }),
+    (drawn): Move => ({
+      _tag: "cut",
+      ...drawn,
+    }),
+  ),
 ];
 
 /**
@@ -135,11 +145,17 @@ const lostRefusals: Arbitrary.Arbitrary<Move> = Arbitrary.map(
 const troubles: Arbitrary.Arbitrary<Move> = Arbitrary.map(
   oneOf<Trouble>([
     Arbitrary.map(
-      Arbitrary.all({ at: between(0, 4), how: pick<OutputTrouble>(["Unreachable", "StorageFailed", "lose", "hold"]) }),
+      Arbitrary.all({
+        at: between(0, 4),
+        how: pick<OutputTrouble>(["Unreachable", "StorageFailed", "lose", "hold"]),
+      }),
       (drawn): Trouble => ({ _tag: "Outputs", ...drawn }),
     ),
     Arbitrary.map(
-      Arbitrary.all({ at: between(0, 14), failure: pick(["Unreachable", "StorageFailed"] as const) }),
+      Arbitrary.all({
+        at: between(0, 14),
+        failure: pick(["Unreachable", "StorageFailed"] as const),
+      }),
       (drawn): Trouble => ({ _tag: "Fails", ...drawn }),
     ),
   ]),
@@ -148,7 +164,10 @@ const troubles: Arbitrary.Arbitrary<Move> = Arbitrary.map(
 
 /** A script over `moves`: how many processes it hosts, and its moves. */
 const scriptsOf = (moves: ReadonlyArray<Arbitrary.Arbitrary<Move>>) =>
-  Arbitrary.all({ hosted: between(1, 3), moves: Arbitrary.array(oneOf(moves), { minLength: 1, maxLength: 14 }) });
+  Arbitrary.all({
+    hosted: between(1, 3),
+    moves: Arbitrary.array(oneOf(moves), { minLength: 1, maxLength: 14 }),
+  });
 
 const scripts = scriptsOf(baseMoves);
 
@@ -175,7 +194,10 @@ interface Fold {
 const startAll = (w: World, script: Script, program: "shower" | "counter") =>
   Effect.gen(function* () {
     for (const name of NAMES.slice(0, script.hosted)) {
-      const answer = yield* w.start(PLACE, program === "shower" ? showerCall(name) : counterCall(name));
+      const answer = yield* w.start(
+        PLACE,
+        program === "shower" ? showerCall(name) : counterCall(name),
+      );
 
       expect(answer._tag, `${name} started`).toBe("started");
     }
@@ -184,7 +206,9 @@ const startAll = (w: World, script: Script, program: "shower" | "counter") =>
 /** Plays a script's moves, each wake under `guarded`, so a held output append cuts its wake; gives each process's presses. */
 const play = (w: World, script: Script) =>
   Effect.gen(function* () {
-    const folds = new Map<string, Fold>(NAMES.slice(0, script.hosted).map((name) => [name, { presses: [] }]));
+    const folds = new Map<string, Fold>(
+      NAMES.slice(0, script.hosted).map((name) => [name, { presses: [] }]),
+    );
     const taken = new Set<string>();
     let others = 0;
 
@@ -261,7 +285,9 @@ const play = (w: World, script: Script) =>
 
           yield* w.arm(PLACE, { _tag: "Outputs", at: 0, how: "lose" });
           yield* Effect.orDie(w.append(name, body, id));
-          folds.get(name)?.presses.push({ id, message: "fail", value: 0, same: false, fails: true, body });
+          folds
+            .get(name)
+            ?.presses.push({ id, message: "fail", value: 0, same: false, fails: true, body });
           yield* w.guarded(PLACE, w.deliver());
           break;
         }
@@ -326,9 +352,10 @@ it.effect.prop(
           answered.filter((id) => !id.startsWith("timer:")),
           `${name}: one entry per press, in order`,
         ).toEqual(fold.presses.map((press) => press.id));
-        expect(answered.filter((id) => id.startsWith("timer:")).length, `${name}: one entry per timer`).toBe(
-          fold.presses.filter((press) => press.message === "arm").length,
-        );
+        expect(
+          answered.filter((id) => id.startsWith("timer:")).length,
+          `${name}: one entry per timer`,
+        ).toBe(fold.presses.filter((press) => press.message === "arm").length);
 
         const byId = new Map(fold.presses.map((press) => [press.id, press]));
         let total = 0;
@@ -519,12 +546,18 @@ it.effect.prop(
         const timers = entries.map(answerOf).filter((id) => id.startsWith("timer:")).length;
         const newest = shown.at(-1);
 
-        if (newest !== undefined && timers === fold.presses.filter((press) => press.message === "arm").length) {
+        if (
+          newest !== undefined &&
+          timers === fold.presses.filter((press) => press.message === "arm").length
+        ) {
           expect(
             { total: newest.value.total, fired: newest.value.fired },
             `${name}: the newest shown is the Model's output`,
           ).toEqual({
-            total: fold.presses.reduce((sum, press) => sum + (press.message === "add" ? press.value : 0), 0),
+            total: fold.presses.reduce(
+              (sum, press) => sum + (press.message === "add" ? press.value : 0),
+              0,
+            ),
             fired: timers,
           });
         }
@@ -560,9 +593,10 @@ it.effect.prop(
             if (read.success._tag === "refused") {
               const named = read.success.answers;
 
-              expect(fold.presses.find((press) => press.id === named)?.message, `${name}: no add is refused`).not.toBe(
-                "add",
-              );
+              expect(
+                fold.presses.find((press) => press.id === named)?.message,
+                `${name}: no add is refused`,
+              ).not.toBe("add");
             }
           }
         }
@@ -578,7 +612,9 @@ it.effect.prop(
             named.set(id, (named.get(id) ?? 0) + 1);
           }
 
-          expect(entry.id, `${name}: the entry is kept under the last id it names`).toBe(idOf(ids.at(-1) ?? ""));
+          expect(entry.id, `${name}: the entry is kept under the last id it names`).toBe(
+            idOf(ids.at(-1) ?? ""),
+          );
         }
 
         expect(
@@ -586,7 +622,10 @@ it.effect.prop(
           `${name}: no step has two entries`,
         ).toEqual([]);
 
-        const total = fold.presses.reduce((sum, press) => sum + (press.message === "add" ? press.value : 0), 0);
+        const total = fold.presses.reduce(
+          (sum, press) => sum + (press.message === "add" ? press.value : 0),
+          0,
+        );
         const fired = fold.presses.filter((press) => press.message === "arm").length;
 
         expect(
@@ -627,12 +666,15 @@ for (const reused of [false, true]) {
 
         yield* w.start(PLACE, showerCall(name));
         yield* w.arm(PLACE, { _tag: "Outputs", at: reused ? 1 : 0, how: "lose" });
-        yield* Effect.orDie(w.append(name, reused ? Arm.make({ after: 0 }) : Add.make({ n: 1 }), "press"));
+        yield* Effect.orDie(
+          w.append(name, reused ? Arm.make({ after: 0 }) : Add.make({ n: 1 }), "press"),
+        );
         yield* w.deliver();
         yield* drain(w);
 
         const entries = yield* w.entries(streamOf(name));
-        const answers = (id: string) => w.outputs.filter((one) => one.id === id).map((one) => one.answer);
+        const answers = (id: string) =>
+          w.outputs.filter((one) => one.id === id).map((one) => one.answer);
 
         expect(answers(idOf("press")), "the press, lost or kept, then caught up").toEqual(
           reused ? ["Placed", "IdReused"] : ["lost", "Placed"],
@@ -684,7 +726,11 @@ it.effect.prop(
       const entries = yield* w.entries(streamOf(name));
 
       expect(exited, "one exited fact with the pid and the refusal's class").toEqual([
-        { _tag: "exited", pid: started._tag === "started" ? started.pid : "", reason: { _tag: "defect", class: kind } },
+        {
+          _tag: "exited",
+          pid: started._tag === "started" ? started.pid : "",
+          reason: { _tag: "defect", class: kind },
+        },
       ]);
       expect(yield* w.rows(PLACE), "the row is gone").toEqual([]);
       expect((yield* w.at(PLACE)).alarm, "no alarm is left").toBeUndefined();
@@ -749,14 +795,18 @@ const reportedOnce = (script: Script) =>
       const body = Fail.make({ same: true });
 
       yield* Effect.orDie(w.append("p:0", body, id));
-      folds.get("p:0")?.presses.push({ id, message: "fail", value: 0, same: true, fails: true, body });
+      folds
+        .get("p:0")
+        ?.presses.push({ id, message: "fail", value: 0, same: true, fails: true, body });
       yield* w.guarded(PLACE, w.deliver());
     }
 
     yield* drain(w);
 
     for (const [name, fold] of folds) {
-      const refused = (yield* w.entries(streamOf(name))).filter((entry) => entry.type === "refused").map(answerOf);
+      const refused = (yield* w.entries(streamOf(name)))
+        .filter((entry) => entry.type === "refused")
+        .map(answerOf);
 
       expect(refused, `${name}: one refused per step that failed typed, in order`).toEqual(
         fold.presses.filter((press) => press.fails).map((press) => press.id),
@@ -786,7 +836,9 @@ const slowHashes = (millis: number) =>
       const digest = subtle.digest;
 
       subtle.digest = (algorithm, data) =>
-        new Promise((resolve) => setTimeout(resolve, millis)).then(() => digest.call(subtle, algorithm, data));
+        new Promise((resolve) => setTimeout(resolve, millis)).then(() =>
+          digest.call(subtle, algorithm, data),
+        );
 
       return { subtle, digest };
     }),

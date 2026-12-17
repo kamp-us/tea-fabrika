@@ -15,20 +15,20 @@ wall clock). Then `updated_at` and the join are on one clock, whatever the host'
 ```ts
 // sketch: the whole idea
 const joinOnGitHub = (date: DateTime.Utc, waited: Duration.Duration): DateTime.Utc =>
-  DateTime.subtractDuration(date, waited)
+  DateTime.subtractDuration(date, waited);
 // first poll: joinSecond = startOf(joinOnGitHub(date, waited), "second"), or startOf(joinedAt) when no date reads
 ```
 
 Why this and not the margin:
 
-| | `date` header (pick) | look-back margin `m` |
-|---|---|---|
-| Skew it covers | any size, either way | only up to `m`; past it, the same silent miss |
-| What it replays | at most one more second than today, and only when the first answer comes later in its second than the join | every run changed in the `m` before the join, on every join |
-| A number to source | none | `m` needs a source; none exists for "how wrong is a host's clock" (a tool's default is not a source, design reference) |
-| A setting? | no: nothing to choose | yes, `ci.github.*`, and 2804 is reworking settings now |
-| H3 (v) on G7 | holds with a one-second gap before the join | G7's late reader must join `m` after the suite's last move |
-| Data | records the measured skew on every poll that answers (record wide) | records nothing about the clocks |
+|                    | `date` header (pick)                                                                                       | look-back margin `m`                                                                                                   |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Skew it covers     | any size, either way                                                                                       | only up to `m`; past it, the same silent miss                                                                          |
+| What it replays    | at most one more second than today, and only when the first answer comes later in its second than the join | every run changed in the `m` before the join, on every join                                                            |
+| A number to source | none                                                                                                       | `m` needs a source; none exists for "how wrong is a host's clock" (a tool's default is not a source, design reference) |
+| A setting?         | no: nothing to choose                                                                                      | yes, `ci.github.*`, and 2804 is reworking settings now                                                                 |
+| H3 (v) on G7       | holds with a one-second gap before the join                                                                | G7's late reader must join `m` after the suite's last move                                                             |
+| Data               | records the measured skew on every poll that answers (record wide)                                         | records nothing about the clocks                                                                                       |
 
 Why not higher: the replay widens by up to one second plus the network's one-way time. That is the cost of a
 whole-second `date`, and 2541 already ruled a replay harmless (CI takes it as a no-op). The 15% is that the owner might
@@ -109,41 +109,61 @@ and `Duration.nanos` (Effect 4.1.3, the lockfile's) do every step.
 const changes: Stream.Stream<HostBuild, HostError> = Stream.unwrap(
   Effect.map(Effect.all([DateTime.now, Clock.monotonicTimeNanos]), ([joinedAt, joinedTick]) => {
     // joinedAt stays: `startedSince` compares it with `asked`, both on the host's clock.
-    let joined = false
-    let joinSecond = DateTime.startOf(joinedAt, "second") // until the first answer says GitHub's time
+    let joined = false;
+    let joinSecond = DateTime.startOf(joinedAt, "second"); // until the first answer says GitHub's time
     // ... runKeys, reported, deletes as today
 
-    const poll = Effect.fn("ci.github.list")(function* () {
-      // ... deletes as today
-      let answer: { readonly date: Option.Option<DateTime.Utc>; readonly tick: bigint } | undefined
-      const dating = GitHub.GitHub.of({
-        send: (request) =>
-          Effect.tap(github.send(request), (reply) =>
-            Effect.map(Clock.monotonicTimeNanos, (tick) => {
-              answer = { date: Option.flatMap(Option.fromUndefinedOr(reply.headers["date"]), DateTime.make), tick }
-            })),
-        poll: github.poll,
-      })
-      const { workflow_runs } = yield* GitHub.call(Routes.ListRuns, { params: runs, query: { event: PUSH, per_page: settings.pageSize } })
-        .pipe(Effect.provideService(GitHub.GitHub, dating))
+    const poll = Effect.fn("ci.github.list")(
+      function* () {
+        // ... deletes as today
+        let answer:
+          | { readonly date: Option.Option<DateTime.Utc>; readonly tick: bigint }
+          | undefined;
+        const dating = GitHub.GitHub.of({
+          send: (request) =>
+            Effect.tap(github.send(request), (reply) =>
+              Effect.map(Clock.monotonicTimeNanos, (tick) => {
+                answer = {
+                  date: Option.flatMap(
+                    Option.fromUndefinedOr(reply.headers["date"]),
+                    DateTime.make,
+                  ),
+                  tick,
+                };
+              }),
+            ),
+          poll: github.poll,
+        });
+        const { workflow_runs } = yield* GitHub.call(Routes.ListRuns, {
+          params: runs,
+          query: { event: PUSH, per_page: settings.pageSize },
+        }).pipe(Effect.provideService(GitHub.GitHub, dating));
 
-      const date = answer === undefined ? Option.none() : answer.date
-      if (Option.isSome(date) && answer !== undefined) {
-        // GitHub's date less our wall clock now: a lower bound of the skew, for the span only.
-        yield* Effect.annotateCurrentSpan("kalfa.ci.github.skew", DateTime.toEpochMillis(date.value) - DateTime.toEpochMillis(yield* DateTime.now))
-      }
-      const since = joined
-        ? joinSecond
-        : Option.match(date, {
-            onNone: () => DateTime.startOf(joinedAt, "second"),
-            onSome: (at) => DateTime.startOf(DateTime.subtractDuration(at, Duration.nanos(answer!.tick - joinedTick)), "second"),
-          })
-      // ... the loop as today, comparing with `since` where it compares with `joinSecond`
-      // and on success: joined = true; joinSecond = since
-    }, /* catch as today */)
+        const date = answer === undefined ? Option.none() : answer.date;
+        if (Option.isSome(date) && answer !== undefined) {
+          // GitHub's date less our wall clock now: a lower bound of the skew, for the span only.
+          yield* Effect.annotateCurrentSpan(
+            "kalfa.ci.github.skew",
+            DateTime.toEpochMillis(date.value) - DateTime.toEpochMillis(yield* DateTime.now),
+          );
+        }
+        const since = joined
+          ? joinSecond
+          : Option.match(date, {
+              onNone: () => DateTime.startOf(joinedAt, "second"),
+              onSome: (at) =>
+                DateTime.startOf(
+                  DateTime.subtractDuration(at, Duration.nanos(answer!.tick - joinedTick)),
+                  "second",
+                ),
+            });
+        // ... the loop as today, comparing with `since` where it compares with `joinSecond`
+        // and on success: joined = true; joinSecond = since
+      } /* catch as today */,
+    );
     // ...
   }),
-)
+);
 ```
 
 - The `!` above is sketch shorthand; the build narrows `answer` without it.
@@ -222,10 +242,10 @@ All in `GitHubBuildHost.test-support.ts`, as `skewTexture`.
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (product rule that turns it red) | File |
-|---|---|---|---|---|
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Kind | Inputs                       | Plant (product rule that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | File                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | G15 GitHub's clock: on a stand-in whose clock is off the host's by any amount, either way, a late reader is told once, as it is now, every change GitHub made after the reader joined, whether its first poll answered at once or after a failure; it is never told a change GitHub dated two or more whole seconds before the join's own second; with no `date`, or one that does not read, it keeps reading, joins on its own clock and puts no skew on its spans; each poll that answered with a `date` has `kalfa.ci.github.skew`, at most the true skew and above it less one second. 100 runs | test | (ao), (ap), (aq), (ar), (as) | (1) keep today's join on the host's clock: (ao) host ahead by 1 s or more with (ap) "just after", red. (2) take the first answer's `date` as the join without taking off the wait: (aq) after a failure with (ap) "just after", red. (3) add the wait instead of taking it off, or flip the skew's sign: (ao) seconds or hours with (ap) "just after", red. (4) take a fixed margin more off the join (the margin option, `m` of 5 s): (ap) "two or more seconds before", red. (5) fail or die on a missing date: (ar) `none`, red. (6) put the skew only on the first poll, or as host minus GitHub: red on the span. | `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` |
-| G7 (changed wrapper, same law) | test | the shared suite's | the date rule with today's wrapper (join on the next whole second only): H3 (v) can go red when a probe moved the clock before the first answer. Kept as a wrapper change, not a new plant. | `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts` |
+| G7 (changed wrapper, same law)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | test | the shared suite's           | the date rule with today's wrapper (join on the next whole second only): H3 (v) can go red when a probe moved the clock before the first answer. Kept as a wrapper change, not a new plant.                                                                                                                                                                                                                                                                                                                                                                                                                            | `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts`      |
 
 Notes on G15:
 
@@ -242,13 +262,13 @@ Notes on G15:
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/ci/src/github/GitHubBuildHost.ts` | join on GitHub's clock at the first answer; `dating` wrapper on the poll's `ListRuns`; `kalfa.ci.github.skew`; module doc and the comment at lines 293-296 | ~25 |
-| `kalfa/ci/README.md` | "Changes" bullet: one sentence; span table: the skew attribute | 0 (prose) |
-| `kalfa/ci/src/github/GitHubBuildHost.test-support.ts` | `skew` and `dates` options; `stamp` and `reply` read them; `skewTexture` (ao) to (as); header comment names (ao) to (as) and G15 | 0 (~45 test) |
-| `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` | G15; header comment names it | 0 (~130 test) |
-| `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts` | `suiteHost`'s join: one clear second before it; its doc comment | 0 (~4 test) |
+| File                                                  | What changes                                                                                                                                               | Product lines expected |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/ci/src/github/GitHubBuildHost.ts`              | join on GitHub's clock at the first answer; `dating` wrapper on the poll's `ListRuns`; `kalfa.ci.github.skew`; module doc and the comment at lines 293-296 | ~25                    |
+| `kalfa/ci/README.md`                                  | "Changes" bullet: one sentence; span table: the skew attribute                                                                                             | 0 (prose)              |
+| `kalfa/ci/src/github/GitHubBuildHost.test-support.ts` | `skew` and `dates` options; `stamp` and `reply` read them; `skewTexture` (ao) to (as); header comment names (ao) to (as) and G15                           | 0 (~45 test)           |
+| `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` | G15; header comment names it                                                                                                                               | 0 (~130 test)          |
+| `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts`      | `suiteHost`'s join: one clear second before it; its doc comment                                                                                            | 0 (~4 test)            |
 
 No new export, no setting, no other package. `kalfa/ci/GLOSSARY.md` gets nothing: a caller of `changes` still sees
 "every change after the reader joined"; which clock the host reads is the host's business. The span attribute is in

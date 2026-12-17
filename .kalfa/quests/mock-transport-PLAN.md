@@ -4,7 +4,7 @@ Plancheck-Version: 3
 # Plan: the mock sweep in `libfabrika/src/transport`, in next/ (ticket 1067)
 
 This is `next/` only. Today's app is not touched. It builds
- (no `vi.spyOn`, `vi.mock`, `vi.doMock` or
+(no `vi.spyOn`, `vi.mock`, `vi.doMock` or
 `vi.stubEnv`; a stand-in comes from a service)
 (the `Recorder` is our one way to watch calls)
 (a module offers services in its own types and errors) and the approved
@@ -14,7 +14,7 @@ This is `next/` only. Today's app is not touched. It builds
 ```ts
 // The whole idea, a sketch, not compiled. Before: the law hands checkHello two vi.fn callbacks.
 const admit = vi.fn(() => Effect.succeed(Admission.cases.admitted.make({ identity })));
-yield* checkHello({ hello, ...trusted, consume, admit });
+yield * checkHello({ hello, ...trusted, consume, admit });
 expect(admit).toHaveBeenCalledOnce();
 
 // After: checkHello asks for the Admissions service, and the law's Recorder watches it.
@@ -91,6 +91,7 @@ place of `globalThis.crypto`, so the law that injects a WebCrypto rejection prov
 ```ts
 // next/packages/libfabrika/src/transport/Admissions.ts, the contract only. A sketch.
 import { Context, type Effect, Schema } from "effect";
+
 import type { Admission } from "./Wire.ts";
 
 /** What admission failed with, in the gateway's own words, kept as the cause. */
@@ -135,15 +136,24 @@ export const checkHello = Effect.fn("transport.checkHello")(function* (a: {
 
 ```ts
 // next/packages/libfabrika/src/gateway/Gateway.ts, initializeChecked. A sketch.
-const result = yield* silent(
-  checkHello({ hello, url: trusted.url, tab: trusted.tab, name: trusted.name, nonce: hello.nonce,
-    versions: options.versions, ping: options.ping }).pipe(
-    Effect.provideService(Admissions, {
-      consume: Effect.sync(() => attempt.current && claimed),
-      admit: (key) => admit(key).pipe(Effect.mapError((cause) => new AdmissionError({ cause }))),
-    }),
-  ),
-);
+const result =
+  yield *
+  silent(
+    checkHello({
+      hello,
+      url: trusted.url,
+      tab: trusted.tab,
+      name: trusted.name,
+      nonce: hello.nonce,
+      versions: options.versions,
+      ping: options.ping,
+    }).pipe(
+      Effect.provideService(Admissions, {
+        consume: Effect.sync(() => attempt.current && claimed),
+        admit: (key) => admit(key).pipe(Effect.mapError((cause) => new AdmissionError({ cause }))),
+      }),
+    ),
+  );
 ```
 
 - `consume` is an Effect member, not `() => boolean`: the Recorder watches only members that answer
@@ -157,6 +167,7 @@ const result = yield* silent(
 ```ts
 // next/packages/libfabrika/src/transport/Routes.ts, the contract only. A sketch.
 import { Context, type Effect, Schema } from "effect";
+
 import type { Answer, RateCountFailure, Who } from "./Wire.ts";
 
 /** A route that could not answer, with what it failed with kept as the cause. */
@@ -179,10 +190,9 @@ export class Routes extends Context.Service<
 
 ```ts
 // next/packages/libfabrika/src/transport/Answer.ts, the changed signature. A sketch.
-export const answerFrame = Effect.fn("transport.answerFrame")(function* <A extends typeof Attached.Type>(
-  text: string,
-  attached: A,
-) {
+export const answerFrame = Effect.fn("transport.answerFrame")(function* <
+  A extends typeof Attached.Type,
+>(text: string, attached: A) {
   const routes = yield* Routes;
   // ... decode, the no_hello gate, as today ...
   const exit = yield* Effect.exit(
@@ -210,7 +220,10 @@ export const answerFrame = Effect.fn("transport.answerFrame")(function* <A exten
 // next/packages/libfabrika/src/transport/internal/binary.ts, the one changed line. A sketch.
 import * as WebCrypto from "effect/crypto/WebCrypto";
 
-export const subtle = Effect.fn("transport.crypto")(function* <M extends CryptoMethod>(method: M, ...args: CryptoArgs[M]) {
+export const subtle = Effect.fn("transport.crypto")(function* <M extends CryptoMethod>(
+  method: M,
+  ...args: CryptoArgs[M]
+) {
   const api: CryptoApi = (yield* WebCrypto.WebCrypto).subtle;
   // ... the same edge line ...
 });
@@ -239,23 +252,23 @@ Counted on main at `f7169af` with `nice -n 19 rg -n` over `next/packages/libfabr
 `vi.fn`'s calls (`.mock.calls`) are on the same lines' mocks. Plain function arguments that no
 counter sees also change with the signatures: they are listed too.
 
-| Site | Watches | Becomes |
-|---|---|---|
-| `Hello.test.ts:102`, `:110` (`setup`: `consume`, `admit`) | the nonce spend and the admit call | one `Recorder.layer(Admissions, ...)` from `setup`, its `consume` the same once-only flag |
-| `Hello.test.ts:146`, `:147`, `.mock.calls` at `:157`, `:167` (law d2) | admit called once with the fingerprint, consume not called | `Recorder.calls(Admissions)` equals `[{ method: "admit", args: [fingerprint] }]` |
-| `Hello.test.ts:194`, `:195` (p26 unsigned tab or nonce) | neither called | `Recorder.calls(Admissions)` equals `[]` |
-| `Hello.test.ts:224`, `:225` (p26 online) | each called once | equals `[admit(fingerprint), consume]`, in that order |
-| `Hello.test.ts:253`, `:254` (p26 changed trusted value) | neither called | equals `[]` |
-| `Hello.test.ts:289`, `:296`, `.mock.calls` at `:297` (p26/p82 refusals) | admit called only for `unknown`, consume never | equals `[admit(fingerprint)]` for `unknown`, else `[]` |
-| `Hello.test.ts` A3 (plain `admit`) | nothing | a `Layer.mock(Admissions, ...)` |
-| `Answer.test.ts:162`, `:172` (p23 ok or refused) | route called once | `Recorder.calls(Routes)` equals `[route("ledger.read", params, identity)]` |
-| `Answer.test.ts` `vi.fn<Route>()` with `mockReturnValueOnce`, `:195` (p23 retry) | route answers fail, then ok; called twice | an impl that counts its own runs; `Recorder.calls(Routes)` has two equal entries |
-| `Answer.test.ts:209` (p23 junk) | nothing read | `Recorder.calls(Routes)` equals `[]`: stronger |
-| `Answer.test.ts:231`, `.mock.calls`, `:247` (d2 unauthenticated) | only a waiting knock reaches the route, with two args | equals `[route("gateway.knock", params, null)]`, else `[]` |
-| `Answer.test.ts:299`, `.mock.calls[0][2]` (p82 additive fields) | the route's third arg is the checked identity | `Recorder.calls(Routes, "route")[0][2]` equals it |
-| `Answer.test.ts` T843, id zero, parked, knock parks (plain `route`, `admit`) | nothing | a `Layer.mock(Routes, ...)`; the `admit` stand-in goes |
-| `ErrorCause.test.ts:47` (`vi.spyOn(crypto.subtle, method)`) | a rejection injected into one WebCrypto call | `WebCrypto.layer(Rejecting.crypto(method, failure))` |
-| `node/client/KeyFile.laws.test.ts:296` (plain `consume`, `admit`) | nothing | a `Layer.mock(Admissions, ...)` (slice 2) |
+| Site                                                                             | Watches                                                    | Becomes                                                                                   |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `Hello.test.ts:102`, `:110` (`setup`: `consume`, `admit`)                        | the nonce spend and the admit call                         | one `Recorder.layer(Admissions, ...)` from `setup`, its `consume` the same once-only flag |
+| `Hello.test.ts:146`, `:147`, `.mock.calls` at `:157`, `:167` (law d2)            | admit called once with the fingerprint, consume not called | `Recorder.calls(Admissions)` equals `[{ method: "admit", args: [fingerprint] }]`          |
+| `Hello.test.ts:194`, `:195` (p26 unsigned tab or nonce)                          | neither called                                             | `Recorder.calls(Admissions)` equals `[]`                                                  |
+| `Hello.test.ts:224`, `:225` (p26 online)                                         | each called once                                           | equals `[admit(fingerprint), consume]`, in that order                                     |
+| `Hello.test.ts:253`, `:254` (p26 changed trusted value)                          | neither called                                             | equals `[]`                                                                               |
+| `Hello.test.ts:289`, `:296`, `.mock.calls` at `:297` (p26/p82 refusals)          | admit called only for `unknown`, consume never             | equals `[admit(fingerprint)]` for `unknown`, else `[]`                                    |
+| `Hello.test.ts` A3 (plain `admit`)                                               | nothing                                                    | a `Layer.mock(Admissions, ...)`                                                           |
+| `Answer.test.ts:162`, `:172` (p23 ok or refused)                                 | route called once                                          | `Recorder.calls(Routes)` equals `[route("ledger.read", params, identity)]`                |
+| `Answer.test.ts` `vi.fn<Route>()` with `mockReturnValueOnce`, `:195` (p23 retry) | route answers fail, then ok; called twice                  | an impl that counts its own runs; `Recorder.calls(Routes)` has two equal entries          |
+| `Answer.test.ts:209` (p23 junk)                                                  | nothing read                                               | `Recorder.calls(Routes)` equals `[]`: stronger                                            |
+| `Answer.test.ts:231`, `.mock.calls`, `:247` (d2 unauthenticated)                 | only a waiting knock reaches the route, with two args      | equals `[route("gateway.knock", params, null)]`, else `[]`                                |
+| `Answer.test.ts:299`, `.mock.calls[0][2]` (p82 additive fields)                  | the route's third arg is the checked identity              | `Recorder.calls(Routes, "route")[0][2]` equals it                                         |
+| `Answer.test.ts` T843, id zero, parked, knock parks (plain `route`, `admit`)     | nothing                                                    | a `Layer.mock(Routes, ...)`; the `admit` stand-in goes                                    |
+| `ErrorCause.test.ts:47` (`vi.spyOn(crypto.subtle, method)`)                      | a rejection injected into one WebCrypto call               | `WebCrypto.layer(Rejecting.crypto(method, failure))`                                      |
+| `node/client/KeyFile.laws.test.ts:296` (plain `consume`, `admit`)                | nothing                                                    | a `Layer.mock(Admissions, ...)` (slice 2)                                                 |
 
 The source read found `fc.assert` in d2 in both files, p82 agreement, T737 D1, C5 and C3.
 When those laws are rewritten here, move them to `it.prop` or `it.effect.prop` with Schema
@@ -285,23 +298,23 @@ check. Keep a fast-check input only with an explicit nearby 0411 reason for unsu
 or an edge case. Set the shared seed 119120 once in package setup, never on a law, and verify
 that moving a runner keeps the same first failing case.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| A1. A request on an online connection reaches the route once, with its method, its params and the connection's identity, and an `ok` or `refused` answer becomes its one reply | test | Effect Arbitrary: Answer.cases.refused | pass `null` as the identity on an online connection: A1 red | next/packages/libfabrika/src/transport/Answer.test.ts |
-| A2. A route that fails or dies sends nothing and keeps the attachment, and the same frame again reaches the route a second time | test | scenario: one failure and one defect, each then a retry that answers ok | answer a failed route with a cached reply and skip the second route call: A2 red | next/packages/libfabrika/src/transport/Answer.test.ts |
-| A3. Junk, a response and a notification reach no route | test | scenario: the five texts the law lists today | route a notification: A3 red | next/packages/libfabrika/src/transport/Answer.test.ts |
-| A4. On a connection not online, only a waiting `gateway.knock` reaches the route, with its params and a `null` identity; every other request gets one `no_hello` reply | test | fc.oneof: the `unauthenticated` states with methods, ids, params and answers, 300 runs | pass the waiting client's key as an identity to the knock route: A4 red | next/packages/libfabrika/src/transport/Answer.test.ts |
-| A5. Fields a request adds do not reach the route's identity: the third argument is the attached identity | test | scenario: one request with a forged `future.by` | read the identity from the request's params: A5 red | next/packages/libfabrika/src/transport/Answer.test.ts |
-| A6. `answerFrame`'s environment is exactly `Routes`, so it cannot reach admission | type | type | make `answerFrame` also `yield* Admissions`: the type law's `@ts-expect-error` goes unused, red in a typecheck | next/packages/libfabrika/src/transport/Answer.test.ts |
-| C5. A rejection on any WebCrypto call through the edge is `WebCryptoError` with that very value as its cause | test | fc.record: steps of a method and a rejection, 100 runs | `const fail = () => new WebCryptoError({ cause: undefined })` in `internal/binary.ts`: C5 red | next/packages/libfabrika/src/transport/ErrorCause.test.ts |
-| C6. The edge reads the provided `WebCrypto`, not the global: with a stand-in that rejects `digest`, `checkHello` on a well-formed hello fails with `WebCryptoError` | test | scenario: one signed hello and a rejecting `digest` | read `globalThis.crypto.subtle` in `internal/binary.ts` again: C6 red. Wrong, the first guess kept: "C5 stays green there only by luck of no spy, so C6 is the plant's law". Amendment (2026-11-16, merge session ruling on transport-s1's review): C5 is red under this plant too, since C5 and C6 both inject their rejection through `WebCrypto.layer`, and an edge that reads the global never meets it; slice 1's review ran the plant and saw both red (`field/runs/2026-11-16-mock-transport-s1-review1.json` on `fabrikalfa/mock-transport-s1`) | next/packages/libfabrika/src/transport/ErrorCause.test.ts |
-| H1. A signed hello that admission refuses names its own fingerprint, and the record is exactly one admit with that fingerprint | test | fc.webUrl: the url, with `fc.string` tab and nonce, 40 runs | return the refusal without the fingerprint, or consume before admitting: H1 red | next/packages/libfabrika/src/transport/Hello.test.ts |
-| H2. A hello whose tab, nonce or trusted value differs, or whose signature, key or version is bad, records no call | test | Effect Arbitrary: Admission.cases.refused | admit before the signature check: H2 red | next/packages/libfabrika/src/transport/Hello.test.ts |
-| H3. A checked hello goes online, and the record is admit with its fingerprint, then consume, in that order | test | scenario: the `setup` hello | consume before admitting: H3 red | next/packages/libfabrika/src/transport/Hello.test.ts |
-| H4. A failing admission fails `checkHello` with that very `AdmissionError`, and consume is never run | test | Effect Arbitrary: Schema.String | catch the admission error and answer `refused`: H4 red | next/packages/libfabrika/src/transport/Hello.test.ts |
-| H5. The gateway's admission error reaches `door.initialize`'s caller as `AdmissionError`, its cause the gateway's own error | test | scenario: a store that fails inside admission | map the error to a new `AdmissionError` with no cause: H5 red | next/packages/libfabrika/src/gateway/GatewayCauseTest.ts |
-| K2. The key file's hello is admitted by the door, as today | test | fc.record: the law's own nonce and tab, 60 runs | as today | next/packages/libfabrika/src/node/client/KeyFile.laws.test.ts |
-| L1. In the transport folder, `vi.fn`, `vi.spyOn`, `vi.mock`, `vi.doMock` and `vi.stubEnv` are refused, and so is every `toHaveBeenCalled*` matcher, with `.not` too. Amendment 2026-11-15 (merge session ruling 2): this is node's M1 run in the transport folder, its lines node's shared `VI_METHODS` set, with this plan's matcher and renamed-import lines added to it | lint | lint | delete the transport folder from the block's `files`: L1's planted lines are not refused. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | next/packages/libfabrika/src/transport/Hello.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                        | Kind (lint, type or test?) | Generator                                                                              | Plant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Where                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| A1. A request on an online connection reaches the route once, with its method, its params and the connection's identity, and an `ok` or `refused` answer becomes its one reply                                                                                                                                                                                             | test                       | Effect Arbitrary: Answer.cases.refused                                                 | pass `null` as the identity on an online connection: A1 red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | next/packages/libfabrika/src/transport/Answer.test.ts         |
+| A2. A route that fails or dies sends nothing and keeps the attachment, and the same frame again reaches the route a second time                                                                                                                                                                                                                                            | test                       | scenario: one failure and one defect, each then a retry that answers ok                | answer a failed route with a cached reply and skip the second route call: A2 red                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | next/packages/libfabrika/src/transport/Answer.test.ts         |
+| A3. Junk, a response and a notification reach no route                                                                                                                                                                                                                                                                                                                     | test                       | scenario: the five texts the law lists today                                           | route a notification: A3 red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | next/packages/libfabrika/src/transport/Answer.test.ts         |
+| A4. On a connection not online, only a waiting `gateway.knock` reaches the route, with its params and a `null` identity; every other request gets one `no_hello` reply                                                                                                                                                                                                     | test                       | fc.oneof: the `unauthenticated` states with methods, ids, params and answers, 300 runs | pass the waiting client's key as an identity to the knock route: A4 red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | next/packages/libfabrika/src/transport/Answer.test.ts         |
+| A5. Fields a request adds do not reach the route's identity: the third argument is the attached identity                                                                                                                                                                                                                                                                   | test                       | scenario: one request with a forged `future.by`                                        | read the identity from the request's params: A5 red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | next/packages/libfabrika/src/transport/Answer.test.ts         |
+| A6. `answerFrame`'s environment is exactly `Routes`, so it cannot reach admission                                                                                                                                                                                                                                                                                          | type                       | type                                                                                   | make `answerFrame` also `yield* Admissions`: the type law's `@ts-expect-error` goes unused, red in a typecheck                                                                                                                                                                                                                                                                                                                                                                                                                                          | next/packages/libfabrika/src/transport/Answer.test.ts         |
+| C5. A rejection on any WebCrypto call through the edge is `WebCryptoError` with that very value as its cause                                                                                                                                                                                                                                                               | test                       | fc.record: steps of a method and a rejection, 100 runs                                 | `const fail = () => new WebCryptoError({ cause: undefined })` in `internal/binary.ts`: C5 red                                                                                                                                                                                                                                                                                                                                                                                                                                                           | next/packages/libfabrika/src/transport/ErrorCause.test.ts     |
+| C6. The edge reads the provided `WebCrypto`, not the global: with a stand-in that rejects `digest`, `checkHello` on a well-formed hello fails with `WebCryptoError`                                                                                                                                                                                                        | test                       | scenario: one signed hello and a rejecting `digest`                                    | read `globalThis.crypto.subtle` in `internal/binary.ts` again: C6 red. Wrong, the first guess kept: "C5 stays green there only by luck of no spy, so C6 is the plant's law". Amendment (2026-11-16, merge session ruling on transport-s1's review): C5 is red under this plant too, since C5 and C6 both inject their rejection through `WebCrypto.layer`, and an edge that reads the global never meets it; slice 1's review ran the plant and saw both red (`field/runs/2026-11-16-mock-transport-s1-review1.json` on `fabrikalfa/mock-transport-s1`) | next/packages/libfabrika/src/transport/ErrorCause.test.ts     |
+| H1. A signed hello that admission refuses names its own fingerprint, and the record is exactly one admit with that fingerprint                                                                                                                                                                                                                                             | test                       | fc.webUrl: the url, with `fc.string` tab and nonce, 40 runs                            | return the refusal without the fingerprint, or consume before admitting: H1 red                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | next/packages/libfabrika/src/transport/Hello.test.ts          |
+| H2. A hello whose tab, nonce or trusted value differs, or whose signature, key or version is bad, records no call                                                                                                                                                                                                                                                          | test                       | Effect Arbitrary: Admission.cases.refused                                              | admit before the signature check: H2 red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | next/packages/libfabrika/src/transport/Hello.test.ts          |
+| H3. A checked hello goes online, and the record is admit with its fingerprint, then consume, in that order                                                                                                                                                                                                                                                                 | test                       | scenario: the `setup` hello                                                            | consume before admitting: H3 red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | next/packages/libfabrika/src/transport/Hello.test.ts          |
+| H4. A failing admission fails `checkHello` with that very `AdmissionError`, and consume is never run                                                                                                                                                                                                                                                                       | test                       | Effect Arbitrary: Schema.String                                                        | catch the admission error and answer `refused`: H4 red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | next/packages/libfabrika/src/transport/Hello.test.ts          |
+| H5. The gateway's admission error reaches `door.initialize`'s caller as `AdmissionError`, its cause the gateway's own error                                                                                                                                                                                                                                                | test                       | scenario: a store that fails inside admission                                          | map the error to a new `AdmissionError` with no cause: H5 red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | next/packages/libfabrika/src/gateway/GatewayCauseTest.ts      |
+| K2. The key file's hello is admitted by the door, as today                                                                                                                                                                                                                                                                                                                 | test                       | fc.record: the law's own nonce and tab, 60 runs                                        | as today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | next/packages/libfabrika/src/node/client/KeyFile.laws.test.ts |
+| L1. In the transport folder, `vi.fn`, `vi.spyOn`, `vi.mock`, `vi.doMock` and `vi.stubEnv` are refused, and so is every `toHaveBeenCalled*` matcher, with `.not` too. Amendment 2026-11-15 (merge session ruling 2): this is node's M1 run in the transport folder, its lines node's shared `VI_METHODS` set, with this plan's matcher and renamed-import lines added to it | lint                       | lint                                                                                   | delete the transport folder from the block's `files`: L1's planted lines are not refused. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red                                                                                                                                                                                                                 | next/packages/libfabrika/src/transport/Hello.test.ts          |
 
 - A1 to A5 are today's p23 and d2 laws in `Answer.test.ts`, kept under their own titles; the A
   numbers are only this plan's. H1 to H3 are d2 and the p26 laws in `Hello.test.ts`, the same way.
@@ -320,29 +333,29 @@ that moving a runner keeps the same first failing case.
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/transport/Routes.ts | build | 22 | slice 1, new: `Routes` and `RouteError`, the contract only |
-| next/packages/libfabrika/src/transport/Answer.ts | build | 15 | slice 1: `answerFrame(text, attached)` asks for `Routes`; `Frame`, `Incoming` and `isOnline` go; the doc says so |
-| next/packages/libfabrika/src/transport/internal/binary.ts | build | 2 | slice 1: `subtle` reads `WebCrypto.WebCrypto` |
-| tsconfig.base.json | tests | 1 | slice 1. Amendment (2026-11-16, merge session ruling on transport-s1's review), an exam path, so the tests step writes it, as `plancheck.sh` holds: the one `allowedUnstableApis` list, in the override that sets `unstableApiUsage` to error, gains `"effect/crypto/WebCrypto"` in its sorted place after `effect/crypto/SecureRandom`. Pull request 1462 (`b490a32`) put the transport folder in that override, and `internal/binary.ts` and `ErrorCause.test.ts` read the module. The reason, which goes into the pull request that adds the entry, as asks: this plan chose Effect's own `WebCrypto` reference on purpose, because it is the swap point Effect ships for a WebCrypto test double (`WebCrypto.ts:37`, `:68`), so the edge needs no service of ours and the law spies on nothing. It is a chosen part, not an entry that lets a hit pass |
-| next/packages/libfabrika/src/transport/Answer.test.ts | tests | tests | slice 1: A1 to A6 on `Recorder.layer(Routes, ...)` and `Layer.mock(Routes, ...)` |
-| next/packages/libfabrika/src/transport/ErrorCause.test.ts | tests | tests | slice 1: C5 on `WebCrypto.layer`, and C6 |
-| next/packages/libfabrika/src/transport/internal/rejecting.test-support.ts | tests | tests | slice 1, new: `crypto(method, failure)`, a stand-in `Crypto` |
-| next/packages/libfabrika/src/transport/Admissions.ts | build | 22 | slice 2, new: `Admissions` and `AdmissionError`, the contract only |
-| next/packages/libfabrika/src/transport/Hello.ts | build | 10 | slice 2: `checkHello` asks for `Admissions`; its doc names the service |
-| next/packages/libfabrika/src/gateway/Gateway.ts | build | 10 | slice 2, after 1366: provides `Admissions` per attempt; the `initialize` error type gains `AdmissionError` |
-| next/packages/libfabrika/src/cloudflare/bindings.ts | build | 0 | slice 2: read only; its `initialize` type follows `checkHello`'s return, so no line should change |
-| next/packages/libfabrika/src/transport/Hello.test.ts | tests | tests | slice 2: H1 to H4 on `Recorder.layer(Admissions, ...)` |
-| next/packages/libfabrika/src/gateway/GatewayCauseTest.ts | tests | tests | slice 2: H5, beside the T695 cause laws |
-| next/packages/libfabrika/src/node/client/KeyFile.laws.test.ts | tests | tests | slice 2: K2 provides `Layer.mock(Admissions, ...)` |
-| next/packages/libfabrika/src/transport/ErrorCause.test.ts | tests | tests | slice 2. Amendment (2026-11-16, merge session ruling on transport-s1's review): C6 moves onto `Layer.mock(Admissions, ...)`, since slice 2's `checkHello` asks for `Admissions`. Until then C6 hands `checkHello` plain `consume` and `admit` callbacks, which is right for slice 1 |
-| next/packages/libfabrika/src/node/ErrorCause.test.ts | tests | tests | slice 2: runs `GatewayCauseTest`'s suite, H5 included; no change expected |
-| .oxlintrc.json | tests | 25 | slice 2: the lock block for the transport folder, below; an exam path, so the tests step writes it with L1's plants |
-| oxlint-plugins/builtin-plants.ts | tests | tests | slice 2: L1's lines, in node's `VI_METHODS` set (amended 2026-11-15; first a `MOCKS` plant); and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half |
-| oxlint-plugins/plants.test.ts | tests | tests | slice 2: node's M1 scenario runs `VI_METHODS` in every folder of the lock block |
-| .glossary/TERMS.md | build | docs | slice 1: a `Routes` row; slice 2: an `Admissions` row |
-| docs/plan/quests/recorder-PLAN.md | build | docs | slice 2: the transport row reads "done", with both slices and the sweep's one pull request (amended 2026-11-15) |
+| File                                                                      | Owner | Product lines expected | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------- | ----- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/transport/Routes.ts                          | build | 22                     | slice 1, new: `Routes` and `RouteError`, the contract only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| next/packages/libfabrika/src/transport/Answer.ts                          | build | 15                     | slice 1: `answerFrame(text, attached)` asks for `Routes`; `Frame`, `Incoming` and `isOnline` go; the doc says so                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| next/packages/libfabrika/src/transport/internal/binary.ts                 | build | 2                      | slice 1: `subtle` reads `WebCrypto.WebCrypto`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| tsconfig.base.json                                                        | tests | 1                      | slice 1. Amendment (2026-11-16, merge session ruling on transport-s1's review), an exam path, so the tests step writes it, as `plancheck.sh` holds: the one `allowedUnstableApis` list, in the override that sets `unstableApiUsage` to error, gains `"effect/crypto/WebCrypto"` in its sorted place after `effect/crypto/SecureRandom`. Pull request 1462 (`b490a32`) put the transport folder in that override, and `internal/binary.ts` and `ErrorCause.test.ts` read the module. The reason, which goes into the pull request that adds the entry, as asks: this plan chose Effect's own `WebCrypto` reference on purpose, because it is the swap point Effect ships for a WebCrypto test double (`WebCrypto.ts:37`, `:68`), so the edge needs no service of ours and the law spies on nothing. It is a chosen part, not an entry that lets a hit pass |
+| next/packages/libfabrika/src/transport/Answer.test.ts                     | tests | tests                  | slice 1: A1 to A6 on `Recorder.layer(Routes, ...)` and `Layer.mock(Routes, ...)`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| next/packages/libfabrika/src/transport/ErrorCause.test.ts                 | tests | tests                  | slice 1: C5 on `WebCrypto.layer`, and C6                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| next/packages/libfabrika/src/transport/internal/rejecting.test-support.ts | tests | tests                  | slice 1, new: `crypto(method, failure)`, a stand-in `Crypto`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| next/packages/libfabrika/src/transport/Admissions.ts                      | build | 22                     | slice 2, new: `Admissions` and `AdmissionError`, the contract only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| next/packages/libfabrika/src/transport/Hello.ts                           | build | 10                     | slice 2: `checkHello` asks for `Admissions`; its doc names the service                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| next/packages/libfabrika/src/gateway/Gateway.ts                           | build | 10                     | slice 2, after 1366: provides `Admissions` per attempt; the `initialize` error type gains `AdmissionError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| next/packages/libfabrika/src/cloudflare/bindings.ts                       | build | 0                      | slice 2: read only; its `initialize` type follows `checkHello`'s return, so no line should change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| next/packages/libfabrika/src/transport/Hello.test.ts                      | tests | tests                  | slice 2: H1 to H4 on `Recorder.layer(Admissions, ...)`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| next/packages/libfabrika/src/gateway/GatewayCauseTest.ts                  | tests | tests                  | slice 2: H5, beside the T695 cause laws                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| next/packages/libfabrika/src/node/client/KeyFile.laws.test.ts             | tests | tests                  | slice 2: K2 provides `Layer.mock(Admissions, ...)`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| next/packages/libfabrika/src/transport/ErrorCause.test.ts                 | tests | tests                  | slice 2. Amendment (2026-11-16, merge session ruling on transport-s1's review): C6 moves onto `Layer.mock(Admissions, ...)`, since slice 2's `checkHello` asks for `Admissions`. Until then C6 hands `checkHello` plain `consume` and `admit` callbacks, which is right for slice 1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| next/packages/libfabrika/src/node/ErrorCause.test.ts                      | tests | tests                  | slice 2: runs `GatewayCauseTest`'s suite, H5 included; no change expected                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| .oxlintrc.json                                                            | tests | 25                     | slice 2: the lock block for the transport folder, below; an exam path, so the tests step writes it with L1's plants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| oxlint-plugins/builtin-plants.ts                                          | tests | tests                  | slice 2: L1's lines, in node's `VI_METHODS` set (amended 2026-11-15; first a `MOCKS` plant); and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| oxlint-plugins/plants.test.ts                                             | tests | tests                  | slice 2: node's M1 scenario runs `VI_METHODS` in every folder of the lock block                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| .glossary/TERMS.md                                                        | build | docs                   | slice 1: a `Routes` row; slice 2: an `Admissions` row                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| docs/plan/quests/recorder-PLAN.md                                         | build | docs                   | slice 2: the transport row reads "done", with both slices and the sweep's one pull request (amended 2026-11-15)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 - Each new file is a front file of the `transport` module, beside `ClientKey.ts`, the same shape,
   and in libfabrika: a client written from scratch needs the door's hello and frame logic.
@@ -364,23 +377,29 @@ that moving a runner keeps the same first failing case.
   // Each folder joins the day its slice brings it to zero; none is taken off.
   "files": ["next/packages/libfabrika/src/transport/**"],
   "rules": {
-    "vitest/no-restricted-vi-methods": ["error", {
-      "fn": "Watch the call with Recorder.layer and Recorder.calls.",
-      "spyOn": "Put the call behind a service and record it with the Recorder.",
-      "mock": "Give the code a service and provide a test layer.",
-      "doMock": "Give the code a service and provide a test layer.",
-      "stubEnv": "Read through Config and provide a ConfigProvider layer."
-    }],
-    "vitest/no-restricted-matchers": ["error", {
-      "toHaveBeenCalled": "Read Recorder.calls and compare the whole record.",
-      "toHaveBeenCalledOnce": "Read Recorder.calls and compare the whole record.",
-      "toHaveBeenCalledTimes": "Read Recorder.calls and compare the whole record.",
-      "toHaveBeenCalledWith": "Read Recorder.calls and compare the whole record.",
-      "toHaveBeenLastCalledWith": "Read Recorder.calls and compare the whole record.",
-      "toHaveBeenNthCalledWith": "Read Recorder.calls and compare the whole record.",
-      "toHaveBeenCalledExactlyOnceWith": "Read Recorder.calls and compare the whole record."
-    }]
-  }
+    "vitest/no-restricted-vi-methods": [
+      "error",
+      {
+        "fn": "Watch the call with Recorder.layer and Recorder.calls.",
+        "spyOn": "Put the call behind a service and record it with the Recorder.",
+        "mock": "Give the code a service and provide a test layer.",
+        "doMock": "Give the code a service and provide a test layer.",
+        "stubEnv": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+    "vitest/no-restricted-matchers": [
+      "error",
+      {
+        "toHaveBeenCalled": "Read Recorder.calls and compare the whole record.",
+        "toHaveBeenCalledOnce": "Read Recorder.calls and compare the whole record.",
+        "toHaveBeenCalledTimes": "Read Recorder.calls and compare the whole record.",
+        "toHaveBeenCalledWith": "Read Recorder.calls and compare the whole record.",
+        "toHaveBeenLastCalledWith": "Read Recorder.calls and compare the whole record.",
+        "toHaveBeenNthCalledWith": "Read Recorder.calls and compare the whole record.",
+        "toHaveBeenCalledExactlyOnceWith": "Read Recorder.calls and compare the whole record.",
+      },
+    ],
+  },
 }
 ```
 
@@ -404,7 +423,7 @@ block bans, each with the same message as that member's entry in the vitest rule
 `no-restricted-properties` matches the member access `vi.spyOn` itself, so it refuses the call
 with another call chained on; the vitest rule keeps what only it sees, such as `v.spyOn` after
 `import { vi as v }`. Both are trusted rules, as
- asks, and no rule of ours is
+asks, and no rule of ours is
 written. The upstream issue is [oxc#29656](https://github.com/oxc-project/oxc/issues/29656),
 filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
 `no-restricted-properties` half stays until oxc fixes it.
@@ -415,17 +434,37 @@ filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
   "files": ["next/packages/libfabrika/src/transport/**"],
   "rules": {
     // Kept on as it is: the same members, with the same messages as below.
-    "vitest/no-restricted-vi-methods": ["error", { /* fn, mock, doMock, spyOn, stubEnv */ }],
+    "vitest/no-restricted-vi-methods": ["error", {/* fn, mock, doMock, spyOn, stubEnv */}],
     "eslint/no-restricted-properties": [
       "warn",
       // Written out again, since an override replaces options: the `JSON.parse` entry and the four Reflect entries (`Reflect.get`, `Reflect.set`, `Reflect.has`, `globalThis.Reflect`), of the Reflect ban's warn block.
-      { "object": "vi", "property": "fn", "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder." },
-      { "object": "vi", "property": "mock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "doMock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "spyOn", "message": "Put the call behind a service and record it with a Recorder." },
-      { "object": "vi", "property": "stubEnv", "message": "Read through Config and provide a ConfigProvider layer." }
-    ]
-  }
+      {
+        "object": "vi",
+        "property": "fn",
+        "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "mock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "doMock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "spyOn",
+        "message": "Put the call behind a service and record it with a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "stubEnv",
+        "message": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+  },
 }
 ```
 
@@ -544,5 +583,19 @@ None.
 ## Findings
 
 ```json
-{"_tag": "finding", "id": "2026-11-15-answer-frame-has-no-product-caller", "date": "2026-11-15", "by": "plan", "model": null, "rule": "dead_code", "location": {"path": "next/packages/libfabrika/src/transport/Answer.ts", "line": 66}, "says": "answerFrame, a JSON-RPC frame answerer with its own no_hello gate and parked waits, is exported and called by no product file; the Worker's door routes frames in cloudflare/connection.ts without it, so its laws hold code no client runs.", "proof": "nice -n 19 rg -n answerFrame next --glob '!*.md' on main prints lines only in next/packages/libfabrika/src/transport/Answer.ts and next/packages/libfabrika/src/transport/Answer.test.ts.", "cost": "Each sweep and refactor of transport keeps paying for a function and its laws that guard nothing live, and a reader may take its no_hello gate for the door's.", "head": "f7169afeed0c2f56b7ba6a6d0dce8eac669de149", "ticket": "kamp-us/tea-fabrika#1067", "pr": null}
+{
+  "_tag": "finding",
+  "id": "2026-11-15-answer-frame-has-no-product-caller",
+  "date": "2026-11-15",
+  "by": "plan",
+  "model": null,
+  "rule": "dead_code",
+  "location": { "path": "next/packages/libfabrika/src/transport/Answer.ts", "line": 66 },
+  "says": "answerFrame, a JSON-RPC frame answerer with its own no_hello gate and parked waits, is exported and called by no product file; the Worker's door routes frames in cloudflare/connection.ts without it, so its laws hold code no client runs.",
+  "proof": "nice -n 19 rg -n answerFrame next --glob '!*.md' on main prints lines only in next/packages/libfabrika/src/transport/Answer.ts and next/packages/libfabrika/src/transport/Answer.test.ts.",
+  "cost": "Each sweep and refactor of transport keeps paying for a function and its laws that guard nothing live, and a reader may take its no_hello gate for the door's.",
+  "head": "f7169afeed0c2f56b7ba6a6d0dce8eac669de149",
+  "ticket": "kamp-us/tea-fabrika#1067",
+  "pr": null
+}
 ```

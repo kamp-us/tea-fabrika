@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { SettingGroup } from "@kalfa/config";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { Arbitrary, Cause, Effect, Exit, Option, Result, Schema } from "effect";
+
 import {
   badPrefixes,
   boundedRule,
@@ -39,7 +40,10 @@ it.effect.prop(
   { drawn: settingsTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
-      expect(Settings.all.map((each) => each.name).toSorted(), "the four settings, in the group").toEqual([
+      expect(
+        Settings.all.map((each) => each.name).toSorted(),
+        "the four settings, in the group",
+      ).toEqual([
         "ci.github.branch-prefix",
         "ci.github.lookback",
         "ci.github.page-size",
@@ -50,7 +54,10 @@ it.effect.prop(
         expect(setting.description.length, `${setting.name} has a description`).toBeGreaterThan(0);
       }
 
-      expect(Option.isNone(defaultFrom("ci.github.workflow")), "ci.github.workflow has no default").toBe(true);
+      expect(
+        Option.isNone(defaultFrom("ci.github.workflow")),
+        "ci.github.workflow has no default",
+      ).toBe(true);
 
       const workflow = `${drawn.file}${drawn.yml}`;
       const defaults = yield* started(toToml({ workflow }));
@@ -89,23 +96,44 @@ it.effect.prop(
           key: "ci.github.branch-prefix",
           file: { workflow, "branch-prefix": each.value },
         })),
-        { label: "a page size of 0", key: "ci.github.page-size", file: { workflow, "page-size": 0 } },
-        { label: "a page size of 101", key: "ci.github.page-size", file: { workflow, "page-size": 101 } },
-        { label: "a look-back of six", key: "ci.github.lookback", file: { workflow, lookback: "six" } },
+        {
+          label: "a page size of 0",
+          key: "ci.github.page-size",
+          file: { workflow, "page-size": 0 },
+        },
+        {
+          label: "a page size of 101",
+          key: "ci.github.page-size",
+          file: { workflow, "page-size": 101 },
+        },
+        {
+          label: "a look-back of six",
+          key: "ci.github.lookback",
+          file: { workflow, lookback: "six" },
+        },
         // Each of these made list look forward, or die on a date out of range, before the look-back was held to 400 days above zero.
-        ...["Infinity", "-6 hours", "99999999999999999 weeks", "999999999999999 weeks", "401 days", "0 seconds"].map(
-          (lookback) => ({
-            label: `a look-back of ${lookback}`,
-            key: "ci.github.lookback",
-            file: { workflow, lookback },
-          }),
-        ),
+        ...[
+          "Infinity",
+          "-6 hours",
+          "99999999999999999 weeks",
+          "999999999999999 weeks",
+          "401 days",
+          "0 seconds",
+        ].map((lookback) => ({
+          label: `a look-back of ${lookback}`,
+          key: "ci.github.lookback",
+          file: { workflow, lookback },
+        })),
         {
           label: "a workflow that is no YAML file",
           key: "ci.github.workflow",
           file: { workflow: `${drawn.file}.json` },
         },
-        { label: "a workflow in a folder", key: "ci.github.workflow", file: { workflow: `a/${workflow}` } },
+        {
+          label: "a workflow in a folder",
+          key: "ci.github.workflow",
+          file: { workflow: `a/${workflow}` },
+        },
       ];
 
       for (const each of refused) {
@@ -119,7 +147,9 @@ it.effect.prop(
   { arbitrary: { runs: 100 } },
 );
 
-const readJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)));
+const readJson = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 
 const isLookback = Schema.is(Settings.Lookback);
 
@@ -136,7 +166,9 @@ it.effect.prop(
       const texts = [...edgeLookbacks, ...refusedLookbacks, ...drawn];
 
       for (const lookback of texts) {
-        expect(isLookback(lookback), `Lookback: ${JSON.stringify(lookback)}`).toBe(boundedRule(lookback));
+        expect(isLookback(lookback), `Lookback: ${JSON.stringify(lookback)}`).toBe(
+          boundedRule(lookback),
+        );
       }
 
       for (const file of ["repo", "user"] as const) {
@@ -149,7 +181,9 @@ it.effect.prop(
         for (const lookback of texts) {
           const github = file === "repo" ? { workflow: "check.yaml", lookback } : { lookback };
 
-          expect(editor({ ci: { github } }), `${file}: ${JSON.stringify(lookback)}`).toBe(boundedRule(lookback));
+          expect(editor({ ci: { github } }), `${file}: ${JSON.stringify(lookback)}`).toBe(
+            boundedRule(lookback),
+          );
         }
       }
     }),
@@ -201,7 +235,9 @@ it.effect.prop(
 
         expect(fault?.reason, `${JSON.stringify(each.file)} is an invalid value`).toBe("invalid");
         expect(fault?.fault, `${JSON.stringify(each.file)} names ${each.key}`).toContain(each.key);
-        expect(fault?.fault, `${JSON.stringify(each.file)} does not say no rule`).not.toContain(NO_RULE);
+        expect(fault?.fault, `${JSON.stringify(each.file)} does not say no rule`).not.toContain(
+          NO_RULE,
+        );
       }
     }),
   { arbitrary: { runs: 100 } },

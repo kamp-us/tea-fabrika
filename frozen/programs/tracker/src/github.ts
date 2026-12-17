@@ -1,7 +1,13 @@
 import { CodeHost, CodeTree } from "@kampus/pipeline/services";
 import { Effect, Layer } from "effect";
+
 import { FoldersUnreachable, RepoTree } from "./folders.ts";
-import { nameOf, type PullRequest, PullRequests, type PullRequestsUnreachable } from "./pull-requests.ts";
+import {
+  nameOf,
+  type PullRequest,
+  PullRequests,
+  type PullRequestsUnreachable,
+} from "./pull-requests.ts";
 
 // The tracker's GitHub integration, as Linear's is: the tracker stays its own thing, and GitHub
 // comes in here. It reads each connected repository's open pull requests through the pipeline's
@@ -51,7 +57,11 @@ export const gitHubRepoTree = (settings: GitHubSettings) =>
         (repo) =>
           tree
             .folders(repo, settings.under)
-            .pipe(Effect.mapError(() => new FoldersUnreachable({ why: `could not read ${nameOf(repo)}'s folders` }))),
+            .pipe(
+              Effect.mapError(
+                () => new FoldersUnreachable({ why: `could not read ${nameOf(repo)}'s folders` }),
+              ),
+            ),
         { concurrency: 1 },
       ).pipe(
         Effect.map((lists) => lists.flat()),

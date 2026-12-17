@@ -226,27 +226,27 @@ nothing about dismissing an approval
 
 ### 1.7 Summary: what carries over a rebase or a merge of the base, and what does not
 
-| System | Carries over | Does not carry over |
-|---|---|---|
-| Gerrit | Votes matching `copyCondition`: no change, no code change, trivial rebase, first-parent update of a merge | Any rework; any vote the condition does not name (it goes "outdated") |
-| Chromium (Gerrit + CV) | Code-Review and CQ votes on no-change, no-code-change, trivial rebase; a "no" vote always; passing builds across trivial rebases | Rework; builds older than 1300 commits / 24 hours |
-| GitHub required review | An approval while "the diff" is unchanged (per docs; the base-merge case is unclear) | An approval once the diff changes, on push, update-branch or an overlapping merged PR |
-| GitHub status or check | Nothing: it is bound to one SHA | Everything: a new SHA needs a new report |
-| GitHub merge queue | Nothing from the pull request's SHA | The queue commit is new each time; checks must report on it |
-| Zuul | Nothing: it tests the merged state and removes a changed entry | A new patch set removes the queue entry (default) |
-| bors | Nothing: any new head SHA unapproves | Only an unchanged head is kept (checked at push and again at merge) |
+| System                 | Carries over                                                                                                                     | Does not carry over                                                                   |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Gerrit                 | Votes matching `copyCondition`: no change, no code change, trivial rebase, first-parent update of a merge                        | Any rework; any vote the condition does not name (it goes "outdated")                 |
+| Chromium (Gerrit + CV) | Code-Review and CQ votes on no-change, no-code-change, trivial rebase; a "no" vote always; passing builds across trivial rebases | Rework; builds older than 1300 commits / 24 hours                                     |
+| GitHub required review | An approval while "the diff" is unchanged (per docs; the base-merge case is unclear)                                             | An approval once the diff changes, on push, update-branch or an overlapping merged PR |
+| GitHub status or check | Nothing: it is bound to one SHA                                                                                                  | Everything: a new SHA needs a new report                                              |
+| GitHub merge queue     | Nothing from the pull request's SHA                                                                                              | The queue commit is new each time; checks must report on it                           |
+| Zuul                   | Nothing: it tests the merged state and removes a changed entry                                                                   | A new patch set removes the queue entry (default)                                     |
+| bors                   | Nothing: any new head SHA unapproves                                                                                             | Only an unchanged head is kept (checked at push and again at merge)                   |
 
 ## 2. Commit status, check run, or PR review for a bot-recorded verdict
 
-| | Commit status | Check run | PR review |
-|---|---|---|---|
-| Who can create it | "Users with push access" ([create a commit status](https://docs.github.com/en/rest/commits/statuses#create-a-commit-status)) | "you must use a GitHub App. OAuth apps and authenticated users are not able to" ([create a check run](https://docs.github.com/en/rest/checks/runs#create-a-check-run)) | Any user or App token with `pull_requests: write` ([create a review](https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request)) |
-| Permission | "Commit statuses: write", for Apps and fine-grained tokens | "Checks: write", Apps only; it is not in the fine-grained token list | "Pull requests: write", for Apps and fine-grained tokens |
-| Names the commit | `{sha}` in the path | `head_sha` | `commit_id`, default "the most recent commit" |
-| Who made it, recorded | `creator` | `app` | `user`, `author_association` |
-| Detail it can hold | `state`, `context`, `description`, `target_url` | `conclusion`, `external_id`, `details_url`, `output` (title, summary, text), times | `state`, `body`, `submitted_at` |
-| Required by the ruleset | Yes | Yes | Only through the review count rule |
-| Can the ruleset pin the source | Unclear (see below) | Yes, `integration_id` | Not applicable |
+|                                | Commit status                                                                                                                | Check run                                                                                                                                                              | PR review                                                                                                                                               |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Who can create it              | "Users with push access" ([create a commit status](https://docs.github.com/en/rest/commits/statuses#create-a-commit-status)) | "you must use a GitHub App. OAuth apps and authenticated users are not able to" ([create a check run](https://docs.github.com/en/rest/checks/runs#create-a-check-run)) | Any user or App token with `pull_requests: write` ([create a review](https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request)) |
+| Permission                     | "Commit statuses: write", for Apps and fine-grained tokens                                                                   | "Checks: write", Apps only; it is not in the fine-grained token list                                                                                                   | "Pull requests: write", for Apps and fine-grained tokens                                                                                                |
+| Names the commit               | `{sha}` in the path                                                                                                          | `head_sha`                                                                                                                                                             | `commit_id`, default "the most recent commit"                                                                                                           |
+| Who made it, recorded          | `creator`                                                                                                                    | `app`                                                                                                                                                                  | `user`, `author_association`                                                                                                                            |
+| Detail it can hold             | `state`, `context`, `description`, `target_url`                                                                              | `conclusion`, `external_id`, `details_url`, `output` (title, summary, text), times                                                                                     | `state`, `body`, `submitted_at`                                                                                                                         |
+| Required by the ruleset        | Yes                                                                                                                          | Yes                                                                                                                                                                    | Only through the review count rule                                                                                                                      |
+| Can the ruleset pin the source | Unclear (see below)                                                                                                          | Yes, `integration_id`                                                                                                                                                  | Not applicable                                                                                                                                          |
 
 Permission data: `src/github-apps/data/fpt-2026-03-10/server-to-server-permissions.json` and
 `fine-grained-pat-permissions.json` in `github/docs` at the pinned commit. Statuses and reviews appear in both lists; check
@@ -394,11 +394,11 @@ second record. Set the queue to `ALLGREEN`. Keep admin bypass but make it loud.
    - compute the patch id of `mergeBase(main, M)..M` and compare it with `patchId` in the record on the old head;
    - same: post a second `review` run on `M` with `"carriedFrom":"<H>"` and the same `patchId`, and the same `success`;
    - different: post nothing. The pull request needs a new review.
-   This is Gerrit's `TRIVIAL_REBASE` rule (same diff, no conflict work), computed on the change's own diff. It is slightly
-   looser than Gerrit's: Gerrit's rule counts context lines, and a patch id does not. The queue's own test run is the
-   backstop, because it tests the merged result. This is the same `kept` rule decision 0066 already chose, and
-   `.kalfa/quests/kalfa-git-diff-PLAN.md` already builds its comparison (`rangePatchId`), so the lead can ship the check first
-   with `git patch-id --verbatim` and swap in `@kalfa/git` later.
+     This is Gerrit's `TRIVIAL_REBASE` rule (same diff, no conflict work), computed on the change's own diff. It is slightly
+     looser than Gerrit's: Gerrit's rule counts context lines, and a patch id does not. The queue's own test run is the
+     backstop, because it tests the merged result. This is the same `kept` rule decision 0066 already chose, and
+     `.kalfa/quests/kalfa-git-diff-PLAN.md` already builds its comparison (`rangePatchId`), so the lead can ship the check first
+     with `git patch-id --verbatim` and swap in `@kalfa/git` later.
 5. **Enforce in CI where the queue is.** Add a step to `ci-required` in `.github/workflows/check.yaml`, on `merge_group` only:
    - find the pull request for the group: `repository.mergeQueue(branch: "main").entries { nodes { state headCommit { oid }
      pullRequest { number headRefOid } } }`, matched on `headCommit.oid == github.event.merge_group.head_sha`
@@ -410,9 +410,9 @@ second record. Set the queue to `ALLGREEN`. Keep admin bypass but make it loud.
      recompute the patch id in the runner (the `changes` job already checks out full history; `ci-required` would need the
      same checkout). Fail if it differs from the record;
    - give the job `checks: read`.
-   On `pull_request` the same step only prints what it finds, so `ci-required` on the PR does not wait on the verdict's
-   timing. The queue is the last checkpoint every path crosses: `queue`, `arm`/auto-merge, and the GitHub "Merge when ready"
-   button.
+     On `pull_request` the same step only prints what it finds, so `ci-required` on the PR does not wait on the verdict's
+     timing. The queue is the last checkpoint every path crosses: `queue`, `arm`/auto-merge, and the GitHub "Merge when ready"
+     button.
 6. **Ruleset changes.**
    - `merge_queue.grouping_strategy`: `HEADGREEN` to `ALLGREEN`. With `HEADGREEN` "only the commit at the head of the merge
      group ... must pass its required checks to merge" (REST `repository-rule-merge-queue`; ruleset docs). A gate that checks

@@ -40,7 +40,9 @@ const actingFor = (person: string) =>
         Effect.gen(function* () {
           const http = yield* HttpClient.HttpClient;
 
-          return http.pipe(HttpClient.mapRequest(HttpClientRequest.setHeader("x-acting-for", person)));
+          return http.pipe(
+            HttpClient.mapRequest(HttpClientRequest.setHeader("x-acting-for", person)),
+          );
         }),
       ),
     ),

@@ -3,6 +3,7 @@
 // so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, type Effect, Effect as E, Schema } from "effect";
+
 import type * as Change from "./Change.ts";
 import type * as Ids from "./Ids.ts";
 import type * as Signed from "./Signed.ts";
@@ -14,13 +15,15 @@ class SecretMissing extends Schema.TaggedError<SecretMissing, { readonly brand: 
   {},
 ) {}
 
-class SecretsUnavailable extends Schema.TaggedError<SecretsUnavailable, { readonly brand: unique symbol }>()(
-  "SecretsUnavailable",
-  {},
-) {}
+class SecretsUnavailable extends Schema.TaggedError<
+  SecretsUnavailable,
+  { readonly brand: unique symbol }
+>()("SecretsUnavailable", {}) {}
 
 /** What a signer made on Secrets needs: a proof that the caller may sign with the key, and the Secrets service. */
-class MaySignWith extends Context.Service<MaySignWith, { readonly name: string }>()("MaySignWith") {}
+class MaySignWith extends Context.Service<MaySignWith, { readonly name: string }>()(
+  "MaySignWith",
+) {}
 
 class Secrets extends Context.Service<Secrets, { readonly open: boolean }>()("Secrets") {}
 
@@ -61,12 +64,16 @@ const makeTypes = (change: Change.Change, key: Ids.KeyId, bytes: Uint8Array) => 
 
   // A signer typed with no error and no needs gives none.
   const plain: Signed.Signer<never, never> = { key, sign: () => E.succeed(bytes) };
-  expectTypeOf(Made.make(change, plain)).toEqualTypeOf<Effect.Effect<Signed.Signed, never, never>>();
+  expectTypeOf(Made.make(change, plain)).toEqualTypeOf<
+    Effect.Effect<Signed.Signed, never, never>
+  >();
 
   // A signer shaped like a Secrets key's sign shows both of its needs, and both errors, and no other.
   const secrets = {
     key,
-    sign: (_bytes: Uint8Array): Effect.Effect<Uint8Array, SecretMissing | SecretsUnavailable, MaySignWith | Secrets> =>
+    sign: (
+      _bytes: Uint8Array,
+    ): Effect.Effect<Uint8Array, SecretMissing | SecretsUnavailable, MaySignWith | Secrets> =>
       E.gen(function* () {
         yield* MaySignWith;
         yield* Secrets;

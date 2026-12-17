@@ -6,6 +6,7 @@
  * It is written once over the `Repository` service, so every adapter makes the same commit. It merges the two commits' trees over their merge base and writes a commit on the result with `ours` as the first parent and `theirs` as the second. It moves no ref: the caller points one at the commit, with `moveRef`, only if it is still where the caller read it.
  */
 import { Effect, Schema } from "effect";
+
 import type * as Commit from "./Commit.ts";
 import { CommitId } from "./CommitId.ts";
 import * as Repository from "./Repository.ts";
@@ -15,10 +16,10 @@ import * as Repository from "./Repository.ts";
  *
  * @category errors
  */
-export class UnrelatedHistories extends Schema.TaggedError<UnrelatedHistories, { readonly brand: unique symbol }>()(
-  "UnrelatedHistories",
-  {},
-) {}
+export class UnrelatedHistories extends Schema.TaggedError<
+  UnrelatedHistories,
+  { readonly brand: unique symbol }
+>()("UnrelatedHistories", {}) {}
 
 /**
  * The two commits have more than one best common ancestor, a criss-cross, so the merge is not made.
@@ -29,10 +30,10 @@ export class UnrelatedHistories extends Schema.TaggedError<UnrelatedHistories, {
  *
  * @category errors
  */
-export class SeveralMergeBases extends Schema.TaggedError<SeveralMergeBases, { readonly brand: unique symbol }>()(
-  "SeveralMergeBases",
-  { bases: Schema.Array(CommitId) },
-) {}
+export class SeveralMergeBases extends Schema.TaggedError<
+  SeveralMergeBases,
+  { readonly brand: unique symbol }
+>()("SeveralMergeBases", { bases: Schema.Array(CommitId) }) {}
 
 /**
  * Writes the merge commit of `ours` and `theirs` and answers it.
@@ -53,7 +54,10 @@ export const mergeCommit = Effect.fn("git.mergeCommit")(function* (merge: {
   readonly author: Commit.Signature;
   readonly message: string;
 }) {
-  yield* Effect.annotateCurrentSpan({ "vcs.ref.base.revision": merge.ours, "vcs.ref.head.revision": merge.theirs });
+  yield* Effect.annotateCurrentSpan({
+    "vcs.ref.base.revision": merge.ours,
+    "vcs.ref.head.revision": merge.theirs,
+  });
   const repo = yield* Repository.Repository;
   const bases = yield* repo.mergeBases(merge.ours, merge.theirs);
   const [mergeBase, ...others] = bases;

@@ -1,6 +1,7 @@
 import { replay } from "@demlik/tea";
 import type { Writer } from "@kampus/fabrika-old";
 import type { Entry } from "@kampus/pipeline/tickets/ticket";
+
 import { load, type Tracker, tracker } from "./machine.ts";
 
 // A stand-in: ticket #7 as a lane would leave it, for tests and the app's screenshots. No lane
@@ -19,7 +20,8 @@ import { load, type Tracker, tracker } from "./machine.ts";
 // `SEVEN_NOW` is 10:14 on the same day: five minutes into the wait.
 
 /** When a fact of the stand-in was written: on 2026-10-27, in UTC. */
-export const atSeven = (hour: number, minute: number): number => Date.UTC(2026, 9, 27, hour, minute);
+export const atSeven = (hour: number, minute: number): number =>
+  Date.UTC(2026, 9, 27, hour, minute);
 
 /** The time the stand-in is looked at. */
 export const SEVEN_NOW = atSeven(10, 14);
@@ -108,7 +110,12 @@ export const trackerAtSeven = (entries: readonly Entry[] = SEVEN, now = SEVEN_NO
   replay(tracker, {
     ctx: undefined,
     msgs: [
-      load.ok(load({ after: 0 }), { entries, broken: [], last: entries.at(-1)?.pos ?? 0, areas: [] }),
+      load.ok(load({ after: 0 }), {
+        entries,
+        broken: [],
+        last: entries.at(-1)?.pos ?? 0,
+        areas: [],
+      }),
       { type: "open", ticket: 7 },
       { type: "tick", now },
     ],

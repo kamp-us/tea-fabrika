@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+
 import { Schema } from "effect";
+
 import { storyId, ticketId } from "../ids.ts";
 import { revisionOf } from "../stages/plan/ids.ts";
 import type { Plan, Revision } from "../stages/plan/plan.ts";
@@ -88,7 +90,11 @@ export const RULINGS: readonly { readonly ruling: Ruling; readonly truth: Truth 
     ruling: {
       ticket: DEMLIK(68),
       ask: "driveToDone hangs when the machine settles in a state that is not terminal. What should it do?",
-      options: ["(a) document the hang", "(b) reject when no Subs are active", "(c) add a deadline"],
+      options: [
+        "(a) document the hang",
+        "(b) reject when no Subs are active",
+        "(c) add a deadline",
+      ],
       why: "It names three options with different trade-offs, and an owner has to choose the contract before a builder implements it.",
     },
     truth: { rule: "one_off", build: true, said: "(b): reject when no Subs are active." },

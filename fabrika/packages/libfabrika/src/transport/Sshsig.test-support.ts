@@ -3,6 +3,7 @@
 // real `ssh-keygen` and so runs on the schedule (0536).
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+
 import * as Arr from "effect/Array";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
@@ -13,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+
 import type * as ClientKey from "./ClientKey.ts";
 import { checkSshsig, KeyLine, writeSshsig } from "./Sshsig.ts";
 
@@ -68,7 +70,10 @@ export const str = (s: Uint8Array | string): Uint8Array => {
 export const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
 
 export const rows = (body: string): string =>
-  Option.match(Str.match(/.{1,70}/g)(body), { onNone: () => "", onSome: (found) => Arr.join(found, "\n") });
+  Option.match(Str.match(/.{1,70}/g)(body), {
+    onNone: () => "",
+    onSome: (found) => Arr.join(found, "\n"),
+  });
 
 export const armor = (blob: Uint8Array): string =>
   `-----BEGIN SSH SIGNATURE-----\n${rows(base64(blob))}\n-----END SSH SIGNATURE-----\n`;
@@ -124,7 +129,16 @@ const parse = (bytes: Uint8Array): Blob => {
 };
 
 export const build = (b: Blob, tail: Uint8Array = new Uint8Array()): Uint8Array =>
-  join8(b.magic, u32(b.version), str(b.key), str(b.space), str(b.reserved), str(b.hash), str(b.signature), tail);
+  join8(
+    b.magic,
+    u32(b.version),
+    str(b.key),
+    str(b.space),
+    str(b.reserved),
+    str(b.hash),
+    str(b.signature),
+    tail,
+  );
 
 /** What the signature covers: "SSHSIG", then namespace, reserved, hash name and H(message). */
 export const toSign = (space: string, hash: string, digest: Uint8Array): Uint8Array =>
@@ -149,9 +163,12 @@ export type Key = {
 // A test-support file is not a `*.test.ts` file, so its WebCrypto calls are marked Promise edges with
 // a tagged failure, as the shared suites' are (gateway/TasksTest.ts). A failure is a defect here, as
 // it was under `Effect.promise`: no law expects WebCrypto to fail.
-class CryptoFailed extends Schema.TaggedError<CryptoFailed, { readonly brand: unique symbol }>()("CryptoFailed", {
-  cause: Schema.Defect(),
-}) {}
+class CryptoFailed extends Schema.TaggedError<CryptoFailed, { readonly brand: unique symbol }>()(
+  "CryptoFailed",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 const fail = (cause: unknown) => CryptoFailed.make({ cause });
 
@@ -164,8 +181,14 @@ export const freshKey = (comment?: string): Effect.Effect<Key> =>
       catch: fail,
     });
 
-    const raw = yield* Effect.tryPromise({ try: () => subtle.exportKey("raw", pair.publicKey), catch: fail });
-    const pkcs8 = yield* Effect.tryPromise({ try: () => subtle.exportKey("pkcs8", pair.privateKey), catch: fail });
+    const raw = yield* Effect.tryPromise({
+      try: () => subtle.exportKey("raw", pair.publicKey),
+      catch: fail,
+    });
+    const pkcs8 = yield* Effect.tryPromise({
+      try: () => subtle.exportKey("pkcs8", pair.privateKey),
+      catch: fail,
+    });
     const publicKey = new Uint8Array(raw);
 
     return {
@@ -188,7 +211,10 @@ export const signWith =
   };
 
 export const digest = (name: "SHA-256" | "SHA-384" | "SHA-512", bytes: Uint8Array) =>
-  Effect.tryPromise({ try: () => crypto.subtle.digest(name, new Uint8Array(bytes)), catch: fail }).pipe(
+  Effect.tryPromise({
+    try: () => crypto.subtle.digest(name, new Uint8Array(bytes)),
+    catch: fail,
+  }).pipe(
     Effect.map((d) => new Uint8Array(d)),
     Effect.orDie,
   );
@@ -197,7 +223,9 @@ export const decodeLine = Schema.decodeUnknownEffect(KeyLine);
 
 /** `writeSshsig` over `body` with `key`, its line decoded first, as every caller must. */
 export const write = (key: Key, body: string) =>
-  Effect.flatMap(decodeLine(key.line), (line) => writeSshsig({ text: body, space: SPACE, line, sign: signWith(key) }));
+  Effect.flatMap(decodeLine(key.line), (line) =>
+    writeSshsig({ text: body, space: SPACE, line, sign: signWith(key) }),
+  );
 
 /** A blob signed by hand, with any hash name: what `ssh-keygen` would write if it used one. */
 export const signedByHand = (
@@ -234,7 +262,9 @@ const fromSigner = Effect.fnUntraced(function* (
   const blob = keyBlob(publicKey);
 
   const fingerprint = (bytes: Uint8Array) =>
-    digest("SHA-256", bytes).pipe(Effect.map((hashed) => `SHA256:${Str.replace(/=+$/, "")(base64(hashed))}`));
+    digest("SHA-256", bytes).pipe(
+      Effect.map((hashed) => `SHA256:${Str.replace(/=+$/, "")(base64(hashed))}`),
+    );
 
   return {
     raw: Base64Url.encode(publicKey),

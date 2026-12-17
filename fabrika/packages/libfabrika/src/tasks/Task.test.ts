@@ -11,6 +11,7 @@ import * as R from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import * as fc from "fast-check";
+
 import { Collection, Event, Executor, Recorded, Request, Result, State } from "./Task.ts";
 import {
   BAD_EXECUTOR,
@@ -72,42 +73,46 @@ describe("P39 slice 1: the task's schemas", () => {
 
   it("J2: a collected state and a collected event keep every field through JSON, and a bad collection is refused", () => {
     fc.assert(
-      fc.property(Values, ({ request, executor, result, recorded, execution, letter, collector, rev, arrivedAt }) => {
-        const collection = { process: request.process, letter };
+      fc.property(
+        Values,
+        ({ request, executor, result, recorded, execution, letter, collector, rev, arrivedAt }) => {
+          const collection = { process: request.process, letter };
 
-        const collected = State.cases.collected.make({
-          request,
-          assignment: { execution, executor },
-          result,
-          collection,
-        });
+          const collected = State.cases.collected.make({
+            request,
+            assignment: { execution, executor },
+            result,
+            collection,
+          });
 
-        const event = { ...recorded, event: "collected" as const, rev, arrivedAt };
+          const event = { ...recorded, event: "collected" as const, rev, arrivedAt };
 
-        for (const [schema, value] of [
-          [Collection, collection],
-          [State, collected],
-          [Event, event],
-        ] as const) {
-          // SAFETY: the collection, state and event schemas all decode JSON values, so `through` may take them as unknown codecs.
-          const back = through(schema as Schema.Codec<unknown, unknown>, value);
-          expect(R.isSuccess(back), `decodes: ${JSON.stringify(value)}`).toBe(true);
-          expect(R.getOrThrow(back)).toEqual(value);
-        }
+          for (const [schema, value] of [
+            [Collection, collection],
+            [State, collected],
+            [Event, event],
+          ] as const) {
+            // SAFETY: the collection, state and event schemas all decode JSON values, so `through` may take them as unknown codecs.
+            const back = through(schema as Schema.Codec<unknown, unknown>, value);
+            expect(R.isSuccess(back), `decodes: ${JSON.stringify(value)}`).toBe(true);
+            expect(R.getOrThrow(back)).toEqual(value);
+          }
 
-        // A collection names one process generation and one letter: neither may be missing or empty.
-        for (const bad of [
-          { process: collection.process },
-          { letter },
-          { process: "", letter },
-          { process: "not-a-process", letter },
-          { process: collector, letter: "" },
-        ]) {
-          expect(R.isFailure(Schema.decodeUnknownResult(Collection)(bad)), `refused: ${JSON.stringify(bad)}`).toBe(
-            true,
-          );
-        }
-      }),
+          // A collection names one process generation and one letter: neither may be missing or empty.
+          for (const bad of [
+            { process: collection.process },
+            { letter },
+            { process: "", letter },
+            { process: "not-a-process", letter },
+            { process: collector, letter: "" },
+          ]) {
+            expect(
+              R.isFailure(Schema.decodeUnknownResult(Collection)(bad)),
+              `refused: ${JSON.stringify(bad)}`,
+            ).toBe(true);
+          }
+        },
+      ),
       RUNS,
     );
   });
@@ -125,7 +130,10 @@ describe("P39 slice 1: the task's schemas", () => {
         ];
 
         for (const [schema, bad] of cases) {
-          expect(R.isFailure(Schema.decodeUnknownResult(schema)(bad)), `refused: ${JSON.stringify(bad)}`).toBe(true);
+          expect(
+            R.isFailure(Schema.decodeUnknownResult(schema)(bad)),
+            `refused: ${JSON.stringify(bad)}`,
+          ).toBe(true);
         }
       }),
       RUNS,

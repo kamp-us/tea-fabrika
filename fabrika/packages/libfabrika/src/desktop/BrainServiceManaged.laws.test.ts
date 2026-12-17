@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
+
 import * as Outside from "./BrainControl.test-support.ts";
 import { BrainService } from "./BrainService.ts";
 import * as ServiceTest from "./BrainServiceTest.ts";
@@ -32,7 +33,12 @@ const checks = (runs: number) => ({ arbitrary: { seed: 119120, runs } });
 
 type Outside = Effect.Success<ReturnType<typeof Outside.make>>;
 
-const progress = Effect.fnUntraced(function* (outside: Outside, n: number, action: "up" | "stop", wait = false) {
+const progress = Effect.fnUntraced(function* (
+  outside: Outside,
+  n: number,
+  action: "up" | "stop",
+  wait = false,
+) {
   yield* Effect.yieldNow;
   const call = yield* outside.take;
 
@@ -90,7 +96,8 @@ const finish = Effect.fnUntraced(function* <A, E>(
   return yield* Fiber.await(fiber);
 });
 
-const reason = (exit: Exit.Exit<unknown, unknown>) => (Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined);
+const reason = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
 
 it.effect.prop(
   "L1 absent installs once, matches reuse, foreign jobs are untouched",
@@ -101,7 +108,9 @@ it.effect.prop(
         Match.when("absent", () => Outside.absent),
         Match.when("foreign", () => ({
           ...Outside.foreign,
-          args: v.sameArity ? Arr.map(Outside.spec.args, (arg) => `${arg}.foreign`) : Outside.foreign.args,
+          args: v.sameArity
+            ? Arr.map(Outside.spec.args, (arg) => `${arg}.foreign`)
+            : Outside.foreign.args,
         })),
         Match.orElse(() => Outside.loaded(Outside.spec, v.initial === "starting" ? null : 81)),
       );
@@ -187,7 +196,10 @@ it.effect.prop(
             }
           }
 
-          if (held.action === "cleanup" && (world.children === "alive" || world.listener === "ready")) {
+          if (
+            held.action === "cleanup" &&
+            (world.children === "alive" || world.listener === "ready")
+          ) {
             yield* held.release;
             yield* Effect.yieldNow;
             expect(stopped.pollUnsafe()).toBeUndefined();
@@ -222,7 +234,11 @@ it.effect.prop(
         expect(calls).toContain("cleanup");
         expect(calls).toContain("remove");
         expect(calls.indexOf("remove")).toBeGreaterThan(calls.indexOf("cleanup"));
-        expect(yield* outside.read).toMatchObject({ job: Outside.absent, file: "absent", children: "gone" });
+        expect(yield* outside.read).toMatchObject({
+          job: Outside.absent,
+          file: "absent",
+          children: "gone",
+        });
       }
     }),
   checks(200),
@@ -239,7 +255,11 @@ it.effect.prop(
       const brain = Context.get(context, BrainService);
       const up = yield* Effect.forkScoped(brain.up);
 
-      for (let n = 0; n < 10 && !Arr.some(outside.pending, (call) => call.action === "start"); n++) {
+      for (
+        let n = 0;
+        n < 10 && !Arr.some(outside.pending, (call) => call.action === "start");
+        n++
+      ) {
         yield* progress(outside, n, "up");
       }
 
@@ -277,7 +297,9 @@ it.effect.prop(
         expect(Exit.isSuccess(yield* finish(outside, repeat, "up", v.steps))).toBe(true);
       }
 
-      expect(Arr.filter(outside.calls, (action) => action === "inspect").length).toBeGreaterThanOrEqual(2);
+      expect(
+        Arr.filter(outside.calls, (action) => action === "inspect").length,
+      ).toBeGreaterThanOrEqual(2);
       expect(outside.calls.indexOf("stop")).toBeGreaterThan(outside.calls.indexOf("start"));
     }),
   checks(150),
@@ -313,7 +335,12 @@ it.effect.prop(
       expect((yield* outside.read).file).toBe("matching");
       const from = outside.calls.length;
       yield* outside.observe({ listener: "ready", children: "gone" });
-      const retry = yield* finish(outside, yield* Effect.forkScoped(brain[action]), action, v.steps);
+      const retry = yield* finish(
+        outside,
+        yield* Effect.forkScoped(brain[action]),
+        action,
+        v.steps,
+      );
       expect(Exit.isSuccess(retry)).toBe(true);
       expect(outside.calls.slice(from)[0]).toBe("inspect");
 
@@ -328,7 +355,11 @@ const Secret = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9]{8,20}$/));
 
 it.effect.prop(
   "L5 asynchronous record delivery cannot replace a lifecycle Timeout",
-  [schedule, Schema.Literals(["up", "stop"]), Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))],
+  [
+    schedule,
+    Schema.Literals(["up", "stop"]),
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 })),
+  ],
   ([v, action, deliveryDelay]) =>
     Effect.gen(function* () {
       const outside = yield* Outside.make({
@@ -442,7 +473,11 @@ it.effect.prop(
           Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "",
           ...logs,
           Formatter.formatJson(
-            Arr.map(spans, (s) => ({ attributes: [...s.attributes], events: s.events, status: s.status })),
+            Arr.map(spans, (s) => ({
+              attributes: [...s.attributes],
+              events: s.events,
+              status: s.status,
+            })),
           ),
           Outside.spec.url,
         ];
@@ -474,17 +509,26 @@ it.effect.prop(
       const brain = Context.get(context, BrainService);
       const up = yield* Effect.forkScoped(brain.up);
 
-      for (let n = 0; n < 10 && !Arr.some(outside.pending, (call) => call.action === "start"); n++) {
+      for (
+        let n = 0;
+        n < 10 && !Arr.some(outside.pending, (call) => call.action === "start");
+        n++
+      ) {
         yield* progress(outside, n, "up");
       }
 
       const held = yield* outside.take;
       expect(held?.action).toBe("start");
-      yield* outside.observe({ job: matching ? Outside.loaded() : Outside.foreign, listener: "ready" });
+      yield* outside.observe({
+        job: matching ? Outside.loaded() : Outside.foreign,
+        listener: "ready",
+      });
       yield* held?.fail("lost-bootstrap-race") ?? Effect.die("no start command to race");
       const result = yield* finish(outside, up, "up", v.steps);
       expect(Exit.isSuccess(result)).toBe(matching);
-      expect(Arr.filter(outside.calls, (action) => action === "inspect").length).toBeGreaterThanOrEqual(2);
+      expect(
+        Arr.filter(outside.calls, (action) => action === "inspect").length,
+      ).toBeGreaterThanOrEqual(2);
       expect(Arr.filter(outside.calls, (action) => action === "start")).toHaveLength(1);
       expect(outside.calls).not.toContain("stop");
     }),
@@ -506,10 +550,16 @@ it.effect.prop(
       }
 
       const failed = yield* Fiber.await(up);
-      expect(reason(failed)).toMatchObject({ _tag: "BrainServiceError", reason: { _tag: "Conflict" } });
+      expect(reason(failed)).toMatchObject({
+        _tag: "BrainServiceError",
+        reason: { _tag: "Conflict" },
+      });
       yield* outside.observe({ job: Outside.foreign });
       const stopped = yield* finish(outside, yield* Effect.forkScoped(brain.stop), "stop", v.steps);
-      expect(reason(stopped)).toMatchObject({ _tag: "BrainServiceError", reason: { _tag: "Conflict" } });
+      expect(reason(stopped)).toMatchObject({
+        _tag: "BrainServiceError",
+        reason: { _tag: "Conflict" },
+      });
       expect(outside.calls).not.toContain("start");
       expect(outside.calls).not.toContain("stop");
       expect(outside.calls).not.toContain("remove");

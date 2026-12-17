@@ -60,6 +60,7 @@
 //                                         dropped; a restart is left stopped
 import { type DepKeyedSub, defineMachine, type Sub } from "@demlik/tea";
 import { Duration, Effect, Exit, Schedule, Schema, Stream } from "effect";
+
 import { defineProgram } from "../program/program.ts";
 import { input } from "../program/shape.ts";
 import { type Envelope, envelope, Self, type Starting } from "./host.ts";
@@ -448,7 +449,8 @@ const answer = (s: S, to: Caller, res: Answer): S => ({
   answered: [...s.answered, { id: to.id, res }].slice(-MEMO),
 });
 
-const answerAll = (s: S, res: Answer): S => s.waiting.reduce<S>((acc, w) => answer(acc, w, res), { ...s, waiting: [] });
+const answerAll = (s: S, res: Answer): S =>
+  s.waiting.reduce<S>((acc, w) => answer(acc, w, res), { ...s, waiting: [] });
 
 /** Answer every call waiting on `name` for `until`. */
 const resolve = (s: S, name: string, until: "started" | "stopped", res: Answer): S => {
@@ -500,7 +502,12 @@ const giveUp = (s: S, why: string): S => {
           ? []
           : [c],
   );
-  return { ...answerAll(s, { ok: false, error: "shutting_down" }), phase: "stopping", why, children };
+  return {
+    ...answerAll(s, { ok: false, error: "shutting_down" }),
+    phase: "stopping",
+    why,
+    children,
+  };
 };
 
 /** One sibling caught in a one_for_all or rest_for_one restart: stop it, then start it again. */
@@ -522,7 +529,10 @@ const caught = (s: S, c: Child, notBefore: number): S => {
         ...c,
         run: {
           ...c.run,
-          afterStop: remove || c.run.afterStop.do === "remove" ? { do: "remove" } : { do: "restart", notBefore },
+          afterStop:
+            remove || c.run.afterStop.do === "remove"
+              ? { do: "remove" }
+              : { do: "restart", notBefore },
         },
       });
     case "starting":
@@ -638,7 +648,8 @@ const request = (name: string, s: S, caller: Caller | null, req: Request): S => 
             "stopped",
           );
         case "stopping": {
-          const afterStop: AfterStop = c.run.afterStop.do === "remove" ? c.run.afterStop : { do: "stay" };
+          const afterStop: AfterStop =
+            c.run.afterStop.do === "remove" ? c.run.afterStop : { do: "stay" };
           return wait(put(s, { ...c, run: { ...c.run, afterStop } }), target, "stopped");
         }
         case "starting":
@@ -677,7 +688,9 @@ const request = (name: string, s: S, caller: Caller | null, req: Request): S => 
 
 /** Done stopping: nothing left up, starting or stopping. */
 const settle = (s: S): S =>
-  s.phase === "stopping" && s.children.every((c) => c.run.is === "stopped") ? { ...s, phase: "shutdown" } : s;
+  s.phase === "stopping" && s.children.every((c) => c.run.is === "stopped")
+    ? { ...s, phase: "shutdown" }
+    : s;
 
 /** The supervisor's reducer: pure, and the same on every replay. */
 export const superviseWith = (name: string, spec: SupervisorSpec) => {
@@ -773,7 +786,9 @@ export const superviseWith = (name: string, spec: SupervisorSpec) => {
         }
 
         if (read.phase !== "running") {
-          return caller === null ? read : answer(read, caller, { ok: false, error: "shutting_down" });
+          return caller === null
+            ? read
+            : answer(read, caller, { ok: false, error: "shutting_down" });
         }
 
         return request(name, read, caller, m.req);
@@ -818,10 +833,15 @@ export const superviseWith = (name: string, spec: SupervisorSpec) => {
 
             // 102: its limit ended it, so it is not started again.
             if (isLimitReason(held.reason)) {
-              return resolve(put(s, { ...c, incarnation, run: { is: "stopped" } }), c.name, "started", {
-                ok: false,
-                error: held.reason,
-              });
+              return resolve(
+                put(s, { ...c, incarnation, run: { is: "stopped" } }),
+                c.name,
+                "started",
+                {
+                  ok: false,
+                  error: held.reason,
+                },
+              );
             }
 
             return put(s, { ...c, incarnation, run: { ...c.run, after: incarnation, held: null } });
@@ -832,7 +852,9 @@ export const superviseWith = (name: string, spec: SupervisorSpec) => {
             incarnation,
             run: {
               is: "stopping",
-              afterStop: temporary ? { do: "remove" } : { do: "restart", notBefore: c.run.notBefore },
+              afterStop: temporary
+                ? { do: "remove" }
+                : { do: "restart", notBefore: c.run.notBefore },
               signalledAt: null,
             },
           });
@@ -1189,7 +1211,8 @@ const supervisorProgram = (name: string, spec: SupervisorSpec) =>
               yield* Effect.sleep(Duration.millis(AGAIN_MS));
             }
           });
-        const some = <A>(s: Stream.Stream<A | null>) => s.pipe(Stream.filter((m): m is A => m !== null));
+        const some = <A>(s: Stream.Stream<A | null>) =>
+          s.pipe(Stream.filter((m): m is A => m !== null));
         const handle = yield* self.run(
           createSupervisor(name, spec, {
             incarnation: self.incarnation,
@@ -1199,10 +1222,13 @@ const supervisorProgram = (name: string, spec: SupervisorSpec) =>
           {
             ctx: undefined,
             subscribe: {
-              starts: (sub) => some(Stream.fromIterable(sub.deps.list).pipe(Stream.mapEffect(startOne))),
+              starts: (sub) =>
+                some(Stream.fromIterable(sub.deps.list).pipe(Stream.mapEffect(startOne))),
               stops: (sub) => some(Stream.fromEffect(stopOne(sub.deps))),
-              replies: (sub) => some(Stream.fromIterable(sub.deps.list).pipe(Stream.mapEffect(replyOne))),
-              give_up: (sub) => Stream.fromEffect(self.exit("shutdown", sub.deps.why)).pipe(Stream.drain),
+              replies: (sub) =>
+                some(Stream.fromIterable(sub.deps.list).pipe(Stream.mapEffect(replyOne))),
+              give_up: (sub) =>
+                Stream.fromEffect(self.exit("shutdown", sub.deps.why)).pipe(Stream.drain),
             },
           },
         );

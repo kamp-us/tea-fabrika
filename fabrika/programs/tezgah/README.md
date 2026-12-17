@@ -19,11 +19,11 @@ and one focus. The shapes a window reads, and the layout's geometry, are the lib
 
 ## What it does
 
-| Input | What it does |
-|---|---|
-| `attach {workspace, tile}` | A window's first look. A missing workspace asks for one start for its first tile, and the workspace exists once that start answers. Workspace 1's first tile shows `checklist:1`, the process the instance boots with. A workspace that exists changes nothing. |
+| Input                                          | What it does                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attach {workspace, tile}`                     | A window's first look. A missing workspace asks for one start for its first tile, and the workspace exists once that start answers. Workspace 1's first tile shows `checklist:1`, the process the instance boots with. A workspace that exists changes nothing.                                               |
 | `did tezgah.split_right` / `tezgah.split_down` | Asks for one start of a new `fabrika/checklist` named `checklist:<the tile id's body>`. When it answers, the new tile goes after `from` with half its share (right or below) and takes focus. If `from` closed while the start waited, the tile goes after the focused tile. A refused start drops the split. |
-| `did tezgah.close` | Removes `from` at once. Its share goes to the part before it. When it had focus, focus goes to the next tile in reading order, else the one before. When tezgah started the tile's process (`child`), it stops it with `stop_child`, which ends it with `shutdown`. |
+| `did tezgah.close`                             | Removes `from` at once. Its share goes to the part before it. When it had focus, focus goes to the next tile in reading order, else the one before. When tezgah started the tile's process (`child`), it stops it with `stop_child`, which ends it with `shutdown`.                                           |
 
 Layout changes wait for the brain; a window never adds a tile itself. A split names its new
 tile's id, minted by the window, so the window that asked can find it.

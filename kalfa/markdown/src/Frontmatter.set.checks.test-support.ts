@@ -5,6 +5,7 @@
 import { expect } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
 import { Effect, Equal, Option, Predicate, Result, Schema } from "effect";
+
 import * as Support from "./Frontmatter.set.test-support.ts";
 import * as Base from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
@@ -22,15 +23,21 @@ export const tagOrReason = (error: Failure): string =>
   Predicate.isTagged(error, "BadFrontmatter") ? error.reason : error._tag;
 
 /** A call that failed in a law, under the label of the case it was. */
-class LawFailed extends Schema.TaggedError<LawFailed, { readonly brand: unique symbol }>()("LawFailed", {
-  message: Schema.String,
-}) {}
+class LawFailed extends Schema.TaggedError<LawFailed, { readonly brand: unique symbol }>()(
+  "LawFailed",
+  {
+    message: Schema.String,
+  },
+) {}
 
 // A call that failed names which case it was, since a property run only reports the drawn input.
 export const labeled = <A, R>(label: string, effect: Effect.Effect<A, Failure, R>) =>
   Effect.mapError(
     effect,
-    (error) => new LawFailed({ message: `${label}: ${tagOrReason(error)} ${"message" in error ? error.message : ""}` }),
+    (error) =>
+      new LawFailed({
+        message: `${label}: ${tagOrReason(error)} ${"message" in error ? error.message : ""}`,
+      }),
   );
 
 export const answerFrontmatter = (answer: string, label: string): string => {
@@ -59,7 +66,12 @@ export const keepsBytes = (cases: ReadonlyArray<Support.SetCase>, classes: Reado
       const changed = Support.changedKeys(c.typed, c.values);
       const added = Support.addedKeys(c.typed, c.values);
       const answer = yield* labeled(c.name, Support.setOnce(text, c.values));
-      const kept = Support.keeps(c.typed, answerFrontmatter(answer, c.name), changed, added.length > 0);
+      const kept = Support.keeps(
+        c.typed,
+        answerFrontmatter(answer, c.name),
+        changed,
+        added.length > 0,
+      );
 
       if (Result.isFailure(kept)) {
         return expect.unreachable(`${c.name}: ${kept.failure}`);
@@ -69,7 +81,11 @@ export const keepsBytes = (cases: ReadonlyArray<Support.SetCase>, classes: Reado
       const adding = kept.success.find((written) => written.keys.length === 0);
 
       if (adding !== undefined && !c.typed.flow) {
-        strictEqual(adding.text, Support.appendedText(c.typed, c.values, added), `${c.name}: the added keys' lines`);
+        strictEqual(
+          adding.text,
+          Support.appendedText(c.typed, c.values, added),
+          `${c.name}: the added keys' lines`,
+        );
       }
 
       strictEqual(answer.startsWith(c.typed.fence), true, `${c.name}: the opening fence`);
@@ -89,7 +105,10 @@ export const readsBack = (cases: ReadonlyArray<Support.SetCase>, classes: Readon
     const seen = new Set<string>();
 
     for (const c of cases) {
-      const answer = yield* labeled(c.name, Support.setOnce(Support.fileText(c.typed, c.body), c.values));
+      const answer = yield* labeled(
+        c.name,
+        Support.setOnce(Support.fileText(c.typed, c.body), c.values),
+      );
       const file = yield* labeled(`${c.name}, read again`, Frontmatter.read(answer, Base.S1));
       const expected = { ...Support.dataRead(c.typed), ...c.values };
 

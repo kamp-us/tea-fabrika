@@ -25,7 +25,11 @@ export const seenBy = (client: GitHubTest.Client): ReadonlyArray<Seen> =>
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
 
-const json = (value: unknown, status = 200) => ({ status, headers: JSON_HEADERS, body: JSON.stringify(value) });
+const json = (value: unknown, status = 200) => ({
+  status,
+  headers: JSON_HEADERS,
+  body: JSON.stringify(value),
+});
 
 export const APP_ROUTE = "GET /app";
 export const INSTALLATION_ROUTE = "GET /repos/{owner}/{repo}/installation";
@@ -83,17 +87,33 @@ export const WHY: {
  * The answers in which GitHub gave a token that nobody will hold: the core refuses the grant, or a step after the token fails. Each ends with
  * the token's revoke, sent with that token.
  */
-export const REVOKED: ReadonlyArray<Host> = ["narrower", "wider", "other-repository", "letter-case"];
+export const REVOKED: ReadonlyArray<Host> = [
+  "narrower",
+  "wider",
+  "other-repository",
+  "letter-case",
+];
 
 /** The write permissions an ask can lack: `wider` adds the first one the ask did not name, so the token opens an action outside `gives`. */
-const WRITES = ["administration", "contents", "pull_requests", "issues", "checks", "statuses"] as const;
+const WRITES = [
+  "administration",
+  "contents",
+  "pull_requests",
+  "issues",
+  "checks",
+  "statuses",
+] as const;
 
 /** The bot's account. */
 export const BOT = { id: 99, login: "fabrikalfa[bot]" } as const;
 
 /** The repository the token answer names, for the asked one. */
 const answeredRepository = (host: Host, repository: string): string =>
-  host === "other-repository" ? `${repository}-other` : host === "letter-case" ? repository.toUpperCase() : repository;
+  host === "other-repository"
+    ? `${repository}-other`
+    : host === "letter-case"
+      ? repository.toUpperCase()
+      : repository;
 
 /** GitHub's answers for one draw: a good App, then the installation, token and bot answers `host` says. */
 export const answers = (options: {
@@ -116,7 +136,10 @@ export const answers = (options: {
     route: TOKEN_ROUTE,
     reply: (asked) => {
       if (options.host === "token-422") {
-        return json({ message: "The permissions requested are not granted to this installation." }, 422);
+        return json(
+          { message: "The permissions requested are not granted to this installation." },
+          422,
+        );
       }
 
       if (options.host === "token-403") {
@@ -144,7 +167,9 @@ export const answers = (options: {
           expires_at: "2099-01-01T00:00:00Z",
           permissions: { ...narrowed, metadata: "read" },
           repository_selection: "selected",
-          repositories: [{ id: 1, name: repository.split("/")[1] ?? repository, full_name: repository }],
+          repositories: [
+            { id: 1, name: repository.split("/")[1] ?? repository, full_name: repository },
+          ],
         },
         201,
       );
@@ -196,7 +221,8 @@ export const pull = (input: PullFixture) => ({
     ref: input.source,
     sha: "a".repeat(40),
     repo: {
-      id: input.sourceRepository === undefined || input.sourceRepository === input.repository ? 1 : 2,
+      id:
+        input.sourceRepository === undefined || input.sourceRepository === input.repository ? 1 : 2,
       full_name: input.sourceRepository ?? input.repository,
     },
   },
@@ -210,7 +236,10 @@ export const pullAnswers = (
   let state: PullFixture["state"];
   const found = () => ({ ...input, state: state ?? "Draft" });
   return [
-    { route: LIST_PULLS_ROUTE, reply: () => json(state === "Open" || state === "Draft" ? [pull(found())] : []) },
+    {
+      route: LIST_PULLS_ROUTE,
+      reply: () => json(state === "Open" || state === "Draft" ? [pull(found())] : []),
+    },
     {
       route: POST_PULL_ROUTE,
       reply: () => {
@@ -220,7 +249,8 @@ export const pullAnswers = (
     },
     {
       route: GET_PULL_ROUTE,
-      reply: () => (state === undefined ? json({ message: "Not Found" }, 404) : json(pull(found()))),
+      reply: () =>
+        state === undefined ? json({ message: "Not Found" }, 404) : json(pull(found())),
     },
     {
       route: CLOSE_PULL_ROUTE,
@@ -243,7 +273,12 @@ export const pullAnswers = (
   ];
 };
 
-export const WORKER_PULL = { repository: REPOSITORY, source: "Work/fixture-2669", target: "Main", number: 2669 };
+export const WORKER_PULL = {
+  repository: REPOSITORY,
+  source: "Work/fixture-2669",
+  target: "Main",
+  number: 2669,
+};
 
 export const issueAnswers = (number: number, link: string): ReadonlyArray<GitHubTest.Answer> => [
   { route: ISSUE_ROUTE, reply: () => json({ number }) },

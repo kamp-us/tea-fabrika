@@ -1,8 +1,17 @@
-import { Ledger, LedgerUnreachable, listed, memoryStorage, offer, Shell, start } from "@kampus/fabrika-old";
+import {
+  Ledger,
+  LedgerUnreachable,
+  listed,
+  memoryStorage,
+  offer,
+  Shell,
+  start,
+} from "@kampus/fabrika-old";
 import { driveFor } from "@kampus/fabrika-old/mcp";
 import { memoryService } from "@kampus/fabrika-old/memory";
 import { Effect, Layer, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { Author, pullRequestsOf, tracker } from "./index.ts";
 import type { Shown } from "./machine.ts";
 
@@ -27,7 +36,12 @@ const seededWith = (titles: readonly string[]) =>
   Effect.gen(function* () {
     const ledger = memoryService();
     yield* Effect.gen(function* () {
-      const started = yield* start(tracker, {}, {}, { id: "tracker:seed", storage: memoryStorage() });
+      const started = yield* start(
+        tracker,
+        {},
+        {},
+        { id: "tracker:seed", storage: memoryStorage() },
+      );
 
       if (started.kind !== "running") {
         return yield* Effect.die("the tracker did not start");
@@ -87,7 +101,9 @@ describe("an agent's call on the tracker answers with its own view", () => {
         const a = viewOf(yield* drive.call("tracker_query", { value: { ticket: 1 } }));
         const b = viewOf(yield* drive.call("tracker_query", { value: { ticket: 2 } }));
         const c = viewOf(yield* drive.call("tracker_query", { value: { ticket: 1 } }));
-        return [a, b, c].map((v) => (v.page.kind === "ticket" ? [v.page.number, v.page.opened?.ticket.title] : null));
+        return [a, b, c].map((v) =>
+          v.page.kind === "ticket" ? [v.page.number, v.page.opened?.ticket.title] : null,
+        );
       }),
     );
     expect(pages).toEqual([
@@ -102,7 +118,9 @@ describe("an agent's call on the tracker answers with its own view", () => {
       Effect.gen(function* () {
         const drive = yield* doorOn(yield* seeded);
         const all = viewOf(yield* drive.call("tracker_query", { value: { status: "all" } }));
-        const found = viewOf(yield* drive.call("tracker_query", { value: { status: "open", find: "B" } }));
+        const found = viewOf(
+          yield* drive.call("tracker_query", { value: { status: "open", find: "B" } }),
+        );
         const closed = viewOf(yield* drive.call("tracker_query", { value: { status: "closed" } }));
         return [all, found, closed].map((v) => [
           v.filter,
@@ -174,13 +192,17 @@ describe("an agent's write on the tracker answers with what it produced, not the
     const answer = await go(
       Effect.gen(function* () {
         const ledger = yield* crowded;
-        const locked = () => Effect.fail(new LedgerUnreachable({ method: "send", message: "database is locked" }));
+        const locked = () =>
+          Effect.fail(new LedgerUnreachable({ method: "send", message: "database is locked" }));
         const drive = yield* doorOn({ ...ledger, send: locked, append: locked });
         return yield* drive.call("tracker_file", { value: { title: "New", body: "" } });
       }),
     );
     expect(JSON.stringify(answer).length).toBeLessThan(SMALL);
-    expect(answerOf(answer)).toMatchObject({ filed: null, failed: { why: expect.stringContaining("ledger") } });
+    expect(answerOf(answer)).toMatchObject({
+      filed: null,
+      failed: { why: expect.stringContaining("ledger") },
+    });
   });
 
   it("still answers a query with the whole view", async () => {

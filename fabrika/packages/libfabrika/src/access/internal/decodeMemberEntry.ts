@@ -1,6 +1,7 @@
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import { LedgerError } from "../../ledger/Ledger.ts";
 import { type Entry, valueFor } from "../../ledger/Log.ts";
 import { MemberEvent } from "../Access.ts";
@@ -14,5 +15,7 @@ const decodeEvent = Schema.decodeUnknownResult(MemberEvent);
  */
 export const decodeMemberEntry = (entry: Entry): Result.Result<MemberEvent | null, LedgerError> =>
   known.has(entry._tag)
-    ? Result.mapError(decodeEvent(valueFor(entry)), (cause) => LedgerError.make({ reason: "bad_row", cause }))
+    ? Result.mapError(decodeEvent(valueFor(entry)), (cause) =>
+        LedgerError.make({ reason: "bad_row", cause }),
+      )
     : Result.succeed(null);

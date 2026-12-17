@@ -12,18 +12,30 @@ The lead took the ticket's second outcome: git keeps its own copy. So `kalfa/git
 // package that imports both, holds them equal.
 
 // kalfa/git/src/Settings.ts: no kalfa import, same pattern, same words.
-const DurationText = Schema.String.check(Schema.isPattern(PATTERN, { message: `Expected ${RULE}` })).annotate({ /* ... */ });
-export const Limits = Schema.Struct({ /* counts */ time: DurationText, remote: DurationText, kill: DurationText, stale: DurationText });
+const DurationText = Schema.String.check(
+  Schema.isPattern(PATTERN, { message: `Expected ${RULE}` }),
+).annotate({/* ... */});
+export const Limits = Schema.Struct({
+  /* counts */ time: DurationText,
+  remote: DurationText,
+  kill: DurationText,
+  stale: DurationText,
+});
 
 // kalfa/codehost/src/DurationText.test.ts: C2.
-for (const field of [Limits.fields.time, Limits.fields.remote, Limits.fields.kill, Limits.fields.stale]) {
-  JsonSchema.make(field);                                   // no throw (today it throws)
+for (const field of [
+  Limits.fields.time,
+  Limits.fields.remote,
+  Limits.fields.kill,
+  Limits.fields.stale,
+]) {
+  JsonSchema.make(field); // no throw (today it throws)
   // deep-equals JsonSchema.make(Setting.DurationText)
   // and Schema.is(field)(text) === Schema.is(Setting.DurationText)(text), for every drawn text
 }
 
 Schema.is(Limits.fields.kill)("10 seconds"); // true, as today
-Schema.is(Limits.fields.kill)("1.5 nanos");  // false: nanos take a whole number (today: true)
+Schema.is(Limits.fields.kill)("1.5 nanos"); // false: nanos take a whole number (today: true)
 ```
 
 ## Doubts, read first
@@ -124,6 +136,7 @@ So the stricter rule breaks no existing value.
 
 ```ts
 import { Duration, Option, Schema } from "effect";
+
 import * as Commit from "./Commit.ts";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
@@ -135,10 +148,15 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 const UNITS = "micros?|millis?|seconds?|minutes?|hours?|days?|weeks?";
 const WHOLE = String.raw`0*[1-9]\d{0,14}`;
 const PART = String.raw`0+\.(?:[1-9]\d{0,2}|0[1-9]\d?|00[1-9])`;
-const PATTERN = new RegExp(String.raw`^(?:(?:${WHOLE}(?:\.\d{1,3})?|${PART})\s+(?:${UNITS})|${WHOLE}\s+nanos?)$`, "u");
+const PATTERN = new RegExp(
+  String.raw`^(?:(?:${WHOLE}(?:\.\d{1,3})?|${PART})\s+(?:${UNITS})|${WHOLE}\s+nanos?)$`,
+  "u",
+);
 const RULE = "a number above zero, white space and a unit from nanos to weeks, ...";
 
-const DurationText = Schema.String.check(Schema.isPattern(PATTERN, { message: `Expected ${RULE}` })).annotate({
+const DurationText = Schema.String.check(
+  Schema.isPattern(PATTERN, { message: `Expected ${RULE}` }),
+).annotate({
   title: "a length of time above zero",
   description: `Write it as text: ${RULE}.`,
 });
@@ -210,25 +228,25 @@ drifts (say every "(o)" text is taken) shows instead of making the equality empt
 
 ## Laws
 
-| Law | Kind | Inputs | Holds | Plant (the wrong rule that turns it red) |
-| --- | --- | --- | --- | --- |
-| C2 git's duration text is config's | test, new `kalfa/codehost/src/DurationText.test.ts` | generated: (u) (d) (z) (n) (r) (p) (o) (e) (t), each through (f) | for each of git's `Limits.fields.time`, `.remote`, `.kill`, `.stale`: `JsonSchema.make` (from `@kalfa/config/JsonSchema`) does not throw and deep-equals `JsonSchema.make(Setting.DurationText)`; for every case, `Schema.is(field)` equals `Schema.is(Setting.DurationText)`, and config's verdict is the class's | (m) keep today's `isDurationText` `makeFilter`: `make` throws, and (n) `1.5 nanos` and (p) `0.0001 seconds` are taken by git only; (o) write `WHOLE` as `0*[1-9]\d{0,15}`: 16 digits taken by git only, and the pattern differs; (n) let the nanos branch take `(?:\.\d{1,3})?`; (d) drop the `PART` branch; (r) widen `PART` to `0+\.\d+`; (u) write `\s` for `\s+`; drop the `u` flag: `make` throws; (f) put `stale` back on the old `TimeText` alone: red only for `stale`; reword `title`: documents differ |
-| G5 (unchanged) | test, `kalfa/git/src/Values.test.ts` | generated: `limitsArb` | must stay green: every drawn limit is taken, `NOT_A_TIME` is refused, the stale floor holds | its existing plants |
-| D1 to D5 (unchanged) | test and type, `kalfa/config/src/DurationText*.test.ts` | generated | must stay green: they hold config's copy, which C2 holds git's to | their existing plants |
-| K1 and L-rules (unchanged) | test `kalfa/git/src/Package.test.ts`, lint `pnpm lint:layers` and `lint:boundaries` | none: one manifest, the import graph | git still names no workspace package and imports none | import `@kalfa/config` in `kalfa/git/src/Settings.ts` to take the shortcut: K1 and both lint passes red |
+| Law                                | Kind                                                                                | Inputs                                                           | Holds                                                                                                                                                                                                                                                                                                              | Plant (the wrong rule that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C2 git's duration text is config's | test, new `kalfa/codehost/src/DurationText.test.ts`                                 | generated: (u) (d) (z) (n) (r) (p) (o) (e) (t), each through (f) | for each of git's `Limits.fields.time`, `.remote`, `.kill`, `.stale`: `JsonSchema.make` (from `@kalfa/config/JsonSchema`) does not throw and deep-equals `JsonSchema.make(Setting.DurationText)`; for every case, `Schema.is(field)` equals `Schema.is(Setting.DurationText)`, and config's verdict is the class's | (m) keep today's `isDurationText` `makeFilter`: `make` throws, and (n) `1.5 nanos` and (p) `0.0001 seconds` are taken by git only; (o) write `WHOLE` as `0*[1-9]\d{0,15}`: 16 digits taken by git only, and the pattern differs; (n) let the nanos branch take `(?:\.\d{1,3})?`; (d) drop the `PART` branch; (r) widen `PART` to `0+\.\d+`; (u) write `\s` for `\s+`; drop the `u` flag: `make` throws; (f) put `stale` back on the old `TimeText` alone: red only for `stale`; reword `title`: documents differ |
+| G5 (unchanged)                     | test, `kalfa/git/src/Values.test.ts`                                                | generated: `limitsArb`                                           | must stay green: every drawn limit is taken, `NOT_A_TIME` is refused, the stale floor holds                                                                                                                                                                                                                        | its existing plants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| D1 to D5 (unchanged)               | test and type, `kalfa/config/src/DurationText*.test.ts`                             | generated                                                        | must stay green: they hold config's copy, which C2 holds git's to                                                                                                                                                                                                                                                  | their existing plants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| K1 and L-rules (unchanged)         | test `kalfa/git/src/Package.test.ts`, lint `pnpm lint:layers` and `lint:boundaries` | none: one manifest, the import graph                             | git still names no workspace package and imports none                                                                                                                                                                                                                                                              | import `@kalfa/config` in `kalfa/git/src/Settings.ts` to take the shortcut: K1 and both lint passes red                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Why C2 is a test, not lint or type: it compares what two schemas accept, which only running them shows. Why it lives in
 codehost: it is the one package whose manifest names both git and config, so the law needs no new edge anywhere.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/git/src/Settings.ts` | `isDurationText` and `TimeText` go; the copied `DurationText` and its why-comment come in; module doc names the rule | about +20, -12 |
-| `kalfa/git/src/Values.types.test.ts` | three plant comments say `DurationText` for `TimeText` | 0 (tests), 3 |
-| `kalfa/git/README.md` | line 532: duration text "by the same rule as `@kalfa/config`'s `Setting.DurationText`; git keeps an equal copy, since it imports no kalfa package" | about 2, prose |
-| `kalfa/codehost/src/DurationText.test.ts` | new: C2 | 0 (tests), about 70 |
-| `kalfa/codehost/src/DurationText.test-support.ts` | new: the classes (u) to (t) | 0 (tests), about 70 |
+| File                                              | Change                                                                                                                                             | Product lines expected |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/git/src/Settings.ts`                       | `isDurationText` and `TimeText` go; the copied `DurationText` and its why-comment come in; module doc names the rule                               | about +20, -12         |
+| `kalfa/git/src/Values.types.test.ts`              | three plant comments say `DurationText` for `TimeText`                                                                                             | 0 (tests), 3           |
+| `kalfa/git/README.md`                             | line 532: duration text "by the same rule as `@kalfa/config`'s `Setting.DurationText`; git keeps an equal copy, since it imports no kalfa package" | about 2, prose         |
+| `kalfa/codehost/src/DurationText.test.ts`         | new: C2                                                                                                                                            | 0 (tests), about 70    |
+| `kalfa/codehost/src/DurationText.test-support.ts` | new: the classes (u) to (t)                                                                                                                        | 0 (tests), about 70    |
 
 Not touched, by the lead's call: `kalfa/git/package.json`, `pnpm-lock.yaml`, `kalfa/git/src/Package.test.ts`,
 `layer-rules.json`, `boundary-rules.json`, `kalfa/AGENTS.md`. Not touched, another lane's (ticket 2789):

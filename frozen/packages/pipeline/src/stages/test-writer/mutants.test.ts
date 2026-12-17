@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { tallyOf } from "../../rate.ts";
 import {
   findingOf,
@@ -121,7 +122,9 @@ describe("answering the mutants that lived", () => {
     }
 
     expect(ratedAs(noise, { ratings: [], shipped: [noise.mutant] })).toBe("open");
-    expect(tallyOf([findingOf(noise)], { ratings: [], shipped: [noise.mutant] }, () => NOISE_SILENCE)).toEqual({
+    expect(
+      tallyOf([findingOf(noise)], { ratings: [], shipped: [noise.mutant] }, () => NOISE_SILENCE),
+    ).toEqual({
       [NOISE_RULE]: { fix: 0, noise: 0, open: 1 },
     });
   });

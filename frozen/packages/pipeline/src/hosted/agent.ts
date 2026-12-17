@@ -24,8 +24,17 @@
 // The child traps nothing: when a limit ends it, the stage (which traps exits) hears an EXIT, and
 // reads the `limit` record in `<child>/dead`.
 import { defineMachine } from "@demlik/tea";
-import { type Cost, defineProgram, envelope, input, Ledger, Self, streams } from "@kampus/fabrika-old";
+import {
+  type Cost,
+  defineProgram,
+  envelope,
+  input,
+  Ledger,
+  Self,
+  streams,
+} from "@kampus/fabrika-old";
 import { Duration, Effect, Exit, Schedule, Schema } from "effect";
+
 import { steady } from "../asks/ledger.ts";
 import { Faults } from "./idempotency.ts";
 
@@ -75,7 +84,11 @@ const EVERY_100_MS = Schedule.spaced(Duration.millis(100));
 
 /** The child keeps nothing but its answers: a machine with one Msg that changes nothing. */
 export const quiet = defineMachine({
-  types: { model: {} as { readonly n: number }, msg: {} as { readonly type: "noop" }, ctx: undefined },
+  types: {
+    model: {} as { readonly n: number },
+    msg: {} as { readonly type: "noop" },
+    ctx: undefined,
+  },
   cmds: [],
   init: (loaded) => [loaded ?? { n: 0 }, []],
   update: { noop: (s) => [s, []] },
@@ -109,7 +122,11 @@ export const agentProgram = <R>(o: {
           Effect.sync(() => o.say({ ev: "agent", name, fence, id, step, ...more }));
         const answers = answersOf(name);
         // Nothing is kept but the answers: every ask is fed again, and an answered one is skipped.
-        const handle = yield* self.run(quiet, { schema: Quiet, cursor: () => 0 }, { ctx: undefined });
+        const handle = yield* self.run(
+          quiet,
+          { schema: Quiet, cursor: () => 0 },
+          { ctx: undefined },
+        );
         yield* handle.ready;
         const answered = (id: string) =>
           steady("read the answers", ledger.readStream(answers)).pipe(
@@ -120,7 +137,9 @@ export const agentProgram = <R>(o: {
         // with no answer yet is a withdrawal too: a stage asks one thing at a time.
         const standing = (fence: number, id: string): Effect.Effect<Standing> =>
           Effect.gen(function* () {
-            const rows = yield* ledger.readStream(askingOf(stage)).pipe(Effect.orElseSucceed(() => []));
+            const rows = yield* ledger
+              .readStream(askingOf(stage))
+              .pipe(Effect.orElseSucceed(() => []));
             const said = new Map<string, boolean>();
 
             for (const r of rows) {
@@ -138,7 +157,9 @@ export const agentProgram = <R>(o: {
             }
 
             const done = yield* ledger.readStream(answers).pipe(Effect.orElseSucceed(() => []));
-            const waiting = [...said].some(([other, on]) => on && !done.some((r) => r.id === other));
+            const waiting = [...said].some(
+              ([other, on]) => on && !done.some((r) => r.id === other),
+            );
             return waiting ? "withdrawn" : "unsaid";
           });
         // Before a turn: wait for a holder of the stage seen alive (its lease renewed while
@@ -255,7 +276,8 @@ export const agentProgram = <R>(o: {
  * A codec that takes the child's answer as it is: the child is this stage's own program, and the
  * stage's handlers read each part they trust against its schema (a form, a plan) on the way in.
  */
-export const asWritten = <A>(): Schema.Codec<A, unknown> => Schema.Unknown as Schema.Codec<A, unknown>;
+export const asWritten = <A>(): Schema.Codec<A, unknown> =>
+  Schema.Unknown as Schema.Codec<A, unknown>;
 
 /** FNV-1a of a text, as 8 hex digits: an ask's id from what it asks, the same on every host. */
 export const digest = (text: string): string => {
@@ -309,7 +331,9 @@ export const askAgent = <A>(
         return yield* Effect.never;
       }
 
-      return yield* Effect.die(`${self.name} could not record its ask ${id}: ${noted.failure._tag}`);
+      return yield* Effect.die(
+        `${self.name} could not record its ask ${id}: ${noted.failure._tag}`,
+      );
     }
 
     return yield* answerOf(child, id, answer, brief).pipe(
@@ -354,7 +378,9 @@ const answerOf = <A>(
         return { how: "answered", answer: value.value } as const;
       }
 
-      const dead = yield* ledger.readStream(streams(child).dead).pipe(Effect.orElseSucceed(() => []));
+      const dead = yield* ledger
+        .readStream(streams(child).dead)
+        .pipe(Effect.orElseSucceed(() => []));
 
       if (dead.some((r) => r.kind === "limit")) {
         return { how: "limit" } as const;

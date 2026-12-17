@@ -7,6 +7,7 @@
 // `HeldSocket` a fifth call the platform's socket lacks, such as `ping(): void`: red at the slots.
 import { DurableObject } from "cloudflare:workers";
 import { Layer, ManagedRuntime } from "effect";
+
 import { Gateway, Hibernation } from "../src/cloudflare/index.ts";
 
 declare const handlers: Layer.Layer<Gateway, never, Hibernation>;
@@ -22,8 +23,15 @@ export class Chat extends DurableObject {
     return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketMessage(ws, message)));
   }
 
-  override webSocketClose(ws: WebSocket, code: number, reason: string, wasClean: boolean): Promise<void> {
-    return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)));
+  override webSocketClose(
+    ws: WebSocket,
+    code: number,
+    reason: string,
+    wasClean: boolean,
+  ): Promise<void> {
+    return this.gateway.runPromise(
+      Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)),
+    );
   }
 
   override webSocketError(ws: WebSocket, error: unknown): Promise<void> {

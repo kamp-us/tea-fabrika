@@ -1,5 +1,6 @@
 import { applyCell } from "@demlik/tea";
 import { describe, expect, it } from "vitest";
+
 import { sentBack } from "../../refine.ts";
 import { nameOf } from "../outcome.ts";
 import {
@@ -37,9 +38,18 @@ describe("the test writer", () => {
       outcome: { kind: "done", part: false, commit: COMMIT },
       report: { commit: COMMIT, found: [], tries: 1, costUsd: 0.25 },
     });
-    expect(nameOf(over.phase === "over" ? over.outcome : { kind: "done", part: false })).toBe("done");
+    expect(nameOf(over.phase === "over" ? over.outcome : { kind: "done", part: false })).toBe(
+      "done",
+    );
     const checked = [
-      { fact: "checked", property: pid("p1"), version: 1, head: COMMIT, tool: "test", result: "red" },
+      {
+        fact: "checked",
+        property: pid("p1"),
+        version: 1,
+        head: COMMIT,
+        tool: "test",
+        result: "red",
+      },
       {
         fact: "checked",
         property: pid("p2"),
@@ -167,7 +177,9 @@ describe("the test writer", () => {
   });
 
   it("stops, never guesses, when a read, write or run fails", () => {
-    expect(drive({ drafts: [], taken: "fail" }).over).toMatchObject({ outcome: { why: "read_failed" } });
+    expect(drive({ drafts: [], taken: "fail" }).over).toMatchObject({
+      outcome: { why: "read_failed" },
+    });
     expect(drive({ drafts: [GOOD], commit: "fail" }).over).toMatchObject({
       outcome: { why: "commit_failed" },
     });
@@ -300,7 +312,8 @@ describe("the test writer", () => {
     // A late answer, as after a restart that already moved on: only a run in flight is stopped by it.
     it("a failed run's answer outside `running` changes nothing and sends nothing", () => {
       type Msg = { readonly type: string; readonly [field: string]: unknown };
-      const step = (s: TestWriter, m: Msg) => applyCell<TestWriter, Msg, TestWriterCmd>(testWriter, s, m);
+      const step = (s: TestWriter, m: Msg) =>
+        applyCell<TestWriter, Msg, TestWriterCmd>(testWriter, s, m);
       const late: Msg = {
         type: onBase.errType,
         cmd: onBase({ commit: COMMIT, tests: [] }),
@@ -331,7 +344,8 @@ describe("the test writer", () => {
     expect(prompts).toHaveLength(1);
 
     type Msg = { readonly type: string; readonly [field: string]: unknown };
-    const step = (s: TestWriter, m: Msg) => applyCell<TestWriter, Msg, TestWriterCmd>(testWriter, s, m);
+    const step = (s: TestWriter, m: Msg) =>
+      applyCell<TestWriter, Msg, TestWriterCmd>(testWriter, s, m);
     const [reading, [taken]] = step({ phase: "idle" }, { type: "start", ask: ASK, key: "k" });
     const [first] = step(reading, { type: readTaken.okType, cmd: taken, value: [] });
     const [again] = step(first, { type: "resume" });

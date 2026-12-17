@@ -3,6 +3,7 @@
 // it must stay a compile error. The helper holds the law's lines and takes its values as parameters, and its `it` only names it.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Array as Arr, Effect } from "effect";
+
 import type * as Ids from "./Ids.ts";
 import { Brings, type Human, type Join, type State } from "./Key.ts";
 import * as Signed from "./Signed.ts";

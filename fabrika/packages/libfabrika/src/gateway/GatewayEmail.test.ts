@@ -1,6 +1,7 @@
 // P36, fabrika/: Gateway request edge and real SSHSIG. Signatures are made in memory.
 import { expect, it } from "@effect/vitest";
 import { Effect, Redacted, Schema } from "effect";
+
 import {
   EFFECT,
   SignatureFlow,
@@ -106,7 +107,9 @@ effectLaw("not built: P36 / P36.07 changed signed fields and wrong-ledger text a
     const text = h.domain.verifiedText(unsigned);
     const armored = yield* key.sign(text);
     expect(armored.length).toBeLessThanOrEqual(2048);
-    expect(yield* verifySshsig({ text, armored, space: "fabrika-client", signers: [key.line] })).toEqual({
+    expect(
+      yield* verifySshsig({ text, armored, space: "fabrika-client", signers: [key.line] }),
+    ).toEqual({
       _tag: "key",
       signer: key.line,
     });
@@ -205,17 +208,28 @@ it.effect.prop(
       const lines = armored.split("\n");
 
       // Exactly one changed section: a body byte, BEGIN marker or END marker.
-      const at = { begin: 0, body: 1, end: lines.findIndex((line) => line.startsWith("-----END")) }[section];
+      const at = { begin: 0, body: 1, end: lines.findIndex((line) => line.startsWith("-----END")) }[
+        section
+      ];
 
       const line = lines[at]!;
       lines[at] = `${line[0] === "A" ? "B" : "A"}${line.slice(1)}`;
       const changed = lines.join("\n").slice(0, 2048);
-      expect(yield* verifySshsig({ text, armored: changed, space: "fabrika-client", signers: [key.line] })).toEqual({
+      expect(
+        yield* verifySshsig({
+          text,
+          armored: changed,
+          space: "fabrika-client",
+          signers: [key.line],
+        }),
+      ).toEqual({
         _tag: "refused",
         reason: "bad_signature",
       });
       // Plant on a typed verifier dependency: verify the original armor instead of the received one.
-      expect(yield* verifySshsig({ text, armored, space: "fabrika-client", signers: [key.line] })).not.toEqual({
+      expect(
+        yield* verifySshsig({ text, armored, space: "fabrika-client", signers: [key.line] }),
+      ).not.toEqual({
         _tag: "refused",
         reason: "bad_signature",
       });
@@ -223,14 +237,18 @@ it.effect.prop(
   EFFECT,
 );
 
-effectLaw("not built: P36 / P36.22 malformed outside input returns a fixed refusal with no raw body", (h) =>
-  Effect.gen(function* () {
-    const door = yield* loadDoor;
-    const body = { outside: h.flow.outside, address: address(h.flow), code: h.flow.malformed };
-    const result = yield* Effect.exit(door.handleEmail({ purpose: "setup", binding: binding(), body }, h.recovery));
-    expect(result._tag).toBe("Failure");
-    const error = result;
-    expect(JSON.stringify(error)).not.toContain(address(h.flow));
-    expect(tags(h, "verified")).toEqual([]);
-  }),
+effectLaw(
+  "not built: P36 / P36.22 malformed outside input returns a fixed refusal with no raw body",
+  (h) =>
+    Effect.gen(function* () {
+      const door = yield* loadDoor;
+      const body = { outside: h.flow.outside, address: address(h.flow), code: h.flow.malformed };
+      const result = yield* Effect.exit(
+        door.handleEmail({ purpose: "setup", binding: binding(), body }, h.recovery),
+      );
+      expect(result._tag).toBe("Failure");
+      const error = result;
+      expect(JSON.stringify(error)).not.toContain(address(h.flow));
+      expect(tags(h, "verified")).toEqual([]);
+    }),
 );

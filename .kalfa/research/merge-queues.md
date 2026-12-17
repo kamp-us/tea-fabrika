@@ -77,14 +77,14 @@ Every queue lands a change the same way. It builds a **candidate**: the newest b
 
 ## Words side by side
 
-| Idea | bors | Tide | GitLab | Gerrit | Mergify | Graphite | GitHub |
-|---|---|---|---|---|---|---|---|
-| The thing proposed | PR ("patch") | PR | merge request | change | PR | PR / stack | PR |
-| One version of it | head commit | head commit | source branch head | patch set | head commit | head commit | head commit |
-| The tested candidate | batch on `staging` | batch / PR in a pool | merge train pipeline | none (submit type decides) | batch (draft PR) | stack or batch | merge group |
-| The "yes" | r+ | `lgtm` + `approved` labels | approval | vote (+2) | queue / merge conditions | approval, merge when ready | review + required checks |
-| What stops it | `r-`, block labels | merge blocker issue | none documented | -2 vote, submit requirement | freeze, pause | timeout | none documented |
-| When it goes stale | head changes (code) | results stale on base move | "dropped" | "outdated" vote | leaves queue | queue restarts | "stale" approval |
+| Idea                 | bors                | Tide                       | GitLab               | Gerrit                      | Mergify                  | Graphite                   | GitHub                   |
+| -------------------- | ------------------- | -------------------------- | -------------------- | --------------------------- | ------------------------ | -------------------------- | ------------------------ |
+| The thing proposed   | PR ("patch")        | PR                         | merge request        | change                      | PR                       | PR / stack                 | PR                       |
+| One version of it    | head commit         | head commit                | source branch head   | patch set                   | head commit              | head commit                | head commit              |
+| The tested candidate | batch on `staging`  | batch / PR in a pool       | merge train pipeline | none (submit type decides)  | batch (draft PR)         | stack or batch             | merge group              |
+| The "yes"            | r+                  | `lgtm` + `approved` labels | approval             | vote (+2)                   | queue / merge conditions | approval, merge when ready | review + required checks |
+| What stops it        | `r-`, block labels  | merge blocker issue        | none documented      | -2 vote, submit requirement | freeze, pause            | timeout                    | none documented          |
+| When it goes stale   | head changes (code) | results stale on base move | "dropped"            | "outdated" vote             | leaves queue             | queue restarts             | "stale" approval         |
 
 ## What this cannot tell us
 

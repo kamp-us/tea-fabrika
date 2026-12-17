@@ -3,6 +3,7 @@
 // and a client key revoked by name before its granter is revoked (z).
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
+
 import {
   answer,
   contextFor,
@@ -58,11 +59,19 @@ it.effect.prop(
         readonly out: ReadonlyArray<Out>;
       }> = [
         // (a) and (b): D let in the human keys L, P and R and, with L, every client key. D goes out with its own client keys: W, H, X and Q. L, P, R, A and C stay.
-        { name: "D by L", moves: [revoke(N.L, N.D)], out: goes([N.D, N.W, N.H, N.X, N.Q], N.L, N.D) },
+        {
+          name: "D by L",
+          moves: [revoke(N.L, N.D)],
+          out: goes([N.D, N.W, N.H, N.X, N.Q], N.L, N.D),
+        },
         // (a): P let in the human key Y and the window key PW. Y stays.
         { name: "P", moves: [revoke(signer0, N.P)], out: goes([N.P, N.PW], signer0, N.P) },
         // (c): R let in one key of each client kind.
-        { name: "R", moves: [revoke(signer1, N.R)], out: goes([N.R, N.R1, N.R2, N.R3, N.R4], signer1, N.R) },
+        {
+          name: "R",
+          moves: [revoke(signer1, N.R)],
+          out: goes([N.R, N.R1, N.R2, N.R3, N.R4], signer1, N.R),
+        },
         // (c): Q let in nothing.
         { name: "Q", moves: [revoke(signer2, N.Q)], out: goes([N.Q], signer2, N.Q) },
         // A key that is out keeps its first reason: P goes first, and D after it.
@@ -151,16 +160,24 @@ it.effect.prop(
         ]),
         { cls: "(q)", note: "D revokes D", move: revoke(N.D, N.D), reason: "SelfRevoke" },
         { cls: "(q)", note: "L revokes L", move: revoke(N.L, N.L), reason: "SelfRevoke" },
-        { cls: "(r)", note: "D revokes the sheet", move: revoke(N.D, N.S), reason: "SheetNotRevoked" },
-        { cls: "(r)", note: "L revokes the sheet", move: revoke(N.L, N.S), reason: "SheetNotRevoked" },
+        {
+          cls: "(r)",
+          note: "D revokes the sheet",
+          move: revoke(N.D, N.S),
+          reason: "SheetNotRevoked",
+        },
+        {
+          cls: "(r)",
+          note: "L revokes the sheet",
+          move: revoke(N.L, N.S),
+          reason: "SheetNotRevoked",
+        },
       ];
 
-      expect([...new Set(probes.map((each) => each.cls))], "the generator reaches every refusal").toEqual([
-        "(o)",
-        "(p)",
-        "(q)",
-        "(r)",
-      ]);
+      expect(
+        [...new Set(probes.map((each) => each.cls))],
+        "the generator reaches every refusal",
+      ).toEqual(["(o)", "(p)", "(q)", "(r)"]);
 
       const before = keysHeld(afterR.project);
 
@@ -168,7 +185,10 @@ it.effect.prop(
         const result = afterR.project.apply(kept(signedMove(ctx, each.move)));
 
         expect(answer(result), `${each.cls} ${each.note}`).toBe(each.reason);
-        expect(judge(afterR.model, each.move), `${each.cls} ${each.note}: and the model agrees`).toEqual({
+        expect(
+          judge(afterR.model, each.move),
+          `${each.cls} ${each.note}: and the model agrees`,
+        ).toEqual({
           _: "refused",
           reason: each.reason,
         });
@@ -183,7 +203,9 @@ it.effect.prop(
         Result.isSuccess(once.apply(kept(signedMove(ctx, revoke(N.L, N.R1))))),
         "a second revoke of one key is refused",
       ).toBe(false);
-      expect(answer(once.apply(kept(signedMove(ctx, revoke(N.L, N.R1))))), "with NotIn").toBe("NotIn");
+      expect(answer(once.apply(kept(signedMove(ctx, revoke(N.L, N.R1))))), "with NotIn").toBe(
+        "NotIn",
+      );
       expect(contextFor(scene).project, "the project the probes name").toBe(ctx.project);
     }),
   { arbitrary: { runs: 60, seed: SEED } },

@@ -2,8 +2,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Effect, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { memoryStorage } from "../../program/storage.ts";
 import { SummonManager } from "../../shell/summon.ts";
 import { summonManager } from "./manager.ts";
@@ -37,7 +39,9 @@ const sessions = (folder: string) => {
 };
 
 const hosted = <A, E>(folder: string, body: Effect.Effect<A, E, SummonManager | Scope.Scope>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(summonManager({ storage: memoryStorage(), folder }))));
+  Effect.runPromise(
+    body.pipe(Effect.scoped, Effect.provide(summonManager({ storage: memoryStorage(), folder }))),
+  );
 
 const summon = (name: string, settings: readonly string[] = []) =>
   Effect.gen(function* () {
@@ -126,7 +130,17 @@ describe("the name rule: refused before any harness starts", () => {
         Effect.gen(function* () {
           const whys: Record<string, string> = {};
 
-          for (const name of ["Scout", "all", "here", "everyone", "me", "-x", "a b", "", "x".repeat(65)]) {
+          for (const name of [
+            "Scout",
+            "all",
+            "here",
+            "everyone",
+            "me",
+            "-x",
+            "a b",
+            "",
+            "x".repeat(65),
+          ]) {
             whys[name] = whyOf(yield* Effect.flip(summon(name)));
           }
 

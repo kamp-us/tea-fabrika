@@ -45,7 +45,12 @@ export type CallMsg<Res> =
   /** The program started (or started again): send every pending call again. */
   | { readonly type: "resume" }
   | { readonly type: "sent"; readonly id: string; readonly tries: number; readonly at: number }
-  | { readonly type: "send_failed"; readonly id: string; readonly tries: number; readonly at: number }
+  | {
+      readonly type: "send_failed";
+      readonly id: string;
+      readonly tries: number;
+      readonly at: number;
+    }
   | { readonly type: "timed_out"; readonly id: string; readonly tries: number }
   | { readonly type: "reply"; readonly id: string; readonly rev: number; readonly res: Res };
 

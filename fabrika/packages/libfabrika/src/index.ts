@@ -54,7 +54,13 @@ export {
   Write,
 } from "./runtime/Program.ts";
 
-export { type Descriptor, type Opened, ProgramRunner, RunnerError, Sent } from "./runtime/Runner.ts";
+export {
+  type Descriptor,
+  type Opened,
+  ProgramRunner,
+  RunnerError,
+  Sent,
+} from "./runtime/Runner.ts";
 
 export { Saved } from "./runtime/State.ts";
 

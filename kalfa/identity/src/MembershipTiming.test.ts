@@ -2,8 +2,10 @@
 // annotate, which the reporter prints. It sits alone in its file so noble's one-time setup is part of the number, and its keys and signatures come from
 // Node's own crypto, so nothing here warms noble first. It runs in memory on every pull request.
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
+
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
+
 import * as Change from "./Change.ts";
 import * as Ids from "./Ids.ts";
 import { Kept } from "./Kept.ts";
@@ -23,7 +25,11 @@ const PKCS8 = Buffer.from("302e020100300506032b657004220420", "hex");
 const keyFrom = (n: number) => {
   const seed = Buffer.alloc(32, 7);
   seed.writeUInt16BE(n);
-  const priv = createPrivateKey({ key: Buffer.concat([PKCS8, seed]), format: "der", type: "pkcs8" });
+  const priv = createPrivateKey({
+    key: Buffer.concat([PKCS8, seed]),
+    format: "der",
+    type: "pkcs8",
+  });
   const x = createPublicKey(priv).export({ format: "jwk" }).x ?? "";
 
   return {
@@ -48,7 +54,9 @@ const human = Schema.decodeSync(Ids.HumanId)("h3");
 
 /** One history of 200 entries: a created change, a second human key, then a grant of a fresh client key in turn and, one entry in four, the revoke of the last one. */
 const history = (): ReadonlyArray<Signed.Signed> => {
-  const entries = [signedBy(0, Change.Created.make({ project, human, device: key(0).id, sheet: key(1).id }))];
+  const entries = [
+    signedBy(0, Change.Created.make({ project, human, device: key(0).id, sheet: key(1).id })),
+  ];
   const kinds = ["window", "agent", "hands", "command"] as const;
   const clients: Array<number> = [];
   let fresh = 2;
@@ -128,6 +136,8 @@ it.effect(
         Option.map(after, (held) => held.revision),
         "and every submit was kept",
       ).toEqual(Option.some(ENTRIES));
-      expect(cold + submits, "the cold view and the 100 submits, in milliseconds").toBeLessThan(LINE);
+      expect(cold + submits, "the cold view and the 100 submits, in milliseconds").toBeLessThan(
+        LINE,
+      );
     }),
 );

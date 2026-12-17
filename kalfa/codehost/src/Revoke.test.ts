@@ -7,6 +7,7 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, DateTime, Duration, Effect, Exit } from "effect";
 import { TestClock } from "effect/testing";
+
 import {
   answerOf,
   askOf,
@@ -35,13 +36,20 @@ const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 /** How a stand-in revoke ends, (rv0) to (rv3), and what the grant's span then says: `revoked`, and the error's tag when it failed. */
 const REVOKE_ENDS: ReadonlyArray<
-  readonly [label: string, ends: AccessGrant.Answer["revoke"], said: Readonly<Record<string, string>>]
+  readonly [
+    label: string,
+    ends: AccessGrant.Answer["revoke"],
+    said: Readonly<Record<string, string>>,
+  ]
 > = [
   ["(rv0) it succeeds", Effect.void, { "kalfa.codehost.grant.revoked": "true" }],
   [
     "(rv1) HostUnavailable",
     Effect.fail(new Errors.HostUnavailable({})),
-    { "kalfa.codehost.grant.revoked": "false", "kalfa.codehost.grant.revoke.error": "HostUnavailable" },
+    {
+      "kalfa.codehost.grant.revoked": "false",
+      "kalfa.codehost.grant.revoke.error": "HostUnavailable",
+    },
   ],
   [
     "(rv2) HostRefused denied",
@@ -51,7 +59,10 @@ const REVOKE_ENDS: ReadonlyArray<
   [
     "(rv3) HostUnreadable",
     Effect.fail(new Errors.HostUnreadable({})),
-    { "kalfa.codehost.grant.revoked": "false", "kalfa.codehost.grant.revoke.error": "HostUnreadable" },
+    {
+      "kalfa.codehost.grant.revoked": "false",
+      "kalfa.codehost.grant.revoke.error": "HostUnreadable",
+    },
   ],
 ];
 
@@ -77,7 +88,10 @@ const grantRevoking = (
     readonly answer: (
       log: Array<string>,
       restore: Restore,
-    ) => Effect.Effect<AccessGrant.Answer, Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable>;
+    ) => Effect.Effect<
+      AccessGrant.Answer,
+      Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable
+    >;
     /** When set, the grant runs on its own fiber and is interrupted this long after it starts. */
     readonly interruptAt?: Duration.Duration;
     /** When true, the caller runs the grant with interrupts held, and the exit is the grant's own, inside that held region. */
@@ -136,7 +150,9 @@ const grantRevoking = (
         ...answer,
         spans: named.length,
         said: Object.fromEntries(
-          REVOKE_KEYS.flatMap((key) => (attributes.has(key) ? [[key, String(attributes.get(key))] as const] : [])),
+          REVOKE_KEYS.flatMap((key) =>
+            attributes.has(key) ? [[key, String(attributes.get(key))] as const] : [],
+          ),
         ),
       };
     }),
@@ -205,15 +221,23 @@ it.effect.prop(
             const seen = yield* grantRevoking(world, ask, {
               wider,
               answer: (log) =>
-                Effect.succeed(answerOf(world, actions, expires, repositories, countingRevoke(log, ends))),
+                Effect.succeed(
+                  answerOf(world, actions, expires, repositories, countingRevoke(log, ends)),
+                ),
             });
 
-            expect(seen.log, `${label}: give, then the answer's revoke, once`).toEqual(["give", "revoke"]);
+            expect(seen.log, `${label}: give, then the answer's revoke, once`).toEqual([
+              "give",
+              "revoke",
+            ]);
             expect(
               Exit.isFailure(seen.exit) && !Cause.hasDies(seen.exit.cause),
               `${label}: a typed failure, no defect`,
             ).toBe(true);
-            expect(refusedOf(seen.exit), `${label}: the very refusal a revoke that succeeds gives`).toEqual({
+            expect(
+              refusedOf(seen.exit),
+              `${label}: the very refusal a revoke that succeeds gives`,
+            ).toEqual({
               reason,
               asked: each.actions,
               gives: each.actions,
@@ -225,7 +249,9 @@ it.effect.prop(
           }
         }
 
-        const grants: ReadonlyArray<readonly [string, ReadonlyArray<AccessGrant.Action> | undefined, boolean]> = [
+        const grants: ReadonlyArray<
+          readonly [string, ReadonlyArray<AccessGrant.Action> | undefined, boolean]
+        > = [
           ["(e)", each.actions, false],
           ["(w) wider true", answers.w, true],
         ];
@@ -240,7 +266,9 @@ it.effect.prop(
           const seen = yield* grantRevoking(world, ask, {
             wider,
             answer: (log) =>
-              Effect.succeed(answerOf(world, actions, later(world), [world.repository], countingRevoke(log))),
+              Effect.succeed(
+                answerOf(world, actions, later(world), [world.repository], countingRevoke(log)),
+              ),
           });
 
           expect(Exit.isSuccess(seen.exit), `${label}: a grant`).toBe(true);
@@ -251,7 +279,10 @@ it.effect.prop(
         for (const trouble of grantTroubles()) {
           reached.add("(f)");
           const label = `${each.label} (f) ${trouble._tag}`;
-          const seen = yield* grantRevoking(world, ask, { wider: false, answer: () => Effect.fail(trouble) });
+          const seen = yield* grantRevoking(world, ask, {
+            wider: false,
+            answer: () => Effect.fail(trouble),
+          });
 
           expect(failureOf(seen.exit), `${label}: the very error`).toBe(trouble);
           expect(seen.log, `${label}: no answer, nothing to revoke`).toEqual(["give"]);
@@ -276,7 +307,9 @@ it.effect.prop(
               wider,
               gives: pairedGives,
               answer: (log) =>
-                Effect.succeed(answerOf(world, opens, later(world), [world.repository], countingRevoke(log))),
+                Effect.succeed(
+                  answerOf(world, opens, later(world), [world.repository], countingRevoke(log)),
+                ),
             });
 
             expect(Exit.isSuccess(seen.exit), `${label}: a grant`).toBe(true);
@@ -318,7 +351,10 @@ const restoredWait = (
   restore: Restore,
   answer: AccessGrant.Answer,
 ): Effect.Effect<AccessGrant.Answer> =>
-  restore(Effect.sleep(WAIT)).pipe(Effect.andThen(Effect.sync(() => log.push("handed"))), Effect.as(answer));
+  restore(Effect.sleep(WAIT)).pipe(
+    Effect.andThen(Effect.sync(() => log.push("handed"))),
+    Effect.as(answer),
+  );
 
 const INTERRUPTED_GIVES: ReadonlyArray<
   readonly [
@@ -327,13 +363,19 @@ const INTERRUPTED_GIVES: ReadonlyArray<
       log: Array<string>,
       restore: Restore,
       answer: AccessGrant.Answer,
-    ) => Effect.Effect<AccessGrant.Answer, Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable>,
+    ) => Effect.Effect<
+      AccessGrant.Answer,
+      Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable
+    >,
   ]
 > = [
   [
     "(i1) a plain give",
     (log, _restore, answer) =>
-      Effect.sync(() => log.push("handed")).pipe(Effect.andThen(Effect.sleep(WAIT)), Effect.as(answer)),
+      Effect.sync(() => log.push("handed")).pipe(
+        Effect.andThen(Effect.sleep(WAIT)),
+        Effect.as(answer),
+      ),
   ],
   [
     "(i2) a give that holds interrupts itself",
@@ -378,7 +420,9 @@ it.effect.prop(
           ]
         > = [
           ["(e)", each.actions, Effect.void, { "kalfa.codehost.grant.revoked": "true" }],
-          ...REVOKE_ENDS.map(([ending, ends, said]) => [`(w) ${ending}`, answers.w, ends, said] as const),
+          ...REVOKE_ENDS.map(
+            ([ending, ends, said]) => [`(w) ${ending}`, answers.w, ends, said] as const,
+          ),
         ];
 
         for (const [kind, give] of INTERRUPTED_GIVES) {
@@ -407,7 +451,13 @@ it.effect.prop(
                 give(
                   log,
                   restore,
-                  answerOf(world, actions, later(world), [world.repository], countingRevoke(log, ends)),
+                  answerOf(
+                    world,
+                    actions,
+                    later(world),
+                    [world.repository],
+                    countingRevoke(log, ends),
+                  ),
                 ),
             });
 
@@ -428,18 +478,23 @@ it.effect.prop(
               continue;
             }
 
-            expect(interruptedOnly(seen.exit), `${label}: interrupted, no grant, no typed error, no defect`).toBe(true);
+            expect(
+              interruptedOnly(seen.exit),
+              `${label}: interrupted, no grant, no typed error, no defect`,
+            ).toBe(true);
 
             if (restores) {
-              expect(seen.log, `${label}: stopped at the interrupt, nothing handed or revoked`).toEqual(["give"]);
+              expect(
+                seen.log,
+                `${label}: stopped at the interrupt, nothing handed or revoked`,
+              ).toEqual(["give"]);
               expect(seen.ended, `${label}: ends at the interrupt`).toBe(Duration.toMillis(half));
               expect(seen.said, `${label}: the span has neither key`).toEqual({});
             } else {
-              expect(seen.log, `${label}: give, its secret handed, then the answer's revoke, once`).toEqual([
-                "give",
-                "handed",
-                "revoke",
-              ]);
+              expect(
+                seen.log,
+                `${label}: give, its secret handed, then the answer's revoke, once`,
+              ).toEqual(["give", "handed", "revoke"]);
               expect(seen.ended, `${label}: ends after give answers`).toBe(Duration.toMillis(WAIT));
               expect(seen.said, `${label}: the span says how the revoke ended`).toEqual(said);
             }
@@ -448,7 +503,18 @@ it.effect.prop(
       }
 
       expect([...reached].toSorted(), "every class is reached").toEqual(
-        ["(i1)", "(i2)", "(i3)", "(i4)", "(e)", "(w)", "(rv0)", "(rv1)", "(rv2)", "(rv3)"].toSorted(),
+        [
+          "(i1)",
+          "(i2)",
+          "(i3)",
+          "(i4)",
+          "(e)",
+          "(w)",
+          "(rv0)",
+          "(rv1)",
+          "(rv2)",
+          "(rv3)",
+        ].toSorted(),
       );
     }),
   RUNS,

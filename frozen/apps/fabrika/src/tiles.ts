@@ -1,7 +1,16 @@
-import { type JobsOnHost, Ledger, Traces, memoryStorage, viewOf, readInput, offer } from "@kampus/fabrika-old";
+import {
+  type JobsOnHost,
+  Ledger,
+  Traces,
+  memoryStorage,
+  viewOf,
+  readInput,
+  offer,
+} from "@kampus/fabrika-old";
 import { type LineAnswer, LineRefused } from "@kampus/fabrika-old/mcp";
 import { Author, PullRequests, RepoTree } from "@tea-fabrika/tracker";
 import { Context, Effect, Exit, Scope, Stream } from "effect";
+
 import type { AgentName, DeskMsg } from "./desk/desk.ts";
 import type { Does } from "./desk/keys.ts";
 import type { TileId } from "./desk/layout/index.ts";
@@ -10,7 +19,15 @@ import type { SharedHistory } from "./editor/history.ts";
 import type { AgentSessions } from "./host/agent-session.ts";
 import type { JobLines } from "./job-lines.ts";
 import { readFromWindow, type ToTerminal, type ToWindow } from "./messages.ts";
-import { appPrograms, type Placed, RESET, type Screen, startTsh, type Tsh, type WindowScreen } from "./tsh.ts";
+import {
+  appPrograms,
+  type Placed,
+  RESET,
+  type Screen,
+  startTsh,
+  type Tsh,
+  type WindowScreen,
+} from "./tsh.ts";
 
 // The tiles in the host process: one tsh (tsh.ts) per tile the desk opened, as tmux runs one
 // shell per pane. The jobs are the host's: one table for the host process (host/run.ts opens it),
@@ -173,7 +190,9 @@ export const startTiles = (options: {
     const servicesOf = (agent: AgentName, scope: Scope.Scope) =>
       sessionFor === undefined
         ? Effect.succeed(
-            Context.make(Ledger, ledger).pipe(Context.add(Author, { kind: "agent", id: agent, for: person })),
+            Context.make(Ledger, ledger).pipe(
+              Context.add(Author, { kind: "agent", id: agent, for: person }),
+            ),
           )
         : sessionFor(agent).pipe(Scope.provide(scope));
 
@@ -226,7 +245,9 @@ export const startTiles = (options: {
         const services =
           agent === null
             ? Context.make(Ledger, ledger).pipe(Context.add(Author, author))
-            : yield* servicesOf(agent, scope).pipe(Effect.tapError(() => Scope.close(scope, Exit.void)));
+            : yield* servicesOf(agent, scope).pipe(
+                Effect.tapError(() => Scope.close(scope, Exit.void)),
+              );
         const host = yield* startTsh({
           tile,
           jobs,
@@ -319,7 +340,8 @@ export const startTiles = (options: {
           }
 
           const declared = viewOf(running.run.program);
-          const machine = declared === undefined ? undefined : running.run.machines[declared.machine];
+          const machine =
+            declared === undefined ? undefined : running.run.machines[declared.machine];
 
           if (declared === undefined || machine === undefined) {
             return yield* Effect.fail({ why: "The trace has no window" });
@@ -386,7 +408,9 @@ export const startTiles = (options: {
           );
           cover(
             tile,
-            [...live].filter(([, one]) => one.tile === tile && one.placed === "foreground").map(([run]) => run),
+            [...live]
+              .filter(([, one]) => one.tile === tile && one.placed === "foreground")
+              .map(([run]) => run),
           );
           return id;
         }),
@@ -482,7 +506,9 @@ export const startTiles = (options: {
           }
 
           if (one.state !== "open") {
-            return Effect.fail(new LineRefused({ why: `${tile} is closing: its tsh takes no line` }));
+            return Effect.fail(
+              new LineRefused({ why: `${tile} is closing: its tsh takes no line` }),
+            );
           }
 
           return one.host.line(text);

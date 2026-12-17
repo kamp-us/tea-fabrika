@@ -3,7 +3,18 @@
 // They run in memory on every pull request, on `@kalfa/ledger/memory`, through the stand-in of `JournalLedger.test-support.ts`.
 import { expect, it } from "@effect/vitest";
 import { BadRow, EntryId, RemoteLedger, StorageFailed, Unreachable } from "@kalfa/ledger";
-import { Cause, Effect, ErrorReporter, Exit, Layer, Option, Redacted, Schema, Stream } from "effect";
+import {
+  Cause,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+  Stream,
+} from "effect";
+
 import { keptRecords, runEnd, SUPERVISED_ENDS } from "./Facts.test-support.ts";
 import { Journal, Program } from "./index.ts";
 import { memoryLedger, standIn } from "./JournalLedger.test-support.ts";
@@ -51,9 +62,11 @@ it.effect.prop(
   ({ end, drawn, seconds }) =>
     Effect.gen(function* () {
       const ledger = yield* memoryLedger();
-      const services = Layer.mergeAll(JournalLedger.layer(), keptRecords().layer, placeOn(ledger, "a")).pipe(
-        Layer.provide(Layer.succeed(RemoteLedger, ledger)),
-      );
+      const services = Layer.mergeAll(
+        JournalLedger.layer(),
+        keptRecords().layer,
+        placeOn(ledger, "a"),
+      ).pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger)));
 
       yield* runEnd(end, drawn, seconds, services);
 
@@ -89,18 +102,24 @@ it.effect.prop(
 
       const named = [...model.streams.keys()].map((name) => `processes/${name}`).toSorted();
 
-      expect(yield* streamsOf(ledger, "processes/"), "one stream per name that started").toEqual(named);
+      expect(yield* streamsOf(ledger, "processes/"), "one stream per name that started").toEqual(
+        named,
+      );
       expect(yield* streamsOf(ledger, ""), "no other stream").toEqual(named);
 
       for (const stream of named) {
         const entries = yield* entriesOf(ledger, stream);
         const ids = entries.map((entry) => entry.id);
 
-        expect(ids, `${stream}: each id is its tag and pid`).toEqual(entries.map((entry) => idFrom(entry.body)));
+        expect(ids, `${stream}: each id is its tag and pid`).toEqual(
+          entries.map((entry) => idFrom(entry.body)),
+        );
         expect(
           entries.map((entry) => entry.type),
           `${stream}: each type is its tag`,
-        ).toEqual(entries.map((entry) => Schema.decodeUnknownSync(ProcessLedger.Fact)(entry.body)._tag));
+        ).toEqual(
+          entries.map((entry) => Schema.decodeUnknownSync(ProcessLedger.Fact)(entry.body)._tag),
+        );
         expect(new Set(ids).size, `${stream}: each id once`).toBe(ids.length);
 
         const texts: ReadonlyArray<string> = ids;
@@ -170,14 +189,19 @@ it.effect.prop(
         expect(step.real, `call ${index}`).toEqual(step.want);
 
         for (const seen of step.after) {
-          expect([seen.a, seen.b], `after call ${index}: ${seen.name}`).toEqual([seen.model, seen.model]);
+          expect([seen.a, seen.b], `after call ${index}: ${seen.name}`).toEqual([
+            seen.model,
+            seen.model,
+          ]);
         }
       }
 
       for (const stream of yield* streamsOf(ledger, "processes/")) {
         const entries = yield* entriesOf(ledger, stream);
 
-        expect(new Set(entries.map((entry) => entry.id)).size, `${stream}: each id once`).toBe(entries.length);
+        expect(new Set(entries.map((entry) => entry.id)).size, `${stream}: each id once`).toBe(
+          entries.length,
+        );
         expect(
           entries.map((entry) => entry.revision),
           `${stream}: no gap`,
@@ -195,7 +219,9 @@ const WHERE = ["startedPlain", "startedSupervised", "whereis", "list", "read", "
 const unavailableIn = (heard: ReadonlyArray<Cause.Cause<unknown>>) =>
   heard.flatMap((cause) =>
     cause.reasons.flatMap((reason) =>
-      Cause.isFailReason(reason) && Schema.is(JournalLedger.ProgramUnavailable)(reason.error) ? [reason.error] : [],
+      Cause.isFailReason(reason) && Schema.is(JournalLedger.ProgramUnavailable)(reason.error)
+        ? [reason.error]
+        : [],
     ),
   );
 
@@ -254,7 +280,8 @@ it.effect.prop(
       const given = () => listFailure ?? ledger.given[0];
       const process = yield* serviceOf(placeOn(service, "a"));
       const name = nameOf(drawn);
-      const start = (id: string) => process.startChild({ name, program: kid, args: calm(drawn) }, { id });
+      const start = (id: string) =>
+        process.startChild({ name, program: kid, args: calm(drawn) }, { id });
 
       switch (where) {
         case "startedPlain": {
@@ -265,9 +292,10 @@ it.effect.prop(
 
           const elsewhere = yield* serviceOf(placeOn(service, "b"));
 
-          expect(yield* elsewhere.whereis(name), "another place sees no live process, kept or not").toEqual(
-            Option.none(),
-          );
+          expect(
+            yield* elsewhere.whereis(name),
+            "another place sees no live process, kept or not",
+          ).toEqual(Option.none());
           expect(
             yield* ProcessLedger.readRegistry.pipe(Effect.provideService(RemoteLedger, service)),
             "the registry is empty, kept or not",
@@ -276,7 +304,10 @@ it.effect.prop(
         }
         case "startedSupervised": {
           const program = Program.supervise(kid, { restart: policyOf(1) });
-          const answer = yield* process.startChild({ name, program, args: calm(drawn) }, { id: "s" });
+          const answer = yield* process.startChild(
+            { name, program, args: calm(drawn) },
+            { id: "s" },
+          );
 
           expect(answer._tag, "the next life is ready").toBe("started");
           expect(
@@ -290,10 +321,14 @@ it.effect.prop(
 
           const defect = defectOf(yield* Effect.exit(process.whereis(name)));
 
-          expect(Schema.is(JournalLedger.ProgramUnavailable)(defect), "dies ProgramUnavailable").toBe(true);
-          expect(Schema.is(JournalLedger.ProgramUnavailable)(defect) && defect.reason, "with the very failure").toBe(
-            given(),
-          );
+          expect(
+            Schema.is(JournalLedger.ProgramUnavailable)(defect),
+            "dies ProgramUnavailable",
+          ).toBe(true);
+          expect(
+            Schema.is(JournalLedger.ProgramUnavailable)(defect) && defect.reason,
+            "with the very failure",
+          ).toBe(given());
           break;
         }
         case "list":
@@ -304,9 +339,13 @@ it.effect.prop(
             Effect.provideService(RemoteLedger, service),
             Effect.exit,
           );
-          const error = Exit.isFailure(exit) ? exit.cause.reasons.find(Cause.isFailReason)?.error : undefined;
+          const error = Exit.isFailure(exit)
+            ? exit.cause.reasons.find(Cause.isFailReason)?.error
+            : undefined;
 
-          expect(error?._tag, "readRegistry fails typed ProgramUnavailable").toBe("ProgramUnavailable");
+          expect(error?._tag, "readRegistry fails typed ProgramUnavailable").toBe(
+            "ProgramUnavailable",
+          );
           expect(error?.reason, "with the very failure").toBe(given());
           break;
         }
@@ -327,13 +366,16 @@ it.effect.prop(
       for (const call of ledger.calls.filter((one) => one.answer === failure)) {
         expect(
           ledger.calls.filter(
-            (other) => other.kind === call.kind && other.stream === call.stream && other.id === call.id,
+            (other) =>
+              other.kind === call.kind && other.stream === call.stream && other.id === call.id,
           ).length,
           `the failed ${call.kind} on ${call.stream} was sent once`,
         ).toBe(1);
       }
     }).pipe(
-      Effect.provide(Layer.mergeAll(Journal.layerMemory, SupervisorMemory.layer, lab.layer, reporter)),
+      Effect.provide(
+        Layer.mergeAll(Journal.layerMemory, SupervisorMemory.layer, lab.layer, reporter),
+      ),
       Effect.scoped,
     );
   },
@@ -359,14 +401,22 @@ it.effect.prop(
       };
 
       expect(
-        named(yield* ProcessLedger.readRegistry.pipe(Effect.provideService(RemoteLedger, ledger), Effect.exit)),
+        named(
+          yield* ProcessLedger.readRegistry.pipe(
+            Effect.provideService(RemoteLedger, ledger),
+            Effect.exit,
+          ),
+        ),
         `readRegistry dies naming ${stream}`,
       ).toBe(true);
 
       if (kind !== "badSuffix" && kind !== "emptySuffix") {
         const process = yield* serviceOf(placeOn(ledger, "a"));
 
-        expect(named(yield* Effect.exit(process.whereis(nameOf(drawn)))), `whereis dies naming ${stream}`).toBe(true);
+        expect(
+          named(yield* Effect.exit(process.whereis(nameOf(drawn)))),
+          `whereis dies naming ${stream}`,
+        ).toBe(true);
       }
     }).pipe(Effect.scoped),
   check(50),
@@ -382,14 +432,25 @@ it.effect(
     Effect.gen(function* () {
       // scenario: three fixed streams; the fold over every list is F15's.
       const ledger = yield* memoryLedger();
-      const services = Layer.mergeAll(Journal.layerMemory, keptRecords().layer, placeOn(ledger, "a"));
+      const services = Layer.mergeAll(
+        Journal.layerMemory,
+        keptRecords().layer,
+        placeOn(ledger, "a"),
+      );
       const process = yield* serviceOf(services);
       const answer = yield* process
         .startChild({ name: nameOf("a:0"), program: kid, args: calm("a") }, { id: "s" })
-        .pipe(Effect.provide(Layer.mergeAll(Journal.layerMemory, makeLab().layer, SupervisorMemory.layer)));
+        .pipe(
+          Effect.provide(
+            Layer.mergeAll(Journal.layerMemory, makeLab().layer, SupervisorMemory.layer),
+          ),
+        );
       const write = (name: string, id: string, body: Schema.Json) =>
         Effect.orDie(
-          ledger.append(`processes/${name}`, EntryId.make(id), { type: (body as { _tag: string })._tag, body }),
+          ledger.append(`processes/${name}`, EntryId.make(id), {
+            type: (body as { _tag: string })._tag,
+            body,
+          }),
         );
       const started = (name: string, pid: string) => ({
         _tag: "started",
@@ -399,7 +460,12 @@ it.effect(
         place: "b",
         journal: `${name}#k`,
       });
-      const down = (pid: string) => ({ _tag: "exited", pid, reason: { _tag: "defect", class: "Crash" }, down: true });
+      const down = (pid: string) => ({
+        _tag: "exited",
+        pid,
+        reason: { _tag: "defect", class: "Crash" },
+        down: true,
+      });
 
       yield* write("b:0", "started:p-b", started("b:0", "p-b"));
       yield* write("b:0", "exited:p-b", down("p-b"));
@@ -408,7 +474,9 @@ it.effect(
       yield* write("c:0", "exited:p-c", down("p-c"));
       yield* write("c:0", "ended:p-c", { _tag: "ended", pid: "p-c" });
 
-      const registry = yield* ProcessLedger.readRegistry.pipe(Effect.provideService(RemoteLedger, ledger));
+      const registry = yield* ProcessLedger.readRegistry.pipe(
+        Effect.provideService(RemoteLedger, ledger),
+      );
 
       expect(
         registry.map((one) => one.process),

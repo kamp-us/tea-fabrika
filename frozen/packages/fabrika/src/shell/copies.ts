@@ -97,7 +97,9 @@ export function copyRows(job: Job, live: ReadonlyMap<string, AnyRunning>): reado
         return [];
       }
 
-      const tag = [many ? stage.program : null, names.length > 1 ? name : null].filter((t) => t !== null).join(" ");
+      const tag = [many ? stage.program : null, names.length > 1 ? name : null]
+        .filter((t) => t !== null)
+        .join(" ");
       return [{ tag, copies: view.copies() }];
     });
   });
@@ -105,6 +107,9 @@ export function copyRows(job: Job, live: ReadonlyMap<string, AnyRunning>): reado
   return machines.flatMap(({ tag, copies }) => {
     const head = width === 0 ? INDENT : `${INDENT}${tag.padEnd(width)}  `;
     const { rows, folded } = shownCopies(copies);
-    return [...(folded === 0 ? [] : [`${head}… ${folded} more ended`]), ...rows.map((c) => cut(`${head}${c.line}`))];
+    return [
+      ...(folded === 0 ? [] : [`${head}… ${folded} more ended`]),
+      ...rows.map((c) => cut(`${head}${c.line}`)),
+    ];
   });
 }

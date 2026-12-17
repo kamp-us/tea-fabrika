@@ -47,8 +47,8 @@ import * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
+
 import { brain, door, type Gate, HelloAnswer } from "../../client/HandsDoor.test-support.ts";
 import { start } from "../../client/HandsStart.ts";
 import * as JournalStore from "../../client/JournalStore.ts";
@@ -110,7 +110,10 @@ const text = (value: unknown): string =>
 const exitText = (exit: Exit.Exit<unknown, unknown>): string =>
   Exit.isSuccess(exit)
     ? text(exit.value)
-    : Arr.join([text(exit), Cause.pretty(exit.cause), ...Arr.map(Cause.prettyErrors(exit.cause), text)], "\n");
+    : Arr.join(
+        [text(exit), Cause.pretty(exit.cause), ...Arr.map(Cause.prettyErrors(exit.cause), text)],
+        "\n",
+      );
 
 /** A span as every text a tracer exports of it: name, attributes, events, links and its exit. */
 const spanText = (span: Tracer.NativeSpan): string =>
@@ -129,21 +132,56 @@ const bytes = (s: string) => new TextEncoder().encode(s);
 
 /** The children the fake spawner plays: the real command layer answers each a success or a failure. */
 const CHILDREN: ReadonlyArray<readonly [string, Child]> = [
-  ["exited", { spawn: "ok", chunks: [{ to: "out", bytes: bytes("git version 2.47.1\n") }], code: 0, endless: false }],
-  ["exited:1", { spawn: "ok", chunks: [{ to: "err", bytes: bytes("fatal: not a git\n") }], code: 1, endless: false }],
+  [
+    "exited",
+    {
+      spawn: "ok",
+      chunks: [{ to: "out", bytes: bytes("git version 2.47.1\n") }],
+      code: 0,
+      endless: false,
+    },
+  ],
+  [
+    "exited:1",
+    {
+      spawn: "ok",
+      chunks: [{ to: "err", bytes: bytes("fatal: not a git\n") }],
+      code: 1,
+      endless: false,
+    },
+  ],
   ["spawn_failed", { spawn: "fails", chunks: [], code: 0, endless: false }],
   [
     "output_limit",
-    { spawn: "ok", chunks: [{ to: "out", bytes: new Uint8Array(5000).fill(0x61) }], code: 0, endless: true },
+    {
+      spawn: "ok",
+      chunks: [{ to: "out", bytes: new Uint8Array(5000).fill(0x61) }],
+      code: 0,
+      endless: true,
+    },
   ],
   [
     "not_utf8",
-    { spawn: "ok", chunks: [{ to: "out", bytes: new Uint8Array([0xff, 0xfe, 0x0a]) }], code: 0, endless: false },
+    {
+      spawn: "ok",
+      chunks: [{ to: "out", bytes: new Uint8Array([0xff, 0xfe, 0x0a]) }],
+      code: 0,
+      endless: false,
+    },
   ],
 ];
 
 /** What can happen to the key file between two processes. */
-const CHANGES = ["none", "none", "replace", "replace", "damage", "widen", "unreadable", "delete"] as const;
+const CHANGES = [
+  "none",
+  "none",
+  "replace",
+  "replace",
+  "damage",
+  "widen",
+  "unreadable",
+  "delete",
+] as const;
 
 type Change = (typeof CHANGES)[number];
 
@@ -155,8 +193,19 @@ const Flow = fc.record({
   /** How the door answers each knock in turn: a code, or a refusal for one of its words. */
   knocks: fc.array(
     fc.oneof(
-      fc.record({ code: fc.stringMatching(/^[A-Z0-9]{6}$/), until: fc.integer({ min: 1, max: 4_102_444_800_000 }) }),
-      fc.record({ reason: fc.constantFrom("rate_limited", "not_allowed", "blocked", "bad_input", "unavailable") }),
+      fc.record({
+        code: fc.stringMatching(/^[A-Z0-9]{6}$/),
+        until: fc.integer({ min: 1, max: 4_102_444_800_000 }),
+      }),
+      fc.record({
+        reason: fc.constantFrom(
+          "rate_limited",
+          "not_allowed",
+          "blocked",
+          "bad_input",
+          "unavailable",
+        ),
+      }),
     ),
     { minLength: 1, maxLength: 4 },
   ),
@@ -192,7 +241,8 @@ const walk = (f: Flow, out: Outputs, secrets: Set<string>, done: Set<string>) =>
     /** The private half the key file holds now, kept: the scan looks for every one ever stored. */
     const remember = () => {
       const file = MemoryFiles.read(disk, FILE);
-      const stored = file === null ? Option.none() : decodeStored(new TextDecoder().decode(file.bytes));
+      const stored =
+        file === null ? Option.none() : decodeStored(new TextDecoder().decode(file.bytes));
 
       if (Option.isSome(stored)) {
         secrets.add(stored.value.jwk.d);
@@ -257,7 +307,12 @@ const walk = (f: Flow, out: Outputs, secrets: Set<string>, done: Set<string>) =>
           Id.Generator.layer,
         );
 
-        const booted = yield* start({ origin: ORIGIN, build: "hands-build", label: "hands", os: "macos" }).pipe(
+        const booted = yield* start({
+          origin: ORIGIN,
+          build: "hands-build",
+          label: "hands",
+          os: "macos",
+        }).pipe(
           Effect.flatMap((booting) => booting.ready),
           Effect.provide(layers),
           Scope.provide(scope),
@@ -314,7 +369,11 @@ const walk = (f: Flow, out: Outputs, secrets: Set<string>, done: Set<string>) =>
           done.add("file:wide");
         } else if (c === "unreadable" && entry?.type === "File") {
           // A folder where the key file should be: it stats, and reading it fails.
-          disk.entries.set(FILE, { type: "Directory", mode: 0o700, mtime: DateTime.toDateUtc(DateTime.makeUnsafe(0)) });
+          disk.entries.set(FILE, {
+            type: "Directory",
+            mode: 0o700,
+            mtime: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
+          });
           done.add("file:unreadable");
         } else if (c !== "none" && entry !== undefined) {
           // A person deletes the key file, or one that cannot be used any more.
@@ -360,7 +419,9 @@ const walk = (f: Flow, out: Outputs, secrets: Set<string>, done: Set<string>) =>
         done.add("remove");
       } else if (move === "refuse") {
         // The door refuses the next hello for one of its words, and drops the socket so one comes.
-        hello = HelloAnswer.cases.refuse.make({ reason: cell.pick % 2 === 0 ? "blocked" : "version_unsupported" });
+        hello = HelloAnswer.cases.refuse.make({
+          reason: cell.pick % 2 === 0 ? "blocked" : "version_unsupported",
+        });
         d.drop();
         done.add("hello:refused");
       } else if (move === "drop") {
@@ -375,7 +436,11 @@ const walk = (f: Flow, out: Outputs, secrets: Set<string>, done: Set<string>) =>
     }
 
     // Quiet now: a live client works through what it was asked, then every span ends with its exit.
-    for (let i = 0; i < 200 && live !== null && Arr.some(b.all(), (t) => t.phase !== "finished"); i++) {
+    for (
+      let i = 0;
+      i < 200 && live !== null && Arr.some(b.all(), (t) => t.phase !== "finished");
+      i++
+    ) {
       yield* pass(i % 10 === 0 ? 30_000 : 1_000);
     }
 
@@ -416,7 +481,14 @@ describe("P39 slice 4b: the hands key's private half stays in its file", () => {
           Flow,
           (f) =>
             Effect.gen(function* () {
-              const out: Outputs = { frames: [], spans: [], logs: [], errors: [], states: [], rows: [] };
+              const out: Outputs = {
+                frames: [],
+                spans: [],
+                logs: [],
+                errors: [],
+                states: [],
+                rows: [],
+              };
               const secrets = new Set<string>();
 
               const tracer = Tracer.make({
@@ -428,16 +500,24 @@ describe("P39 slice 4b: the hands key's private half stays in its file", () => {
                 },
               });
 
-              const logger = Logger.layer([Logger.map(Logger.formatStructured, (entry) => void out.logs.push(entry))]);
+              const logger = Logger.layer([
+                Logger.map(Logger.formatStructured, (entry) => void out.logs.push(entry)),
+              ]);
               // What reaches the console or the process's own output outside Effect's logger, tea's
               // own error sink included, is a log line too.
               yield* Effect.acquireRelease(
                 Effect.sync(() => [
                   ...Arr.map(["log", "info", "warn", "error", "debug"] as const, (method) =>
-                    vi.spyOn(console, method).mockImplementation((...args) => void out.logs.push(args)),
+                    vi
+                      .spyOn(console, method)
+                      .mockImplementation((...args) => void out.logs.push(args)),
                   ),
-                  vi.spyOn(process.stdout, "write").mockImplementation((chunk) => out.logs.push(String(chunk)) > 0),
-                  vi.spyOn(process.stderr, "write").mockImplementation((chunk) => out.logs.push(String(chunk)) > 0),
+                  vi
+                    .spyOn(process.stdout, "write")
+                    .mockImplementation((chunk) => out.logs.push(String(chunk)) > 0),
+                  vi
+                    .spyOn(process.stderr, "write")
+                    .mockImplementation((chunk) => out.logs.push(String(chunk)) > 0),
                 ]),
                 (spies) =>
                   Effect.sync(() => {
@@ -462,7 +542,10 @@ describe("P39 slice 4b: the hands key's private half stays in its file", () => {
                 states: Arr.map(out.states, text),
               };
 
-              expect(secrets.size, "S2: the flow stored at least one key to look for").toBeGreaterThan(0);
+              expect(
+                secrets.size,
+                "S2: the flow stored at least one key to look for",
+              ).toBeGreaterThan(0);
 
               for (const [name, texts] of Rec.toEntries(outputs)) {
                 for (const secret of secrets) {
@@ -476,8 +559,16 @@ describe("P39 slice 4b: the hands key's private half stays in its file", () => {
                 }
               }
 
-              done.add(Arr.some(out.spans, (s) => s.name === "Commands.execute") ? "span:execute" : "span:none");
-              done.add(Arr.some(out.spans, (s) => s.name === "Hands.hello") ? "span:hello" : "span:no-hello");
+              done.add(
+                Arr.some(out.spans, (s) => s.name === "Commands.execute")
+                  ? "span:execute"
+                  : "span:none",
+              );
+              done.add(
+                Arr.some(out.spans, (s) => s.name === "Hands.hello")
+                  ? "span:hello"
+                  : "span:no-hello",
+              );
             }),
           { numRuns: 100 },
         );

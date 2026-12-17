@@ -10,6 +10,7 @@ import {
   picksOf,
 } from "@kampus/pipeline/tickets/ticket";
 import { Schema } from "effect";
+
 import { openAsksOf, prRefOf, words } from "./head.ts";
 
 // One short row per fact on a ticket's timeline. A row is a view of its fact, and nothing reads it back:
@@ -84,7 +85,9 @@ const said = (text: string, more = "", body: string | null = null): Said => ({ t
 /** An ask's question in quotes, by its id: a row names it in words, never by id. */
 const askedOf = (timeline: readonly Entry[], ask: string, earlier: ReadonlySet<string>): string => {
   const asked = timeline.find((e) => e.fact.type === "asked" && e.fact.ask === ask)?.fact;
-  return asked?.type === "asked" ? `${earlier.has(ask) ? "earlier ask " : ""}"${questionOf(asked)}"` : "a question";
+  return asked?.type === "asked"
+    ? `${earlier.has(ask) ? "earlier ask " : ""}"${questionOf(asked)}"`
+    : "a question";
 };
 
 /** A fact's words. `timeline`: the ticket's, for an answer to name what it answered. */
@@ -99,7 +102,9 @@ const saidOf = (fact: Fact, timeline: readonly Entry[], earlier: ReadonlySet<str
     case "reopened":
       return said("reopened it");
     case "started":
-      return said(fact.task === null ? `${fact.stage} started` : `${fact.stage} started, task ${fact.task}`);
+      return said(
+        fact.task === null ? `${fact.stage} started` : `${fact.stage} started, task ${fact.task}`,
+      );
     case "session":
       return said("its agent opened a session", fact.id);
     case "ended":
@@ -136,7 +141,10 @@ const saidOf = (fact: Fact, timeline: readonly Entry[], earlier: ReadonlySet<str
         counted(fact.findings.length, "finding"),
       );
     case "carried":
-      return said(`what was said at ${short(fact.from)} still stands at ${short(fact.to)}`, CARRIED[fact.why]);
+      return said(
+        `what was said at ${short(fact.from)} still stands at ${short(fact.to)}`,
+        CARRIED[fact.why],
+      );
     case "pr":
       return said(`PR ${prRefOf(fact.url)} ${fact.state}`, checksLine(fact.checks));
     case "asked":
@@ -162,7 +170,9 @@ const saidOf = (fact: Fact, timeline: readonly Entry[], earlier: ReadonlySet<str
       return said(`maybe the same as #${fact.of}`, `Jev ${fact.yes.toFixed(2)}`);
     case "duplicate_rated":
       return said(
-        fact.says === "accept" ? `accepted: the same as #${fact.of}` : `dismissed: not the same as #${fact.of}`,
+        fact.says === "accept"
+          ? `accepted: the same as #${fact.of}`
+          : `dismissed: not the same as #${fact.of}`,
       );
   }
 };
@@ -173,7 +183,9 @@ const earlierAsks = (timeline: readonly Entry[]): ReadonlySet<string> => {
   const closed = closedAsks(timeline);
   return new Set(
     timeline.flatMap(({ fact }) =>
-      fact.type === "asked" && closed.has(fact.ask) && questionOf(fact) === open?.what ? [fact.ask] : [],
+      fact.type === "asked" && closed.has(fact.ask) && questionOf(fact) === open?.what
+        ? [fact.ask]
+        : [],
     ),
   );
 };
@@ -188,7 +200,8 @@ const row = (entry: Entry, timeline: readonly Entry[], earlier: ReadonlySet<stri
 });
 
 /** One entry's row. */
-export const rowOf = (entry: Entry, timeline: readonly Entry[]): Row => row(entry, timeline, earlierAsks(timeline));
+export const rowOf = (entry: Entry, timeline: readonly Entry[]): Row =>
+  row(entry, timeline, earlierAsks(timeline));
 
 /** Every row of a timeline, oldest first. */
 export const rowsOf = (timeline: readonly Entry[]): readonly Row[] => {

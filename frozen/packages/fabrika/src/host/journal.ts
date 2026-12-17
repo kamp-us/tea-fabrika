@@ -17,6 +17,7 @@
 // save that gave up after 20 tries ended the program on a two second wifi drop.
 import { type FencedStore, refuse, StoreConflictError } from "@demlik/tea";
 import { Cause, Duration, Effect, Exit, Schema } from "effect";
+
 import type { Ledger, Row } from "./ledger.ts";
 
 /** What the host says about each save. */
@@ -54,7 +55,8 @@ const promised = <A, E>(effect: Effect.Effect<A, E>, signal: AbortSignal): Promi
   );
 
 /** The wait before try `tries + 1` of a write with no answer: 100 ms, doubling, then a second. */
-export const backoff = (tries: number) => Duration.millis(Math.min(1000, 50 * 2 ** Math.min(tries, 5)));
+export const backoff = (tries: number) =>
+  Duration.millis(Math.min(1000, 50 * 2 ** Math.min(tries, 5)));
 
 export const journalStore = <S>(
   ledger: Ledger["Service"],
@@ -100,7 +102,11 @@ export const journalStore = <S>(
         }
 
         if (e._tag !== "LedgerUnreachable") {
-          note(false, e._tag === "Fenced" ? "fenced" : e._tag === "Denied" ? "denied" : "unknown", expected);
+          note(
+            false,
+            e._tag === "Fenced" ? "fenced" : e._tag === "Denied" ? "denied" : "unknown",
+            expected,
+          );
           return yield* Effect.fail(new StoreConflictError(expected, expected));
         }
 

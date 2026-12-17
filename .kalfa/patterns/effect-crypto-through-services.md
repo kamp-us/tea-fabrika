@@ -49,13 +49,13 @@ How a failure comes back differs by service:
 
 What `effect/crypto` ships in 4.1.3, read from `node_modules/effect/src/crypto/`:
 
-| Need | Service and call | Layer |
-|---|---|---|
-| A hash | `Digest.Digest`, `digest(algorithm, data)` or `digestHex(...)` with `Digest.sha256` (`Digest.ts:139-143`, `:85`) | `Digest.layerWebCrypto` (`Digest.ts:159`) |
-| A hash whose failure must stay typed | the `WebCrypto.WebCrypto` reference's `subtle.digest`, under `Effect.tryPromise` (`WebCrypto.ts:37`) | none needed; `WebCrypto.layer(crypto)` to swap it (`WebCrypto.ts:68`) |
-| An HMAC | `Mac.Mac`, `sign(key, data)` and `verify(key, tag, data)` (`Mac.ts:161`, `:166`); a key from bytes with `Mac.key(Mac.hmacSha256, bytes)` (`Mac.ts:295`, `:67`) | `Mac.layerWebCrypto`, which needs `SecureRandom` (`Mac.ts:279`) |
-| Random bytes, ints, ids | `SecureRandom.SecureRandom`: `randomBytes`, `intBetween`, `shuffle`, `uuidV4`, `uuidV7`, `ulid` (`SecureRandom.ts:61-122`) | `SecureRandom.layerWebCrypto` (`SecureRandom.ts:282`) |
-| A signature | `Signature` (`crypto/Signature.ts`) | its own `layerWebCrypto` |
+| Need                                 | Service and call                                                                                                                                               | Layer                                                                 |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| A hash                               | `Digest.Digest`, `digest(algorithm, data)` or `digestHex(...)` with `Digest.sha256` (`Digest.ts:139-143`, `:85`)                                               | `Digest.layerWebCrypto` (`Digest.ts:159`)                             |
+| A hash whose failure must stay typed | the `WebCrypto.WebCrypto` reference's `subtle.digest`, under `Effect.tryPromise` (`WebCrypto.ts:37`)                                                           | none needed; `WebCrypto.layer(crypto)` to swap it (`WebCrypto.ts:68`) |
+| An HMAC                              | `Mac.Mac`, `sign(key, data)` and `verify(key, tag, data)` (`Mac.ts:161`, `:166`); a key from bytes with `Mac.key(Mac.hmacSha256, bytes)` (`Mac.ts:295`, `:67`) | `Mac.layerWebCrypto`, which needs `SecureRandom` (`Mac.ts:279`)       |
+| Random bytes, ints, ids              | `SecureRandom.SecureRandom`: `randomBytes`, `intBetween`, `shuffle`, `uuidV4`, `uuidV7`, `ulid` (`SecureRandom.ts:61-122`)                                     | `SecureRandom.layerWebCrypto` (`SecureRandom.ts:282`)                 |
+| A signature                          | `Signature` (`crypto/Signature.ts`)                                                                                                                            | its own `layerWebCrypto`                                              |
 
 Every one of these modules is marked `@stability unstable` in 4.1.3: it may change in a minor
 release. We use them anyway, and a bump re-reads them.

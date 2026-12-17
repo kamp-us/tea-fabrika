@@ -15,6 +15,7 @@ import {
   Result,
   Stream,
 } from "effect";
+
 import { draw } from "./Draw.test-support.ts";
 import { EntryId } from "./EntryId.ts";
 import {
@@ -95,7 +96,11 @@ const stepAppends = (texture: FaultTexture) =>
   }));
 
 /** One (a) operation on a ledger, run to its end. */
-const operate = (ledger: Service, operation: Operation, texture: FaultTexture): Effect.Effect<unknown, unknown> => {
+const operate = (
+  ledger: Service,
+  operation: Operation,
+  texture: FaultTexture,
+): Effect.Effect<unknown, unknown> => {
   switch (operation) {
     case "a plain append":
       return send(ledger, FREE_STREAM, `new-${texture.word}`, entryOf("new"));
@@ -137,7 +142,8 @@ const operate = (ledger: Service, operation: Operation, texture: FaultTexture): 
 };
 
 /** The stream an operation that writes may grow, where a wait is held open across the fault. */
-const grownBy = (operation: Operation): string => (operation === "a plain append" ? FREE_STREAM : FAULT_STREAM);
+const grownBy = (operation: Operation): string =>
+  operation === "a plain append" ? FREE_STREAM : FAULT_STREAM;
 
 /** The last position the table holds. */
 const lastPosition = (rows: ReadonlyArray<{ readonly position: unknown }>): number =>
@@ -177,7 +183,10 @@ const countOf = (driver: Driver, operation: Operation, texture: FaultTexture) =>
       const exit = yield* Effect.exit(operate(ledger, operation, texture));
 
       expect(Exit.isSuccess(exit), `${operation}: a clean run answers`).toBe(true);
-      expect(fault.counted().runs, `${operation}: a clean run reaches the database`).toBeGreaterThan(0);
+      expect(
+        fault.counted().runs,
+        `${operation}: a clean run reaches the database`,
+      ).toBeGreaterThan(0);
 
       return fault.counted();
     }),
@@ -205,7 +214,9 @@ it.effect.prop(
               const before = rowsIn(db.port);
               const stream = grownBy(operation);
               const head = yield* headOf(ledger, stream);
-              const waiter = writes ? yield* Effect.forkChild(ledger.wait(stream, asRevision(head))) : undefined;
+              const waiter = writes
+                ? yield* Effect.forkChild(ledger.wait(stream, asRevision(head)))
+                : undefined;
 
               yield* letOthersRun;
               fault.arm(point, thrown);
@@ -222,8 +233,13 @@ it.effect.prop(
               fault.reset();
               yield* letOthersRun;
 
-              expect(fault.counted().runs, `${name}: no wait read the head again, so nothing was published`).toBe(0);
-              expect(rowsIn(db.port), `${name}: the table holds what it held before`).toEqual(before);
+              expect(
+                fault.counted().runs,
+                `${name}: no wait read the head again, so nothing was published`,
+              ).toBe(0);
+              expect(rowsIn(db.port), `${name}: the table holds what it held before`).toEqual(
+                before,
+              );
 
               if (waiter !== undefined) {
                 expect(
@@ -232,7 +248,9 @@ it.effect.prop(
                 ).toBe(true);
               }
 
-              const next = yield* Effect.exit(send(ledger, stream, `next-${texture.word}`, entryOf("next")));
+              const next = yield* Effect.exit(
+                send(ledger, stream, `next-${texture.word}`, entryOf("next")),
+              );
 
               // A charged append keeps its charge first, so its own place is one after it.
               const position = lastPosition(before) + (stream === FAULT_STREAM ? 2 : 1);
@@ -242,7 +260,9 @@ it.effect.prop(
               );
 
               if (waiter !== undefined) {
-                expect(yield* Fiber.join(waiter), `${name}: the wait answers that append`).toBe(head + 1);
+                expect(yield* Fiber.join(waiter), `${name}: the wait answers that append`).toBe(
+                  head + 1,
+                );
               }
             }),
           );
@@ -263,11 +283,15 @@ it.effect.prop(
 
       const grow = (ledger: Service) =>
         Effect.gen(function* () {
-          const waiter = yield* Effect.forkChild(ledger.wait(FAULT_STREAM, asRevision(texture.history)));
+          const waiter = yield* Effect.forkChild(
+            ledger.wait(FAULT_STREAM, asRevision(texture.history)),
+          );
 
           yield* letOthersRun;
 
-          const appended = yield* Effect.exit(send(ledger, FAULT_STREAM, `new-${texture.word}`, entryOf("new")));
+          const appended = yield* Effect.exit(
+            send(ledger, FAULT_STREAM, `new-${texture.word}`, entryOf("new")),
+          );
 
           yield* letOthersRun;
 
@@ -282,7 +306,10 @@ it.effect.prop(
 
           yield* Fiber.join(waiter);
 
-          expect(fault.counted().transactions, "the append that grows the stream is one transaction").toBe(1);
+          expect(
+            fault.counted().transactions,
+            "the append that grows the stream is one transaction",
+          ).toBe(1);
 
           return fault.counted();
         }),
@@ -303,15 +330,25 @@ it.effect.prop(
             expect(fault.fired(), `${name}: the fault was thrown`).toBe(true);
 
             if (Exit.isFailure(appended)) {
-              expect(failedWithCause(appended, "StorageFailed", thrown), `${name}: the append failed with it`).toBe(
-                true,
+              expect(
+                failedWithCause(appended, "StorageFailed", thrown),
+                `${name}: the append failed with it`,
+              ).toBe(true);
+              expect(rowsIn(db.port), `${name}: the table holds what it held before`).toEqual(
+                before,
               );
-              expect(rowsIn(db.port), `${name}: the table holds what it held before`).toEqual(before);
               expect(waited, `${name}: the wait is still open`).toBeUndefined();
 
-              const next = yield* send(ledger, FAULT_STREAM, `next-${texture.word}`, entryOf("next"));
+              const next = yield* send(
+                ledger,
+                FAULT_STREAM,
+                `next-${texture.word}`,
+                entryOf("next"),
+              );
 
-              expect(yield* Fiber.join(waiter), `${name}: the wait answers the next append`).toBe(next.revision);
+              expect(yield* Fiber.join(waiter), `${name}: the wait answers the next append`).toBe(
+                next.revision,
+              );
             } else {
               expect(answered(appended), `${name}: the append is placed`).toBe(
                 `placed ${texture.history + 1} ${lastPosition(before) + 2}`,
@@ -345,7 +382,9 @@ it.effect.prop(
         yield* Effect.scoped(
           Effect.gen(function* () {
             const db = yield* opened(driver);
-            const layer = SqliteLedger.layer(db.port, defaults, [Catching]).pipe(Layer.provide(catchingLayer));
+            const layer = SqliteLedger.layer(db.port, defaults, [Catching]).pipe(
+              Layer.provide(catchingLayer),
+            );
 
             yield* on(layer, (ledger) =>
               Effect.gen(function* () {
@@ -392,9 +431,13 @@ it.effect.prop(
                     isFull(Redacted.value(error.cause)),
                   `${shape}: its hidden cause is the full database's own error`,
                 ).toBe(true);
-                expect(rowsIn(db.port), `${shape}: the table holds what it held before`).toEqual(before);
+                expect(rowsIn(db.port), `${shape}: the table holds what it held before`).toEqual(
+                  before,
+                );
 
-                const next = yield* Effect.exit(send(ledger, "bot/s", "next", { type: "T", body: { pad: 0 } }));
+                const next = yield* Effect.exit(
+                  send(ledger, "bot/s", "next", { type: "T", body: { pad: 0 } }),
+                );
 
                 // The catching admission charges first, so the entry's place is one after its charge.
                 expect(answered(next), `${shape}: the next append takes the next place`).toBe(
@@ -433,7 +476,10 @@ const badWorld = <A, E>(
           yield* send(ledger, GOOD_STREAM, "good-1", { type: "T", body: { secret } });
 
           if (bad.change !== undefined) {
-            db.port.run(`UPDATE ledger_entries SET ${bad.change.set} = ? WHERE id = ?`, [bad.change.value, BAD_ID]);
+            db.port.run(`UPDATE ledger_entries SET ${bad.change.set} = ? WHERE id = ?`, [
+              bad.change.value,
+              BAD_ID,
+            ]);
           }
 
           return yield* body(ledger);
@@ -455,7 +501,9 @@ const badCalls = (ledger: Service, secret: string) => ({
       }
     }),
   ),
-  "tx.get": Effect.exit(ledger.transaction((tx) => Option.isSome(tx.get(BAD_STREAM, EntryId.make(BAD_ID))))),
+  "tx.get": Effect.exit(
+    ledger.transaction((tx) => Option.isSome(tx.get(BAD_STREAM, EntryId.make(BAD_ID)))),
+  ),
   "tx.get, caught": Effect.exit(
     ledger.transaction((tx) => {
       try {
@@ -469,7 +517,9 @@ const badCalls = (ledger: Service, secret: string) => ({
 });
 
 /** Which calls reach a bad row. */
-const reaching = (bad: ReturnType<typeof badRows>[number]): ReadonlyArray<keyof ReturnType<typeof badCalls>> => [
+const reaching = (
+  bad: ReturnType<typeof badRows>[number],
+): ReadonlyArray<keyof ReturnType<typeof badCalls>> => [
   ...(bad.read ? (["read", "tx.read", "tx.read, caught"] as const) : []),
   ...(bad.found ? (["tx.get", "tx.get, caught", "resend"] as const) : []),
 ];
@@ -498,7 +548,10 @@ it.effect.prop(
               healthy.map((entry) => entry.id),
               `${bad.id}: the healthy stream reads`,
             ).toEqual(["good-1"]);
-            expect(yield* ledger.wait(GOOD_STREAM, asRevision(0)), `${bad.id}: a wait on it answers`).toBe(1);
+            expect(
+              yield* ledger.wait(GOOD_STREAM, asRevision(0)),
+              `${bad.id}: a wait on it answers`,
+            ).toBe(1);
             expect(
               Array.from(yield* Stream.runCollect(ledger.streams("good"))),
               `${bad.id}: a list of its names answers`,
@@ -532,7 +585,12 @@ it.effect.prop(
       const log = recording();
       const seen: Array<string> = [];
 
-      const failed = (name: string, tag: string, exit: Exit.Exit<unknown, unknown>, spanName: string) => {
+      const failed = (
+        name: string,
+        tag: string,
+        exit: Exit.Exit<unknown, unknown>,
+        spanName: string,
+      ) => {
         expect(answerKind(exit), `${name}: the answer`).toBe(tag);
         seen.push(...renderings(errorOf(exit)));
 
@@ -540,7 +598,10 @@ it.effect.prop(
 
         expect(span?.attributes.get("error.type"), `${name}: its span's error.type`).toBe(tag);
         expect(
-          Option.map(Option.fromUndefinedOr(span).pipe(Option.flatMap(failedWith)), (error) => error._tag),
+          Option.map(
+            Option.fromUndefinedOr(span).pipe(Option.flatMap(failedWith)),
+            (error) => error._tag,
+          ),
           `${name}: its span ended failed with it`,
         ).toEqual(Option.some(tag));
       };
@@ -575,14 +636,21 @@ it.effect.prop(
         yield* badWorld(driver, bad, secret, (ledger) =>
           Effect.gen(function* () {
             if (bad.read) {
-              failed(`${bad.id}, a read`, "BadRow", yield* Effect.exit(take(ledger, BAD_STREAM, 0)), "ledger.read");
+              failed(
+                `${bad.id}, a read`,
+                "BadRow",
+                yield* Effect.exit(take(ledger, BAD_STREAM, 0)),
+                "ledger.read",
+              );
             }
 
             if (bad.found) {
               failed(
                 `${bad.id}, a resend`,
                 "BadRow",
-                yield* Effect.exit(send(ledger, BAD_STREAM, BAD_ID, { type: "T", body: { secret } })),
+                yield* Effect.exit(
+                  send(ledger, BAD_STREAM, BAD_ID, { type: "T", body: { secret } }),
+                ),
                 "ledger.append",
               );
             }

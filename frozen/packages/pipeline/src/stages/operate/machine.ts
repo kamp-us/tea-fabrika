@@ -1,5 +1,6 @@
 import { defineMachine } from "@demlik/tea";
 import { Schema } from "effect";
+
 import { LaneId } from "../../ids.ts";
 import { act, intentOf, keptAct } from "../../primitives.ts";
 import { Item } from "../build/ticket.ts";
@@ -9,7 +10,17 @@ import { TextKind } from "../review/pack.ts";
 import { Reviewed } from "../review/program.ts";
 import { EFFORTS, Settings } from "../review/reviewer.ts";
 import { LoopOutcome } from "./outcome.ts";
-import { afterBuild, afterReview, afterShip, BuildEnd, Next, openItems, Round, ShipEnd, shipItems } from "./stop.ts";
+import {
+  afterBuild,
+  afterReview,
+  afterShip,
+  BuildEnd,
+  Next,
+  openItems,
+  Round,
+  ShipEnd,
+  shipItems,
+} from "./stop.ts";
 
 // The loop machine: one ticket in, rounds of build and review until the stop
 // rule (./stop.ts) says to ship or to stop. It is small on purpose: each stage
@@ -245,7 +256,10 @@ function over(s: Held, outcome: LoopOutcome, said: string): Step {
 }
 
 /** Over for good. Only a loop that never held its ticket comes here without letting it go. */
-const done = (s: Held & Ended): Step => [{ ...held(s), phase: "over", outcome: s.outcome, said: s.said }, []];
+const done = (s: Held & Ended): Step => [
+  { ...held(s), phase: "over", outcome: s.outcome, said: s.said },
+  [],
+];
 
 function claim(s: Held): Step {
   const asked = claimTicket({
@@ -320,12 +334,17 @@ type Answer = { readonly cmd: { readonly intent: string } };
  * through here, so no handler can take one meant for another round.
  */
 const answer =
-  <P extends "claiming" | "building" | "reviewing" | "posting" | "shipping" | "releasing", M extends Answer>(
+  <
+    P extends "claiming" | "building" | "reviewing" | "posting" | "shipping" | "releasing",
+    M extends Answer,
+  >(
     phase: P,
     handle: (s: Waiting<P>, m: M) => Step,
   ) =>
   (s: Loop, m: M): Step =>
-    s.phase === phase && "asked" in s && s.asked.intent === m.cmd.intent ? handle(s as Waiting<P>, m) : stay(s);
+    s.phase === phase && "asked" in s && s.asked.intent === m.cmd.intent
+      ? handle(s as Waiting<P>, m)
+      : stay(s);
 
 /** The verdicts a review would post: one per kind it graded pass or fail. */
 export function postsOf(reviewed: Reviewed): readonly Post[] {
@@ -371,7 +390,9 @@ export const loop = defineMachine({
         : done({ ...s, outcome: { kind: "skip", why: "claimed" }, said: `${m.value} holds it` }),
     ),
     // Not told: the claim may have been written. It is let go, as at any other end.
-    loop_claim_err: answer("claiming", (s) => over(s, { kind: "stuck", why: "claim" }, "the claim could not be made")),
+    loop_claim_err: answer("claiming", (s) =>
+      over(s, { kind: "stuck", why: "claim" }, "the claim could not be made"),
+    ),
     loop_release_ok: answer("releasing", (s) => done(s)),
     // The program lets it go again when it tidies the loop away (./program.ts).
     loop_release_err: answer("releasing", (s) => done(s)),
@@ -403,7 +424,9 @@ export const loop = defineMachine({
         ? over(at, next.outcome, m.value.name)
         : over(at, { kind: "stuck", why: "build" }, m.value.name);
     }),
-    loop_build_err: answer("building", (s) => over(s, { kind: "stuck", why: "build" }, "the build could not be run")),
+    loop_build_err: answer("building", (s) =>
+      over(s, { kind: "stuck", why: "build" }, "the build could not be run"),
+    ),
 
     loop_review_ok: answer("reviewing", (s, m) => {
       const reviewed = m.value;
@@ -436,7 +459,9 @@ export const loop = defineMachine({
       over(s, { kind: "stuck", why: "review" }, "the review could not be run"),
     ),
 
-    loop_post_ok: answer("posting", (s) => go(s, s.pr, s.next, s.rounds.at(-1)?.reviewed ?? "posted")),
+    loop_post_ok: answer("posting", (s) =>
+      go(s, s.pr, s.next, s.rounds.at(-1)?.reviewed ?? "posted"),
+    ),
     loop_post_err: answer("posting", (s) =>
       over(s, { kind: "stuck", why: "post" }, "the verdicts could not be posted"),
     ),

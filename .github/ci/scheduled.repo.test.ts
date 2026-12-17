@@ -1,16 +1,27 @@
 import { readFileSync } from "node:fs";
+
 import { expect, it } from "vitest";
 import { parse } from "yaml";
+
 import * as scheduled from "./scheduled.mjs";
 
 // The report step's env is the only way the test step's limit reaches `scheduled.mjs`. No other
 // test reads the workflow, so a rename on one side alone turned no check red (`LIMIT_TOOLING` fell
 // out of the workflow that way). The law reads the workflow as it is.
 
-type Step = { readonly name?: string; readonly env?: Record<string, string>; readonly "timeout-minutes"?: unknown };
+type Step = {
+  readonly name?: string;
+  readonly env?: Record<string, string>;
+  readonly "timeout-minutes"?: unknown;
+};
 
-const workflow = parse(readFileSync(new URL("../workflows/scheduled.yaml", import.meta.url), "utf8")) as {
-  readonly jobs: Record<string, { readonly steps?: readonly Step[]; readonly "timeout-minutes"?: unknown }>;
+const workflow = parse(
+  readFileSync(new URL("../workflows/scheduled.yaml", import.meta.url), "utf8"),
+) as {
+  readonly jobs: Record<
+    string,
+    { readonly steps?: readonly Step[]; readonly "timeout-minutes"?: unknown }
+  >;
 };
 
 const checkWorkflow = readFileSync(new URL("../workflows/check.yaml", import.meta.url), "utf8");
@@ -38,7 +49,9 @@ it("the report step's env holds the test step's limit, under the name scheduled.
 });
 
 it("the report step's env holds no other limit", () => {
-  const names = Object.keys(step("report", "report").env ?? {}).filter((name) => /LIMIT|TIMEOUT|MINUTES/.test(name));
+  const names = Object.keys(step("report", "report").env ?? {}).filter((name) =>
+    /LIMIT|TIMEOUT|MINUTES/.test(name),
+  );
 
   expect(names).toEqual([scheduled.LIMIT]);
 });

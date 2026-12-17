@@ -23,7 +23,14 @@ import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
 import * as GitHub from "@kalfa/github";
 import { Effect, Match, Option, Predicate, Redacted, Stream } from "effect";
 import { Base64 } from "effect/encoding";
-import { HostRefused, type HostUnavailable, HostUnreadable, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
+
+import {
+  HostRefused,
+  type HostUnavailable,
+  HostUnreadable,
+  type WriteError,
+  WriteMayHaveApplied,
+} from "../Errors.ts";
 import type * as HostCommit from "../HostCommit.ts";
 import { type ClientFailure, objectError, readError, split, writeError } from "./Client.ts";
 import {
@@ -60,7 +67,9 @@ const KIND: Readonly<Record<TreeEntry["mode"], CommitEdit.Kind>> = {
 };
 
 /** A call that answers 404 as none, and fails every other failure as it is. */
-const orNone = <A, R>(call: Effect.Effect<A, ClientFailure, R>): Effect.Effect<Option.Option<A>, ClientFailure, R> =>
+const orNone = <A, R>(
+  call: Effect.Effect<A, ClientFailure, R>,
+): Effect.Effect<Option.Option<A>, ClientFailure, R> =>
   call.pipe(
     Effect.asSome,
     Effect.catchReason("GitHubError", "ClientError", (reason, error) =>
@@ -71,9 +80,9 @@ const orNone = <A, R>(call: Effect.Effect<A, ClientFailure, R>): Effect.Effect<O
 /** Step 1: the parent is a commit of this repository, and its tree. An answer for another commit is not about what was asked. */
 const parentTree = (where: Where, parent: CommitId) =>
   Effect.gen(function* () {
-    const found = yield* orNone(GitHub.call(GetCommitObject, { params: { ...where, commit_sha: parent } })).pipe(
-      Effect.mapError(readError),
-    );
+    const found = yield* orNone(
+      GitHub.call(GetCommitObject, { params: { ...where, commit_sha: parent } }),
+    ).pipe(Effect.mapError(readError));
 
     if (Option.isNone(found)) {
       return yield* new NoSuchCommit({ id: parent });
@@ -97,7 +106,9 @@ const folder = (where: Where, sha: string) =>
 const parts = (path: string): { readonly above: string; readonly name: string } => {
   const slash = path.lastIndexOf("/");
 
-  return slash === -1 ? { above: "", name: path } : { above: path.slice(0, slash), name: path.slice(slash + 1) };
+  return slash === -1
+    ? { above: "", name: path }
+    : { above: path.slice(0, slash), name: path.slice(slash + 1) };
 };
 
 /** Every folder above a path, the root first: `a/b/c` gives `""`, `a`, `a/b`. */
@@ -153,7 +164,10 @@ const sameEntries = (a: ReadonlyArray<TreeEntry>, b: ReadonlyArray<TreeEntry>): 
 
 /** One new content, posted as base64 so any bytes survive. */
 const blob = (where: Where, bytes: Uint8Array) =>
-  GitHub.call(PostBlob, { params: where, payload: { content: Base64.encode(bytes), encoding: "base64" } }).pipe(
+  GitHub.call(PostBlob, {
+    params: where,
+    payload: { content: Base64.encode(bytes), encoding: "base64" },
+  }).pipe(
     Effect.mapError(objectError),
     Effect.map((posted) => posted.sha),
   );
@@ -178,9 +192,13 @@ const writeFolders = (where: Where, read: Read, changes: HostCommit.HostCommit["
         continue;
       }
 
-      const content = change === "absent" ? Option.none<string>() : Option.some(yield* blob(where, change));
+      const content =
+        change === "absent" ? Option.none<string>() : Option.some(yield* blob(where, change));
 
-      direct.set(above, (direct.get(above) ?? new Map<string, Option.Option<string>>()).set(name, content));
+      direct.set(
+        above,
+        (direct.get(above) ?? new Map<string, Option.Option<string>>()).set(name, content),
+      );
 
       for (const each of foldersAbove(path)) {
         touched.add(each);
@@ -216,7 +234,8 @@ const writeFolders = (where: Where, read: Read, changes: HostCommit.HostCommit["
         if (child !== "" && above === at) {
           Option.match(sha, {
             onNone: () => entries.delete(name),
-            onSome: (id) => entries.set(name, { path: name, mode: "040000", type: "tree", sha: id }),
+            onSome: (id) =>
+              entries.set(name, { path: name, mode: "040000", type: "tree", sha: id }),
           });
         }
       }
@@ -228,9 +247,10 @@ const writeFolders = (where: Where, read: Read, changes: HostCommit.HostCommit["
       } else if (list.length === 0 && at !== "") {
         made.set(at, Option.none());
       } else {
-        const posted = yield* GitHub.call(PostTree, { params: where, payload: { tree: list } }).pipe(
-          Effect.mapError(objectError),
-        );
+        const posted = yield* GitHub.call(PostTree, {
+          params: where,
+          payload: { tree: list },
+        }).pipe(Effect.mapError(objectError));
 
         made.set(at, Option.some(posted.sha));
       }
@@ -275,14 +295,21 @@ const isUnprocessable = (error: ClientFailure): boolean =>
  */
 const refWrite = <A, E>(
   write: Effect.Effect<A, ClientFailure, GitHub.GitHub>,
-  again: Effect.Effect<Option.Option<E>, HostUnavailable | HostRefused | HostUnreadable, GitHub.GitHub>,
+  again: Effect.Effect<
+    Option.Option<E>,
+    HostUnavailable | HostRefused | HostUnreadable,
+    GitHub.GitHub
+  >,
 ): Effect.Effect<A, E | HostUnreadable | WriteError, GitHub.GitHub> =>
   write.pipe(
     Effect.catch((error): Effect.Effect<never, E | HostUnreadable | WriteError, GitHub.GitHub> =>
       isUnprocessable(error)
         ? Effect.flatMap(again, (why) =>
             Effect.fail(
-              Option.getOrElse(why, () => new HostRefused({ reason: "denied", cause: Redacted.make(error) })),
+              Option.getOrElse(
+                why,
+                () => new HostRefused({ reason: "denied", cause: Redacted.make(error) }),
+              ),
             ),
           )
         : Effect.fail(writeError(error)),
@@ -336,7 +363,10 @@ const inTheWay = (where: Where, branch: Ref.BranchName) => {
       }
 
       return Effect.succeed(
-        Option.map(Ref.inTheWay(ref, names), (other): RefMoved | RefInTheWay => new RefInTheWay({ ref, other })),
+        Option.map(
+          Ref.inTheWay(ref, names),
+          (other): RefMoved | RefInTheWay => new RefInTheWay({ ref, other }),
+        ),
       );
     }),
   );
@@ -351,7 +381,10 @@ const makeBranch = (where: Where, branch: Ref.BranchName, made: CommitId) =>
       return yield* Effect.fail(why.value);
     }
 
-    const answer = GitHub.call(CreateRef, { params: where, payload: { ref: Ref.toRef(branch), sha: made } });
+    const answer = GitHub.call(CreateRef, {
+      params: where,
+      payload: { ref: Ref.toRef(branch), sha: made },
+    });
 
     return yield* refWrite(answer, inTheWay(where, branch)).pipe(Effect.flatMap(pointsAt(made)));
   });

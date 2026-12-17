@@ -3,7 +3,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import * as readline from "node:readline";
 import { PassThrough } from "node:stream";
+
 import { type Cause, Effect, Fiber, Queue, Ref, Stream } from "effect";
+
 import { HostJobs, openJobs } from "../host/host-jobs.ts";
 import { EMPTY } from "../host/jobs.ts";
 import { start } from "../program/program.ts";
@@ -78,7 +80,12 @@ const interruptOf = (started: Started) => () =>
     ),
   );
 
-const startTsh = (list: ProgramList, home: string, show: Show, said: Queue.Queue<Said, Cause.Done>) =>
+const startTsh = (
+  list: ProgramList,
+  home: string,
+  show: Show,
+  said: Queue.Queue<Said, Cause.Done>,
+) =>
   Effect.gen(function* () {
     // On a terminal the launcher is tsh's host: it keeps the jobs, in the home, and tsh shows them.
     const jobs = yield* openJobs(fileStorage(join(home, "storage")));
@@ -115,7 +122,9 @@ const takeLock = (home: string) =>
       return { kind: "mine" as const, file };
     }
 
-    const holder = Number(yield* Effect.try(() => readFileSync(file, "utf8")).pipe(Effect.orElseSucceed(() => "")));
+    const holder = Number(
+      yield* Effect.try(() => readFileSync(file, "utf8")).pipe(Effect.orElseSucceed(() => "")),
+    );
     // `kill(pid, 0)` sends nothing: it only asks whether that process is there.
     const alive =
       Number.isInteger(holder) &&
@@ -138,7 +147,8 @@ const takeLock = (home: string) =>
     return now ? { kind: "mine" as const, file } : { kind: "held" as const, holder };
   });
 
-const write = (to: "out" | "err", text: string) => (to === "out" ? process.stdout : process.stderr).write(`${text}\n`);
+const write = (to: "out" | "err", text: string) =>
+  (to === "out" ? process.stdout : process.stderr).write(`${text}\n`);
 
 /** What tsh said that shows: a line on out or err, or a table on out. */
 const shownOf = (s: Exclude<Said, { readonly kind: "ready" }>) =>
@@ -216,9 +226,9 @@ const batch = (started: Started, said: Queue.Queue<Said, Cause.Done>, source: So
       const text =
         source.kind === "text"
           ? source.text
-          : yield* Effect.try(() => (source.kind === "file" ? readFileSync(source.path, "utf8") : "")).pipe(
-              Effect.option,
-            );
+          : yield* Effect.try(() =>
+              source.kind === "file" ? readFileSync(source.path, "utf8") : "",
+            ).pipe(Effect.option);
 
       if (typeof text !== "string" && text._tag === "None") {
         process.off("SIGINT", interrupt);
@@ -244,10 +254,17 @@ const batch = (started: Started, said: Queue.Queue<Said, Cause.Done>, source: So
   });
 
 /** A terminal session: readline, history, completion, Ctrl-R, Ctrl-C, Ctrl-D. */
-const terminal = (started: Started, said: Queue.Queue<Said, Cause.Done>, list: ProgramList, home: string) =>
+const terminal = (
+  started: Started,
+  said: Queue.Queue<Said, Cause.Done>,
+  list: ProgramList,
+  home: string,
+) =>
   Effect.gen(function* () {
     const historyFile = join(home, "history");
-    const kept = yield* Effect.try(() => readFileSync(historyFile, "utf8")).pipe(Effect.orElseSucceed(() => ""));
+    const kept = yield* Effect.try(() => readFileSync(historyFile, "utf8")).pipe(
+      Effect.orElseSucceed(() => ""),
+    );
     // readline holds its history newest first; the file keeps it oldest first, like bash's.
     let history: readonly string[] = linesOf(kept).toReversed();
     const keys = new PassThrough();
@@ -444,7 +461,9 @@ const main = (list: ProgramList) =>
       return 2;
     }
 
-    yield* Effect.addFinalizer(() => Effect.try(() => rmSync(lock.file, { force: true })).pipe(Effect.ignore));
+    yield* Effect.addFinalizer(() =>
+      Effect.try(() => rmSync(lock.file, { force: true })).pipe(Effect.ignore),
+    );
     const said = yield* Queue.unbounded<Said, Cause.Done>();
     const started = yield* startTsh(list, home, show, said);
 

@@ -64,10 +64,10 @@ https://github.com/kamp-us/tea-fabrika/issues/2820). The new pinned runs reuse F
 `group(...)` keeps a fixed piece in a narrow pool only when it is 200 characters or less (`SHORT`). Over every group,
 only five fixed pieces are longer:
 
-| Group | Wide-only fixed pieces | Longest drawn piece of the same group |
-| --- | --- | --- |
-| (j) long text | `"word ".repeat(1000)` (5,000), `"x".repeat(5000)` | 4,995 (`word`) and 4,999 (`x`) |
-| (l) long key | `"k".repeat(1025)`, `"k".repeat(2000)`, `"k ".repeat(600)` (1,200) | 1,025 to 1,532 (`k`s and up to 8 noise characters) |
+| Group         | Wide-only fixed pieces                                             | Longest drawn piece of the same group              |
+| ------------- | ------------------------------------------------------------------ | -------------------------------------------------- |
+| (j) long text | `"word ".repeat(1000)` (5,000), `"x".repeat(5000)`                 | 4,995 (`word`) and 4,999 (`x`)                     |
+| (l) long key  | `"k".repeat(1025)`, `"k".repeat(2000)`, `"k ".repeat(600)` (1,200) | 1,025 to 1,532 (`k`s and up to 8 noise characters) |
 
 So a narrow run still reaches (j) and (l) (`reached` holds: text of 200 or more, key over 1,024). What only the wide
 pool holds is a text of exactly 5,000 characters, a 2,000-character key, and a long key made of spaces and letters.
@@ -110,31 +110,31 @@ run calls it with `true`.
 
 Every place that calls `pool` or `dataVariants` with no `wide` today, traced:
 
-| Place | What it takes | Wide matters? | Pass |
-| --- | --- | --- | --- |
-| `Frontmatter.test-support.ts` ~287, `mixedTexts` | `chosen.pool([seed]).at(-1)`: the last piece, always the one drawn piece (group (m) has no drawn piece, and its `.at(-1)` is `"A B"` either way) | No | nothing, no change |
-| `Frontmatter.test-support.ts` ~295, `mixedKeys` | the same, over text and key groups | No | nothing, no change |
-| `Frontmatter.test-support.ts` ~725, `bareFiles` (z) | every piece of every text group, unfenced, as a file with no frontmatter. Used by F3, F4 and E7 (`refusedSets`, `Frontmatter.set.test-support.ts` ~1426) in every run | Yes: (j)'s two 5,000-character pieces | `g.pool(drawn, true)`. Keeps all three laws as they are; whether they should go narrow is `## Findings`, 1 |
-| `Frontmatter.set.test-support.ts` ~267, `groupKeyMembers` | `pool[0]` when short or `wide`, and `pool.at(-1)` | Yes: narrow, (l)'s `pool[0]` would become a drawn key, so the pinned E2/E3 run would lose `"k".repeat(1025)` | `group.pool(seeds, true)`. Its own `wide` already decides which first key goes in |
-| `Frontmatter.set.test-support.ts` ~468, `COLLECTIONS` | `dataVariants(run.seeds)[0]`, the drawn mix | No | nothing, no change |
-| `Frontmatter.set.test-support.ts` ~648, `scalarCase` | `pool.slice(0, 8)` when its `wide`, `pool.slice(-6)` always | Yes: narrow, (j)'s first 8 would be 2 fixed and 6 drawn, so the pinned run would lose both 5,000-character texts | `group.pool(run.seeds, true)` |
-| `Frontmatter.set.test-support.ts` ~691, `keyedMap` | `pool.slice(0, 3)` of every group, in every run, in class (s) | Yes: narrow, (j) would lose `"word ".repeat(1000)` and (l) would lose all three fixed keys | `.pool(seeds, true)` |
+| Place                                                     | What it takes                                                                                                                                                         | Wide matters?                                                                                                    | Pass                                                                                                       |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `Frontmatter.test-support.ts` ~287, `mixedTexts`          | `chosen.pool([seed]).at(-1)`: the last piece, always the one drawn piece (group (m) has no drawn piece, and its `.at(-1)` is `"A B"` either way)                      | No                                                                                                               | nothing, no change                                                                                         |
+| `Frontmatter.test-support.ts` ~295, `mixedKeys`           | the same, over text and key groups                                                                                                                                    | No                                                                                                               | nothing, no change                                                                                         |
+| `Frontmatter.test-support.ts` ~725, `bareFiles` (z)       | every piece of every text group, unfenced, as a file with no frontmatter. Used by F3, F4 and E7 (`refusedSets`, `Frontmatter.set.test-support.ts` ~1426) in every run | Yes: (j)'s two 5,000-character pieces                                                                            | `g.pool(drawn, true)`. Keeps all three laws as they are; whether they should go narrow is `## Findings`, 1 |
+| `Frontmatter.set.test-support.ts` ~267, `groupKeyMembers` | `pool[0]` when short or `wide`, and `pool.at(-1)`                                                                                                                     | Yes: narrow, (l)'s `pool[0]` would become a drawn key, so the pinned E2/E3 run would lose `"k".repeat(1025)`     | `group.pool(seeds, true)`. Its own `wide` already decides which first key goes in                          |
+| `Frontmatter.set.test-support.ts` ~468, `COLLECTIONS`     | `dataVariants(run.seeds)[0]`, the drawn mix                                                                                                                           | No                                                                                                               | nothing, no change                                                                                         |
+| `Frontmatter.set.test-support.ts` ~648, `scalarCase`      | `pool.slice(0, 8)` when its `wide`, `pool.slice(-6)` always                                                                                                           | Yes: narrow, (j)'s first 8 would be 2 fixed and 6 drawn, so the pinned run would lose both 5,000-character texts | `group.pool(run.seeds, true)`                                                                              |
+| `Frontmatter.set.test-support.ts` ~691, `keyedMap`        | `pool.slice(0, 3)` of every group, in every run, in class (s)                                                                                                         | Yes: narrow, (j) would lose `"word ".repeat(1000)` and (l) would lose all three fixed keys                       | `.pool(seeds, true)`                                                                                       |
 
 Each `true` is one word on a line that exists, so `Frontmatter.set.test-support.ts` stays at 1,507 lines and its
 max-lines exception does not grow. Run `pnpm format` and check it did not wrap a line.
 
 ## Each law
 
-| Law | Takes | Needs the wide pieces? | How it asks |
-| --- | --- | --- | --- |
-| F1 (all parts) | already says `false`, or `true` in its pinned run | already done | unchanged, except the pinned run reads `pinnedRun` |
-| F2 the file's form | `jsonData` of every variant, which holds every pool text (`t:texts`) and every key | Its claim covers every text it writes | pinned run, `true` |
-| F3 the one split | every pool text as a frontmatter line, and the body | Same | pinned run, `true`. Its `bareFiles` part stays wide in every run (table above) |
-| F5 not YAML | a window of 0 to 5 data lines per case | No (top of the plan) | none |
-| F6 not data | a window of 1 to 3 data lines beside each case | No (top of the plan) | none |
-| F7 the Schema refuses | variant 0 only, the drawn mix | No, and its runs do not change | none |
-| F8 write refuses | one variant's pools, to fill S2's other fields | No (top of the plan) | none |
-| F11 line ends | `jsonData` of every variant, read back from CRLF | Its claim covers every text it reads | pinned run, `true` |
+| Law                   | Takes                                                                              | Needs the wide pieces?                | How it asks                                                                    |
+| --------------------- | ---------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------ |
+| F1 (all parts)        | already says `false`, or `true` in its pinned run                                  | already done                          | unchanged, except the pinned run reads `pinnedRun`                             |
+| F2 the file's form    | `jsonData` of every variant, which holds every pool text (`t:texts`) and every key | Its claim covers every text it writes | pinned run, `true`                                                             |
+| F3 the one split      | every pool text as a frontmatter line, and the body                                | Same                                  | pinned run, `true`. Its `bareFiles` part stays wide in every run (table above) |
+| F5 not YAML           | a window of 0 to 5 data lines per case                                             | No (top of the plan)                  | none                                                                           |
+| F6 not data           | a window of 1 to 3 data lines beside each case                                     | No (top of the plan)                  | none                                                                           |
+| F7 the Schema refuses | variant 0 only, the drawn mix                                                      | No, and its runs do not change        | none                                                                           |
+| F8 write refuses      | one variant's pools, to fill S2's other fields                                     | No (top of the plan)                  | none                                                                           |
+| F11 line ends         | `jsonData` of every variant, read back from CRLF                                   | Its claim covers every text it reads  | pinned run, `true`                                                             |
 
 F5 to F8 keep `Support.dataVariants(run.seeds)`, which now means narrow. Add one comment line above F5 and above F6
 that says why they have no pinned run, so the next reader does not add one by reflex.
@@ -169,14 +169,14 @@ All are tests. All but W1 take generated inputs. W1 is pinned, because it states
 fixed pieces are long). Each plant is run once and never kept. A plant in test support counts here, since the
 change is to test support.
 
-| Law | Kind | Title | Plant (red) | File |
-| --- | --- | --- | --- | --- |
-| W1 | test, pinned | `pinned: W1 a pool that is not wide leaves out the fixed pieces over 200 characters, and only those` | `wide = true` as either default back: red. `SHORT` raised to 5,000: (j)'s count of 2 is now 0, red. `SHORT` lowered to 199: (j) gives 4, red | `Frontmatter.test.ts` |
-| F2 pinned | test, one generated run | `pinned: F2 the file's form over the long fixed pieces of every group` | in `Frontmatter.ts`, `write` puts `&w ` before a text of exactly 5,000 characters: pinned red, F2's property green | `Frontmatter.form.test.ts` |
-| F3 pinned | test, one generated run | `pinned: F3 the one split over the long fixed pieces of every group` | `split` takes a line of exactly 5,000 characters as a fence: pinned red, F3's property green | `Frontmatter.split.test.ts` |
-| F11 pinned | test, one generated run | `pinned: F11 line ends over the long fixed pieces of every group` | `read` keeps the `\r` on a line of exactly 5,000 characters plus `\r` (or drops the data when the CRLF frontmatter holds one): pinned red, F11's property green | `Frontmatter.form.test.ts` |
-| F2, F3, F5 to F8, F11, F1 | test, generated | titles unchanged | their plants in the file comments, run once each for F2, F3 and F11 after the change, to show the narrow property still bites | as today |
-| E2 to E9 | test, generated | titles unchanged | none new: the set support's output does not change. Plant: drop the `true` at `scalarCase`, and the `pinned: E2 and E3` run loses the 5,000-character texts (shown by a one-off log of its text count, not kept) | as today |
+| Law                       | Kind                    | Title                                                                                                | Plant (red)                                                                                                                                                                                                      | File                        |
+| ------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| W1                        | test, pinned            | `pinned: W1 a pool that is not wide leaves out the fixed pieces over 200 characters, and only those` | `wide = true` as either default back: red. `SHORT` raised to 5,000: (j)'s count of 2 is now 0, red. `SHORT` lowered to 199: (j) gives 4, red                                                                     | `Frontmatter.test.ts`       |
+| F2 pinned                 | test, one generated run | `pinned: F2 the file's form over the long fixed pieces of every group`                               | in `Frontmatter.ts`, `write` puts `&w ` before a text of exactly 5,000 characters: pinned red, F2's property green                                                                                               | `Frontmatter.form.test.ts`  |
+| F3 pinned                 | test, one generated run | `pinned: F3 the one split over the long fixed pieces of every group`                                 | `split` takes a line of exactly 5,000 characters as a fence: pinned red, F3's property green                                                                                                                     | `Frontmatter.split.test.ts` |
+| F11 pinned                | test, one generated run | `pinned: F11 line ends over the long fixed pieces of every group`                                    | `read` keeps the `\r` on a line of exactly 5,000 characters plus `\r` (or drops the data when the CRLF frontmatter holds one): pinned red, F11's property green                                                  | `Frontmatter.form.test.ts`  |
+| F2, F3, F5 to F8, F11, F1 | test, generated         | titles unchanged                                                                                     | their plants in the file comments, run once each for F2, F3 and F11 after the change, to show the narrow property still bites                                                                                    | as today                    |
+| E2 to E9                  | test, generated         | titles unchanged                                                                                     | none new: the set support's output does not change. Plant: drop the `true` at `scalarCase`, and the `pinned: E2 and E3` run loses the 5,000-character texts (shown by a one-off log of its text count, not kept) | as today                    |
 
 W1 checks, for one sampled run's seeds:
 
@@ -195,15 +195,15 @@ No new generator. The classes are the five wide-only fixed pieces of existing gr
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/markdown/src/Frontmatter.test-support.ts` | two defaults to `false`; `bareFiles` passes `true`; doc comment on `dataVariants` | 0 |
-| `kalfa/markdown/src/Frontmatter.set.test-support.ts` | `true` at lines ~267, ~648, ~691; same line count (1,507). Also fix the "up to 19,000 characters" comment at ~263 (`## Findings`, 3) | 0 |
-| `kalfa/markdown/src/Frontmatter.checks.test-support.ts` | `pinnedRun`, about 8 lines | 0 |
-| `kalfa/markdown/src/Frontmatter.test.ts` | F1's pinned run reads `pinnedRun`; W1, about 30 lines; the file head lists W1 | 0 |
-| `kalfa/markdown/src/Frontmatter.form.test.ts` | F2 and F11 bodies become functions of `(run, wide)`; two pinned runs; the head lists them | 0 |
-| `kalfa/markdown/src/Frontmatter.split.test.ts` | F3 body becomes a function of `(run, wide)`; one pinned run; the head lists it | 0 |
-| `kalfa/markdown/src/Frontmatter.refused.test.ts` | one comment line above F5 and above F6 | 0 |
+| File                                                    | Change                                                                                                                               | Product lines expected |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| `kalfa/markdown/src/Frontmatter.test-support.ts`        | two defaults to `false`; `bareFiles` passes `true`; doc comment on `dataVariants`                                                    | 0                      |
+| `kalfa/markdown/src/Frontmatter.set.test-support.ts`    | `true` at lines ~267, ~648, ~691; same line count (1,507). Also fix the "up to 19,000 characters" comment at ~263 (`## Findings`, 3) | 0                      |
+| `kalfa/markdown/src/Frontmatter.checks.test-support.ts` | `pinnedRun`, about 8 lines                                                                                                           | 0                      |
+| `kalfa/markdown/src/Frontmatter.test.ts`                | F1's pinned run reads `pinnedRun`; W1, about 30 lines; the file head lists W1                                                        | 0                      |
+| `kalfa/markdown/src/Frontmatter.form.test.ts`           | F2 and F11 bodies become functions of `(run, wide)`; two pinned runs; the head lists them                                            | 0                      |
+| `kalfa/markdown/src/Frontmatter.split.test.ts`          | F3 body becomes a function of `(run, wide)`; one pinned run; the head lists it                                                       | 0                      |
+| `kalfa/markdown/src/Frontmatter.refused.test.ts`        | one comment line above F5 and above F6                                                                                               | 0                      |
 
 The five file heads list each file's laws. Add the new pinned laws to every head, since all five carry the same list.
 

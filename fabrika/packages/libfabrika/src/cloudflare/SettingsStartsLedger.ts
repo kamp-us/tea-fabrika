@@ -3,12 +3,21 @@
  */
 import { DateTime, Effect, Equal, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
+
 import { Doorbell } from "../ledger/Ledger.ts";
 import { Appended, type Entry, lineFor } from "../ledger/Log.ts";
 import { Referee } from "../ledger/Referee.ts";
 import * as RefereeSql from "../ledger/RefereeSql.ts";
 import * as Start from "../settings/Start.ts";
-import { Decode, Missing, MissingTarget, Refused, Starts, StartsError, Storage } from "../settings/Starts.ts";
+import {
+  Decode,
+  Missing,
+  MissingTarget,
+  Refused,
+  Starts,
+  StartsError,
+  Storage,
+} from "../settings/Starts.ts";
 import type { Sql } from "../Sql.ts";
 import * as SettingsInput from "./SettingsInput.ts";
 
@@ -21,9 +30,9 @@ const event = Schema.TaggedStruct("instance_started", Start.Body.fields);
 const stream = (start: string) => `settings/instance/${start}`;
 
 const saved = Effect.fnUntraced(function* (entry: Entry, start: string) {
-  const body = yield* Schema.decodeUnknownEffect(Start.Body)(entry.body, { onExcessProperty: "error" }).pipe(
-    Effect.mapError(decode),
-  );
+  const body = yield* Schema.decodeUnknownEffect(Start.Body)(entry.body, {
+    onExcessProperty: "error",
+  }).pipe(Effect.mapError(decode));
 
   yield* SettingsInput.check({
     settings: body.settings,
@@ -47,7 +56,19 @@ const saved = Effect.fnUntraced(function* (entry: Entry, start: string) {
 
   return yield* Schema.decodeUnknownEffect(Start.Receipt)({
     ...body,
-    entry: { id, stream: entry.stream, rev, pos, arrivedAt, by, for: person, sentAt, seen, parent, traceId },
+    entry: {
+      id,
+      stream: entry.stream,
+      rev,
+      pos,
+      arrivedAt,
+      by,
+      for: person,
+      sentAt,
+      seen,
+      parent,
+      traceId,
+    },
   }).pipe(Effect.mapError(decode));
 });
 
@@ -73,10 +94,13 @@ export const fromLedger = Layer.fresh(
     Starts,
     Effect.gen(function* () {
       const ledger = yield* Referee;
-      const lookup = (start: string) => ledger.read(stream(start), 0, "settings").pipe(Effect.mapError(storage));
+      const lookup = (start: string) =>
+        ledger.read(stream(start), 0, "settings").pipe(Effect.mapError(storage));
 
       const read = Effect.fnUntraced(function* (start: string) {
-        yield* Schema.decodeUnknownEffect(Start.Input.fields.start)(start).pipe(Effect.mapError(decode));
+        yield* Schema.decodeUnknownEffect(Start.Input.fields.start)(start).pipe(
+          Effect.mapError(decode),
+        );
         const entries = yield* lookup(start);
         const entry = entries[0];
 
@@ -110,14 +134,23 @@ export const fromLedger = Layer.fresh(
         if (first !== undefined) {
           const receipt = yield* saved(first, input.start);
           const { entry: _entry, ...original } = receipt;
-          const { id: _id, stream: _stream, rev: _rev, pos: _pos, arrivedAt: _at, ...origin } = receipt.entry;
+          const {
+            id: _id,
+            stream: _stream,
+            rev: _rev,
+            pos: _pos,
+            arrivedAt: _at,
+            ...origin
+          } = receipt.entry;
 
           if (
             entries.length !== 1 ||
             !Equal.equals(original, body) ||
             (input.origin !== undefined && !Equal.equals(origin, input.origin))
           ) {
-            return yield* new StartsError({ reason: new Refused({ cause: "Conflicting instance start" }) });
+            return yield* new StartsError({
+              reason: new Refused({ cause: "Conflicting instance start" }),
+            });
           }
 
           return receipt;
@@ -135,8 +168,12 @@ export const fromLedger = Layer.fresh(
           });
 
         const line = lineFor({ ...origin, build: input.build }, event.make(body));
-        const reply = yield* ledger.append(stream(input.start), input.start, line).pipe(Effect.mapError(storage));
-        const ack = yield* Schema.decodeUnknownEffect(Appended)(reply).pipe(Effect.mapError(decode));
+        const reply = yield* ledger
+          .append(stream(input.start), input.start, line)
+          .pipe(Effect.mapError(storage));
+        const ack = yield* Schema.decodeUnknownEffect(Appended)(reply).pipe(
+          Effect.mapError(decode),
+        );
 
         if (ack._tag !== "placed") {
           return yield* new StartsError({ reason: new Refused({ cause: ack }) });

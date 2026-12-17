@@ -2,6 +2,7 @@ import { defineMachine } from "@demlik/tea";
 import { Cmd } from "@demlik/tea/effect";
 import { Duration, Effect, Layer, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, openJobs } from "../host/host-jobs.ts";
 import { ear } from "../program/ear.ts";
 import { listed } from "../program/listed.ts";
@@ -84,7 +85,9 @@ const fakeJob = (name: string, carriesOn: boolean) =>
         state: Work,
         parent: "main",
         options: () => ({ ctx: undefined, interpret }),
-        ...(carriesOn ? { recovered: (s: Work) => (s.phase === "idle" ? null : ({ type: "resume" } as const)) } : {}),
+        ...(carriesOn
+          ? { recovered: (s: Work) => (s.phase === "idle" ? null : ({ type: "resume" } as const)) }
+          : {}),
         drawing: () => ({ name: "work", steps: { toy_call: "call" } }),
         status: (s) => s.phase,
       }),
@@ -98,7 +101,10 @@ const fakeJob = (name: string, carriesOn: boolean) =>
       }).pipe(Effect.scoped),
   });
 
-const LIST = programList([listed(fakeJob("fetch", false), Layer.empty), listed(fakeJob("refetch", true), Layer.empty)]);
+const LIST = programList([
+  listed(fakeJob("fetch", false), Layer.empty),
+  listed(fakeJob("refetch", true), Layer.empty),
+]);
 
 let runs = 0;
 
@@ -138,7 +144,9 @@ const until = (what: string, ok: () => boolean) =>
     while (!ok()) {
       yield* Effect.sleep(Duration.millis(5));
     }
-  }).pipe(Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.die(`never: ${what}`) }));
+  }).pipe(
+    Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.die(`never: ${what}`) }),
+  );
 
 /** The fake job's kept state, as the next host's tsh finds it. */
 const keptOf = (storage: Storage, id: string) =>

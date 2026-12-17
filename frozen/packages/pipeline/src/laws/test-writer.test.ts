@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { type TestWriter, type TestWriterCmd, testWriter } from "../stages/test-writer/machine.ts";
 import { explore, pathText, stepOf, type Update } from "./explore.ts";
 import * as tw from "./test-writer.ts";
@@ -43,13 +44,21 @@ describe("the test writer's laws", () => {
 
   it("catch a commit of a draft the Check did not pass", () => {
     expect(caught(tw.commitsAnotherDraft, 4)).toMatchObject({
-      "nothing is committed that the Check did not pass": lines("start", "tests_taken_ok", 'run k/1: draft "good"'),
+      "nothing is committed that the Check did not pass": lines(
+        "start",
+        "tests_taken_ok",
+        'run k/1: draft "good"',
+      ),
     });
   });
 
   it("catch a dollar left out of the report", () => {
     expect(caught(tw.dropsAFailedSpend, 4)).toMatchObject({
-      "every dollar the writer spent is in the report": lines("start", "tests_taken_ok", "run k/1 failed: boom"),
+      "every dollar the writer spent is in the report": lines(
+        "start",
+        "tests_taken_ok",
+        "run k/1 failed: boom",
+      ),
     });
   });
 

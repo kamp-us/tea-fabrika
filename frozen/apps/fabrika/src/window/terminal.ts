@@ -2,6 +2,7 @@ import { fabrika, fabrikaLight, terminalTheme } from "@kampus/fabrika-design";
 import { Effect } from "effect";
 import { FitAddon, Ghostty, Terminal } from "ghostty-web";
 import wasm from "ghostty-web/ghostty-vt.wasm";
+
 import type { TileId } from "../desk/layout/index.ts";
 import { readToTerminal } from "../messages.ts";
 
@@ -51,7 +52,10 @@ export const loadGhostty = Effect.tryPromise({
         // Ghostty's own log: a text in its memory, at `at`, `length` bytes long.
         log: (at: number, length: number) => {
           if (memory !== null) {
-            console.log("[ghostty-vt]", new TextDecoder().decode(new Uint8Array(memory.buffer, at, length)));
+            console.log(
+              "[ghostty-vt]",
+              new TextDecoder().decode(new Uint8Array(memory.buffer, at, length)),
+            );
           }
         },
       },

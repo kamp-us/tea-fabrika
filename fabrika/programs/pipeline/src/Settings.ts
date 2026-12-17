@@ -1,5 +1,6 @@
 import { Setting } from "@kampus/libfabrika";
 import { Schema } from "effect";
+
 import { Kinds, Plan } from "./Change.ts";
 
 const Positive = Schema.Int.check(Schema.isGreaterThan(0));

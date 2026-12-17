@@ -9,9 +9,11 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
+
 import {
   SPACE,
   refused,
@@ -102,7 +104,18 @@ describe("p44, one signature shape, with real ssh-keygen", () => {
       expect(yield* check(armored, [key.line], body)).toStrictEqual({ signer: key.line });
 
       const elsewhere = yield* keygen(
-        ["-Y", "verify", "-f", allowed, "-I", "ours@fabrika.test", "-n", "fabrika-other", "-s", sig],
+        [
+          "-Y",
+          "verify",
+          "-f",
+          allowed,
+          "-I",
+          "ours@fabrika.test",
+          "-n",
+          "fabrika-other",
+          "-s",
+          sig,
+        ],
         body,
       );
 
@@ -114,7 +127,17 @@ describe("p44, one signature shape, with real ssh-keygen", () => {
     Effect.gen(function* () {
       const home = yield* folder;
       const made = join(home, "made");
-      const keys = yield* keygen(["-q", "-t", "ed25519", "-N", "", "-C", "made@fabrika.test", "-f", made]);
+      const keys = yield* keygen([
+        "-q",
+        "-t",
+        "ed25519",
+        "-N",
+        "",
+        "-C",
+        "made@fabrika.test",
+        "-f",
+        made,
+      ]);
       expect(keys.status, keys.stderr).toBe(0);
       const line = Str.trim(readFileSync(`${made}.pub`, "utf8"));
       const body = "made by ssh-keygen\nä ü ş\n";

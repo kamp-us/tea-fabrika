@@ -15,7 +15,10 @@ import * as Stream from "effect/Stream";
  *
  * @category layers
  */
-export const rssLayer = (sample: () => number, onSpawn?: (command: string, args: ReadonlyArray<unknown>) => void) =>
+export const rssLayer = (
+  sample: () => number,
+  onSpawn?: (command: string, args: ReadonlyArray<unknown>) => void,
+) =>
   Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
     ChildProcessSpawner.make((command) =>

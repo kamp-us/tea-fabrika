@@ -14,7 +14,8 @@ service does those. It imports no other kalfa package, so any of them can import
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 
 export const UnknownSetting = Diagnostic.make("config/unknown-setting", {
-  explain: "A settings file names a setting that no app declares. Check the spelling against the settings reference.",
+  explain:
+    "A settings file names a setting that no app declares. Check the spelling against the settings reference.",
 });
 ```
 

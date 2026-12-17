@@ -3,7 +3,8 @@ import type { Sql } from "../../Sql.ts";
 const tables = ["entries", "measurements", "unsent"] as const;
 const actions = ["insert", "update", "delete"] as const;
 type Table = (typeof tables)[number];
-const triggerName = (table: Table, action: (typeof actions)[number]) => `tasks_stored_rows_${table}_${action}`;
+const triggerName = (table: Table, action: (typeof actions)[number]) =>
+  `tasks_stored_rows_${table}_${action}`;
 type Snapshot = { readonly revision: number; readonly rows: ReturnType<Sql["exec"]> };
 
 const schemaVersions = (sql: Sql) => {
@@ -28,7 +29,9 @@ const readRevisions = (sql: Sql) => {
 };
 
 const install = (sql: Sql) => {
-  sql.exec("CREATE TEMP TABLE tasks_stored_rows (table_name TEXT PRIMARY KEY, revision INTEGER NOT NULL)");
+  sql.exec(
+    "CREATE TEMP TABLE tasks_stored_rows (table_name TEXT PRIMARY KEY, revision INTEGER NOT NULL)",
+  );
   for (const table of tables) {
     sql.exec("INSERT INTO temp.tasks_stored_rows VALUES (?, 0)", table);
     for (const action of actions) {
@@ -66,7 +69,11 @@ export const makeStoredRows = (sql: Sql, isTransaction: () => boolean) => {
     install(sql);
     const versions = schemaVersions(sql);
     const revisions = readRevisions(sql);
-    if (versions === undefined || revisions === undefined || revisions.some(({ revision }) => revision !== 0)) {
+    if (
+      versions === undefined ||
+      revisions === undefined ||
+      revisions.some(({ revision }) => revision !== 0)
+    ) {
       latch();
     } else {
       witness = versions;

@@ -1,5 +1,6 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect } from "effect";
+
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import type * as CodeHost from "./CodeHost.ts";
 import type * as Errors from "./Errors.ts";
@@ -17,7 +18,9 @@ const changeRequestWriteTypes = (
   const { ChangeRequests } = Codehost;
   expectTypeOf(Write.Write.open(repository, openAsk)).toEqualTypeOf<Write.Write<"open">>();
   expectTypeOf(Write.Write.close(id)).toEqualTypeOf<Write.Write<"close">>();
-  expectTypeOf<Errors.OpenError>().toEqualTypeOf<Errors.WriteError | Errors.AlreadyOpen | Errors.NoSuchBranch>();
+  expectTypeOf<Errors.OpenError>().toEqualTypeOf<
+    Errors.WriteError | Errors.AlreadyOpen | Errors.NoSuchBranch
+  >();
   expectTypeOf<Errors.CloseError>().toEqualTypeOf<
     Errors.WriteError | Errors.NoSuchChangeRequest | Errors.ChangeRequestEnded
   >();

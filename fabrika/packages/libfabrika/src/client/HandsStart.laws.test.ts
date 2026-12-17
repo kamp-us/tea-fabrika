@@ -34,8 +34,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-
 import * as fc from "fast-check";
+
 import * as Id from "../Id.ts";
 import { fcTypeId } from "../tasks/TasksTest.ts";
 import { property } from "../Testing.test-support.ts";
@@ -63,7 +63,10 @@ const KEY = "SHA256:hands-own-key-0000000000000000000000000000";
 /** A made-up Ed25519 public key line: the scripted door checks no signature, so nothing signs for real. */
 const identity = (() => {
   const raw = new Uint8Array(32).fill(7);
-  const field = (bytes: Uint8Array) => [...new Uint8Array(new Uint32Array([bytes.length]).buffer).reverse(), ...bytes];
+  const field = (bytes: Uint8Array) => [
+    ...new Uint8Array(new Uint32Array([bytes.length]).buffer).reverse(),
+    ...bytes,
+  ];
   const blob = new Uint8Array([...field(new TextEncoder().encode("ssh-ed25519")), ...field(raw)]);
 
   return {
@@ -132,7 +135,10 @@ const walk = (tape: Tape, focus: Focus, done: Set<string>) =>
       d.socket,
       keys,
       fakeCommands(s),
-      cutJournal(s).pipe(Layer.provide(JournalStore.layer), Layer.provide(Layer.succeedContext(store))),
+      cutJournal(s).pipe(
+        Layer.provide(JournalStore.layer),
+        Layer.provide(Layer.succeedContext(store)),
+      ),
       Id.Generator.layer,
     );
 
@@ -171,8 +177,12 @@ const walk = (tape: Tape, focus: Focus, done: Set<string>) =>
       const open = Arr.filter(b.all(), (j) => j.phase !== "finished");
       // A new task is asked for a process only when that process has no open task (0093): two open
       // tasks of one process wedge `tasks.take` (finding 2026-11-15-jobs-take-ambiguous-wedges).
-      const free = Arr.filter(tape.processes, (p) => !Arr.some(open, (j) => j.request.process === p));
-      const asks = free.length === 0 ? [] : open.length === 0 ? ["request", "request"] : ["request"];
+      const free = Arr.filter(
+        tape.processes,
+        (p) => !Arr.some(open, (j) => j.request.process === p),
+      );
+      const asks =
+        free.length === 0 ? [] : open.length === 0 ? ["request", "request"] : ["request"];
 
       const options: Array<string> =
         focus === "H2" && held
@@ -228,7 +238,9 @@ const walk = (tape: Tape, focus: Focus, done: Set<string>) =>
 
         if (paused) {
           // H5: the link went down with local work in flight; the work goes on and is not lost.
-          expect(["executing", "saving"], `H5: a drop in ${now} keeps the local work`).toContain(work());
+          expect(["executing", "saving"], `H5: a drop in ${now} keeps the local work`).toContain(
+            work(),
+          );
           done.add(`drop@${now}`);
         }
       } else if (move === "resume") {
@@ -255,8 +267,13 @@ const walk = (tape: Tape, focus: Focus, done: Set<string>) =>
     for (const task of b.all()) {
       const id = task.request.id;
       expect(task.phase, `${focus}: ${id} ends finished`).toBe("finished");
-      expect(runs.get(id) ?? 0, `H2: ${id}'s command ran at most once across every restart`).toBeLessThanOrEqual(1);
-      expect(task.result, `H2: ${id} ends with the result its journal held`).toEqual(results.get(id));
+      expect(
+        runs.get(id) ?? 0,
+        `H2: ${id}'s command ran at most once across every restart`,
+      ).toBeLessThanOrEqual(1);
+      expect(task.result, `H2: ${id} ends with the result its journal held`).toEqual(
+        results.get(id),
+      );
       done.add(task.result?._tag === "unknown" ? "ended:unknown" : "ended:result");
     }
 
@@ -271,9 +288,13 @@ const law = (name: string, focus: Focus, required: ReadonlyArray<string>, runs: 
       Effect.gen(function* () {
         const done = new Set<string>();
         // The shared runner: each walk in a scope of its own, from the shared seed 119120.
-        yield* property(Tape, (tape) => walk(tape, focus, done).pipe(Effect.provide(TestClock.layer())), {
-          numRuns: runs,
-        });
+        yield* property(
+          Tape,
+          (tape) => walk(tape, focus, done).pipe(Effect.provide(TestClock.layer())),
+          {
+            numRuns: runs,
+          },
+        );
         // An empty walk cannot pass: every transition the law is about ran at least once.
         expect([...done]).toEqual(expect.arrayContaining([...required]));
       }),
@@ -281,7 +302,14 @@ const law = (name: string, focus: Focus, required: ReadonlyArray<string>, runs: 
   );
 
 /** Every `os` the hello's wire schema accepts. */
-const OSES: ReadonlyArray<(typeof Hello.Type)["os"]> = ["macos", "windows", "linux", "android", "ios", "unknown"];
+const OSES: ReadonlyArray<(typeof Hello.Type)["os"]> = [
+  "macos",
+  "windows",
+  "linux",
+  "android",
+  "ios",
+  "unknown",
+];
 
 describe("P39 slice 4b: the host's os in the hello", () => {
   // O1, from the approved plan (.kalfa/quests/p39-s5-PLAN.md): `start` takes the host's `os` and its
@@ -308,9 +336,12 @@ describe("P39 slice 4b: the host's os in the hello", () => {
                 Id.Generator.layer,
               );
 
-              const booting = yield* start({ origin: ORIGIN, build: "hands-build", label: "hands", os }).pipe(
-                Effect.provide(layers),
-              );
+              const booting = yield* start({
+                origin: ORIGIN,
+                build: "hands-build",
+                label: "hands",
+                os,
+              }).pipe(Effect.provide(layers));
 
               yield* booting.ready;
 
@@ -321,9 +352,10 @@ describe("P39 slice 4b: the host's os in the hello", () => {
               expect(d.state.hellos.length, "O1: the start says hello").toBeGreaterThan(0);
 
               for (const hello of d.state.hellos) {
-                expect(Schema.decodeUnknownSync(Hello)(hello).os, "O1: every hello carries the os it was given").toBe(
-                  os,
-                );
+                expect(
+                  Schema.decodeUnknownSync(Hello)(hello).os,
+                  "O1: every hello carries the os it was given",
+                ).toBe(os);
               }
 
               reached.add(os);

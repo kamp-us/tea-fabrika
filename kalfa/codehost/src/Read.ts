@@ -7,6 +7,7 @@
  */
 import type { CommitId } from "@kalfa/git/CommitId";
 import { DateTime, Effect, Option } from "effect";
+
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Check from "./Check.ts";
 import * as Comment from "./Comment.ts";
@@ -90,7 +91,10 @@ export interface Reads {
   ) => Effect.Effect<ReadonlyArray<Closing>, ReadError>;
 }
 
-const ISSUE_STATE: Readonly<Record<Issue.Issue["_tag"], string>> = { Open: "open", Closed: "closed" };
+const ISSUE_STATE: Readonly<Record<Issue.Issue["_tag"], string>> = {
+  Open: "open",
+  Closed: "closed",
+};
 
 const STATE: Readonly<Record<ChangeRequest.ChangeRequest["_tag"], string>> = {
   Draft: "wip",
@@ -137,7 +141,9 @@ export class Read<out A> {
   }
 
   /** Reads one change request: none when the host has none. An answer for another id fails `HostUnreadable`. */
-  static changeRequest(id: ChangeRequest.ChangeRequestId): Read<Option.Option<ChangeRequest.ChangeRequest>> {
+  static changeRequest(
+    id: ChangeRequest.ChangeRequestId,
+  ): Read<Option.Option<ChangeRequest.ChangeRequest>> {
     return new Read(
       "changeRequest",
       { "kalfa.codehost.repository": id.repository, "vcs.change.id": String(id.number) },
@@ -333,7 +339,8 @@ export class Read<out A> {
         if (
           numbers.size !== answers.length ||
           answers.some(
-            ({ changeRequest }) => changeRequest.id.repository !== repository || !filter.matches(changeRequest),
+            ({ changeRequest }) =>
+              changeRequest.id.repository !== repository || !filter.matches(changeRequest),
           )
         ) {
           return yield* new HostUnreadable({});

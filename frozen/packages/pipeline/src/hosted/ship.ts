@@ -3,6 +3,7 @@
 // request and head, so a ship taken over after its enqueue finds the pull request in the queue and
 // does not enqueue again. No agent: ship is code.
 import { Effect, Option, Schema } from "effect";
+
 import type { CriteriaRecord } from "../criteria/record.ts";
 import { type CodeHost, CodeHostWrites } from "../services.ts";
 import { nameOf } from "../stages/outcome.ts";
@@ -17,7 +18,10 @@ export const ShipJob = Schema.Struct({ pr: Schema.String });
 export type ShipJob = typeof ShipJob.Type;
 
 /** `CodeHostWrites` whose every write goes out once, under this lease's gate. */
-export const shipWritesOf = (gate: Idempotency["Service"], outside: Outside["Service"]): CodeHostWrites["Service"] => ({
+export const shipWritesOf = (
+  gate: Idempotency["Service"],
+  outside: Outside["Service"],
+): CodeHostWrites["Service"] => ({
   enqueue: (ready) =>
     gate.once({
       op: "enqueue",
@@ -26,7 +30,11 @@ export const shipWritesOf = (gate: Idempotency["Service"], outside: Outside["Ser
       look: () =>
         outside
           .landing(ready.pr, ready.head)
-          .pipe(Effect.map((l) => (l.at === "none" ? Option.none() : Option.some<EnqueueAnswer>("queued")))),
+          .pipe(
+            Effect.map((l) =>
+              l.at === "none" ? Option.none() : Option.some<EnqueueAnswer>("queued"),
+            ),
+          ),
       send: (key) => outside.enqueue(key, ready),
     }),
   merge: (ready) =>
@@ -39,7 +47,9 @@ export const shipWritesOf = (gate: Idempotency["Service"], outside: Outside["Ser
           .landing(ready.pr, ready.head)
           .pipe(
             Effect.map((l) =>
-              l.at === "merged" ? Option.some<Merged>({ reading: "merged", commit: l.commit }) : Option.none(),
+              l.at === "merged"
+                ? Option.some<Merged>({ reading: "merged", commit: l.commit })
+                : Option.none(),
             ),
           ),
       send: (key) => outside.merge(key, ready),
@@ -55,7 +65,12 @@ export const shipWritesOf = (gate: Idempotency["Service"], outside: Outside["Ser
     }),
 });
 
-export const hostedShip: Stage<Ship, ShipMsg, ShipJob, CodeHost | CriteriaRecord | Outside | Idempotency> = {
+export const hostedShip: Stage<
+  Ship,
+  ShipMsg,
+  ShipJob,
+  CodeHost | CriteriaRecord | Outside | Idempotency
+> = {
   kind: "ship",
   job: ShipJob,
   boot: (self) =>
@@ -78,6 +93,9 @@ export const hostedShip: Stage<Ship, ShipMsg, ShipJob, CodeHost | CriteriaRecord
   idle: (s) => s.phase === "idle",
   start: (job) => ({ type: "start", pr: job.pr }),
   resume: { type: "resume" },
-  finish: (end) => Effect.succeed(end.phase === "over" ? { name: nameOf(end.outcome), outcome: end.outcome } : null),
+  finish: (end) =>
+    Effect.succeed(
+      end.phase === "over" ? { name: nameOf(end.outcome), outcome: end.outcome } : null,
+    ),
   agent: null,
 };

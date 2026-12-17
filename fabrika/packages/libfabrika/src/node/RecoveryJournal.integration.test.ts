@@ -4,12 +4,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as ScopedRef from "effect/ScopedRef";
+
 import { Doorbell } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
@@ -47,7 +49,10 @@ const coordination = (sql: Sql, next: Effect.Effect<string>) =>
   ProcessManager.layer(
     {
       owner: Owner.cases.brain.make({}),
-      recipient: Recipient.cases.client.make({ client: "window-a", session: "process_0000000000e008000000000003" }),
+      recipient: Recipient.cases.client.make({
+        client: "window-a",
+        session: "process_0000000000e008000000000003",
+      }),
       by: "SHA256:brain",
     },
     next,
@@ -55,9 +60,10 @@ const coordination = (sql: Sql, next: Effect.Effect<string>) =>
     Layer.provideMerge(
       Mailbox.layer.pipe(
         Layer.provideMerge(
-          Layer.mergeAll(LedgerSql.layer(sql, { reader: "connection:test" }), LedgerTransactionSql.layer(sql)).pipe(
-            Layer.provide(quiet),
-          ),
+          Layer.mergeAll(
+            LedgerSql.layer(sql, { reader: "connection:test" }),
+            LedgerTransactionSql.layer(sql),
+          ).pipe(Layer.provide(quiet)),
         ),
       ),
     ),

@@ -45,7 +45,10 @@ describe("P39 slice 4b: the real command on a real host", () => {
           Function.pipe(answer.version, Str.startsWith("git version ")),
           `C4: ${Formatter.format(answer.version)}`,
         ).toBe(true);
-        expect(Function.pipe(answer.version, Str.endsWith("\n")), "C4: the trailing newline is dropped").toBe(false);
+        expect(
+          Function.pipe(answer.version, Str.endsWith("\n")),
+          "C4: the trailing newline is dropped",
+        ).toBe(false);
         // The line C1's vectors replay: one line, far under the cap.
         expect(Function.pipe(answer.version, Str.includes("\n"))).toBe(false);
         expect(new TextEncoder().encode(answer.version).length).toBeLessThan(CAP);
@@ -62,16 +65,21 @@ describe("P39 slice 4b: the real command on a real host", () => {
 
         // The real spawner, with each child's pid kept so the law can look for it afterward.
         const watched = ChildProcessSpawner.make((command) =>
-          real.spawn(command).pipe(Effect.tap((handle) => Effect.sync(() => pids.push(handle.pid)))),
+          real
+            .spawn(command)
+            .pipe(Effect.tap((handle) => Effect.sync(() => pids.push(handle.pid)))),
         );
 
         const PATH = yield* Config.String("PATH");
         // A Node child that prints without end: it never exits by itself.
         const forever = "const b = Buffer.alloc(1024, 120); for (;;) process.stdout.write(b);";
 
-        const answer = yield* capped(watched, [process.execPath, ["-e", forever]], { PATH }, CAP).pipe(
-          Effect.timeout("20 seconds"),
-        );
+        const answer = yield* capped(
+          watched,
+          [process.execPath, ["-e", forever]],
+          { PATH },
+          CAP,
+        ).pipe(Effect.timeout("20 seconds"));
 
         expect(answer, "C5: the child past its cap answers output_limit").toEqual({
           _tag: "failed",
@@ -88,7 +96,11 @@ describe("P39 slice 4b: the real command on a real host", () => {
         );
 
         const gone = yield* alive.pipe(
-          Effect.repeat({ while: (running) => running, schedule: Schedule.spaced("100 millis"), times: 50 }),
+          Effect.repeat({
+            while: (running) => running,
+            schedule: Schedule.spaced("100 millis"),
+            times: 50,
+          }),
         );
 
         expect(gone, `C5: pid ${pid} is gone once execute answered`).toBe(false);

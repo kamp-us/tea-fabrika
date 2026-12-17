@@ -4,6 +4,7 @@
  * terminal.
  */
 import { Option } from "effect";
+
 import type { RecordKind } from "./RecordKind.ts";
 import type { Record } from "./Records.ts";
 
@@ -51,4 +52,5 @@ export const kindLine = (kind: RecordKind): string => line([kind.name, kind.path
  *
  * @category formatting
  */
-export const recordLine = (record: Record): string => line([record.path, Option.getOrElse(record.summary, () => "")]);
+export const recordLine = (record: Record): string =>
+  line([record.path, Option.getOrElse(record.summary, () => "")]);

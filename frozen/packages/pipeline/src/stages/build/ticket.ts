@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+
 import { ask, type Gh } from "../../code-host-github.ts";
 import { CriterionId } from "../../ids.ts";
 import { Criterion, criteriaIn } from "../review/pack.ts";
@@ -150,7 +151,8 @@ export function buildGate(ticket: Ticket): BuildGate {
 }
 
 /** The open pull request from the branch, if there is one. */
-export const openOf = (ticket: Ticket): Opened | null => ticket.prs.find((pr) => pr.state === "open") ?? null;
+export const openOf = (ticket: Ticket): Opened | null =>
+  ticket.prs.find((pr) => pr.state === "open") ?? null;
 
 // ---------------------------------------------------------------- the read
 

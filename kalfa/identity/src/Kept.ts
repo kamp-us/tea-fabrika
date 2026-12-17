@@ -9,6 +9,7 @@
  * no stamp writes no `sentBy` key, so its text is the one it was before stamps were kept.
  */
 import { Schema } from "effect";
+
 import { Sender } from "./Sender.ts";
 import { Signed } from "./Signed.ts";
 
@@ -17,7 +18,9 @@ import { Signed } from "./Signed.ts";
  *
  * @category models
  */
-export class Kept extends Schema.Class<Kept, { readonly brand: unique symbol }>("@kalfa/identity/Kept")({
+export class Kept extends Schema.Class<Kept, { readonly brand: unique symbol }>(
+  "@kalfa/identity/Kept",
+)({
   signed: Signed,
   /** The membership log's time when the change was decided and kept, in whole milliseconds since 1970. */
   keptAt: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),

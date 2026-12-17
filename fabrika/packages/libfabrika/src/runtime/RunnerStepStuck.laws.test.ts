@@ -16,10 +16,30 @@ import { journal, world } from "./RunnerStuck.test-support.ts";
 
 /** The four kinds of step L1 runs: an update or a fresh check throws, and the second one throws again or returns. */
 const cases = [
-  { name: "(a) update throws, second update throws", where: "update", open: "stepping", second: "throws" },
-  { name: "(b) update throws, second update returns", where: "update", open: "stepping", second: "returns" },
-  { name: "(c) fresh check throws, second check throws", where: "refuse", open: "checking", second: "throws" },
-  { name: "(d) fresh check throws, second check returns", where: "refuse", open: "checking", second: "returns" },
+  {
+    name: "(a) update throws, second update throws",
+    where: "update",
+    open: "stepping",
+    second: "throws",
+  },
+  {
+    name: "(b) update throws, second update returns",
+    where: "update",
+    open: "stepping",
+    second: "returns",
+  },
+  {
+    name: "(c) fresh check throws, second check throws",
+    where: "refuse",
+    open: "checking",
+    second: "throws",
+  },
+  {
+    name: "(d) fresh check throws, second check returns",
+    where: "refuse",
+    open: "checking",
+    second: "returns",
+  },
 ] as const;
 
 describe("T2993 step leaves its attempt open", () => {
@@ -40,8 +60,13 @@ describe("T2993 step leaves its attempt open", () => {
 
             const one = yield* Effect.exit(r.msg(w.input("first", 1)));
             expect(Exit.isFailure(one), "the program throws, so the first msg fails").toBe(true);
-            expect(w.controls.failed, "exactly one recovery save failed: the attempt's crash").toHaveLength(1);
-            expect(yield* journal(w.state.sql), "the failed save left the attempt open").toBe(c.open);
+            expect(
+              w.controls.failed,
+              "exactly one recovery save failed: the attempt's crash",
+            ).toHaveLength(1);
+            expect(yield* journal(w.state.sql), "the failed save left the attempt open").toBe(
+              c.open,
+            );
 
             w.controls.throws = c.second === "throws";
             const two = yield* Effect.exit(r.msg(w.input("second", 1)));
@@ -60,9 +85,13 @@ describe("T2993 step leaves its attempt open", () => {
 
             if (c.second === "throws") {
               // A recorded crash moves the journal into recovery: the successor's start waits.
-              expect(after, "the second crash was recorded and recovery began").toBe("waiting_start");
+              expect(after, "the second crash was recorded and recovery began").toBe(
+                "waiting_start",
+              );
             } else {
-              expect(Exit.isSuccess(two) ? two.value._tag : two, "the second msg is accepted").toBe("accepted");
+              expect(Exit.isSuccess(two) ? two.value._tag : two, "the second msg is accepted").toBe(
+                "accepted",
+              );
               expect(after, "the stale attempt is gone while the runner is live").toBe("idle");
             }
           }).pipe(Effect.provide(w.layer()));

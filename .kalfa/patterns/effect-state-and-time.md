@@ -18,19 +18,19 @@ flowchart TD
 ```ts
 // Real code from an Effect maintainer's agent, on Effect 4.1.1: clanka src/Agent.ts:1692-1695.
 const retryPolicy = Schedule.min([Schedule.exponential(100, 1.5), Schedule.spaced(5000)]).pipe(
-	Schedule.jittered,
+  Schedule.jittered,
 );
 
 // clanka src/Agent.ts:2104-2112: a limit with a default, overridden by a Layer.
 export class TurnTimeout extends Context.Reference<Duration.Duration>("clanka/Agent/TurnTimeout", {
-	defaultValue: () => Duration.minutes(5),
+  defaultValue: () => Duration.minutes(5),
 }) {
-	static readonly layer = (timeout: Duration.Input) =>
-		Layer.succeed(TurnTimeout, Duration.fromInputUnsafe(timeout));
+  static readonly layer = (timeout: Duration.Input) =>
+    Layer.succeed(TurnTimeout, Duration.fromInputUnsafe(timeout));
 }
 
 // Ours, in use: fabrika/packages/libfabrika/src/Id.ts:179
-const now = yield* Clock.currentTimeMillis;
+const now = yield * Clock.currentTimeMillis;
 ```
 
 Rules for the host around a tea machine (program state itself stays in the tea model):

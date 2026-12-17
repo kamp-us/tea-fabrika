@@ -56,6 +56,7 @@ import {
 } from "effect";
 import type { Redacted } from "effect";
 import { TestClock } from "effect/testing";
+
 import { handlers } from "../handlers.ts";
 import * as Mail from "../Mail.ts";
 import { merger } from "../Merger.ts";
@@ -107,7 +108,9 @@ const checked = CodeHostTest.tree(Str.repeat(40)("e"));
 const settings = Effect.runSync(
   Settings.all.parse(
     ConfigProvider.fromUnknown({
-      queue: { checks: { rows: [{ name: "check" }], docs: [{ name: "check" }], code: [{ name: "check" }] } },
+      queue: {
+        checks: { rows: [{ name: "check" }], docs: [{ name: "check" }], code: [{ name: "check" }] },
+      },
       merger: { wait: 1, poll: 1, backoff: 4 },
     }),
   ),
@@ -160,11 +163,21 @@ const life = Effect.fnUntraced(function* (
     [NAME, "pipeline/merger"],
     ["queue", "queue"],
   ] as const) {
-    const status = yield* ProcessManager.use((p) => p.status(name)).pipe(Effect.provide(context), Effect.result);
+    const status = yield* ProcessManager.use((p) => p.status(name)).pipe(
+      Effect.provide(context),
+      Effect.result,
+    );
 
     if (Result.isFailure(status)) {
       yield* ProcessManager.use((p) =>
-        p.start(Start.cases.first.make({ id: `boot:${name}`, name, code: { program: code, hash: BUILD } }), from),
+        p.start(
+          Start.cases.first.make({
+            id: `boot:${name}`,
+            name,
+            code: { program: code, hash: BUILD },
+          }),
+          from,
+        ),
       ).pipe(Effect.provide(context));
     }
   }
@@ -192,7 +205,9 @@ const life = Effect.fnUntraced(function* (
   );
 
   const own = Layer.mergeAll(
-    ProgramLoader.layer({ "pipeline/merger": program }, handlers).pipe(Layer.provide(Layer.succeedContext(services))),
+    ProgramLoader.layer({ "pipeline/merger": program }, handlers).pipe(
+      Layer.provide(Layer.succeedContext(services)),
+    ),
     ProcessStore.layer(store.sql("process"), { process: PROCESS }),
     Layer.succeed(Alarm, { set: (at: number | null) => store.alarms.set(NAME, at) }),
     Layer.succeed(WatcherManager, { publish: () => Effect.void }),
@@ -203,7 +218,10 @@ const life = Effect.fnUntraced(function* (
   const built = yield* Layer.buildWithScope(
     ProgramRunner.layer(
       { id: PROCESS, name: NAME, program: "pipeline/merger", build: BUILD, owner },
-      { recovery: { sql: store.sql("recovery"), name: NAME, capacity: 1024 ** 3 }, chunk: mailChunk.default },
+      {
+        recovery: { sql: store.sql("recovery"), name: NAME, capacity: 1024 ** 3 },
+        chunk: mailChunk.default,
+      },
     ).pipe(Layer.provide(own)),
     scope,
   );
@@ -234,7 +252,9 @@ const life = Effect.fnUntraced(function* (
 
 const start = Effect.fnUntraced(function* (store: Store, token?: Redacted.Redacted<string>) {
   const options = token === undefined ? {} : { token };
-  const services = yield* Layer.build(Layer.merge(CodeHostTest.layer(options), CiTest.layer(options)));
+  const services = yield* Layer.build(
+    Layer.merge(CodeHostTest.layer(options), CiTest.layer(options)),
+  );
   const host = Context.get(services, CodeHostTest.Control);
   const ci = Context.get(services, CiTest.Control);
   yield* host.main(base);
@@ -256,7 +276,9 @@ const start = Effect.fnUntraced(function* (store: Store, token?: Redacted.Redact
     current.runner.msg({
       id: `incoming-${++serial}`,
       envelope: {
-        id: Schema.decodeSync(InputId)(`input_0000000000e008${Str.padStart(12, "0")(serial.toString(16))}`),
+        id: Schema.decodeSync(InputId)(
+          `input_0000000000e008${Str.padStart(12, "0")(serial.toString(16))}`,
+        ),
         by: owner,
         arrivedAt: serial,
         input,
@@ -274,7 +296,9 @@ const start = Effect.fnUntraced(function* (store: Store, token?: Redacted.Redact
   });
 
   const fire = Effect.gen(function* () {
-    const alarm = Option.getOrUndefined(Arr.findFirst(yield* store.alarms.saved, (a) => a.name === NAME));
+    const alarm = Option.getOrUndefined(
+      Arr.findFirst(yield* store.alarms.saved, (a) => a.name === NAME),
+    );
     expect(alarm, "a working merger has a saved alarm").toBeDefined();
 
     if (alarm !== undefined) {

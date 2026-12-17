@@ -86,10 +86,15 @@ export const checklistMachine = Machine.make({
   init: (loaded) => [loaded ?? { items: [] }, []],
   update: {
     add: (m, msg) => [{ items: [...m.items, { name: msg.name, state: fresh }] }, []],
-    rename: (m, msg) => [{ items: Arr.map(m.items, (i) => (i.name === msg.name ? { ...i, name: msg.to } : i)) }, []],
+    rename: (m, msg) => [
+      { items: Arr.map(m.items, (i) => (i.name === msg.name ? { ...i, name: msg.to } : i)) },
+      [],
+    ],
     remove: (m, msg) => [{ items: Arr.filter(m.items, (i) => i.name !== msg.name) }, []],
     check: (m, msg) => [
-      each(m, msg.name, (s) => (s._tag === "checked" ? s : ItemState.cases.checked.make({ note: msg.note ?? null }))),
+      each(m, msg.name, (s) =>
+        s._tag === "checked" ? s : ItemState.cases.checked.make({ note: msg.note ?? null }),
+      ),
       [],
     ],
     uncheck: (m, msg) => [each(m, msg.name, (s) => (s._tag === "checked" ? fresh : s)), []],
@@ -158,7 +163,8 @@ export const checklist = Program.make({
     add: { description: "Add an item", personOnly: true },
     rename: { description: "Rename an item", personOnly: true },
     remove: { description: "Remove an item", personOnly: true },
-    check: "Check the item called `name`, with an optional short `note`; a checked item keeps its first note",
+    check:
+      "Check the item called `name`, with an optional short `note`; a checked item keeps its first note",
     uncheck: "Uncheck the item called `name`",
     left: Input.cases.read.make({
       schema: Schema.Null,

@@ -1,8 +1,10 @@
 // Today's CSS rules share parsing and reporting, so the runner can count known debt too.
 import { relative } from "node:path";
+
 import { Array as Arr, Option, Predicate } from "effect";
 import valueParser from "postcss-value-parser";
 import stylelint from "stylelint";
+
 import names from "../token-names.json" with { type: "json" };
 
 type Root = Parameters<ReturnType<stylelint.Rule>>[0];
@@ -63,7 +65,10 @@ export const references = (decl: Declaration) => {
       return;
     }
 
-    const name = Arr.findFirst(node.nodes, (child) => child.type !== "space" && child.type !== "comment");
+    const name = Arr.findFirst(
+      node.nodes,
+      (child) => child.type !== "space" && child.type !== "comment",
+    );
 
     if (Option.isSome(name) && name.value.type === "word" && name.value.value.startsWith("--")) {
       found.push(name.value.value);
@@ -81,7 +86,10 @@ export const media = (decl: Declaration, feature: string, value: string) => {
     if (
       parent.type === "atrule" &&
       parent.name.toLowerCase() === "media" &&
-      Arr.every(parent.params.split(","), (query) => condition.test(query) && !/\b(not|or)\b/i.test(query))
+      Arr.every(
+        parent.params.split(","),
+        (query) => condition.test(query) && !/\b(not|or)\b/i.test(query),
+      )
     ) {
       return true;
     }
@@ -132,7 +140,12 @@ export const plugin = (name: string, check: Check) => {
           return;
         }
 
-        stylelint.utils.report({ ruleName, result, node: decl, message: messages.rejected(detail) });
+        stylelint.utils.report({
+          ruleName,
+          result,
+          node: decl,
+          message: messages.rejected(detail),
+        });
       });
     },
     { ruleName, messages },

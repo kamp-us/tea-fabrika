@@ -1,6 +1,7 @@
 import { createDraft, type DraftMsg, noSpend } from "@kampus/fabrika-old/agents/claude";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+
 import {
   type Children,
   covers,
@@ -72,7 +73,9 @@ describe("the primitives", () => {
   it("a conversation is named from where it stands, the same on every replay, as a UUID", () => {
     expect(sessionOf("run-1/1/issue/shell")).toBe(sessionOf("run-1/1/issue/shell"));
     expect(sessionOf("run-1/1/issue/shell")).not.toBe(sessionOf("run-1/2/issue/shell"));
-    expect(sessionOf("x")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(sessionOf("x")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
   });
 
   it("a Draft reads the SDK's result into a typed answer, `null` when it does not fit, and a failure when it errs", () => {
@@ -121,7 +124,9 @@ describe("the primitives", () => {
       output: null,
     });
     // No structured output: the last object in the closing text that fits the schema is the answer.
-    expect(result({ result: 'Done. {"note": 1}\n```json\n{"lines": ["kettle"]}\n```\nBYE' })[0]).toMatchObject({
+    expect(
+      result({ result: 'Done. {"note": 1}\n```json\n{"lines": ["kettle"]}\n```\nBYE' })[0],
+    ).toMatchObject({
       output: { lines: ["kettle"] },
     });
     expect(result({ result: "Done, with no object at all." })[0]).toMatchObject({ output: null });
@@ -215,7 +220,11 @@ describe("refine: Draft and Check in a loop", () => {
 
   it("the rule both loops share: no problems is done, problems with tries left go again told them, none left keeps them", () => {
     expect(nextTry([], 1, 2)).toEqual({ go: "done" });
-    expect(nextTry(["a", "b"], 1, 2)).toEqual({ go: "again", tries: 2, note: sentBack(["a", "b"]) });
+    expect(nextTry(["a", "b"], 1, 2)).toEqual({
+      go: "again",
+      tries: 2,
+      note: sentBack(["a", "b"]),
+    });
     expect(nextTry(["a"], 1, 2, (p) => `told: ${p.join(",")}`)).toEqual({
       go: "again",
       tries: 2,
@@ -247,7 +256,12 @@ describe("ask: a question, the replies, a typed answer", () => {
   it("posts once, with the choices under the question, then listens after its own post", () => {
     const [posting, cmds] = ask.start("k", question, "run/ask");
 
-    expect(cmds[0]).toMatchObject({ type: "q_post", key: "k", where: "issue-1", intent: "run/ask" });
+    expect(cmds[0]).toMatchObject({
+      type: "q_post",
+      key: "k",
+      where: "issue-1",
+      intent: "run/ask",
+    });
     expect(cmds[0]?.text).toContain("`/yes`: Go ahead");
     expect(ask.asked(posting)).toBe(cmds[0]);
     expect(ask.listening(waiting())).toEqual({ key: "k", thread: "thread-1", after: 100 });
@@ -268,7 +282,11 @@ describe("ask: a question, the replies, a typed answer", () => {
       phase: "answered",
       choice: "yes",
     });
-    const listed = ask.posted(ask.start("k", { ...question, who: ["OWNER"] }, "run/ask")[0], "thread-1", 100);
+    const listed = ask.posted(
+      ask.start("k", { ...question, who: ["OWNER"] }, "run/ask")[0],
+      "thread-1",
+      100,
+    );
     expect(ask.replied(listed, reply("owner", "/no", 200))[0]).toMatchObject({
       phase: "answered",
       choice: "no",
@@ -277,7 +295,9 @@ describe("ask: a question, the replies, a typed answer", () => {
 
   it("asks a Judge about a reply in words, takes a sure reading, and goes back to waiting on an unsure one", () => {
     const [reading, cmds] = ask.replied(waiting(), reply("owner", "sure, carry on", 200));
-    expect(cmds).toEqual([{ type: "q_read_judge", key: "k", texts: { question: "Go on?", reply: "sure, carry on" } }]);
+    expect(cmds).toEqual([
+      { type: "q_read_judge", key: "k", texts: { question: "Go on?", reply: "sure, carry on" } },
+    ]);
 
     expect(ask.read(reading, { sure: true, choice: "yes", confidence: 0.9 })).toMatchObject({
       phase: "answered",
@@ -325,7 +345,9 @@ describe("ask: a question, the replies, a typed answer", () => {
       const again = ask.start("k", question, "run/ask")[0];
       expect(again.saw).toBe(yes().saw);
       expect(again.saw).toBe(hashOf("The plan, version 2."));
-      expect(hashOf("abc")).toBe("sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+      expect(hashOf("abc")).toBe(
+        "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      );
     });
   });
 });
@@ -368,7 +390,10 @@ describe("spawn: a child per item", () => {
       ["__proto__", { slot: 1, state: { n: 0, wants: "__proto__" } }],
     ]);
     const [next, cmds] = stepChild(children, "__proto__", (s) => [{ ...s, n: s.n + 1 }, ["cmd"]]);
-    expect(Object.entries(next)[1]).toEqual(["__proto__", { slot: 1, state: { n: 1, wants: "__proto__" } }]);
+    expect(Object.entries(next)[1]).toEqual([
+      "__proto__",
+      { slot: 1, state: { n: 1, wants: "__proto__" } },
+    ]);
     expect(cmds).toEqual(["cmd"]);
   });
 
@@ -380,7 +405,10 @@ describe("spawn: a child per item", () => {
       (k: Child) => k.wants,
     );
     const both = {
-      children: { a: { slot: 0, state: { n: 0, wants: "x" } }, b: { slot: 1, state: { n: 0, wants: "y" } } },
+      children: {
+        a: { slot: 0, state: { n: 0, wants: "x" } },
+        b: { slot: 1, state: { n: 0, wants: "y" } },
+      },
     };
     const onlyB = { children: { b: { slot: 1, state: { n: 0, wants: "y" } } } };
 

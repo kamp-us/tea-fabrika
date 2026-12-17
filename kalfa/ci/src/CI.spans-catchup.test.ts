@@ -2,6 +2,7 @@
 // class through the scenes of `CI.catchup.test-support.ts`; S1 and S2: `CI.spans.test.ts`. It runs in memory on every pull request, on the test's own clock.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, DateTime, Effect, Option, Predicate, type Tracer } from "effect";
+
 import { commitsFrom } from "./BuildHost.test-support.ts";
 import {
   catchUpTexture,
@@ -31,7 +32,12 @@ const catchUpSaid = (span: Tracer.Span) => {
 };
 
 /** What a catch-up span must say when it wrote `facts` facts, started `started` builds and listed `listed`, from `since` when something ran. */
-const catchUpWants = (facts: number, started: number, listed: number, since: Option.Option<DateTime.Utc>) => ({
+const catchUpWants = (
+  facts: number,
+  started: number,
+  listed: number,
+  since: Option.Option<DateTime.Utc>,
+) => ({
   facts,
   started,
   listed,
@@ -42,7 +48,10 @@ const catchUpWants = (facts: number, started: number, listed: number, since: Opt
 /** Settings whose job names no id, commit or class can hold by chance, so a job name or a report in an attribute is seen. */
 const distinct = <S extends { readonly raw: RawSettings }>(scene: S, tag: string): S => ({
   ...scene,
-  raw: { ...scene.raw, jobs: scene.raw.jobs.map((job, index) => ({ ...job, name: `qzjob${index}x${tag}` })) },
+  raw: {
+    ...scene.raw,
+    jobs: scene.raw.jobs.map((job, index) => ({ ...job, name: `qzjob${index}x${tag}` })),
+  },
 });
 
 // S3. Plant: (1) name it `ci.catch_up`: red. (2) count every listed change as a fact: (aw) red. (3) leave `kalfa.ci.facts` off a pass that wrote none:
@@ -57,13 +66,20 @@ it.effect.prop(
         const tag = drawn.commits.slice(0, 6);
         const problems: Array<string> = [];
 
-        const check = (label: string, spans: ReadonlyArray<Tracer.Span>, jobs: ReadonlyArray<string>) => {
+        const check = (
+          label: string,
+          spans: ReadonlyArray<Tracer.Span>,
+          jobs: ReadonlyArray<string>,
+        ) => {
           for (const span of spans.filter((each) => each.name === "ci.catchUp")) {
             const keys = Object.keys(ciAttributes(span)).filter((key) => key !== "error.type");
             const shape = SPAN_KEYS["ci.catchUp"] ?? { always: [], may: [] };
             const failed = failedTag(span);
-            const missing = failed === undefined ? shape.always.filter((key) => !keys.includes(key)) : [];
-            const extra = keys.filter((key) => !shape.always.includes(key) && !shape.may.includes(key));
+            const missing =
+              failed === undefined ? shape.always.filter((key) => !keys.includes(key)) : [];
+            const extra = keys.filter(
+              (key) => !shape.always.includes(key) && !shape.may.includes(key),
+            );
 
             if (missing.length > 0 || extra.length > 0) {
               problems.push(`${label}: missing ${missing.join(",")}, extra ${extra.join(",")}`);
@@ -85,18 +101,24 @@ it.effect.prop(
           }
         };
 
-        const catchUps = (spans: ReadonlyArray<Tracer.Span>) => spans.filter((span) => span.name === "ci.catchUp");
+        const catchUps = (spans: ReadonlyArray<Tracer.Span>) =>
+          spans.filter((span) => span.name === "ci.catchUp");
         const scenes = downScenes(drawn);
 
         // A down-time scene of each fate, extras among them, and one where nothing runs: the old layer's pass and the new one's.
         for (const each of scenes.filter(
-          (scene, index) => index === 0 || scene.extras || scene.endAll || scene.label.startsWith("(av)"),
+          (scene, index) =>
+            index === 0 || scene.extras || scene.endAll || scene.label.startsWith("(av)"),
         )) {
           const scene = distinct(each, tag);
           const values = yield* startedValues(scene.raw);
           const watch = yield* watching;
-          const seen = yield* downRun(scene, values, commit, drawn.pool).pipe(Effect.withTracer(watch.tracer));
-          const kept = [...seen.fates.values()].filter((fate) => fate === "end" || fate === "cancel").length;
+          const seen = yield* downRun(scene, values, commit, drawn.pool).pipe(
+            Effect.withTracer(watch.tracer),
+          );
+          const kept = [...seen.fates.values()].filter(
+            (fate) => fate === "end" || fate === "cancel",
+          ).length;
           const spans = catchUps(watch.spans);
 
           check(
@@ -107,9 +129,14 @@ it.effect.prop(
 
           if (
             JSON.stringify(spans.map(catchUpSaid)) !==
-            JSON.stringify([catchUpWants(0, 0, 0, Option.none()), catchUpWants(kept, 0, seen.listed, seen.since)])
+            JSON.stringify([
+              catchUpWants(0, 0, 0, Option.none()),
+              catchUpWants(kept, 0, seen.listed, seen.since),
+            ])
           ) {
-            problems.push(`${scene.label}: the passes say ${JSON.stringify(spans.map(catchUpSaid))}`);
+            problems.push(
+              `${scene.label}: the passes say ${JSON.stringify(spans.map(catchUpSaid))}`,
+            );
           }
         }
 
@@ -129,18 +156,26 @@ it.effect.prop(
 
           if (
             last === undefined ||
-            JSON.stringify(catchUpSaid(last)) !== JSON.stringify(catchUpWants(1, scene.failed, seen.listed, seen.since))
+            JSON.stringify(catchUpSaid(last)) !==
+              JSON.stringify(catchUpWants(1, scene.failed, seen.listed, seen.since))
           ) {
-            problems.push(`${scene.label}: the new layer's pass says ${JSON.stringify(last && catchUpSaid(last))}`);
+            problems.push(
+              `${scene.label}: the new layer's pass says ${JSON.stringify(last && catchUpSaid(last))}`,
+            );
           }
 
           for (const build of seen.missing) {
             const starts = watch.spans.filter(
-              (span) => span.name === "ci.start" && ciAttributes(span)["cicd.pipeline.run.id"] === build,
+              (span) =>
+                span.name === "ci.start" && ciAttributes(span)["cicd.pipeline.run.id"] === build,
             );
 
-            if (!starts.some((span) => Option.getOrUndefined(span.parent)?.spanId === last?.spanId)) {
-              problems.push(`${scene.label}: the heal's start of ${build} is not a child of the pass`);
+            if (
+              !starts.some((span) => Option.getOrUndefined(span.parent)?.spanId === last?.spanId)
+            ) {
+              problems.push(
+                `${scene.label}: the heal's start of ${build} is not a child of the pass`,
+              );
             }
           }
         }
@@ -164,12 +199,22 @@ it.effect.prop(
             problems.push(`${scene.label}: ${spans.length} spans for ${seen.changes} passes`);
           }
 
-          if (failed.length === 0 || failed.some((span) => catchUpSaid(span).error !== "CiUnavailable")) {
-            problems.push(`${scene.label}: the failed passes say ${JSON.stringify(failed.map(catchUpSaid))}`);
+          if (
+            failed.length === 0 ||
+            failed.some((span) => catchUpSaid(span).error !== "CiUnavailable")
+          ) {
+            problems.push(
+              `${scene.label}: the failed passes say ${JSON.stringify(failed.map(catchUpSaid))}`,
+            );
           }
 
-          if (spans.at(-1) === undefined || catchUpSaid(Arr.getUnsafe(spans, spans.length - 1)).facts !== 1) {
-            problems.push(`${scene.label}: the pass after list answered again does not say its one fact`);
+          if (
+            spans.at(-1) === undefined ||
+            catchUpSaid(Arr.getUnsafe(spans, spans.length - 1)).facts !== 1
+          ) {
+            problems.push(
+              `${scene.label}: the pass after list answered again does not say its one fact`,
+            );
           }
         }
 

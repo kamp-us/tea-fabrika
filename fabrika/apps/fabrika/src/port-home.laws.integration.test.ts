@@ -40,6 +40,7 @@
 import { homedir, tmpdir } from "node:os";
 // edge: workerd writes a Durable Object's key-value rows with V8's serializer, and only node:v8 reads it
 import { deserialize } from "node:v8";
+
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Activity } from "@kampus/libfabrika/processes/Process";
@@ -65,6 +66,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
+
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { keptEnv } from "./env.test-support.ts";
@@ -83,7 +85,10 @@ const { ROOT, FIXTURE } = Effect.runSync(
   Path.Path.use((path) => {
     const root = path.resolve(import.meta.dirname, "../../../..");
 
-    return Effect.succeed({ ROOT: root, FIXTURE: path.resolve(root, "fabrika/apps/fabrika/fixtures/port-home") });
+    return Effect.succeed({
+      ROOT: root,
+      FIXTURE: path.resolve(root, "fabrika/apps/fabrika/fixtures/port-home"),
+    });
   }).pipe(Effect.provide(Path.layer)),
 );
 
@@ -92,7 +97,11 @@ const NAME = "port-home";
 // The two programs the saved home's build started by itself, so the saved home holds their facts.
 const STREAMS = ["processes/counter:1", "processes/checklist:1"];
 
-const Founding = Schema.Struct({ person: Schema.String, founder: Schema.String, window: Schema.String });
+const Founding = Schema.Struct({
+  person: Schema.String,
+  founder: Schema.String,
+  window: Schema.String,
+});
 
 /** The names this build's boot starts that the saved home's build did not, in table order: the
  *  founder's tezgah, which every instance boots since the workspace program landed (ticket 958,
@@ -103,7 +112,10 @@ const Row = Schema.Struct({ name: Schema.String, process: Schema.String });
 
 const Entries = Schema.Array(Schema.Unknown);
 
-const Seen = Schema.Struct({ table: Schema.Array(Row), streams: Schema.Record(Schema.String, Entries) });
+const Seen = Schema.Struct({
+  table: Schema.Array(Row),
+  streams: Schema.Record(Schema.String, Entries),
+});
 
 /** What a Process object answers when a client opens it: its position and its program's view. */
 const Opened = Schema.Struct({ rev: Schema.Int, view: Schema.Unknown });
@@ -120,11 +132,16 @@ const TestKey = Schema.Struct({
 });
 
 /** What the build before the slice answered, with the founding values its home was started with. */
-const Saved = Schema.fromJsonString(Schema.Struct({ founding: Founding, key: TestKey, seen: Seen }));
+const Saved = Schema.fromJsonString(
+  Schema.Struct({ founding: Founding, key: TestKey, seen: Seen }),
+);
 
 /** A client identity from the test key: an Ed25519 JWK's private half `d` is the key's seed. */
 const identity = (key: typeof TestKey.Type) =>
-  Effect.fromResult(Base64Url.decode(key.jwk.d)).pipe(Effect.orDie, Effect.flatMap(SshsigTest.identityFrom));
+  Effect.fromResult(Base64Url.decode(key.jwk.d)).pipe(
+    Effect.orDie,
+    Effect.flatMap(SshsigTest.identityFrom),
+  );
 
 const Frame = Schema.Struct({
   id: Schema.optionalKey(Schema.Finite),
@@ -195,7 +212,9 @@ const press = Effect.fnUntraced(function* (
   });
 
   const challenge = yield* next((frame) => frame.method === "challenge");
-  const { nonce } = yield* Schema.decodeUnknownEffect(Schema.Struct({ nonce: Schema.String }))(challenge.params);
+  const { nonce } = yield* Schema.decodeUnknownEffect(Schema.Struct({ nonce: Schema.String }))(
+    challenge.params,
+  );
 
   const hello = yield* ask("initialize", {
     versions: [1],
@@ -278,7 +297,10 @@ const open = Effect.fnUntraced(function* <A, E, R>(
   const modules: Record<string, string> = {};
 
   if (programs !== undefined) {
-    yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(out, "node_modules"));
+    yield* fs.symlink(
+      path.resolve(import.meta.dirname, "../node_modules"),
+      path.join(out, "node_modules"),
+    );
 
     for (const [n, [name, source]] of Rec.toEntries(programs).entries()) {
       modules[name] = path.join(out, `program-${n}.ts`);
@@ -286,7 +308,10 @@ const open = Effect.fnUntraced(function* <A, E, R>(
     }
   }
 
-  const built = yield* build({ out: dist, ...(programs === undefined ? {} : { programs: modules }) });
+  const built = yield* build({
+    out: dist,
+    ...(programs === undefined ? {} : { programs: modules }),
+  });
   const dists = [dist, yield* fs.realPath(dist)];
   yield* keptEnv(["ALCHEMY_HOME"]);
   const { instance } = yield* SuiteRoot.instance(
@@ -332,7 +357,9 @@ const reopened = Effect.gen(function* () {
     yield* fs.exists(path.join(FIXTURE, "saved.json")),
     "no saved home in fabrika/apps/fabrika/fixtures/port-home: save one with T502_PORT_HOME=write, on the commit before the slice's product code",
   ).toBe(true);
-  const saved = yield* Schema.decodeEffect(Saved)(yield* fs.readFileString(path.join(FIXTURE, "saved.json")));
+  const saved = yield* Schema.decodeEffect(Saved)(
+    yield* fs.readFileString(path.join(FIXTURE, "saved.json")),
+  );
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "t502-h-" });
   yield* fs.copy(path.join(FIXTURE, "home"), home, { overwrite: true });
   const seen = yield* open(home, saved.founding, observe);
@@ -358,7 +385,10 @@ const reopened = Effect.gen(function* () {
   for (const stream of STREAMS) {
     const entries = saved.seen.streams[stream] ?? [];
     expect(entries.length, `${stream} was saved with its entries`).toBeGreaterThan(0);
-    expect(seen.streams[stream]?.slice(0, entries.length), `${stream} keeps its saved entries`).toEqual(entries);
+    expect(
+      seen.streams[stream]?.slice(0, entries.length),
+      `${stream} keeps its saved entries`,
+    ).toEqual(entries);
   }
 }).pipe(Effect.scoped);
 
@@ -399,7 +429,10 @@ const relativeMain = Effect.fnUntraced(function* (home: string, dists: ReadonlyA
     // Alchemy writes a resource as `JSON.stringify(state, null, 2)` (`alchemy@2.0.0-beta.85`,
     // `src/State/LocalState.ts`). Writing it back the same way changes only `props.main`; a file
     // in any other shape fails here rather than be rewritten.
-    expect(yield* Schema.encodeEffect(AlchemyState)(resource), `${file} is not in Alchemy's own shape`).toBe(text);
+    expect(
+      yield* Schema.encodeEffect(AlchemyState)(resource),
+      `${file} is not in Alchemy's own shape`,
+    ).toBe(text);
 
     const relative = Option.getOrUndefined(
       Arr.findFirst(
@@ -418,7 +451,10 @@ const relativeMain = Effect.fnUntraced(function* (home: string, dists: ReadonlyA
     // new bucket and the home would no longer be what the run wrote.
     yield* fs.writeFileString(
       full,
-      yield* Schema.encodeEffect(AlchemyState)({ ...resource, props: { ...props, main: relative ?? main } }),
+      yield* Schema.encodeEffect(AlchemyState)({
+        ...resource,
+        props: { ...props, main: relative ?? main },
+      }),
     );
   }
 });
@@ -460,7 +496,9 @@ const written = Effect.gen(function* () {
       // One input, so the saved home holds counter:1's checkpoint at its program's state version.
       const rows = yield* call("info", Schema.Array(Row), () => instance.project(NAME).info());
       const pid = Option.getOrThrow(Arr.findFirst(rows, (row) => row.name === "counter:1")).process;
-      expect(yield* inc(instance, key, pid, "port-home-1"), "counter:1 stepped its one input").toBe(1);
+      expect(yield* inc(instance, key, pid, "port-home-1"), "counter:1 stepped its one input").toBe(
+        1,
+      );
 
       return { seen: yield* observe(instance), dists };
     }),
@@ -549,12 +587,17 @@ const Revs = Schema.Array(Schema.Struct({ rev: Schema.NullOr(Schema.Finite) }));
 const Checkpoints = Schema.Array(
   Schema.Struct({
     process: Schema.String,
-    checkpoint: Schema.fromJsonString(Schema.Struct({ saved: Schema.Struct({ build: Schema.String }) })),
+    checkpoint: Schema.fromJsonString(
+      Schema.Struct({ saved: Schema.Struct({ build: Schema.String }) }),
+    ),
   }),
 );
 
 const Supervisions = Schema.Array(
-  Schema.Struct({ name: Schema.String, value: Schema.fromJsonString(Schema.Struct({ build: Schema.String })) }),
+  Schema.Struct({
+    name: Schema.String,
+    value: Schema.fromJsonString(Schema.Struct({ build: Schema.String })),
+  }),
 );
 
 const Markers = Schema.Array(Schema.Struct({ value: Schema.Uint8Array }));
@@ -597,7 +640,8 @@ const rowsUnder = Effect.fnUntraced(function* <S extends Schema.Top>(
       Effect.orDie,
       Effect.flatMap((db) =>
         Effect.sync(() =>
-          db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) === undefined
+          db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) ===
+          undefined
             ? null
             : db.prepare(query).all(),
         ),
@@ -635,7 +679,12 @@ const writtenBy = Effect.fnUntraced(function* (
       named.push({ record: "checkpoint", build: row.checkpoint.saved.build });
 
       // The activity marker lives in the same object's key-value rows.
-      for (const marker of yield* rowsUnder(home, "_cf_KV", "SELECT value FROM _cf_KV WHERE key='activity'", Markers)) {
+      for (const marker of yield* rowsUnder(
+        home,
+        "_cf_KV",
+        "SELECT value FROM _cf_KV WHERE key='activity'",
+        Markers,
+      )) {
         if (marker.file !== file) {
           continue;
         }
@@ -685,7 +734,10 @@ const writtenBy = Effect.fnUntraced(function* (
     for (const job of Arr.filter(rows, (row) => BigInt(row.startTimeUnixNano) >= since)) {
       const a = job.attributes;
 
-      if ((a["process"] === saved.id || a["fab.process"] === saved.id) && Predicate.isString(a["build"])) {
+      if (
+        (a["process"] === saved.id || a["fab.process"] === saved.id) &&
+        Predicate.isString(a["build"])
+      ) {
         named.push({ record: `job ${job.name}`, build: a["build"] });
       }
     }
@@ -698,7 +750,9 @@ const writtenBy = Effect.fnUntraced(function* (
 const reopenedOnItsCode = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const saved = yield* Schema.decodeEffect(Saved)(yield* fs.readFileString(path.join(FIXTURE, "saved.json")));
+  const saved = yield* Schema.decodeEffect(Saved)(
+    yield* fs.readFileString(path.join(FIXTURE, "saved.json")),
+  );
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "t833-h-" });
   yield* fs.copy(path.join(FIXTURE, "home"), home, { overwrite: true });
 
@@ -736,13 +790,18 @@ const reopenedOnItsCode = Effect.gen(function* () {
     (instance, _dists, built) =>
       Effect.gen(function* () {
         // The fixture's checkpoint holds count 1, so one more input shows 2.
-        expect(yield* inc(instance, saved.key, counter.id, "t833-one"), "counter:1 stepped one real input").toBe(2);
+        expect(
+          yield* inc(instance, saved.key, counter.id, "t833-one"),
+          "counter:1 stepped one real input",
+        ).toBe(2);
         expect(
           yield* add(instance, saved.key, checklist.id, "t833-two", "t833 item"),
           "checklist:1 stepped one real input",
         ).toContain("t833 item");
 
-        return Rec.fromEntries(Arr.map(Rec.toEntries(built.programs), ([name, program]) => [name, program.hash]));
+        return Rec.fromEntries(
+          Arr.map(Rec.toEntries(built.programs), ([name, program]) => [name, program.hash]),
+        );
       }),
     { "fabrika/counter": counterAt(1) },
   );
@@ -778,7 +837,9 @@ const reopenedOnItsCode = Effect.gen(function* () {
         `${descriptor.name}: one code.loaded from "open", with was set, records its move to this build's code`,
       )
       .toEqual(
-        hash === descriptor.build ? [] : [{ program: descriptor.program, hash, was: descriptor.build, from: "open" }],
+        hash === descriptor.build
+          ? []
+          : [{ program: descriptor.program, hash, was: descriptor.build, from: "open" }],
       );
     const records = yield* writtenBy(home, descriptor, after, since);
 
@@ -830,7 +891,9 @@ const reopenedOnItsCode = Effect.gen(function* () {
 const upgradedOnItsCode = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const saved = yield* Schema.decodeEffect(Saved)(yield* fs.readFileString(path.join(FIXTURE, "saved.json")));
+  const saved = yield* Schema.decodeEffect(Saved)(
+    yield* fs.readFileString(path.join(FIXTURE, "saved.json")),
+  );
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "t833-u-" });
   yield* fs.copy(path.join(FIXTURE, "home"), home, { overwrite: true });
 
@@ -838,7 +901,12 @@ const upgradedOnItsCode = Effect.gen(function* () {
     Arr.findFirst(
       Arr.map(
         Arr.flatMap(
-          yield* rowsUnder(home, "dev_descriptors", "SELECT value FROM dev_descriptors", Descriptors),
+          yield* rowsUnder(
+            home,
+            "dev_descriptors",
+            "SELECT value FROM dev_descriptors",
+            Descriptors,
+          ),
           (found) => found.rows,
         ),
         (row) => row.value,
@@ -850,7 +918,12 @@ const upgradedOnItsCode = Effect.gen(function* () {
   const checkpoint = Option.getOrUndefined(
     Arr.findFirst(
       Arr.flatMap(
-        yield* rowsUnder(home, "process_state", "SELECT process, checkpoint FROM process_state", Checkpoints),
+        yield* rowsUnder(
+          home,
+          "process_state",
+          "SELECT process, checkpoint FROM process_state",
+          Checkpoints,
+        ),
         (found) => found.rows,
       ),
       (row) => row.process === counter.id,
@@ -872,9 +945,10 @@ const upgradedOnItsCode = Effect.gen(function* () {
     (instance, _dists, built) =>
       Effect.gen(function* () {
         // The upgrade keeps the model, so the saved count 1 becomes 2.
-        expect(yield* inc(instance, saved.key, counter.id, "t833-upgrade"), "the upgraded counter kept its count").toBe(
-          2,
-        );
+        expect(
+          yield* inc(instance, saved.key, counter.id, "t833-upgrade"),
+          "the upgraded counter kept its count",
+        ).toBe(2);
 
         return built.programs["fabrika/counter"]!.hash;
       }),

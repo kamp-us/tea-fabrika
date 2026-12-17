@@ -5,7 +5,14 @@
 // in code-graph-tsgo-exit.integration.test.ts. Plants are in the commit body.
 import { EventEmitter } from "node:events";
 import { constants } from "node:os";
-import { exitOf, explain, isGone, TsgoServerExited, type ExitReason } from "@demlik/code-graph/dist/tsgo-exit.js";
+
+import {
+  exitOf,
+  explain,
+  isGone,
+  TsgoServerExited,
+  type ExitReason,
+} from "@demlik/code-graph/dist/tsgo-exit.js";
 import fc from "fast-check";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -27,10 +34,12 @@ const Exits: fc.Arbitrary<ExitReason> = Reasons.filter((reason) => reason._tag !
 const KILLED: ExitReason = { _tag: "signal", signal: "SIGKILL" };
 
 /** An `Error` with a system error code, the shape Node's `writeSync` throws. */
-const systemError = (message: string, code: string): Error => Object.assign(new Error(message), { code });
+const systemError = (message: string, code: string): Error =>
+  Object.assign(new Error(message), { code });
 
 /** native-preview's EOF text, as its `eofError` builds it in dist/api/syncChannel.js. */
-const eofText = (detail: string): string => `Unexpected EOF while reading from child process (${detail})`;
+const eofText = (detail: string): string =>
+  `Unexpected EOF while reading from child process (${detail})`;
 
 /** (b) A write to a pipe with no reader. */
 const Epipes = fc.string().map((message) => systemError(message, "EPIPE"));
@@ -47,7 +56,10 @@ const Eofs = fc
 /** (d) Near misses: each looks like one of the two at first sight and is neither. */
 const NearMisses: fc.Arbitrary<unknown> = fc.oneof(
   fc
-    .tuple(fc.string(), fc.constantFrom("ECONNRESET", "EAGAIN", "EBADF", "ESPIPE", "EPIPE ", "epipe"))
+    .tuple(
+      fc.string(),
+      fc.constantFrom("ECONNRESET", "EAGAIN", "EBADF", "ESPIPE", "EPIPE ", "epipe"),
+    )
     .map(([message, code]) => systemError(message, code)),
   fc.string().map((tail) => new Error(`EPIPE: broken pipe, write${tail}`)),
   fc.string({ minLength: 1 }).map((head) => new Error(`${head}${eofText("unknown reason")}`)),
@@ -90,7 +102,9 @@ it("L1 explain gives one line that names the signal or exit code, and says out o
 
       expect(line).not.toContain("\n");
       expect(inner).toBeDefined();
-      expect(inner?.includes("likely out of memory")).toBe(reason._tag === "signal" && reason.signal === "SIGKILL");
+      expect(inner?.includes("likely out of memory")).toBe(
+        reason._tag === "signal" && reason.signal === "SIGKILL",
+      );
 
       switch (reason._tag) {
         case "signal":
@@ -120,9 +134,12 @@ it.each([
   [{ _tag: "signal", signal: "SIGSEGV" }, "tsgo server exited (signal SIGSEGV)"],
   [{ _tag: "code", code: 2 }, "tsgo server exited (exit code 2)"],
   [{ _tag: "unknown" }, "tsgo server exited (cause unknown)"],
-] satisfies ReadonlyArray<readonly [ExitReason, string]>)("format: explain(%o) is %s", (reason, line) => {
-  expect(explain(reason)).toBe(line);
-});
+] satisfies ReadonlyArray<readonly [ExitReason, string]>)(
+  "format: explain(%o) is %s",
+  (reason, line) => {
+    expect(explain(reason)).toBe(line);
+  },
+);
 
 // Plant L2: match /EOF/ anywhere in the message; or accept any code ending in PIPE; or check `code === "EPIPE"` only;
 // or give `exitOf` a reason before Node set a field.

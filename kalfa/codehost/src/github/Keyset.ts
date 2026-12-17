@@ -10,6 +10,7 @@
  * moves the loop on, one this side drops too, so a page of dropped rows is never read as the end.
  */
 import { DateTime, Effect, Option } from "effect";
+
 import type { ReadError } from "../Errors.ts";
 import * as Keyset from "../internal/keyset.ts";
 
@@ -52,13 +53,21 @@ const after = <Row, K extends number>(
   isKey: (key: number) => key is K,
 ): Cursor<K> => {
   const stamps = rows.map(stampOf);
-  const newest = stamps.reduce((at, each) => DateTime.max(at, each.at), stamps[0]?.at ?? DateTime.makeUnsafe(0));
+  const newest = stamps.reduce(
+    (at, each) => DateTime.max(at, each.at),
+    stamps[0]?.at ?? DateTime.makeUnsafe(0),
+  );
   const here = stamps
     .filter((each) => DateTime.Equivalence(each.at, newest))
     .map((each) => each.key)
     .filter(isKey);
-  const moved = Option.match(since, { onNone: () => true, onSome: (each) => DateTime.isGreaterThan(newest, each.at) });
-  const before = moved ? [] : Option.match(since, { onNone: () => [], onSome: (each) => each.given });
+  const moved = Option.match(since, {
+    onNone: () => true,
+    onSome: (each) => DateTime.isGreaterThan(newest, each.at),
+  });
+  const before = moved
+    ? []
+    : Option.match(since, { onNone: () => [], onSome: (each) => each.given });
   const given = [...new Set([...before, ...here])].toSorted((a, b) => a - b);
 
   return { since: Option.some({ at: newest, given }), page: moved ? 1 : page + 1 };
@@ -97,7 +106,10 @@ export const scan = <Row, A, K extends number, R>(
         const stamp = list.stamp(each);
         if (
           list.keeps(each) &&
-          Option.match(cursor.since, { onNone: () => true, onSome: (at) => Keyset.admits(at, stamp) })
+          Option.match(cursor.since, {
+            onNone: () => true,
+            onSome: (at) => Keyset.admits(at, stamp),
+          })
         ) {
           kept.delete(stamp.key);
           kept.set(stamp.key, each);

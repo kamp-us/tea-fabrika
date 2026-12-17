@@ -1,6 +1,7 @@
 // T285, PR 1, fabrika/. These are keep-laws for the tracing rewrite.
 // Every behavior law uses generated calls, attributes or failure points.
 import { DatabaseSync } from "node:sqlite";
+
 import { Outcome } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { runsFor } from "@kampus/vitest";
@@ -20,9 +21,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { ClientManager } from "../access/ClientManager.ts";
 import * as ClientManagerLedger from "../access/ClientManagerLedger.ts";
 import { SessionManager, Writer } from "../access/SessionManager.ts";
@@ -41,7 +42,14 @@ import { Archive } from "../telemetry/Archive.ts";
 import { RecordManager } from "../telemetry/Records.ts";
 import { SpanSink } from "../telemetry/Sink.ts";
 import { Chain } from "../telemetry/Trace.ts";
-import { Alarm, CheckedWriter, Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { ProcessStore } from "./ProcessStore.ts";
 import { ProgramRunner } from "./Runner.ts";
 
@@ -132,7 +140,9 @@ const child = (span: Tracer.Span, parent: Tracer.AnySpan) => {
 };
 
 const cut = (key: string, value: string) =>
-  value.length <= 128 ? { [key]: value } : { [key]: Str.slice(0, 128)(value), [`${key}.length`]: value.length };
+  value.length <= 128
+    ? { [key]: value }
+    : { [key]: Str.slice(0, 128)(value), [`${key}.length`]: value.length };
 
 const clock = (now: () => number): Clock.Clock => ({
   currentTimeMillisUnsafe: now,
@@ -164,7 +174,10 @@ const disk = () => {
   return { db, sql, fault };
 };
 
-const line = (a: typeof attributes extends fc.Arbitrary<infer A> ? A : never, traceId: string): Line => ({
+const line = (
+  a: typeof attributes extends fc.Arbitrary<infer A> ? A : never,
+  traceId: string,
+): Line => ({
   by: a.by,
   for: PERSON,
   sentAt: "2026-11-08T00:00:00.000Z",
@@ -278,8 +291,10 @@ describe("T285, ledger tracing keep-laws", () => {
                         : { "fab.ledger.rev": head, "fab.ledger.pos": head }),
                       ...(accepted
                         ? {
-                            "fab.ledger.rings": Arr.filter(c.spans.slice(before), (s) => s.name === "ledger.ring")
-                              .length,
+                            "fab.ledger.rings": Arr.filter(
+                              c.spans.slice(before),
+                              (s) => s.name === "ledger.ring",
+                            ).length,
                           }
                         : {}),
                     };
@@ -300,7 +315,9 @@ describe("T285, ledger tracing keep-laws", () => {
               }).pipe(
                 request,
                 Effect.withParentSpan(Tracer.externalSpan(ctx)),
-                Effect.provide(LedgerSql.layer(d.sql, { reader: a.reader }).pipe(Layer.provide(quiet))),
+                Effect.provide(
+                  LedgerSql.layer(d.sql, { reader: a.reader }).pipe(Layer.provide(quiet)),
+                ),
                 Effect.provideService(
                   Clock.Clock,
                   clock(() => 100_000),
@@ -338,7 +355,9 @@ describe("T285, ledger tracing keep-laws", () => {
                 return Effect.die(new Error("generated ring defect"));
               }
 
-              return mode === "fail" ? Effect.fail(new LedgerError({ reason: "unreachable" })) : Effect.void;
+              return mode === "fail"
+                ? Effect.fail(new LedgerError({ reason: "unreachable" }))
+                : Effect.void;
             },
           });
 
@@ -352,7 +371,9 @@ describe("T285, ledger tracing keep-laws", () => {
                   const stream = `${a.stream}/${index}`;
                   yield* ledger.wait(stream, 0);
                   const before = c.spans.length;
-                  expect((yield* ledger.append(stream, a.id, line(a, ctx.traceId)))._tag).toBe("placed");
+                  expect((yield* ledger.append(stream, a.id, line(a, ctx.traceId)))._tag).toBe(
+                    "placed",
+                  );
                   const spans = c.spans.slice(before);
                   expect(Arr.map(spans, (s) => s.name)).toEqual(["ledger.append", "ledger.ring"]);
                   const [append, ring] = spans;
@@ -365,14 +386,18 @@ describe("T285, ledger tracing keep-laws", () => {
                     "fab.ledger.after": 0,
                     "fab.ledger.rev": index + 1,
                     "fab.ledger.ok": failure === "ok",
-                    ...(failure === "ok" ? {} : { "error.type": failure === "fail" ? "LedgerError" : "Error" }),
+                    ...(failure === "ok"
+                      ? {}
+                      : { "error.type": failure === "fail" ? "LedgerError" : "Error" }),
                   });
                 }
               }).pipe(
                 request,
                 Effect.withParentSpan(Tracer.externalSpan(ctx)),
                 Effect.withTracer(c.tracer),
-                Effect.provide(LedgerSql.layer(d.sql, { reader: a.reader }).pipe(Layer.provide(bell))),
+                Effect.provide(
+                  LedgerSql.layer(d.sql, { reader: a.reader }).pipe(Layer.provide(bell)),
+                ),
               ),
             );
           } finally {
@@ -405,7 +430,9 @@ describe("T285, ledger tracing keep-laws", () => {
                   const parent = yield* Effect.currentSpan;
 
                   const work: Effect.Effect<unknown, LedgerError> = Match.value(op).pipe(
-                    Match.when("append", () => ledger.append(a.stream, `${a.id}/${i}`, line(a, ctx.traceId))),
+                    Match.when("append", () =>
+                      ledger.append(a.stream, `${a.id}/${i}`, line(a, ctx.traceId)),
+                    ),
                     Match.when("read", () => Stream.runCollect(ledger.read(a.stream, 0))),
                     Match.orElse(() => ledger.wait(a.stream, 0)),
                   );
@@ -425,7 +452,9 @@ describe("T285, ledger tracing keep-laws", () => {
                 request,
                 Effect.withParentSpan(Tracer.externalSpan(ctx)),
                 Effect.withTracer(c.tracer),
-                Effect.provide(LedgerSql.layer(d.sql, { reader: a.reader }).pipe(Layer.provide(quiet))),
+                Effect.provide(
+                  LedgerSql.layer(d.sql, { reader: a.reader }).pipe(Layer.provide(quiet)),
+                ),
               ),
             );
           } finally {
@@ -457,7 +486,9 @@ describe("T285, coordination tracing keep-laws", () => {
             person: PERSON,
             by: a.by,
             build: a.build,
-          }).pipe(Layer.provide(LedgerSql.layer(d.sql, { reader: a.reader }).pipe(Layer.provide(quiet))));
+          }).pipe(
+            Layer.provide(LedgerSql.layer(d.sql, { reader: a.reader }).pipe(Layer.provide(quiet))),
+          );
 
           try {
             await Effect.runPromise(
@@ -544,7 +575,8 @@ describe("T285, coordination tracing keep-laws", () => {
                 for (const call of calls) {
                   d.fault.armed = call.op === "info" && call.fails;
                   const before = c.spans.length;
-                  const work: Effect.Effect<unknown, LedgerError> = call.op === "info" ? processes.info : ids.next;
+                  const work: Effect.Effect<unknown, LedgerError> =
+                    call.op === "info" ? processes.info : ids.next;
 
                   const exit = yield* Effect.exit(
                     request(work).pipe(
@@ -565,7 +597,11 @@ describe("T285, coordination tracing keep-laws", () => {
                   expect(tags(selected[0]!)).toEqual({});
 
                   if (call.op === "next" && Exit.isSuccess(exit)) {
-                    expect(Arr.map(spans, (s) => s.name)).toEqual(["test.request", "process.next", "id.next"]);
+                    expect(Arr.map(spans, (s) => s.name)).toEqual([
+                      "test.request",
+                      "process.next",
+                      "id.next",
+                    ]);
                     ended(spans[2]!, true);
                     child(spans[2]!, selected[0]!);
                     const id = String(exit.value);
@@ -588,7 +624,11 @@ describe("T285, coordination tracing keep-laws", () => {
 
                 expect(Exit.isFailure(exit)).toBe(true);
                 const spans = c.spans.slice(before);
-                expect(Arr.map(spans, (s) => s.name)).toEqual(["test.request", "process.next", "id.next"]);
+                expect(Arr.map(spans, (s) => s.name)).toEqual([
+                  "test.request",
+                  "process.next",
+                  "id.next",
+                ]);
                 ended(spans[1]!, false);
                 child(spans[1]!, spans[0]!);
                 ended(spans[2]!, false);
@@ -659,7 +699,9 @@ describe("T285, caller context keep-laws", () => {
         const c = capture();
 
         const exit = Effect.runSyncExit(
-          fromHere({ by: a.by, for: PERSON, seen: 0, parent: null, build: a.build }).pipe(Effect.withTracer(c.tracer)),
+          fromHere({ by: a.by, for: PERSON, seen: 0, parent: null, build: a.build }).pipe(
+            Effect.withTracer(c.tracer),
+          ),
         );
 
         expect(Exit.isFailure(exit)).toBe(true);
@@ -707,8 +749,14 @@ describe("T285, sink keep-law", () => {
             return sql;
           }, BIG);
 
-          const layer = Layer.mergeAll(SpanSink.layer(d.sql, { object: "tracing-test" }), records, Archive.memory);
-          const chain = job ? Chain.cases.job.make({ process: PROCESS }) : Chain.cases.spans.make({});
+          const layer = Layer.mergeAll(
+            SpanSink.layer(d.sql, { object: "tracing-test" }),
+            records,
+            Archive.memory,
+          );
+          const chain = job
+            ? Chain.cases.job.make({ process: PROCESS })
+            : Chain.cases.spans.make({});
           let now = 100 * DAY;
 
           try {
@@ -734,16 +782,22 @@ describe("T285, sink keep-law", () => {
                         "test.value": sample.value,
                         ...(job ? { "fab.process": PROCESS } : {}),
                       },
-                      links: [{ span: Tracer.externalSpan(ctx), attributes: { "test.index": index } }],
+                      links: [
+                        { span: Tracer.externalSpan(ctx), attributes: { "test.index": index } },
+                      ],
                     }),
                     Effect.exit,
                   );
                 }
 
                 expect((yield* sink.flush).sent).toBe(samples.length);
-                expect(d.db.prepare("SELECT count(*) AS n FROM measurements").get()?.n).toBe(samples.length);
+                expect(d.db.prepare("SELECT count(*) AS n FROM measurements").get()?.n).toBe(
+                  samples.length,
+                );
                 const original = yield* Stream.runCollect(records.read(chain));
-                expect(Arr.map(original, (s) => s.name)).toEqual(Arr.map(samples, (_, i) => `sample.${i}`));
+                expect(Arr.map(original, (s) => s.name)).toEqual(
+                  Arr.map(samples, (_, i) => `sample.${i}`),
+                );
 
                 for (const [index, row] of original.entries()) {
                   const sample = samples[index]!;
@@ -780,7 +834,9 @@ describe("T285, sink keep-law", () => {
                 }
 
                 expect((yield* sink.flush).sent).toBe(0);
-                expect(Number(d.db.prepare("SELECT count(*) AS n FROM archived").get()?.n)).toBeGreaterThan(0);
+                expect(
+                  Number(d.db.prepare("SELECT count(*) AS n FROM archived").get()?.n),
+                ).toBeGreaterThan(0);
                 expect(d.db.prepare("SELECT count(*) AS n FROM unsent").get()?.n).toBe(0);
                 expect(yield* Stream.runCollect(records.read(chain))).toEqual(original);
               }).pipe(
@@ -811,7 +867,12 @@ const Model = Schema.Struct({ replies: Schema.Int });
 
 const Msg = Schema.TaggedUnion({
   work: { value: Schema.Int },
-  write: { value: Schema.Int, own: Schema.Boolean, stream: Schema.String, parent: Schema.optionalKey(Schema.String) },
+  write: {
+    value: Schema.Int,
+    own: Schema.Boolean,
+    stream: Schema.String,
+    parent: Schema.optionalKey(Schema.String),
+  },
   throw: {},
   timer: { at: Schema.Number },
 });
@@ -823,7 +884,10 @@ const work = Cmd.make("work", {
 });
 
 // The generated handler's own failure, which the runner answers as handler_failed.
-class HandlerFailure extends Schema.TaggedError<HandlerFailure, { readonly brand: unique symbol }>()("HandlerFailure", {
+class HandlerFailure extends Schema.TaggedError<
+  HandlerFailure,
+  { readonly brand: unique symbol }
+>()("HandlerFailure", {
   message: Schema.String,
 }) {}
 
@@ -875,7 +939,9 @@ const program = {
     throw: { _tag: "write", schema: Msg, description: "Throw", personOnly: false },
   },
   outputs: {},
-  writes: { saved: { schema: Schema.TaggedStruct("saved", { value: Schema.Int }), personOnly: false } },
+  writes: {
+    saved: { schema: Schema.TaggedStruct("saved", { value: Schema.Int }), personOnly: false },
+  },
   wake: () => null,
 };
 
@@ -962,7 +1028,9 @@ const runnerWorld = (
             ),
           );
         }),
-        own: Effect.fnUntraced(function* (...[id, stream, event]: Parameters<typeof CheckedWriter.Service.own>) {
+        own: Effect.fnUntraced(function* (
+          ...[id, stream, event]: Parameters<typeof CheckedWriter.Service.own>
+        ) {
           if (fault.at === "write_storage") {
             return yield* new LedgerError({ reason: "storage" });
           }
@@ -994,7 +1062,8 @@ const runnerWorld = (
   // ledger and its first start names PROCESS; receipts live beside ProcessStore.
   // P34: a successor gets a new process ID, so the world's generator never repeats one.
   let ids = 0;
-  const idFor = (n: number) => (n === 0 ? PROCESS : `process_01jc9q4w7zfm8s5r2t6v0x${Str.padStart(4, "0")(String(n))}`);
+  const idFor = (n: number) =>
+    n === 0 ? PROCESS : `process_01jc9q4w7zfm8s5r2t6v0x${Str.padStart(4, "0")(String(n))}`;
   const nextId = Effect.sync(() => idFor(ids++));
 
   const manager = Layer.effectDiscard(
@@ -1132,11 +1201,15 @@ describe("T285, runner tracing keep-laws", () => {
               const store = yield* ProcessStore;
               // This unrelated first row reserves the answer id for the next input at position 2.
               const id = `${PROCESS}/2/0/answer`;
-              expect(yield* ledger.append("refused-reply/inbox", id, line(a, ctx.traceId))).toMatchObject({
+              expect(
+                yield* ledger.append("refused-reply/inbox", id, line(a, ctx.traceId)),
+              ).toMatchObject({
                 _tag: "placed",
                 pos: 1,
               });
-              const error = yield* Effect.flip(runner.msg(w.input(1, { ...Tag.cases.work.make({}), value: a.value })));
+              const error = yield* Effect.flip(
+                runner.msg(w.input(1, { ...Tag.cases.work.make({}), value: a.value })),
+              );
               expect(error).toMatchObject({
                 _tag: "LedgerError",
                 reason: "refused",
@@ -1145,7 +1218,9 @@ describe("T285, runner tracing keep-laws", () => {
               expect((yield* store.load)?.cmds).toHaveLength(1);
               const entries = yield* Stream.runCollect(ledger.read("refused-reply/inbox", 0));
               expect(Arr.filter(entries, (entry) => entry.id === id)).toHaveLength(1);
-              expect(Option.getOrUndefined(Arr.findFirst(entries, (entry) => entry.id === id))?.body).toEqual({
+              expect(
+                Option.getOrUndefined(Arr.findFirst(entries, (entry) => entry.id === id))?.body,
+              ).toEqual({
                 value: a.value,
               });
             }).pipe(Effect.withParentSpan(Tracer.externalSpan(ctx)), Effect.provide(w.layer)),
@@ -1181,7 +1256,9 @@ describe("T285, runner tracing keep-laws", () => {
 
                 for (const [index, call] of calls.entries()) {
                   now = call.at;
-                  yield* runner.msg(w.input(index + 1, { ...Tag.cases.work.make({}), value: call.value }));
+                  yield* runner.msg(
+                    w.input(index + 1, { ...Tag.cases.work.make({}), value: call.value }),
+                  );
                   const entries = yield* Stream.runCollect(ledger.read("reply-test/inbox", 0));
                   const answers = Arr.filter(entries, (entry) => Str.endsWith("/answer")(entry.id));
                   expect(answers).toHaveLength(index + 1);
@@ -1273,12 +1350,19 @@ describe("T285, runner tracing keep-laws", () => {
                   const starting = until !== null && !waiting;
                   w.fault.at = call.op;
                   const n = index + 1;
-                  const writing = ["own", "caused", "write_refused", "write_storage"].includes(call.op);
+                  const writing = ["own", "caused", "write_refused", "write_storage"].includes(
+                    call.op,
+                  );
                   const handling = ["work", "handler_fail", "handler_die"].includes(call.op);
                   const stream = `facts/${a.name}`;
 
                   const m = writing
-                    ? { ...Tag.cases.write.make({}), value: call.value, own: call.op === "own", stream }
+                    ? {
+                        ...Tag.cases.write.make({}),
+                        value: call.value,
+                        own: call.op === "own",
+                        stream,
+                      }
                     : call.op === "step_throw"
                       ? Tag.cases.throw.make({})
                       : call.op === "refuse"
@@ -1307,12 +1391,20 @@ describe("T285, runner tracing keep-laws", () => {
                   }
 
                   const op =
-                    call.op === "open" || call.op === "bad_client" ? "open" : call.op === "due" ? "due" : "step";
+                    call.op === "open" || call.op === "bad_client"
+                      ? "open"
+                      : call.op === "due"
+                        ? "due"
+                        : "step";
 
                   const body: Effect.Effect<unknown, unknown> = Match.value(op).pipe(
-                    Match.when("open", () => runner.open(call.op === "bad_client" ? "" : call.client)),
+                    Match.when("open", () =>
+                      runner.open(call.op === "bad_client" ? "" : call.client),
+                    ),
                     Match.when("due", () => runner.due(call.value)),
-                    Match.orElse(() => runner.msg(call.op === "bad_input" ? { value: call.value } : input)),
+                    Match.orElse(() =>
+                      runner.msg(call.op === "bad_input" ? { value: call.value } : input),
+                    ),
                   );
 
                   const before = w.spans.length;
@@ -1321,7 +1413,13 @@ describe("T285, runner tracing keep-laws", () => {
 
                   const ok =
                     !waiting &&
-                    !["bad_client", "bad_input", "step_throw", "write_storage", "append_storage"].includes(call.op);
+                    ![
+                      "bad_client",
+                      "bad_input",
+                      "step_throw",
+                      "write_storage",
+                      "append_storage",
+                    ].includes(call.op);
 
                   expect(
                     Exit.isSuccess(exit),
@@ -1332,7 +1430,10 @@ describe("T285, runner tracing keep-laws", () => {
                   const malformed = call.op === "bad_input";
 
                   if (waiting) {
-                    expect(Exit.isFailure(exit) ? Cause.squash(exit.cause) : null, call.op).toMatchObject(
+                    expect(
+                      Exit.isFailure(exit) ? Cause.squash(exit.cause) : null,
+                      call.op,
+                    ).toMatchObject(
                       malformed
                         ? { _tag: "RunnerError", reason: call.op }
                         : { _tag: "ProgramDown", reason: "saved_letter" },
@@ -1365,7 +1466,9 @@ describe("T285, runner tracing keep-laws", () => {
                     Arr.map(selected, (s) => s.name),
                     call.op,
                   ).toEqual(expected);
-                  const root = Option.getOrThrow(Arr.findFirst(spans, (s) => s.name === "test.request"));
+                  const root = Option.getOrThrow(
+                    Arr.findFirst(spans, (s) => s.name === "test.request"),
+                  );
                   const operation = selected[0]!;
                   ended(operation, ok);
                   child(operation, root);
@@ -1408,7 +1511,11 @@ describe("T285, runner tracing keep-laws", () => {
                     expect(live, call.op).toBe(pid);
                   }
 
-                  const { "fab.mailbox.letters": letters, "fab.mailbox.skipped": skipped, ...own } = tags(operation);
+                  const {
+                    "fab.mailbox.letters": letters,
+                    "fab.mailbox.skipped": skipped,
+                    ...own
+                  } = tags(operation);
 
                   // A successor's first load reads the accepted letters under the op that does it.
                   if (starting) {
@@ -1430,7 +1537,9 @@ describe("T285, runner tracing keep-laws", () => {
                   expect(own).toEqual({
                     "fab.process": reached,
                     "fab.runner.name": a.name,
-                    ...(op === "step" && call.op !== "bad_input" ? { "fab.runner.letter": input.id } : {}),
+                    ...(op === "step" && call.op !== "bad_input"
+                      ? { "fab.runner.letter": input.id }
+                      : {}),
                   });
 
                   if (!waiting && (writing || handling)) {
@@ -1482,17 +1591,23 @@ describe("T285, runner tracing keep-laws", () => {
                   for (const id of pids) {
                     rows.push(
                       ...Arr.filter(
-                        yield* Stream.runCollect(records.read(Chain.cases.job.make({ process: id }))),
+                        yield* Stream.runCollect(
+                          records.read(Chain.cases.job.make({ process: id })),
+                        ),
                         (s) => Str.startsWith("runner.")(s.name),
                       ),
                     );
                   }
 
                   const all = Arr.filter(w.spans, (s) => Str.startsWith("runner.")(s.name));
-                  expect(Arr.map(rows, (s) => s.spanId).sort()).toEqual(Arr.map(all, (s) => s.spanId).sort());
+                  expect(Arr.map(rows, (s) => s.spanId).sort()).toEqual(
+                    Arr.map(all, (s) => s.spanId).sort(),
+                  );
 
                   for (const span of [...selected, ...recovering]) {
-                    const row = Option.getOrThrow(Arr.findFirst(rows, (s) => s.spanId === span.spanId));
+                    const row = Option.getOrThrow(
+                      Arr.findFirst(rows, (s) => s.spanId === span.spanId),
+                    );
                     expect(row).toMatchObject({
                       name: span.name,
                       traceId: ctx.traceId,

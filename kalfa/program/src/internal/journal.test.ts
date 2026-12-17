@@ -4,6 +4,7 @@ import type { FencedJournal } from "@demlik/tea/persistence";
 // step runs. It runs in memory on every pull request, on a stand-in text journal that spoils one record as it reads it.
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit } from "effect";
+
 import {
   before,
   counting,
@@ -75,7 +76,11 @@ it.effect.prop(
 
       expect(Exit.isSuccess(one.exit), "the first life ends well").toBe(true);
 
-      const second = yield* live(program, yield* placeIn(spoiling(memory, spoiled), "journal/spoiled"), next);
+      const second = yield* live(
+        program,
+        yield* placeIn(spoiling(memory, spoiled), "journal/spoiled"),
+        next,
+      );
 
       expect(
         Exit.isFailure(second.exit) && Cause.hasDies(second.exit.cause),

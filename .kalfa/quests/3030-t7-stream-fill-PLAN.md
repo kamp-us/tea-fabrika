@@ -29,7 +29,16 @@ question of both, through one probe value that is both.
 ## The shape
 
 ```ts
-import { Context, Effect, type Exit, type Fiber, Layer, type ManagedRuntime, Schema, Stream } from "effect";
+import {
+  Context,
+  Effect,
+  type Exit,
+  type Fiber,
+  Layer,
+  type ManagedRuntime,
+  Schema,
+  Stream,
+} from "effect";
 
 /** A program that needs the probe's key, as an Effect and a Stream at once, so a function of either takes it. */
 type Needs = Effect.Effect<Probe, never, Filled> & Stream.Stream<Probe, never, Filled>;
@@ -95,19 +104,19 @@ from the types, not probed one by one.
 
 ## Laws
 
-| Law | Kind | Inputs | Plant that turns it red |
-| --- | --- | --- | --- |
-| T7 fill fixtures line finds `.sm(ask)`, `.sm()`, `.sd(ask)` | type | (sm), (sd) | `Needs` back to Effect only (sm, sd gone); `Ran` with no Stream arm (sd gone) |
-| T7 fill look-alikes line stays `never` | type | (sp), (sk), (sa), (ss), (sr) | `NotFilled` as `unknown` (sk, sa, sr red); `Value` always any (ss red) |
-| T7 module line stays `never` | type | the real module | hand plant: the ticket's `fillStream` as a static on `Given` (probed red with the fix, green on main) |
+| Law                                                         | Kind | Inputs                       | Plant that turns it red                                                                               |
+| ----------------------------------------------------------- | ---- | ---------------------------- | ----------------------------------------------------------------------------------------------------- |
+| T7 fill fixtures line finds `.sm(ask)`, `.sm()`, `.sd(ask)` | type | (sm), (sd)                   | `Needs` back to Effect only (sm, sd gone); `Ran` with no Stream arm (sd gone)                         |
+| T7 fill look-alikes line stays `never`                      | type | (sp), (sk), (sa), (ss), (sr) | `NotFilled` as `unknown` (sk, sa, sr red); `Value` always any (ss red)                                |
+| T7 module line stays `never`                                | type | the real module              | hand plant: the ticket's `fillStream` as a static on `Given` (probed red with the fix, green on main) |
 
 The `// T7. Plant:` comment gains: "a fill of `readProof(ask)` with `Stream.provideService` as a static on `Given`"
 in the fills list, and "`Needs` not also a Stream, no Stream in `Ran`" in the walk breaks. The `it` title stays.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
+| File                                           | Change                                                                             | Product lines expected  |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------- |
 | `kalfa/codehost/src/AccessGrant.types.test.ts` | `Stream` import, `Needs`, `Ran`, 2 fixtures, 5 look-alikes, 3 paths, plant comment | 0 (about 20 test lines) |
 
 ## Size

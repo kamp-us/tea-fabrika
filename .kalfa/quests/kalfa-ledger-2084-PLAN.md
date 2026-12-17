@@ -16,35 +16,53 @@ Words: `kalfa/ledger/GLOSSARY.md` (stamp, slot, metadata, entry, append, transac
 id, the writer's span id and whether the trace is sampled").
 
 ```ts
+import { EntryId, Ledger, LedgerMiddleware } from "@kalfa/ledger";
+import * as MemoryLedger from "@kalfa/ledger/memory";
 // The whole idea, a sketch. Calls named here were read in Effect 4.1.3; nothing was type-checked.
-import { Context, Effect, Layer, Option } from "effect"
-import { EntryId, Ledger, LedgerMiddleware } from "@kalfa/ledger"
-import * as MemoryLedger from "@kalfa/ledger/memory"
+import { Context, Effect, Layer, Option } from "effect";
 
 // A package declares its stamp: a tag that names its slot and what its Layer needs.
 class Asker extends Context.Service<Asker, { readonly name: string }>()("app/Asker") {}
-class AskerStamp extends LedgerMiddleware.Service<AskerStamp, { requires: Asker }>()("app/AskerStamp", { slot: "asker" }) {}
-class TraceStamp extends LedgerMiddleware.Service<TraceStamp>()("test/TraceStamp", { slot: "trace" }) {}
+class AskerStamp extends LedgerMiddleware.Service<AskerStamp, { requires: Asker }>()(
+  "app/AskerStamp",
+  { slot: "asker" },
+) {}
+class TraceStamp extends LedgerMiddleware.Service<TraceStamp>()("test/TraceStamp", {
+  slot: "trace",
+}) {}
 
 // Each gives its Layer: an Effect read once per call, in the caller's context, that answers the slot's value per entry.
-const asker = LedgerMiddleware.layer(AskerStamp, Effect.map(Effect.service(Asker), (who) => () => Option.some(who.name)))
-const trace = LedgerMiddleware.layer(TraceStamp, Effect.map(Effect.option(Effect.currentSpan), (span) => () =>
-  Option.map(span, (s) => ({ traceId: s.traceId, spanId: s.spanId, sampled: s.sampled }))))
+const asker = LedgerMiddleware.layer(
+  AskerStamp,
+  Effect.map(Effect.service(Asker), (who) => () => Option.some(who.name)),
+);
+const trace = LedgerMiddleware.layer(
+  TraceStamp,
+  Effect.map(
+    Effect.option(Effect.currentSpan),
+    (span) => () =>
+      Option.map(span, (s) => ({ traceId: s.traceId, spanId: s.spanId, sampled: s.sampled })),
+  ),
+);
 // asker: Layer<AskerStamp, never, Asker>    trace: Layer<TraceStamp>
 
 // The app wraps its Ledger with the stamps, in its order.
-const ledger = LedgerMiddleware.wrap(TraceStamp, AskerStamp).pipe(  // Layer<Ledger, never, Ledger | TraceStamp | AskerStamp>
+const ledger = LedgerMiddleware.wrap(TraceStamp, AskerStamp).pipe(
+  // Layer<Ledger, never, Ledger | TraceStamp | AskerStamp>
   Layer.provide(MemoryLedger.layer()),
   Layer.provide(trace),
   Layer.provide(asker),
-  Layer.provide(Layer.succeed(Asker, { name: "the app" })),         // leave this out and the program does not compile
-)
+  Layer.provide(Layer.succeed(Asker, { name: "the app" })), // leave this out and the program does not compile
+);
 
 // Per request, the route says who asked; the caller's context wins over what the layer holds.
 const post = Effect.gen(function* () {
-  const ledger = yield* Ledger
-  return yield* ledger.append("bot/actions", EntryId.make("comment-1"), { type: "CommentPosted", body: { issue: 2411 } })
-}).pipe(Effect.withSpan("post-comment"), Effect.provideService(Asker, { name: "board-token" }))
+  const ledger = yield* Ledger;
+  return yield* ledger.append("bot/actions", EntryId.make("comment-1"), {
+    type: "CommentPosted",
+    body: { issue: 2411 },
+  });
+}).pipe(Effect.withSpan("post-comment"), Effect.provideService(Asker, { name: "board-token" }));
 // kept metadata: { trace: { traceId, spanId: <post-comment's>, sampled }, asker: "board-token" }; one ledger.append span
 ```
 
@@ -190,17 +208,26 @@ export const wrap: <const Tags extends ReadonlyArray<AnyService>>(...tags: Tags)
 
 ```ts
 // kalfa/ledger/src/LedgerMiddleware.ts, continued. A sketch.
-const wrap = (...tags) => Layer.effect(Ledger, Effect.gen(function* () {
-  const inner = yield* Ledger
-  // two tags with one slot (or one tag twice): die here, naming the slot
-  const fills = yield* Effect.forEach(tags, (tag) => Effect.service(tag))       // the middlewares, held
-  const read = Effect.map(Effect.forEach(fills, (each) => each.fill), (values) => stampAll(tags, values))
-  return Ledger.of({
-    append: (stream, id, entry, options) => Effect.flatMap(read, (stamp) => inner.append(stream, id, stamp(entry), options)),
-    read: inner.read,
-    transaction: (step) => Effect.flatMap(read, (stamp) => inner.transaction((tx) => step(stamped(tx, stamp)))),
-  })
-}))
+const wrap = (...tags) =>
+  Layer.effect(
+    Ledger,
+    Effect.gen(function* () {
+      const inner = yield* Ledger;
+      // two tags with one slot (or one tag twice): die here, naming the slot
+      const fills = yield* Effect.forEach(tags, (tag) => Effect.service(tag)); // the middlewares, held
+      const read = Effect.map(
+        Effect.forEach(fills, (each) => each.fill),
+        (values) => stampAll(tags, values),
+      );
+      return Ledger.of({
+        append: (stream, id, entry, options) =>
+          Effect.flatMap(read, (stamp) => inner.append(stream, id, stamp(entry), options)),
+        read: inner.read,
+        transaction: (step) =>
+          Effect.flatMap(read, (stamp) => inner.transaction((tx) => step(stamped(tx, stamp)))),
+      });
+    }),
+  );
 ```
 
 1. `layer(tag, fill)` builds `{ fill: Effect.updateContext(fill, (caller) => Context.merge(captured, caller)) }`, with
@@ -308,21 +335,21 @@ any law over 10 s and lowers its runs, never its classes. Laws in `LedgerTest.ts
 call of `stamps`. The `stamps` laws wrap the `Subject`'s ledger themselves, so 2087 and 2088 run them unchanged. Ids are
 `H`, new to the package.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| H1, the shapes: `Stamp` is exactly `(entry: NewEntry) => NewEntry`; a tag's service has exactly `fill`, an `Effect` with error `never` and requirement `never`; a tag class has a static `slot` of its literal name; `layer`'s `fill` with an error type is no call; `wrap`'s answer is `Layer<Ledger, never, Ledger \| A \| B>` for tags `A` and `B`; `keyof Ledger["Service"]` is unchanged | type | type | give the service a `stamp: Stamp` field: red; let `fill` fail with `Failure`: red; type `wrap`'s requirements as `Ledger` alone: red | kalfa/ledger/src/LedgerMiddleware.types.test.ts |
-| H2, `requires` shows in the types: `Layer.Services` of `layer(Who, fill)` is exactly `Caller`; a `fill` that needs a service the tag did not declare is no call; a program on `wrap(Who)` with the memory ledger and without `Who`'s layer, or with it and without `Caller`, is no `Effect<_, _, never>` (`@ts-expect-error` on `Effect.runSync`), and with both it is | type | type | type `layer`'s requirement as `never`: red; type `fill`'s requirement as `unknown`: red | kalfa/ledger/src/LedgerMiddleware.types.test.ts |
-| H3, two stamps fill two slots: over (a) and (b), through `wrap(Left, Right)` every entry read back has `left` and `right` exactly as each fill answered (absent for none), every other slot the writer sent unchanged, a writer's value under `left` or `right` replaced or removed, and its type and body as sent; decoding `left` gives `Left`'s value and never `Right`'s; the order is the order given. 300 runs | test | Effect Arbitrary: stamped | merge the writer's metadata over the stamped one: (a) red, the forgery survives; apply only the first tag: (b) red; keep the writer's value on none: (b) red; spread `right` into `left`'s slot: (b) red | kalfa/ledger/src/LedgerTest.ts |
-| H4, read once, in the caller's context: each plain append runs every fill exactly once and each transaction exactly once, whatever number of appends its step makes; every `tx.append` of one transaction gets the same values; a `Caller` provided around a call wins over the layer's, and a call with none gets the layer's. 200 runs | test | Effect Arbitrary: stamped, context, steps | run the fills inside each `tx.append`: (g) red, the count is wrong; run a fill with the layer's context only: (c) red; read the fills once when the layer is built: (b) red, the counter does not move | kalfa/ledger/src/LedgerTest.ts |
-| H5, nothing in the ledger reads a slot: every call of (a), (e), (f) and (g) through `wrap(Left, Right)` answers what the same call answers on a twin ledger, unwrapped, sent the entry the stamps made (the same `Placed` or the same refusal with the same part, the same `TooBig` counts), and the two logs read the same; every bad entry of (f) is refused naming the same part it is refused for unwrapped, and none dies. 300 runs | test | Effect Arbitrary: stamped, resends, badParts, steps | spread the caller's entry in `stampAll` without the one read: (f) red, a getter entry dies; stamp an entry whose metadata is no record: (f) red, BadEntry for metadata is lost; drop `options` on the way in: (e) red, a stale expectedRevision is kept | kalfa/ledger/src/LedgerTest.ts |
-| H6, metadata takes no part in a resend: each resend of (e) under changed stamps answers the first `Placed`, keeps nothing new, and the entry keeps its first metadata, plain and inside a transaction. 200 runs | test | Effect Arbitrary: resends | in `Checks.decide`, compare the kept metadata too: (e) red; in the wrapper, append under a new child id when the stamps changed: (e) red | kalfa/ledger/src/LedgerTest.ts |
-| H7, the trace slot comes back whole: for (d), the `trace` slot of each entry is exactly `{ traceId, spanId, sampled }` of the innermost span the test opened around the call (absent with no span), all three fields, and that span is the `ledger.append` span's parent; inside a transaction every entry holds the span around the transaction. 200 runs | test | Effect Arbitrary: traced | wrap the fills in `Effect.withSpan("ledger.stamp")`: (d) red, the span id is the stamp's; read the fills inside the inner append's span: (d) red; write a slot's value as JSON text: (d) red, the slot is no record | kalfa/ledger/src/LedgerTest.ts |
-| H8, spans: each call of (a), (d) and (g) through the wrapper ends the same span names, counts and attribute keys as on the unwrapped twin, one `ledger.<call>` per call and no other span; [secrets] for every flow of (y), no span name, attribute, event, log line at any level, or text of the answer or refusal (`Cause.pretty`, `String`, `JSON.stringify`, `Inspectable.format`, every text reachable from its own properties) holds the secret in any form. 300 runs | test | Effect Arbitrary: stamped, traced, steps, secretSlots | make `wrap`'s `append` an `Effect.fn("ledger.append")`: (a) red, two spans; `Effect.annotateCurrentSpan` the stamped metadata: (y) red; `Effect.logDebug` the stamped entry: (y) red | kalfa/ledger/src/LedgerTest.ts |
-| H9, a wrong build and a broken stamp fail loudly: building `wrap` with (h) dies with a defect naming the slot; a fill of (i) that dies, or a per-entry function that throws, makes the call die and keeps nothing, and in a transaction keeps none of the step's appends; the defect text holds no slot value. 200 runs | test | Effect Arbitrary: misbuilt, secretSlots | drop the duplicate check: (h) red, the second tag wins silently; catch a throwing function and append unstamped: (i) red | kalfa/ledger/src/LedgerTest.ts |
-| M2, the wrapper with no stamp changes nothing: the memory ledger under `wrap()` passes `suite`, `transactions` and `spans` whole, at 100 runs | test | scenario: three calls on the memory ledger under `wrap()`; the suites carry the generated laws | skip the one read and spread the caller's entry: red through B1 and B4 (a getter entry dies); hand `tx.append` on unstamped and `append` stamped twice: red through T4 | kalfa/ledger/src/MemoryLedger.test.ts |
-| M1 (amended), the memory ledger itself: it also passes `stamps` | test | scenario: one call of `stamps` on the memory ledger; the suite carries the generated laws | make the memory ledger keep `{}` for every entry's metadata: red through this call (H3) | kalfa/ledger/src/MemoryLedger.test.ts |
-| E1 (amended), the root: `Root.LedgerMiddleware` is the very module `LedgerMiddleware.ts` makes, with `Service`, `layer`, `stamp` and `wrap` | test | scenario: the root entry point at head; no generated input says what a module re-exports | export a copy of `wrap` from the root: red | kalfa/ledger/src/Package.test.ts |
-| `lint:boundaries` and P1 (unchanged), the core imports no kalfa package | lint and test | lint: `boundary-rules.json` covers every file of kalfa/ledger; P1 reads the manifest | import `../../config/src/index.ts` in `LedgerMiddleware.ts`: red (B19 relative-import-crosses-workspace); a bare `@kalfa/...` name needs a manifest edge, which P1 refuses | boundary-rules.json, kalfa/ledger/src/Package.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Kind (lint, type or test?) | Generator                                                                                      | Plant                                                                                                                                                                                                                                                   | Where                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| H1, the shapes: `Stamp` is exactly `(entry: NewEntry) => NewEntry`; a tag's service has exactly `fill`, an `Effect` with error `never` and requirement `never`; a tag class has a static `slot` of its literal name; `layer`'s `fill` with an error type is no call; `wrap`'s answer is `Layer<Ledger, never, Ledger \| A \| B>` for tags `A` and `B`; `keyof Ledger["Service"]` is unchanged                                                                               | type                       | type                                                                                           | give the service a `stamp: Stamp` field: red; let `fill` fail with `Failure`: red; type `wrap`'s requirements as `Ledger` alone: red                                                                                                                    | kalfa/ledger/src/LedgerMiddleware.types.test.ts       |
+| H2, `requires` shows in the types: `Layer.Services` of `layer(Who, fill)` is exactly `Caller`; a `fill` that needs a service the tag did not declare is no call; a program on `wrap(Who)` with the memory ledger and without `Who`'s layer, or with it and without `Caller`, is no `Effect<_, _, never>` (`@ts-expect-error` on `Effect.runSync`), and with both it is                                                                                                      | type                       | type                                                                                           | type `layer`'s requirement as `never`: red; type `fill`'s requirement as `unknown`: red                                                                                                                                                                 | kalfa/ledger/src/LedgerMiddleware.types.test.ts       |
+| H3, two stamps fill two slots: over (a) and (b), through `wrap(Left, Right)` every entry read back has `left` and `right` exactly as each fill answered (absent for none), every other slot the writer sent unchanged, a writer's value under `left` or `right` replaced or removed, and its type and body as sent; decoding `left` gives `Left`'s value and never `Right`'s; the order is the order given. 300 runs                                                        | test                       | Effect Arbitrary: stamped                                                                      | merge the writer's metadata over the stamped one: (a) red, the forgery survives; apply only the first tag: (b) red; keep the writer's value on none: (b) red; spread `right` into `left`'s slot: (b) red                                                | kalfa/ledger/src/LedgerTest.ts                        |
+| H4, read once, in the caller's context: each plain append runs every fill exactly once and each transaction exactly once, whatever number of appends its step makes; every `tx.append` of one transaction gets the same values; a `Caller` provided around a call wins over the layer's, and a call with none gets the layer's. 200 runs                                                                                                                                    | test                       | Effect Arbitrary: stamped, context, steps                                                      | run the fills inside each `tx.append`: (g) red, the count is wrong; run a fill with the layer's context only: (c) red; read the fills once when the layer is built: (b) red, the counter does not move                                                  | kalfa/ledger/src/LedgerTest.ts                        |
+| H5, nothing in the ledger reads a slot: every call of (a), (e), (f) and (g) through `wrap(Left, Right)` answers what the same call answers on a twin ledger, unwrapped, sent the entry the stamps made (the same `Placed` or the same refusal with the same part, the same `TooBig` counts), and the two logs read the same; every bad entry of (f) is refused naming the same part it is refused for unwrapped, and none dies. 300 runs                                    | test                       | Effect Arbitrary: stamped, resends, badParts, steps                                            | spread the caller's entry in `stampAll` without the one read: (f) red, a getter entry dies; stamp an entry whose metadata is no record: (f) red, BadEntry for metadata is lost; drop `options` on the way in: (e) red, a stale expectedRevision is kept | kalfa/ledger/src/LedgerTest.ts                        |
+| H6, metadata takes no part in a resend: each resend of (e) under changed stamps answers the first `Placed`, keeps nothing new, and the entry keeps its first metadata, plain and inside a transaction. 200 runs                                                                                                                                                                                                                                                             | test                       | Effect Arbitrary: resends                                                                      | in `Checks.decide`, compare the kept metadata too: (e) red; in the wrapper, append under a new child id when the stamps changed: (e) red                                                                                                                | kalfa/ledger/src/LedgerTest.ts                        |
+| H7, the trace slot comes back whole: for (d), the `trace` slot of each entry is exactly `{ traceId, spanId, sampled }` of the innermost span the test opened around the call (absent with no span), all three fields, and that span is the `ledger.append` span's parent; inside a transaction every entry holds the span around the transaction. 200 runs                                                                                                                  | test                       | Effect Arbitrary: traced                                                                       | wrap the fills in `Effect.withSpan("ledger.stamp")`: (d) red, the span id is the stamp's; read the fills inside the inner append's span: (d) red; write a slot's value as JSON text: (d) red, the slot is no record                                     | kalfa/ledger/src/LedgerTest.ts                        |
+| H8, spans: each call of (a), (d) and (g) through the wrapper ends the same span names, counts and attribute keys as on the unwrapped twin, one `ledger.<call>` per call and no other span; [secrets] for every flow of (y), no span name, attribute, event, log line at any level, or text of the answer or refusal (`Cause.pretty`, `String`, `JSON.stringify`, `Inspectable.format`, every text reachable from its own properties) holds the secret in any form. 300 runs | test                       | Effect Arbitrary: stamped, traced, steps, secretSlots                                          | make `wrap`'s `append` an `Effect.fn("ledger.append")`: (a) red, two spans; `Effect.annotateCurrentSpan` the stamped metadata: (y) red; `Effect.logDebug` the stamped entry: (y) red                                                                    | kalfa/ledger/src/LedgerTest.ts                        |
+| H9, a wrong build and a broken stamp fail loudly: building `wrap` with (h) dies with a defect naming the slot; a fill of (i) that dies, or a per-entry function that throws, makes the call die and keeps nothing, and in a transaction keeps none of the step's appends; the defect text holds no slot value. 200 runs                                                                                                                                                     | test                       | Effect Arbitrary: misbuilt, secretSlots                                                        | drop the duplicate check: (h) red, the second tag wins silently; catch a throwing function and append unstamped: (i) red                                                                                                                                | kalfa/ledger/src/LedgerTest.ts                        |
+| M2, the wrapper with no stamp changes nothing: the memory ledger under `wrap()` passes `suite`, `transactions` and `spans` whole, at 100 runs                                                                                                                                                                                                                                                                                                                               | test                       | scenario: three calls on the memory ledger under `wrap()`; the suites carry the generated laws | skip the one read and spread the caller's entry: red through B1 and B4 (a getter entry dies); hand `tx.append` on unstamped and `append` stamped twice: red through T4                                                                                  | kalfa/ledger/src/MemoryLedger.test.ts                 |
+| M1 (amended), the memory ledger itself: it also passes `stamps`                                                                                                                                                                                                                                                                                                                                                                                                             | test                       | scenario: one call of `stamps` on the memory ledger; the suite carries the generated laws      | make the memory ledger keep `{}` for every entry's metadata: red through this call (H3)                                                                                                                                                                 | kalfa/ledger/src/MemoryLedger.test.ts                 |
+| E1 (amended), the root: `Root.LedgerMiddleware` is the very module `LedgerMiddleware.ts` makes, with `Service`, `layer`, `stamp` and `wrap`                                                                                                                                                                                                                                                                                                                                 | test                       | scenario: the root entry point at head; no generated input says what a module re-exports       | export a copy of `wrap` from the root: red                                                                                                                                                                                                              | kalfa/ledger/src/Package.test.ts                      |
+| `lint:boundaries` and P1 (unchanged), the core imports no kalfa package                                                                                                                                                                                                                                                                                                                                                                                                     | lint and test              | lint: `boundary-rules.json` covers every file of kalfa/ledger; P1 reads the manifest           | import `../../config/src/index.ts` in `LedgerMiddleware.ts`: red (B19 relative-import-crosses-workspace); a bare `@kalfa/...` name needs a manifest edge, which P1 refuses                                                                              | boundary-rules.json, kalfa/ledger/src/Package.test.ts |
 
 Why H5 is a test, not lint: the claim is about what the ledger answers, and any branch on a slot's content that changes
 an answer turns the twin comparison red, wherever it is written. A lint rule could only ban some spellings of a read.
@@ -330,16 +357,16 @@ No law here needs the real machine; 2087 and 2088 run `stamps` on their own prov
 
 ### Each acceptance criterion and its law
 
-| Ticket's criterion | Laws |
-|---|---|
-| a middleware is a tag plus a Layer, and what it `requires` shows in the types | H1, H2 |
-| a stamp is a plain `entry => entry`, read once before a call or a transaction, and fills every append inside one | H1, H4, H7 |
-| two stamps from two packages fill two named slots, and each reads back only its own | H3 |
-| nothing in the ledger reads a slot | H5 |
-| metadata takes no part in a resend; the entry keeps its first metadata | H6 |
-| a trace-shaped test slot comes back whole | H7 |
-| one `ledger.<call>` span, no slot content in it | H8 |
-| the core imports no kalfa package; the three packages' stamps are not built here | `lint:boundaries`, P1; the files table names no other package |
+| Ticket's criterion                                                                                               | Laws                                                          |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| a middleware is a tag plus a Layer, and what it `requires` shows in the types                                    | H1, H2                                                        |
+| a stamp is a plain `entry => entry`, read once before a call or a transaction, and fills every append inside one | H1, H4, H7                                                    |
+| two stamps from two packages fill two named slots, and each reads back only its own                              | H3                                                            |
+| nothing in the ledger reads a slot                                                                               | H5                                                            |
+| metadata takes no part in a resend; the entry keeps its first metadata                                           | H6                                                            |
+| a trace-shaped test slot comes back whole                                                                        | H7                                                            |
+| one `ledger.<call>` span, no slot content in it                                                                  | H8                                                            |
+| the core imports no kalfa package; the three packages' stamps are not built here                                 | `lint:boundaries`, P1; the files table names no other package |
 
 ## Is this a setting?
 
@@ -361,20 +388,20 @@ No law here needs the real machine; 2087 and 2088 run `stamps` on their own prov
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/ledger/src/LedgerMiddleware.ts | build | 95 | new: `Stamp`, `LedgerMiddleware`, `ServiceClass`, `Service`, `layer`, `stamp`, `wrap`, the stamped handle, with their docs |
-| kalfa/ledger/src/internal/checks.ts | build | 8 | `parts`, step 3's one read of the caller's entry, moved out of `check` so the wrapper reads the entry the same way |
-| kalfa/ledger/src/index.ts | build | 1 | `export * as LedgerMiddleware from "./LedgerMiddleware.ts"` (shared with 2086) |
-| kalfa/ledger/README.md | build | docs | a section "Stamps": declaring a tag, its layer and what it requires, `wrap`, read once per call, a slot owned by its stamp, no span; the `/test` paragraph names `stamps` (shared with 2086) |
-| kalfa/ledger/src/LedgerTest.ts | tests | tests | new export `stamps` with H3 to H9 (shared with 2086) |
-| kalfa/ledger/src/Ledger.test-support.ts | tests | tests | the generators of `## Generators` and the four test middlewares (shared with 2086) |
-| kalfa/ledger/src/LedgerMiddleware.types.test.ts | tests | tests | new: H1, H2 |
-| kalfa/ledger/src/MemoryLedger.test.ts | tests | tests | M1 amended: runs `stamps`; M2: the three suites under `wrap()` (shared with 2086) |
-| kalfa/ledger/src/Package.test.ts | tests | tests | E1 amended (shared with 2086) |
-| kalfa/ledger/package.json | none | 0 | no change: the root entry point carries the module, no new dependency |
-| kalfa/ledger/GLOSSARY.md | none | 0 | no change: stamp, slot and metadata are already Ledger's words, and this plan names nothing new a caller sees |
-| boundary-rules.json | none | 0 | no change: kalfa-ledger already imports only kalfa-diagnostics |
+| File                                            | Owner | Product lines expected | Change                                                                                                                                                                                       |
+| ----------------------------------------------- | ----- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/ledger/src/LedgerMiddleware.ts            | build | 95                     | new: `Stamp`, `LedgerMiddleware`, `ServiceClass`, `Service`, `layer`, `stamp`, `wrap`, the stamped handle, with their docs                                                                   |
+| kalfa/ledger/src/internal/checks.ts             | build | 8                      | `parts`, step 3's one read of the caller's entry, moved out of `check` so the wrapper reads the entry the same way                                                                           |
+| kalfa/ledger/src/index.ts                       | build | 1                      | `export * as LedgerMiddleware from "./LedgerMiddleware.ts"` (shared with 2086)                                                                                                               |
+| kalfa/ledger/README.md                          | build | docs                   | a section "Stamps": declaring a tag, its layer and what it requires, `wrap`, read once per call, a slot owned by its stamp, no span; the `/test` paragraph names `stamps` (shared with 2086) |
+| kalfa/ledger/src/LedgerTest.ts                  | tests | tests                  | new export `stamps` with H3 to H9 (shared with 2086)                                                                                                                                         |
+| kalfa/ledger/src/Ledger.test-support.ts         | tests | tests                  | the generators of `## Generators` and the four test middlewares (shared with 2086)                                                                                                           |
+| kalfa/ledger/src/LedgerMiddleware.types.test.ts | tests | tests                  | new: H1, H2                                                                                                                                                                                  |
+| kalfa/ledger/src/MemoryLedger.test.ts           | tests | tests                  | M1 amended: runs `stamps`; M2: the three suites under `wrap()` (shared with 2086)                                                                                                            |
+| kalfa/ledger/src/Package.test.ts                | tests | tests                  | E1 amended (shared with 2086)                                                                                                                                                                |
+| kalfa/ledger/package.json                       | none  | 0                      | no change: the root entry point carries the module, no new dependency                                                                                                                        |
+| kalfa/ledger/GLOSSARY.md                        | none  | 0                      | no change: stamp, slot and metadata are already Ledger's words, and this plan names nothing new a caller sees                                                                                |
+| boundary-rules.json                             | none  | 0                      | no change: kalfa-ledger already imports only kalfa-diagnostics                                                                                                                               |
 
 Not touched: `Ledger.ts`, `MemoryLedger.ts`, `Entry.ts`, `internal/spans.ts`, `Ledger.types.test.ts`.
 

@@ -3,10 +3,19 @@
 // pull request.
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Equal, Layer } from "effect";
+
 import { buildText, toCommit } from "./BuildHost.test-support.ts";
 import { plays, watchedLedger } from "./CI.test-support.ts";
 import * as CI from "./CI.ts";
-import { RUNS, REPOSITORY, STREAM, hostCalls, get, tagSaid, play } from "./CI.world.test-support.ts";
+import {
+  RUNS,
+  REPOSITORY,
+  STREAM,
+  hostCalls,
+  get,
+  tagSaid,
+  play,
+} from "./CI.world.test-support.ts";
 import * as MemoryBuildHost from "./MemoryBuildHost.ts";
 import { Read } from "./Read.ts";
 import { startedValues } from "./Settings.test-support.ts";
@@ -21,10 +30,14 @@ it.effect.prop(
     Effect.gen(function* () {
       for (const played of plays(drawn)) {
         const values = yield* startedValues(played.raw);
-        const held = played.calls.flatMap((call) => (call.play.kind === "request" ? [toCommit(call.play.commit)] : []));
+        const held = played.calls.flatMap((call) =>
+          call.play.kind === "request" ? [toCommit(call.play.commit)] : [],
+        );
 
         const builds = [
-          ...played.calls.flatMap((call) => (call.play.kind === "request" ? [buildText(call.play.id)] : [])),
+          ...played.calls.flatMap((call) =>
+            call.play.kind === "request" ? [buildText(call.play.id)] : [],
+          ),
           buildText(`${drawn.pool.slice(0, 20)}.stranger`),
         ];
 
@@ -33,13 +46,20 @@ it.effect.prop(
         const seen = yield* Effect.scoped(
           Effect.gen(function* () {
             const shared = yield* Layer.build(
-              Layer.provideMerge(watchedLedger(values, STREAM, hostCalls), MemoryBuildHost.layer(held)),
+              Layer.provideMerge(
+                watchedLedger(values, STREAM, hostCalls),
+                MemoryBuildHost.layer(held),
+              ),
             );
 
             const answers = (context: Context.Context<CI.CI>) =>
-              Effect.forEach(builds, (build) => Effect.map(Effect.exit(Effect.provide(get(build), context)), tagSaid), {
-                concurrency: 1,
-              });
+              Effect.forEach(
+                builds,
+                (build) => Effect.map(Effect.exit(Effect.provide(get(build), context)), tagSaid),
+                {
+                  concurrency: 1,
+                },
+              );
 
             const whole = (context: Context.Context<CI.CI>) =>
               Effect.provide(
@@ -77,8 +97,13 @@ it.effect.prop(
           Equal.equals(seen.slotsBefore, seen.slotsAfter),
           `${played.name}: the new layer's get(Read.slots) is Equal to the old one's`,
         ).toBe(true);
-        expect(seen.before.at(-1), `${played.name}: a build not on record is NoSuchBuild`).toBe("NoSuchBuild");
-        expect(seen.after, `${played.name}: the new layer answers every get as the old one did`).toEqual(seen.before);
+        expect(seen.before.at(-1), `${played.name}: a build not on record is NoSuchBuild`).toBe(
+          "NoSuchBuild",
+        );
+        expect(
+          seen.after,
+          `${played.name}: the new layer answers every get as the old one did`,
+        ).toEqual(seen.before);
       }
     }),
   RUNS,

@@ -7,13 +7,13 @@ What the app's name and a setting's name decide. The examples use the app `demo`
 
 One lowercase word, a letter first, then letters and digits: `demo`. A group accepts settings of one app only.
 
-| The name picks | For `demo` |
-|---|---|
-| The repo configuration | `<repo>/.demo/demo.toml`, and `.demo/demo.toml` in any folder below `<repo>` |
-| The user configuration | `$DEMO_HOME/demo.toml` when `DEMO_HOME` is set, else `$HOME/.demo/demo.toml`, else none |
-| The environment prefix | `DEMO_` |
-| The home variable | `DEMO_HOME` |
-| The minimum-version key | `demo-version`, in the repo configuration only |
+| The name picks          | For `demo`                                                                              |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| The repo configuration  | `<repo>/.demo/demo.toml`, and `.demo/demo.toml` in any folder below `<repo>`            |
+| The user configuration  | `$DEMO_HOME/demo.toml` when `DEMO_HOME` is set, else `$HOME/.demo/demo.toml`, else none |
+| The environment prefix  | `DEMO_`                                                                                 |
+| The home variable       | `DEMO_HOME`                                                                             |
+| The minimum-version key | `demo-version`, in the repo configuration only                                          |
 
 Messages name a file as a person reads it: `.demo/demo.toml`, `tools/notes/.demo/demo.toml` (a nested file, counted from
 the repo's folder), `~/.demo/demo.toml` or `$DEMO_HOME/demo.toml`, never by an absolute path.
@@ -22,12 +22,12 @@ the repo's folder), `~/.demo/demo.toml` or `$DEMO_HOME/demo.toml`, never by an a
 
 Dotted words. Each word is lowercase letters and digits, with single hyphens between.
 
-| The name picks | For `delivery.carry-rule` |
-|---|---|
-| The field a program reads | `carryRule`: the last word, hyphens joined |
-| The TOML key | `carry-rule` in the `[delivery]` table |
-| The environment variable | `DEMO_DELIVERY_CARRY_RULE`: the app's name and every word, in capitals, joined by `_` |
-| The flag | `--delivery.carry-rule` |
+| The name picks            | For `delivery.carry-rule`                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------- |
+| The field a program reads | `carryRule`: the last word, hyphens joined                                            |
+| The TOML key              | `carry-rule` in the `[delivery]` table                                                |
+| The environment variable  | `DEMO_DELIVERY_CARRY_RULE`: the app's name and every word, in capitals, joined by `_` |
+| The flag                  | `--delivery.carry-rule`                                                               |
 
 A file-only setting has no flag, and a variable that names it stops the start.
 

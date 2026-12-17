@@ -46,7 +46,9 @@ const packageOf = (specifier: string) =>
   pipe(specifier, Str.split("/"), Arr.take(Str.startsWith("@")(specifier) ? 2 : 1), Arr.join("/"));
 
 const isBare = (specifier: string) =>
-  !Str.startsWith(".")(specifier) && !Str.startsWith("/")(specifier) && !Str.startsWith("node:")(specifier);
+  !Str.startsWith(".")(specifier) &&
+  !Str.startsWith("/")(specifier) &&
+  !Str.startsWith("node:")(specifier);
 
 describe("the fixture's copy of dev.ts", () => {
   it.effect(
@@ -60,11 +62,16 @@ describe("the fixture's copy of dev.ts", () => {
         const specifiers = [
           ...Arr.map(module.staticImports, (entry) => entry.moduleRequest.value),
           ...Arr.flatMap(module.staticExports, (entry) =>
-            Arr.flatMap(entry.entries, (one) => (one.moduleRequest === null ? [] : [one.moduleRequest.value])),
+            Arr.flatMap(entry.entries, (one) =>
+              one.moduleRequest === null ? [] : [one.moduleRequest.value],
+            ),
           ),
         ];
         const packages = pipe(specifiers, Arr.filter(isBare), Arr.map(packageOf), Arr.dedupe);
-        expect(packages, "dev.ts imports @kalfa/config, the package the root walk once hid").toContain("@kalfa/config");
+        expect(
+          packages,
+          "dev.ts imports @kalfa/config, the package the root walk once hid",
+        ).toContain("@kalfa/config");
 
         // The real fixture, made in its scoped folder and given back when the law ends.
         const found = yield* Effect.scoped(
@@ -119,7 +126,8 @@ const ending = either<DevExited["end"]>(
 );
 
 /** dev's exit, as the child process gives it: its code, or the failure that names why it has none. */
-const exitOf = (end: DevExited["end"]) => (end._tag === "Code" ? Effect.succeed(end.code) : Effect.fail(end.cause));
+const exitOf = (end: DevExited["end"]) =>
+  end._tag === "Code" ? Effect.succeed(end.code) : Effect.fail(end.cause);
 
 const deadline = between(1, 120_000);
 
@@ -167,12 +175,19 @@ describe("the wait for one of dev's lines", () => {
       Effect.gen(function* () {
         const queue = yield* stdout(lines, true);
         const fiber = yield* Effect.forkChild(
-          heard(queue, exitOf(end), { text: Effect.succeed(stderrText(errors)), closed: Effect.void }, ms)(accept),
+          heard(
+            queue,
+            exitOf(end),
+            { text: Effect.succeed(stderrText(errors)), closed: Effect.void },
+            ms,
+          )(accept),
         );
         const settled = yield* settledAfter(fiber, 0);
         yield* Fiber.interrupt(fiber);
 
-        expect(settled).toEqual(Option.some(Exit.fail(DevExited.make({ end, stderr: tailOf(errors) }))));
+        expect(settled).toEqual(
+          Option.some(Exit.fail(DevExited.make({ end, stderr: tailOf(errors) }))),
+        );
       }),
     options,
   );
@@ -191,7 +206,12 @@ describe("the wait for one of dev's lines", () => {
       Effect.gen(function* () {
         const queue = yield* stdout([...before, line, ...after], true);
         const fiber = yield* Effect.forkChild(
-          heard(queue, exitOf(end), { text: Effect.succeed(stderrText(errors)), closed: Effect.void }, ms)(accept),
+          heard(
+            queue,
+            exitOf(end),
+            { text: Effect.succeed(stderrText(errors)), closed: Effect.void },
+            ms,
+          )(accept),
         );
         const settled = yield* settledAfter(fiber, ms - 1);
         yield* Fiber.interrupt(fiber);
@@ -215,7 +235,12 @@ describe("the wait for one of dev's lines", () => {
         const queue = yield* stdout(lines, ended);
         // dev still runs, so its stderr reader never ends either.
         const fiber = yield* Effect.forkChild(
-          heard(queue, Effect.never, { text: Effect.succeed(stderrText(errors)), closed: Effect.never }, ms)(accept),
+          heard(
+            queue,
+            Effect.never,
+            { text: Effect.succeed(stderrText(errors)), closed: Effect.never },
+            ms,
+          )(accept),
         );
         const early = yield* settledAfter(fiber, ms - 1);
         const late = yield* settledAfter(fiber, 1);
@@ -275,7 +300,9 @@ describe("the wait for one of dev's lines", () => {
 
         expect({ before, after }).toEqual({
           before: Option.none(),
-          after: Option.some(Exit.fail(DevExited.make({ end, stderr: tailOf([...early, ...late]) }))),
+          after: Option.some(
+            Exit.fail(DevExited.make({ end, stderr: tailOf([...early, ...late]) })),
+          ),
         });
       }),
     options,
@@ -320,13 +347,18 @@ describe("the reader of dev's stderr", () => {
             Arr.sort(Order.Number),
             Arr.dedupe,
           );
-          const chunks = Arr.map(Arr.zip(at, Arr.drop(at, 1)), ([from, to]) => bytes.slice(from, to));
+          const chunks = Arr.map(Arr.zip(at, Arr.drop(at, 1)), ([from, to]) =>
+            bytes.slice(from, to),
+          );
 
           const queue = yield* Queue.unbounded<Uint8Array, Cause.Done | string>();
           const stderr = yield* readOutput(Stream.fromQueue(queue));
           yield* Queue.offerAll(queue, chunks);
           const closed = yield* Effect.forkChild(stderr.closed);
-          const open = { text: yield* readUpTo(stderr.text, whole), closed: closed.pollUnsafe() !== undefined };
+          const open = {
+            text: yield* readUpTo(stderr.text, whole),
+            closed: closed.pollUnsafe() !== undefined,
+          };
 
           if (fails) {
             yield* Queue.fail(queue, "the pipe broke");
@@ -335,7 +367,10 @@ describe("the reader of dev's stderr", () => {
           }
           yield* Fiber.join(closed);
 
-          expect({ open, ended: yield* stderr.text }).toEqual({ open: { text: whole, closed: false }, ended: whole });
+          expect({ open, ended: yield* stderr.text }).toEqual({
+            open: { text: whole, closed: false },
+            ended: whole,
+          });
         }),
       ),
     options,

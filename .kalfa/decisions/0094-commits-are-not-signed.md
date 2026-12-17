@@ -14,9 +14,9 @@ No decision in this folder governed signing. It came from the Tier 1 plan (P32),
 
 ## What stays
 
-- *Changed by decision 0095: these three are gone with the box tooling (`box.sh`, `drive.ts`, `chain.ts`). `stepcommit.sh` no longer checks a lead commit's ticket or writes a step note, and nothing reads `refs/notes/fabrika`.* It said: `stepcommit.sh` keeps its two lead-commit checks, worded for notes (the ticket must be a real open tracker ticket or GitHub issue, and no other branch's open pull request may hold it); a plain step note `{"step", "ticket"}` on `refs/notes/fabrika` on each commit `stepcommit.sh` makes without `--commit-only`, read by `box.sh` and `chain.ts`; and `box.sh fetch` writes that note (`--note <step>`).
-- Required CI, lint and typecheck, and `stepcommit.sh`'s path, exam-path, format and lint checks. *Changed by decision 0095: the review record and the merge gate went with `land.ts`, and the owner and typecheck checks left `stepcommit.sh`.*
-- *Changed by decision 0095: `drive.ts` is gone.* `stepcommit.sh` refuses a build commit that holds an exam path.
+- _Changed by decision 0095: these three are gone with the box tooling (`box.sh`, `drive.ts`, `chain.ts`). `stepcommit.sh` no longer checks a lead commit's ticket or writes a step note, and nothing reads `refs/notes/fabrika`._ It said: `stepcommit.sh` keeps its two lead-commit checks, worded for notes (the ticket must be a real open tracker ticket or GitHub issue, and no other branch's open pull request may hold it); a plain step note `{"step", "ticket"}` on `refs/notes/fabrika` on each commit `stepcommit.sh` makes without `--commit-only`, read by `box.sh` and `chain.ts`; and `box.sh fetch` writes that note (`--note <step>`).
+- Required CI, lint and typecheck, and `stepcommit.sh`'s path, exam-path, format and lint checks. _Changed by decision 0095: the review record and the merge gate went with `land.ts`, and the owner and typecheck checks left `stepcommit.sh`._
+- _Changed by decision 0095: `drive.ts` is gone._ `stepcommit.sh` refuses a build commit that holds an exam path.
 
 ## Consequences
 

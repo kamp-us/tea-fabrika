@@ -12,12 +12,12 @@ never a Ledger layer: the app picks one. The streams it writes are listed in [St
 
 ## `JournalLedger`
 
-| Name | Type | What it is |
-| --- | --- | --- |
-| `layer(settings?)` | `Layer<Journal, never, RemoteLedger>` | The journal on the Ledger. |
-| `Settings` | Schema `{ conflicts }` | `conflicts` is the most conflicts in a row one save takes, a whole number of 1 or more. |
-| `defaults` | `Settings` | `{ conflicts: 5 }`. |
-| `ProgramUnavailable` | Tagged error | The journal could not keep a process's steps. |
+| Name                 | Type                                  | What it is                                                                              |
+| -------------------- | ------------------------------------- | --------------------------------------------------------------------------------------- |
+| `layer(settings?)`   | `Layer<Journal, never, RemoteLedger>` | The journal on the Ledger.                                                              |
+| `Settings`           | Schema `{ conflicts }`                | `conflicts` is the most conflicts in a row one save takes, a whole number of 1 or more. |
+| `defaults`           | `Settings`                            | `{ conflicts: 5 }`.                                                                     |
+| `ProgramUnavailable` | Tagged error                          | The journal could not keep a process's steps.                                           |
 
 - **One key, one stream.** The journal under `key` is the stream `journal/<key>`: the kind first, then the key whole, so
   every journal is under `journal/`, and a name with `/` in it lands on no other process's stream.
@@ -73,20 +73,20 @@ journal; an older open's next save is refused.
 
 ## `ProcessLedger`
 
-| Name | Type | What it is |
-| --- | --- | --- |
-| `layer({ place, recheck?, answer? })` | `Layer<Process, never, RemoteLedger>` | Every child of this place, run as `Process.layerMemory` runs them, with each life's facts on the Ledger and each process reading its inbox. The place is required. |
-| `readRegistry` | `Effect<ReadonlyArray<Registered>, ProgramUnavailable, RemoteLedger>` | Every live process on the ledger, sorted by process name. |
-| `streamOf(name)` | `(Process.Name) => string` | A process's facts stream, `processes/<process name>`. |
-| `Started` | Schema | `started { pid, process, program, parent?, place, journal }` |
-| `Exited` | Schema | `exited { pid, reason, down? }`, `reason` being `normal`, `shutdown`, `killed` or `defect { class }`; `down: true` only beside a defect, when the name waits for its restart policy. |
-| `Owed` | Schema | `owed { pid }`: the policy said yes, and a restart is owed. |
-| `Ended` | Schema | `ended { pid }`: the name ended with no live pid, after a no or a stop while down or owed. |
-| `TakenOver` | Schema | `taken_over { pid }`: the pid's journal was opened again elsewhere, so the name is no longer live here. No `exited`. |
-| `Fact` | Schema | `Started \| Exited \| Owed \| Ended \| TakenOver` |
-| `Settings` | Schema | `{ recheck, answer }`, each duration text: how long the inbox reader goes with no wake before it reads again, and how long a send to a down name waits. |
-| `defaults` | `Settings` encoded | `{ recheck: "10 seconds", answer: "10 seconds" }`. |
-| `Registered` | Schema and type | `{ process, pid, place, program }` |
+| Name                                  | Type                                                                  | What it is                                                                                                                                                                           |
+| ------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `layer({ place, recheck?, answer? })` | `Layer<Process, never, RemoteLedger>`                                 | Every child of this place, run as `Process.layerMemory` runs them, with each life's facts on the Ledger and each process reading its inbox. The place is required.                   |
+| `readRegistry`                        | `Effect<ReadonlyArray<Registered>, ProgramUnavailable, RemoteLedger>` | Every live process on the ledger, sorted by process name.                                                                                                                            |
+| `streamOf(name)`                      | `(Process.Name) => string`                                            | A process's facts stream, `processes/<process name>`.                                                                                                                                |
+| `Started`                             | Schema                                                                | `started { pid, process, program, parent?, place, journal }`                                                                                                                         |
+| `Exited`                              | Schema                                                                | `exited { pid, reason, down? }`, `reason` being `normal`, `shutdown`, `killed` or `defect { class }`; `down: true` only beside a defect, when the name waits for its restart policy. |
+| `Owed`                                | Schema                                                                | `owed { pid }`: the policy said yes, and a restart is owed.                                                                                                                          |
+| `Ended`                               | Schema                                                                | `ended { pid }`: the name ended with no live pid, after a no or a stop while down or owed.                                                                                           |
+| `TakenOver`                           | Schema                                                                | `taken_over { pid }`: the pid's journal was opened again elsewhere, so the name is no longer live here. No `exited`.                                                                 |
+| `Fact`                                | Schema                                                                | `Started \| Exited \| Owed \| Ended \| TakenOver`                                                                                                                                    |
+| `Settings`                            | Schema                                                                | `{ recheck, answer }`, each duration text: how long the inbox reader goes with no wake before it reads again, and how long a send to a down name waits.                              |
+| `defaults`                            | `Settings` encoded                                                    | `{ recheck: "10 seconds", answer: "10 seconds" }`.                                                                                                                                   |
+| `Registered`                          | Schema and type                                                       | `{ process, pid, place, program }`                                                                                                                                                   |
 
 - **Facts per life.** When a life is ready, its stream gets a `started` fact. `parent` is the process that started
   it, by name and pid, left out when the app did. `journal` is the key its journal is opened under. When the life ends,
@@ -117,14 +117,14 @@ journal; an older open's next save is refused.
 
 ## `InboxLedger`
 
-| Name | Type | What it is |
-| --- | --- | --- |
-| `streamOf(name)` | `(Process.Name) => string` | A process's inbox stream, `inbox/<process name>`. |
-| `LiveNameAdmission` | Service of `LedgerAdmission` | The live-name admission, for the list an app hands its Ledger. |
-| `admission` | `Layer<LiveNameAdmission>` | Its layer. |
-| `Slot` | Schema | Program's slot on an entry a step writes: `{ reply: { process, delivery }, at }`. |
-| `Stamp` | `LedgerMiddleware` service | Program's stamp, slot `program`. |
-| `stamp` | `Layer<Stamp>` | Its layer: the step's own process and delivery id from the caller's context, and the time from its `Clock`. |
+| Name                | Type                         | What it is                                                                                                  |
+| ------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `streamOf(name)`    | `(Process.Name) => string`   | A process's inbox stream, `inbox/<process name>`.                                                           |
+| `LiveNameAdmission` | Service of `LedgerAdmission` | The live-name admission, for the list an app hands its Ledger.                                              |
+| `admission`         | `Layer<LiveNameAdmission>`   | Its layer.                                                                                                  |
+| `Slot`              | Schema                       | Program's slot on an entry a step writes: `{ reply: { process, delivery }, at }`.                           |
+| `Stamp`             | `LedgerMiddleware` service   | Program's stamp, slot `program`.                                                                            |
+| `stamp`             | `Layer<Stamp>`               | Its layer: the step's own process and delivery id from the caller's context, and the time from its `Clock`. |
 
 - **The admission folds the facts inside the append.** An entry on `inbox/<name>` is kept only while the name is live or
   owed a restart. A down name is refused with `down`, any other with `no process`. A name whose facts do not read is
@@ -149,10 +149,10 @@ journal; an older open's next save is refused.
 
 ## `SupervisorLedger`
 
-| Name | Type | What it is |
-| --- | --- | --- |
-| `layer` | `Layer<Supervisor, never, RemoteLedger>` | The Supervisor, keeping each record on `supervisor/<process name>`. |
-| `streamOf(process)` | `(string) => string` | The stream of one process's records. |
+| Name                | Type                                     | What it is                                                          |
+| ------------------- | ---------------------------------------- | ------------------------------------------------------------------- |
+| `layer`             | `Layer<Supervisor, never, RemoteLedger>` | The Supervisor, keeping each record on `supervisor/<process name>`. |
+| `streamOf(process)` | `(string) => string`                     | The stream of one process's records.                                |
 
 - A restart's or a stop's id is its tag, then the pid of the life that died and its count, as `restart:<pid>.2`. A
   takeover's is its tag and its pid, as `taken_over:<pid>`: one life is taken over once. A record sent twice is kept once.

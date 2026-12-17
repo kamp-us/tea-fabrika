@@ -1,21 +1,13 @@
 {
   "name": "@kalfa/git",
   "version": "0.1.1",
-  "type": "module",
   "description": "Read commits and refs from a git repository with no working copy: one service, an in-memory adapter and an adapter that runs the git binary, and the laws both pass.",
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/git#readme",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/git"
-  },
-  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/git#readme",
-  "scripts": {
-    "build": "tsdown",
-    "prepack": "tsdown",
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
-    "typecheck": "tsc --noEmit -p ."
   },
   "files": [
     "dist",
@@ -25,6 +17,7 @@
     "!src/**/*.test-support.ts",
     "!src/fixtures"
   ],
+  "type": "module",
   "exports": {
     "./Commit": "./src/Commit.ts",
     "./CommitEdit": "./src/CommitEdit.ts",
@@ -42,7 +35,6 @@
     "./package.json": "./package.json"
   },
   "publishConfig": {
-    "access": "public",
     "exports": {
       "./Commit": "./dist/Commit.js",
       "./CommitEdit": "./dist/CommitEdit.js",
@@ -58,10 +50,15 @@
       "./Settings": "./dist/Settings.js",
       "./Tree": "./dist/Tree.js",
       "./package.json": "./package.json"
-    }
+    },
+    "access": "public"
   },
-  "peerDependencies": {
-    "effect": "catalog:peers"
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "tsdown",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:",
@@ -74,5 +71,8 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "catalog:peers"
   }
 }

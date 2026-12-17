@@ -12,9 +12,18 @@
 //
 // This file stands alone, with its own small reader, since a shared helper file would export names
 // only tests call, which `pnpm lint:dead` refuses.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
 import { String as Str, pipe, Array as Arr, Record as Rec, Effect } from "effect";
 
@@ -33,7 +42,8 @@ const codeFiles = (dir: string): ReadonlyArray<string> =>
           return /\.tsx?$/.test(entry.name) ? [path] : [];
         }
 
-        const skip = ["node_modules", "dist"].includes(entry.name) || pipe(entry.name, Str.startsWith("."));
+        const skip =
+          ["node_modules", "dist"].includes(entry.name) || pipe(entry.name, Str.startsWith("."));
 
         return skip ? [] : codeFiles(path);
       });
@@ -41,18 +51,27 @@ const codeFiles = (dir: string): ReadonlyArray<string> =>
 /** The names a file imports from, read from lines that start with `import` and name a `from`. */
 const importsInFile = (file: string): ReadonlyArray<string> =>
   Arr.flatMap(
-    [...pipe(readFileSync(file, "utf8"), Str.matchAll(/^[ \t]*import\b[^;]*?\bfrom\s*["']([^"']+)["']/gm))],
+    [
+      ...pipe(
+        readFileSync(file, "utf8"),
+        Str.matchAll(/^[ \t]*import\b[^;]*?\bfrom\s*["']([^"']+)["']/gm),
+      ),
+    ],
     (m) => (m[1] === undefined ? [] : [m[1]]),
   );
 
 /** Each machine under `fabrika/`, with the laws files beside it: `<name>.laws.test.ts` and the like. */
-const machines = (next: string): ReadonlyArray<{ readonly path: string; readonly laws: ReadonlyArray<string> }> => {
+const machines = (
+  next: string,
+): ReadonlyArray<{ readonly path: string; readonly laws: ReadonlyArray<string> }> => {
   const files = codeFiles(next);
 
   return pipe(
     files,
     Arr.filter(
-      (file) => !/\.test\.tsx?$/.test(file) && pipe(readFileSync(file, "utf8"), Str.includes("defineMachine(")),
+      (file) =>
+        !/\.test\.tsx?$/.test(file) &&
+        pipe(readFileSync(file, "utf8"), Str.includes("defineMachine(")),
     ),
     Arr.map((machine) => {
       const stem = pipe(basename(machine), Str.replace(/\.tsx?$/, ""));
@@ -70,7 +89,8 @@ const machines = (next: string): ReadonlyArray<{ readonly path: string; readonly
   ).sort((a, b) => (a.path < b.path ? -1 : 1));
 };
 
-const hasPbt = (laws: ReadonlyArray<string>) => Arr.some(laws, (file) => importsInFile(file).includes(PBT));
+const hasPbt = (laws: ReadonlyArray<string>) =>
+  Arr.some(laws, (file) => importsInFile(file).includes(PBT));
 
 /** Each file under `fabrika/` that makes a machine and has no laws file beside it using tea's pbt. */
 const lawless = (next: string): ReadonlyArray<string> =>
@@ -120,7 +140,8 @@ describe("planted machines", () => {
     "c/view.ts": "export const view = defineMachine({init, update});",
     "c/view.laws.test.ts": 'import {it} from "vitest";',
     "d/runner.ts": "export const runner = defineMachine({init, update});",
-    "d/runner.replay.laws.test.ts": 'import {forAll} from "@demlik/tea/pbt";\nsyncTest(runner, opts);',
+    "d/runner.replay.laws.test.ts":
+      'import {forAll} from "@demlik/tea/pbt";\nsyncTest(runner, opts);',
     "e/inline.tsx": "export const parts = {a: defineMachine({init, update})};",
     "e/inline-other.laws.test.ts": 'import {forAll} from "@demlik/tea/pbt";',
     "f/helper.test.ts": "const m = defineMachine({init, update});",
@@ -130,7 +151,8 @@ describe("planted machines", () => {
     "i/none.ts": "export const none = defineMachine({init, update});",
     "i/none.laws.test.ts": 'import {forAll} from "@demlik/tea/pbt";',
     "j/out.ts": "export const out = defineMachine({init, update});",
-    "j/out.laws.test.ts": 'import {forAll} from "@demlik/tea/pbt";\n// sync test left out: its model holds a cache',
+    "j/out.laws.test.ts":
+      'import {forAll} from "@demlik/tea/pbt";\n// sync test left out: its model holds a cache',
     "k/bare.ts": "export const bare = defineMachine({init, update});",
     "k/bare.laws.test.ts": 'import {forAll} from "@demlik/tea/pbt";\n// sync test left out:',
     "l/split.ts": "export const split = defineMachine({init, update});",
@@ -161,9 +183,11 @@ describe("planted machines", () => {
       }),
   );
 
-  it.effect("fires on laws with no sync test and no reason, or an empty reason, wherever the call stands", () =>
-    Effect.gen(function* () {
-      expect(unsynced(yield* root)).toEqual(["i/none.ts", "k/bare.ts"]);
-    }),
+  it.effect(
+    "fires on laws with no sync test and no reason, or an empty reason, wherever the call stands",
+    () =>
+      Effect.gen(function* () {
+        expect(unsynced(yield* root)).toEqual(["i/none.ts", "k/bare.ts"]);
+      }),
   );
 });

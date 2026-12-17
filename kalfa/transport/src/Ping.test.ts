@@ -6,6 +6,7 @@ import { assert, expect, it } from "@effect/vitest";
 import { Cause, Clock, Duration, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
+
 import { serve } from "./cloudflare/index.ts";
 import * as MemoryGateway from "./cloudflare/MemoryGateway.ts";
 import { Format, Stalled, Transport } from "./index.ts";
@@ -100,8 +101,14 @@ it.effect.prop(
             yield* after((sent.length + 1) * lag * draw.ping);
 
             expect(chain.fiber.pollUnsafe(), `${name}: still no stall`).toBeUndefined();
-            expect(startsWith(chain.read, sent), `${name}: every value sent by then is read, in order`).toBe(true);
-            expect(startsWith(valuesSent(seen), chain.read), `${name}: and nothing else, and no pong`).toBe(true);
+            expect(
+              startsWith(chain.read, sent),
+              `${name}: every value sent by then is read, in order`,
+            ).toBe(true);
+            expect(
+              startsWith(valuesSent(seen), chain.read),
+              `${name}: and nothing else, and no pong`,
+            ).toBe(true);
             expect(seen.errors, `${name}: the far end saw no failure`).toEqual([]);
           }),
         );
@@ -109,7 +116,13 @@ it.effect.prop(
         yield* Effect.scoped(
           Effect.gen(function* () {
             const { client, seen } = yield* line(
-              ponging({ ping: draw.ping, nonce: draw.nonce, shape, answers: Infinity, text: draw.text }),
+              ponging({
+                ping: draw.ping,
+                nonce: draw.nonce,
+                shape,
+                answers: Infinity,
+                text: draw.text,
+              }),
             );
             const connected = yield* connectOn(client);
             const from = yield* Clock.currentTimeMillis;
@@ -119,14 +132,17 @@ it.effect.prop(
             yield* after(draw.runs * draw.ping);
 
             expect(chain.fiber.pollUnsafe(), `${shape}: nothing fails`).toBeUndefined();
-            expect(pingTimes(seen, from), `${shape}: one ping at each n × interval, and no more`).toEqual(
-              dueTimes(draw.ping, draw.runs),
-            );
+            expect(
+              pingTimes(seen, from),
+              `${shape}: one ping at each n × interval, and no more`,
+            ).toEqual(dueTimes(draw.ping, draw.runs));
             expect(
               seen.read.slice(1).map(({ text }) => text),
               `${shape}: every frame after the hello is the ping text`,
             ).toEqual(Array.from({ length: draw.runs }, () => PING));
-            expect(chain.read, `${shape}: every value frame, in order, and no pong`).toEqual(valuesSent(seen));
+            expect(chain.read, `${shape}: every value frame, in order, and no pong`).toEqual(
+              valuesSent(seen),
+            );
             expect(empty.batches, `${shape}: every batch the socket gives holds a frame`).toBe(0);
             expect(seen.errors, `${shape}: the far end saw no failure`).toEqual([]);
           }),
@@ -162,7 +178,10 @@ it.effect.prop(
       yield* after(1);
       const error = failedWith(chain.fiber, "N2");
 
-      expect(isStalled(error, "pong"), `fails with Stalled waiting for the pong: ${String(error)}`).toBe(true);
+      expect(
+        isStalled(error, "pong"),
+        `fails with Stalled waiting for the pong: ${String(error)}`,
+      ).toBe(true);
       expect(seen.close, "the far end reads the close 4000 Stalled").toEqual(
         Option.some({ code: 4000, reason: "Stalled" }),
       );
@@ -201,12 +220,18 @@ it.effect.prop(
             const chain = yield* chainOn(connected.socket);
 
             yield* after(2 * draw.ping - 1);
-            expect(chain.fiber.pollUnsafe(), `${miss}: still running 1 ms before 2 × interval`).toBeUndefined();
+            expect(
+              chain.fiber.pollUnsafe(),
+              `${miss}: still running 1 ms before 2 × interval`,
+            ).toBeUndefined();
             expect(chain.read, `${miss}: the near miss reaches the stream`).toEqual([frame]);
 
             yield* after(1);
             const error = failedWith(chain.fiber, miss);
-            expect(isStalled(error, "pong"), `${miss}: Stalled at 2 × interval: ${String(error)}`).toBe(true);
+            expect(
+              isStalled(error, "pong"),
+              `${miss}: Stalled at 2 × interval: ${String(error)}`,
+            ).toBe(true);
           }),
         );
 
@@ -216,7 +241,9 @@ it.effect.prop(
           expect(Exit.isSuccess(exit), `${miss}: a value decodes`).toBe(true);
         } else {
           expect(
-            Exit.isFailure(exit) ? Option.map(Cause.findErrorOption(exit.cause), (error) => error._tag) : Option.none(),
+            Exit.isFailure(exit)
+              ? Option.map(Cause.findErrorOption(exit.cause), (error) => error._tag)
+              : Option.none(),
             `${miss}: decode refuses it with a FormatError`,
           ).toEqual(Option.some("FormatError"));
         }
@@ -236,7 +263,9 @@ it.effect.prop(
       const stated = validTraces(trace).find((each) => Option.isSome(each.state));
       const parent = externalSpanFor(stated ?? assert.fail("a valid trace with a tracestate"));
 
-      const runs: ReadonlyArray<readonly [string, <A, E>(run: Effect.Effect<A, E>) => Effect.Effect<A, E>]> = [
+      const runs: ReadonlyArray<
+        readonly [string, <A, E>(run: Effect.Effect<A, E>) => Effect.Effect<A, E>]
+      > = [
         [TRACES[0], (run) => Effect.withSpan(run, "a sampled span")],
         [TRACES[1], (run) => Effect.withParentSpan(parent)(run)],
         [TRACES[2], (run) => Effect.withTracerEnabled(run, false)],
@@ -267,7 +296,10 @@ it.effect.prop(
         );
       }
 
-      expect(yield* Transport.pingFrames, "format: the ping and the pong as JSON-RPC writes them").toEqual({
+      expect(
+        yield* Transport.pingFrames,
+        "format: the ping and the pong as JSON-RPC writes them",
+      ).toEqual({
         ping: '{"jsonrpc":"2.0","method":"ping","params":{"value":null}}',
         pong: '{"jsonrpc":"2.0","method":"pong","params":{"value":null}}',
       });
@@ -385,7 +417,9 @@ it.effect.prop(
           );
           const connected = yield* connectOn(client);
           const reading = yield* Effect.forkChild(
-            Effect.scoped(Effect.flatMap(connected.socket.reader, ({ pull }) => Effect.forever(pull))),
+            Effect.scoped(
+              Effect.flatMap(connected.socket.reader, ({ pull }) => Effect.forever(pull)),
+            ),
           );
 
           yield* after((draw.answered + 2) * draw.ping);
@@ -426,7 +460,10 @@ it.effect.prop(
       // A socket's own read error of another cause, and a stage's own SocketError, holding another cause or a stall-shaped one.
       const own = yield* chainOn(failingRead(new Error(draw.text)));
       yield* Fiber.await(own.fiber);
-      expect(Socket.isSocketError(failedWith(own.fiber, "the socket's own read error")), "the socket's own").toBe(true);
+      expect(
+        Socket.isSocketError(failedWith(own.fiber, "the socket's own read error")),
+        "the socket's own",
+      ).toBe(true);
 
       // Only a read the keepalive failed is a stall: a write that fails, whatever its cause, is the socket's own failure.
       yield* Effect.scoped(
@@ -436,9 +473,10 @@ it.effect.prop(
           const written = yield* chainOn(writing.socket, Stream.make(PING));
 
           yield* Fiber.await(written.fiber);
-          expect(failedWith(written.fiber, "the socket's own write error"), "a write error comes out as it is").toBe(
-            writing.error,
-          );
+          expect(
+            failedWith(written.fiber, "the socket's own write error"),
+            "a write error comes out as it is",
+          ).toBe(writing.error);
         }),
       );
 
@@ -446,13 +484,16 @@ it.effect.prop(
         yield* Effect.scoped(
           Effect.gen(function* () {
             const [left] = yield* MemorySocket.pair;
-            const staged = new Socket.SocketError({ reason: new Socket.SocketReadError({ cause }) });
+            const staged = new Socket.SocketError({
+              reason: new Socket.SocketReadError({ cause }),
+            });
             const chain = yield* chainOn(left, Stream.fail(staged));
 
             yield* Fiber.await(chain.fiber);
-            expect(failedWith(chain.fiber, "a stage's own"), "a stage's own SocketError comes out as it is").toBe(
-              staged,
-            );
+            expect(
+              failedWith(chain.fiber, "a stage's own"),
+              "a stage's own SocketError comes out as it is",
+            ).toBe(staged);
           }),
         );
       }
@@ -465,7 +506,9 @@ it.effect.prop(
           const { pull } = yield* right.reader;
 
           yield* Effect.forkScoped(
-            Effect.forever(Effect.flatMap(pull, (chunk) => Effect.sync(() => heard.push(...chunk)))),
+            Effect.forever(
+              Effect.flatMap(pull, (chunk) => Effect.sync(() => heard.push(...chunk))),
+            ),
           );
           const chain = yield* chainOn(left);
 
@@ -519,7 +562,8 @@ const echoApp = (ping: number, nonce: string, frames: Array<Frame>) =>
 /** A socket that counts the ping texts written through it and the pong texts read from it. */
 const tapped = (socket: Socket.Socket) => {
   const counts = { pings: 0, pongs: 0 };
-  const text = (chunk: string | Uint8Array | Socket.CloseEvent) => (typeof chunk === "string" ? chunk : "");
+  const text = (chunk: string | Uint8Array | Socket.CloseEvent) =>
+    typeof chunk === "string" ? chunk : "";
 
   const counted = Socket.make({
     reader: Effect.map(socket.reader, ({ pull, upgrade }) => ({
@@ -557,7 +601,9 @@ it.effect.prop(
       const { socket, counts } = tapped(yield* object.connect());
       const connected = yield* connectOn(socket);
 
-      const values = Array.from({ length: draw.runs }, (_, index) => textMessage(`${draw.text}-${index}`));
+      const values = Array.from({ length: draw.runs }, (_, index) =>
+        textMessage(`${draw.text}-${index}`),
+      );
       const read: Array<Message> = [];
       // One value each interval, sent as the ping of that interval is.
       const outbox = Stream.fromIterable(values).pipe(
@@ -568,7 +614,9 @@ it.effect.prop(
         Transport.encode(Message),
         Transport.socket,
         Transport.decode(Message),
-        Stream.mapEffect((value) => Effect.as(Effect.sleep(Duration.millis(lag * draw.ping)), value)),
+        Stream.mapEffect((value) =>
+          Effect.as(Effect.sleep(Duration.millis(lag * draw.ping)), value),
+        ),
         Stream.runForEach((value) => Effect.sync(() => void read.push(value))),
         Effect.provideService(Socket.Socket, connected.socket),
         Effect.forkChild,
@@ -596,7 +644,9 @@ it.effect.prop(
         frames.filter((frame) => frame === PING),
         "frame never sees a ping",
       ).toEqual([]);
-      expect(frames.length, "frame is called for the hello and each value only").toBe(1 + draw.runs);
+      expect(frames.length, "frame is called for the hello and each value only").toBe(
+        1 + draw.runs,
+      );
     }).pipe(Effect.scoped, Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 50 } },
 );

@@ -13,7 +13,19 @@
  * kept nowhere, and not tried again. `changes` gives the project now, then one project per change that
  * lands, from this service or another on the same log.
  */
-import { Clock, Context, Effect, Layer, Option, PubSub, Result, Semaphore, Stream, SubscriptionRef } from "effect";
+import {
+  Clock,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  PubSub,
+  Result,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+
 import * as Change from "./Change.ts";
 import { type ChangeRefused, IdentityUnavailable } from "./Errors.ts";
 import type { Revision } from "./Ids.ts";
@@ -31,12 +43,17 @@ const TRIES = 8;
 const projectAttributes = (held: Held): Record<string, string | number> =>
   Option.match(held.project, {
     onNone: () => ({}),
-    onSome: (project) => ({ "kalfa.identity.project": project.id, "kalfa.identity.revision": project.revision }),
+    onSome: (project) => ({
+      "kalfa.identity.project": project.id,
+      "kalfa.identity.revision": project.revision,
+    }),
   });
 
 /** The invite a change names, if any: an invite, an accept, or a grant of the key that accepted one. */
 const inviteOf = (change: Change.Change): Record<string, string> =>
-  "invite" in change && change.invite !== undefined ? { "kalfa.identity.invite": change.invite } : {};
+  "invite" in change && change.invite !== undefined
+    ? { "kalfa.identity.invite": change.invite }
+    : {};
 
 /** The revision an `added` says the device read. */
 const seenOf = (change: Change.Change): Record<string, number> =>
@@ -99,150 +116,171 @@ export class Membership extends Context.Service<
      * Applies a signed change and keeps it, with the sender the gateway stamped on the input that carried it when one is given: its revision, or why it is
      * refused. A gateway hands over the sender sign-in gave the connection; a caller with no connection gives none.
      */
-    readonly submit: (signed: Signed, sentBy?: Sender) => Effect.Effect<Revision, ChangeRefused | IdentityUnavailable>;
+    readonly submit: (
+      signed: Signed,
+      sentBy?: Sender,
+    ) => Effect.Effect<Revision, ChangeRefused | IdentityUnavailable>;
   }
 >()("@kalfa/identity/Membership") {
   /** A service over the membership log in context, holding nothing yet. */
-  static readonly make: Effect.Effect<Membership["Service"], never, MembershipLog> = Effect.gen(function* () {
-    const log = yield* MembershipLog;
-    const permit = yield* Semaphore.make(1);
-    const ref = yield* SubscriptionRef.make(Held.empty);
+  static readonly make: Effect.Effect<Membership["Service"], never, MembershipLog> = Effect.gen(
+    function* () {
+      const log = yield* MembershipLog;
+      const permit = yield* Semaphore.make(1);
+      const ref = yield* SubscriptionRef.make(Held.empty);
 
-    // Reads every change kept after the held revision and takes each in turn, one `set` per change, so a subscriber sees every revision.
-    const catchUp = Effect.gen(function* () {
-      let held = yield* SubscriptionRef.get(ref);
-      const read = yield* log.read(held.revision);
+      // Reads every change kept after the held revision and takes each in turn, one `set` per change, so a subscriber sees every revision.
+      const catchUp = Effect.gen(function* () {
+        let held = yield* SubscriptionRef.get(ref);
+        const read = yield* log.read(held.revision);
 
-      for (const kept of read) {
-        const next = held.take(kept);
+        for (const kept of read) {
+          const next = held.take(kept);
 
-        if (Result.isFailure(next)) {
-          return yield* IdentityUnavailable.badRow(next.failure);
-        }
-
-        held = next.success;
-        yield* SubscriptionRef.set(ref, held);
-      }
-
-      return held;
-    });
-
-    const submit = Effect.fn("identity.submit")(function* (signed: Signed, sentBy?: Sender) {
-      yield* Effect.annotateCurrentSpan(changeAttributes(signed));
-
-      for (let tries = 0; tries < TRIES; tries++) {
-        const held = yield* catchUp;
-        const first = held.find(signed);
-
-        if (Option.isSome(first)) {
-          yield* Effect.annotateCurrentSpan({
-            "kalfa.identity.answer": "resent",
-            "kalfa.identity.revision": first.value,
-          });
-
-          return first.value;
-        }
-
-        // The one clock read of this try: the change is decided at this time, and the log keeps it.
-        const keptAt = yield* Clock.currentTimeMillis;
-        const kept = new Kept(sentBy === undefined ? { signed, keptAt } : { signed, keptAt, sentBy });
-        const next = held.take(kept);
-
-        if (Result.isFailure(next)) {
-          yield* Effect.annotateCurrentSpan({
-            "kalfa.identity.answer": "refused",
-            "kalfa.identity.reason": next.failure.reason,
-          });
-
-          return yield* next.failure;
-        }
-
-        // A log with admissions may refuse the change: that is final for this try, and nothing was kept.
-        const appended = yield* log.append(kept, held.revision).pipe(
-          Effect.asSome,
-          Effect.catchTag("RevisionConflict", () => Effect.succeedNone),
-          Effect.tapErrorTag("ChangeRefused", (refused) =>
-            Effect.annotateCurrentSpan({ "kalfa.identity.answer": "refused", "kalfa.identity.reason": refused.reason }),
-          ),
-        );
-
-        if (Option.isSome(appended)) {
-          const expected = next.success.revision;
-
-          if (appended.value !== expected) {
-            return yield* Effect.die(
-              new Error(`the membership log kept a change at revision ${appended.value}, not ${expected}`),
-            );
+          if (Result.isFailure(next)) {
+            return yield* IdentityUnavailable.badRow(next.failure);
           }
 
-          yield* SubscriptionRef.set(ref, next.success);
-          yield* Effect.annotateCurrentSpan({
-            "kalfa.identity.answer": "kept",
-            "kalfa.identity.revision": expected,
-            "kalfa.identity.keptAt": kept.keptAt,
-          });
-
-          return expected;
+          held = next.success;
+          yield* SubscriptionRef.set(ref, held);
         }
-      }
 
-      return yield* Effect.die(new Error(`the membership log moved ${TRIES} times in a row under one submit`));
-    }, permit.withPermit);
+        return held;
+      });
 
-    const view = catchUp.pipe(
-      Effect.tap((held) => Effect.annotateCurrentSpan(projectAttributes(held))),
-      Effect.withSpan("identity.view"),
-      permit.withPermit,
-      Effect.map((held) => held.project),
-    );
+      const submit = Effect.fn("identity.submit")(function* (signed: Signed, sentBy?: Sender) {
+        yield* Effect.annotateCurrentSpan(changeAttributes(signed));
 
-    // One catch-up of a subscriber's loop, with its own span: a span is written only when it ends, so a stream held open for days writes one per wake.
-    const streamCatchUp = catchUp.pipe(
-      Effect.tap((held) => Effect.annotateCurrentSpan(projectAttributes(held))),
-      Effect.withSpan("identity.changes"),
-      permit.withPermit,
-      Effect.result,
-    );
+        for (let tries = 0; tries < TRIES; tries++) {
+          const held = yield* catchUp;
+          const first = held.find(signed);
 
-    // Each subscriber runs one loop in its own fiber: catch up, hand over every value the subscription holds, then wait for the log to grow past the last
-    // one. Every new value is a change kept, so the log has grown whenever one is published, and the wait alone wakes the loop. A failure ends the stream
-    // only after the good projects before it: the subscription is made the moment the stream starts, and nothing runs beside the loop to drop them.
-    const changes = PubSub.subscribe(ref.pubsub).pipe(
-      Effect.map((subscription) => {
-        let last: Option.Option<Revision> = Option.none();
+          if (Option.isSome(first)) {
+            yield* Effect.annotateCurrentSpan({
+              "kalfa.identity.answer": "resent",
+              "kalfa.identity.revision": first.value,
+            });
 
-        const step = Effect.gen(function* () {
-          const waited = Option.isSome(last)
-            ? Result.getFailure(yield* Effect.result(log.wait(last.value)))
-            : Option.none();
-          const failure = Option.isSome(waited) ? waited : Result.getFailure(yield* streamCatchUp);
-          const queued = yield* PubSub.takeUpTo(subscription, Number.POSITIVE_INFINITY);
-          const newest = queued.at(-1);
-
-          if (newest !== undefined) {
-            last = Option.some(newest.revision);
+            return first.value;
           }
 
-          return {
-            projects: queued.flatMap((held) => Option.toArray(held.project)),
-            failure,
-          };
-        });
+          // The one clock read of this try: the change is decided at this time, and the log keeps it.
+          const keptAt = yield* Clock.currentTimeMillis;
+          const kept = new Kept(
+            sentBy === undefined ? { signed, keptAt } : { signed, keptAt, sentBy },
+          );
+          const next = held.take(kept);
 
-        return Stream.fromEffectRepeat(step).pipe(
-          Stream.flatMap(({ projects, failure }) =>
-            Stream.fromIterable(projects).pipe(
-              Stream.concat(Option.match(failure, { onNone: () => Stream.empty, onSome: Stream.fail })),
+          if (Result.isFailure(next)) {
+            yield* Effect.annotateCurrentSpan({
+              "kalfa.identity.answer": "refused",
+              "kalfa.identity.reason": next.failure.reason,
+            });
+
+            return yield* next.failure;
+          }
+
+          // A log with admissions may refuse the change: that is final for this try, and nothing was kept.
+          const appended = yield* log.append(kept, held.revision).pipe(
+            Effect.asSome,
+            Effect.catchTag("RevisionConflict", () => Effect.succeedNone),
+            Effect.tapErrorTag("ChangeRefused", (refused) =>
+              Effect.annotateCurrentSpan({
+                "kalfa.identity.answer": "refused",
+                "kalfa.identity.reason": refused.reason,
+              }),
             ),
-          ),
-        );
-      }),
-      Stream.unwrap,
-    );
+          );
 
-    return Membership.of({ view, changes, submit });
-  });
+          if (Option.isSome(appended)) {
+            const expected = next.success.revision;
+
+            if (appended.value !== expected) {
+              return yield* Effect.die(
+                new Error(
+                  `the membership log kept a change at revision ${appended.value}, not ${expected}`,
+                ),
+              );
+            }
+
+            yield* SubscriptionRef.set(ref, next.success);
+            yield* Effect.annotateCurrentSpan({
+              "kalfa.identity.answer": "kept",
+              "kalfa.identity.revision": expected,
+              "kalfa.identity.keptAt": kept.keptAt,
+            });
+
+            return expected;
+          }
+        }
+
+        return yield* Effect.die(
+          new Error(`the membership log moved ${TRIES} times in a row under one submit`),
+        );
+      }, permit.withPermit);
+
+      const view = catchUp.pipe(
+        Effect.tap((held) => Effect.annotateCurrentSpan(projectAttributes(held))),
+        Effect.withSpan("identity.view"),
+        permit.withPermit,
+        Effect.map((held) => held.project),
+      );
+
+      // One catch-up of a subscriber's loop, with its own span: a span is written only when it ends, so a stream held open for days writes one per wake.
+      const streamCatchUp = catchUp.pipe(
+        Effect.tap((held) => Effect.annotateCurrentSpan(projectAttributes(held))),
+        Effect.withSpan("identity.changes"),
+        permit.withPermit,
+        Effect.result,
+      );
+
+      // Each subscriber runs one loop in its own fiber: catch up, hand over every value the subscription holds, then wait for the log to grow past the last
+      // one. Every new value is a change kept, so the log has grown whenever one is published, and the wait alone wakes the loop. A failure ends the stream
+      // only after the good projects before it: the subscription is made the moment the stream starts, and nothing runs beside the loop to drop them.
+      const changes = PubSub.subscribe(ref.pubsub).pipe(
+        Effect.map((subscription) => {
+          let last: Option.Option<Revision> = Option.none();
+
+          const step = Effect.gen(function* () {
+            const waited = Option.isSome(last)
+              ? Result.getFailure(yield* Effect.result(log.wait(last.value)))
+              : Option.none();
+            const failure = Option.isSome(waited)
+              ? waited
+              : Result.getFailure(yield* streamCatchUp);
+            const queued = yield* PubSub.takeUpTo(subscription, Number.POSITIVE_INFINITY);
+            const newest = queued.at(-1);
+
+            if (newest !== undefined) {
+              last = Option.some(newest.revision);
+            }
+
+            return {
+              projects: queued.flatMap((held) => Option.toArray(held.project)),
+              failure,
+            };
+          });
+
+          return Stream.fromEffectRepeat(step).pipe(
+            Stream.flatMap(({ projects, failure }) =>
+              Stream.fromIterable(projects).pipe(
+                Stream.concat(
+                  Option.match(failure, { onNone: () => Stream.empty, onSome: Stream.fail }),
+                ),
+              ),
+            ),
+          );
+        }),
+        Stream.unwrap,
+      );
+
+      return Membership.of({ view, changes, submit });
+    },
+  );
 
   /** The service over the membership log the layer is given. */
-  static readonly layer: Layer.Layer<Membership, never, MembershipLog> = Layer.effect(Membership, Membership.make);
+  static readonly layer: Layer.Layer<Membership, never, MembershipLog> = Layer.effect(
+    Membership,
+    Membership.make,
+  );
 }

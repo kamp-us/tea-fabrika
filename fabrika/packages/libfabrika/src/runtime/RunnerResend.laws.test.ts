@@ -6,7 +6,16 @@ import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
 import * as Arr from "effect/Array";
-import { delivery, EARLIER, letterId, other, OWNER, PID, world } from "./RunnerWorld.test-support.ts";
+
+import {
+  delivery,
+  EARLIER,
+  letterId,
+  other,
+  OWNER,
+  PID,
+  world,
+} from "./RunnerWorld.test-support.ts";
 
 const Body = Schema.String.check(Schema.isMaxLength(64));
 
@@ -132,7 +141,9 @@ it.effect.prop(
       const ghost = { id: "letter_ghost", rev: last + past, pos: placed.length + past };
       const runner = yield* w.open([...placed, ghost]);
 
-      const { answer, reads, steps } = yield* w.reads(runner.msg(delivery(ghost.id, 99, body, OWNER)));
+      const { answer, reads, steps } = yield* w.reads(
+        runner.msg(delivery(ghost.id, 99, body, OWNER)),
+      );
 
       expect(answer).toEqual({ _tag: "accepted", rev: ghost.rev, pos: ghost.pos });
       expect(reads).toEqual([ghost.rev - 1, last, ghost.rev - 1]);
@@ -144,7 +155,9 @@ it.effect.prop(
 it.effect.prop(
   "L7: a placing whose first read finds another letter answers that placing, with no id_reused, in 2 reads",
   {
-    bodies: Arbitrary.schema(Schema.Array(Body).check(Schema.isMinLength(2), Schema.isMaxLength(12))),
+    bodies: Arbitrary.schema(
+      Schema.Array(Body).check(Schema.isMinLength(2), Schema.isMaxLength(12)),
+    ),
     a: Seeded.pick,
     b: Seeded.pick,
     change: Arbitrary.schema(Schema.Literals(["by", "for"])),
@@ -167,7 +180,9 @@ it.effect.prop(
       const last = Math.max(...Arr.map(placed, (p) => p.rev));
       const atB = choose(placed, ib);
       // A's placing names B's rev, which the runner itself never writes.
-      const runner = yield* w.open(Arr.map(placed, (p, i) => (i === ia ? { ...atB, id: p.id } : p)));
+      const runner = yield* w.open(
+        Arr.map(placed, (p, i) => (i === ia ? { ...atB, id: p.id } : p)),
+      );
 
       const { answer, reads, steps } = yield* w.reads(runner.msg(choose(letters, ia)));
 

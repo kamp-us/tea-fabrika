@@ -3,6 +3,7 @@
  * object: a wake that comes while nothing waits is gone, and a wait that misses one is caught by its recheck.
  */
 import { Context, Effect, Layer, PubSub, Schema, type Scope } from "effect";
+
 import * as Checks from "../internal/checks.ts";
 import { isConnectionReader, reserved } from "./internal/readers.ts";
 import { WakeCall } from "./Waker.ts";

@@ -2,8 +2,8 @@
   "name": "@kampus/libfabrika",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "The new fabrika's library: its transport's SSHSIG (Tier 1, P7), its data layer, the ledger (P6), its coordination: the mailbox, starts and who belongs (P9), and its app layer: programs and the runner (P11).",
+  "type": "module",
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
@@ -111,10 +111,10 @@
     "rolldown": "catalog:"
   },
   "devDependencies": {
-    "@kalfa/quality": "workspace:*",
     "@cloudflare/workers-types": "5.20261027.1",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@types/node": "catalog:",
     "ajv": "catalog:",

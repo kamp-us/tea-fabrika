@@ -6,8 +6,8 @@ It reads the tickets with the tracker's own machine and cells, opened on one tic
 through them. An answer or a comment here is the same fact the tracker writes.
 
 ```ts
-import {ticket, shownOf} from "@tea-fabrika/ticket";
-import {trackerAtSeven} from "@tea-fabrika/tracker/seven";
+import { ticket, shownOf } from "@tea-fabrika/ticket";
+import { trackerAtSeven } from "@tea-fabrika/tracker/seven";
 
 shownOf(trackerAtSeven()).page?.steps.find((s) => s.state === "you");
 // {step: "approval", state: "you", runs: 1, usd: 0, last: "approve plan v1"}
@@ -24,11 +24,11 @@ shownOf(trackerAtSeven()).page?.steps.find((s) => s.state === "you");
 
 ## What's in it
 
-| Import | File | What it gives |
-|---|---|---|
-| `@tea-fabrika/ticket` | `src/index.ts` | `ticket`, the program: flag `ticket` (left out, it waits), one input per command, by the tracker's names and structs (`comment`, which can ask for changes, `answer`, a person's only, `close`, `reopen`, `quit`), input `ticket` (a ticket to show now), output `ticket` (the ticket it shows), and its view. `writeOf` keeps a write, or answers `null` for a ticket never shown here. |
-| | `src/view.ts` | `Shown` and `shownOf`: the page the window draws, with its nine steps, plan, pull request and cost. Pure. |
-| `@tea-fabrika/ticket/window` | `src/window.tsx` | `TicketWindow`, the round 6 layout. |
+| Import                       | File             | What it gives                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@tea-fabrika/ticket`        | `src/index.ts`   | `ticket`, the program: flag `ticket` (left out, it waits), one input per command, by the tracker's names and structs (`comment`, which can ask for changes, `answer`, a person's only, `close`, `reopen`, `quit`), input `ticket` (a ticket to show now), output `ticket` (the ticket it shows), and its view. `writeOf` keeps a write, or answers `null` for a ticket never shown here. |
+|                              | `src/view.ts`    | `Shown` and `shownOf`: the page the window draws, with its nine steps, plan, pull request and cost. Pure.                                                                                                                                                                                                                                                                                |
+| `@tea-fabrika/ticket/window` | `src/window.tsx` | `TicketWindow`, the round 6 layout.                                                                                                                                                                                                                                                                                                                                                      |
 
 - A write names the ticket the window was on when the person wrote it. A comment typed on #7
   lands on #7, even if #3 came down the pipe meanwhile. A write to a ticket this run never

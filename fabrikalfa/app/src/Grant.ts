@@ -25,7 +25,12 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubLive from "@kalfa/github/live";
 import { LongestWait, Redirects } from "@kalfa/github/Settings";
 import type { Failure, Refusal, RemoteLedger } from "@kalfa/ledger";
-import { type Denied, Permission, type PermissionsUnavailable, type RelationshipStore } from "@kalfa/permissions";
+import {
+  type Denied,
+  Permission,
+  type PermissionsUnavailable,
+  type RelationshipStore,
+} from "@kalfa/permissions";
 import type {
   PublicKeys,
   Recorder,
@@ -39,10 +44,22 @@ import type {
 import { Secret, Secrets } from "@kalfa/secrets";
 // oxlint-disable-next-line no-restricted-imports -- edge: Secrets here reads the App's key from the Worker's env through this store (X1)
 import * as CloudflareStore from "@kalfa/secrets/cloudflare";
-import { Context, Data, DateTime, Duration, Effect, Layer, Match, Option, Result, Schema } from "effect";
+import {
+  Context,
+  Data,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  Result,
+  Schema,
+} from "effect";
 import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { HttpClient } from "effect/http";
+
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Comment from "./Comment.ts";
 import * as CommitWrite from "./CommitWrite.ts";
@@ -60,7 +77,16 @@ import {
   MayRead,
   model,
 } from "./Model.ts";
-import { type AskId, Decided, drawId, Granted, GrantFailed, keep, type Record, type Why } from "./Record.ts";
+import {
+  type AskId,
+  Decided,
+  drawId,
+  Granted,
+  GrantFailed,
+  keep,
+  type Record,
+  type Why,
+} from "./Record.ts";
 import * as RepositoryVariable from "./RepositoryVariable.ts";
 import * as Settings from "./Settings.ts";
 
@@ -72,7 +98,11 @@ import * as Settings from "./Settings.ts";
 export const Wanted = Schema.Struct({
   repository: RepositoryPath.RepositoryPath,
   actions: Schema.NonEmptyArray(
-    Schema.Literals(AccessGrant.ACTIONS.filter((action) => action !== "push" && action !== "putRepositoryVariable")),
+    Schema.Literals(
+      AccessGrant.ACTIONS.filter(
+        (action) => action !== "push" && action !== "putRepositoryVariable",
+      ),
+    ),
   ),
 });
 
@@ -82,7 +112,11 @@ export type Wanted = typeof Wanted.Type;
  * The app may fetch a secret: checked for `app:fabrikalfa` before the App's key is read. Not exported: no other module can check it, so
  * no other module can fetch the key.
  */
-class MayFetch extends Permission<MayFetch>()("fabrikalfa/MayFetch", { model, on: "secret", permission: "fetch" }) {}
+class MayFetch extends Permission<MayFetch>()("fabrikalfa/MayFetch", {
+  model,
+  on: "secret",
+  permission: "fetch",
+}) {}
 
 /** The App's key: fetched only with `MayFetch`'s proof (decision 0057), from the store its route names. Not exported, as `MayFetch`. */
 const AppKey = Secret.make("github/app-key", { fetch: MayFetch });
@@ -129,7 +163,10 @@ const may: { readonly [A in AccessGrant.Action]: ActionCheck } = {
 interface Asking {
   readonly asker: Settings.AskerName;
   readonly id: AskId;
-  readonly wanted: { readonly repository: RepositoryPath.RepositoryPath; readonly actions: AccessGrant.Actions };
+  readonly wanted: {
+    readonly repository: RepositoryPath.RepositoryPath;
+    readonly actions: AccessGrant.Actions;
+  };
 }
 
 /** The ledger's failures and refusals a keep passes on. */
@@ -147,7 +184,11 @@ const decide = <P>(
   n: number,
   checked: { readonly subject: string; readonly permission: string; readonly object: string },
   check: Effect.Effect<P, Denied | PermissionsUnavailable, RelationshipStore>,
-): Effect.Effect<Decision<P>, PermissionsUnavailable | KeepError, RelationshipStore | RemoteLedger> =>
+): Effect.Effect<
+  Decision<P>,
+  PermissionsUnavailable | KeepError,
+  RelationshipStore | RemoteLedger
+> =>
   Effect.gen(function* () {
     const proof = yield* check.pipe(
       Effect.asSome,
@@ -312,15 +353,22 @@ const run = (
     const ask =
       "_tag" in wanted
         ? Match.valueTags(wanted, {
-            CommentOnIssue: ({ on }) => AccessGrant.ask(on.repository, ["comment"], { proof: Checked }),
-            CommitOnBranch: ({ repository }) => AccessGrant.ask(repository, ["push"], { proof: Checked }),
+            CommentOnIssue: ({ on }) =>
+              AccessGrant.ask(on.repository, ["comment"], { proof: Checked }),
+            CommitOnBranch: ({ repository }) =>
+              AccessGrant.ask(repository, ["push"], { proof: Checked }),
             OpenChangeRequest: ({ repository }) =>
               AccessGrant.ask(repository, ChangeRequest.actions, { proof: Checked }),
-            CloseChangeRequest: ({ on }) => AccessGrant.ask(on.repository, ChangeRequest.actions, { proof: Checked }),
+            CloseChangeRequest: ({ on }) =>
+              AccessGrant.ask(on.repository, ChangeRequest.actions, { proof: Checked }),
             SetRepositoryVariable: ({ repository }) =>
-              AccessGrant.ask(RepositoryPath.RepositoryPath.make(repository), ["putRepositoryVariable"], {
-                proof: Checked,
-              }),
+              AccessGrant.ask(
+                RepositoryPath.RepositoryPath.make(repository),
+                ["putRepositoryVariable"],
+                {
+                  proof: Checked,
+                },
+              ),
           })
         : AccessGrant.ask(wanted.repository, wanted.actions, { proof: Checked });
     const exactComment = Option.exists(operation, (value) => value._tag === "CommentOnIssue");
@@ -342,7 +390,13 @@ const run = (
     const failed = (records: ReadonlyArray<Record>, why: Why) =>
       Effect.gen(function* () {
         const record = yield* kept(
-          new GrantFailed({ asker, ask: asking.id, at: yield* DateTime.now, for: asking.wanted, why }),
+          new GrantFailed({
+            asker,
+            ask: asking.id,
+            at: yield* DateTime.now,
+            for: asking.wanted,
+            why,
+          }),
         );
 
         return Outcome.Failed({ records: [...records, record], why });
@@ -399,14 +453,22 @@ const run = (
       const given = yield* (
         Option.isNone(operation)
           ? provision
-          : Effect.acquireRelease(provision, (grant) => Effect.ignore(grant.revoke), { interruptible: true })
+          : Effect.acquireRelease(provision, (grant) => Effect.ignore(grant.revoke), {
+              interruptible: true,
+            })
       ).pipe(Effect.result);
       if (Result.isFailure(given)) {
         return yield* failed(checks, whyOf(given.failure));
       }
 
       const record = yield* kept(
-        new Granted({ asker, ask: asking.id, at: yield* DateTime.now, for: asking.wanted, given: given.success.given }),
+        new Granted({
+          asker,
+          ask: asking.id,
+          at: yield* DateTime.now,
+          for: asking.wanted,
+          given: given.success.given,
+        }),
       );
       const records = [...checks, record];
       if (Option.isNone(operation)) {
@@ -452,11 +514,16 @@ const run = (
 
 export const grant = (asker: Settings.AskerName, wanted: Wanted) => run(asker, wanted);
 
-export const setRepositoryVariable = (asker: Settings.AskerName, wanted: typeof ConfigVariable.Set.Type) =>
+export const setRepositoryVariable = (
+  asker: Settings.AskerName,
+  wanted: typeof ConfigVariable.Set.Type,
+) => run(asker, wanted);
+
+export const commentOnIssue = (asker: Settings.AskerName, wanted: typeof Comment.Wanted.Type) =>
   run(asker, wanted);
 
-export const commentOnIssue = (asker: Settings.AskerName, wanted: typeof Comment.Wanted.Type) => run(asker, wanted);
+export const writeChangeRequest = (asker: Settings.AskerName, wanted: ChangeRequest.Wanted) =>
+  run(asker, wanted);
 
-export const writeChangeRequest = (asker: Settings.AskerName, wanted: ChangeRequest.Wanted) => run(asker, wanted);
-
-export const commitOnBranch = (asker: Settings.AskerName, wanted: typeof HostCommit.Wanted.Type) => run(asker, wanted);
+export const commitOnBranch = (asker: Settings.AskerName, wanted: typeof HostCommit.Wanted.Type) =>
+  run(asker, wanted);

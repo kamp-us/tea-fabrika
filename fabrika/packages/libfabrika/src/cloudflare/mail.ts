@@ -1,4 +1,5 @@
 import { Effect, Layer, Option, Schema } from "effect";
+
 import { ProgramMail, ProgramMailError } from "../processes/ProgramMail.ts";
 import type { MailDelivery } from "../runtime/MailDelivery.ts";
 import * as MailDeliveryLive from "../runtime/MailDeliveryLive.ts";
@@ -18,7 +19,10 @@ const fromMailReply = Effect.fnUntraced(function* (reply: unknown) {
   }
 
   if (checked._tag === "full") {
-    yield* Effect.annotateCurrentSpan({ "fab.mail.unread": checked.unread, "fab.mail.cap": checked.cap });
+    yield* Effect.annotateCurrentSpan({
+      "fab.mail.unread": checked.unread,
+      "fab.mail.cap": checked.cap,
+    });
 
     return yield* ProgramMailError.full(checked.unread);
   }
@@ -71,7 +75,11 @@ export const wakeups = (env: Pick<Env, "PROCESS">, project: string): Layer.Layer
       const span = yield* Effect.option(Effect.currentSpan);
       yield* rpc(
         ProcessClient.make(processStub(env, project, name))
-          .mailed(Option.isSome(span) ? { traceId: span.value.traceId, spanId: span.value.spanId } : undefined)
+          .mailed(
+            Option.isSome(span)
+              ? { traceId: span.value.traceId, spanId: span.value.spanId }
+              : undefined,
+          )
           .pipe(Effect.mapError(() => new MailWakeupsError({ reason: "unavailable" }))),
       );
     }),

@@ -16,11 +16,11 @@ AccessToken: Route<"POST /app/installations/{installation_id}/access_tokens", ..
 Declared `auth: "app"`, so it goes as the App: the service must be logged in with `Login.App` or `Login.Installation`.
 It takes no token of the call's own.
 
-| Input                  | Type                                        | Rule                                  |
-| ---------------------- | ------------------------------------------- | ------------------------------------- |
-| `params.installation_id` | `number`                                  |                                       |
-| `payload.repositories` | list of repository names                    | Optional. Left out, not sent, never as `null`. |
-| `payload.permissions`  | [`Login.Permissions`](./Login.md#loginpermissions) | Optional. Left out, not sent.  |
+| Input                    | Type                                               | Rule                                           |
+| ------------------------ | -------------------------------------------------- | ---------------------------------------------- |
+| `params.installation_id` | `number`                                           |                                                |
+| `payload.repositories`   | list of repository names                           | Optional. Left out, not sent, never as `null`. |
+| `payload.permissions`    | [`Login.Permissions`](./Login.md#loginpermissions) | Optional. Left out, not sent.                  |
 
 The call gives [`Issued`](#issued).
 
@@ -44,14 +44,14 @@ as the call would have: a `GitHubError` of the token route, with an `Undecodable
 
 A Schema of GitHub's whole answer to a token ask:
 
-| Field                  | Type                                       | There when            |
-| ---------------------- | ------------------------------------------ | --------------------- |
-| `token`                | `Redacted<string>`                         | Always.               |
-| `expires_at`           | an instant (`DateTime.Utc`)                | Always.               |
-| `permissions`          | `unknown`, read whole                      | GitHub sent it.       |
-| `repository_selection` | `"all"` or `"selected"`                    | GitHub sent it.       |
-| `repositories`         | list of `{ id, name, full_name }`          | GitHub sent it.       |
-| `single_file`          | `string`                                   | GitHub sent it.       |
+| Field                  | Type                              | There when      |
+| ---------------------- | --------------------------------- | --------------- |
+| `token`                | `Redacted<string>`                | Always.         |
+| `expires_at`           | an instant (`DateTime.Utc`)       | Always.         |
+| `permissions`          | `unknown`, read whole             | GitHub sent it. |
+| `repository_selection` | `"all"` or `"selected"`           | GitHub sent it. |
+| `repositories`         | list of `{ id, name, full_name }` | GitHub sent it. |
+| `single_file`          | `string`                          | GitHub sent it. |
 
 `permissions` is `unknown` so a caller decodes it with its own Schema, and a permission GitHub adds later is seen. Its
 encoded form is GitHub's JSON again.

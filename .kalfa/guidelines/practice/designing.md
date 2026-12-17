@@ -35,7 +35,7 @@ is linked; the others have no other home yet.
   issue or ruling. Real tea bugs stay their own tickets.
 - **Never wait on upstream.** Patch a package we do not own with `pnpm patch`, file the upstream
   issue the same day, and keep building; the bump that takes the release deletes the patch.
-Read the package first and
+  Read the package first and
   patch only a gap or bug that read proved. An upstream issue reports one bug
   we proved, with its repro; a list of missing features found by reading is patched locally and not
   reported in bulk.
@@ -73,10 +73,10 @@ Read the package first and
 - **Record wide, read later.** Record every measure we can, even if nothing reads it yet. The
   limits: it must not slow the work in a way we can measure, and it never holds a secret. Content a
   person may want gone stays deletable.
-The
+  The
   industry's name is wide events (Honeycomb; Stripe's canonical log lines).
 - **Names.** Use the industry's word for a thing,
-checked on every pull
+  checked on every pull
   request, prose included.
 - **A name is a verb or a plain word.** Never `<thing>Of`, such as `classOf`: say `classify`. A name a library
   gives us stays as it is, and today's code keeps its names until that code goes.
@@ -94,6 +94,7 @@ checked on every pull
   // No: longer, and the parent already said it.
   { _tag: "ask", askWho: "owner", forWhat: "owner_approval" }
   ```
+
 - **Decided, and read in their files:** try an existing tool before you hand-write one; a choice that fits as a
   `fabrika.toml` value is one, and a plan asks "is this a setting?" of each new choice and says why not; no question word is a name; plural service names and test tooling read
   through its module; new schemas are

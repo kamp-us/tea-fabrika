@@ -3,9 +3,11 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+
 import { Schema } from "effect";
 import { buildSchema, getOperationAST, getVariableValues, Kind, parse, validate } from "graphql";
 import { expect, it } from "vitest";
+
 import { ClosingIssues, ClosingIssuesAfter } from "./Closing.ts";
 
 const sdl = () =>
@@ -44,6 +46,8 @@ it("GC1 scenario: both closing documents validate against GitHub's pinned schema
 
     const encoded = Schema.encodeUnknownSync(operation.variables)(variables);
     const definitions = getOperationAST(document, operation.name)?.variableDefinitions ?? [];
-    expect(getVariableValues(schema, definitions, encoded), operation.name).toStrictEqual({ coerced: encoded });
+    expect(getVariableValues(schema, definitions, encoded), operation.name).toStrictEqual({
+      coerced: encoded,
+    });
   }
 });

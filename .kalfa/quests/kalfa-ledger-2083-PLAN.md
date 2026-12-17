@@ -15,28 +15,36 @@ names, `kalfa/GLOSSARY.md`. Today's `LedgerTransaction` and `LedgerTurn` in `nex
 read as a map and left alone.
 
 ```ts
+import { EntryId, Ledger, Revision } from "@kalfa/ledger";
+import * as MemoryLedger from "@kalfa/ledger/memory";
+import * as LedgerTest from "@kalfa/ledger/test";
 // The whole idea, a sketch. Calls named here were read in Effect 4.1.3; nothing was type-checked.
-import { Effect, Result } from "effect"
-import { EntryId, Ledger, Revision } from "@kalfa/ledger"
-import * as MemoryLedger from "@kalfa/ledger/memory"
-import * as LedgerTest from "@kalfa/ledger/test"
+import { Effect, Result } from "effect";
 
 // One founder of a project: append only when the stream is empty, and say who won.
-const found = (person: string) => Effect.gen(function* () {
-  const ledger = yield* Ledger
-  return yield* ledger.transaction((tx) => {
-    if (tx.head("project/p1/founders").revision > 0) {              // Head { revision, position }
-      return { founded: false, seen: tx.read("project/p1/founders", Revision.make(0)) }
-    }
-    const placed = tx.append("project/p1/founders", EntryId.make(`founder-${person}`),
-      { type: "Founded", body: { person } })                       // Result<Placed, BadEntry | TooBig | IdReused>
-    if (Result.isFailure(placed)) throw placed.failure             // a thrown refusal: nothing kept, transaction fails with it
-    return { founded: true, seen: [] }
-  })                                                                // Effect<{...}, Refusal | Failure>, one ledger.transaction span
-}).pipe(Effect.provide(MemoryLedger.layer()))
+const found = (person: string) =>
+  Effect.gen(function* () {
+    const ledger = yield* Ledger;
+    return yield* ledger.transaction((tx) => {
+      if (tx.head("project/p1/founders").revision > 0) {
+        // Head { revision, position }
+        return { founded: false, seen: tx.read("project/p1/founders", Revision.make(0)) };
+      }
+      const placed = tx.append("project/p1/founders", EntryId.make(`founder-${person}`), {
+        type: "Founded",
+        body: { person },
+      }); // Result<Placed, BadEntry | TooBig | IdReused>
+      if (Result.isFailure(placed)) throw placed.failure; // a thrown refusal: nothing kept, transaction fails with it
+      return { founded: true, seen: [] };
+    }); // Effect<{...}, Refusal | Failure>, one ledger.transaction span
+  }).pipe(Effect.provide(MemoryLedger.layer()));
 
 // In MemoryLedger.test.ts, and later in 2087's SQLite and 2088's object:
-LedgerTest.transactions("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 })
+LedgerTest.transactions(
+  "memory",
+  { ledger: (settings) => MemoryLedger.layer(settings) },
+  { runs: 200, timeout: 60_000 },
+);
 ```
 
 ## Doubts
@@ -204,8 +212,8 @@ last append (90%). This is slice 2's change 2, used as it promised.
 
 ### Spans
 
-| Span | Always | On the answer |
-|---|---|---|
+| Span                 | Always                                                                           | On the answer                                                                                                                                                                                                                       |
+| -------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ledger.transaction` | `messaging.system.name` `kalfa.ledger`, `messaging.operation.name` `transaction` | `messaging.batch.message_count`, the entries the transaction kept (a resend and a refused append count none); on a thrown refusal `error.type` its `_tag`, and the span ends failed with it; on a defect `error.type` `_OTHER` (D3) |
 
 - `tx.append` makes no `ledger.append` span of its own (80%): it is a plain call inside one synchronous step, and a span
@@ -275,37 +283,37 @@ any law over 10 s and lowers its runs, never its classes. Laws in `LedgerTest.ts
 calls of `transactions` and `spans`. The ids are new to the package (`T`), so they meet no id of 2086's, which plans in
 parallel.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| D1 (slice 1's law, amended; not doubt D1), the service's calls: `keyof Service` is `"append" \| "read" \| "transaction"`; `transaction`'s parameters are `[step: (tx: Transaction) => A]` and its answer `Effect<A, Refusal \| Failure>`, for a step answering a number, `void`, a union and `never` | type | type | type the answer as `Effect<A, Refusal>`: red; add `options` to `transaction`: red | kalfa/ledger/src/Ledger.types.test.ts |
-| T1, the handle: `keyof Transaction` is exactly `"read" \| "get" \| "head" \| "append"` (no `end`, nothing named turn); `read` answers `ReadonlyArray<Entry>`, `get` `Option<Entry>`, `head` `Head` with exactly `revision: Revision` and `position: Position`, and `append` takes three parameters and answers `Result<Placed, BadEntry \| TooBig \| IdReused>`; a plain-text id and a plain-number `after` are no call | type | type | add `end` to `Transaction`: red; type `append`'s error as `Refusal`: red; give `append` a fourth `options` parameter: red; type `head` as `Revision`: red | kalfa/ledger/src/Ledger.types.test.ts |
-| T2, a step sees the log and its own appends: every `read`, `get` and `head` inside a step answers what a model of the log holds with the step's appends so far, by revision, oldest first; `head` is the stream's own revision and the log position of its newest entry, `{ 0, 0 }` when empty; the transaction answers what the step returned; after it, a plain read shows exactly the step's new entries, at consecutive positions with none between. 300 runs | test | Effect Arbitrary: steps | let `read` take the state from before the step, so its own appends are missing: (a) red; give `head` the log's position count: (a) red; answer an empty stream's head with the log head's position: (b) red; look `get` up across every stream: (a) red; take the clock with no max over the last `arrivedAt`: (c) red | kalfa/ledger/src/LedgerTest.ts |
-| T3, all or nothing: a step that appends and then throws keeps none of its appends, whatever it throws; a thrown refusal fails the transaction with that refusal, and anything else thrown dies as a defect holding what was thrown; a later plain append takes the position it would have had if the step had never run. 300 runs | test | Effect Arbitrary: abandoned | store the draft before looking at the throw: (d) red; fail with `StorageFailed` for a thrown `Error`: (d) red; die on a thrown refusal: (d) red | kalfa/ledger/src/LedgerTest.ts |
-| T4, inside answers as outside: each append of (e) inside a transaction answers the same as the plain append on the twin ledger, `Placed` for `Placed` and the same refusal for a refusal, and leaves the same log behind; a refused append inside keeps nothing and the step goes on, and its other appends are kept when it returns. 300 runs | test | Effect Arbitrary: twins | skip `check` inside the step, so a bad id is kept: (e) red; append again on a resend inside: (e) red; throw on a refusal in place of answering it: (e) red | kalfa/ledger/src/LedgerTest.ts |
-| T5, a step is synchronous and its handle ends with it: each call of (f) made after the step returned throws an `Error` naming the call, and a read after shows nothing it would have added; a step of (g) dies with a defect saying a step is synchronous and keeps none of its appends, those made before its `await` included. 200 runs | test | Effect Arbitrary: late | leave the handle open after the step: (f) red; keep an async step's draft as it stood when the step returned: (g) red | kalfa/ledger/src/LedgerTest.ts |
-| T6, a read's guards inside a step: each call of (h) with a bad `after` or `types` throws an `Error` naming `after` or `types`, so the transaction dies naming it and keeps nothing; a refused stream name or id reads nothing, `get` answers none and `head` `{ 0, 0 }`; none of them changes a later read. 200 runs | test | Effect Arbitrary: guards | clamp a bad `after` to 0: (h) red; treat an empty `types` as every type: (h) red; throw on a lone-surrogate stream name in `head`: (h) red | kalfa/ledger/src/LedgerTest.ts |
-| T7, two callers found one stream: of (i)'s callers on an empty stream exactly one entry is kept and every other caller's step saw it (its head revision 1, and `get` of the winner's id some); on a stream that holds entries none is kept; a read after shows the winner's entry and no other. 200 runs | test | Effect Arbitrary: founders | in the memory ledger, run the step on `Ref.get`, then `Effect.yieldNow`, then `Ref.set`: (i) red, two are kept | kalfa/ledger/src/LedgerTest.ts |
-| T8, the transaction span: each transaction of (n) ends exactly one span named `ledger.transaction` and no `ledger.append` span, with `messaging.system.name` and `messaging.operation.name` `transaction`, `messaging.batch.message_count` the entries it kept, `error.type` the thrown refusal's `_tag` or `_OTHER` for a defect, and no other `kalfa.ledger.*` or `messaging.*` key; a failed transaction's span ends failed. 300 runs | test | Effect Arbitrary: outcomes | count a resend in `messaging.batch.message_count`: (n) red; set `error.type` on a transaction that returned: (n) red; name the span `ledger.turn`: (n) red; open a `ledger.append` span for each append inside: (n) red | kalfa/ledger/src/LedgerTest.ts |
-| S3 (amended), the tracer off: transactions under `Effect.withTracerEnabled(false)`, beside the appends and reads, leave the tracer held in memory empty, while the same calls with it on make spans (decision 0079). 100 runs | test | Effect Arbitrary: outcomes | turn tracing on again inside `transaction` with `Effect.withTracerEnabled(true)`: (n) red | kalfa/ledger/src/LedgerTest.ts |
-| T9, [secrets] a transaction holds no body or metadata: for every flow of (y), no span name, attribute, event or failure text as the tracer keeps it, no log line, and no text of the transaction's refusal (`Cause.pretty` of the exit, `String`, `JSON.stringify`, `Inspectable.format`, every text reachable from its own properties) holds the secret in any form. 300 runs | test | Effect Arbitrary: secretFlows | annotate the transaction span with the kept entries' bodies: (y) red; `Effect.logDebug` the step's refused entry: (y) red | kalfa/ledger/src/LedgerTest.ts |
-| M1 (amended), the memory ledger itself: it also passes `transactions` | test | scenario: one call of `transactions` on the memory ledger; the suite carries the generated laws | make the memory ledger's `transaction` keep nothing when the step returns: red through this call (T2) | kalfa/ledger/src/MemoryLedger.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Kind (lint, type or test?) | Generator                                                                                       | Plant                                                                                                                                                                                                                                                                                                                  | Where                                 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| D1 (slice 1's law, amended; not doubt D1), the service's calls: `keyof Service` is `"append" \| "read" \| "transaction"`; `transaction`'s parameters are `[step: (tx: Transaction) => A]` and its answer `Effect<A, Refusal \| Failure>`, for a step answering a number, `void`, a union and `never`                                                                                                                                                              | type                       | type                                                                                            | type the answer as `Effect<A, Refusal>`: red; add `options` to `transaction`: red                                                                                                                                                                                                                                      | kalfa/ledger/src/Ledger.types.test.ts |
+| T1, the handle: `keyof Transaction` is exactly `"read" \| "get" \| "head" \| "append"` (no `end`, nothing named turn); `read` answers `ReadonlyArray<Entry>`, `get` `Option<Entry>`, `head` `Head` with exactly `revision: Revision` and `position: Position`, and `append` takes three parameters and answers `Result<Placed, BadEntry \| TooBig \| IdReused>`; a plain-text id and a plain-number `after` are no call                                           | type                       | type                                                                                            | add `end` to `Transaction`: red; type `append`'s error as `Refusal`: red; give `append` a fourth `options` parameter: red; type `head` as `Revision`: red                                                                                                                                                              | kalfa/ledger/src/Ledger.types.test.ts |
+| T2, a step sees the log and its own appends: every `read`, `get` and `head` inside a step answers what a model of the log holds with the step's appends so far, by revision, oldest first; `head` is the stream's own revision and the log position of its newest entry, `{ 0, 0 }` when empty; the transaction answers what the step returned; after it, a plain read shows exactly the step's new entries, at consecutive positions with none between. 300 runs | test                       | Effect Arbitrary: steps                                                                         | let `read` take the state from before the step, so its own appends are missing: (a) red; give `head` the log's position count: (a) red; answer an empty stream's head with the log head's position: (b) red; look `get` up across every stream: (a) red; take the clock with no max over the last `arrivedAt`: (c) red | kalfa/ledger/src/LedgerTest.ts        |
+| T3, all or nothing: a step that appends and then throws keeps none of its appends, whatever it throws; a thrown refusal fails the transaction with that refusal, and anything else thrown dies as a defect holding what was thrown; a later plain append takes the position it would have had if the step had never run. 300 runs                                                                                                                                 | test                       | Effect Arbitrary: abandoned                                                                     | store the draft before looking at the throw: (d) red; fail with `StorageFailed` for a thrown `Error`: (d) red; die on a thrown refusal: (d) red                                                                                                                                                                        | kalfa/ledger/src/LedgerTest.ts        |
+| T4, inside answers as outside: each append of (e) inside a transaction answers the same as the plain append on the twin ledger, `Placed` for `Placed` and the same refusal for a refusal, and leaves the same log behind; a refused append inside keeps nothing and the step goes on, and its other appends are kept when it returns. 300 runs                                                                                                                    | test                       | Effect Arbitrary: twins                                                                         | skip `check` inside the step, so a bad id is kept: (e) red; append again on a resend inside: (e) red; throw on a refusal in place of answering it: (e) red                                                                                                                                                             | kalfa/ledger/src/LedgerTest.ts        |
+| T5, a step is synchronous and its handle ends with it: each call of (f) made after the step returned throws an `Error` naming the call, and a read after shows nothing it would have added; a step of (g) dies with a defect saying a step is synchronous and keeps none of its appends, those made before its `await` included. 200 runs                                                                                                                         | test                       | Effect Arbitrary: late                                                                          | leave the handle open after the step: (f) red; keep an async step's draft as it stood when the step returned: (g) red                                                                                                                                                                                                  | kalfa/ledger/src/LedgerTest.ts        |
+| T6, a read's guards inside a step: each call of (h) with a bad `after` or `types` throws an `Error` naming `after` or `types`, so the transaction dies naming it and keeps nothing; a refused stream name or id reads nothing, `get` answers none and `head` `{ 0, 0 }`; none of them changes a later read. 200 runs                                                                                                                                              | test                       | Effect Arbitrary: guards                                                                        | clamp a bad `after` to 0: (h) red; treat an empty `types` as every type: (h) red; throw on a lone-surrogate stream name in `head`: (h) red                                                                                                                                                                             | kalfa/ledger/src/LedgerTest.ts        |
+| T7, two callers found one stream: of (i)'s callers on an empty stream exactly one entry is kept and every other caller's step saw it (its head revision 1, and `get` of the winner's id some); on a stream that holds entries none is kept; a read after shows the winner's entry and no other. 200 runs                                                                                                                                                          | test                       | Effect Arbitrary: founders                                                                      | in the memory ledger, run the step on `Ref.get`, then `Effect.yieldNow`, then `Ref.set`: (i) red, two are kept                                                                                                                                                                                                         | kalfa/ledger/src/LedgerTest.ts        |
+| T8, the transaction span: each transaction of (n) ends exactly one span named `ledger.transaction` and no `ledger.append` span, with `messaging.system.name` and `messaging.operation.name` `transaction`, `messaging.batch.message_count` the entries it kept, `error.type` the thrown refusal's `_tag` or `_OTHER` for a defect, and no other `kalfa.ledger.*` or `messaging.*` key; a failed transaction's span ends failed. 300 runs                          | test                       | Effect Arbitrary: outcomes                                                                      | count a resend in `messaging.batch.message_count`: (n) red; set `error.type` on a transaction that returned: (n) red; name the span `ledger.turn`: (n) red; open a `ledger.append` span for each append inside: (n) red                                                                                                | kalfa/ledger/src/LedgerTest.ts        |
+| S3 (amended), the tracer off: transactions under `Effect.withTracerEnabled(false)`, beside the appends and reads, leave the tracer held in memory empty, while the same calls with it on make spans (decision 0079). 100 runs                                                                                                                                                                                                                                     | test                       | Effect Arbitrary: outcomes                                                                      | turn tracing on again inside `transaction` with `Effect.withTracerEnabled(true)`: (n) red                                                                                                                                                                                                                              | kalfa/ledger/src/LedgerTest.ts        |
+| T9, [secrets] a transaction holds no body or metadata: for every flow of (y), no span name, attribute, event or failure text as the tracer keeps it, no log line, and no text of the transaction's refusal (`Cause.pretty` of the exit, `String`, `JSON.stringify`, `Inspectable.format`, every text reachable from its own properties) holds the secret in any form. 300 runs                                                                                    | test                       | Effect Arbitrary: secretFlows                                                                   | annotate the transaction span with the kept entries' bodies: (y) red; `Effect.logDebug` the step's refused entry: (y) red                                                                                                                                                                                              | kalfa/ledger/src/LedgerTest.ts        |
+| M1 (amended), the memory ledger itself: it also passes `transactions`                                                                                                                                                                                                                                                                                                                                                                                             | test                       | scenario: one call of `transactions` on the memory ledger; the suite carries the generated laws | make the memory ledger's `transaction` keep nothing when the step returns: red through this call (T2)                                                                                                                                                                                                                  | kalfa/ledger/src/MemoryLedger.test.ts |
 
 No law here needs the real machine. Every law runs on the memory ledger on every pull request; 2087 and 2088 bring their
 own `.integration.` files and run `transactions` there.
 
 ### Each acceptance criterion and its law
 
-| Ticket's criterion | Laws |
-|---|---|
-| `transaction(step)` answers what the step returns, or fails with a `Refusal` or a `Failure` | D1, T2, T3 |
-| inside: `read`, `get(stream, id)`, `head(stream)` with revision and position, `append` giving a `Result`; no separate newest-position call; nothing named turn | T1, T2 |
-| one handle, the `Transaction` type, the same an admission gets in 2085 | T1 |
-| the step is synchronous; a call after the step returned does not reach the ledger | T5 |
-| a step that throws keeps none of its appends | T3 |
-| two callers that append only if empty: exactly one kept, the other's step sees it | T7 |
-| a resend inside answers as it does outside | T4 |
-| one `ledger.transaction` span per transaction, by 2082's rules | T8, S3, T9 |
-| the laws are in `/test`, and the memory ledger passes them | M1 |
+| Ticket's criterion                                                                                                                                             | Laws       |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `transaction(step)` answers what the step returns, or fails with a `Refusal` or a `Failure`                                                                    | D1, T2, T3 |
+| inside: `read`, `get(stream, id)`, `head(stream)` with revision and position, `append` giving a `Result`; no separate newest-position call; nothing named turn | T1, T2     |
+| one handle, the `Transaction` type, the same an admission gets in 2085                                                                                         | T1         |
+| the step is synchronous; a call after the step returned does not reach the ledger                                                                              | T5         |
+| a step that throws keeps none of its appends                                                                                                                   | T3         |
+| two callers that append only if empty: exactly one kept, the other's step sees it                                                                              | T7         |
+| a resend inside answers as it does outside                                                                                                                     | T4         |
+| one `ledger.transaction` span per transaction, by 2082's rules                                                                                                 | T8, S3, T9 |
+| the laws are in `/test`, and the memory ledger passes them                                                                                                     | M1         |
 
 ## Is this a setting?
 
@@ -326,19 +334,19 @@ own `.integration.` files and run `transactions` there.
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/ledger/src/Ledger.ts | build | 30 | `Head`, `Transaction`, and `transaction` on the service, with their docs |
-| kalfa/ledger/src/MemoryLedger.ts | build | 85 | `transaction`, `run` and the handle; the read's filter shared by `read` and `tx.read`; `Ledger.of` gains `transaction` |
-| kalfa/ledger/src/internal/spans.ts | build | 8 | `transactionStart`, and `_OTHER` as a named value |
-| kalfa/ledger/README.md | build | docs | a section on the transaction: the handle, giving up by a throw, synchronous only, the span; the memory ledger's paragraph and the `/test` paragraph name `transactions` |
-| kalfa/ledger/src/LedgerTest.ts | tests | tests | new export `transactions` with T2 to T7; T8 and T9 join `spans`; S3 amended |
-| kalfa/ledger/src/Ledger.test-support.ts | tests | tests | the generators of `## Generators` and a model of the log with a step's appends |
-| kalfa/ledger/src/Ledger.types.test.ts | tests | tests | D1 amended, T1 |
-| kalfa/ledger/src/MemoryLedger.test.ts | tests | tests | M1 amended: the memory ledger runs `transactions` |
-| oxlint-plugins/law-ids.ts | tests | tests | no change: the tests step runs it once its laws are named |
-| .oxlintrc.json | tests | tests | no change: the ledger's overrides already cover every file named here |
-| pnpm-lock.yaml | tests | tests | no change: no package is added |
+| File                                    | Owner | Product lines expected | Change                                                                                                                                                                  |
+| --------------------------------------- | ----- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/ledger/src/Ledger.ts              | build | 30                     | `Head`, `Transaction`, and `transaction` on the service, with their docs                                                                                                |
+| kalfa/ledger/src/MemoryLedger.ts        | build | 85                     | `transaction`, `run` and the handle; the read's filter shared by `read` and `tx.read`; `Ledger.of` gains `transaction`                                                  |
+| kalfa/ledger/src/internal/spans.ts      | build | 8                      | `transactionStart`, and `_OTHER` as a named value                                                                                                                       |
+| kalfa/ledger/README.md                  | build | docs                   | a section on the transaction: the handle, giving up by a throw, synchronous only, the span; the memory ledger's paragraph and the `/test` paragraph name `transactions` |
+| kalfa/ledger/src/LedgerTest.ts          | tests | tests                  | new export `transactions` with T2 to T7; T8 and T9 join `spans`; S3 amended                                                                                             |
+| kalfa/ledger/src/Ledger.test-support.ts | tests | tests                  | the generators of `## Generators` and a model of the log with a step's appends                                                                                          |
+| kalfa/ledger/src/Ledger.types.test.ts   | tests | tests                  | D1 amended, T1                                                                                                                                                          |
+| kalfa/ledger/src/MemoryLedger.test.ts   | tests | tests                  | M1 amended: the memory ledger runs `transactions`                                                                                                                       |
+| oxlint-plugins/law-ids.ts               | tests | tests                  | no change: the tests step runs it once its laws are named                                                                                                               |
+| .oxlintrc.json                          | tests | tests                  | no change: the ledger's overrides already cover every file named here                                                                                                   |
+| pnpm-lock.yaml                          | tests | tests                  | no change: no package is added                                                                                                                                          |
 
 No new file, so no lint row changes: L1 already holds every file named here. No manifest, lockfile or `.oxlintrc.json`
 change. No glossary change: transaction and head are already Ledger's words, and `Transaction`, `Head`, `step`,

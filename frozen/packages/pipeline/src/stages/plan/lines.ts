@@ -61,14 +61,18 @@ export function linesOf(plan: Plan): readonly Line[] {
           })),
         ]),
     ...plan.questions.map((q) =>
-      other(q.id, `${flat(q.ask)} Options: ${q.options.map(flat).join(" / ") || "none"}. Lean: ${flat(q.lean)}`),
+      other(
+        q.id,
+        `${flat(q.ask)} Options: ${q.options.map(flat).join(" / ") || "none"}. Lean: ${flat(q.lean)}`,
+      ),
     ),
     ...plan.pointers.map((p, i) => other(`p${i + 1}`, `${flat(p.at)}: ${flat(p.why)}`)),
   ];
 }
 
 /** Whether `key` names a line of the plan. */
-export const hasLine = (plan: Plan, key: string): boolean => linesOf(plan).some((line) => line.key === key);
+export const hasLine = (plan: Plan, key: string): boolean =>
+  linesOf(plan).some((line) => line.key === key);
 
 /** Every criterion of a plan, its jobs among them, the plan's own last. */
 export const criteriaIn = (plan: Plan): readonly PlanCriterion[] => [
@@ -105,13 +109,20 @@ export function changedLines(before: Plan, after: Plan): Changed {
   const is = new Set(now.flatMap((l) => (l.criterion === null ? [] : [l.criterion])));
   const oldTexts = new Set(old.filter((l) => l.criterion === null).map((l) => l.text));
   const nowTexts = new Set(now.filter((l) => l.criterion === null).map((l) => l.text));
-  const kept = (l: Line): boolean => (l.criterion === null ? oldTexts.has(l.text) : was.get(l.criterion) === l.text);
+  const kept = (l: Line): boolean =>
+    l.criterion === null ? oldTexts.has(l.text) : was.get(l.criterion) === l.text;
   return {
-    added: now.filter((l) => (l.criterion === null ? !oldTexts.has(l.text) : !was.has(l.criterion))),
-    removed: old.filter((l) => (l.criterion === null ? !nowTexts.has(l.text) : !is.has(l.criterion))),
+    added: now.filter((l) =>
+      l.criterion === null ? !oldTexts.has(l.text) : !was.has(l.criterion),
+    ),
+    removed: old.filter((l) =>
+      l.criterion === null ? !nowTexts.has(l.text) : !is.has(l.criterion),
+    ),
     reworded: now.flatMap((l) => {
       const before = l.criterion === null ? undefined : was.get(l.criterion);
-      return before === undefined || before === l.text ? [] : [{ key: l.key, was: before, now: l.text }];
+      return before === undefined || before === l.text
+        ? []
+        : [{ key: l.key, was: before, now: l.text }];
     }),
     same: now.filter(kept).length,
   };

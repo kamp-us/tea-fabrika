@@ -88,10 +88,10 @@ Calls, each mine and decided by an existing note:
 Highest law on main in this family: RF9 (`kalfa/config/src/Cli.refusals.test.ts`). The new one is RF10. The other
 lane (https://github.com/kamp-us/tea-fabrika/pull/3035) touches no `Cli.refusals*` file and not `check.ts`.
 
-| Law | Kind | What holds | Inputs | Plant (product code, `check.ts`) |
-| --- | --- | --- | --- | --- |
+| Law                                                | Kind                         | What holds                                                                                                                             | Inputs                                                                                        | Plant (product code, `check.ts`)                                                                                                                                                                                                                                                               |
+| -------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | RF10 a list too short says how many items it needs | test, `Cli.refusals.test.ts` | Each class below, written into the repo file and started, fails `invalid` at the key's line with `<name> is not a valid value. <tail>` | Generated: `RuleDraw` for names, padding and line; `need` (1 to 4) and `spare` (0 to 2) drawn | (k) drop the array branch: the table sentence shows. (k2) write `1` in place of `needed(...)`: the count is wrong. (k3) count `ast.elements.length`: optional elements are counted. (k4) drop the `first.issue._tag === "MissingKey"` test: a list item missing a key says the length sentence |
-| RF1 (n), (i4), kept | test, as is | A table missing a key still says `Expected a table with every key it needs.` | as is | Say the length sentence for every `MissingKey` (move the branch into the `MissingKey` arm with no parent): (n) and (i4) red |
+| RF1 (n), (i4), kept                                | test, as is                  | A table missing a key still says `Expected a table with every key it needs.`                                                           | as is                                                                                         | Say the length sentence for every `MissingKey` (move the branch into the `MissingKey` arm with no parent): (n) and (i4) red                                                                                                                                                                    |
 
 RF10 runs through `startOn`, the same start as RF1 and RF9, so it reaches `explain`, `refused`, `wanted` and `rule` as
 a person does. It needs no flag or variable source: RF2 already proves every source passes its issue to the same
@@ -118,9 +118,9 @@ empty list, same as (k); that is fine, both must hold.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/config/src/internal/check.ts` | `needed`, and the array branch in `rule`'s `Composite` arm | about 10 |
+| File                                    | Change                                                                                                                                  | Product lines expected  |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `kalfa/config/src/internal/check.ts`    | `needed`, and the array branch in `rule`'s `Composite` arm                                                                              | about 10                |
 | `kalfa/config/src/Cli.refusals.test.ts` | RF10 with its classes, built locally from the support's exports; `Setting` imported from `./index.ts`; the header's law list names RF10 | 0 (about 70 test lines) |
 
 No change to `Cli.refusals.test-support.ts`, the glossary or the README: no new word, and the README does not list

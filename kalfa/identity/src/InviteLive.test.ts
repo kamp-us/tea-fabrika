@@ -3,8 +3,15 @@
 // the keys, the invites and the keys and sheets that wait on an accepted invite. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
+
 import { kept, sceneTexture } from "./History.test-support.ts";
-import { inviteFixture, inviteGrant, inviteTexture, signedAny, startOverScene } from "./Invite.test-support.ts";
+import {
+  inviteFixture,
+  inviteGrant,
+  inviteTexture,
+  signedAny,
+  startOverScene,
+} from "./Invite.test-support.ts";
 import { inviteHistoryFor, runInviteHistory } from "./InviteWalk.test-support.ts";
 import { InviteState, type Kind, Origin, State } from "./Key.ts";
 import { SEED } from "./Keys.test-support.ts";
@@ -73,7 +80,9 @@ it.effect.prop(
       const { before, S, at } = startOverScene(inviteFixture(scene, time.t0));
 
       for (const signer of [0, S.device]) {
-        const after = before.project.apply(kept(signedAny(before.ctx, inviteGrant(signer, S.key, S.invite)), at));
+        const after = before.project.apply(
+          kept(signedAny(before.ctx, inviteGrant(signer, S.key, S.invite)), at),
+        );
 
         expect(
           Result.isSuccess(after) ? broken(after.success) : ["the start-over was refused"],

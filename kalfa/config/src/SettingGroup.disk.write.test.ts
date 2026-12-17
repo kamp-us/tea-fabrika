@@ -7,6 +7,7 @@
 // the law, see it red, undo it.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import {
   accepted,
   asWas,
@@ -69,10 +70,15 @@ for (const part of PARTS) {
           const found = yield* run({ group, setting, place: at, seed, op: { kind: "set", value } });
 
           expect(found.answer, label(p, at)).toEqual(done);
-          expect(found.after.files, `${label(p, at)}: only the file is there, holding the edit's text`).toEqual({
+          expect(
+            found.after.files,
+            `${label(p, at)}: only the file is there, holding the edit's text`,
+          ).toEqual({
             [at.path ?? ""]: wanted,
           });
-          expect(found.after.folders, `${label(p, at)}: no folder is made`).toEqual(found.before.folders);
+          expect(found.after.folders, `${label(p, at)}: no folder is made`).toEqual(
+            found.before.folders,
+          );
           reach.mark(`u:${at.site}`, "v:file");
         }
 
@@ -142,8 +148,12 @@ it.effect.prop(
 
         expect(found.answer, named).toEqual(done);
         asWas(found, named);
-        expect(found.after.files, `${named}: the file is the same bytes`).toEqual({ [path]: p.located.text });
-        expect(writes(found.calls, path), `${named}: the file's own path is not written`).toEqual([]);
+        expect(found.after.files, `${named}: the file is the same bytes`).toEqual({
+          [path]: p.located.text,
+        });
+        expect(writes(found.calls, path), `${named}: the file's own path is not written`).toEqual(
+          [],
+        );
         reach.mark(`u:${at.site}`, "v:file");
       }
 
@@ -167,7 +177,10 @@ for (const part of PARTS) {
       Effect.gen(function* () {
         const reach = new Reach<string>(["u:repo", ...USER_PLACES, "v:link"]);
 
-        const sets = changing(draw).map(({ p, value }) => ({ p, op: { kind: "set", value } as const }));
+        const sets = changing(draw).map(({ p, value }) => ({
+          p,
+          op: { kind: "set", value } as const,
+        }));
         const removes = positions(draw).map((p) => ({ p, op: { kind: "remove" } as const }));
 
         for (const [n, { p, op }] of [...sets, ...removes].entries()) {
@@ -193,14 +206,21 @@ for (const part of PARTS) {
           });
 
           expect(found.answer, named).toEqual(done);
-          expect(found.after.links, `${named}: the link still points to its target`).toEqual({ [path]: target });
-          expect(found.after.files, `${named}: the target holds the edit's text, and no lock is left`).toEqual({
+          expect(found.after.links, `${named}: the link still points to its target`).toEqual({
+            [path]: target,
+          });
+          expect(
+            found.after.files,
+            `${named}: the target holds the edit's text, and no lock is left`,
+          ).toEqual({
             [target]: wanted,
           });
 
           // The link's own path and the lock beside it are never touched; the lock sits beside the target.
           expect(writes(found.calls, path), `${named}: the link is not written`).toEqual([]);
-          expect(writes(found.calls, `${path}.lock`), `${named}: no lock beside the link`).toEqual([]);
+          expect(writes(found.calls, `${path}.lock`), `${named}: no lock beside the link`).toEqual(
+            [],
+          );
 
           expect(
             renames(found.calls)
@@ -210,9 +230,10 @@ for (const part of PARTS) {
           ).toEqual([]);
 
           if (wanted !== p.located.text) {
-            expect(renames(found.calls), `${named}: the lock beside the target goes over the target`).toEqual([
-              [`${target}.lock`, target],
-            ]);
+            expect(
+              renames(found.calls),
+              `${named}: the lock beside the target goes over the target`,
+            ).toEqual([[`${target}.lock`, target]]);
             expect(
               writes(found.calls, `${target}.lock`).length,
               `${named}: the lock beside the target is written`,
@@ -284,11 +305,19 @@ it.effect.prop(
           op: { kind: "set", value: secret } as const,
           changed: true,
         },
-        { ...own, name: "same", text: kept, op: { kind: "set", value: secret } as const, changed: false },
+        {
+          ...own,
+          name: "same",
+          text: kept,
+          op: { kind: "set", value: secret } as const,
+          changed: false,
+        },
         { ...own, name: "removed", text: kept, op: { kind: "remove" } as const, changed: true },
       ];
 
-      for (const [s, home] of scenes.flatMap((scene) => scene.wheres.map((at) => [scene, at] as const))) {
+      for (const [s, home] of scenes.flatMap((scene) =>
+        scene.wheres.map((at) => [scene, at] as const),
+      )) {
         const at = placeFor(draw.app, home, draw.disk.moved);
         const seed = seedFor(at, "file", held(draw, s.text));
         const found = yield* run({ group: s.group, setting: s.setting, place: at, seed, op: s.op });
@@ -301,19 +330,23 @@ it.effect.prop(
           `${named}: one span`,
         ).toEqual([`config.${s.op.kind}`]);
         expect(spans[0]?.attributes.get("kalfa.config.app"), `${named}: the app`).toBe(draw.app);
-        expect(spans[0]?.attributes.get("kalfa.config.setting"), `${named}: the setting`).toBe(s.setting.name);
+        expect(spans[0]?.attributes.get("kalfa.config.setting"), `${named}: the setting`).toBe(
+          s.setting.name,
+        );
         expect(spans[0]?.attributes.get("kalfa.config.file"), `${named}: the file`).toBe(at.file);
 
         if (s.changed === undefined) {
           expect(found.answer._tag, `${named}: a refusal`).toBe("failed");
-          expect(spans[0]?.attributes.get("kalfa.config.changed"), `${named}: a refusal is not a change`).not.toBe(
-            true,
-          );
+          expect(
+            spans[0]?.attributes.get("kalfa.config.changed"),
+            `${named}: a refusal is not a change`,
+          ).not.toBe(true);
         } else {
           expect(found.answer, named).toEqual(done);
-          expect(spans[0]?.attributes.get("kalfa.config.changed"), `${named}: whether the text changed`).toBe(
-            s.changed,
-          );
+          expect(
+            spans[0]?.attributes.get("kalfa.config.changed"),
+            `${named}: whether the text changed`,
+          ).toBe(s.changed);
         }
 
         for (const output of printed(found)) {

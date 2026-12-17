@@ -12,9 +12,9 @@ import * as GitHubLive from "@kalfa/github/live";
 layer({ login, settings }): Layer<GitHub, Failure, HttpClient>
 ```
 
-| Option     | Type                                              |
-| ---------- | ------------------------------------------------- |
-| `login`    | A [`Login`](./Login.md)                           |
+| Option     | Type                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------------- |
+| `login`    | A [`Login`](./Login.md)                                                                                             |
 | `settings` | [`Settings.Values`](./Settings.md#values): values that passed their setting's check. A plain text does not compile. |
 
 The Layer is a `Layer<GitHub, never, HttpClient>` for `Login.Token` and `Login.Injected`, and a
@@ -28,20 +28,21 @@ import * as GitHubLive from "@kalfa/github/live";
 import { Layer, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 
-const live = GitHubLive.layer({ login: new GitHub.Login.Token({ token: Redacted.make(handedIn) }), settings }).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const live = GitHubLive.layer({
+  login: new GitHub.Login.Token({ token: Redacted.make(handedIn) }),
+  settings,
+}).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 ## Each request
 
-| Header                 | Value                                                                                         |
-| ---------------------- | --------------------------------------------------------------------------------------------- |
-| `accept`               | The route's `accept`, else `application/vnd.github+json`. GraphQL: `application/json`.        |
-| `X-GitHub-Api-Version` | `GitHub.apiVersion`. REST only.                                                               |
-| `User-Agent`           | `kalfa-github`                                                                                |
+| Header                 | Value                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `accept`               | The route's `accept`, else `application/vnd.github+json`. GraphQL: `application/json`.                                          |
+| `X-GitHub-Api-Version` | `GitHub.apiVersion`. REST only.                                                                                                 |
+| `User-Agent`           | `kalfa-github`                                                                                                                  |
 | `Authorization`        | `Bearer <token>`, unless the route is `auth: "none"`, or the login is `Login.Injected` and the call brings no token of its own. |
-| `content-type`         | `application/json; charset=utf-8`, when the request has a JSON body.                          |
+| `content-type`         | `application/json; charset=utf-8`, when the request has a JSON body.                                                            |
 
 - **The address.** A REST path goes after `github.api-url`. GraphQL goes to the same address plus `/graphql`; a
   terminal `/api/v3` becomes `/api/graphql`.

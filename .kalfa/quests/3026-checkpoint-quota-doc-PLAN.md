@@ -18,12 +18,12 @@ unchanged rows. No Elm, OTP, or Effect design changes here. The relevant upstrea
 [SQLite `RETURNING`](https://sqlite.org/lang_returning.html): it yields one result per changed row. Our quota
 port gets a charge, not that raw result count.
 
-| Caller in `next/` | Current write charge |
-| --- | --- |
-| [`ProcessStore.save`, checkpoint rows](../../next/packages/libfabrika/src/runtime/ProcessStore.ts#L396-L427) | `1` if any checkpoint head or part row is inserted, updated, or deleted, even when several rows change; `0` if none changes. |
-| [`ProcessStore.save`, placed letters](../../next/packages/libfabrika/src/runtime/ProcessStore.ts#L429-L451) | `1` more for each newly placed letter, using a separate `change` call with the same `checkpoint` operation. A zero checkpoint portion is not a promise of a zero charge for the whole save. |
-| [`RecoveryStore.save`](../../next/packages/libfabrika/src/runtime/RecoveryStore.ts#L311-L360) | Counts changed receipt rows and the changed journal row. Generation bookkeeping adds no write charge; the initial generation row's bytes are included in growth. |
-| [`ProcessStore.activity`](../../next/packages/libfabrika/src/runtime/ProcessStore.ts#L291-L347) and [`RepliesSql.remember`](../../next/packages/libfabrika/src/runtime/RepliesSql.ts#L55-L85) | A changed activity marker and a newly stored reply each carry their own one-write charge. |
+| Caller in `next/`                                                                                                                                                                             | Current write charge                                                                                                                                                                        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ProcessStore.save`, checkpoint rows](../../next/packages/libfabrika/src/runtime/ProcessStore.ts#L396-L427)                                                                                  | `1` if any checkpoint head or part row is inserted, updated, or deleted, even when several rows change; `0` if none changes.                                                                |
+| [`ProcessStore.save`, placed letters](../../next/packages/libfabrika/src/runtime/ProcessStore.ts#L429-L451)                                                                                   | `1` more for each newly placed letter, using a separate `change` call with the same `checkpoint` operation. A zero checkpoint portion is not a promise of a zero charge for the whole save. |
+| [`RecoveryStore.save`](../../next/packages/libfabrika/src/runtime/RecoveryStore.ts#L311-L360)                                                                                                 | Counts changed receipt rows and the changed journal row. Generation bookkeeping adds no write charge; the initial generation row's bytes are included in growth.                            |
+| [`ProcessStore.activity`](../../next/packages/libfabrika/src/runtime/ProcessStore.ts#L291-L347) and [`RepliesSql.remember`](../../next/packages/libfabrika/src/runtime/RepliesSql.ts#L55-L85) | A changed activity marker and a newly stored reply each carry their own one-write charge.                                                                                                   |
 
 [`QuotasSql.change`](../../next/packages/libfabrika/src/processes/QuotasSql.ts#L687-L716) uses the supplied writes and
 bytes and ignores a `(0, 0)` charge. It does not count rows itself.
@@ -55,11 +55,11 @@ still adds its own `1`.
 These laws are evidence for the description, not a decision on what the policy should be. No new law, input
 generator, or plant for prose. The build runs the existing tests unchanged and reviews the diff for comment-only scope.
 
-| Check | Kind and inputs | What would fail it |
-| --- | --- | --- |
-| [Q5](https://github.com/kamp-us/tea-fabrika/blob/e8a6583b824bb2035121491080dd5105a50781c3/next/packages/libfabrika/src/runtime/QuotaRunnerTest.ts#L138-L171) | Existing synthetic quota runner test, generated replacement tape | A replacement whose byte delta is wrong or whose unchanged/changed write delta is not 0/1. |
+| Check                                                                                                                                                                     | Kind and inputs                                                         | What would fail it                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [Q5](https://github.com/kamp-us/tea-fabrika/blob/e8a6583b824bb2035121491080dd5105a50781c3/next/packages/libfabrika/src/runtime/QuotaRunnerTest.ts#L138-L171)              | Existing synthetic quota runner test, generated replacement tape        | A replacement whose byte delta is wrong or whose unchanged/changed write delta is not 0/1.          |
 | [T2997 L3](https://github.com/kamp-us/tea-fabrika/blob/e8a6583b824bb2035121491080dd5105a50781c3/next/packages/libfabrika/src/runtime/ProcessStore.laws.test.ts#L550-L576) | Existing checkpoint law, generated whole and split saves with a row log | Charging the actual row count for a multi-row save, or charging one for a save that writes no rows. |
-| Whole `pnpm lint` | Existing lint, no generated inputs | Any repository lint finding. Lint does not prove the prose agrees with the callers; review does. |
+| Whole `pnpm lint`                                                                                                                                                         | Existing lint, no generated inputs                                      | Any repository lint finding. Lint does not prove the prose agrees with the callers; review does.    |
 
 ```sh
 nice -n 15 pnpm exec vitest run next/packages/libfabrika/src/node/QuotaRunner.charges.test.ts next/packages/libfabrika/src/runtime/ProcessStore.laws.test.ts
@@ -68,10 +68,10 @@ pnpm lint
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
+| File                                               | Change                              | Product lines expected                                                      |
+| -------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------- |
 | `next/packages/libfabrika/src/processes/Quotas.ts` | Edit only the `Accounting` comment. | About six changed comment lines plus reflow; zero executable or type lines. |
-| `.kalfa/quests/3026-checkpoint-quota-doc-PLAN.md` | This plan. | 0 |
+| `.kalfa/quests/3026-checkpoint-quota-doc-PLAN.md`  | This plan.                          | 0                                                                           |
 
 ## Size
 

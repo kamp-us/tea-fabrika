@@ -3,6 +3,7 @@
  * first use, so a wrong route stops the start and never reaches a store.
  */
 import { Data, Effect, Schema } from "effect";
+
 import * as Errors from "../Errors.ts";
 import * as Name from "../Name.ts";
 import type * as Secret from "../Secret.ts";
@@ -28,7 +29,10 @@ interface Address {
 export type Routed = Data.TaggedEnum<{
   Secret: Address & { readonly holds: Store.Holds<any, any> };
   Key: Address & { readonly signs: Store.Signs<any, any> };
-  Generated: Address & { readonly signs: Store.Signs<any, any>; readonly generates: Store.Generates<any, any> };
+  Generated: Address & {
+    readonly signs: Store.Signs<any, any>;
+    readonly generates: Store.Generates<any, any>;
+  };
 }>;
 
 export const Routed = Data.taggedEnum<Routed>();
@@ -84,7 +88,9 @@ export const start = Effect.fnUntraced(function* (options: {
     }
 
     const item = yield* Schema.decodeUnknownEffect(store.item)(route.item).pipe(
-      Effect.mapError(() => new Errors.RouteRefused({ secret: name, store: route.store, reason: "item" })),
+      Effect.mapError(
+        () => new Errors.RouteRefused({ secret: name, store: route.store, reason: "item" }),
+      ),
     );
 
     const address = { store: route.store, item, text: route.item };
@@ -93,12 +99,22 @@ export const start = Effect.fnUntraced(function* (options: {
       const { signs, generates } = store;
 
       if (signs === undefined) {
-        return yield* new Errors.RouteRefused({ secret: name, store: route.store, reason: "port", port: "signs" });
+        return yield* new Errors.RouteRefused({
+          secret: name,
+          store: route.store,
+          reason: "port",
+          port: "signs",
+        });
       }
 
       // Only a generated key needs a store that makes keys; a given one is put in by a person.
       if (declaration.kind === "generated" && generates === undefined) {
-        return yield* new Errors.RouteRefused({ secret: name, store: route.store, reason: "port", port: "generates" });
+        return yield* new Errors.RouteRefused({
+          secret: name,
+          store: route.store,
+          reason: "port",
+          port: "generates",
+        });
       }
 
       if (RANK[store.place] > RANK[declaration.place]) {
@@ -120,7 +136,12 @@ export const start = Effect.fnUntraced(function* (options: {
       const { holds } = store;
 
       if (holds === undefined) {
-        return yield* new Errors.RouteRefused({ secret: name, store: route.store, reason: "port", port: "holds" });
+        return yield* new Errors.RouteRefused({
+          secret: name,
+          store: route.store,
+          reason: "port",
+          port: "holds",
+        });
       }
 
       routed.set(declaration, Routed.Secret({ holds, ...address }));

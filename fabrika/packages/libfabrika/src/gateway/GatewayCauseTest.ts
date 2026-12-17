@@ -23,6 +23,7 @@ import * as Formatter from "effect/Formatter";
 import * as Option from "effect/Option";
 import * as RateLimiter from "effect/persistence/RateLimiter";
 import * as fc from "fast-check";
+
 import * as ClientManagerLedger from "../access/ClientManagerLedger.ts";
 import * as Id from "../Id.ts";
 import { ProcessIdGenerator } from "../processes/ProcessIdGenerator.ts";
@@ -62,7 +63,11 @@ export type Harness = {
 };
 
 /** Runs one property: generated input, each case an Effect on the real code. The runner gives it. */
-export type Law = <T>(name: string, input: fc.Arbitrary<T>, check: (input: T) => Effect.Effect<void, unknown>) => void;
+export type Law = <T>(
+  name: string,
+  input: fc.Arbitrary<T>,
+  check: (input: T) => Effect.Effect<void, unknown>,
+) => void;
 
 /** The same `Sql`, but each transaction throws `failure`, as SQLite does on a full disk. */
 const throwing = (sql: Sql, failure: object): Sql => ({
@@ -121,7 +126,11 @@ const isBadRow = (link: object): boolean =>
   link.reason._tag === "BadRow";
 
 /** One WebCrypto call rejects with `failure` while `work` runs: an own property shadows the method. */
-const rejecting = <A, E>(method: "importKey" | "sign" | "verify", failure: object, work: Effect.Effect<A, E>) =>
+const rejecting = <A, E>(
+  method: "importKey" | "sign" | "verify",
+  failure: object,
+  work: Effect.Effect<A, E>,
+) =>
   Effect.acquireUseRelease(
     Effect.sync(() => {
       Object.defineProperty(crypto.subtle, method, {
@@ -141,9 +150,12 @@ const TTL = 60_000;
 const CAP = 100;
 
 // A shared suite is not a `*.test.ts` file, so its own failures are tagged like product code's.
-class KeyFailed extends Schema.TaggedError<KeyFailed, { readonly brand: unique symbol }>()("KeyFailed", {
-  cause: Schema.Defect(),
-}) {}
+class KeyFailed extends Schema.TaggedError<KeyFailed, { readonly brand: unique symbol }>()(
+  "KeyFailed",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 const keyFailed = (cause: unknown) => new KeyFailed({ cause });
 
@@ -158,7 +170,10 @@ const sshString = (bytes: Uint8Array) => {
 
 const hashed = Effect.fnUntraced(function* (bytes: Uint8Array) {
   const value = new Uint8Array(bytes);
-  const hash = yield* Effect.tryPromise({ try: () => crypto.subtle.digest("SHA-256", value), catch: keyFailed });
+  const hash = yield* Effect.tryPromise({
+    try: () => crypto.subtle.digest("SHA-256", value),
+    catch: keyFailed,
+  });
 
   return `SHA256:${Base64.encode(new Uint8Array(hash)).replace(/=+$/, "")}`;
 });
@@ -167,17 +182,24 @@ const hashed = Effect.fnUntraced(function* (bytes: Uint8Array) {
 const clientKey = Effect.fnUntraced(function* () {
   const s = crypto.subtle;
   const uses = ["sign", "verify"] as const;
-  const pair = yield* Effect.tryPromise({ try: () => s.generateKey("Ed25519", false, uses), catch: keyFailed });
-  const exported = yield* Effect.tryPromise({ try: () => s.exportKey("raw", pair.publicKey), catch: keyFailed });
+  const pair = yield* Effect.tryPromise({
+    try: () => s.generateKey("Ed25519", false, uses),
+    catch: keyFailed,
+  });
+  const exported = yield* Effect.tryPromise({
+    try: () => s.exportKey("raw", pair.publicKey),
+    catch: keyFailed,
+  });
   const raw = new Uint8Array(exported);
   const name = sshString(new TextEncoder().encode("ssh-ed25519"));
   const blob = new Uint8Array([...name, ...sshString(raw)]);
   const line = yield* Schema.decodeUnknownEffect(KeyLine)(`ssh-ed25519 ${Base64.encode(blob)}`);
 
   const sign = (bytes: Uint8Array) =>
-    Effect.tryPromise({ try: () => s.sign("Ed25519", pair.privateKey, new Uint8Array(bytes)), catch: keyFailed }).pipe(
-      Effect.map((signature) => new Uint8Array(signature)),
-    );
+    Effect.tryPromise({
+      try: () => s.sign("Ed25519", pair.privateKey, new Uint8Array(bytes)),
+      catch: keyFailed,
+    }).pipe(Effect.map((signature) => new Uint8Array(signature)));
 
   return {
     raw: Base64Url.encode(raw),
@@ -207,7 +229,9 @@ const own = (sql: Sql, owner: Owner) =>
     ProcessIdGenerator.layer,
     Id.Generator.layer,
     RateLimiter.layer.pipe(
-      Layer.provide(RateLimiterSql.layer(sql, { build: "h5", policy: { limit: 100_000, window: 60_000 } })),
+      Layer.provide(
+        RateLimiterSql.layer(sql, { build: "h5", policy: { limit: 100_000, window: 60_000 } }),
+      ),
     ),
   );
 
@@ -215,7 +239,12 @@ const own = (sql: Sql, owner: Owner) =>
  * The real door over `sql`, its ledger from the harness. `door` is the `Sql` the gateway's own store
  * runs on; the ledger and the rest read `sql` itself.
  */
-const doorOver = (harness: Harness, sql: Sql, door: Sql, founder: Effect.Success<ReturnType<typeof clientKey>>) => {
+const doorOver = (
+  harness: Harness,
+  sql: Sql,
+  door: Sql,
+  founder: Effect.Success<ReturnType<typeof clientKey>>,
+) => {
   const owner: Owner = {
     name: "h5",
     person: "person_01m6v5270hf3c8x2q7w9z4k5mn",
@@ -269,17 +298,27 @@ export const suite = (law: Law, harness: Harness) => {
     // C2 and C3, GatewayStore.ts:40 inside :27. Plant: replace the inner cause with its message.
     law(
       "C2: a damaged saved row keeps the chain down to the decoder's SchemaError",
-      fc.record({ name: fc.string(), value: fc.string(), bad: fc.oneof(fc.integer(), fc.boolean()) }),
+      fc.record({
+        name: fc.string(),
+        value: fc.string(),
+        bad: fc.oneof(fc.integer(), fc.boolean()),
+      }),
       ({ name, value, bad }) =>
         Effect.gen(function* () {
           const store = gatewayStore(fresh());
           yield* store.atomic(() => store.set(name, Schema.String, value));
-          store.sql.exec("UPDATE gateway_state SET value=? WHERE name=?", Formatter.formatJson(bad), name);
+          store.sql.exec(
+            "UPDATE gateway_state SET value=? WHERE name=?",
+            Formatter.formatJson(bad),
+            name,
+          );
           const error = yield* Effect.flip(store.atomic(() => store.get(name, Schema.String)));
           expect(error._tag).toBe("GatewayError");
           const row = Option.getOrUndefined(Arr.findFirst(chain(error), isBadRow));
           expect(row, "a `BadRow` GatewayError is in the chain").toBeDefined();
-          expect(Schema.isSchemaError(beneath(row)), "it holds the decoder's own failure").toBe(true);
+          expect(Schema.isSchemaError(beneath(row)), "it holds the decoder's own failure").toBe(
+            true,
+          );
         }),
     );
   });
@@ -305,11 +344,16 @@ export const suite = (law: Law, harness: Harness) => {
     // C6, GatewayNonce.ts:26. Plant: put a made-up cause on the reason.
     law(
       "C6: a saved key that decodes to the wrong length is the door's own `Storage` with no cause",
-      fc.record({ size: fc.integer({ min: 0, max: 64 }).filter((n) => n !== 32), seed: fc.integer() }),
+      fc.record({
+        size: fc.integer({ min: 0, max: 64 }).filter((n) => n !== 32),
+        seed: fc.integer(),
+      }),
       ({ size, seed }) =>
         Effect.gen(function* () {
           const store = gatewayStore(fresh());
-          const key = Base64Url.encode(Uint8Array.from({ length: size }, (_, i) => (seed + i) & 255));
+          const key = Base64Url.encode(
+            Uint8Array.from({ length: size }, (_, i) => (seed + i) & 255),
+          );
           yield* store.atomic(() => store.set("challengeKey", Schema.String, key));
           const error = yield* Effect.flip(gatewayNonce(store, TTL, CAP));
           expect(error._tag).toBe("GatewayError");
@@ -323,10 +367,13 @@ export const suite = (law: Law, harness: Harness) => {
     law(
       "C5: a generated WebCrypto rejection on any call the nonce makes is the door's own `Crypto` with that cause",
       fc.record({
-        steps: fc.array(fc.record({ call: fc.constantFrom("importKey", "sign", "verify"), failure: failures }), {
-          minLength: 1,
-          maxLength: 4,
-        }),
+        steps: fc.array(
+          fc.record({ call: fc.constantFrom("importKey", "sign", "verify"), failure: failures }),
+          {
+            minLength: 1,
+            maxLength: 4,
+          },
+        ),
         client: fc.string(),
       }),
       ({ steps, client }) =>
@@ -335,7 +382,9 @@ export const suite = (law: Law, harness: Harness) => {
 
           for (const { call, failure } of steps) {
             if (call === "importKey") {
-              const error = yield* Effect.flip(rejecting(call, failure, gatewayNonce(store, TTL, CAP)));
+              const error = yield* Effect.flip(
+                rejecting(call, failure, gatewayNonce(store, TTL, CAP)),
+              );
               expect(error._tag).toBe("GatewayError");
               expect(error.reason._tag).toBe("Crypto");
               expect(error.reason.cause).toBe(failure);
@@ -403,15 +452,20 @@ export const suite = (law: Law, harness: Harness) => {
 
             armed.on = true;
 
-            return yield* Effect.flip(gateway.initialize(client, hello, { url: DOOR, tab, name: key.fingerprint }));
+            return yield* Effect.flip(
+              gateway.initialize(client, hello, { url: DOOR, tab, name: key.fingerprint }),
+            );
           }).pipe(Effect.provide(doorOver(harness, sql, door, key)));
 
           const found = chain(error);
-          expect(Predicate.hasProperty(found[0], "_tag") ? found[0]._tag : null).toBe("AdmissionError");
-          const inner = found[1];
-          expect(Predicate.hasProperty(inner, "_tag") ? inner._tag : null, "its cause is the door's own error").toBe(
-            "GatewayError",
+          expect(Predicate.hasProperty(found[0], "_tag") ? found[0]._tag : null).toBe(
+            "AdmissionError",
           );
+          const inner = found[1];
+          expect(
+            Predicate.hasProperty(inner, "_tag") ? inner._tag : null,
+            "its cause is the door's own error",
+          ).toBe("GatewayError");
           expect(
             Predicate.hasProperty(inner, "reason") && Predicate.hasProperty(inner.reason, "_tag")
               ? inner.reason._tag

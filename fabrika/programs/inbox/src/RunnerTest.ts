@@ -2,6 +2,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { Incoming, ProgramRunner } from "@kampus/libfabrika";
 import { Arbitrary, Effect, Formatter, Schema, type Scope } from "effect";
+
 import { inbox, Row } from "./program.ts";
 
 type Runner = ProgramRunner["Service"];
@@ -40,7 +41,10 @@ export const suite = (open: Open) =>
             const before = (yield* runner.open("before")).view;
             const letters = yield* session.letters;
 
-            for (const id of ["inbox-client-attempt", Formatter.formatJson(["notice", "inbox-client-attempt"])]) {
+            for (const id of [
+              "inbox-client-attempt",
+              Formatter.formatJson(["notice", "inbox-client-attempt"]),
+            ]) {
               const answer = yield* runner.msg({
                 id,
                 envelope: {

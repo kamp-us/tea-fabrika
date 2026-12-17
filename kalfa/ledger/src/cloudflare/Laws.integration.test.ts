@@ -7,6 +7,7 @@
 // on main's full run and in the scheduled run.
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+
 import { NodeSocket } from "@effect/platform-node";
 import { afterAll, expect, it } from "@effect/vitest";
 import { Transport } from "@kalfa/transport";
@@ -28,6 +29,7 @@ import {
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
+
 import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -91,7 +93,9 @@ const remote = (object: string, caller = "c1", target = "ledgers") =>
       // The Node side's own reader is never woken: each wait it sends is run whole by the caller object, which answers it Ready.
       return yield* Effect.provide(
         Effect.service(RemoteLedger),
-        stub(httpNamespace(origin, caller, target), object).pipe(Layer.provide(Reader.layer(`node-${caller}`))),
+        stub(httpNamespace(origin, caller, target), object).pipe(
+          Layer.provide(Reader.layer(`node-${caller}`)),
+        ),
       );
     }),
     // A Worker that would not start is a fault of the set-up, not an answer of the Ledger.
@@ -121,7 +125,9 @@ const post = (path: string, body: unknown) =>
 const throughWorkerd: LedgerTest.RemoteSubject<Failure> = {
   ledger: (settings) =>
     Layer.unwrap(
-      Effect.map(remote(fresh(settings.limits.bytes, "c2")), (ledger) => Layer.succeed(RemoteLedger, ledger)),
+      Effect.map(remote(fresh(settings.limits.bytes, "c2")), (ledger) =>
+        Layer.succeed(RemoteLedger, ledger),
+      ),
     ),
 };
 const suiteOptions = { runs: { fast: 3, full: 3 }, timeout: 180_000 };
@@ -144,7 +150,10 @@ it.live.prop(
       const second = yield* remote(object, "c3-b");
 
       for (const n of Array.from({ length: history }, (_, index) => index + 1)) {
-        yield* first.append("program/p/journal", EntryId.make(`h-${n}`), { type: "T", body: { n } });
+        yield* first.append("program/p/journal", EntryId.make(`h-${n}`), {
+          type: "T",
+          body: { n },
+        });
       }
 
       const exits = yield* Effect.forEach(
@@ -187,10 +196,14 @@ it.live(
       const thrower = yield* remote("thrower", "c4", "thrower");
       const entry = { type: "T", body: {} };
 
-      expect(answerKind(yield* Effect.exit(junk.append("s", EntryId.make("x"), entry))), "junk").toBe("BadRow");
-      expect(answerKind(yield* Effect.exit(thrower.append("s", EntryId.make("x"), entry))), "a thrower").toBe(
-        "Unreachable",
-      );
+      expect(
+        answerKind(yield* Effect.exit(junk.append("s", EntryId.make("x"), entry))),
+        "junk",
+      ).toBe("BadRow");
+      expect(
+        answerKind(yield* Effect.exit(thrower.append("s", EntryId.make("x"), entry))),
+        "a thrower",
+      ).toBe("Unreachable");
     }),
   180_000,
 );
@@ -210,7 +223,10 @@ it.live.prop(
       const ledger = yield* remote(object);
       const ids = Array.from({ length: size }, (_, index) => `s-${index}`);
       const entries = (stream: string) =>
-        Effect.map(Stream.runCollect(ledger.read(stream, Revision.make(0))), (read) => Arr.fromIterable(read).length);
+        Effect.map(
+          Stream.runCollect(ledger.read(stream, Revision.make(0))),
+          (read) => Arr.fromIterable(read).length,
+        );
 
       expect(
         yield* post(`/step/${encodeURIComponent(object)}`, { stream: "kept", ids, throws: false }),
@@ -229,10 +245,16 @@ it.live.prop(
       expect(yield* entries("thrown"), "a step that threw keeps none").toBe(0);
       expect(yield* entries("quota/thrown"), "and no charge").toBe(0);
 
-      const refused = yield* Effect.exit(ledger.append("refused/x", EntryId.make("r"), { type: "T", body: {} }));
+      const refused = yield* Effect.exit(
+        ledger.append("refused/x", EntryId.make("r"), { type: "T", body: {} }),
+      );
 
       expect(answered(refused), "the refusal, with its key and reason").toBe(
-        answered(Exit.fail(new AdmissionRefused({ admission: QUOTA, reason: "this stream takes no entry" }))),
+        answered(
+          Exit.fail(
+            new AdmissionRefused({ admission: QUOTA, reason: "this stream takes no entry" }),
+          ),
+        ),
       );
       expect(yield* entries("quota/refused/x"), "its charge is not kept").toBe(0);
     }),
@@ -251,8 +273,13 @@ it.live(
       const at = yield* remote(fresh(ROW_LIMIT, "c6"));
       const entry = { type: "T", body: {} };
 
-      expect(answerKind(yield* Effect.exit(over.append("s", EntryId.make("x"), entry))), "above").toBe("Unreachable");
-      expect(answerKind(yield* Effect.exit(at.append("s", EntryId.make("x"), entry))), "at").toBe("placed");
+      expect(
+        answerKind(yield* Effect.exit(over.append("s", EntryId.make("x"), entry))),
+        "above",
+      ).toBe("Unreachable");
+      expect(answerKind(yield* Effect.exit(at.append("s", EntryId.make("x"), entry))), "at").toBe(
+        "placed",
+      );
     }),
   180_000,
 );
@@ -265,7 +292,11 @@ const ROUND = 200_000_000;
 /** A parked wait the caller object `caller` asks for `reader`, decoded: Ready or Parked, or how it failed. */
 const park = (object: string, caller: string, reader: string, stream: string) =>
   Effect.flatMap(
-    post(`/call/${caller}/ledgers/${encodeURIComponent(object)}/park`, { stream, after: 0, reader }),
+    post(`/call/${caller}/ledgers/${encodeURIComponent(object)}/park`, {
+      stream,
+      after: 0,
+      reader,
+    }),
     Schema.decodeUnknownEffect(Waited),
   ).pipe(Effect.orDie);
 
@@ -285,7 +316,9 @@ it.live(
       }
 
       expect(
-        answerKind(yield* Effect.exit(thrower.append("s", EntryId.make("x"), { type: "T", body: {} }))),
+        answerKind(
+          yield* Effect.exit(thrower.append("s", EntryId.make("x"), { type: "T", body: {} })),
+        ),
         "the thrower",
       ).toBe("Unreachable");
 
@@ -295,7 +328,9 @@ it.live(
       yield* Effect.sleep("300 millis");
 
       const start = yield* Clock.currentTimeMillis;
-      const placed = yield* Effect.exit(ledger.append("during", EntryId.make("d"), { type: "T", body: {} }));
+      const placed = yield* Effect.exit(
+        ledger.append("during", EntryId.make("d"), { type: "T", body: {} }),
+      );
       const took = (yield* Clock.currentTimeMillis) - start;
 
       yield* Console.log(
@@ -321,13 +356,17 @@ it.live(
       }
 
       const waiting = yield* Effect.forkChild(
-        Effect.flatMap(remote(object, "c7-reader"), (reader) => reader.wait("parked", Revision.make(0))),
+        Effect.flatMap(remote(object, "c7-reader"), (reader) =>
+          reader.wait("parked", Revision.make(0)),
+        ),
       );
 
       yield* Effect.sleep("500 millis");
 
       const past = yield* Clock.currentTimeMillis;
-      const kept = yield* Effect.exit(ledger.append("parked", EntryId.make("p"), { type: "T", body: {} }));
+      const kept = yield* Effect.exit(
+        ledger.append("parked", EntryId.make("p"), { type: "T", body: {} }),
+      );
       const tookPast = (yield* Clock.currentTimeMillis) - past;
 
       yield* Console.log(
@@ -335,7 +374,10 @@ it.live(
       );
       expect(answerKind(kept), "the append past them").toBe("placed");
       expect(tookPast, "in under 2 seconds").toBeLessThan(2_000);
-      expect(yield* Fiber.join(waiting).pipe(Effect.timeout("10 seconds")), "the caller's wait ends").toBe(1);
+      expect(
+        yield* Fiber.join(waiting).pipe(Effect.timeout("10 seconds")),
+        "the caller's wait ends",
+      ).toBe(1);
     }),
   180_000,
 );
@@ -390,21 +432,39 @@ it.live(
       const object = `factory-${randomUUID()}`;
       const ledger = yield* remote(object, "c10", "factory");
       const over = yield* remote(`over-${randomUUID()}`, "c10", "overlimit");
-      const placed = yield* Effect.exit(ledger.append("c10/s", EntryId.make("a"), { type: "T", body: { n: 1 } }));
+      const placed = yield* Effect.exit(
+        ledger.append("c10/s", EntryId.make("a"), { type: "T", body: { n: 1 } }),
+      );
 
       expect(answerKind(placed), "an append").toBe("placed");
       expect(
-        Arr.fromIterable(yield* Stream.runCollect(ledger.read("c10/s", Revision.make(0)))).map((entry) => entry.id),
+        Arr.fromIterable(yield* Stream.runCollect(ledger.read("c10/s", Revision.make(0)))).map(
+          (entry) => entry.id,
+        ),
         "a read",
       ).toEqual(["a"]);
       expect(yield* ledger.wait("c10/s", Revision.make(0)), "a wait").toBe(1);
-      expect(Arr.fromIterable(yield* Stream.runCollect(ledger.streams("c10/"))), "a list").toEqual(["c10/s"]);
+      expect(Arr.fromIterable(yield* Stream.runCollect(ledger.streams("c10/"))), "a list").toEqual([
+        "c10/s",
+      ]);
       expect(
-        answered(yield* Effect.exit(ledger.append("refused/x", EntryId.make("r"), { type: "T", body: {} }))),
+        answered(
+          yield* Effect.exit(
+            ledger.append("refused/x", EntryId.make("r"), { type: "T", body: {} }),
+          ),
+        ),
         "an admitted entry refused, with its key and reason",
-      ).toBe(answered(Exit.fail(new AdmissionRefused({ admission: QUOTA, reason: "this stream takes no entry" }))));
+      ).toBe(
+        answered(
+          Exit.fail(
+            new AdmissionRefused({ admission: QUOTA, reason: "this stream takes no entry" }),
+          ),
+        ),
+      );
       expect(
-        answerKind(yield* Effect.exit(over.append("s", EntryId.make("x"), { type: "T", body: {} }))),
+        answerKind(
+          yield* Effect.exit(over.append("s", EntryId.make("x"), { type: "T", body: {} })),
+        ),
         "a class above the row limit refuses to start",
       ).toBe("Unreachable");
     }),
@@ -415,7 +475,10 @@ it.live(
 
 /** What the Worker's test sign-in reads and answers. */
 const Proof = Schema.Struct({ name: Schema.String, echo: Schema.String });
-const Said = Schema.Union([Schema.TaggedStruct("In", { name: Schema.String }), Schema.TaggedStruct("Out", {})]);
+const Said = Schema.Union([
+  Schema.TaggedStruct("In", { name: Schema.String }),
+  Schema.TaggedStruct("Out", {}),
+]);
 
 /** The command's half over a real WebSocket to the LedgerConnections object `object`, signed in with the test sign-in, for the scope. */
 const connection = (
@@ -430,7 +493,10 @@ const connection = (
       versions: [1],
       features: [],
       challenge: Schema.String,
-      hello: { schema: Proof, make: (challenge: string) => Effect.succeed({ name: "node", echo: challenge }) },
+      hello: {
+        schema: Proof,
+        make: (challenge: string) => Effect.succeed({ name: "node", echo: challenge }),
+      },
       answer: Said,
     }).pipe(Effect.provide(wired(socket)));
 
@@ -452,7 +518,8 @@ const connection = (
 // built on the live clock, so the socket's keepalive pings in real time: on the test clock a jump fires the pinger's ticks back to back, the second
 // before the far end's pong can arrive, and the client closes the connection as stalled. The calls a law makes still run on the test clock.
 const throughConnection: LedgerTest.RemoteSubject<Failure> = {
-  ledger: (settings) => Layer.effect(RemoteLedger, TestClock.withLive(connection(fresh(settings.limits.bytes, "c11")))),
+  ledger: (settings) =>
+    Layer.effect(RemoteLedger, TestClock.withLive(connection(fresh(settings.limits.bytes, "c11")))),
 };
 
 LedgerTest.suite("C11 the class through a real WebSocket", throughConnection, suiteOptions);
@@ -470,21 +537,31 @@ it.live(
         const object = fresh(ROW_LIMIT, "c12");
         const ledger = yield* connection(object);
         const hanging = yield* Effect.forkChild(post(`/hang/h12-${randomUUID()}`, {}));
-        const spinning = yield* Effect.forkChild(post(`/spin/s12-${randomUUID()}`, { loops: ROUND, rounds: 3 }));
+        const spinning = yield* Effect.forkChild(
+          post(`/spin/s12-${randomUUID()}`, { loops: ROUND, rounds: 3 }),
+        );
         const thrown = yield* Effect.exit(
-          (yield* remote(`thrower-${randomUUID()}`, "c12", "thrower")).append("t", EntryId.make("t"), {
-            type: "T",
-            body: {},
-          }),
+          (yield* remote(`thrower-${randomUUID()}`, "c12", "thrower")).append(
+            "t",
+            EntryId.make("t"),
+            {
+              type: "T",
+              body: {},
+            },
+          ),
         );
 
         expect(answerKind(thrown), "the Thrower's object refuses to start").toBe("Unreachable");
         expect(
-          answerKind(yield* Effect.exit(ledger.append("c12/s", EntryId.make("a"), { type: "T", body: {} }))),
+          answerKind(
+            yield* Effect.exit(ledger.append("c12/s", EntryId.make("a"), { type: "T", body: {} })),
+          ),
           "a far append",
         ).toBe("placed");
         expect(
-          Arr.fromIterable(yield* Stream.runCollect(ledger.read("c12/s", Revision.make(0)))).map((entry) => entry.id),
+          Arr.fromIterable(yield* Stream.runCollect(ledger.read("c12/s", Revision.make(0)))).map(
+            (entry) => entry.id,
+          ),
           "a far read",
         ).toEqual(["a"]);
         expect(yield* ledger.wait("c12/s", Revision.make(0)), "a far wait that is ready").toBe(1);
@@ -505,21 +582,32 @@ it.live.prop(
         const ledger = yield* connection(fresh(ROW_LIMIT, "admit-c13"));
         const entry = { type: "T", body: { id } };
 
-        expect(answerKind(yield* Effect.exit(ledger.append("c13/s", EntryId.make(`a-${id}`), entry))), "admitted").toBe(
-          "placed",
-        );
         expect(
-          Arr.fromIterable(yield* Stream.runCollect(ledger.read("quota/c13/s", Revision.make(0)))).map(
-            (each) => each.type,
-          ),
+          answerKind(yield* Effect.exit(ledger.append("c13/s", EntryId.make(`a-${id}`), entry))),
+          "admitted",
+        ).toBe("placed");
+        expect(
+          Arr.fromIterable(
+            yield* Stream.runCollect(ledger.read("quota/c13/s", Revision.make(0))),
+          ).map((each) => each.type),
           "the charge is kept",
         ).toEqual(["Charged"]);
         expect(
-          answered(yield* Effect.exit(ledger.append("refused/c13", EntryId.make(`r-${id}`), entry))),
+          answered(
+            yield* Effect.exit(ledger.append("refused/c13", EntryId.make(`r-${id}`), entry)),
+          ),
           "refused",
-        ).toBe(answered(Exit.fail(new AdmissionRefused({ admission: QUOTA, reason: "this stream takes no entry" }))));
+        ).toBe(
+          answered(
+            Exit.fail(
+              new AdmissionRefused({ admission: QUOTA, reason: "this stream takes no entry" }),
+            ),
+          ),
+        );
         expect(
-          Arr.fromIterable(yield* Stream.runCollect(ledger.read("quota/refused/c13", Revision.make(0)))),
+          Arr.fromIterable(
+            yield* Stream.runCollect(ledger.read("quota/refused/c13", Revision.make(0))),
+          ),
           "no charge kept for the refused entry",
         ).toEqual([]);
       }),
@@ -544,7 +632,11 @@ it.live(
         const writer = yield* connection(object);
 
         expect(
-          answerKind(yield* Effect.exit(writer.append("c14/s", EntryId.make("past"), { type: "T", body: {} }))),
+          answerKind(
+            yield* Effect.exit(
+              writer.append("c14/s", EntryId.make("past"), { type: "T", body: {} }),
+            ),
+          ),
           "the append",
         ).toBe("placed");
         expect(
@@ -579,7 +671,10 @@ it.live(
         const object = fresh(ROW_LIMIT, "c15");
         const first = yield* connection(object, "1 hour");
         const second = yield* connection(object, "1 hour");
-        const reads = [yield* followed(first, "c15/s", 0, 1), yield* followed(second, "c15/s", 0, 1)];
+        const reads = [
+          yield* followed(first, "c15/s", 0, 1),
+          yield* followed(second, "c15/s", 0, 1),
+        ];
 
         // Each Follow frame is sent and saved before the append, so the append makes each follow due.
         yield* Effect.sleep("1 second");
@@ -587,7 +682,11 @@ it.live(
         const writer = yield* connection(object);
 
         expect(
-          answerKind(yield* Effect.exit(writer.append("c15/s", EntryId.make("once"), { type: "T", body: {} }))),
+          answerKind(
+            yield* Effect.exit(
+              writer.append("c15/s", EntryId.make("once"), { type: "T", body: {} }),
+            ),
+          ),
           "the append",
         ).toBe("placed");
 
@@ -616,7 +715,11 @@ it.live(
         const writer = yield* connection(object);
 
         expect(
-          answerKind(yield* Effect.exit(writer.append("c16/s", EntryId.make("past"), { type: "T", body: {} }))),
+          answerKind(
+            yield* Effect.exit(
+              writer.append("c16/s", EntryId.make("past"), { type: "T", body: {} }),
+            ),
+          ),
           "the append",
         ).toBe("placed");
         expect(yield* gave(read), "the follower gets the entry after the sleep").toEqual(["past"]);
@@ -635,7 +738,10 @@ it.live(
         const object = fresh(ROW_LIMIT, "c17");
         const writer = yield* connection(object);
         const put = (id: string) =>
-          Effect.andThen(writer.append("c17/s", EntryId.make(id), { type: "T", body: {} }), Effect.void);
+          Effect.andThen(
+            writer.append("c17/s", EntryId.make(id), { type: "T", body: {} }),
+            Effect.void,
+          );
 
         yield* Effect.orDie(put("first"));
 
@@ -686,7 +792,8 @@ it.live.prop(
 
       yield* Effect.forEach(
         revisions,
-        (revision) => ledger.append("c18/s", EntryId.make(`w-${revision}`), { type: "T", body: { revision } }),
+        (revision) =>
+          ledger.append("c18/s", EntryId.make(`w-${revision}`), { type: "T", body: { revision } }),
         { concurrency: 1, discard: true },
       );
 
@@ -698,7 +805,10 @@ it.live.prop(
         walked.pages.every((page) => page.length <= p),
         `a page of ${p}, ${length} entries: each page holds at most one page`,
       ).toBe(true);
-      expect(walked.pages.flat(), `a page of ${p}, ${length} entries: the walk gives every entry`).toEqual(revisions);
+      expect(
+        walked.pages.flat(),
+        `a page of ${p}, ${length} entries: the walk gives every entry`,
+      ).toEqual(revisions);
     }),
   draw({ fast: 3, full: 5 }, 180_000),
 );

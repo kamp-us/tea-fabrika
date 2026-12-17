@@ -34,7 +34,10 @@ export const report = (resolved) => {
 
   const rows = [
     ...Object.entries(values).map(([key, value]) => ({ key, value: String(value) })),
-    ...Object.keys(optional).map((key) => ({ key, value: strings[/** @type {StringKey} */ (key)] })),
+    ...Object.keys(optional).map((key) => ({
+      key,
+      value: strings[/** @type {StringKey} */ (key)],
+    })),
   ].map(({ key, value }) => ({
     key,
     value,

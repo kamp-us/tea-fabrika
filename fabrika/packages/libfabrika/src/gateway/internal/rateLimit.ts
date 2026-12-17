@@ -1,6 +1,7 @@
 import { Cmd, Machine } from "@demlik/tea/effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import { Decision, Policy } from "../RateLimit.ts";
 
 const Integer = Schema.Int.check(
@@ -15,15 +16,23 @@ export const Model = Schema.TaggedUnion({
   open: { policy: Policy, until: Integer, at: Integer, used: Positive },
   full: { policy: Policy, until: Integer, at: Integer },
 }).check(
-  Schema.makeFilter((s) => s._tag === "fresh" || (s.until > s.at && (s._tag === "full" || s.used < s.policy.limit))),
+  Schema.makeFilter(
+    (s) => s._tag === "fresh" || (s.until > s.at && (s._tag === "full" || s.used < s.policy.limit)),
+  ),
 );
 
 /** @internal The one Msg: take from the budget at `at` under `policy`. */
 export const Take = Schema.TaggedStruct("take", { at: Integer, policy: Policy });
 
-const report = Cmd.make("report", { input: Schema.Struct({ decision: Decision }), ok: Schema.Null, err: [] });
+const report = Cmd.make("report", {
+  input: Schema.Struct({ decision: Decision }),
+  ok: Schema.Null,
+  err: [],
+});
 
-const times = Schema.decodeUnknownResult(Schema.Struct({ at: Integer, until: Integer, ttl: Positive }));
+const times = Schema.decodeUnknownResult(
+  Schema.Struct({ at: Integer, until: Integer, ttl: Positive }),
+);
 
 /** @internal One sender's saved budget. Time and policy enter only in a take message. */
 export const machine = Machine.make({
@@ -35,7 +44,10 @@ export const machine = Machine.make({
     take: (s, m) => {
       const live = s._tag !== "fresh" && m.at < s.until;
       const at = live ? Math.max(m.at, s.at) : m.at;
-      const same = s._tag !== "fresh" && s.policy.limit === m.policy.limit && s.policy.window === m.policy.window;
+      const same =
+        s._tag !== "fresh" &&
+        s.policy.limit === m.policy.limit &&
+        s.policy.window === m.policy.window;
       const continuing = live && same;
       const until = continuing ? s.until : (Math.floor(at / m.policy.window) + 1) * m.policy.window;
       const checked = times({ at, until, ttl: until - at });

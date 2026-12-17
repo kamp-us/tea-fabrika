@@ -20,6 +20,7 @@
  */
 import type { CreateRule, Scope, Variable } from "@oxlint/plugins";
 import { Predicate } from "effect";
+
 import { imported, type Node } from "./internal/Syntax.ts";
 
 /** A member's or a key's name, written plainly or as a string literal. */
@@ -65,7 +66,8 @@ export const noCauseSquash: CreateRule = {
 
         return (
           at !== null &&
-          ((at.from === "effect" && at.name === "Cause") || (at.from === "effect/Cause" && at.name === "*"))
+          ((at.from === "effect" && at.name === "Cause") ||
+            (at.from === "effect/Cause" && at.name === "*"))
         );
       }
 
@@ -94,7 +96,10 @@ export const noCauseSquash: CreateRule = {
         }
 
         for (const property of node.id.properties) {
-          if (property.type === "Property" && written(property.key, property.computed) === "squash") {
+          if (
+            property.type === "Property" &&
+            written(property.key, property.computed) === "squash"
+          ) {
             context.report({ node: property, message });
           }
         }
@@ -109,7 +114,8 @@ export const noCauseSquash: CreateRule = {
             continue;
           }
 
-          const name = spec.imported.type === "Identifier" ? spec.imported.name : String(spec.imported.value);
+          const name =
+            spec.imported.type === "Identifier" ? spec.imported.name : String(spec.imported.value);
 
           if (name === "squash") {
             context.report({ node: spec, message });

@@ -1,4 +1,5 @@
 import { Arbitrary, Option, Schema } from "effect";
+
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import { accountId, between, changeId, path, wordPart } from "./CodeHost.test-support.ts";
@@ -32,7 +33,9 @@ export const changeWorld = ({ word, number, account }: ChangeScene) => {
   const local = { repository, name };
   const fork = { repository: other, name };
   const marker = `«private-${word}»`;
-  const author = new Author.Account({ account: new HostAccount({ id: accountId(account), name: `${marker} author` }) });
+  const author = new Author.Account({
+    account: new HostAccount({ id: accountId(account), name: `${marker} author` }),
+  });
   const newest = commit(number);
   const baseCommit = commit(number + 1);
   const mergedAs = commit(number + 2);
@@ -67,7 +70,10 @@ export const changeWorld = ({ word, number, account }: ChangeScene) => {
   const merged = new ChangeRequest.Merged({ ...fields(0), mergedAs });
   const remote = new ChangeRequest.Open({ ...open, id: changeId(other, open.id.number) });
   const near = [
-    new ChangeRequest.Open({ ...fields(3), source: new ChangeRequest.SourceBranch({ ...draft.source, name: prefix }) }),
+    new ChangeRequest.Open({
+      ...fields(3),
+      source: new ChangeRequest.SourceBranch({ ...draft.source, name: prefix }),
+    }),
     new ChangeRequest.Open({
       ...fields(4),
       source: new ChangeRequest.SourceBranch({ ...draft.source, name: caseVariant }),

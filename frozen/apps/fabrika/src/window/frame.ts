@@ -3,10 +3,26 @@ import { writerOf } from "@kampus/fabrika-old";
 import { TicketNumber } from "@kampus/pipeline/tickets/ticket";
 import { whenOf } from "@tea-fabrika/tracker/window";
 import { Option, Schema } from "effect";
+
 import type { Ask, AsksNow } from "../asks.ts";
-import { activeOf, focusedOf, type Open, questionOf, tilesOf, type Workspace } from "../desk/desk.ts";
+import {
+  activeOf,
+  focusedOf,
+  type Open,
+  questionOf,
+  tilesOf,
+  type Workspace,
+} from "../desk/desk.ts";
 import type { HoldCmd, Key as HeldKey } from "../desk/hold.ts";
-import { bindingFor, commandOn, defaults, type Does, type File, Key, type Keys } from "../desk/keymap.ts";
+import {
+  bindingFor,
+  commandOn,
+  defaults,
+  type Does,
+  type File,
+  Key,
+  type Keys,
+} from "../desk/keymap.ts";
 import {
   type Group,
   groupOf,
@@ -22,7 +38,16 @@ import type { TileId, TileNode } from "../desk/layout/index.ts";
 import type { HostNow, LedgerLink, LinkNow, ToWindow } from "../messages.ts";
 import type { ProjectRow } from "../projects.ts";
 import type { JobEnded, TileJobs } from "../tile-jobs.ts";
-import { type Cap, capOf, capsOf, type Icon, type Piece, type Row, type Section, sentence } from "./pop.ts";
+import {
+  type Cap,
+  capOf,
+  capsOf,
+  type Icon,
+  type Piece,
+  type Row,
+  type Section,
+  sentence,
+} from "./pop.ts";
 
 // The window's frame, in words: what the top bar, the bottom line, the asks list and the palette
 // say, worked out from what the host sent (the desk, the keys, the programs, the asks) and what
@@ -155,7 +180,9 @@ const SHOWN_AFTER_PREFIX: readonly Does[] = [
 export const prefixLine = (keys: Keys): readonly { key: string; name: string }[] =>
   SHOWN_AFTER_PREFIX.flatMap((does) => {
     const name = bindingFor(does)?.name;
-    const key = keys.rows.find((row) => row.does === does)?.keys.find((k) => k._tag === "after_prefix");
+    const key = keys.rows
+      .find((row) => row.does === does)
+      ?.keys.find((k) => k._tag === "after_prefix");
     return name === undefined || key === undefined ? [] : [{ key: keyWord(key.key), name }];
   });
 
@@ -295,7 +322,8 @@ export const lineIn = (ws: Workspace): readonly Segment[] => {
   const all = tilesOf(ws);
   const focused = all.find((t) => t.id === ws.focused);
   const shown = (t: TileNode) => (t.shows.kind === "tsh" ? null : t.shows.line.id);
-  const id = (focused === undefined ? null : shown(focused)) ?? all.map(shown).find((l) => l !== null);
+  const id =
+    (focused === undefined ? null : shown(focused)) ?? all.map(shown).find((l) => l !== null);
 
   if (id === undefined || id === null) {
     return [];
@@ -312,7 +340,8 @@ export const lineIn = (ws: Workspace): readonly Segment[] => {
  * The asks' item: `1 asks you`, `3 ask you`, or `null` when nothing asks you, as the Dock badge
  * shows no `0`. Nothing to answer is not news; C-b a still opens the empty list.
  */
-export const asksWord = (n: number): string | null => (n === 0 ? null : `${n} ask${n === 1 ? "s" : ""} you`);
+export const asksWord = (n: number): string | null =>
+  n === 0 ? null : `${n} ask${n === 1 ? "s" : ""} you`;
 
 /** The asks list's head: `1 ask · 2 stops`, each count in the singular for one. */
 export const asksHead = (asks: number, stops: number): string =>
@@ -415,7 +444,9 @@ export const hostWord = (link: LinkNow, attachedOnce: boolean): HostItem => {
     case "version":
       return wrong("host speaks another version", true, "stuck");
     case "reconnecting":
-      return attachedOnce ? wrong("host down", true, "failed") : wrong("connecting", false, "later");
+      return attachedOnce
+        ? wrong("host down", true, "failed")
+        : wrong("connecting", false, "later");
     case "stopped":
       return wrong("host down", true, "failed");
     case "restarting":
@@ -429,7 +460,9 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export const clockWord = (at: number, now: number): string => {
   const t = new Date(at);
   const hm = `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
-  return t.toDateString() === new Date(now).toDateString() ? hm : `${MONTHS[t.getMonth()]} ${t.getDate()}, ${hm}`;
+  return t.toDateString() === new Date(now).toDateString()
+    ? hm
+    : `${MONTHS[t.getMonth()]} ${t.getDate()}, ${hm}`;
 };
 
 /** What the host holds now, from the desk it sent: `3 tiles · 1 job running`. */
@@ -442,7 +475,11 @@ export const holdsWord = (desk: Open): string => {
 // ---------------------------------------------------------------- the bottom line
 
 /** The tile a ticket is shown in, if any: an ask names it, and picking the ask focuses it. */
-export const tileOfTicket = (desk: Open, ticket: number, tickets: TicketsShown): TileId | undefined =>
+export const tileOfTicket = (
+  desk: Open,
+  ticket: number,
+  tickets: TicketsShown,
+): TileId | undefined =>
   desk.workspaces
     .flatMap((ws) => tilesOf(ws))
     .find((t) => t.shows.run !== null && tickets.get(t.shows.run.id) === ticket)?.id;
@@ -450,7 +487,10 @@ export const tileOfTicket = (desk: Open, ticket: number, tickets: TicketsShown):
 /** The tracker on the desk, to turn to a ticket no tile shows: the active workspace's first, else any. */
 const trackerOn = (desk: Open): TileNode | undefined => {
   const isTracker = (t: TileNode) => t.shows.run?.program === "tracker";
-  return tilesOf(activeOf(desk)).find(isTracker) ?? desk.workspaces.flatMap((ws) => tilesOf(ws)).find(isTracker);
+  return (
+    tilesOf(activeOf(desk)).find(isTracker) ??
+    desk.workspaces.flatMap((ws) => tilesOf(ws)).find(isTracker)
+  );
 };
 
 /**
@@ -476,11 +516,14 @@ export const opensOf = (desk: Open | null, ticket: number, tickets: TicketsShown
 
   const tracker = trackerOn(desk);
   const run = tracker?.shows.run;
-  return tracker === undefined || run == null ? { kind: "none" } : { kind: "tracker", tile: tracker.id, run: run.id };
+  return tracker === undefined || run == null
+    ? { kind: "none" }
+    : { kind: "tracker", tile: tracker.id, run: run.id };
 };
 
 /** What the bottom line says when Enter on an ask has nowhere to go. */
-export const nowhereNote = (ticket: number): string => `no tile shows #${ticket} · the tracker opens it`;
+export const nowhereNote = (ticket: number): string =>
+  `no tile shows #${ticket} · the tracker opens it`;
 
 /**
  * One ask as a row: what it asks, in sentence case; its ticket and title under it; its time at the
@@ -550,7 +593,10 @@ export const hereWord = (desk: Open, shapes: Shapes, tickets: TicketsShown): str
 
   if (at !== -1) {
     const [before, after] = [line[at - 1]?.program, line[at + 1]?.program];
-    const near = [before === undefined ? "" : `from ${before}`, after === undefined ? "" : `→ ${after}`];
+    const near = [
+      before === undefined ? "" : `from ${before}`,
+      after === undefined ? "" : `→ ${after}`,
+    ];
     const said = near.filter(Boolean).join(" ");
 
     if (said !== "") {
@@ -623,7 +669,9 @@ export const agoWord = (ms: number): string => (ms < 1000 ? "just now" : `${took
 
 /** Is this end still news at `now`: said a short while after, and only when it was not seen happen. */
 const fresh = (ended: JobEnded | null, now: number): ended is JobEnded =>
-  ended !== null && now - ended.at < ENDED_SHOWN_MS && (!ended.foreground || ended.at - ended.since >= QUICK_MS);
+  ended !== null &&
+  now - ended.at < ENDED_SHOWN_MS &&
+  (!ended.foreground || ended.at - ended.since >= QUICK_MS);
 
 /** The job the bottom line names: its `%n` and line, how long or how it ended, and how many more run. */
 export interface JobItem {
@@ -649,7 +697,13 @@ export const jobItem = (jobs: TileJobs | undefined, now: number): JobItem | null
   const { running, ended } = jobs;
 
   if (fresh(ended, now)) {
-    return { n: ended.n, text: ended.text, said: endWord(ended), ended: true, more: running.length };
+    return {
+      n: ended.n,
+      text: ended.text,
+      said: endWord(ended),
+      ended: true,
+      more: running.length,
+    };
   }
 
   const shown = running.findLast((j) => j.foreground) ?? running.at(-1);
@@ -752,7 +806,9 @@ export const jobsList = (desk: Open, now: number): JobsList => {
   const otherRows = Object.keys(desk.jobs)
     .filter((tile) => tile !== here)
     .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
-    .flatMap((tile) => (desk.jobs[tile]?.running ?? []).map((j) => at(tile, runningRow(tile, j, now))));
+    .flatMap((tile) =>
+      (desk.jobs[tile]?.running ?? []).map((j) => at(tile, runningRow(tile, j, now))),
+    );
   const sections: readonly Section[] = [
     { id: "here", title: null, fold: false, rows: hereRows },
     { id: "ended", title: "Last ended", fold: false, rows: endedRows },
@@ -767,7 +823,8 @@ export const jobsList = (desk: Open, now: number): JobsList => {
 };
 
 /** The question you asked with a key, said where you look: the bottom line. */
-export const questionWord = (desk: Open): string | null => (desk.ask === null ? null : questionOf(desk, desk.ask));
+export const questionWord = (desk: Open): string | null =>
+  desk.ask === null ? null : questionOf(desk, desk.ask);
 
 /**
  * A command's first key in the table, as the frame writes it (`C-a z`, `M-p`), or what runs it
@@ -783,10 +840,12 @@ const SAID = {
   segment: "a program in this workspace's line, shown in the tile named. A click focuses it.",
   pipe: "a pipe: what the program before it sends goes into the one after it.",
   asks: "asks: what agents ask you, and runs that are stuck. One count, the same as the Dock badge. A dot is one you have not seen. A click opens the list.",
-  agents: "agents: the agents attached to this host now, each driving the app's programs as tools. A click names them.",
+  agents:
+    "agents: the agents attached to this host now, each driving the app's programs as tools. A click names them.",
   sync: "sync: the ledger server this home reads, and whether it answers. Unreachable, the asks count is the last one read. A click says more.",
   host: "host: the process that runs every tile and job. Down, nothing new runs, and the tiles keep their last state. A click says more, and what to do.",
-  again: "try again: the app stopped reaching for the host after five minutes. A click starts it reaching again.",
+  again:
+    "try again: the app stopped reaching for the host after five minutes. A click starts it reaching again.",
   project:
     "the project this window shows. A click opens the projects box, to switch to another project or open a folder.",
   drag: "an empty stretch to move the window by. A double-click zooms the window, as macOS does.",
@@ -872,10 +931,17 @@ const paletteOf = (source: PaletteSource, rows: readonly ProjectRow[] = []): Pal
 });
 
 /** The project rows a query shows: a recent project by its name or place, and Open Folder… always. */
-export const projectRowsFor = (rows: readonly ProjectRow[], query: string): readonly ProjectRow[] => {
+export const projectRowsFor = (
+  rows: readonly ProjectRow[],
+  query: string,
+): readonly ProjectRow[] => {
   const q = query.trim().toLowerCase();
   return rows.filter(
-    (r) => r._tag === "folder" || q === "" || r.name.toLowerCase().includes(q) || r.path.toLowerCase().includes(q),
+    (r) =>
+      r._tag === "folder" ||
+      q === "" ||
+      r.name.toLowerCase().includes(q) ||
+      r.path.toLowerCase().includes(q),
   );
 };
 
@@ -1031,7 +1097,9 @@ const toggleInfo = (f: Frame, focus: string | null): Frame =>
 
 /** In info mode, what the pointer is over or focus moved to is explained; out of it, nothing changes. */
 const explain = (f: Frame, text: string | null): Frame =>
-  f.info.kind === "on" && f.info.explained !== text ? { ...f, info: { kind: "on", explained: text } } : f;
+  f.info.kind === "on" && f.info.explained !== text
+    ? { ...f, info: { kind: "on", explained: text } }
+    : f;
 
 /**
  * What Escape does, one layer at a time, as Apple's HIG has one dismissed before the next: it
@@ -1064,11 +1132,18 @@ export type Delivery = "fresh" | "passed";
  * `escaped`. `actual` is the desk's own prefix and question; `waiting` is the hold's outstanding
  * key, which makes a fresh key queue behind it (the desk is mid-key) and never a passed one.
  */
-export const frameKey = (f: Frame, key: string, actual: MidKey, waiting: boolean, delivery: Delivery): Frame =>
+export const frameKey = (
+  f: Frame,
+  key: string,
+  actual: MidKey,
+  waiting: boolean,
+  delivery: Delivery,
+): Frame =>
   key === "Escape"
     ? frameUpdate(f, {
         type: "escape",
-        desk: delivery === "fresh" ? { armed: actual.armed || waiting, asking: actual.asking } : actual,
+        desk:
+          delivery === "fresh" ? { armed: actual.armed || waiting, asking: actual.asking } : actual,
       })
     : f;
 
@@ -1108,7 +1183,12 @@ const shown = (f: Frame, what: Exclude<Show, "info">): Frame => {
  * question waits on (`close t2? (y/n)`) goes to the desk. A key that goes to the over never
  * reaches a tile: not its terminal, not its view.
  */
-export const keyGoesTo = (over: Over, key: string, prefix: string, desk: MidKey): "over" | "desk" => {
+export const keyGoesTo = (
+  over: Over,
+  key: string,
+  prefix: string,
+  desk: MidKey,
+): "over" | "desk" => {
   if (over.kind === "none") {
     return "desk";
   }
@@ -1238,7 +1318,10 @@ export const keyRoute = (at: KeyAt, press: KeyPress, keys: Keys, mac: boolean): 
     return { _tag: "palette", name };
   }
 
-  if (name !== null && (alone === 'tezgah."focus --to next"' || alone === 'tezgah."focus --to previous"')) {
+  if (
+    name !== null &&
+    (alone === 'tezgah."focus --to next"' || alone === 'tezgah."focus --to previous"')
+  ) {
     return { _tag: "focus", does: alone, name };
   }
 
@@ -1334,7 +1417,9 @@ export const focusBack = (before: Frame, after: Frame): string | null =>
 export const frameUpdate = (f: Frame, m: FrameMsg): Frame => {
   const next = frameStep(f, m);
   // Out of the palette, it gives focus back to no one: a later palette never finds an old opener.
-  return next.over.kind !== "palette" && next.returnTo !== null ? { ...next, returnTo: null } : next;
+  return next.over.kind !== "palette" && next.returnTo !== null
+    ? { ...next, returnTo: null }
+    : next;
 };
 
 const frameStep = (f: Frame, m: FrameMsg): Frame => {
@@ -1353,7 +1438,10 @@ const frameStep = (f: Frame, m: FrameMsg): Frame => {
       }
 
       const shown = projectRowsFor(m.rows, f.over.query);
-      return { ...f, over: { ...f.over, rows: m.rows, selected: keptPick(f.over.selected, shown) } };
+      return {
+        ...f,
+        over: { ...f.over, rows: m.rows, selected: keptPick(f.over.selected, shown) },
+      };
     }
     case "project_enter": {
       if (f.over.kind !== "palette" || f.over.source._tag !== "projects") {
@@ -1429,5 +1517,7 @@ export const focusFollows = (open: Open | null): string => {
 
   const ws = activeOf(open);
   const tile = focusedOf(open);
-  return tile === null ? "" : `${ws.id}/${tile.id}/${tile.shows.run?.id ?? "tsh"}/${ws.layout.zoomed ?? ""}`;
+  return tile === null
+    ? ""
+    : `${ws.id}/${tile.id}/${tile.shows.run?.id ?? "tsh"}/${ws.layout.zoomed ?? ""}`;
 };

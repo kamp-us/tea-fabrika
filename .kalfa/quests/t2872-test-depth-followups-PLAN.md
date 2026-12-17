@@ -76,21 +76,21 @@ No new lint rule (lead's call): an oxlint built-in cannot tell a real-IO law fro
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (turns it red) |
-| --- | --- | --- | --- |
-| LS4 (changed): property: `lint-pr` runs every `lint:` pass but the three whole-repo ones, `lint` runs every pass, and every kind is drawn by the generator, the pinned examples not counted | test, `.github/ci/lint.repo.test.ts` | `drawn` arms (a) to (d), seed 2467, `runsFor({ fast: 200, full: 1000 })`, four pinned examples | Existing four plants stay. New, test-side (the generator is the code under guard here): delete arm (b) `whole-repo`, or (c) `suffixed`, or (d) `not a pass`. Each is green on main today (its pinned example fills the tally) and red after. Builder runs (b) and (c) both ways and names them in the commit body. |
-| FT9 (new): scenario: the program's run table names both depth variables with each one's own value | test, `.github/ci/fast-times.repo.test.ts` | pinned, not generated: one spawn of the program (about a second), env with `FABRIKA_TEST_DEPTH` deleted and `DEPTH_VARIABLE` (imported from `@kalfa/quality/vitest`) set to `full`, one run summary as FT6 writes. Distinct values catch a swap; a draw adds nothing over two names | Drop the new name from the label (today's main: red). Read `FABRIKA_TEST_DEPTH`'s value under the new name. Misspell the literal so it differs from `DEPTH_VARIABLE`. |
+| Law                                                                                                                                                                                         | Kind                                       | Inputs                                                                                                                                                                                                                                                                              | Plant (turns it red)                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| LS4 (changed): property: `lint-pr` runs every `lint:` pass but the three whole-repo ones, `lint` runs every pass, and every kind is drawn by the generator, the pinned examples not counted | test, `.github/ci/lint.repo.test.ts`       | `drawn` arms (a) to (d), seed 2467, `runsFor({ fast: 200, full: 1000 })`, four pinned examples                                                                                                                                                                                      | Existing four plants stay. New, test-side (the generator is the code under guard here): delete arm (b) `whole-repo`, or (c) `suffixed`, or (d) `not a pass`. Each is green on main today (its pinned example fills the tally) and red after. Builder runs (b) and (c) both ways and names them in the commit body. |
+| FT9 (new): scenario: the program's run table names both depth variables with each one's own value                                                                                           | test, `.github/ci/fast-times.repo.test.ts` | pinned, not generated: one spawn of the program (about a second), env with `FABRIKA_TEST_DEPTH` deleted and `DEPTH_VARIABLE` (imported from `@kalfa/quality/vitest`) set to `full`, one run summary as FT6 writes. Distinct values catch a swap; a draw adds nothing over two names | Drop the new name from the label (today's main: red). Read `FABRIKA_TEST_DEPTH`'s value under the new name. Misspell the literal so it differs from `DEPTH_VARIABLE`.                                                                                                                                              |
 
 Depth.ts's comment change has no law: prose no program reads; `pnpm lint` covers it.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `.github/ci/lint.repo.test.ts` | LS4: `Draw` type, `pinned` helper, tally guard, plant comment | 0 (about 12 test) |
-| `.github/ci/fast-times.ts` | label names both variables | 2 |
-| `.github/ci/fast-times.repo.test.ts` | FT9, reusing FT6's `write`/`summaryOf` helpers | 0 (about 30 test) |
-| `next/packages/vitest/src/Depth.ts` | drop the citation from the doc comment | 1 |
+| File                                 | Change                                                        | Product lines expected |
+| ------------------------------------ | ------------------------------------------------------------- | ---------------------- |
+| `.github/ci/lint.repo.test.ts`       | LS4: `Draw` type, `pinned` helper, tally guard, plant comment | 0 (about 12 test)      |
+| `.github/ci/fast-times.ts`           | label names both variables                                    | 2                      |
+| `.github/ci/fast-times.repo.test.ts` | FT9, reusing FT6's `write`/`summaryOf` helpers                | 0 (about 30 test)      |
+| `next/packages/vitest/src/Depth.ts`  | drop the citation from the doc comment                        | 1                      |
 
 ## Size
 

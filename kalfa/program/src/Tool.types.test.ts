@@ -5,18 +5,30 @@
 // made up.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Schema, Stream } from "effect";
+
 import { type Journal, Program, Tool } from "./index.ts";
 import { type Stepped, step } from "./ProgramTest.test-support.ts";
 
-class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>("Comment")({ id: Schema.Int }) {}
-
-class ThreadLocked extends Schema.TaggedError<ThreadLocked, { readonly brand: unique symbol }>()("ThreadLocked", {
-  thread: Schema.String,
+class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>("Comment")({
+  id: Schema.Int,
 }) {}
+
+class ThreadLocked extends Schema.TaggedError<ThreadLocked, { readonly brand: unique symbol }>()(
+  "ThreadLocked",
+  {
+    thread: Schema.String,
+  },
+) {}
 
 class Conversation extends Context.Service<
   Conversation,
-  { readonly post: (thread: string, text: string, key: Tool.Key) => Effect.Effect<Comment, ThreadLocked> }
+  {
+    readonly post: (
+      thread: string,
+      text: string,
+      key: Tool.Key,
+    ) => Effect.Effect<Comment, ThreadLocked>;
+  }
 >()("test/Conversation") {}
 
 /** A service a schema may need, which a saved answer must not. */

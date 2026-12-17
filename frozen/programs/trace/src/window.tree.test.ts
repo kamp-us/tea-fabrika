@@ -4,6 +4,7 @@ import { LANE } from "@kampus/pipeline/stages/traced";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { type Model, type TraceMsg, trace } from "./machine.ts";
 import { LANE_1, LANE_2, LANE_3, T117 } from "./t117.ts";
 import { type Shown, shownOf } from "./view.ts";
@@ -121,11 +122,16 @@ describe("a step's spans in the ticket view", () => {
   it("opens a calls row to one row per call", () => {
     const rows = lane2(shown([...OPENED, { type: "toggle", row: `calls:${READ}` }]))?.rows ?? [];
     const at = rows.findIndex((r) => r.key === `calls:${READ}`);
-    expect(rows.slice(at, at + 4).map((r) => r.key)).toEqual([`calls:${READ}`, ...CALLS.map((c) => `span:${c}`)]);
+    expect(rows.slice(at, at + 4).map((r) => r.key)).toEqual([
+      `calls:${READ}`,
+      ...CALLS.map((c) => `span:${c}`),
+    ]);
   });
 
   it("names a calls row by how many calls it folds", () => {
-    const markup = renderToStaticMarkup(createElement(TraceWindow, { view: shownOf(shown(OPENED)), send: () => {} }));
+    const markup = renderToStaticMarkup(
+      createElement(TraceWindow, { view: shownOf(shown(OPENED)), send: () => {} }),
+    );
     expect(markup).toContain("<span>3 calls</span>");
     expect(markup).toContain("<span>1 call</span>");
   });
@@ -246,12 +252,17 @@ describe("the ticket view's tree grid keys", () => {
 
   it("moves from a step to its lane with ←, past the rows before it in the lane", () => {
     const s = first([{ type: "toggle", row: `lane:${LANE_1}` }]);
-    expect(press(s, "run:r-exam-3", "ArrowLeft")).toEqual({ sent: [], focused: [`lane:${LANE_1}`] });
+    expect(press(s, "run:r-exam-3", "ArrowLeft")).toEqual({
+      sent: [],
+      focused: [`lane:${LANE_1}`],
+    });
   });
 
   it("shows a step's detail with Enter", () => {
     const s = first([{ type: "toggle", row: `lane:${LANE_1}` }]);
-    expect(press(s, "run:r-sort-1", "Enter").sent).toEqual([{ type: "choose", value: { row: "run:r-sort-1" } }]);
+    expect(press(s, "run:r-sort-1", "Enter").sent).toEqual([
+      { type: "choose", value: { row: "run:r-sort-1" } },
+    ]);
   });
 });
 
@@ -264,6 +275,8 @@ describe("a click on the ticket view's rows", () => {
   });
 
   it("only shows the detail of a step with no spans", () => {
-    expect(click(shown([]), "run:r-exam-9")).toEqual([{ type: "choose", value: { row: "run:r-exam-9" } }]);
+    expect(click(shown([]), "run:r-exam-9")).toEqual([
+      { type: "choose", value: { row: "run:r-exam-9" } },
+    ]);
   });
 });

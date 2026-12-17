@@ -1,7 +1,9 @@
 import { createInterface } from "node:readline";
+
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { Effect, Exit, Layer, Result, Scope, Stream } from "effect";
+
 import { Edit, KeybindingManager, type Snapshot } from "./keybindings.ts";
 
 // Real separate-process save and watch checks for P13. Input and output are test data only.
@@ -17,7 +19,10 @@ const manager = await Effect.runPromise(
   Effect.gen(function* () {
     const manager = yield* KeybindingManager.make({ folder, mac: true, by: "user:fixture" });
     return manager;
-  }).pipe(Scope.provide(scope), Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  }).pipe(
+    Scope.provide(scope),
+    Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
+  ),
 );
 
 const watched: { latest: Snapshot | null } = { latest: null };
@@ -58,8 +63,10 @@ try {
 
       write({
         seen:
-          watched.latest?.keys.rows.find((r) => r.does === "tezgah.zoom")?.keys[0]?.key === request.left &&
-          watched.latest?.keys.rows.find((r) => r.does === "tezgah.fold")?.keys[0]?.key === request.right,
+          watched.latest?.keys.rows.find((r) => r.does === "tezgah.zoom")?.keys[0]?.key ===
+            request.left &&
+          watched.latest?.keys.rows.find((r) => r.does === "tezgah.fold")?.keys[0]?.key ===
+            request.right,
       });
     } else {
       const edit =
@@ -67,7 +74,9 @@ try {
           ? Edit.cases.undo.make({ version: request.version })
           : Edit.cases.bind.make({ does: request.does, keys: [request.key] });
       const result = await Effect.runPromise(
-        manager.edit(edit, { how: "pressed", window: `worker-${process.pid}`, said: 1 }).pipe(Effect.result),
+        manager
+          .edit(edit, { how: "pressed", window: `worker-${process.pid}`, said: 1 })
+          .pipe(Effect.result),
       );
       write(
         Result.isFailure(result)

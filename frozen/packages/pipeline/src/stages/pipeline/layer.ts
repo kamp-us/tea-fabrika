@@ -3,13 +3,21 @@ import type { Writer } from "@kampus/fabrika-old";
 import { start } from "@kampus/fabrika-old";
 import { fileStorage } from "@kampus/fabrika-old/storage/node";
 import { type Cause, Effect, Fiber, Layer, Queue, Stream } from "effect";
+
 import { layerLanes } from "../../asks/claims.ts";
 import type { Polling } from "../../code-host-github.ts";
 import type { LocalCheck } from "../../code-host-local.ts";
 import { ticketsOnLedger, watcherOnLedger } from "../../tickets/tickets.ts";
 import { noFacts } from "../plan/services.ts";
 import { ledgerPlans } from "../sort/services.ts";
-import { laneAgents, laneBuilder, laneNow, lanePlanner, laneReviewer, laneSorter } from "./agents.ts";
+import {
+  laneAgents,
+  laneBuilder,
+  laneNow,
+  lanePlanner,
+  laneReviewer,
+  laneSorter,
+} from "./agents.ts";
 import { brokeWords } from "./found.ts";
 import { laneGitHubHost } from "./github.ts";
 import { laneBuildHost, lanePlanHost, laneSortHost, laneSortWrites } from "./hosts.ts";
@@ -56,7 +64,12 @@ const laneHost = (polling?: Polling) =>
 /** All of it. Needs only the app's `Ledger`. `polling`: how the GitHub host's waits ask, for a test. */
 export const laneLayer = (home: LaneHome["Service"], polling?: Polling) => {
   const writer: Writer = { kind: "agent", id: "lane", for: home.person };
-  const first = Layer.mergeAll(Layer.succeed(LaneHome, home), ticketsOnLedger(writer), laneNow, layerLanes());
+  const first = Layer.mergeAll(
+    Layer.succeed(LaneHome, home),
+    ticketsOnLedger(writer),
+    laneNow,
+    layerLanes(),
+  );
   const second = laneWork.pipe(Layer.provideMerge(first));
   const third = Layer.mergeAll(laneAgents, lanePulls, laneMutationRunner, laneCheckRunner).pipe(
     Layer.provideMerge(second),

@@ -6,6 +6,7 @@ import type { CommitId } from "@kalfa/git/CommitId";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, Effect, type Layer, type Redacted, type Option, Schema } from "effect";
+
 import * as AccessGrant from "../AccessGrant.ts";
 import type * as ChangeRequest from "../ChangeRequest.ts";
 import * as ChangeRequests from "../ChangeRequests.ts";
@@ -29,7 +30,9 @@ import {
 } from "./Routes.ts";
 
 /** A stand-in for the app's proof key. */
-class Proof extends Context.Service<Proof, AccessGrant.Proof>()("@kalfa/codehost/github/test/TypesProof") {}
+class Proof extends Context.Service<Proof, AccessGrant.Proof>()(
+  "@kalfa/codehost/github/test/TypesProof",
+) {}
 
 // H9. Plant: export `GetPull` from the entry point (the export line fails); give the layer `GitHubLive.layer` inside, so its
 // requirement becomes `HttpClient` (the layer line fails); let `GitHubError` into the reads' error type (the read line fails); leave
@@ -59,7 +62,9 @@ const layerTypes = (
       GitHub.GitHub
     >
   >();
-  expectTypeOf<keyof typeof CodeHostGitHub>().toEqualTypeOf<"layer" | "grants" | "granted" | "repositoryVariables">();
+  expectTypeOf<keyof typeof CodeHostGitHub>().toEqualTypeOf<
+    "layer" | "grants" | "granted" | "repositoryVariables"
+  >();
   expectTypeOf(CodeHostGitHub.grants(grantValues)).toEqualTypeOf<
     Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub>
   >();
@@ -80,7 +85,9 @@ const layerTypes = (
     Effect.provide(CodeHostGitHub.grants(grantValues)),
   );
 
-  expectTypeOf(asked).toEqualTypeOf<Effect.Effect<AccessGrant.AccessGrant, Errors.GrantError, Proof | GitHub.GitHub>>();
+  expectTypeOf(asked).toEqualTypeOf<
+    Effect.Effect<AccessGrant.AccessGrant, Errors.GrantError, Proof | GitHub.GitHub>
+  >();
 
   // @ts-expect-error what was given holds no secret: only a grant sends
   CodeHostGitHub.granted(grant.given, values);
@@ -88,9 +95,10 @@ const layerTypes = (
   CodeHostGitHub.grants(values);
 
   expectTypeOf(
-    Check.postCheck(id.repository, made, { name: Check.CheckName.make("build"), state: "Pending" }).pipe(
-      Effect.provide(CodeHostGitHub.layer(values)),
-    ),
+    Check.postCheck(id.repository, made, {
+      name: Check.CheckName.make("build"),
+      state: "Pending",
+    }).pipe(Effect.provide(CodeHostGitHub.layer(values))),
   ).toEqualTypeOf<Effect.Effect<Check.Check, Errors.PostCheckError, GitHub.GitHub>>();
 
   const read = CodeHost.CodeHost.use((host) => host.get(Read.Read.changeRequest(id))).pipe(
@@ -101,20 +109,24 @@ const layerTypes = (
     Effect.Effect<Option.Option<ChangeRequest.ChangeRequest>, Errors.ReadError, GitHub.GitHub>
   >();
 
-  const comment = CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(on, text))).pipe(
-    Effect.provide(CodeHostGitHub.layer(values)),
-  );
+  const comment = CodeHost.CommentWriter.use((writer) =>
+    writer.write(Write.Write.comment(on, text)),
+  ).pipe(Effect.provide(CodeHostGitHub.layer(values)));
 
   expectTypeOf(comment).toEqualTypeOf<
     Effect.Effect<Comment.Posted, Errors.HostUnreadable | Errors.WriteError, GitHub.GitHub>
   >();
 
-  const commit = CodeHost.CommitWriter.use((writer) => writer.write(Write.Write.commit(hostCommit))).pipe(
-    Effect.provide(CodeHostGitHub.layer(values)),
-  );
+  const commit = CodeHost.CommitWriter.use((writer) =>
+    writer.write(Write.Write.commit(hostCommit)),
+  ).pipe(Effect.provide(CodeHostGitHub.layer(values)));
 
   expectTypeOf(commit).toEqualTypeOf<
-    Effect.Effect<CommitId, HostCommit.Failure | Errors.HostUnreadable | Errors.WriteError, GitHub.GitHub>
+    Effect.Effect<
+      CommitId,
+      HostCommit.Failure | Errors.HostUnreadable | Errors.WriteError,
+      GitHub.GitHub
+    >
   >();
 
   const forced = GitHub.call(UpdateRef, {
@@ -137,7 +149,9 @@ it("H9 type: the layer provides CodeHost and the commit, comment, open and close
 // P1. Plant: add a key GitHub's description lacks to `PullJson`, such as `nodeId` (both fake lines fail).
 type Described = Omit<PullJson, "user" | "head"> & {
   readonly user: NonNullable<PullJson["user"]>;
-  readonly head: Omit<PullJson["head"], "repo"> & { readonly repo: NonNullable<PullJson["head"]["repo"]> };
+  readonly head: Omit<PullJson["head"], "repo"> & {
+    readonly repo: NonNullable<PullJson["head"]["repo"]>;
+  };
 };
 
 const pullFixtures = (pull: Described) => [
@@ -176,7 +190,11 @@ it("V4 type: creating a repository variable cannot declare 204", () => {
   expectTypeOf(wrongVariableStatus).toBeFunction();
 });
 
-const writerTypes = (id: ChangeRequest.ChangeRequestId, ask: ChangeRequests.OpenAsk, note: Comment.Text) => {
+const writerTypes = (
+  id: ChangeRequest.ChangeRequestId,
+  ask: ChangeRequests.OpenAsk,
+  note: Comment.Text,
+) => {
   expectTypeOf(ChangeRequests.open(id.repository, ask)).toEqualTypeOf<
     Effect.Effect<ChangeRequest.Draft | ChangeRequest.Open, Errors.OpenError, CodeHost.OpenWriter>
   >();

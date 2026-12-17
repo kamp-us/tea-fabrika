@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+
 import { saidOf } from "../../tickets/ticket.ts";
 import { Tickets } from "../../tickets/tickets.ts";
 import { listed } from "./briefs.ts";
@@ -29,7 +30,9 @@ export const leaveBehind = (number: number, outcome: LaneOutcome | undefined) =>
       (pull) =>
         wire.gone(pull).pipe(
           Effect.as<readonly string[]>([]),
-          Effect.orElseSucceed((): readonly string[] => [`the branch ${pull.branch} on the code host`]),
+          Effect.orElseSucceed((): readonly string[] => [
+            `the branch ${pull.branch} on the code host`,
+          ]),
         ),
       { concurrency: 1 },
     );

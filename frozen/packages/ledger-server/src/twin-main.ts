@@ -7,6 +7,7 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
+
 import { decodeConfig } from "./config.ts";
 import { startTwin } from "./twin.ts";
 
@@ -27,4 +28,6 @@ const twin = Command.make(
     }).pipe(Effect.scoped),
 );
 
-NodeRuntime.runMain(Command.run(twin, { version: "0.0.0" }).pipe(Effect.provide(NodeServices.layer)));
+NodeRuntime.runMain(
+  Command.run(twin, { version: "0.0.0" }).pipe(Effect.provide(NodeServices.layer)),
+);

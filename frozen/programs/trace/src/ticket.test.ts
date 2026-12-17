@@ -1,7 +1,20 @@
 import type { JobTrace, Span } from "@kampus/fabrika-old";
 import { LANE } from "@kampus/pipeline/stages/traced";
 import { describe, expect, it } from "vitest";
-import { ASTRA_LANE_1, ASTRA_LANE_2, astra, LANE_1, LANE_2, LANE_3, MIN, SEC, T0, T117, T117_MADE_UP } from "./t117.ts";
+
+import {
+  ASTRA_LANE_1,
+  ASTRA_LANE_2,
+  astra,
+  LANE_1,
+  LANE_2,
+  LANE_3,
+  MIN,
+  SEC,
+  T0,
+  T117,
+  T117_MADE_UP,
+} from "./t117.ts";
 import { childrenOf, lanesOf, type Price, summaryOf } from "./ticket.ts";
 
 // The ticket view's fold on one ticket, by example (ticket 141, plan section 4, E1). Today's
@@ -31,13 +44,9 @@ describe("ticket 117's shape (E1)", () => {
     const { timeline, now, restart } = T117;
     const second = lanesOf(timeline, now, Infinity)[1];
     expect([second?.restart, second?.from]).toEqual([{ at: restart, from: "plan" }, restart]);
-    expect(second?.rows.map((r) => (r.kind === "step" ? `${r.kind} ${r.stage}` : `${r.kind} ${r.ask}`))).toEqual([
-      "step plan",
-      "wait a-approve-8",
-      "step exam",
-      "wait a-merge-9",
-      "step exam_merge",
-    ]);
+    expect(
+      second?.rows.map((r) => (r.kind === "step" ? `${r.kind} ${r.stage}` : `${r.kind} ${r.ask}`)),
+    ).toEqual(["step plan", "wait a-approve-8", "step exam", "wait a-merge-9", "step exam_merge"]);
   });
 
   it("says 10 steps, 3 waits, 4 min 49 s on you, and every step priced: astra at its list price, no unknown", () => {

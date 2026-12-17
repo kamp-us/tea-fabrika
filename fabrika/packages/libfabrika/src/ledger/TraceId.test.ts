@@ -1,12 +1,14 @@
 // T246, fabrika/: fromHere reads the writer's current span. Its entry joins P37's ledger.call
 // record by traceId, including an own write. With no span, the helper fails instead of making one.
 import { DatabaseSync } from "node:sqlite";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Cause, Effect, Exit, Layer, Schema, Stream, Tracer } from "effect";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
+
 import { inputParents } from "../Id.test-support.ts";
 import { Archive } from "../telemetry/Archive.ts";
 import { RecordManager } from "../telemetry/Records.ts";
@@ -82,7 +84,9 @@ describe("T246, fromHere", () => {
           Effect.map(nodeSql),
           Effect.map((sql) =>
             Layer.mergeAll(
-              RefereeSql.layer(sql).pipe(Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void }))),
+              RefereeSql.layer(sql).pipe(
+                Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })),
+              ),
               SpanSink.layer(sql, { object: "connection:t1" }),
               RecordManager.memory(1024 * 1024 * 1024),
               Archive.memory,
@@ -99,9 +103,12 @@ describe("T246, fromHere", () => {
 
         // The test's object-call bridge runs the real referee; it invents no answer or stored row.
         const calls: LedgerCalls = {
-          append: (stream, id, line) => Effect.runPromiseWith(context)(referee.append(stream, id, line)),
-          read: (stream, after, reader) => Effect.runPromiseWith(context)(referee.read(stream, after, reader)),
-          wait: (stream, after, reader) => Effect.runPromiseWith(context)(referee.wait(stream, after, reader)),
+          append: (stream, id, line) =>
+            Effect.runPromiseWith(context)(referee.append(stream, id, line)),
+          read: (stream, after, reader) =>
+            Effect.runPromiseWith(context)(referee.read(stream, after, reader)),
+          wait: (stream, after, reader) =>
+            Effect.runPromiseWith(context)(referee.wait(stream, after, reader)),
         };
 
         const writer = { ...from, parent };
@@ -111,7 +118,13 @@ describe("T246, fromHere", () => {
           const stamped = yield* fromHere(writer);
           expect(stamped).toEqual({ ...writer, sentAt: SENT, traceId });
           const ledger = yield* Ledger;
-          expect(yield* ledger.append("notes:1", "w-1", lineFor(stamped, { _tag: "saved", note: "n-1" }))).toEqual({
+          expect(
+            yield* ledger.append(
+              "notes:1",
+              "w-1",
+              lineFor(stamped, { _tag: "saved", note: "n-1" }),
+            ),
+          ).toEqual({
             _tag: "placed",
             rev: 1,
             pos: 1,
@@ -125,7 +138,9 @@ describe("T246, fromHere", () => {
         expect(rest).toEqual([]);
         expect(entry).toMatchObject({ id: "w-1", parent, traceId });
         yield* SpanSink.use((sink) => sink.flush);
-        const spans = yield* RecordManager.use((records) => Stream.runCollect(records.read({ _tag: "spans" })));
+        const spans = yield* RecordManager.use((records) =>
+          Stream.runCollect(records.read({ _tag: "spans" })),
+        );
 
         const append = Arr.filter(
           spans,

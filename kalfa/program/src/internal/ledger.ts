@@ -12,7 +12,12 @@
  * rejects the call with itself, which ends the life.
  */
 import { StoreConflictError } from "@demlik/tea";
-import type { FencedJournal, JournalConflict, JournalRead, JournalRefusal } from "@demlik/tea/persistence";
+import type {
+  FencedJournal,
+  JournalConflict,
+  JournalRead,
+  JournalRefusal,
+} from "@demlik/tea/persistence";
 import {
   child,
   EntryId,
@@ -26,6 +31,7 @@ import {
 } from "@kalfa/ledger";
 import { Cause, type Context, Effect, Exit, Result, Schema, Stream } from "effect";
 import { Base64Url } from "effect/encoding";
+
 import type { Opened } from "../Journal.ts";
 import { type Guard, openOn } from "./journal.ts";
 
@@ -130,11 +136,16 @@ const textOn = (stream: string, run: Runner, failures: Failures): FencedJournal 
     }
 
     const exit = await run(
-      Effect.flatMap(RemoteLedger, (ledger) => Stream.runCollect(ledger.read(stream, Revision.make(after)))),
+      Effect.flatMap(RemoteLedger, (ledger) =>
+        Stream.runCollect(ledger.read(stream, Revision.make(after))),
+      ),
     );
 
     if (Exit.isSuccess(exit)) {
-      const entries = exit.value.map((entry) => ({ seq: entry.revision, record: JSON.stringify(entry.body) }));
+      const entries = exit.value.map((entry) => ({
+        seq: entry.revision,
+        record: JSON.stringify(entry.body),
+      }));
 
       return { _tag: "read", head: entries.at(-1)?.seq ?? after, entries };
     }
@@ -160,17 +171,28 @@ const textOn = (stream: string, run: Runner, failures: Failures): FencedJournal 
     const record = decodeFrame(body).record;
     const exit = await run(
       Effect.flatMap(RemoteLedger, (ledger) =>
-        ledger.append(stream, idOf(record), { type: record._tag, body }, { expectedRevision: Revision.make(expected) }),
+        ledger.append(
+          stream,
+          idOf(record),
+          { type: record._tag, body },
+          { expectedRevision: Revision.make(expected) },
+        ),
       ),
     );
 
-    return Exit.isSuccess(exit) ? placed(exit.value, bytes, expected) : answered(exit.cause, expected, record);
+    return Exit.isSuccess(exit)
+      ? placed(exit.value, bytes, expected)
+      : answered(exit.cause, expected, record);
   };
 
   /** A kept entry: where the engine expected it, or a resend whose first answer sits elsewhere, which the engine settles by reading again. */
   const placed = (at: Placed, bytes: string, expected: number) =>
     at.revision === expected + 1
-      ? { _tag: "appended" as const, head: at.revision, entries: [{ seq: at.revision, record: bytes }] }
+      ? {
+          _tag: "appended" as const,
+          head: at.revision,
+          entries: [{ seq: at.revision, record: bytes }],
+        }
       : ({ _tag: "journal_conflict", expected, head: at.revision } satisfies JournalConflict);
 
   /**
@@ -206,7 +228,8 @@ const textOn = (stream: string, run: Runner, failures: Failures): FencedJournal 
   return {
     fenced: true,
     read,
-    append: () => Promise.reject(new Error(`the journal on ${stream} writes only with an expected revision`)),
+    append: () =>
+      Promise.reject(new Error(`the journal on ${stream} writes only with an expected revision`)),
     appendFenced,
     close: () => Promise.resolve(),
   };
@@ -218,7 +241,11 @@ const textOn = (stream: string, run: Runner, failures: Failures): FencedJournal 
  * call with `unavailable` of the last one. Anything else is thrown as it came.
  */
 const guardOf =
-  (conflicts: number, failures: Failures, unavailable: (reason: Failure | RevisionConflict) => Error): Guard =>
+  (
+    conflicts: number,
+    failures: Failures,
+    unavailable: (reason: Failure | RevisionConflict) => Error,
+  ): Guard =>
   async (call) => {
     let seen = 0;
 
@@ -270,5 +297,11 @@ export const openLedgerJournal = (
     const failures: Failures = new WeakMap();
     const run = runnerOf(yield* Effect.context(), ledger);
 
-    return yield* openOn(textOn(stream, run, failures), stream, key, guardOf(conflicts, failures, unavailable), id);
+    return yield* openOn(
+      textOn(stream, run, failures),
+      stream,
+      key,
+      guardOf(conflicts, failures, unavailable),
+      id,
+    );
   });

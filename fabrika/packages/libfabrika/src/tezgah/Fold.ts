@@ -13,6 +13,7 @@
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+
 import { GAP, order, type Rect } from "./Layout.ts";
 import type { Container, Layout, TileId, Workspace } from "./Workspace.ts";
 
@@ -67,8 +68,12 @@ export const lengths = (
     return Arr.map(fixed, (f) => (f ? Math.max(0, left) / count : 0));
   }
 
-  const total = Arr.reduce(node.parts, 0, (sum, p, i) => (fixed[i] === true ? sum : sum + p.percent));
-  const shares = Arr.map(node.parts, (p, i) => (fixed[i] === true ? STRIP[node.dir] : (has * p.percent) / total));
+  const total = Arr.reduce(node.parts, 0, (sum, p, i) =>
+    fixed[i] === true ? sum : sum + p.percent,
+  );
+  const shares = Arr.map(node.parts, (p, i) =>
+    fixed[i] === true ? STRIP[node.dir] : (has * p.percent) / total,
+  );
   const lead = Arr.findFirstWithIndex(node.parts, (p) => order(p.inner).includes(focus));
   const least = Math.min(node.dir === "row" ? SMALLEST.width : SMALLEST.height, has);
 
@@ -85,7 +90,13 @@ export const lengths = (
   const rest = total - held.percent;
 
   return Arr.map(node.parts, (p, i) =>
-    i === at ? least : fixed[i] === true ? STRIP[node.dir] : rest > 0 ? ((has - least) * p.percent) / rest : 0,
+    i === at
+      ? least
+      : fixed[i] === true
+        ? STRIP[node.dir]
+        : rest > 0
+          ? ((has - least) * p.percent) / rest
+          : 0,
   );
 };
 
@@ -95,15 +106,25 @@ export const lengths = (
  *
  * @category getters
  */
-export const drawn = (w: Workspace, size: Size, strips: ReadonlySet<TileId>): ReadonlyMap<string, Rect> => {
+export const drawn = (
+  w: Workspace,
+  size: Size,
+  strips: ReadonlySet<TileId>,
+): ReadonlyMap<string, Rect> => {
   const out = new Map<TileId, Rect>();
 
   const band = (tiles: ReadonlyArray<TileId>, r: Rect, upright: boolean) => {
-    const each = Math.max(0, ((upright ? r.height : r.width) - (tiles.length - 1) * GAP) / tiles.length);
+    const each = Math.max(
+      0,
+      ((upright ? r.height : r.width) - (tiles.length - 1) * GAP) / tiles.length,
+    );
 
     for (const [i, t] of tiles.entries()) {
       const at = i * (each + GAP);
-      out.set(t, upright ? { ...r, y: r.y + at, height: each } : { ...r, x: r.x + at, width: each });
+      out.set(
+        t,
+        upright ? { ...r, y: r.y + at, height: each } : { ...r, x: r.x + at, width: each },
+      );
     }
   };
 
@@ -157,7 +178,10 @@ export const fold = (w: Workspace, size: Size): ReadonlySet<TileId> => {
       const r = boxes.get(t);
 
       return (
-        !strips.has(t) && t !== w.focus && r !== undefined && (r.width < SMALLEST.width || r.height < SMALLEST.height)
+        !strips.has(t) &&
+        t !== w.focus &&
+        r !== undefined &&
+        (r.width < SMALLEST.width || r.height < SMALLEST.height)
       );
     });
 

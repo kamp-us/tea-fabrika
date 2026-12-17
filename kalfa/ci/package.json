@@ -2,12 +2,8 @@
   "name": "@kalfa/ci",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "Our CI: ask for a build of a commit and read where it stands, with the builds of one repository seated by priority class into a fixed number of slots, every fact kept on the Ledger; a build host held in memory, and the laws every build host passes. Beside it, the docs-only classifier: which changed path is code, instruction text or docs, importing nothing at all.",
-  "scripts": {
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "typecheck": "tsc --noEmit -p ."
-  },
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./DocsOnly": "./src/DocsOnly.ts",
@@ -17,10 +13,26 @@
     "./github": "./src/github/index.ts",
     "./package.json": "./package.json"
   },
+  "scripts": {
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "typecheck": "tsc --noEmit -p ."
+  },
   "dependencies": {
     "@kalfa/config": "workspace:*",
     "@kalfa/git": "workspace:*",
     "@kalfa/ledger": "workspace:*"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@kalfa/github": "workspace:*",
+    "@kalfa/quality": "workspace:*",
+    "@kampus/vitest": "workspace:*",
+    "@types/node": "catalog:",
+    "ajv": "catalog:",
+    "effect": "catalog:",
+    "fast-check": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "peerDependencies": {
     "@effect/vitest": "catalog:",
@@ -38,18 +50,6 @@
     "vitest": {
       "optional": true
     }
-  },
-  "devDependencies": {
-    "@effect/vitest": "catalog:",
-    "@kalfa/github": "workspace:*",
-    "@kalfa/quality": "workspace:*",
-    "@kampus/vitest": "workspace:*",
-    "@types/node": "catalog:",
-    "ajv": "catalog:",
-    "effect": "catalog:",
-    "fast-check": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
   },
   "engines": {
     "node": ">=26"

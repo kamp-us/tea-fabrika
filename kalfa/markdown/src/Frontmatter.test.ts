@@ -8,6 +8,7 @@
 import { it } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
 import { Effect, Result, Schema } from "effect";
+
 import {
   BODY_ONLY,
   GROUPS,
@@ -74,7 +75,10 @@ it.effect("pinned: F1 write then read over the long fixed pieces of every group"
 );
 
 // What `from` holds beyond `taken`, each piece counted as often as it comes: a drawn piece may equal a fixed one.
-const beyond = (from: ReadonlyArray<string>, taken: ReadonlyArray<string>): ReadonlyArray<string> => {
+const beyond = (
+  from: ReadonlyArray<string>,
+  taken: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
   const left = [...taken];
 
   return from.filter((piece) => {
@@ -95,99 +99,149 @@ const WIDE_ONLY: Readonly<Record<string, number>> = { j: 2, l: 3 };
 
 // W1. Plants, each one wrong line in Frontmatter.test-support.ts (run once, never kept): either `wide` default back at `true`, red;
 // SHORT at 5,000, so (j) adds none, red; SHORT at 199, so (j) adds four, red; dataVariants takes each group's pool as `true`, red.
-it.effect("pinned: W1 a pool that is not wide leaves out the fixed pieces over 200 characters, and only those", () =>
-  Effect.gen(function* () {
-    const { seeds } = yield* pinnedRun;
+it.effect(
+  "pinned: W1 a pool that is not wide leaves out the fixed pieces over 200 characters, and only those",
+  () =>
+    Effect.gen(function* () {
+      const { seeds } = yield* pinnedRun;
 
-    deepStrictEqual(Support.dataVariants(seeds), Support.dataVariants(seeds, false), "dataVariants with no `wide`");
+      deepStrictEqual(
+        Support.dataVariants(seeds),
+        Support.dataVariants(seeds, false),
+        "dataVariants with no `wide`",
+      );
 
-    // A variant that is not wide holds its group's narrow pool: as texts and keys in a text group, as keys in a key group.
-    for (const variant of Support.dataVariants(seeds)) {
-      const text = Support.TEXT_GROUPS.find((g) => g.id === variant.group);
-      const key = Support.KEY_GROUPS.find((g) => g.id === variant.group);
+      // A variant that is not wide holds its group's narrow pool: as texts and keys in a text group, as keys in a key group.
+      for (const variant of Support.dataVariants(seeds)) {
+        const text = Support.TEXT_GROUPS.find((g) => g.id === variant.group);
+        const key = Support.KEY_GROUPS.find((g) => g.id === variant.group);
 
-      if (text !== undefined) {
-        deepStrictEqual(variant.pools.texts, text.pool(seeds), `variant ${variant.group}: its texts`);
-        deepStrictEqual(variant.pools.keys, text.pool(seeds), `variant ${variant.group}: its keys`);
+        if (text !== undefined) {
+          deepStrictEqual(
+            variant.pools.texts,
+            text.pool(seeds),
+            `variant ${variant.group}: its texts`,
+          );
+          deepStrictEqual(
+            variant.pools.keys,
+            text.pool(seeds),
+            `variant ${variant.group}: its keys`,
+          );
+        }
+
+        if (key !== undefined) {
+          deepStrictEqual(
+            variant.pools.keys,
+            key.pool(seeds),
+            `variant ${variant.group}: its keys`,
+          );
+        }
       }
 
-      if (key !== undefined) {
-        deepStrictEqual(variant.pools.keys, key.pool(seeds), `variant ${variant.group}: its keys`);
+      for (const g of [...Support.TEXT_GROUPS, ...Support.KEY_GROUPS]) {
+        const narrow = g.pool(seeds);
+        const wide = g.pool(seeds, true);
+        const added = beyond(wide, narrow);
+
+        deepStrictEqual(narrow, g.pool(seeds, false), `group ${g.id}: a pool with no \`wide\``);
+        deepStrictEqual(
+          beyond(narrow, wide),
+          [],
+          `group ${g.id}: the narrow pool holds a piece the wide one has not`,
+        );
+        strictEqual(
+          added.length,
+          WIDE_ONLY[g.id] ?? 0,
+          `group ${g.id}: the pieces only the wide pool holds`,
+        );
+
+        for (const piece of added) {
+          strictEqual(
+            piece.length > 200,
+            true,
+            `group ${g.id}: a wide-only piece of ${piece.length} characters`,
+          );
+        }
       }
-    }
-
-    for (const g of [...Support.TEXT_GROUPS, ...Support.KEY_GROUPS]) {
-      const narrow = g.pool(seeds);
-      const wide = g.pool(seeds, true);
-      const added = beyond(wide, narrow);
-
-      deepStrictEqual(narrow, g.pool(seeds, false), `group ${g.id}: a pool with no \`wide\``);
-      deepStrictEqual(beyond(narrow, wide), [], `group ${g.id}: the narrow pool holds a piece the wide one has not`);
-      strictEqual(added.length, WIDE_ONLY[g.id] ?? 0, `group ${g.id}: the pieces only the wide pool holds`);
-
-      for (const piece of added) {
-        strictEqual(piece.length > 200, true, `group ${g.id}: a wide-only piece of ${piece.length} characters`);
-      }
-    }
-  }),
+    }),
 );
 
 // F9. Plant: read under failsafe, so `0146` reads as text and the first line passes, red.
-it.effect("pinned: F9 the readings this change states, YAML 1.2's core schema in the installed yaml 2.9.1", () =>
-  Effect.gen(function* () {
-    const file = (...lines: ReadonlyArray<string>) => `---\n${lines.join("\n")}\n---\n`;
-    const asText = yield* Effect.flip(Frontmatter.read(file("id: 0146"), Schema.Struct({ id: Schema.String })));
+it.effect(
+  "pinned: F9 the readings this change states, YAML 1.2's core schema in the installed yaml 2.9.1",
+  () =>
+    Effect.gen(function* () {
+      const file = (...lines: ReadonlyArray<string>) => `---\n${lines.join("\n")}\n---\n`;
+      const asText = yield* Effect.flip(
+        Frontmatter.read(file("id: 0146"), Schema.Struct({ id: Schema.String })),
+      );
 
-    strictEqual(tagOrReason(asText), "schema", "id: 0146 is not text");
+      strictEqual(tagOrReason(asText), "schema", "id: 0146 is not text");
 
-    const asNumber = yield* Frontmatter.read(file("id: 0146"), Schema.Struct({ id: Schema.Finite }));
+      const asNumber = yield* Frontmatter.read(
+        file("id: 0146"),
+        Schema.Struct({ id: Schema.Finite }),
+      );
 
-    deepStrictEqual(asNumber.data, { id: 146 });
+      deepStrictEqual(asNumber.data, { id: 146 });
 
-    const words = yield* Frontmatter.read(file("a: yes", "b: on", "c: 2026-11-22", "d: ~"), Support.S1);
+      const words = yield* Frontmatter.read(
+        file("a: yes", "b: on", "c: 2026-11-22", "d: ~"),
+        Support.S1,
+      );
 
-    deepStrictEqual(words.data, { a: "yes", b: "on", c: "2026-11-22", d: null });
+      deepStrictEqual(words.data, { a: "yes", b: "on", c: "2026-11-22", d: null });
 
-    const nan = yield* Effect.flip(Frontmatter.read(file("a: .nan"), Support.S1));
+      const nan = yield* Effect.flip(Frontmatter.read(file("a: .nan"), Support.S1));
 
-    strictEqual(tagOrReason(nan), "value", ".nan is not data");
+      strictEqual(tagOrReason(nan), "value", ".nan is not data");
 
-    strictEqual(
-      Result.getOrThrow(Frontmatter.write({ data: { id: "0146" }, body: "" }, Schema.Struct({ id: Schema.String }))),
-      file('id: "0146"'),
-      "the text 0146 is written quoted",
-    );
-  }),
+      strictEqual(
+        Result.getOrThrow(
+          Frontmatter.write(
+            { data: { id: "0146" }, body: "" },
+            Schema.Struct({ id: Schema.String }),
+          ),
+        ),
+        file('id: "0146"'),
+        "the text 0146 is written quoted",
+      );
+    }),
 );
 
 // F10. Plant: read under failsafe, so `number: 87` is text and the good file fails, red.
-it.effect("scenario: F10 a decision-shaped file against a Schema made from a JSON Schema file", () =>
-  Effect.gen(function* () {
-    const body = "# A title\n\nText.\n";
-    const good = `---\nnumber: 87\nstatus: accepted\ndecided: 2026-11-22\nsupersedes: [12, 40]\ndraft: false\nnote: ~\n---\n${body}`;
-    const file = yield* Frontmatter.read(good, Support.S5);
+it.effect(
+  "scenario: F10 a decision-shaped file against a Schema made from a JSON Schema file",
+  () =>
+    Effect.gen(function* () {
+      const body = "# A title\n\nText.\n";
+      const good = `---\nnumber: 87\nstatus: accepted\ndecided: 2026-11-22\nsupersedes: [12, 40]\ndraft: false\nnote: ~\n---\n${body}`;
+      const file = yield* Frontmatter.read(good, Support.S5);
 
-    deepStrictEqual(file.data, {
-      number: 87,
-      status: "accepted",
-      decided: "2026-11-22",
-      supersedes: [12, 40],
-      draft: false,
-      note: null,
-    });
-    strictEqual(file.body, body);
+      deepStrictEqual(file.data, {
+        number: 87,
+        status: "accepted",
+        decided: "2026-11-22",
+        supersedes: [12, 40],
+        draft: false,
+        note: null,
+      });
+      strictEqual(file.body, body);
 
-    const again = yield* Frontmatter.read(Result.getOrThrow(Frontmatter.write(file, Support.S5)), Support.S5);
+      const again = yield* Frontmatter.read(
+        Result.getOrThrow(Frontmatter.write(file, Support.S5)),
+        Support.S5,
+      );
 
-    deepStrictEqual(again, file, "writing what was read and reading it again gives it back");
+      deepStrictEqual(again, file, "writing what was read and reading it again gives it back");
 
-    for (const [name, bad] of [
-      ["number as text", good.replace("number: 87", "number: '87'")],
-      ["draft: yes", good.replace("draft: false", "draft: yes")],
-    ] as const) {
-      const error = yield* Effect.flip(Frontmatter.read(bad, Support.S5));
+      for (const [name, bad] of [
+        ["number as text", good.replace("number: 87", "number: '87'")],
+        ["draft: yes", good.replace("draft: false", "draft: yes")],
+      ] as const) {
+        const error = yield* Effect.flip(Frontmatter.read(bad, Support.S5));
 
-      strictEqual(tagOrReason(error), "schema", name);
-    }
-  }),
+        strictEqual(tagOrReason(error), "schema", name);
+      }
+    }),
 );

@@ -10,6 +10,7 @@ import {
   type SubscribeServices,
 } from "@demlik/tea/effect";
 import { Clock, Effect, Exit, Option, type Scope, Stream, Tracer } from "effect";
+
 import { runTraceId } from "./trace-id.ts";
 
 // Tracing, in Effect's own terms: spans, events, links. Nothing here knows
@@ -103,19 +104,22 @@ const TRACE_ID = /^[0-9a-f]{32}$/;
  *
  *   tsh> seq --to 3 | tally | trace     inside trace's `main`: runTraceId(seq's run id)
  */
-export const jobTraceId: Effect.Effect<string | null> = Effect.map(Effect.option(Effect.currentParentSpan), (found) => {
-  let at: Tracer.AnySpan | undefined = Option.getOrUndefined(found);
+export const jobTraceId: Effect.Effect<string | null> = Effect.map(
+  Effect.option(Effect.currentParentSpan),
+  (found) => {
+    let at: Tracer.AnySpan | undefined = Option.getOrUndefined(found);
 
-  for (let depth = 0; at !== undefined && depth < 64; depth++) {
-    if (TRACE_ID.test(at.traceId)) {
-      return at.traceId;
+    for (let depth = 0; at !== undefined && depth < 64; depth++) {
+      if (TRACE_ID.test(at.traceId)) {
+        return at.traceId;
+      }
+
+      at = at._tag === "Span" ? Option.getOrUndefined(at.parent) : undefined;
     }
 
-    at = at._tag === "Span" ? Option.getOrUndefined(at.parent) : undefined;
-  }
-
-  return null;
-});
+    return null;
+  },
+);
 
 /** The current time on Effect's clock, as a span takes it. */
 export const nowNanos = Clock.clockWith((clock) => Effect.succeed(clock.currentTimeNanosUnsafe()));

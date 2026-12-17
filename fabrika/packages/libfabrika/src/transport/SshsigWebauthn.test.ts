@@ -4,6 +4,7 @@
 // Its independent OpenSSH control runs a process, so it is in SshsigWebauthn.integration.test.ts (0536).
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -13,8 +14,8 @@ import * as Match from "effect/Match";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { checkSshsig, verifySshsig } from "./Sshsig.ts";
 import { line, realArmor, SPACE, text } from "./SshsigWebauthn.test-support.ts";
 import { PasskeyLine, writeWebauthnSshsig } from "./Webauthn.ts";
@@ -65,12 +66,18 @@ const pack = (blob: Uint8Array, signature: Uint8Array, space: string = SPACE) =>
     ]),
   );
 
-class WebCryptoError extends Schema.TaggedError<WebCryptoError, { readonly brand: unique symbol }>()("WebCryptoError", {
+class WebCryptoError extends Schema.TaggedError<
+  WebCryptoError,
+  { readonly brand: unique symbol }
+>()("WebCryptoError", {
   message: Schema.String,
 }) {}
 
 const web = <A>(call: () => Promise<A>): Effect.Effect<A, WebCryptoError> =>
-  Effect.tryPromise({ try: call, catch: () => WebCryptoError.make({ message: "test WebCrypto failed" }) });
+  Effect.tryPromise({
+    try: call,
+    catch: () => WebCryptoError.make({ message: "test WebCrypto failed" }),
+  });
 
 const key = Effect.fn("test.key")(function* () {
   const pair = yield* web(() => crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]));
@@ -84,7 +91,9 @@ const key = Effect.fn("test.key")(function* () {
     sshFingerprint: fingerprint(blob),
     sign: (text: string, space: string = SPACE) =>
       web(() => crypto.subtle.sign("Ed25519", pair.privateKey, signedBytes(text, space))).pipe(
-        Effect.map((raw) => pack(blob, Buffer.concat([field("ssh-ed25519"), field(new Uint8Array(raw))]), space)),
+        Effect.map((raw) =>
+          pack(blob, Buffer.concat([field("ssh-ed25519"), field(new Uint8Array(raw))]), space),
+        ),
       ),
   };
 });
@@ -98,7 +107,9 @@ const integer = (raw: Uint8Array) => {
 
   const bytes = Buffer.from(raw.slice(at));
 
-  return bytes[0] !== undefined && bytes[0] >= 128 ? Buffer.concat([Buffer.from([0]), bytes]) : bytes;
+  return bytes[0] !== undefined && bytes[0] >= 128
+    ? Buffer.concat([Buffer.from([0]), bytes])
+    : bytes;
 };
 
 const passkey = Effect.fn("test.passkey")(function* () {
@@ -111,7 +122,12 @@ const passkey = Effect.fn("test.passkey")(function* () {
   const rp = "fabrika.test",
     origin = `https://${rp}`;
 
-  const blob = Buffer.concat([field("sk-ecdsa-sha2-nistp256@openssh.com"), field("nistp256"), field(point), field(rp)]);
+  const blob = Buffer.concat([
+    field("sk-ecdsa-sha2-nistp256@openssh.com"),
+    field("nistp256"),
+    field(point),
+    field(rp),
+  ]);
 
   return {
     line: `sk-ecdsa-sha2-nistp256@openssh.com ${blob.toString("base64")}`,
@@ -151,10 +167,15 @@ const passkey = Effect.fn("test.passkey")(function* () {
         extensions,
       ]);
 
-      const bytes = Buffer.concat([authenticatorData, createHash("sha256").update(clientDataJSON).digest()]);
+      const bytes = Buffer.concat([
+        authenticatorData,
+        createHash("sha256").update(clientDataJSON).digest(),
+      ]);
 
       const raw = new Uint8Array(
-        yield* web(() => crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, bytes)),
+        yield* web(() =>
+          crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, bytes),
+        ),
       );
 
       const r = integer(raw.slice(0, 32)),
@@ -200,7 +221,8 @@ const real = {
   authenticatorData: "TMQQQmREoPKQly4AZogNCSKbLOxgin60g8viZbLsKGkdAAAAAA",
   clientDataJSON:
     "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiVTFOSVUwbEhBQUFBRG1aaFluSnBhMkV0WTJ4cFpXNTBBQUFBQUFBQUFBWnphR0UxTVRJQUFBQkFMT2RIWW1OMHJIQ2dqX3l5MHl2Q0hlMHhrNW0tbm1haVVVY1BhdDlzdlczRE5ybXByZ1BsNEZudkpObTk3VUN2UXhEYUhuVlc0TXhCUFNQZUIxTTZCZyIsIm9yaWdpbiI6Imh0dHBzOi8vZmFicmlrYS50ZXN0IiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
-  signature: "MEYCIQDVU6P7YYWALtA_CyZeorpGB3PG2V9rvSWtrL_TyTGNiQIhAL3cJYi1HrjN5IyH4KQBDfUAL-YdFCs4beAh3P9kSZyD",
+  signature:
+    "MEYCIQDVU6P7YYWALtA_CyZeorpGB3PG2V9rvSWtrL_TyTGNiQIhAL3cJYi1HrjN5IyH4KQBDfUAL-YdFCs4beAh3P9kSZyD",
 } as const;
 
 const policy = { rp: "fabrika.test", origins: ["https://fabrika.test"] };
@@ -217,7 +239,10 @@ const check = (armored: string, signer: string = line, body: string = text, over
 const refused = { _tag: "refused", reason: "bad_signature" };
 
 const blob = (armored = realArmor) =>
-  Buffer.from(Arr.join(Function.pipe(armored, Str.trim, Str.split("\n")).slice(1, -1), ""), "base64");
+  Buffer.from(
+    Arr.join(Function.pipe(armored, Str.trim, Str.split("\n")).slice(1, -1), ""),
+    "base64",
+  );
 
 const runs = { seed: 119120, numRuns: 40 };
 
@@ -267,7 +292,9 @@ describe("P10 WebAuthn SSHSIG", () => {
           }
 
           bytes[at + 4] = prefix;
-          expect(Schema.is(PasskeyLine)(`${Str.split(line, " ")[0]} ${bytes.toString("base64")}`)).toBe(false);
+          expect(
+            Schema.is(PasskeyLine)(`${Str.split(line, " ")[0]} ${bytes.toString("base64")}`),
+          ).toBe(false);
         },
       ),
       { ...runs, examples: [[line, 3]] },
@@ -283,7 +310,9 @@ describe("P10 WebAuthn SSHSIG", () => {
           fc.uint8Array(),
         )
         .map(([head, tail]) => new Uint8Array([head, ...tail])),
-      fc.uint8Array({ maxLength: 253 }).map((tail) => new Uint8Array([0x30, tail.length + 1, ...tail])),
+      fc
+        .uint8Array({ maxLength: 253 })
+        .map((tail) => new Uint8Array([0x30, tail.length + 1, ...tail])),
     );
 
     return fc.assert(
@@ -296,7 +325,9 @@ describe("P10 WebAuthn SSHSIG", () => {
                   text,
                   line: Schema.decodeSync(PasskeyLine)(line),
                   assertion: {
-                    authenticatorData: new Uint8Array(Buffer.from(real.authenticatorData, "base64url")),
+                    authenticatorData: new Uint8Array(
+                      Buffer.from(real.authenticatorData, "base64url"),
+                    ),
                     clientDataJSON: new Uint8Array(Buffer.from(real.clientDataJSON, "base64url")),
                     signature,
                   },
@@ -358,7 +389,10 @@ describe("P10 WebAuthn SSHSIG", () => {
             const scalar = BigInt(`0x${s.toString("hex")}`);
 
             const low = Buffer.from(
-              Str.padStart(64, "0")((scalar < order - scalar ? scalar : order - scalar).toString(16)),
+              Str.padStart(
+                64,
+                "0",
+              )((scalar < order - scalar ? scalar : order - scalar).toString(16)),
               "hex",
             );
 
@@ -373,14 +407,24 @@ describe("P10 WebAuthn SSHSIG", () => {
                   field(space),
                   field(reserved),
                   field(hash),
-                  field(Buffer.concat([field(algorithm), field(Buffer.concat([field(r), field(value)])), tail])),
+                  field(
+                    Buffer.concat([
+                      field(algorithm),
+                      field(Buffer.concat([field(r), field(value)])),
+                      tail,
+                    ]),
+                  ),
                 ]),
               );
 
             expect((yield* check(wrap(minimal), value.line, input.body))._tag).toBe("passkey");
-            expect(yield* check(wrap(Buffer.concat([Buffer.from([0]), minimal])), value.line, input.body)).toEqual(
-              refused,
-            );
+            expect(
+              yield* check(
+                wrap(Buffer.concat([Buffer.from([0]), minimal])),
+                value.line,
+                input.body,
+              ),
+            ).toEqual(refused);
           }),
         ),
       ),
@@ -389,34 +433,43 @@ describe("P10 WebAuthn SSHSIG", () => {
   it("p27: a raw WebAuthn object outside SSHSIG is refused", () =>
     // Plant: return a key on parser failure. A raw JSON object must still be refused.
     fc.assert(
-      fc.asyncProperty(fc.record({ authenticatorData: bodyArb, clientDataJSON: bodyArb, signature: bodyArb }), (raw) =>
-        Effect.runPromise(
-          Effect.gen(function* () {
-            expect(yield* check(Formatter.formatJson(raw))).toEqual(refused);
-          }),
-        ),
+      fc.asyncProperty(
+        fc.record({ authenticatorData: bodyArb, clientDataJSON: bodyArb, signature: bodyArb }),
+        (raw) =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              expect(yield* check(Formatter.formatJson(raw))).toEqual(refused);
+            }),
+          ),
       ),
       { ...runs, examples: [[real]] },
     ));
-  it.effect("vector: p27: the independent ordinary ECDSA vector stays refused by the shared verifier", () =>
-    Effect.gen(function* () {
-      const read = (file: string) => readFileSync(new URL(`../../fixtures/sshsig/${file}`, import.meta.url), "utf8");
+  it.effect(
+    "vector: p27: the independent ordinary ECDSA vector stays refused by the shared verifier",
+    () =>
+      Effect.gen(function* () {
+        const read = (file: string) =>
+          readFileSync(new URL(`../../fixtures/sshsig/${file}`, import.meta.url), "utf8");
 
-      expect(yield* check(read("ecdsa.sig"), Str.trim(read("ecdsa.pub")), read("text.txt"))).toEqual(refused);
-    }),
+        expect(
+          yield* check(read("ecdsa.sig"), Str.trim(read("ecdsa.pub")), read("text.txt")),
+        ).toEqual(refused);
+      }),
   );
-  it.effect("vector: p27: the exact real assertion passes, with signed backup flags and counter zero", () =>
-    Effect.gen(function* () {
-      expect(yield* check(realArmor)).toEqual({
-        _tag: "passkey",
-        signer: line,
-        origin: "https://fabrika.test",
-        rp: "fabrika.test",
-        be: true,
-        bs: true,
-        counter: 0,
-      });
-    }),
+  it.effect(
+    "vector: p27: the exact real assertion passes, with signed backup flags and counter zero",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* check(realArmor)).toEqual({
+          _tag: "passkey",
+          signer: line,
+          origin: "https://fabrika.test",
+          rp: "fabrika.test",
+          be: true,
+          bs: true,
+          counter: 0,
+        });
+      }),
   );
   it.effect("format: writer: wraps the real DER assertion byte for byte, without re-signing", () =>
     Effect.gen(function* () {
@@ -457,7 +510,10 @@ describe("P10 WebAuthn SSHSIG", () => {
     const invalid = fc.oneof(
       fc
         .integer({ min: 0, max: 255 })
-        .filter((flags) => (flags & 5) !== 5 || (flags & 0x62) !== 0 || ((flags & 16) !== 0 && (flags & 8) === 0))
+        .filter(
+          (flags) =>
+            (flags & 5) !== 5 || (flags & 0x62) !== 0 || ((flags & 16) !== 0 && (flags & 8) === 0),
+        )
         .map((flags) => ({ flags })),
       fc.constant({ flags: 157 }),
       fc.uint8Array({ minLength: 1 }).map((extensions) => ({ extensions })),
@@ -481,7 +537,10 @@ describe("P10 WebAuthn SSHSIG", () => {
         ...runs,
         examples: Arr.map(
           policyCases,
-          ([, options]: (typeof policyCases)[number]): [string, (typeof policyCases)[number][1]] => [text, options],
+          ([, options]: (typeof policyCases)[number]): [
+            string,
+            (typeof policyCases)[number][1],
+          ] => [text, options],
         ),
       },
     );
@@ -489,19 +548,23 @@ describe("P10 WebAuthn SSHSIG", () => {
   it("question 19: signed backup flags and counters pass", () =>
     // Plant: invert the returned BE flag. The signed flag match must fail.
     fc.assert(
-      fc.asyncProperty(bodyArb, fc.constantFrom(5, 13, 29), fc.nat({ max: 0xffffffff }), (body, flags, counter) =>
-        Effect.runPromise(
-          Effect.gen(function* () {
-            const k = yield* passkey();
-            const value = yield* k.sign(body, { flags, counter });
-            expect(yield* check(value.armored, k.line, body)).toMatchObject({
-              _tag: "passkey",
-              be: (flags & 8) !== 0,
-              bs: (flags & 16) !== 0,
-              counter,
-            });
-          }),
-        ),
+      fc.asyncProperty(
+        bodyArb,
+        fc.constantFrom(5, 13, 29),
+        fc.nat({ max: 0xffffffff }),
+        (body, flags, counter) =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              const k = yield* passkey();
+              const value = yield* k.sign(body, { flags, counter });
+              expect(yield* check(value.armored, k.line, body)).toMatchObject({
+                _tag: "passkey",
+                be: (flags & 8) !== 0,
+                bs: (flags & 16) !== 0,
+                counter,
+              });
+            }),
+          ),
       ),
       {
         ...runs,
@@ -544,7 +607,9 @@ describe("P10 WebAuthn SSHSIG", () => {
       ),
       {
         ...runs,
-        examples: Arr.map(bindingCases, ([, body, over]): [{ body: string; over: typeof over }] => [{ body, over }]),
+        examples: Arr.map(bindingCases, ([, body, over]): [{ body: string; over: typeof over }] => [
+          { body, over },
+        ]),
       },
     );
   });
@@ -593,76 +658,79 @@ describe("P10 WebAuthn SSHSIG", () => {
   it("p27 bytes: refuses corrupt fields, signatures, truncation and trailing bytes", () =>
     // Plant: ignore the SSHSIG version. The version-2 example must still be refused.
     fc.assert(
-      fc.asyncProperty(fc.constantFrom(...corruptions), fc.nat({ max: 0xffffffff }), (kind, change) =>
-        Effect.runPromise(
-          Effect.gen(function* () {
-            let bytes = blob();
+      fc.asyncProperty(
+        fc.constantFrom(...corruptions),
+        fc.nat({ max: 0xffffffff }),
+        (kind, change) =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              let bytes = blob();
 
-            if (kind === "version") {
-              bytes.writeUInt32BE(
-                Match.value(change).pipe(
-                  Match.when(0, () => 2),
-                  Match.when(1, () => 0),
-                  Match.orElse(() => change),
-                ),
-                6,
-              );
-            }
-
-            if (kind === "key length") {
-              bytes.writeUInt32BE(0xffffffff - (change % 100), 10);
-            }
-
-            if (kind === "hash") {
-              let at = 10;
-
-              for (let n = 0; n < 3; n++) {
-                at += 4 + bytes.readUInt32BE(at);
+              if (kind === "version") {
+                bytes.writeUInt32BE(
+                  Match.value(change).pipe(
+                    Match.when(0, () => 2),
+                    Match.when(1, () => 0),
+                    Match.orElse(() => change),
+                  ),
+                  6,
+                );
               }
 
-              // 0x33 and 0x34 are "3" and "4".
-              bytes[at + 4 + 5] = change % 2 === 0 ? 0x33 : 0x34;
-            }
-
-            if (kind === "signature algorithm") {
-              let at = 10;
-
-              for (let n = 0; n < 4; n++) {
-                at += 4 + bytes.readUInt32BE(at);
+              if (kind === "key length") {
+                bytes.writeUInt32BE(0xffffffff - (change % 100), 10);
               }
 
-              at += 4;
-              const size = bytes.readUInt32BE(at);
-              // 0x6d is "m".
-              bytes[at + 4 + size - 1] = (0x6d + 1 + (change % 127)) % 256;
-            }
+              if (kind === "hash") {
+                let at = 10;
 
-            if (kind === "signature byte") {
-              let at = 10;
+                for (let n = 0; n < 3; n++) {
+                  at += 4 + bytes.readUInt32BE(at);
+                }
 
-              for (let n = 0; n < 4; n++) {
-                at += 4 + bytes.readUInt32BE(at);
+                // 0x33 and 0x34 are "3" and "4".
+                bytes[at + 4 + 5] = change % 2 === 0 ? 0x33 : 0x34;
               }
 
-              at += 4; // Outer signature string, then its algorithm and pair-of-mpints string.
-              at += 4 + bytes.readUInt32BE(at);
-              at += 4;
-              const size = bytes.readUInt32BE(at);
-              const last = at + 4 + size - 1 - (change % size);
-              bytes[last] = bytes[last]! ^ (1 + (change % 255));
-            }
+              if (kind === "signature algorithm") {
+                let at = 10;
 
-            if (kind === "truncated") {
-              bytes = bytes.subarray(0, -(1 + (change % bytes.length)));
-            }
+                for (let n = 0; n < 4; n++) {
+                  at += 4 + bytes.readUInt32BE(at);
+                }
 
-            if (kind === "trailing") {
-              bytes = Buffer.concat([bytes, Buffer.alloc(1 + (change % 100), change % 256)]);
-            }
+                at += 4;
+                const size = bytes.readUInt32BE(at);
+                // 0x6d is "m".
+                bytes[at + 4 + size - 1] = (0x6d + 1 + (change % 127)) % 256;
+              }
 
-            expect(yield* check(armor(bytes))).toEqual(refused);
-          }),
-        ),
+              if (kind === "signature byte") {
+                let at = 10;
+
+                for (let n = 0; n < 4; n++) {
+                  at += 4 + bytes.readUInt32BE(at);
+                }
+
+                at += 4; // Outer signature string, then its algorithm and pair-of-mpints string.
+                at += 4 + bytes.readUInt32BE(at);
+                at += 4;
+                const size = bytes.readUInt32BE(at);
+                const last = at + 4 + size - 1 - (change % size);
+                bytes[last] = bytes[last]! ^ (1 + (change % 255));
+              }
+
+              if (kind === "truncated") {
+                bytes = bytes.subarray(0, -(1 + (change % bytes.length)));
+              }
+
+              if (kind === "trailing") {
+                bytes = Buffer.concat([bytes, Buffer.alloc(1 + (change % 100), change % 256)]);
+              }
+
+              expect(yield* check(armor(bytes))).toEqual(refused);
+            }),
+          ),
       ),
       { ...runs, examples: Arr.map(corruptions, (kind) => [kind, 0]) },
     ));
@@ -672,13 +740,17 @@ describe("P10 WebAuthn SSHSIG", () => {
       fc.asyncProperty(bodyArb, bodyArb, (body, comment) =>
         Effect.runPromise(
           Effect.gen(function* () {
-            expect(yield* checkSshsig({ text, armored: realArmor, space: SPACE, signers: [line] })).toEqual({
+            expect(
+              yield* checkSshsig({ text, armored: realArmor, space: SPACE, signers: [line] }),
+            ).toEqual({
               reason: "bad_signature",
             });
             const k = yield* key();
             const armored = yield* k.sign(body);
             const supplied = `${k.line} ${comment}`;
-            expect(yield* checkSshsig({ text: body, armored, space: SPACE, signers: [supplied] })).toEqual({
+            expect(
+              yield* checkSshsig({ text: body, armored, space: SPACE, signers: [supplied] }),
+            ).toEqual({
               signer: supplied,
             });
 
@@ -701,7 +773,9 @@ describe("P10 WebAuthn SSHSIG", () => {
     fc.assert(
       fc.property(passkeyLineArb, (line) => {
         expect(Schema.decodeSync(PasskeyLine)(line)).toBe(line);
-        expect(() => Schema.decodeSync(PasskeyLine)(Str.replace("sk-ecdsa", "ecdsa")(line))).toThrow();
+        expect(() =>
+          Schema.decodeSync(PasskeyLine)(Str.replace("sk-ecdsa", "ecdsa")(line)),
+        ).toThrow();
       }),
       { ...runs, examples: [[line]] },
     );

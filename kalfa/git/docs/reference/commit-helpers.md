@@ -20,11 +20,11 @@ the line the merge is made on and `theirs` the line that joins it.
 - A `theirs` that `ours` already reaches still makes a commit, on `ours`' tree.
 - Its span is `git.mergeCommit`.
 
-| Export | Is |
-|---|---|
-| `mergeCommit` | The function above. |
-| `UnrelatedHistories` | Tagged error, no fields. |
-| `SeveralMergeBases` | Tagged error `{ bases }`. |
+| Export               | Is                        |
+| -------------------- | ------------------------- |
+| `mergeCommit`        | The function above.       |
+| `UnrelatedHistories` | Tagged error, no fields.  |
+| `SeveralMergeBases`  | Tagged error `{ bases }`. |
 
 ## `@kalfa/git/CommitEdit`
 
@@ -52,10 +52,10 @@ a link or a submodule, removal included, then `PathInTheWay` for the first new f
 another new file. A file removed and a file added below it is allowed, and `"absent"` on a path that holds nothing
 passes.
 
-| Export | Is |
-|---|---|
-| `commitEdit` | The function above. |
-| `check` | The function above. |
+| Export        | Is                                                                                                             |
+| ------------- | -------------------------------------------------------------------------------------------------------------- |
+| `commitEdit`  | The function above.                                                                                            |
+| `check`       | The function above.                                                                                            |
 | `Kind` (type) | `"file" \| "folder" \| "link" \| "submodule"`: what a tree holds at one path. A file is mode 100644 or 100755. |
-| `At` (type) | `(path: string) => Kind \| undefined`: what the base tree holds at a path, or nothing. |
-| `NoChange` | Tagged error, no fields. |
+| `At` (type)   | `(path: string) => Kind \| undefined`: what the base tree holds at a path, or nothing.                         |
+| `NoChange`    | Tagged error, no fields.                                                                                       |

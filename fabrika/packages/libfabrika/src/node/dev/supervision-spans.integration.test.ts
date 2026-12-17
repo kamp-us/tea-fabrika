@@ -13,13 +13,39 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-
 import * as fc from "fast-check";
 import { vi } from "vitest";
+
 import { programBox } from "../../cloudflare/box.ts";
-import { Archive, Mailbox, ProcessManager, ProcessStore, RecordManager, Writer } from "../../coordination/index.ts";
-import { A, B, W, X, brain, data, first, from, ids, read, storage } from "../../processes/Process.test-support.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "../../runtime/Entry.ts";
+import {
+  Archive,
+  Mailbox,
+  ProcessManager,
+  ProcessStore,
+  RecordManager,
+  Writer,
+} from "../../coordination/index.ts";
+import {
+  A,
+  B,
+  W,
+  X,
+  brain,
+  data,
+  first,
+  from,
+  ids,
+  read,
+  storage,
+} from "../../processes/Process.test-support.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "../../runtime/Entry.ts";
 import { workerExecution } from "../../runtime/Execution.ts";
 import { RecoveryStore } from "../../runtime/RecoveryStore.ts";
 import { type Descriptor, ProgramRunner, Supervision } from "../../runtime/Runner.ts";
@@ -64,7 +90,11 @@ const runnerLayer: (
   },
 ) => ReturnType<typeof ProgramRunner.layer> = ProgramRunner.layer;
 
-const world = (cause: unknown, adapter: "node" | "worker" = "node", maxDeliveries = policy.maxDeliveries) => {
+const world = (
+  cause: unknown,
+  adapter: "node" | "worker" = "node",
+  maxDeliveries = policy.maxDeliveries,
+) => {
   const ledger = storage(),
     state = storage(),
     sink = storage();
@@ -135,7 +165,13 @@ const world = (cause: unknown, adapter: "node" | "worker" = "node", maxDeliverie
     }),
   ).pipe(Layer.provide(loader));
 
-  const base = () => Layer.mergeAll(data(ledger.sql), SpanSink.layer(sink.sql, { object: A }), records, Archive.memory);
+  const base = () =>
+    Layer.mergeAll(
+      data(ledger.sql),
+      SpanSink.layer(sink.sql, { object: A }),
+      records,
+      Archive.memory,
+    );
   const manager = () => ProcessManager.layer(brain(), next.next).pipe(Layer.provideMerge(base()));
 
   const layer = () =>
@@ -206,7 +242,8 @@ const world = (cause: unknown, adapter: "node" | "worker" = "node", maxDeliverie
   };
 };
 
-const recorded = (process: string) => RecordManager.use((r) => Stream.runCollect(r.read({ _tag: "job", process })));
+const recorded = (process: string) =>
+  RecordManager.use((r) => Stream.runCollect(r.read({ _tag: "job", process })));
 
 const recoverySpans = (w: ReturnType<typeof world>, process: string) =>
   Effect.gen(function* () {
@@ -246,7 +283,16 @@ const evaluated = (error: Error, id: string) =>
 
 const failure = fc
   .tuple(
-    fc.constantFrom("Error", "TypeError", "RangeError", "SyntaxError", "custom", "eval", "string", "object"),
+    fc.constantFrom(
+      "Error",
+      "TypeError",
+      "RangeError",
+      "SyntaxError",
+      "custom",
+      "eval",
+      "string",
+      "object",
+    ),
     fc.uuid(),
   )
   .map(([kind, id]) => {
@@ -265,7 +311,11 @@ const failure = fc
       Match.orElse(() => message),
     );
 
-    return { value, message, private: [message, ...(value instanceof Error ? [value.stack!] : [])] };
+    return {
+      value,
+      message,
+      private: [message, ...(value instanceof Error ? [value.stack!] : [])],
+    };
   });
 
 // One V8 stack line, "at name (location)" or "at location", read here without the sink's own code,
@@ -280,7 +330,10 @@ const located = (location: string): { file: string; folder: boolean } => {
     const inner = located(origin[2] ?? ""),
       outer = located(origin[3] ?? "");
 
-    return { file: `eval at ${origin[1]} (${inner.file}), ${outer.file}`, folder: inner.folder || outer.folder };
+    return {
+      file: `eval at ${origin[1]} (${inner.file}), ${outer.file}`,
+      folder: inner.folder || outer.folder,
+    };
   }
 
   const folder = !Function.pipe(location, Str.startsWith("node:")) && /[/\\]/.test(location);
@@ -349,14 +402,17 @@ for (const adapter of ["node", "worker"] as const) {
                 concurrency: 1,
               });
 
-              const kept = Arr.flatMap(contents, (c) => (Option.isSome(c) && c.value._tag === "kept" ? [c.value] : []));
+              const kept = Arr.flatMap(contents, (c) =>
+                Option.isSome(c) && c.value._tag === "kept" ? [c.value] : [],
+              );
               expect(kept.length).toBeGreaterThan(0);
 
               // A-Sink stores each frame with its folders cut, so the law asks for the frames, not the raw stack.
               const thrown = sample.value instanceof Error ? frames(sample.value.stack ?? "") : [];
 
               const lost = Arr.map(kept, (c) => [
-                ...(sample.message === null || Function.pipe(c.message, Str.includes(sample.message))
+                ...(sample.message === null ||
+                Function.pipe(c.message, Str.includes(sample.message))
                   ? []
                   : [sample.message]),
                 ...lostFrames(
@@ -376,7 +432,11 @@ for (const adapter of ["node", "worker"] as const) {
 
               const receipt = yield* RecoveryStore.use((s) => s.receipt(w.input.id)).pipe(
                 Effect.provide(
-                  RecoveryStore.layer(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision }),
+                  RecoveryStore.layer(w.state.sql, {
+                    name: NAME,
+                    capacity: 1024 ** 3,
+                    schema: Supervision,
+                  }),
                 ),
               );
 
@@ -393,12 +453,15 @@ for (const adapter of ["node", "worker"] as const) {
 
               expect(receipt).toMatchObject({ errors: [name], tries: 1 });
               expect(
-                Option.getOrUndefined(Arr.findFirst(rows, (row) => row.name === "runner.throw"))?.attributes[
-                  "error.type"
-                ],
+                Option.getOrUndefined(Arr.findFirst(rows, (row) => row.name === "runner.throw"))
+                  ?.attributes["error.type"],
               ).toBe(name);
-              expect(Arr.filter(measurements, (row) => row.piece === "runner.throw")).toMatchObject([{ error: name }]);
-              expect(Arr.map(dead, (row) => row.body)).toEqual([expect.objectContaining({ errors: [name], tries: 1 })]);
+              expect(Arr.filter(measurements, (row) => row.piece === "runner.throw")).toMatchObject(
+                [{ error: name }],
+              );
+              expect(Arr.map(dead, (row) => row.body)).toEqual([
+                expect.objectContaining({ errors: [name], tries: 1 }),
+              ]);
 
               for (const text of sample.private) {
                 for (const permanent of [
@@ -440,7 +503,11 @@ for (const adapter of ["node", "worker"] as const) {
               expect(
                 yield* RecoveryStore.use((s) => s.receipt(w.input.id)).pipe(
                   Effect.provide(
-                    RecoveryStore.layer(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision }),
+                    RecoveryStore.layer(w.state.sql, {
+                      name: NAME,
+                      capacity: 1024 ** 3,
+                      schema: Supervision,
+                    }),
                   ),
                 ),
               ).toEqual(receipt);
@@ -480,7 +547,9 @@ describe("P34 supervision recording", () => {
               "fab.runner.phase": "fresh",
               "fab.runner.attempt": 1,
             });
-            expect(BigInt(throws[0]!.endTimeUnixNano)).toBeGreaterThanOrEqual(BigInt(throws[0]!.startTimeUnixNano));
+            expect(BigInt(throws[0]!.endTimeUnixNano)).toBeGreaterThanOrEqual(
+              BigInt(throws[0]!.startTimeUnixNano),
+            );
             expect(w.sink.sql.exec("SELECT count(*) n FROM unsent")[0]?.n).toBe(0);
           }).pipe(Effect.provide(w.layer()));
         }),
@@ -512,15 +581,19 @@ describe("P34 supervision recording", () => {
               const at = Arr.findFirstIndex(contents, (content) =>
                 Option.match(content, {
                   onNone: () => false,
-                  onSome: (c) => c._tag === "kept" && Function.pipe(c.message, Str.includes(secret)),
+                  onSome: (c) =>
+                    c._tag === "kept" && Function.pipe(c.message, Str.includes(secret)),
                 }),
               );
 
-              expect(Option.isSome(at), "the original throw must reach deletable content before guards erase it").toBe(
-                true,
-              );
+              expect(
+                Option.isSome(at),
+                "the original throw must reach deletable content before guards erase it",
+              ).toBe(true);
               expect(Formatter.formatJson(rows)).not.toContain(secret);
-              expect(Formatter.formatJson(w.sink.sql.exec("SELECT * FROM measurements"))).not.toContain(secret);
+              expect(
+                Formatter.formatJson(w.sink.sql.exec("SELECT * FROM measurements")),
+              ).not.toContain(secret);
               expect(Formatter.formatJson(yield* read(`processes/${NAME}`))).not.toContain(secret);
               expect(Formatter.formatJson(yield* read(`${A}/dead`))).not.toContain(secret);
 
@@ -540,11 +613,15 @@ describe("P34 supervision recording", () => {
                 by: owner.key,
                 reason: "test deletion",
               });
-              expect(Option.getOrNull(yield* r.content({ _tag: "job", process: A }, span.spanId))).toMatchObject({
+              expect(
+                Option.getOrNull(yield* r.content({ _tag: "job", process: A }, span.spanId)),
+              ).toMatchObject({
                 _tag: "deleted",
               });
               expect(
-                Option.getOrUndefined(Arr.findFirst(yield* recorded(A), (row) => row.spanId === span.spanId)),
+                Option.getOrUndefined(
+                  Arr.findFirst(yield* recorded(A), (row) => row.spanId === span.spanId),
+                ),
               ).toEqual(span);
             }).pipe(Effect.provide(w.layer()));
           }),

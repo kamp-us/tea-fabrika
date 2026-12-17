@@ -4,6 +4,7 @@
 import { assert, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Option, Predicate, Scope, Stream } from "effect";
 import { Socket } from "effect/socket";
+
 import { Format, Transport } from "./index.ts";
 import {
   ACK,
@@ -64,7 +65,10 @@ const waiting = (each: ConnectionCase) =>
       versions: each.client.versions,
       features: each.client.features,
       challenge: each.app.challenge,
-      hello: { schema: each.app.proof, make: (challenge: Plain["Type"]) => each.app.make(challenge) },
+      hello: {
+        schema: each.app.proof,
+        make: (challenge: Plain["Type"]) => each.app.make(challenge),
+      },
       answer: SignInAnswer,
     }).pipe(Effect.provide(harness.client));
 
@@ -87,7 +91,8 @@ const farEnded = (seen: {
     code: Option.map(seen.close, ({ code }) => code),
   }));
 
-const reading = (reason: Socket.SocketError["reason"]) => Predicate.isTagged(reason, "SocketOpenError");
+const reading = (reason: Socket.SocketError["reason"]) =>
+  Predicate.isTagged(reason, "SocketOpenError");
 
 // R1. Plant: hand on the dialed reader's `pull` with no finalizer (the pull that waits never fails and the connection is never
 // closed); let a second acquisition read the same frames.
@@ -119,10 +124,14 @@ it.effect.prop(
         );
 
         const run = yield* settled(chain, TURNS);
-        const { error, defect } = failureFrom(Option.getOrElse(run, () => assert.fail("(u) the chain stalled")));
+        const { error, defect } = failureFrom(
+          Option.getOrElse(run, () => assert.fail("(u) the chain stalled")),
+        );
 
         expect(defect, "(u) never a defect").toBe(false);
-        expect(error, "(u) the stage's own error").toEqual(Option.some(new StageError({ word: failure })));
+        expect(error, "(u) the stage's own error").toEqual(
+          Option.some(new StageError({ word: failure })),
+        );
         expect(yield* farEnded(seen), "(u) the far end reads the close").toEqual({
           ended: true,
           code: Option.some(1000),
@@ -163,7 +172,10 @@ it.effect.prop(
         const second = yield* Effect.exit(socket.reader.pipe(Scope.provide(yield* Scope.make())));
 
         expect(
-          Option.exists(failureFrom(second).error, (error) => Socket.isSocketError(error) && reading(error.reason)),
+          Option.exists(
+            failureFrom(second).error,
+            (error) => Socket.isSocketError(error) && reading(error.reason),
+          ),
           "(v) the second acquisition fails with a SocketOpenError while the first is live",
         ).toBe(true);
 
@@ -178,14 +190,24 @@ it.effect.prop(
           );
         }
 
-        const values = yield* Stream.fromIterable(frames).pipe(Transport.decode(Message), Stream.runCollect);
-        assert.deepStrictEqual(values, [...each.batch, ACK], "(v) the first reader reads every frame, in order");
+        const values = yield* Stream.fromIterable(frames).pipe(
+          Transport.decode(Message),
+          Stream.runCollect,
+        );
+        assert.deepStrictEqual(
+          values,
+          [...each.batch, ACK],
+          "(v) the first reader reads every frame, in order",
+        );
 
         yield* Scope.close(acquired, Exit.void);
         const third = yield* Effect.exit(socket.reader.pipe(Scope.provide(yield* Scope.make())));
 
         expect(
-          Option.exists(failureFrom(third).error, (error) => Socket.isSocketError(error) && reading(error.reason)),
+          Option.exists(
+            failureFrom(third).error,
+            (error) => Socket.isSocketError(error) && reading(error.reason),
+          ),
           "(v) the second acquisition fails with a SocketOpenError after the first closed",
         ).toBe(true);
         expect(

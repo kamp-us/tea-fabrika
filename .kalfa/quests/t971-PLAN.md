@@ -4,7 +4,7 @@ Plancheck-Version: 3
 # Plan: law-shape takes `type:` as a fifth label, on a body of type assertions only (an earlier decision)
 
 Today's lint tooling, the oxlint plugins folder, which reads `next/` and `.agents/` tests. It builds
- (owner, 2026-11-14, PR
+(owner, 2026-11-14, PR
 https://github.com/kamp-us/tea-fabrika/pull/1233, merged). The PR stacks on
 https://github.com/kamp-us/tea-fabrika/pull/1199 and lands after it.
 
@@ -90,7 +90,8 @@ The loop, with the type label read first:
 const label = labelOf(node.arguments[0]);
 
 if (label === "type") {
-  const kept = !chain.includes("prop") && bodies.length > 0 && bodies.every((b) => typeOnly(b, checks));
+  const kept =
+    !chain.includes("prop") && bodies.length > 0 && bodies.every((b) => typeOnly(b, checks));
   if (!kept) context.report({ node: title ?? node, message: TYPE_MESSAGE });
   continue;
 }
@@ -137,13 +138,13 @@ block. Before this change it fired too, with the general message.
 
 ## Laws
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| L1, the existing generated law, its label now drawn from five: law-shape fires on exactly the tests that are neither a property nor labeled, and on each type: test whose body runs anything, in any order and spelling, 4 runs | test, of a lint rule | fc.record: alias, id, star, title, reason, label from the five, and the order of the case lines by fc.shuffledSubarray | (a) read the property shapes before the type label, (b) skip the chains' arguments, nested functions in them included, (c) pass a type body with no chain, (d) pass a const or any other statement: each turns L1 red | oxlint-plugins/law-shape.test.ts |
-| L2, expectTypeOf and assertType count only when a value import of vitest or @effect/vitest gives them, under any local name or a namespace, 2 runs | test, of a lint rule | fc.record: title, reason, and whether the chain sits under describe | take the two names with no import check: the rows for another module, a type import and a local function stop firing | oxlint-plugins/law-shape.test.ts |
-| L3, the changed T930 L7: the real lint.ts blocks an unlabeled law in a clean next/ folder, and its message names all five labels | test, of a lint rule | scenario: the real lint.ts run in a temp git checkout under next/ | keep the four old labels in MESSAGE: the check for the five fails | oxlint-plugins/law-shape.test.ts |
-| L4, the real lint.ts blocks a type: law whose body runs a check, in a clean next/ folder, with the type message | test, of a lint rule | scenario: the real lint.ts run in a temp git checkout under next/ | report a type fire with MESSAGE in place of TYPE_MESSAGE: L4 fails | oxlint-plugins/law-shape.test.ts |
-| L5, the retitled laws and the unwrapped one pass law-shape on the real tree, no blocking folder gains a fire, and no warn line goes stale | lint | lint | drop type from LABELS: Access.types.test.ts blocks in access/ | the nine next/ test files below |
+| Law                                                                                                                                                                                                                             | Kind (lint, type or test?) | Generator                                                                                                              | Plant                                                                                                                                                                                                                 | Where                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| L1, the existing generated law, its label now drawn from five: law-shape fires on exactly the tests that are neither a property nor labeled, and on each type: test whose body runs anything, in any order and spelling, 4 runs | test, of a lint rule       | fc.record: alias, id, star, title, reason, label from the five, and the order of the case lines by fc.shuffledSubarray | (a) read the property shapes before the type label, (b) skip the chains' arguments, nested functions in them included, (c) pass a type body with no chain, (d) pass a const or any other statement: each turns L1 red | oxlint-plugins/law-shape.test.ts |
+| L2, expectTypeOf and assertType count only when a value import of vitest or @effect/vitest gives them, under any local name or a namespace, 2 runs                                                                              | test, of a lint rule       | fc.record: title, reason, and whether the chain sits under describe                                                    | take the two names with no import check: the rows for another module, a type import and a local function stop firing                                                                                                  | oxlint-plugins/law-shape.test.ts |
+| L3, the changed T930 L7: the real lint.ts blocks an unlabeled law in a clean next/ folder, and its message names all five labels                                                                                                | test, of a lint rule       | scenario: the real lint.ts run in a temp git checkout under next/                                                      | keep the four old labels in MESSAGE: the check for the five fails                                                                                                                                                     | oxlint-plugins/law-shape.test.ts |
+| L4, the real lint.ts blocks a type: law whose body runs a check, in a clean next/ folder, with the type message                                                                                                                 | test, of a lint rule       | scenario: the real lint.ts run in a temp git checkout under next/                                                      | report a type fire with MESSAGE in place of TYPE_MESSAGE: L4 fails                                                                                                                                                    | oxlint-plugins/law-shape.test.ts |
+| L5, the retitled laws and the unwrapped one pass law-shape on the real tree, no blocking folder gains a fire, and no warn line goes stale                                                                                       | lint                       | lint                                                                                                                   | drop type from LABELS: Access.types.test.ts blocks in access/                                                                                                                                                         | the nine next/ test files below  |
 
 L1's new case lines, each one line of the generated file, with whether it fires. `ok(label)` is the
 body a labeled example needs to pass: `{}` for the four, and `{ expectTypeOf<1>().toEqualTypeOf<1>(); }`
@@ -186,16 +187,16 @@ needs the real machine.
 All read on 1199's head `68051977d`. Eight titles change, and one body, so that each passes as
 `type:`. None changes what it asserts.
 
-| Test | Today | After |
-|---|---|---|
-| `next/packages/libfabrika/src/access/Access.types.test.ts:29` | `pinned: a type law, checked at compile time, ...`, the stopgap 1199 wrote | `type: no service of access/ fails with an error tagged LedgerError`, main's title |
-| `next/packages/libfabrika/src/runtime/Entry.test.ts:6` | no label (`type law, plant View = any: ...`), fires | `type: views require decoding before use (plant: View = any)` |
-| `next/packages/libfabrika/src/runtime/Program.types.test.ts:84` | no label, fires | `type: tea exposes the original schemas with readonly fields and a plain Msg, excluding Cmd replies` |
-| `next/packages/libfabrika/src/cloudflare/SettingsRecorded.test.ts:116` | `format: L14 ...` | `L14 type: consumer Layer requirements and declared value types are compiler checked` |
-| `next/packages/libfabrika/src/runtime/IsolateUsage.test.ts:116` | `format: U10 ...` | `U10 type: Method, Outcome and Usage keep their closed wire types` |
-| `next/packages/libfabrika/src/settings/Start.test.ts:62` | `format: transport has one snapshot ...` | `type: transport has one snapshot and explicit repo presence, as the approved wire table specifies` |
-| `next/packages/libfabrika/src/settings/Toml.types.test.ts:28` | `scenario: L9 ...` | `L9 type: Toml's complete contract and tagged reasons are typechecked` |
-| `next/packages/libfabrika/src/node/dev/dev-secrets.laws.test.ts:481` | `pinned: [secrets] P12 bearer-type gap, ...` | `type: [secrets] P12 bearer-type gap, control services require a Redacted bearer` |
+| Test                                                                     | Today                                                                                                               | After                                                                                                                                                      |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `next/packages/libfabrika/src/access/Access.types.test.ts:29`            | `pinned: a type law, checked at compile time, ...`, the stopgap 1199 wrote                                          | `type: no service of access/ fails with an error tagged LedgerError`, main's title                                                                         |
+| `next/packages/libfabrika/src/runtime/Entry.test.ts:6`                   | no label (`type law, plant View = any: ...`), fires                                                                 | `type: views require decoding before use (plant: View = any)`                                                                                              |
+| `next/packages/libfabrika/src/runtime/Program.types.test.ts:84`          | no label, fires                                                                                                     | `type: tea exposes the original schemas with readonly fields and a plain Msg, excluding Cmd replies`                                                       |
+| `next/packages/libfabrika/src/cloudflare/SettingsRecorded.test.ts:116`   | `format: L14 ...`                                                                                                   | `L14 type: consumer Layer requirements and declared value types are compiler checked`                                                                      |
+| `next/packages/libfabrika/src/runtime/IsolateUsage.test.ts:116`          | `format: U10 ...`                                                                                                   | `U10 type: Method, Outcome and Usage keep their closed wire types`                                                                                         |
+| `next/packages/libfabrika/src/settings/Start.test.ts:62`                 | `format: transport has one snapshot ...`                                                                            | `type: transport has one snapshot and explicit repo presence, as the approved wire table specifies`                                                        |
+| `next/packages/libfabrika/src/settings/Toml.types.test.ts:28`            | `scenario: L9 ...`                                                                                                  | `L9 type: Toml's complete contract and tagged reasons are typechecked`                                                                                     |
+| `next/packages/libfabrika/src/node/dev/dev-secrets.laws.test.ts:481`     | `pinned: [secrets] P12 bearer-type gap, ...`                                                                        | `type: [secrets] P12 bearer-type gap, control services require a Redacted bearer`                                                                          |
 | `next/packages/libfabrika/src/transport/internal/connection.test.ts:299` | `type:`, its eight `expectTypeOf` lines wrapped in `fc.assert(fc.property(fc.constant(null), ...), { numRuns: 1 })` | the same title and lines, unwrapped: one constant drawn once and nothing checked at run time is no property, and under the new rule the wrapper would fire |
 
 - **Two that were unlabeled** (`Entry.test.ts:6`, `Program.types.test.ts:84`) are the ones the brief
@@ -230,27 +231,27 @@ three in `runtime/`. No folder reaches zero, so no warn line goes, and none is a
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| `oxlint-plugins/law-shape.ts` | tests | 70 | the fifth label, `labelOf`, `assertion`, `typeOnly`, the import scan for the two names, `TYPE_MESSAGE`, and the head comment |
-| `oxlint-plugins/law-shape.test.ts` | tests | tests | L1 to L4 |
-| `next/packages/libfabrika/src/access/Access.types.test.ts` | tests | tests | title |
-| `next/packages/libfabrika/src/runtime/Entry.test.ts` | tests | tests | title |
-| `next/packages/libfabrika/src/runtime/Program.types.test.ts` | tests | tests | title |
-| `next/packages/libfabrika/src/runtime/IsolateUsage.test.ts` | tests | tests | title |
-| `next/packages/libfabrika/src/cloudflare/SettingsRecorded.test.ts` | tests | tests | title |
-| `next/packages/libfabrika/src/settings/Start.test.ts` | tests | tests | title |
-| `next/packages/libfabrika/src/settings/Toml.types.test.ts` | tests | tests | title |
-| `next/packages/libfabrika/src/node/dev/dev-secrets.laws.test.ts` | tests | tests | title |
-| `next/packages/libfabrika/src/transport/internal/connection.test.ts` | tests | tests | the dummy property unwrapped |
-| `oxlint-plugins/README.md` | tests | docs | "Law shape": five labels and what a `type:` body may hold; the paragraph after the count table names 0527 in place of "the owner's call", and the new count |
-| `.agents/skills/tests/SKILL.md` | build | docs | lines 27 and 45 to 46: a fixed test needs a label `law-shape` accepts, linked, in place of listing four |
-| `.agents/skills/review/SKILL.md` | build | docs | lines 42 to 43: five labels, `type:` among them |
-| `.agents/skills/lead/SKILL.md` | build | docs | line 78: "the five reason labels" |
-| `.glossary/TERMS.md` | build | docs | line 148, the `laws` row: "one of the five reason labels below" |
-| `oxlint-plugins/advice.test.ts` | tests | none | not changed: its L10 law reads `TYPE_MESSAGE`, and it runs in Validation |
-| `.oxlintrc.json` | tests | none | not changed: no warn line is added or removed (L5) |
-| `next/packages/libfabrika/src/Id.types.test.ts` | tests | none | not changed: cited for its module-scope `checkTypes` idiom |
+| File                                                                 | Owner | Product lines expected | Change                                                                                                                                                      |
+| -------------------------------------------------------------------- | ----- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oxlint-plugins/law-shape.ts`                                        | tests | 70                     | the fifth label, `labelOf`, `assertion`, `typeOnly`, the import scan for the two names, `TYPE_MESSAGE`, and the head comment                                |
+| `oxlint-plugins/law-shape.test.ts`                                   | tests | tests                  | L1 to L4                                                                                                                                                    |
+| `next/packages/libfabrika/src/access/Access.types.test.ts`           | tests | tests                  | title                                                                                                                                                       |
+| `next/packages/libfabrika/src/runtime/Entry.test.ts`                 | tests | tests                  | title                                                                                                                                                       |
+| `next/packages/libfabrika/src/runtime/Program.types.test.ts`         | tests | tests                  | title                                                                                                                                                       |
+| `next/packages/libfabrika/src/runtime/IsolateUsage.test.ts`          | tests | tests                  | title                                                                                                                                                       |
+| `next/packages/libfabrika/src/cloudflare/SettingsRecorded.test.ts`   | tests | tests                  | title                                                                                                                                                       |
+| `next/packages/libfabrika/src/settings/Start.test.ts`                | tests | tests                  | title                                                                                                                                                       |
+| `next/packages/libfabrika/src/settings/Toml.types.test.ts`           | tests | tests                  | title                                                                                                                                                       |
+| `next/packages/libfabrika/src/node/dev/dev-secrets.laws.test.ts`     | tests | tests                  | title                                                                                                                                                       |
+| `next/packages/libfabrika/src/transport/internal/connection.test.ts` | tests | tests                  | the dummy property unwrapped                                                                                                                                |
+| `oxlint-plugins/README.md`                                           | tests | docs                   | "Law shape": five labels and what a `type:` body may hold; the paragraph after the count table names 0527 in place of "the owner's call", and the new count |
+| `.agents/skills/tests/SKILL.md`                                      | build | docs                   | lines 27 and 45 to 46: a fixed test needs a label `law-shape` accepts, linked, in place of listing four                                                     |
+| `.agents/skills/review/SKILL.md`                                     | build | docs                   | lines 42 to 43: five labels, `type:` among them                                                                                                             |
+| `.agents/skills/lead/SKILL.md`                                       | build | docs                   | line 78: "the five reason labels"                                                                                                                           |
+| `.glossary/TERMS.md`                                                 | build | docs                   | line 148, the `laws` row: "one of the five reason labels below"                                                                                             |
+| `oxlint-plugins/advice.test.ts`                                      | tests | none                   | not changed: its L10 law reads `TYPE_MESSAGE`, and it runs in Validation                                                                                    |
+| `.oxlintrc.json`                                                     | tests | none                   | not changed: no warn line is added or removed (L5)                                                                                                          |
+| `next/packages/libfabrika/src/Id.types.test.ts`                      | tests | none                   | not changed: cited for its module-scope `checkTypes` idiom                                                                                                  |
 
 an earlier decision's own records (the `type (label)` glossary row and the label table row in
 `direction/five-steps-for-every-check.md`) landed with
@@ -330,5 +331,19 @@ None.
 ## Findings
 
 ```json
-{"_tag":"finding","id":"2026-11-14-plancheck-refuses-type-label","date":"2026-11-14","by":"plan","model":"claude-opus-5-5","rule":"doc_drift","location":{"path":".agents/skills/plan/scripts/plancheck.sh","line":153},"says":"plancheck.sh's laws-table generator check accepts `vector:`, `format:`, `pinned:` and `scenario:` with a reason but not `type:` with one, and its head comment says fixed inputs need one of the four labels, while 0527 made `type:` a fifth label and law-shape will accept it.","proof":"`git show origin/main:.agents/skills/plan/scripts/plancheck.sh | sed -n 153p` prints `match = re.fullmatch(r\"(vector|format|pinned|scenario):\\s*(.+)\", text)`, and line 12 says `Fixed inputs need one of the four labels`; type laws get a type label says the label is `type:` with its reason. A plan row whose generator cell is `type: <reason>` fails as `invalid generator`; only the bare word `type` passes.","cost":"A plan that writes a type law the way its test title will read is refused, and the writer must learn that only the bare `type` cell passes.","head":"b0b093defc22c3acd5acf7994db59434f9a60695","ticket":null,"pr":null}
+{
+  "_tag": "finding",
+  "id": "2026-11-14-plancheck-refuses-type-label",
+  "date": "2026-11-14",
+  "by": "plan",
+  "model": "claude-opus-5-5",
+  "rule": "doc_drift",
+  "location": { "path": ".agents/skills/plan/scripts/plancheck.sh", "line": 153 },
+  "says": "plancheck.sh's laws-table generator check accepts `vector:`, `format:`, `pinned:` and `scenario:` with a reason but not `type:` with one, and its head comment says fixed inputs need one of the four labels, while 0527 made `type:` a fifth label and law-shape will accept it.",
+  "proof": "`git show origin/main:.agents/skills/plan/scripts/plancheck.sh | sed -n 153p` prints `match = re.fullmatch(r\"(vector|format|pinned|scenario):\\s*(.+)\", text)`, and line 12 says `Fixed inputs need one of the four labels`; type laws get a type label says the label is `type:` with its reason. A plan row whose generator cell is `type: <reason>` fails as `invalid generator`; only the bare word `type` passes.",
+  "cost": "A plan that writes a type law the way its test title will read is refused, and the writer must learn that only the bare `type` cell passes.",
+  "head": "b0b093defc22c3acd5acf7994db59434f9a60695",
+  "ticket": null,
+  "pr": null
+}
 ```

@@ -3,6 +3,7 @@
  */
 import { Context } from "effect";
 import type { Effect, Option } from "effect";
+
 import type { Rev } from "../Rev.ts";
 import type { LedgerError } from "./Ledger.ts";
 import type { Entry, Line } from "./Log.ts";
@@ -30,7 +31,11 @@ export interface LedgerTurn {
   /** The pos of the stream's newest entry, or none for an empty stream. One index read, and no
    *  entry's body. */
   readonly end: (stream: string) => Option.Option<Rev>;
-  readonly append: (stream: string, id: string, line: Line) => { readonly rev: Rev; readonly pos: Rev };
+  readonly append: (
+    stream: string,
+    id: string,
+    line: Line,
+  ) => { readonly rev: Rev; readonly pos: Rev };
 }
 
 /**

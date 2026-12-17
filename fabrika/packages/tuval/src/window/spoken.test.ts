@@ -12,6 +12,7 @@ import * as Function from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+
 import { spoken } from "./spoken.ts";
 
 const SEED = 119120;
@@ -21,7 +22,10 @@ const NAMES = ["alpha", "bravo", "charlie", "delta", "echo"] as const;
 
 const PACKS = ["fabrika", "acme", "x"] as const;
 
-const Tiles = WindowModel.fields.tiles.check(Schema.isMinLength(1), Schema.isMaxLength(NAMES.length));
+const Tiles = WindowModel.fields.tiles.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(NAMES.length),
+);
 
 const Said = WindowModel.fields.said;
 
@@ -41,7 +45,10 @@ const page = (tiles: typeof Tiles.Type, said: typeof Said.Type, pick: number) =>
     n: i + 1 + (pick % 40),
   }));
 
-  const messages = Arr.map(said.messages, (x, i) => ({ ...x, tile: rows[(pick + i) % rows.length]!.id }));
+  const messages = Arr.map(said.messages, (x, i) => ({
+    ...x,
+    tile: rows[(pick + i) % rows.length]!.id,
+  }));
 
   return { m: { tiles: rows, said: { ...said, messages } }, desk };
 };
@@ -79,7 +86,10 @@ describe("the polite region says the current burst as one line", () => {
       );
 
       for (const t of Arr.filter(p.desk, (t) => !ends.has(t.id))) {
-        expect(Str.includes(endLine(t))(words), `${endLine(t)} was said, and no end of it is in the burst`).toBe(false);
+        expect(
+          Str.includes(endLine(t))(words),
+          `${endLine(t)} was said, and no end of it is in the burst`,
+        ).toBe(false);
       }
 
       if (p.m.said.messages.length === 0) {
@@ -101,9 +111,10 @@ describe("the polite region says the current burst as one line", () => {
 
         if (x._tag === "ended") {
           expect(part, "an end is said in the tile guideline's words").toBe(endLine(tile));
-          expect(Str.includes(x.reason._tag)(part) || Str.includes("(")(part), "an end says no exit reason").toBe(
-            false,
-          );
+          expect(
+            Str.includes(x.reason._tag)(part) || Str.includes("(")(part),
+            "an end says no exit reason",
+          ).toBe(false);
         } else {
           expect(
             part !== "" && !Str.includes(` in t${tile.n} `)(part),
@@ -119,16 +130,29 @@ describe("the polite region says the current burst as one line", () => {
 
   it.prop(
     "property: some generated pages hold bursts of two or more, ends of more than one reason, handles of two digits, and an ended tile no message names, so the law above can see each",
-    { list: Arbitrary.array(Arbitrary.schema(Schema.Tuple([Tiles, Said, Pick])), { minLength: 30, maxLength: 30 }) },
+    {
+      list: Arbitrary.array(Arbitrary.schema(Schema.Tuple([Tiles, Said, Pick])), {
+        minLength: 30,
+        maxLength: 30,
+      }),
+    },
     ({ list }) => {
       const pages = Arr.map(list, ([tiles, said, pick]) => page(tiles, said, pick));
-      const ends = Arr.flatMap(pages, (p) => Arr.filter(p.m.said.messages, (x) => x._tag === "ended"));
+      const ends = Arr.flatMap(pages, (p) =>
+        Arr.filter(p.m.said.messages, (x) => x._tag === "ended"),
+      );
       expect(Arr.some(pages, (p) => p.m.said.messages.length >= 2)).toBe(true);
-      expect(new Set(Arr.map(ends, (x) => x.reason._tag)).size, "ends of more than one reason").toBeGreaterThan(1);
+      expect(
+        new Set(Arr.map(ends, (x) => x.reason._tag)).size,
+        "ends of more than one reason",
+      ).toBeGreaterThan(1);
       expect(Arr.some(pages, (p) => Arr.some(p.desk, (t) => t.n >= 10))).toBe(true);
       expect(
         Arr.some(pages, (p) =>
-          Arr.some(p.m.tiles, (t) => t.reach._tag === "ended" && !Arr.some(p.m.said.messages, (x) => x.tile === t.id)),
+          Arr.some(
+            p.m.tiles,
+            (t) => t.reach._tag === "ended" && !Arr.some(p.m.said.messages, (x) => x.tile === t.id),
+          ),
         ),
       ).toBe(true);
 

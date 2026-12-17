@@ -1,4 +1,5 @@
 import { createServer, type Socket as NetSocket } from "node:net";
+
 import type { DurationRetryPolicy } from "@demlik/tea/retry-backoff";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
@@ -22,6 +23,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
+
 import { programList } from "../shell/programs.ts";
 import { SMALL } from "../shell/small.ts";
 import { bridge } from "./bridge.ts";
@@ -111,7 +113,8 @@ const clientEnd = Effect.gen(function* () {
     stdout: () => Sink.forEach(wrote),
     stderr: () => Sink.drain,
   });
-  const say = (message: unknown) => Queue.offerUnsafe(stdin, new TextEncoder().encode(`${JSON.stringify(message)}\n`));
+  const say = (message: unknown) =>
+    Queue.offerUnsafe(stdin, new TextEncoder().encode(`${JSON.stringify(message)}\n`));
   const end = () => Queue.endUnsafe(stdin);
   return { stdio, say, heard, end };
 });
@@ -139,7 +142,8 @@ interface HostOptions {
  */
 const recordingHost = (path: string, name: string, options: HostOptions = {}) =>
   Effect.gen(function* () {
-    const { shake = { type: "handshake", version: AGENTS_PROTOCOL }, holds = () => false } = options;
+    const { shake = { type: "handshake", version: AGENTS_PROTOCOL }, holds = () => false } =
+      options;
     const conns: unknown[][] = [];
     const says: ((m: unknown) => void)[] = [];
     const closed: boolean[] = [];
@@ -282,10 +286,14 @@ describe("the bridge, when the host ends and another listens (d20)", () => {
           const client = yield* clientEnd;
           const running = yield* bridgeOn(path, client.stdio);
           client.say(INITIALIZE);
-          yield* until("the answer to initialize", () => client.heard.find((m) => field(m, "id") === 0));
+          yield* until("the answer to initialize", () =>
+            client.heard.find((m) => field(m, "id") === 0),
+          );
           client.say(INITIALIZED);
           client.say(call(1));
-          yield* until("host 1's answer to 1", () => client.heard.find((m) => field(m, "id") === 1));
+          yield* until("host 1's answer to 1", () =>
+            client.heard.find((m) => field(m, "id") === 1),
+          );
 
           yield* first.stop;
           const second = yield* recordingHost(path, "host 2");
@@ -293,7 +301,9 @@ describe("the bridge, when the host ends and another listens (d20)", () => {
             client.heard.find((m) => field(m, "method") === "notifications/tools/list_changed"),
           );
           client.say(call(3));
-          const answer = yield* until("the answer to 3", () => client.heard.find((m) => field(m, "id") === 3));
+          const answer = yield* until("the answer to 3", () =>
+            client.heard.find((m) => field(m, "id") === 3),
+          );
           // A moment more, so a second answer to initialize said late is caught too.
           yield* Effect.sleep("100 millis");
           const ended = running.pollUnsafe() !== undefined;
@@ -327,9 +337,13 @@ describe("the bridge, when the host ends and another listens (d20)", () => {
       });
       expect(answers.map((m) => field(m, "id"))).toEqual([0, 1, 3]);
       // The notice came before the answer to the call made after it, and the new host answered.
-      const notice = seen.heard.findIndex((m) => field(m, "method") === "notifications/tools/list_changed");
+      const notice = seen.heard.findIndex(
+        (m) => field(m, "method") === "notifications/tools/list_changed",
+      );
       expect(notice).toBeLessThan(seen.heard.indexOf(seen.answer));
-      expect(seen.answer).toMatchObject({ result: { content: [{ type: "text", text: "host 2" }] } });
+      expect(seen.answer).toMatchObject({
+        result: { content: [{ type: "text", text: "host 2" }] },
+      });
       // And the bridge is still running: the client never lost it.
       expect(seen.ended).toBe(false);
     },
@@ -348,7 +362,9 @@ describe("a call while no host answers (d21)", () => {
           const client = yield* clientEnd;
           yield* bridgeOn(path, client.stdio);
           client.say(INITIALIZE);
-          yield* until("the answer to initialize", () => client.heard.find((m) => field(m, "id") === 0));
+          yield* until("the answer to initialize", () =>
+            client.heard.find((m) => field(m, "id") === 0),
+          );
           client.say(INITIALIZED);
 
           yield* first.stop;
@@ -357,7 +373,9 @@ describe("a call while no host answers (d21)", () => {
           yield* Effect.sleep("50 millis");
           client.say(call(2));
           // No host listens yet: the answer cannot wait for one.
-          const answer = yield* until("the answer to 2", () => client.heard.find((m) => field(m, "id") === 2));
+          const answer = yield* until("the answer to 2", () =>
+            client.heard.find((m) => field(m, "id") === 2),
+          );
           const second = yield* recordingHost(path, "host 2");
           yield* until("the notice that the tools changed", () =>
             client.heard.find((m) => field(m, "method") === "notifications/tools/list_changed"),
@@ -393,7 +411,9 @@ describe("no host within the wait (d21)", () => {
           const client = yield* clientEnd;
           const running = yield* bridgeOn(path, client.stdio);
           client.say(INITIALIZE);
-          yield* until("the answer to initialize", () => client.heard.find((m) => field(m, "id") === 0));
+          yield* until("the answer to initialize", () =>
+            client.heard.find((m) => field(m, "id") === 0),
+          );
           client.say(INITIALIZED);
           const stopped = Date.now();
           yield* first.stop;
@@ -435,7 +455,9 @@ describe("a call the host held when it ended (d21)", () => {
           client.say(call(1));
           yield* until("host 1 to hear 1", () => first.conns[0]?.find((m) => field(m, "id") === 1));
           yield* first.stop;
-          const answer = yield* until("the answer to 1", () => client.heard.find((m) => field(m, "id") === 1));
+          const answer = yield* until("the answer to 1", () =>
+            client.heard.find((m) => field(m, "id") === 1),
+          );
           const second = yield* recordingHost(path, "host 2");
           yield* until("the notice that the tools changed", () => client.heard.find(isNotice));
           client.say(call(2));
@@ -448,7 +470,8 @@ describe("a call the host held when it ended (d21)", () => {
         id: 1,
         error: {
           code: -32000,
-          message: "the host is restarting: it ended before it answered, so this call may have run.",
+          message:
+            "the host is restarting: it ended before it answered, so this call may have run.",
         },
       });
       const calls = seen.second.filter((m) => field(m, "method") === "tools/call");
@@ -488,16 +511,23 @@ describe("a call before the new host answered the replayed initialize (d20)", ()
           const early = [...(second.conns[0] ?? [])];
           const answeredEarly = client.heard.some((m) => field(m, "id") === 5);
           second.says[0]?.({ jsonrpc: "2.0", id: 0, result: { capabilities: {} } });
-          const answer = yield* until("the answer to 5", () => client.heard.find((m) => field(m, "id") === 5));
+          const answer = yield* until("the answer to 5", () =>
+            client.heard.find((m) => field(m, "id") === 5),
+          );
           return { early, answeredEarly, answer, lines: second.conns[0] ?? [] };
         }),
       );
       // Before host 2 answered, it heard only the handshake and the replay, and 5 was not answered.
-      expect(seen.early).toEqual([{ type: "handshake", version: AGENTS_PROTOCOL, agent: "claude" }, INITIALIZE]);
+      expect(seen.early).toEqual([
+        { type: "handshake", version: AGENTS_PROTOCOL, agent: "claude" },
+        INITIALIZE,
+      ]);
       expect(seen.answeredEarly).toBe(false);
       // Then initialized, then the client's lines, as it said them.
       expect(seen.lines.slice(2)).toEqual([INITIALIZED, call(5), ROOTS_CHANGED]);
-      expect(seen.answer).toMatchObject({ result: { content: [{ type: "text", text: "host 2" }] } });
+      expect(seen.answer).toMatchObject({
+        result: { content: [{ type: "text", text: "host 2" }] },
+      });
     },
     LONG,
   );
@@ -546,7 +576,9 @@ describe("a call before the new host answered the replayed initialize (d20)", ()
           return yield* endOf(running);
         }),
       );
-      expect(whyOf(exit)).toBe("the new host refused the client's initialize: Unsupported protocol version");
+      expect(whyOf(exit)).toBe(
+        "the new host refused the client's initialize: Unsupported protocol version",
+      );
     },
     LONG,
   );
@@ -571,7 +603,9 @@ describe("a request from the host (d20)", () => {
           );
           // A second ping, which the client answers only once host 1 is gone.
           first.says[0]?.({ jsonrpc: "2.0", id: "h2", method: "ping" });
-          yield* until("host 1's second ping", () => client.heard.find((m) => field(m, "id") === "h2"));
+          yield* until("host 1's second ping", () =>
+            client.heard.find((m) => field(m, "id") === "h2"),
+          );
           yield* first.stop;
           const second = yield* recordingHost(path, "host 2");
           yield* until("the notice that the tools changed", () => client.heard.find(isNotice));
@@ -606,12 +640,19 @@ describe("a client that sent no initialize, across a restart (d20)", () => {
           const second = yield* recordingHost(path, "host 2");
           yield* until("the notice that the tools changed", () => client.heard.find(isNotice));
           client.say(call(2));
-          const answer = yield* until("the answer to 2", () => client.heard.find((m) => field(m, "id") === 2));
+          const answer = yield* until("the answer to 2", () =>
+            client.heard.find((m) => field(m, "id") === 2),
+          );
           return { answer, lines: second.conns[0] ?? [] };
         }),
       );
-      expect(seen.lines).toEqual([{ type: "handshake", version: AGENTS_PROTOCOL, agent: "claude" }, call(2)]);
-      expect(seen.answer).toMatchObject({ result: { content: [{ type: "text", text: "host 2" }] } });
+      expect(seen.lines).toEqual([
+        { type: "handshake", version: AGENTS_PROTOCOL, agent: "claude" },
+        call(2),
+      ]);
+      expect(seen.answer).toMatchObject({
+        result: { content: [{ type: "text", text: "host 2" }] },
+      });
     },
     LONG,
   );
@@ -750,7 +791,10 @@ describe("stdin's end", () => {
 
 describe("the first host, before or at its handshake", () => {
   /** The bridge on a first host with `options`, until it ends: why it stopped. */
-  const stoppedBy = (options: HostOptions, after?: (host: { says: ((m: unknown) => void)[] }) => void) =>
+  const stoppedBy = (
+    options: HostOptions,
+    after?: (host: { says: ((m: unknown) => void)[] }) => void,
+  ) =>
     go(
       Effect.gen(function* () {
         const path = yield* socketPath;
@@ -772,7 +816,9 @@ describe("the first host, before or at its handshake", () => {
     async () => {
       // Red on bbc185a7 (main's code reads the same way): effect 4.1.1's socket fails a clean
       // close with SocketCloseError 1000, so `run` gives "the socket ended: 1000", never CLOSED.
-      expect(await stoppedBy({ shake: null })).toBe("the host closed the socket before its handshake");
+      expect(await stoppedBy({ shake: null })).toBe(
+        "the host closed the socket before its handshake",
+      );
     },
     LONG,
   );
@@ -780,7 +826,9 @@ describe("the first host, before or at its handshake", () => {
   it(
     "that says something else first ends the bridge: no handshake",
     async () => {
-      expect(await stoppedBy({ shake: { jsonrpc: "2.0", method: "hello" } })).toBe("the host sent no handshake");
+      expect(await stoppedBy({ shake: { jsonrpc: "2.0", method: "hello" } })).toBe(
+        "the host sent no handshake",
+      );
     },
     LONG,
   );
@@ -1011,7 +1059,9 @@ describe("the wait between dials, on the app's own shape (full jitter)", () => {
       expect(error).toMatchObject({ _tag: "BridgeStopped" });
       expect(String(field(error, "why"))).toMatch(/host/);
       // One streak: each host_back counts one try more than the last, never one from nothing.
-      const tries = lines.filter((l) => l.includes("message=host_back")).map((l) => Number(/tries=(\d+)/.exec(l)?.[1]));
+      const tries = lines
+        .filter((l) => l.includes("message=host_back"))
+        .map((l) => Number(/tries=(\d+)/.exec(l)?.[1]));
       expect(tries.length).toBeGreaterThan(3);
 
       for (const [i, n] of tries.entries()) {

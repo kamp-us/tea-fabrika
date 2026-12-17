@@ -3,6 +3,7 @@
  * `node:sqlite` in tests (0095).
  */
 import { Effect, Layer } from "effect";
+
 import type { Sql } from "../Sql.ts";
 import { pages } from "./internal/ledgerPages.ts";
 import { type Doorbell, Ledger } from "./Ledger.ts";
@@ -20,7 +21,10 @@ import * as RefereeSql from "./RefereeSql.ts";
  *
  * @category layers
  */
-export const layer = (sql: Sql, caller: { readonly reader: string }): Layer.Layer<Ledger, never, Doorbell> =>
+export const layer = (
+  sql: Sql,
+  caller: { readonly reader: string },
+): Layer.Layer<Ledger, never, Doorbell> =>
   Layer.effect(
     Ledger,
     Effect.gen(function* () {

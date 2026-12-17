@@ -12,6 +12,7 @@
 // - drop `dotted`'s `node.property.type !== "Identifier"` check: a private member `Data.#TaggedError` (and `Context.#Tag`)
 //   reads as the plain member of the same name and fires.
 import { it } from "@effect/vitest";
+
 import { noContextTag } from "./no-context-tag.ts";
 import { noDataTaggederror } from "./no-data-taggederror.ts";
 import { check, type Line } from "./Tester.test-support.ts";
@@ -85,6 +86,9 @@ it("O3 pinned: no-data-taggederror refuses Data.TaggedError in values and types,
     ["// Data.TaggedError in a comment", 0],
     ['export const text = "Data.TaggedError";', 0],
     // A private member of a value named `Data`: not `Data.TaggedError`.
-    ["export class P { static #TaggedError = 1; static m(Data: P) { return Data.#TaggedError; } }", 0],
+    [
+      "export class P { static #TaggedError = 1; static m(Data: P) { return Data.#TaggedError; } }",
+      0,
+    ],
   ]);
 });

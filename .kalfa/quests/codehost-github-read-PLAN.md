@@ -16,8 +16,12 @@ import * as CodeHostGitHub from "@kalfa/codehost/github";
 CodeHostGitHub.layer(values); // Layer<CodeHost, never, GitHub.GitHub>
 
 // A caller's code does not change: the same two reads, the same four errors.
-const one = yield* host.get(Read.Read.changeRequest(id)); // Option<ChangeRequest>, none on GitHub's 404
-const open = yield* host.get(Read.Read.changeRequests(repository, new ChangeRequest.Filter({ states: ["Draft", "Open"] })));
+const one = yield * host.get(Read.Read.changeRequest(id)); // Option<ChangeRequest>, none on GitHub's 404
+const open =
+  yield *
+  host.get(
+    Read.Read.changeRequests(repository, new ChangeRequest.Filter({ states: ["Draft", "Open"] })),
+  );
 
 // The laws every adapter passes, run on GitHub's own JSON through @kalfa/github/test.
 CodeHostTest.suite("github", gitHubSubject, { runs: 100, timeout: 60_000 });
@@ -128,7 +132,9 @@ export const Pull = Schema.Struct({
   base: Schema.Struct({ ref: Schema.String, repo: Repository }),
 });
 
-export const GetPull = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}", { success: Pull });
+export const GetPull = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+  success: Pull,
+});
 
 export const ListPulls = GitHub.route("GET /repos/{owner}/{repo}/pulls", {
   query: { state: Schema.Literals(["open", "closed", "all"]), per_page: Schema.Int },
@@ -141,14 +147,17 @@ export const ListPulls = GitHub.route("GET /repos/{owner}/{repo}/pulls", {
 // It exports `layer` and nothing else: no route, no Schema and no error of the client's.
 
 /** Code hosting over @kalfa/github's client. It sends with whatever login the GitHub service has. */
-export const layer = (settings: Settings.Values): Layer.Layer<CodeHost.CodeHost, never, GitHub.GitHub> =>
+export const layer = (
+  settings: Settings.Values,
+): Layer.Layer<CodeHost.CodeHost, never, GitHub.GitHub> =>
   Layer.effect(
     CodeHost.CodeHost,
     Effect.gen(function* () {
       const github = yield* GitHub.GitHub;
       // Every GitHub call of this entry point goes through `ask`. 2662 makes a Layer from one grant by giving `ask`
       // the grant's token as `call`'s `{ token }`; nothing else changes.
-      const ask = <A, E>(effect: Effect.Effect<A, E, GitHub.GitHub>) => Effect.provideService(effect, GitHub.GitHub, github);
+      const ask = <A, E>(effect: Effect.Effect<A, E, GitHub.GitHub>) =>
+        Effect.provideService(effect, GitHub.GitHub, github);
       return CodeHost.make(reads(ask), settings);
     }),
   );
@@ -158,11 +167,16 @@ const reads = (ask: Ask): Read.Reads => ({
     ask(GitHub.call(GetPull, { params: { ...split(id.repository), pull_number: id.number } })).pipe(
       Effect.flatMap((pull) => Effect.map(changeRequest(id.repository, pull), Option.some)),
       // GitHub's 404 is "it does not have one": none, never an error. Every other failure is mapped.
-      Effect.catchReason("GitHubError", "ClientError", (reason) => (reason.status === 404 ? Effect.succeedNone : Effect.fail(clientError(reason)))),
+      Effect.catchReason("GitHubError", "ClientError", (reason) =>
+        reason.status === 404 ? Effect.succeedNone : Effect.fail(clientError(reason)),
+      ),
       Effect.mapError(readError),
     ),
   changeRequests: (repository, filter, most) =>
-    GitHub.pages(ListPulls, { params: split(repository), query: { state: stateQuery(filter), per_page: 100 } }).pipe(
+    GitHub.pages(ListPulls, {
+      params: split(repository),
+      query: { state: stateQuery(filter), per_page: 100 },
+    }).pipe(
       Stream.flatMap(Stream.fromIterable),
       Stream.mapEffect((pull) => changeRequest(repository, pull)),
       Stream.filter((each) => filter.matches(each)),
@@ -197,18 +211,18 @@ const reads = (ask: Ask): Read.Reads => ({
 every check of the core's own Schemas runs (branch names, commit ids, repository paths, numbers above 0), and
 `/github` imports no `@kalfa/git` module. A decode failure is `HostUnreadable`.
 
-| Core field | From GitHub |
-|---|---|
-| `_tag` | the table above |
-| `id` | `{ repository: asked, number: pull.number }`: the asked path, never GitHub's spelling (1950 plan, doubt two) |
+| Core field          | From GitHub                                                                                                     |
+| ------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `_tag`              | the table above                                                                                                 |
+| `id`                | `{ repository: asked, number: pull.number }`: the asked path, never GitHub's spelling (1950 plan, doubt two)    |
 | `source.repository` | `asked` when `head.repo.id === base.repo.id`, else `head.repo.full_name`; `head.repo: null` is `HostUnreadable` |
-| `source.name` | `head.ref` |
-| `target` | `base.ref` |
-| `newest` | `head.sha` |
-| `mergedAs` | `merge_commit_sha`, for `Merged` only |
-| `title` | `title` |
-| `description` | `body`, and `""` for `null` |
-| `author` | `{ id: user.id, name: user.login }`; `user: null` is `HostUnreadable` |
+| `source.name`       | `head.ref`                                                                                                      |
+| `target`            | `base.ref`                                                                                                      |
+| `newest`            | `head.sha`                                                                                                      |
+| `mergedAs`          | `merge_commit_sha`, for `Merged` only                                                                           |
+| `title`             | `title`                                                                                                         |
+| `description`       | `body`, and `""` for `null`                                                                                     |
+| `author`            | `{ id: user.id, name: user.login }`; `user: null` is `HostUnreadable`                                           |
 
 The same-repository test compares GitHub's numeric repository ids, not texts. This keeps the asked spelling for every
 change request from the repository itself, so a caller's source filter, written with the path it asked, matches.
@@ -228,17 +242,17 @@ reader needs to pick it.
 const readError = (error: GitHub.GitHubError | GitHub.RateLimited): Errors.ReadError => /* Match.valueTags */;
 ```
 
-| Client failure | Code hosting error | Why |
-|---|---|---|
-| `RateLimited` | `HostUnavailable` | a retry later helps |
-| `ServerError` (5xx) | `HostUnavailable` | GitHub could not answer now |
-| `Unavailable` (no answer) | `HostUnavailable` | the same |
-| `ClientError` 429, or 403 with a rate-limit message | `HostUnavailable` | doubt four |
-| `ClientError` 404 on the one read | none (`Option.none()`) | the ticket: "A change request GitHub does not have reads as none" |
-| `ClientError` 404 on the list | `HostRefused` | GitHub answers 404 for a missing repository and for one hidden from this login, and cannot be told apart |
-| any other `ClientError` (400, 401, 403, 410, 422, ...) | `HostRefused` | GitHub said no |
-| `Undecodable`, side `answer` | `HostUnreadable` | an answer this package cannot read; a redirect chain past `github.redirects` is one |
-| `Undecodable`, side `input` | `HostRefused` | only a login token no header can carry makes one here (`GitHubLive.ts`, `FitsHeader`): the access is missing |
+| Client failure                                         | Code hosting error     | Why                                                                                                          |
+| ------------------------------------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `RateLimited`                                          | `HostUnavailable`      | a retry later helps                                                                                          |
+| `ServerError` (5xx)                                    | `HostUnavailable`      | GitHub could not answer now                                                                                  |
+| `Unavailable` (no answer)                              | `HostUnavailable`      | the same                                                                                                     |
+| `ClientError` 429, or 403 with a rate-limit message    | `HostUnavailable`      | doubt four                                                                                                   |
+| `ClientError` 404 on the one read                      | none (`Option.none()`) | the ticket: "A change request GitHub does not have reads as none"                                            |
+| `ClientError` 404 on the list                          | `HostRefused`          | GitHub answers 404 for a missing repository and for one hidden from this login, and cannot be told apart     |
+| any other `ClientError` (400, 401, 403, 410, 422, ...) | `HostRefused`          | GitHub said no                                                                                               |
+| `Undecodable`, side `answer`                           | `HostUnreadable`       | an answer this package cannot read; a redirect chain past `github.redirects` is one                          |
+| `Undecodable`, side `input`                            | `HostRefused`          | only a login token no header can carry makes one here (`GitHubLive.ts`, `FitsHeader`): the access is missing |
 
 `HostUnreadable` from the translator (the class table, a null fork, a null user, a field the core's Schema refuses)
 joins these. `TooMany` stays the core's.
@@ -312,19 +326,19 @@ value reaches every class it names, as the core's `reached` does.
 
 ## Laws
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| H1, the shared suite on GitHub: `CodeHostTest.suite("github", subject, { runs: 100, timeout: 60_000 })` runs C1 to C7 over `@kalfa/github/test`, and `lawsRun("github")` equals `LAWS` after the file. The subject writes every held change request as GitHub's JSON, writes the repository's own `full_name` in another letter case, honors the `state` query and pages by `per_page` | test | the core's: (a) to (u), with (B) in every world | read `draft: true` as `Open`: C1 red, (a); use `full_name` for the repository's own source: C1 and C4 red, (B); send `state: "open"` for every filter: C2 and C4 red, (p); leave the suite call out: the `lawsRun` check red | kalfa/codehost/src/github/CodeHostGitHub.test.ts |
-| H2, each class from GitHub's JSON: a one read and a list of every (A), (B) and (C) pull give exactly the change request written by hand for it (whole, by `Schema.encode`, and `Equal`). 100 runs | test | Effect Arbitrary: (A), (B), (C) | read `merge_commit_sha` as merged: (A) red; read a closed draft as `Draft`: (A) red; fail on an absent `draft`: (A) red; give `"null"` or keep `null` for a null body: (C) red; compare `full_name` texts for "same repository": (B) red | kalfa/codehost/src/github/CodeHostGitHub.test.ts |
-| H3, what cannot be read: every (D) answer fails the one read with `HostUnreadable`, never a defect and never none. 100 runs | test | Effect Arbitrary: (D) | take a null `head.repo` as the asked repository: (D) red; give `mergedAs` the newest commit when `merge_commit_sha` is null: (D) red; read `merged_at` on an open pull as `Merged`: (D) red; skip the core Schema's decode and build classes with `make`: (D) red on the bad branch and commit | kalfa/codehost/src/github/CodeHostGitHub.test.ts |
-| H4, a list is never cut by an unreadable item: a list with one (D) pull among readable ones fails `HostUnreadable`, never a shorter list. 100 runs | test | Effect Arbitrary: (I) | drop unreadable items from the stream: (I) red | kalfa/codehost/src/github/CodeHostGitHub.test.ts |
-| H5, the errors: each (E) failure, on each kind of read, gives the error of the errors table, and 404 gives none on the one read and `HostRefused` on the list. The failure is made by a `GitHub` service that fails with it, or by a fake reply with its status. 100 runs | test | Effect Arbitrary: (E) | map a rate-limit 403 to `HostRefused`: (E) red; map 404 on the list to `[]`: (E) red; map 404 on the one read to `HostRefused`: (E) red; map `RateLimited` to `HostRefused`: (E) red; map `Undecodable` answer to `HostUnavailable`: (E) red | kalfa/codehost/src/github/CodeHostGitHub.test.ts |
-| H6, paging stops: over (F), the layer asks pages 1 to p only, where page p holds the `most + 1`-th passing pull; it fails `TooMany`; every request carries `per_page: 100`; and a list that ends before `most + 1` asks every page and gives it whole. A recorder counts the requests. 100 runs | test | Effect Arbitrary: (F) | drop `Stream.take`: the count red, (F); take before the filter: a wrong `TooMany` or a short list, (F) red; send `per_page: 30`: red | kalfa/codehost/src/github/CodeHostGitHub.test.ts |
-| H7, the state query: each (G) filter sends the state of "The state query", read off the recorded request. 100 runs | test | Effect Arbitrary: (G) | always send `all`: (G) red; send `open` for `[Merged, Closed]`: (G) red | kalfa/codehost/src/github/CodeHostGitHub.test.ts |
-| H8, however the client logs in: every request the layer sends has `auth` `Login`, so it goes with the service's own login and no token of the entry point's; each of two layers over two (H) services gives its own service's answers. 100 runs | test | Effect Arbitrary: (H) | pass a `{ token }` to `call`: red; build the layer over a GitHub service it makes itself: (H) red | kalfa/codehost/src/github/CodeHostGitHub.test.ts |
-| H9, the types: `CodeHostGitHub.layer(values)` is `Layer<CodeHost, never, GitHub.GitHub>`; `layer({ most: 500 })` does not compile; the module's export names are exactly `"layer"`; `host.get`'s error over this layer is `ReadError` | type | type | export `GetPull` from the entry point: red; give the layer `GitHubLive.layer` inside, its requirement becomes `HttpClient`: red; let `GitHubError` into `reads`' error type: red | kalfa/codehost/src/github/CodeHostGitHub.types.test.ts |
-| K1, the manifest (changed): the only kalfa dependencies are `@kalfa/git` and `@kalfa/config`; `@kalfa/github` is an optional peer and a dev dependency and nothing else; the exports are `.`, `./memory`, `./test`, `./github`, `./package.json`, each to a file that exists | test | scenario: the package's own manifest at head; no generated input says what a manifest holds | put `@kalfa/github` in `dependencies`: red; make the peer required: red; drop `./github`: red | kalfa/codehost/src/Package.test.ts |
-| L1, the imports: a `kalfa-codehost-github` row on layer 3 covers `kalfa/codehost/src/github` and imports only `kalfa-codehost` and `kalfa-github`; the `kalfa-codehost` row keeps layer 2 and its two imports; `boundary-rules.json` gives `kalfa-codehost` the `kalfa-github` edge | lint | lint: `pnpm lint:layers`, `pnpm lint:boundaries` | import `@kalfa/github` in `Read.ts`: `lint:layers` red; import `./github/CodeHostGitHub.ts` from `MemoryHost.ts`: red (upward) | layer-rules.json, boundary-rules.json |
+| Law                                                                                                                                                                                                                                                                                                                                                                                    | Kind (lint, type or test?) | Generator                                                                                   | Plant                                                                                                                                                                                                                                                                                          | Where                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| H1, the shared suite on GitHub: `CodeHostTest.suite("github", subject, { runs: 100, timeout: 60_000 })` runs C1 to C7 over `@kalfa/github/test`, and `lawsRun("github")` equals `LAWS` after the file. The subject writes every held change request as GitHub's JSON, writes the repository's own `full_name` in another letter case, honors the `state` query and pages by `per_page` | test                       | the core's: (a) to (u), with (B) in every world                                             | read `draft: true` as `Open`: C1 red, (a); use `full_name` for the repository's own source: C1 and C4 red, (B); send `state: "open"` for every filter: C2 and C4 red, (p); leave the suite call out: the `lawsRun` check red                                                                   | kalfa/codehost/src/github/CodeHostGitHub.test.ts       |
+| H2, each class from GitHub's JSON: a one read and a list of every (A), (B) and (C) pull give exactly the change request written by hand for it (whole, by `Schema.encode`, and `Equal`). 100 runs                                                                                                                                                                                      | test                       | Effect Arbitrary: (A), (B), (C)                                                             | read `merge_commit_sha` as merged: (A) red; read a closed draft as `Draft`: (A) red; fail on an absent `draft`: (A) red; give `"null"` or keep `null` for a null body: (C) red; compare `full_name` texts for "same repository": (B) red                                                       | kalfa/codehost/src/github/CodeHostGitHub.test.ts       |
+| H3, what cannot be read: every (D) answer fails the one read with `HostUnreadable`, never a defect and never none. 100 runs                                                                                                                                                                                                                                                            | test                       | Effect Arbitrary: (D)                                                                       | take a null `head.repo` as the asked repository: (D) red; give `mergedAs` the newest commit when `merge_commit_sha` is null: (D) red; read `merged_at` on an open pull as `Merged`: (D) red; skip the core Schema's decode and build classes with `make`: (D) red on the bad branch and commit | kalfa/codehost/src/github/CodeHostGitHub.test.ts       |
+| H4, a list is never cut by an unreadable item: a list with one (D) pull among readable ones fails `HostUnreadable`, never a shorter list. 100 runs                                                                                                                                                                                                                                     | test                       | Effect Arbitrary: (I)                                                                       | drop unreadable items from the stream: (I) red                                                                                                                                                                                                                                                 | kalfa/codehost/src/github/CodeHostGitHub.test.ts       |
+| H5, the errors: each (E) failure, on each kind of read, gives the error of the errors table, and 404 gives none on the one read and `HostRefused` on the list. The failure is made by a `GitHub` service that fails with it, or by a fake reply with its status. 100 runs                                                                                                              | test                       | Effect Arbitrary: (E)                                                                       | map a rate-limit 403 to `HostRefused`: (E) red; map 404 on the list to `[]`: (E) red; map 404 on the one read to `HostRefused`: (E) red; map `RateLimited` to `HostRefused`: (E) red; map `Undecodable` answer to `HostUnavailable`: (E) red                                                   | kalfa/codehost/src/github/CodeHostGitHub.test.ts       |
+| H6, paging stops: over (F), the layer asks pages 1 to p only, where page p holds the `most + 1`-th passing pull; it fails `TooMany`; every request carries `per_page: 100`; and a list that ends before `most + 1` asks every page and gives it whole. A recorder counts the requests. 100 runs                                                                                        | test                       | Effect Arbitrary: (F)                                                                       | drop `Stream.take`: the count red, (F); take before the filter: a wrong `TooMany` or a short list, (F) red; send `per_page: 30`: red                                                                                                                                                           | kalfa/codehost/src/github/CodeHostGitHub.test.ts       |
+| H7, the state query: each (G) filter sends the state of "The state query", read off the recorded request. 100 runs                                                                                                                                                                                                                                                                     | test                       | Effect Arbitrary: (G)                                                                       | always send `all`: (G) red; send `open` for `[Merged, Closed]`: (G) red                                                                                                                                                                                                                        | kalfa/codehost/src/github/CodeHostGitHub.test.ts       |
+| H8, however the client logs in: every request the layer sends has `auth` `Login`, so it goes with the service's own login and no token of the entry point's; each of two layers over two (H) services gives its own service's answers. 100 runs                                                                                                                                        | test                       | Effect Arbitrary: (H)                                                                       | pass a `{ token }` to `call`: red; build the layer over a GitHub service it makes itself: (H) red                                                                                                                                                                                              | kalfa/codehost/src/github/CodeHostGitHub.test.ts       |
+| H9, the types: `CodeHostGitHub.layer(values)` is `Layer<CodeHost, never, GitHub.GitHub>`; `layer({ most: 500 })` does not compile; the module's export names are exactly `"layer"`; `host.get`'s error over this layer is `ReadError`                                                                                                                                                  | type                       | type                                                                                        | export `GetPull` from the entry point: red; give the layer `GitHubLive.layer` inside, its requirement becomes `HttpClient`: red; let `GitHubError` into `reads`' error type: red                                                                                                               | kalfa/codehost/src/github/CodeHostGitHub.types.test.ts |
+| K1, the manifest (changed): the only kalfa dependencies are `@kalfa/git` and `@kalfa/config`; `@kalfa/github` is an optional peer and a dev dependency and nothing else; the exports are `.`, `./memory`, `./test`, `./github`, `./package.json`, each to a file that exists                                                                                                           | test                       | scenario: the package's own manifest at head; no generated input says what a manifest holds | put `@kalfa/github` in `dependencies`: red; make the peer required: red; drop `./github`: red                                                                                                                                                                                                  | kalfa/codehost/src/Package.test.ts                     |
+| L1, the imports: a `kalfa-codehost-github` row on layer 3 covers `kalfa/codehost/src/github` and imports only `kalfa-codehost` and `kalfa-github`; the `kalfa-codehost` row keeps layer 2 and its two imports; `boundary-rules.json` gives `kalfa-codehost` the `kalfa-github` edge                                                                                                    | lint                       | lint: `pnpm lint:layers`, `pnpm lint:boundaries`                                            | import `@kalfa/github` in `Read.ts`: `lint:layers` red; import `./github/CodeHostGitHub.ts` from `MemoryHost.ts`: red (upward)                                                                                                                                                                 | layer-rules.json, boundary-rules.json                  |
 
 The C laws hold the span rule on this adapter too: C7 records every span the read makes, `github.call` and
 `github.pages` children included, and checks no title, description or account text is in any of them.
@@ -337,23 +351,23 @@ https://github.com/kamp-us/tea-fabrika/issues/2665, whose done-when already asks
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/codehost/src/github/Routes.ts | build | 45 | new: `Pull`, `GetPull`, `ListPulls` |
-| kalfa/codehost/src/github/CodeHostGitHub.ts | build | 130 | new: `layer`, `reads`, `ask`, `split`, the class rule, `changeRequest`, `stateQuery`, `readError` |
-| kalfa/codehost/package.json | tests | tests | `./github` export; `@kalfa/github` `workspace:*` as an optional peer and a dev dependency |
-| pnpm-lock.yaml | tests | tests | the new link, from one `pnpm install --offline` |
-| kalfa/codehost/src/github/CodeHostGitHub.test-support.ts | tests | tests | new: the GitHub subject (a cell of pulls, `toPull`, the fake answers built per request from `GitHubTest.answer`, `refuse` and `pages`, the 503 reply), a request recorder, generators (A) to (I) |
-| kalfa/codehost/src/github/CodeHostGitHub.test.ts | tests | tests | new: H1 to H8 |
-| kalfa/codehost/src/github/CodeHostGitHub.types.test.ts | tests | tests | new: H9 |
-| kalfa/codehost/src/Package.test.ts | tests | tests | K1 changed as above; K2 unchanged |
-| layer-rules.json | tests | tests | L1: the `kalfa-codehost-github` row; the `kalfa-codehost` row unchanged |
-| boundary-rules.json | tests | tests | L1: `kalfa-github` in `kalfa-codehost`'s imports |
-| kalfa/codehost/README.md | build | docs | its first lines (what it imports, now with `/github`), and a section "On GitHub": the layer, the class table, the error table, paging, what it reads of a pull request, what it cannot read |
-| kalfa/AGENTS.md | build | docs | the rank sentence: Code hosting's `/github` imports GitHub and ranks above it; the core does not |
-| kalfa/codehost/src/CodeHostTest.ts | tests | tests | no change: the subject meets its `Subject` as it is |
-| kalfa/codehost/src/CodeHost.test-support.ts | tests | tests | no change: `scene`, `worldFrom`, `traced`, `hostErrors` and `SEED` are imported as they are |
-| kalfa/github/src/TestGitHub.ts | tests | tests | no change: `Answer` is a plain interface, so a subject builds a 5xx reply and answers from a cell with no change to the fake |
+| File                                                     | Owner | Product lines expected | Change                                                                                                                                                                                           |
+| -------------------------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| kalfa/codehost/src/github/Routes.ts                      | build | 45                     | new: `Pull`, `GetPull`, `ListPulls`                                                                                                                                                              |
+| kalfa/codehost/src/github/CodeHostGitHub.ts              | build | 130                    | new: `layer`, `reads`, `ask`, `split`, the class rule, `changeRequest`, `stateQuery`, `readError`                                                                                                |
+| kalfa/codehost/package.json                              | tests | tests                  | `./github` export; `@kalfa/github` `workspace:*` as an optional peer and a dev dependency                                                                                                        |
+| pnpm-lock.yaml                                           | tests | tests                  | the new link, from one `pnpm install --offline`                                                                                                                                                  |
+| kalfa/codehost/src/github/CodeHostGitHub.test-support.ts | tests | tests                  | new: the GitHub subject (a cell of pulls, `toPull`, the fake answers built per request from `GitHubTest.answer`, `refuse` and `pages`, the 503 reply), a request recorder, generators (A) to (I) |
+| kalfa/codehost/src/github/CodeHostGitHub.test.ts         | tests | tests                  | new: H1 to H8                                                                                                                                                                                    |
+| kalfa/codehost/src/github/CodeHostGitHub.types.test.ts   | tests | tests                  | new: H9                                                                                                                                                                                          |
+| kalfa/codehost/src/Package.test.ts                       | tests | tests                  | K1 changed as above; K2 unchanged                                                                                                                                                                |
+| layer-rules.json                                         | tests | tests                  | L1: the `kalfa-codehost-github` row; the `kalfa-codehost` row unchanged                                                                                                                          |
+| boundary-rules.json                                      | tests | tests                  | L1: `kalfa-github` in `kalfa-codehost`'s imports                                                                                                                                                 |
+| kalfa/codehost/README.md                                 | build | docs                   | its first lines (what it imports, now with `/github`), and a section "On GitHub": the layer, the class table, the error table, paging, what it reads of a pull request, what it cannot read      |
+| kalfa/AGENTS.md                                          | build | docs                   | the rank sentence: Code hosting's `/github` imports GitHub and ranks above it; the core does not                                                                                                 |
+| kalfa/codehost/src/CodeHostTest.ts                       | tests | tests                  | no change: the subject meets its `Subject` as it is                                                                                                                                              |
+| kalfa/codehost/src/CodeHost.test-support.ts              | tests | tests                  | no change: `scene`, `worldFrom`, `traced`, `hostErrors` and `SEED` are imported as they are                                                                                                      |
+| kalfa/github/src/TestGitHub.ts                           | tests | tests                  | no change: `Answer` is a plain interface, so a subject builds a 5xx reply and answers from a cell with no change to the fake                                                                     |
 
 A path the build step finds it must change and that is not here comes back to the lead first.
 

@@ -3,6 +3,7 @@
 // `sender` and `check` give the same sender. They run in memory on every pull request. Each law that names a class makes one value of it in every run.
 import { expect, it } from "@effect/vitest";
 import { Effect, Equal, Option, Result, Schema } from "effect";
+
 import * as Change from "./Change.ts";
 import { SignInRefused } from "./Errors.ts";
 import {
@@ -57,7 +58,10 @@ const afterHistory = (steps: ReturnType<typeof historyFor>["steps"], ctx: Ctx): 
   }, startProject(ctx));
 
 /** The key numbers a law probes in a model: each row, and a key no row holds. */
-const probed = (model: Model, stranger: number): ReadonlyArray<number> => [...model.rows.map((row) => row.n), stranger];
+const probed = (model: Model, stranger: number): ReadonlyArray<number> => [
+  ...model.rows.map((row) => row.n),
+  stranger,
+];
 
 /** One drawn pick from a list. */
 const pick = <A>(list: ReadonlyArray<A>, at: number): A => {
@@ -73,7 +77,12 @@ const pick = <A>(list: ReadonlyArray<A>, at: number): A => {
 // Q1. Plant: answer `UnknownKey` for any key the project lacks, signature or not ((q5) red); give a sender to a key that is out ((q3) red); let kind human in ((q2) red).
 it.effect.prop(
   "Q1 check: for every history and every class of proof, check answers the sender the model gives exactly when the key is in, of a client kind and the signature is over this project's text with this challenge, UnknownKey with that key exactly when the signature checks and the project never had the key, and SignInRefused otherwise",
-  { scene: sceneTexture, challenge: challenges, otherChallenge: challenges, at: between(0, 1_000_000) },
+  {
+    scene: sceneTexture,
+    challenge: challenges,
+    otherChallenge: challenges,
+    at: between(0, 1_000_000),
+  },
   ({ scene, challenge, otherChallenge, at }) =>
     Effect.sync(() => {
       const fixture = finalFixture(scene);
@@ -108,7 +117,9 @@ it.effect.prop(
 
       for (const [index, { label, project, model, n }] of cases.entries()) {
         const pair = ctx.world(n);
-        const other = ctx.world(pick(CLASSES.q1, at + index + 1) === n ? N.X : pick(CLASSES.q1, at + index + 1));
+        const other = ctx.world(
+          pick(CLASSES.q1, at + index + 1) === n ? N.X : pick(CLASSES.q1, at + index + 1),
+        );
         const how = pick(BAD_SIGNATURES, at + index);
 
         for (const [signs, proof, kind] of [
@@ -118,15 +129,17 @@ it.effect.prop(
           const expected = expectedFor(ctx, model, n, signs);
           seen.add(expected._);
 
-          expect(answered(SignIn.check(project, proof, challenge)), `${label} key ${n}, ${kind}`).toEqual(expected);
+          expect(
+            answered(SignIn.check(project, proof, challenge)),
+            `${label} key ${n}, ${kind}`,
+          ).toEqual(expected);
         }
       }
 
-      expect([...seen].toSorted(), "every run reaches a sender, an unknown key and a refusal").toEqual([
-        "SignInRefused",
-        "UnknownKey",
-        "sender",
-      ]);
+      expect(
+        [...seen].toSorted(),
+        "every run reaches a sender, an unknown key and a refusal",
+      ).toEqual(["SignInRefused", "UnknownKey", "sender"]);
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );
@@ -151,8 +164,14 @@ it.effect.prop(
       // (q7): each client key in, named, with each other client key's valid signature, and the device's.
       for (const named of CLASSES.q1) {
         for (const signer of [...CLASSES.q1, N.D].filter((each) => each !== named)) {
-          const proof = proofOf(signInText(ctx.project, challenge), ctx.world(signer), ctx.world(named));
-          refused.push(`(q7) ${named} named, ${signer} signs: ${answered(SignIn.check(project, proof, challenge))._}`);
+          const proof = proofOf(
+            signInText(ctx.project, challenge),
+            ctx.world(signer),
+            ctx.world(named),
+          );
+          refused.push(
+            `(q7) ${named} named, ${signer} signs: ${answered(SignIn.check(project, proof, challenge))._}`,
+          );
         }
       }
 
@@ -217,7 +236,9 @@ it.effect.prop(
       const challenge = SignIn.fromBytes(drawn);
 
       expect(challenge.length, "43 characters").toBe(43);
-      expect(Buffer.from(challenge, "base64url"), "the bytes it was made from").toEqual(Buffer.from(drawn));
+      expect(Buffer.from(challenge, "base64url"), "the bytes it was made from").toEqual(
+        Buffer.from(drawn),
+      );
       expect(isChallenge(challenge), "the schema takes it").toBe(true);
 
       for (const { id, text } of notChallenges(challenge)) {
@@ -249,19 +270,26 @@ it.effect.prop(
 
       // Change texts offered as challenges: the schema refuses each, and a proof over one, made past the schema, never lands as that change.
       const offered = [
-        Change.text(Change.Granted.make({ project: ctx.project, key: ctx.world(901).key, kind: "window" })),
+        Change.text(
+          Change.Granted.make({ project: ctx.project, key: ctx.world(901).key, kind: "window" }),
+        ),
         Change.text(Change.Revoked.make({ project: ctx.project, key: ctx.world(N.W).key })),
       ];
 
       for (const body of offered) {
-        expect(isChallenge(body), `a change text is no challenge: ${body.slice(0, 30)}`).toBe(false);
+        expect(isChallenge(body), `a change text is no challenge: ${body.slice(0, 30)}`).toBe(
+          false,
+        );
 
         const proof = yield* SignIn.prove(ctx.project, pastSchema(body), device);
-        const landed = project.apply(kept(new Signed.Signed({ key: device.key, body, signature: proof.signature })));
-
-        expect(answer(landed), `the proof's signature does not land as the change: ${body.slice(0, 30)}`).not.toBe(
-          "ok",
+        const landed = project.apply(
+          kept(new Signed.Signed({ key: device.key, body, signature: proof.signature })),
         );
+
+        expect(
+          answer(landed),
+          `the proof's signature does not land as the change: ${body.slice(0, 30)}`,
+        ).not.toBe("ok");
       }
 
       // (q9): a sign-in text signed by a key of kind human that is in, as a signed change, to apply and to a Membership that holds the project.
@@ -278,13 +306,25 @@ it.effect.prop(
       const before = (yield* inner.read(Ids.Revision.make(0))).length;
       const error = yield* Effect.flip(membership.submit(q9));
 
-      expect(error._tag === "ChangeRefused" ? error.reason : error._tag, "(q9) submit").toBe("NotAChange");
+      expect(error._tag === "ChangeRefused" ? error.reason : error._tag, "(q9) submit").toBe(
+        "NotAChange",
+      );
       expect((yield* inner.read(Ids.Revision.make(0))).length, "(q9) nothing kept").toBe(before);
 
       // (q6): a proof over a change text.
-      const overChange = badProof(ctx, "(q6) a change text", ctx.world(N.W), device, challenge, otherChallenge);
+      const overChange = badProof(
+        ctx,
+        "(q6) a change text",
+        ctx.world(N.W),
+        device,
+        challenge,
+        otherChallenge,
+      );
 
-      expect(answered(SignIn.check(project, overChange, challenge))._, "(q6) over a change text").toBe("SignInRefused");
+      expect(
+        answered(SignIn.check(project, overChange, challenge))._,
+        "(q6) over a change text",
+      ).toBe("SignInRefused");
     }),
   { arbitrary: { runs: 50, seed: SEED } },
 );
@@ -303,12 +343,14 @@ it.effect.prop(
       for (const n of CLASSES.q1) {
         const proof = validProof(ctx.world(n), ctx.project, challenge);
 
-        expect(answered(SignIn.check(project, proof, challenge))._, `key ${n}: admitted with its own challenge`).toBe(
-          "sender",
-        );
-        expect(answered(SignIn.check(project, proof, otherChallenge))._, `key ${n}: refused under another`).toBe(
-          "SignInRefused",
-        );
+        expect(
+          answered(SignIn.check(project, proof, challenge))._,
+          `key ${n}: admitted with its own challenge`,
+        ).toBe("sender");
+        expect(
+          answered(SignIn.check(project, proof, otherChallenge))._,
+          `key ${n}: refused under another`,
+        ).toBe("SignInRefused");
       }
 
       // (q10): the window key is in both projects.
@@ -316,13 +358,17 @@ it.effect.prop(
       const here = validProof(window, ctx.project, challenge);
       const there = validProof(window, ctx.other, challenge);
 
-      expect(answered(SignIn.check(other, there, challenge))._, "(q10) admitted at the project it was made for").toBe(
-        "sender",
-      );
-      expect(answered(SignIn.check(other, here, challenge))._, "(q10) refused at the other project").toBe(
+      expect(
+        answered(SignIn.check(other, there, challenge))._,
+        "(q10) admitted at the project it was made for",
+      ).toBe("sender");
+      expect(
+        answered(SignIn.check(other, here, challenge))._,
+        "(q10) refused at the other project",
+      ).toBe("SignInRefused");
+      expect(answered(SignIn.check(project, there, challenge))._, "(q10) and the other way").toBe(
         "SignInRefused",
       );
-      expect(answered(SignIn.check(project, there, challenge))._, "(q10) and the other way").toBe("SignInRefused");
     }),
   { arbitrary: { runs: 100, seed: SEED } },
 );
@@ -345,7 +391,9 @@ it.effect.prop(
       const { project } = fixture;
       const key = (n: number) => ctx.world(n).key;
       const admitted = (n: number) =>
-        answered(SignIn.check(project, validProof(ctx.world(n), ctx.project, challenge), challenge));
+        answered(
+          SignIn.check(project, validProof(ctx.world(n), ctx.project, challenge), challenge),
+        );
       const actsFor = ctx.human;
 
       expect(admitted(N.W), "window").toEqual({
@@ -366,7 +414,12 @@ it.effect.prop(
       });
       expect(admitted(N.A), "agent, with its grant's id and name").toEqual({
         _: "sender",
-        sender: Sender.cases.agent.make({ id: agentFor(N.A).id, name: agentFor(N.A).name, actsFor, key: key(N.A) }),
+        sender: Sender.cases.agent.make({
+          id: agentFor(N.A).id,
+          name: agentFor(N.A).name,
+          actsFor,
+          key: key(N.A),
+        }),
       });
       expect(admitted(501), "agent, with a drawn id and name").toEqual({
         _: "sender",
@@ -391,7 +444,10 @@ const underOut = (project: Project): ReadonlyArray<string> =>
 
     return Option.match(granter, {
       onNone: () => [`${key.id}: its granter is no key`],
-      onSome: (found) => (State.guards.in(found.state) ? [] : [`${key.id} (${key.kind}) is in under ${found.id}, out`]),
+      onSome: (found) =>
+        State.guards.in(found.state)
+          ? []
+          : [`${key.id} (${key.kind}) is in under ${found.id}, out`],
     });
   });
 
@@ -414,9 +470,10 @@ it.effect.prop(
         const applied = project.apply(kept(step.signed));
         project = Result.isSuccess(applied) ? applied.success : project;
 
-        expect([...underOut(project), ...outWithSender(project)], `step ${index} ${JSON.stringify(step.move)}`).toEqual(
-          [],
-        );
+        expect(
+          [...underOut(project), ...outWithSender(project)],
+          `step ${index} ${JSON.stringify(step.move)}`,
+        ).toEqual([]);
       }
 
       // The fixture: a human key out with each kind of client key it let in, and a window key out by name.
@@ -447,11 +504,17 @@ it.effect.prop(
     Effect.sync(() => {
       const { ctx, project } = finalFixture(scene);
       const proofs = [
-        ...[...CLASSES.q2, ...CLASSES.q3].map((n) => validProof(ctx.world(n), ctx.project, challenge)),
-        ...BAD_SIGNATURES.flatMap((how) =>
-          [N.Z, N.W].map((n) => badProof(ctx, how, ctx.world(n), ctx.world(N.A), challenge, otherChallenge)),
+        ...[...CLASSES.q2, ...CLASSES.q3].map((n) =>
+          validProof(ctx.world(n), ctx.project, challenge),
         ),
-        ...WRONG_LENGTHS.map((length) => wrongLength(ctx.world(N.H), ctx.project, challenge, length)),
+        ...BAD_SIGNATURES.flatMap((how) =>
+          [N.Z, N.W].map((n) =>
+            badProof(ctx, how, ctx.world(n), ctx.world(N.A), challenge, otherChallenge),
+          ),
+        ),
+        ...WRONG_LENGTHS.map((length) =>
+          wrongLength(ctx.world(N.H), ctx.project, challenge, length),
+        ),
       ];
 
       const refusals = proofs.map((proof) => {
@@ -487,26 +550,38 @@ it.effect.prop(
       const model = modelAfter(steps);
 
       const cases = [
-        ...Object.values(CLASSES).map((members) => ({ project: fixture.project, n: pick(members, at) })),
-        ...[0, 1, 2, 3].map((offset) => ({ project: history, n: pick(probed(model, 7001), at + offset * 11) })),
+        ...Object.values(CLASSES).map((members) => ({
+          project: fixture.project,
+          n: pick(members, at),
+        })),
+        ...[0, 1, 2, 3].map((offset) => ({
+          project: history,
+          n: pick(probed(model, 7001), at + offset * 11),
+        })),
       ];
 
       for (const { project, n } of cases) {
         const key = ctx.world(n).key;
-        const checked = answered(SignIn.check(project, validProof(ctx.world(n), project.id, challenge), challenge));
+        const checked = answered(
+          SignIn.check(project, validProof(ctx.world(n), project.id, challenge), challenge),
+        );
         const sender = project.sender(key);
 
         expect(
-          Option.match(sender, { onNone: () => "none", onSome: (found) => ({ _: "sender", sender: found }) }),
+          Option.match(sender, {
+            onNone: () => "none",
+            onSome: (found) => ({ _: "sender", sender: found }),
+          }),
           `key ${n}`,
         ).toEqual(checked._ === "sender" ? checked : "none");
       }
 
       // And with no proof at all, sender agrees with the model for every key of the history.
       for (const n of probed(model, 7002)) {
-        expect(Option.getOrUndefined(history.sender(ctx.world(n).key)), `key ${n}, from the model`).toEqual(
-          modelSender(ctx, model, n),
-        );
+        expect(
+          Option.getOrUndefined(history.sender(ctx.world(n).key)),
+          `key ${n}, from the model`,
+        ).toEqual(modelSender(ctx, model, n));
       }
     }),
   { arbitrary: { runs: 100, seed: SEED } },
@@ -524,9 +599,15 @@ it.effect.prop(
       for (const n of Object.values(CLASSES).flat()) {
         for (const each of [...WRONG_LENGTHS, length]) {
           const result = Result.try(() =>
-            SignIn.check(project, wrongLength(ctx.world(n), ctx.project, challenge, each), challenge),
+            SignIn.check(
+              project,
+              wrongLength(ctx.world(n), ctx.project, challenge, each),
+              challenge,
+            ),
           );
-          const got = Result.isFailure(result) ? `threw ${String(result.failure)}` : answered(result.success)._;
+          const got = Result.isFailure(result)
+            ? `threw ${String(result.failure)}`
+            : answered(result.success)._;
 
           if (got !== "SignInRefused") {
             wrong.push(`key ${n}, ${each} bytes: ${got}`);
@@ -544,7 +625,13 @@ const ProofJson = Schema.fromJsonString(SignIn.Proof);
 // Q11. Plant: drop the 64-byte check on a Proof's signature (a proof of 63 or 65 bytes decodes).
 it.effect.prop(
   "Q11 proof on a wire: a proof written as JSON with its signature in base64url decodes back only when the signature is exactly 64 bytes, never 0, 63, 65 or another drawn length",
-  { scene: sceneTexture, challenge: challenges, short: between(1, 62), long: between(66, 130), noise: bytes(130) },
+  {
+    scene: sceneTexture,
+    challenge: challenges,
+    short: between(1, 62),
+    long: between(66, 130),
+    noise: bytes(130),
+  },
   ({ scene, challenge, short, long, noise }) =>
     Effect.sync(() => {
       const pair = contextFor(scene).world(N.W);
@@ -554,15 +641,21 @@ it.effect.prop(
 
       const decoded = Schema.decodeUnknownResult(ProofJson)(wire(real));
 
-      expect(Result.isSuccess(decoded) ? decoded.success.signature : decoded.failure, "64 bytes decode").toEqual(real);
+      expect(
+        Result.isSuccess(decoded) ? decoded.success.signature : decoded.failure,
+        "64 bytes decode",
+      ).toEqual(real);
 
       for (const length of [0, 63, 65, short, long]) {
         const signature =
-          length <= 64 ? real.slice(0, length) : Uint8Array.from([...real, ...noise.slice(0, length - 64)]);
+          length <= 64
+            ? real.slice(0, length)
+            : Uint8Array.from([...real, ...noise.slice(0, length - 64)]);
 
-        expect(Result.isFailure(Schema.decodeUnknownResult(ProofJson)(wire(signature))), `${length} bytes do not`).toBe(
-          true,
-        );
+        expect(
+          Result.isFailure(Schema.decodeUnknownResult(ProofJson)(wire(signature))),
+          `${length} bytes do not`,
+        ).toBe(true);
       }
     }),
   { arbitrary: { runs: 200, seed: SEED } },

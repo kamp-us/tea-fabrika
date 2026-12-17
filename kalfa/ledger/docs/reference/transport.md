@@ -4,12 +4,12 @@
 `@kalfa/transport`, is an optional peer: this entry point and `@kalfa/ledger/cloudflare` load it.
 
 ```ts
-import { Effect, Layer } from "effect";
-import { Socket } from "effect/socket";
-import { Format } from "@kalfa/transport";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import * as LedgerTransport from "@kalfa/ledger/transport";
+import { Format } from "@kalfa/transport";
+import { Effect, Layer } from "effect";
+import { Socket } from "effect/socket";
 
 // `signedIn` is the Socket layer the send helper signed in, `appLedger` the app's own Ledger layer, `socket` the connection the gateway hands over.
 
@@ -17,13 +17,22 @@ import * as LedgerTransport from "@kalfa/ledger/transport";
 const declare = Effect.gen(function* () {
   const ledger = yield* RemoteLedger;
 
-  return yield* ledger.append("incidents/i-7", EntryId.make("declare-01"), { type: "Declared", body: {} });
-}).pipe(Effect.provide(LedgerTransport.layer("app").pipe(Layer.provide(Layer.merge(signedIn, Format.layerJsonRpc)))));
+  return yield* ledger.append("incidents/i-7", EntryId.make("declare-01"), {
+    type: "Declared",
+    body: {},
+  });
+}).pipe(
+  Effect.provide(
+    LedgerTransport.layer("app").pipe(Layer.provide(Layer.merge(signedIn, Format.layerJsonRpc))),
+  ),
+);
 // Placed, a refusal or a failure, as the app's own Ledger answered it; Unreachable once the connection is gone
 
 // The app's half, beside the app's Ledger: it answers every call on the connection the gateway hands it.
 const logs = LedgerTransport.Logs.layer({ app: appLedger, spans: MemoryLedger.layer() });
-const answering = LedgerTransport.serve.pipe(Effect.provide(Layer.mergeAll(logs, Format.layerJsonRpc, Layer.succeed(Socket.Socket, socket))));
+const answering = LedgerTransport.serve.pipe(
+  Effect.provide(Layer.mergeAll(logs, Format.layerJsonRpc, Layer.succeed(Socket.Socket, socket))),
+);
 ```
 
 The remote ledger over a connection is two halves on one wire, so a command that runs away from the app reads and appends to the app's log as code in the
@@ -62,4 +71,4 @@ app does. The wire is Transport's own frames.
 - **One step for both hosts.** What one frame's value does is one pure step, shared by `serve` and the Ledger object's class: before an `Open` only an
   `Open` of a served log is taken, and anything else ends the connection; after it a call runs, an `Interrupt` stops its `ref`, a value with a `ref` that
   is no call gets one defect answer, and anything else is dropped.
-On Cloudflare the app's half is the Ledger object's own class: see [Connections](./cloudflare.md#connections).
+  On Cloudflare the app's half is the Ledger object's own class: see [Connections](./cloudflare.md#connections).

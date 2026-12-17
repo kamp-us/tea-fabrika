@@ -2,22 +2,19 @@
   "name": "@kalfa/permissions",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "Permissions: declare a model of what a subject may do on an object, check a permission, and guard a step so it runs only with a proof.",
-  "scripts": {
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "typecheck": "tsc --noEmit -p ."
-  },
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./memory": "./src/MemoryStore.ts",
     "./package.json": "./package.json"
   },
+  "scripts": {
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "typecheck": "tsc --noEmit -p ."
+  },
   "dependencies": {
     "@kalfa/ledger": "workspace:*"
-  },
-  "peerDependencies": {
-    "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
@@ -27,6 +24,9 @@
     "oxc-parser": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "catalog:"
   },
   "engines": {
     "node": ">=26"

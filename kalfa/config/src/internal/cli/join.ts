@@ -7,7 +7,11 @@ import { clashes, refusedApp } from "../names.ts";
 import { watched } from "../window.ts";
 
 /** Why the groups cannot be read together, or undefined when they can. */
-const refusal = (app: string, groups: ReadonlyArray<Group>, settings: ReadonlyArray<Setting.Any>) => {
+const refusal = (
+  app: string,
+  groups: ReadonlyArray<Group>,
+  settings: ReadonlyArray<Setting.Any>,
+) => {
   const unnamed = refusedApp(app);
 
   if (unnamed !== undefined) {

@@ -1,5 +1,6 @@
 import { Effect, Layer, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, openJobs } from "../host/host-jobs.ts";
 import { ear } from "../program/ear.ts";
 import { listed } from "../program/listed.ts";
@@ -94,7 +95,11 @@ describe("--help: the page", () => {
         { name: "a=", shape: "string", text: "Short." },
         { name: "b=", shape: "{one: string, two: string, three: string}", text: "Long." },
       ]),
-    ).toEqual(["  a=  string  Short.", "  b=  {one: string, two: string, three: string}", "              Long."]);
+    ).toEqual([
+      "  a=  string  Short.",
+      "  b=  {one: string, two: string, three: string}",
+      "              Long.",
+    ]);
   });
 });
 
@@ -118,6 +123,8 @@ describe("--help: in tsh", () => {
       outputs: {},
       main: () => Effect.void,
     });
-    expect(() => programList([listed(helped, Layer.empty)])).toThrow("helped cannot have a flag named help");
+    expect(() => programList([listed(helped, Layer.empty)])).toThrow(
+      "helped cannot have a flag named help",
+    );
   });
 });

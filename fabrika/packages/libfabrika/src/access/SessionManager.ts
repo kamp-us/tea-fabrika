@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import { type InputId } from "../Id.ts";
 import { inNoticeSpace, inRunnerSpace, inSignalSpace } from "../processes/Process.ts";
 import { ProcessId } from "../ProcessId.ts";
@@ -84,12 +85,12 @@ export type Session = typeof Session.Type;
  *
  * @category errors
  */
-export class SigningRefused extends Schema.TaggedError<SigningRefused, { readonly brand: unique symbol }>()(
-  "SigningRefused",
-  {
-    reason: Schema.Literals(["not_delivered", "spent", "person_only", "ended", "signal"]),
-  },
-) {}
+export class SigningRefused extends Schema.TaggedError<
+  SigningRefused,
+  { readonly brand: unique symbol }
+>()("SigningRefused", {
+  reason: Schema.Literals(["not_delivered", "spent", "person_only", "ended", "signal"]),
+}) {}
 
 /**
  * Error for a request that is not let through: most often a writer whose key does not belong, or
@@ -104,7 +105,10 @@ export class SigningRefused extends Schema.TaggedError<SigningRefused, { readonl
  *
  * @category errors
  */
-export class NotGranted extends Schema.TaggedError<NotGranted, { readonly brand: unique symbol }>()("NotGranted", {}) {}
+export class NotGranted extends Schema.TaggedError<NotGranted, { readonly brand: unique symbol }>()(
+  "NotGranted",
+  {},
+) {}
 
 /**
  * Reason for a session table that could not be read or written: the `Sql` threw. The throw is
@@ -112,9 +116,12 @@ export class NotGranted extends Schema.TaggedError<NotGranted, { readonly brand:
  *
  * @category errors
  */
-export class Storage extends Schema.TaggedError<Storage, { readonly brand: unique symbol }>()("Storage", {
-  cause: Schema.Defect(),
-}) {}
+export class Storage extends Schema.TaggedError<Storage, { readonly brand: unique symbol }>()(
+  "Storage",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * Reason for a saved input or receipt that does not decode. The decoder's failure is kept as
@@ -122,9 +129,12 @@ export class Storage extends Schema.TaggedError<Storage, { readonly brand: uniqu
  *
  * @category errors
  */
-export class BadRow extends Schema.TaggedError<BadRow, { readonly brand: unique symbol }>()("BadRow", {
-  cause: Schema.Defect(),
-}) {}
+export class BadRow extends Schema.TaggedError<BadRow, { readonly brand: unique symbol }>()(
+  "BadRow",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * Reason for a membership check that failed for any cause but `NotGranted`, such as the access
@@ -132,9 +142,12 @@ export class BadRow extends Schema.TaggedError<BadRow, { readonly brand: unique 
  *
  * @category errors
  */
-export class Membership extends Schema.TaggedError<Membership, { readonly brand: unique symbol }>()("Membership", {
-  cause: Schema.Defect(),
-}) {}
+export class Membership extends Schema.TaggedError<Membership, { readonly brand: unique symbol }>()(
+  "Membership",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * Error for a session call that failed below the session rules: in its own tables, or in the
@@ -143,16 +156,18 @@ export class Membership extends Schema.TaggedError<Membership, { readonly brand:
  *
  * @category errors
  */
-export class SessionManagerError extends Schema.TaggedError<SessionManagerError, { readonly brand: unique symbol }>()(
-  "SessionManagerError",
-  {
-    reason: Schema.Union([Storage, BadRow, Membership]),
-  },
-) {}
+export class SessionManagerError extends Schema.TaggedError<
+  SessionManagerError,
+  { readonly brand: unique symbol }
+>()("SessionManagerError", {
+  reason: Schema.Union([Storage, BadRow, Membership]),
+}) {}
 
 /** The manager's own error for a throw in a stored step: a decoder's failure is a bad row. */
 const storageFault = (cause: unknown) =>
-  SessionManagerError.make({ reason: Schema.isSchemaError(cause) ? BadRow.make({ cause }) : Storage.make({ cause }) });
+  SessionManagerError.make({
+    reason: Schema.isSchemaError(cause) ? BadRow.make({ cause }) : Storage.make({ cause }),
+  });
 
 /**
  * Service that carries the id of one signing request.
@@ -202,7 +217,11 @@ export class SavedInput extends Schema.Opaque<SavedInput, { readonly brand: uniq
     state: State,
   }),
 ) {
-  static sign(saved: SavedInput, process: string, personOnly: boolean): Result.Result<Session, SigningRefused> {
+  static sign(
+    saved: SavedInput,
+    process: string,
+    personOnly: boolean,
+  ): Result.Result<Session, SigningRefused> {
     const a = saved.input;
 
     if (saved.state._tag !== "delivered" || a.process !== process) {
@@ -213,7 +232,9 @@ export class SavedInput extends Schema.Opaque<SavedInput, { readonly brand: uniq
       return Result.fail(SigningRefused.make({ reason: "person_only" }));
     }
 
-    return Result.succeed(Session.make({ by: a.by, parent: a.id, traceId: a.traceId, span: a.span }));
+    return Result.succeed(
+      Session.make({ by: a.by, parent: a.id, traceId: a.traceId, span: a.span }),
+    );
   }
 }
 
@@ -251,8 +272,13 @@ const decodeSession = Schema.decodeUnknownSync(Schema.fromJsonString(Session));
 export class SessionManager extends Context.Service<
   SessionManager,
   {
-    readonly record: (input: InputRecord) => Effect.Effect<void, SessionManagerError | SigningRefused>;
-    readonly delivered: (parent: string, process: string) => Effect.Effect<void, SessionManagerError | SigningRefused>;
+    readonly record: (
+      input: InputRecord,
+    ) => Effect.Effect<void, SessionManagerError | SigningRefused>;
+    readonly delivered: (
+      parent: string,
+      process: string,
+    ) => Effect.Effect<void, SessionManagerError | SigningRefused>;
     readonly end: (process: string) => Effect.Effect<void, SessionManagerError>;
     readonly signer: (
       parent: string,
@@ -280,7 +306,10 @@ export class SessionManager extends Context.Service<
   static readonly layer = <E, R>(
     sql: Sql,
     membership: (key: string) => Effect.Effect<Writer, E, R>,
-    policy: { readonly input: (name: string) => boolean; readonly event: (kind: string) => boolean },
+    policy: {
+      readonly input: (name: string) => boolean;
+      readonly event: (kind: string) => boolean;
+    },
   ): Layer.Layer<SessionManager, never, R> =>
     Layer.effect(
       SessionManager,
@@ -288,7 +317,9 @@ export class SessionManager extends Context.Service<
         const context = yield* Effect.context<R>();
 
         const ensure = () => {
-          sql.exec("CREATE TABLE IF NOT EXISTS gateway_sessions (parent TEXT PRIMARY KEY, saved TEXT NOT NULL)");
+          sql.exec(
+            "CREATE TABLE IF NOT EXISTS gateway_sessions (parent TEXT PRIMARY KEY, saved TEXT NOT NULL)",
+          );
           sql.exec("CREATE TABLE IF NOT EXISTS gateway_ended (process TEXT PRIMARY KEY)");
           sql.exec(
             "CREATE TABLE IF NOT EXISTS gateway_receipts (id TEXT PRIMARY KEY, parent TEXT NOT NULL, process TEXT NOT NULL, kind TEXT NOT NULL, session TEXT NOT NULL, UNIQUE(parent, process, kind))",
@@ -320,7 +351,9 @@ export class SessionManager extends Context.Service<
             yield* membership(saved.input.client).pipe(
               Effect.provideContext(context),
               Effect.mapError((cause) =>
-                Schema.is(NotGranted)(cause) ? cause : SessionManagerError.make({ reason: Membership.make({ cause }) }),
+                Schema.is(NotGranted)(cause)
+                  ? cause
+                  : SessionManagerError.make({ reason: Membership.make({ cause }) }),
               ),
             );
           }
@@ -339,7 +372,11 @@ export class SessionManager extends Context.Service<
             : SavedInput.sign(current, process, personOnly);
         };
 
-        const signer = Effect.fn("session.signer")(function* (parent: string, process: string, kind: string) {
+        const signer = Effect.fn("session.signer")(function* (
+          parent: string,
+          process: string,
+          kind: string,
+        ) {
           const request = yield* SignRequest;
 
           // A signal, runner or notice id is the brain's alone: refuse it before reading or writing,
@@ -388,7 +425,9 @@ export class SessionManager extends Context.Service<
             }),
           ).pipe(
             Effect.flatMap((answer) =>
-              Result.isFailure(answer) ? Effect.fail(answer.failure) : Effect.succeed(answer.success),
+              Result.isFailure(answer)
+                ? Effect.fail(answer.failure)
+                : Effect.succeed(answer.success),
             ),
           );
         });
@@ -398,11 +437,18 @@ export class SessionManager extends Context.Service<
           sender: Effect.fn("session.sender")(function* (parent: string, process: string) {
             yield* belongs(parent);
             // A read, in one transaction as `signer`'s: no request, and no receipt is written.
-            const session = yield* stored(() => sql.transaction(() => deliveredTo(parent, process, false)));
+            const session = yield* stored(() =>
+              sql.transaction(() => deliveredTo(parent, process, false)),
+            );
 
             return yield* Effect.fromResult(session).pipe(Effect.map(({ by }) => by));
           }),
-          receipt: Effect.fn("session.receipt")(function* (id: string, parent: string, process: string, kind: string) {
+          receipt: Effect.fn("session.receipt")(function* (
+            id: string,
+            parent: string,
+            process: string,
+            kind: string,
+          ) {
             const exists = yield* stored(() => {
               ensure();
 
@@ -421,7 +467,9 @@ export class SessionManager extends Context.Service<
               return yield* SigningRefused.make({ reason: "not_delivered" });
             }
 
-            return yield* signer(parent, process, kind).pipe(Effect.provideService(SignRequest, { id }));
+            return yield* signer(parent, process, kind).pipe(
+              Effect.provideService(SignRequest, { id }),
+            );
           }),
           record: Effect.fn("session.record")(function* (input: InputRecord) {
             const result = yield* stored(() =>
@@ -445,7 +493,11 @@ export class SessionManager extends Context.Service<
                     : Result.fail(SigningRefused.make({ reason: "not_delivered" }));
                 }
 
-                sql.exec("INSERT INTO gateway_sessions (parent,saved) VALUES (?,?)", input.id, encode(saved));
+                sql.exec(
+                  "INSERT INTO gateway_sessions (parent,saved) VALUES (?,?)",
+                  input.id,
+                  encode(saved),
+                );
 
                 return Result.succeed(undefined);
               }),

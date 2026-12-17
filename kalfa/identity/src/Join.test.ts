@@ -3,7 +3,16 @@
 // is reached in every run; the draw varies the keys, the ids, the names and the times.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
-import { agentsHeld, answer, humanId, keysHeld, kept, N, sceneTexture } from "./History.test-support.ts";
+
+import {
+  agentsHeld,
+  answer,
+  humanId,
+  keysHeld,
+  kept,
+  N,
+  sceneTexture,
+} from "./History.test-support.ts";
 import * as Ids from "./Ids.ts";
 import {
   accept,
@@ -29,7 +38,9 @@ const run = { arbitrary: { runs: 20, seed: SEED } };
 
 /** The keys of a human that are in, of kind recovery: a human has exactly one. */
 const liveSheets = (project: Project, human: Ids.HumanId): number =>
-  project.keys.filter((key) => key.human === human && key.kind === "recovery" && State.guards.in(key.state)).length;
+  project.keys.filter(
+    (key) => key.human === human && key.kind === "recovery" && State.guards.in(key.state),
+  ).length;
 
 /** A key as plain data, for a compare. */
 const plain = (key: Key | undefined): Key | undefined =>
@@ -51,7 +62,12 @@ it.effect.prop(
 
       expect(humansHeld(project), "h1, then h2 by the invite: invited by D, granted by L").toEqual([
         { id: ctx.human, joins: [Join.cases.created.make({})] },
-        { id: h2, joins: [Join.cases.invited.make({ invite: key(V.I), invitedBy: key(N.D), grantedBy: key(N.L) })] },
+        {
+          id: h2,
+          joins: [
+            Join.cases.invited.make({ invite: key(V.I), invitedBy: key(N.D), grantedBy: key(N.L) }),
+          ],
+        },
       ]);
       expect(plain(Option.getOrUndefined(project.key(key(V.L2)))), "h2's device").toEqual({
         id: key(V.L2),
@@ -108,7 +124,10 @@ it.effect.prop(
         [F + 2, "human"],
         [F + 3, "command"],
       ] as const) {
-        expect(plain(Option.getOrUndefined(after.key(key(n)))), `the own key of kind ${kind}`).toEqual({
+        expect(
+          plain(Option.getOrUndefined(after.key(key(n)))),
+          `the own key of kind ${kind}`,
+        ).toEqual({
           id: key(n),
           kind,
           human: h2,
@@ -117,7 +136,9 @@ it.effect.prop(
         });
       }
 
-      const wasIn = fx.project.keys.filter((each) => each.human === h2 && State.guards.in(each.state));
+      const wasIn = fx.project.keys.filter(
+        (each) => each.human === h2 && State.guards.in(each.state),
+      );
 
       expect(wasIn.length, "h2 had keys in").toBeGreaterThan(3);
 
@@ -129,7 +150,9 @@ it.effect.prop(
       }
 
       expect(liveSheets(after, h2), "h2 keeps one sheet").toBe(1);
-      expect(humansHeld(after), "the humans and their joins are as before").toEqual(humansHeld(fx.project));
+      expect(humansHeld(after), "the humans and their joins are as before").toEqual(
+        humansHeld(fx.project),
+      );
 
       const revoked = Result.getOrUndefined(
         after.apply(kept(signedAny(ctx, { _: "revoke", signer: N.D, target: V.L2 }), at)),
@@ -137,11 +160,17 @@ it.effect.prop(
       const out = State.cases.out.make({ revokedBy: key(N.D), revokedKey: key(V.L2) });
 
       expect(
-        Option.map(Option.fromNullishOr(revoked).pipe(Option.flatMap((p) => p.key(key(F + 3)))), (k) => k.state),
+        Option.map(
+          Option.fromNullishOr(revoked).pipe(Option.flatMap((p) => p.key(key(F + 3)))),
+          (k) => k.state,
+        ),
         "the command key goes with its granter",
       ).toEqual(Option.some(out));
       expect(
-        Option.map(Option.fromNullishOr(revoked).pipe(Option.flatMap((p) => p.key(key(F + 2)))), (k) => k.state),
+        Option.map(
+          Option.fromNullishOr(revoked).pipe(Option.flatMap((p) => p.key(key(F + 2)))),
+          (k) => k.state,
+        ),
         "the human key stays: a device is a root",
       ).toEqual(Option.some(State.cases.in.make({})));
     }),
@@ -159,8 +188,12 @@ it.effect.prop(
       const { ctx } = before;
       const key = (n: number) => ctx.world(n).key;
       const h2 = humanId(ctx, H.h2);
-      const wasIn = before.project.keys.filter((each) => each.human === h2 && State.guards.in(each.state));
-      const wasOut = before.project.keys.filter((each) => each.human === h2 && !State.guards.in(each.state));
+      const wasIn = before.project.keys.filter(
+        (each) => each.human === h2 && State.guards.in(each.state),
+      );
+      const wasOut = before.project.keys.filter(
+        (each) => each.human === h2 && !State.guards.in(each.state),
+      );
       const others = before.project.keys.filter((each) => each.human !== h2);
 
       expect(
@@ -177,14 +210,19 @@ it.effect.prop(
         ["(s1) by h1's device", N.D],
         ["(s2) by h2's second device", S.device],
       ] as const) {
-        const granted = before.project.apply(kept(signedAny(ctx, inviteGrant(signer, S.key, S.invite)), at));
+        const granted = before.project.apply(
+          kept(signedAny(ctx, inviteGrant(signer, S.key, S.invite)), at),
+        );
 
         if (Result.isFailure(granted)) {
           return expect.fail(`${cls}: ${answer(granted)}`);
         }
 
         const after = granted.success;
-        const startedOver = State.cases.startedOver.make({ startedOverBy: key(signer), invite: key(S.invite) });
+        const startedOver = State.cases.startedOver.make({
+          startedOverBy: key(signer),
+          invite: key(S.invite),
+        });
 
         for (const each of wasIn) {
           expect(
@@ -226,7 +264,11 @@ it.effect.prop(
 
         expect(human?.joins, `${cls}: the same id, one more join`).toEqual([
           ...(was?.joins ?? []),
-          Join.cases.invited.make({ invite: key(S.invite), invitedBy: key(N.D), grantedBy: key(signer) }),
+          Join.cases.invited.make({
+            invite: key(S.invite),
+            invitedBy: key(N.D),
+            grantedBy: key(signer),
+          }),
         ]);
         expect(
           keysHeld(after).filter((each) => each.human !== h2),
@@ -264,10 +306,14 @@ it.effect.prop(
             agent: { id: agent.id, name: Ids.AgentName.make(`re-${index}`) },
           } as const;
 
-          expect(tryAny(after, ctx, sameName, at), `${cls}: agent ${agent.name}'s name lands again`).toBe("ok");
-          expect(tryAny(after, ctx, sameId, at), `${cls}: agent ${agent.name}'s id is never used again`).toBe(
-            "AgentKnown",
-          );
+          expect(
+            tryAny(after, ctx, sameName, at),
+            `${cls}: agent ${agent.name}'s name lands again`,
+          ).toBe("ok");
+          expect(
+            tryAny(after, ctx, sameId, at),
+            `${cls}: agent ${agent.name}'s id is never used again`,
+          ).toBe("AgentKnown");
         }
       }
     }),
@@ -285,7 +331,13 @@ it.effect.prop(
       const at = fx.t0 + 10_000;
       const name = Ids.AgentName.make(`m${ctx.agentNames[0] ?? "x"}`.slice(0, 64));
       const agentGrant = (signer: number, target: number) =>
-        ({ _: "grant", signer, target, kind: "agent", agent: { id: Ids.AgentId.make(`m${target}`), name } }) as const;
+        ({
+          _: "grant",
+          signer,
+          target,
+          kind: "agent",
+          agent: { id: Ids.AgentId.make(`m${target}`), name },
+        }) as const;
       const one = fx.project.apply(kept(signedAny(ctx, agentGrant(N.D, V.FRESH)), at));
 
       if (Result.isFailure(one)) {
@@ -297,10 +349,14 @@ it.effect.prop(
       expect(answer(two), "h2's agent of the same name lands").toBe("ok");
 
       if (Result.isSuccess(two)) {
-        expect(tryAny(two.success, ctx, agentGrant(V.L2, V.FRESH + 2), at), "a second under h2 is NameTaken").toBe(
-          "NameTaken",
-        );
-        expect(tryAny(two.success, ctx, agentGrant(N.D, V.FRESH + 3), at), "and a second under h1").toBe("NameTaken");
+        expect(
+          tryAny(two.success, ctx, agentGrant(V.L2, V.FRESH + 2), at),
+          "a second under h2 is NameTaken",
+        ).toBe("NameTaken");
+        expect(
+          tryAny(two.success, ctx, agentGrant(N.D, V.FRESH + 3), at),
+          "and a second under h1",
+        ).toBe("NameTaken");
       }
     }),
   run,
@@ -315,7 +371,9 @@ it.effect.prop(
       const fx = inviteFixture(scene, time.t0);
       const { ctx, project } = fx;
       const key = (n: number) => ctx.world(n).key;
-      const result = project.apply(kept(signedAny(ctx, { _: "revoke", signer: V.L2, target: N.L }), fx.t0 + 10_000));
+      const result = project.apply(
+        kept(signedAny(ctx, { _: "revoke", signer: V.L2, target: N.L }), fx.t0 + 10_000),
+      );
 
       if (Result.isFailure(result)) {
         return expect.fail(`the revoke: ${answer(result)}`);
@@ -323,7 +381,9 @@ it.effect.prop(
 
       const out = State.cases.out.make({ revokedBy: key(V.L2), revokedKey: key(N.L) });
       const goes = [N.L, N.A, N.C].map(key);
-      const leftIn = project.keys.filter((each) => State.guards.in(each.state) && !goes.includes(each.id));
+      const leftIn = project.keys.filter(
+        (each) => State.guards.in(each.state) && !goes.includes(each.id),
+      );
 
       expect(
         leftIn.some((each) => each.human === ctx.human),

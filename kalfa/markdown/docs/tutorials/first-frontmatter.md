@@ -28,7 +28,8 @@ Our note has a frontmatter block between two `---` lines, then some text. Make a
 import * as Frontmatter from "@kalfa/markdown/Frontmatter";
 import { Effect, Schema } from "effect";
 
-const note = "---\ntitle: Tea notes   # for the shelf\ntags: [green, black]\n---\nSteep for three minutes.\n";
+const note =
+  "---\ntitle: Tea notes   # for the shelf\ntags: [green, black]\n---\nSteep for three minutes.\n";
 
 console.log(Frontmatter.split(note));
 ```

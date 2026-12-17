@@ -1,4 +1,5 @@
 import { Arbitrary, Effect, Schema } from "effect";
+
 import type { Walked } from "./walk.ts";
 
 // A property test over walks (experiment 118): Effect's own `Arbitrary` draws

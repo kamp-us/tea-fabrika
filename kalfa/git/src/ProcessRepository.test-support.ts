@@ -1,8 +1,18 @@
 // What two or more of the git-binary adapter's stand-in law files read: the layer on a stand-in spawner, the answers
 // git gives while it opens, and git's raw lists and diffs. Each law file holds its own part (ticket 2856).
 import { expect } from "@effect/vitest";
-import { Arbitrary, ConfigProvider, Context, Effect, Layer, Predicate, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  ConfigProvider,
+  Context,
+  Effect,
+  Layer,
+  Predicate,
+  Result,
+  Schema,
+} from "effect";
 import * as FileSystem from "effect/FileSystem";
+
 import * as CommitId from "./CommitId.ts";
 import * as ProcessRepository from "./ProcessRepository.ts";
 import { expectFailure } from "./Repository.test-support.ts";
@@ -15,7 +25,8 @@ import * as Tree from "./Tree.ts";
 export const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
 
-export const commitIdFrom = (text: string): CommitId.CommitId => Schema.decodeUnknownSync(CommitId.CommitId)(text);
+export const commitIdFrom = (text: string): CommitId.CommitId =>
+  Schema.decodeUnknownSync(CommitId.CommitId)(text);
 
 export const PATH = "repo.git";
 
@@ -30,7 +41,10 @@ export const script =
       case "version":
         return { code: 0, stdout: "git version 2.40.1\n" };
       case "rev-parse":
-        return { code: 0, stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n" };
+        return {
+          code: 0,
+          stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n",
+        };
       case "cat-file":
         return call.rest.includes("--batch-check")
           ? { code: 0, stdout: known.map((id) => `${id} commit ${size}\n`).join("") }
@@ -73,7 +87,12 @@ export const unavailable = <E>(
 
 export const LABELS = ["plain", "Apple", "Windows"] as const;
 
-export const versionText = (label: (typeof LABELS)[number], major: number, minor: number, patch: number): string => {
+export const versionText = (
+  label: (typeof LABELS)[number],
+  major: number,
+  minor: number,
+  patch: number,
+): string => {
   const numbers = `${major}.${minor}.${patch}`;
 
   switch (label) {
@@ -86,7 +105,8 @@ export const versionText = (label: (typeof LABELS)[number], major: number, minor
   }
 };
 
-export const isNewEnough = (major: number, minor: number): boolean => major > 2 || (major === 2 && minor >= 38);
+export const isNewEnough = (major: number, minor: number): boolean =>
+  major > 2 || (major === 2 && minor >= 38);
 
 /** What git's merge reads from a repository's own config, written out at git's defaults, so no config steers a merge. */
 export const MERGE_PINS = [
@@ -138,7 +158,13 @@ export interface Script {
 
 export const STATUSES: ReadonlyArray<Status> = ["A", "D", "M", "T"];
 
-const entryFor = (status: Status, n: number, part: string, before: number, after: number): Entry => {
+const entryFor = (
+  status: Status,
+  n: number,
+  part: string,
+  before: number,
+  after: number,
+): Entry => {
   const gone = { mode: "000000", id: ZEROS };
 
   switch (status) {
@@ -205,7 +231,9 @@ export const submodules = (before: number, after: number): ReadonlyArray<Entry> 
 ];
 
 // The sides of an entry that hold a file: the blobs git is asked the size of, and the bytes that count against `limits.diff`.
-export const fileSides = (entry: Entry): ReadonlyArray<{ readonly id: string; readonly size: number }> => [
+export const fileSides = (
+  entry: Entry,
+): ReadonlyArray<{ readonly id: string; readonly size: number }> => [
   ...(entry.mode.before === "000000" || entry.mode.before === "160000"
     ? []
     : [{ id: entry.id.before, size: entry.size.before }]),
@@ -241,7 +269,13 @@ export const scene = ({ from, parts, sizes, count, shift, patch, printed }: Spec
   );
 
   const entries = [...real, GITLINK, ...submodules(sizes[12] ?? 1, sizes[13] ?? 1)];
-  const script: Script = { from: first, to: second, entries, patch, printed: `${printed} ${ZEROS}\n` };
+  const script: Script = {
+    from: first,
+    to: second,
+    entries,
+    patch,
+    printed: `${printed} ${ZEROS}\n`,
+  };
   const sides = entries.flatMap(fileSides);
 
   return {
@@ -282,7 +316,8 @@ export const concat = (...parts: ReadonlyArray<string | Uint8Array>): Uint8Array
   return out;
 };
 
-export const treeIdFrom = (text: string): Tree.TreeId => Schema.decodeUnknownSync(Tree.TreeId)(text);
+export const treeIdFrom = (text: string): Tree.TreeId =>
+  Schema.decodeUnknownSync(Tree.TreeId)(text);
 
 /** The failure of an answer that must be one: an answer is a thrown mistake with the law's words. */
 export const answerFailure = <A, E>(answer: Result.Result<A, E>, place: string): E => {
@@ -295,4 +330,5 @@ export const answerFailure = <A, E>(answer: Result.Result<A, E>, place: string):
 
 export const SHALLOW = ["rev-parse", "--is-shallow-repository"];
 
-export const hexId = (tag: string, n: number): string => `${tag}${n.toString(16)}`.padStart(40, tag);
+export const hexId = (tag: string, n: number): string =>
+  `${tag}${n.toString(16)}`.padStart(40, tag);

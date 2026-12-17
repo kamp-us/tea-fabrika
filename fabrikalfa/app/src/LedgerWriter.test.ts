@@ -6,7 +6,17 @@ import { Recorder, SecretName, StoreId, Version } from "@kalfa/secrets";
 import * as SecretsLedger from "@kalfa/secrets/ledger";
 import { tracer } from "@kalfa/telemetry";
 import * as Spans from "@kalfa/telemetry/memory";
-import { ConfigProvider, DateTime, Effect, Layer, Random, Result, Stream, type Tracer } from "effect";
+import {
+  ConfigProvider,
+  DateTime,
+  Effect,
+  Layer,
+  Random,
+  Result,
+  Stream,
+  type Tracer,
+} from "effect";
+
 import * as LedgerWriter from "./LedgerWriter.ts";
 import * as Record from "./Record.ts";
 import { AskerName } from "./Settings.ts";
@@ -51,7 +61,11 @@ const decision = Record.Decided.make({
   ask: Record.AskId.make("1".repeat(32)),
   asker,
   at,
-  for: { subject: "asker:test-asker", permission: "grant", object: "repository:kamp-us/tea-fabrika" },
+  for: {
+    subject: "asker:test-asker",
+    permission: "grant",
+    object: "repository:kamp-us/tea-fabrika",
+  },
   result: "allowed",
 });
 const variable = Record.VariableWriteStarted.make({
@@ -87,7 +101,11 @@ const controls = Effect.gen(function* () {
 });
 
 type Wrap = (inner: Layer.Layer<RemoteLedger>) => Layer.Layer<RemoteLedger>;
-const schedule = Effect.fnUntraced(function* (wrap: Wrap, watch: Tracer.Tracer, withControls = false) {
+const schedule = Effect.fnUntraced(function* (
+  wrap: Wrap,
+  watch: Tracer.Tracer,
+  withControls = false,
+) {
   const trace = Effect.withTracer(watch);
   const inner = yield* Layer.build(MemoryLedger.layer()).pipe(trace);
   const provider = yield* RemoteLedger.pipe(Effect.provide(inner));
@@ -98,7 +116,10 @@ const schedule = Effect.fnUntraced(function* (wrap: Wrap, watch: Tracer.Tracer, 
     ParkedWaits,
     ParkedWaits.of({ wait: () => Effect.die(new Error("no parked wait here")) }),
   );
-  const calls = yield* serve.pipe(Effect.provide(Layer.merge(Layer.succeedContext(inner), parked)), trace);
+  const calls = yield* serve.pipe(
+    Effect.provide(Layer.merge(Layer.succeedContext(inner), parked)),
+    trace,
+  );
   const wire: Array<Parameters<Calls["append"]>[0]> = [];
   yield* Effect.suspend(() => {
     const raw = stub(
@@ -126,30 +147,37 @@ const schedule = Effect.fnUntraced(function* (wrap: Wrap, watch: Tracer.Tracer, 
 }, Effect.scoped);
 
 const appWrites = ["Decided", "VariableWriteStarted", "Fetched"];
-const buildSlots = (entries: ReadonlyArray<Entry>) => entries.map(({ type, metadata }) => [type, metadata.build]);
+const buildSlots = (entries: ReadonlyArray<Entry>) =>
+  entries.map(({ type, metadata }) => [type, metadata.build]);
 const expectedSlots = (source: typeof first) => appWrites.map((type) => [type, build(source)]);
 
-it.effect("W1 scenario: Init captures both inputs before building and each Init owns its pair", () =>
-  Effect.gen(function* () {
-    const recording = Spans.make();
-    const watch = tracer(recording.store);
-    for (const [input, builds] of [
-      [first, 2],
-      [second, 1],
-    ] as const) {
-      const current = source(input.revision, input.version);
-      yield* Effect.gen(function* () {
-        const started = yield* current.start.pipe(Effect.withTracer(watch));
-        expect(current.reads(), "both inputs captured before building").toEqual([1, 1]);
-        current.useDecoy();
-        for (let i = 0; i < builds; i++) {
-          const { kept } = yield* schedule(started.wrap, watch);
-          expect(buildSlots(kept), "all app paths keep this Init's pair").toEqual(expectedSlots(input));
-        }
-        expect(current.reads(), "no source reads during independent builds or writes").toEqual([1, 1]);
-      }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, current.provider));
-    }
-  }),
+it.effect(
+  "W1 scenario: Init captures both inputs before building and each Init owns its pair",
+  () =>
+    Effect.gen(function* () {
+      const recording = Spans.make();
+      const watch = tracer(recording.store);
+      for (const [input, builds] of [
+        [first, 2],
+        [second, 1],
+      ] as const) {
+        const current = source(input.revision, input.version);
+        yield* Effect.gen(function* () {
+          const started = yield* current.start.pipe(Effect.withTracer(watch));
+          expect(current.reads(), "both inputs captured before building").toEqual([1, 1]);
+          current.useDecoy();
+          for (let i = 0; i < builds; i++) {
+            const { kept } = yield* schedule(started.wrap, watch);
+            expect(buildSlots(kept), "all app paths keep this Init's pair").toEqual(
+              expectedSlots(input),
+            );
+          }
+          expect(current.reads(), "no source reads during independent builds or writes").toEqual([
+            1, 1,
+          ]);
+        }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, current.provider));
+      }
+    }),
 );
 
 it.effect("W2 scenario: bad revision Config stops Init; the valid commit is the one kept", () =>

@@ -15,11 +15,14 @@ import { Schema } from "effect";
  *
  * @category errors
  */
-export class Denied extends Schema.TaggedError<Denied, { readonly brand: unique symbol }>()("Denied", {
-  subject: Schema.String,
-  permission: Schema.String,
-  object: Schema.String,
-}) {
+export class Denied extends Schema.TaggedError<Denied, { readonly brand: unique symbol }>()(
+  "Denied",
+  {
+    subject: Schema.String,
+    permission: Schema.String,
+    object: Schema.String,
+  },
+) {
   override get message(): string {
     return `${this.subject} lacks ${this.permission} on ${this.object}`;
   }

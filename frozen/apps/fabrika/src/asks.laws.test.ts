@@ -12,6 +12,7 @@ import type { MsgOf } from "@kampus/fabrika-old";
 import type { Entry, Fact } from "@kampus/pipeline/tickets/ticket";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { type Asks, asksMachine, asksNow, load, type Marks, waitingOf } from "./asks.ts";
 
 // The laws of the asks machine (asks.ts, `asksMachine`), on tea's pbt, judged from the frame's
@@ -60,7 +61,9 @@ const fact: fc.Arbitrary<Written> = fc.oneof(
     weight: 3,
   },
   {
-    arbitrary: ask.map((a) => by(agent, { type: "asked", ask: a, what: "approve plan", picks: ["yes", "no"] })),
+    arbitrary: ask.map((a) =>
+      by(agent, { type: "asked", ask: a, what: "approve plan", picks: ["yes", "no"] }),
+    ),
     weight: 3,
   },
   {
@@ -68,7 +71,9 @@ const fact: fc.Arbitrary<Written> = fc.oneof(
     weight: 1,
   },
   {
-    arbitrary: run.map((r) => by(agent, { type: "started", run: r, stage: "build", task: "t-1", log: null })),
+    arbitrary: run.map((r) =>
+      by(agent, { type: "started", run: r, stage: "build", task: "t-1", log: null }),
+    ),
     weight: 2,
   },
   {
@@ -107,7 +112,9 @@ const key = fc.constantFrom("1/a-1", "1/a-2", "2/a-1", "2/stuck/r-1", "3/stuck/r
 const table: MsgArbitraryTable<Msg> = {
   moved: arbConstantMsg("moved"),
   failed: arbRecordMsg("failed", { why: fc.constantFrom("refused", "timed out") }),
-  tick: fc.integer({ min: 0, max: 3 }).map((h) => ({ type: "tick", now: NOON + h * 3_600_000 }) as const),
+  tick: fc
+    .integer({ min: 0, max: 3 })
+    .map((h) => ({ type: "tick", now: NOON + h * 3_600_000 }) as const),
   later: arbRecordMsg("later", { key }),
   back: arbRecordMsg("back", { key }),
   seen: arbConstantMsg("seen"),
@@ -133,18 +140,23 @@ const everyStep = (name: string, holds: (step: AsksStep, machine: Machine) => bo
   check: (machine) => propertyInvariant(machine, ctx, lists, (step) => holds(step, machine), OPTS),
 });
 
-const everyTrace = (name: string, holds: (steps: readonly AsksStep[], machine: Machine) => boolean): Law => ({
+const everyTrace = (
+  name: string,
+  holds: (steps: readonly AsksStep[], machine: Machine) => boolean,
+): Law => ({
   name,
   check: (machine) => propertyTrace(machine, ctx, lists, (steps) => holds(steps, machine), OPTS),
 });
 
 const keys = (asks: readonly { readonly key: string }[]) => asks.map((a) => a.key).sort();
 
-const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((k, i) => k === b[i]);
+const same = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((k, i) => k === b[i]);
 
 const isAnswer = (msg: Msg) => msg.type === "load_ok" || msg.type === "load_err";
 
-const pollOf = (machine: Machine, s: Asks) => machine.subs?.find((sub) => sub.type === "poll")?.deps(s) ?? null;
+const pollOf = (machine: Machine, s: Asks) =>
+  machine.subs?.find((sub) => sub.type === "poll")?.deps(s) ?? null;
 
 // ---------------------------------------------------------------- the laws
 
@@ -167,7 +179,9 @@ const laterMoves = everyStep(
       return true;
     }
 
-    return msg.type === "later" ? !keys(after.asks).includes(msg.key) : keys(after.asks).includes(msg.key);
+    return msg.type === "later"
+      ? !keys(after.asks).includes(msg.key)
+      : keys(after.asks).includes(msg.key);
   },
 );
 
@@ -204,29 +218,32 @@ const oneRead = everyTrace("the ledger is asked for at most one read per answer"
   return true;
 });
 
-const newsRead = everyTrace("news that came during a read is read next: the answer asks again", (steps) => {
-  let out = true;
-  let news = false;
+const newsRead = everyTrace(
+  "news that came during a read is read next: the answer asks again",
+  (steps) => {
+    let out = true;
+    let news = false;
 
-  for (const { msg, cmds } of steps) {
-    if (msg.type === "moved" && out) {
-      news = true;
-    }
-
-    if (isAnswer(msg) && out) {
-      if (news && cmds.length !== 1) {
-        return false;
+    for (const { msg, cmds } of steps) {
+      if (msg.type === "moved" && out) {
+        news = true;
       }
 
-      news = false;
-      out = cmds.length > 0;
-    } else if (cmds.length > 0) {
-      out = true;
-    }
-  }
+      if (isAnswer(msg) && out) {
+        if (news && cmds.length !== 1) {
+          return false;
+        }
 
-  return true;
-});
+        news = false;
+        out = cmds.length > 0;
+      } else if (cmds.length > 0) {
+        out = true;
+      }
+    }
+
+    return true;
+  },
+);
 
 const pollOff = everyStep(
   "the poll is off while a read is out, and on once it came back with nothing to read",
@@ -245,21 +262,27 @@ const pollOff = everyStep(
   },
 );
 
-const failureSaid = everyStep("a failed read says so, with why, until a read works", ({ msg, next }) => {
-  const now = asksNow(next);
+const failureSaid = everyStep(
+  "a failed read says so, with why, until a read works",
+  ({ msg, next }) => {
+    const now = asksNow(next);
 
-  if (msg.type === "failed" || msg.type === "load_err") {
-    return now.reach === "failed" && now.why !== null;
-  }
+    if (msg.type === "failed" || msg.type === "load_err") {
+      return now.reach === "failed" && now.why !== null;
+    }
 
-  if (msg.type === "load_ok") {
-    return now.reach === "ok" && now.why === null;
-  }
+    if (msg.type === "load_ok") {
+      return now.reach === "ok" && now.why === null;
+    }
 
-  return true;
-});
+    return true;
+  },
+);
 
-const neverBack = everyStep("the place read to never goes back", ({ prev, next }) => next.after >= prev.after);
+const neverBack = everyStep(
+  "the place read to never goes back",
+  ({ prev, next }) => next.after >= prev.after,
+);
 
 const marksWait = everyStep(
   "a read keeps exactly the marks whose asks wait, and later sets aside only what waits",
@@ -279,7 +302,16 @@ const marksWait = everyStep(
   },
 );
 
-const LAWS = [laterMoves, seenOnlyDot, oneRead, newsRead, pollOff, failureSaid, neverBack, marksWait];
+const LAWS = [
+  laterMoves,
+  seenOnlyDot,
+  oneRead,
+  newsRead,
+  pollOff,
+  failureSaid,
+  neverBack,
+  marksWait,
+];
 
 const broken = (machine: Machine): readonly string[] =>
   LAWS.filter((law) => {
@@ -304,7 +336,10 @@ const plant = (update: Partial<Machine["update"]>): Machine => ({
 const PLANTS = {
   /** Later drops the ask: it leaves the count and the list's foot both. */
   laterDrops: plant({
-    later: (s, m) => [{ ...s, tickets: s.tickets.filter((t) => !m.key.startsWith(`${t.number}/`)) }, []],
+    later: (s, m) => [
+      { ...s, tickets: s.tickets.filter((t) => !m.key.startsWith(`${t.number}/`)) },
+      [],
+    ],
   }),
   /** Back does nothing. */
   backIgnored: plant({ back: (s) => [s, []] }),
@@ -318,7 +353,9 @@ const PLANTS = {
   pollAlways: {
     ...asksMachine,
     subs: (asksMachine.subs ?? []).map((sub) =>
-      sub.type === "poll" ? { ...sub, deps: (s: Asks) => ({ after: s.after, failed: false }) } : sub,
+      sub.type === "poll"
+        ? { ...sub, deps: (s: Asks) => ({ after: s.after, failed: false }) }
+        : sub,
     ),
   } as Machine,
   /** A read that worked keeps the last failure's words. */
@@ -344,7 +381,8 @@ const PLANTS = {
   }),
   /** Later sets aside a key that waits on nothing. */
   laterAnything: plant({
-    later: (s, m) => (s.later.includes(m.key) ? [s, []] : [{ ...s, later: [...s.later, m.key] }, []]),
+    later: (s, m) =>
+      s.later.includes(m.key) ? [s, []] : [{ ...s, later: [...s.later, m.key] }, []],
   }),
   /** A read's last row is taken as is, even an older one. */
   readsBack: plant({
@@ -382,7 +420,9 @@ describe("the asks machine's laws", () => {
   });
 
   it("each law is seen to fail on a planted mistake", () => {
-    const caught = Object.fromEntries(Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]));
+    const caught = Object.fromEntries(
+      Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]),
+    );
     expect(caught).toEqual({
       laterDrops: [laterMoves.name],
       backIgnored: [laterMoves.name],

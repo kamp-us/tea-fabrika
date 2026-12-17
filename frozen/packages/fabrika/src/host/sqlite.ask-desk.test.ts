@@ -3,9 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
 import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { Context, Effect, Fiber, Layer, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
+
 import { Ledger } from "./ledger.ts";
 import * as driver from "./sqlite-driver.ts";
 import { layerSqliteSync } from "./sqlite.ts";
@@ -144,7 +146,9 @@ describe("ask desk round 24: a held SQLite write lock", () => {
           const { ledger, lock } = yield* database;
           const calls = busyAfterCommit(code);
           yield* Effect.addFinalizer(() => Effect.sync(() => vi.restoreAllMocks()));
-          const call = yield* ledger.append("retry/inbox", "any", event).pipe(Effect.result, Effect.forkChild);
+          const call = yield* ledger
+            .append("retry/inbox", "any", event)
+            .pipe(Effect.result, Effect.forkChild);
           yield* TestClock.adjust(50);
           const result = yield* Fiber.join(call);
           expect(calls()).toBe(1);

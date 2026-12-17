@@ -6,7 +6,15 @@ import { expect } from "@effect/vitest";
 import type { Vitest } from "@effect/vitest";
 import { Arbitrary, Effect, Predicate, Queue, Schema } from "effect";
 import type { Scope } from "effect";
-import { between, notification, SEED, traceSeed, validTraces, word } from "../Transport.test-support.ts";
+
+import {
+  between,
+  notification,
+  SEED,
+  traceSeed,
+  validTraces,
+  word,
+} from "../Transport.test-support.ts";
 import { REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { ReportText } from "./gateway-wire.test-support.ts";
 import type { Called, Script } from "./gateway-wire.test-support.ts";
@@ -50,15 +58,22 @@ const pinged = (world: World, session: Session, when: string) =>
     yield* Queue.clear(session.reports);
     yield* send(session, PING);
 
-    expect(yield* nextFrame(world, session), `${when}: the exact pong text answers the exact ping text`).toBe(PONG);
+    expect(
+      yield* nextFrame(world, session),
+      `${when}: the exact pong text answers the exact ping text`,
+    ).toBe(PONG);
 
     yield* world.settle;
 
     expect(
-      (yield* Queue.clear(session.reports)).filter((report) => Predicate.isTagged(report, "Called")),
+      (yield* Queue.clear(session.reports)).filter((report) =>
+        Predicate.isTagged(report, "Called"),
+      ),
       `${when}: no handler is called for the ping`,
     ).toEqual([]);
-    expect(yield* Queue.clear(session.client.inbox), `${when}: one pong, and nothing more`).toEqual([]);
+    expect(yield* Queue.clear(session.client.inbox), `${when}: one pong, and nothing more`).toEqual(
+      [],
+    );
   });
 
 const draw = Arbitrary.all({ sleeps: between(0, 3), text: word, trace: traceSeed });
@@ -127,7 +142,9 @@ export const pingLaws = <R>(
 
             // One wait for all five, so a run on real workerd waits it once.
             yield* world.settle;
-            expect(yield* Queue.clear(session.client.inbox), "the near pings get no pong").toEqual([]);
+            expect(yield* Queue.clear(session.client.inbox), "the near pings get no pong").toEqual(
+              [],
+            );
           }),
         ),
       ),

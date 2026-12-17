@@ -11,6 +11,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Option, Schema, Scope } from "effect";
 import * as Arr from "effect/Array";
 import { expectTypeOf } from "vitest";
+
 import type { Sql } from "../Sql.ts";
 import { BuiltProgram, hash } from "./Built.ts";
 import type { CodeStoreError } from "./CodeStore.ts";
@@ -32,7 +33,9 @@ expectTypeOf<Effect.Error<ReturnType<Service["put"]>>>().toEqualTypeOf<CodeStore
 
 expectTypeOf<Effect.Error<ReturnType<Service["get"]>>>().toEqualTypeOf<CodeStoreError>();
 
-expectTypeOf<Effect.Success<ReturnType<Service["get"]>>>().toEqualTypeOf<Option.Option<BuiltProgram>>();
+expectTypeOf<Effect.Success<ReturnType<Service["get"]>>>().toEqualTypeOf<
+  Option.Option<BuiltProgram>
+>();
 
 expectTypeOf<CodeStoreError["reason"]["_tag"]>().toEqualTypeOf<"Storage" | "BadRow">();
 
@@ -51,12 +54,28 @@ const nth = <A>(items: ReadonlyArray<A>, i: number): A => {
 /** A bundle's text: quotes, a slash, a line break and a non-ASCII letter, so a lost byte shows. */
 const source = Arbitrary.array(
   Arbitrary.schema(
-    Schema.Literals(["export ", "default ", "{", "}", '"', "'", "\\", "\n", "雪", "🫖", "a", "1", "</script>"]),
+    Schema.Literals([
+      "export ",
+      "default ",
+      "{",
+      "}",
+      '"',
+      "'",
+      "\\",
+      "\n",
+      "雪",
+      "🫖",
+      "a",
+      "1",
+      "</script>",
+    ]),
   ),
   { minLength: 1, maxLength: 40 },
 ).pipe(Arbitrary.map((parts) => Arr.join(parts, "")));
 
-const pick = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 })));
+const pick = Arbitrary.schema(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 })),
+);
 
 const Cell = Arbitrary.all({ move: pick, pick, text: source, junk: source });
 
@@ -67,7 +86,9 @@ type Cell = typeof Cell extends Arbitrary.Arbitrary<infer A> ? A : never;
 /** A checked bundle: its bytes and their own hash, decoded through the shape `put` takes. */
 const built = (text: string) =>
   hash(text).pipe(
-    Effect.flatMap((digest) => Schema.decodeUnknownEffect(BuiltProgram)({ hash: digest, source: text })),
+    Effect.flatMap((digest) =>
+      Schema.decodeUnknownEffect(BuiltProgram)({ hash: digest, source: text }),
+    ),
     Effect.orDie,
   );
 
@@ -189,7 +210,14 @@ export const suite = (database: Database) =>
     );
 
     it("scenario: L13's walks reached every move, so no move went untested", () => {
-      for (const move of ["put_new", "put_again", "get_unknown", "bad_row", "same_bytes", "reopened"]) {
+      for (const move of [
+        "put_new",
+        "put_again",
+        "get_unknown",
+        "bad_row",
+        "same_bytes",
+        "reopened",
+      ]) {
         expect(seen.has(move), `the walk reaches ${move}`).toBe(true);
       }
     });

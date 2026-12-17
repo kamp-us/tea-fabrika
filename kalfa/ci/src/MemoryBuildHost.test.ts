@@ -2,6 +2,7 @@
 // request.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, DateTime, Effect, Exit, Fiber, Option, Ref, Stream } from "effect";
+
 import { asBuildId, buildText, commitsFrom, eventually, toJob } from "./BuildHost.test-support.ts";
 import { BuildHost } from "./BuildHost.ts";
 import * as BuildHostTest from "./BuildHostTest.ts";
@@ -14,7 +15,8 @@ BuildHostTest.suite(
   {
     host: MemoryBuildHost.layer,
     hold: (commit) => MemoryBuildHost.MemoryBuildHost.use((controls) => controls.hold(commit)),
-    end: (build, jobs) => MemoryBuildHost.MemoryBuildHost.use((controls) => controls.end(build, jobs)),
+    end: (build, jobs) =>
+      MemoryBuildHost.MemoryBuildHost.use((controls) => controls.end(build, jobs)),
   },
   { runs: 100, timeout: 60_000 },
 );
@@ -22,9 +24,10 @@ BuildHostTest.suite(
 // Vitest runs the tests of a file in order, so this one runs after every law the suite call above made.
 it("H4 scenario: the suite ran every law it holds to its end on the memory host", () => {
   // scenario: the suite's own tally; no generated input says which laws a suite names.
-  expect(BuildHostTest.lawsRun("memory"), "every law of the shared suite ran to its end on /memory").toEqual(
-    BuildHostTest.LAWS,
-  );
+  expect(
+    BuildHostTest.lawsRun("memory"),
+    "every law of the shared suite ran to its end on /memory",
+  ).toEqual(BuildHostTest.LAWS);
 });
 
 const CALLS: ReadonlyArray<MemoryBuildHost.Call> = ["changes", "holds", "start", "cancel", "list"];
@@ -41,7 +44,10 @@ it.effect(
       const other = Arr.getUnsafe(commits, 1);
       const build = asBuildId(buildText("h4.one"));
       const second = asBuildId(buildText("h4.two"));
-      const jobs: Arr.NonEmptyReadonlyArray<ReturnType<typeof toJob>> = [toJob("check"), toJob("lint")];
+      const jobs: Arr.NonEmptyReadonlyArray<ReturnType<typeof toJob>> = [
+        toJob("check"),
+        toJob("lint"),
+      ];
 
       const seen = yield* Effect.gen(function* () {
         const host = yield* BuildHost;
@@ -60,7 +66,9 @@ it.effect(
             const seen = yield* Ref.make<ReadonlyArray<string>>([]);
 
             const fiber = yield* Effect.forkChild(
-              Stream.runForEach(host.changes, (change) => Ref.update(seen, (all) => [...all, change.build])),
+              Stream.runForEach(host.changes, (change) =>
+                Ref.update(seen, (all) => [...all, change.build]),
+              ),
             );
 
             let probes = 0;
@@ -117,7 +125,9 @@ it.effect(
             continue;
           }
 
-          const asks: Readonly<Record<Exclude<MemoryBuildHost.Call, "changes">, Effect.Effect<unknown, HostError>>> = {
+          const asks: Readonly<
+            Record<Exclude<MemoryBuildHost.Call, "changes">, Effect.Effect<unknown, HostError>>
+          > = {
             holds: host.holds(commit),
             start: host.start(second, commit, jobs),
             cancel: host.cancel(running),
@@ -156,7 +166,12 @@ it.effect(
       expect(
         seen.order.map((each) => `${each.call} ${each.about}`),
         "calls lists each call in order, with the commit or build it was about",
-      ).toEqual([`holds ${commit}`, `start ${build}`, expect.stringMatching(/^list /u), `cancel ${build}`]);
+      ).toEqual([
+        `holds ${commit}`,
+        `start ${build}`,
+        expect.stringMatching(/^list /u),
+        `cancel ${build}`,
+      ]);
       expect(
         seen.order.flatMap((each) => (each.call === "start" ? [each.jobs] : [])),
         "calls keeps the jobs each start was asked to run, all of them, in order",
@@ -171,7 +186,9 @@ it.effect(
 
       const changesError = seen.failed.find((each) => each.call === "changes")?.error;
       expect(
-        Exit.isFailure(seen.earlyExit) ? Option.getOrUndefined(Exit.findErrorOption(seen.earlyExit)) : "read on",
+        Exit.isFailure(seen.earlyExit)
+          ? Option.getOrUndefined(Exit.findErrorOption(seen.earlyExit))
+          : "read on",
         "a failing changes ends a reader that had joined, with the error given",
       ).toBe(changesError);
       expect(

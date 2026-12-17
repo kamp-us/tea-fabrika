@@ -64,7 +64,8 @@ export const sameKey = Equivalence.Struct({ name: Equivalence.String, source: Eq
  */
 export const Checks = Schema.Array(CheckRun).check(
   Schema.makeFilter(
-    (runs) => Arr.dedupeWith(runs, sameKey).length === runs.length || "two runs share a name and source",
+    (runs) =>
+      Arr.dedupeWith(runs, sameKey).length === runs.length || "two runs share a name and source",
   ),
 );
 
@@ -73,7 +74,10 @@ export const Checks = Schema.Array(CheckRun).check(
  *
  * @category errors
  */
-export class Unavailable extends Schema.TaggedError<Unavailable, { readonly brand: unique symbol }>()("Unavailable", {
+export class Unavailable extends Schema.TaggedError<
+  Unavailable,
+  { readonly brand: unique symbol }
+>()("Unavailable", {
   cause: Schema.Defect(),
 }) {}
 
@@ -82,7 +86,10 @@ export class Unavailable extends Schema.TaggedError<Unavailable, { readonly bran
  *
  * @category errors
  */
-export class RateLimited extends Schema.TaggedError<RateLimited, { readonly brand: unique symbol }>()("RateLimited", {
+export class RateLimited extends Schema.TaggedError<
+  RateLimited,
+  { readonly brand: unique symbol }
+>()("RateLimited", {
   cause: Schema.Defect(),
 }) {}
 
@@ -91,9 +98,12 @@ export class RateLimited extends Schema.TaggedError<RateLimited, { readonly bran
  *
  * @category errors
  */
-export class CiError extends Schema.TaggedError<CiError, { readonly brand: unique symbol }>()("CiError", {
-  reason: Schema.Union([Unavailable, RateLimited]),
-}) {}
+export class CiError extends Schema.TaggedError<CiError, { readonly brand: unique symbol }>()(
+  "CiError",
+  {
+    reason: Schema.Union([Unavailable, RateLimited]),
+  },
+) {}
 
 /**
  * Service that selects current runs at a commit. Replace earlier reports of each id, then group

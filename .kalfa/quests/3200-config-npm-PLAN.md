@@ -16,6 +16,7 @@ quoted.
 // build fails when a built file imports anything but the package's own dependencies and peers, or when publint or
 // attw find a problem in the tarball pnpm packs.
 import { defineConfig } from "tsdown";
+
 import pkg from "./package.json" with { type: "json" };
 
 const manifest: { readonly dependencies?: object; readonly peerDependencies?: object } = pkg;
@@ -23,8 +24,19 @@ const manifest: { readonly dependencies?: object; readonly peerDependencies?: ob
 export default defineConfig({
   // The package's public face, the same names as `exports`; `devExports` writes both export maps from it.
   entry: [
-    "src/index.ts", "src/App.ts", "src/Cli.ts", "src/Codec.ts", "src/Files.ts", "src/JsonSchema.ts", "src/Load.ts",
-    "src/Print.ts", "src/Reference.ts", "src/Setting.ts", "src/Snapshot.ts", "src/Sources.ts", "src/Toml.ts",
+    "src/index.ts",
+    "src/App.ts",
+    "src/Cli.ts",
+    "src/Codec.ts",
+    "src/Files.ts",
+    "src/JsonSchema.ts",
+    "src/Load.ts",
+    "src/Print.ts",
+    "src/Reference.ts",
+    "src/Setting.ts",
+    "src/Snapshot.ts",
+    "src/Sources.ts",
+    "src/Toml.ts",
     "src/TomlParser.ts",
   ],
   // Every entry, Files, Load and Cli included: none imports a Node module once removeEmptyDir.ts is gone (T1, T3).
@@ -32,7 +44,10 @@ export default defineConfig({
   unbundle: true,
   sourcemap: true,
   dts: { sourcemap: true },
-  deps: { neverBundle: true, onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }) },
+  deps: {
+    neverBundle: true,
+    onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+  },
   exports: { devExports: true },
   publint: { level: "error" },
   attw: { level: "error" },
@@ -138,34 +153,34 @@ Each is my call under 80%. The lead can flip one without touching the rest.
 Run in the worktree with tsdown, publint and attw linked in from diagnostics and the manifest edited as below, then all
 of it reverted (`git status` clean after).
 
-| # | What was tried | Result |
-| --- | --- | --- |
-| T1 | The recipe, all 14 entries under `neutral`, code as on the base | **exit 1:** `node:fs/promises is imported in internal/removeEmptyDir.js but is not included in deps.onlyImport option.` |
-| T2 | `rg` over non-test `src/` for `node:`, `process.`, `Buffer`, `__dirname`, `import.meta` | One hit: `removeEmptyDir.ts:47`, `import("node:fs/promises")`. No Node global anywhere (the bar's known gap does not bite here). |
-| T3 | T1 with that line stubbed out | exit 0. `✔ [attw] No problems found`, `✔ [publint] No issues found`. 134 files in `dist/`. |
-| T4 | `pnpm pack`, tarball read | `dist/`, `docs/` (19 pages), `src/` (every non-test source, `internal/` included), `package.json`, `README.md`. No `*.test.ts`, no `*.test-support.ts`, no `test/`. |
-| T5 | Each map's `sources`, resolved inside the unpacked tarball | 63 maps, 0 missing sources. `dist/_virtual/_rolldown/runtime.js` (rolldown's `export * as` helper) has no map, and publint and attw accept it. |
-| T6 | Packed manifest | `exports["."]` is `./dist/index.js`. Dependencies: `@decimalturn/toml-patch 3.3.2`, `@kalfa/diagnostics 0.0.0` (the workspace version), `ajv 8.20.0`, `toml-eslint-parser 1.0.3`. Peer `effect: 4.2.0`: still `catalog:`, so slice 2 moves it to `catalog:peers`. |
-| T7 | esbuild 0.28.2, `platform: "browser"`, conditions `workerd`, `worker`, `browser`, bundling a Worker that imports `src/index.ts`, code as on the base | **fails:** `Could not resolve "node:fs/promises"` in `src/internal/removeEmptyDir.ts`. |
-| T8 | T7 with the line stubbed, two Worker entries: (w1) uses `SettingGroup.layerFromSnapshots`, (w2) uses only `Setting` | No module under `effect/.../cli/`, no `Cli.ts`, no `internal/cli/` in either bundle. No `node:` import in the output (one `getBuiltinModule("node:async_hooks")` string inside effect's own guarded code). The same from the packed `dist/`. |
-| T9 | T8, counting inputs with `bytesInOutput > 0` | Without `sideEffects`: (w1) 291, (w2) 290, Ajv files 83 in both. With `sideEffects: false`: (w1) 291, (w2) **122, Ajv 0, TOML 0, `SettingGroup.ts` gone**. From `dist/`: (w2) 1.75 MB down to 0.72 MB. |
+| #   | What was tried                                                                                                                                       | Result                                                                                                                                                                                                                                                            |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | The recipe, all 14 entries under `neutral`, code as on the base                                                                                      | **exit 1:** `node:fs/promises is imported in internal/removeEmptyDir.js but is not included in deps.onlyImport option.`                                                                                                                                           |
+| T2  | `rg` over non-test `src/` for `node:`, `process.`, `Buffer`, `__dirname`, `import.meta`                                                              | One hit: `removeEmptyDir.ts:47`, `import("node:fs/promises")`. No Node global anywhere (the bar's known gap does not bite here).                                                                                                                                  |
+| T3  | T1 with that line stubbed out                                                                                                                        | exit 0. `✔ [attw] No problems found`, `✔ [publint] No issues found`. 134 files in `dist/`.                                                                                                                                                                        |
+| T4  | `pnpm pack`, tarball read                                                                                                                            | `dist/`, `docs/` (19 pages), `src/` (every non-test source, `internal/` included), `package.json`, `README.md`. No `*.test.ts`, no `*.test-support.ts`, no `test/`.                                                                                               |
+| T5  | Each map's `sources`, resolved inside the unpacked tarball                                                                                           | 63 maps, 0 missing sources. `dist/_virtual/_rolldown/runtime.js` (rolldown's `export * as` helper) has no map, and publint and attw accept it.                                                                                                                    |
+| T6  | Packed manifest                                                                                                                                      | `exports["."]` is `./dist/index.js`. Dependencies: `@decimalturn/toml-patch 3.3.2`, `@kalfa/diagnostics 0.0.0` (the workspace version), `ajv 8.20.0`, `toml-eslint-parser 1.0.3`. Peer `effect: 4.2.0`: still `catalog:`, so slice 2 moves it to `catalog:peers`. |
+| T7  | esbuild 0.28.2, `platform: "browser"`, conditions `workerd`, `worker`, `browser`, bundling a Worker that imports `src/index.ts`, code as on the base | **fails:** `Could not resolve "node:fs/promises"` in `src/internal/removeEmptyDir.ts`.                                                                                                                                                                            |
+| T8  | T7 with the line stubbed, two Worker entries: (w1) uses `SettingGroup.layerFromSnapshots`, (w2) uses only `Setting`                                  | No module under `effect/.../cli/`, no `Cli.ts`, no `internal/cli/` in either bundle. No `node:` import in the output (one `getBuiltinModule("node:async_hooks")` string inside effect's own guarded code). The same from the packed `dist/`.                      |
+| T9  | T8, counting inputs with `bytesInOutput > 0`                                                                                                         | Without `sideEffects`: (w1) 291, (w2) 290, Ajv files 83 in both. With `sideEffects: false`: (w1) 291, (w2) **122, Ajv 0, TOML 0, `SettingGroup.ts` gone**. From `dist/`: (w2) 1.75 MB down to 0.72 MB.                                                            |
 
 Not run here: the integration laws (CU3 and CU4 write to a temp folder; this laptop runs none), and no workerd.
 
 ### The bar, line by line, for this package
 
-| Line | Met by |
-| --- | --- |
-| 1, effect peer | `peerDependencies.effect: "catalog:peers"`. 3197's LE9 already finds config in `kalfa/effect-peers/4.2.0`'s list. |
-| 2, test libraries | No shipped entry imports vitest or `@effect/vitest`; `neverBundle` plus `onlyImport` would fail the build if one did. |
-| 3, source ships | `files` below; T4, T5. No shipped entry imports a `*.test-support.ts` file (the 3199 review's gap): checked by `rg`, and T5's zero missing sources. |
-| 4, tsdown | The recipe; T3. No knip, no custom dist check. |
-| 5, runtime | `neutral` for all 14 entries once slice 1 lands; no `platform: 'node'` block; `engines.node` goes. |
-| 6, `/test` entries | None. Config exports no fake and no law suite. |
-| 7, pnpm only | `Pnpm.ts` deleted; `prepack` is `tsdown`. |
-| 8, manifest tests go | Config's only manifest pins live in P2 (its `private`, its export list, its dependency names), which goes whole. |
-| 9, no pack-and-install test | `Package.integration.test.ts`, `test/`, and the receipt check that judged it, deleted. |
-| 10, pkg.pr.new | Dropping `private: true` puts config in `./kalfa/*`'s list; 3198 adds the step. |
+| Line                        | Met by                                                                                                                                              |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1, effect peer              | `peerDependencies.effect: "catalog:peers"`. 3197's LE9 already finds config in `kalfa/effect-peers/4.2.0`'s list.                                   |
+| 2, test libraries           | No shipped entry imports vitest or `@effect/vitest`; `neverBundle` plus `onlyImport` would fail the build if one did.                               |
+| 3, source ships             | `files` below; T4, T5. No shipped entry imports a `*.test-support.ts` file (the 3199 review's gap): checked by `rg`, and T5's zero missing sources. |
+| 4, tsdown                   | The recipe; T3. No knip, no custom dist check.                                                                                                      |
+| 5, runtime                  | `neutral` for all 14 entries once slice 1 lands; no `platform: 'node'` block; `engines.node` goes.                                                  |
+| 6, `/test` entries          | None. Config exports no fake and no law suite.                                                                                                      |
+| 7, pnpm only                | `Pnpm.ts` deleted; `prepack` is `tsdown`.                                                                                                           |
+| 8, manifest tests go        | Config's only manifest pins live in P2 (its `private`, its export list, its dependency names), which goes whole.                                    |
+| 9, no pack-and-install test | `Package.integration.test.ts`, `test/`, and the receipt check that judged it, deleted.                                                              |
+| 10, pkg.pr.new              | Dropping `private: true` puts config in `./kalfa/*`'s list; 3198 adds the step.                                                                     |
 
 ## The shape
 
@@ -189,7 +204,11 @@ const unmake = (fs: FileSystem.FileSystem, call: Call, path: string) =>
     Effect.ignore({ log: "Warn", message: `${call.name}'s folder was not removed.` }),
   );
 
-const LEFT: ReadonlySet<PlatformError.SystemErrorTag> = new Set(["DirectoryNotEmpty", "AlreadyExists", "NotFound"]);
+const LEFT: ReadonlySet<PlatformError.SystemErrorTag> = new Set([
+  "DirectoryNotEmpty",
+  "AlreadyExists",
+  "NotFound",
+]);
 ```
 
 - `unmake` takes `fs`, which its one caller (`disk.ts` line 165) already holds.
@@ -212,7 +231,7 @@ const LEFT: ReadonlySet<PlatformError.SystemErrorTag> = new Set(["DirectoryNotEm
   `recursive` refuses a folder (`ERR_FS_EISDIR`) and deletes nothing, then `rmdir` runs once
   (`NodeFileSystem.ts`, `removeFactory`). A file added inside the folder in between makes `rmdir` fail
   `ENOTEMPTY`, so it stays.
-- **One new gap, accepted:** if another writer deletes the empty folder and puts a *file* at the same path between
+- **One new gap, accepted:** if another writer deletes the empty folder and puts a _file_ at the same path between
   the failed set and the clean-up, `remove` deletes that file. Before, `rmdir` refused it (`ENOTDIR`). The window is
   two system calls wide, and the path is a configuration folder this call itself just made.
 
@@ -229,7 +248,7 @@ const LEFT: ReadonlySet<PlatformError.SystemErrorTag> = new Set(["DirectoryNotEm
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
-    "directory": "kalfa/config"
+    "directory": "kalfa/config",
   },
   "sideEffects": false,
   "scripts": {
@@ -237,7 +256,7 @@ const LEFT: ReadonlySet<PlatformError.SystemErrorTag> = new Set(["DirectoryNotEm
     "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "test:integration": "vitest run integration.test",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:",
@@ -255,23 +274,27 @@ const LEFT: ReadonlySet<PlatformError.SystemErrorTag> = new Set(["DirectoryNotEm
     "publint": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
   },
   "files": ["dist", "docs", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts"],
-  "exports": { ".": "./src/index.ts", "./App": "./src/App.ts", "...": "the 14 as today, sorted by tsdown" },
+  "exports": {
+    ".": "./src/index.ts",
+    "./App": "./src/App.ts",
+    "...": "the 14 as today, sorted by tsdown",
+  },
   "publishConfig": {
     "exports": { ".": "./dist/index.js", "./App": "./dist/App.js", "...": "./dist/<Name>.js each" },
-    "access": "public"
+    "access": "public",
   },
   "dependencies": {
     "@decimalturn/toml-patch": "3.3.2",
     "@kalfa/diagnostics": "workspace:*",
     "ajv": "catalog:",
-    "toml-eslint-parser": "catalog:"
+    "toml-eslint-parser": "catalog:",
   },
   "peerDependencies": {
-    "effect": "catalog:peers"
-  }
+    "effect": "catalog:peers",
+  },
 }
 ```
 
@@ -291,13 +314,13 @@ const LEFT: ReadonlySet<PlatformError.SystemErrorTag> = new Set(["DirectoryNotEm
 
 ### Slice 2, the CI files that judged P2
 
-| File | Change |
-| --- | --- |
-| `.github/ci/receipt.ts` | Deleted. Its whole job is to judge P2's archive (`PACKAGE`, `ARCHIVE`, `SUBPATHS`, `STAGES`). |
-| `.github/ci/receipt.repo.test.ts` | Deleted with it. |
-| `.github/ci/list.ts` | Deleted. `receipt.ts` is its only reader (`rg "list.ts"`). |
-| `.github/workflows/scheduled.yaml` | The "package receipt" and "package archive" steps go, and so does the comment's last sentence at lines 82 and 83 ("On main the integration leg also keeps the tested @kalfa/config archive (receipt.ts)."). |
-| `kalfa/ci/src/DocsOnly.ts`, `DocsOnly.test-support.ts` | `READ_FILES` loses `kalfa/config/README.md` with its comment; the test row flips to `docsOnly: true` (doubt 4). |
+| File                                                   | Change                                                                                                                                                                                                      |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.github/ci/receipt.ts`                                | Deleted. Its whole job is to judge P2's archive (`PACKAGE`, `ARCHIVE`, `SUBPATHS`, `STAGES`).                                                                                                               |
+| `.github/ci/receipt.repo.test.ts`                      | Deleted with it.                                                                                                                                                                                            |
+| `.github/ci/list.ts`                                   | Deleted. `receipt.ts` is its only reader (`rg "list.ts"`).                                                                                                                                                  |
+| `.github/workflows/scheduled.yaml`                     | The "package receipt" and "package archive" steps go, and so does the comment's last sentence at lines 82 and 83 ("On main the integration leg also keeps the tested @kalfa/config archive (receipt.ts)."). |
+| `kalfa/ci/src/DocsOnly.ts`, `DocsOnly.test-support.ts` | `READ_FILES` loses `kalfa/config/README.md` with its comment; the test row flips to `docsOnly: true` (doubt 4).                                                                                             |
 
 After this, the archive is not kept by main's full run any more. pkg.pr.new (3198) gives an installable build per pull
 request, and npm keeps every release.
@@ -315,14 +338,21 @@ import * as esbuild from "esbuild";
 const bundle = (code: string) =>
   esbuild.build({
     stdin: { contents: code, resolveDir: packageDir, loader: "ts" }, // imports "./src/index.ts"
-    bundle: true, write: false, metafile: true, format: "esm",
-    platform: "browser", conditions: ["workerd", "worker", "browser"], logLevel: "silent",
+    bundle: true,
+    write: false,
+    metafile: true,
+    format: "esm",
+    platform: "browser",
+    conditions: ["workerd", "worker", "browser"],
+    logLevel: "silent",
   });
 
 /** The inputs that put bytes into the output, as paths: what the Worker really carries. */
 const carried = (result: esbuild.BuildResult<{ metafile: true }>) =>
   Object.values(result.metafile.outputs).flatMap((out) =>
-    Object.entries(out.inputs).filter(([, input]) => input.bytesInOutput > 0).map(([path]) => path),
+    Object.entries(out.inputs)
+      .filter(([, input]) => input.bytesInOutput > 0)
+      .map(([path]) => path),
   );
 ```
 
@@ -384,19 +414,19 @@ Nothing new. tsdown, publint, `@arethetypeswrong/core`, esbuild and `catalogs.pe
 The publish shape is held by the build (B1 to B4, as in 3199), proven by plants the builder runs again for the pull
 request. W1 and the slice 1 laws are tests.
 
-| Law | Kind | What it says | Plant that turns it red |
-| --- | --- | --- | --- |
-| B1 | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only the package's own dependencies and peers. | Restore `import("node:fs/promises")` (T1); or import `@effect/platform-node` as a value from `Load.ts`. |
-| B2 | build | Published `exports` point at files that exist, `types` first. | Drop `dist` from `files`. |
-| B3 | build | Published `exports` point at `dist/` only. | As 3199's B3: `devExports` rewrites it. |
-| B4 | build | Every entry has types attw can resolve. | Point one published `types` at a missing file. |
-| T | type | `tsdown.config.ts` type-checks under the package's `tsc`. | Read `pkg.dependencies` straight off the JSON import (TS2551). |
-| W1 (w1) | test | A Worker using the group bundles for the `workerd` target, carries no CLI module and imports no `node:` module. | (k) value-import `internal/cli/flags.ts` from `SettingGroup.ts`: a `cli` path is carried. (m) restore the `node:fs/promises` import: the bundle fails. |
-| W1 (w2) | test | A Worker using only `Setting` carries no `SettingGroup.ts`, Ajv or TOML code. | (s) drop `"sideEffects": false` from the manifest: 290 carried, Ajv in (T9). |
-| L1, L1g | test | Unchanged (2055). | As today. |
-| CU1, CU2 | test (property) | A failed set's clean-up removes its own folder only while empty, in one `remove` without `recursive`; another writer's file stays. | (r) call `fs.remove(path, { recursive: true })` in `unmake`: an arriving lock is deleted. (e) treat `DirectoryNotEmpty` as a failure to log, not as left: CU1's log check sees the warning. |
-| MF | test (stand-in) | The memory `remove` without `recursive`: empty folder goes, full folder fails `DirectoryNotEmpty`, missing fails `NotFound` unless `force`, file goes. | (f) keep today's `BadResource` for every folder: the cleanup laws' empty folder stays, red. |
-| CU3, CU4 | integration, CI only | The stand-in's `remove` and Node's give the same answers and leave the same entries on (a) to (e) below. | (f) as above; (n) answer `NotFound` as a failure in the stand-in. |
+| Law      | Kind                 | What it says                                                                                                                                           | Plant that turns it red                                                                                                                                                                     |
+| -------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1       | build (`pnpm pack`)  | A built `.js` or `.d.ts` imports only the package's own dependencies and peers.                                                                        | Restore `import("node:fs/promises")` (T1); or import `@effect/platform-node` as a value from `Load.ts`.                                                                                     |
+| B2       | build                | Published `exports` point at files that exist, `types` first.                                                                                          | Drop `dist` from `files`.                                                                                                                                                                   |
+| B3       | build                | Published `exports` point at `dist/` only.                                                                                                             | As 3199's B3: `devExports` rewrites it.                                                                                                                                                     |
+| B4       | build                | Every entry has types attw can resolve.                                                                                                                | Point one published `types` at a missing file.                                                                                                                                              |
+| T        | type                 | `tsdown.config.ts` type-checks under the package's `tsc`.                                                                                              | Read `pkg.dependencies` straight off the JSON import (TS2551).                                                                                                                              |
+| W1 (w1)  | test                 | A Worker using the group bundles for the `workerd` target, carries no CLI module and imports no `node:` module.                                        | (k) value-import `internal/cli/flags.ts` from `SettingGroup.ts`: a `cli` path is carried. (m) restore the `node:fs/promises` import: the bundle fails.                                      |
+| W1 (w2)  | test                 | A Worker using only `Setting` carries no `SettingGroup.ts`, Ajv or TOML code.                                                                          | (s) drop `"sideEffects": false` from the manifest: 290 carried, Ajv in (T9).                                                                                                                |
+| L1, L1g  | test                 | Unchanged (2055).                                                                                                                                      | As today.                                                                                                                                                                                   |
+| CU1, CU2 | test (property)      | A failed set's clean-up removes its own folder only while empty, in one `remove` without `recursive`; another writer's file stays.                     | (r) call `fs.remove(path, { recursive: true })` in `unmake`: an arriving lock is deleted. (e) treat `DirectoryNotEmpty` as a failure to log, not as left: CU1's log check sees the warning. |
+| MF       | test (stand-in)      | The memory `remove` without `recursive`: empty folder goes, full folder fails `DirectoryNotEmpty`, missing fails `NotFound` unless `force`, file goes. | (f) keep today's `BadResource` for every folder: the cleanup laws' empty folder stays, red.                                                                                                 |
+| CU3, CU4 | integration, CI only | The stand-in's `remove` and Node's give the same answers and leave the same entries on (a) to (e) below.                                               | (f) as above; (n) answer `NotFound` as a failure in the stand-in.                                                                                                                           |
 
 No law checks "src ships without its tests" or the `LICENSE` file: `files` and npm's own rule hold them. The pull
 request shows the tarball listing as evidence.
@@ -416,27 +446,27 @@ classes, each named in a plant above:
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/config/src/internal/disk.ts` | `unmake` calls `fs.remove` (slice 1) | about 10 |
-| `kalfa/config/src/internal/removeEmptyDir.ts` | Deleted | 0 (about 70 out) |
-| `kalfa/config/src/MemoryFiles.test-support.ts` | `remove` learns empty folders; `removeEmptyDir` out | 0 (test support, about 40 changed) |
-| `kalfa/config/src/{Cli,SettingGroup.shared,SettingGroup.disk}.test-support.ts` | One layer line each out | 0 |
-| `kalfa/config/src/SettingGroup.cleanup.test.ts`, `.test-support.ts`, `.integration.test.ts` | Method name, `recursive` check, CU3's default case out | 0 (about 40 changed) |
-| `kalfa/config/tsdown.config.ts` | New, the recipe | about 25 |
-| `kalfa/config/package.json` | As sketched; written partly by tsdown | 0 (config, about 50 changed) |
-| `kalfa/config/LICENSE` | New, MIT | 0 |
-| `kalfa/config/tsconfig.json` | `include` gains `tsdown.config.ts` | 0 |
-| `kalfa/config/{Pnpm.ts,rslib.config.ts,tsconfig.build.json}`, `test/` | Deleted | 0 |
-| `kalfa/config/src/Package.integration.test.ts` | Deleted | 0 (402 out) |
-| `kalfa/config/src/index.worker.test.ts` | New, W1 | 0 (about 60) |
-| `kalfa/config/src/SettingGroup.edit.test.ts` | One comment clause | 0 |
-| `kalfa/config/README.md`, `docs/tutorials/first-setting.md` | Install from npm, Node line | 0 |
-| `.github/ci/{receipt.ts,receipt.repo.test.ts,list.ts}` | Deleted | 0 (about 880 out) |
-| `.github/workflows/scheduled.yaml` | Two steps and a comment sentence out | 0 |
-| `kalfa/ci/src/DocsOnly.ts`, `DocsOnly.test-support.ts` | `READ_FILES` entry out | about 3 |
-| `.changeset/kalfa-config-first-release.md` | New | 0 |
-| `pnpm-lock.yaml` | From `pnpm install` | 0 |
+| File                                                                                        | Change                                                 | Product lines expected             |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------- |
+| `kalfa/config/src/internal/disk.ts`                                                         | `unmake` calls `fs.remove` (slice 1)                   | about 10                           |
+| `kalfa/config/src/internal/removeEmptyDir.ts`                                               | Deleted                                                | 0 (about 70 out)                   |
+| `kalfa/config/src/MemoryFiles.test-support.ts`                                              | `remove` learns empty folders; `removeEmptyDir` out    | 0 (test support, about 40 changed) |
+| `kalfa/config/src/{Cli,SettingGroup.shared,SettingGroup.disk}.test-support.ts`              | One layer line each out                                | 0                                  |
+| `kalfa/config/src/SettingGroup.cleanup.test.ts`, `.test-support.ts`, `.integration.test.ts` | Method name, `recursive` check, CU3's default case out | 0 (about 40 changed)               |
+| `kalfa/config/tsdown.config.ts`                                                             | New, the recipe                                        | about 25                           |
+| `kalfa/config/package.json`                                                                 | As sketched; written partly by tsdown                  | 0 (config, about 50 changed)       |
+| `kalfa/config/LICENSE`                                                                      | New, MIT                                               | 0                                  |
+| `kalfa/config/tsconfig.json`                                                                | `include` gains `tsdown.config.ts`                     | 0                                  |
+| `kalfa/config/{Pnpm.ts,rslib.config.ts,tsconfig.build.json}`, `test/`                       | Deleted                                                | 0                                  |
+| `kalfa/config/src/Package.integration.test.ts`                                              | Deleted                                                | 0 (402 out)                        |
+| `kalfa/config/src/index.worker.test.ts`                                                     | New, W1                                                | 0 (about 60)                       |
+| `kalfa/config/src/SettingGroup.edit.test.ts`                                                | One comment clause                                     | 0                                  |
+| `kalfa/config/README.md`, `docs/tutorials/first-setting.md`                                 | Install from npm, Node line                            | 0                                  |
+| `.github/ci/{receipt.ts,receipt.repo.test.ts,list.ts}`                                      | Deleted                                                | 0 (about 880 out)                  |
+| `.github/workflows/scheduled.yaml`                                                          | Two steps and a comment sentence out                   | 0                                  |
+| `kalfa/ci/src/DocsOnly.ts`, `DocsOnly.test-support.ts`                                      | `READ_FILES` entry out                                 | about 3                            |
+| `.changeset/kalfa-config-first-release.md`                                                  | New                                                    | 0                                  |
+| `pnpm-lock.yaml`                                                                            | From `pnpm install`                                    | 0                                  |
 
 ## Size
 
@@ -480,7 +510,7 @@ None new. "Published package" (`kalfa/GLOSSARY.md`) covers config. Configuration
 
 ## What this cannot tell us
 
-- No workerd run (the bar's line 5 says none yet). W1 proves the Worker *bundles*. It does not prove the code runs:
+- No workerd run (the bar's line 5 says none yet). W1 proves the Worker _bundles_. It does not prove the code runs:
   `JsonSchema.ts` makes an Ajv instance at load, and Ajv compiles rules with `new Function`, which Workers refuse. A
   rule is compiled only when a JSON Schema rule is made. fabrikalfa's Worker imports the root today and its workerd
   laws pass in CI, so loading works; a group with a `JsonSchema.rule` in a Worker is untested.

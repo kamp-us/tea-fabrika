@@ -14,11 +14,13 @@ import { it } from "@effect/vitest";
 import { Array as Arr } from "effect";
 import * as fc from "fast-check";
 import { expect } from "vitest";
+
 import plugin from "./index.ts";
 import { FIRING, messages, RULES } from "./Tester.test-support.ts";
 
 /** What a message of ours must not hold: a name, a path or a number that only means something in this repo. */
-const OURS = /fabrika|owner|FateWireCode|ticket|Tier|#\d+|\bP\d+\b|next\/|packages\/|apps\/|\.kalfa\/|oxlint-plugins\//;
+const OURS =
+  /fabrika|owner|FateWireCode|ticket|Tier|#\d+|\bP\d+\b|next\/|packages\/|apps\/|\.kalfa\/|oxlint-plugins\//;
 
 /** The rule a disable line in a message names, for each such line. */
 const DISABLED = /oxlint-disable-next-line (\S+)/g;

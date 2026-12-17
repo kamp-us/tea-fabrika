@@ -1,8 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+
 import { reader } from "@kampus/fabrika-old/agents/claude";
 import { Option, type Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { DraftProperty } from "../plan/plan.ts";
 import { Form } from "../review/sheet.ts";
 import { RULE_FILES } from "../rules.ts";
@@ -60,12 +62,16 @@ describe("a brief says what is so", () => {
   });
 
   // P14
-  it.each(["plan.md", "build.md", "review.md", "test-writer.md", "test-writer-mutants.md", "exam.md"])(
-    "%s says its box has no network",
-    (file) => {
-      expect(brief(file)).toMatch(/box has no network/i);
-    },
-  );
+  it.each([
+    "plan.md",
+    "build.md",
+    "review.md",
+    "test-writer.md",
+    "test-writer-mutants.md",
+    "exam.md",
+  ])("%s says its box has no network", (file) => {
+    expect(brief(file)).toMatch(/box has no network/i);
+  });
 
   // P17
   it("test-writer.md counts a test that cannot import a new file yet as a red, as `resultsOf` does", () => {
@@ -105,11 +111,14 @@ describe("what a brief offers, its schema takes", () => {
   });
 
   // P20
-  it.each(["review.md", "test-writer.md", "test-writer-mutants.md"])("%s has a `decided` slot, in its text", (file) => {
-    const read = parseBrief(file, brief(file));
-    expect(read.slots).toContain("decided");
-    expect(read.body).toContain("{decided}");
-  });
+  it.each(["review.md", "test-writer.md", "test-writer-mutants.md"])(
+    "%s has a `decided` slot, in its text",
+    (file) => {
+      const read = parseBrief(file, brief(file));
+      expect(read.slots).toContain("decided");
+      expect(read.body).toContain("{decided}");
+    },
+  );
 
   // P20
   it("review.md says a decision is not a finding, and where a disagreement goes", () => {
@@ -119,12 +128,15 @@ describe("what a brief offers, its schema takes", () => {
   it("plan.md offers only a `tool` and a `behavior` a Property can hold", () => {
     const plan = brief("plan.md");
     const offered = (pattern: RegExp) =>
-      [...plan.matchAll(pattern)].flatMap(([line = ""]) => [...line.matchAll(/"(\w+)"/g)].map(([, word = ""]) => word));
+      [...plan.matchAll(pattern)].flatMap(([line = ""]) =>
+        [...line.matchAll(/"(\w+)"/g)].map(([, word = ""]) => word),
+      );
     const tools = offered(/^- `tool`:.*$/gm);
     const behaviors = offered(/^- `behavior: "\w+"`/gm);
     expect(tools).toContain("test");
     expect(behaviors).toEqual(["new", "existing"]);
-    const takes = (schema: Schema.Codec<string, unknown>) => (word: string) => Option.isSome(reader(schema)(word));
+    const takes = (schema: Schema.Codec<string, unknown>) => (word: string) =>
+      Option.isSome(reader(schema)(word));
     expect(tools.filter((word) => !takes(DraftProperty.fields.tool)(word))).toEqual([]);
     expect(behaviors.filter((word) => !takes(DraftProperty.fields.behavior)(word))).toEqual([]);
   });

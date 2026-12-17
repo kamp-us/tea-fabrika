@@ -7,7 +7,7 @@ This is `next/` and our lint tooling. Today's app is not touched. It is one late
 recorder plan ([`recorder-PLAN.md`](./recorder-PLAN.md), "Size", the row for
 `libfabrika/src/node`): 4 `vi.fn` calls, 0 `toHaveBeenCalled*`, 0 `vi.spyOn`, all platform
 namespace doubles, so platform fakes and not the Recorder. It builds,,
- and, which puts the fakes of Cloudflare
+and, which puts the fakes of Cloudflare
 objects in the test package. Not in this slice: `node/dev`, `node/client` and `node/repositories`,
 which have their own plans.
 
@@ -46,7 +46,7 @@ RECORD: Stub.make<Env["RECORD"]>(unexpected, {
   - (a) The lock's `eslint/no-restricted-properties` is at `error`, not this plan's `warn`. Those
     files have no `JSON.parse` fire, and `lint.ts` fails a `warn` line with no fire left ("has no
     fire left in next/packages/libfabrika/src/node/*.ts"), so the rule blocks at zero there, as
- asks of a folder at zero.
+    asks of a folder at zero.
   - (b) The block writes out `Data.TaggedError` and `JSON.parse` again, as the signing note asks,
     since an override replaces a rule's options. `Data.TaggedError` is on main but not on the slice
     branch's base `b510ed2`, so the fold with main keeps it.
@@ -135,14 +135,13 @@ A sketch, not compiled. `Env` is `next/packages/libfabrika/src/cloudflare/runtim
 ```ts
 // next/packages/libfabrika/src/node/RunnerAdmission.integration.test.ts
 import * as Stub from "@kampus/vitest/Stub"; // or `import { Stub } from "@kampus/vitest"`, as 1433 exports it
+
 import type { Env } from "../cloudflare/runtime.ts";
 
 /** Any member this law does not use throws, naming it, as a member left out of Layer.mock dies. */
-const unexpected =
-  (member: string) =>
-  (): never => {
-    throw new Error(`unused platform call: ${member}`);
-  };
+const unexpected = (member: string) => (): never => {
+  throw new Error(`unused platform call: ${member}`);
+};
 
 const environment: ProjectAuditTest.Harness["environment"] = (box, accept, usage, loaded) => ({
   PROJECT: Stub.make<Env["PROJECT"]>(unexpected),
@@ -163,7 +162,9 @@ const environment: ProjectAuditTest.Harness["environment"] = (box, accept, usage
         usage: async (rows) => usage(object, rows),
         msg: async (input) => {
           const message = input.envelope.input;
-          const stamped = Predicate.isObject(message) ? { ...message, parent: input.envelope.id } : message;
+          const stamped = Predicate.isObject(message)
+            ? { ...message, parent: input.envelope.id }
+            : message;
           if (!(await box.admit(stamped))) return Sent.cases.refused.make({ reason: "bad_msg" });
           const rev = accept();
           return Sent.cases.accepted.make({ rev, pos: rev });
@@ -192,10 +193,10 @@ const environment: ProjectAuditTest.Harness["environment"] = (box, accept, usage
         "mock": "Give the code a service and provide a test layer.",
         "doMock": "Give the code a service and provide a test layer.",
         "spyOn": "Put the call behind a service and record it with a Recorder.",
-        "stubEnv": "Read through Config and provide a ConfigProvider layer."
-      }
-    ]
-  }
+        "stubEnv": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+  },
 }
 ```
 
@@ -233,7 +234,7 @@ block bans, each with the same message as that member's entry in the vitest rule
 `no-restricted-properties` matches the member access `vi.spyOn` itself, so it refuses the call
 with another call chained on; the vitest rule keeps what only it sees, such as `v.spyOn` after
 `import { vi as v }`. Both are trusted rules, as
- asks, and no rule of ours is
+asks, and no rule of ours is
 written. The upstream issue is [oxc#29656](https://github.com/oxc-project/oxc/issues/29656),
 filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
 `no-restricted-properties` half stays until oxc fixes it.
@@ -244,7 +245,7 @@ filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
   "files": ["next/packages/libfabrika/src/node/*.ts"],
   "rules": {
     // Kept on as it is: the same members, with the same messages as below.
-    "vitest/no-restricted-vi-methods": ["error", { /* fn, mock, doMock, spyOn, stubEnv */ }],
+    "vitest/no-restricted-vi-methods": ["error", {/* fn, mock, doMock, spyOn, stubEnv */}],
     "eslint/no-restricted-properties": [
       // Amendment (2026-11-16, merge session ruling on node-s1's tests round 2): `error`, as the code
       // has it. Wrong, kept as the record: `warn`. These files have no JSON.parse fire, and lint.ts
@@ -252,15 +253,43 @@ filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
       "error",
       // Written out again, since an override replaces options (amendment, same ruling): the
       // `Data.TaggedError` entry, on main though not on the slice's base b510ed2, and `JSON.parse`.
-      { "object": "Data", "property": "TaggedError", "message": "Use Schema.TaggedErrorClass (0573, the Effect checker's preferSchemaTaggedError)." },
-      { "object": "JSON", "property": "parse", "message": "Decode with Effect Schema (Schema.fromJsonString or Schema.UnknownFromJsonString), not a bare JSON.parse (an earlier decision)." },
-      { "object": "vi", "property": "fn", "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder." },
-      { "object": "vi", "property": "mock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "doMock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "spyOn", "message": "Put the call behind a service and record it with a Recorder." },
-      { "object": "vi", "property": "stubEnv", "message": "Read through Config and provide a ConfigProvider layer." }
-    ]
-  }
+      {
+        "object": "Data",
+        "property": "TaggedError",
+        "message": "Use Schema.TaggedErrorClass (0573, the Effect checker's preferSchemaTaggedError).",
+      },
+      {
+        "object": "JSON",
+        "property": "parse",
+        "message": "Decode with Effect Schema (Schema.fromJsonString or Schema.UnknownFromJsonString), not a bare JSON.parse (an earlier decision).",
+      },
+      {
+        "object": "vi",
+        "property": "fn",
+        "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "mock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "doMock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "spyOn",
+        "message": "Put the call behind a service and record it with a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "stubEnv",
+        "message": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+  },
 }
 ```
 
@@ -323,18 +352,22 @@ service takes the object's registered name first, and stays an Effect member the
 // Amendment (2026-11-16, merge session ruling on node-s1's tests round 2): ObjectCalls.ts.
 // Wrong, kept as the record: Objects.ts, which differs from objects.ts beside it only in case (TS1261).
 import { Context } from "effect";
+
 import type { RecordShape } from "./objects.ts";
 import type { ProcessClient } from "./platform.ts";
 
 /** Each call of `S`, with the registered name of the object it goes to put first. */
 export type ByName<S> = {
-  readonly [K in keyof S]: S[K] extends (...args: infer A) => infer R ? (object: string, ...args: A) => R : never;
+  readonly [K in keyof S]: S[K] extends (...args: infer A) => infer R
+    ? (object: string, ...args: A) => R
+    : never;
 };
 
 /** One project's Process objects, called by registered name, as OTP's gen_server:call(Name, Request). */
-export class ProcessObjects extends Context.Service<ProcessObjects, ByName<ProcessClient["Service"]>>()(
-  "@kampus/libfabrika/cloudflare/ProcessObjects",
-) {}
+export class ProcessObjects extends Context.Service<
+  ProcessObjects,
+  ByName<ProcessClient["Service"]>
+>()("@kampus/libfabrika/cloudflare/ProcessObjects") {}
 
 /** One project's Record objects, called by part name. */
 export class RecordObjects extends Context.Service<RecordObjects, ByName<RecordShape>>()(
@@ -492,12 +525,12 @@ check. Keep a fast-check input only with an explicit nearby 0411 reason for unsu
 or an edge case. Set the shared seed 119120 once in package setup, never on a law, and verify
 that moving a runner keeps the same first failing case.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| M1. In every folder a `vitest/no-restricted-vi-methods` block lists, `vi.fn`, `vi.mock`, `vi.doMock`, `vi.spyOn` and `vi.stubEnv` are refused, and `vi.waitFor`, a comment, a string and another object's `fn` pass | lint | scenario: the plant lines of `VI_METHODS`, run in a file of each listed folder, as `REFLECT` is | delete `fn` from the new block of `.oxlintrc.json`: M1 red for `node/*.ts`. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | oxlint-plugins/builtin-plants.ts, oxlint-plugins/plants.test.ts |
-| M2. `RunnerAdmission.integration.test.ts` has no `vi` call and no import of `vi` | lint | lint | put back `getEntrypoint: vi.fn().mockReturnValue(box)`: `vitest(no-restricted-vi-methods)` red. Amendment 2026-11-16 (lead ruling): that line is a chained call, which the vitest rule alone takes; it is red through `eslint(no-restricted-properties)`, the pair's other half. Amendment 2026-11-16 (merge session ruling on node-s1): the plant is that line with `import { vi } from "vitest"` put back, red through `eslint(no-restricted-properties)` (`object: "vi"`, `property: "fn"`); a second plant, `getEntrypoint: vi.fn(() => box)`, is red through `vitest(no-restricted-vi-methods)`, as the tests row saw at line 129 | next/packages/libfabrika/src/node/RunnerAdmission.integration.test.ts |
-| M3. Both suites in the file keep every law they had: the runner admission suite and the project audit suite, with the same seeds, run counts and `required` coverage, and the audit walks still reach every case | test | scenario: the suites' own tapes, unchanged | Amendment 2026-11-16 (merge session ruling on node-s1): make the `ProcessObjects` layer's `msg` answer `Sent.cases.refused` for every object message: 4 audit laws red (expected `result._tag` accepted), as the tests row saw. The plan's first plant, `msg` answering `accepted` without asking `box.admit`, left all 11 laws green and is marked wrong: the walk's unknown move is refused at the gateway before `msg` | next/packages/libfabrika/src/node/RunnerAdmission.integration.test.ts |
-| M4. Restated (amendment 2026-11-16, merge session ruling on node-s1): every member the law gives is typed by a type that names it, so a misspelled member does not compile: the `Recorder.layer` impls of `ProcessObjects` and `RecordObjects` (the Recorder's laws R17 and R18), and the `own` of the stubs of plain interfaces (`WorkerLoader`, its loaded worker, `R2Bucket`). Not held by types: a misspelled member in a Durable Object stub's `own` (the process stub's `usage`), whose Cloudflare type takes any key; M3 holds it at run time, since the walk's usage rows (`ProjectAuditTest.ts:291`) then never arrive | type | type | rename `write` to `writ` in the `RecordObjects` impl: red in libfabrika's `tsc --noEmit -p .`; and rename `get` to `gett` in the loader stub's `own`: TS2561, as the tests row saw | next/packages/libfabrika/src/node/RunnerAdmission.integration.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Kind (lint, type or test?) | Generator                                                                                       | Plant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Where                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| M1. In every folder a `vitest/no-restricted-vi-methods` block lists, `vi.fn`, `vi.mock`, `vi.doMock`, `vi.spyOn` and `vi.stubEnv` are refused, and `vi.waitFor`, a comment, a string and another object's `fn` pass                                                                                                                                                                                                                                                                                                                                                                                                             | lint                       | scenario: the plant lines of `VI_METHODS`, run in a file of each listed folder, as `REFLECT` is | delete `fn` from the new block of `.oxlintrc.json`: M1 red for `node/*.ts`. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red                                                                                                                                                                                                                                                                                                              | oxlint-plugins/builtin-plants.ts, oxlint-plugins/plants.test.ts       |
+| M2. `RunnerAdmission.integration.test.ts` has no `vi` call and no import of `vi`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | lint                       | lint                                                                                            | put back `getEntrypoint: vi.fn().mockReturnValue(box)`: `vitest(no-restricted-vi-methods)` red. Amendment 2026-11-16 (lead ruling): that line is a chained call, which the vitest rule alone takes; it is red through `eslint(no-restricted-properties)`, the pair's other half. Amendment 2026-11-16 (merge session ruling on node-s1): the plant is that line with `import { vi } from "vitest"` put back, red through `eslint(no-restricted-properties)` (`object: "vi"`, `property: "fn"`); a second plant, `getEntrypoint: vi.fn(() => box)`, is red through `vitest(no-restricted-vi-methods)`, as the tests row saw at line 129 | next/packages/libfabrika/src/node/RunnerAdmission.integration.test.ts |
+| M3. Both suites in the file keep every law they had: the runner admission suite and the project audit suite, with the same seeds, run counts and `required` coverage, and the audit walks still reach every case                                                                                                                                                                                                                                                                                                                                                                                                                | test                       | scenario: the suites' own tapes, unchanged                                                      | Amendment 2026-11-16 (merge session ruling on node-s1): make the `ProcessObjects` layer's `msg` answer `Sent.cases.refused` for every object message: 4 audit laws red (expected `result._tag` accepted), as the tests row saw. The plan's first plant, `msg` answering `accepted` without asking `box.admit`, left all 11 laws green and is marked wrong: the walk's unknown move is refused at the gateway before `msg`                                                                                                                                                                                                              | next/packages/libfabrika/src/node/RunnerAdmission.integration.test.ts |
+| M4. Restated (amendment 2026-11-16, merge session ruling on node-s1): every member the law gives is typed by a type that names it, so a misspelled member does not compile: the `Recorder.layer` impls of `ProcessObjects` and `RecordObjects` (the Recorder's laws R17 and R18), and the `own` of the stubs of plain interfaces (`WorkerLoader`, its loaded worker, `R2Bucket`). Not held by types: a misspelled member in a Durable Object stub's `own` (the process stub's `usage`), whose Cloudflare type takes any key; M3 holds it at run time, since the walk's usage rows (`ProjectAuditTest.ts:291`) then never arrive | type                       | type                                                                                            | rename `write` to `writ` in the `RecordObjects` impl: red in libfabrika's `tsc --noEmit -p .`; and rename `get` to `gett` in the loader stub's `own`: TS2561, as the tests row saw                                                                                                                                                                                                                                                                                                                                                                                                                                                     | next/packages/libfabrika/src/node/RunnerAdmission.integration.test.ts |
 
 - M3 is the loosening check: every value the old law compared is still compared, and the reviewer
   runs the loosening grep on the diff.
@@ -514,23 +547,23 @@ that moving a runner keeps the same first failing case.
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/node/RunnerAdmission.integration.test.ts | tests | tests | the four `vi.fn` become `Stub.make` over `Env`'s bindings; `unexpected` names the member; the `vi` import goes |
-| .oxlintrc.json | tests | 0 | one override block for `next/packages/libfabrika/src/node/*.ts`, `vitest/no-restricted-vi-methods` at error with five messages |
-| oxlint-plugins/builtin-plants.ts | tests | tests | `VI_METHODS`, the plant lines for M1, beside `REFLECT`; and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half |
-| oxlint-plugins/plants.test.ts | tests | tests | M1: `VI_METHODS`' lines refused exactly in every folder of every block that sets the rule, as the `REFLECT` scenario does |
-| field/runs/2026-11-15-mock-node-tests1.json | tests | docs | the tests step's run row, with its plants |
-| next/packages/libfabrika/src/cloudflare/ProjectAuditTest.ts | tests | tests | amendment 2026-11-16 (merge session ruling on node-s1): `Harness` gains `objects(box, accept)`, a layer of `ProcessObjects` and `RecordObjects`; `environment` drops `accept`; `projectWalk` calls `projectLayerWithoutObjects` and provides `harness.objects`. No law of the suite changes |
-| next/packages/libfabrika/src/cloudflare/ObjectCalls.ts | build | 30 | amendment 2026-11-16: new, the contract only: `ByName`, `ProcessObjects`, `RecordObjects`. Amendment (2026-11-16, merge session ruling on node-s1's tests round 2): named `ObjectCalls.ts`; wrong, kept as the record: `Objects.ts`, which clashes in case with `objects.ts` |
-| next/packages/libfabrika/src/cloudflare/ProcessObjectsRpc.ts | build | 25 | amendment 2026-11-16: new, `layer(stub)`, each member through `ProcessClient.make(stub(object))` |
-| next/packages/libfabrika/src/cloudflare/RecordObjectsRpc.ts | build | 12 | amendment 2026-11-16: new, `layer(stub)`, each member through `stub(object)` |
-| next/packages/libfabrika/src/cloudflare/runtime.ts | build | 35 | amendment 2026-11-16: the Project's seven `ProcessClient.make(processStub(...))` calls ask `ProcessObjects`; `recordLayer` reads `RecordObjects`; `projectLayerWithoutObjects` is today's `projectLayer` body, and `projectLayer` provides both Rpc layers from `env`; `processLayer` provides `RecordObjectsRpc.layer` |
-| next/packages/libfabrika/src/cloudflare/connection.ts | build | 3 | amendment 2026-11-16: `connectionLayer` provides `RecordObjectsRpc.layer` to its `recordingLayer` |
-| .glossary/TERMS.md | build | docs | amendment 2026-11-16: rows for `ProcessObjects` and `RecordObjects` |
-| next/packages/vitest/src/Stub.test.ts | tests | 0 | read only, not changed: pull request 1433's L6, the helper's own laws |
-| next/packages/libfabrika/tsconfig.json | tests | 0 | read only, not changed: the project M4's typecheck reads |
-| next/packages/libfabrika/src/node/build/build-assets.integration.test.ts | tests | 0 | read only, not changed: named by the finding below, outside this slice |
+| File                                                                     | Owner | Product lines expected | Change                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------ | ----- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/node/RunnerAdmission.integration.test.ts    | tests | tests                  | the four `vi.fn` become `Stub.make` over `Env`'s bindings; `unexpected` names the member; the `vi` import goes                                                                                                                                                                                                          |
+| .oxlintrc.json                                                           | tests | 0                      | one override block for `next/packages/libfabrika/src/node/*.ts`, `vitest/no-restricted-vi-methods` at error with five messages                                                                                                                                                                                          |
+| oxlint-plugins/builtin-plants.ts                                         | tests | tests                  | `VI_METHODS`, the plant lines for M1, beside `REFLECT`; and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half                                                                                                                                                                        |
+| oxlint-plugins/plants.test.ts                                            | tests | tests                  | M1: `VI_METHODS`' lines refused exactly in every folder of every block that sets the rule, as the `REFLECT` scenario does                                                                                                                                                                                               |
+| field/runs/2026-11-15-mock-node-tests1.json                              | tests | docs                   | the tests step's run row, with its plants                                                                                                                                                                                                                                                                               |
+| next/packages/libfabrika/src/cloudflare/ProjectAuditTest.ts              | tests | tests                  | amendment 2026-11-16 (merge session ruling on node-s1): `Harness` gains `objects(box, accept)`, a layer of `ProcessObjects` and `RecordObjects`; `environment` drops `accept`; `projectWalk` calls `projectLayerWithoutObjects` and provides `harness.objects`. No law of the suite changes                             |
+| next/packages/libfabrika/src/cloudflare/ObjectCalls.ts                   | build | 30                     | amendment 2026-11-16: new, the contract only: `ByName`, `ProcessObjects`, `RecordObjects`. Amendment (2026-11-16, merge session ruling on node-s1's tests round 2): named `ObjectCalls.ts`; wrong, kept as the record: `Objects.ts`, which clashes in case with `objects.ts`                                            |
+| next/packages/libfabrika/src/cloudflare/ProcessObjectsRpc.ts             | build | 25                     | amendment 2026-11-16: new, `layer(stub)`, each member through `ProcessClient.make(stub(object))`                                                                                                                                                                                                                        |
+| next/packages/libfabrika/src/cloudflare/RecordObjectsRpc.ts              | build | 12                     | amendment 2026-11-16: new, `layer(stub)`, each member through `stub(object)`                                                                                                                                                                                                                                            |
+| next/packages/libfabrika/src/cloudflare/runtime.ts                       | build | 35                     | amendment 2026-11-16: the Project's seven `ProcessClient.make(processStub(...))` calls ask `ProcessObjects`; `recordLayer` reads `RecordObjects`; `projectLayerWithoutObjects` is today's `projectLayer` body, and `projectLayer` provides both Rpc layers from `env`; `processLayer` provides `RecordObjectsRpc.layer` |
+| next/packages/libfabrika/src/cloudflare/connection.ts                    | build | 3                      | amendment 2026-11-16: `connectionLayer` provides `RecordObjectsRpc.layer` to its `recordingLayer`                                                                                                                                                                                                                       |
+| .glossary/TERMS.md                                                       | build | docs                   | amendment 2026-11-16: rows for `ProcessObjects` and `RecordObjects`                                                                                                                                                                                                                                                     |
+| next/packages/vitest/src/Stub.test.ts                                    | tests | 0                      | read only, not changed: pull request 1433's L6, the helper's own laws                                                                                                                                                                                                                                                   |
+| next/packages/libfabrika/tsconfig.json                                   | tests | 0                      | read only, not changed: the project M4's typecheck reads                                                                                                                                                                                                                                                                |
+| next/packages/libfabrika/src/node/build/build-assets.integration.test.ts | tests | 0                      | read only, not changed: named by the finding below, outside this slice                                                                                                                                                                                                                                                  |
 
 - No product file changes, so no build step is expected. If the typecheck shows `Stub.make` itself
   must change, that change belongs to pull request 1433's slice, not here, and this slice waits.
@@ -629,13 +662,13 @@ One slice, on the fold branch named under "Steps". Confidence in the counts: 85%
 many members must go by name in `rest`. Counted on main at `f7169af` with `rg -c` in
 `next/packages/libfabrika/src/node`:
 
-| Where | `vi.fn` | `toHaveBeenCalled*` | `vi.spyOn` | `vi.mock` | `vi.doMock` | `vi.stubEnv` |
-|---|---|---|---|---|---|---|
-| top files (`node/*.ts`), this slice | 4 | 0 | 0 | 0 | 0 | 0 |
-| `node/build` | 0 | 0 | 0 | 0 | 7 | 4 |
-| `node/dev` | 0 | 2 | 15 | 2 | 0 | 6 |
-| `node/client` | 0 | 0 | 3 | 0 | 0 | 0 |
-| `node/repositories` | 0 | 0 | 1 | 0 | 0 | 0 |
+| Where                               | `vi.fn` | `toHaveBeenCalled*` | `vi.spyOn` | `vi.mock` | `vi.doMock` | `vi.stubEnv` |
+| ----------------------------------- | ------- | ------------------- | ---------- | --------- | ----------- | ------------ |
+| top files (`node/*.ts`), this slice | 4       | 0                   | 0          | 0         | 0           | 0            |
+| `node/build`                        | 0       | 0                   | 0          | 0         | 7           | 4            |
+| `node/dev`                          | 0       | 2                   | 15         | 2         | 0           | 6            |
+| `node/client`                       | 0       | 0                   | 3          | 0         | 0           | 0            |
+| `node/repositories`                 | 0       | 0                   | 1          | 0         | 0           | 0            |
 
 1. The `RunnerAdmission` law on `Stub.make` and typed services, and the lock for `node/*.ts`:
    amendment 2026-11-16 (merge session ruling on node-s1), about 105 product lines (the five build
@@ -684,7 +717,24 @@ None.
 ## Findings
 
 ```json
-{"_tag": "finding", "id": "2026-11-15-node-build-mocks-have-no-slice", "date": "2026-11-15", "by": "plan", "model": "claude-opus-5-5", "rule": "rule_break", "location": {"path": "next/packages/libfabrika/src/node/build/build-assets.integration.test.ts", "line": 275}, "says": "In next/, node/build's laws call vi.doMock 7 times and vi.stubEnv 4 times (build-assets.integration.test.ts and build-one-file.integration.test.ts), which 0555 bans, and the recorder plan's slice table counts only vi.fn, toHaveBeenCalled and vi.spyOn, so no mock-sweep slice owns them.", "proof": "rg -c 'vi\\.doMock\\(|vi\\.stubEnv\\(' next/packages/libfabrika/src/node/build on main at f7169af: build-assets 5 and 1, build-one-file 2 and 3. docs/plan/quests/recorder-PLAN.md, Size, the folder table, has no row for node/build.", "cost": "The vi ban cannot reach node/** while these stay, and no plan is set to remove them.", "head": "f7169af", "ticket": null, "pr": null}
+{
+  "_tag": "finding",
+  "id": "2026-11-15-node-build-mocks-have-no-slice",
+  "date": "2026-11-15",
+  "by": "plan",
+  "model": "claude-opus-5-5",
+  "rule": "rule_break",
+  "location": {
+    "path": "next/packages/libfabrika/src/node/build/build-assets.integration.test.ts",
+    "line": 275
+  },
+  "says": "In next/, node/build's laws call vi.doMock 7 times and vi.stubEnv 4 times (build-assets.integration.test.ts and build-one-file.integration.test.ts), which 0555 bans, and the recorder plan's slice table counts only vi.fn, toHaveBeenCalled and vi.spyOn, so no mock-sweep slice owns them.",
+  "proof": "rg -c 'vi\\.doMock\\(|vi\\.stubEnv\\(' next/packages/libfabrika/src/node/build on main at f7169af: build-assets 5 and 1, build-one-file 2 and 3. docs/plan/quests/recorder-PLAN.md, Size, the folder table, has no row for node/build.",
+  "cost": "The vi ban cannot reach node/** while these stay, and no plan is set to remove them.",
+  "head": "f7169af",
+  "ticket": null,
+  "pr": null
+}
 ```
 
 ## Current dependency and execution rule, 2026-11-17

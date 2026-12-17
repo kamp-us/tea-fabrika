@@ -5,6 +5,7 @@
 // no default of its own.
 import { Effect, type Layer } from "effect";
 import { expectTypeOf, it } from "vitest";
+
 import type { ProcessManager } from "../coordination/index.ts";
 import { Writer } from "../coordination/index.ts";
 import { storage } from "../processes/Process.test-support.ts";

@@ -3,10 +3,16 @@
 // steps, never by object identity. It runs in memory on every pull request. V3.1 checks that the histories reached every answer an `added` can get.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import { agentsFor, agentsHeld, keysFor, keysHeld, sceneTexture } from "./History.test-support.ts";
 import { humansFor, humansHeld, invitesFor, invitesHeld } from "./Invite.test-support.ts";
 import { SEED } from "./Keys.test-support.ts";
-import { type RState, recoveryHistoryFor, runRecoveryHistory, verdictOf } from "./Recovery.test-support.ts";
+import {
+  type RState,
+  recoveryHistoryFor,
+  runRecoveryHistory,
+  verdictOf,
+} from "./Recovery.test-support.ts";
 
 /** Every class the histories of V3 reached: an `added`'s path and answer. */
 const reached = new Set<string>();

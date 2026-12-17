@@ -4,12 +4,21 @@ import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Context, Effect, Exit, Layer, Schema, Scope } from "effect";
 import * as Arr from "effect/Array";
+
 import { Writer } from "../access/SessionManager.ts";
 import { InputId } from "../Id.ts";
 import { Mailbox } from "../processes/Mailbox.ts";
 import { Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, type Update, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  type Update,
+  WatcherManager,
+} from "./Entry.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
 import { ProcessStore } from "./ProcessStore.ts";
 import { Input } from "./Program.ts";
@@ -44,7 +53,9 @@ const program = {
   msg: Msg,
   view: { data: Model, select: (s: typeof Model.Type) => s },
   refuse: () => null,
-  inputs: { inc: Input.cases.write.make({ schema: Msg, description: "Increment", personOnly: false }) },
+  inputs: {
+    inc: Input.cases.write.make({ schema: Msg, description: "Increment", personOnly: false }),
+  },
   outputs: {},
   writes: {},
   wake: () => null,
@@ -73,7 +84,11 @@ const meta = {
 
 type Step = typeof Step extends Arbitrary.Arbitrary<infer A> ? A : never;
 
-const walk = Effect.fnUntraced(function* (harness: Harness, steps: ReadonlyArray<Step>, gaps: boolean) {
+const walk = Effect.fnUntraced(function* (
+  harness: Harness,
+  steps: ReadonlyArray<Step>,
+  gaps: boolean,
+) {
   const files = yield* harness.files;
   let scope = yield* Effect.acquireRelease(Scope.make(), (s) => Scope.close(s, Exit.void));
   // Scope.make is itself a handle: every replacement is also acquired in the enclosing scope.
@@ -89,14 +104,20 @@ const walk = Effect.fnUntraced(function* (harness: Harness, steps: ReadonlyArray
   const connect = Effect.fnUntraced(function* () {
     const sql = yield* files("inbox").pipe(Scope.provide(scope));
     const manager = yield* files("manager").pipe(Scope.provide(scope));
-    const coordination = yield* Layer.build(harness.services(sql, manager)).pipe(Scope.provide(scope));
+    const coordination = yield* Layer.build(harness.services(sql, manager)).pipe(
+      Scope.provide(scope),
+    );
     const processes = Context.get(coordination, ProcessManager);
     const mailbox = Context.get(coordination, Mailbox);
 
     if (!booted) {
       yield* processes
         .start(
-          Start.cases.first.make({ id: "boot-watch", name: NAME, code: { program: program.name, hash: "test" } }),
+          Start.cases.first.make({
+            id: "boot-watch",
+            name: NAME,
+            code: { program: program.name, hash: "test" },
+          }),
           meta,
         )
         .pipe(Effect.orDie);
@@ -129,7 +150,9 @@ const walk = Effect.fnUntraced(function* (harness: Harness, steps: ReadonlyArray
             }
 
             if (unknown.has(client)) {
-              return Effect.fail(new WatcherManagerError({ reason: new Unreachable({ cause: null }) }));
+              return Effect.fail(
+                new WatcherManagerError({ reason: new Unreachable({ cause: null }) }),
+              );
             }
 
             frames.push({ client, update });
@@ -185,7 +208,9 @@ const walk = Effect.fnUntraced(function* (harness: Harness, steps: ReadonlyArray
 
     const answer = yield* live.runner.msg(incoming);
     pos++;
-    expect(answer).toEqual(Sent.cases.accepted.make({ rev: answer._tag === "accepted" ? answer.rev : -1, pos }));
+    expect(answer).toEqual(
+      Sent.cases.accepted.make({ rev: answer._tag === "accepted" ? answer.rev : -1, pos }),
+    );
     const recipients = Arr.filter([...expected.keys()], (c) => routes.has(c) && !unknown.has(c));
     expect(Arr.map(frames, (f) => f.client).sort()).toEqual(recipients.sort());
 
@@ -250,7 +275,9 @@ const walk = Effect.fnUntraced(function* (harness: Harness, steps: ReadonlyArray
 
     if (gaps) {
       for (let gap = 0; gap <= step.pick % 4; gap++) {
-        yield* live.mailbox.send("unrelated:1", `gap-${i}-${gap}`, Tag.cases.other.make({}), meta).pipe(Effect.orDie);
+        yield* live.mailbox
+          .send("unrelated:1", `gap-${i}-${gap}`, Tag.cases.other.make({}), meta)
+          .pipe(Effect.orDie);
       }
 
       yield* rebuild();

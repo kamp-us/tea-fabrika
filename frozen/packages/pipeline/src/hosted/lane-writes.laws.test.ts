@@ -3,6 +3,7 @@ import { memoryService } from "@kampus/fabrika-old/memory";
 import { Effect, Layer, Option, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, it, vi } from "vitest";
+
 import * as realFacts from "../asks/ledger.ts";
 import { planOf, ticketId } from "../ids.ts";
 import * as realGate from "./idempotency.ts";
@@ -64,7 +65,8 @@ interface Net {
 
 const isDown = (net: Net) => net.from !== null && Date.now() < net.from + net.drop;
 
-const unreachable = (method: string) => Effect.fail(new LedgerUnreachable({ method, message: "the network is down" }));
+const unreachable = (method: string) =>
+  Effect.fail(new LedgerUnreachable({ method, message: "the network is down" }));
 
 /** The ledger as this host reaches it: cut off while the network is down. */
 const cut = (l: Service, net: Net): Service => {
@@ -156,7 +158,11 @@ const assertLaw = <W>(law: Law<W>, mod: Mod) =>
   );
 
 const shownEnd = (end: { readonly ok: boolean; readonly at: number } | null, budget: number) =>
-  end === null ? `had not ended ${budget} ms on` : end.ok ? `landed after ${end.at} ms` : `failed after ${end.at} ms`;
+  end === null
+    ? `had not ended ${budget} ms on`
+    : end.ok
+      ? `landed after ${end.at} ms`
+      : `failed after ${end.at} ms`;
 
 // ---------------------------------------------------------------- facts
 
@@ -188,7 +194,9 @@ const runFacts = (mod: Mod, writes: readonly FactWrite[]) =>
         w.to === "facts"
           ? decodeFact({ type: "reviewed", plan: PLAN, task: "plan", open: i })
           : decodeFact({ type: "folded", plan: OTHER, ticket: `o/r#${i + 10}` });
-      const write = mod.facts.appendFact(fact, hold).pipe(Effect.provide(Layer.succeed(Ledger, cut(l, net))));
+      const write = mod.facts
+        .appendFact(fact, hold)
+        .pipe(Effect.provide(Layer.succeed(Ledger, cut(l, net))));
       const end = await drive(write, w.drop + BACK_WITHIN);
       ends.push({ w, end });
 
@@ -240,7 +248,10 @@ const factLandsOnce: Law<readonly FactWrite[]> = {
 const factWaitsOut: Law<FactWrite> = {
   name: "a fact waits out any drop shorter than the grace, and lands once the network is back",
   worlds: arbFactWrite(
-    fc.oneof(fc.constantFrom(2500, 60_000, GRACE - 1000), fc.integer({ min: 1, max: GRACE - 1000 })),
+    fc.oneof(
+      fc.constantFrom(2500, 60_000, GRACE - 1000),
+      fc.integer({ min: 1, max: GRACE - 1000 }),
+    ),
   ),
   check: async (mod, w) => {
     const { ends } = await runFacts(mod, [w]);
@@ -297,7 +308,8 @@ const runGate = (
       drop: w?.drop ?? 0,
       lands: w?.lands ?? false,
       starts: (method, id) =>
-        w !== undefined && (w.at === "lease" ? method === "lease" : id?.startsWith(`${w.at}:`) === true),
+        w !== undefined &&
+        (w.at === "lease" ? method === "lease" : id?.startsWith(`${w.at}:`) === true),
     };
     let ledger = cut(l, net);
     const sent: string[] = [];
@@ -365,13 +377,15 @@ const runGate = (
       }
     };
     const faults = mod.gate.Faults.of({
-      at: (point) => (point.startsWith("before-send:") && lw !== undefined ? beforeSend(lw) : Effect.void),
+      at: (point) =>
+        point.startsWith("before-send:") && lw !== undefined ? beforeSend(lw) : Effect.void,
     });
     const write: realGate.Write<string> = {
       op: "comment",
       subject: "pr@abc",
       answer: Schema.String,
-      look: (key) => Effect.succeed(sent.includes(key) ? Option.some(`found ${key}`) : Option.none()),
+      look: (key) =>
+        Effect.succeed(sent.includes(key) ? Option.some(`found ${key}`) : Option.none()),
       send: (key) =>
         mod.gate.useKey(key).pipe(
           Effect.flatMap((text) =>
@@ -386,7 +400,10 @@ const runGate = (
     const once = Effect.gen(function* () {
       const g = yield* mod.gate.gate({ name: NAME, fence: c.fence, holder: "a" });
       return yield* g.once(write);
-    }).pipe(Effect.provide(Layer.succeed(Ledger, ledger)), Effect.provideService(mod.gate.Faults, faults));
+    }).pipe(
+      Effect.provide(Layer.succeed(Ledger, ledger)),
+      Effect.provideService(mod.gate.Faults, faults),
+    );
     const end = await drive(once, o.budget);
     const rows = await Effect.runPromise(l.readStream(realGate.writesOf(NAME)));
     return { end, sent, liveAtSend, rows };
@@ -432,7 +449,10 @@ const gateOnce: Law<GateWrite> = {
 const gateWaitsOut: Law<GateWrite> = {
   name: "the gate waits out any drop shorter than the grace, and sends once the network is back",
   worlds: arbGateWrite(
-    fc.oneof(fc.constantFrom(2500, 60_000, GRACE - 1000), fc.integer({ min: 1, max: GRACE - 1000 })),
+    fc.oneof(
+      fc.constantFrom(2500, 60_000, GRACE - 1000),
+      fc.integer({ min: 1, max: GRACE - 1000 }),
+    ),
   ),
   check: async (mod, w) => {
     const budget = w.drop + BACK_WITHIN;
@@ -466,7 +486,10 @@ const gateWaitsForRenew: Law<{ readonly gone: boolean; readonly back: number }> 
   name: "past its lease's end with no newer claim, the gate waits for the renew, then sends",
   worlds: fc.record({
     gone: fc.boolean(),
-    back: fc.oneof(fc.constantFrom(2500, 60_000, GRACE - 1000), fc.integer({ min: 1, max: GRACE - 1000 })),
+    back: fc.oneof(
+      fc.constantFrom(2500, 60_000, GRACE - 1000),
+      fc.integer({ min: 1, max: GRACE - 1000 }),
+    ),
   }),
   check: async (mod, { gone, back }) => {
     const budget = back + BACK_WITHIN;
@@ -491,7 +514,10 @@ const gateHoldsOnRunOut: Law<{ readonly gone: boolean; readonly back: number }> 
   // fixed case. Spread over the whole grace, as G4's is, the plant test took 31 s, not 23 s.
   worlds: fc.record({
     gone: fc.boolean(),
-    back: fc.oneof(fc.constantFrom(1, 2500, 60_000, GRACE - 3 * ALARM), fc.integer({ min: 1, max: 60_000 })),
+    back: fc.oneof(
+      fc.constantFrom(1, 2500, 60_000, GRACE - 3 * ALARM),
+      fc.integer({ min: 1, max: 60_000 }),
+    ),
   }),
   check: async (mod, { gone, back }) => {
     const budget = TTL + 2 * ALARM + back + BACK_WITHIN;

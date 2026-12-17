@@ -4,7 +4,7 @@ Plancheck-Version: 3
 # Plan: the mock sweep in `gateway`, `processes` and `telemetry`, in next/ (ticket 1067's sweep)
 
 This is `next/` and the lint config. Today's app is not touched. It builds
- (no `vi.spyOn` in a law; a stand-in comes
+(no `vi.spyOn` in a law; a stand-in comes
 from a service with a test layer)
 (the `Recorder` is the one way to watch calls) and
 [`effect-crypto-through-services.md`](../../../.patterns/effect-crypto-through-services.md) (hashes
@@ -20,10 +20,11 @@ const work = Effect.tryPromise({ try: () => crypto.subtle.digest("SHA-256", byte
 
 // After (amendment 2026-11-15, merge session ruling 3): the product reads crypto through Effect's
 // WebCrypto reference, so a failed digest stays a typed error, and the law hands in a stand-in.
-const crypto = yield* WebCrypto.WebCrypto;
+const crypto = yield * WebCrypto.WebCrypto;
 const work = Effect.tryPromise({ try: () => crypto.subtle.digest("SHA-256", bytes), catch: fail });
 const rejecting = Rejecting.digest(failure); // keeps each body it was asked to hash, then rejects
-yield* Effect.flip(archive.put("spans/1", body)).pipe(Effect.provide(WebCrypto.layer(rejecting.crypto)));
+yield *
+  Effect.flip(archive.put("spans/1", body)).pipe(Effect.provide(WebCrypto.layer(rejecting.crypto)));
 expect(rejecting.asked).toEqual([body]);
 ```
 
@@ -60,6 +61,7 @@ tests for this one row change.
   whose `catch` makes the typed error, as `cloudflare/runtime.ts`'s `checkedPut` and
   `transport/internal/binary.ts` do in their plans. No defect is made, so none is caught. Law C1
   keeps its meaning with nothing translated.
+
 - **The pattern doc is wrong on this point (certain).** `effect-crypto-through-services.md:30-31`
   says "a failure is a typed `CryptoError`, not a rejected Promise". That holds for `Mac` and
   `Signature`, not for `Digest` or `SecureRandom`. The build fixes the line with the write-pattern
@@ -88,13 +90,13 @@ Counted on main at `e613fa45b` with `rg -n -o 'vi\.fn\(|toHaveBeenCalled\w*|vi\.
 over `next/packages/libfabrika/src/{gateway,node/gateway,processes,telemetry}`: 5 matches, all
 `vi.spyOn`. The recorder plan's row said the same.
 
-| Site | What it patches | What the law uses it for | What replaces it |
-|---|---|---|---|
-| `gateway/GatewayRevocation.integration.test.ts:631`, law "a route paused after its online check cannot record authenticated input after revoke" | `crypto.subtle.digest` | a gate: the hash of the request that holds `marker` waits on a `Deferred`, so the law can revoke in the gap | a pausing stand-in crypto handed in with `WebCrypto.layer`, `paused(marker)` below (amended 2026-11-15; was a `Digest` layer) |
-| `gateway/GatewayRevocation.integration.test.ts:706`, law "a settled retry paused after online rechecks revoke before answering its cached placing" | `crypto.subtle.digest` | the same gate, on a retry | the same |
-| `gateway/GatewayRevocation.integration.test.ts:1011`, law "a caused event paused after receipt checking cannot cross a revoke on another Gateway" | `crypto.subtle.digest` | the same gate, on an event's receipt | the same |
-| `telemetry/ErrorCause.test.ts:35`, law "C1: a digest that rejects is `storage` with the rejected value as its cause, on any archive" | `crypto.subtle.digest` | a failure: the digest rejects with a generated value | (amended 2026-11-15) a stand-in crypto handed in with `WebCrypto.layer`, whose `subtle.digest` keeps each body it is asked and rejects with `failure`; the law reads that list |
-| `processes/ProcessIdGenerator.test.ts:136`, laws "next dies on IdError `<clock, entropy, exhausted>` and keeps process.next around id.next" | `crypto.getRandomValues` | a failure (`entropy` throws) or the top random value (`255` bytes, for `clock` and `exhausted`) | (amended 2026-11-15) `Id.Generator` built by lib-top's `generatorWith(fill)` over `makeGenerator`, under `ProcessIdGenerator.layer`, after `Id.Generator` reads `SecureRandom` |
+| Site                                                                                                                                               | What it patches          | What the law uses it for                                                                                    | What replaces it                                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `gateway/GatewayRevocation.integration.test.ts:631`, law "a route paused after its online check cannot record authenticated input after revoke"    | `crypto.subtle.digest`   | a gate: the hash of the request that holds `marker` waits on a `Deferred`, so the law can revoke in the gap | a pausing stand-in crypto handed in with `WebCrypto.layer`, `paused(marker)` below (amended 2026-11-15; was a `Digest` layer)                                                  |
+| `gateway/GatewayRevocation.integration.test.ts:706`, law "a settled retry paused after online rechecks revoke before answering its cached placing" | `crypto.subtle.digest`   | the same gate, on a retry                                                                                   | the same                                                                                                                                                                       |
+| `gateway/GatewayRevocation.integration.test.ts:1011`, law "a caused event paused after receipt checking cannot cross a revoke on another Gateway"  | `crypto.subtle.digest`   | the same gate, on an event's receipt                                                                        | the same                                                                                                                                                                       |
+| `telemetry/ErrorCause.test.ts:35`, law "C1: a digest that rejects is `storage` with the rejected value as its cause, on any archive"               | `crypto.subtle.digest`   | a failure: the digest rejects with a generated value                                                        | (amended 2026-11-15) a stand-in crypto handed in with `WebCrypto.layer`, whose `subtle.digest` keeps each body it is asked and rejects with `failure`; the law reads that list |
+| `processes/ProcessIdGenerator.test.ts:136`, laws "next dies on IdError `<clock, entropy, exhausted>` and keeps process.next around id.next"        | `crypto.getRandomValues` | a failure (`entropy` throws) or the top random value (`255` bytes, for `clock` and `exhausted`)             | (amended 2026-11-15) `Id.Generator` built by lib-top's `generatorWith(fill)` over `makeGenerator`, under `ProcessIdGenerator.layer`, after `Id.Generator` reads `SecureRandom` |
 
 None of the five watches a call: four are a gate or a failure. **Amended 2026-11-15:** no Recorder
 appears here. The first version used one for C1, over Effect's `Digest`; `WebCrypto` is a reference
@@ -141,7 +143,7 @@ export const sha256 = Effect.fn(function* (body: Uint8Array) {
 });
 // sha256: (body: Uint8Array) => Effect<string, SinkError>; a Context.Reference adds no requirement
 
-export class Archive extends Context.Service<Archive, { /* put, as on main */ }>()("...") {
+export class Archive extends Context.Service<Archive, {/* put, as on main */}>()("...") {
   // Unchanged: `memory` and `bucket` keep main's types, since the reference needs no provide.
 }
 ```
@@ -242,7 +244,7 @@ law states only the bytes. The `entropy` reason stays a typed `IdError`, as lib-
   // joins the day its own slice brings it to zero, and none is taken off.
   "files": [
     "next/packages/libfabrika/src/gateway/**",
-    "next/packages/libfabrika/src/telemetry/**"
+    "next/packages/libfabrika/src/telemetry/**",
     // slice 2 adds "next/packages/libfabrika/src/processes/**"
   ],
   "rules": {
@@ -254,10 +256,10 @@ law states only the bytes. The `entropy` reason stays a typed `IdError`, as lib-
         "mock": "Give the code a service and provide a test layer.",
         "doMock": "Give the code a service and provide a test layer.",
         "spyOn": "Put the call behind a service and record it with a Recorder.",
-        "stubEnv": "Read through Config and provide a ConfigProvider layer."
-      }
-    ]
-  }
+        "stubEnv": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+  },
 }
 ```
 
@@ -280,7 +282,7 @@ block bans, each with the same message as that member's entry in the vitest rule
 `no-restricted-properties` matches the member access `vi.spyOn` itself, so it refuses the call
 with another call chained on; the vitest rule keeps what only it sees, such as `v.spyOn` after
 `import { vi as v }`. Both are trusted rules, as
- asks, and no rule of ours is
+asks, and no rule of ours is
 written. The upstream issue is [oxc#29656](https://github.com/oxc-project/oxc/issues/29656),
 filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
 `no-restricted-properties` half stays until oxc fixes it.
@@ -291,17 +293,37 @@ filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
   "files": ["next/packages/libfabrika/src/gateway/**", "next/packages/libfabrika/src/telemetry/**"],
   "rules": {
     // Kept on as it is: the same members, with the same messages as below.
-    "vitest/no-restricted-vi-methods": ["error", { /* fn, mock, doMock, spyOn, stubEnv */ }],
+    "vitest/no-restricted-vi-methods": ["error", {/* fn, mock, doMock, spyOn, stubEnv */}],
     "eslint/no-restricted-properties": [
       "warn",
       // Written out again, since an override replaces options: the `JSON.parse` entry and the four Reflect entries (`Reflect.get`, `Reflect.set`, `Reflect.has`, `globalThis.Reflect`), of the Reflect ban's warn block; slice 2 adds `processes/**`.
-      { "object": "vi", "property": "fn", "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder." },
-      { "object": "vi", "property": "mock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "doMock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "spyOn", "message": "Put the call behind a service and record it with a Recorder." },
-      { "object": "vi", "property": "stubEnv", "message": "Read through Config and provide a ConfigProvider layer." }
-    ]
-  }
+      {
+        "object": "vi",
+        "property": "fn",
+        "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "mock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "doMock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "spyOn",
+        "message": "Put the call behind a service and record it with a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "stubEnv",
+        "message": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+  },
 }
 ```
 
@@ -355,13 +377,13 @@ All five rewritten laws keep every value they compared on main. The source used 
 and seeds, including ErrorCause's; rewritten properties use `it.effect.prop` with Schema inputs
 and the package setup seed, preserving all input bounds, run counts and first failing cases.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| M1. The three revocation laws, unchanged in what they check: a revoke inside the paused request hash is honored, through a stand-in crypto that pauses, handed in with `WebCrypto.layer` (amended 2026-11-15), and the pause is reached within a timeout | test | fc.asyncProperty: target, `revokeFirst`, token and text, as on main; seed 119120, 3 runs fast and 25 runs full | skip the grant recheck after the request hash in `Gateway.ts`: M1 red on `revokeFirst`. And hash with `globalThis.crypto.subtle` again, past the reference: M1 red at the pause's timeout | next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts |
-| M2. C1: a digest that rejects is `storage` with the rejected value as its cause, on either archive and on `sha256` alone, with no defect, and the archive hashed exactly the body it was given, once (amended 2026-11-15: a rejection through the reference, as on main, not a defect) | test | fc.asyncProperty: `failure`, `body` and `onBucket`, as on main; seed 119120, 100 runs | main's plant (`fail` built with no cause): M2 red. Hash `body.slice(1)`: M2 red on `asked`. And `Effect.promise` in place of `tryPromise`, so the rejection dies: M2 red on its no-defect check | next/packages/libfabrika/src/telemetry/ErrorCause.test.ts |
-| M3. `next dies on IdError <reason> and keeps process.next around id.next`, the same three cases with main's `Time`, `Count` and `marker` Schemas, through an `Id.Generator` built by lib-top's `generatorWith` (amended 2026-11-15) | test | Effect Arbitrary: Time | make `makeGenerator` draw from `globalThis.crypto` again: the `entropy` case does not die, M3 red; and provide `Id.Generator.layer` in place of `generatorWith(...)`: the `entropy` and `exhausted` cases do not happen, M3 red | next/packages/libfabrika/src/processes/ProcessIdGenerator.test.ts |
-| M4. The lock, node's M1 (amendment 2026-11-15, ruling 2): `vi.fn`, `vi.mock`, `vi.doMock`, `vi.spyOn` and `vi.stubEnv` are refused in every folder of the block, with `vi` imported from `vitest` and from `@effect/vitest`, and `vi.useFakeTimers` passes; these lines join node's `VI_METHODS` set | lint | lint | delete one folder from the block: that folder's planted lines are not refused, M4 red. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | oxlint-plugins/builtin-plants.ts, oxlint-plugins/plants.test.ts |
-| M5. The product hashes these laws reach read `crypto` through `WebCrypto.WebCrypto`, never `globalThis.crypto`: with a stand-in handed in, `Archive.ts`'s and `Gateway.ts`'s hashes reach it (amended 2026-11-15; first a type law on `Digest`) | test | scenario: M1's and M2's own runs | read `globalThis.crypto.subtle` in `Archive.ts`: `asked` is empty and the real digest answers, M2 red; the same in `Gateway.ts`: M1 red at the pause's timeout | next/packages/libfabrika/src/telemetry/ErrorCause.test.ts, next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts |
+| Law                                                                                                                                                                                                                                                                                                  | Kind (lint, type or test?) | Generator                                                                                                      | Plant                                                                                                                                                                                                                                                                                                                                | Where                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| M1. The three revocation laws, unchanged in what they check: a revoke inside the paused request hash is honored, through a stand-in crypto that pauses, handed in with `WebCrypto.layer` (amended 2026-11-15), and the pause is reached within a timeout                                             | test                       | fc.asyncProperty: target, `revokeFirst`, token and text, as on main; seed 119120, 3 runs fast and 25 runs full | skip the grant recheck after the request hash in `Gateway.ts`: M1 red on `revokeFirst`. And hash with `globalThis.crypto.subtle` again, past the reference: M1 red at the pause's timeout                                                                                                                                            | next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts                                                            |
+| M2. C1: a digest that rejects is `storage` with the rejected value as its cause, on either archive and on `sha256` alone, with no defect, and the archive hashed exactly the body it was given, once (amended 2026-11-15: a rejection through the reference, as on main, not a defect)               | test                       | fc.asyncProperty: `failure`, `body` and `onBucket`, as on main; seed 119120, 100 runs                          | main's plant (`fail` built with no cause): M2 red. Hash `body.slice(1)`: M2 red on `asked`. And `Effect.promise` in place of `tryPromise`, so the rejection dies: M2 red on its no-defect check                                                                                                                                      | next/packages/libfabrika/src/telemetry/ErrorCause.test.ts                                                                             |
+| M3. `next dies on IdError <reason> and keeps process.next around id.next`, the same three cases with main's `Time`, `Count` and `marker` Schemas, through an `Id.Generator` built by lib-top's `generatorWith` (amended 2026-11-15)                                                                  | test                       | Effect Arbitrary: Time                                                                                         | make `makeGenerator` draw from `globalThis.crypto` again: the `entropy` case does not die, M3 red; and provide `Id.Generator.layer` in place of `generatorWith(...)`: the `entropy` and `exhausted` cases do not happen, M3 red                                                                                                      | next/packages/libfabrika/src/processes/ProcessIdGenerator.test.ts                                                                     |
+| M4. The lock, node's M1 (amendment 2026-11-15, ruling 2): `vi.fn`, `vi.mock`, `vi.doMock`, `vi.spyOn` and `vi.stubEnv` are refused in every folder of the block, with `vi` imported from `vitest` and from `@effect/vitest`, and `vi.useFakeTimers` passes; these lines join node's `VI_METHODS` set | lint                       | lint                                                                                                           | delete one folder from the block: that folder's planted lines are not refused, M4 red. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | oxlint-plugins/builtin-plants.ts, oxlint-plugins/plants.test.ts                                                                       |
+| M5. The product hashes these laws reach read `crypto` through `WebCrypto.WebCrypto`, never `globalThis.crypto`: with a stand-in handed in, `Archive.ts`'s and `Gateway.ts`'s hashes reach it (amended 2026-11-15; first a type law on `Digest`)                                                      | test                       | scenario: M1's and M2's own runs                                                                               | read `globalThis.crypto.subtle` in `Archive.ts`: `asked` is empty and the real digest answers, M2 red; the same in `Gateway.ts`: M1 red at the pause's timeout                                                                                                                                                                       | next/packages/libfabrika/src/telemetry/ErrorCause.test.ts, next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts |
 
 - M4 also plants `import { vi as v } from "vitest"; v.spyOn(...)`, the form 0555 says the rule may
   miss. The law asserts what oxlint 1.90.0 does with it, and the run row records which. If it is not
@@ -380,31 +402,31 @@ and the package setup seed, preserving all input bounds, run counts and first fa
 
 Slice 1, after 1366: telemetry and the gateway.
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-Amended 2026-11-15: the `Digest` provides in 34 files (31 tests and 3 edges) are gone, since the
-`WebCrypto` reference needs no provide.
+| File                                                                                             | Owner | Product lines expected | Change |
+| ------------------------------------------------------------------------------------------------ | ----- | ---------------------- | ------ |
+| Amended 2026-11-15: the `Digest` provides in 34 files (31 tests and 3 edges) are gone, since the |
+| `WebCrypto` reference needs no provide.                                                          |
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/telemetry/Archive.ts | build | 2 | `sha256` reads `WebCrypto.WebCrypto` in place of `globalThis.crypto`; its `tryPromise` keeps `SinkError` `storage` (amended 2026-11-15) |
-| next/packages/libfabrika/src/gateway/Gateway.ts | build | 4 | `fingerprint` and `hash` read `WebCrypto.WebCrypto`; `LedgerError` `crypto` stays the `tryPromise`'s typed failure (amended 2026-11-15) |
-| .oxlintrc.json | tests | 15 | the new block, with `gateway/**` and `telemetry/**` |
-| layer-rules.json | tests | 1 | retarget only `next-crypto-test-support` to the telemetry helper path; preserve its imports and every other row |
-| .patterns/effect-crypto-through-services.md | build | docs | with the write-pattern skill: the failure line corrected, the rule "a hash whose failure stays typed reads `crypto.subtle` through the `WebCrypto` reference" (amended 2026-11-15; was `catchDefect`), `Archive.ts` and the gateway's hashes out of "Not yet", the lock under "Holds it" |
-| next/packages/libfabrika/src/telemetry/Crypto.test-support.ts | tests | tests | new (amended 2026-11-15; moved by the 2026-11-18 merger ruling): `paused` and `rejecting`, stand-in crypto objects on `Stub.make` |
-| next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts | tests | tests | M1: `paused(...)` through `WebCrypto.layer`, `world`/`setup` take the crypto, the three spies go |
-| next/packages/libfabrika/src/telemetry/ErrorCause.test.ts | tests | tests | M2: `digestRejects` becomes `rejecting(failure)` through `WebCrypto.layer`; the `vi` import goes |
-| oxlint-plugins/builtin-plants.ts | tests | tests | M4: its lines join node's `VI_METHODS` set (amended 2026-11-15; was a `VI` plant of its own); and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half |
-| oxlint-plugins/plants.test.ts | tests | tests | M4: node's M1 scenario, `VI_METHODS` refused exactly in every folder of every block that sets the rule |
+| File                                                                       | Owner | Product lines expected | Change                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------------------------------------- | ----- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/telemetry/Archive.ts                          | build | 2                      | `sha256` reads `WebCrypto.WebCrypto` in place of `globalThis.crypto`; its `tryPromise` keeps `SinkError` `storage` (amended 2026-11-15)                                                                                                                                                  |
+| next/packages/libfabrika/src/gateway/Gateway.ts                            | build | 4                      | `fingerprint` and `hash` read `WebCrypto.WebCrypto`; `LedgerError` `crypto` stays the `tryPromise`'s typed failure (amended 2026-11-15)                                                                                                                                                  |
+| .oxlintrc.json                                                             | tests | 15                     | the new block, with `gateway/**` and `telemetry/**`                                                                                                                                                                                                                                      |
+| layer-rules.json                                                           | tests | 1                      | retarget only `next-crypto-test-support` to the telemetry helper path; preserve its imports and every other row                                                                                                                                                                          |
+| .patterns/effect-crypto-through-services.md                                | build | docs                   | with the write-pattern skill: the failure line corrected, the rule "a hash whose failure stays typed reads `crypto.subtle` through the `WebCrypto` reference" (amended 2026-11-15; was `catchDefect`), `Archive.ts` and the gateway's hashes out of "Not yet", the lock under "Holds it" |
+| next/packages/libfabrika/src/telemetry/Crypto.test-support.ts              | tests | tests                  | new (amended 2026-11-15; moved by the 2026-11-18 merger ruling): `paused` and `rejecting`, stand-in crypto objects on `Stub.make`                                                                                                                                                        |
+| next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts | tests | tests                  | M1: `paused(...)` through `WebCrypto.layer`, `world`/`setup` take the crypto, the three spies go                                                                                                                                                                                         |
+| next/packages/libfabrika/src/telemetry/ErrorCause.test.ts                  | tests | tests                  | M2: `digestRejects` becomes `rejecting(failure)` through `WebCrypto.layer`; the `vi` import goes                                                                                                                                                                                         |
+| oxlint-plugins/builtin-plants.ts                                           | tests | tests                  | M4: its lines join node's `VI_METHODS` set (amended 2026-11-15; was a `VI` plant of its own); and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half                                                                                                   |
+| oxlint-plugins/plants.test.ts                                              | tests | tests                  | M4: node's M1 scenario, `VI_METHODS` refused exactly in every folder of every block that sets the rule                                                                                                                                                                                   |
 
 Slice 2, after the top-level folder's `Id.Generator` change: processes.
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/processes/ProcessIdGenerator.test.ts | tests | tests | M3: `generator(...)` over lib-top's `generatorWith` (amended 2026-11-15); the spy and its `try/finally` go |
-| next/packages/libfabrika/src/Id.test-support.ts | tests | tests | read only, not changed: lib-top's `generatorWith`, `bytes` and `throws` |
-| .oxlintrc.json | tests | 1 | `processes/**` joins the block |
+| File                                                              | Owner | Product lines expected | Change                                                                                                     |
+| ----------------------------------------------------------------- | ----- | ---------------------- | ---------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/processes/ProcessIdGenerator.test.ts | tests | tests                  | M3: `generator(...)` over lib-top's `generatorWith` (amended 2026-11-15); the spy and its `try/finally` go |
+| next/packages/libfabrika/src/Id.test-support.ts                   | tests | tests                  | read only, not changed: lib-top's `generatorWith`, `bytes` and `throws`                                    |
+| .oxlintrc.json                                                    | tests | 1                      | `processes/**` joins the block                                                                             |
 
 - `Archive.ts`, `ErrorCause.test.ts`, `ProcessIdGenerator.test.ts` and `GatewayRevocation.integration.test.ts`
   are not in 1366's diff, nor is `telemetry/Crypto.test-support.ts`. `Gateway.ts` is, and so are

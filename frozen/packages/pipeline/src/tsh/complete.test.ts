@@ -1,5 +1,6 @@
 import { readFlags, Shell } from "@kampus/fabrika-old";
 import { describe, expect, it } from "vitest";
+
 import { DEFAULT_SETTINGS } from "../settings.ts";
 import { HOLDS_NOTHING, setupOf } from "../setup.ts";
 import { defaultConfig } from "./config.ts";
@@ -29,7 +30,8 @@ const JOBS: Shell.Jobs = {
   ],
 };
 
-const candidates = (line: string, jobs: Shell.Jobs = EMPTY) => complete(line, list, jobs).candidates;
+const candidates = (line: string, jobs: Shell.Jobs = EMPTY) =>
+  complete(line, list, jobs).candidates;
 
 describe("Tab completion", () => {
   it.each([
@@ -106,7 +108,12 @@ describe("the command line", () => {
     const local = { model: null, effort: null, budget: null, rubrics: null };
     const places = { shipped: "/fabrika/rubrics", repo: "/r" };
     // A pnpm lockfile at main: its install is the check every review runs.
-    const pnpm = setupOf(DEFAULT_SETTINGS, { files: new Set(["pnpm-lock.yaml"]), rubrics: {} }, local, places);
+    const pnpm = setupOf(
+      DEFAULT_SETTINGS,
+      { files: new Set(["pnpm-lock.yaml"]), rubrics: {} },
+      local,
+      places,
+    );
     const bare = setupOf(DEFAULT_SETTINGS, HOLDS_NOTHING, local, places);
     const at = (config: typeof base, setup: typeof pnpm) =>
       programsOf(config, undefined, undefined, undefined, setup).has("deliver");

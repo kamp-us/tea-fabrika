@@ -39,6 +39,7 @@ import {
   Struct,
   Tracer,
 } from "effect";
+
 import { type BuildId, buildFor, BuildRequest, JobName, Repository } from "./Build.ts";
 import {
   DIGITS,
@@ -91,7 +92,11 @@ interface Logged {
  */
 export interface Trouble {
   /** `times` rivals before CI's seats, one before each; with `afterwards`, one seat lands after them and `afterwards` more rivals follow, in a second stretch. */
-  readonly rivals?: { readonly times: number; readonly kind: "request" | "seat"; readonly afterwards?: number };
+  readonly rivals?: {
+    readonly times: number;
+    readonly kind: "request" | "seat";
+    readonly afterwards?: number;
+  };
   readonly foreign?: { readonly after: string; readonly id: string; readonly entry: NewEntry };
   readonly read?: Failure;
   readonly wait?: Failure;
@@ -111,7 +116,10 @@ export class Watched extends Context.Service<
 >()("@kalfa/ci/test/Watched") {}
 
 /** Every entry a stream holds now, read from a Ledger with no trouble. */
-export const entriesIn = (ledger: RemoteLedger["Service"], stream: string): Effect.Effect<ReadonlyArray<Entry>> =>
+export const entriesIn = (
+  ledger: RemoteLedger["Service"],
+  stream: string,
+): Effect.Effect<ReadonlyArray<Entry>> =>
   ledger.read(stream, Revision.make(0)).pipe(Stream.runCollect, Effect.orDie);
 
 /** The fold of a stream's facts by the law itself, from `Slots.empty`: a broken row is a bug of the law's setup, so it dies. */
@@ -155,10 +163,13 @@ export const watchedLedger = <R>(
       const trouble = yield* Ref.make<Trouble>({});
       const rivals = yield* Ref.make(0);
 
-      const headIn = (name: string) => Effect.map(entriesIn(inner, name), (entries) => entries.length);
+      const headIn = (name: string) =>
+        Effect.map(entriesIn(inner, name), (entries) => entries.length);
 
       const note = (logged: Omit<Logged, "hostCalls">) =>
-        Effect.flatMap(calls, (count) => Ref.update(log, (all) => [...all, { ...logged, hostCalls: count }]));
+        Effect.flatMap(calls, (count) =>
+          Ref.update(log, (all) => [...all, { ...logged, hostCalls: count }]),
+        );
 
       // A rival writes one real fact: another waiting build's seat into a free slot when there is one, and else another request.
       const rival = (target: string, kind: "request" | "seat") =>
@@ -171,14 +182,22 @@ export const watchedLedger = <R>(
             const fact = Result.getOrUndefined(fromEntry(entry));
 
             return fact !== undefined && Predicate.isTagged(fact, "Requested")
-              ? [[buildFor(fact.request), Option.getOrUndefined(slots.build(buildFor(fact.request)))] as const]
+              ? [
+                  [
+                    buildFor(fact.request),
+                    Option.getOrUndefined(slots.build(buildFor(fact.request))),
+                  ] as const,
+                ]
               : [];
           });
 
-          const running = states.filter(([, now]) => now !== undefined && Predicate.isTagged(now, "Running")).length;
+          const running = states.filter(
+            ([, now]) => now !== undefined && Predicate.isTagged(now, "Running"),
+          ).length;
 
           const other = states.find(
-            ([build, now]) => build !== target && now !== undefined && Predicate.isTagged(now, "Waiting"),
+            ([build, now]) =>
+              build !== target && now !== undefined && Predicate.isTagged(now, "Waiting"),
           )?.[0];
 
           const fact: Fact =
@@ -208,7 +227,9 @@ export const watchedLedger = <R>(
               outcome: now.wait === undefined ? "wait" : now.wait._tag,
             });
 
-            return now.wait === undefined ? yield* inner.wait(name, after) : yield* Effect.fail(now.wait);
+            return now.wait === undefined
+              ? yield* inner.wait(name, after)
+              : yield* Effect.fail(now.wait);
           }),
         streams: (prefix) => inner.streams(prefix),
         follow: (name, after) => inner.follow(name, after),
@@ -219,14 +240,27 @@ export const watchedLedger = <R>(
             if (entry.type === "Seated" && now.rivals !== undefined && now.rivals.times > 0) {
               const left = now.rivals.times - 1;
               yield* Ref.set(trouble, { ...now, rivals: { ...now.rivals, times: left } });
-              yield* rival(Option.getOrUndefined(seatedBody(entry.body))?.build ?? "", now.rivals.kind);
-            } else if (entry.type === "Seated" && now.rivals?.afterwards !== undefined && now.rivals.afterwards > 0) {
+              yield* rival(
+                Option.getOrUndefined(seatedBody(entry.body))?.build ?? "",
+                now.rivals.kind,
+              );
+            } else if (
+              entry.type === "Seated" &&
+              now.rivals?.afterwards !== undefined &&
+              now.rivals.afterwards > 0
+            ) {
               // The first stretch is over: this seat lands, and the second stretch starts with the next one.
-              yield* Ref.set(trouble, { ...now, rivals: { kind: now.rivals.kind, times: now.rivals.afterwards } });
+              yield* Ref.set(trouble, {
+                ...now,
+                rivals: { kind: now.rivals.kind, times: now.rivals.afterwards },
+              });
             }
 
             const head = yield* headIn(name);
-            const failing = now.append !== undefined && now.append.type === entry.type ? now.append.error : undefined;
+            const failing =
+              now.append !== undefined && now.append.type === entry.type
+                ? now.append.error
+                : undefined;
 
             const exit = yield* Effect.exit(
               failing === undefined ? inner.append(name, id, entry, options) : Effect.fail(failing),
@@ -238,10 +272,15 @@ export const watchedLedger = <R>(
               head,
               id,
               type: entry.type,
-              ...(options?.expectedRevision === undefined ? {} : { expected: options.expectedRevision }),
+              ...(options?.expectedRevision === undefined
+                ? {}
+                : { expected: options.expectedRevision }),
               outcome: Exit.isSuccess(exit)
                 ? "kept"
-                : Option.match(Exit.findErrorOption(exit), { onNone: () => "died", onSome: (error) => error._tag }),
+                : Option.match(Exit.findErrorOption(exit), {
+                    onNone: () => "died",
+                    onSome: (error) => error._tag,
+                  }),
             });
 
             const foreign = (yield* Ref.get(trouble)).foreign;
@@ -266,7 +305,9 @@ export const watchedLedger = <R>(
                 outcome: now.read === undefined ? "read" : now.read._tag,
               });
 
-              return now.read === undefined ? inner.read(name, after, options) : Stream.fail(now.read);
+              return now.read === undefined
+                ? inner.read(name, after, options)
+                : Stream.fail(now.read);
             }),
           ),
       });
@@ -330,7 +371,10 @@ export const ciAttributes = (span: Tracer.Span): Readonly<Record<string, unknown
   Object.fromEntries(
     [...span.attributes].filter(
       ([key]) =>
-        key.startsWith("cicd.") || key.startsWith("vcs.") || key.startsWith("kalfa.ci.") || key === "error.type",
+        key.startsWith("cicd.") ||
+        key.startsWith("vcs.") ||
+        key.startsWith("kalfa.ci.") ||
+        key === "error.type",
     ),
   );
 
@@ -354,7 +398,11 @@ type Play =
       readonly class: string;
       readonly named: ReadonlyArray<string> | undefined;
     }
-  | { readonly kind: "end"; readonly build: string; readonly report: Readonly<Record<string, "passed" | "failed">> }
+  | {
+      readonly kind: "end";
+      readonly build: string;
+      readonly report: Readonly<Record<string, "passed" | "failed">>;
+    }
   | { readonly kind: "cancel"; readonly build: string };
 
 /** A play and its model: the calls, the settings, and after each call the rows the model holds. */
@@ -365,20 +413,34 @@ export interface Played {
 }
 
 /** Job names with one that counts among them: the setting's first counting job is added when none of them counts, so a request of them is taken. */
-export const withCounting = (raw: RawSettings, names: ReadonlyArray<string>): ReadonlyArray<string> =>
+export const withCounting = (
+  raw: RawSettings,
+  names: ReadonlyArray<string>,
+): ReadonlyArray<string> =>
   raw.jobs.some((job) => job.counts && names.includes(job.name))
     ? names
     : [...names, raw.jobs.find((job) => job.counts)?.name ?? Arr.getUnsafe(raw.jobs, 0).name];
 
 /** The jobs a request runs: the setting's when it names none, and else the named ones in the setting's order, each once. */
-export const resolved = (raw: RawSettings, named: ReadonlyArray<string> | undefined): ReadonlyArray<RawJob> =>
+export const resolved = (
+  raw: RawSettings,
+  named: ReadonlyArray<string> | undefined,
+): ReadonlyArray<RawJob> =>
   named === undefined ? raw.jobs : raw.jobs.filter((job) => named.includes(job.name));
 
 /** Whether a build of these jobs passes with this report: every job that counts passed. */
 const passes = (jobs: ReadonlyArray<RawJob>, report: Readonly<Record<string, string>>): boolean =>
-  jobs.every((job) => !job.counts || (Object.hasOwn(report, job.name) && report[job.name] === "passed"));
+  jobs.every(
+    (job) => !job.counts || (Object.hasOwn(report, job.name) && report[job.name] === "passed"),
+  );
 
-const player = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, start: number, name: string) => {
+const player = (
+  raw: RawSettings,
+  rolls: ReadonlyArray<number>,
+  pool: string,
+  start: number,
+  name: string,
+) => {
   let cursor = start;
   let rows: ReadonlyArray<Row> = [];
   const calls: Array<{ readonly play: Play; readonly after: ReadonlyArray<Row> }> = [];
@@ -414,7 +476,9 @@ const player = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, st
       const rank = classIndex % raw.classes.length;
       const word = roll() % 3;
       const mask = roll();
-      const subset = raw.jobs.filter((_, index) => ((mask >> index) & 1) === 1).map((job) => job.name);
+      const subset = raw.jobs
+        .filter((_, index) => ((mask >> index) & 1) === 1)
+        .map((job) => job.name);
 
       // Named jobs: none named, the setting's in another order with a repeat, or a drawn few; never an empty list, and one that counts among them.
       // A named ask with no drawn job counting names the setting's first counting job too.
@@ -531,8 +595,12 @@ export const playMissed = (played: Played): string | undefined => {
   if (played.name === "drawn") {
     const ends = played.calls.filter((call) => call.play.kind === "end").length;
     const waited = played.calls.some((call) => call.after.some((row) => row.state === "waiting"));
-    const unnamed = played.calls.some((call) => call.play.kind === "request" && call.play.named === undefined);
-    const named = played.calls.some((call) => call.play.kind === "request" && call.play.named !== undefined);
+    const unnamed = played.calls.some(
+      (call) => call.play.kind === "request" && call.play.named === undefined,
+    );
+    const named = played.calls.some(
+      (call) => call.play.kind === "request" && call.play.named !== undefined,
+    );
     const cancels = played.calls.filter((call) => call.play.kind === "cancel").length;
 
     return ends > 0 && cancels > 0 && unnamed && named
@@ -549,12 +617,16 @@ export const playMissed = (played: Played): string | undefined => {
 
   const seated = last.after.find(
     (row) =>
-      row.state === "running" && before.after.some((each) => each.build === row.build && each.state === "waiting"),
+      row.state === "running" &&
+      before.after.some((each) => each.build === row.build && each.state === "waiting"),
   );
 
   const behind = last.after.find((row) => row.state === "waiting");
 
-  return seated !== undefined && behind !== undefined && seated.rank < behind.rank && seated.age > behind.age
+  return seated !== undefined &&
+    behind !== undefined &&
+    seated.rank < behind.rank &&
+    seated.age > behind.age
     ? undefined
     : "the ending did not seat a higher class asked after a lower one";
 };
@@ -578,7 +650,9 @@ export const toAsk = (play: Extract<Play, { kind: "request" }>): BuildRequest =>
   new BuildRequest({
     commit: toCommit(play.commit),
     class: toClass(play.class),
-    ...(play.named === undefined ? {} : { jobs: Schema.decodeUnknownSync(Schema.NonEmptyArray(JobName))(play.named) }),
+    ...(play.named === undefined
+      ? {}
+      : { jobs: Schema.decodeUnknownSync(Schema.NonEmptyArray(JobName))(play.named) }),
   });
 
 // ---- asks: the plan's classes (j) to (m), repeats and refused asks
@@ -633,7 +707,10 @@ export const unlisted = (
 export const placeTexture = Arbitrary.all({
   settings: settingsTexture,
   owner: text([...LOWER, ...DIGITS, "-"], 1, 20),
-  names: Arbitrary.array(text([...LOWER, ...DIGITS, "-", "_", "."], 1, 30), { minLength: 2, maxLength: 2 }),
+  names: Arbitrary.array(text([...LOWER, ...DIGITS, "-", "_", "."], 1, 30), {
+    minLength: 2,
+    maxLength: 2,
+  }),
   ids: text(ID_CHARS, 60, 60),
   commits: text(HEX, 80, 80),
 });
@@ -672,7 +749,9 @@ export const waitingFact = (raw: RawSettings, texture: LedgerTexture, index: num
 // ---- stamps: the plan's class (aa), a stamp that fills its slot with a value that differs on each call
 
 /** The stamp of class (aa): its slot is `nonce`, as an app's own stamp such as the asker fills a slot of its own. */
-export class Nonce extends LedgerMiddleware.Service<Nonce>()("@kalfa/ci/test/Nonce", { slot: "nonce" }) {}
+export class Nonce extends LedgerMiddleware.Service<Nonce>()("@kalfa/ci/test/Nonce", {
+  slot: "nonce",
+}) {}
 
 /** The stamp's layer: each append call reads the next count, so no two calls stamp the same value. */
 export const nonceLayer: Layer.Layer<Nonce> = Layer.unwrap(
@@ -690,9 +769,10 @@ export const nonceLayer: Layer.Layer<Nonce> = Layer.unwrap(
 // ---- a host that says what a law tells it: the plan's class (ak), a cancel and an end of one build in either order, and a cancel twice
 
 /** The controls of the host wrapper: say one change on the host's `changes`, as the host would. */
-export class Say extends Context.Service<Say, { readonly say: (change: HostBuild) => Effect.Effect<void> }>()(
-  "@kalfa/ci/test/Say",
-) {}
+export class Say extends Context.Service<
+  Say,
+  { readonly say: (change: HostBuild) => Effect.Effect<void> }
+>()("@kalfa/ci/test/Say") {}
 
 /** A `BuildHost` around the one it is given, whose `changes` also give each change a law says, in the order said. */
 export const sayingHost: Layer.Layer<BuildHost | Say, never, BuildHost> = Layer.effectContext(
@@ -720,7 +800,9 @@ export interface Followed<A, E> {
 export const follow = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
   Effect.gen(function* () {
     const items: Array<A> = [];
-    const fiber = yield* Effect.forkScoped(Stream.runForEach(stream, (item) => Effect.sync(() => items.push(item))));
+    const fiber = yield* Effect.forkScoped(
+      Stream.runForEach(stream, (item) => Effect.sync(() => items.push(item))),
+    );
 
     yield* Effect.yieldNow;
 
@@ -745,7 +827,9 @@ export const settled = (check: () => boolean, tries = 100): Effect.Effect<boolea
 
 /** The build ids a played history asked for, in order. */
 export const askedBuilds = (played: Played): ReadonlyArray<BuildId> =>
-  played.calls.flatMap((call) => (call.play.kind === "request" ? [buildFor(toRequest(call.play.id))] : []));
+  played.calls.flatMap((call) =>
+    call.play.kind === "request" ? [buildFor(toRequest(call.play.id))] : [],
+  );
 
 // ---- asks that name only jobs that do not count: the plan's class (af)
 
@@ -756,7 +840,10 @@ export const uncountedAsks = (texture: RepeatTexture) => {
     Math.max(3, base.jobs.length),
     (index) => `j${index}${texture.pool.replaceAll(/[^A-Za-z0-9]/gu, "").slice(0, 4)}`,
   );
-  const raw: RawSettings = { ...base, jobs: names.map((name, index) => ({ name, counts: index === 0 })) };
+  const raw: RawSettings = {
+    ...base,
+    jobs: names.map((name, index) => ({ name, counts: index === 0 })),
+  };
   const rest = names.slice(1);
 
   return {
@@ -764,8 +851,14 @@ export const uncountedAsks = (texture: RepeatTexture) => {
     refused: [
       { label: "one job that does not count", jobs: rest.slice(0, 1) },
       { label: "several jobs, none that counts", jobs: rest },
-      { label: "several jobs, none that counts, one named twice", jobs: [...rest, ...rest.slice(0, 1)] },
+      {
+        label: "several jobs, none that counts, one named twice",
+        jobs: [...rest, ...rest.slice(0, 1)],
+      },
     ],
-    taken: { label: "the uncounted jobs and one that counts", jobs: [...rest, Arr.getUnsafe(names, 0)] },
+    taken: {
+      label: "the uncounted jobs and one that counts",
+      jobs: [...rest, Arr.getUnsafe(names, 0)],
+    },
   };
 };

@@ -11,7 +11,8 @@
 import { Setting, type SettingGroup } from "@kalfa/config";
 import { Schema } from "effect";
 
-const ADDRESS = "an https address with no user, password, query or fragment, as https://api.github.com";
+const ADDRESS =
+  "an https address with no user, password, query or fragment, as https://api.github.com";
 
 // A host label (RFC 1123): letters, digits and inner hyphens, 1 to 63 long.
 const LABEL = String.raw`[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`;
@@ -47,7 +48,9 @@ const PATTERN = new RegExp(
  *
  * @category models
  */
-export const ApiUrl = Schema.String.check(Schema.isPattern(PATTERN, { message: `Expected ${ADDRESS}.` }))
+export const ApiUrl = Schema.String.check(
+  Schema.isPattern(PATTERN, { message: `Expected ${ADDRESS}.` }),
+)
   .annotate({
     title: "an https address",
     description:
@@ -66,7 +69,9 @@ export const PollInterval = Setting.DurationText.pipe(Schema.brand("@kalfa/githu
 const UNITS = "nanos?|micros?|millis?|seconds?|minutes?|hours?|days?|weeks?";
 
 // Never wait: a whole zero and a unit, as `0 seconds`. One pattern, so it has a JSON Schema form; the `u` flag gives it one.
-const NoWait = Schema.String.check(Schema.isPattern(new RegExp(String.raw`^0+\s+(?:${UNITS})$`, "u")));
+const NoWait = Schema.String.check(
+  Schema.isPattern(new RegExp(String.raw`^0+\s+(?:${UNITS})$`, "u")),
+);
 
 /**
  * A length of time from 0 up, as `15 minutes`: `0 seconds` never waits, and any other length is config's duration text.
@@ -82,7 +87,8 @@ const NoWait = Schema.String.check(Schema.isPattern(new RegExp(String.raw`^0+\s+
 export const LongestWait = Schema.Union([NoWait, Setting.DurationText])
   .annotate({
     title: "a length of time from 0 up",
-    description: "Write it as text: 0 seconds to never wait, or a length above zero, such as 15 minutes.",
+    description:
+      "Write it as text: 0 seconds to never wait, or a length above zero, such as 15 minutes.",
   })
   .pipe(Schema.brand("@kalfa/github/LongestWait"));
 
@@ -124,7 +130,9 @@ export const pollInterval = Setting.make("github.poll-interval", PollInterval).p
  */
 export const redirects = Setting.make("github.redirects", Redirects).pipe(
   Setting.withDefault(Redirects.make(20)),
-  Setting.withDescription("How many redirects one call follows before it gives up: 20, as fetch does, or fewer."),
+  Setting.withDescription(
+    "How many redirects one call follows before it gives up: 20, as fetch does, or fewer.",
+  ),
 );
 
 /**
@@ -152,4 +160,7 @@ export const all = [apiUrl, pollInterval, redirects, longestWait] as const;
  *
  * @category models
  */
-export type Values = Pick<SettingGroup.Values<typeof all>, "apiUrl" | "pollInterval" | "redirects" | "longestWait">;
+export type Values = Pick<
+  SettingGroup.Values<typeof all>,
+  "apiUrl" | "pollInterval" | "redirects" | "longestWait"
+>;

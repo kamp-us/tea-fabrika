@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { writerOf, writerText } from "./writer.ts";
 
 describe("the writer of a row", () => {

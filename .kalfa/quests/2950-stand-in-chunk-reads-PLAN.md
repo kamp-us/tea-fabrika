@@ -8,7 +8,7 @@ https://github.com/kamp-us/tea-fabrika/pull/2923) works in `@kalfa/git` now; non
 
 ```ts
 // The whole fix, in StandIn.test-support.ts `chunks`: one chunk per pull, not the whole list in one pull.
-Stream.fromIterable(list, { chunkSize: 1 })
+Stream.fromIterable(list, { chunkSize: 1 });
 ```
 
 **Test support only. No product line moves.** Issue https://github.com/kamp-us/tea-fabrika/issues/2949 (a doc line in
@@ -64,9 +64,9 @@ Stream.fromIterable(list, { chunkSize: 1 })
 const chunks = (text: string | Uint8Array | ReadonlyArray<string | Uint8Array> | undefined) =>
   text instanceof Uint8Array
     ? Stream.make(text)
-    : Stream.fromIterable(Predicate.isString(text) ? [text] : (text ?? [""]), { chunkSize: 1 }).pipe(
-        Stream.map((chunk) => (Predicate.isString(chunk) ? encoder.encode(chunk) : chunk)),
-      );
+    : Stream.fromIterable(Predicate.isString(text) ? [text] : (text ?? [""]), {
+        chunkSize: 1,
+      }).pipe(Stream.map((chunk) => (Predicate.isString(chunk) ? encoder.encode(chunk) : chunk)));
 ```
 
 - Why `chunkSize: 1` over `Stream.rechunk(1)`: the source itself gives one per pull, as a pipe does; `rechunk` would
@@ -77,7 +77,10 @@ F39, a new file `kalfa/git/src/StandIn.test.ts` (a sketch):
 ```ts
 it.effect.prop(
   "F39 the stand-in gives a list reply's stdout and stderr one chunk per read: for any list of byte and text chunks, empty ones too, each pull holds one chunk, the given bytes or the text's UTF-8, in order",
-  { out: Arbitrary.array(chunkArb, { minLength: 1, maxLength: 64 }), err: Arbitrary.array(chunkArb, { minLength: 1, maxLength: 64 }) },
+  {
+    out: Arbitrary.array(chunkArb, { minLength: 1, maxLength: 64 }),
+    err: Arbitrary.array(chunkArb, { minLength: 1, maxLength: 64 }),
+  },
   ({ out, err }) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -120,10 +123,10 @@ stdout `[Uint8Array [1], "é", Uint8Array []]`.
 
 ## Laws
 
-| Id  | Law | Kind | Inputs | Plant (the wrong rule that turns it red) |
-| --- | --- | ---- | ------ | ---------------------------------------- |
+| Id  | Law                                                                                                           | Kind                    | Inputs                                         | Plant (the wrong rule that turns it red)                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | F39 | A list reply's stdout and stderr come one chunk per pull, each the given bytes or the text's UTF-8, in order. | test, `StandIn.test.ts` | generated: `(k)`, `(n)`; 100 runs, seed 119120 | (1) today's `Stream.fromIterable(list)` with no `chunkSize`: `(n)` above 1 gives one pull. (2) `chunkSize: 2`: pairs. (3) `Stream.filter` dropping empty chunks: `(k)`'s empty chunk is lost. |
-| F37 | As today, title adds "each chunk in its own read". | test, `command.test.ts` | as today | New plant (4): in `lister`, read only the first pull (`Stream.chunks` then `Stream.runHead`, fold `gather` over it). Red after the fix, green before it. |
+| F37 | As today, title adds "each chunk in its own read".                                                            | test, `command.test.ts` | as today                                       | New plant (4): in `lister`, read only the first pull (`Stream.chunks` then `Stream.runHead`, fold `gather` over it). Red after the fix, green before it.                                      |
 
 - Not lint, not type: how many pulls a stream gives is run-time behavior.
 - No host-only law: the stand-in is the seam. A real git pipe's chunking is the kernel's, not ours to fix.
@@ -135,11 +138,11 @@ stdout `[Uint8Array [1], "é", Uint8Array []]`.
 
 ## Files
 
-| File | Change | Product lines expected |
-| ---- | ------ | ---------------------- |
-| `kalfa/git/src/StandIn.test-support.ts` | `chunks` gets `{ chunkSize: 1 }`; its comment says each chunk is its own read | 0 (2 support lines) |
-| `kalfa/git/src/StandIn.test.ts` | new: F39 and `chunkArb`, with a header naming ticket 2950 | 0 (about 45 test lines) |
-| `kalfa/git/src/internal/command.test.ts` | F37's title and plant comment; header names ticket 2950 | 0 (about 4 lines) |
+| File                                     | Change                                                                        | Product lines expected  |
+| ---------------------------------------- | ----------------------------------------------------------------------------- | ----------------------- |
+| `kalfa/git/src/StandIn.test-support.ts`  | `chunks` gets `{ chunkSize: 1 }`; its comment says each chunk is its own read | 0 (2 support lines)     |
+| `kalfa/git/src/StandIn.test.ts`          | new: F39 and `chunkArb`, with a header naming ticket 2950                     | 0 (about 45 test lines) |
+| `kalfa/git/src/internal/command.test.ts` | F37's title and plant comment; header names ticket 2950                       | 0 (about 4 lines)       |
 
 ## Size
 

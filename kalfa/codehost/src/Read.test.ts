@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, DateTime, Effect, Option, Redacted, Result, Schema, type Tracer } from "effect";
+
 import { ClosingIssues, Filter } from "./ChangeRequest.ts";
 import {
   closingScene,
@@ -12,9 +13,25 @@ import {
   limitWorld,
   sameChange,
 } from "./Closing.test-support.ts";
-import { between, failureWord, lying, passes, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
+import {
+  between,
+  failureWord,
+  lying,
+  passes,
+  SEED,
+  shown,
+  traced,
+  withMost,
+} from "./CodeHost.test-support.ts";
 import { CodeHost, Comment, Errors, Issue, Read } from "./index.ts";
-import { byUpdate, hereOf, issueIdOf, issueWorlds, openIssue, second } from "./Issue.test-support.ts";
+import {
+  byUpdate,
+  hereOf,
+  issueIdOf,
+  issueWorlds,
+  openIssue,
+  second,
+} from "./Issue.test-support.ts";
 import {
   before,
   byUpdate as commentsByUpdate,
@@ -51,7 +68,9 @@ it.effect.prop(
       ] as const;
       const most = world.most;
       const at = Math.max(3, most);
-      const fillers = Array.from({ length: at - 3 }, (_, index) => check(`~ ${marker} ${index}`, "Pending"));
+      const fillers = Array.from({ length: at - 3 }, (_, index) =>
+        check(`~ ${marker} ${index}`, "Pending"),
+      );
       const checks = [old, firstName, ...fillers, last];
       const reviews = [approval, request, world.replaced];
       expect(checks.length).toBe(at);
@@ -69,15 +88,21 @@ it.effect.prop(
             },
             checks: (repo, commit, bound) => {
               calls.push(["checks", repo, commit, bound]);
-              return repo === repository && commit === head ? Effect.succeed(checks) : Effect.fail(error);
+              return repo === repository && commit === head
+                ? Effect.succeed(checks)
+                : Effect.fail(error);
             },
           }),
           withMost(limit),
         );
-      expect(plainReviews((yield* host(at).get(Read.Read.reviews(id))).reviews)).toEqual(plainReviews(reviews));
+      expect(plainReviews((yield* host(at).get(Read.Read.reviews(id))).reviews)).toEqual(
+        plainReviews(reviews),
+      );
       const set = yield* host(at).get(Read.Read.checks(repository, head));
       expect(plainChecks(set.checks)).toEqual(plainChecks([firstName, last, ...fillers]));
-      expect(yield* Effect.flip(host(at - 1).get(Read.Read.checks(repository, head)))).toMatchObject({
+      expect(
+        yield* Effect.flip(host(at - 1).get(Read.Read.checks(repository, head))),
+      ).toMatchObject({
         _tag: "TooMany",
         most: at - 1,
       });
@@ -110,7 +135,9 @@ const assertSpan = (
   expect(span?.status._tag).toBe("Ended");
   expect(Object.fromEntries(span?.attributes ?? [])).toEqual(attributes);
   expect(span?.events).toEqual([]);
-  expect(spans.flatMap(shown).some((text) => privateTexts.some((field) => text.includes(field)))).toBe(false);
+  expect(
+    spans.flatMap(shown).some((text) => privateTexts.some((field) => text.includes(field))),
+  ).toBe(false);
 };
 
 it.effect.prop(
@@ -138,12 +165,16 @@ it.effect.prop(
         reviews: () => Effect.succeed([request, request]),
         checks: () => Effect.succeed([old, last]),
       });
-      const refused = lying([], { reviews: () => Effect.fail(refusal), checks: () => Effect.fail(refusal) });
+      const refused = lying([], {
+        reviews: () => Effect.fail(refusal),
+        checks: () => Effect.fail(refusal),
+      });
       for (const { read, attrs, count } of [
         { read: review, attrs: reviewAttrs, count: 2 },
         { read: checks, attrs: checkAttrs, count: 1 },
       ]) {
-        const observe = (host: CodeHost.CodeHost["Service"]) => traced(Effect.result(host.get<unknown>(read)));
+        const observe = (host: CodeHost.CodeHost["Service"]) =>
+          traced(Effect.result(host.get<unknown>(read)));
         const success = yield* observe(CodeHost.make(successful, withMost(2)));
         expect(Result.isSuccess(success.answer)).toBe(true);
         assertSpan(success.spans, { ...attrs, "kalfa.codehost.count": count }, privateTexts);
@@ -156,7 +187,9 @@ it.effect.prop(
         expect(Result.isSuccess(empty.answer)).toBe(true);
         assertSpan(empty.spans, { ...attrs, "kalfa.codehost.count": 0 }, privateTexts);
         const denied = yield* observe(CodeHost.make(refused, withMost(2)));
-        expect(failureWord(Result.getOrThrow(Result.flip(denied.answer)))).toBe("HostRefused missing");
+        expect(failureWord(Result.getOrThrow(Result.flip(denied.answer)))).toBe(
+          "HostRefused missing",
+        );
         assertSpan(denied.spans, attrs, privateTexts);
         const overflow = yield* observe(CodeHost.make(successful, withMost(1)));
         expect(failureWord(Result.getOrThrow(Result.flip(overflow.answer)))).toBe("TooMany");
@@ -175,12 +208,19 @@ type Answers = ReadonlyArray<Read.Closing>;
 const closingHost = (answers: Answers, most: number) =>
   CodeHost.make(lying([], { closingIssues: () => Effect.succeed(answers) }), withMost(most));
 
-const closingOutcome = (answers: Answers, most: number, repository: RepositoryPath, filter: Filter) =>
+const closingOutcome = (
+  answers: Answers,
+  most: number,
+  repository: RepositoryPath,
+  filter: Filter,
+) =>
   closingHost(answers, most)
     .get(Read.Read.closingIssues(repository, filter))
     .pipe(
       Effect.result,
-      Effect.map(Result.match({ onSuccess: (answer) => `${answer.length}`, onFailure: failureWord })),
+      Effect.map(
+        Result.match({ onSuccess: (answer) => `${answer.length}`, onFailure: failureWord }),
+      ),
     );
 
 /** The honest answer for a world: every held change request of the repository the filter passes, with what it closes as the seed wrote it. */
@@ -205,7 +245,9 @@ it.effect.prop(
       const inOther = world.world.held.find(
         (each) => each.id.repository !== world.repository && !asked.has(each.id.number),
       );
-      const merged = world.world.held.find((each) => each.id.repository === world.repository && each._tag === "Merged");
+      const merged = world.world.held.find(
+        (each) => each.id.repository === world.repository && each._tag === "Merged",
+      );
       const [first, ...rest] = honest(world, everything);
       expect(
         [inOther, merged, first].every((each) => each !== undefined),
@@ -213,15 +255,30 @@ it.effect.prop(
       ).toBe(true);
       if (inOther === undefined || merged === undefined || first === undefined) return;
 
-      expect(yield* closingOutcome([first, ...rest], 1000, world.repository, everything), "honest").toBe(
-        `${rest.length + 1}`,
-      );
+      expect(
+        yield* closingOutcome([first, ...rest], 1000, world.repository, everything),
+        "honest",
+      ).toBe(`${rest.length + 1}`);
       for (const [label, answers, filter] of [
-        ["another repository", [...rest, { changeRequest: inOther, issues: [] }, first], everything],
-        ["one the filter does not pass", [...honest(world, live), { changeRequest: merged, issues: [] }], live],
-        ["one number twice", [first, ...rest, { changeRequest: first.changeRequest, issues: [] }], everything],
+        [
+          "another repository",
+          [...rest, { changeRequest: inOther, issues: [] }, first],
+          everything,
+        ],
+        [
+          "one the filter does not pass",
+          [...honest(world, live), { changeRequest: merged, issues: [] }],
+          live,
+        ],
+        [
+          "one number twice",
+          [first, ...rest, { changeRequest: first.changeRequest, issues: [] }],
+          everything,
+        ],
       ] as const) {
-        expect(yield* closingOutcome(answers, 1000, world.repository, filter), label).toBe("HostUnreadable");
+        expect(yield* closingOutcome(answers, 1000, world.repository, filter), label).toBe(
+          "HostUnreadable",
+        );
       }
     }),
   run,
@@ -235,12 +292,14 @@ it.effect.prop(
     Effect.gen(function* () {
       const { world, most, changeRequests, issues } = limitWorld(drawn);
       const answers = (count: number, closing: number) =>
-        changeRequests
-          .slice(0, count)
-          .map((changeRequest, index) => ({ changeRequest, issues: index === 0 ? issues.slice(0, closing) : [] }));
+        changeRequests.slice(0, count).map((changeRequest, index) => ({
+          changeRequest,
+          issues: index === 0 ? issues.slice(0, closing) : [],
+        }));
       const outcome = (each: Answers) => closingOutcome(each, most, world.repository, everything);
       const stranger = world.held.find((each) => each.id.repository === world.other);
-      if (stranger === undefined) return expect.unreachable("the world holds another repository's change request");
+      if (stranger === undefined)
+        return expect.unreachable("the world holds another repository's change request");
 
       expect(yield* outcome(answers(most, most)), "exactly most of each").toBe(`${most}`);
       expect(yield* outcome(answers(most + 1, 0)), "most + 1 change requests").toBe("TooMany");
@@ -263,7 +322,9 @@ it.effect.prop(
       const given = honest(world, everything)
         .toReversed()
         .map((each) => ({ ...each, issues: each.issues.toReversed() }));
-      const answer = yield* closingHost(given, 1000).get(Read.Read.closingIssues(world.repository, everything));
+      const answer = yield* closingHost(given, 1000).get(
+        Read.Read.closingIssues(world.repository, everything),
+      );
 
       expect(answer.map((each) => [each.id.number, each.issues.map(issueText)])).toEqual(
         expectedAnswer(world.world.held, world.closes, world.repository, everything),
@@ -283,9 +344,14 @@ it.effect.prop(
   ({ world, keys }) =>
     Effect.gen(function* () {
       const here = hereOf(world);
-      const shuffled = here.toSorted((a, b) => (keys[here.indexOf(a)] ?? 0) - (keys[here.indexOf(b)] ?? 0));
+      const shuffled = here.toSorted(
+        (a, b) => (keys[here.indexOf(a)] ?? 0) - (keys[here.indexOf(b)] ?? 0),
+      );
       const handed: Array<number> = [];
-      const answering = (answer: ReadonlyArray<Issue.Issue>, one: Option.Option<Issue.Issue> = Option.none()) =>
+      const answering = (
+        answer: ReadonlyArray<Issue.Issue>,
+        one: Option.Option<Issue.Issue> = Option.none(),
+      ) =>
         CodeHost.make(
           lying([], {
             issues: (_repository, _filter, most) => {
@@ -302,12 +368,15 @@ it.effect.prop(
       expect(
         page.issues.map((each) => DateTime.toEpochMillis(each.updatedAt)),
         "oldest update first",
-      ).toEqual(here.map((each) => DateTime.toEpochMillis(each.updatedAt)).toSorted((a, b) => a - b));
+      ).toEqual(
+        here.map((each) => DateTime.toEpochMillis(each.updatedAt)).toSorted((a, b) => a - b),
+      );
       expect(handed, "the limit, as set").toEqual([here.length + 1]);
 
       const [first] = here.toSorted(byUpdate);
       const elsewhere = world.held.find((each) => each.id.repository === world.other);
-      if (first === undefined || elsewhere === undefined) return yield* Effect.die("a world holds these");
+      if (first === undefined || elsewhere === undefined)
+        return yield* Effect.die("a world holds these");
       const open = new Issue.Filter({ states: ["Open"] });
       const late = new Issue.Filter({ updatedSince: Issue.Since.from(second(world.start + 1)) });
       const wrong = [
@@ -316,19 +385,29 @@ it.effect.prop(
         ["an issue before the point", late, [...here.filter((each) => late.matches(each)), first]],
       ] as const;
       for (const [label, filter, answer] of wrong) {
-        const result = yield* Effect.result(answering(answer).get(Read.Read.issues(world.repository, filter)));
-        expect(Result.isFailure(result) ? failureWord(result.failure) : "a page", label).toBe("HostUnreadable");
+        const result = yield* Effect.result(
+          answering(answer).get(Read.Read.issues(world.repository, filter)),
+        );
+        expect(Result.isFailure(result) ? failureWord(result.failure) : "a page", label).toBe(
+          "HostUnreadable",
+        );
       }
 
       const others = [
         ["another repository", elsewhere],
-        ["another number of the same repository", openIssue(issueIdOf(world.repository, first.id.number + 1))],
+        [
+          "another number of the same repository",
+          openIssue(issueIdOf(world.repository, first.id.number + 1)),
+        ],
       ] as const;
       for (const [label, answer] of others) {
-        const other = yield* Effect.result(answering([], Option.some(answer)).get(Read.Read.issue(first.id)));
-        expect(Result.isFailure(other) ? failureWord(other.failure) : "an issue", `an answer of ${label}`).toBe(
-          "HostUnreadable",
+        const other = yield* Effect.result(
+          answering([], Option.some(answer)).get(Read.Read.issue(first.id)),
         );
+        expect(
+          Result.isFailure(other) ? failureWord(other.failure) : "an issue",
+          `an answer of ${label}`,
+        ).toBe("HostUnreadable");
       }
     }),
   run,
@@ -346,7 +425,9 @@ it.effect.prop(
   ({ world, keys }) =>
     Effect.gen(function* () {
       const here = commentsHere(world);
-      const shuffled = here.toSorted((a, b) => (keys[here.indexOf(a)] ?? 0) - (keys[here.indexOf(b)] ?? 0));
+      const shuffled = here.toSorted(
+        (a, b) => (keys[here.indexOf(a)] ?? 0) - (keys[here.indexOf(b)] ?? 0),
+      );
       const handed: Array<number> = [];
       const answering = (answer: ReadonlyArray<Comment.Comment>, most: number) =>
         CodeHost.make(
@@ -366,9 +447,13 @@ it.effect.prop(
       expect(
         whole.comments.map((each) => DateTime.toEpochMillis(each.updatedAt)),
         "oldest update first",
-      ).toEqual(here.map((each) => DateTime.toEpochMillis(each.updatedAt)).toSorted((a, b) => a - b));
+      ).toEqual(
+        here.map((each) => DateTime.toEpochMillis(each.updatedAt)).toSorted((a, b) => a - b),
+      );
       expect(Option.isNone(whole.next), "the whole list: no next").toBe(true);
-      const cut = yield* answering(shuffled, world.most).get(Read.Read.issueComments(world.repository, everything));
+      const cut = yield* answering(shuffled, world.most).get(
+        Read.Read.issueComments(world.repository, everything),
+      );
       expect(cut.comments.length, "at most the limit").toBe(world.most);
       expect(Option.isSome(cut.next), "more: a next point").toBe(true);
       expect(handed, "the limit, as set").toEqual([here.length + 1, world.most]);
@@ -383,8 +468,14 @@ it.effect.prop(
       if (first === undefined || onChange === undefined || elsewhere === undefined) {
         return yield* Effect.die("a world holds these");
       }
-      const named = filterOf(Option.getOrThrow(Option.fromNullishOr(world.issues[1]?.[1])), before(world));
-      const late = filterOf(undefined, Comment.Since.from(DateTime.add(first.updatedAt, { seconds: 1 })));
+      const named = filterOf(
+        Option.getOrThrow(Option.fromNullishOr(world.issues[1]?.[1])),
+        before(world),
+      );
+      const late = filterOf(
+        undefined,
+        Comment.Since.from(DateTime.add(first.updatedAt, { seconds: 1 })),
+      );
       const wrong = [
         ["a comment on a change request", everything, [...here, onChange]],
         ["another repository", everything, [...here, elsewhere]],
@@ -395,7 +486,9 @@ it.effect.prop(
         const result = yield* Effect.result(
           answering(answer, here.length + 2).get(Read.Read.issueComments(world.repository, filter)),
         );
-        expect(Result.isFailure(result) ? failureWord(result.failure) : "a page", label).toBe("HostUnreadable");
+        expect(Result.isFailure(result) ? failureWord(result.failure) : "a page", label).toBe(
+          "HostUnreadable",
+        );
       }
     }),
   run,

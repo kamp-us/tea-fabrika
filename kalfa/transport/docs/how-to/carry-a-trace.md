@@ -15,7 +15,9 @@ const Job = Schema.Struct({ name: Schema.String });
 const traced = (job: typeof Job.Type): Effect.Effect<Traced<typeof Job.Type>> =>
   Effect.map(Effect.currentSpan.pipe(Effect.option), (span) => ({
     value: job,
-    trace: Option.map(span, ({ traceId, spanId, sampled }) => Tracer.externalSpan({ traceId, spanId, sampled })),
+    trace: Option.map(span, ({ traceId, spanId, sampled }) =>
+      Tracer.externalSpan({ traceId, spanId, sampled }),
+    ),
   }));
 ```
 

@@ -1,5 +1,6 @@
 // edge: node:sqlite is the in-memory store the real gateway runs on here; nothing else touches Node.
 import { DatabaseSync } from "node:sqlite";
+
 import { describe, expect, it } from "@effect/vitest";
 import { Id } from "@kampus/libfabrika";
 import * as ClientManagerLedger from "@kampus/libfabrika/access/ClientManagerLedger";
@@ -55,7 +56,6 @@ import { Base64, Base64Url } from "effect/encoding";
 import { KeyValueStore, RateLimiter } from "effect/persistence";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
-
 // P39 slice 4a, fabrika/: E1 and S1, the hands client end to end in one process. The real hands start
 // (`client/HandsStart.ts`) dials over the in-memory socket the window laws use
 // (`client/WindowStart.test-support.ts`) into the real transport driver (`transport/Connection.ts`)
@@ -78,8 +78,8 @@ import { TestClock } from "effect/testing";
 // S1 [secrets]: the hands key's private bytes, in every encoding a leak could take, never appear in
 // a frame the client writes, a journal value, a ledger row or a span. Plant (after build): put the
 // private key's armored text in the hello's `build`.
-
 import * as fc from "fast-check";
+
 import { type ConnectionId, Gateway } from "./door.ts";
 
 const SEED = 119120;
@@ -122,10 +122,14 @@ const hex = (bytes: Uint8Array) =>
   );
 
 // A shared test's failures are tagged like product code's, never thrown.
-class CryptoFailed extends Schema.TaggedError<CryptoFailed>()("CryptoFailed", { cause: Schema.Defect() }) {}
+class CryptoFailed extends Schema.TaggedError<CryptoFailed>()("CryptoFailed", {
+  cause: Schema.Defect(),
+}) {}
 
 /** fast-check's report, with its counterexample, as the law's typed failure. */
-class PropertyFailed extends Schema.TaggedError<PropertyFailed>()("PropertyFailed", { cause: Schema.Defect() }) {}
+class PropertyFailed extends Schema.TaggedError<PropertyFailed>()("PropertyFailed", {
+  cause: Schema.Defect(),
+}) {}
 
 /** PKCS#8's fixed prefix for an Ed25519 seed (RFC 8410): a generated seed becomes a WebCrypto key. */
 const PKCS8 = new Uint8Array([
@@ -149,15 +153,19 @@ const keyFrom = Effect.fnUntraced(function* (seed: Uint8Array) {
   const blob = join(field(text("ssh-ed25519")), field(raw));
 
   const fingerprint = Effect.fnUntraced(function* (bytes: Uint8Array) {
-    const hash = yield* Effect.tryPromise({ try: () => s.digest("SHA-256", new Uint8Array(bytes)), catch: fail });
+    const hash = yield* Effect.tryPromise({
+      try: () => s.digest("SHA-256", new Uint8Array(bytes)),
+      catch: fail,
+    });
 
     return `SHA256:${Str.replace(/=+$/, "")(Base64.encode(new Uint8Array(hash)))}`;
   });
 
   const sign = (bytes: Uint8Array) =>
-    Effect.tryPromise({ try: () => s.sign("Ed25519", signer, new Uint8Array(bytes)), catch: fail }).pipe(
-      Effect.map((b) => new Uint8Array(b)),
-    );
+    Effect.tryPromise({
+      try: () => s.sign("Ed25519", signer, new Uint8Array(bytes)),
+      catch: fail,
+    }).pipe(Effect.map((b) => new Uint8Array(b)));
 
   return {
     raw: Base64Url.encode(raw),
@@ -195,7 +203,11 @@ const brain = Effect.fnUntraced(function* (root: Key, hands: Key) {
   );
 
   const sql = nodeSql(db);
-  const rings = yield* Queue.unbounded<{ readonly to: string; readonly stream: string; readonly rev: number }>();
+  const rings = yield* Queue.unbounded<{
+    readonly to: string;
+    readonly stream: string;
+    readonly rev: number;
+  }>();
 
   const bell = Layer.succeed(Doorbell, {
     ring: (to: string, stream: string, rev: number) =>
@@ -204,7 +216,9 @@ const brain = Effect.fnUntraced(function* (root: Key, hands: Key) {
 
   // The referee the Worker's Project gives the gateway as its `wait`, so a parked wait is rung at
   // the reader the call names, as on the Worker (runtime.ts), never at this object by default.
-  const referee = yield* Referee.pipe(Effect.provide(RefereeSql.layer(sql).pipe(Layer.provide(bell))));
+  const referee = yield* Referee.pipe(
+    Effect.provide(RefereeSql.layer(sql).pipe(Layer.provide(bell))),
+  );
 
   const data = Layer.mergeAll(
     LedgerSql.layer(sql, { reader: "hands-e1" }),
@@ -232,7 +246,12 @@ const brain = Effect.fnUntraced(function* (root: Key, hands: Key) {
     Archive.memory,
     Id.Generator.layer,
     RateLimiter.layer.pipe(
-      Layer.provide(RateLimiterSql.layer(sql, { build: "brain-build", policy: { limit: 100_000, window: 60_000 } })),
+      Layer.provide(
+        RateLimiterSql.layer(sql, {
+          build: "brain-build",
+          policy: { limit: 100_000, window: 60_000 },
+        }),
+      ),
     ),
     Layer.succeed(MailWakeups, { wake: () => Effect.void }),
   );
@@ -272,17 +291,32 @@ const brain = Effect.fnUntraced(function* (root: Key, hands: Key) {
     to: "hands-e1",
     as: "hands",
     sentAt: SENT,
-    saw: { label: "hands", location: "test", code: "1234", method: "command", check: "touch", has: ["git"] },
+    saw: {
+      label: "hands",
+      location: "test",
+      code: "1234",
+      method: "command",
+      check: "touch",
+      has: ["git"],
+    },
   });
 
-  const armored = yield* writeSshsig({ text: value, space: "fabrika-client", line: root.line, sign: root.sign });
-  expect((yield* d.grant({ text: value, armored }))._tag, "the founder grants the hands key").toBe("applied");
+  const armored = yield* writeSshsig({
+    text: value,
+    space: "fabrika-client",
+    line: root.line,
+    sign: root.sign,
+  });
+  expect((yield* d.grant({ text: value, armored }))._tag, "the founder grants the hands key").toBe(
+    "applied",
+  );
 
   return {
     sql,
     d,
     rings,
-    tasks: <A, E>(f: (j: Tasks["Service"]) => Effect.Effect<A, E>) => Tasks.use(f).pipe(Effect.provide(life)),
+    tasks: <A, E>(f: (j: Tasks["Service"]) => Effect.Effect<A, E>) =>
+      Tasks.use(f).pipe(Effect.provide(life)),
   };
 });
 
@@ -305,7 +339,10 @@ const door = Effect.fnUntraced(function* (b: Effect.Success<ReturnType<typeof br
           rung.push({ to, stream });
 
           return to === READER
-            ? Effect.forEach([...drivers], (c) => Effect.ignore(c.ring(stream, rev)), { discard: true, concurrency: 1 })
+            ? Effect.forEach([...drivers], (c) => Effect.ignore(c.ring(stream, rev)), {
+                discard: true,
+                concurrency: 1,
+              })
             : Effect.void;
         }),
       ),
@@ -323,12 +360,18 @@ const door = Effect.fnUntraced(function* (b: Effect.Success<ReturnType<typeof br
     const client: { id: ConnectionId | null } = { id: null };
 
     const connected = Effect.suspend(() =>
-      client.id === null ? Effect.fail(Answer.cases.refused.make({ reason: "no_session" })) : Effect.succeed(client.id),
+      client.id === null
+        ? Effect.fail(Answer.cases.refused.make({ reason: "no_session" }))
+        : Effect.succeed(client.id),
     );
 
     const made: MemorySocket = new MemorySocket(url, {
       send: (frame) => Queue.offerUnsafe(work, Effect.ignore(Effect.suspend(() => c.frame(frame)))),
-      closed: () => Queue.offerUnsafe(work, Effect.ignore(Effect.flatMap(connected, (id) => b.d.disconnect(id)))),
+      closed: () =>
+        Queue.offerUnsafe(
+          work,
+          Effect.ignore(Effect.flatMap(connected, (id) => b.d.disconnect(id))),
+        ),
     });
 
     sockets.push(made);
@@ -365,7 +408,9 @@ const door = Effect.fnUntraced(function* (b: Effect.Success<ReturnType<typeof br
           }
 
           if (answer._tag === "ok") {
-            const { rev } = yield* Schema.decodeUnknownEffect(Schema.Struct({ rev: Schema.Int }))(answer.result);
+            const { rev } = yield* Schema.decodeUnknownEffect(Schema.Struct({ rev: Schema.Int }))(
+              answer.result,
+            );
 
             return Waited.cases.ready.make({ rev });
           }
@@ -375,7 +420,10 @@ const door = Effect.fnUntraced(function* (b: Effect.Success<ReturnType<typeof br
       call: (method, params) =>
         method === "initialize"
           ? Effect.flatMap(connected, (id) =>
-              Effect.map(b.d.initialize(id, params, { url: ORIGIN, tab, name }), (checked) => ({ id, checked })),
+              Effect.map(b.d.initialize(id, params, { url: ORIGIN, tab, name }), (checked) => ({
+                id,
+                checked,
+              })),
             ).pipe(
               Effect.map(({ id, checked }) => {
                 if (checked._tag === "refused") {
@@ -394,13 +442,21 @@ const door = Effect.fnUntraced(function* (b: Effect.Success<ReturnType<typeof br
                 });
 
                 return Answer.cases.ok.make({
-                  result: { identity: checked.identity, version: checked.version, ping: checked.ping },
+                  result: {
+                    identity: checked.identity,
+                    version: checked.version,
+                    ping: checked.ping,
+                  },
                 });
               }),
-              Effect.catchCause(() => Effect.succeed(Answer.cases.refused.make({ reason: "unreachable" }))),
+              Effect.catchCause(() =>
+                Effect.succeed(Answer.cases.refused.make({ reason: "unreachable" })),
+              ),
             )
           : Effect.flatMap(connected, (id) => b.d.route(id, method, params, READER)).pipe(
-              Effect.catchCause(() => Effect.succeed(Answer.cases.refused.make({ reason: "unreachable" }))),
+              Effect.catchCause(() =>
+                Effect.succeed(Answer.cases.refused.make({ reason: "unreachable" })),
+              ),
             ),
     });
 
@@ -413,7 +469,9 @@ const door = Effect.fnUntraced(function* (b: Effect.Success<ReturnType<typeof br
         const nonce = yield* b.d.challenge(id);
         attached = Attached.cases.new.make({ client: id, nonce });
         drivers.add(c);
-        made.receive(Formatter.formatJson({ jsonrpc: "2.0", method: "challenge", params: { nonce } }));
+        made.receive(
+          Formatter.formatJson({ jsonrpc: "2.0", method: "challenge", params: { nonce } }),
+        );
       }).pipe(Effect.ignore),
     );
 
@@ -482,7 +540,11 @@ const flow = (f: Flow, focus: "E1" | "S1", done: Set<string>) =>
           line: hands.line,
           found: "reused" as const,
           sign: (bytes: Uint8Array) =>
-            hands.sign(bytes).pipe(Effect.mapError(() => new ClientKeyError({ op: "sign", error: "OperationError" }))),
+            hands
+              .sign(bytes)
+              .pipe(
+                Effect.mapError(() => new ClientKeyError({ op: "sign", error: "OperationError" })),
+              ),
         }),
       claimPersist: Effect.succeed(false),
       persist: Effect.succeed(true),
@@ -519,20 +581,33 @@ const flow = (f: Flow, focus: "E1" | "S1", done: Set<string>) =>
 
       // A new task is asked for a process only when that process has no open task (0093): two open
       // tasks of one process wedge `tasks.take` (finding 2026-11-15-jobs-take-ambiguous-wedges).
-      const tasks = yield* Effect.forEach(requested, (id) => b.tasks((j) => j.read(id)).pipe(Effect.orDie), {
-        concurrency: 1,
-      });
+      const tasks = yield* Effect.forEach(
+        requested,
+        (id) => b.tasks((j) => j.read(id)).pipe(Effect.orDie),
+        {
+          concurrency: 1,
+        },
+      );
 
       const busy = new Set(
         Arr.flatMap(tasks, (task) =>
-          task.state._tag === "absent" || task.state._tag === "finished" || task.state._tag === "collected"
+          task.state._tag === "absent" ||
+          task.state._tag === "finished" ||
+          task.state._tag === "collected"
             ? []
             : [task.state.request.process],
         ),
       );
 
       const free = Arr.filter(f.processes, (p) => !busy.has(p));
-      const moves = [...(free.length > 0 ? ["request"] : []), "run", "run", "drop", "lose", "restart"];
+      const moves = [
+        ...(free.length > 0 ? ["request"] : []),
+        "run",
+        "run",
+        "drop",
+        "lose",
+        "restart",
+      ];
       const move = moves[cell.move % moves.length] ?? "run";
       done.add(move);
 
@@ -583,9 +658,9 @@ const flow = (f: Flow, focus: "E1" | "S1", done: Set<string>) =>
     d.lose.next = 0;
 
     const finished = () =>
-      Effect.forEach(requested, (id) => b.tasks((j) => j.read(id)).pipe(Effect.orDie), { concurrency: 1 }).pipe(
-        Effect.map((tasks) => Arr.every(tasks, (task) => task.state._tag === "finished")),
-      );
+      Effect.forEach(requested, (id) => b.tasks((j) => j.read(id)).pipe(Effect.orDie), {
+        concurrency: 1,
+      }).pipe(Effect.map((tasks) => Arr.every(tasks, (task) => task.state._tag === "finished")));
 
     for (let i = 0; i < 300 && !(yield* finished()); i++) {
       yield* pass(i % 10 === 9 ? 30_000 : 1_000);
@@ -616,12 +691,16 @@ const flow = (f: Flow, focus: "E1" | "S1", done: Set<string>) =>
     // S1: every output a leak could reach, read whole, and every encoding of the private key.
     done.add(requested.length > 0 && (yield* finished()) ? "finished" : "unfinished");
     // The secrets law reads every stored row, as A12 does.
-    const tables = Arr.map(b.sql.exec("SELECT name FROM sqlite_master WHERE type='table'"), (row) => String(row.name));
+    const tables = Arr.map(b.sql.exec("SELECT name FROM sqlite_master WHERE type='table'"), (row) =>
+      String(row.name),
+    );
 
     const outputs: Record<string, unknown> = {
       frames: Arr.map(d.sockets, (socket) => socket.sent),
       journal: [...kept.values.entries()],
-      ledger: Arr.map(tables, (table) => b.sql.exec(`SELECT * FROM "${Str.replace(/"/g, '""')(table)}"`)),
+      ledger: Arr.map(tables, (table) =>
+        b.sql.exec(`SELECT * FROM "${Str.replace(/"/g, '""')(table)}"`),
+      ),
       spans: Arr.map(spans, (span) => ({ name: span.name, attributes: [...span.attributes] })),
     };
 
@@ -634,7 +713,10 @@ const flow = (f: Flow, focus: "E1" | "S1", done: Set<string>) =>
 
       for (const secret of hands.secrets) {
         for (const form of [secret, encodeURIComponent(secret), Base64.encode(text(secret))]) {
-          expect(Str.includes(form)(encoded), `S1: the hands key's private half is not in ${name}`).toBe(false);
+          expect(
+            Str.includes(form)(encoded),
+            `S1: the hands key's private half is not in ${name}`,
+          ).toBe(false);
         }
       }
     }
@@ -656,11 +738,17 @@ const law = (name: string, focus: "E1" | "S1", required: ReadonlyArray<string>, 
 
         // Each flow still gets its own fresh test clock.
         const check = (f: Flow) =>
-          Effect.runPromiseWith(context)(flow(f, focus, done).pipe(Effect.scoped, Effect.provide(TestClock.layer())));
+          Effect.runPromiseWith(context)(
+            flow(f, focus, done).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+          );
 
         yield* Effect.tryPromise({
           try: () =>
-            fc.assert(fc.asyncProperty(Flow, check), { seed: SEED, numRuns: runs, includeErrorInReport: true }),
+            fc.assert(fc.asyncProperty(Flow, check), {
+              seed: SEED,
+              numRuns: runs,
+              includeErrorInReport: true,
+            }),
           catch: (cause) => new PropertyFailed({ cause }),
         });
         // An empty flow cannot pass: every move the law is about ran at least once.

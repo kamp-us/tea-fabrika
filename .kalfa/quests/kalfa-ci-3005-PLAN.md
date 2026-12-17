@@ -4,8 +4,9 @@ Ticket: https://github.com/kamp-us/tea-fabrika/issues/3005. Base: `origin/main` 
 
 ```ts
 // Use the same eligible wire updates at T - 1 s, T and T + 1 s on different clocks.
-const atWholeSecond: ReadonlyArray<HostBuild> = yield* host.list(cutoff); // T and T + 1 s
-const atHalfSecond: ReadonlyArray<HostBuild> = yield* host.list(DateTime.add(cutoff, { milliseconds: 500 })); // T + 1 s
+const atWholeSecond: ReadonlyArray<HostBuild> = yield * host.list(cutoff); // T and T + 1 s
+const atHalfSecond: ReadonlyArray<HostBuild> =
+  yield * host.list(DateTime.add(cutoff, { milliseconds: 500 })); // T + 1 s
 // Separately, reproduce the restart miss through CI.layer in a scratch test, then remove it.
 ```
 
@@ -49,8 +50,8 @@ Use a fixed, exhaustive matrix for the new law. The three wire update positions,
 
 ## Laws
 
-| Law | Kind | Inputs | Plant: the wrong rule that turns it red | File |
-|---|---|---|---|---|
+| Law                                                                                        | Kind | Inputs             | Plant: the wrong rule that turns it red                                                                                                                                                                                                                                                                                                     | File                                          |
+| ------------------------------------------------------------------------------------------ | ---- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
 | `list` uses the exact inclusive cutoff, independent of local time and response origination | Test | (cutoff), (clocks) | Change `>=` to `>`: equality goes missing. Floor `since` to a whole second: the run at `T` leaks into the fractional cutoff. Widen or remove the `updated_at` filter: the before-cutoff run leaks in. Replace `since` with adapter now or reply `Date`, or shift it by `Date - now`: at least one independent clock row changes membership. | `kalfa/ci/src/github/GitHubBuildHost.test.ts` |
 
 No lint or type law can show runtime clock behavior. G5 still owns page count, the fetch query and event/branch exclusions. No host-only law, so no real GitHub, credentials, actual variables, or integration test.
@@ -67,10 +68,10 @@ A matching run yields its current state; no matching run is not proof of a never
 
 ## Files
 
-| File | Build slice work | Product lines expected |
-|---|---|---|
-| `kalfa/ci/src/github/GitHubBuildHost.test.ts` | Add one fixed clock-independence law beside G5; use the existing stand-in and fixture helpers. | 0 (~45–70 test lines) |
-| `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts` | Possible scratch restart proof using existing CI and GitHub test wiring. Remove the proof and any scratch support after capturing evidence. | 0 (no landed diff) |
+| File                                             | Build slice work                                                                                                                            | Product lines expected |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/ci/src/github/GitHubBuildHost.test.ts`    | Add one fixed clock-independence law beside G5; use the existing stand-in and fixture helpers.                                              | 0 (~45–70 test lines)  |
+| `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts` | Possible scratch restart proof using existing CI and GitHub test wiring. Remove the proof and any scratch support after capturing evidence. | 0 (no landed diff)     |
 
 No glossary addition: `Catch-up`, `Seating` and `Build id` are already defined in `kalfa/ci/GLOSSARY.md`. No new setting: an exact cutoff is the contract, not a tunable margin.
 

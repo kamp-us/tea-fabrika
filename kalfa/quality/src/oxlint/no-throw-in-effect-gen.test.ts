@@ -8,6 +8,7 @@
 import { it } from "@effect/vitest";
 import { Array as Arr } from "effect";
 import * as fc from "fast-check";
+
 import { noThrowInEffectGen } from "./no-throw-in-effect-gen.ts";
 import { check, type Line } from "./Tester.test-support.ts";
 

@@ -4,6 +4,7 @@
 // the types alone could give.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Match, type Redacted, Schema } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import type * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
@@ -14,7 +15,9 @@ import * as Store from "./Store.ts";
 
 class Dep extends Context.Service<Dep, { readonly count: number }>()("@kalfa/secrets/test/Dep") {}
 
-class Other extends Context.Service<Other, { readonly label: string }>()("@kalfa/secrets/test/Other") {}
+class Other extends Context.Service<Other, { readonly label: string }>()(
+  "@kalfa/secrets/test/Other",
+) {}
 
 // D6. Plant: take only the item in a read's parameters, and the parameters line fails; type `Store.Needs` as `never`, and the union line fails; type `Missing`'s reason as `string`, and the refused-reason line compiles;
 // type `Found`'s value as a plain text, and the plain-text line compiles; let `Store.make` keep only `string` as an id, and the literal lines fail;
@@ -57,16 +60,31 @@ const storeTypes = (
 
   // An id typed as a union stays that union.
   const eitherId = (id: "keychain" | "cloudflare") =>
-    Store.make({ id, item: Schema.String, place: "store", holds: { read: (_item: string) => Effect.succeed(absent) } });
+    Store.make({
+      id,
+      item: Schema.String,
+      place: "store",
+      holds: { read: (_item: string) => Effect.succeed(absent) },
+    });
 
   expectTypeOf<ReturnType<typeof eitherId>["id"]>().toEqualTypeOf<"keychain" | "cloudflare">();
 
   // An id typed as plain text, a place typed as the union, and an item the route's text decodes to a number are all stores, each with its own types.
   const anyId = (id: string) =>
-    Store.make({ id, item: Schema.String, place: "store", holds: { read: (_item: string) => Effect.succeed(absent) } });
+    Store.make({
+      id,
+      item: Schema.String,
+      place: "store",
+      holds: { read: (_item: string) => Effect.succeed(absent) },
+    });
 
   const anyPlace = (place: Store.Place) =>
-    Store.make({ id: "x", item: Schema.String, place, holds: { read: (_item: string) => Effect.succeed(absent) } });
+    Store.make({
+      id: "x",
+      item: Schema.String,
+      place,
+      holds: { read: (_item: string) => Effect.succeed(absent) },
+    });
 
   const numbered = Store.make({
     id: "x",
@@ -93,7 +111,10 @@ const storeTypes = (
     id: "kms",
     item: Schema.String,
     place: "store",
-    signs: { sign: (_item: string) => Effect.as(Dep, answered), current: (_item: string) => Effect.as(Dep, current) },
+    signs: {
+      sign: (_item: string) => Effect.as(Dep, answered),
+      current: (_item: string) => Effect.as(Dep, current),
+    },
   });
 
   const bothPorts = Store.make({
@@ -101,7 +122,10 @@ const storeTypes = (
     item: Schema.String,
     place: "runtime",
     holds: { read: (_item: string) => Effect.as(Other, absent) },
-    signs: { sign: (_item: string) => Effect.as(Dep, answered), current: (_item: string) => Effect.as(Dep, current) },
+    signs: {
+      sign: (_item: string) => Effect.as(Dep, answered),
+      current: (_item: string) => Effect.as(Dep, current),
+    },
   });
 
   expectTypeOf(signsDep).toEqualTypeOf<Store.Store<"kms", string, Dep>>();
@@ -109,7 +133,10 @@ const storeTypes = (
   expectTypeOf<Store.Needs<typeof signsDep | typeof needsOther>>().toEqualTypeOf<Dep | Other>();
 
   // A store that only holds signs through `signingFromHeld`: it adds the `Signer` to what the store needs, and keeps its id and its items.
-  const signing = Store.signingFromHeld({ ...needsDep, holds: { read: (_item: string) => Effect.as(Dep, absent) } });
+  const signing = Store.signingFromHeld({
+    ...needsDep,
+    holds: { read: (_item: string) => Effect.as(Dep, absent) },
+  });
 
   expectTypeOf(signing).toEqualTypeOf<Store.Store<"env", string, Dep | Signer.Signer>>();
   expectTypeOf(signing.id).toEqualTypeOf<"env">();
@@ -117,7 +144,12 @@ const storeTypes = (
 
   // A sign takes the item, the name, the algorithm and the bytes, answers a Signing or a Missing, fails with StoreFailed, and needs what the store needs.
   expectTypeOf<Parameters<Store.Signs<string, Dep>["sign"]>>().toEqualTypeOf<
-    [item: string, name: typeof Name.SecretName.Type, algorithm: Signature.Algorithm, bytes: Uint8Array]
+    [
+      item: string,
+      name: typeof Name.SecretName.Type,
+      algorithm: Signature.Algorithm,
+      bytes: Uint8Array,
+    ]
   >();
   expectTypeOf<ReturnType<Store.Signs<string, Dep>["sign"]>>().toEqualTypeOf<
     Effect.Effect<Store.Found<Store.Signing> | Store.Missing, Errors.StoreFailed, Dep>
@@ -132,12 +164,20 @@ const storeTypes = (
   expectTypeOf<Store.Needs<typeof needsDep | typeof needsOther>>().toEqualTypeOf<Dep | Other>();
   expectTypeOf<Store.Needs<typeof needsDep | typeof needsNothing>>().toEqualTypeOf<Dep>();
   expectTypeOf<Store.Needs<typeof needsNothing>>().toEqualTypeOf<never>();
-  expectTypeOf<Store.Needs<typeof MemoryStore.store>>().toEqualTypeOf<MemoryStore.Contents | Signer.Signer>();
+  expectTypeOf<Store.Needs<typeof MemoryStore.store>>().toEqualTypeOf<
+    MemoryStore.Contents | Signer.Signer
+  >();
 
   // The memory store needs the `Signer` only to make keys: a read, a sign and a current-key read of its contents need nothing.
-  expectTypeOf<Effect.Services<ReturnType<MemoryStore.Contents["Service"]["read"]>>>().toEqualTypeOf<never>();
-  expectTypeOf<Effect.Services<ReturnType<MemoryStore.Contents["Service"]["sign"]>>>().toEqualTypeOf<never>();
-  expectTypeOf<Effect.Services<ReturnType<MemoryStore.Contents["Service"]["current"]>>>().toEqualTypeOf<never>();
+  expectTypeOf<
+    Effect.Services<ReturnType<MemoryStore.Contents["Service"]["read"]>>
+  >().toEqualTypeOf<never>();
+  expectTypeOf<
+    Effect.Services<ReturnType<MemoryStore.Contents["Service"]["sign"]>>
+  >().toEqualTypeOf<never>();
+  expectTypeOf<
+    Effect.Services<ReturnType<MemoryStore.Contents["Service"]["current"]>>
+  >().toEqualTypeOf<never>();
   expectTypeOf<
     Effect.Services<ReturnType<MemoryStore.Contents["Service"]["generate"]>>
   >().toEqualTypeOf<Signer.Signer>();
@@ -148,7 +188,10 @@ const storeTypes = (
     item: Schema.String,
     place: "store",
     holds: { read: (_item: string) => Effect.as(Other, absent) },
-    signs: { sign: (_item: string) => Effect.succeed(answered), current: (_item: string) => Effect.succeed(current) },
+    signs: {
+      sign: (_item: string) => Effect.succeed(answered),
+      current: (_item: string) => Effect.succeed(current),
+    },
     generates: {
       generate: (_item: string) => Effect.as(Dep, madeOrTaken),
       rotate: (_item: string) => Effect.as(Dep, rotated),
@@ -163,10 +206,18 @@ const storeTypes = (
     [item: string, name: typeof Name.SecretName.Type, algorithm: Signature.Algorithm]
   >();
   expectTypeOf<ReturnType<Store.Generates<string, Dep>["generate"]>>().toEqualTypeOf<
-    Effect.Effect<Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Taken | Store.Cannot, Errors.StoreFailed, Dep>
+    Effect.Effect<
+      Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Taken | Store.Cannot,
+      Errors.StoreFailed,
+      Dep
+    >
   >();
   expectTypeOf<ReturnType<Store.Generates<string, Dep>["rotate"]>>().toEqualTypeOf<
-    Effect.Effect<Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Missing | Store.Cannot, Errors.StoreFailed, Dep>
+    Effect.Effect<
+      Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Missing | Store.Cannot,
+      Errors.StoreFailed,
+      Dep
+    >
   >();
   expectTypeOf<Store.Cannot["reason"]>().toEqualTypeOf<"login" | "algorithm">();
 
@@ -192,7 +243,10 @@ const storeTypes = (
 
   // A Held is Found or Missing, a Found holds a hidden value and a version, and a Missing says why.
   expectTypeOf<Store.Held>().toEqualTypeOf<
-    | Store.Found<{ readonly value: Redacted.Redacted<string>; readonly version: typeof Name.Version.Type }>
+    | Store.Found<{
+        readonly value: Redacted.Redacted<string>;
+        readonly version: typeof Name.Version.Type;
+      }>
     | Store.Missing
   >();
   expectTypeOf<Store.Missing["reason"]>().toEqualTypeOf<"absent" | "kind" | "algorithm">();
@@ -256,7 +310,14 @@ const nameTypes = () => {
   // @ts-expect-error a secret name is no version
   const nameAsVersion: typeof Name.Version.Type = name;
 
-  expectTypeOf([plainName, plainStore, plainVersion, storeAsName, versionAsStore, nameAsVersion]).toBeArray();
+  expectTypeOf([
+    plainName,
+    plainStore,
+    plainVersion,
+    storeAsName,
+    versionAsStore,
+    nameAsVersion,
+  ]).toBeArray();
 };
 
 it("D7 type: a secret name, a store id and a version are each their own brand of text, so a plain text and the others are no name", () => {

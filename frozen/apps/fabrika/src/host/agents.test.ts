@@ -11,6 +11,7 @@ import { memoryTraces } from "@tea-fabrika/trace/memory";
 import { pullRequestsOf } from "@tea-fabrika/tracker";
 import { Effect, Exit, FileSystem, Layer, Path, Schedule, Scope } from "effect";
 import { describe, expect, it } from "vitest";
+
 import type { Down } from "../link.ts";
 import { readToPage } from "../messages.ts";
 import { appPrograms } from "../tsh.ts";
@@ -193,7 +194,9 @@ describe("an agent's tools", () => {
       value: null,
     });
     // The input already names the command: a value that names one too does not fit.
-    expect(callOf(agentsList(), "tracker_close", { value: { kind: "close", ticket: 1 } })).toMatchObject({
+    expect(
+      callOf(agentsList(), "tracker_close", { value: { kind: "close", ticket: 1 } }),
+    ).toMatchObject({
       kind: "refused",
     });
   });
@@ -223,7 +226,8 @@ describe("an agent drives the app's programs through MCP", () => {
         app.click("query", { ticket: 1 });
         const rows = yield* until("ticket 1's page", () => {
           const page = pageOf(app.shown());
-          const opened = page?.kind === "ticket" ? Reflect.get(Object(page.opened), "rows") : undefined;
+          const opened =
+            page?.kind === "ticket" ? Reflect.get(Object(page.opened), "rows") : undefined;
           return Array.isArray(opened) && opened.length > 0 ? opened : undefined;
         });
         const runs = JSON.parse(textOf(yield* agent.call("runs", {})));
@@ -281,7 +285,9 @@ describe("an agent drives the app's programs through MCP", () => {
       type: "filed",
       by: { kind: "agent", id: "claude", for: "owner" },
     });
-    expect(seen.runs.tiles).toEqual([{ run: expect.stringMatching(/^tracker:/), program: "tracker" }]);
+    expect(seen.runs.tiles).toEqual([
+      { run: expect.stringMatching(/^tracker:/), program: "tracker" },
+    ]);
     expect(seen.runs.yours).toMatchObject([{ program: "tracker" }]);
     expect(seen.runs.programs).toContainEqual(
       expect.objectContaining({
@@ -312,7 +318,8 @@ describe("an agent drives the app's programs through MCP", () => {
         app.click("query", { ticket: 1 });
         const rows = yield* until("ticket 1's page", () => {
           const page = pageOf(app.shown());
-          const opened = page?.kind === "ticket" ? Reflect.get(Object(page.opened), "rows") : undefined;
+          const opened =
+            page?.kind === "ticket" ? Reflect.get(Object(page.opened), "rows") : undefined;
           return Array.isArray(opened) && opened.length > 0 ? opened : undefined;
         });
         // A bridge whose name is a person's: the host refuses its handshake, and the bridge says why and ends.
@@ -367,7 +374,10 @@ const hostOn = (home: string) =>
     yield* Effect.addFinalizer(() => Scope.close(host, Exit.void));
     yield* reach(paths.mcp).pipe(
       Effect.repeat({ until: (r) => r === "live", schedule: Schedule.spaced("5 millis") }),
-      Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.die("no agents' socket") }),
+      Effect.timeoutOrElse({
+        duration: "5 seconds",
+        orElse: () => Effect.die("no agents' socket"),
+      }),
     );
     return { stop: Scope.close(host, Exit.void) };
   });
@@ -387,7 +397,9 @@ describe("the bridge Claude Code started, across a host restart", () => {
         const first = yield* hostOn(home);
         const changed: unknown[][] = [];
         const agent = yield* agentOn(home, "claude", {
-          listChanged: { tools: { debounceMs: 0, onChanged: (_, tools) => changed.push(tools ?? []) } },
+          listChanged: {
+            tools: { debounceMs: 0, onChanged: (_, tools) => changed.push(tools ?? []) },
+          },
         });
         const before = yield* agent.call("runs", {});
 

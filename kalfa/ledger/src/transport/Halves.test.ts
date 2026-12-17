@@ -3,6 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
 import { Arbitrary, Context, Effect, Exit, Fiber, Layer, Result, Stream } from "effect";
+
 import { RuleOne, RuleTwo } from "../Admissions.test-support.ts";
 import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
@@ -15,7 +16,15 @@ import type { LedgerAdmission } from "../LedgerAdmission.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import { defaults } from "../Settings.ts";
-import { answerValue, halves, logsOf, nextCall, rawEnd, commandOver, atOnceTexture } from "./Wire.test-support.ts";
+import {
+  answerValue,
+  halves,
+  logsOf,
+  nextCall,
+  rawEnd,
+  commandOver,
+  atOnceTexture,
+} from "./Wire.test-support.ts";
 
 /** The runs of the drawn laws here. */
 // ---- F1: the suites through the two halves
@@ -66,7 +75,12 @@ const admissionCases = (first: string, second: string) =>
     { id: "no admission", tags: [] as const, one: undefined, two: undefined },
     { id: "one that admits", tags: [RuleOne] as const, one: undefined, two: undefined },
     { id: "the first of two refuses", tags: [RuleOne, RuleTwo] as const, one: first, two: second },
-    { id: "the second of two refuses", tags: [RuleOne, RuleTwo] as const, one: undefined, two: second },
+    {
+      id: "the second of two refuses",
+      tags: [RuleOne, RuleTwo] as const,
+      one: undefined,
+      two: second,
+    },
   ] as const;
 
 /** The app's ledger with these admissions, as the app hands it to `Logs.layer`. */
@@ -76,7 +90,9 @@ const admitted = (
   two: string | undefined,
 ) =>
   MemoryLedger.layer(defaults, tags).pipe(
-    Layer.provide(Layer.merge(Layer.succeed(RuleOne, admission(one)), Layer.succeed(RuleTwo, admission(two)))),
+    Layer.provide(
+      Layer.merge(Layer.succeed(RuleOne, admission(one)), Layer.succeed(RuleTwo, admission(two))),
+    ),
   );
 
 // F2. Plant: in `answer`, map every failure of an append to Unreachable; serve every connection from a memory ledger with no admissions.
@@ -91,9 +107,14 @@ it.effect.prop(
 
         const far = yield* Effect.scoped(
           Effect.gen(function* () {
-            const logs = yield* logsOf(admitted(each.tags, each.one, each.two), MemoryLedger.layer());
+            const logs = yield* logsOf(
+              admitted(each.tags, each.one, each.two),
+              MemoryLedger.layer(),
+            );
             const { ledger } = yield* halves(logs);
-            const exit = yield* Effect.exit(ledger.append(stream, EntryId.make(`a-${texture.word}`), entry));
+            const exit = yield* Effect.exit(
+              ledger.append(stream, EntryId.make(`a-${texture.word}`), entry),
+            );
             const kept = yield* take(logs.app, stream, 0);
 
             return { answer: answered(exit), kept: kept.length };
@@ -102,8 +123,13 @@ it.effect.prop(
 
         const near = yield* Effect.scoped(
           Effect.gen(function* () {
-            const ledger = Context.get(yield* Layer.build(admitted(each.tags, each.one, each.two)), RemoteLedger);
-            const exit = yield* Effect.exit(ledger.append(stream, EntryId.make(`a-${texture.word}`), entry));
+            const ledger = Context.get(
+              yield* Layer.build(admitted(each.tags, each.one, each.two)),
+              RemoteLedger,
+            );
+            const exit = yield* Effect.exit(
+              ledger.append(stream, EntryId.make(`a-${texture.word}`), entry),
+            );
             const kept = yield* take(ledger, stream, 0);
 
             return { answer: answered(exit), kept: kept.length };
@@ -157,22 +183,32 @@ it.live.prop(
           const others = yield* Effect.all(
             [
               ...upTo(texture.appends).map((n) =>
-                Effect.asVoid(ledger.append(other, EntryId.make(`o-${n}`), { type: "T", body: { n } })),
+                Effect.asVoid(
+                  ledger.append(other, EntryId.make(`o-${n}`), { type: "T", body: { n } }),
+                ),
               ),
               ...upTo(texture.reads).map(() => Effect.asVoid(take(ledger, other, 0))),
-              ...upTo(texture.lists).map(() => Effect.asVoid(Stream.runCollect(ledger.streams("")))),
+              ...upTo(texture.lists).map(() =>
+                Effect.asVoid(Stream.runCollect(ledger.streams(""))),
+              ),
             ],
             { concurrency: "unbounded" },
           ).pipe(Effect.timeout(HELD_UP), Effect.exit);
 
-          expect(Exit.isSuccess(others), "the appends, reads and lists answered while the wait was open").toBe(true);
+          expect(
+            Exit.isSuccess(others),
+            "the appends, reads and lists answered while the wait was open",
+          ).toBe(true);
           expect(waiting.pollUnsafe(), "the wait is still open").toBeUndefined();
 
-          yield* ledger.append(waited, EntryId.make("past"), { type: "T", body: {} }).pipe(Effect.timeout(HELD_UP));
+          yield* ledger
+            .append(waited, EntryId.make("past"), { type: "T", body: {} })
+            .pipe(Effect.timeout(HELD_UP));
 
-          expect(yield* Fiber.join(waiting).pipe(Effect.timeout(HELD_UP)), "the wait answers the append past it").toBe(
-            1,
-          );
+          expect(
+            yield* Fiber.join(waiting).pipe(Effect.timeout(HELD_UP)),
+            "the wait answers the append past it",
+          ).toBe(1);
         }),
       );
 
@@ -186,7 +222,11 @@ it.live.prop(
           const calls = yield* Effect.forkChild(
             Effect.forEach(
               upTo(count),
-              (n) => ledger.append(`s/${texture.word}`, EntryId.make(`id-${n}`), { type: "T", body: { n } }),
+              (n) =>
+                ledger.append(`s/${texture.word}`, EntryId.make(`id-${n}`), {
+                  type: "T",
+                  body: { n },
+                }),
               { concurrency: "unbounded" },
             ),
           );
@@ -206,7 +246,9 @@ it.live.prop(
               answerValue({
                 _tag: "Appended",
                 ref: each.call.ref,
-                exit: Exit.succeed(Placed.make({ revision: Revision.make(n), position: Position.make(n * 10) })),
+                exit: Exit.succeed(
+                  Placed.make({ revision: Revision.make(n), position: Position.make(n * 10) }),
+                ),
               }),
             );
           }
@@ -226,7 +268,10 @@ it.live.prop(
 // ---- F8: direct writes from two commands
 
 /** What F8 draws: the entries the stream holds first, and the words of the two writers' entries. */
-const directTexture = Arbitrary.all({ history: between(0, 3), word: textBetween(NAME_CHARS, 1, 10) });
+const directTexture = Arbitrary.all({
+  history: between(0, 3),
+  word: textBetween(NAME_CHARS, 1, 10),
+});
 
 // F8. Plant: make the command's half add the head of its last read as `expectedRevision` (the second append is refused with RevisionConflict).
 it.effect.prop(
@@ -248,8 +293,12 @@ it.effect.prop(
         yield* take(second, stream, 0);
 
         const exits = [
-          yield* Effect.exit(first.append(stream, EntryId.make("one"), { type: "Declared", body: { by: "one" } })),
-          yield* Effect.exit(second.append(stream, EntryId.make("two"), { type: "Declared", body: { by: "two" } })),
+          yield* Effect.exit(
+            first.append(stream, EntryId.make("one"), { type: "Declared", body: { by: "one" } }),
+          ),
+          yield* Effect.exit(
+            second.append(stream, EntryId.make("two"), { type: "Declared", body: { by: "two" } }),
+          ),
         ];
 
         expect(
@@ -278,14 +327,19 @@ it.effect(
             Effect.sync(() => {
               builds += 1;
             }),
-            Effect.map(Layer.build(MemoryLedger.layer()), (built) => Context.get(built, RemoteLedger)),
+            Effect.map(Layer.build(MemoryLedger.layer()), (built) =>
+              Context.get(built, RemoteLedger),
+            ),
           ),
         );
         const logs = yield* logsOf(counted, MemoryLedger.layer());
         const one = (yield* halves(logs)).ledger;
         const two = (yield* halves(logs)).ledger;
 
-        yield* one.append("shared/stream", EntryId.make("from-one"), { type: "T", body: { from: "one" } });
+        yield* one.append("shared/stream", EntryId.make("from-one"), {
+          type: "T",
+          body: { from: "one" },
+        });
 
         expect(
           (yield* take(two, "shared/stream", 0)).map((entry) => entry.id),

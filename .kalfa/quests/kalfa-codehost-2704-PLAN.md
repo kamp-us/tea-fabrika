@@ -34,13 +34,25 @@ it is, hidden. A ledger record of a refusal is then `{ "_tag": "HostRefused", "r
 
 ```ts
 // Sketch. kalfa/codehost/src/Errors.ts: the whole idea.
-export class HostRefused extends Schema.TaggedError<HostRefused, { readonly brand: unique symbol }>()("HostRefused", {
-  reason: Schema.Literals(["login", "grant", "expired", "missing", "kind", "moved", "letter_case", "denied"]),
+export class HostRefused extends Schema.TaggedError<
+  HostRefused,
+  { readonly brand: unique symbol }
+>()("HostRefused", {
+  reason: Schema.Literals([
+    "login",
+    "grant",
+    "expired",
+    "missing",
+    "kind",
+    "moved",
+    "letter_case",
+    "denied",
+  ]),
   cause: Schema.optional(Hidden.Cause),
 }) {}
 
 new HostRefused({ reason: "kind" }); // an issue number that is a change request
-new HostRefused({});                 // type error: a refusal always says why
+new HostRefused({}); // type error: a refusal always says why
 ```
 
 ## Searched first
@@ -81,16 +93,16 @@ All four make the reason required and closed. This plan does the same.
 
 ### The reasons
 
-| `reason` | Means | Made by |
-|---|---|---|
-| `login` | The host did not take the login: a key or App id it refused, a key that cannot sign, a token no header can carry, a 401 | `/github`'s client mapping |
-| `grant` | The access grant does not open this action on this repository (exact text) | the grant guard |
-| `expired` | The access grant's time is up | the grant guard |
-| `missing` | Not there, as far as this login can see: a comment target not held in its repository, a repository with no installation, a 404 or 410 on a read | `/memory`'s rules, the comment check, `/github` reads |
-| `kind` | The comment target is there, as the other kind (an issue's number asked as a change request, or the other way) | the comment check, `/memory`'s comment |
-| `moved` | The host answered about another number than the one asked (on GitHub, an issue transferred away) | the comment check on `/github` |
-| `letter_case` | The host holds the asked repository under another letter case; Code hosting's paths are exact text | the token answer on `/github`, `/memory`'s grant |
-| `denied` | The host's own no, for a reason it gave in its answer (a permission, a lock, a rule, a protection, a body it will not take); the hidden cause holds that answer | every other 4xx on `/github`; a `trouble` on `/memory` |
+| `reason`      | Means                                                                                                                                                           | Made by                                                |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `login`       | The host did not take the login: a key or App id it refused, a key that cannot sign, a token no header can carry, a 401                                         | `/github`'s client mapping                             |
+| `grant`       | The access grant does not open this action on this repository (exact text)                                                                                      | the grant guard                                        |
+| `expired`     | The access grant's time is up                                                                                                                                   | the grant guard                                        |
+| `missing`     | Not there, as far as this login can see: a comment target not held in its repository, a repository with no installation, a 404 or 410 on a read                 | `/memory`'s rules, the comment check, `/github` reads  |
+| `kind`        | The comment target is there, as the other kind (an issue's number asked as a change request, or the other way)                                                  | the comment check, `/memory`'s comment                 |
+| `moved`       | The host answered about another number than the one asked (on GitHub, an issue transferred away)                                                                | the comment check on `/github`                         |
+| `letter_case` | The host holds the asked repository under another letter case; Code hosting's paths are exact text                                                              | the token answer on `/github`, `/memory`'s grant       |
+| `denied`      | The host's own no, for a reason it gave in its answer (a permission, a lock, a rule, a protection, a body it will not take); the hidden cause holds that answer | every other 4xx on `/github`; a `trouble` on `/memory` |
 
 The order is the order a call meets them: the login, the grant, the target, the host's answer.
 
@@ -102,8 +114,20 @@ The order is the order a call meets them: the login, the grant, the target, the 
  * The host said no: the login or the access grant does not open it, the target is not there as asked, or the host refused it for a
  * reason of its own. `reason` says which, as a plain word safe to record; a failure under it is its hidden cause.
  */
-export class HostRefused extends Schema.TaggedError<HostRefused, { readonly brand: unique symbol }>()("HostRefused", {
-  reason: Schema.Literals(["login", "grant", "expired", "missing", "kind", "moved", "letter_case", "denied"]),
+export class HostRefused extends Schema.TaggedError<
+  HostRefused,
+  { readonly brand: unique symbol }
+>()("HostRefused", {
+  reason: Schema.Literals([
+    "login",
+    "grant",
+    "expired",
+    "missing",
+    "kind",
+    "moved",
+    "letter_case",
+    "denied",
+  ]),
   ...fields,
 }) {}
 ```
@@ -138,18 +162,22 @@ call the write side:
 /** The reason a `ClientError` refuses with. On a read, a 404 or 410 is GitHub's "not there, as far as this login can see". On a
  * write it is not: GitHub also answers 404 for a workflow file a token may not change, so a write's 4xx is `denied`. */
 const refusedFor = (status: number, step: "read" | "write"): HostRefused["reason"] =>
-  status === 401 ? "login" : step === "read" && (status === 404 || status === 410) ? "missing" : "denied";
+  status === 401
+    ? "login"
+    : step === "read" && (status === 404 || status === 410)
+      ? "missing"
+      : "denied";
 ```
 
-| Client failure | Today | With a reason |
-|---|---|---|
-| `ClientError` 401 (read or write) | `HostRefused` | `login` |
-| `ClientError` 404 or 410 on a read (a list, the comment check, a grant step) | `HostRefused` | `missing` |
-| any other `ClientError` on a read | `HostRefused` | `denied` |
-| any `ClientError` but 401 on a write (comment post, object post, ref write, a commit's reads in `beforeRef`) | `HostRefused` | `denied` |
-| a ref write's 422 that the read-again cannot explain (`refWrite`) | `HostRefused` | `denied` |
-| `Undecodable` input (a token no header can carry) | `HostRefused` | `login` |
-| `LoginFailed` over any cause but an outage (`loginError`) | `HostRefused` | `login` |
+| Client failure                                                                                               | Today         | With a reason |
+| ------------------------------------------------------------------------------------------------------------ | ------------- | ------------- |
+| `ClientError` 401 (read or write)                                                                            | `HostRefused` | `login`       |
+| `ClientError` 404 or 410 on a read (a list, the comment check, a grant step)                                 | `HostRefused` | `missing`     |
+| any other `ClientError` on a read                                                                            | `HostRefused` | `denied`      |
+| any `ClientError` but 401 on a write (comment post, object post, ref write, a commit's reads in `beforeRef`) | `HostRefused` | `denied`      |
+| a ref write's 422 that the read-again cannot explain (`refWrite`)                                            | `HostRefused` | `denied`      |
+| `Undecodable` input (a token no header can carry)                                                            | `HostRefused` | `login`       |
+| `LoginFailed` over any cause but an outage (`loginError`)                                                    | `HostRefused` | `login`       |
 
 `beforeRef` serves a commit's reads and its object posts, and GC10 pins a workflow file's 403, 404 or 422 there as a
 refusal: it takes the write side, so a workflow refusal never reads as `missing`. The hidden cause is unchanged on
@@ -163,7 +191,10 @@ and GitHub's answer, beside `check`:
 ```ts
 // Sketch. CodeHostGitHub.ts.
 /** Why an issues-route answer is not the target asked, or none when it is. */
-const refusal = (on: Comment.Target, answer: { number: number; pull_request?: {} }): Option.Option<HostRefused["reason"]> =>
+const refusal = (
+  on: Comment.Target,
+  answer: { number: number; pull_request?: {} },
+): Option.Option<HostRefused["reason"]> =>
   answer.number !== on.id.number
     ? Option.some("moved")
     : (answer.pull_request !== undefined) !== (on._tag === "OnChangeRequest")
@@ -171,19 +202,19 @@ const refusal = (on: Comment.Target, answer: { number: number; pull_request?: {}
       : Option.none();
 ```
 
-| Target | Step | GitHub answers | Code hosting |
-|---|---|---|---|
-| issue | `GET issues/{n}` | 2xx, same number, no `pull_request` | go on to post |
-| issue | same | 2xx with `pull_request` | `HostRefused` `kind`, nothing posted |
-| issue | same | 2xx of another number (a transfer GitHub followed) | `HostRefused` `moved` |
-| issue | same | 404 or 410 | `HostRefused` `missing` (by `readError`) |
-| change request | `GET pulls/{n}` | 2xx, same number | go on to post |
-| change request | same | 2xx of another number | `HostRefused` `moved` |
-| change request | same | 404 | read `GET issues/{n}` (below) |
-| change request | `GET issues/{n}` after the 404 | 2xx, same number, no `pull_request` (an issue) | `HostRefused` `kind` |
-| change request | same | any other 2xx, a 404 or a 410 | `HostRefused` `missing` |
-| change request | same | any other failure | as `readError` gives it (`HostUnavailable`, `HostUnreadable`, `HostRefused` `login` or `denied`) |
-| either | first read | any other failure | as `readError` gives it, as today |
+| Target         | Step                           | GitHub answers                                     | Code hosting                                                                                     |
+| -------------- | ------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| issue          | `GET issues/{n}`               | 2xx, same number, no `pull_request`                | go on to post                                                                                    |
+| issue          | same                           | 2xx with `pull_request`                            | `HostRefused` `kind`, nothing posted                                                             |
+| issue          | same                           | 2xx of another number (a transfer GitHub followed) | `HostRefused` `moved`                                                                            |
+| issue          | same                           | 404 or 410                                         | `HostRefused` `missing` (by `readError`)                                                         |
+| change request | `GET pulls/{n}`                | 2xx, same number                                   | go on to post                                                                                    |
+| change request | same                           | 2xx of another number                              | `HostRefused` `moved`                                                                            |
+| change request | same                           | 404                                                | read `GET issues/{n}` (below)                                                                    |
+| change request | `GET issues/{n}` after the 404 | 2xx, same number, no `pull_request` (an issue)     | `HostRefused` `kind`                                                                             |
+| change request | same                           | any other 2xx, a 404 or a 410                      | `HostRefused` `missing`                                                                          |
+| change request | same                           | any other failure                                  | as `readError` gives it (`HostUnavailable`, `HostUnreadable`, `HostRefused` `login` or `denied`) |
+| either         | first read                     | any other failure                                  | as `readError` gives it, as today                                                                |
 
 The extra read happens only on the refusal path, with the grant's `read` that the check already needs. A
 `HostRefused` the check makes keeps the client failure as its cause where there is one (the 404s), and has none where
@@ -195,7 +226,11 @@ the 2xx answer decided.
 // Sketch. MemoryHost.ts.
 // Why the host refuses a comment's target, or none when it holds it as the kind it names, in its repository.
 const refusal = (host: Host, on: Comment.Target): Option.Option<"kind" | "missing"> =>
-  holds(host, on) ? Option.none() : heldAsOther(host, on) ? Option.some("kind") : Option.some("missing");
+  holds(host, on)
+    ? Option.none()
+    : heldAsOther(host, on)
+      ? Option.some("kind")
+      : Option.some("missing");
 ```
 
 `comment` fails `new HostRefused({ reason })` from it. `give` refuses a path installed in another letter case with
@@ -264,21 +299,21 @@ Most classes exist already; this plan names the reason each must give. New ones 
 
 ## Laws
 
-| Id | Kind | Law | Inputs | Plant that turns it red |
-|---|---|---|---|---|
-| T11 | type | `HostRefused["reason"]` is exactly the eight words; `new HostRefused({})` does not compile (`@ts-expect-error`) | none: a type law | make `reason` `Schema.optional` (the expect-error goes unused); add a ninth word |
-| E1 | test | (changed) the hidden cause law builds `HostRefused` with a reason; the rest as today | `commentScene` | as today |
-| E2 | test | each reason of `(r)` encodes through `Schema.toCodecJson(HostRefused)` to exactly `{ _tag, reason }`, or with `cause: "<redacted>"`, decodes back equal, and the JSON holds no word of the marked cause; `{ _tag }` alone, and any word not in the list, does not decode | `(r)` × drawn mark | `reason: Schema.String` (an unknown word decodes); the reason written from the cause's text |
-| W3 | test, `/test` | (changed) each target of `(w)`, `(m)`, `(n)` fails `HostRefused` with its reason: `(w)` `kind`, `(m)` and `(n)` `missing`, on `/memory` and `/github`, under no trouble and an unclear one; nothing posted | `commentScene` | `/memory` gives `missing` for every unheld target (`(w)` red); `/github` drops the fallback read (`(w)` change-request half red on `/github` only) |
-| W4 | test, `/test` | (changed) a `HostRefused` trouble fails the comment with `HostRefused` `denied` | `commentScene` | `/github`'s `writeError` maps 403 to `login` |
-| J2 | test | (changed) each class at the check and the post gives the table's error and reason: `(e3)` 404 or 410 at an issue check `missing`, 404 at a change-request check then `kind` (the fake's issues route holds an issue) with two reads, 403 and 422 `denied`, every `(e3)` at the post `denied`; `(e6)` and `(e9)` `login`; `(e10)` `login` at both; `(g)` `moved`; `(w)` issue answer that is a pull request `kind`; `(v1)` `kind`, `(v2)` and `(v3)` `missing`, `(v4)` `HostUnavailable`; no post after any of them | `commentScene`, `stepFailures`, `wrongChecks`, new `fallbacks` | `readError` maps 404 to `denied` (`(e3)` 404 red); `writeError` maps 404 to `missing` (post red); swap `moved` and `kind` (`(g)` red); the fallback says `kind` for any 2xx (`(v3)` red); `refusedFor` drops the 401 line (`(e10)` red) |
-| H5 | test | (changed) each read's client failure gives the table's reason: a list's 404 `missing`, 403 and 422 `denied`, `LoginFailed` and `Undecodable` input `login` | as today | `readError` maps 404 to `denied` |
-| G10 | test, core | `grant.refusal` is none exactly when `opens` is true; it is `expired` at and after `expires` for any repository and action (`(q2)`, `(q3)`), and `grant` before it for `(q1)` | `grantScene` | `refusal` checks the repository before the time (`(q3)` red); `<=` for `<` at `expires` |
-| Q2, Q3 | test | (changed) `granted` refuses with `grant` for `(q1)` and `expired` for `(q2)`, `(q3)`, and sends nothing | as today, plus `(q3)` | the guard fails `grant` for every refusal |
-| N5 | test, `/test` | (changed) `(x)` fails `HostRefused` `missing` and `(x2)` `letter_case`, on `/memory` and `/github`; a `HostRefused` trouble keeps its own reason | `grantScene` | `/memory`'s `give` gives `missing` for `(x2)`; `/github`'s `repositoriesOf` gives `missing` |
-| P2 | test | (changed) `(k9)` the asked path in another letter case is `HostRefused` `letter_case`; the `(f)` table's 404 is `missing`, 403 `denied`, `LoginFailed` `login` | as today | `repositoriesOf` gives `denied` |
-| M4, M5 | test | (changed) `/memory`'s pure `comment` and `give` give the same reasons as W3 and N5, called directly | as today | as W3 and N5's `/memory` plants |
-| GC4, GC10 | test | (changed) a ref write's unexplained 422 is `denied`; a workflow file's 403, 404 or 422 at the commit post or the ref write is `denied`, never `missing` | as today | `beforeRef` takes the read side of `refusedFor` (GC10's 404 red) |
+| Id        | Kind          | Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Inputs                                                         | Plant that turns it red                                                                                                                                                                                                                 |
+| --------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T11       | type          | `HostRefused["reason"]` is exactly the eight words; `new HostRefused({})` does not compile (`@ts-expect-error`)                                                                                                                                                                                                                                                                                                                                                                                                    | none: a type law                                               | make `reason` `Schema.optional` (the expect-error goes unused); add a ninth word                                                                                                                                                        |
+| E1        | test          | (changed) the hidden cause law builds `HostRefused` with a reason; the rest as today                                                                                                                                                                                                                                                                                                                                                                                                                               | `commentScene`                                                 | as today                                                                                                                                                                                                                                |
+| E2        | test          | each reason of `(r)` encodes through `Schema.toCodecJson(HostRefused)` to exactly `{ _tag, reason }`, or with `cause: "<redacted>"`, decodes back equal, and the JSON holds no word of the marked cause; `{ _tag }` alone, and any word not in the list, does not decode                                                                                                                                                                                                                                           | `(r)` × drawn mark                                             | `reason: Schema.String` (an unknown word decodes); the reason written from the cause's text                                                                                                                                             |
+| W3        | test, `/test` | (changed) each target of `(w)`, `(m)`, `(n)` fails `HostRefused` with its reason: `(w)` `kind`, `(m)` and `(n)` `missing`, on `/memory` and `/github`, under no trouble and an unclear one; nothing posted                                                                                                                                                                                                                                                                                                         | `commentScene`                                                 | `/memory` gives `missing` for every unheld target (`(w)` red); `/github` drops the fallback read (`(w)` change-request half red on `/github` only)                                                                                      |
+| W4        | test, `/test` | (changed) a `HostRefused` trouble fails the comment with `HostRefused` `denied`                                                                                                                                                                                                                                                                                                                                                                                                                                    | `commentScene`                                                 | `/github`'s `writeError` maps 403 to `login`                                                                                                                                                                                            |
+| J2        | test          | (changed) each class at the check and the post gives the table's error and reason: `(e3)` 404 or 410 at an issue check `missing`, 404 at a change-request check then `kind` (the fake's issues route holds an issue) with two reads, 403 and 422 `denied`, every `(e3)` at the post `denied`; `(e6)` and `(e9)` `login`; `(e10)` `login` at both; `(g)` `moved`; `(w)` issue answer that is a pull request `kind`; `(v1)` `kind`, `(v2)` and `(v3)` `missing`, `(v4)` `HostUnavailable`; no post after any of them | `commentScene`, `stepFailures`, `wrongChecks`, new `fallbacks` | `readError` maps 404 to `denied` (`(e3)` 404 red); `writeError` maps 404 to `missing` (post red); swap `moved` and `kind` (`(g)` red); the fallback says `kind` for any 2xx (`(v3)` red); `refusedFor` drops the 401 line (`(e10)` red) |
+| H5        | test          | (changed) each read's client failure gives the table's reason: a list's 404 `missing`, 403 and 422 `denied`, `LoginFailed` and `Undecodable` input `login`                                                                                                                                                                                                                                                                                                                                                         | as today                                                       | `readError` maps 404 to `denied`                                                                                                                                                                                                        |
+| G10       | test, core    | `grant.refusal` is none exactly when `opens` is true; it is `expired` at and after `expires` for any repository and action (`(q2)`, `(q3)`), and `grant` before it for `(q1)`                                                                                                                                                                                                                                                                                                                                      | `grantScene`                                                   | `refusal` checks the repository before the time (`(q3)` red); `<=` for `<` at `expires`                                                                                                                                                 |
+| Q2, Q3    | test          | (changed) `granted` refuses with `grant` for `(q1)` and `expired` for `(q2)`, `(q3)`, and sends nothing                                                                                                                                                                                                                                                                                                                                                                                                            | as today, plus `(q3)`                                          | the guard fails `grant` for every refusal                                                                                                                                                                                               |
+| N5        | test, `/test` | (changed) `(x)` fails `HostRefused` `missing` and `(x2)` `letter_case`, on `/memory` and `/github`; a `HostRefused` trouble keeps its own reason                                                                                                                                                                                                                                                                                                                                                                   | `grantScene`                                                   | `/memory`'s `give` gives `missing` for `(x2)`; `/github`'s `repositoriesOf` gives `missing`                                                                                                                                             |
+| P2        | test          | (changed) `(k9)` the asked path in another letter case is `HostRefused` `letter_case`; the `(f)` table's 404 is `missing`, 403 `denied`, `LoginFailed` `login`                                                                                                                                                                                                                                                                                                                                                     | as today                                                       | `repositoriesOf` gives `denied`                                                                                                                                                                                                         |
+| M4, M5    | test          | (changed) `/memory`'s pure `comment` and `give` give the same reasons as W3 and N5, called directly                                                                                                                                                                                                                                                                                                                                                                                                                | as today                                                       | as W3 and N5's `/memory` plants                                                                                                                                                                                                         |
+| GC4, GC10 | test          | (changed) a ref write's unexplained 422 is `denied`; a workflow file's 403, 404 or 422 at the commit post or the ref write is `denied`, never `missing`                                                                                                                                                                                                                                                                                                                                                            | as today                                                       | `beforeRef` takes the read side of `refusedFor` (GC10's 404 red)                                                                                                                                                                        |
 
 Every reason is made by some law: `login` (J2, H5, P2), `grant` and `expired` (G10, Q2, Q3), `missing` (W3, N5, J2,
 H5), `kind` (W3, J2), `moved` (J2), `letter_case` (N5, P2), `denied` (W4, J2, GC4, GC10). E2 holds all eight.
@@ -287,29 +322,29 @@ No lint law: "every refusal names a reason" is a type, held by T11 and the compi
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `kalfa/codehost/src/Errors.ts` | `HostRefused` gets `reason`; doc | 8 |
-| `kalfa/codehost/src/AccessGrant.ts` | `refusal` on `AccessGrant`; `opens` through it | 15 |
-| `kalfa/codehost/src/MemoryHost.ts` | `refusal` for a comment target; `give`'s two reasons | 20 |
-| `kalfa/codehost/src/github/Client.ts` | `refusedFor`; `readError`, `writeError`, `loginError` pass a reason | 20 |
-| `kalfa/codehost/src/github/Commit.ts` | `beforeRef` and `refWrite` pass a reason (write side) | 5 |
-| `kalfa/codehost/src/github/CodeHostGitHub.ts` | the check's `refusal`, the fallback read, the guard through `grant.refusal`, `repositoriesOf`'s `letter_case` | 35 |
-| `kalfa/codehost/src/CodeHostTest.ts` | W3 and W4 compare the reason. **At its cap (1416 of 1416): no net line.** Put the expected reason on each `Aimed` target in `Comment.test-support.ts` and compare with one helper, so W3's lines are swapped, not added | 0 net |
-| `kalfa/codehost/src/Comment.test-support.ts` | each unheld `Aimed` carries its `reason`; troubles `denied`; a `refusedAs(answer)` helper | test |
-| `kalfa/codehost/src/AccessGrantTest.ts` | N5 reasons; `outcome` shows a `HostRefused`'s reason | test |
-| `kalfa/codehost/src/github/CodeHostGitHub.test-support.ts` | **At its cap (1158 of 1158).** Move the comment section (the routes, the comment subject, `anyTarget`, `stepFailures`, `badPosts`, `wrongChecks`, about 420 lines) to a new `src/github/Comments.test-support.ts` with `git mv`-style history kept where possible; the old file drops under 1,000 | test |
-| `kalfa/codehost/src/github/Comments.test-support.ts` | new: the moved comment section, the reasons in each table, `(e10)`, `fallbacks` `(v1)` to `(v4)` | test |
-| `.oxlintrc.json` | delete the `CodeHostGitHub.test-support.ts` `max-lines` entry once it is under 1,000 ("Delete an entry when its file is split") | config |
-| `kalfa/codehost/src/github/CodeHostGitHub.test.ts` | J2, H5 reasons; imports from the new file | test |
-| `kalfa/codehost/src/github/Grants.test.ts`, `Grants.test-support.ts` | Q2, Q3 `(q3)`, P2 reasons | test |
-| `kalfa/codehost/src/github/Commit.test.ts`, `GitDataWorld.test-support.ts` | GC4, GC10 reasons | test |
-| `kalfa/codehost/src/AccessGrant.test.ts` | G10 | test |
-| `kalfa/codehost/src/Values.test.ts` | E1 changed, E2 | test |
-| `kalfa/codehost/src/CodeHost.types.test.ts` | T11 | test |
-| `kalfa/codehost/src/MemoryHost.test.ts`, `ContextMap.test.ts`, `CodeHost.test-support.ts`, `HostCommit.test-support.ts`, `AccessGrant.test-support.ts` | each `new HostRefused({})` names `denied`; M4, M5 reasons | test |
-| `kalfa/codehost/README.md` | "Failures": `HostRefused` always says why, the reason table; the comment rule's reasons; GitHub's three tables gain a reason column; the check's fallback read; `granted`'s `grant` and `expired` | prose |
-| `kalfa/codehost/GLOSSARY.md` | the **Refused** entry (below) | prose |
+| File                                                                                                                                                   | Change                                                                                                                                                                                                                                                                                            | Product lines expected |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/codehost/src/Errors.ts`                                                                                                                         | `HostRefused` gets `reason`; doc                                                                                                                                                                                                                                                                  | 8                      |
+| `kalfa/codehost/src/AccessGrant.ts`                                                                                                                    | `refusal` on `AccessGrant`; `opens` through it                                                                                                                                                                                                                                                    | 15                     |
+| `kalfa/codehost/src/MemoryHost.ts`                                                                                                                     | `refusal` for a comment target; `give`'s two reasons                                                                                                                                                                                                                                              | 20                     |
+| `kalfa/codehost/src/github/Client.ts`                                                                                                                  | `refusedFor`; `readError`, `writeError`, `loginError` pass a reason                                                                                                                                                                                                                               | 20                     |
+| `kalfa/codehost/src/github/Commit.ts`                                                                                                                  | `beforeRef` and `refWrite` pass a reason (write side)                                                                                                                                                                                                                                             | 5                      |
+| `kalfa/codehost/src/github/CodeHostGitHub.ts`                                                                                                          | the check's `refusal`, the fallback read, the guard through `grant.refusal`, `repositoriesOf`'s `letter_case`                                                                                                                                                                                     | 35                     |
+| `kalfa/codehost/src/CodeHostTest.ts`                                                                                                                   | W3 and W4 compare the reason. **At its cap (1416 of 1416): no net line.** Put the expected reason on each `Aimed` target in `Comment.test-support.ts` and compare with one helper, so W3's lines are swapped, not added                                                                           | 0 net                  |
+| `kalfa/codehost/src/Comment.test-support.ts`                                                                                                           | each unheld `Aimed` carries its `reason`; troubles `denied`; a `refusedAs(answer)` helper                                                                                                                                                                                                         | test                   |
+| `kalfa/codehost/src/AccessGrantTest.ts`                                                                                                                | N5 reasons; `outcome` shows a `HostRefused`'s reason                                                                                                                                                                                                                                              | test                   |
+| `kalfa/codehost/src/github/CodeHostGitHub.test-support.ts`                                                                                             | **At its cap (1158 of 1158).** Move the comment section (the routes, the comment subject, `anyTarget`, `stepFailures`, `badPosts`, `wrongChecks`, about 420 lines) to a new `src/github/Comments.test-support.ts` with `git mv`-style history kept where possible; the old file drops under 1,000 | test                   |
+| `kalfa/codehost/src/github/Comments.test-support.ts`                                                                                                   | new: the moved comment section, the reasons in each table, `(e10)`, `fallbacks` `(v1)` to `(v4)`                                                                                                                                                                                                  | test                   |
+| `.oxlintrc.json`                                                                                                                                       | delete the `CodeHostGitHub.test-support.ts` `max-lines` entry once it is under 1,000 ("Delete an entry when its file is split")                                                                                                                                                                   | config                 |
+| `kalfa/codehost/src/github/CodeHostGitHub.test.ts`                                                                                                     | J2, H5 reasons; imports from the new file                                                                                                                                                                                                                                                         | test                   |
+| `kalfa/codehost/src/github/Grants.test.ts`, `Grants.test-support.ts`                                                                                   | Q2, Q3 `(q3)`, P2 reasons                                                                                                                                                                                                                                                                         | test                   |
+| `kalfa/codehost/src/github/Commit.test.ts`, `GitDataWorld.test-support.ts`                                                                             | GC4, GC10 reasons                                                                                                                                                                                                                                                                                 | test                   |
+| `kalfa/codehost/src/AccessGrant.test.ts`                                                                                                               | G10                                                                                                                                                                                                                                                                                               | test                   |
+| `kalfa/codehost/src/Values.test.ts`                                                                                                                    | E1 changed, E2                                                                                                                                                                                                                                                                                    | test                   |
+| `kalfa/codehost/src/CodeHost.types.test.ts`                                                                                                            | T11                                                                                                                                                                                                                                                                                               | test                   |
+| `kalfa/codehost/src/MemoryHost.test.ts`, `ContextMap.test.ts`, `CodeHost.test-support.ts`, `HostCommit.test-support.ts`, `AccessGrant.test-support.ts` | each `new HostRefused({})` names `denied`; M4, M5 reasons                                                                                                                                                                                                                                         | test                   |
+| `kalfa/codehost/README.md`                                                                                                                             | "Failures": `HostRefused` always says why, the reason table; the comment rule's reasons; GitHub's three tables gain a reason column; the check's fallback read; `granted`'s `grant` and `expired`                                                                                                 | prose                  |
+| `kalfa/codehost/GLOSSARY.md`                                                                                                                           | the **Refused** entry (below)                                                                                                                                                                                                                                                                     | prose                  |
 
 ## Size
 

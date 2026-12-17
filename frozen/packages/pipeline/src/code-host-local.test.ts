@@ -4,13 +4,22 @@ import { runEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 import { beforeAll, describe, expect, it } from "vitest";
+
 import { memoryLedger } from "./asks/ledger.ts";
 import { bookOf, foldLedger } from "./asks/rules.ts";
 import { runChild } from "./child.ts";
 import { type LocalSettings, localCodeHost, taskOf, taskTarget } from "./code-host-local.ts";
 import { standingAt } from "./criteria/book.ts";
 import { ledgerRecord } from "./criteria/record.ts";
-import { type CriterionId, criterionId, planOf, storyId, taskId, ticketId, ticketOf } from "./ids.ts";
+import {
+  type CriterionId,
+  criterionId,
+  planOf,
+  storyId,
+  taskId,
+  ticketId,
+  ticketOf,
+} from "./ids.ts";
 import { CodeHost } from "./services.ts";
 import type { Revision } from "./stages/plan/plan.ts";
 import type { Brief } from "./stages/review/gate.ts";
@@ -32,7 +41,9 @@ const check = { how: "test", what: "node --test" } as const;
 
 const PLAN_DATA: Revision = {
   summary: "Words can be counted, and the longest one found.",
-  stories: [{ id: S1, who: "a writer", want: "to know how long a text is", why: "to keep to a limit" }],
+  stories: [
+    { id: S1, who: "a writer", want: "to know how long a text is", why: "to keep to a limit" },
+  ],
   tasks: [
     {
       title: "Count words and find the longest",
@@ -71,7 +82,12 @@ const PLAN_DATA: Revision = {
   questions: [],
 };
 
-const [C1, C2, C3, C4] = [criterionId("c1"), criterionId("c2"), criterionId("c3"), criterionId("c4")];
+const [C1, C2, C3, C4] = [
+  criterionId("c1"),
+  criterionId("c2"),
+  criterionId("c3"),
+  criterionId("c4"),
+];
 
 const T1 = taskId("t1");
 const TASK = taskTarget(PLAN, T1);
@@ -134,7 +150,11 @@ const FIXTURE_ENV = {
 
 /** Effect's platform services, as `@effect/platform-node` gives them: the fixture's files and its git. */
 const onNode = <A, E>(
-  effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>,
+  effect: Effect.Effect<
+    A,
+    E,
+    FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+  >,
 ) => Effect.runPromise(effect.pipe(Effect.provide(nodeServices)));
 
 const sh = (cwd: string, file: string, args: readonly string[]) =>
@@ -269,10 +289,14 @@ describe("a plan's task, reviewed on this machine as each head lands", () => {
       ...RAN,
     }));
     const host = localCodeHost(SETTINGS(world.task));
-    const services = Layer.mergeAll(host.layer, ledgerRecord, reviewer.layer).pipe(Layer.provide(ledger.layer));
+    const services = Layer.mergeAll(host.layer, ledgerRecord, reviewer.layer).pipe(
+      Layer.provide(ledger.layer),
+    );
     const review = () =>
       Effect.runPromise(
-        reviewTask(TASK, RUBRICS, { model: "opus", effort: "medium", budget: 2 }).pipe(Effect.provide(services)),
+        reviewTask(TASK, RUBRICS, { model: "opus", effort: "medium", budget: 2 }).pipe(
+          Effect.provide(services),
+        ),
       );
     const judged = () => ledger.read().flatMap((e) => (e.fact.type === "judged" ? [e.fact] : []));
 
@@ -280,7 +304,11 @@ describe("a plan's task, reviewed on this machine as each head lands", () => {
     // commit, so it is not seen; the reviewer fails c3.
     heads.push(
       await onNode(
-        commit(world.task, { "src/words.js": WORDS, "test/words.test.js": testWith("bbb") }, "words: longest"),
+        commit(
+          world.task,
+          { "src/words.js": WORDS, "test/words.test.js": testWith("bbb") },
+          "words: longest",
+        ),
       ),
     );
     await onNode(write(world.task, { "src/words.js": 'throw new Error("half-written");\n' }));
@@ -336,14 +364,22 @@ describe("a plan's task, reviewed on this machine as each head lands", () => {
     ]);
 
     // Round 2: a test that is wrong. The checks run at this head are red: no reviewer starts, no row is kept.
-    heads.push(await onNode(commit(world.task, { "test/words.test.js": testWith("cc") }, "words: pin longest")));
+    heads.push(
+      await onNode(
+        commit(world.task, { "test/words.test.js": testWith("cc") }, "words: pin longest"),
+      ),
+    );
     const second = await review();
     expect(second.outcome).toEqual({ kind: "send", to: "builder", why: "checks_red" });
     expect(reviewer.briefs).toHaveLength(1);
     expect(judged()).toHaveLength(1);
 
     // Round 3: fixed. Every criterion of the task passes at this head; task 2's stays open.
-    heads.push(await onNode(commit(world.task, { "test/words.test.js": testWith("bbb") }, "words: fix the pin")));
+    heads.push(
+      await onNode(
+        commit(world.task, { "test/words.test.js": testWith("bbb") }, "words: fix the pin"),
+      ),
+    );
     const third = await review();
     expect(third.outcome).toEqual({ kind: "done", part: false, head: heads[2] });
     const book = bookOf(foldLedger(ledger.read()), PLAN);
@@ -384,7 +420,10 @@ describe("the local code host", () => {
     const failure = await Effect.runPromise(
       Effect.gen(function* () {
         return yield* Effect.flip((yield* CodeHost).prFacts(TASK));
-      }).pipe(Effect.provide(localCodeHost(SETTINGS(world.task)).layer), Effect.provide(ledger.layer)),
+      }).pipe(
+        Effect.provide(localCodeHost(SETTINGS(world.task)).layer),
+        Effect.provide(ledger.layer),
+      ),
     );
     expect(failure).toEqual({ _tag: "unknown" });
   });
@@ -399,7 +438,10 @@ describe("the local code host", () => {
         }).pipe(Effect.provide(host), Effect.provide(ledger.layer)),
       );
     const unplanned = await read(TASK);
-    expect(unplanned).toMatchObject({ _tag: "Success", success: { criteria: null, ticket: "none" } });
+    expect(unplanned).toMatchObject({
+      _tag: "Success",
+      success: { criteria: null, ticket: "none" },
+    });
     expect(await read(PLAN)).toMatchObject({ _tag: "Failure", failure: { _tag: "unknown" } });
   });
 
@@ -445,7 +487,10 @@ describe("the local code host", () => {
           const settings: LocalSettings = { ...SETTINGS(dir), base: "main" };
           return yield* Effect.gen(function* () {
             return yield* Effect.result((yield* CodeHost).change(TASK, at));
-          }).pipe(Effect.provide(localCodeHost(settings).layer), Effect.provide(memoryLedger().layer));
+          }).pipe(
+            Effect.provide(localCodeHost(settings).layer),
+            Effect.provide(memoryLedger().layer),
+          );
         }).pipe(Effect.scoped),
       );
 
@@ -460,7 +505,10 @@ describe("the local code host", () => {
     it.each(["CLAUDE.md", "AGENTS.md"])(
       "a %s at the base that cannot be read ends the read cleanly, never as no rules",
       async (file) => {
-        const read = await changeAcross({ [file]: "# Rules\n" }, {}, [], { side: "base", path: file });
+        const read = await changeAcross({ [file]: "# Rules\n" }, {}, [], {
+          side: "base",
+          path: file,
+        });
         expect(read).toMatchObject({ _tag: "Failure", failure: { _tag: "unknown" } });
       },
     );
@@ -515,7 +563,12 @@ describe("the local code host", () => {
       it.each<[string, Lost, Readonly<Record<string, string>>, Readonly<Record<string, string>>]>([
         ["the base's file", { side: "base", path: FILE }, { [FILE]: GOVERNS }, { [FILE]: OTHER }],
         ["the head's file", { side: "head", path: FILE }, { [FILE]: GOVERNS }, { [FILE]: OTHER }],
-        ["the head's file, none at the base", { side: "head", path: FILE }, {}, { [FILE]: GOVERNS }],
+        [
+          "the head's file, none at the base",
+          { side: "head", path: FILE },
+          {},
+          { [FILE]: GOVERNS },
+        ],
         // One folder both sides share, so the diff never opens it, and only listing the file fails.
         ["the folder the file is in", { side: "base", path: ".fabrika" }, { [FILE]: GOVERNS }, {}],
       ])("%s cannot be read", async (_name, lost, base, head) => {

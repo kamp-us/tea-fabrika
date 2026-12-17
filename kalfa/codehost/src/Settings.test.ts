@@ -3,7 +3,18 @@
 // run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Setting, SettingGroup } from "@kalfa/config";
-import { Arbitrary, ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
+import {
+  Arbitrary,
+  ConfigProvider,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+} from "effect";
+
 import { ACCEPTED_LASTS, REFUSED_LASTS } from "./AccessGrant.test-support.ts";
 import { between, refusedMost, SEED } from "./CodeHost.test-support.ts";
 import * as CodeHostSettings from "./Settings.ts";
@@ -20,7 +31,9 @@ const started = (env: Readonly<Record<string, string>>) =>
       SettingGroup.layer(group, { version: "1.0.0", repo: "/work" }).pipe(
         Layer.provideMerge(
           Layer.merge(
-            Layer.succeed(FileSystem.FileSystem)(FileSystem.makeNoop({ exists: () => Effect.succeed(false) })),
+            Layer.succeed(FileSystem.FileSystem)(
+              FileSystem.makeNoop({ exists: () => Effect.succeed(false) }),
+            ),
             Path.layer,
           ),
         ),
@@ -55,22 +68,26 @@ it.effect.prop(
 
       const defaults = yield* started({});
 
-      expect(Exit.isSuccess(defaults) ? defaults.value.most : undefined, "a group gives it as most, 500 at first").toBe(
-        500,
-      );
+      expect(
+        Exit.isSuccess(defaults) ? defaults.value.most : undefined,
+        "a group gives it as most, 500 at first",
+      ).toBe(500);
 
       const set = yield* started({ DEMO_CODEHOST_LIST_MOST: String(value) });
 
-      expect(Exit.isSuccess(set) ? set.value.most : undefined, "and the value an environment variable gives").toBe(
-        value,
-      );
+      expect(
+        Exit.isSuccess(set) ? set.value.most : undefined,
+        "and the value an environment variable gives",
+      ).toBe(value);
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );
 
-const decodeLasts = (input: unknown) => Schema.decodeUnknownExit(CodeHostSettings.grantLasts.schema)(input);
+const decodeLasts = (input: unknown) =>
+  Schema.decodeUnknownExit(CodeHostSettings.grantLasts.schema)(input);
 
-const decodeWider = (input: unknown) => Schema.decodeUnknownExit(CodeHostSettings.grantWider.schema)(input);
+const decodeWider = (input: unknown) =>
+  Schema.decodeUnknownExit(CodeHostSettings.grantWider.schema)(input);
 
 // S2. Plant: default to "2 hours"; accept "0 seconds"; leave `grantWider` out of `all`.
 it.effect.prop(
@@ -80,7 +97,10 @@ it.effect.prop(
     Effect.gen(function* () {
       const { grantLasts, grantWider } = CodeHostSettings;
 
-      expect([grantLasts.name, grantWider.name]).toEqual(["codehost.grant.lasts", "codehost.grant.wider"]);
+      expect([grantLasts.name, grantWider.name]).toEqual([
+        "codehost.grant.lasts",
+        "codehost.grant.wider",
+      ]);
       expect(Option.getOrUndefined(grantLasts.default), "lasts: 1 hour at first").toBe("1 hour");
       expect(Option.getOrUndefined(grantWider.default), "wider: false at first").toBe(false);
       expect(
@@ -153,7 +173,10 @@ it.effect.prop(
       }
 
       for (const file of ["repo", "user"] as const) {
-        expect(() => SettingGroup.jsonSchema(group, file), `the ${file} file's schema`).not.toThrow();
+        expect(
+          () => SettingGroup.jsonSchema(group, file),
+          `the ${file} file's schema`,
+        ).not.toThrow();
       }
     }),
   { arbitrary: { runs: 100, seed: SEED } },

@@ -3,10 +3,16 @@
 // they were given as it was.
 import { expect, it } from "@effect/vitest";
 import { DateTime, Effect, Option, Result } from "effect";
+
 import * as Author from "./Author.ts";
 import { SEED, withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
-import { ISSUE_COMMENT_LAWS, type IssueCommentSubject, issueComments, lawsRun } from "./CodeHostTest.test-support.ts";
+import {
+  ISSUE_COMMENT_LAWS,
+  type IssueCommentSubject,
+  issueComments,
+  lawsRun,
+} from "./CodeHostTest.test-support.ts";
 import { commentText, onChangeRequest, onIssue } from "./Comment.test-support.ts";
 import * as Comment from "./Comment.ts";
 import {
@@ -26,10 +32,19 @@ import * as Read from "./Read.ts";
 import * as Write from "./Write.ts";
 
 const holding = (held: IssueCommentHeld): MemoryHost.Host => {
-  const filed = held.issues.reduce((host, each) => Result.getOrThrow(MemoryHost.file(host, each)), MemoryHost.empty);
-  const opened = held.changeRequests.reduce((host, each) => Result.getOrThrow(MemoryHost.add(host, each)), filed);
+  const filed = held.issues.reduce(
+    (host, each) => Result.getOrThrow(MemoryHost.file(host, each)),
+    MemoryHost.empty,
+  );
+  const opened = held.changeRequests.reduce(
+    (host, each) => Result.getOrThrow(MemoryHost.add(host, each)),
+    filed,
+  );
 
-  return held.comments.reduce((host, each) => Result.getOrThrow(MemoryHost.addComment(host, each)), opened);
+  return held.comments.reduce(
+    (host, each) => Result.getOrThrow(MemoryHost.addComment(host, each)),
+    opened,
+  );
 };
 
 const subject: IssueCommentSubject<MemoryHost.MemoryHost> = {
@@ -102,7 +117,12 @@ it.effect.prop(
       for (const text of texts) posted.push(yield* writer.write(Write.Write.comment(on, text)));
 
       const page = yield* CodeHost.CodeHost.use((host) =>
-        host.get(Read.Read.issueComments(issue.id.repository, filterOf(issue.id.number, Comment.Since.from(now)))),
+        host.get(
+          Read.Read.issueComments(
+            issue.id.repository,
+            filterOf(issue.id.number, Comment.Since.from(now)),
+          ),
+        ),
       );
       const read = page.comments.filter((each) => posted.some((one) => one.id === each.id));
 
@@ -123,7 +143,9 @@ it.effect.prop(
         ),
       );
       const ids = (yield* MemoryHost.get).comments.map((each) => each.id);
-      expect(new Set(ids).size, "no posted id is one already held, a low seeded one included").toBe(ids.length);
+      expect(new Set(ids).size, "no posted id is one already held, a low seeded one included").toBe(
+        ids.length,
+      );
     }).pipe(Effect.provide(MemoryHost.layer(withLowId(world), withMost(10)))),
   { arbitrary: { runs: 100, seed: SEED } },
 );
@@ -140,12 +162,24 @@ it.effect.prop(
       if (first === undefined) throw new Error("the world holds comments");
       const at = latest(world.held.comments) + 1;
       const fresh = (on: Comment.Target) =>
-        commentOf({ id: world.topId + 1, on, author: Author.ghost, text: first.text, created: at, at });
+        commentOf({
+          id: world.topId + 1,
+          on,
+          author: Author.ghost,
+          text: first.text,
+          created: at,
+          at,
+        });
 
-      expect(reason(MemoryHost.addComment(host, editedComment(first, at))), "a held id").toBe("held");
+      expect(reason(MemoryHost.addComment(host, editedComment(first, at))), "a held id").toBe(
+        "held",
+      );
       for (const [label, on] of [
         ["an issue held nowhere", onIssue(world.repository, first.on.id.number + 900)],
-        ["an issue's number, as a change request", onChangeRequest(world.repository, first.on.id.number)],
+        [
+          "an issue's number, as a change request",
+          onChangeRequest(world.repository, first.on.id.number),
+        ],
         [
           "a change request's number, as an issue",
           onIssue(world.repository, world.held.changeRequests[0]?.id.number ?? 1),
@@ -155,8 +189,13 @@ it.effect.prop(
         expect(reason(MemoryHost.addComment(host, fresh(on))), label).toBe("not held");
       }
 
-      expect(reason(MemoryHost.changeComment(host, fresh(first.on))), "an id not held").toBe("not held");
-      const moved = new Comment.Comment({ ...editedComment(first, at), on: onIssue(world.other, first.on.id.number) });
+      expect(reason(MemoryHost.changeComment(host, fresh(first.on))), "an id not held").toBe(
+        "not held",
+      );
+      const moved = new Comment.Comment({
+        ...editedComment(first, at),
+        on: onIssue(world.other, first.on.id.number),
+      });
       expect(reason(MemoryHost.changeComment(host, moved)), "a moved target").toBe("not held");
 
       const changed = Result.getOrThrow(MemoryHost.changeComment(host, editedComment(first, at)));

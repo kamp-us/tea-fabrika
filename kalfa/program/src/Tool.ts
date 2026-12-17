@@ -12,6 +12,7 @@
  * A test fakes a tool by providing the service its `execute` requires; a tool has no layer of its own.
  */
 import { type Effect, Schema } from "effect";
+
 import { type Declared, Key as ToolKey, use } from "./internal/tool.ts";
 
 /**
@@ -37,7 +38,13 @@ export type Saving = Schema.Codec<any, any, never, never>;
  *
  * @category models
  */
-export interface Tool<Name extends string, P extends Saving, S extends Saving, E extends Saving, R> {
+export interface Tool<
+  Name extends string,
+  P extends Saving,
+  S extends Saving,
+  E extends Saving,
+  R,
+> {
   (params: P["Type"]): Effect.Effect<S["Type"], E["Type"], R>;
   readonly name: Name;
   readonly parameters: P;

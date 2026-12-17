@@ -2,6 +2,7 @@
 // History.test-support.ts re-exports what the laws use.
 
 import { Result, Schema } from "effect";
+
 import { strictUtf8 } from "./History.diffs.test-support.ts";
 import {
   type FileSpec,
@@ -140,7 +141,11 @@ export const readCarrier = (texture: Texture): ReadCarrier => {
     readonly classes: ReadonlyArray<string>;
     readonly files: ReadonlyArray<FileSpec>;
   }> = [
-    ...base.map(({ label, files }) => ({ label, classes: label === "no files" ? [] : [`(a) ${label}`], files })),
+    ...base.map(({ label, files }) => ({
+      label,
+      classes: label === "no files" ? [] : [`(a) ${label}`],
+      files,
+    })),
     {
       label: "names that share a start or an end",
       classes: ["(a) a file beside a name that shares its start"],
@@ -224,13 +229,17 @@ export const readCarrier = (texture: Texture): ReadCarrier => {
       add(`${entry.label}: start of ${each.path}`, sibling(`${last}x`), [
         "(b) a name that shares its start with a file",
       ]);
-      add(`${entry.label}: end of ${each.path}`, sibling(`x${last}`), ["(b) a name that shares its end with a file"]);
+      add(`${entry.label}: end of ${each.path}`, sibling(`x${last}`), [
+        "(b) a name that shares its end with a file",
+      ]);
 
       // The start of the name: absent, though the names that start with it are there (`a` beside `a.b`, `a-b`, `a0`).
       const shorter = sibling(Array.from(last).slice(0, -1).join(""));
 
       if (Array.from(last).length > 1 && Schema.is(Path)(shorter)) {
-        add(`${entry.label}: start of ${each.path}`, shorter, ["(b) a name that is the start of a file's name"]);
+        add(`${entry.label}: start of ${each.path}`, shorter, [
+          "(b) a name that is the start of a file's name",
+        ]);
       }
 
       for (let n = 1; n < parts.length; n++) {
@@ -246,7 +255,9 @@ export const readCarrier = (texture: Texture): ReadCarrier => {
       "(b) a path no tree has",
       ...(entry.files.length === 0 ? ["(b) a commit with no files"] : []),
     ]);
-    add(`${entry.label}: no folder`, `nofolder${q}/z/y`, ["(b) a path in a folder that does not exist"]);
+    add(`${entry.label}: no folder`, `nofolder${q}/z/y`, [
+      "(b) a path in a folder that does not exist",
+    ]);
   }
 
   return { history: { nodes, refs: refsFor(draw, nodes.length), shallow: [] }, cases };
@@ -270,7 +281,9 @@ const utf8Length = (text: string): number => utf8(text).length;
  * character, and ones of its byte length made of other characters; each at the top in the first commit and in a folder in the
  * second. Every name holds its own bytes, so a read that takes a neighbor's file is seen. The cases are every read of a file.
  */
-export const nameCarrier = (texture: Texture): ReadCarrier & { readonly classes: ReadonlyArray<string> } => {
+export const nameCarrier = (
+  texture: Texture,
+): ReadCarrier & { readonly classes: ReadonlyArray<string> } => {
   const asked = [
     `a${at(texture.parts, 0)}`,
     `\u00e9${at(texture.parts, 1)}`,
@@ -322,13 +335,16 @@ export const nameCarrier = (texture: Texture): ReadCarrier & { readonly classes:
   const absent = [`m${at(texture.parts, 5)}`, `\u00fc${at(texture.parts, 6)}`];
 
   const beside = absent.flatMap((name) =>
-    [`${name}.b`, `${name}-b`, `${name}0`, `${name}b`, `${name}.d/x`, `${name}-d/x`].filter((each) =>
-      Schema.is(Path)(each),
+    [`${name}.b`, `${name}-b`, `${name}0`, `${name}b`, `${name}.d/x`, `${name}-d/x`].filter(
+      (each) => Schema.is(Path)(each),
     ),
   );
 
   const content = (n: number): Uint8Array =>
-    Uint8Array.from({ length: 3 + (n % 5) }, (_, k) => [n & 255, n >> 8][k] ?? (n * 31 + k * 7) & 255);
+    Uint8Array.from(
+      { length: 3 + (n % 5) },
+      (_, k) => [n & 255, n >> 8][k] ?? (n * 31 + k * 7) & 255,
+    );
 
   const draw = new Draw(texture);
   const word = draw.word();
@@ -336,7 +352,10 @@ export const nameCarrier = (texture: Texture): ReadCarrier & { readonly classes:
   const committer = draw.signature(0);
   const folder = `dir${at(texture.parts, 4)}`;
 
-  const layouts: ReadonlyArray<(name: string) => string> = [(name) => name, (name) => `${folder}/${name}`];
+  const layouts: ReadonlyArray<(name: string) => string> = [
+    (name) => name,
+    (name) => `${folder}/${name}`,
+  ];
 
   const nodes = layouts.map((place, i): Node => ({
     parents: i === 0 ? [] : [i - 1],

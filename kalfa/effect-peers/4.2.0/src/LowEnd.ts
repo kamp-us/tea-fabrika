@@ -45,7 +45,11 @@ export const Inputs = Schema.Struct({
       name: Schema.String,
       folder: Schema.String,
       specs: Schema.Array(
-        Schema.Struct({ list: Schema.Literals(LISTS), dependency: Schema.String, spec: Schema.String }),
+        Schema.Struct({
+          list: Schema.Literals(LISTS),
+          dependency: Schema.String,
+          spec: Schema.String,
+        }),
       ),
     }),
   ),
@@ -59,11 +63,23 @@ export const Drift = Schema.Union([
   /** The pin's `X.Y` is not the folder's. */
   Schema.TaggedStruct("PinOffLowEnd", { pin: Schema.String, lowEnd: Schema.String }),
   /** A `peers` range for effect or @effect/vitest is not exactly `^X.Y.0`. */
-  Schema.TaggedStruct("RangeOffLowEnd", { dependency: Schema.String, range: Schema.String, lowEnd: Schema.String }),
+  Schema.TaggedStruct("RangeOffLowEnd", {
+    dependency: Schema.String,
+    range: Schema.String,
+    lowEnd: Schema.String,
+  }),
   /** The low-end catalog holds one of the three names at another version, or not at all. */
-  Schema.TaggedStruct("LowEndCatalogOff", { dependency: Schema.String, version: Schema.String, lowEnd: Schema.String }),
+  Schema.TaggedStruct("LowEndCatalogOff", {
+    dependency: Schema.String,
+    version: Schema.String,
+    lowEnd: Schema.String,
+  }),
   /** An `@effect/*` in `catalog` or `overrides` is not at the pin. */
-  Schema.TaggedStruct("SiblingOffPin", { dependency: Schema.String, version: Schema.String, pin: Schema.String }),
+  Schema.TaggedStruct("SiblingOffPin", {
+    dependency: Schema.String,
+    version: Schema.String,
+    pin: Schema.String,
+  }),
   /** `peers.vitest`'s lower bound is not the one @effect/vitest at the low end declares. */
   Schema.TaggedStruct("VitestRangeOff", { range: Schema.String, declared: Schema.String }),
   /** A patch on an effect-family package at the low end: the low end is what a user installs, unpatched. */
@@ -71,12 +87,17 @@ export const Drift = Schema.Union([
   /** A package peers effect from `catalog:peers` and the low-end run does not test it. */
   Schema.TaggedStruct("PeerNotRunAtLowEnd", { name: Schema.String }),
   /** An effect-family spec that is not from a catalog: a second copy of effect. */
-  Schema.TaggedStruct("PinnedOutsideCatalog", { name: Schema.String, dependency: Schema.String, spec: Schema.String }),
+  Schema.TaggedStruct("PinnedOutsideCatalog", {
+    name: Schema.String,
+    dependency: Schema.String,
+    spec: Schema.String,
+  }),
 ]);
 export type Drift = typeof Drift.Type;
 
 /** `effect` and every `@effect/*` but `@effect/tsgo`, which has its own repository and versions. */
-const isEffectFamily = (name: string) => name === "effect" || (name.startsWith("@effect/") && name !== "@effect/tsgo");
+const isEffectFamily = (name: string) =>
+  name === "effect" || (name.startsWith("@effect/") && name !== "@effect/tsgo");
 
 /** The `X.Y` of a version, or undefined when it is not `X.Y.Z`. */
 const minorOf = (version: string) => {
@@ -86,13 +107,16 @@ const minorOf = (version: string) => {
 };
 
 /** A range's lower bound: `^5.0.0`, `~5.0.0`, `>=5.0.0 <6.0.0` and `5.0.0` all give `5.0.0`. */
-const lowerBound = (range: string) => /^(?:\^|~|>=)?(\d+\.\d+\.\d+)(?:\s|$)/u.exec(range.trim())?.[1];
+const lowerBound = (range: string) =>
+  /^(?:\^|~|>=)?(\d+\.\d+\.\d+)(?:\s|$)/u.exec(range.trim())?.[1];
 
 /** The low end the folders name, or undefined when there is not exactly one folder named `X.Y.0`. */
 const lowEndOf = (folders: ReadonlyArray<string>) => {
   const [only] = folders;
 
-  return folders.length === 1 && only !== undefined && VERSION.exec(only)?.[3] === "0" ? only : undefined;
+  return folders.length === 1 && only !== undefined && VERSION.exec(only)?.[3] === "0"
+    ? only
+    : undefined;
 };
 
 /** Every drift, in the order `Drift` lists them; an empty array when all agree. */
@@ -155,7 +179,8 @@ export const check = (inputs: Inputs): ReadonlyArray<Drift> => {
 
   for (const { name, specs } of inputs.manifests) {
     const peersEffect = specs.some(
-      (s) => s.list === "peerDependencies" && s.dependency === "effect" && s.spec === "catalog:peers",
+      (s) =>
+        s.list === "peerDependencies" && s.dependency === "effect" && s.spec === "catalog:peers",
     );
 
     if (peersEffect && !inputs.listed.includes(name)) {

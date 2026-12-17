@@ -5,6 +5,7 @@ import { Machine } from "@demlik/tea/effect";
 import * as Arr from "effect/Array";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
+
 import { Collection, Executor, Request, Result, State } from "../Task.ts";
 
 const Execution = Schema.NonEmptyString;
@@ -50,9 +51,13 @@ const ACCEPTED = Answer.cases.accepted.make({});
 
 const REPEATED = Answer.cases.repeated.make({});
 
-const answered = (model: Model, answer: Answer): [Model, []] => [{ state: model.state, answer }, []];
+const answered = (model: Model, answer: Answer): [Model, []] => [
+  { state: model.state, answer },
+  [],
+];
 
-const refused = (model: Model, reason: typeof Reason.Type) => answered(model, Answer.cases.refused.make({ reason }));
+const refused = (model: Model, reason: typeof Reason.Type) =>
+  answered(model, Answer.cases.refused.make({ reason }));
 
 const moved = (state: State): [Model, []] => [{ state, answer: ACCEPTED }, []];
 
@@ -61,7 +66,10 @@ export const task = Machine.make({
   model: Model,
   msg: Msg,
   cmds: [],
-  init: (loaded) => [loaded ?? { state: State.cases.absent.make({}), answer: Answer.cases.none.make({}) }, []],
+  init: (loaded) => [
+    loaded ?? { state: State.cases.absent.make({}), answer: Answer.cases.none.make({}) },
+    [],
+  ],
   update: {
     request: (model, { request }) => {
       const s = model.state;
@@ -70,7 +78,9 @@ export const task = Machine.make({
         return moved(State.cases.requested.make({ request }));
       }
 
-      return Equal.equals(s.request, request) ? answered(model, REPEATED) : refused(model, "conflict");
+      return Equal.equals(s.request, request)
+        ? answered(model, REPEATED)
+        : refused(model, "conflict");
     },
     take: (model, { executor, execution }) => {
       const s = model.state;
@@ -88,7 +98,9 @@ export const task = Machine.make({
       }
 
       if (s._tag === "requested") {
-        return moved(State.cases.assigned.make({ request: s.request, assignment: { execution, executor } }));
+        return moved(
+          State.cases.assigned.make({ request: s.request, assignment: { execution, executor } }),
+        );
       }
 
       // The take reply was lost: the first assignment stands, whatever identity this one proposed.
@@ -135,10 +147,14 @@ export const task = Machine.make({
       }
 
       if (s._tag === "started") {
-        return moved(State.cases.finished.make({ request: s.request, assignment: s.assignment, result }));
+        return moved(
+          State.cases.finished.make({ request: s.request, assignment: s.assignment, result }),
+        );
       }
 
-      return Equal.equals(s.result, result) ? answered(model, REPEATED) : refused(model, "conflict");
+      return Equal.equals(s.result, result)
+        ? answered(model, REPEATED)
+        : refused(model, "conflict");
     },
     collect: (model, { collection }) => {
       const s = model.state;
@@ -162,7 +178,9 @@ export const task = Machine.make({
         return moved(State.cases.collected.make({ request, assignment, result, collection }));
       }
 
-      return Equal.equals(s.collection, collection) ? answered(model, REPEATED) : refused(model, "conflict");
+      return Equal.equals(s.collection, collection)
+        ? answered(model, REPEATED)
+        : refused(model, "conflict");
     },
   },
 });

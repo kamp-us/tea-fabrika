@@ -4,9 +4,17 @@ import * as fc from "fast-check";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { property } from "../../../../fixtures/ask-desk/property.ts";
 import type { Ask, AsksNow } from "../asks.ts";
-import { activeOf, type Desk, type DeskCmd, type DeskMsg, deskMachine, type Open } from "../desk/desk.ts";
+import {
+  activeOf,
+  type Desk,
+  type DeskCmd,
+  type DeskMsg,
+  deskMachine,
+  type Open,
+} from "../desk/desk.ts";
 import { type Hold, type HoldCmd, type HoldMsg, holdMachine, type Key } from "../desk/hold.ts";
 import { decodeKeys, defaults, Does, type Keys } from "../desk/keymap.ts";
 import type { HostNow } from "../messages.ts";
@@ -91,7 +99,9 @@ property(
       [2, 3],
       [asks, stops],
     ]) {
-      expect(asksHead(a!, s!)).toBe(`${a} ${a === 1 ? "ask" : "asks"} · ${s} ${s === 1 ? "stop" : "stops"}`);
+      expect(asksHead(a!, s!)).toBe(
+        `${a} ${a === 1 ? "ask" : "asks"} · ${s} ${s === 1 ? "stop" : "stops"}`,
+      );
     }
   },
 );
@@ -209,7 +219,10 @@ describe("the frame's keys", () => {
     expect(matching(commands, "zo").map((c) => c.name)).toEqual(["zoom"]);
     expect(matching(commands, "workspace 2").map((c) => c.name)).toEqual(["workspace 2"]);
     // The tsh word finds it too: `--to down` is split down's and focus down's.
-    expect(matching(commands, "--to down").map((c) => c.name)).toEqual(["split down", "focus down"]);
+    expect(matching(commands, "--to down").map((c) => c.name)).toEqual([
+      "split down",
+      "focus down",
+    ]);
   });
 
   it("groups the commands as the palette shows them: tile, focus, workspace, then the window's own", () => {
@@ -271,7 +284,13 @@ describe("the frame's keys, from the keys file (ticket 174)", () => {
     ["focus down", "focus", "C-b j", ["⌃B", "J"], "focus --to down"],
     ["focus up", "focus", "C-b k", ["⌃B", "K"], "focus --to up"],
     ["focus right", "focus", "C-b l", ["⌃B", "L"], "focus --to right"],
-    ["focus next", "focus", expect.stringMatching(/f6/i), [expect.stringMatching(/f6/i)], "focus --to next"],
+    [
+      "focus next",
+      "focus",
+      expect.stringMatching(/f6/i),
+      [expect.stringMatching(/f6/i)],
+      "focus --to next",
+    ],
     [
       "focus previous",
       "focus",
@@ -285,7 +304,13 @@ describe("the frame's keys, from the keys file (ticket 174)", () => {
     ...Array.from(
       { length: 9 },
       (_, i) =>
-        [`workspace ${i + 1}`, "workspace", `C-b ${i + 1}`, ["⌃B", `${i + 1}`], `workspace --to ${i + 1}`] as const,
+        [
+          `workspace ${i + 1}`,
+          "workspace",
+          `C-b ${i + 1}`,
+          ["⌃B", `${i + 1}`],
+          `workspace --to ${i + 1}`,
+        ] as const,
     ),
     ["asks", "window", "C-b a", ["⌃B", "A"], "asks"],
     ["jobs", "window", "C-b J", ["⌃B", "⇧J"], "jobs"],
@@ -407,22 +432,28 @@ describe("the top bar", () => {
     // fields restart.json's `{by, why, at}`. The ago is `agoWord`'s, as the jobs list says it.
     const restarted = (by: string, why: string | null, at: number) =>
       ({ ...host, restarted: { by, why, at } }) as HostNow;
-    expect(restartedWord(restarted("agent:claude for:owner", "pick up the new build", 1_000), 5_000)).toBe(
-      "restarted by claude 4s ago: pick up the new build",
-    );
+    expect(
+      restartedWord(restarted("agent:claude for:owner", "pick up the new build", 1_000), 5_000),
+    ).toBe("restarted by claude 4s ago: pick up the new build");
     // A person's restart from the window has no why: the line ends at the time.
     const person = restartedWord(restarted("user:owner", null, 1_000), 5_000);
     expect(person).toMatch(/^restarted by \S.* 4s ago$/);
     // The person at the window is "you", whatever their login (owed by PR 382's mutation step).
     expect(person).toBe("restarted by you 4s ago");
-    expect(restartedWord(restarted("user:ana", null, 1_000), 5_000)).toBe("restarted by you 4s ago");
+    expect(restartedWord(restarted("user:ana", null, 1_000), 5_000)).toBe(
+      "restarted by you 4s ago",
+    );
     // A host that started fresh, or one of an older build that says nothing of it.
     expect(restartedWord({ ...host, restarted: null } as HostNow, 5_000)).toBeNull();
     expect(restartedWord(host, 5_000)).toBeNull();
   });
 
   it("says a server's ledger syncing until read, nothing once in sync, and a failed read broken", () => {
-    const server = { kind: "server", address: "https://ledger.example/w1", login: "owner" } as const;
+    const server = {
+      kind: "server",
+      address: "https://ledger.example/w1",
+      login: "owner",
+    } as const;
     expect(syncWord(now({ reach: "reading" }), server)).toEqual({ word: "syncing", broken: false });
     expect(syncWord(now(), server)).toBeNull();
     expect(syncWord(now({ reach: "reading" }), { kind: "own" })).toBeNull();
@@ -439,9 +470,9 @@ describe("the top bar", () => {
     expect(holdsWord(fold([]))).toBe("1 tile · 0 jobs running");
     expect(holdsWord(lined)).toBe("3 tiles · 0 jobs running");
     const two = [1, 2].map((n) => ({ n, text: "sleep --ms 9000", since: 0, foreground: false }));
-    expect(holdsWord(fold([{ type: "jobs", tile: "t1", jobs: { running: two, ended: null } }]))).toBe(
-      "1 tile · 2 jobs running",
-    );
+    expect(
+      holdsWord(fold([{ type: "jobs", tile: "t1", jobs: { running: two, ended: null } }])),
+    ).toBe("1 tile · 2 jobs running");
   });
 
   it("shows no word for a host that is up, and a word with its own shape for the rest", () => {
@@ -453,20 +484,30 @@ describe("the top bar", () => {
       broken,
       shape,
     });
-    expect(hostWord({ kind: "build", theirs: "a1", ours: "b2" }, true)).toEqual(word("host older", false, "stuck"));
+    expect(hostWord({ kind: "build", theirs: "a1", ours: "b2" }, true)).toEqual(
+      word("host older", false, "stuck"),
+    );
     expect(hostWord({ kind: "version", theirs: 0, ours: 1 }, true)).toEqual(
       word("host speaks another version", true, "stuck"),
     );
-    expect(hostWord({ kind: "reconnecting", why: "gone" }, true)).toEqual(word("host down", true, "failed"));
-    expect(hostWord({ kind: "reconnecting", why: "gone" }, false)).toEqual(word("connecting", false, "later"));
-    expect(hostWord({ kind: "stopped", why: "gone" }, true)).toEqual(word("host down", true, "failed"));
+    expect(hostWord({ kind: "reconnecting", why: "gone" }, true)).toEqual(
+      word("host down", true, "failed"),
+    );
+    expect(hostWord({ kind: "reconnecting", why: "gone" }, false)).toEqual(
+      word("connecting", false, "later"),
+    );
+    expect(hostWord({ kind: "stopped", why: "gone" }, true)).toEqual(
+      word("host down", true, "failed"),
+    );
     expect(hostWord({ kind: "restarting" }, true)).toEqual(word("host restarting", false, "later"));
   });
 });
 
 describe("the bottom line and the asks list", () => {
   it("says the focused tile, what it takes and sends, and its neighbors", () => {
-    expect(hereWord(lined, SHAPES, SHOWN)).toBe("t2 ticket #7 · takes ticket · sends ticket · from tracker → trace");
+    expect(hereWord(lined, SHAPES, SHOWN)).toBe(
+      "t2 ticket #7 · takes ticket · sends ticket · from tracker → trace",
+    );
     expect(hereWord(fold([]), SHAPES, SHOWN)).toBe("t1 tsh");
   });
 
@@ -481,7 +522,10 @@ describe("the bottom line and the asks list", () => {
 
   it("reads the ticket a run shows off the ticket program's view only", () => {
     const shown = ticketsShown([
-      ["ticket:1", { type: "view", program: "ticket", data: { ready: true, number: 7, page: null } }],
+      [
+        "ticket:1",
+        { type: "view", program: "ticket", data: { ready: true, number: 7, page: null } },
+      ],
       ["ticket:2", { type: "view", program: "ticket", data: { ready: false, number: null } }],
       ["counter:1", { type: "view", program: "counter", data: { number: 3 } }],
       ["ticket:3", { type: "view", program: "ticket", data: "not a view" }],
@@ -503,7 +547,15 @@ describe("the bottom line and the asks list", () => {
           at,
         }),
       ],
-      later: [ask({ key: "9/a-1", ticket: 9, title: "Login broken", what: "is it a duplicate of #7?", at })],
+      later: [
+        ask({
+          key: "9/a-1",
+          ticket: 9,
+          title: "Login broken",
+          what: "is it a duplicate of #7?",
+          at,
+        }),
+      ],
     });
     const [live, later] = asksSections(asks, lined, SHOWN, at);
     expect(live).toMatchObject({ id: "asks", title: null, fold: false });
@@ -573,7 +625,9 @@ describe("the bottom line and the asks list", () => {
               ticket: row.ticket,
               kind: row.kind,
               key:
-                row.kind === "ask" ? `${row.ticket}/a-plan-${row.ticket}` : `${row.ticket}/stuck/r-build-${row.ticket}`,
+                row.kind === "ask"
+                  ? `${row.ticket}/a-plan-${row.ticket}`
+                  : `${row.ticket}/stuck/r-build-${row.ticket}`,
               title: "Read names in one form",
               what: row.kind === "ask" ? "Approve this plan?" : "Checks failed",
             }),
@@ -647,7 +701,16 @@ describe("keys while something lies over the desk", () => {
     const jobs: Frame["over"] = { kind: "jobs" };
 
     for (const over of [asks, jobs, palette, { kind: "item", what: "host" } as const]) {
-      for (const key of ["<arrowdown>", "<arrowup>", "<arrowleft>", "<enter>", "h", "j", "x", " "]) {
+      for (const key of [
+        "<arrowdown>",
+        "<arrowup>",
+        "<arrowleft>",
+        "<enter>",
+        "h",
+        "j",
+        "x",
+        " ",
+      ]) {
         expect(keyGoesTo(over, key, PREFIX, quiet)).toBe("over");
       }
     }
@@ -693,7 +756,11 @@ describe("the job item and the jobs list", () => {
 
   it("names the job tsh waits for, else the newest, with how many more run; nothing when none runs", () => {
     const jobs = {
-      running: [job(1, "counter", 0), job(2, "tracker | ticket", 1000, true), job(4, "tally", 2000)],
+      running: [
+        job(1, "counter", 0),
+        job(2, "tracker | ticket", 1000, true),
+        job(4, "tally", 2000),
+      ],
       ended: null,
     };
     expect(jobItem(jobs, 135_000)).toEqual({
@@ -719,15 +786,24 @@ describe("the job item and the jobs list", () => {
       more: 0,
     });
     expect(jobItem(done, 60_000 + ENDED_SHOWN_MS)).toBeNull();
-    const failed = { running: [job(1, "counter", 0)], ended: ended({ how: "failed", since: 46_000 }) };
+    const failed = {
+      running: [job(1, "counter", 0)],
+      ended: ended({ how: "failed", since: 46_000 }),
+    };
     expect(jobItem(failed, 61_000)).toMatchObject({ said: "failed after 14s", more: 1 });
     // Seen happen: tsh printed it in the tile, and the bottom line names what still runs.
     const quick = { running: [job(1, "counter", 0)], ended: ended({ since: 59_000 }) };
     expect(jobItem(quick, 60_000)).toMatchObject({ n: 1, ended: false });
     // In the background it ended out of sight, however quick.
-    const behind = { running: [], ended: ended({ since: 59_000, foreground: false, how: "stopped" }) };
+    const behind = {
+      running: [],
+      ended: ended({ since: 59_000, foreground: false, how: "stopped" }),
+    };
     expect(jobItem(behind, 60_000)?.said).toBe("stopped after 1s");
-    const instant = { running: [], ended: ended({ since: 59_400, foreground: false, how: "failed" }) };
+    const instant = {
+      running: [],
+      ended: ended({ since: 59_400, foreground: false, how: "failed" }),
+    };
     expect(jobItem(instant, 60_000)?.said).toBe("failed at once");
   });
 
@@ -995,7 +1071,14 @@ describe("info mode", () => {
 
   it("shows a summoned agent's model and effort, and the icon for its state", () => {
     const html = agentsPanel([
-      { name: "scout", agent: "fake", model: "fake-large", effort: "high", state: "idle", since: 0 },
+      {
+        name: "scout",
+        agent: "fake",
+        model: "fake-large",
+        effort: "high",
+        state: "idle",
+        since: 0,
+      },
       { name: "researcher", agent: "claude", model: null, effort: null, state: "down", since: 0 },
     ]);
     expect(words(html)).toContain("fake · fake-large · high · idle");
@@ -1032,7 +1115,8 @@ describe("info mode", () => {
    * so the line is read as elements, inside a render so its hooks run.
    */
   const itemsOf = (frame: Frame, step: FrameProps["step"] = noop) => {
-    const items: { readonly name: unknown; readonly quiet: unknown; readonly onClick: unknown }[] = [];
+    const items: { readonly name: unknown; readonly quiet: unknown; readonly onClick: unknown }[] =
+      [];
     const walk = (node: unknown): void => {
       if (Array.isArray(node)) {
         for (const kid of node) {
@@ -1085,7 +1169,9 @@ describe("info mode", () => {
     expect(words(html)).toContain("keybindings.toml line 2: tezgah.zom is not a command");
     expect(words(line(FRAME))).not.toContain("keybindings.toml");
     const moved = table('tezgah.zoom = "<prefix>m"');
-    const armed = renderToStaticMarkup(createElement(BottomLine, { ...props(FRAME), keys: moved, armed: true }));
+    const armed = renderToStaticMarkup(
+      createElement(BottomLine, { ...props(FRAME), keys: moved, armed: true }),
+    );
     expect(words(armed)).toContain("m zoom");
     expect(words(armed)).not.toContain("z zoom");
   });
@@ -1106,7 +1192,9 @@ describe("info mode", () => {
     expect(said(on)).toBe("Info mode on. Escape leaves.");
     expect(said(explaining(INFO.asks))).toBe("Info mode on. Escape leaves.");
     expect(said(off)).toBe("Info mode off.");
-    expect(said(frameUpdate(on, { type: "explain", text: INFO.asks }))).toBe("Info mode on. Escape leaves.");
+    expect(said(frameUpdate(on, { type: "explain", text: INFO.asks }))).toBe(
+      "Info mode on. Escape leaves.",
+    );
     expect(said(frameUpdate(on, toggle))).toBe("Info mode off.");
   });
 
@@ -1129,7 +1217,9 @@ describe("info mode", () => {
       kind: "on",
       explained: INFO.here,
     });
-    expect(side(frameUpdate(FRAME, { type: "info", focus: INFO.keys }), "left")).toBe(`INFO · ${INFO.keys}`);
+    expect(side(frameUpdate(FRAME, { type: "info", focus: INFO.keys }), "left")).toBe(
+      `INFO · ${INFO.keys}`,
+    );
   });
 
   it("leaves on Escape, once what lies over the desk has closed, and says so", () => {
@@ -1243,7 +1333,14 @@ describe("info mode", () => {
   // explanation with the mode off, or "left" while it is on, cannot be built.
   it("keeps its state in one value, so the impossible mixes cannot be built", () => {
     expect(FRAME.info).toEqual({ kind: "never" });
-    expect(Object.keys(FRAME).sort()).toEqual(["bare", "info", "note", "opening", "over", "returnTo"]);
+    expect(Object.keys(FRAME).sort()).toEqual([
+      "bare",
+      "info",
+      "note",
+      "opening",
+      "over",
+      "returnTo",
+    ]);
     const modes: readonly InfoMode[] = [
       { kind: "never" },
       { kind: "on", explained: null },
@@ -1263,7 +1360,9 @@ describe("info mode", () => {
     const leftFlag: Frame = { ...FRAME, leftInfo: true };
     // @ts-expect-error info mode comes on only with what focus explains: C-b i is no plain show
     const plainShow: FrameMsg = { type: "show", what: "info" };
-    expect([offExplains, neverExplains, onSaysNothing, beside, leftFlag, plainShow]).toHaveLength(6);
+    expect([offExplains, neverExplains, onSaysNothing, beside, leftFlag, plainShow]).toHaveLength(
+      6,
+    );
   });
 
   // Escape is one key with three owners. What lies over the desk closes first; then, while the
@@ -1297,7 +1396,9 @@ describe("info mode", () => {
    * says. The region is checked to be there, and outside the bottom line, in every case.
    */
   const area = (frame: Frame, over: Partial<FrameProps> & { readonly instead?: boolean } = {}) => {
-    const html = renderToStaticMarkup(createElement(BottomArea, { ...props(frame), instead: false, ...over }));
+    const html = renderToStaticMarkup(
+      createElement(BottomArea, { ...props(frame), instead: false, ...over }),
+    );
     const line = /<footer class="bottomline">[\s\S]*<\/footer>/.exec(html)?.[0] ?? null;
     expect(line ?? "").not.toContain('role="status"');
     const rest = line === null ? html : html.replace(line, "");
@@ -1319,7 +1420,10 @@ describe("info mode", () => {
     expect(area(bare, { armed: true }).line).toBe(true);
     expect(area(bare, { desk: asking }).line).toBe(true);
     // A page in place of the desk (another link version): no bottom line, the region still there.
-    expect(area(on, { instead: true })).toEqual({ line: false, said: "Info mode on. Escape leaves." });
+    expect(area(on, { instead: true })).toEqual({
+      line: false,
+      said: "Info mode on. Escape leaves.",
+    });
   });
 });
 
@@ -1371,7 +1475,9 @@ describe("info mode's words, from the keys file (p10)", () => {
 });
 
 it("focus follows a zoom: zooming or unzooming the focused tile is a change that moves focus", () => {
-  const split = fold([{ type: "typed", tile: "t1", does: { kind: "split", orientation: "vertical" } }]);
+  const split = fold([
+    { type: "typed", tile: "t1", does: { kind: "split", orientation: "vertical" } },
+  ]);
   const zoomed = fold([
     { type: "typed", tile: "t1", does: { kind: "split", orientation: "vertical" } },
     { type: "typed", tile: "t2", does: { kind: "zoom" } },
@@ -1396,7 +1502,14 @@ it("focus follows a zoom: zooming or unzooming the focused tile is a change that
 describe("a held Escape reaches the frame (ticket 589)", () => {
   const key = (name: string, k = name): Key => ({
     name,
-    press: { key: k, code: "", ctrl: name.startsWith("<c-"), alt: false, meta: false, shift: false },
+    press: {
+      key: k,
+      code: "",
+      ctrl: name.startsWith("<c-"),
+      alt: false,
+      meta: false,
+      shift: false,
+    },
   });
   const ctrlB = key("<c-b>", "b");
   const escape = key("<esc>", "Escape");
@@ -1486,7 +1599,9 @@ describe("a held Escape reaches the frame (ticket 589)", () => {
         const fresh = frameKey(f, "Escape", actual, waiting, "fresh");
         // Same ownership, same transition: a passed key ignores the wait, a fresh one adds it.
         expect(passed).toEqual(frameUpdate(f, { type: "escape", desk: actual }));
-        expect(fresh).toEqual(frameKey(f, "Escape", { armed: armed || waiting, asking }, false, "passed"));
+        expect(fresh).toEqual(
+          frameKey(f, "Escape", { armed: armed || waiting, asking }, false, "passed"),
+        );
         // One layer at a time (Apple's HIG): never both the over and info mode.
         expect(layers(f) - layers(passed)).toBeLessThanOrEqual(1);
         expect(layers(f) - layers(fresh)).toBeLessThanOrEqual(1);
@@ -1505,7 +1620,10 @@ describe("a held Escape reaches the frame (ticket 589)", () => {
     expect(frameKey(on, "Escape", unarmed, hold.waiting !== null, "fresh")).toBe(on);
   });
 
-  const others = fc.array(fc.constantFrom("a", "b", "1", "ArrowLeft", "Tab"), { minLength: 1, maxLength: 30 });
+  const others = fc.array(fc.constantFrom("a", "b", "1", "ArrowLeft", "Tab"), {
+    minLength: 1,
+    maxLength: 30,
+  });
 
   // L5, through `passOn`: every held key the frame leaves comes out exactly once, in the order the
   // hold released it: `over` when the over takes it (keyGoesTo), else `replay`. Nothing comes out
@@ -1517,21 +1635,30 @@ describe("a held Escape reaches the frame (ticket 589)", () => {
   // here, and a routing change is what `over` turning into `replay`, would show.
   it("leaves every other held key to its owner, once each and in order, never back into the hold", () => {
     fc.assert(
-      fc.property(frames, others, fc.boolean(), fc.boolean(), fc.boolean(), (f, names, armed, asking, waiting) => {
-        const { hold, steps } = foldHold([
-          PREFIX_ONLY,
-          { type: "key", key: ctrlB },
-          ...names.map((n): HoldMsg => ({ type: "key", key: key(n) })),
-          { type: "answer", id: 0, took: true },
-        ]);
-        const cmds = steps.at(-1) ?? [];
-        expect(cmds.map((c) => (c.type === "pass" ? c.key.name : c.type))).toEqual(names);
-        const done = passOn(f, cmds, { armed, asking }, waiting, { prefix: PREFIX });
-        const overTakes = f.over.kind !== "none" && !(armed || asking || waiting);
-        expect(done.frame).toBe(f);
-        expect(done.out).toEqual(names.map((n) => ({ _tag: overTakes ? "over" : "replay", key: key(n) })));
-        expect(hold.waiting).toBeNull();
-      }),
+      fc.property(
+        frames,
+        others,
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        (f, names, armed, asking, waiting) => {
+          const { hold, steps } = foldHold([
+            PREFIX_ONLY,
+            { type: "key", key: ctrlB },
+            ...names.map((n): HoldMsg => ({ type: "key", key: key(n) })),
+            { type: "answer", id: 0, took: true },
+          ]);
+          const cmds = steps.at(-1) ?? [];
+          expect(cmds.map((c) => (c.type === "pass" ? c.key.name : c.type))).toEqual(names);
+          const done = passOn(f, cmds, { armed, asking }, waiting, { prefix: PREFIX });
+          const overTakes = f.over.kind !== "none" && !(armed || asking || waiting);
+          expect(done.frame).toBe(f);
+          expect(done.out).toEqual(
+            names.map((n) => ({ _tag: overTakes ? "over" : "replay", key: key(n) })),
+          );
+          expect(hold.waiting).toBeNull();
+        },
+      ),
       { numRuns: 200 },
     );
   });
@@ -1578,7 +1705,11 @@ describe("a held Escape reaches the frame (ticket 589)", () => {
     .map(({ name }) => key(name));
   const focusIn = fc.constantFrom<"in" | "moved in">("in", "moved in");
   const outs: fc.Arbitrary<Out> = fc.oneof(
-    fc.record({ _tag: fc.constant("press" as const), id: fc.nat(50), key: fc.constantFrom("<c-b>", "a", "i") }),
+    fc.record({
+      _tag: fc.constant("press" as const),
+      id: fc.nat(50),
+      key: fc.constantFrom("<c-b>", "a", "i"),
+    }),
     fc.record({ _tag: fc.constant("live" as const) }),
     fc.record({ _tag: fc.constant("replay" as const), key: heldKey }),
     fc.record({ _tag: fc.constant("over" as const), key: heldKey }),
@@ -1603,7 +1734,9 @@ describe("a held Escape reaches the frame (ticket 589)", () => {
         const { calls, ports } = fakePorts([focus]);
         expect(deliver([{ _tag: "over", key: k }], ports)).toBe(false);
         expect(calls).toEqual(
-          focus === "in" ? [{ to: "focusOver" }, { to: "dispatch", key: k }] : [{ to: "focusOver" }],
+          focus === "in"
+            ? [{ to: "focusOver" }, { to: "dispatch", key: k }]
+            : [{ to: "focusOver" }],
         );
       }),
       { numRuns: 100 },
@@ -1692,7 +1825,12 @@ describe("a held Escape reaches the frame (ticket 589)", () => {
   // scenario: a key the host rejects goes on held, and a dropped link lets the queue go on; both
   // reach the frame through the same decision, and the dropped link forgets the key in flight.
   it("scenario: a rejected Escape and an Escape released by a dropped link both leave info mode", () => {
-    const rejected = foldHold([ALL, { type: "key", key: escape }, PREFIX_ONLY, { type: "answer", id: 0, took: false }]);
+    const rejected = foldHold([
+      ALL,
+      { type: "key", key: escape },
+      PREFIX_ONLY,
+      { type: "answer", id: 0, took: false },
+    ]);
     const cmds = rejected.steps.at(-1) ?? [];
     expect(cmds).toEqual([{ type: "pass", key: escape, held: true }]);
     expect(settle(on, rejected.hold, cmds, unarmed).frame.info).toEqual({ kind: "off" });

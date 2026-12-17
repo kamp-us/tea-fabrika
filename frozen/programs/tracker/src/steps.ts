@@ -55,14 +55,18 @@ export const stepWords = (step: string): string => step.replaceAll("_", " ");
 const isApproval = (picks: readonly string[]) => picks.includes("approve");
 
 const approvalOf = (timeline: readonly Entry[]): StepNow => {
-  const asks = timeline.flatMap((e) => (e.fact.type === "asked" && isApproval(picksOf(e.fact)) ? [e.fact] : []));
+  const asks = timeline.flatMap((e) =>
+    e.fact.type === "asked" && isApproval(picksOf(e.fact)) ? [e.fact] : [],
+  );
   const last = asks.at(-1);
 
   if (last === undefined) {
     return { step: "approval", state: "none", runs: 0, usd: 0, last: null };
   }
 
-  const answer = timeline.findLast((e) => e.fact.type === "answered" && e.fact.ask === last.ask)?.fact;
+  const answer = timeline.findLast(
+    (e) => e.fact.type === "answered" && e.fact.ask === last.ask,
+  )?.fact;
   return answer?.type === "answered"
     ? {
         step: "approval",
@@ -75,8 +79,12 @@ const approvalOf = (timeline: readonly Entry[]): StepNow => {
 };
 
 const stageOf = (step: StepName, timeline: readonly Entry[]): StepNow => {
-  const started = timeline.flatMap((e) => (e.fact.type === "started" && e.fact.stage === step ? [e.fact] : []));
-  const ended = timeline.flatMap((e) => (e.fact.type === "ended" && e.fact.stage === step ? [e.fact] : []));
+  const started = timeline.flatMap((e) =>
+    e.fact.type === "started" && e.fact.stage === step ? [e.fact] : [],
+  );
+  const ended = timeline.flatMap((e) =>
+    e.fact.type === "ended" && e.fact.stage === step ? [e.fact] : [],
+  );
   const usd = ended.reduce((sum, e) => sum + e.usd, 0);
   const done = new Set(ended.map((e) => e.run));
   const open = started.findLast((s) => !done.has(s.run));

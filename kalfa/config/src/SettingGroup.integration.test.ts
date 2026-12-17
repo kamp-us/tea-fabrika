@@ -5,6 +5,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Exit, FileSystem, Path, Schema, Layer } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import { fileAt } from "./SettingGroup.edit.test-support.ts";
@@ -15,7 +16,10 @@ const DEFAULT = 18787;
 
 const group = SettingGroup.make(
   "demo",
-  Setting.make("net.port", Port).pipe(Setting.withDefault(DEFAULT), Setting.withDescription("The port.")),
+  Setting.make("net.port", Port).pipe(
+    Setting.withDefault(DEFAULT),
+    Setting.withDescription("The port."),
+  ),
 );
 
 interface Given {
@@ -28,16 +32,24 @@ interface Given {
 const CASES: ReadonlyArray<Given> = [
   { name: "no files", repo: undefined, user: undefined },
   { name: "a user file with a value on line 2", repo: undefined, user: "[net]\nport = 4100\n" },
-  { name: "a repo file with a refused value on line 2", repo: "[net]\nport = 0\n", user: undefined },
+  {
+    name: "a repo file with a refused value on line 2",
+    repo: "[net]\nport = 0\n",
+    user: undefined,
+  },
 ];
 
 /** What a start left, as plain data both file systems must agree on. */
-const outcome = (exit: Exit.Exit<{ values: Record<string, unknown>; origins: Record<string, unknown> }, unknown>) => {
+const outcome = (
+  exit: Exit.Exit<{ values: Record<string, unknown>; origins: Record<string, unknown> }, unknown>,
+) => {
   if (Exit.isSuccess(exit)) {
     return { started: { values: { ...exit.value.values }, origins: { ...exit.value.origins } } };
   }
 
-  const error = exit.cause.reasons.flatMap((reason) => (reason._tag === "Fail" ? [reason.error] : []))[0];
+  const error = exit.cause.reasons.flatMap((reason) =>
+    reason._tag === "Fail" ? [reason.error] : [],
+  )[0];
 
   return Schema.is(SettingGroup.SettingsError)(error)
     ? { failed: { reason: error.reason, ...fileAt(error.place), message: error.message } }

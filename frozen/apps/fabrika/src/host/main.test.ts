@@ -1,9 +1,11 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMainThread } from "node:worker_threads";
+
 import { Effect, Exit, Layer } from "effect";
 import * as fc from "fast-check";
 import { afterEach, expect, it, vi } from "vitest";
+
 import { go, home, options, repo, word } from "../project.test-support.ts";
 
 vi.mock("@effect/platform-node/NodeRuntime", () => ({ runMain: vi.fn() }));
@@ -68,7 +70,9 @@ it("P1: host/main validates project.json and ignores inherited FABRIKA_REPO", as
         }
 
         await Effect.runPromise(main);
-        expect(runHost).toHaveBeenCalledWith(expect.objectContaining({ project, repo: project.root }));
+        expect(runHost).toHaveBeenCalledWith(
+          expect.objectContaining({ project, repo: project.root }),
+        );
       },
     ),
     options,

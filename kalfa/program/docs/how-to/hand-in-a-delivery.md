@@ -6,8 +6,8 @@ id is the entry's id, and with metadata other packages fill, such as who sent it
 ## Hand it in with `deliver`
 
 ```ts
-import { Effect, Schema, Stream } from "effect";
 import { Journal, Program } from "@kalfa/program";
+import { Effect, Schema, Stream } from "effect";
 
 const Refresh = Schema.TaggedStruct("refresh", {});
 
@@ -19,7 +19,10 @@ const board = Program.make("board").pipe(
 );
 
 const run = Stream.make(
-  Program.deliver(Refresh.make({}), { id: Program.DeliveryId.make("press-7f3a"), metadata: { identity: { by: "ada" } } }),
+  Program.deliver(Refresh.make({}), {
+    id: Program.DeliveryId.make("press-7f3a"),
+    metadata: { identity: { by: "ada" } },
+  }),
   Refresh.make({}),
 ).pipe(board(), Stream.runDrain, Effect.provide(Journal.layerMemory));
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import type { ExamChange } from "../exam/machine.ts";
 import { examCriteria, folderWords } from "./exam-pull.ts";
 

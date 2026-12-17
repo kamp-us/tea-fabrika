@@ -82,11 +82,14 @@ export const rule = <T>(
   annotations: RuleAnnotations,
 ): SchemaAST.Filter<T> => {
   if (points(form)) {
-    throw new Error(`A rule's form cannot hold ${POINTERS.join(", ")}: write the form out in full.`);
+    throw new Error(
+      `A rule's form cannot hold ${POINTERS.join(", ")}: write the form out in full.`,
+    );
   }
 
   const validate = ajv.compile({ type, ...form });
-  const write = (at: { readonly type?: string | undefined }) => (at.type === type ? form : ([form, true] as const));
+  const write = (at: { readonly type?: string | undefined }) =>
+    at.type === type ? form : ([form, true] as const);
 
   made.add(write);
 
@@ -106,7 +109,8 @@ const trusted = (node: Readonly<Record<string, unknown>>, type: string | undefin
 
   const id = Predicate.isObject(node.representation) ? node.representation.id : undefined;
   const own =
-    (Predicate.isFunction(write) && made.has(write)) || (Predicate.isString(id) && id.startsWith("effect/schema/"));
+    (Predicate.isFunction(write) && made.has(write)) ||
+    (Predicate.isString(id) && id.startsWith("effect/schema/"));
 
   return Predicate.isFunction(write) && own && !Array.isArray(write({ type, schemas: [] }));
 };
@@ -124,7 +128,11 @@ const loose = (node: unknown, seen: Set<unknown>, type?: string): boolean => {
     return true;
   }
 
-  if (!Array.isArray(node) && (node._tag === "Filter" || node._tag === "FilterGroup") && !trusted(node, type)) {
+  if (
+    !Array.isArray(node) &&
+    (node._tag === "Filter" || node._tag === "FilterGroup") &&
+    !trusted(node, type)
+  ) {
     return true;
   }
 
@@ -167,7 +175,10 @@ const encodes = (node: unknown, seen: Set<unknown>): boolean => {
 
   seen.add(node);
 
-  return (!Array.isArray(node) && node.encoding !== undefined) || parts(node).some((value) => encodes(value, seen));
+  return (
+    (!Array.isArray(node) && node.encoding !== undefined) ||
+    parts(node).some((value) => encodes(value, seen))
+  );
 };
 
 /**
@@ -181,7 +192,12 @@ const misread = (ast: unknown, seen: Set<unknown>): boolean => {
 
   seen.add(ast);
 
-  if (!Array.isArray(ast) && Array.isArray(ast.checks) && ast.checks.some(ruled) && encodes(ast, new Set())) {
+  if (
+    !Array.isArray(ast) &&
+    Array.isArray(ast.checks) &&
+    ast.checks.some(ruled) &&
+    encodes(ast, new Set())
+  ) {
     return true;
   }
 
@@ -241,7 +257,9 @@ const printed = (value: unknown, indent: string, taken: number): string => {
       return line;
     }
 
-    const items = value.map((item, n) => `${inner}${printed(item, inner, n < value.length - 1 ? 1 : 0)}`);
+    const items = value.map(
+      (item, n) => `${inner}${printed(item, inner, n < value.length - 1 ? 1 : 0)}`,
+    );
 
     return `[\n${items.join(",\n")}\n${indent}]`;
   }

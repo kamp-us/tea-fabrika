@@ -5,7 +5,9 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
+
 import { line, realArmor, SPACE, text } from "./SshsigWebauthn.test-support.ts";
 
 describe("P10 WebAuthn SSHSIG", () => {

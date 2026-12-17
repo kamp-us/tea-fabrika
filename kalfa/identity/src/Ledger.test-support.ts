@@ -18,6 +18,7 @@ import {
 } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Context, Effect, Layer, Redacted, Result, Schema, Stream } from "effect";
+
 import { join, leave, signedW, walkFor as agentsWalkFor } from "./Agents.test-support.ts";
 import { createdSigned, N, type Scene, submittedFor } from "./History.test-support.ts";
 import { AgentId, AgentName } from "./Ids.ts";
@@ -38,13 +39,17 @@ export const bodyOf = Schema.encodeSync(Schema.toCodecJson(Kept));
 export const tagOf = (kept: Kept): string => {
   const parsed: unknown = JSON.parse(kept.signed.body);
 
-  return typeof parsed === "object" && parsed !== null && "_tag" in parsed ? String(parsed._tag) : "none";
+  return typeof parsed === "object" && parsed !== null && "_tag" in parsed
+    ? String(parsed._tag)
+    : "none";
 };
 
 // ---- ledgers
 
 /** The test admission after Identity's: it refuses each membership entry `refuse` says, so an entry Identity let in is undone. */
-class Undo extends Context.Service<Undo, LedgerAdmission.LedgerAdmission>()("@kalfa/identity/test/Undo") {}
+class Undo extends Context.Service<Undo, LedgerAdmission.LedgerAdmission>()(
+  "@kalfa/identity/test/Undo",
+) {}
 
 export interface Undoing {
   refuse: (entry: LedgerAdmission.Incoming) => boolean;
@@ -58,7 +63,9 @@ export const ledgerWith = (control: Undoing, settings: Settings = defaults) =>
         MembershipLedger.admission,
         Layer.succeed(
           Undo,
-          Undo.of({ admit: (entry) => (control.refuse(entry) ? Result.fail("undone") : Result.void) }),
+          Undo.of({
+            admit: (entry) => (control.refuse(entry) ? Result.fail("undone") : Result.void),
+          }),
         ),
       ),
     ),
@@ -66,7 +73,9 @@ export const ledgerWith = (control: Undoing, settings: Settings = defaults) =>
 
 /** A memory ledger with Identity's admission alone in its list. */
 export const identityLedger = (settings: Settings = defaults) =>
-  MemoryLedger.layer(settings, [MembershipLedger.Admission]).pipe(Layer.provide(MembershipLedger.admission));
+  MemoryLedger.layer(settings, [MembershipLedger.Admission]).pipe(
+    Layer.provide(MembershipLedger.admission),
+  );
 
 /** Appends a kept change to the membership stream past `Membership`, under its own id and type unless told otherwise. */
 export const rawAppend = (
@@ -91,7 +100,9 @@ export const rawAppend = (
 
 /** Every entry the membership stream holds, oldest first. */
 export const streamOf = (remote: RemoteLedger["Service"]) =>
-  Stream.runCollect(remote.read(MembershipLedger.STREAM, LedgerRevision.make(0))).pipe(Effect.orDie);
+  Stream.runCollect(remote.read(MembershipLedger.STREAM, LedgerRevision.make(0))).pipe(
+    Effect.orDie,
+  );
 
 // ---- the door
 
@@ -146,7 +157,10 @@ export const walksFor = (scene: Scene, draw: LinkDraw, length = 30): ReadonlyArr
   ];
 
   return [
-    { name: "history", values: history.items.map((item) => new Kept({ signed: item.signed, keptAt: 0 })) },
+    {
+      name: "history",
+      values: history.items.map((item) => new Kept({ signed: item.signed, keptAt: 0 })),
+    },
     {
       name: "invites",
       values: [
@@ -156,9 +170,14 @@ export const walksFor = (scene: Scene, draw: LinkDraw, length = 30): ReadonlyArr
     },
     {
       name: "recovery",
-      values: [...recovery.r.signed, ...recovery.steps.map((step) => step.signed)].map(at(recovery.r.at)),
+      values: [...recovery.r.signed, ...recovery.steps.map((step) => step.signed)].map(
+        at(recovery.r.at),
+      ),
     },
-    { name: "rotate", values: [...rotate.s.signed.map(at(rotate.s.at)), ...rotate.steps.map((step) => step.kept)] },
+    {
+      name: "rotate",
+      values: [...rotate.s.signed.map(at(rotate.s.at)), ...rotate.steps.map((step) => step.kept)],
+    },
     {
       name: "agents",
       values: [
@@ -170,7 +189,10 @@ export const walksFor = (scene: Scene, draw: LinkDraw, length = 30): ReadonlyArr
     },
     {
       name: "links",
-      values: [...links.l.signed, ...links.steps.map((step) => signedL(links.l.ctx, step.move))].map(at(links.l.at)),
+      values: [
+        ...links.l.signed,
+        ...links.steps.map((step) => signedL(links.l.ctx, step.move)),
+      ].map(at(links.l.at)),
     },
   ];
 };

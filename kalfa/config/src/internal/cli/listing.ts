@@ -3,6 +3,7 @@
  */
 import { Order, Schema } from "effect";
 import * as Arr from "effect/Array";
+
 import { Origin } from "../../Sources.ts";
 import type { Settled } from "../read.ts";
 
@@ -42,4 +43,5 @@ const block = (settled: Settled): string => {
 const byName = Order.mapInput(Order.String, ({ setting }: Settled) => setting.name);
 
 /** Every block, by name, one blank line between. No settings: no text. */
-export const listing = (settled: ReadonlyArray<Settled>): string => Arr.sort(settled, byName).map(block).join("\n");
+export const listing = (settled: ReadonlyArray<Settled>): string =>
+  Arr.sort(settled, byName).map(block).join("\n");

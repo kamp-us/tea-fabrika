@@ -8,9 +8,9 @@ a `Stream` of `Entry`, oldest first, each once.
 Pass the last revision you already have as `after`, `0` for the whole stream. Pass `types` to keep only some entries:
 
 ```ts
-import { type Array as Arr, Console, Effect, Stream } from "effect";
 import { EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
+import { type Array as Arr, Console, Effect, Stream } from "effect";
 
 const BUILDS = "ci/builds";
 
@@ -38,7 +38,8 @@ Keep the revision a read answered, and pass it as `after` next time:
 ```ts
 const program = Effect.gen(function* () {
   const ledger = yield* Ledger;
-  const append = (id: string, type: string) => ledger.append(BUILDS, EntryId.make(id), { type, body: {} });
+  const append = (id: string, type: string) =>
+    ledger.append(BUILDS, EntryId.make(id), { type, body: {} });
 
   yield* append("b1", "Started");
   yield* append("b1-done", "Finished");

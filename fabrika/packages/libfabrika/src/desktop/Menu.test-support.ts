@@ -5,6 +5,7 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import * as Access from "../access/Access.ts";
 import * as Id from "../Id.ts";
 import * as Menu from "./Menu.ts";
@@ -19,7 +20,10 @@ export const machine = Menu.machine({ linkTtl: ttl, browserLink: true });
 
 export type Model = ReturnType<typeof machine.init>[0];
 
-export type Msg = typeof machine extends Machine<infer _Model, infer M, infer _Cmd, infer _Sub, infer _Ctx> ? M : never;
+export type Msg =
+  typeof machine extends Machine<infer _Model, infer M, infer _Cmd, infer _Sub, infer _Ctx>
+    ? M
+    : never;
 
 export type Command = ReturnType<typeof machine.init>[1][number];
 
@@ -29,7 +33,8 @@ type Client = typeof Menu.Client.Type;
 
 export const same = <A>(a: A, b: A) => Equal.equals(a, b);
 
-export const cmdId = (n: number) => Id.Cmd.make(`cmd_0000000000e008${Str.padStart(12, "0")(n.toString(16))}`);
+export const cmdId = (n: number) =>
+  Id.Cmd.make(`cmd_0000000000e008${Str.padStart(12, "0")(n.toString(16))}`);
 
 export const command = fc.nat({ max: 0xfffffff }).map(cmdId);
 
@@ -63,7 +68,14 @@ const code = fc.integer({ min: 0, max: 999999 }).map((n) => Str.padStart(6, "0")
 const digest = fc.constantFrom("digest-a", "digest-b", "digest-c");
 
 // Waiting and admitted snapshots arrive independently, so either can still hold the same key.
-const key = fc.constantFrom("waiting-a", "waiting-b", "waiting-c", "client-a", "client-b", "client-c");
+const key = fc.constantFrom(
+  "waiting-a",
+  "waiting-b",
+  "waiting-c",
+  "client-a",
+  "client-b",
+  "client-c",
+);
 
 export const row: fc.Arbitrary<Row> = fc.record({
   key,
@@ -109,13 +121,19 @@ const proposals = arbGuidedSequence(
       rows: fc.record({ rows, at }).map((fields) => Messages.cases.rows.make(fields)),
       clients: fc.record({ clients }).map((fields) => Messages.cases.clients.make(fields)),
       link: fc
-        .constantFrom(Link.cases.connecting.make({}), Link.cases.online.make({}), Link.cases.lost.make({}))
+        .constantFrom(
+          Link.cases.connecting.make({}),
+          Link.cases.online.make({}),
+          Link.cases.lost.make({}),
+        )
         .map((link) => Messages.cases.link.make({ link })),
       approve: click(["waiting-a", "waiting-b", "waiting-c"], Messages.cases.approve.make),
       deny: click(["waiting-a", "waiting-b", "waiting-c"], Messages.cases.deny.make),
       remove: click(["client-a", "client-b", "client-c"], Messages.cases.remove.make),
       enter: fc.constant(Messages.cases.enter.make({})),
-      checked: fc.constantFrom("touch", "click").map((check) => Messages.cases.checked.make({ cmd: stale, check })),
+      checked: fc
+        .constantFrom("touch", "click")
+        .map((check) => Messages.cases.checked.make({ cmd: stale, check })),
       not_checked: fc
         .constantFrom("declined", "unavailable")
         .map((reason) => Messages.cases.not_checked.make({ cmd: stale, reason })),
@@ -132,7 +150,8 @@ const proposals = arbGuidedSequence(
       },
       open: {
         draw: digest,
-        make: (pending, digest): Msg => Messages.cases.opened.make({ cmd: pending.cmd, digest, at: 0 }),
+        make: (pending, digest): Msg =>
+          Messages.cases.opened.make({ cmd: pending.cmd, digest, at: 0 }),
       },
     },
   },

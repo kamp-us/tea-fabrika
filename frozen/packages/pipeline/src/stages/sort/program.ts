@@ -1,5 +1,6 @@
 import { defineProgram, input, kind, output, type RefsOf } from "@kampus/fabrika-old";
 import { Effect, Schema } from "effect";
+
 import { nameOf } from "../outcome.ts";
 import { sortReadInterpret, sortSubscribe, sortWriteInterpret } from "./handlers.ts";
 import { SortAsk, SortReport, type SortState, sort } from "./machine.ts";
@@ -51,7 +52,9 @@ export const sortToTheEnd = (
   settings: Settings,
 ) =>
   Effect.gen(function* () {
-    const runtime = yield* refs.get(id).start({ type: "start", ask, settings, key: id }, { conflict: "use_existing" });
+    const runtime = yield* refs
+      .get(id)
+      .start({ type: "start", ask, settings, key: id }, { conflict: "use_existing" });
     const end: SortState = yield* runtime.done();
 
     if (end.phase !== "over") {
@@ -67,7 +70,10 @@ export const triageProgram = defineProgram({
     "Reads one ticket and answers whether it should be built: yes and what is next, a duplicate, or no with why.",
   flags: {},
   inputs: {
-    ask: input(Schema.Struct({ ask: SortAsk, settings: Settings }), "The ticket, and who sorts it."),
+    ask: input(
+      Schema.Struct({ ask: SortAsk, settings: Settings }),
+      "The ticket, and who sorts it.",
+    ),
   },
   outputs: {
     ended: output(

@@ -1,6 +1,7 @@
 import { Effect, Layer, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { listed } from "../program/listed.ts";
 import { defineProgram, type Inputs } from "../program/program.ts";
 import { flag, input, output } from "../program/shape.ts";
@@ -44,7 +45,9 @@ const arbInput: fc.Arbitrary<InputSpec> = fc.record({
 });
 
 const arbProgram: fc.Arbitrary<Spec> = fc.record({
-  name: fc.stringMatching(/^[a-z][a-z0-9-]{0,6}$/).filter((name) => !(BUILTINS as readonly string[]).includes(name)),
+  name: fc
+    .stringMatching(/^[a-z][a-z0-9-]{0,6}$/)
+    .filter((name) => !(BUILTINS as readonly string[]).includes(name)),
   // `help` is refused as a flag by `programList`.
   flags: fc.uniqueArray(
     arbName.filter((name) => name !== "help"),
@@ -70,9 +73,13 @@ const listOf = (specs: readonly Spec[]): ProgramList =>
         defineProgram({
           name: spec.name,
           description: "A program made for the law.",
-          flags: Object.fromEntries(spec.flags.map((name) => [name, flag(Schema.Int, "A number.", { default: 0 })])),
+          flags: Object.fromEntries(
+            spec.flags.map((name) => [name, flag(Schema.Int, "A number.", { default: 0 })]),
+          ),
           inputs: Object.fromEntries(spec.inputs.map((i) => [i.name, declaredOf(i)])),
-          outputs: Object.fromEntries(spec.outputs.map((name) => [name, output(Schema.Int, "A number.")])),
+          outputs: Object.fromEntries(
+            spec.outputs.map((name) => [name, output(Schema.Int, "A number.")]),
+          ),
           main: () => Effect.void,
         }),
         Layer.empty,

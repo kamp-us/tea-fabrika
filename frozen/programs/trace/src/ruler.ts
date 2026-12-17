@@ -66,7 +66,8 @@ export const ticksOf = (length: number): readonly Tick[] => {
   const last = Math.floor(length / one) * one;
   const two = finest(length, one, 8);
   const three = finest(length, two, 16);
-  const rankOf = (t: number): Tick["rank"] => (t === 0 || t === last ? 0 : t % one === 0 ? 1 : t % two === 0 ? 2 : 3);
+  const rankOf = (t: number): Tick["rank"] =>
+    t === 0 || t === last ? 0 : t % one === 0 ? 1 : t % two === 0 ? 2 : 3;
   return Array.from({ length: countOf(length, three) }, (_, k) => {
     const t = k * three;
     return { t, rank: rankOf(t) };

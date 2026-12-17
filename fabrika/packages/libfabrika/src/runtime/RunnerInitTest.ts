@@ -9,11 +9,35 @@ import { Context, Effect, Exit, Layer, Schema, Scope } from "effect";
 import * as Arr from "effect/Array";
 import { TestClock } from "effect/testing";
 import * as fc from "fast-check";
-import { LedgerError, Mailbox, ProcessStore, SessionManager, Writer } from "../coordination/index.ts";
-import { A, B, brain, data, first, from, ids, PIDS, read } from "../processes/Process.test-support.ts";
+
+import {
+  LedgerError,
+  Mailbox,
+  ProcessStore,
+  SessionManager,
+  Writer,
+} from "../coordination/index.ts";
+import {
+  A,
+  B,
+  brain,
+  data,
+  first,
+  from,
+  ids,
+  PIDS,
+  read,
+} from "../processes/Process.test-support.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import type { Sql } from "../Sql.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
 import { Supervision } from "./internal/supervisor.ts";
 import { Program } from "./Program.ts";
@@ -51,7 +75,11 @@ export type Database = { readonly sql: Sql; readonly reopen: () => void };
 
 /** The same init laws on the real database driver supplied by its owning module (0062). */
 export const suite = (
-  files: Effect.Effect<(name: string) => Effect.Effect<Database, never, Scope.Scope>, never, Scope.Scope>,
+  files: Effect.Effect<
+    (name: string) => Effect.Effect<Database, never, Scope.Scope>,
+    never,
+    Scope.Scope
+  >,
 ) => {
   const lives = read(`processes/${NAME}`);
 
@@ -103,7 +131,10 @@ export const suite = (
     const base = () =>
       Layer.mergeAll(
         data(ledger.sql),
-        SessionManager.layer(authority.sql, () => Effect.succeed(person), { input: () => false, event: () => false }),
+        SessionManager.layer(authority.sql, () => Effect.succeed(person), {
+          input: () => false,
+          event: () => false,
+        }),
       );
 
     const manager = () => ProcessManager.layer(brain(), next.next).pipe(Layer.provideMerge(base()));
@@ -115,7 +146,12 @@ export const suite = (
 
         return {
           append: (i: Incoming) =>
-            mailbox.send(NAME, i.id, i.envelope.input, from({ by: i.envelope.by.key, parent: i.envelope.id })),
+            mailbox.send(
+              NAME,
+              i.id,
+              i.envelope.input,
+              from({ by: i.envelope.by.key, parent: i.envelope.id }),
+            ),
           commit: () => Effect.die("this program has no Cmd"),
           own: () => Effect.die("this program has no Cmd"),
         };
@@ -198,7 +234,9 @@ export const suite = (
                   yield* Effect.repeat(init, { times: calls - 1 }).pipe(Effect.provide(w.layer()));
                 }
 
-                expect(lastAlarm(w.alarms), "the start's alarm is its first model's wake").toBe(wake);
+                expect(lastAlarm(w.alarms), "the start's alarm is its first model's wake").toBe(
+                  wake,
+                );
               }).pipe(Effect.scoped),
             ),
         ),
@@ -225,7 +263,9 @@ export const suite = (
                   w.controls.build = SUCCESSOR;
                   yield* r.restart({ id: `restart-${id}`, build: SUCCESSOR });
                 }).pipe(Effect.provide(w.layer()));
-                expect(lastAlarm(w.alarms), "the successor's alarm is its first model's wake").toBe(wake);
+                expect(lastAlarm(w.alarms), "the successor's alarm is its first model's wake").toBe(
+                  wake,
+                );
               }).pipe(Effect.scoped),
             ),
         ),
@@ -264,14 +304,21 @@ export const suite = (
               Arr.every(w.controls.loaded, (m) => (m !== null) === restored),
               restored ? "init was given the saved model" : "init was given no model",
             ).toBe(true);
-            expect(Exit.isSuccess(started), "a start answers although its program's init threw").toBe(true);
+            expect(
+              Exit.isSuccess(started),
+              "a start answers although its program's init threw",
+            ).toBe(true);
             const deadline = lastAlarm(w.alarms);
-            expect(deadline, "the crash is observed: supervision's wait is armed").toBeTypeOf("number");
+            expect(deadline, "the crash is observed: supervision's wait is armed").toBeTypeOf(
+              "number",
+            );
             const at = yield* Schema.decodeUnknownEffect(Schema.Number)(deadline);
             w.controls.throws = false;
             yield* TestClock.setTime(at);
             yield* r.due(at);
-            expect(Arr.filter(yield* lives, (row) => row._tag === "restarted")).toMatchObject([{ body: { after: A } }]);
+            expect(Arr.filter(yield* lives, (row) => row._tag === "restarted")).toMatchObject([
+              { body: { after: A } },
+            ]);
           }).pipe(Effect.provide(w.layer()));
         }).pipe(Effect.scoped),
       { arbitrary: { seed: SEED, runs: 50 } },
@@ -303,7 +350,10 @@ export const suite = (
         const firstStart = { _tag: "started", body: { process: A, hash: BUILD } };
 
         w.controls.throws = true;
-        expect(yield* Effect.flip(firstRunner.open(client))).toMatchObject({ _tag: "ProgramDown", reason: "load" });
+        expect(yield* Effect.flip(firstRunner.open(client))).toMatchObject({
+          _tag: "ProgramDown",
+          reason: "load",
+        });
         w.controls.throws = false;
         expect(cutHits).toBe(1);
         const saved = yield* w.loadRecovery;
@@ -326,7 +376,10 @@ export const suite = (
           expect(runner).not.toBe(firstRunner);
         }
 
-        expect(yield* Effect.flip(runner.open(client))).toMatchObject({ _tag: "ProgramDown", reason: "saved_letter" });
+        expect(yield* Effect.flip(runner.open(client))).toMatchObject({
+          _tag: "ProgramDown",
+          reason: "saved_letter",
+        });
         const deadline = lastAlarm(w.alarms);
         expect(deadline, "recovery arms a backoff alarm").toBeTypeOf("number");
         const due = yield* Schema.decodeUnknownEffect(Schema.Number)(deadline);
@@ -338,16 +391,23 @@ export const suite = (
           firstStart,
           {
             _tag: "exited",
-            body: { process: A, reason: { _tag: "crashed", phase: "saved_letter", error: "RangeError" } },
+            body: {
+              process: A,
+              reason: { _tag: "crashed", phase: "saved_letter", error: "RangeError" },
+            },
           },
           { _tag: "started", body: { process: B, hash: BUILD } },
-          { _tag: "restarted", body: { after: A, process: B, reason: "saved_letter", build: BUILD } },
+          {
+            _tag: "restarted",
+            body: { after: A, process: B, reason: "saved_letter", build: BUILD },
+          },
         ]);
         const settled = yield* w.loadRecovery;
         expect(settled?.journal).toEqual({ _tag: "idle", process: B });
-        expect(settled?.observations, "settled observations must equal the committed init observation").toEqual(
-          saved?.observations,
-        );
+        expect(
+          settled?.observations,
+          "settled observations must equal the committed init observation",
+        ).toEqual(saved?.observations);
       }),
     );
   }

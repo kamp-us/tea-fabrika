@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, type JobTable, openJobs } from "../host/host-jobs.ts";
 import type { Jobs } from "../host/jobs.ts";
 import { ear } from "../program/ear.ts";
@@ -160,7 +161,10 @@ describe("tsh's stop input does what stop %n does", () => {
   it("leaves the same table as stop %n, for a job run here, another tile's, a detached one, or none", async () => {
     await fc.assert(
       fc.asyncProperty(
-        fc.array(fc.constantFrom<Kind>("here", "other", "detached"), { minLength: 1, maxLength: 4 }),
+        fc.array(fc.constantFrom<Kind>("here", "other", "detached"), {
+          minLength: 1,
+          maxLength: 4,
+        }),
         fc.nat({ max: 4 }),
         (kinds, at) =>
           Effect.runPromise(
@@ -222,13 +226,15 @@ describe("tsh's stop input does what stop %n does", () => {
       Effect.gen(function* () {
         const t = yield* tshOn(slowSleep);
         expect(yield* tell(t.run, "line", `${LONG} &`)).toBe("queued");
-        yield* until("job 1 in the table", () => (t.table.getState().jobs.some((j) => j.n === 1) ? true : undefined));
+        yield* until("job 1 in the table", () =>
+          t.table.getState().jobs.some((j) => j.n === 1) ? true : undefined,
+        );
         // What the host does for the agent: its stop first, then the word to the tsh that runs it.
         yield* t.table.dispatch({ type: "stopping", n: 1, by: AGENT, why: "wrong ticket" });
         expect(yield* t.stop(1)).toBe("queued");
-        yield* until("the job's end", () => (t.table.getState().jobs.some((j) => j.n === 1) ? undefined : true)).pipe(
-          Effect.exit,
-        );
+        yield* until("the job's end", () =>
+          t.table.getState().jobs.some((j) => j.n === 1) ? undefined : true,
+        ).pipe(Effect.exit);
         return t.table.getState().jobs.map((j) => ({ n: j.n, state: j.state }));
       }).pipe(Effect.scoped),
     );
@@ -255,9 +261,13 @@ describe("the stopper's line in the tile the job ran in", () => {
         // What the host does for the agent: its stop first, then the word to the tsh that runs it.
         yield* t.table.dispatch({ type: "stopping", n: 1, by: AGENT, why: "wrong ticket" });
         expect(yield* t.stop(1)).toBe("queued");
-        yield* until("the job's end", () => (t.table.getState().jobs.some((j) => j.n === 1) ? undefined : true));
+        yield* until("the job's end", () =>
+          t.table.getState().jobs.some((j) => j.n === 1) ? undefined : true,
+        );
         const text = `[1] stopped by ${AGENT}: wrong ticket`;
-        yield* until("the stopper's line", () => (t.printed.values.some((p) => p.text === text) ? true : undefined));
+        yield* until("the stopper's line", () =>
+          t.printed.values.some((p) => p.text === text) ? true : undefined,
+        );
         return { stops, printed: t.printed.values.map((p) => p.text) };
       }).pipe(Effect.scoped),
     );
@@ -279,7 +289,9 @@ describe("the stopper's line in the tile the job ran in", () => {
         // The host's stop is for %2 only: %1 has none.
         yield* t.table.dispatch({ type: "stopping", n: 2, by: AGENT, why: "wrong ticket" });
         expect(yield* t.stop(2)).toBe("queued");
-        yield* until("job 2's end", () => (t.table.getState().jobs.some((j) => j.n === 2) ? undefined : true));
+        yield* until("job 2's end", () =>
+          t.table.getState().jobs.some((j) => j.n === 2) ? undefined : true,
+        );
         yield* settled(t.table);
         return {
           printed: t.printed.values.map((p) => p.text),
@@ -302,12 +314,16 @@ describe("the stopper's line in the tile the job ran in", () => {
         expect(yield* t.stop(1)).toBe("queued");
         // The person's own stop of the same job, at once: the table keeps the agent's stop.
         expect(yield* tell(t.run, "line", "stop %1")).toBe("queued");
-        yield* until("the job's end", () => (t.table.getState().jobs.some((j) => j.n === 1) ? undefined : true));
+        yield* until("the job's end", () =>
+          t.table.getState().jobs.some((j) => j.n === 1) ? undefined : true,
+        );
         yield* settled(t.table);
         return t.printed.values.map((p) => p.text);
       }).pipe(Effect.scoped),
     );
-    expect(printed.filter((text) => text.includes("stopped by"))).toEqual([`[1] stopped by ${AGENT}: wrong ticket`]);
+    expect(printed.filter((text) => text.includes("stopped by"))).toEqual([
+      `[1] stopped by ${AGENT}: wrong ticket`,
+    ]);
   });
 
   it("says no stopper when the tsh's own writer stopped it", async () => {
@@ -316,7 +332,9 @@ describe("the stopper's line in the tile the job ran in", () => {
         const t = yield* tshInT1;
         yield* t.line(`${LONG} &`);
         yield* t.line("stop %1");
-        yield* until("the job's end", () => (t.table.getState().jobs.some((j) => j.n === 1) ? undefined : true));
+        yield* until("the job's end", () =>
+          t.table.getState().jobs.some((j) => j.n === 1) ? undefined : true,
+        );
         yield* settled(t.table);
         return t.printed.values.map((p) => p.text);
       }).pipe(Effect.scoped),

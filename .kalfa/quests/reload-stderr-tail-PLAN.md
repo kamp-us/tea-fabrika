@@ -94,9 +94,13 @@ export const heard =
 In `cli`, keep the stderr reader's fiber and pass it:
 
 ```ts
-const reader = yield* Effect.forkScoped(
-  Stream.runForEach(Stream.decodeText(child.stderr), (text) => Effect.sync(() => stderr.push(text))),
-);
+const reader =
+  yield *
+  Effect.forkScoped(
+    Stream.runForEach(Stream.decodeText(child.stderr), (text) =>
+      Effect.sync(() => stderr.push(text)),
+    ),
+  );
 const nextLine = heard(lines, child.exitCode.pipe(Effect.map(Number)), {
   text: Effect.sync(() => Arr.join(stderr, "")),
   closed: Effect.asVoid(Fiber.await(reader)),
@@ -143,32 +147,40 @@ pipe's buffer when `exit` fires.
 All in `next/apps/fabrika/e2e/reload.test-support.test.ts`, under `it.effect.prop` on `TestClock`, with the file's
 own seed 119120 and `runsFor({ fast: 30, full: 200 })`. None starts a process.
 
-| Id | Law | Kind | Inputs | Plant (wrong rule in `heard` that turns it red) |
-| --- | --- | --- | --- | --- |
-| R2 | stdout ends before a wanted line: `DevExited` at once, with how dev ended and stderr's tail | test | (a), (d); stderr `{ text: Effect.succeed(...), closed: Effect.void }` | As today: delay `DevExited`; keep the first 20 lines. New: wait the full bound even when `closed` is done, red (settles at 1 s, not 0) |
-| R3 | A wanted line printed before stdout ended is the answer | test | (b); stderr as in R2 | As today: race the exit against the take |
-| R4 | dev still runs: `DevSilent` at the deadline, with stderr's tail | test | (c); stderr `closed` is `Effect.never` | As today: time out early. New: `DevSilent` waits for `closed` too, red (never settles) |
-| R5 | dev's exit code arrives before its last stderr lines: `DevExited` names them, and settles when the reader ends or `STDERR_GRACE` after the exit, whichever comes first | test | (e), (f) | P1 read `text` before `exit`: (e), (f) red. P2 read right after `exit`, no wait: (e), (f) red. P3 await `closed` with no bound: (f) red (`DevSilent` at `ms`). P4 always sleep the bound: (e) red (settles late). P5 start the bound with `heard`, before the exit: (f) red (settles at the bound, not exit + bound) |
+| Id  | Law                                                                                                                                                                    | Kind | Inputs                                                                | Plant (wrong rule in `heard` that turns it red)                                                                                                                                                                                                                                                                      |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R2  | stdout ends before a wanted line: `DevExited` at once, with how dev ended and stderr's tail                                                                            | test | (a), (d); stderr `{ text: Effect.succeed(...), closed: Effect.void }` | As today: delay `DevExited`; keep the first 20 lines. New: wait the full bound even when `closed` is done, red (settles at 1 s, not 0)                                                                                                                                                                               |
+| R3  | A wanted line printed before stdout ended is the answer                                                                                                                | test | (b); stderr as in R2                                                  | As today: race the exit against the take                                                                                                                                                                                                                                                                             |
+| R4  | dev still runs: `DevSilent` at the deadline, with stderr's tail                                                                                                        | test | (c); stderr `closed` is `Effect.never`                                | As today: time out early. New: `DevSilent` waits for `closed` too, red (never settles)                                                                                                                                                                                                                               |
+| R5  | dev's exit code arrives before its last stderr lines: `DevExited` names them, and settles when the reader ends or `STDERR_GRACE` after the exit, whichever comes first | test | (e), (f)                                                              | P1 read `text` before `exit`: (e), (f) red. P2 read right after `exit`, no wait: (e), (f) red. P3 await `closed` with no bound: (f) red (`DevSilent` at `ms`). P4 always sleep the bound: (e) red (settles late). P5 start the bound with `heard`, before the exit: (f) red (settles at the bound, not exit + bound) |
 
 R5's body, as a sketch:
 
 ```ts
-const text = yield* Ref.make(stderrText(early));
-const closed = yield* Deferred.make<void>();
+const text = yield * Ref.make(stderrText(early));
+const closed = yield * Deferred.make<void>();
 // dev's last lines land after its exit code, and the reader ends then or never.
-yield* Effect.forkChild(
-  Effect.gen(function* () {
-    yield* Effect.sleep(exitAt + lateBy);
-    yield* Ref.update(text, (t) => t + stderrText(late));
-    if (ends) yield* Deferred.succeed(closed, undefined);
-  }),
-);
-const fiber = yield* Effect.forkChild(
-  heard(queueEnded, Effect.delay(exitOf(end), exitAt), { text: Ref.get(text), closed: Deferred.await(closed) }, ms)(accept),
-);
+yield *
+  Effect.forkChild(
+    Effect.gen(function* () {
+      yield* Effect.sleep(exitAt + lateBy);
+      yield* Ref.update(text, (t) => t + stderrText(late));
+      if (ends) yield* Deferred.succeed(closed, undefined);
+    }),
+  );
+const fiber =
+  yield *
+  Effect.forkChild(
+    heard(
+      queueEnded,
+      Effect.delay(exitOf(end), exitAt),
+      { text: Ref.get(text), closed: Deferred.await(closed) },
+      ms,
+    )(accept),
+  );
 const at = ends ? exitAt + lateBy : exitAt + GRACE_MS;
-const early_ = yield* settledAfter(fiber, at - 1);
-const late_ = yield* settledAfter(fiber, 1);
+const early_ = yield * settledAfter(fiber, at - 1);
+const late_ = yield * settledAfter(fiber, 1);
 expect({ early: early_, late: late_ }).toEqual({
   early: Option.none(),
   late: Option.some(Exit.fail(DevExited.make({ end, stderr: tailOf([...early, ...late]) }))),
@@ -197,10 +209,10 @@ two sleepers share an instant with the exit and the order is never up to the sch
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/apps/fabrika/e2e/reload.test-support.ts` | `DevStderr`, `STDERR_GRACE`; `heard` takes `DevStderr` and waits in the Done branch; `cli` keeps the reader fiber and passes `{ text, closed }` | 0 (test support, about 15 lines) |
-| `next/apps/fabrika/e2e/reload.test-support.test.ts` | R2 to R4 pass the record; R4's `closed` is `Effect.never`; new R5 with (e), (f); header comment names R5 | 0 (about 60 lines) |
+| File                                                | Change                                                                                                                                          | Product lines expected           |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `next/apps/fabrika/e2e/reload.test-support.ts`      | `DevStderr`, `STDERR_GRACE`; `heard` takes `DevStderr` and waits in the Done branch; `cli` keeps the reader fiber and passes `{ text, closed }` | 0 (test support, about 15 lines) |
+| `next/apps/fabrika/e2e/reload.test-support.test.ts` | R2 to R4 pass the record; R4's `closed` is `Effect.never`; new R5 with (e), (f); header comment names R5                                        | 0 (about 60 lines)               |
 
 Not touched: `reload.visual.test.ts` (its one `nextLine` caller keeps its shape), the other lane's files
 (`e2e/resources.laws.visual.test.ts`, `e2e/p14.test-support.ts`, `e2e/one-file.visual.test.ts`, any new e2e vitest

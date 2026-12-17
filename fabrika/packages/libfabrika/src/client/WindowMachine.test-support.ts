@@ -42,7 +42,6 @@
 // generated tile machine, and a tile with none. Tuval may not import a program, so the checklist's own
 // tile is stepped through its registration in the checklist's laws (L22, L24).
 import { applyCell } from "@demlik/tea";
-
 import { Cmd as TeaCmd, Machine } from "@demlik/tea/effect";
 import * as Arr from "effect/Array";
 import * as Function from "effect/Function";
@@ -51,8 +50,8 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { diff } from "../runtime/Patch.ts";
 import { linkTimer } from "../transport/Link.ts";
 import { type WindowModel, type WindowMsg, windowMachineFor } from "./WindowMachine.ts";
@@ -120,7 +119,9 @@ export const TILES = Arr.map(NAMES, (name, i) => ({ id: `tile_${i + 1}`, name })
 
 /** A list view, the checklist's own shape cut to what a parent law reads. */
 export const ListView = Schema.Struct({
-  items: Schema.Array(Schema.Struct({ name: Schema.String, state: Schema.Literals(["open", "checked"]) })),
+  items: Schema.Array(
+    Schema.Struct({ name: Schema.String, state: Schema.Literals(["open", "checked"]) }),
+  ),
   left: Schema.Int,
 });
 
@@ -128,7 +129,11 @@ export type ListView = typeof ListView.Type;
 
 export const EMPTY: ListView = { items: [], left: 0 };
 
-const press = TeaCmd.make("press", { input: Schema.Struct({ m: Schema.Json }), ok: Schema.Null, err: [] });
+const press = TeaCmd.make("press", {
+  input: Schema.Struct({ m: Schema.Json }),
+  ok: Schema.Null,
+  err: [],
+});
 
 /** The checklist tile's shape: a draft, and a submit that presses `add` with it. */
 const draftTile = Machine.make({
@@ -139,7 +144,9 @@ const draftTile = Machine.make({
   update: {
     typed: (_s, m) => [{ draft: m.text }, []],
     submit: (s) =>
-      s.draft === "" ? [s, []] : [{ draft: "" }, [press({ m: { ...Tag.cases.add.make({}), name: s.draft } })]],
+      s.draft === ""
+        ? [s, []]
+        : [{ draft: "" }, [press({ m: { ...Tag.cases.add.make({}), name: s.draft } })]],
     press_ok: (s) => [s, []],
     press_err: (s) => [s, []],
   },
@@ -166,7 +173,10 @@ const TILE_MACHINES: Readonly<Record<string, typeof draftTile | typeof tallyTile
 
 export const tileFor = (name: string) => TILE_MACHINES[name];
 
-export const machine = windowMachineFor({ decode: () => Schema.decodeUnknownSync(ListView), tile: tileFor });
+export const machine = windowMachineFor({
+  decode: () => Schema.decodeUnknownSync(ListView),
+  tile: tileFor,
+});
 
 /** The window's tab, as `WindowStart` makes one and passes it in the ctx (P18 slice 2). */
 export const TAB = "tab_01m6v5270hf3c8x2q7w9z4k5mn";
@@ -196,7 +206,12 @@ export type Cmd = { readonly _tag: string; readonly [key: string]: unknown };
 
 type Call = { readonly _tag: string; readonly [key: string]: unknown };
 
-export type Write = { readonly _tag: "write"; readonly call: Call; readonly id: number; readonly dial: number };
+export type Write = {
+  readonly _tag: "write";
+  readonly call: Call;
+  readonly id: number;
+  readonly dial: number;
+};
 
 export type Row = { readonly _tag: string; readonly [key: string]: unknown };
 
@@ -206,7 +221,10 @@ export const step = (s: WindowModel, m: WindowMsg): readonly [WindowModel, Reado
 export const isWrite = (c: Cmd): c is Write => c._tag === "write";
 
 /** A saved Model as it mounts: the polite region's burst is empty, and its id is kept (0504). */
-export const mounted = (s: WindowModel): WindowModel => ({ ...s, said: { id: s.said.id, messages: [] } });
+export const mounted = (s: WindowModel): WindowModel => ({
+  ...s,
+  said: { id: s.said.id, messages: [] },
+});
 
 // SAFETY: a `record` Cmd's input is `{ record: ClientRecord }`
 // (WindowMachine.ts), a tagged union, so its `record` is a Row.
@@ -235,7 +253,9 @@ export const loose = (value: unknown): typeof Loose.Type =>
   Option.getOrElse(Schema.decodeUnknownOption(Loose)(value), () => ({}));
 
 export const socketDial = (s: WindowModel): number | null =>
-  s.link._tag === "dialing" || s.link._tag === "waiting_grant" || s.link._tag === "online" ? s.link.dial : null;
+  s.link._tag === "dialing" || s.link._tag === "waiting_grant" || s.link._tag === "online"
+    ? s.link.dial
+    : null;
 
 export const linkDial = (s: WindowModel): number | null => ("dial" in s.link ? s.link.dial : null);
 
@@ -305,7 +325,10 @@ const OUTCOMES = ["accepted", "refused"] as const;
  */
 // SAFETY: the walk passes only the slice-2 answer cases this doc names, each with its
 // write's id and dial, the fields Own declares for that case (WindowMachine.ts).
-export const answerMsg = (m: { readonly _tag: string; readonly [key: string]: unknown }): WindowMsg => m as WindowMsg;
+export const answerMsg = (m: {
+  readonly _tag: string;
+  readonly [key: string]: unknown;
+}): WindowMsg => m as WindowMsg;
 
 /** A walk's own answers to a flight, in place of the slice 1 brain's; none leaves them to it. */
 export type Answer = (
@@ -381,14 +404,22 @@ export const moves = (w: World, c: Choice, reply?: Answer): ReadonlyArray<() => 
 
   if (openedTiles.length > 0) {
     const opened = openedTiles[c.pick % openedTiles.length]!;
-    out.push(() => ({ ...Tag.cases.press.make({}), tile: opened.id, m: { ...Tag.cases.add.make({}), name: c.word } }));
+    out.push(() => ({
+      ...Tag.cases.press.make({}),
+      tile: opened.id,
+      m: { ...Tag.cases.add.make({}), name: c.word },
+    }));
   }
 
   const refusedTiles = Arr.filter(openedTiles, (t) => t.refusal !== null);
 
   if (refusedTiles.length > 0) {
     const refused = refusedTiles[c.pick % refusedTiles.length]!;
-    out.push(() => ({ ...Tag.cases.press.make({}), tile: refused.id, m: { ...Tag.cases.add.make({}), name: c.word } }));
+    out.push(() => ({
+      ...Tag.cases.press.make({}),
+      tile: refused.id,
+      m: { ...Tag.cases.add.make({}), name: c.word },
+    }));
   }
 
   // A tile's own Msg, legal for its machine's Model now.
@@ -403,7 +434,11 @@ export const moves = (w: World, c: Choice, reply?: Answer): ReadonlyArray<() => 
         () => {
           w.typed.add(draft);
 
-          return { ...Tag.cases.tile.make({}), id: t.id, msg: { ...Tag.cases.typed.make({}), text: draft } };
+          return {
+            ...Tag.cases.tile.make({}),
+            id: t.id,
+            msg: { ...Tag.cases.typed.make({}), text: draft },
+          };
         },
         () => ({ ...Tag.cases.tile.make({}), id: t.id, msg: Tag.cases.submit.make({}) }),
       );
@@ -444,7 +479,11 @@ export const moves = (w: World, c: Choice, reply?: Answer): ReadonlyArray<() => 
     out.push(() => {
       const b = brainFor(w, pid);
 
-      return { ...Tag.cases.view.make({}), pid, note: { type: "whole", rev: b.rev, view: b.views[b.rev] } };
+      return {
+        ...Tag.cases.view.make({}),
+        pid,
+        note: { type: "whole", rev: b.rev, view: b.views[b.rev] },
+      };
     });
     out.push(() => ({
       ...Tag.cases.view.make({}),
@@ -475,7 +514,15 @@ export const moves = (w: World, c: Choice, reply?: Answer): ReadonlyArray<() => 
         const entries =
           live === null
             ? []
-            : [{ _tag: "started", by: "brain", body: { process: live, name }, rev: 1, arrivedAt: "t" }];
+            : [
+                {
+                  _tag: "started",
+                  by: "brain",
+                  body: { process: live, name },
+                  rev: 1,
+                  arrivedAt: "t",
+                },
+              ];
 
         if (live !== null) {
           w.pids.set(name, live);
@@ -489,7 +536,12 @@ export const moves = (w: World, c: Choice, reply?: Answer): ReadonlyArray<() => 
       out.push(() => {
         const b = brainFor(w, pid);
 
-        return { ...Tag.cases.open_ok.make({}), ...on, value: { rev: b.rev, view: b.views[b.rev]! }, ms: c.ms };
+        return {
+          ...Tag.cases.open_ok.make({}),
+          ...on,
+          value: { rev: b.rev, view: b.views[b.rev]! },
+          ms: c.ms,
+        };
       });
       out.push(() => ({ ...Tag.cases.open_err.make({}), ...on, error: { _tag: "unknown" } }));
     } else if (f.call._tag === "send") {
@@ -509,7 +561,9 @@ export const moves = (w: World, c: Choice, reply?: Answer): ReadonlyArray<() => 
       }));
     } else if (f.call._tag === "wait") {
       // P18 slice 2: the door's ledger.wait answers the rev it woke at, or an error.
-      out.push(() => answerMsg({ ...Tag.cases.wait_ok.make({}), ...on, value: { rev: c.ms }, ms: c.ms }));
+      out.push(() =>
+        answerMsg({ ...Tag.cases.wait_ok.make({}), ...on, value: { rev: c.ms }, ms: c.ms }),
+      );
       out.push(() =>
         answerMsg({
           ...Tag.cases.wait_err.make({}),
@@ -520,7 +574,9 @@ export const moves = (w: World, c: Choice, reply?: Answer): ReadonlyArray<() => 
     } else if (f.call._tag === "monitor") {
       // P18 slice 2: the door's process.monitor answers null, or refuses.
       out.push(() => answerMsg({ ...Tag.cases.monitor_ok.make({}), ...on, value: null, ms: c.ms }));
-      out.push(() => answerMsg({ ...Tag.cases.monitor_err.make({}), ...on, error: { _tag: "unknown" } }));
+      out.push(() =>
+        answerMsg({ ...Tag.cases.monitor_err.make({}), ...on, error: { _tag: "unknown" } }),
+      );
     }
   }
 
@@ -548,11 +604,18 @@ export const moves = (w: World, c: Choice, reply?: Answer): ReadonlyArray<() => 
         Match.tag("monitor", (): WindowMsg =>
           answerMsg({ ...Tag.cases.monitor_ok.make({}), ...on, value: null, ms: c.ms }),
         ),
-        Match.orElse((): WindowMsg => ({ ...Tag.cases.read_ok.make({}), ...on, value: [], ms: c.ms })),
+        Match.orElse((): WindowMsg => ({
+          ...Tag.cases.read_ok.make({}),
+          ...on,
+          value: [],
+          ms: c.ms,
+        })),
       ),
     );
     const current = w.flights[c.aux % Math.max(1, w.flights.length)];
-    const oldDial = Option.getOrUndefined(Arr.findFirst(w.old, (old) => old.dial !== current?.dial))?.dial;
+    const oldDial = Option.getOrUndefined(
+      Arr.findFirst(w.old, (old) => old.dial !== current?.dial),
+    )?.dial;
 
     if (current !== undefined && oldDial !== undefined) {
       // A current id on an ended dial must not match. Ids alone are insufficient.
@@ -594,7 +657,9 @@ export const moves = (w: World, c: Choice, reply?: Answer): ReadonlyArray<() => 
     // SAFETY: `cmd` is a Cmd the window handed out and tea has not answered; every Cmd type `t` the window
     // makes has a `t_ok` Msg with `cmd` and `value` and a `t_err` Msg with `cmd` and `error`.
     const answer = (value: unknown, error: unknown) => (): WindowMsg =>
-      (ok ? { ...keyed(`${cmd._tag}_ok`), cmd, value } : { ...keyed(`${cmd._tag}_err`), cmd, error }) as WindowMsg;
+      (ok
+        ? { ...keyed(`${cmd._tag}_ok`), cmd, value }
+        : { ...keyed(`${cmd._tag}_err`), cmd, error }) as WindowMsg;
 
     if (cmd._tag === "key") {
       out.push(
@@ -663,7 +728,11 @@ export const fold = (list: ReadonlyArray<Choice>, each: (e: Event) => void): Wor
 type Walker<C extends Choice> = {
   readonly moves: (c: C) => ReadonlyArray<() => WindowMsg>;
   readonly before?: (c: C) => void;
-  readonly after?: (e: { readonly prev: WindowModel; readonly next: WindowModel; readonly c: C }) => WindowModel;
+  readonly after?: (e: {
+    readonly prev: WindowModel;
+    readonly next: WindowModel;
+    readonly c: C;
+  }) => WindowModel;
 };
 
 export const walk = <W extends World, C extends Choice>(
@@ -702,7 +771,9 @@ export const walk = <W extends World, C extends Choice>(
 
     if (m._tag === "write_err") {
       // A frame that could not be handed over never reached the brain.
-      const lost = Option.getOrUndefined(Arr.findFirst(w.flights, (f) => f.id === m.cmd.id && f.dial === m.cmd.dial));
+      const lost = Option.getOrUndefined(
+        Arr.findFirst(w.flights, (f) => f.id === m.cmd.id && f.dial === m.cmd.dial),
+      );
       w.flights = Arr.filter(w.flights, (f) => f !== lost);
       w.old.push(...(lost === undefined ? [] : [lost]));
     }
@@ -757,10 +828,15 @@ export const writes = (cmds: ReadonlyArray<Cmd>, tag: string) =>
 /** The door's frame for one JSON-RPC answer or notice, as text. */
 export const rpc = (body: object) => JSON.stringify({ jsonrpc: "2.0", ...body });
 
-export const ADMITTED = { version: 1, ping: 5_000, identity: { key: "SHA256:k", person: "person_x", as: "window" } };
+export const ADMITTED = {
+  version: 1,
+  ping: 5_000,
+  identity: { key: "SHA256:k", person: "person_x", as: "window" },
+};
 
 export const NOT_GRANTED = { code: -32000, message: "no", data: { reason: "not_granted" } };
 
 /** The model's handshake: its state, its dial and its live request id. */
-export const handshakeIn = (s: WindowModel): { readonly _tag: string; readonly dial?: number; readonly id?: string } =>
-  s.handshake;
+export const handshakeIn = (
+  s: WindowModel,
+): { readonly _tag: string; readonly dial?: number; readonly id?: string } => s.handshake;

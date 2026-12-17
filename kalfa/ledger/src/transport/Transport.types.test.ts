@@ -5,6 +5,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import type { Format } from "@kalfa/transport";
 import type { Duration, Effect, Layer, Schema } from "effect";
 import type { Socket } from "effect/socket";
+
 import type { Unreachable } from "../Errors.ts";
 import type { Ledger, RemoteLedger } from "../Ledger.ts";
 import { layer, type Log, Logs, PING, serve, type Signed, type SignIn, VERSIONS } from "./index.ts";
@@ -24,9 +25,9 @@ it("T1 type: layer is (log: Log, options?: { recheck? }) => Layer<RemoteLedger, 
   expectTypeOf<Layer.Success<ReturnType<typeof layer>>>().not.toExtend<Ledger>();
   expectTypeOf(serve).toEqualTypeOf<Effect.Effect<void, never, Socket.Socket | Format | Logs>>();
   expectTypeOf<Log>().toEqualTypeOf<"app" | "spans">();
-  expectTypeOf<ReturnType<typeof Logs.layer<"app failed", "app needs", "spans failed", "spans need">>>().toEqualTypeOf<
-    Layer.Layer<Logs, "app failed" | "spans failed", "app needs" | "spans need">
-  >();
+  expectTypeOf<
+    ReturnType<typeof Logs.layer<"app failed", "app needs", "spans failed", "spans need">>
+  >().toEqualTypeOf<Layer.Layer<Logs, "app failed" | "spans failed", "app needs" | "spans need">>();
   expectTypeOf<
     Parameters<typeof Logs.layer<"app failed", "app needs", "spans failed", "spans need">>[0]
   >().toEqualTypeOf<{
@@ -41,7 +42,8 @@ it("T2 type: Signed is SignedIn or Refused, each with the app's answer; SignIn h
   type Some = SignIn<typeof Schema.String, typeof Schema.Finite, typeof Schema.Boolean>;
 
   expectTypeOf<Signed<"answer">>().toEqualTypeOf<
-    { readonly _tag: "SignedIn"; readonly answer: "answer" } | { readonly _tag: "Refused"; readonly answer: "answer" }
+    | { readonly _tag: "SignedIn"; readonly answer: "answer" }
+    | { readonly _tag: "Refused"; readonly answer: "answer" }
   >();
   expectTypeOf<Some["issue"]>().toEqualTypeOf<Effect.Effect<string>>();
   expectTypeOf<Some["check"]>().toEqualTypeOf<

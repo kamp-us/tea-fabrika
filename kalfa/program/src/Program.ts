@@ -18,8 +18,26 @@
  * A program lists no states, so two declarations of one name are found when their types differ (the run call does not compile) and
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.
  */
-import { type Cause, Effect, Function, Pipeable, Result, type Schedule, type Schema, Stream, type Types } from "effect";
-import { type Args, hasArgs, type Parts, partsOf, register, registerSupervised } from "./internal/parts.ts";
+import {
+  type Cause,
+  Effect,
+  Function,
+  Pipeable,
+  Result,
+  type Schedule,
+  type Schema,
+  Stream,
+  type Types,
+} from "effect";
+
+import {
+  type Args,
+  hasArgs,
+  type Parts,
+  partsOf,
+  register,
+  registerSupervised,
+} from "./internal/parts.ts";
 import { type InitError, runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
 import { type Policy, runSupervised } from "./internal/supervise.ts";
@@ -97,7 +115,8 @@ export interface HasInit<E> {
  *
  * @category models
  */
-export interface Program<Name extends string, Args, In, Out, E, R, I = NoInit> extends Pipeable.Pipeable {
+export interface Program<Name extends string, Args, In, Out, E, R, I = NoInit>
+  extends Pipeable.Pipeable {
   readonly [ProgramTypeId]: {
     readonly name: Types.Invariant<Name>;
     readonly args: Types.Invariant<Args>;
@@ -154,7 +173,9 @@ type Unlisted<R, In> = Exclude<R, Listed<In>>;
 
 /** What a process shows: its outputs, without the labels the run puts on each step's end. */
 const shownOnly = (stream: ReturnType<typeof runProcess>) =>
-  stream.pipe(Stream.filterMap((one) => (one._tag === "shown" ? Result.succeed(one.value) : Result.failVoid)));
+  stream.pipe(
+    Stream.filterMap((one) => (one._tag === "shown" ? Result.succeed(one.value) : Result.failVoid)),
+  );
 
 const build = (made: Parts): any =>
   register(
@@ -204,7 +225,15 @@ export const inputs: {
     self: Program<Name, Args, never, Out, E, R, I>,
   ) => ClashOr<
     R | StepServices<ServicesIn<Eff>>,
-    Program<Name, Args, M["Type"], Out, E | ErrorsIn<Eff>, Unlisted<R | StepServices<ServicesIn<Eff>>, M["Type"]>, I>
+    Program<
+      Name,
+      Args,
+      M["Type"],
+      Out,
+      E | ErrorsIn<Eff>,
+      Unlisted<R | StepServices<ServicesIn<Eff>>, M["Type"]>,
+      I
+    >
   >;
   <M extends Schema.Top, Args, E1, R1>(
     schema: M,
@@ -233,7 +262,11 @@ export const inputs: {
  *
  * @category combinators
  */
-export const outputs: <O extends Schema.Top, Args, Eff extends Effect.Effect<any, never, State.Any>>(
+export const outputs: <
+  O extends Schema.Top,
+  Args,
+  Eff extends Effect.Effect<any, never, State.Any>,
+>(
   schema: O,
   output: (given: Given<Args>) => Generator<Eff, O["Type"], never>,
 ) => <Name extends string, In, E, R, I>(
@@ -241,7 +274,11 @@ export const outputs: <O extends Schema.Top, Args, Eff extends Effect.Effect<any
 ) => ClashOr<R | ServicesIn<Eff>, Program<Name, Args, In, O["Type"], E, R | ServicesIn<Eff>, I>> =
   (schema: Schema.Top, output: (given: any) => any) =>
   (self: object): any =>
-    build({ ...partsOf(self), outputs: schema, output: (given) => Effect.gen(() => output(given)) });
+    build({
+      ...partsOf(self),
+      outputs: schema,
+      output: (given) => Effect.gen(() => output(given)),
+    });
 
 /**
  * Declares what runs once when a process starts, before its first message, as a generator or as a function that gives an Effect. It is
@@ -300,7 +337,11 @@ export interface Supervised<Name extends string, Args, In, Out, E, R, I> extends
     ...args: [Args] extends [never] ? [] : [args: Args]
   ): <E2, R2>(
     input: Stream.Stream<In | Delivery<In>, E2, R2>,
-  ) => Stream.Stream<Out, E2 | InitError<I>, Exclude<R, State.Any | State.Write> | R2 | Journal | Supervisor>;
+  ) => Stream.Stream<
+    Out,
+    E2 | InitError<I>,
+    Exclude<R, State.Any | State.Write> | R2 | Journal | Supervisor
+  >;
 }
 
 /**
@@ -338,7 +379,9 @@ export const supervise: {
     Object.assign(
       (...args: ReadonlyArray<Args>) =>
         (input: Stream.Stream<Message, unknown, unknown>) =>
-          shownOnly(runSupervised(made, { args: args[0], hasArgs: hasArgs(made) }, input, options.restart)),
+          shownOnly(
+            runSupervised(made, { args: args[0], hasArgs: hasArgs(made) }, input, options.restart),
+          ),
       Pipeable.Prototype,
     ),
     made,

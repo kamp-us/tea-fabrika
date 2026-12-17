@@ -2,6 +2,7 @@
 // and each good one passes. The part rule's good fixture is read as window.css, the stylesheet its part owns.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import stylelint from "stylelint";
 import { describe, expect, it } from "vitest";
 
@@ -31,7 +32,11 @@ describe("the design package's CSS rules", () => {
   it.each(RULES)("%s fails its bad fixture and passes its good one", async (rule) => {
     expect(await fired("bad", rule)).toContain(`fabrika/${rule}`);
     expect(
-      await fired("good", rule, rule === "part-token-owner" ? "apps/fabrika/src/window/window.css" : undefined),
+      await fired(
+        "good",
+        rule,
+        rule === "part-token-owner" ? "apps/fabrika/src/window/window.css" : undefined,
+      ),
     ).toEqual([]);
   });
 });

@@ -2,12 +2,14 @@
 // owns the driver, so the raw handle stays here: the suite sees only `Sql`, and each handle and
 // folder is acquired in a scope that gives it back.
 import type { DatabaseSync } from "node:sqlite"; // edge: the lifecycle laws watch the driver's own handle
+
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import type * as RecordPartTest from "../telemetry/RecordPartTest.ts";
 

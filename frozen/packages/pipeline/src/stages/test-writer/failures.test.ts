@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { failuresOf, NAME_MOST, type Report } from "./results.ts";
 
 // A failing test's name is the repository's own text: it reaches the ticket and the builder's brief.

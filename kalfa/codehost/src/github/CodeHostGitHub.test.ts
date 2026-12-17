@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { DateTime, Effect, Equal, Layer, Option, Result } from "effect";
+
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { changeId, failureWord, plain, SEED, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -43,7 +44,8 @@ const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 const everything = new ChangeRequest.Filter({});
 
-const ask = <A>(read: Read.Read<A>) => Effect.result(CodeHost.CodeHost.use((host) => host.get(read)));
+const ask = <A>(read: Read.Read<A>) =>
+  Effect.result(CodeHost.CodeHost.use((host) => host.get(read)));
 
 /** The layer under test over this `GitHub` service, with a limit far above any list here. */
 const over = (github: Layer.Layer<GitHub.GitHub>, most = 1000) =>
@@ -60,9 +62,10 @@ CodeHostTest.suite("github", subject, { runs: 100, timeout: 60_000 });
 // Vitest runs the tests of a file in order, so this one runs after every law the suite call above made.
 it("H1 scenario: the suite ran every law it holds to its end on GitHub", () => {
   // scenario: the suite's own tally; no generated input says which laws a suite names.
-  expect(CodeHostTest.lawsRun("github"), "every law of the shared suite ran to its end on /github").toEqual(
-    CodeHostTest.LAWS,
-  );
+  expect(
+    CodeHostTest.lawsRun("github"),
+    "every law of the shared suite ran to its end on /github",
+  ).toEqual(CodeHostTest.LAWS);
 });
 
 // H2. Plant: read `merge_commit_sha` as merged; read a closed draft as `Draft`; fail on an absent `draft`; keep `null` for a null body; compare `full_name`
@@ -90,7 +93,10 @@ it.effect.prop(
           Effect.provide(
             over(
               GitHubTest.layer([
-                pullPages([cases.slice(0, 10).map((each) => each.pull), cases.slice(10).map((each) => each.pull)]),
+                pullPages([
+                  cases.slice(0, 10).map((each) => each.pull),
+                  cases.slice(10).map((each) => each.pull),
+                ]),
               ]),
             ),
           ),
@@ -104,10 +110,14 @@ it.effect.prop(
 
         const found = Result.isSuccess(one) ? Option.getOrUndefined(one.success) : undefined;
 
-        expect(found === undefined ? undefined : plain(found), `${each.label}: the change request, whole`).toEqual(
-          plain(each.expected),
-        );
-        expect(found !== undefined && Equal.equals(found, each.expected), `${each.label}: and equal`).toBe(true);
+        expect(
+          found === undefined ? undefined : plain(found),
+          `${each.label}: the change request, whole`,
+        ).toEqual(plain(each.expected));
+        expect(
+          found !== undefined && Equal.equals(found, each.expected),
+          `${each.label}: and equal`,
+        ).toBe(true);
       }
 
       expect(outcome(answers.list), "the list is read").toBe("answers");
@@ -134,7 +144,11 @@ it.effect.prop(
         const exit = yield* Effect.exit(
           CodeHost.CodeHost.use((host) =>
             host.get(Read.Read.changeRequest(changeId(drawn.world.repository, number))),
-          ).pipe(Effect.provide(over(GitHubTest.layer([raw(OnePull.route, 200, JSON.stringify(each.json))])))),
+          ).pipe(
+            Effect.provide(
+              over(GitHubTest.layer([raw(OnePull.route, 200, JSON.stringify(each.json))])),
+            ),
+          ),
         );
 
         expect(
@@ -143,7 +157,9 @@ it.effect.prop(
         ).toEqual(["Fail"]);
         expect(
           exit._tag === "Failure"
-            ? exit.cause.reasons.flatMap((reason) => (reason._tag === "Fail" ? [reason.error._tag] : []))
+            ? exit.cause.reasons.flatMap((reason) =>
+                reason._tag === "Fail" ? [reason.error._tag] : [],
+              )
             : [],
           `${each.label}: HostUnreadable`,
         ).toEqual(["HostUnreadable"]);
@@ -168,7 +184,9 @@ it.effect.prop(
 
         for (const filter of [everything, new ChangeRequest.Filter({ states: ["Merged"] })]) {
           const answer = yield* ask(Read.Read.changeRequests(drawn.world.repository, filter)).pipe(
-            Effect.provide(over(GitHubTest.layer([raw(ManyPulls.route, 200, JSON.stringify(pulls))]))),
+            Effect.provide(
+              over(GitHubTest.layer([raw(ManyPulls.route, 200, JSON.stringify(pulls))])),
+            ),
           );
 
           expect(outcome(answer), `${each.label}, at ${at}: HostUnreadable`).toBe("HostUnreadable");
@@ -194,13 +212,19 @@ it.effect.prop(
       const id = changeId(world.repository, world.scene.number);
 
       for (const failure of each) {
-        const one = yield* ask(Read.Read.changeRequest(id)).pipe(Effect.provide(over(failure.answers(OnePull.route))));
+        const one = yield* ask(Read.Read.changeRequest(id)).pipe(
+          Effect.provide(over(failure.answers(OnePull.route))),
+        );
         const list = yield* ask(Read.Read.changeRequests(world.repository, everything)).pipe(
           Effect.provide(over(failure.answers(ManyPulls.route))),
         );
 
         expect(
-          Result.isSuccess(one) ? (Option.isNone(one.success) ? "none" : "a change request") : failureWord(one.failure),
+          Result.isSuccess(one)
+            ? Option.isNone(one.success)
+              ? "none"
+              : "a change request"
+            : failureWord(one.failure),
           `${failure.label}: the one read`,
         ).toBe(failure.one);
         expect(outcome(list), `${failure.label}: the list`).toBe(failure.list);
@@ -229,8 +253,9 @@ it.effect.prop(
           number: 5000 + index,
         }));
         const all = [...pulls, ...tail];
-        const [first = [], ...rest] = Array.from({ length: Math.ceil(all.length / paging.size) }, (_, index) =>
-          all.slice(index * paging.size, (index + 1) * paging.size),
+        const [first = [], ...rest] = Array.from(
+          { length: Math.ceil(all.length / paging.size) },
+          (_, index) => all.slice(index * paging.size, (index + 1) * paging.size),
         );
 
         return [first, ...rest] as const;
@@ -285,7 +310,9 @@ it.effect.prop(
   ({ drawn }) =>
     Effect.gen(function* () {
       const filters = filtersOf(drawn.world, drawn.drawn, drawn.withSource);
-      expect(reachedFilters(filters), "the generator reaches every kind").toBe("none open closed mixed");
+      expect(reachedFilters(filters), "the generator reaches every kind").toBe(
+        "none open closed mixed",
+      );
 
       for (const filter of filters) {
         const requests = yield* Effect.gen(function* () {
@@ -333,7 +360,9 @@ it.effect.prop(
         }).pipe(
           Effect.provide(
             CodeHostGitHub.layer(withMost(1000)).pipe(
-              Layer.provideMerge(recorded(GitHubTest.layer([onePull(titled(title)), pullPages([[titled(title)]])]))),
+              Layer.provideMerge(
+                recorded(GitHubTest.layer([onePull(titled(title)), pullPages([[titled(title)]])])),
+              ),
             ),
           ),
         );
@@ -342,7 +371,9 @@ it.effect.prop(
       const second = yield* readOver(`${world.marker} second`);
 
       const titles = (seen: typeof first) => [
-        Result.isSuccess(seen.one) ? Option.map(seen.one.success, (each) => each.title) : Option.none(),
+        Result.isSuccess(seen.one)
+          ? Option.map(seen.one.success, (each) => each.title)
+          : Option.none(),
         Result.isSuccess(seen.many) ? seen.many.success.map((each) => each.title) : [],
       ];
 
@@ -356,7 +387,9 @@ it.effect.prop(
       ]);
 
       for (const request of [...first.requests, ...second.requests]) {
-        expect(request.auth, `${request.route}: the service's own login`).toEqual(GitHub.Auth.Login());
+        expect(request.auth, `${request.route}: the service's own login`).toEqual(
+          GitHub.Auth.Login(),
+        );
       }
 
       expect(first.requests.length + second.requests.length, "every read was sent").toBe(4);
@@ -367,10 +400,8 @@ it.effect.prop(
 // K4. Plant: export `writerOf` from `/github`; export `Permissions.needs` from it.
 it("K4 scenario: the /github entry point exports four layers", () => {
   // scenario: a module's export list is one fixed value; no generated input says what a module exports.
-  expect(Object.keys(CodeHostGitHub).toSorted(), "/github: the four layers, and no writerOf").toEqual([
-    "granted",
-    "grants",
-    "layer",
-    "repositoryVariables",
-  ]);
+  expect(
+    Object.keys(CodeHostGitHub).toSorted(),
+    "/github: the four layers, and no writerOf",
+  ).toEqual(["granted", "grants", "layer", "repositoryVariables"]);
 });

@@ -11,6 +11,7 @@ import {
 import type { MsgOf } from "@kampus/fabrika-old";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { type Hold, type HoldCmd, holdMachine, type Key, pass, press } from "./hold.ts";
 
 // The laws of the page's keys while the host decides (hold.ts), on tea's pbt: after every step of
@@ -54,7 +55,9 @@ const table: MsgArbitraryTable<Msg> = {
 
 /** Each key gets its place in the list as its `code`, so no two keys are the same. */
 const named = (msgs: readonly Msg[]): readonly Msg[] =>
-  msgs.map((msg, at) => (msg.type === "key" ? { ...msg, key: keyOf(msg.key.name, `k${at}`) } : msg));
+  msgs.map((msg, at) =>
+    msg.type === "key" ? { ...msg, key: keyOf(msg.key.name, `k${at}`) } : msg,
+  );
 
 const lists = fc
   .array(arbMsg(table, { weights: { key: 6, answer: 4, takes: 2, down: 1 } }), {
@@ -101,7 +104,11 @@ const followed = (steps: readonly HoldStep[]) => {
     for (const c of cmds) {
       // A press goes with the key it leaves out, under the same id.
       const code =
-        c.type === "pass" ? c.key.press.code : next.waiting?.id === c.id ? next.waiting.key.press.code : `id ${c.id}`;
+        c.type === "pass"
+          ? c.key.press.code
+          : next.waiting?.id === c.id
+            ? next.waiting.key.press.code
+            : `id ${c.id}`;
       (c.type === "pass" ? passed : pressed).push(code);
 
       if (!left.includes(code)) {
@@ -141,7 +148,8 @@ const oneOut = everyStep(
 
 const freshIds = everyStep(
   "each key sent goes with an id never used before",
-  ({ prev, next, cmds }) => next.next >= prev.next && presses(cmds).every((c) => c.id >= prev.next && c.id < next.next),
+  ({ prev, next, cmds }) =>
+    next.next >= prev.next && presses(cmds).every((c) => c.id >= prev.next && c.id < next.next),
 );
 
 const quietWhenDown = everyStep(
@@ -204,7 +212,10 @@ const neverLost: Law = {
         const { order, pressed, passed, refused } = followed(steps);
         const waits = last.held.map((k) => k.press.code);
         return order.every(
-          (code) => passed.includes(code) || waits.includes(code) || (pressed.includes(code) && !refused.has(code)),
+          (code) =>
+            passed.includes(code) ||
+            waits.includes(code) ||
+            (pressed.includes(code) && !refused.has(code)),
         );
       },
       OPTS,
@@ -239,7 +250,8 @@ const answerMoves = everyStep(
     }
 
     const back = passes(cmds)[0];
-    const refusedFirst = msg.took || (back?.held === true && back.key.press.code === prev.waiting.key.press.code);
+    const refusedFirst =
+      msg.took || (back?.held === true && back.key.press.code === prev.waiting.key.press.code);
     return refusedFirst && (next.waiting !== null || next.held.length === 0);
   },
 );
@@ -294,7 +306,10 @@ const PLANTS = {
   sendsWhileOut: plant({
     key: (s, m) =>
       s.waiting !== null && takes(s, m.key)
-        ? [{ ...s, waiting: { id: s.next, key: m.key }, next: s.next + 1 }, [press({ id: s.next, key: m.key.name })]]
+        ? [
+            { ...s, waiting: { id: s.next, key: m.key }, next: s.next + 1 },
+            [press({ id: s.next, key: m.key.name })],
+          ]
         : real.key(s, m),
   }),
   /** The id is not moved on, so the next key is sent under the same one. */
@@ -321,7 +336,8 @@ const PLANTS = {
   }),
   /** The keys held come out last first. */
   releasesBackwards: plant({
-    answer: (s, m) => real.answer(s.waiting?.id === m.id ? { ...s, held: [...s.held].reverse() } : s, m),
+    answer: (s, m) =>
+      real.answer(s.waiting?.id === m.id ? { ...s, held: [...s.held].reverse() } : s, m),
   }),
   /** A key the host said no to is dropped. */
   dropsRefused: plant({
@@ -333,11 +349,17 @@ const PLANTS = {
   }),
   /** A key the desk does not take is held back, with nothing out. */
   holdsFreeKeys: plant({
-    key: (s, m) => (s.waiting === null && !takes(s, m.key) ? [{ ...s, held: [...s.held, m.key] }, []] : real.key(s, m)),
+    key: (s, m) =>
+      s.waiting === null && !takes(s, m.key)
+        ? [{ ...s, held: [...s.held, m.key] }, []]
+        : real.key(s, m),
   }),
   /** A key the desk takes is held, with nothing out, until the next answer. */
   holdsTakenKeys: plant({
-    key: (s, m) => (s.waiting === null && takes(s, m.key) ? [{ ...s, held: [...s.held, m.key] }, []] : real.key(s, m)),
+    key: (s, m) =>
+      s.waiting === null && takes(s, m.key)
+        ? [{ ...s, held: [...s.held, m.key] }, []]
+        : real.key(s, m),
   }),
   /** The answer frees the key out and forgets to let the held keys go on. */
   answerForgetsHeld: plant({
@@ -360,7 +382,9 @@ describe("the hold's laws", () => {
   });
 
   it("each law is seen to fail on a planted mistake", () => {
-    const caught = Object.fromEntries(Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]));
+    const caught = Object.fromEntries(
+      Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]),
+    );
     expect(caught).toEqual({
       sendsWhileOut: [oneOut.name, inOrder.name],
       reusesIds: [freshIds.name],

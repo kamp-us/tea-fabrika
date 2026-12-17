@@ -6,6 +6,7 @@
 import { expect, it } from "@effect/vitest";
 import { AdmissionRefused } from "@kalfa/ledger";
 import { Context, Effect, Option, Schema } from "effect";
+
 import {
   appSend,
   check,
@@ -21,7 +22,17 @@ import {
 } from "./InboxLedger.test-support.ts";
 import { Journal, Process } from "./index.ts";
 import { InboxLedger, ProcessLedger } from "./ledger.ts";
-import { between, nameOf, notesOf, open, pick, Poke, registryOf, settle, until } from "./Process.test-support.ts";
+import {
+  between,
+  nameOf,
+  notesOf,
+  open,
+  pick,
+  Poke,
+  registryOf,
+  settle,
+  until,
+} from "./Process.test-support.ts";
 
 const decodeFact = Schema.decodeUnknownSync(Schema.toCodecJson(ProcessLedger.Fact));
 
@@ -49,7 +60,12 @@ it.effect.prop(
       const w = yield* world({ journal });
       const name = "tracker";
 
-      yield* startHearer(w, name, restart ? { key: name, dieOn: "x", holdOn: "x" } : plain(name), supervised);
+      yield* startHearer(
+        w,
+        name,
+        restart ? { key: name, dieOn: "x", holdOn: "x" } : plain(name),
+        supervised,
+      );
 
       for (let index = 0; index < before; index += 1) {
         yield* appSend(w, name, Poke.make({ label: `a${index}` }), `s-a${index}`);
@@ -57,7 +73,9 @@ it.effect.prop(
 
       yield* untilHeard(w.lab, name, before);
 
-      const started = (yield* factsOf(w.raw, name)).flatMap(({ fact }) => (fact._tag === "started" ? [fact] : []));
+      const started = (yield* factsOf(w.raw, name)).flatMap(({ fact }) =>
+        fact._tag === "started" ? [fact] : [],
+      );
       const first = started.at(-1);
 
       if (first === undefined) {
@@ -67,7 +85,11 @@ it.effect.prop(
       if (restart) {
         // The step holds on x; the second place opens the journal; the step dies, and the restart owed boots on a journal it no longer owns.
         yield* appSend(w, name, Poke.make({ label: "x" }), "s-x");
-        yield* until(() => notesOf(w.lab.bench, `${name}/entered`).length === 1, "the step holds", 5_000);
+        yield* until(
+          () => notesOf(w.lab.bench, `${name}/entered`).length === 1,
+          "the step holds",
+          5_000,
+        );
         yield* Context.get(w.built, Journal).open(first.journal);
         yield* open(w.lab.bench, `${name}/hold`);
       } else {
@@ -85,7 +107,9 @@ it.effect.prop(
       yield* settle();
 
       expect(
-        Option.isNone(yield* w.run(Effect.flatMap(Process, (process) => process.whereis(nameOf(name))))),
+        Option.isNone(
+          yield* w.run(Effect.flatMap(Process, (process) => process.whereis(nameOf(name)))),
+        ),
         "whereis answers none on the ledger",
       ).toBe(true);
 
@@ -115,23 +139,35 @@ it.effect.prop(
 
       const sent = yield* Effect.exit(appSend(w, name, Poke.make({ label: "c" }), "s-c"));
 
-      expect(errorOf(sent), "a send fails NoProcess").toEqual(new Process.NoProcess({ process: nameOf(name) }));
+      expect(errorOf(sent), "a send fails NoProcess").toEqual(
+        new Process.NoProcess({ process: nameOf(name) }),
+      );
 
       const pressed = yield* Effect.exit(press(w.raw, name, "p"));
 
       expect(errorOf(pressed), "a direct append to its inbox is refused").toEqual(
-        new AdmissionRefused({ admission: InboxLedger.LiveNameAdmission.key, reason: "no process" }),
+        new AdmissionRefused({
+          admission: InboxLedger.LiveNameAdmission.key,
+          reason: "no process",
+        }),
       );
 
       const again = yield* w.run(
-        w.process.startChild({ name: nameOf(name), program: hearer, args: plain(name) }, { id: "start-again" }),
+        w.process.startChild(
+          { name: nameOf(name), program: hearer, args: plain(name) },
+          { id: "start-again" },
+        ),
       );
 
       expect(again._tag, "a later start of the name is a fresh start").toBe("started");
 
       yield* appSend(w, name, Poke.make({ label: "d" }), "s-d");
       // The restart may note x before its save is refused, so the fresh start's step is found by its label.
-      yield* until(() => heardOf(w.lab, name).some((heard) => heard.label === "d"), `${name} heard d`, 5_000);
+      yield* until(
+        () => heardOf(w.lab, name).some((heard) => heard.label === "d"),
+        `${name} heard d`,
+        5_000,
+      );
 
       expect(heardOf(w.lab, name).at(-1)?.label, "and it hears the next message").toBe("d");
     }).pipe(Effect.scoped),

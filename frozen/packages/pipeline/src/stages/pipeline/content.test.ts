@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { layer as nodeFileSystem } from "@effect/platform-node/NodeFileSystem";
 import { layer as nodePath } from "@effect/platform-node/NodePath";
 import type { Agent } from "@kampus/fabrika-old";
@@ -10,6 +11,7 @@ import { recordTracing } from "@kampus/fabrika-old/otel";
 import { sqliteRecords } from "@kampus/fabrika-old/records";
 import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { criterionId } from "../../ids.ts";
 import { Builder } from "../build/form.ts";
 import { type Held, LaneAgents, laneBuilder, laneNow, LaneNow } from "./agents.ts";
@@ -125,7 +127,10 @@ describe("a lane step's agent run, traced into its job's record", () => {
           Effect.provide(laneBuilder.pipe(Layer.provideMerge(laneNow), Layer.provide(agents))),
           Effect.provide(recordTracing(records)),
         );
-        return yield* Effect.flatMap(records.calls(trace, { op: "read" }), Schema.decodeUnknownEffect(RecordRead));
+        return yield* Effect.flatMap(
+          records.calls(trace, { op: "read" }),
+          Schema.decodeUnknownEffect(RecordRead),
+        );
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(nodeFileSystem, nodePath))),
     );
 

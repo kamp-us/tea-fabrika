@@ -3,6 +3,7 @@
 // They run in memory on every pull request, on the link scene and the recovery scene; the draw varies the keys, the sites, the ids and the times.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
+
 import { answer, type Ctx, humanId, kept, N, sceneTexture } from "./History.test-support.ts";
 import { H, V } from "./Invite.test-support.ts";
 import { SEED } from "./Keys.test-support.ts";
@@ -47,11 +48,15 @@ const gone = (
 
   expect(project.behind(account), `${note}: behind is none`).toEqual(Option.none());
   expect(
-    accountsHeld(project, humanId(ctx, was.h)).some((each) => each.site === was.site && each.id === was.id),
+    accountsHeld(project, humanId(ctx, was.h)).some(
+      (each) => each.site === was.site && each.id === was.id,
+    ),
     `${note}: accounts drops it`,
   ).toBe(false);
   expect(
-    linksWhole(project).some((each) => each.account.site === was.site && each.account.id === was.id),
+    linksWhole(project).some(
+      (each) => each.account.site === was.site && each.account.id === was.id,
+    ),
     `${note}: links still holds it`,
   ).toBe(true);
 
@@ -60,9 +65,10 @@ const gone = (
   expect(answer(again), `${note}: the account and its site link again`).toBe("ok");
 
   if (Result.isSuccess(again)) {
-    expect(again.success.behind(account), `${note}: behind is the human that linked it again`).toEqual(
-      Option.some(humanId(ctx, relink.h)),
-    );
+    expect(
+      again.success.behind(account),
+      `${note}: behind is the human that linked it again`,
+    ).toEqual(Option.some(humanId(ctx, relink.h)));
   }
 };
 
@@ -86,12 +92,17 @@ it.effect.prop(
       ] as const) {
         const out = foldL(both, [{ _: "revoke", signer, target: N.D }]);
 
-        expect(linksWhole(out.project), `${note}: the links are the model's`).toEqual(linksExpected(ctx, out.state));
-        gone(out.project, ctx, out.at, github, { signer: N.L, h: H.h1 }, note);
-        expect(accountsHeld(out.project, h1), `${note}: L's link stays`).toEqual([accountOf(SITES.slack, s.Y)]);
-        expect(out.project.behind(accountOf(s.drawn.long, s.Y)), `${note}: h2's link stays`).toEqual(
-          Option.some(humanId(ctx, H.h2)),
+        expect(linksWhole(out.project), `${note}: the links are the model's`).toEqual(
+          linksExpected(ctx, out.state),
         );
+        gone(out.project, ctx, out.at, github, { signer: N.L, h: H.h1 }, note);
+        expect(accountsHeld(out.project, h1), `${note}: L's link stays`).toEqual([
+          accountOf(SITES.slack, s.Y),
+        ]);
+        expect(
+          out.project.behind(accountOf(s.drawn.long, s.Y)),
+          `${note}: h2's link stays`,
+        ).toEqual(Option.some(humanId(ctx, H.h2)));
 
         for (const h of HUMANS) {
           expect(accountsHeld(out.project, humanId(ctx, h)), `${note}: accounts ${h}`).toEqual(
@@ -110,15 +121,17 @@ it.effect.prop(
         { signer: over.key, h: H.h2 },
         "(l4) h2 started over",
       );
-      expect(over.project.behind(accountOf(SITES.github, s.X)), "(l4) h2's start-over leaves h1's link").toEqual(
-        Option.some(h1),
-      );
+      expect(
+        over.project.behind(accountOf(SITES.github, s.X)),
+        "(l4) h2's start-over leaves h1's link",
+      ).toEqual(Option.some(h1));
 
       const back = recovered(scene, draw.t0, s.X, s.Y);
 
-      expect(back.linked.behind(accountOf(SITES.github, s.X)), "(l4) before the recovery, h1's link is here").toEqual(
-        Option.some(back.ctx.human),
-      );
+      expect(
+        back.linked.behind(accountOf(SITES.github, s.X)),
+        "(l4) before the recovery, h1's link is here",
+      ).toEqual(Option.some(back.ctx.human));
       gone(
         back.project,
         back.ctx,
@@ -127,9 +140,10 @@ it.effect.prop(
         { signer: back.device, h: RH.h1 },
         "(l4) h1 recovered",
       );
-      expect(back.project.behind(accountOf(SITES.slack, s.Y)), "(l4) h1's recovery leaves h2's link").toEqual(
-        Option.some(humanId(back.ctx, RH.h2)),
-      );
+      expect(
+        back.project.behind(accountOf(SITES.slack, s.Y)),
+        "(l4) h1's recovery leaves h2's link",
+      ).toEqual(Option.some(humanId(back.ctx, RH.h2)));
     }),
   runs(5),
 );
@@ -168,9 +182,10 @@ it.effect.prop(
         }
 
         expect(applied.success.keys, `${note}: keys is the very same list`).toBe(base.project.keys);
-        expect(keyAnswers(applied.success, base.ctx, numbers), `${note}: every sender and sign-in answer`).toEqual(
-          before,
-        );
+        expect(
+          keyAnswers(applied.success, base.ctx, numbers),
+          `${note}: every sender and sign-in answer`,
+        ).toEqual(before);
       }
 
       const r = recoveryScene(scene, draw.t0);
@@ -180,7 +195,9 @@ it.effect.prop(
         [R.D, "h1's device D"],
         [R.L2, "h2's device L2"],
       ] as const) {
-        const linked = r.project.apply(kept(signedL(r.ctx, link(signer, SITES.github, signer + 1)), r.at));
+        const linked = r.project.apply(
+          kept(signedL(r.ctx, link(signer, SITES.github, signer + 1)), r.at),
+        );
 
         if (Result.isFailure(linked)) {
           return expect.fail(`the link by ${h}: ${answer(linked)}`);

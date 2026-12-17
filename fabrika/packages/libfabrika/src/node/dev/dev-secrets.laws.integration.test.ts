@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { inspect } from "node:util";
+
 import { RuntimeLifecycle, type RuntimeEvent } from "@alchemy.run/cloudflare-runtime/core/Runtime";
 import { NodeServices } from "@effect/platform-node";
 import { runsFor } from "@kampus/vitest";
@@ -26,9 +27,9 @@ import * as Rec from "effect/Record";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
 import { expect, expectTypeOf, it, vi } from "vitest";
+
 import { ConnectionService, connectionRuntime } from "../../cloudflare/connection.ts";
 import { control } from "../../cloudflare/control.ts";
 import * as DispatcherLive from "../../cloudflare/DispatcherLive.ts";
@@ -48,9 +49,12 @@ import { rssLayer } from "./dev.fixture.ts";
 import { startDev } from "./dev.ts";
 import { brainOutbox } from "./local-dev.ts";
 
-class CallError extends Schema.TaggedError<CallError, { readonly brand: unique symbol }>()("CallError", {
-  cause: Schema.Unknown,
-}) {}
+class CallError extends Schema.TaggedError<CallError, { readonly brand: unique symbol }>()(
+  "CallError",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 const config = {
   name: "secret-test",
@@ -87,7 +91,9 @@ const strings = (value: unknown): Array<string> => {
     return Arr.flatMap(value, strings);
   }
 
-  return Predicate.isObject(value) ? Arr.flatMap(Rec.toEntries(value), ([key, child]) => [key, ...strings(child)]) : [];
+  return Predicate.isObject(value)
+    ? Arr.flatMap(Rec.toEntries(value), ([key, child]) => [key, ...strings(child)])
+    : [];
 };
 
 const clean = (outputs: Outputs, words: ReadonlyArray<string>) => {
@@ -97,7 +103,10 @@ const clean = (outputs: Outputs, words: ReadonlyArray<string>) => {
   for (const destination of destinations) {
     // JSON covers saved strings; inspect also sees Error messages and non-enumerable values.
     const json = JSON.stringify(outputs[destination]);
-    const text = json + inspect(outputs[destination], { depth: null }) + Arr.join(strings(JSON.parse(json)), "\n");
+    const text =
+      json +
+      inspect(outputs[destination], { depth: null }) +
+      Arr.join(strings(JSON.parse(json)), "\n");
 
     if (Arr.some(forbidden, (word) => Function.pipe(text, Str.includes(word)))) {
       leaks.push(destination);
@@ -264,7 +273,11 @@ const flow = async (sample: Flow) => {
 
   const logger = Logger.layer([
     Logger.make((options) => {
-      outputs.logs.push({ level: options.logLevel, message: options.message, cause: options.cause });
+      outputs.logs.push({
+        level: options.logLevel,
+        message: options.message,
+        cause: options.cause,
+      });
     }),
   ]);
 
@@ -346,38 +359,42 @@ const flow = async (sample: Flow) => {
 
           let listen: Effect.Effect<unknown> = Effect.void;
 
-          const instance = yield* startDev({ ...config, home, memory: 500_000_000, grace: 5000 }, (local) =>
-            Effect.gen(function* () {
-              observe = Context.get(local, RuntimeLifecycle);
+          const instance = yield* startDev(
+            { ...config, home, memory: 500_000_000, grace: 5000 },
+            (local) =>
+              Effect.gen(function* () {
+                observe = Context.get(local, RuntimeLifecycle);
 
-              // SAFETY: the deploy's local context holds one plugin with `sockets`, the control plugin, and it has `start`.
-              const plugin = Option.getOrUndefined(
-                Arr.findFirst(
-                  [...local.mapUnsafe.values()],
-                  (value) => Predicate.isObjectOrArray(value) && "sockets" in value,
-                ),
-              ) as {
-                sockets: ReadonlyArray<{ service: { props: { json: string } } }>;
-                start: (ports: Record<string, number>) => Effect.Effect<unknown>;
-              };
+                // SAFETY: the deploy's local context holds one plugin with `sockets`, the control plugin, and it has `start`.
+                const plugin = Option.getOrUndefined(
+                  Arr.findFirst(
+                    [...local.mapUnsafe.values()],
+                    (value) => Predicate.isObjectOrArray(value) && "sockets" in value,
+                  ),
+                ) as {
+                  sockets: ReadonlyArray<{ service: { props: { json: string } } }>;
+                  start: (ports: Record<string, number>) => Effect.Effect<unknown>;
+                };
 
-              // Plugin props and HTTP headers are both platform sends. Each must receive
-              // the bearer bytes; serializing a Redacted here would break the real instance.
-              expect(
-                Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ token: Schema.String })))(
-                  plugin.sockets[0]!.service.props.json,
-                ),
-              ).toEqual({ token: bearer });
-              observe({ type: "start", worker: config.name, pid: 27001 });
-              // Alchemy pins the ports, so the replacement listens on the first one's port.
-              listen = plugin.start({ "fabrika-control": 27002 });
-              yield* listen;
-            }),
+                // Plugin props and HTTP headers are both platform sends. Each must receive
+                // the bearer bytes; serializing a Redacted here would break the real instance.
+                expect(
+                  Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ token: Schema.String })))(
+                    plugin.sockets[0]!.service.props.json,
+                  ),
+                ).toEqual({ token: bearer });
+                observe({ type: "start", worker: config.name, pid: 27001 });
+                // Alchemy pins the ports, so the replacement listens on the first one's port.
+                listen = plugin.start({ "fabrika-control": 27002 });
+                yield* listen;
+              }),
           );
 
           const outbox = yield* brainOutbox(home);
 
-          const awaitEvent = (ready: (row: Effect.Success<typeof outbox.pending>[number]) => boolean) =>
+          const awaitEvent = (
+            ready: (row: Effect.Success<typeof outbox.pending>[number]) => boolean,
+          ) =>
             Effect.gen(function* () {
               for (;;) {
                 const rows = yield* outbox.pending;
@@ -482,16 +499,22 @@ const flow = async (sample: Flow) => {
       Effect.provide(DispatcherLive.layer),
     );
 
-    const denied = control(post(`Bearer wrong-${sample.pass}`), env, Redacted.make(bearer), {}).pipe(
-      Effect.provide(DispatcherLive.layer),
-    );
+    const denied = control(
+      post(`Bearer wrong-${sample.pass}`),
+      env,
+      Redacted.make(bearer),
+      {},
+    ).pipe(Effect.provide(DispatcherLive.layer));
 
     expect((await Effect.runPromise(denied)).status).toBe(403);
     const answer = await Effect.runPromiseExit(checked.pipe(Effect.provide(logger)));
 
     // Keep content collection independent of the new contract assertion.
     for (const db of parts.values()) {
-      outputs.spans.push(db.prepare("SELECT * FROM spans").all(), db.prepare("SELECT * FROM content").all());
+      outputs.spans.push(
+        db.prepare("SELECT * FROM spans").all(),
+        db.prepare("SELECT * FROM content").all(),
+      );
     }
 
     outputs.measurements.push(...measurements(gatewayDb));
@@ -549,7 +572,10 @@ it("[secrets] generated flows keep bearer, private material, bodies and raw fram
       for (const destination of destinations) {
         for (const word of words) {
           for (const encoded of forms(word)) {
-            const planted = { ...outputs, [destination]: [...outputs[destination], { leak: encoded }] };
+            const planted = {
+              ...outputs,
+              [destination]: [...outputs[destination], { leak: encoded }],
+            };
             expect(() => clean(planted, words)).toThrow();
           }
         }

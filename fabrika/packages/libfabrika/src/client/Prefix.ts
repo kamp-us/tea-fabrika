@@ -9,6 +9,7 @@
  */
 import { Machine } from "@demlik/tea/effect";
 import * as Schema from "effect/Schema";
+
 import { TileId } from "../tezgah/Workspace.ts";
 
 const Ms = Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0));
@@ -59,7 +60,10 @@ export const prefixMachine = Machine.make({
   init: (loaded) => [loaded ?? Prefix.cases.idle.make({}), []],
   update: {
     arm: (s, m): Step => [s._tag === "idle" ? Prefix.cases.armed.make({ since: m.at }) : s, []],
-    question: (s, m): Step => [s._tag === "armed" ? Prefix.cases.asking.make({ tile: m.tile, since: m.at }) : s, []],
+    question: (s, m): Step => [
+      s._tag === "armed" ? Prefix.cases.asking.make({ tile: m.tile, since: m.at }) : s,
+      [],
+    ],
     done: (): Step => [Prefix.cases.idle.make({}), []],
   },
 });

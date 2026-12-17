@@ -25,6 +25,7 @@ import {
 import { Author, PullRequests, RepoTree, saveCell } from "@tea-fabrika/tracker";
 import { Data, Deferred, Duration, Effect, Option, Queue, Ref, Stream } from "effect";
 import { type Socket, SocketServer } from "effect/socket";
+
 import {
   type AsksMsg,
   asksMachine,
@@ -53,12 +54,26 @@ import {
   takenNow,
   tilesOf,
 } from "../desk/desk.ts";
-import { commandFor, type Does as Command, defaults, File, type Keys, spell } from "../desk/keymap.ts";
+import {
+  commandFor,
+  type Does as Command,
+  defaults,
+  File,
+  type Keys,
+  spell,
+} from "../desk/keymap.ts";
 import type { SharedHistory } from "../editor/history.ts";
 import { jobLines } from "../job-lines.ts";
 import { keysProgram, type Snapshot } from "../keys/program.ts";
 import { type Down, PROTOCOL, type Up } from "../link.ts";
-import { type AgentOn, answerIdOf, type FromPage, type LedgerLink, readFromPage, type ToPage } from "../messages.ts";
+import {
+  type AgentOn,
+  answerIdOf,
+  type FromPage,
+  type LedgerLink,
+  readFromPage,
+  type ToPage,
+} from "../messages.ts";
 import { startTiles } from "../tiles.ts";
 import { appPrograms, type Screen, tshList, type WindowScreen } from "../tsh.ts";
 import { hostWire } from "../wire.ts";
@@ -234,7 +249,16 @@ export const serve = (options: {
   readonly project?: string | undefined;
 }) =>
   Effect.gen(function* () {
-    const { history, jobs, desk: home, asks: asksHome, ours = PROTOCOL, build = BUILD, agents, restarts } = options;
+    const {
+      history,
+      jobs,
+      desk: home,
+      asks: asksHome,
+      ours = PROTOCOL,
+      build = BUILD,
+      agents,
+      restarts,
+    } = options;
     /** The ledger as the page is told it: the agents' sessions stay in the host. */
     const link: LedgerLink =
       options.ledger.kind === "server"
@@ -289,7 +313,9 @@ export const serve = (options: {
     });
     /** A desk command ran: its word, and how it was reached. */
     const did = (does: Command, via: Via) => {
-      Effect.runForkWith(services)(Effect.logInfo("did").pipe(Effect.annotateLogs({ does, via: JSON.stringify(via) })));
+      Effect.runForkWith(services)(
+        Effect.logInfo("did").pipe(Effect.annotateLogs({ does, via: JSON.stringify(via) })),
+      );
     };
     /** Each agent's own tile, as the desk keeps it. */
     const agentsOf = (d: Desk): Open["agents"] => (d.at === "open" ? d.agents : {});
@@ -371,7 +397,10 @@ export const serve = (options: {
     const begin = (kept: unknown) => {
       const [first, cmds] = deskMachine.init(restore(kept), undefined);
       // A desk read back, or begun again, is on the keys file's table too.
-      desk = applyCell<Desk, DeskMsg, DeskCmd>(deskMachine, first, { type: "keys", keys: table })[0];
+      desk = applyCell<Desk, DeskMsg, DeskCmd>(deskMachine, first, {
+        type: "keys",
+        keys: table,
+      })[0];
 
       for (const c of cmds) {
         Queue.offerUnsafe(queue, c);
@@ -396,7 +425,11 @@ export const serve = (options: {
     // The marks, written after each change that moves them, one write after another, so the
     // file ends on the last change.
     const writes = yield* Queue.unbounded<Marks>();
-    yield* Queue.take(writes).pipe(Effect.flatMap(asksHome.save), Effect.forever, Effect.forkScoped);
+    yield* Queue.take(writes).pipe(
+      Effect.flatMap(asksHome.save),
+      Effect.forever,
+      Effect.forkScoped,
+    );
     let keptMarks = JSON.stringify(marks);
     const keep = () => {
       const now = marksOf(asks.getState());
@@ -526,7 +559,10 @@ export const serve = (options: {
      * when it asked, and those that open after. It ends when the last of them closes, so one
      * window closing its editor leaves another window's request waiting.
      */
-    const keyRequests = new Map<string, { readonly screen: WindowScreen; readonly waiting: Set<Client> }>();
+    const keyRequests = new Map<
+      string,
+      { readonly screen: WindowScreen; readonly waiting: Set<Client> }
+    >();
     const keyWatches = new Map<string, () => void>();
     /** A screen goes: its tile closed, or its run ended. Every page shown it loses its port. */
     const gone = (name: string) => {
@@ -604,7 +640,9 @@ export const serve = (options: {
         // The person's line is theirs: the log says one came, never what it said.
         typed: (tile) => {
           const agent = desk.at === "open" ? agentOf(desk, tile) : null;
-          Effect.runForkWith(services)(Effect.logInfo("agent_tile_typed").pipe(Effect.annotateLogs({ agent, tile })));
+          Effect.runForkWith(services)(
+            Effect.logInfo("agent_tile_typed").pipe(Effect.annotateLogs({ agent, tile })),
+          );
         },
       },
       sessionFor: options.ledger.kind === "server" ? options.ledger.sessionFor : undefined,
@@ -633,7 +671,8 @@ export const serve = (options: {
 
         const say = (msg: Shell.JobsMsg) => jobs.table.dispatch(msg).pipe(Effect.ignore);
         yield* say({ type: "stopping", n, by: writerText(who), why });
-        const told = job.state === "running" && job.owner !== null && (yield* tiles.stopJob(job.owner, n));
+        const told =
+          job.state === "running" && job.owner !== null && (yield* tiles.stopJob(job.owner, n));
 
         if (!told) {
           yield* say({ type: "detached", n });
@@ -712,11 +751,15 @@ export const serve = (options: {
           const table = jobs.table.getState().jobs;
           const detached = table.map((job) => job.n);
           const foreground = table.flatMap((job) =>
-            job.state === "running" && !job.background && job.owner !== null ? [`${job.owner}:%${job.n}`] : [],
+            job.state === "running" && !job.background && job.owner !== null
+              ? [`${job.owner}:%${job.n}`]
+              : [],
           );
           const by = writerText(who);
           const at = clock.currentTimeMillisUnsafe();
-          yield* r.leave({ by, why: ask.why, at, detached }).pipe(Effect.onError(() => Ref.set(restarting, false)));
+          yield* r
+            .leave({ by, why: ask.why, at, detached })
+            .pipe(Effect.onError(() => Ref.set(restarting, false)));
           const away = idle();
           yield* Effect.logInfo("host_restart").pipe(
             Effect.annotateLogs({
@@ -728,7 +771,10 @@ export const serve = (options: {
               build: build ?? "none",
             }),
           );
-          yield* Deferred.succeed(quit, undefined).pipe(Effect.delay(ANSWER_FIRST), Effect.forkIn(scope));
+          yield* Deferred.succeed(quit, undefined).pipe(
+            Effect.delay(ANSWER_FIRST),
+            Effect.forkIn(scope),
+          );
           return RestartAnswer.make({ detached });
         });
 
@@ -938,7 +984,9 @@ export const serve = (options: {
         line: lineFor,
         sessionFor: options.ledger.kind === "server" ? options.ledger.sessionFor : null,
       }).pipe(
-        Effect.catchCause((cause) => Effect.logError("fabrika host: the agents' socket failed", cause)),
+        Effect.catchCause((cause) =>
+          Effect.logError("fabrika host: the agents' socket failed", cause),
+        ),
         Effect.forkScoped,
       );
     }
@@ -953,7 +1001,8 @@ export const serve = (options: {
 
       const { does, key: on } = routed.ran;
       // The desk's prefix is the table's: a refused file changes neither.
-      const keys = on._tag === "after_prefix" ? `${spell(table.prefix)} ${spell(on.key)}` : spell(on.key);
+      const keys =
+        on._tag === "after_prefix" ? `${spell(table.prefix)} ${spell(on.key)}` : spell(on.key);
       did(does, Via.key({ keys }));
     };
 
@@ -980,7 +1029,9 @@ export const serve = (options: {
                     return;
                   }
 
-                  const tile = desk.workspaces.flatMap(tilesOf).find((t) => t.shows.run?.id === run);
+                  const tile = desk.workspaces
+                    .flatMap(tilesOf)
+                    .find((t) => t.shows.run?.id === run);
 
                   if (tile !== undefined) {
                     step({ type: "go", tile: tile.id });
@@ -1006,12 +1057,18 @@ export const serve = (options: {
           }
 
           Effect.runForkWith(services)(
-            saveCell({ type: "save", id: m.id, next: 1, write: { kind: "answer", ...m.value } }).pipe(
+            saveCell({
+              type: "save",
+              id: m.id,
+              next: 1,
+              write: { kind: "answer", ...m.value },
+            }).pipe(
               Effect.provideService(Ledger, ledger),
               Effect.provideService(Author, author),
               Effect.match({
                 onSuccess: () => toPage(client, { type: "ask_answered", id: m.id, why: null }),
-                onFailure: (error) => toPage(client, { type: "ask_answered", id: m.id, why: error.why }),
+                onFailure: (error) =>
+                  toPage(client, { type: "ask_answered", id: m.id, why: error.why }),
               }),
             ),
           );
@@ -1077,7 +1134,8 @@ export const serve = (options: {
           return;
         case "pick": {
           // A workspace clicked in the top bar: the command its number runs, from the first nine.
-          const at = desk.at === "open" ? desk.workspaces.findIndex((w) => w.id === m.workspace) : -1;
+          const at =
+            desk.at === "open" ? desk.workspaces.findIndex((w) => w.id === m.workspace) : -1;
           const word = at < 0 ? undefined : commandFor({ kind: "pick", at: at + 1 });
 
           if (word !== undefined) {
@@ -1129,7 +1187,11 @@ export const serve = (options: {
             Effect.runForkWith(services)(
               summons
                 .dismiss(m.name, writerText(author))
-                .pipe(Effect.catch((e) => Effect.logWarning(`fabrika host: could not dismiss ${m.name}: ${e.why}`))),
+                .pipe(
+                  Effect.catch((e) =>
+                    Effect.logWarning(`fabrika host: could not dismiss ${m.name}: ${e.why}`),
+                  ),
+                ),
             );
           }
 
@@ -1161,7 +1223,9 @@ export const serve = (options: {
           Effect.runForkWith(services)(
             noticeCell(m, writerText(author)).pipe(
               Effect.provideService(Ledger, ledger),
-              Effect.catch((e) => Effect.logWarning(`fabrika host: could not keep a notice: ${String(e._tag)}`)),
+              Effect.catch((e) =>
+                Effect.logWarning(`fabrika host: could not keep a notice: ${String(e._tag)}`),
+              ),
             ),
           );
           return;
@@ -1219,7 +1283,13 @@ export const serve = (options: {
           page: false,
           shown: new Map(),
         };
-        const wire = yield* hostWire(socket, (m) => fromApp(client, m), ours, build, options.project ?? null);
+        const wire = yield* hostWire(
+          socket,
+          (m) => fromApp(client, m),
+          ours,
+          build,
+          options.project ?? null,
+        );
         client.send = wire.send;
         client.up = () => wire.state().at === "up";
         clients.add(client);

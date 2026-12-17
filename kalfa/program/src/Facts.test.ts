@@ -3,6 +3,7 @@
 // `ProcessLedger.test.ts`'s.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Layer, Option, Schema, SchemaAST } from "effect";
+
 import {
   ENDS,
   type End,
@@ -20,7 +21,16 @@ import {
   writesOf,
 } from "./Facts.test-support.ts";
 import { Journal, Process } from "./index.ts";
-import { type Ended, EndedFact, Exited, Fact, fateOf, Owed, Started, whereisFrom } from "./internal/facts.ts";
+import {
+  type Ended,
+  EndedFact,
+  Exited,
+  Fact,
+  fateOf,
+  Owed,
+  Started,
+  whereisFrom,
+} from "./internal/facts.ts";
 import { ExitReason, NoProc } from "./internal/schemas.ts";
 import {
   between,
@@ -49,7 +59,10 @@ const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 /** Every key an AST names, its own and every nested struct's, through unions and optional keys. */
 const keysIn = (ast: SchemaAST.AST): ReadonlyArray<string> => {
   if (SchemaAST.isObjects(ast)) {
-    return ast.propertySignatures.flatMap((property) => [String(property.name), ...keysIn(property.type)]);
+    return ast.propertySignatures.flatMap((property) => [
+      String(property.name),
+      ...keysIn(property.type),
+    ]);
   }
 
   return SchemaAST.isUnion(ast) ? ast.types.flatMap(keysIn) : [];
@@ -57,7 +70,9 @@ const keysIn = (ast: SchemaAST.AST): ReadonlyArray<string> => {
 
 /** A struct's own keys, sorted. */
 const ownKeys = (ast: SchemaAST.AST): ReadonlyArray<string> =>
-  SchemaAST.isObjects(ast) ? ast.propertySignatures.map((property) => String(property.name)).toSorted() : [];
+  SchemaAST.isObjects(ast)
+    ? ast.propertySignatures.map((property) => String(property.name)).toSorted()
+    : [];
 
 const FORBIDDEN = ["by", "at", "time", "sender", "args"];
 
@@ -88,7 +103,9 @@ it("F1 vector: a fact holds the ruled fields and no others: `started` has exactl
   };
 
   expect(Schema.is(Started)(app), "parent may be left out").toBe(true);
-  expect(Schema.is(Started)({ ...app, parent: { process: "boss", pid: "p-0" } }), "or given").toBe(true);
+  expect(Schema.is(Started)({ ...app, parent: { process: "boss", pid: "p-0" } }), "or given").toBe(
+    true,
+  );
 });
 
 // ---- F2: exited takes only how a pid ends
@@ -132,7 +149,10 @@ const endOn = (end: End, drawn: string, seconds: number) => {
   const services = Layer.mergeAll(Journal.layerMemory, kept.layer, layerWith(port.facts));
 
   return Effect.map(
-    runEnd(end, drawn, seconds, services, { told: () => port.told.length, records: () => kept.records.length }),
+    runEnd(end, drawn, seconds, services, {
+      told: () => port.told.length,
+      records: () => kept.records.length,
+    }),
     (seen) => ({ ...seen, told: port.told, records: kept.records }),
   );
 };
@@ -170,7 +190,11 @@ it.effect.prop(
         expect(process, "every fact is about the child").toBe(drawn);
 
         if (fact._tag === "started") {
-          expect([fact.process, fact.program, fact.place], "who and where").toEqual([drawn, "kid", "memory"]);
+          expect([fact.process, fact.program, fact.place], "who and where").toEqual([
+            drawn,
+            "kid",
+            "memory",
+          ]);
         }
       }
 
@@ -189,7 +213,10 @@ it.effect.prop(
       }
 
       if (end === "supervisedRestart") {
-        expect(seen.beforeWait, "the exited is told before the restart record and before the wait ends").toEqual({
+        expect(
+          seen.beforeWait,
+          "the exited is told before the restart record and before the wait ends",
+        ).toEqual({
           told: 2,
           records: 0,
         });
@@ -210,12 +237,19 @@ it.effect.prop(
       const port = recordingFacts();
       const kept = keptRecords();
 
-      yield* runEnd(end, drawn, seconds, Layer.mergeAll(supervised.layer, kept.layer, layerWith(port.facts)));
+      yield* runEnd(
+        end,
+        drawn,
+        seconds,
+        Layer.mergeAll(supervised.layer, kept.layer, layerWith(port.facts)),
+      );
 
       const keys = port.told.flatMap(({ fact }) => (fact._tag === "started" ? [fact.journal] : []));
 
       expect(supervised.names.length, `${end}: one open across the restarts`).toBe(1);
-      expect(keys, `${end}: every life's key is the open's`).toEqual(keys.map(() => supervised.names[0]));
+      expect(keys, `${end}: every life's key is the open's`).toEqual(
+        keys.map(() => supervised.names[0]),
+      );
 
       const twice = recording();
       const again = recordingFacts();
@@ -235,7 +269,9 @@ it.effect.prop(
 
       yield* reused;
 
-      const starts = again.told.flatMap(({ fact }) => (fact._tag === "started" ? [fact.journal] : []));
+      const starts = again.told.flatMap(({ fact }) =>
+        fact._tag === "started" ? [fact.journal] : [],
+      );
 
       expect(starts.length, "two starts").toBe(2);
       expect(new Set(starts).size, "two starts, two keys").toBe(2);
@@ -254,7 +290,10 @@ const cutRun = (cut: Cut) => {
   const port = recordingFacts();
   const wrapped = counting(cut === "afterExecute" ? CHILD : undefined);
   const noting = notingCallers();
-  const process = noting.layer.pipe(Layer.provide(wrapped.layer), Layer.provide(layerWith(port.facts)));
+  const process = noting.layer.pipe(
+    Layer.provide(wrapped.layer),
+    Layer.provide(layerWith(port.facts)),
+  );
 
   return Effect.gen(function* () {
     const service = yield* Process;
@@ -275,7 +314,9 @@ const cutRun = (cut: Cut) => {
       launcher: noting.callers.get(CHILD)?.[0],
       parentNow: Option.getOrUndefined(yield* pidOf(parent)),
     };
-  }).pipe(Effect.provide(Layer.mergeAll(Journal.layerMemory, SupervisorMemory.layer, lab.layer, process)));
+  }).pipe(
+    Effect.provide(Layer.mergeAll(Journal.layerMemory, SupervisorMemory.layer, lab.layer, process)),
+  );
 };
 
 // F6. Plant: write the parent's current pid at `ready`, and the cut after the start is red; write `parent: undefined` for the app's start, and
@@ -287,7 +328,9 @@ it.effect.prop(
     Effect.gen(function* () {
       const seen = yield* cutRun(cut);
       const startedOf = (process: string) =>
-        seen.told.flatMap(({ fact }) => (fact._tag === "started" && fact.process === process ? [fact] : []));
+        seen.told.flatMap(({ fact }) =>
+          fact._tag === "started" && fact.process === process ? [fact] : [],
+        );
       const child = startedOf(CHILD);
       const boss = startedOf("boss");
 
@@ -299,9 +342,10 @@ it.effect.prop(
       });
 
       if (cut !== "before") {
-        expect(child[0]?.parent?.pid, "the parent restarted after the call: the pid is its old one").not.toBe(
-          seen.parentNow,
-        );
+        expect(
+          child[0]?.parent?.pid,
+          "the parent restarted after the call: the pid is its old one",
+        ).not.toBe(seen.parentNow);
       }
 
       for (const fact of boss) {
@@ -337,7 +381,11 @@ const fateLists = Arbitrary.array(
     tag: pick(["started", "exited", "exited", "owed", "ended"] as const),
     pid: pick(["p-0", "p-1", "p-2"] as const),
     down: pick([false, true]),
-    reason: pick<Ended>([{ _tag: "normal" }, { _tag: "killed" }, { _tag: "defect", class: "Crash" }]),
+    reason: pick<Ended>([
+      { _tag: "normal" },
+      { _tag: "killed" },
+      { _tag: "defect", class: "Crash" },
+    ]),
   }),
   { maxLength: 12 },
 ).pipe(
@@ -385,7 +433,9 @@ const modelFate = (list: ReadonlyArray<Fact>) => {
 
   switch (last._tag) {
     case "exited":
-      return "down" in last && last.down === true ? { _tag: "down", last: last.pid } : { _tag: "gone" };
+      return "down" in last && last.down === true
+        ? { _tag: "down", last: last.pid }
+        : { _tag: "gone" };
     case "owed":
       return { _tag: "owed", last: last.pid };
     default:
@@ -397,13 +447,22 @@ const modelFate = (list: ReadonlyArray<Fact>) => {
 // killInWait and killWhileDown are red, the name stays owed or down; fold `owed` as gone, and the fold line is red.
 it.effect.prop(
   "F15 property: the facts of a supervised life: a death after the first ready writes `exited { down: true }`, then `owed` on a yes or `ended` on a no; a kill while down or owed writes `ended`; an unsupervised defect writes `exited` with no `down`; and `fateOf` over every drawn list of the four facts equals the table's model",
-  { end: pick(Object.keys(LIVES) as ReadonlyArray<keyof typeof LIVES>), drawn: goodNames, list: fateLists },
+  {
+    end: pick(Object.keys(LIVES) as ReadonlyArray<keyof typeof LIVES>),
+    drawn: goodNames,
+    list: fateLists,
+  },
   ({ end, drawn, list }) =>
     Effect.gen(function* () {
       const port = recordingFacts();
       const kept = keptRecords();
 
-      yield* runEnd(end, drawn, 2, Layer.mergeAll(Journal.layerMemory, kept.layer, layerWith(port.facts)));
+      yield* runEnd(
+        end,
+        drawn,
+        2,
+        Layer.mergeAll(Journal.layerMemory, kept.layer, layerWith(port.facts)),
+      );
 
       expect(port.all.map(lineOf), `${end}: every fact, in order`).toEqual(LIVES[end]);
       expect(fateOf(list), JSON.stringify(list)).toEqual(modelFate(list));
@@ -427,7 +486,10 @@ it("F1 vector, amended: `exited` gains the optional `down`, only beside a defect
 
   const crash = { _tag: "defect", class: "Crash" };
 
-  expect(Schema.is(Fact)({ _tag: "exited", pid: "p-1", reason: crash, down: true }), "down beside a defect").toBe(true);
+  expect(
+    Schema.is(Fact)({ _tag: "exited", pid: "p-1", reason: crash, down: true }),
+    "down beside a defect",
+  ).toBe(true);
   expect(
     Schema.is(Fact)({ _tag: "exited", pid: "p-1", reason: { _tag: "normal" }, down: true }),
     "down only beside a defect",

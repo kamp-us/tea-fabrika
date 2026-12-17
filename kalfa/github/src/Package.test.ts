@@ -7,8 +7,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Option, Schema } from "effect";
+
 import * as GitHub from "./GitHub.ts";
 import { RUN_TIME_ONLY } from "./Octokit.test-support.ts";
 
@@ -20,7 +22,9 @@ const read = (file: string): string => readFileSync(file, "utf8");
 
 /** The version the workspace's catalog holds for a package of Octokit's, as written there, in either quote. */
 const catalogVersion = (name: "openapi-types" | "auth-app"): string | undefined =>
-  new RegExp(`^\\s*(['"])@octokit\\/${name}\\1:\\s*(\\S+)\\s*$`, "m").exec(read(workspaceFile))?.[2];
+  new RegExp(`^\\s*(['"])@octokit\\/${name}\\1:\\s*(\\S+)\\s*$`, "m").exec(
+    read(workspaceFile),
+  )?.[2];
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
@@ -33,12 +37,18 @@ it("P1 scenario: GitHub's types and auth-app are pinned exact in the catalog, an
 
   expect(version, "the catalog names the types package").toBeDefined();
   expect(version, "an exact version, no range mark").toMatch(/^\d+\.\d+\.\d+$/);
-  expect(read(join(root, "README.md")), "the README names the version the types come from").toContain(version ?? "");
+  expect(
+    read(join(root, "README.md")),
+    "the README names the version the types come from",
+  ).toContain(version ?? "");
   expect(
     read(join(root, "docs", "reference", "types.md")).match(/\d+\.\d+\.\d+/gu),
     "the types reference names only that version",
   ).toEqual([version, version]);
-  expect(catalogVersion("auth-app"), "auth-app is pinned exact, at the version the login's cast names").toBe("8.3.1");
+  expect(
+    catalogVersion("auth-app"),
+    "auth-app is pinned exact, at the version the login's cast names",
+  ).toBe("8.3.1");
 });
 
 /**
@@ -46,9 +56,14 @@ it("P1 scenario: GitHub's types and auth-app are pinned exact in the catalog, an
  * whole. A file deleted but not yet committed is still listed, so a name that is gone is skipped.
  */
 const files = (): ReadonlyArray<string> =>
-  execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" })
+  execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    cwd: root,
+    encoding: "utf8",
+  })
     .split("\0")
-    .filter((path) => path !== "" && existsSync(join(root, path)) && statSync(join(root, path)).isFile())
+    .filter(
+      (path) => path !== "" && existsSync(join(root, path)) && statSync(join(root, path)).isFile(),
+    )
     .toSorted();
 
 // What the package must not name, so it holds nothing specific to the repo it sits in.
@@ -121,7 +136,10 @@ it("P4 scenario: docs/ holds the four kinds, each with an index the README links
 
 /** The source files of the package, tests and test support left out. */
 const sources = (): ReadonlyArray<string> =>
-  files().filter((path) => path.startsWith("src/") && !path.endsWith(".test.ts") && !path.endsWith(".test-support.ts"));
+  files().filter(
+    (path) =>
+      path.startsWith("src/") && !path.endsWith(".test.ts") && !path.endsWith(".test-support.ts"),
+  );
 
 // P3, widened in 1945 to the four reasons in 2661 to LoginFailed, and in 1952 to GraphQLErrors. Plant: add a reason class named `Unreachable` to the union,
 // and a reason of that tag is read; write the word in a source file; leave `Unavailable` or `LoginFailed` out of the union, and
@@ -153,7 +171,8 @@ it("P3 scenario: GitHubError's reason is ClientError, ServerError, Unavailable, 
     reason: new GitHub.Unavailable({ mayHaveApplied: true, cause: new TypeError("fetch failed") }),
   });
 
-  const accepted = (wire: object) => Option.isSome(Schema.decodeUnknownOption(GitHub.GitHubError)(wire));
+  const accepted = (wire: object) =>
+    Option.isSome(Schema.decodeUnknownOption(GitHub.GitHubError)(wire));
   const encode = Schema.encodeSync(GitHub.GitHubError);
 
   expect(accepted(encode(clientError)), "a 4xx").toBe(true);
@@ -164,7 +183,10 @@ it("P3 scenario: GitHubError's reason is ClientError, ServerError, Unavailable, 
 
   const loginFailed = new GitHub.GitHubError({
     operation: "GET /app",
-    reason: new GitHub.LoginFailed({ login: "app", cause: new GitHub.KeyRefused({ message: "m" }) }),
+    reason: new GitHub.LoginFailed({
+      login: "app",
+      cause: new GitHub.KeyRefused({ message: "m" }),
+    }),
   });
 
   expect(accepted(encode(loginFailed)), "a login that failed").toBe(true);
@@ -183,7 +205,10 @@ it("P3 scenario: GitHubError's reason is ClientError, ServerError, Unavailable, 
       message: "m",
     });
 
-    expect(accepted({ ...encode(clientError), reason: foreign }), `${tag} is not a reason of this ticket`).toBe(false);
+    expect(
+      accepted({ ...encode(clientError), reason: foreign }),
+      `${tag} is not a reason of this ticket`,
+    ).toBe(false);
   }
 
   const word = part("Un", "reachable");

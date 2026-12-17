@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+
 import { Effect } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { hash } from "./hash.ts";
 
 const { CANONICAL_INPUT, CANONICAL_TEXT } = JSON.parse(
@@ -33,8 +35,12 @@ describe("ask desk P3: canonical display hash", () => {
       }),
       { seed: 119120, numRuns: 100 },
     );
-    expect(await Effect.runPromise(digest(["a", "b"]))).not.toBe(await Effect.runPromise(digest(["b", "a"])));
-    expect(await Effect.runPromise(digest("é"))).not.toBe(await Effect.runPromise(digest("e\u0301")));
+    expect(await Effect.runPromise(digest(["a", "b"]))).not.toBe(
+      await Effect.runPromise(digest(["b", "a"])),
+    );
+    expect(await Effect.runPromise(digest("é"))).not.toBe(
+      await Effect.runPromise(digest("e\u0301")),
+    );
   });
   it("refuses non-JSON display data wherever it is nested", async () => {
     await fc.assert(

@@ -8,9 +8,20 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { Incoming, ProgramRunner } from "@kampus/libfabrika";
 import { runsFor } from "@kampus/vitest";
-import { Array as Arr, String as Str, Arbitrary, DateTime, Effect, flow, Formatter, Option, Schema } from "effect";
+import {
+  Array as Arr,
+  String as Str,
+  Arbitrary,
+  DateTime,
+  Effect,
+  flow,
+  Formatter,
+  Option,
+  Schema,
+} from "effect";
 import type { Scope } from "effect";
 import { TestClock } from "effect/testing";
+
 import { checklist } from "./program.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -42,7 +53,12 @@ type Runner = ProgramRunner["Service"];
 export type Writer = Incoming["envelope"]["by"];
 
 /** A letter as the process's inbox saved it: its id, its input, its writer's checked key and clock. */
-export type Saved = { readonly id: string; readonly m: unknown; readonly by: string; readonly sentAt: string };
+export type Saved = {
+  readonly id: string;
+  readonly m: unknown;
+  readonly by: string;
+  readonly sentAt: string;
+};
 
 /** What the part owning the driver and the library's inner pieces supplies, in a fresh folder of
  *  three database files: `start` runs one session of the runner over them, each time on new
@@ -71,7 +87,12 @@ export type Fresh = Effect.Effect<typeof checklist>;
 const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
 
 /** A delivered input with a fresh id: the `n`th of its run, sent on the writer's own clock. */
-const letter = (n: number, by: Writer, input: Readonly<Record<string, string>>, sentAt = "writer clock") => ({
+const letter = (
+  n: number,
+  by: Writer,
+  input: Readonly<Record<string, string>>,
+  sentAt = "writer clock",
+) => ({
   id: `checklist-${n}`,
   envelope: {
     id: `input_0000000000e0080000000000${ALPHABET[(n >> 5) % 32]}${ALPHABET[n % 32]}`,
@@ -86,7 +107,13 @@ const letter = (n: number, by: Writer, input: Readonly<Record<string, string>>, 
 
 /** What a law reads of the view: each item's name, state word and note, by name, and the count left. */
 const View = Schema.Struct({
-  items: Schema.Array(Schema.Struct({ name: Schema.String, state: Schema.String, note: Schema.NullOr(Schema.String) })),
+  items: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      state: Schema.String,
+      note: Schema.NullOr(Schema.String),
+    }),
+  ),
   left: Schema.Int,
 });
 
@@ -98,7 +125,8 @@ const shown = flow(Schema.decodeUnknownSync(View), (v) => ({
 }));
 
 /** Only the letters this suite sent: the runner's own timers are not a writer's. */
-const sent = (letters: ReadonlyArray<Saved>) => Arr.filter(letters, (l) => Str.startsWith("checklist-")(l.id));
+const sent = (letters: ReadonlyArray<Saved>) =>
+  Arr.filter(letters, (l) => Str.startsWith("checklist-")(l.id));
 
 const NAMES = ["git", "node", "pnpm", "volta"] as const;
 
@@ -108,7 +136,12 @@ const INPUTS = ["add", "rename", "remove", "check", "uncheck"] as const;
 const PERSON_ONLY: ReadonlySet<string> = new Set(["add", "rename", "remove"]);
 
 /** A `check`'s note: none, 1 character, exactly `MOST`, or one past it, which no writer may send. */
-const NOTES = { none: undefined, one: "n", most: Str.repeat(MOST)("m"), over: Str.repeat(MOST + 1)("o") } as const;
+const NOTES = {
+  none: undefined,
+  one: "n",
+  most: Str.repeat(MOST)("m"),
+  over: Str.repeat(MOST + 1)("o"),
+} as const;
 
 /** One move's entropy: which input, whose, which item, and a `check`'s note. What it names is read
  *  off the record. */
@@ -148,7 +181,9 @@ const named = (items: ReadonlyMap<string, Kept>, step: Step): Record<string, str
     case "add":
       return fresh === undefined ? null : { ...Tag.cases.add.make({}), name: fresh };
     case "rename":
-      return name === undefined || fresh === undefined ? null : { ...Tag.cases.rename.make({}), name, to: fresh };
+      return name === undefined || fresh === undefined
+        ? null
+        : { ...Tag.cases.rename.make({}), name, to: fresh };
     case "check": {
       const note = NOTES[step.note];
 
@@ -197,15 +232,20 @@ const apply = (items: Map<string, Kept>, input: Record<string, string>) => {
 
 /** L16's moves: a fresh input as L9 draws it, or a retry of an accepted letter, `pick` choosing which. */
 const Retried = Arbitrary.array(
-  Arbitrary.all({ step: Step, retry: Arbitrary.schema(Schema.Literals(["fresh", "fresh", "retry"])) }),
+  Arbitrary.all({
+    step: Step,
+    retry: Arbitrary.schema(Schema.Literals(["fresh", "fresh", "retry"])),
+  }),
   { minLength: 6, maxLength: 20 },
 );
 
 /** L17's note: any text of 1 to `MOST` characters, or `MOST` characters of four UTF-8 bytes each. */
-const AnyNote = Arbitrary.flatMap(Arbitrary.schema(Schema.Literals(["any", "any", "wide"])), (kind) =>
-  kind === "wide"
-    ? Arbitrary.Constant(Str.repeat(MOST / 2)("\u{1F642}"))
-    : Arbitrary.schema(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MOST))),
+const AnyNote = Arbitrary.flatMap(
+  Arbitrary.schema(Schema.Literals(["any", "any", "wide"])),
+  (kind) =>
+    kind === "wide"
+      ? Arbitrary.Constant(Str.repeat(MOST / 2)("\u{1F642}"))
+      : Arbitrary.schema(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MOST))),
 );
 
 /** A writer's clock, skewed from the referee's by up to a day either way. */
@@ -251,9 +291,10 @@ export const suite = (open: Open, fresh: Fresh) =>
               );
 
               if (bad) {
-                expect(answer._tag === "refused" ? answer.reason : null, "a note past the wall does not decode").toBe(
-                  "bad_msg",
-                );
+                expect(
+                  answer._tag === "refused" ? answer.reason : null,
+                  "a note past the wall does not decode",
+                ).toBe("bad_msg");
               }
 
               if (!walled && !refusable && !bad) {
@@ -262,7 +303,10 @@ export const suite = (open: Open, fresh: Fresh) =>
 
               const after = shown((yield* r.open("after")).view);
               expect(after, "the view is the record's").toEqual(recorded(items));
-              expect(walled || refusable || bad ? after : before, "a refused input changes nothing").toEqual(before);
+              expect(
+                walled || refusable || bad ? after : before,
+                "a refused input changes nothing",
+              ).toEqual(before);
               expect((yield* letters).length - saved, "a refused input writes no letter").toBe(
                 walled || refusable || bad ? 0 : 1,
               );
@@ -281,7 +325,10 @@ export const suite = (open: Open, fresh: Fresh) =>
             const { start, person, agent, letters } = yield* open;
             const r = yield* start(checklist, []);
             const items = new Map<string, Kept>();
-            const accepted: Array<{ readonly sent: ReturnType<typeof letter>; readonly answer: unknown }> = [];
+            const accepted: Array<{
+              readonly sent: ReturnType<typeof letter>;
+              readonly answer: unknown;
+            }> = [];
             let n = 0;
 
             for (const input of [
@@ -305,8 +352,12 @@ export const suite = (open: Open, fresh: Fresh) =>
 
                 if (first !== undefined) {
                   // The same letter, id and body, sent again after later letters.
-                  expect(yield* r.msg(first.sent), `a retry of ${first.sent.id}`).toEqual(first.answer);
-                  expect(shown((yield* r.open("after")).view), "a retry changes nothing").toEqual(before);
+                  expect(yield* r.msg(first.sent), `a retry of ${first.sent.id}`).toEqual(
+                    first.answer,
+                  );
+                  expect(shown((yield* r.open("after")).view), "a retry changes nothing").toEqual(
+                    before,
+                  );
                   expect(sent(yield* letters).length, "a retry writes no row").toBe(rows);
                   continue;
                 }
@@ -321,15 +372,21 @@ export const suite = (open: Open, fresh: Fresh) =>
                 !(items.has(input["name"] ?? "") && input["_tag"] === "add") &&
                 !malformed(input);
 
-              expect(answer._tag, `${step.by} ${Formatter.format(input)}`).toBe(ok ? "accepted" : "refused");
+              expect(answer._tag, `${step.by} ${Formatter.format(input)}`).toBe(
+                ok ? "accepted" : "refused",
+              );
 
               if (ok) {
                 accepted.push({ sent: fresh, answer });
                 apply(items, input);
               }
 
-              expect(shown((yield* r.open("after")).view), "the view is the record's").toEqual(recorded(items));
-              expect(sent(yield* letters).length, "a fresh accepted letter is one new row").toBe(rows + (ok ? 1 : 0));
+              expect(shown((yield* r.open("after")).view), "the view is the record's").toEqual(
+                recorded(items),
+              );
+              expect(sent(yield* letters).length, "a fresh accepted letter is one new row").toBe(
+                rows + (ok ? 1 : 0),
+              );
             }
 
             // Every accepted id is in the inbox exactly once, holding the body it was first sent with.
@@ -363,39 +420,57 @@ export const suite = (open: Open, fresh: Fresh) =>
               left: state === "checked" ? 0 : 1,
             });
 
-            expect((yield* r.msg(letter(1, person, { ...Tag.cases.add.make({}), name: "git" }, clock)))._tag).toBe(
-              "accepted",
-            );
+            expect(
+              (yield* r.msg(letter(1, person, { ...Tag.cases.add.make({}), name: "git" }, clock)))
+                ._tag,
+            ).toBe("accepted");
             yield* TestClock.setTime(1000);
             yield* r.due(0);
-            expect(yield* view, "the referee's time stamps it, not the writer's").toEqual(one("open", null));
+            expect(yield* view, "the referee's time stamps it, not the writer's").toEqual(
+              one("open", null),
+            );
             expect(alarms.at(-1), "since is the timer's arrivedAt").toBe(1000 + DAY);
             expect(
-              Option.getOrUndefined(Arr.findFirst(yield* letters, (l) => !Str.startsWith("checklist-")(l.id)))?.m,
+              Option.getOrUndefined(
+                Arr.findFirst(yield* letters, (l) => !Str.startsWith("checklist-")(l.id)),
+              )?.m,
             ).toEqual({
               ...Tag.cases.timer.make({}),
               at: 0,
               arrivedAt: 1000,
             });
 
-            const check = letter(2, writer, { ...Tag.cases.check.make({}), name: "git", note }, clock);
+            const check = letter(
+              2,
+              writer,
+              { ...Tag.cases.check.make({}), name: "git", note },
+              clock,
+            );
             expect((yield* r.msg(check))._tag).toBe("accepted");
             expect(yield* view).toEqual(one("checked", note));
             expect(alarms.at(-1), "nothing is left to wake for").toBeNull();
 
-            const saved = Option.getOrUndefined(Arr.findFirst(yield* letters, (l) => l.id === check.id));
+            const saved = Option.getOrUndefined(
+              Arr.findFirst(yield* letters, (l) => l.id === check.id),
+            );
             const m = Schema.decodeUnknownSync(Schema.Struct({ note: Schema.String }))(saved?.m);
-            expect(new TextEncoder().encode(m.note), "the note's exact bytes").toEqual(new TextEncoder().encode(note));
+            expect(new TextEncoder().encode(m.note), "the note's exact bytes").toEqual(
+              new TextEncoder().encode(note),
+            );
             expect(saved?.by, "the writer's checked key").toBe(key(writer));
             expect(saved?.sentAt, "the writer's own clock, kept as it came").toBe(clock);
 
-            expect((yield* r.msg(letter(3, person, { ...Tag.cases.uncheck.make({}), name: "git" }, clock)))._tag).toBe(
-              "accepted",
-            );
+            expect(
+              (yield* r.msg(
+                letter(3, person, { ...Tag.cases.uncheck.make({}), name: "git" }, clock),
+              ))._tag,
+            ).toBe("accepted");
             yield* TestClock.setTime(5000);
             yield* r.due(5000);
             expect(yield* view).toEqual(one("open", null));
-            expect(alarms.at(-1), "a second stamp is the second timer's arrivedAt").toBe(5000 + DAY);
+            expect(alarms.at(-1), "a second stamp is the second timer's arrivedAt").toBe(
+              5000 + DAY,
+            );
           }),
         ),
       { timeout: 600_000, arbitrary: { seed: SEED, runs: runsFor({ fast: 5, full: 50 }) } },
@@ -443,10 +518,14 @@ export const suite = (open: Open, fresh: Fresh) =>
             yield* reopen((r) =>
               Effect.gen(function* () {
                 expect(yield* view(r), "the items and states come back").toEqual(both("new"));
-                expect(alarms.at(-1), "the reopened runner asks for the alarm at once again").toBe(0);
+                expect(alarms.at(-1), "the reopened runner asks for the alarm at once again").toBe(
+                  0,
+                );
                 yield* TestClock.setTime(1000);
                 yield* r.due(0);
-                expect(yield* view(r), "the alarm fired after the reopen stamps").toEqual(both("open"));
+                expect(yield* view(r), "the alarm fired after the reopen stamps").toEqual(
+                  both("open"),
+                );
                 expect(alarms.at(-1)).toBe(1000 + DAY);
               }),
             );

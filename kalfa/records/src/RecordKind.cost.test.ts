@@ -7,6 +7,7 @@ import * as Markdown from "@kalfa/markdown/Markdown";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Option } from "effect";
 import { vi } from "vitest";
+
 import { titledBody } from "./RecordKind.bodies.test-support.ts";
 import { blocks, HEADING_KIND, recordsLayer, SETTINGS } from "./Records.files.test-support.ts";
 import { Records } from "./Records.ts";
@@ -17,7 +18,9 @@ vi.mock("@kalfa/markdown/Markdown", async (importOriginal) => {
   return { ...original, parse: vi.fn(original.parse) };
 });
 
-const check = (fast: number, full: number) => ({ arbitrary: { seed: 2268, runs: runsFor({ fast, full }) } });
+const check = (fast: number, full: number) => ({
+  arbitrary: { seed: 2268, runs: runsFor({ fast, full }) },
+});
 
 // Plant: parse the whole body, as the first build did.
 it.effect.prop(
@@ -33,13 +36,17 @@ it.effect.prop(
         return yield* (yield* Records).list(HEADING_KIND.name);
       }).pipe(
         Effect.provide(
-          recordsLayer({ files: { [SETTINGS]: blocks([HEADING_KIND]), [`${HEADING_KIND.path}a.md`]: drawn.body } }),
+          recordsLayer({
+            files: { [SETTINGS]: blocks([HEADING_KIND]), [`${HEADING_KIND.path}a.md`]: drawn.body },
+          }),
         ),
       );
 
       expect(listed.map((record) => Option.getOrUndefined(record.summary))).toEqual([drawn.title]);
       expect(parse.mock.calls.length, "parses").toBe(1);
-      expect(parse.mock.calls[0]?.[0].length ?? 0, "text handed to the parser").toBeLessThanOrEqual(drawn.through);
+      expect(parse.mock.calls[0]?.[0].length ?? 0, "text handed to the parser").toBeLessThanOrEqual(
+        drawn.through,
+      );
     }),
   check(50, 200),
 );

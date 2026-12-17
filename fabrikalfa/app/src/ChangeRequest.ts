@@ -1,8 +1,21 @@
 // oxlint-disable-next-line no-restricted-imports -- edge: signed change request asks use Code hosting's schemas and writers (X1)
-import { ChangeRequest, ChangeRequests, type CodeHost, Comment, type Errors, RepositoryPath } from "@kalfa/codehost";
+import {
+  ChangeRequest,
+  ChangeRequests,
+  type CodeHost,
+  Comment,
+  type Errors,
+  RepositoryPath,
+} from "@kalfa/codehost";
 import type { RemoteLedger } from "@kalfa/ledger";
 import { DateTime, Effect, Match, Schema } from "effect";
-import { ChangeRequestCloseAttempt, ChangeRequestOpenAttempt, keep, type Record } from "./Record.ts";
+
+import {
+  ChangeRequestCloseAttempt,
+  ChangeRequestOpenAttempt,
+  keep,
+  type Record,
+} from "./Record.ts";
 
 const Wanted = Schema.TaggedUnion({
   OpenChangeRequest: {
@@ -32,7 +45,8 @@ type Attempt = ChangeRequestOpenAttempt | ChangeRequestCloseAttempt;
 const uncertain = { _tag: "Failed", why: { reason: "write_may_have_applied" } } as const;
 const writeReasons = {
   HostUnavailable: () => ({ reason: "host_unavailable" }) as const,
-  HostRefused: ({ reason }: Errors.HostRefused) => ({ reason: "host_refused", refused: reason }) as const,
+  HostRefused: ({ reason }: Errors.HostRefused) =>
+    ({ reason: "host_refused", refused: reason }) as const,
   WriteMayHaveApplied: () => uncertain.why,
 };
 
@@ -50,14 +64,20 @@ const recordAttempt = <A extends Attempt["result"], R>(
     const attempt = make(yield* DateTime.now, result);
     const append = keep(attempt, 0);
     return yield* append.pipe(
-      Effect.catchTags({ Unreachable: () => append, BadRow: () => append, StorageFailed: () => append }),
+      Effect.catchTags({
+        Unreachable: () => append,
+        BadRow: () => append,
+        StorageFailed: () => append,
+      }),
       Effect.as(attempt),
     );
   });
 
   return Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const result = yield* restore(write).pipe(Effect.onInterrupt(() => Effect.ignore(finish(uncertain))));
+      const result = yield* restore(write).pipe(
+        Effect.onInterrupt(() => Effect.ignore(finish(uncertain))),
+      );
       return yield* finish(result).pipe(
         Effect.match({
           onSuccess: (attempt): Response => ({
@@ -75,7 +95,11 @@ export const write = (
   wanted: Wanted,
   fields: Pick<Attempt, "asker" | "ask">,
   records: ReadonlyArray<Record>,
-): Effect.Effect<Response, never, CodeHost.CodeHost | CodeHost.OpenWriter | CodeHost.CloseWriter | RemoteLedger> =>
+): Effect.Effect<
+  Response,
+  never,
+  CodeHost.CodeHost | CodeHost.OpenWriter | CodeHost.CloseWriter | RemoteLedger
+> =>
   Wanted.match(wanted, {
     OpenChangeRequest: ({ repository, source, target, title, description }) =>
       recordAttempt(
@@ -102,7 +126,13 @@ export const write = (
             }),
           }),
         ),
-        (at, result) => new ChangeRequestOpenAttempt({ ...fields, at, for: { repository, source, target }, result }),
+        (at, result) =>
+          new ChangeRequestOpenAttempt({
+            ...fields,
+            at,
+            for: { repository, source, target },
+            result,
+          }),
         records,
       ),
     CloseChangeRequest: ({ on, note }) =>

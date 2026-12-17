@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { checkChange, everyOwner, guarded, matcherFor, ownersOf, parseCodeowners, teamOf } from "./codeowners.ts";
+
+import {
+  checkChange,
+  everyOwner,
+  guarded,
+  matcherFor,
+  ownersOf,
+  parseCodeowners,
+  teamOf,
+} from "./codeowners.ts";
 import { nameOf } from "./stages/outcome.ts";
 
 // A CODEOWNERS file as the list of protected files and their owners.
@@ -22,7 +31,11 @@ describe("reading the file", () => {
       { pattern: "docs/*", owners: ["@example-org/writers"] },
       { pattern: "/.github/README.md", owners: [] },
     ]);
-    expect(everyOwner(rows)).toEqual(["@example-org/control-plane", "@a-person", "@example-org/writers"]);
+    expect(everyOwner(rows)).toEqual([
+      "@example-org/control-plane",
+      "@a-person",
+      "@example-org/writers",
+    ]);
   });
 
   it("tells a team from one account", () => {

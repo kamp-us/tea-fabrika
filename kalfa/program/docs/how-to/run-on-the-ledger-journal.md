@@ -9,10 +9,10 @@ Provide `JournalLedger.layer()` where you provided `Journal.layerMemory`, and gi
 not change:
 
 ```ts
-import { Effect, Layer, Schedule, Schema, Stream } from "effect";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Program, State } from "@kalfa/program";
 import { JournalLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { Effect, Layer, Schedule, Schema, Stream } from "effect";
 
 const Add = Schema.TaggedStruct("add", { n: Schema.Finite });
 const Total = State.make("total", { schema: Schema.Finite, defaultValue: () => 0 });
@@ -62,9 +62,15 @@ const supervised = counter.pipe(
   Program.supervise({ restart: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(3)]) }),
 );
 
-const live = Layer.mergeAll(journal, SupervisorLedger.layer).pipe(Layer.provide(MemoryLedger.layer()));
+const live = Layer.mergeAll(journal, SupervisorLedger.layer).pipe(
+  Layer.provide(MemoryLedger.layer()),
+);
 
-const kept = Stream.make(Add.make({ n: 1 })).pipe(supervised(), Stream.runCollect, Effect.provide(live));
+const kept = Stream.make(Add.make({ n: 1 })).pipe(
+  supervised(),
+  Stream.runCollect,
+  Effect.provide(live),
+);
 ```
 
 The restarted process starts again on its own journal, so nothing confirmed runs twice. The Supervisor's records go

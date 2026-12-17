@@ -1,6 +1,7 @@
 import { Ledger } from "@kampus/fabrika-old";
 import type { DraftMsg, DraftRun } from "@kampus/fabrika-old/agents/claude";
 import { Context, Effect, Layer, Schema, type Stream } from "effect";
+
 import { readFacts } from "../../asks/ledger.ts";
 import { foldLedger } from "../../asks/rules.ts";
 import { ask, type Gh } from "../../code-host-github.ts";
@@ -221,7 +222,9 @@ const ListAnswer = Schema.Struct({
             number: Schema.Int,
             title: Schema.String,
             state: Schema.Literals(["OPEN", "CLOSED"]),
-            comments: Schema.Struct({ nodes: Schema.Array(Schema.Struct({ body: Schema.String })) }),
+            comments: Schema.Struct({
+              nodes: Schema.Array(Schema.Struct({ body: Schema.String })),
+            }),
           }),
         ),
       }),
@@ -279,8 +282,8 @@ export const githubSortHost = (gh: Gh) =>
           return yield* Effect.fail({ _tag: "unknown" as const });
         }
 
-        const nodes = (yield* ask(gh, ListAnswer, LIST, { owner: at.owner, name: at.name })).data.repository.issues
-          .nodes;
+        const nodes = (yield* ask(gh, ListAnswer, LIST, { owner: at.owner, name: at.name })).data
+          .repository.issues.nodes;
         return nodes
           .filter((n) => n.number !== ticket.number)
           .map((n): Earlier => ({

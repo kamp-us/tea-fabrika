@@ -2,6 +2,7 @@
 // No control method below is an unauthenticated HTTP route. All record calls hit real local objects.
 // The small record cap belongs to this fixture; the default remains P37's 1 GB.
 import { DatabaseSync } from "node:sqlite";
+
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { Id } from "@kampus/libfabrika";
 import type { From } from "@kampus/libfabrika/processes/Mailbox";
@@ -26,14 +27,13 @@ import {
   DateTime,
   Option,
 } from "effect";
-import { scopedEnv, noTracking } from "./env.test-support.ts";
-
 import { Digest, SecureRandom } from "effect/crypto";
 import { HttpServer, HttpServerResponse } from "effect/http";
 import { NetAddress } from "effect/net";
 import { rolldown } from "rolldown";
 import { describe, expect, it } from "vitest";
 
+import { scopedEnv, noTracking } from "./env.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { tree } from "./workerd.test-support.ts";
@@ -137,7 +137,10 @@ const world = async (
       expect(server.address.port).toBeGreaterThan(0);
 
       const destination = server.address;
-      yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+      yield* fs.symlink(
+        path.resolve(import.meta.dirname, "../node_modules"),
+        path.join(home, "node_modules"),
+      );
 
       const writer = path.join(home, "writer.ts"),
         timer = path.join(home, "timer.ts"),
@@ -161,7 +164,10 @@ const world = async (
         writer,
         `${common}\nexport const program = {...declaration,name:"p12/writer-fixture"};`,
       );
-      yield* fs.writeFileString(timer, `${common}\nexport const program = {...declaration,name:"p12/timer-fixture"};`);
+      yield* fs.writeFileString(
+        timer,
+        `${common}\nexport const program = {...declaration,name:"p12/timer-fixture"};`,
+      );
       yield* fs.writeFileString(
         sealed,
         Arr.join(
@@ -257,7 +263,10 @@ const world = async (
     }).pipe(
       Effect.scoped,
       Effect.provide(
-        localState().pipe(Layer.provideMerge(SecureRandom.layerWebCrypto), Layer.provideMerge(NodeServices.layer)),
+        localState().pipe(
+          Layer.provideMerge(SecureRandom.layerWebCrypto),
+          Layer.provideMerge(NodeServices.layer),
+        ),
       ),
     ),
   );
@@ -356,10 +365,14 @@ export class Control extends Brain.Control {
   );
 
   yield* Effect.acquireRelease(
-    Effect.promise(() => rolldown({ input: entry, platform: "browser", external: ["cloudflare:workers"] })),
+    Effect.promise(() =>
+      rolldown({ input: entry, platform: "browser", external: ["cloudflare:workers"] }),
+    ),
     (bundle) => Effect.promise(() => bundle.close()),
   ).pipe(
-    Effect.flatMap((bundle) => Effect.promise(() => bundle.generate({ format: "esm", codeSplitting: false }))),
+    Effect.flatMap((bundle) =>
+      Effect.promise(() => bundle.generate({ format: "esm", codeSplitting: false })),
+    ),
     Effect.flatMap((out) =>
       fs.writeFileString(
         brain,
@@ -382,7 +395,12 @@ const pause = (ms = 20) => Effect.runPromise(Effect.sleep(Duration.millis(ms)));
 const now = () => DateTime.toEpochMillis(DateTime.nowUnsafe());
 
 /** Looks until `done` says yes, for at most `wait` ms. The platform's alarm retry sets the bound. */
-const until = async <A>(label: string, look: () => Promise<A>, done: (value: A) => boolean, wait = 25_000) => {
+const until = async <A>(
+  label: string,
+  look: () => Promise<A>,
+  done: (value: A) => boolean,
+  wait = 25_000,
+) => {
   const end = now() + wait;
   let last: A | undefined;
 
@@ -455,7 +473,9 @@ const wire = async (instance: any, key: SshsigTest.Identity, tab: string) => {
         platform: "headless",
         os: "linux",
         sentAt: SENT,
-        signed: await Effect.runPromise(key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`)),
+        signed: await Effect.runPromise(
+          key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`),
+        ),
       })
     ).error,
   ).toBeUndefined();
@@ -490,7 +510,9 @@ const admitted = async (instance: any, key: SshsigTest.Identity, project = "p12-
       platform: "headless",
       os: "linux",
       sentAt: SENT,
-      signed: await Effect.runPromise(key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`)),
+      signed: await Effect.runPromise(
+        key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`),
+      ),
     },
     { url: instance.url, tab, name: key.fingerprint },
   );
@@ -500,7 +522,8 @@ const admitted = async (instance: any, key: SshsigTest.Identity, project = "p12-
   return { p, client };
 };
 
-const routed = (p: any, client: string, method: string, params: unknown) => p.route(client, method, params);
+const routed = (p: any, client: string, method: string, params: unknown) =>
+  p.route(client, method, params);
 
 const read = async (p: any, client: string, stream: string) => {
   const r = await routed(p, client, "ledger.read", { stream, after: 0 });
@@ -588,7 +611,11 @@ describe("P12 real object adapters", () => {
             expect(awake.incarnation).not.toBe(before.incarnation);
 
             // If its socket closes, replay the pending wait before anything can ring it.
-            if (mode === "replacement" || c.closeCode() !== undefined || awake.sockets.length === 0) {
+            if (
+              mode === "replacement" ||
+              c.closeCode() !== undefined ||
+              awake.sockets.length === 0
+            ) {
               expect(await waiting).toEqual({ closed: true });
 
               for (;;) {
@@ -604,7 +631,9 @@ describe("P12 real object adapters", () => {
               waiting = wait();
               let saved = await gateway("testState");
 
-              while (saved.sockets.some((row: any) => row.attachment.waits?.length === 1) !== true) {
+              while (
+                saved.sockets.some((row: any) => row.attachment.waits?.length === 1) !== true
+              ) {
                 await pause();
                 saved = await gateway("testState");
               }
@@ -637,7 +666,9 @@ describe("P12 real object adapters", () => {
 
           expect(reply).toMatchObject({ _tag: "ok", result: { _tag: "accepted" } });
           after = reply.result.rev;
-          expect(await waiting).toMatchObject({ answer: { id: pending.id, result: { rev: after } } });
+          expect(await waiting).toMatchObject({
+            answer: { id: pending.id, result: { rev: after } },
+          });
           expect((await gateway("testState")).sockets[0].attachment.waits).toEqual([]);
           expect(await p.testWaits(c.name, "counter:1/inbox")).toEqual([]);
           expect((await p.info()).find((row: any) => row.name === "counter:1").process).toBe(pid);
@@ -660,7 +691,13 @@ describe("P12 real object adapters", () => {
 
       try {
         await process.testHold();
-        const params = { pid, letter: "busy-once", m: Tag.cases.inc.make({}), sentAt: SENT, seen: 0 };
+        const params = {
+          pid,
+          letter: "busy-once",
+          m: Tag.cases.inc.make({}),
+          sentAt: SENT,
+          seen: 0,
+        };
 
         const pending = c.call("process.send", params).then(
           (answer) => ({ answer }),
@@ -762,7 +799,9 @@ describe("P12 real object adapters", () => {
 
       for (const row of rows) {
         for (;;) {
-          const answer = await instance.record("project-a", `spans/${part}`).write(chain, part, [row]);
+          const answer = await instance
+            .record("project-a", `spans/${part}`)
+            .write(chain, part, [row]);
 
           if (answer._tag === "written") {
             break;
@@ -775,7 +814,9 @@ describe("P12 real object adapters", () => {
 
       expect(part).toBeGreaterThan(0);
       // Lose a successful write reply and resend it through the real manager.
-      const manager = RecordManager.remote((name) => recordCalls(instance.record("project-a", name)));
+      const manager = RecordManager.remote((name) =>
+        recordCalls(instance.record("project-a", name)),
+      );
 
       const found = await Effect.runPromise(
         RecordManager.use((r) => Stream.runCollect(r.read(chain))).pipe(Effect.provide(manager)),
@@ -786,10 +827,14 @@ describe("P12 real object adapters", () => {
       const retry = await first.write(chain, 0, [rows[0], { span: span(99), content: null }]);
       expect(retry).toMatchObject({ _tag: "rolled", had: [rows[0]!.span.spanId] });
       expect((await first.read(chain, 0, 0)).spans).toEqual(held.spans);
-      await instance.record("project-b", "spans/0").write(chain, 0, [{ span: span(100), content: null }]);
-      expect((await instance.record("project-b", "spans/0").read(chain, 0, 0)).spans.map((r: any) => r.spanId)).toEqual(
-        [span(100).spanId],
-      );
+      await instance
+        .record("project-b", "spans/0")
+        .write(chain, 0, [{ span: span(100), content: null }]);
+      expect(
+        (await instance.record("project-b", "spans/0").read(chain, 0, 0)).spans.map(
+          (r: any) => r.spanId,
+        ),
+      ).toEqual([span(100).spanId]);
       expect(Arr.some(found, (r) => r.spanId === span(100).spanId)).toBe(false);
     });
   });
@@ -810,11 +855,15 @@ describe("P12 real object adapters", () => {
       await expect(calls.put("p12/bad.json", body, Str.repeat(64)("0"))).rejects.toThrow();
       const archive = Archive.bucket(calls);
       expect(
-        await Effect.runPromise(Archive.use((a) => a.put("p12/health.json", body)).pipe(Effect.provide(archive))),
+        await Effect.runPromise(
+          Archive.use((a) => a.put("p12/health.json", body)).pipe(Effect.provide(archive)),
+        ),
       ).toEqual({ sha256: expected });
       // The same key/body after a lost answer is legal. A bucket lock would make this fail.
       expect(
-        await Effect.runPromise(Archive.use((a) => a.put("p12/health.json", body)).pipe(Effect.provide(archive))),
+        await Effect.runPromise(
+          Archive.use((a) => a.put("p12/health.json", body)).pipe(Effect.provide(archive)),
+        ),
       ).toEqual({ sha256: expected });
 
       for (const fail of ["put", "checksum"]) {
@@ -832,7 +881,9 @@ describe("P12 real object adapters", () => {
               : { put: calls.put, head: async () => ({ sha256: Str.repeat(64)("0") }) },
           );
 
-          const records = RecordManager.remote((name) => recordCalls(instance.record("p12-records", name)));
+          const records = RecordManager.remote((name) =>
+            recordCalls(instance.record("p12-records", name)),
+          );
           // P37: a failed archive try deletes nothing and never fails `flush`.
           await expect(
             Effect.runPromise(
@@ -847,17 +898,23 @@ describe("P12 real object adapters", () => {
                 yield* sink.flush;
               }).pipe(
                 Effect.provide(
-                  Layer.mergeAll(SpanSink.layer(nodeSql(db), { object: "archive-fixture" }), archive, records),
+                  Layer.mergeAll(
+                    SpanSink.layer(nodeSql(db), { object: "archive-fixture" }),
+                    archive,
+                    records,
+                  ),
                 ),
               ),
             ),
           ).resolves.toBeUndefined();
-          expect(db.prepare("SELECT piece FROM measurements WHERE piece='fixture'").all()).toHaveLength(1);
+          expect(
+            db.prepare("SELECT piece FROM measurements WHERE piece='fixture'").all(),
+          ).toHaveLength(1);
           expect(db.prepare("SELECT * FROM archived").all()).toEqual([]);
           // The try happened and failed: its own measurements row gives the reason.
-          expect(db.prepare("SELECT ok,error FROM measurements WHERE piece='sink.archive'").all()).toEqual([
-            { ok: 0, error: fail === "put" ? "unreachable" : "mismatch" },
-          ]);
+          expect(
+            db.prepare("SELECT ok,error FROM measurements WHERE piece='sink.archive'").all(),
+          ).toEqual([{ ok: 0, error: fail === "put" ? "unreachable" : "mismatch" }]);
           expect(db.prepare("SELECT piece,count FROM summary").all()).toEqual(
             expect.arrayContaining([expect.objectContaining({ piece: "fixture", count: 1 })]),
           );
@@ -894,13 +951,19 @@ describe("P12 real object adapters", () => {
           m: { ...Tag.cases.throw.make({}), body: "private raw frame P12" },
         }),
       ).rejects.toThrow();
-      const manager = RecordManager.remote((name) => recordCalls(instance.record("p12-records", name)));
+      const manager = RecordManager.remote((name) =>
+        recordCalls(instance.record("p12-records", name)),
+      );
 
       const collect = (chain: any) =>
-        Effect.runPromise(RecordManager.use((r) => Stream.runCollect(r.read(chain))).pipe(Effect.provide(manager)));
+        Effect.runPromise(
+          RecordManager.use((r) => Stream.runCollect(r.read(chain))).pipe(Effect.provide(manager)),
+        );
 
       const job = await collect({ _tag: "job", process: pid });
-      expect(Arr.some(job, (r) => r.name === "runner.step" && r.endTimeUnixNano !== "0")).toBe(true);
+      expect(Arr.some(job, (r) => r.name === "runner.step" && r.endTimeUnixNano !== "0")).toBe(
+        true,
+      );
       const failures = await collect({ _tag: "job", process: broken.process });
       expect(Arr.some(failures, (r) => r.ok === false && r.name === "runner.step")).toBe(true);
       expect(Arr.every(job, (r) => r.attributes["fab.process"] === pid)).toBe(true);
@@ -910,7 +973,9 @@ describe("P12 real object adapters", () => {
       expect(permanent).not.toContain("private raw frame P12");
       expect(permanent).not.toContain("private failure P12");
       expect(permanent).not.toContain("PRIVATE KEY");
-      expect(Arr.some([...job, ...outside], (r) => /record\.(write|read)|sink\.flush/.test(r.name))).toBe(false);
+      expect(
+        Arr.some([...job, ...outside], (r) => /record\.(write|read)|sink\.flush/.test(r.name)),
+      ).toBe(false);
       const again = await collect({ _tag: "job", process: pid });
       expect(Arr.map(again, (r) => r.spanId)).toEqual(Arr.map(job, (r) => r.spanId));
       expect(new Set(Arr.map(job, (r) => r.spanId)).size).toBe(job.length);
@@ -937,7 +1002,9 @@ describe("P12 real object adapters", () => {
         expect(delivered).toMatchObject({ _tag: "ok", result: { _tag: "accepted" } });
         const parent = (await read(p, client, "writer:1/inbox"))[0].parent;
         const capability = p.forProcess(pid);
-        const reply = Schema.decodeUnknownSync(SigningReply)(await capability.sign("write-1", parent, "noted"));
+        const reply = Schema.decodeUnknownSync(SigningReply)(
+          await capability.sign("write-1", parent, "noted"),
+        );
         expect(reply._tag).toBe("ok");
 
         if (reply._tag !== "ok") {
@@ -961,7 +1028,9 @@ describe("P12 real object adapters", () => {
             sentAt: SENT,
           });
 
-          expect(await p.grant({ text, armored: await Effect.runPromise(key.proof(text)) })).toMatchObject({
+          expect(
+            await p.grant({ text, armored: await Effect.runPromise(key.proof(text)) }),
+          ).toMatchObject({
             _tag: "applied",
           });
         }
@@ -1039,7 +1108,13 @@ describe("P12 real object adapters", () => {
       const far = now() + 3_600_000;
 
       const send = (letter: string, m: Schema.Json) =>
-        routed(p, client, "process.send", { pid: started.process, letter, m, sentAt: SENT, seen: 0 });
+        routed(p, client, "process.send", {
+          pid: started.process,
+          letter,
+          m,
+          sentAt: SENT,
+          seen: 0,
+        });
 
       expect(await send("arm", { ...Tag.cases.schedule.make({}), at: far })).toMatchObject({
         _tag: "ok",
@@ -1055,7 +1130,9 @@ describe("P12 real object adapters", () => {
       expect(awake.incarnation, "the object must have slept").not.toBe(before.incarnation);
       expect(await object.alarm()).toBe(far);
       expect(await object.open("audit")).toEqual(view);
-      expect((await p.info()).find((row: any) => row.name === "sleeper:1").process).toBe(started.process);
+      expect((await p.info()).find((row: any) => row.name === "sleeper:1").process).toBe(
+        started.process,
+      );
       expect(await object.testAlarms()).toEqual({ delivered: 0, failed: 0 });
       // The woken instance still takes a letter, and drops the wake it kept.
       expect(await send("drop", Tag.cases.cancel.make({}))).toMatchObject({
@@ -1080,12 +1157,16 @@ describe("P12 real object adapters", () => {
         routed(p, client, "process.send", { pid, letter, m, sentAt: SENT, seen: 0 });
 
       const timers = async (name: string) =>
-        (await p.read(`${name}/inbox`, 0, "audit")).filter((row: any) => row.body.m?._tag === "timer");
+        (await p.read(`${name}/inbox`, 0, "audit")).filter(
+          (row: any) => row.body.m?._tag === "timer",
+        );
 
       // 1. A saved alarm fires once: one timer letter for the wake, and the wake is spent.
       const once = await fixture.start("once:1", "p12/alarm-fixture");
       const first = now() + 1_000;
-      expect(await send(once.process, "arm", { ...Tag.cases.schedule.make({}), at: first })).toMatchObject(accepted);
+      expect(
+        await send(once.process, "arm", { ...Tag.cases.schedule.make({}), at: first }),
+      ).toMatchObject(accepted);
       expect(await instance.process(once.process).alarm()).toBe(first);
       await until(
         "the saved alarm's timer letter",
@@ -1097,7 +1178,9 @@ describe("P12 real object adapters", () => {
       const fired = await timers("once:1");
       expect(fired).toHaveLength(1);
       expect(fired[0].body.m).toMatchObject({ ...Tag.cases.timer.make({}), at: first });
-      expect(await instance.process(once.process).open("audit")).toMatchObject({ view: { fired: 1, wake: null } });
+      expect(await instance.process(once.process).open("audit")).toMatchObject({
+        view: { fired: 1, wake: null },
+      });
       expect(await instance.process(once.process).alarm()).toBeNull();
       const counted = await instance.process(once.process).testAlarms();
       expect(counted.delivered).toBeGreaterThanOrEqual(1);
@@ -1106,20 +1189,29 @@ describe("P12 real object adapters", () => {
       // 2. A deleted alarm never fires: the platform delivers nothing after the wake is dropped.
       const never = await fixture.start("never:1", "p12/alarm-fixture");
       const second = now() + 2_000;
-      expect(await send(never.process, "arm", { ...Tag.cases.schedule.make({}), at: second })).toMatchObject(accepted);
+      expect(
+        await send(never.process, "arm", { ...Tag.cases.schedule.make({}), at: second }),
+      ).toMatchObject(accepted);
       expect(await instance.process(never.process).alarm()).toBe(second);
       expect(await send(never.process, "drop", Tag.cases.cancel.make({}))).toMatchObject(accepted);
       expect(await instance.process(never.process).alarm()).toBeNull();
       await pause(Math.max(0, second - now()) + 1_500);
       expect(await timers("never:1")).toEqual([]);
-      expect(await instance.process(never.process).testAlarms()).toEqual({ delivered: 0, failed: 0 });
-      expect(await instance.process(never.process).open("audit")).toMatchObject({ view: { fired: 0, wake: null } });
+      expect(await instance.process(never.process).testAlarms()).toEqual({
+        delivered: 0,
+        failed: 0,
+      });
+      expect(await instance.process(never.process).open("audit")).toMatchObject({
+        view: { fired: 0, wake: null },
+      });
 
       // 3. A failed alarm is retried: it fails while the descriptor is gone, and its wake is
       // delivered, once, by a later try after the descriptor is back.
       const retried = await fixture.start("retry:1", "p12/alarm-fixture");
       const third = now() + 2_000;
-      expect(await send(retried.process, "arm", { ...Tag.cases.schedule.make({}), at: third })).toMatchObject(accepted);
+      expect(
+        await send(retried.process, "arm", { ...Tag.cases.schedule.make({}), at: third }),
+      ).toMatchObject(accepted);
       // Both exam calls end in a platform abort, which rejects the call that asked for it.
       await instance
         .process(retried.process)
@@ -1147,7 +1239,9 @@ describe("P12 real object adapters", () => {
       const seen = await instance.process(retried.process).testAlarms();
       expect(seen.failed).toBeGreaterThanOrEqual(1);
       expect(seen.delivered).toBeGreaterThan(seen.failed);
-      expect(await instance.process(retried.process).open("audit")).toMatchObject({ view: { fired: 1, wake: null } });
+      expect(await instance.process(retried.process).open("audit")).toMatchObject({
+        view: { fired: 1, wake: null },
+      });
     }, true);
   }, 180_000);
   it("scenario: sealed program plant: external fetch and Project/R2 bindings stay unavailable; unknown program fails", async () => {

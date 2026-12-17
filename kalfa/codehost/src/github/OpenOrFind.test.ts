@@ -3,12 +3,21 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { DateTime, Effect, Option, Redacted, Result, Layer } from "effect";
 import { TestClock } from "effect/testing";
+
 import type { Action } from "../AccessGrant.ts";
 import * as Author from "../Author.ts";
 import { changeScene, changeWorld } from "../ChangeRequest.test-support.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as ChangeRequests from "../ChangeRequests.ts";
-import { changeId, failureWord, path, SEED, shown, traced, withMost } from "../CodeHost.test-support.ts";
+import {
+  changeId,
+  failureWord,
+  path,
+  SEED,
+  shown,
+  traced,
+  withMost,
+} from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
 import { Read } from "../Read.ts";
 import {
@@ -35,7 +44,11 @@ const underGrant = <A, E>(
   repository: ChangeRequest.ChangeRequestId["repository"],
   call: Effect.Effect<A, E, CodeHost.CodeHost | CodeHost.OpenWriter | CodeHost.CloseWriter>,
   replies: ReadonlyArray<GitHubTest.Answer>,
-  options: { readonly most?: number; readonly actions?: ReadonlyArray<Action>; readonly expired?: boolean } = {},
+  options: {
+    readonly most?: number;
+    readonly actions?: ReadonlyArray<Action>;
+    readonly expired?: boolean;
+  } = {},
 ) =>
   Effect.gen(function* () {
     const expires = DateTime.add(yield* DateTime.now, { seconds: 1 });
@@ -59,7 +72,10 @@ const word = (result: Result.Result<unknown, { readonly _tag: string }>) =>
 const read = <A>(query: Read<A>) => CodeHost.CodeHost.use((host) => host.get(query));
 
 const sourceOf = (ask: ChangeRequest.OpenAsk) =>
-  new ChangeRequest.SourceBranch({ repository: Option.some(ask.source.repository), name: ask.source.name });
+  new ChangeRequest.SourceBranch({
+    repository: Option.some(ask.source.repository),
+    name: ask.source.name,
+  });
 
 const scoped = (ask: ChangeRequest.OpenAsk, reverse = false) =>
   new ChangeRequest.Filter({
@@ -67,7 +83,12 @@ const scoped = (ask: ChangeRequest.OpenAsk, reverse = false) =>
     source: sourceOf(ask),
   });
 
-const assertLookup = (request: GitHub.Request, repository: string, ask: ChangeRequest.OpenAsk, page: number) => {
+const assertLookup = (
+  request: GitHub.Request,
+  repository: string,
+  ask: ChangeRequest.OpenAsk,
+  page: number,
+) => {
   expect(request.route).toBe(LIST);
   expect(asked(request)).toBe(repository);
   expect(request.query).toEqual({
@@ -89,7 +110,11 @@ it.effect.prop(
       for (const ask of world.asks) {
         const { repository } = world;
         const source = sourceOf(ask);
-        const low = new ChangeRequest.Open({ ...world.open, id: changeId(repository, drawn.number + 8), source });
+        const low = new ChangeRequest.Open({
+          ...world.open,
+          id: changeId(repository, drawn.number + 8),
+          source,
+        });
         const high = new ChangeRequest.Draft({
           ...world.open,
           id: changeId(repository, drawn.number + 9),
@@ -128,20 +153,29 @@ it.effect.prop(
           new ChangeRequest.Merged({ ...world.merged, source }),
         ];
         const lists = [pullPages([[...near.map(toPull), toPull(high)], [toPull(low)]])];
-        const found = yield* underGrant(repository, ChangeRequests.openOrFind(repository, ask), lists);
+        const found = yield* underGrant(
+          repository,
+          ChangeRequests.openOrFind(repository, ask),
+          lists,
+        );
         expect(word(found.answer)).toBe("answers");
         expect(Result.getOrThrow(found.answer)).toEqual(low);
         expect(found.requests).toHaveLength(2);
-        found.requests.forEach((request, index) => assertLookup(request, repository, ask, index + 1));
-        expect(found.spans.filter((span) => span.name.startsWith("codehost.")).map((span) => span.name)).toEqual([
+        found.requests.forEach((request, index) =>
+          assertLookup(request, repository, ask, index + 1),
+        );
+        expect(
+          found.spans.filter((span) => span.name.startsWith("codehost.")).map((span) => span.name),
+        ).toEqual([
           "codehost.openOrFind",
           "codehost.get", // One read span can cover more than one GitHub page.
         ]);
         const query = Read.changeRequests(repository, scoped(ask, true));
-        expect(Result.getOrThrow((yield* underGrant(repository, read(query), lists, { most: 2 })).answer)).toEqual([
-          low,
-          high,
-        ]);
+        expect(
+          Result.getOrThrow(
+            (yield* underGrant(repository, read(query), lists, { most: 2 })).answer,
+          ),
+        ).toEqual([low, high]);
         const over = yield* underGrant(
           repository,
           read(query),
@@ -187,8 +221,16 @@ it.effect.prop(
         { label: "single", query: Read.changeRequest(world.open.id) },
         { label: "another target", query: Read.changeRequests(world.other, good) },
         { label: "case alias", query: Read.changeRequests(path(repository.toUpperCase()), good) },
-        { label: "expired", query: Read.changeRequests(repository, good), options: { expired: true } },
-        { label: "close only", query: Read.changeRequests(repository, good), options: { actions: ["close"] as const } },
+        {
+          label: "expired",
+          query: Read.changeRequests(repository, good),
+          options: { expired: true },
+        },
+        {
+          label: "close only",
+          query: Read.changeRequests(repository, good),
+          options: { actions: ["close"] as const },
+        },
       ];
       for (const { query, label, ...each } of cases) {
         const { answer, requests } = yield* underGrant(
@@ -197,13 +239,20 @@ it.effect.prop(
           [pullPages([[]]), onePull(toPull(world.open))],
           "options" in each ? each.options : {},
         );
-        expect(word(answer), label).toBe(label === "expired" ? "HostRefused expired" : "HostRefused grant");
+        expect(word(answer), label).toBe(
+          label === "expired" ? "HostRefused expired" : "HostRefused grant",
+        );
         expect(requests, label).toEqual([]);
       }
       // A broad reader may use the same query and keeps its existing unscoped route.
-      const broad = yield* underGrant(repository, read(Read.changeRequests(repository, good)), [pullPages([[]])], {
-        actions: ["read"],
-      });
+      const broad = yield* underGrant(
+        repository,
+        read(Read.changeRequests(repository, good)),
+        [pullPages([[]])],
+        {
+          actions: ["read"],
+        },
+      );
       expect(Result.getOrThrow(broad.answer)).toEqual([]);
       expect(broad.requests.map(({ query }) => query)).toEqual([{ state: "open", per_page: 100 }]);
     }),
@@ -234,10 +283,14 @@ it.effect.prop(
                 ? raw(LIST, status, body).reply(request)
                 : paged.reply(request),
           };
-          const result = yield* underGrant(repository, ChangeRequests.openOrFind(repository, ask), [answer]);
+          const result = yield* underGrant(repository, ChangeRequests.openOrFind(repository, ask), [
+            answer,
+          ]);
           expect(word(result.answer), `page ${page}: ${body}`).toBe(expected);
           expect(result.requests).toHaveLength(page);
-          result.requests.forEach((request, index) => assertLookup(request, repository, ask, index + 1));
+          result.requests.forEach((request, index) =>
+            assertLookup(request, repository, ask, index + 1),
+          );
         }
       }
     }),
@@ -278,7 +331,10 @@ it.effect.prop(
         let lookups = 0;
         const empty = pullPages([[]]);
         const result = yield* underGrant(repository, ChangeRequests.openOrFind(repository, ask), [
-          { route: LIST, reply: (request) => (++lookups === 1 ? empty : (reread ?? empty)).reply(request) },
+          {
+            route: LIST,
+            reply: (request) => (++lookups === 1 ? empty : (reread ?? empty)).reply(request),
+          },
           create,
         ]);
         if (typeof outcome === "string") expect(word(result.answer)).toBe(outcome);
@@ -288,7 +344,8 @@ it.effect.prop(
         );
         for (const request of result.requests) {
           expect(request.auth._tag).toBe("Token");
-          if (request.auth._tag === "Token") expect(Redacted.value(request.auth.token)).toBe(GRANT_SECRET);
+          if (request.auth._tag === "Token")
+            expect(Redacted.value(request.auth.token)).toBe(GRANT_SECRET);
           if (request.route === LIST) assertLookup(request, repository, ask, 1);
         }
         const spans = result.spans.filter((span) => span.name.startsWith("codehost."));
@@ -332,12 +389,17 @@ it.effect.prop(
             return request.query["page"] === undefined
               ? {
                   ...reply,
-                  headers: { ...reply.headers, link: `<https://api.github.com${request.path}?${params}>; rel="next"` },
+                  headers: {
+                    ...reply.headers,
+                    link: `<https://api.github.com${request.path}?${params}>; rel="next"`,
+                  },
                 }
               : reply;
           },
         };
-        const result = yield* underGrant(repository, ChangeRequests.openOrFind(repository, ask), [changed]);
+        const result = yield* underGrant(repository, ChangeRequests.openOrFind(repository, ask), [
+          changed,
+        ]);
         expect(word(result.answer)).toBe("HostUnreadable");
         expect(result.requests).toHaveLength(1);
         assertLookup(result.requests[0]!, repository, ask, 1);
@@ -369,10 +431,14 @@ it.effect.prop(
           return pages.reply(request);
         },
       };
-      const result = yield* underGrant(repository, read(Read.changeRequests(repository, filter)), [changing]);
+      const result = yield* underGrant(repository, read(Read.changeRequests(repository, filter)), [
+        changing,
+      ]);
       expect(Result.getOrThrow(result.answer)).toEqual([exact]);
       expect(result.requests).toHaveLength(2);
-      result.requests.forEach((request, index) => assertLookup(request, repository, fork, index + 1));
+      result.requests.forEach((request, index) =>
+        assertLookup(request, repository, fork, index + 1),
+      );
     }),
   RUNS,
 );

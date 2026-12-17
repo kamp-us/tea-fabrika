@@ -3,6 +3,7 @@
  * Cloudflare bindings and the local dev client both read them.
  */
 import type { Effect } from "effect";
+
 import type { Activity } from "../processes/Process.ts";
 import type * as IsolateUsage from "./IsolateUsage.ts";
 import type { Descriptor, ProgramRunner } from "./Runner.ts";
@@ -32,7 +33,9 @@ type Runner = (typeof ProgramRunner)["Service"];
  *
  * @category models
  */
-export type ProcessObjectCalls = Remote<Pick<Runner, "msg" | "open" | "due" | "restart" | "swap">> & {
+export type ProcessObjectCalls = Remote<
+  Pick<Runner, "msg" | "open" | "due" | "restart" | "swap">
+> & {
   mailed: RemoteCall<(trace?: { traceId: string; spanId: string }) => Runner["mailed"]>;
   configure: RemoteCall<(descriptor: Descriptor, drain?: boolean) => Effect.Effect<void>>;
   usage: RemoteCall<typeof IsolateUsage.record>;

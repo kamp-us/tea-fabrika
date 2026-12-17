@@ -2,6 +2,7 @@ import { jsonSchema, reader } from "@kampus/fabrika-old/agents/claude";
 import { Option, Schema } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { claimProblems, identifiersIn, jobProblems, planProblems } from "./check.ts";
 import { numbered as numberedRevision } from "./ids.ts";
 import { userNames } from "./names.ts";
@@ -31,7 +32,11 @@ const numbered = (draft: Plan) => {
 // The plan's data and its Check: what a plan may hold, and every problem the
 // Check sends back to the planner. Pure: no agent, no engine.
 
-const crit = (when: string, result: string, serves: readonly [string, ...string[]] = ["s1"]): Criterion => ({
+const crit = (
+  when: string,
+  result: string,
+  serves: readonly [string, ...string[]] = ["s1"],
+): Criterion => ({
   when,
   result,
   check: { how: "test", what: "a test that does it and looks" },
@@ -59,7 +64,8 @@ const task: Task = {
 };
 
 const good: Plan = {
-  summary: "A small clock value is read as a time since the process started, so spans start at the wrong time.",
+  summary:
+    "A small clock value is read as a time since the process started, so spans start at the wrong time.",
   stories: [
     {
       id: "s1",
@@ -85,9 +91,13 @@ describe("identifiersIn: what a criterion must not name", () => {
       "refine.ts (a file name)",
     ]);
     expect(identifiersIn("readAllowance accepts it")).toEqual(["readAllowance (a camelCase name)"]);
-    expect(identifiersIn("the SplitCandidate comment")).toEqual(["SplitCandidate (a PascalCase name)"]);
+    expect(identifiersIn("the SplitCandidate comment")).toEqual([
+      "SplitCandidate (a PascalCase name)",
+    ]);
     expect(identifiersIn("max_files is kept")).toEqual(["max_files (a snake_case name)"]);
-    expect(identifiersIn("TYPESAFE_API_KEY is unset")).toEqual(["TYPESAFE_API_KEY (a CONSTANT name)"]);
+    expect(identifiersIn("TYPESAFE_API_KEY is unset")).toEqual([
+      "TYPESAFE_API_KEY (a CONSTANT name)",
+    ]);
     expect(identifiersIn("a host calls stop() on it")).toEqual(["stop( (a call)"]);
     expect(identifiersIn("run.stop leaves it")).toEqual(["run.stop (a member access)"]);
     expect(identifiersIn("it prints `unparsed`")).toEqual(["`unparsed` (code in backticks)"]);
@@ -120,9 +130,9 @@ describe("identifiersIn: what a criterion must not name", () => {
     expect(identifiersIn("the span's `at` is in milliseconds", names)).toEqual([]);
     const folder = new Set(["adapters/driving"]);
     expect(identifiersIn("a scope lists `adapters/driving/` as driving", folder)).toEqual([]);
-    expect(identifiersIn("a host passes agentSpans a parent, and compileMatchers sorts", names)).toEqual([
-      "compileMatchers (a camelCase name)",
-    ]);
+    expect(
+      identifiersIn("a host passes agentSpans a parent, and compileMatchers sorts", names),
+    ).toEqual(["compileMatchers (a camelCase name)"]);
     expect(identifiersIn("the doc comment in src/otel/index.ts", names)).toEqual([
       "src/otel/index.ts (a path)",
       "index.ts (a file name)",
@@ -153,7 +163,15 @@ describe("userNames: the names a user of the published packages meets", () => {
   it("reads the package, its subpaths, its commands and every name in code in its docs", () => {
     const names = userNames([gate]);
 
-    for (const name of ["@acme/gate", "@acme/gate/rules", "gate", "--strict", "rules.json", "decidedBy", "layerGate"]) {
+    for (const name of [
+      "@acme/gate",
+      "@acme/gate/rules",
+      "gate",
+      "--strict",
+      "rules.json",
+      "decidedBy",
+      "layerGate",
+    ]) {
       expect(names).toContain(name);
     }
 
@@ -175,7 +193,9 @@ describe("userNames: the names a user of the published packages meets", () => {
   it("shows the planner only the code-shaped names the ticket uses; the Check knows the rest", () => {
     const names = ["decidedBy", "gate", "layerGate", "rules.json"];
     const ticket = "A `rules.json` with no `decidedBy`. gate refuses it.";
-    expect(namesBrief(names, ticket)).toContain("so a criterion may use them: decidedBy rules.json\n");
+    expect(namesBrief(names, ticket)).toContain(
+      "so a criterion may use them: decidedBy rules.json\n",
+    );
     expect(namesBrief(names, ticket)).not.toContain("layerGate");
     expect(namesBrief(names, "nothing in code")).not.toContain("so a criterion may use them");
     expect(namesBrief([], ticket)).toContain("None were gathered");
@@ -197,7 +217,9 @@ describe("claimProblems: one criterion is one claim", () => {
     expect(claimProblems(crit("someone runs it", "it reports it; it exits 1"))).toContain(
       "its `result` joins two results with ';': split it in two",
     );
-    expect(claimProblems(crit("someone runs it", "it reports it, and it exits 1"))).toContain(JOINED);
+    expect(claimProblems(crit("someone runs it", "it reports it, and it exits 1"))).toContain(
+      JOINED,
+    );
   });
 
   it("sends back a second result after ', and', even one that opens like a narrowing", () => {
@@ -243,7 +265,9 @@ describe("claimProblems: one criterion is one claim", () => {
   });
 
   it("allows a list joined by a plain and", () => {
-    expect(claimProblems(crit("someone runs it", "it names the first and the second file"))).toEqual([]);
+    expect(
+      claimProblems(crit("someone runs it", "it names the first and the second file")),
+    ).toEqual([]);
   });
 });
 
@@ -262,7 +286,9 @@ describe("jobProblems: the user's whole job, on a realistic fixture", () => {
     expect(jobProblems({ ...job, fixture: " " })).toEqual([
       "its `fixture` is empty: say the realistic case the whole job runs on: more than two items, a second run, or a large input",
     ]);
-    expect(jobProblems({ ...job, when: "a host runs a program", fixture: "one program with two spans" })).toEqual([
+    expect(
+      jobProblems({ ...job, when: "a host runs a program", fixture: "one program with two spans" }),
+    ).toEqual([
       "its fixture is the smallest case: make it realistic, with more than two items, a second run, or a large input",
     ]);
   });
@@ -302,7 +328,9 @@ describe("planProblems: the whole plan", () => {
   // person approved, and two landed.
   it("a plan with a rule change is told two pull requests, not one", () => {
     const two = { ...good, tasks: [task, { ...task, title: "second" }] };
-    const exam = [{ path: "src/slug.laws.test.ts", change: "Hold slugs to 80.", why: "The ticket." }];
+    const exam = [
+      { path: "src/slug.laws.test.ts", change: "Hold slugs to 80.", why: "The ticket." },
+    ];
     const said = planProblems({ ...two, exam }, null).join("\n");
     expect(said).toMatch(/two pull requests/i);
     expect(said).not.toMatch(/All the tasks land in one pull request/i);
@@ -354,7 +382,10 @@ describe("planProblems: the whole plan", () => {
     expect(planProblems(withCriteria([stray]), null)).toEqual([
       `Task 1 ("Read every clock value as epoch milliseconds"), criterion 1 ("${textOf(stray)}") serves "s9", which no story has: name the id of a story in the plan.`,
     ]);
-    const strayJob = { ...good, tasks: [{ ...task, job: { ...job, serves: ["s1", "s3"] as const } }] };
+    const strayJob = {
+      ...good,
+      tasks: [{ ...task, job: { ...job, serves: ["s1", "s3"] as const } }],
+    };
     expect(planProblems(strayJob, null)).toEqual([
       `Task 1 ("Read every clock value as epoch milliseconds"), its whole job ("${textOf(job)}") serves "s3", which no story has: name the id of a story in the plan.`,
     ]);
@@ -362,7 +393,12 @@ describe("planProblems: the whole plan", () => {
 
   it("sends back a story with no id, the same id twice, or an empty part", () => {
     const [s1] = good.stories;
-    expect(planProblems({ ...good, stories: [s1, { ...s1, who: " " }, { ...s1, id: "my story" }] }, null)).toEqual([
+    expect(
+      planProblems(
+        { ...good, stories: [s1, { ...s1, who: " " }, { ...s1, id: "my story" }] },
+        null,
+      ),
+    ).toEqual([
       'Story 2 ("s1") has the same id as an earlier story.',
       'Story 2 ("s1"): its `who` is empty.',
       'Story 3 ("my story") needs a short id with no spaces, like s3.',
@@ -373,7 +409,9 @@ describe("planProblems: the whole plan", () => {
   it("holds the job to its own rules and the criteria after it to one claim", () => {
     const small = {
       ...good,
-      tasks: [{ ...task, job: { ...job, when: "a host runs one program", fixture: "one program" } }],
+      tasks: [
+        { ...task, job: { ...job, when: "a host runs one program", fixture: "one program" } },
+      ],
     };
     expect(planProblems(small, null)).toEqual([
       `Task 1 ("Read every clock value as epoch milliseconds"), its whole job ("When a host runs one program, ${job.result}"): its fixture is the smallest case: make it realistic, with more than two items, a second run, or a large input.`,
@@ -421,7 +459,9 @@ describe("planProblems: the whole plan", () => {
       'Open question 1 ("Is a new export in scope?") has no lean. Say which way you lean, and why.',
     ]);
     expect(planProblems({ ...good, questions: [{ ...q, lean: "Unsure." }] }, null)).toHaveLength(1);
-    expect(planProblems({ ...good, questions: [{ ...q, lean: "no: keep the surface" }] }, null)).toEqual([]);
+    expect(
+      planProblems({ ...good, questions: [{ ...q, lean: "no: keep the surface" }] }, null),
+    ).toEqual([]);
   });
 
   it("sends back a check that says nothing", () => {
@@ -445,7 +485,9 @@ describe("the schema", () => {
   it("cannot hold a criterion that serves no story, a task with no job, or a plan with no story", () => {
     const unlinked = { ...task.criteria[0]!, serves: [] };
     expect(Option.isNone(read({ ...good, tasks: [{ ...task, criteria: [unlinked] }] }))).toBe(true);
-    expect(Option.isNone(read({ ...good, tasks: [{ ...task, job: { ...job, serves: [] } }] }))).toBe(true);
+    expect(
+      Option.isNone(read({ ...good, tasks: [{ ...task, job: { ...job, serves: [] } }] })),
+    ).toBe(true);
     const { job: _, ...jobless } = task;
     expect(Option.isNone(read({ ...good, tasks: [jobless] }))).toBe(true);
     expect(Option.isNone(read({ ...good, stories: [] }))).toBe(true);
@@ -493,16 +535,21 @@ describe("a story's `from`, as the planner writes it", () => {
 
   it("a plan with a bad one has a problem that names it", () => {
     const bad = ["The ticket", "#1", "o/r#0", "https://github.com/o/r/issues/3", "", " "];
-    const silent = bad.filter((from) => !planProblems(withFrom(from), null).some((p) => p.includes("`from`")));
+    const silent = bad.filter(
+      (from) => !planProblems(withFrom(from), null).some((p) => p.includes("`from`")),
+    );
     expect(silent).toEqual([]);
   });
 
   it("the Check passes a draft only when it can be kept", () => {
     fc.assert(
-      fc.property(fc.oneof(fc.string(), fc.constantFrom("o/r#1", "The ticket", "o/r#0", "a.b/c-d#12")), (from) => {
-        const draft = withFrom(from);
-        expect(planProblems(draft, null).length === 0).toBe(revisionOfDraft(draft) !== null);
-      }),
+      fc.property(
+        fc.oneof(fc.string(), fc.constantFrom("o/r#1", "The ticket", "o/r#0", "a.b/c-d#12")),
+        (from) => {
+          const draft = withFrom(from);
+          expect(planProblems(draft, null).length === 0).toBe(revisionOfDraft(draft) !== null);
+        },
+      ),
       { seed: 178, numRuns: 200 },
     );
   });
@@ -563,7 +610,9 @@ describe("the view", () => {
       "- [ ] `c2 v1` When a run's clock starts at a value smaller than the time since the process started, the root span starts at exactly that clock value\n  - _Serves s1. Check (test): a test that does it and looks_",
     );
     expect(view).toContain("   - Lean: no");
-    expect(view).toContain("- `packages/tea/src/otel/index.ts`: every span start and end is set here");
+    expect(view).toContain(
+      "- `packages/tea/src/otel/index.ts`: every span start and end is set here",
+    );
     expect(planMarkdown(numbered(good), "x")).toContain("## Open questions\n\nNone.");
     const ticked = { ...good, pointers: [{ at: "the `pnpm test` gate", why: "it fails" }] };
     expect(planMarkdown(numbered(ticked), "x")).toContain("- `` the `pnpm test` gate ``: it fails");

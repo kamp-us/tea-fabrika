@@ -4,6 +4,7 @@
  * all three to the Connection object, which decodes them once and sends each one to the socket.
  */
 import { Schema } from "effect";
+
 import { Patch } from "./Patch.ts";
 
 /**
@@ -23,7 +24,12 @@ export type View = typeof View.Type;
 
 const whole = { type: Schema.Literal("whole"), rev: Schema.Number, view: View };
 
-const patch = { type: Schema.Literal("patch"), base: Schema.Number, rev: Schema.Number, patch: Schema.Array(Patch) };
+const patch = {
+  type: Schema.Literal("patch"),
+  base: Schema.Number,
+  rev: Schema.Number,
+  patch: Schema.Array(Patch),
+};
 
 /**
  * Schema for what a watcher is sent: the whole view once, then one patch per installed step. `rev`

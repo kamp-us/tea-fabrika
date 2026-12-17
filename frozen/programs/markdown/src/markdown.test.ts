@@ -5,6 +5,7 @@ import { Effect, Fiber, Schema, Stream } from "effect";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { colorsOf } from "./highlight.ts";
 import { markdown } from "./index.ts";
 import { Root } from "./root.ts";
@@ -18,7 +19,9 @@ const blocksOf = (text: string) => Root.fromMarkdown(text).children;
 
 /** The window's HTML for a text, as React draws it. */
 const drawn = (text: string) =>
-  renderToStaticMarkup(createElement(MarkdownWindow, { view: Root.fromMarkdown(text), send: () => {} }));
+  renderToStaticMarkup(
+    createElement(MarkdownWindow, { view: Root.fromMarkdown(text), send: () => {} }),
+  );
 
 describe("Root.fromMarkdown", () => {
   it("reads every block this repo writes, in mdast's names", () => {
@@ -63,7 +66,11 @@ describe("Root.fromMarkdown", () => {
             checked: null,
             children: [{ type: "paragraph", children: [t("one\nmore")] }],
           },
-          { type: "listItem", checked: null, children: [{ type: "paragraph", children: [t("two")] }] },
+          {
+            type: "listItem",
+            checked: null,
+            children: [{ type: "paragraph", children: [t("two")] }],
+          },
         ],
       },
       {
@@ -118,13 +125,16 @@ describe("Root.fromMarkdown", () => {
     expect(drawn(text)).not.toMatch(/<script|<img|onerror/);
   });
 
-  it.each(["javascript:alert(1)", "JAVASCRIPT:alert(1)", "data:text/html,hi", "file:///etc/hosts", "./other.md"])(
-    "keeps a link to %s as its text alone",
-    (url) => {
-      expect(blocksOf(`[click](${url})`)).toEqual([{ type: "paragraph", children: [t("click")] }]);
-      expect(drawn(`[click](${url})`)).not.toMatch(/<a |href/);
-    },
-  );
+  it.each([
+    "javascript:alert(1)",
+    "JAVASCRIPT:alert(1)",
+    "data:text/html,hi",
+    "file:///etc/hosts",
+    "./other.md",
+  ])("keeps a link to %s as its text alone", (url) => {
+    expect(blocksOf(`[click](${url})`)).toEqual([{ type: "paragraph", children: [t("click")] }]);
+    expect(drawn(`[click](${url})`)).not.toMatch(/<a |href/);
+  });
 
   it("refuses a link that is not http or https in the data itself", () => {
     const bad = {
@@ -163,7 +173,9 @@ describe("MarkdownWindow", () => {
 
   it("draws a tight list's items as lines, and a table's alignment", () => {
     expect(drawn("- a\n- b")).toContain("<ul><li>a</li><li>b</li></ul>");
-    expect(drawn("| a | b |\n|---|--:|\n| 1 | 2 |")).toContain('<td style="text-align:right">2</td>');
+    expect(drawn("| a | b |\n|---|--:|\n| 1 | 2 |")).toContain(
+      '<td style="text-align:right">2</td>',
+    );
   });
 
   it("says what to do when it has nothing to show", () => {
@@ -171,7 +183,9 @@ describe("MarkdownWindow", () => {
   });
 
   it("draws a code block plain as it opens, before the highlighter has loaded", () => {
-    expect(drawn("```ts\nconst a = 1;\n```")).toContain('<pre><code data-lang="ts">const a = 1;</code></pre>');
+    expect(drawn("```ts\nconst a = 1;\n```")).toContain(
+      '<pre><code data-lang="ts">const a = 1;</code></pre>',
+    );
   });
 });
 
@@ -189,7 +203,9 @@ describe("CodeBlock", () => {
   });
 
   it("keeps each line on its own line", () => {
-    expect(html("ts", "const a = 1;\nconst b = 2;")).toContain(';\n<span style="color:#f47067">const </span>b ');
+    expect(html("ts", "const a = 1;\nconst b = 2;")).toContain(
+      ';\n<span style="color:#f47067">const </span>b ',
+    );
   });
 
   it.each([null, "nope", "text"])("draws a block in %s as plain text, with no error", (lang) => {
@@ -209,7 +225,12 @@ describe("markdown", () => {
   it("shows each text told, the last one replacing the first, and ends on quit", async () => {
     const shown = await Effect.runPromise(
       Effect.gen(function* () {
-        const started = yield* start(markdown, { text: "# Hi" }, {}, { id: "markdown:test", storage: memoryStorage() });
+        const started = yield* start(
+          markdown,
+          { text: "# Hi" },
+          {},
+          { id: "markdown:test", storage: memoryStorage() },
+        );
 
         if (started.kind !== "running") {
           return yield* Effect.die("markdown did not start");

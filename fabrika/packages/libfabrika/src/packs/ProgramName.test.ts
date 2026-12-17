@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import { it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -17,14 +18,16 @@ import * as Function from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
 import { describe, expect, vi } from "vitest";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
@@ -34,7 +37,10 @@ type Api = { readonly ProgramName: Schema.Codec<string> };
 
 const load = () => {
   const file = join(import.meta.dirname, "ProgramName.ts");
-  assert(existsSync(file), "P40 not built: packs/ProgramName.ts, the qualified name schema, is absent");
+  assert(
+    existsSync(file),
+    "P40 not built: packs/ProgramName.ts, the qualified name schema, is absent",
+  );
   vi.resetModules();
 
   return vi.importActual<Api>(pathToFileURL(file).href);
@@ -47,7 +53,24 @@ const FIRST = "ABCXYZabcxyz_";
 const REST = `${FIRST}0123456789-`;
 
 // Text that must never sit inside a segment: separators, path text, quotes, controls and wide text.
-const FOREIGN = [" ", ".", ":", '"', "'", "\n", "\\", "@", "#", "%", "?", "雪", "\0", "\t", "+", "~"];
+const FOREIGN = [
+  " ",
+  ".",
+  ":",
+  '"',
+  "'",
+  "\n",
+  "\\",
+  "@",
+  "#",
+  "%",
+  "?",
+  "雪",
+  "\0",
+  "\t",
+  "+",
+  "~",
+];
 
 type Name = { readonly pack: string; readonly program: string };
 
@@ -122,12 +145,16 @@ const breaks = (name: Name): ReadonlyArray<(n: number) => string> => {
       const at = n % (name[key].length + 1);
 
       const broken =
-        Function.pipe(name[key], Str.slice(0, at)) + pick(FOREIGN, n) + Function.pipe(name[key], Str.slice(at));
+        Function.pipe(name[key], Str.slice(0, at)) +
+        pick(FOREIGN, n) +
+        Function.pipe(name[key], Str.slice(at));
 
       return key === "pack" ? `${broken}/${program}` : `${pack}/${broken}`;
     },
     (n) =>
-      side(n) === "pack" ? `${pick([..."0123456789-"], n)}${full}` : `${pack}/${pick([..."0123456789-"], n)}${program}`,
+      side(n) === "pack"
+        ? `${pick([..."0123456789-"], n)}${full}`
+        : `${pack}/${pick([..."0123456789-"], n)}${program}`,
     (n) => `${full}${Function.pipe(pick([..."ab_-1"], n), Str.repeat(MAX + 1 - full.length))}`,
   ];
 };
@@ -144,7 +171,11 @@ const walk = (tape: ReadonlyArray<number>): ReadonlyArray<Step> => {
     } else {
       const options = breaks(name);
       const choice = n % options.length;
-      steps.push({ name: options[choice]!(Math.floor(n / options.length)), accepted: false, move: `break ${choice}` });
+      steps.push({
+        name: options[choice]!(Math.floor(n / options.length)),
+        accepted: false,
+        move: `break ${choice}`,
+      });
     }
   }
 
@@ -154,40 +185,52 @@ const walk = (tape: ReadonlyArray<number>): ReadonlyArray<Step> => {
 const tape = fc.array(fc.nat(), { minLength: 2, maxLength: 40 });
 
 describe("P40 qualified program names", () => {
-  it.live("L1: a name is accepted exactly when it has one pack and one program segment within the bound", () =>
-    Effect.gen(function* () {
-      const { ProgramName } = yield* promised(() => load());
-      const decode = Schema.decodeUnknownOption(ProgramName);
-      yield* promised(() =>
-        fc.assert(
-          fc.asyncProperty(tape, async (tape) => {
-            const steps = walk(tape);
-            // The walk took both kinds of move, so a schema that accepts or refuses everything fails.
-            expect(Arr.some(steps, (s) => s.accepted && s.move !== "start")).toBe(true);
-            expect(Arr.some(steps, (s) => !s.accepted)).toBe(true);
+  it.live(
+    "L1: a name is accepted exactly when it has one pack and one program segment within the bound",
+    () =>
+      Effect.gen(function* () {
+        const { ProgramName } = yield* promised(() => load());
+        const decode = Schema.decodeUnknownOption(ProgramName);
+        yield* promised(() =>
+          fc.assert(
+            fc.asyncProperty(tape, async (tape) => {
+              const steps = walk(tape);
+              // The walk took both kinds of move, so a schema that accepts or refuses everything fails.
+              expect(Arr.some(steps, (s) => s.accepted && s.move !== "start")).toBe(true);
+              expect(Arr.some(steps, (s) => !s.accepted)).toBe(true);
 
-            for (const step of steps) {
-              const decoded = decode(step.name);
+              for (const step of steps) {
+                const decoded = decode(step.name);
 
-              if (step.accepted) {
-                expect(step.name.length).toBeLessThanOrEqual(MAX);
-                expect(decoded, `${step.move}: ${JSON.stringify(step.name)}`).toEqual(Option.some(step.name));
-              } else {
-                expect(Option.isNone(decoded), `${step.move}: ${JSON.stringify(step.name)}`).toBe(true);
+                if (step.accepted) {
+                  expect(step.name.length).toBeLessThanOrEqual(MAX);
+                  expect(decoded, `${step.move}: ${JSON.stringify(step.name)}`).toEqual(
+                    Option.some(step.name),
+                  );
+                } else {
+                  expect(Option.isNone(decoded), `${step.move}: ${JSON.stringify(step.name)}`).toBe(
+                    true,
+                  );
+                }
               }
-            }
-          }),
-          { seed: 119120, numRuns: 200 },
-        ),
-      );
-    }),
+            }),
+            { seed: 119120, numRuns: 200 },
+          ),
+        );
+      }),
   );
   it.live("L1: values that are not text are refused", () =>
     Effect.gen(function* () {
       const { ProgramName } = yield* promised(() => load());
       fc.assert(
         fc.property(
-          fc.oneof(fc.integer(), fc.boolean(), fc.constant(null), fc.array(fc.string()), fc.object()),
+          fc.oneof(
+            fc.integer(),
+            fc.boolean(),
+            fc.constant(null),
+            fc.array(fc.string()),
+            fc.object(),
+          ),
           (raw) => {
             expect(Schema.is(ProgramName)(raw)).toBe(false);
           },

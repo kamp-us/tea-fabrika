@@ -36,14 +36,14 @@ const standing = (model: Founded, signer: string, person: string): Result.Result
 };
 
 // Access.ts:431-435: the fold reads the Result; a refusal is a reply, and update stays total.
-  const keys = rule(model, event);
+const keys = rule(model, event);
 
-  if (Result.isFailure(keys)) {
-    return replied(model, Reply.cases.refused.make({ reason: keys.failure }));
-  }
+if (Result.isFailure(keys)) {
+  return replied(model, Reply.cases.refused.make({ reason: keys.failure }));
+}
 
 // fabrika/packages/libfabrika/src/access/Authorization.ts:43: the Effect edge makes it a failure.
-    const appended = yield* Effect.fromResult(result);
+const appended = yield * Effect.fromResult(result);
 ```
 
 A domain rule is plain code: no Effect, no throw. It answers with `Result.Result<A, Reason>`, and

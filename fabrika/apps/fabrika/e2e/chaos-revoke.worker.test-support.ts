@@ -8,8 +8,8 @@ import { Answer } from "@kampus/libfabrika/transport/Wire";
 import { projectRuntime, settings, settingsWire } from "@kampus/libfabrika/workers/runtime";
 import { Deferred, Effect, Layer, Predicate, Schema } from "effect";
 import { RateLimiter } from "effect/persistence";
-
 import { programs } from "virtual:fabrika-built";
+
 import { Project as RealProject } from "../src/brain.ts";
 import * as Hold from "./chaos-revoke.test-support.ts";
 
@@ -25,9 +25,14 @@ export { Connection, Control, IsolateTail, Process, RecordPart } from "../src/br
 
 export { default } from "../src/brain.ts";
 
-const heldOwner = (ctx: Parameters<typeof projectRuntime>[0], env: Parameters<typeof projectRuntime>[1]) =>
+const heldOwner = (
+  ctx: Parameters<typeof projectRuntime>[0],
+  env: Parameters<typeof projectRuntime>[1],
+) =>
   projectRuntime(ctx, env, {
-    input: settings(env).pipe(Effect.mapError((cause) => LedgerError.make({ reason: "bad_row", cause }))),
+    input: settings(env).pipe(
+      Effect.mapError((cause) => LedgerError.make({ reason: "bad_row", cause })),
+    ),
     programs,
     bootstrap: [
       { name: "counter:1", id: "counter:1", program: "fabrika/counter" },
@@ -48,7 +53,10 @@ const heldOwner = (ctx: Parameters<typeof projectRuntime>[0], env: Parameters<ty
 
         const checked = yield* RecordedStart;
         const config = { ...checked.input, port: checked.values.port };
-        const rateLimit = { limit: checked.values.gatewayLimit, window: checked.values.gatewayWindow };
+        const rateLimit = {
+          limit: checked.values.gatewayLimit,
+          window: checked.values.gatewayWindow,
+        };
 
         const gateway = yield* Gateway.pipe(
           Effect.provide(
@@ -68,7 +76,10 @@ const heldOwner = (ctx: Parameters<typeof projectRuntime>[0], env: Parameters<ty
               deliver: (pid, _envelope, _span, incoming) => options.deliver(pid, incoming),
               policy: Effect.fnUntraced(function* (pid: string) {
                 const policy = yield* options.policy(pid);
-                const [previous, next] = yield* move({ ...Tag.cases.arrive.make({}), process: pid });
+                const [previous, next] = yield* move({
+                  ...Tag.cases.arrive.make({}),
+                  process: pid,
+                });
 
                 // Gateway.route calls policy only after online has checked this real connection.
                 if (previous._tag === "armed" && next._tag === "held") {
@@ -82,7 +93,9 @@ const heldOwner = (ctx: Parameters<typeof projectRuntime>[0], env: Parameters<ty
                 raw: [],
                 personOnly: [],
                 name: (m) =>
-                  Predicate.isObjectOrArray(m) && Predicate.hasProperty(m, "_tag") && Predicate.isString(m._tag)
+                  Predicate.isObjectOrArray(m) &&
+                  Predicate.hasProperty(m, "_tag") &&
+                  Predicate.isString(m._tag)
                     ? m._tag
                     : undefined,
               },
@@ -90,7 +103,9 @@ const heldOwner = (ctx: Parameters<typeof projectRuntime>[0], env: Parameters<ty
             }).pipe(
               Layer.provide(
                 RateLimiter.layer.pipe(
-                  Layer.provide(RateLimiterSql.layer(options.sql, { build: config.build, policy: rateLimit })),
+                  Layer.provide(
+                    RateLimiterSql.layer(options.sql, { build: config.build, policy: rateLimit }),
+                  ),
                 ),
               ),
             ),
@@ -99,7 +114,9 @@ const heldOwner = (ctx: Parameters<typeof projectRuntime>[0], env: Parameters<ty
 
         return {
           ...gateway,
-          route: (...[client, method, params, reader]: Parameters<typeof Gateway.Service.route>) => {
+          route: (
+            ...[client, method, params, reader]: Parameters<typeof Gateway.Service.route>
+          ) => {
             // Only the private test control binding supplies this non-connection ID.
             if (String(client) !== "p90-control") {
               return gateway.route(client, method, params, reader);
@@ -107,9 +124,11 @@ const heldOwner = (ctx: Parameters<typeof projectRuntime>[0], env: Parameters<ty
 
             return Effect.gen(function* () {
               if (method === "p90.arm") {
-                const { process } = yield* Schema.decodeUnknownEffect(Schema.Struct({ process: Schema.String }))(
-                  params,
-                ).pipe(Effect.mapError((cause) => LedgerError.make({ reason: "bad_row", cause })));
+                const { process } = yield* Schema.decodeUnknownEffect(
+                  Schema.Struct({ process: Schema.String }),
+                )(params).pipe(
+                  Effect.mapError((cause) => LedgerError.make({ reason: "bad_row", cause })),
+                );
 
                 yield* move({ ...Tag.cases.arm.make({}), process });
               } else if (method === "p90.release") {

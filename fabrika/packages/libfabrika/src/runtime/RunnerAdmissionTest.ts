@@ -1,6 +1,5 @@
 // P13 slice 2, fabrika/. Runtime laws take real stores from the module that owns their driver (0062).
 import { applyCell } from "@demlik/tea";
-
 import { Machine } from "@demlik/tea/effect";
 import { describe, expect } from "@effect/vitest";
 import { type Runs, runsFor } from "@kampus/vitest";
@@ -21,15 +20,22 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-
 import * as fc from "fast-check";
+
 import { Writer, SinkError } from "../coordination/index.ts";
 import * as Id from "../Id.ts";
 import { Mailbox } from "../processes/Mailbox.ts";
 import { Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import type { Sql } from "../Sql.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
 import { defaultPolicy, supervisor, Supervision } from "./internal/supervisor.ts";
 import { ProcessStore } from "./ProcessStore.ts";
@@ -123,7 +129,10 @@ const WRITE = /^\s*(INSERT|UPDATE|REPLACE|DELETE)\b/i;
 const decodeText = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Json));
 
 // SQL columns and span fields can hold another JSON document.
-const texts = (value: unknown, cache: Map<string, ReadonlyArray<string>>): ReadonlyArray<string> => {
+const texts = (
+  value: unknown,
+  cache: Map<string, ReadonlyArray<string>>,
+): ReadonlyArray<string> => {
   if (Predicate.isString(value)) {
     const prior = cache.get(value);
 
@@ -150,10 +159,16 @@ const texts = (value: unknown, cache: Map<string, ReadonlyArray<string>>): Reado
   }
 
   // An array's values are its items, in order, so one branch reads arrays and objects alike.
-  return Predicate.isObjectKeyword(value) ? Arr.flatMap(Rec.values(value), (part) => texts(part, cache)) : [];
+  return Predicate.isObjectKeyword(value)
+    ? Arr.flatMap(Rec.values(value), (part) => texts(part, cache))
+    : [];
 };
 
-const journalWalk = Effect.fnUntraced(function* (harness: Harness, tape: ReadonlyArray<Cell>, reached: Set<string>) {
+const journalWalk = Effect.fnUntraced(function* (
+  harness: Harness,
+  tape: ReadonlyArray<Cell>,
+  reached: Set<string>,
+) {
   const files = yield* harness.files;
   const ids = yield* Id.Generator.pipe(Effect.provide(Id.Generator.layer));
   const process = yield* ids.next(Id.Process);
@@ -195,7 +210,14 @@ const journalWalk = Effect.fnUntraced(function* (harness: Harness, tape: Readonl
 
     const options = Match.value(j).pipe(
       Match.tag("idle", () => ["begin", "crash"]),
-      Match.tag("checking", () => ["admit", "refuse", "abandon", "fail_receipt", "fail_journal", "crash"]),
+      Match.tag("checking", () => [
+        "admit",
+        "refuse",
+        "abandon",
+        "fail_receipt",
+        "fail_journal",
+        "crash",
+      ]),
       Match.tag("stepping", () => ["finished", "crash"]),
       Match.tag("writing_reply", () => ["reply_written", "crash"]),
       Match.orElse(() => ["attempt_cleared", "crash"]),
@@ -208,7 +230,9 @@ const journalWalk = Effect.fnUntraced(function* (harness: Harness, tape: Readonl
       yield* Scope.close(scope, Exit.void);
       scope = yield* held;
       store = yield* connect();
-      expect(yield* store.load, "the real database reopens at the reached commit cut").toEqual(model);
+      expect(yield* store.load, "the real database reopens at the reached commit cut").toEqual(
+        model,
+      );
 
       for (const [letter, input] of savedInputs) {
         expect(yield* store.input(letter)).toEqual(input);
@@ -227,7 +251,11 @@ const journalWalk = Effect.fnUntraced(function* (harness: Harness, tape: Readonl
           id: yield* ids.next(Id.Input),
           by: owner,
           arrivedAt: n,
-          input: Save.make({ note: `n${cell.pick % 3}`, base: n, body: `BODY-${cell.pick}-${n} "/雪\n` }),
+          input: Save.make({
+            note: `n${cell.pick % 3}`,
+            base: n,
+            body: `BODY-${cell.pick}-${n} "/雪\n`,
+          }),
         },
         sentAt: SENT_AT,
         seen: 0,
@@ -235,7 +263,14 @@ const journalWalk = Effect.fnUntraced(function* (harness: Harness, tape: Readonl
       };
 
       pending.set(input.id, input);
-      message = { ...Step.cases.begin.make({}), process, letter: input.id, build: "test", phase: "fresh", at: n };
+      message = {
+        ...Step.cases.begin.make({}),
+        process,
+        letter: input.id,
+        build: "test",
+        phase: "fresh",
+        at: n,
+      };
     } else if (j._tag === "checking") {
       const input = pending.get(j.attempt.letter);
       expect(input).toBeDefined();
@@ -278,7 +313,10 @@ const journalWalk = Effect.fnUntraced(function* (harness: Harness, tape: Readonl
         message = { ...Step.cases.abandoned.make({}), seq: j.attempt.seq };
       }
     } else if ("attempt" in j) {
-      message = { ...Step.cases[Schema.decodeUnknownSync(Later)(move)].make({}), seq: j.attempt.seq };
+      message = {
+        ...Step.cases[Schema.decodeUnknownSync(Later)(move)].make({}),
+        seq: j.attempt.seq,
+      };
     }
 
     const msg = yield* Schema.decodeUnknownEffect(Schema.toType(supervisor.msg))(message);
@@ -293,7 +331,10 @@ const journalWalk = Effect.fnUntraced(function* (harness: Harness, tape: Readonl
 
     if (result._tag === "Failure") {
       expect(hits).toBeGreaterThan(0);
-      expect(yield* store.load, "a failed transaction installs neither admission nor its input").toEqual(before);
+      expect(
+        yield* store.load,
+        "a failed transaction installs neither admission nor its input",
+      ).toEqual(before);
 
       if (admitting !== null) {
         expect(yield* store.input(admitting.letter)).toBeNull();
@@ -349,7 +390,14 @@ const walk = Effect.fnUntraced(function* (
   };
 
   // SAFETY: expected starts unset; a law sets it to the Incoming it waits for.
-  const control = { cut: "", hits: 0, checks: 0, updates: 0, mode: "", expected: null as Incoming | null };
+  const control = {
+    cut: "",
+    hits: 0,
+    checks: 0,
+    updates: 0,
+    mode: "",
+    expected: null as Incoming | null,
+  };
   let serial = 0;
   let booted = false;
   let alarm: number | null = null;
@@ -379,11 +427,17 @@ const walk = Effect.fnUntraced(function* (
 
         const refusal =
           /process_recovery/.test(query) &&
-          Arr.some(params, (p) => Predicate.isString(p) && Str.includes('"_tag":"writing_reply"')(p));
+          Arr.some(
+            params,
+            (p) => Predicate.isString(p) && Str.includes('"_tag":"writing_reply"')(p),
+          );
 
         const abandonment =
           /process_recovery/.test(query) &&
-          Arr.some(params, (p) => Predicate.isString(p) && Str.includes('"_tag":"clearing_attempt"')(p));
+          Arr.some(
+            params,
+            (p) => Predicate.isString(p) && Str.includes('"_tag":"clearing_attempt"')(p),
+          );
 
         const replyComplete =
           /process_recovery/.test(query) &&
@@ -450,7 +504,9 @@ const walk = Effect.fnUntraced(function* (
 
       return m.base === now ? null : { reason: "changed_elsewhere", now };
     },
-    inputs: { save: Input.cases.write.make({ schema: Save, description: "Save", personOnly: false }) },
+    inputs: {
+      save: Input.cases.write.make({ schema: Save, description: "Save", personOnly: false }),
+    },
     outputs: {},
     writes: {},
     wake: () => null,
@@ -467,7 +523,11 @@ const walk = Effect.fnUntraced(function* (
 
     if (!booted) {
       yield* processes.start(
-        Start.cases.first.make({ id: "boot", name: NAME, code: { program: PROGRAM, hash: "test" } }),
+        Start.cases.first.make({
+          id: "boot",
+          name: NAME,
+          code: { program: PROGRAM, hash: "test" },
+        }),
         meta,
       );
       booted = true;
@@ -638,12 +698,17 @@ const walk = Effect.fnUntraced(function* (
 
   const check = Effect.fnUntraced(function* () {
     const saved = yield* live.journal.load;
-    expect((yield* live.runner.open("verify")).view, "only accepted inputs change the model").toEqual({
+    expect(
+      (yield* live.runner.open("verify")).view,
+      "only accepted inputs change the model",
+    ).toEqual({
       versions: Rec.fromEntries(versions),
     });
 
     for (const prior of failures) {
-      expect(yield* live.journal.input(prior.id), "earlier failure evidence stays exact").toEqual(prior);
+      expect(yield* live.journal.input(prior.id), "earlier failure evidence stays exact").toEqual(
+        prior,
+      );
     }
 
     expect(
@@ -656,11 +721,18 @@ const walk = Effect.fnUntraced(function* (
     ).toBe(true);
 
     const records = Arr.flatMap(
-      live.raw.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"),
+      live.raw.exec(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+      ),
       ({ name }) => live.raw.exec(`SELECT * FROM "${name}"`),
     );
 
-    const written = [...writes, ...Arr.map(records, (row) => JSON.stringify(row)), ...errors, ...monitor.text()];
+    const written = [
+      ...writes,
+      ...Arr.map(records, (row) => JSON.stringify(row)),
+      ...errors,
+      ...monitor.text(),
+    ];
     const outputs = Arr.flatMap(written, (output) => texts(output, decoded));
 
     for (const body of refusedBodies) {
@@ -716,8 +788,14 @@ const walk = Effect.fnUntraced(function* (
 
       const delivery =
         move === "legacy_refuse"
-          ? { ...original, envelope: { ...original.envelope, id: `in-${yield* ids.next(Id.Process)}-${serial}` } }
-          : { ...original, envelope: { ...original.envelope, input: { ...message, base: "invalid" } } };
+          ? {
+              ...original,
+              envelope: { ...original.envelope, id: `in-${yield* ids.next(Id.Process)}-${serial}` },
+            }
+          : {
+              ...original,
+              envelope: { ...original.envelope, input: { ...message, base: "invalid" } },
+            };
 
       refusedBodies.push(message.body);
       const answer = yield* live.runner.msg(delivery);
@@ -734,10 +812,14 @@ const walk = Effect.fnUntraced(function* (
       expect(control.checks).toBe(beforeChecks + (move === "invalid" ? 0 : 1));
 
       const hasReplies =
-        live.raw.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='process_replies'").length > 0;
+        live.raw.exec(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='process_replies'",
+        ).length > 0;
 
       expect(
-        hasReplies ? live.raw.exec("SELECT id FROM process_replies WHERE name=? AND id=?", NAME, original.id) : [],
+        hasReplies
+          ? live.raw.exec("SELECT id FROM process_replies WHERE name=? AND id=?", NAME, original.id)
+          : [],
       ).toEqual([]);
       yield* reopen();
       expect((yield* live.journal.load)?.crashes).toBe(before?.crashes ?? 0);
@@ -758,7 +840,10 @@ const walk = Effect.fnUntraced(function* (
       control.expected = null;
       const refused = yield* live.runner.msg(prior);
       expect(refused).toEqual(
-        Sent.cases.refused.make({ reason: "changed_elsewhere", now: versions.get(message.note) ?? 0 }),
+        Sent.cases.refused.make({
+          reason: "changed_elsewhere",
+          now: versions.get(message.note) ?? 0,
+        }),
       );
       expect(
         yield* live.journal.receipt(prior.id),
@@ -807,7 +892,10 @@ const walk = Effect.fnUntraced(function* (
     }
 
     const refusing =
-      move === "refuse" || move === "refusal_save" || move === "reply_write" || move === "reply_complete";
+      move === "refuse" ||
+      move === "refusal_save" ||
+      move === "reply_write" ||
+      move === "reply_complete";
 
     const fresh = yield* input(cell, refusing);
     control.expected = refusing ? null : fresh;
@@ -839,7 +927,10 @@ const walk = Effect.fnUntraced(function* (
 
     if (refusing) {
       expect(control.updates).toBe(beforeUpdates);
-      expect(yield* live.journal.input(fresh.id), "a normal refusal stores no fresh draft").toBeNull();
+      expect(
+        yield* live.journal.input(fresh.id),
+        "a normal refusal stores no fresh draft",
+      ).toBeNull();
       expect((yield* live.journal.load)?.crashes).toBe(before?.crashes ?? 0);
     }
 
@@ -873,10 +964,17 @@ const walk = Effect.fnUntraced(function* (
         expect(control.hits, `${move} reaches its write cut`).toBe(beforeHits + 1);
         expect(control.updates).toBe(beforeUpdates + (move === "update_abandon_save" ? 1 : 0));
         expect((yield* live.journal.load)?.crashes).toBe(before?.crashes ?? 0);
-        expect(yield* live.journal.input(fresh.id)).toEqual(move === "update_abandon_save" ? fresh : null);
+        expect(yield* live.journal.input(fresh.id)).toEqual(
+          move === "update_abandon_save" ? fresh : null,
+        );
       }
 
-      if (move === "rpc" || move === "cleanup" || move === "update_rpc" || move === "update_cleanup") {
+      if (
+        move === "rpc" ||
+        move === "cleanup" ||
+        move === "update_rpc" ||
+        move === "update_cleanup"
+      ) {
         expect((yield* live.journal.load)?.crashes).toBe(before?.crashes ?? 0);
       }
 
@@ -892,9 +990,9 @@ const walk = Effect.fnUntraced(function* (
           tries: 1,
           errors: [move === "check_throw" ? "RangeError" : "TypeError"],
         });
-        expect(saved === null ? undefined : Arr.filter(saved.observations, (o) => o.letter === fresh.id)).toHaveLength(
-          1,
-        );
+        expect(
+          saved === null ? undefined : Arr.filter(saved.observations, (o) => o.letter === fresh.id),
+        ).toHaveLength(1);
         expect(saved?.crashes).toBe((before?.crashes ?? 0) + 1);
       }
 
@@ -909,7 +1007,9 @@ const walk = Effect.fnUntraced(function* (
         control.cut = "";
         const loaded = yield* live.journal.load;
         expect(
-          loaded === null ? undefined : Arr.some(loaded.receipts, (r) => r.letter === fresh.id && r.tries > 0),
+          loaded === null
+            ? undefined
+            : Arr.some(loaded.receipts, (r) => r.letter === fresh.id && r.tries > 0),
         ).toBe(false);
       }
 
@@ -925,7 +1025,9 @@ const walk = Effect.fnUntraced(function* (
       }
 
       if (!sameRunner && (move === "reply_write" || move === "reply_complete")) {
-        expect(control.checks, "saved reply work resumes without fresh checking").toBe(checksBeforeResume);
+        expect(control.checks, "saved reply work resumes without fresh checking").toBe(
+          checksBeforeResume,
+        );
       }
 
       if (move === "lost_observation") {
@@ -938,7 +1040,10 @@ const walk = Effect.fnUntraced(function* (
         expect(
           saved === null
             ? undefined
-            : Arr.filter(saved.observations, (o) => o.letter === fresh.id && o.phase === "interrupted"),
+            : Arr.filter(
+                saved.observations,
+                (o) => o.letter === fresh.id && o.phase === "interrupted",
+              ),
         ).toHaveLength(sameRunner ? 0 : 1);
       }
 
@@ -955,14 +1060,21 @@ const walk = Effect.fnUntraced(function* (
       }
 
       // A restart makes a process available after an injected program crash.
-      if (move === "check_throw" || move === "update_throw" || (move === "lost_observation" && !sameRunner)) {
+      if (
+        move === "check_throw" ||
+        move === "update_throw" ||
+        (move === "lost_observation" && !sameRunner)
+      ) {
         yield* live.runner.restart({ id: `after-failure-${++serial}`, build: "test" });
         reached.add(`${move}:reopened`);
       } else {
         // Complete this same binding after its storage/transport cut, including a lost first answer.
         control.expected = refusing ? null : fresh;
         const retried = yield* Effect.exit(live.runner.msg(fresh));
-        expect(retried._tag, `${move} must progress on ${sameRunner ? "the same runner" : "reopen"}`).toBe("Success");
+        expect(
+          retried._tag,
+          `${move} must progress on ${sameRunner ? "the same runner" : "reopen"}`,
+        ).toBe("Success");
 
         if (Exit.isFailure(retried)) {
           return yield* Effect.failCause(retried.cause);
@@ -973,13 +1085,16 @@ const walk = Effect.fnUntraced(function* (
         reached.add(`${move}:${sameRunner ? "same_runner" : "reopened"}`);
 
         if (sameRunner) {
-          expect((yield* live.journal.load)?.crashes, "a live retry is not a process interruption").toBe(
-            before?.crashes ?? 0,
-          );
+          expect(
+            (yield* live.journal.load)?.crashes,
+            "a live retry is not a process interruption",
+          ).toBe(before?.crashes ?? 0);
         }
 
         if (move === "reply_write" || move === "reply_complete") {
-          expect(control.checks, "pending reply work never checks the program again").toBe(checksBeforeResume);
+          expect(control.checks, "pending reply work never checks the program again").toBe(
+            checksBeforeResume,
+          );
         }
 
         if (move === "lost_observation") {
@@ -1038,7 +1153,12 @@ const walk = Effect.fnUntraced(function* (
 
 export const suite = (harness: Harness, register: Register) =>
   describe("P13 runner admission", () => {
-    const law = (name: string, moves: ReadonlyArray<Move>, required: ReadonlyArray<string>, runs = COUNTS) => {
+    const law = (
+      name: string,
+      moves: ReadonlyArray<Move>,
+      required: ReadonlyArray<string>,
+      runs = COUNTS,
+    ) => {
       const reached = new Set<string>();
       register(
         name,
@@ -1046,7 +1166,9 @@ export const suite = (harness: Harness, register: Register) =>
         (tape) => {
           const monitor = capture();
 
-          return walk(harness, tape, moves, reached, monitor).pipe(Effect.withTracer(monitor.tracer));
+          return walk(harness, tape, moves, reached, monitor).pipe(
+            Effect.withTracer(monitor.tracer),
+          );
         },
         { ...parameters, numRuns: runsFor(runs) },
         reached,
@@ -1092,11 +1214,26 @@ export const suite = (harness: Harness, register: Register) =>
     law(
       "A8: failed checking and update retain exact input and one failure; a failed observation keeps the original failure",
       ["admit", "check_throw", "update_throw", "lost_observation", "reopen", "refuse_failed"],
-      ["check_throw", "update_throw", "lost_observation:same_runner", "lost_observation:reopened", "refuse_failed"],
+      [
+        "check_throw",
+        "update_throw",
+        "lost_observation:same_runner",
+        "lost_observation:reopened",
+        "refuse_failed",
+      ],
     );
     law(
       "A9: transport loss and failed activity cleanup resume without a program-crash charge",
-      ["admit", "rpc", "cleanup", "update_rpc", "update_cleanup", "abandon_save", "update_abandon_save", "reopen"],
+      [
+        "admit",
+        "rpc",
+        "cleanup",
+        "update_rpc",
+        "update_cleanup",
+        "abandon_save",
+        "update_abandon_save",
+        "reopen",
+      ],
       [
         "rpc:same_runner",
         "rpc:reopened",

@@ -1,10 +1,26 @@
 // What a squash must answer: the squash model, its carrier and the cases checked against git. Part of the history
 // value; History.test-support.ts re-exports what the laws use.
 
-import { type History, type Texture, Draw, type FileSpec, textFile } from "./History.draw.test-support.ts";
+import {
+  type History,
+  type Texture,
+  Draw,
+  type FileSpec,
+  textFile,
+} from "./History.draw.test-support.ts";
 import { commits } from "./History.merges.test-support.ts";
-import { type RebaseAnswer, type RebaseCase, rebaseBranches, nodeAtIndex } from "./History.rebase.test-support.ts";
-import { SIGNATURE_CLASSES, type FlatSignature, signatureVariants, at } from "./History.values.test-support.ts";
+import {
+  type RebaseAnswer,
+  type RebaseCase,
+  rebaseBranches,
+  nodeAtIndex,
+} from "./History.rebase.test-support.ts";
+import {
+  SIGNATURE_CLASSES,
+  type FlatSignature,
+  signatureVariants,
+  at,
+} from "./History.values.test-support.ts";
 import type { Committer } from "./History.writes.test-support.ts";
 
 /** The messages a caller may give a squash, for a first line `word` and an own commit's message. */
@@ -51,8 +67,14 @@ export const squashAuthors = (
   firstOwn: FlatSignature,
 ): ReadonlyArray<readonly [label: string, flat: FlatSignature]> => [
   ...signatureVariants(base),
-  ["an author equal to the settings' committer", { ...base, name: committer.name, email: committer.email }],
-  ["an author equal to the first own commit's author, at another time", { ...firstOwn, seconds: firstOwn.seconds + 1 }],
+  [
+    "an author equal to the settings' committer",
+    { ...base, name: committer.name, email: committer.email },
+  ],
+  [
+    "an author equal to the first own commit's author, at another time",
+    { ...firstOwn, seconds: firstOwn.seconds + 1 },
+  ],
 ];
 
 /**
@@ -114,7 +136,8 @@ export const squashCarrier = (texture: Texture, tag = ""): SquashCarrier => {
     cases: cases.map((each, k) => {
       const own = callers.get(each.label);
       const tip = nodeAtIndex(history, each.commit);
-      const author = own?.author ?? at(signatureVariants(draw.signature(draw.int(4_000_000_000))), k)[1];
+      const author =
+        own?.author ?? at(signatureVariants(draw.signature(draw.int(4_000_000_000))), k)[1];
       const message = own?.message ?? at(squashMessages(draw.word(), tip.message), k)[1];
 
       return { ...each, author, message, squashed: squashModel(each.expected, message) };
@@ -123,7 +146,10 @@ export const squashCarrier = (texture: Texture, tag = ""): SquashCarrier => {
 };
 
 /** What a rebase is compared against `git rebase` for: the commits `git rebase --force-rebase` drops, besides the call's own. */
-export const GIT_DROPS: ReadonlyArray<string> = ["a commit that becomes empty", "a patch the upstream already holds"];
+export const GIT_DROPS: ReadonlyArray<string> = [
+  "a commit that becomes empty",
+  "a patch the upstream already holds",
+];
 
 export const AGAINST_GIT_CLASSES: ReadonlyArray<string> = [
   "a commit that starts empty",
@@ -157,7 +183,9 @@ export const againstGitCarrier = (
   const cases: Array<AgainstGitCase> = [];
 
   const ten = (word: string, changed = -1): string =>
-    Array.from({ length: 10 }, (_, i) => (i === changed ? `${word} changed\n` : `${word} line ${i}\n`)).join("");
+    Array.from({ length: 10 }, (_, i) =>
+      i === changed ? `${word} changed\n` : `${word} line ${i}\n`,
+    ).join("");
 
   const one = (
     label: string,
@@ -221,7 +249,8 @@ export const againstGitCarrier = (
   {
     const folder = `d${draw.part()}`;
     const moves = `n${draw.part()}`;
-    const inside = (name: string, i: number, words: string): FileSpec => textFile(`${name}/f${i}`, ten(words));
+    const inside = (name: string, i: number, words: string): FileSpec =>
+      textFile(`${name}/f${i}`, ten(words));
     const texts = [w1, `${w1}${w1}`, `${w2}${w2}${w2}`];
     const base = [...texts.map((words, i) => inside(folder, i, words)), kept];
 
@@ -251,7 +280,9 @@ export const againstGitCarrier = (
 
   {
     // `git rebase` also skips a line that holds only spaces and tabs; the first line with text keeps its own spaces.
-    const blank = Array.from({ length: 1 + draw.int(3) }, () => (draw.int(2) === 0 ? " " : "\t")).join("");
+    const blank = Array.from({ length: 1 + draw.int(3) }, () =>
+      draw.int(2) === 0 ? " " : "\t",
+    ).join("");
     const first = draw.int(2) === 0 ? "" : " ";
 
     one(

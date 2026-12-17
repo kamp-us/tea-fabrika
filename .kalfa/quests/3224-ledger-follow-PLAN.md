@@ -20,7 +20,7 @@ The owner is away. Each call under 80% is here, with its lean; the lead answers 
    a revision. A page opening a pane does two things: it reads the newest `shown` entry, then follows from that entry's
    revision. A page that reconnects follows from the last revision it saw, as 3225's plan already asks
    (`.kalfa/quests/view-protocol-PLAN.md`, finding 3). Why not NATS's "deliver last" as a follow option: the view needs
-   the newest entry *of one type* (`shown`), since a `refused` entry can be newer, so the option would drag a types
+   the newest entry _of one type_ (`shown`), since a `refused` entry can be newer, so the option would drag a types
    filter and a start policy into the push path's saved state. Two plain calls compose with no gap, since the follow
    starts from a revision. The cheap "newest entry of these types" read has a second user already: 3334's third bullet
    (https://github.com/kamp-us/tea-fabrika/issues/3334) wants the newest `started` without reading the whole stream.
@@ -131,9 +131,17 @@ export const followByWaiting =
         let seen = last;
         return ledger.read(stream, last).pipe(
           Stream.catchTag("EmptyTypes", (e) => Stream.die(e)), // no types are sent
-          Stream.tap((entry) => Effect.sync(() => { seen = entry.revision; })),
+          Stream.tap((entry) =>
+            Effect.sync(() => {
+              seen = entry.revision;
+            }),
+          ),
           // suspended, so `seen` is read once the read has ended, not when the stream is built
-          Stream.concat(Stream.suspend(() => Stream.unwrap(Effect.map(ledger.wait(stream, seen), () => from(seen))))),
+          Stream.concat(
+            Stream.suspend(() =>
+              Stream.unwrap(Effect.map(ledger.wait(stream, seen), () => from(seen))),
+            ),
+          ),
         );
       });
     return from(after);
@@ -148,7 +156,11 @@ reader and is woken by the Waker). `LedgerMiddleware.ts` hands `follow` on uncha
 
 ```ts
 // sketch
-const Follow = Schema.TaggedStruct("Follow", { ref: Ref, stream: Schema.String, after: Schema.Int });
+const Follow = Schema.TaggedStruct("Follow", {
+  ref: Ref,
+  stream: Schema.String,
+  after: Schema.Int,
+});
 const Call = Schema.Union([Append, Read, Wait, Streams, Follow]);
 export const Sent = Schema.Union([Open, Append, Read, Wait, Streams, Follow, Interrupt]);
 // Answer is unchanged: a follow is answered by Line { ref, entry }s, and by Ended { ref, exit } only when it fails.
@@ -166,23 +178,34 @@ command's half reads as a misfit.
 ```ts
 // sketch of the follow member
 follow: (stream, after) =>
-  Remote.follow(stream, after, (name, from) =>   // guards as read: bad after dies, no-name stream gives Stream.never
-    Stream.unwrap(Effect.gen(function* () {
-      const inbox = yield* Queue.unbounded<Entry, Failure>();
-      let last = from;
-      const ref = yield* ask((ref) => ({ _tag: "Follow", ref, stream: name, after: from }), {
-        deliver: (answer) => {
-          if (answer._tag === "Ended") { /* failure: fail the inbox; success: misfit */ }
-          if (answer._tag !== "Line" || answer.entry.stream !== name) return "misfit";
-          const r = answer.entry.revision;
-          if (r <= last) return "more";                       // seen: dropped
-          if (r > last + 1) { resend({ _tag: "Follow", ref, stream: name, after: last }); return "more"; } // gap
-          last = r; Queue.offerUnsafe(inbox, answer.entry); return "more";
-        },
-        fail: (failure) => Queue.failCauseUnsafe(inbox, Cause.fail(failure)),
-      });
-      return Stream.fromQueue(inbox);
-    })));
+  Remote.follow(stream, after, (name, from) =>
+    // guards as read: bad after dies, no-name stream gives Stream.never
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const inbox = yield* Queue.unbounded<Entry, Failure>();
+        let last = from;
+        const ref = yield* ask((ref) => ({ _tag: "Follow", ref, stream: name, after: from }), {
+          deliver: (answer) => {
+            if (answer._tag === "Ended") {
+              /* failure: fail the inbox; success: misfit */
+            }
+            if (answer._tag !== "Line" || answer.entry.stream !== name) return "misfit";
+            const r = answer.entry.revision;
+            if (r <= last) return "more"; // seen: dropped
+            if (r > last + 1) {
+              resend({ _tag: "Follow", ref, stream: name, after: last });
+              return "more";
+            } // gap
+            last = r;
+            Queue.offerUnsafe(inbox, answer.entry);
+            return "more";
+          },
+          fail: (failure) => Queue.failCauseUnsafe(inbox, Cause.fail(failure)),
+        });
+        return Stream.fromQueue(inbox);
+      }),
+    ),
+  );
 ```
 
 - A gap is asked again once per gap: while a re-ask is out, a later gap with the same `last` sends nothing more.
@@ -211,7 +234,12 @@ CREATE INDEX IF NOT EXISTS ledger_follows_stream ON ledger_follows (stream);
 // sketch
 export interface Following {
   /** Saves the row, then delivers what is already past `after`. */
-  readonly follow: (reader: string, ref: number, stream: string, after: Revision) => Effect.Effect<void, Failure>;
+  readonly follow: (
+    reader: string,
+    ref: number,
+    stream: string,
+    after: Revision,
+  ) => Effect.Effect<void, Failure>;
   readonly stop: (reader: string, ref: number) => Effect.Effect<void, Failure>;
   readonly leave: (reader: string) => Effect.Effect<void, Failure>;
   /** The Ledger whose append and transaction hand each due row to `deliver`, in the background, after the write. */
@@ -291,30 +319,30 @@ Ids: `U` for the shared follow suite and its type, `J` for the command's half by
 stand-in, `C15` on for workerd. Every property law runs on the live clock where a call that never answers is what it
 looks for, as S3 to S15 do.
 
-| Law | Kind | Inputs | Says | Plant that turns it red |
-| --- | ---- | ------ | ---- | ----------------------- |
-| U1 | test, property, shared suite `LedgerTest.follows` | (a)(b)(c)(d)(h) | `follow(stream, after)` gives exactly the entries past `after`, in revision order, each once: the history and the entries appended while it runs, interleaved with appends to other streams; each equals the same entry from `read` field by field. Runs on memory, SQLite (both drivers), the object (O1), the stub (S1), the class through the stub (F1), the two halves (F1), the class through a connection (S5), and on workerd through C2 and C11. | `followByWaiting` reads from `after + 1`; it waits from `after`, not the last seen (duplicates); it skips the first read (history missing); the class's delivery reads one page only (red on (a) past a page). |
-| U2 | test, property, shared | (b) past the head, (d) | A follow from past the head gives nothing until the stream passes `after`, then only entries past `after`. | Start from the head; start from 0. |
-| U3 | test, property, shared | (c) `refusedStreams` | A follow of a name no append would take gives nothing and does not fail for as long as it is held; on a remote it sends no frame. | Die on the name; send it; on the class, save a row for it (S23 counts rows). |
-| U4 | test, property, shared | (b) `BAD_AFTERS` | A bad `after` dies with the Ledger's own text, as `read` does, and on a remote sends nothing. | No guard; a different text. |
-| U5 | test, property, shared | (a)(d)(g) `Interrupt` | Interrupting a follow ends it; later appends, reads and waits answer on time; a new follow from the last revision the first one gave gives exactly the rest. | On the class, `Stop` left as nothing, so the row keeps pushing lines for a dead `ref` (S19 sees them); the remote sends no `Interrupt`. |
-| U6 | test, property, shared | (e)(d) | Several follows of one stream, held at once on one ledger, each give every appended entry once. | One shared `last` across follows; the class keys rows by `(reader, stream)` (red on two refs of one connection). |
-| U7 | type | none | `RemoteLedger["Service"]["follow"]` is exactly `(stream: string, after: Revision) => Stream<Entry, Failure>`, and `Ledger` has it too. | `Stream<Entry, EmptyTypes \| Failure>`; `after: number`. |
-| J1 | test, property | (f) | Over a hand app half, the follow gives each revision once, in order. For each gap it sends one `Follow { ref, stream, after: last }`, with the same `ref` and the last revision it gave, and no other frame. | No drop of seen lines (duplicates); no re-ask (the stream stalls); re-ask from the gap's revision (an entry missing); re-ask under a new `ref`; re-ask once per line, not per gap. |
-| J2 | test, property | (i) | A line naming another stream, or a `Waited`, `Appended`, `Name` or `Ended` with success for the follow's `ref`, fails the follow `BadRow`; `Ended` with a failure fails it with that failure, decoded. | Skip the stream check; read `Ended` with success as a clean end. |
-| J3 | test, property | (g) | Once the connection is gone, the follow fails `Unreachable` at once, and a later follow fails at once with nothing sent. Stopping a follow sends `Interrupt { ref }` once. While a follow is open and idle, the command's half sends no frame over a test-clock hour. | No `Interrupt`; a recheck on follows (red on the idle hour). |
-| J4 | test | (i) shapes | `decide` gives `Run` for a `Follow`; a misshapen `Follow` with a `ref` gets one `Ended` defect whose text starts `follow:`. | `misshapen` answers `Waited` for `Follow`. |
-| S16 | test, property, stand-in | (a)(b)(d)(h) | A far follow on the class gives the history, then each later append as a pushed `Line`, through 0 to 3 sleeps between moves, whoever appends (another connection, a program's stub); each equals `read`. (AC 1, 3) | Push a `Wake` instead of lines; keep follows in a `Map` in memory (red after a sleep). |
-| S17 | test, property, stand-in | (e) | With 1 to 5 connections following one stream, one connection following it under two refs and one following another stream: one append makes exactly one `Line` frame per follow of that stream, read raw, and none for the other stream's follower. (AC 2) | Push by a tag to every socket; push for both the parked sweep and the follow; key by connection, not by follow. |
-| S18 | test, property, stand-in | (d) | While follows are open and no one appends, nothing runs in the object: no frame is pushed, and the follow rows are the only trace of them (one row per follow, in `ledger_follows`). | Hold a fiber per follow; save no row. |
-| S19 | test, property, stand-in | (e)(g) | `Interrupt { ref }` takes that follow's row out: a later append pushes nothing under that `ref`, and the connection's other follows are still pushed. However a connection ends, its follow rows and its parked rows are gone once it closed, and no other reader's rows are touched. | `Stop` does nothing; `leave` clears `ledger_parked` only; `leave` matches the reader by prefix. |
-| S20 | test, property, stand-in | (a)(d)(g) | A page that follows on `c1`, gets k entries, loses `c1` (each ending of (g)), misses 0 to 5 appends and follows on `c2` from the last revision it got, gets exactly the missed entries then the new ones, none twice. (AC 4) | The class starts a follow at the head; the command's half re-asks from `after + 1`. |
-| S21 | test, property, stand-in | (g) `StorageFailed` | When the `DUE` read fails after an append, the append still answers `Placed`, and the follow gets that entry with the next append, in order, none lost. A delivery whose push is dropped is pushed again with the next delivery. | Advance `after` before the push; take the row out on a failed delivery. |
-| S22 | test, stand-in | (d) | Spans: each delivery is one `ledger.push` span in the writer's trace, a sibling of `ledger.wake`, with the attributes in "The shape" and the right batch count; no span holds an id, a type or a body; the command's `ledger.follow` span has ended once the `Follow` frame is sent. | A span per line; the stream's body in an attribute; `ledger.follow` lasting the follow's life. |
-| S23 | test, property, stand-in | (b) `BAD_AFTERS`, (c) | Sent by hand past the command's guards: a `Follow` with a bad `after` is answered `Ended` with the Ledger's defect text and saves no row; one for a name no append would take saves no row and sends nothing. | Save the row before the checks. |
-| C15 | integration, scenario, workerd | none | On workerd, two real WebSockets follow one stream and a third connection appends: each follower reads that entry's `Line` once. (AC 2, 5) | As S17. |
-| C16 | integration, scenario, workerd | none | On workerd, a follow is held, the object is left 12 seconds so it sleeps, another connection appends, and the follower gets the `Line`. (AC 3, 5) | As S16's memory map. |
-| C17 | integration, scenario, workerd | none | On workerd, a follower is cut off, two entries are appended, and a new connection following from the last revision gets exactly those two, then a new one. (AC 4, 5) | As S20. |
+| Law | Kind                                              | Inputs                 | Says                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Plant that turns it red                                                                                                                                                                                        |
+| --- | ------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| U1  | test, property, shared suite `LedgerTest.follows` | (a)(b)(c)(d)(h)        | `follow(stream, after)` gives exactly the entries past `after`, in revision order, each once: the history and the entries appended while it runs, interleaved with appends to other streams; each equals the same entry from `read` field by field. Runs on memory, SQLite (both drivers), the object (O1), the stub (S1), the class through the stub (F1), the two halves (F1), the class through a connection (S5), and on workerd through C2 and C11. | `followByWaiting` reads from `after + 1`; it waits from `after`, not the last seen (duplicates); it skips the first read (history missing); the class's delivery reads one page only (red on (a) past a page). |
+| U2  | test, property, shared                            | (b) past the head, (d) | A follow from past the head gives nothing until the stream passes `after`, then only entries past `after`.                                                                                                                                                                                                                                                                                                                                               | Start from the head; start from 0.                                                                                                                                                                             |
+| U3  | test, property, shared                            | (c) `refusedStreams`   | A follow of a name no append would take gives nothing and does not fail for as long as it is held; on a remote it sends no frame.                                                                                                                                                                                                                                                                                                                        | Die on the name; send it; on the class, save a row for it (S23 counts rows).                                                                                                                                   |
+| U4  | test, property, shared                            | (b) `BAD_AFTERS`       | A bad `after` dies with the Ledger's own text, as `read` does, and on a remote sends nothing.                                                                                                                                                                                                                                                                                                                                                            | No guard; a different text.                                                                                                                                                                                    |
+| U5  | test, property, shared                            | (a)(d)(g) `Interrupt`  | Interrupting a follow ends it; later appends, reads and waits answer on time; a new follow from the last revision the first one gave gives exactly the rest.                                                                                                                                                                                                                                                                                             | On the class, `Stop` left as nothing, so the row keeps pushing lines for a dead `ref` (S19 sees them); the remote sends no `Interrupt`.                                                                        |
+| U6  | test, property, shared                            | (e)(d)                 | Several follows of one stream, held at once on one ledger, each give every appended entry once.                                                                                                                                                                                                                                                                                                                                                          | One shared `last` across follows; the class keys rows by `(reader, stream)` (red on two refs of one connection).                                                                                               |
+| U7  | type                                              | none                   | `RemoteLedger["Service"]["follow"]` is exactly `(stream: string, after: Revision) => Stream<Entry, Failure>`, and `Ledger` has it too.                                                                                                                                                                                                                                                                                                                   | `Stream<Entry, EmptyTypes \| Failure>`; `after: number`.                                                                                                                                                       |
+| J1  | test, property                                    | (f)                    | Over a hand app half, the follow gives each revision once, in order. For each gap it sends one `Follow { ref, stream, after: last }`, with the same `ref` and the last revision it gave, and no other frame.                                                                                                                                                                                                                                             | No drop of seen lines (duplicates); no re-ask (the stream stalls); re-ask from the gap's revision (an entry missing); re-ask under a new `ref`; re-ask once per line, not per gap.                             |
+| J2  | test, property                                    | (i)                    | A line naming another stream, or a `Waited`, `Appended`, `Name` or `Ended` with success for the follow's `ref`, fails the follow `BadRow`; `Ended` with a failure fails it with that failure, decoded.                                                                                                                                                                                                                                                   | Skip the stream check; read `Ended` with success as a clean end.                                                                                                                                               |
+| J3  | test, property                                    | (g)                    | Once the connection is gone, the follow fails `Unreachable` at once, and a later follow fails at once with nothing sent. Stopping a follow sends `Interrupt { ref }` once. While a follow is open and idle, the command's half sends no frame over a test-clock hour.                                                                                                                                                                                    | No `Interrupt`; a recheck on follows (red on the idle hour).                                                                                                                                                   |
+| J4  | test                                              | (i) shapes             | `decide` gives `Run` for a `Follow`; a misshapen `Follow` with a `ref` gets one `Ended` defect whose text starts `follow:`.                                                                                                                                                                                                                                                                                                                              | `misshapen` answers `Waited` for `Follow`.                                                                                                                                                                     |
+| S16 | test, property, stand-in                          | (a)(b)(d)(h)           | A far follow on the class gives the history, then each later append as a pushed `Line`, through 0 to 3 sleeps between moves, whoever appends (another connection, a program's stub); each equals `read`. (AC 1, 3)                                                                                                                                                                                                                                       | Push a `Wake` instead of lines; keep follows in a `Map` in memory (red after a sleep).                                                                                                                         |
+| S17 | test, property, stand-in                          | (e)                    | With 1 to 5 connections following one stream, one connection following it under two refs and one following another stream: one append makes exactly one `Line` frame per follow of that stream, read raw, and none for the other stream's follower. (AC 2)                                                                                                                                                                                               | Push by a tag to every socket; push for both the parked sweep and the follow; key by connection, not by follow.                                                                                                |
+| S18 | test, property, stand-in                          | (d)                    | While follows are open and no one appends, nothing runs in the object: no frame is pushed, and the follow rows are the only trace of them (one row per follow, in `ledger_follows`).                                                                                                                                                                                                                                                                     | Hold a fiber per follow; save no row.                                                                                                                                                                          |
+| S19 | test, property, stand-in                          | (e)(g)                 | `Interrupt { ref }` takes that follow's row out: a later append pushes nothing under that `ref`, and the connection's other follows are still pushed. However a connection ends, its follow rows and its parked rows are gone once it closed, and no other reader's rows are touched.                                                                                                                                                                    | `Stop` does nothing; `leave` clears `ledger_parked` only; `leave` matches the reader by prefix.                                                                                                                |
+| S20 | test, property, stand-in                          | (a)(d)(g)              | A page that follows on `c1`, gets k entries, loses `c1` (each ending of (g)), misses 0 to 5 appends and follows on `c2` from the last revision it got, gets exactly the missed entries then the new ones, none twice. (AC 4)                                                                                                                                                                                                                             | The class starts a follow at the head; the command's half re-asks from `after + 1`.                                                                                                                            |
+| S21 | test, property, stand-in                          | (g) `StorageFailed`    | When the `DUE` read fails after an append, the append still answers `Placed`, and the follow gets that entry with the next append, in order, none lost. A delivery whose push is dropped is pushed again with the next delivery.                                                                                                                                                                                                                         | Advance `after` before the push; take the row out on a failed delivery.                                                                                                                                        |
+| S22 | test, stand-in                                    | (d)                    | Spans: each delivery is one `ledger.push` span in the writer's trace, a sibling of `ledger.wake`, with the attributes in "The shape" and the right batch count; no span holds an id, a type or a body; the command's `ledger.follow` span has ended once the `Follow` frame is sent.                                                                                                                                                                     | A span per line; the stream's body in an attribute; `ledger.follow` lasting the follow's life.                                                                                                                 |
+| S23 | test, property, stand-in                          | (b) `BAD_AFTERS`, (c)  | Sent by hand past the command's guards: a `Follow` with a bad `after` is answered `Ended` with the Ledger's defect text and saves no row; one for a name no append would take saves no row and sends nothing.                                                                                                                                                                                                                                            | Save the row before the checks.                                                                                                                                                                                |
+| C15 | integration, scenario, workerd                    | none                   | On workerd, two real WebSockets follow one stream and a third connection appends: each follower reads that entry's `Line` once. (AC 2, 5)                                                                                                                                                                                                                                                                                                                | As S17.                                                                                                                                                                                                        |
+| C16 | integration, scenario, workerd                    | none                   | On workerd, a follow is held, the object is left 12 seconds so it sleeps, another connection appends, and the follower gets the `Line`. (AC 3, 5)                                                                                                                                                                                                                                                                                                        | As S16's memory map.                                                                                                                                                                                           |
+| C17 | integration, scenario, workerd                    | none                   | On workerd, a follower is cut off, two entries are appended, and a new connection following from the last revision gets exactly those two, then a new one. (AC 4, 5)                                                                                                                                                                                                                                                                                     | As S20.                                                                                                                                                                                                        |
 
 Why the workerd laws are scenarios: 3281 shows a failing property on workerd shrinks into a timeout and loses its error;
 the same properties run on the stand-in, which keeps the platform's sleep rules (each proved on workerd by Transport's
@@ -325,34 +353,34 @@ No lint law: nothing here is a shape of code a rule could hold.
 
 ## Files
 
-| File | What changes | Product lines expected |
-| ---- | ------------ | ---------------------- |
-| `kalfa/ledger/src/Ledger.ts` | `follow` on `RemoteLedger`, with its doc | 15 |
-| `kalfa/ledger/src/internal/follow.ts` (new) | `followByWaiting` | 45 |
-| `kalfa/ledger/src/index.ts` | export `followByWaiting` | 3 |
-| `kalfa/ledger/src/internal/provider.ts` | `follow` in `make` | 3 |
-| `kalfa/ledger/src/internal/remote.ts` | `follow`'s caller-side guards, as `read`'s | 25 |
-| `kalfa/ledger/src/internal/spans.ts` | `followStart`, `pushStart` | 15 |
-| `kalfa/ledger/src/LedgerMiddleware.ts` | hand `follow` on | 2 |
-| `kalfa/ledger/src/cloudflare/Stub.ts` | `follow` by waiting | 5 |
-| `kalfa/ledger/src/transport/internal/wire.ts` | `Follow` call | 10 |
-| `kalfa/ledger/src/transport/internal/answer.ts` | `case "Follow"` | 10 |
-| `kalfa/ledger/src/transport/Remote.ts` | `follow` with the order guard and re-ask | 90 |
-| `kalfa/ledger/src/cloudflare/internal/following.ts` (new) | table, `follow`, `stop`, `leave`, `deliver`, `wrap` | 170 |
-| `kalfa/ledger/src/cloudflare/internal/ledger.ts` | `Pushes` takes an `Answer`; compose following; `Leaving` from both | 25 |
-| `kalfa/ledger/src/cloudflare/internal/connections.ts` | `Follow` in `run`, `Stop`, `closed` | 30 |
-| `kalfa/ledger/src/cloudflare/LedgerObject.ts` | the class's `Pushes` pushes any answer | 5 |
-| `kalfa/ledger/src/laws/follows.ts` (new), `LedgerTest.ts` | U1 to U6 | tests |
-| `kalfa/ledger/src/Ledger.types.test.ts` | U7 | tests |
-| `kalfa/ledger/src/transport/Follow.test.ts` (new), `Step.test.ts` | J1 to J4 | tests |
-| `kalfa/ledger/src/cloudflare/Following.test.ts` (new), `Connections.test-support.ts` | S16 to S23 | tests |
-| `kalfa/ledger/src/cloudflare/Laws.integration.test.ts`, `ledger-worker.test-support.ts` | C15 to C17, `LedgerTest.follows` through C2 and C11 | tests |
-| suite wiring: `MemoryLedger.test.ts`, `Sqlite.test-support.ts`, `cloudflare/{Object,Stub,Class,Connections}.test.ts`, `transport/Halves.test.ts` | one `LedgerTest.follows(...)` line each | tests |
-| fakes: `transport/{Wire.test-support,Halves.test,Wake.test}.ts`, `kalfa/ci/src/CI.test-support.ts`, `kalfa/secrets/src/LedgerSlots.test-support.ts` | add `follow` (`followByWaiting` or the fake's own) | tests |
-| `kalfa/ledger/GLOSSARY.md` | **Follow** | docs |
-| `kalfa/ledger/docs/how-to/follow-a-stream.md` (new), `how-to/index.md` | a page opening a pane and resuming | docs |
-| `kalfa/ledger/docs/reference/{Ledger,transport,cloudflare,spans,laws}.md`, `explanation/about-parked-waits.md` | `follow`, `Follow`, `ledger_follows`, `ledger.push` | docs |
-| `.changeset/ledger-follow.md` (new) | `@kalfa/ledger`: minor | docs |
+| File                                                                                                                                                | What changes                                                       | Product lines expected |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------- |
+| `kalfa/ledger/src/Ledger.ts`                                                                                                                        | `follow` on `RemoteLedger`, with its doc                           | 15                     |
+| `kalfa/ledger/src/internal/follow.ts` (new)                                                                                                         | `followByWaiting`                                                  | 45                     |
+| `kalfa/ledger/src/index.ts`                                                                                                                         | export `followByWaiting`                                           | 3                      |
+| `kalfa/ledger/src/internal/provider.ts`                                                                                                             | `follow` in `make`                                                 | 3                      |
+| `kalfa/ledger/src/internal/remote.ts`                                                                                                               | `follow`'s caller-side guards, as `read`'s                         | 25                     |
+| `kalfa/ledger/src/internal/spans.ts`                                                                                                                | `followStart`, `pushStart`                                         | 15                     |
+| `kalfa/ledger/src/LedgerMiddleware.ts`                                                                                                              | hand `follow` on                                                   | 2                      |
+| `kalfa/ledger/src/cloudflare/Stub.ts`                                                                                                               | `follow` by waiting                                                | 5                      |
+| `kalfa/ledger/src/transport/internal/wire.ts`                                                                                                       | `Follow` call                                                      | 10                     |
+| `kalfa/ledger/src/transport/internal/answer.ts`                                                                                                     | `case "Follow"`                                                    | 10                     |
+| `kalfa/ledger/src/transport/Remote.ts`                                                                                                              | `follow` with the order guard and re-ask                           | 90                     |
+| `kalfa/ledger/src/cloudflare/internal/following.ts` (new)                                                                                           | table, `follow`, `stop`, `leave`, `deliver`, `wrap`                | 170                    |
+| `kalfa/ledger/src/cloudflare/internal/ledger.ts`                                                                                                    | `Pushes` takes an `Answer`; compose following; `Leaving` from both | 25                     |
+| `kalfa/ledger/src/cloudflare/internal/connections.ts`                                                                                               | `Follow` in `run`, `Stop`, `closed`                                | 30                     |
+| `kalfa/ledger/src/cloudflare/LedgerObject.ts`                                                                                                       | the class's `Pushes` pushes any answer                             | 5                      |
+| `kalfa/ledger/src/laws/follows.ts` (new), `LedgerTest.ts`                                                                                           | U1 to U6                                                           | tests                  |
+| `kalfa/ledger/src/Ledger.types.test.ts`                                                                                                             | U7                                                                 | tests                  |
+| `kalfa/ledger/src/transport/Follow.test.ts` (new), `Step.test.ts`                                                                                   | J1 to J4                                                           | tests                  |
+| `kalfa/ledger/src/cloudflare/Following.test.ts` (new), `Connections.test-support.ts`                                                                | S16 to S23                                                         | tests                  |
+| `kalfa/ledger/src/cloudflare/Laws.integration.test.ts`, `ledger-worker.test-support.ts`                                                             | C15 to C17, `LedgerTest.follows` through C2 and C11                | tests                  |
+| suite wiring: `MemoryLedger.test.ts`, `Sqlite.test-support.ts`, `cloudflare/{Object,Stub,Class,Connections}.test.ts`, `transport/Halves.test.ts`    | one `LedgerTest.follows(...)` line each                            | tests                  |
+| fakes: `transport/{Wire.test-support,Halves.test,Wake.test}.ts`, `kalfa/ci/src/CI.test-support.ts`, `kalfa/secrets/src/LedgerSlots.test-support.ts` | add `follow` (`followByWaiting` or the fake's own)                 | tests                  |
+| `kalfa/ledger/GLOSSARY.md`                                                                                                                          | **Follow**                                                         | docs                   |
+| `kalfa/ledger/docs/how-to/follow-a-stream.md` (new), `how-to/index.md`                                                                              | a page opening a pane and resuming                                 | docs                   |
+| `kalfa/ledger/docs/reference/{Ledger,transport,cloudflare,spans,laws}.md`, `explanation/about-parked-waits.md`                                      | `follow`, `Follow`, `ledger_follows`, `ledger.push`                | docs                   |
+| `.changeset/ledger-follow.md` (new)                                                                                                                 | `@kalfa/ledger`: minor                                             | docs                   |
 
 About 450 product lines.
 

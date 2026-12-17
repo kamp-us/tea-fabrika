@@ -5,6 +5,7 @@
 // the nodes the carrier made for it.
 import { expect, it } from "@effect/vitest";
 import { Clock, Effect, Result } from "effect";
+
 import type * as Commit from "./Commit.ts";
 import type * as CommitId from "./CommitId.ts";
 import {
@@ -57,7 +58,8 @@ const asked = (seeded: Seeded, each: RebaseCase) => ({
   onto: idAt(seeded.ids, each.onto),
 });
 
-const rebasing = (seeded: Seeded, each: RebaseCase) => seeded.repository.rebase(asked(seeded, each));
+const rebasing = (seeded: Seeded, each: RebaseCase) =>
+  seeded.repository.rebase(asked(seeded, each));
 
 /**
  * A clock that moves a whole second at each read of the time in milliseconds, from `start`. A call that reads the clock once for the
@@ -78,7 +80,10 @@ const ticking = (real: Clock.Clock, start: number): Clock.Clock => {
   };
 };
 
-export const underTicking = <A, E>(effect: Effect.Effect<A, E>, start: number): Effect.Effect<A, E> =>
+export const underTicking = <A, E>(
+  effect: Effect.Effect<A, E>,
+  start: number,
+): Effect.Effect<A, E> =>
   Effect.flatMap(Clock.clockWith(Effect.succeed), (real) =>
     Effect.provideService(effect, Clock.Clock, ticking(real, start)),
   );
@@ -90,7 +95,10 @@ export const startAt = (texture: Texture, k: number): number =>
 /** Every commit of the history, read in one walk from every tip: what the old commits hold, which no rebase may change. */
 export const everyCommit = (seeded: Seeded, history: History) =>
   Effect.map(
-    seeded.repository.walk({ include: [idAt(seeded.ids, history.nodes.length - 1), ...seeded.ids], exclude: [] }),
+    seeded.repository.walk({
+      include: [idAt(seeded.ids, history.nodes.length - 1), ...seeded.ids],
+      exclude: [],
+    }),
     (commits) => commits.map(encodeCommit),
   );
 
@@ -121,7 +129,9 @@ const expectedFor = (
     made.id,
     {
       tree: treeAt(seeded.trees, step.tree),
-      parents: [i === 0 ? idAt(seeded.ids, each.onto) : (answer[i - 1]?.id ?? idAt(seeded.ids, each.onto))],
+      parents: [
+        i === 0 ? idAt(seeded.ids, each.onto) : (answer[i - 1]?.id ?? idAt(seeded.ids, each.onto)),
+      ],
       author: old.author,
       message: old.message,
     },
@@ -166,7 +176,10 @@ const expectClean = (
     const last = answer.at(-1);
 
     if (last !== undefined) {
-      const held = yield* seeded.repository.walk({ include: [last.id], exclude: [idAt(seeded.ids, each.onto)] });
+      const held = yield* seeded.repository.walk({
+        include: [last.id],
+        exclude: [idAt(seeded.ids, each.onto)],
+      });
       expect(held.map(encodeCommit), `${place}: read back`).toEqual(written);
     }
   });
@@ -175,7 +188,8 @@ const expectClean = (
 const cleanCases = (
   made: RebaseCarrier,
   skip: (each: RebaseCase) => boolean = () => false,
-): ReadonlyArray<RebaseCase> => made.cases.filter((each) => each.expected.kind === "commits" && !skip(each));
+): ReadonlyArray<RebaseCase> =>
+  made.cases.filter((each) => each.expected.kind === "commits" && !skip(each));
 
 const everyClass = (made: RebaseCarrier): void =>
   expect(
@@ -220,7 +234,9 @@ export const clean = (subject: Subject, run: Run): void => {
         everyClass(made);
         const committer = committerFrom(flatAt(texture, 4));
         const cases = cleanCases(made, (each) => each.label.startsWith("(f)"));
-        expect(cases.length, "the generator reaches clean cases of every group").toBeGreaterThan(15);
+        expect(cases.length, "the generator reaches clean cases of every group").toBeGreaterThan(
+          15,
+        );
 
         yield* seeding(subject, "rebases", made.history, settings({}, committer), (seeded) =>
           Effect.gen(function* () {
@@ -230,17 +246,30 @@ export const clean = (subject: Subject, run: Run): void => {
             for (const [k, each] of cases.entries()) {
               const start = startAt(texture, k);
               const answer = yield* underTicking(rebasing(seeded, each), start);
-              yield* expectClean(seeded, made.history, each, answer, committer, Math.floor(start / 1000), each.label);
+              yield* expectClean(
+                seeded,
+                made.history,
+                each,
+                answer,
+                committer,
+                Math.floor(start / 1000),
+                each.label,
+              );
               kept += answer.length;
             }
 
             expect(kept, "the generator reaches many commits").toBeGreaterThan(30);
             expect(
-              cases.filter((each) => each.expected.kind === "commits" && each.expected.steps.length === 0).length,
+              cases.filter(
+                (each) => each.expected.kind === "commits" && each.expected.steps.length === 0,
+              ).length,
               "the generator reaches a branch the call has nothing to do for",
             ).toBeGreaterThan(1);
 
-            expect(yield* everyCommit(seeded, made.history), "the old commits read back as before").toEqual(before);
+            expect(
+              yield* everyCommit(seeded, made.history),
+              "the old commits read back as before",
+            ).toEqual(before);
             yield* readRefsBack(seeded, made.history, "after every rebase");
           }),
         );
@@ -260,28 +289,36 @@ export const clean = (subject: Subject, run: Run): void => {
         const cases = made.cases.filter((each) => each.expected.kind === "conflict");
         expect(cases.length, "the generator reaches every conflict class").toBe(7);
 
-        yield* seeding(subject, "conflicts", made.history, settings({}, committerFrom(flatAt(texture, 4))), (seeded) =>
-          Effect.gen(function* () {
-            const before = yield* everyCommit(seeded, made.history);
+        yield* seeding(
+          subject,
+          "conflicts",
+          made.history,
+          settings({}, committerFrom(flatAt(texture, 4))),
+          (seeded) =>
+            Effect.gen(function* () {
+              const before = yield* everyCommit(seeded, made.history);
 
-            for (const each of cases) {
-              const expected = each.expected;
+              for (const each of cases) {
+                const expected = each.expected;
 
-              if (expected.kind !== "conflict") {
-                return yield* Effect.die(new Error("the cases are conflicts"));
+                if (expected.kind !== "conflict") {
+                  return yield* Effect.die(new Error("the cases are conflicts"));
+                }
+
+                expectFailure(
+                  yield* failed(rebasing(seeded, each), each.label),
+                  Repository.Conflict,
+                  { paths: expected.paths },
+                  each.label,
+                );
               }
 
-              expectFailure(
-                yield* failed(rebasing(seeded, each), each.label),
-                Repository.Conflict,
-                { paths: expected.paths },
-                each.label,
-              );
-            }
-
-            expect(yield* everyCommit(seeded, made.history), "the old commits read back as before").toEqual(before);
-            yield* readRefsBack(seeded, made.history, "after every conflict");
-          }),
+              expect(
+                yield* everyCommit(seeded, made.history),
+                "the old commits read back as before",
+              ).toEqual(before);
+              yield* readRefsBack(seeded, made.history, "after every conflict");
+            }),
         );
       }),
     run,
@@ -300,7 +337,9 @@ export const checks = (subject: Subject, run: Run): void => {
         const made = rebaseCarrier(texture);
         everyClass(made);
         const committer = committerFrom(flatAt(texture, 4));
-        const refused = made.cases.filter((each) => each.expected.kind === "merge" || each.expected.kind === "root");
+        const refused = made.cases.filter(
+          (each) => each.expected.kind === "merge" || each.expected.kind === "root",
+        );
         expect(refused.length, "the generator reaches every refusal").toBe(5);
 
         yield* seeding(subject, "refusals", made.history, settings({}, committer), (seeded) =>
@@ -317,18 +356,31 @@ export const checks = (subject: Subject, run: Run): void => {
               expectFailure(
                 yield* failed(rebasing(seeded, each), each.label),
                 Repository.CannotRebase,
-                { reason: expected.kind, commits: expected.commits.map((i) => idAt(seeded.ids, i)).toSorted() },
+                {
+                  reason: expected.kind,
+                  commits: expected.commits.map((i) => idAt(seeded.ids, i)).toSorted(),
+                },
                 each.label,
               );
 
-              expect(yield* seeded.fingerprint, `${each.label}: nothing was written`).toEqual(quiet);
+              expect(yield* seeded.fingerprint, `${each.label}: nothing was written`).toEqual(
+                quiet,
+              );
             }
 
             // A merge commit that the upstream reaches is no own commit: the rebase goes on from it.
             const below = findCase(made, "(f) a merge commit below the upstream");
             const start = startAt(texture, 90);
             const answer = yield* underTicking(rebasing(seeded, below), start);
-            yield* expectClean(seeded, made.history, below, answer, committer, Math.floor(start / 1000), below.label);
+            yield* expectClean(
+              seeded,
+              made.history,
+              below,
+              answer,
+              committer,
+              Math.floor(start / 1000),
+              below.label,
+            );
             yield* readRefsBack(seeded, made.history, "after every refusal");
           }),
         );
@@ -404,7 +456,10 @@ export const checks = (subject: Subject, run: Run): void => {
 
             for (const each of [one, merging]) {
               expect(
-                yield* Effect.map(failed(rebasing(seeded, each), each.label), (error) => error._tag),
+                yield* Effect.map(
+                  failed(rebasing(seeded, each), each.label),
+                  (error) => error._tag,
+                ),
                 `${each.label}: a shallow store`,
               ).toBe("HistoryTooShort");
             }
@@ -412,12 +467,17 @@ export const checks = (subject: Subject, run: Run): void => {
             const gone = commitIdFrom(missingId(texture, 0, seeded.ids));
 
             expectFailure(
-              yield* failed(seeded.repository.rebase({ ...asked(seeded, one), onto: gone }), "shallow, unknown"),
+              yield* failed(
+                seeded.repository.rebase({ ...asked(seeded, one), onto: gone }),
+                "shallow, unknown",
+              ),
               Repository.NoSuchCommit,
               { id: gone },
               "an unknown id comes before the shallow check",
             );
-            expect(yield* seeded.fingerprint, "a shallow store: nothing was written").toEqual(quiet);
+            expect(yield* seeded.fingerprint, "a shallow store: nothing was written").toEqual(
+              quiet,
+            );
           }),
         );
 
@@ -446,7 +506,15 @@ export const checks = (subject: Subject, run: Run): void => {
                 if (limit >= own) {
                   const start = startAt(texture, 91);
                   const answer = yield* underTicking(rebasing(seeded, each), start);
-                  yield* expectClean(seeded, made.history, each, answer, committer, Math.floor(start / 1000), place);
+                  yield* expectClean(
+                    seeded,
+                    made.history,
+                    each,
+                    answer,
+                    committer,
+                    Math.floor(start / 1000),
+                    place,
+                  );
                 } else {
                   expectFailure(
                     yield* failed(rebasing(seeded, each), place),
@@ -467,25 +535,44 @@ export const checks = (subject: Subject, run: Run): void => {
           Effect.gen(function* () {
             for (const each of nul) {
               const quiet = yield* seeded.fingerprint;
-              expectFailure(yield* failed(rebasing(seeded, each), each.label), Repository.NulInMessage, {}, each.label);
-              expect(yield* seeded.fingerprint, `${each.label}: nothing was written`).toEqual(quiet);
+              expectFailure(
+                yield* failed(rebasing(seeded, each), each.label),
+                Repository.NulInMessage,
+                {},
+                each.label,
+              );
+              expect(yield* seeded.fingerprint, `${each.label}: nothing was written`).toEqual(
+                quiet,
+              );
             }
           }),
         );
 
         // (k) The bytes limit, with a committer longer than the old one: a new commit of exactly the limit is written, one byte more
         // is not, and the commits before it are not written either.
-        const longer: Committer = { name: `b${"b".repeat(30)}`, email: `${"b".repeat(30)}@example.test` };
+        const longer: Committer = {
+          name: `b${"b".repeat(30)}`,
+          email: `${"b".repeat(30)}@example.test`,
+        };
         const start = startAt(texture, 92);
         const seconds = Math.floor(start / 1000);
         const edge = findCase(made, "(k)");
 
-        const sizes = ownCommits(made.history, edge).map((i) => newSize(made.history, i, longer, seconds));
+        const sizes = ownCommits(made.history, edge).map((i) =>
+          newSize(made.history, i, longer, seconds),
+        );
 
         const most = Math.max(...sizes);
-        const oldest = Math.max(...ownCommits(made.history, edge).map((i) => objectSize(made.history, i)));
-        expect(oldest, "the old commits are within the limit by more than a byte").toBeLessThan(most - 1);
-        expect(sizes.at(-1), "the last commit is the largest, so the others are written first").toBe(most);
+        const oldest = Math.max(
+          ...ownCommits(made.history, edge).map((i) => objectSize(made.history, i)),
+        );
+        expect(oldest, "the old commits are within the limit by more than a byte").toBeLessThan(
+          most - 1,
+        );
+        expect(
+          sizes.at(-1),
+          "the last commit is the largest, so the others are written first",
+        ).toBe(most);
 
         for (const limit of [most, most - 1]) {
           yield* seeding(
@@ -537,7 +624,10 @@ export const span = (subject: Subject, run: Run): void => {
             const secrets = [CANARY, ...seeded.hidden];
             const clean = findCase(made, "(a) three commits");
             const nothing = findCase(made, "(b) the commit is reached by the upstream");
-            const conflicting = findCase(made, "(e) both change a one-line file to different lines");
+            const conflicting = findCase(
+              made,
+              "(e) both change a one-line file to different lines",
+            );
             const merging = findCase(made, "(f) one merge commit among the own commits");
 
             for (const each of [clean, nothing, conflicting, merging]) {
@@ -545,7 +635,9 @@ export const span = (subject: Subject, run: Run): void => {
               const place = each.label;
               const args = asked(seeded, each);
 
-              const named = ran.spans.filter((span) => span.name.startsWith("git.")).map((span) => span.name);
+              const named = ran.spans
+                .filter((span) => span.name.startsWith("git."))
+                .map((span) => span.name);
               expect(named, `${place}: no span of a raw call`).toEqual(["git.rebase"]);
 
               const expected: Record<string, unknown> = {
@@ -560,7 +652,11 @@ export const span = (subject: Subject, run: Run): void => {
                   place,
                   ran.spans,
                   "git.rebase",
-                  { ...expected, "kalfa.git.conflicts": each.expected.paths.length, "kalfa.git.replayed": false },
+                  {
+                    ...expected,
+                    "kalfa.git.conflicts": each.expected.paths.length,
+                    "kalfa.git.replayed": false,
+                  },
                   ["kalfa.git.commit"],
                   secrets,
                 );
@@ -626,7 +722,12 @@ const objectSize = (history: History, i: number): number => {
 };
 
 /** The size of the new commit for old commit `i`: git's empty tree, one parent id of the same length, and the committer given. */
-export const newSize = (history: History, i: number, committer: Committer, seconds: number): number => {
+export const newSize = (
+  history: History,
+  i: number,
+  committer: Committer,
+  seconds: number,
+): number => {
   const old = history.nodes[i];
 
   if (old === undefined) {

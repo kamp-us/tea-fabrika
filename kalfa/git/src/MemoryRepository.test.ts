@@ -3,10 +3,12 @@
 // of one history are two stores (M7), and a change made in place to a seeded store moves its fingerprint (M8). Its run
 // of the shared laws of Repository is one file a group, MemoryRepository.<group>.test.ts (K6).
 import { isDeepStrictEqual } from "node:util";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
+
 import * as Commit from "./Commit.ts";
 import fastImport from "./fixtures/fast-import-2.40.1.json" with { type: "json" };
 import treeIds from "./fixtures/tree-ids-2.40.1.json" with { type: "json" };
@@ -144,7 +146,11 @@ it.effect.prop(
         message: "orphan",
       });
 
-      refusal(MemoryRepository.add(store, orphan), "missing-parent", "a commit whose parent is missing");
+      refusal(
+        MemoryRepository.add(store, orphan),
+        "missing-parent",
+        "a commit whose parent is missing",
+      );
       refusal(
         MemoryRepository.point(store, refNameFrom("refs/conflict/other"), gone),
         "missing-commit",
@@ -158,7 +164,9 @@ it.effect.prop(
         [above, below],
         [below, above],
       ] as const) {
-        const held = yield* Effect.orDie(Effect.fromResult(MemoryRepository.point(store, one, first)));
+        const held = yield* Effect.orDie(
+          Effect.fromResult(MemoryRepository.point(store, one, first)),
+        );
         refusal(MemoryRepository.point(held, two, first), "ref-conflict", `${one} beside ${two}`);
       }
     }).pipe(Effect.provide(Digest.layerWebCrypto)),
@@ -182,7 +190,9 @@ const RecordedTrees = Schema.Struct({
   rows: Schema.Array(
     Schema.Struct({
       note: Schema.String,
-      files: Schema.Array(Schema.Struct({ path: Schema.String, mode: Schema.String, content: Schema.String })),
+      files: Schema.Array(
+        Schema.Struct({ path: Schema.String, mode: Schema.String, content: Schema.String }),
+      ),
       tree: Schema.String,
       commit: Schema.String,
     }),
@@ -194,43 +204,45 @@ const RecordedTrees = Schema.Struct({
 // Plant: sort a tree's entries as plain strings; write every path into one flat tree; write a link as `100644`; hash
 // a file's content after decoding it as text; keep a tree's files in a plain object; write the empty tree in a commit's
 // bytes whatever `tree` says. Each under both digest layers: a layer that hashes `sha256`, or answers hex in capitals.
-it.effect("M3 vector: tree and commit give the tree id and the commit id git gave each recorded set of files", () =>
-  Effect.gen(function* () {
-    const recorded = Schema.decodeUnknownSync(RecordedTrees)(treeIds);
-    expect(recorded.git).toContain("git version");
-    expect(recorded.rows.length, "the list is not empty").toBeGreaterThan(15);
-    expect(
-      recorded.rows.filter((row) => row.files.length === 0).map((row) => row.tree),
-      "the row with no files is git's empty tree",
-    ).toEqual([TREE_ID]);
+it.effect(
+  "M3 vector: tree and commit give the tree id and the commit id git gave each recorded set of files",
+  () =>
+    Effect.gen(function* () {
+      const recorded = Schema.decodeUnknownSync(RecordedTrees)(treeIds);
+      expect(recorded.git).toContain("git version");
+      expect(recorded.rows.length, "the list is not empty").toBeGreaterThan(15);
+      expect(
+        recorded.rows.filter((row) => row.files.length === 0).map((row) => row.tree),
+        "the row with no files is git's empty tree",
+      ).toEqual([TREE_ID]);
 
-    for (const [layer, digest] of DIGESTS) {
-      for (const row of recorded.rows) {
-        const files = new Map(
-          row.files.map((file) => [
-            pathFrom(file.path),
-            toFile(file.mode, Uint8Array.from(Buffer.from(file.content, "base64"))),
-          ]),
-        );
+      for (const [layer, digest] of DIGESTS) {
+        for (const row of recorded.rows) {
+          const files = new Map(
+            row.files.map((file) => [
+              pathFrom(file.path),
+              toFile(file.mode, Uint8Array.from(Buffer.from(file.content, "base64"))),
+            ]),
+          );
 
-        const { id } = yield* Effect.orDie(MemoryRepository.tree(MemoryRepository.empty, files)).pipe(
-          Effect.provide(digest),
-        );
-        expect(id, `${layer}: ${row.note}: the tree`).toBe(row.tree);
+          const { id } = yield* Effect.orDie(
+            MemoryRepository.tree(MemoryRepository.empty, files),
+          ).pipe(Effect.provide(digest));
+          expect(id, `${layer}: ${row.note}: the tree`).toBe(row.tree);
 
-        const commit = yield* MemoryRepository.commit({
-          tree: id,
-          parents: [],
-          author: new Commit.Signature(recorded.author),
-          committer: new Commit.Signature(recorded.committer),
-          message: recorded.message,
-        }).pipe(Effect.provide(digest));
+          const commit = yield* MemoryRepository.commit({
+            tree: id,
+            parents: [],
+            author: new Commit.Signature(recorded.author),
+            committer: new Commit.Signature(recorded.committer),
+            message: recorded.message,
+          }).pipe(Effect.provide(digest));
 
-        expect(commit.id, `${layer}: ${row.note}: the commit`).toBe(row.commit);
-        expect(commit.tree, `${layer}: ${row.note}: the commit's tree`).toBe(row.tree);
+          expect(commit.id, `${layer}: ${row.note}: the commit`).toBe(row.commit);
+          expect(commit.tree, `${layer}: ${row.note}: the commit's tree`).toBe(row.tree);
+        }
       }
-    }
-  }),
+    }),
 );
 
 // Plant: delete the path-conflict check; check only a file beside its direct child, so a file beside one two folders
@@ -261,13 +273,20 @@ it.effect.prop(
       const before = held(store);
 
       for (const { label, files } of conflicts) {
-        refusal(yield* Effect.result(MemoryRepository.tree(store, toFileMap(files))), "path-conflict", `${label}`);
+        refusal(
+          yield* Effect.result(MemoryRepository.tree(store, toFileMap(files))),
+          "path-conflict",
+          `${label}`,
+        );
         expect(held(store), `${label}: the store is as it was`).toEqual(before);
       }
 
       for (const { label, files } of treeClasses(draw)) {
         yield* Effect.orDie(MemoryRepository.tree(store, toFileMap(files)));
-        expect(held(store), `${label}: building a tree leaves the store it was given as it was`).toEqual(before);
+        expect(
+          held(store),
+          `${label}: building a tree leaves the store it was given as it was`,
+        ).toEqual(before);
       }
 
       // A commit whose tree the store lacks, its parents all in the store: a root, and a child of the one commit.
@@ -296,12 +315,24 @@ it.effect.prop(
       // The parent check comes first: with both missing, the answer is the missing parent.
       const gone = commitIdFrom(missingId(texture, 0, ids));
       const both = yield* MemoryRepository.commit({ ...fields, tree: lacking, parents: [gone] });
-      refusal(MemoryRepository.add(store, both), "missing-parent", "a commit missing its parent and its tree");
+      refusal(
+        MemoryRepository.add(store, both),
+        "missing-parent",
+        "a commit missing its parent and its tree",
+      );
 
       // With its tree built into the store, the same commit goes in, and its tree is kept.
-      const filled = yield* Effect.orDie(MemoryRepository.tree(store, toFileMap(treeClasses(draw)[0]?.files ?? [])));
-      const child = yield* MemoryRepository.commit({ ...fields, tree: filled.id, parents: [idAt(ids, 0)] });
-      const added = yield* Effect.orDie(Effect.fromResult(MemoryRepository.add(filled.store, child)));
+      const filled = yield* Effect.orDie(
+        MemoryRepository.tree(store, toFileMap(treeClasses(draw)[0]?.files ?? [])),
+      );
+      const child = yield* MemoryRepository.commit({
+        ...fields,
+        tree: filled.id,
+        parents: [idAt(ids, 0)],
+      });
+      const added = yield* Effect.orDie(
+        Effect.fromResult(MemoryRepository.add(filled.store, child)),
+      );
       expect(added.commits.get(child.id)?.tree, "the commit keeps its tree").toBe(filled.id);
     }).pipe(Effect.provide(Digest.layerWebCrypto)),
   { arbitrary: { runs: 100, seed: 119120 } },
@@ -317,14 +348,18 @@ it.effect.prop(
   ({ draw }) =>
     Effect.gen(function* () {
       for (const { label, files } of treeClasses(draw)) {
-        const { store, id } = yield* Effect.orDie(MemoryRepository.tree(MemoryRepository.empty, toFileMap(files)));
+        const { store, id } = yield* Effect.orDie(
+          MemoryRepository.tree(MemoryRepository.empty, toFileMap(files)),
+        );
         const entries = store.trees.get(id);
 
         if (entries === undefined) {
           return yield* Effect.die(`${label}: the store holds no tree ${id}`);
         }
 
-        expect([...entries.keys()].sort(), `${label}: the paths`).toEqual(files.map((file) => file.path).sort());
+        expect([...entries.keys()].sort(), `${label}: the paths`).toEqual(
+          files.map((file) => file.path).sort(),
+        );
 
         for (const file of files) {
           const entry = entries.get(pathFrom(file.path));
@@ -340,11 +375,15 @@ it.effect.prop(
         );
         const again = yield* Effect.orDie(MemoryRepository.tree(store, toFileMap(files)));
         expect(again.id, `${label}: the same files, the same tree`).toBe(id);
-        expect(again.store.blobs.size, `${label}: no new blob the second time`).toBe(store.blobs.size);
+        expect(again.store.blobs.size, `${label}: no new blob the second time`).toBe(
+          store.blobs.size,
+        );
 
         // The store copies the bytes it is given: a caller that changes its array afterwards changes nothing in the store.
         const given = files.map((file) => ({ ...file, content: Uint8Array.from(file.content) }));
-        const copied = yield* Effect.orDie(MemoryRepository.tree(MemoryRepository.empty, toFileMap(given)));
+        const copied = yield* Effect.orDie(
+          MemoryRepository.tree(MemoryRepository.empty, toFileMap(given)),
+        );
 
         for (const file of given) {
           file.content.fill(0xa5);
@@ -383,7 +422,10 @@ it.effect.prop(
 
       for (const merge of made.cases) {
         const paths = merge.expected.kind === "conflict" ? merge.expected.paths : [];
-        expect(paths.length, `${merge.label}: the model names the file and its folder's file`).toBeGreaterThan(1);
+        expect(
+          paths.length,
+          `${merge.label}: the model names the file and its folder's file`,
+        ).toBeGreaterThan(1);
 
         const error = yield* Effect.flip(
           repository.mergeTrees({
@@ -422,12 +464,14 @@ it.effect.prop(
         const fresh = yield* build(shape.history).pipe(Effect.provide(NodeCrypto.layerDigest));
         const first = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
         const second = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
-        expect(yield* first.fingerprint, `(a) ${shape.label}: the first seed is the history`).toEqual(
-          held(fresh.store),
-        );
-        expect(yield* second.fingerprint, `(a) ${shape.label}: the second seed is the history`).toEqual(
-          held(fresh.store),
-        );
+        expect(
+          yield* first.fingerprint,
+          `(a) ${shape.label}: the first seed is the history`,
+        ).toEqual(held(fresh.store));
+        expect(
+          yield* second.fingerprint,
+          `(a) ${shape.label}: the second seed is the history`,
+        ).toEqual(held(fresh.store));
 
         const base = first.ids[0];
         const tree = first.trees[0];
@@ -439,11 +483,21 @@ it.effect.prop(
 
         // (b) One write of each kind through the first seed.
         const written = yield* Effect.orDie(
-          first.repository.writeCommit({ tree, parents: [base], author: signature(flat), message: shape.label }),
+          first.repository.writeCommit({
+            tree,
+            parents: [base],
+            author: signature(flat),
+            message: shape.label,
+          }),
         );
-        yield* Effect.orDie(first.repository.moveRef({ ref: WRITTEN_REF, from: Option.none(), to: base }));
+        yield* Effect.orDie(
+          first.repository.moveRef({ ref: WRITTEN_REF, from: Option.none(), to: base }),
+        );
         const edited = yield* Effect.orDie(
-          first.repository.editTree(base, new Map([[WRITTEN_PATH, new TextEncoder().encode(shape.label)]])),
+          first.repository.editTree(
+            base,
+            new Map([[WRITTEN_PATH, new TextEncoder().encode(shape.label)]]),
+          ),
         );
 
         expect(
@@ -457,19 +511,26 @@ it.effect.prop(
         expect(
           Result.isSuccess(
             yield* Effect.result(
-              first.repository.writeCommit({ tree: edited, parents: [], author: signature(flat), message: "" }),
+              first.repository.writeCommit({
+                tree: edited,
+                parents: [],
+                author: signature(flat),
+                message: "",
+              }),
             ),
           ),
           `(b) ${shape.label}: the first seed holds the tree it edited`,
         ).toBe(true);
 
-        expect(yield* second.fingerprint, `(b) ${shape.label}: the second seed saw no write`).toEqual(
-          held(fresh.store),
-        );
+        expect(
+          yield* second.fingerprint,
+          `(b) ${shape.label}: the second seed saw no write`,
+        ).toEqual(held(fresh.store));
         const third = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
-        expect(yield* third.fingerprint, `(b) ${shape.label}: a later seed is the history as built`).toEqual(
-          held(fresh.store),
-        );
+        expect(
+          yield* third.fingerprint,
+          `(b) ${shape.label}: a later seed is the history as built`,
+        ).toEqual(held(fresh.store));
       }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 100, seed: 119120 } },
@@ -491,7 +552,11 @@ type Opened = ReturnType<typeof open>;
 /** The same store with every Map and Set holding its entries in the other order. */
 const reversed = (store: MemoryRepository.Store): MemoryRepository.Store => ({
   commits: new Map([...store.commits].reverse()),
-  trees: new Map([...store.trees].reverse().map(([id, entries]) => [id, new Map([...entries].reverse())] as const)),
+  trees: new Map(
+    [...store.trees]
+      .reverse()
+      .map(([id, entries]) => [id, new Map([...entries].reverse())] as const),
+  ),
   blobs: new Map([...store.blobs].reverse()),
   refs: new Map([...store.refs].reverse()),
   shallow: new Set([...store.shallow].reverse()),
@@ -547,7 +612,8 @@ const replacedCommit = (id: string, fields: Partial<M8Fields>) =>
 const replacedEntry = (tree: string, entry: Tree.Entry) =>
   ({
     quiet: false,
-    setup: ({ trees }: Opened) => trees.set(treeIdFrom(tree), new Map([[M8_PATH, m8Entry(m8Id("a"))]])),
+    setup: ({ trees }: Opened) =>
+      trees.set(treeIdFrom(tree), new Map([[M8_PATH, m8Entry(m8Id("a"))]])),
     change: inPlace(({ trees }) => trees.get(treeIdFrom(tree))?.set(M8_PATH, entry)),
   }) satisfies Omit<ChangeClass, "label">;
 
@@ -559,7 +625,10 @@ interface ChangeClass {
   readonly label: (typeof M8_CLASSES)[number];
   readonly quiet: boolean;
   readonly setup?: (opened: Opened) => void;
-  readonly change: (opened: Opened, current: MemoryRepository.MemoryStore["Service"]) => Effect.Effect<void>;
+  readonly change: (
+    opened: Opened,
+    current: MemoryRepository.MemoryStore["Service"],
+  ) => Effect.Effect<void>;
 }
 
 const M8_CLASSES = [
@@ -585,7 +654,8 @@ const M8_CLASSES = [
   "(o) the same content in a new order",
 ] as const;
 
-const inPlace = (change: (opened: Opened) => void) => (opened: Opened) => Effect.sync(() => change(opened));
+const inPlace = (change: (opened: Opened) => void) => (opened: Opened) =>
+  Effect.sync(() => change(opened));
 
 const changeClasses: ReadonlyArray<ChangeClass> = [
   { label: "(q) no change", quiet: true, change: () => Effect.void },
@@ -657,10 +727,18 @@ const changeClasses: ReadonlyArray<ChangeClass> = [
     label: "(e) an entry added to a held tree",
     quiet: false,
     setup: ({ trees }) => trees.set(treeIdFrom(m8Id("8")), new Map()),
-    change: inPlace(({ trees }) => trees.get(treeIdFrom(m8Id("8")))?.set(M8_PATH, m8Entry(m8Id("a")))),
+    change: inPlace(({ trees }) =>
+      trees.get(treeIdFrom(m8Id("8")))?.set(M8_PATH, m8Entry(m8Id("a"))),
+    ),
   },
-  { label: "(w) an entry replaced, its blob changed", ...replacedEntry(m8Id("91"), m8Entry(m8Id("b"))) },
-  { label: "(w) an entry replaced, its mode changed", ...replacedEntry(m8Id("92"), m8Entry(m8Id("a"), "100755")) },
+  {
+    label: "(w) an entry replaced, its blob changed",
+    ...replacedEntry(m8Id("91"), m8Entry(m8Id("b"))),
+  },
+  {
+    label: "(w) an entry replaced, its mode changed",
+    ...replacedEntry(m8Id("92"), m8Entry(m8Id("a"), "100755")),
+  },
   {
     label: "(n) a blob added",
     quiet: false,
@@ -699,7 +777,10 @@ const M8_SUBJECTS = [
   [
     "memory",
     (built: Built, config: Settings.Settings) =>
-      Effect.map(seedBuilt(built, config), ({ seeded, current }) => ({ fingerprint: seeded.fingerprint, current })),
+      Effect.map(seedBuilt(built, config), ({ seeded, current }) => ({
+        fingerprint: seeded.fingerprint,
+        current,
+      })),
   ],
   [
     "memory fetch",
@@ -730,7 +811,10 @@ it.effect.prop(
 
         for (const [name, seed] of M8_SUBJECTS) {
           const opened = open(built.store);
-          const { fingerprint, current } = yield* seed({ ...built, store: opened.store }, RepositoryTest.settings());
+          const { fingerprint, current } = yield* seed(
+            { ...built, store: opened.store },
+            RepositoryTest.settings(),
+          );
 
           for (const { label, quiet, setup, change } of changeClasses) {
             setup?.(opened);
@@ -738,7 +822,9 @@ it.effect.prop(
             yield* change(opened, current);
             const after = yield* fingerprint;
             yield* current.set(opened.store);
-            expect(reading(before, after), `${name}, ${shape.label}, ${label}`).toBe(quiet ? "equal" : "moved");
+            expect(reading(before, after), `${name}, ${shape.label}, ${label}`).toBe(
+              quiet ? "equal" : "moved",
+            );
           }
         }
       }

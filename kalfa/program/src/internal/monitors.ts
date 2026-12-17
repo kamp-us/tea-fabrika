@@ -1,4 +1,5 @@
 import { type Cause, Effect, Queue } from "effect";
+
 import { DeliveryId, deliver } from "../Step.ts";
 import type { Down, Ended, Name, Pid, Ref } from "./schemas.ts";
 
@@ -19,7 +20,9 @@ type Removed = "removed" | "none" | "other";
 
 /** Puts a down message in its watcher's mailbox, as a delivery whose id is `down:<ref>`: one ref fires once. An ended mailbox refuses it. */
 const offer = (watcher: Watcher, down: Down): Effect.Effect<void> =>
-  Effect.asVoid(Queue.offer(watcher.mailbox, deliver(down, { id: DeliveryId.make(`down:${down.ref}`) })));
+  Effect.asVoid(
+    Queue.offer(watcher.mailbox, deliver(down, { id: DeliveryId.make(`down:${down.ref}`) })),
+  );
 
 /**
  * The live monitors of one place, by ref, in the order they were made. The registry calls each method under its lock, so a check and the
@@ -60,7 +63,8 @@ export class Monitors<W extends Watcher> {
 
     return Effect.forEach(
       fired,
-      ([ref, monitor]) => offer(monitor.watcher, { _tag: "down", ref, process: monitor.process, pid, reason }),
+      ([ref, monitor]) =>
+        offer(monitor.watcher, { _tag: "down", ref, process: monitor.process, pid, reason }),
       { discard: true },
     );
   }

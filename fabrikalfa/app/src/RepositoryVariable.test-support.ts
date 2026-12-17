@@ -1,7 +1,13 @@
 import { type RemoteLedger, TooBig, Unreachable } from "@kalfa/ledger";
 import { Deferred, Effect, Fiber, Option, Redacted } from "effect";
-import { HttpClient, HttpClientError, type HttpClientRequest, type HttpServerResponse } from "effect/http";
+import {
+  HttpClient,
+  HttpClientError,
+  type HttpClientRequest,
+  type HttpServerResponse,
+} from "effect/http";
 import { TestClock } from "effect/testing";
+
 import { TOKEN_ROUTE } from "./github-answers.test-support.ts";
 import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
@@ -35,16 +41,25 @@ const ledgerFor =
               ),
             );
             const broken = options.breaks;
-            if (broken !== undefined && calls >= broken.at && calls < broken.at + (broken.times ?? 1)) {
+            if (
+              broken !== undefined &&
+              calls >= broken.at &&
+              calls < broken.at + (broken.times ?? 1)
+            ) {
               const failure =
                 broken.as === "TooBig"
                   ? new TooBig({ limit: 1, bytes: 2 })
                   : new Unreachable({ cause: Redacted.make("synthetic ledger failure") });
-              return broken.afterCommit === true ? Effect.andThen(append, Effect.fail(failure)) : Effect.fail(failure);
+              return broken.afterCommit === true
+                ? Effect.andThen(append, Effect.fail(failure))
+                : Effect.fail(failure);
             }
             if (entry.type === options.overlap && starts < 2) {
               starts += 1;
-              return Effect.andThen(starts === 2 ? Deferred.succeed(gate, undefined) : Deferred.await(gate), append);
+              return Effect.andThen(
+                starts === 2 ? Deferred.succeed(gate, undefined) : Deferred.await(gate),
+                append,
+              );
             }
             return append;
           }),
@@ -52,7 +67,8 @@ const ledgerFor =
     });
 
 const mutation = (request: HttpClientRequest.HttpClientRequest) =>
-  (request.method === "POST" || request.method === "PATCH") && request.url.includes("/actions/variables");
+  (request.method === "POST" || request.method === "PATCH") &&
+  request.url.includes("/actions/variables");
 
 const clientFor =
   (options: { readonly wire?: Array<Uint8Array>; readonly fault?: "before" | "after" }) =>
@@ -62,7 +78,9 @@ const clientFor =
         if (!mutation(request)) return response;
         if (options.fault === "before") {
           return Effect.fail(
-            new HttpClientError.HttpClientError({ reason: new HttpClientError.EncodeError({ request }) }),
+            new HttpClientError.HttpClientError({
+              reason: new HttpClientError.EncodeError({ request }),
+            }),
           );
         }
         if (request.body._tag === "Uint8Array") {
@@ -72,7 +90,9 @@ const clientFor =
           return Effect.andThen(
             response,
             Effect.fail(
-              new HttpClientError.HttpClientError({ reason: new HttpClientError.TransportError({ request }) }),
+              new HttpClientError.HttpClientError({
+                reason: new HttpClientError.TransportError({ request }),
+              }),
             ),
           );
         }
@@ -85,7 +105,11 @@ export const name = "CI_CONFIG";
 export const get = "GET /repos/{owner}/{repo}/actions/variables/{name}";
 export const create = "POST /repos/{owner}/{repo}/actions/variables";
 export const update = "PATCH /repos/{owner}/{repo}/actions/variables/{name}";
-export const asker = { name: "config-law", binding: "ASKER_CONFIG_LAW_SHA256", token: "synthetic-config-asker" };
+export const asker = {
+  name: "config-law",
+  binding: "ASKER_CONFIG_LAW_SHA256",
+  token: "synthetic-config-asker",
+};
 export const owner = { name: "owner", binding: "ASKER_OWNER_SHA256", token: "synthetic-owner" };
 export const token = "synthetic-installation-token";
 export const ask = (value: string) => ({ _tag: "SetRepositoryVariable", repository, name, value });
@@ -128,7 +152,13 @@ export const world = (
         Law.holds(asker.name, "read", repository),
         ...(options.allowed === false
           ? []
-          : [{ subject: "asker:config-law", relation: "variable_writer", object: `repository:${repository}` }]),
+          : [
+              {
+                subject: "asker:config-law",
+                relation: "variable_writer",
+                object: `repository:${repository}`,
+              },
+            ]),
         ...(options.fetch === false ? [] : [Law.FETCHER]),
       ],
     }),
@@ -217,12 +247,23 @@ export const sequence = (
 ) =>
   World.within(setup, program, (responses) =>
     Effect.forEach(responses, World.responseOf).pipe(
-      Effect.map((outcomes) => ({ status: 0, headers: [], body: JSON.stringify(outcomes), failures: [] })),
+      Effect.map((outcomes) => ({
+        status: 0,
+        headers: [],
+        body: JSON.stringify(outcomes),
+        failures: [],
+      })),
     ),
   );
 
-export const sendTogether = (setup: World.World, requests: ReadonlyArray<World.RequestInput>, concurrent = false) =>
-  sequence(setup, () => Effect.forEach(requests, World.requestIn, { concurrency: concurrent ? "unbounded" : 1 }));
+export const sendTogether = (
+  setup: World.World,
+  requests: ReadonlyArray<World.RequestInput>,
+  concurrent = false,
+) =>
+  sequence(setup, () =>
+    Effect.forEach(requests, World.requestIn, { concurrency: concurrent ? "unbounded" : 1 }),
+  );
 
 export const interruptWrite = (setup: World.World, request: World.RequestInput) =>
   Effect.gen(function* () {
@@ -232,7 +273,10 @@ export const interruptWrite = (setup: World.World, request: World.RequestInput) 
         ...setup,
         mapClient: HttpClient.transform((response, sent) =>
           mutation(sent)
-            ? Effect.andThen(response, Effect.andThen(Deferred.succeed(stalled, undefined), Effect.never))
+            ? Effect.andThen(
+                response,
+                Effect.andThen(Deferred.succeed(stalled, undefined), Effect.never),
+              )
             : response,
         ),
       },
@@ -271,12 +315,20 @@ export const interruptBotLookup = (setup: World.World, request: World.RequestInp
           const asking = yield* Effect.forkChild(World.requestIn(request));
           yield* Deferred.await(stalled);
           yield* Effect.forkChild(Fiber.interrupt(asking));
-          const beforeRelease = yield* TestClock.withLive(Effect.timeoutOption(Deferred.await(revoked), "1 second"));
+          const beforeRelease = yield* TestClock.withLive(
+            Effect.timeoutOption(Deferred.await(revoked), "1 second"),
+          );
           yield* Deferred.succeed(release, undefined);
           yield* Fiber.await(asking);
           return Option.isSome(beforeRelease);
         }),
-      (beforeRelease) => Effect.succeed({ status: 0, headers: [], body: JSON.stringify(beforeRelease), failures: [] }),
+      (beforeRelease) =>
+        Effect.succeed({
+          status: 0,
+          headers: [],
+          body: JSON.stringify(beforeRelease),
+          failures: [],
+        }),
     );
     return { beforeRelease: result.body === "true", result };
   });

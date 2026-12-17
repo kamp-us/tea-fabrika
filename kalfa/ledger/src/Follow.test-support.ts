@@ -4,9 +4,17 @@
 // waits on real time: a follow that must give entries is joined once it gave them all, and one that must give nothing is looked at after the other fibers
 // had their turn.
 import { Arbitrary, Array as Arr, Deferred, Effect, Fiber, Stream } from "effect";
+
 import type * as Entry from "./Entry.ts";
 import type * as Errors from "./Errors.ts";
-import { between, bodies, bodyTexture, type Json, type Sample, shapeTexture } from "./Ledger.test-support.ts";
+import {
+  between,
+  bodies,
+  bodyTexture,
+  type Json,
+  type Sample,
+  shapeTexture,
+} from "./Ledger.test-support.ts";
 import type * as Ledger from "./Ledger.ts";
 import { letOthersRun, NEAR, put } from "./Wait.test-support.ts";
 
@@ -75,13 +83,21 @@ export const followTexture = Arbitrary.all({
 type FollowTexture = Drawn<typeof followTexture>;
 
 /** The history size of each followed stream, by its place in `FOLLOWED`. */
-export const historyOf = (texture: FollowTexture): ReadonlyArray<number> => [0, 1, 2, 2 + texture.past];
+export const historyOf = (texture: FollowTexture): ReadonlyArray<number> => [
+  0,
+  1,
+  2,
+  2 + texture.past,
+];
 
 /** The bodies of (h): one of each class. */
 const bodiesOf = (texture: FollowTexture): ReadonlyArray<Sample<Json>> => bodies(texture.body);
 
 /** The entry a law sends under an id with a body of (h). */
-const entryWith = (id: string, body: Json) => ({ type: id.startsWith("h") ? "Held" : "Moved", body });
+const entryWith = (id: string, body: Json) => ({
+  type: id.startsWith("h") ? "Held" : "Moved",
+  body,
+});
 
 /** One append a law makes. */
 export interface Move {
@@ -117,7 +133,11 @@ export const laterMoves = (texture: FollowTexture): ReadonlyArray<Move> => {
   }));
   const beside = texture.noise.map((move, at) => ({
     key: move.key,
-    move: { stream: Arr.getUnsafe(BESIDE, move.stream % BESIDE.length), id: `n${at}`, body: { at } },
+    move: {
+      stream: Arr.getUnsafe(BESIDE, move.stream % BESIDE.length),
+      id: `n${at}`,
+      body: { at },
+    },
   }));
 
   return [...followed, ...beside].toSorted((a, b) => a.key - b.key).map((each) => each.move);
@@ -129,13 +149,19 @@ export const sentinels = (): ReadonlyArray<Move> =>
 
 /** Appends moves in order. */
 export const playAll = (ledger: Remote, moves: ReadonlyArray<Move>) =>
-  Effect.forEach(moves, (move) => put(ledger, move.stream, move.id, entryWith(move.id, move.body)), { discard: true });
+  Effect.forEach(
+    moves,
+    (move) => put(ledger, move.stream, move.id, entryWith(move.id, move.body)),
+    { discard: true },
+  );
 
 /** Appends moves in order, letting every other fiber run before the first and after each, so a follow open beside them hears each one as it is kept. */
 export const playWhileFollowing = (ledger: Remote, moves: ReadonlyArray<Move>) =>
   Effect.andThen(
     letOthersRun,
-    Effect.forEach(moves, (move) => Effect.andThen(playAll(ledger, [move]), letOthersRun), { discard: true }),
+    Effect.forEach(moves, (move) => Effect.andThen(playAll(ledger, [move]), letOthersRun), {
+      discard: true,
+    }),
   );
 
 /** The head each stream has once these moves are kept. */
@@ -176,7 +202,9 @@ export const gather = (
   Effect.gen(function* () {
     const got: Array<Entry.Entry> = [];
     const kept = follow.pipe(Stream.tap((entry) => Effect.sync(() => got.push(entry))));
-    const fiber = yield* Effect.forkChild(Stream.runDrain(count === undefined ? kept : Stream.take(kept, count)));
+    const fiber = yield* Effect.forkChild(
+      Stream.runDrain(count === undefined ? kept : Stream.take(kept, count)),
+    );
 
     return { id, stream, after, got, fiber };
   });
@@ -199,7 +227,9 @@ export const gatherUntil = (follow: Stream.Stream<Entry.Entry, unknown>, count: 
     // A follow that ends before it gave `count` ends this too, with what it ended with: it never hangs on a count it cannot reach.
     yield* Effect.raceFirst(
       Deferred.await(reached),
-      Fiber.join(fiber).pipe(Effect.andThen(Effect.die(new Error(`the follow ended after ${got.length} of ${count}`)))),
+      Fiber.join(fiber).pipe(
+        Effect.andThen(Effect.die(new Error(`the follow ended after ${got.length} of ${count}`))),
+      ),
     );
 
     return { got, fiber };

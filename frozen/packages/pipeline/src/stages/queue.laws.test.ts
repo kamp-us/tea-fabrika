@@ -1,8 +1,15 @@
-import { arbMsg, arbRecordMsg, foldEvents, type MsgArbitraryTable, stubCtxThrowingProxy } from "@demlik/tea/pbt";
+import {
+  arbMsg,
+  arbRecordMsg,
+  foldEvents,
+  type MsgArbitraryTable,
+  stubCtxThrowingProxy,
+} from "@demlik/tea/pbt";
 import { type MsgOf, memoryStorage } from "@kampus/fabrika-old";
 import { Effect, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { queue, queueKind, type Waiting } from "./queue.ts";
 
 // The work queue as its kind keeps it, on tea's pbt: every state `queue` reaches from its init,

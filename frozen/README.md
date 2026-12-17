@@ -200,15 +200,15 @@ These still run, but they are not the way forward:
 
 ## Where to go next
 
-| You want to | Go to |
-|---|---|
-| Know what is next, and who has the move | The tracker |
+| You want to                                               | Go to                                                                                             |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Know what is next, and who has the move                   | The tracker                                                                                       |
 | Understand how Fabrika, kalfa and fabrikalfa fit together | [The Fabrika family and how to resume its design](../.kalfa/research/fabrika-family-direction.md) |
-| Run a ticket through the pipeline | [`.kalfa/runbooks/run-a-pipeline-ticket.md`](../.kalfa/runbooks/run-a-pipeline-ticket.md) |
-| Write code with `@kampus/fabrika-old` | [`packages/fabrika/README.md`](./packages/fabrika/README.md) |
-| Change the work pipeline | [`packages/pipeline/README.md`](./packages/pipeline/README.md) |
-| Write a program for `fabrika/` | [`.kalfa/runbooks/write-a-fabrika-program.md`](../.kalfa/runbooks/write-a-fabrika-program.md) |
-| Know why a choice was made | [`.kalfa/decisions/`](../.kalfa/decisions/) |
+| Run a ticket through the pipeline                         | [`.kalfa/runbooks/run-a-pipeline-ticket.md`](../.kalfa/runbooks/run-a-pipeline-ticket.md)         |
+| Write code with `@kampus/fabrika-old`                     | [`packages/fabrika/README.md`](./packages/fabrika/README.md)                                      |
+| Change the work pipeline                                  | [`packages/pipeline/README.md`](./packages/pipeline/README.md)                                    |
+| Write a program for `fabrika/`                            | [`.kalfa/runbooks/write-a-fabrika-program.md`](../.kalfa/runbooks/write-a-fabrika-program.md)     |
+| Know why a choice was made                                | [`.kalfa/decisions/`](../.kalfa/decisions/)                                                       |
 
 ## What is in this repository
 
@@ -265,9 +265,9 @@ Many of them start real processes and send them signals, so run only the ones yo
 
 Commands, from this folder:
 
-| What | Command |
-|---|---|
-| Open the fabrika app: tsh in a window, with the small programs, `counter` and `tracker` | `pnpm fabrika` |
-| tsh | `bin/tsh` |
-| tsh with only its small programs (fabrika installs no command) | `packages/fabrika/bin/tsh-small` |
+| What                                                                                      | Command                                                             |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Open the fabrika app: tsh in a window, with the small programs, `counter` and `tracker`   | `pnpm fabrika`                                                      |
+| tsh                                                                                       | `bin/tsh`                                                           |
+| tsh with only its small programs (fabrika installs no command)                            | `packages/fabrika/bin/tsh-small`                                    |
 | Build the `dist/` of `@kampus/fabrika-old` and `@kampus/pipeline` (nothing here needs it) | `pnpm --filter @kampus/fabrika-old --filter @kampus/pipeline build` |

@@ -2,6 +2,7 @@
  * The generated groups of the live settings' laws (ticket 1841): the names, the kinds of value and the shape of a group whose first setting is live. Shared by SettingGroup.live.test.ts and Cli.flags.live.test.ts, so the window's flag law (V18) draws the same groups as the rest.
  */
 import { Schema } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 
 export const Port = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }));
@@ -14,7 +15,10 @@ export const DEFAULT = 18787;
 // ---------------------------------------------------------------------------------------------
 
 const clean = Schema.makeFilter(
-  (text: string) => !["person", "instance", "config", "watch", "debounce", "home"].some((word) => text.includes(word)),
+  (text: string) =>
+    !["person", "instance", "config", "watch", "debounce", "home"].some((word) =>
+      text.includes(word),
+    ),
 );
 
 export const Word = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]{3,7}$/u), clean);
@@ -51,7 +55,9 @@ export const field = (spec: Pick<Spec, "key">) =>
 export const fieldOfName = (name: string) => field({ key: name.split(".").at(-1) ?? name });
 
 export const variable = (app: string, spec: Pick<Spec, "table" | "key">) =>
-  [app.toUpperCase(), ...named(spec).split(".")].map((word) => word.replace(/-/gu, "_").toUpperCase()).join("_");
+  [app.toUpperCase(), ...named(spec).split(".")]
+    .map((word) => word.replace(/-/gu, "_").toUpperCase())
+    .join("_");
 
 /** Whether a group of these names can be read together: no two share a table, a field or a variable. */
 export const apart = (specs: ReadonlyArray<Spec>) =>
@@ -71,7 +77,10 @@ export const specsFrom = (shape: typeof Shape.Type): ReadonlyArray<Spec> => [
   ...shape.rest,
 ];
 
-const Pairing = Schema.Struct({ a: Schema.optionalKey(Schema.Int), b: Schema.optionalKey(Schema.Int) });
+const Pairing = Schema.Struct({
+  a: Schema.optionalKey(Schema.Int),
+  b: Schema.optionalKey(Schema.Int),
+});
 
 /** The marks of a spec on a setting: live, file-only, or both in the order the spec says. */
 const marked = (spec: Spec, made: Setting.Setting<string, any>): Setting.Any => {
@@ -83,24 +92,36 @@ const marked = (spec: Spec, made: Setting.Setting<string, any>): Setting.Any => 
     return Setting.fileOnly(made);
   }
 
-  return spec.fileOnly === "before live" ? Setting.live(Setting.fileOnly(made)) : Setting.fileOnly(Setting.live(made));
+  return spec.fileOnly === "before live"
+    ? Setting.live(Setting.fileOnly(made))
+    : Setting.fileOnly(Setting.live(made));
 };
 
 export const declare = (spec: Spec): Setting.Any => {
   const described = Setting.withDescription("A generated setting.");
 
   if (spec.kind === "number") {
-    return marked(spec, Setting.make(named(spec), Port).pipe(described, Setting.withDefault(DEFAULT)));
+    return marked(
+      spec,
+      Setting.make(named(spec), Port).pipe(described, Setting.withDefault(DEFAULT)),
+    );
   }
 
   if (spec.kind === "table") {
-    return marked(spec, Setting.make(named(spec), Pairing).pipe(described, Setting.withDefault({ a: 90 })));
+    return marked(
+      spec,
+      Setting.make(named(spec), Pairing).pipe(described, Setting.withDefault({ a: 90 })),
+    );
   }
 
-  return marked(spec, Setting.make(named(spec), Schema.Array(Schema.Int)).pipe(described, Setting.withDefault([70])));
+  return marked(
+    spec,
+    Setting.make(named(spec), Schema.Array(Schema.Int)).pipe(described, Setting.withDefault([70])),
+  );
 };
 
-export const makeGroup = (app: string, settings: ReadonlyArray<Setting.Any>) => SettingGroup.make(app, ...settings);
+export const makeGroup = (app: string, settings: ReadonlyArray<Setting.Any>) =>
+  SettingGroup.make(app, ...settings);
 
 export type Group = ReturnType<typeof makeGroup>;
 

@@ -19,7 +19,9 @@ export interface History {
 }
 
 /** A history in memory, for a test: it starts with `lines`. */
-export const memoryHistory = (lines: readonly string[] = []): History & { readonly kept: () => readonly string[] } => {
+export const memoryHistory = (
+  lines: readonly string[] = [],
+): History & { readonly kept: () => readonly string[] } => {
   let kept = lines;
   return {
     load: Effect.sync(() => kept),
@@ -43,7 +45,11 @@ export const fileHistory = (path: string) =>
       save: (lines) =>
         fs
           .writeFileString(path, lines.map((line) => `${line}\n`).join(""))
-          .pipe(Effect.catch((e) => Effect.logError(`fabrika: could not keep the history: ${e.message}`))),
+          .pipe(
+            Effect.catch((e) =>
+              Effect.logError(`fabrika: could not keep the history: ${e.message}`),
+            ),
+          ),
     };
     return history;
   });

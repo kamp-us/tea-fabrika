@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+
 import { bytes, generatorWith, generatorWithEffect, throws } from "./Id.test-support.ts";
 import * as Id from "./Id.ts";
 
@@ -95,7 +96,9 @@ describe("T695, Id.Generator keeps why it could not draw an ID", () => {
                 Effect.suspend(() => {
                   draws += 1;
 
-                  return draws === 1 ? Effect.succeed(bytes(0)(size)) : Effect.die(new Error("unused entropy draw"));
+                  return draws === 1
+                    ? Effect.succeed(bytes(0)(size))
+                    : Effect.die(new Error("unused entropy draw"));
                 }),
               ),
             ),

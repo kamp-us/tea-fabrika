@@ -17,6 +17,7 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import {
   ANY_CREDENTIAL_CLASSES,
   anyCredentialArb,
@@ -62,7 +63,9 @@ const askAs = (
   Effect.gen(function* () {
     const slot = yield* recorder(answer);
 
-    return yield* Effect.result(repo.fetch({ remote, under: wanted }).pipe(Effect.provide(slot.layer)));
+    return yield* Effect.result(
+      repo.fetch({ remote, under: wanted }).pipe(Effect.provide(slot.layer)),
+    );
   });
 
 /** The `-c` values of a command, in order. */
@@ -147,12 +150,17 @@ it.effect.prop(
             `${place}: the reset and one helper`,
           ).toBe(2);
           const helper = list[reset + 1] ?? "";
-          expect(helper.startsWith("credential.helper=!"), `${place}: the helper runs in the shell`).toBe(true);
+          expect(
+            helper.startsWith("credential.helper=!"),
+            `${place}: the helper runs in the shell`,
+          ).toBe(true);
           helpers.push(helper);
 
           for (const pin of ASSIGNED) {
             const index = list.indexOf(pin);
-            expect(index, `${place}: slice 1's pin ${pin} comes before the reset`).toBeGreaterThan(-1);
+            expect(index, `${place}: slice 1's pin ${pin} comes before the reset`).toBeGreaterThan(
+              -1,
+            );
             expect(index < reset, `${place}: ${pin} is before the reset`).toBe(true);
           }
 
@@ -161,22 +169,28 @@ it.effect.prop(
             transfer.args.indexOf(helper) < transfer.args.indexOf("fetch"),
             `${place}: the helper pin comes before the flags`,
           ).toBe(true);
-          expect(transfer.rest.slice(-3), `${place}: the flags end with the URL as read and one refspec`).toEqual([
-            "--",
-            at,
-            "+refs/heads/main*:refs/fetched/refs/heads/main*",
-          ]);
+          expect(
+            transfer.rest.slice(-3),
+            `${place}: the flags end with the URL as read and one refspec`,
+          ).toEqual(["--", at, "+refs/heads/main*:refs/fetched/refs/heads/main*"]);
 
           expect(
             descriptorText(transfer),
             `${place}: descriptor 3, the only one, got the protocol, the host as written, the user name and the password`,
-          ).toBe(`${protocol}\n${authority}\nusername=${given.username}\npassword=${given.password}\n`);
+          ).toBe(
+            `${protocol}\n${authority}\nusername=${given.username}\npassword=${given.password}\n`,
+          );
 
           for (const call of calls.filter((each) => each !== transfer)) {
-            expect(Object.keys(call.fds), `${place}: ${call.verb} got no extra descriptor`).toEqual([]);
+            expect(Object.keys(call.fds), `${place}: ${call.verb} got no extra descriptor`).toEqual(
+              [],
+            );
           }
 
-          expect(transfer.env, `${place}: the environment is slice 1's`).toEqual({ ...config?.env, GIT_ASKPASS: "" });
+          expect(transfer.env, `${place}: the environment is slice 1's`).toEqual({
+            ...config?.env,
+            GIT_ASKPASS: "",
+          });
           expect(transfer.extendEnv, `${place}: no inherited environment`).toBe(false);
           expect(
             helper.includes(given.username) || helper.includes(given.password),
@@ -189,11 +203,16 @@ it.effect.prop(
 
       // (k) the slot answers none, by the absent answer and by no slot at all: no helper pin, no descriptor.
       for (const [label, ask] of [
-        ["a slot that answers none", (repo: Repository.Repository["Service"]) => askAs(repo, Option.none())],
+        [
+          "a slot that answers none",
+          (repo: Repository.Repository["Service"]) => askAs(repo, Option.none()),
+        ],
         [
           "the none filler",
           (repo: Repository.Repository["Service"]) =>
-            Effect.result(repo.fetch({ remote: named, under }).pipe(Effect.provide(Credentials.none))),
+            Effect.result(
+              repo.fetch({ remote: named, under }).pipe(Effect.provide(Credentials.none)),
+            ),
         ],
       ] as const) {
         const { repo, stand } = yield* open(GOOD, "removes");
@@ -209,7 +228,9 @@ it.effect.prop(
         expect(list, `${label}: plain http is let through`).toContain("protocol.http.allow=always");
 
         for (const call of calls) {
-          expect(Object.keys(call.fds), `${label}: ${call.verb} got no extra descriptor`).toEqual([]);
+          expect(Object.keys(call.fds), `${label}: ${call.verb} got no extra descriptor`).toEqual(
+            [],
+          );
         }
 
         expect(transfer.env, `${label}: the environment is slice 1's`).toEqual({
@@ -222,7 +243,8 @@ it.effect.prop(
 );
 
 /** What git says: both values, so the scrub has something to find. */
-const SAYS = (secrets: ReadonlyArray<string>) => `fatal: unable to access with ${secrets.join(" and ")}`;
+const SAYS = (secrets: ReadonlyArray<string>) =>
+  `fatal: unable to access with ${secrets.join(" and ")}`;
 
 // Plant (F24): drop the scrub; pass `firstText(limits.bytes)` for the transfer with a credential too, so the values stay; keep `firstText(limits.bytes)` and scrub after, so a secret across the mark
 // leaves its first half; scrub with an empty list for `none`, through a pattern that matches the empty text.
@@ -251,7 +273,10 @@ it.effect.prop(
       for (const [label, secrets] of SECRET_PAIRS(drawn.username, drawn.password, small)) {
         const [user, password] = secrets;
         const present = secrets.filter((secret) => secret !== "");
-        const longest = Math.max(0, ...secrets.map((secret) => new TextEncoder().encode(secret).length));
+        const longest = Math.max(
+          0,
+          ...secrets.map((secret) => new TextEncoder().encode(secret).length),
+        );
 
         // The secret that crosses the mark starts `k` bytes before it, and every other occurrence lies whole before that. One of a single byte cannot cross it.
         const long = present.filter((secret) => new TextEncoder().encode(secret).length > 1);
@@ -278,7 +303,9 @@ it.effect.prop(
         const said = `${padded}${crossing}'${tail}`;
 
         if (crossing !== "") {
-          const at = new TextEncoder().encode(said.slice(0, said.indexOf(crossing, padded.length))).length;
+          const at = new TextEncoder().encode(
+            said.slice(0, said.indexOf(crossing, padded.length)),
+          ).length;
           expect(
             at < most && at + new TextEncoder().encode(crossing).length > most,
             `${label}: a secret crosses the mark`,
@@ -286,7 +313,9 @@ it.effect.prop(
 
           // Past the mark, and past the longest read the plan once gave (the mark plus the longest value), secrets start at every depth.
           const last = new TextEncoder().encode(said.slice(0, said.lastIndexOf(crossing))).length;
-          expect(last > most + longest * 20, `${label}: a value starts far past the mark`).toBe(true);
+          expect(last > most + longest * 20, `${label}: a value starts far past the mark`).toBe(
+            true,
+          );
         }
 
         // Git's stderr comes in two chunks, cut at any byte, in the middle of a character too.
@@ -297,9 +326,14 @@ it.effect.prop(
         for (const code of [1, 128]) {
           const place = `${label}, exit ${code}`;
 
-          const { repo } = yield* open({ ...GOOD, fetch: { code, stderr: chunks } }, "removes", { bytes: most });
+          const { repo } = yield* open({ ...GOOD, fetch: { code, stderr: chunks } }, "removes", {
+            bytes: most,
+          });
 
-          const result = yield* askAs(repo, Option.some(credentialFrom({ username: user, password })));
+          const result = yield* askAs(
+            repo,
+            Option.some(credentialFrom({ username: user, password })),
+          );
           expect(Result.isFailure(result), `${place}: the call fails`).toBe(true);
 
           if (Result.isFailure(result)) {
@@ -317,14 +351,17 @@ it.effect.prop(
             expect(
               present.some(
                 (secret) =>
-                  secret.length >= 12 && (kept.includes(secret.slice(0, 12)) || kept.includes(secret.slice(-12))),
+                  secret.length >= 12 &&
+                  (kept.includes(secret.slice(0, 12)) || kept.includes(secret.slice(-12))),
               ),
               `${place}: no first or last part of a value is left`,
             ).toBe(false);
           }
 
           // (k) the slot answers none: what git said is kept as slice 1 keeps it, with the values in it.
-          const plain = yield* open({ ...GOOD, fetch: { code, stderr: chunks } }, "removes", { bytes: most });
+          const plain = yield* open({ ...GOOD, fetch: { code, stderr: chunks } }, "removes", {
+            bytes: most,
+          });
 
           const unscrubbed = yield* askAs(plain.repo, Option.none());
           expect(Result.isFailure(unscrubbed), `${place}, none: the call fails`).toBe(true);
@@ -348,8 +385,13 @@ it.effect.prop(
       const quiet = "b".repeat(30);
       const exact = 10 * Math.floor(most / 10) + 1;
       const crowded = bold.repeat(80);
-      const worst = yield* open({ ...GOOD, fetch: { code: 128, stderr: crowded } }, "removes", { bytes: exact });
-      const bad = yield* askAs(worst.repo, Option.some(credentialFrom({ username: bold, password: quiet })));
+      const worst = yield* open({ ...GOOD, fetch: { code: 128, stderr: crowded } }, "removes", {
+        bytes: exact,
+      });
+      const bad = yield* askAs(
+        worst.repo,
+        Option.some(credentialFrom({ username: bold, password: quiet })),
+      );
       expect(Result.isFailure(bad), "the worst case: the call fails").toBe(true);
 
       if (Result.isFailure(bad)) {
@@ -377,7 +419,11 @@ const byteChunks = (said: string, places: ReadonlyArray<number>): ReadonlyArray<
 };
 
 /** Whether the call failed with `FetchFailed` and exactly `expected` as its stderr, told as a yes or no so no text of the answer is printed. */
-const failedWith = (result: Result.Result<unknown, FetchFailure>, code: number, expected: string): boolean =>
+const failedWith = (
+  result: Result.Result<unknown, FetchFailure>,
+  code: number,
+  expected: string,
+): boolean =>
   Result.isFailure(result) &&
   Schema.is(Remote.FetchFailed)(result.failure) &&
   result.failure.code === code &&
@@ -429,9 +475,15 @@ it.effect.prop(
           `\uFEFF${password}${user}${tail}`,
         ].entries()) {
           const chunks = byteChunks(said, places);
-          expect(chunks.length, `${label}, saying ${index}: 2 to 64 chunks`).toBeGreaterThanOrEqual(2);
+          expect(chunks.length, `${label}, saying ${index}: 2 to 64 chunks`).toBeGreaterThanOrEqual(
+            2,
+          );
 
-          const scrubbed = yield* answered(chunks, most, Option.some(credentialFrom({ username: user, password })));
+          const scrubbed = yield* answered(
+            chunks,
+            most,
+            Option.some(credentialFrom({ username: user, password })),
+          );
           expect(
             failedWith(scrubbed, 128, cutBytes(redactedModel(said, secrets), most)),
             `${label}, saying ${index}, a credential: stderr is the model's text cut`,
@@ -453,7 +505,10 @@ it.effect.prop(
       // it cannot overlap itself and each copy is one placeholder; the user name is in no two copies side by side, so it adds none.
       const points = Array.from(drawn.password).filter((point) => point !== "\u{10FFFF}");
       const long = `${Array.from({ length: 1999 }, (_, at) => points[at % points.length]).join("")}\u{10FFFF}`;
-      expect(`${long}${long}`.includes(drawn.username), "the user name is not in the long password's text").toBe(false);
+      expect(
+        `${long}${long}`.includes(drawn.username),
+        "the user name is not in the long password's text",
+      ).toBe(false);
       const copies = Math.max(1, Math.floor(65_536 / utf8.encode(long).length));
       const block = utf8.encode(long.repeat(copies));
       const huge = Array.from({ length: 256 }, () => block);
@@ -471,9 +526,10 @@ it.effect.prop(
       ).toBe(true);
 
       const bigPlain = yield* answered(huge, limit, Option.none());
-      expect(failedWith(bigPlain, 128, cutBytes(enough, limit)), "16 MiB, none: the first bytes as git said them").toBe(
-        true,
-      );
+      expect(
+        failedWith(bigPlain, 128, cutBytes(enough, limit)),
+        "16 MiB, none: the first bytes as git said them",
+      ).toBe(true);
     }),
   { arbitrary: { runs: 50, seed: 119120 } },
 );
@@ -488,7 +544,8 @@ interface Ending {
 }
 
 const failsWith =
-  (is: (error: FetchFailure) => boolean) => (outcome: Result.Result<unknown, FetchFailure> | undefined) =>
+  (is: (error: FetchFailure) => boolean) =>
+  (outcome: Result.Result<unknown, FetchFailure> | undefined) =>
     outcome !== undefined && Result.isFailure(outcome) && is(outcome.failure);
 
 const ENDINGS_Z: ReadonlyArray<Ending> = [
@@ -657,7 +714,10 @@ it.effect.prop(
 
         for (const secret of [drawn.username, drawn.password]) {
           for (const form of secretForms(secret)) {
-            expect(text.includes(form), `${ending.label}: no output holds ${JSON.stringify(form)}`).toBe(false);
+            expect(
+              text.includes(form),
+              `${ending.label}: no output holds ${JSON.stringify(form)}`,
+            ).toBe(false);
           }
         }
 
@@ -691,7 +751,10 @@ it.effect.prop(
           fd3?.bytes.some((byte) => byte !== 0),
           `${ending.label}: the child was given the credential`,
         ).toBe(true);
-        expect(fd3?.chunks.length ?? 0, `${ending.label}: descriptor 3 was given a chunk`).toBeGreaterThan(0);
+        expect(
+          fd3?.chunks.length ?? 0,
+          `${ending.label}: descriptor 3 was given a chunk`,
+        ).toBeGreaterThan(0);
 
         for (const chunk of fd3?.chunks ?? []) {
           expect(chunk.length, `${ending.label}: the chunk has bytes`).toBeGreaterThan(0);
@@ -702,9 +765,10 @@ it.effect.prop(
         }
 
         const none = yield* endedWith(ending, Option.none(), said);
-        expect(Object.keys(transferIn(none.calls).fds), `${ending.label}, none: no descriptor, so no chunk`).toEqual(
-          [],
-        );
+        expect(
+          Object.keys(transferIn(none.calls).fds),
+          `${ending.label}, none: no descriptor, so no chunk`,
+        ).toEqual([]);
         reached.push(ending.label);
       }
 
@@ -742,7 +806,9 @@ it.effect.prop(
           yield* Fiber.interrupt(fiber);
         }
 
-        expect(ended, `${label}: the call ended without waiting on one stream for the other`).toBe(true);
+        expect(ended, `${label}: the call ended without waiting on one stream for the other`).toBe(
+          true,
+        );
         const result = yield* Fiber.join(fiber);
         expect(Result.isSuccess(result), `${label}: the call answers`).toBe(true);
         reached.push(label);

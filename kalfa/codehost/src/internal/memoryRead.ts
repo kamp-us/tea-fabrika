@@ -1,5 +1,6 @@
 import { Cause, Channel, Deferred, Effect, Exit, HashMap, Scope, Stream, Tracer } from "effect";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+
 import { HostRefused, type ReadError } from "../Errors.ts";
 import type { HostSettings } from "../HostSettings.ts";
 import type { Name, Read, Reads } from "../Read.ts";
@@ -19,7 +20,10 @@ interface HeldSettings {
 export const readSettings = (repository: RepositoryPath) => (host: HeldSettings) => {
   const failure = host.failing.get("hostSettings");
   if (failure !== undefined) return Effect.fail(failure);
-  return Effect.fromOption(HashMap.get(host.hostSettings, repository), () => new HostRefused({ reason: "missing" }));
+  return Effect.fromOption(
+    HashMap.get(host.hostSettings, repository),
+    () => new HostRefused({ reason: "missing" }),
+  );
 };
 
 export const traceSettings = Effect.fnUntraced(function* <R>(
@@ -52,18 +56,23 @@ export const watchRead = <A, Host, R>(
     Stream.catchCause(Stream.failCause),
   );
   const attributes = { ...read.attributes, "kalfa.codehost.read": read.name };
-  if (read.name !== "hostSettings") return Stream.withSpan(source, "codehost.watch", { attributes });
+  if (read.name !== "hostSettings")
+    return Stream.withSpan(source, "codehost.watch", { attributes });
 
   // Close the span in its own scope so it never retains the consumer's result or the settings error.
   return Stream.fromChannel(
     Channel.acquireUseRelease(
       Effect.gen(function* () {
         const scope = yield* Scope.make();
-        const span = yield* Scope.provide(Effect.makeSpanScoped("codehost.watch", { attributes }), scope);
+        const span = yield* Scope.provide(
+          Effect.makeSpanScoped("codehost.watch", { attributes }),
+          scope,
+        );
         return { scope, span };
       }),
       ({ span }) => Channel.provideService(source.channel, Tracer.ParentSpan, span),
-      ({ scope }, exit) => Scope.close(scope, Exit.isSuccess(exit) ? Exit.void : Exit.failCause(Cause.empty)),
+      ({ scope }, exit) =>
+        Scope.close(scope, Exit.isSuccess(exit) ? Exit.void : Exit.failCause(Cause.empty)),
     ),
   );
 };

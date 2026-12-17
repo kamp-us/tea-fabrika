@@ -18,6 +18,7 @@ linked in from `kalfa/github`, then reverted (`git status` clean after).
 // build fails when a built file imports anything but the package's own dependencies and peers, or when publint or
 // attw find a problem in the tarball pnpm packs.
 import { defineConfig } from "tsdown";
+
 import pkg from "./package.json" with { type: "json" };
 
 const manifest: { readonly dependencies?: object; readonly peerDependencies?: object } = pkg;
@@ -40,7 +41,10 @@ export default defineConfig({
   dts: { sourcemap: true },
   // `neverBundle` keeps every package import as written, so `onlyImport` sees a dev dependency instead of a copy of
   // it in `dist/node_modules/`. `@kalfa/github` is in the list as an optional peer.
-  deps: { neverBundle: true, onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }) },
+  deps: {
+    neverBundle: true,
+    onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+  },
   // Rewrites `publishConfig.exports` from the entries on every build, so the tarball's `exports` name `dist/` only.
   exports: { devExports: true },
   publint: { level: "error" },
@@ -61,7 +65,7 @@ Each is my call; the lead can flip one without touching the rest.
    sentence out; three changelog lines for one first release.
 2. **K3 stays, reading only `exports` from the manifest (75%).** K3 checks every entry point gives exactly its own
    names, and that every entry point in `exports` has a row. Today it decodes the whole manifest with a schema that
-   needs `private`, so it goes red the moment `private` goes (tried). Bar line 8 deletes tests that *pin* the
+   needs `private`, so it goes red the moment `private` goes (tried). Bar line 8 deletes tests that _pin_ the
    manifest; K3's row check pins nothing, it keeps K3 covering a new entry. So the decode narrows to
    `Schema.Struct({ exports: Schema.Record(Schema.String, Schema.String) })`, and the `./test` row goes. **The other
    way:** drop the "every entry point has a row" assert, keep the per-entry name lists.
@@ -143,18 +147,18 @@ Each is my call; the lead can flip one without touching the rest.
 
 ## What the trial proved
 
-| # | What was tried | Result |
-| --- | --- | --- |
-| T1 | The recipe without `tsconfig`, manifest as sketched, law files not renamed | **exit 1:** `src/Closing.test-support.ts(38,14): error TS4023: Exported variable 'closingScene' has or is using name 'Scene' ...`, and two more of the same in `Closing.test-support.ts` and `IssueComment.test-support.ts`. |
-| T2 | T1 with git's `tsconfig.build.json` | **exit 1**, the same three errors: the `*Test.ts` law files are still in the type build and import test support. |
-| T3 | T2 with the `*Test.ts` files and `lawTally.ts` excluded too (what the rename gives) | exit 0. `133 files`, attw and publint clean. Built imports as listed above; no `node:`, no `vitest`. `devExports` writes `.`, `./github`, `./memory`, `./package.json` at `./dist/<key>.js`. |
-| T4 | `pnpm pack` of T3 (prepack runs tsdown), tarball read | exit 0. `src/` ships all twelve `*Test.ts` and `internal/lawTally.ts`. Packed deps `@kalfa/config`, `@kalfa/diagnostics`, `@kalfa/git` at `0.0.0`; peers `@kalfa/github: ^0.0.0` (optional), `effect: ^4.2.0`; `license: MIT`. |
-| T5 | The rename done (`git mv` of 13 files, imports followed by `sed`), git's `tsconfig.build.json` unchanged | exit 0, 133 files, attw and publint clean. `tsc --noEmit -p .` clean. `Package.test.ts`: K1 and K3 red at `["private"]`, the other five green; `MemoryClosing.test.ts` 8 of 8. |
-| T6 | `pnpm pack` of T5, tarball read | 211 files: `README.md`, `package.json`, `dist/`, `docs/` (34 pages), `src/` (42 files, none a test, test support, law or tally file). 65 maps, 64 sources, 0 missing. |
-| (h) | Plant: `@kalfa/github` out of `peerDependencies` | **exit 1:** `@kalfa/github is imported in github.d.ts but is not included in deps.onlyImport option`, and `github.js`, `github/ChangeRequestWrites.js`, `github/CheckWrite.js`, `@kalfa/github/AccessToken` in `github.js`. |
-| (g) | Plant: `@kalfa/git` out of `dependencies` | **exit 1:** `@kalfa/git/Repository is imported in github.js ...`, `@kalfa/git/CommitId is imported in memory.d.ts ...`, and more. |
-| (n) | Plant: `import { createHash } from "node:crypto"` used in `MemoryHost.ts` | **exit 1:** `node:crypto is imported in memory.js but is not included in deps.onlyImport option.` |
-| (v) | Plant: `import { expect } from "@effect/vitest"` used in `MemoryHost.ts` | **exit 1:** `@effect/vitest is imported in memory.js but is not included in deps.onlyImport option.` |
+| #   | What was tried                                                                                           | Result                                                                                                                                                                                                                         |
+| --- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| T1  | The recipe without `tsconfig`, manifest as sketched, law files not renamed                               | **exit 1:** `src/Closing.test-support.ts(38,14): error TS4023: Exported variable 'closingScene' has or is using name 'Scene' ...`, and two more of the same in `Closing.test-support.ts` and `IssueComment.test-support.ts`.   |
+| T2  | T1 with git's `tsconfig.build.json`                                                                      | **exit 1**, the same three errors: the `*Test.ts` law files are still in the type build and import test support.                                                                                                               |
+| T3  | T2 with the `*Test.ts` files and `lawTally.ts` excluded too (what the rename gives)                      | exit 0. `133 files`, attw and publint clean. Built imports as listed above; no `node:`, no `vitest`. `devExports` writes `.`, `./github`, `./memory`, `./package.json` at `./dist/<key>.js`.                                   |
+| T4  | `pnpm pack` of T3 (prepack runs tsdown), tarball read                                                    | exit 0. `src/` ships all twelve `*Test.ts` and `internal/lawTally.ts`. Packed deps `@kalfa/config`, `@kalfa/diagnostics`, `@kalfa/git` at `0.0.0`; peers `@kalfa/github: ^0.0.0` (optional), `effect: ^4.2.0`; `license: MIT`. |
+| T5  | The rename done (`git mv` of 13 files, imports followed by `sed`), git's `tsconfig.build.json` unchanged | exit 0, 133 files, attw and publint clean. `tsc --noEmit -p .` clean. `Package.test.ts`: K1 and K3 red at `["private"]`, the other five green; `MemoryClosing.test.ts` 8 of 8.                                                 |
+| T6  | `pnpm pack` of T5, tarball read                                                                          | 211 files: `README.md`, `package.json`, `dist/`, `docs/` (34 pages), `src/` (42 files, none a test, test support, law or tally file). 65 maps, 64 sources, 0 missing.                                                          |
+| (h) | Plant: `@kalfa/github` out of `peerDependencies`                                                         | **exit 1:** `@kalfa/github is imported in github.d.ts but is not included in deps.onlyImport option`, and `github.js`, `github/ChangeRequestWrites.js`, `github/CheckWrite.js`, `@kalfa/github/AccessToken` in `github.js`.    |
+| (g) | Plant: `@kalfa/git` out of `dependencies`                                                                | **exit 1:** `@kalfa/git/Repository is imported in github.js ...`, `@kalfa/git/CommitId is imported in memory.d.ts ...`, and more.                                                                                              |
+| (n) | Plant: `import { createHash } from "node:crypto"` used in `MemoryHost.ts`                                | **exit 1:** `node:crypto is imported in memory.js but is not included in deps.onlyImport option.`                                                                                                                              |
+| (v) | Plant: `import { expect } from "@effect/vitest"` used in `MemoryHost.ts`                                 | **exit 1:** `@effect/vitest is imported in memory.js but is not included in deps.onlyImport option.`                                                                                                                           |
 
 Every build warned that tsdown's next minor drops TypeScript 7.0, as in the lanes before. In a folder outside the
 worktree, Volta picked Node 22; the trial forced Node 26 through `PATH` (the builder does the same for `pnpm pack`
@@ -164,18 +168,18 @@ Not run: `CodeHostGitHub.try.integration.test.ts` (an owner's try, no CI), the w
 
 ### The bar, line by line, for this package
 
-| Line | Met by |
-| --- | --- |
-| 1, effect peer | `peerDependencies.effect: "catalog:peers"` (`^4.2.0`). Already in the low-end run and LE12. |
-| 2, test libraries | `vitest` and `@effect/vitest` leave the peers; nothing shipped imports them (plant (v)). |
-| 3, source ships | `files` below, `docs` kept (the ticket's comment); the rename; T6. |
-| 4, tsdown | The recipe; T5. No knip, no custom dist check. |
-| 5, runtime | One `neutral` block; `engines.node` goes. |
-| 6, `/test` entries | `./test` leaves `exports`; callers use `./memory`. |
-| 7, pnpm only | codehost has no guard; `prepack` is `tsdown`. |
-| 8, manifest tests go | K1 deleted; K3's manifest read narrowed to `exports` (doubt 2). |
-| 9, no pack-and-install test | codehost has none. |
-| 10, pkg.pr.new | Dropping `private` puts codehost in `./kalfa/*`'s list. |
+| Line                        | Met by                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------- |
+| 1, effect peer              | `peerDependencies.effect: "catalog:peers"` (`^4.2.0`). Already in the low-end run and LE12. |
+| 2, test libraries           | `vitest` and `@effect/vitest` leave the peers; nothing shipped imports them (plant (v)).    |
+| 3, source ships             | `files` below, `docs` kept (the ticket's comment); the rename; T6.                          |
+| 4, tsdown                   | The recipe; T5. No knip, no custom dist check.                                              |
+| 5, runtime                  | One `neutral` block; `engines.node` goes.                                                   |
+| 6, `/test` entries          | `./test` leaves `exports`; callers use `./memory`.                                          |
+| 7, pnpm only                | codehost has no guard; `prepack` is `tsdown`.                                               |
+| 8, manifest tests go        | K1 deleted; K3's manifest read narrowed to `exports` (doubt 2).                             |
+| 9, no pack-and-install test | codehost has none.                                                                          |
+| 10, pkg.pr.new              | Dropping `private` puts codehost in `./kalfa/*`'s list.                                     |
 
 ## The shape
 
@@ -211,20 +215,20 @@ per name over `"/<Name>.ts"`).
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
-    "directory": "kalfa/codehost"
+    "directory": "kalfa/codehost",
   },
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
   },
   "files": ["dist", "docs", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts"],
   "exports": {
     ".": "./src/index.ts",
     "./github": "./src/github/CodeHostGitHub.ts",
     "./memory": "./src/MemoryHost.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
   },
   "publishConfig": {
     "access": "public",
@@ -232,20 +236,20 @@ per name over `"/<Name>.ts"`).
       ".": "./dist/index.js",
       "./github": "./dist/github.js",
       "./memory": "./dist/memory.js",
-      "./package.json": "./package.json"
-    }
+      "./package.json": "./package.json",
+    },
   },
   "dependencies": {
     "@kalfa/config": "workspace:*",
     "@kalfa/diagnostics": "workspace:*",
-    "@kalfa/git": "workspace:*"
+    "@kalfa/git": "workspace:*",
   },
   "peerDependencies": {
     "@kalfa/github": "workspace:^",
-    "effect": "catalog:peers"
+    "effect": "catalog:peers",
   },
   "peerDependenciesMeta": {
-    "@kalfa/github": { "optional": true }
+    "@kalfa/github": { "optional": true },
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:",
@@ -258,8 +262,8 @@ per name over `"/<Name>.ts"`).
     "publint": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
-  }
+    "vitest": "catalog:",
+  },
 }
 ```
 
@@ -336,16 +340,16 @@ per name over `"/<Name>.ts"`).
 The publish shape is held by the build (B1 to B4, as in 3200 and 3202), proven by plants the builder runs for the
 pull request. K3 is a test.
 
-| Law | Kind | What it says | Plant that turns it red |
-| --- | --- | --- | --- |
-| B1 | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only the package's own dependencies and peers, and no `node:` module. | (h) `@kalfa/github` out of the peers. (g) `@kalfa/git` out of the dependencies. (n) `node:crypto` used in `MemoryHost.ts`. (v) `@effect/vitest` used in `MemoryHost.ts`. All tried. |
-| B2 | build | publint: published `exports` point at files that exist. | Drop `dist` from `files`. |
-| B3 | build | Published `exports` point at `dist/` only, under the names `.`, `./memory`, `./github`. | Hand-edit `publishConfig.exports["./memory"]` to `./src/MemoryHost.ts`: the next build rewrites it (show the diff). The array-form `entry` gives no red, only a manifest diff (git's review, finding 1). |
-| B4 | build | attw: every entry has types it can resolve. | Set `dts: false`. |
-| T | type | `tsdown.config.ts` type-checks under the package's `tsc`. | Read `pkg.dependencies` straight off the JSON import, past the `manifest` type. |
-| K3 | test (scenario) | Each entry point in `exports` has a row, and gives exactly its own names. | (e) add `"./extra": "./src/Author.ts"` to `exports` with no row: red. (k) export one more name from `MemoryHost.ts`: red. |
-| K2, CR8, PC8, HS8, CW7 | test | Unchanged. | As today. |
-| LE11, LE12 | test (low-end run) | Unchanged: codehost is listed, and now peers from `catalog:peers`. | Drop codehost from `kalfa/effect-peers/4.2.0`'s devDependencies: LE11 names it `PeerNotRunAtLowEnd`. |
+| Law                    | Kind                | What it says                                                                                           | Plant that turns it red                                                                                                                                                                                  |
+| ---------------------- | ------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1                     | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only the package's own dependencies and peers, and no `node:` module. | (h) `@kalfa/github` out of the peers. (g) `@kalfa/git` out of the dependencies. (n) `node:crypto` used in `MemoryHost.ts`. (v) `@effect/vitest` used in `MemoryHost.ts`. All tried.                      |
+| B2                     | build               | publint: published `exports` point at files that exist.                                                | Drop `dist` from `files`.                                                                                                                                                                                |
+| B3                     | build               | Published `exports` point at `dist/` only, under the names `.`, `./memory`, `./github`.                | Hand-edit `publishConfig.exports["./memory"]` to `./src/MemoryHost.ts`: the next build rewrites it (show the diff). The array-form `entry` gives no red, only a manifest diff (git's review, finding 1). |
+| B4                     | build               | attw: every entry has types it can resolve.                                                            | Set `dts: false`.                                                                                                                                                                                        |
+| T                      | type                | `tsdown.config.ts` type-checks under the package's `tsc`.                                              | Read `pkg.dependencies` straight off the JSON import, past the `manifest` type.                                                                                                                          |
+| K3                     | test (scenario)     | Each entry point in `exports` has a row, and gives exactly its own names.                              | (e) add `"./extra": "./src/Author.ts"` to `exports` with no row: red. (k) export one more name from `MemoryHost.ts`: red.                                                                                |
+| K2, CR8, PC8, HS8, CW7 | test                | Unchanged.                                                                                             | As today.                                                                                                                                                                                                |
+| LE11, LE12             | test (low-end run)  | Unchanged: codehost is listed, and now peers from `catalog:peers`.                                     | Drop codehost from `kalfa/effect-peers/4.2.0`'s devDependencies: LE11 names it `PeerNotRunAtLowEnd`.                                                                                                     |
 
 No law checks that `src/` ships without its law suite or that `LICENSE` is there: `files` and npm's own rule hold them,
 and the bar rules out a manifest or tarball test. The pull request shows T6's listing as evidence.
@@ -365,24 +369,24 @@ K3's classes: (e) an entry with no row; (k) an entry with one name too many.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/codehost/src/{12 law files}Test.ts`, `src/internal/lawTally.ts` | Renamed `*.test-support.ts` | 0 |
-| 43 test, test-support and law files under `kalfa/codehost/src` | One import line each | 0 |
-| `kalfa/codehost/src/index.ts`, `src/HostCommit.ts` | One doc comment line each | 2 |
-| `kalfa/codehost/tsdown.config.ts` | New, the recipe | about 25 |
-| `kalfa/codehost/tsconfig.build.json` | New, git's file | 0 |
-| `kalfa/codehost/tsconfig.json` | `include` gains `tsdown.config.ts` | 0 |
-| `kalfa/codehost/package.json` | As sketched; export maps written by tsdown | 0 (config, about 35 changed) |
-| `kalfa/codehost/LICENSE` | New, github's text | 0 |
-| `kalfa/codehost/src/Package.test.ts` | K1 out, K3 narrowed, header | 0 (about 90 out, 5 in) |
-| `kalfa/codehost/README.md` | Install section, `/test` paragraph | 0 |
-| `kalfa/codehost/docs/tutorials/{first-read,index}.md` | Install from npm, run with Node | 0 |
-| `kalfa/codehost/docs/reference/{laws,index,CodeHost}.md` | `laws.md` deleted, one row, one line | 0 |
-| `kalfa/codehost/docs/explanation/about-one-contract.md` | One paragraph | 0 |
-| `.changeset/codehost-{closing-issues,issue-comments,issue-reads}.md` | Deleted | 0 |
-| `.changeset/kalfa-codehost-first-release.md` | New | 0 |
-| `pnpm-lock.yaml` | From `pnpm install` | 0 |
+| File                                                                   | Change                                     | Product lines expected       |
+| ---------------------------------------------------------------------- | ------------------------------------------ | ---------------------------- |
+| `kalfa/codehost/src/{12 law files}Test.ts`, `src/internal/lawTally.ts` | Renamed `*.test-support.ts`                | 0                            |
+| 43 test, test-support and law files under `kalfa/codehost/src`         | One import line each                       | 0                            |
+| `kalfa/codehost/src/index.ts`, `src/HostCommit.ts`                     | One doc comment line each                  | 2                            |
+| `kalfa/codehost/tsdown.config.ts`                                      | New, the recipe                            | about 25                     |
+| `kalfa/codehost/tsconfig.build.json`                                   | New, git's file                            | 0                            |
+| `kalfa/codehost/tsconfig.json`                                         | `include` gains `tsdown.config.ts`         | 0                            |
+| `kalfa/codehost/package.json`                                          | As sketched; export maps written by tsdown | 0 (config, about 35 changed) |
+| `kalfa/codehost/LICENSE`                                               | New, github's text                         | 0                            |
+| `kalfa/codehost/src/Package.test.ts`                                   | K1 out, K3 narrowed, header                | 0 (about 90 out, 5 in)       |
+| `kalfa/codehost/README.md`                                             | Install section, `/test` paragraph         | 0                            |
+| `kalfa/codehost/docs/tutorials/{first-read,index}.md`                  | Install from npm, run with Node            | 0                            |
+| `kalfa/codehost/docs/reference/{laws,index,CodeHost}.md`               | `laws.md` deleted, one row, one line       | 0                            |
+| `kalfa/codehost/docs/explanation/about-one-contract.md`                | One paragraph                              | 0                            |
+| `.changeset/codehost-{closing-issues,issue-comments,issue-reads}.md`   | Deleted                                    | 0                            |
+| `.changeset/kalfa-codehost-first-release.md`                           | New                                        | 0                            |
+| `pnpm-lock.yaml`                                                       | From `pnpm install`                        | 0                            |
 
 ## Size
 

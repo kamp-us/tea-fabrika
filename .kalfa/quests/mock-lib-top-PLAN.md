@@ -5,7 +5,7 @@ Plancheck-Version: 3
 
 This is `next/` only: `next/packages/libfabrika/src/Id.ts`, the tests beside it, and the lint
 config that locks the folder. Today's app is not touched. It builds
- (no `vi.spyOn` in `next/`: a call goes
+(no `vi.spyOn` in `next/`: a call goes
 through a service) (the
 Recorder is the one way to watch calls), on the shape of
 [`.patterns/effect-crypto-through-services.md`](../../../.patterns/effect-crypto-through-services.md)
@@ -47,6 +47,7 @@ it.effect.prop("...", { at: Time }, ({ at }) => law.pipe(Effect.provide(generato
   **Amendment (2026-11-16, merge session ruling):** settled. `Id.Generator.layer` keeps providing
   `SecureRandom` (`SecureRandom.layerWebCrypto`) inside itself unless a law says otherwise. No edge
   moves, in this slice or a later one, until a law needs it.
+
 - **Nothing here was compiled or run.** The installed versions were read: `effect` 4.1.3
   (`next/packages/libfabrika/node_modules/effect/package.json`).
 
@@ -90,13 +91,15 @@ and `vitest/no-restricted-vi-methods` goes on for them.
 // next/packages/libfabrika/src/Id.ts. A sketch, not compiled.
 import { SecureRandom } from "effect/crypto";
 
-const toRandom = (bytes: Uint8Array): bigint => bytes.reduce((n, byte) => (n << 8n) | BigInt(byte), 0n) & maxRandom;
+const toRandom = (bytes: Uint8Array): bigint =>
+  bytes.reduce((n, byte) => (n << 8n) | BigInt(byte), 0n) & maxRandom;
 
-const validClock = (now: number): boolean => Number.isSafeInteger(now) && now >= 0 && now <= maxTime;
+const validClock = (now: number): boolean =>
+  Number.isSafeInteger(now) && now >= 0 && now <= maxTime;
 
 /** The generator's service, drawing its random bits from SecureRandom. */
-export const makeGenerator: Effect.Effect<Generator["Service"], never, SecureRandom.SecureRandom> = Effect.gen(
-  function* () {
+export const makeGenerator: Effect.Effect<Generator["Service"], never, SecureRandom.SecureRandom> =
+  Effect.gen(function* () {
     const secure = yield* SecureRandom.SecureRandom;
     let at = -1,
       random = 0n;
@@ -107,7 +110,12 @@ export const makeGenerator: Effect.Effect<Generator["Service"], never, SecureRan
       Effect.catchDefect((cause) => Effect.fail(new IdError({ reason: "entropy", cause }))),
     );
     // Keep allocation and validation synchronous so fibers observe IDs in allocation order.
-    const allocate = <P extends string>(schema: IdSchema<P>, prefix: string, now: number, fresh: bigint | undefined) => {
+    const allocate = <P extends string>(
+      schema: IdSchema<P>,
+      prefix: string,
+      now: number,
+      fresh: bigint | undefined,
+    ) => {
       let nextAt = at,
         nextRandom = random;
 
@@ -151,14 +159,16 @@ export const makeGenerator: Effect.Effect<Generator["Service"], never, SecureRan
         const fresh = now > at ? yield* draw : undefined;
         return yield* Effect.try({
           try: () => allocate(schema, prefix, now, fresh),
-          catch: (error) => (error instanceof IdError ? error : new IdError({ reason: "entropy", cause: error })),
+          catch: (error) =>
+            error instanceof IdError ? error : new IdError({ reason: "entropy", cause: error }),
         });
       }),
     };
-  },
-);
+  });
 
-export class Generator extends Context.Service<Generator, { /* unchanged */ }>()("@kampus/libfabrika/Id.Generator") {
+export class Generator extends Context.Service<Generator, {/* unchanged */}>()(
+  "@kampus/libfabrika/Id.Generator",
+) {
   // Callers keep one layer that needs nothing (open question 1, settled 2026-11-16: it stays).
   static readonly layer: Layer.Layer<Generator> = Layer.effect(Generator, makeGenerator).pipe(
     Layer.provide(SecureRandom.layerWebCrypto),
@@ -211,18 +221,18 @@ Counted again on main at `f7169af` with `rg -n 'vi\.|toHaveBeenCalled' *.test.ts
 `next/packages/libfabrika/src/`: 0 `vi.fn`, 0 `toHaveBeenCalled*`, 10 `vi.spyOn`, all in two files.
 `Id.types.test.ts`, `Testing.test.ts` and the other top files have none.
 
-| Site | Law | What the spy does | After |
-|---|---|---|---|
-| `Id.cause.test.ts:22` | C1, a thrown value is `entropy` with it as `cause` | throws a generated failure | `generatorWith(throws(failure))` for the failing call, built after the good ids. The good ids share one millisecond, so they draw once: the fill answers its first call and throws `failure` from the second, the draw for the millisecond `TestClock.adjust` opens |
-| `Id.test.ts:599` | built-in prefixes generate UUIDv7 bursts | all bytes 0 | `generatorWith(bytes(0))` |
-| `Id.test.ts:669` | `next(schema)` encodes the clock at both edges | all bytes 0 | `generatorWith(bytes(0))` |
-| `Id.test.ts:736` | exhausted random bits advance the logical clock | all bytes 255 | `generatorWith(bytes(255))` |
-| `Id.test.ts:773` | bad clocks fail `clock`, even when entropy fails | throws, in the `failing` pass | the `failing` pass provides `generatorWith(refuses(marker))` (the file's own helper, `Id.test.ts:166`), the `working` pass `Id.Generator.layer` |
-| `Id.test.ts:808` | random-bit overflow at the last millisecond fails typed | all bytes 255 | `generatorWith(bytes(255))` |
-| `Id.test.ts:880` | an entropy failure is a typed IdError, never a defect | throws | `generatorWith(refuses(marker))` |
-| `Id.test.ts:906` | a fresh millisecond takes its bits from entropy | bytes from generated `raw` | `generatorWith((size) => Uint8Array.from({ length: size }, (_, i) => raw[i % raw.length]!))` |
-| `Id.test.ts:982` | shared fibers allocate unique, increasing ids | all bytes `schedule.entropy` | `generatorWith(bytes(schedule.entropy))` |
-| `Id.test.ts:975` | the same law: allocation order | spies on the id format check's `run` to log ids as they are decoded | goes; the law checks the exact ids a model predicts (below) |
+| Site                  | Law                                                     | What the spy does                                                   | After                                                                                                                                                                                                                                                               |
+| --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Id.cause.test.ts:22` | C1, a thrown value is `entropy` with it as `cause`      | throws a generated failure                                          | `generatorWith(throws(failure))` for the failing call, built after the good ids. The good ids share one millisecond, so they draw once: the fill answers its first call and throws `failure` from the second, the draw for the millisecond `TestClock.adjust` opens |
+| `Id.test.ts:599`      | built-in prefixes generate UUIDv7 bursts                | all bytes 0                                                         | `generatorWith(bytes(0))`                                                                                                                                                                                                                                           |
+| `Id.test.ts:669`      | `next(schema)` encodes the clock at both edges          | all bytes 0                                                         | `generatorWith(bytes(0))`                                                                                                                                                                                                                                           |
+| `Id.test.ts:736`      | exhausted random bits advance the logical clock         | all bytes 255                                                       | `generatorWith(bytes(255))`                                                                                                                                                                                                                                         |
+| `Id.test.ts:773`      | bad clocks fail `clock`, even when entropy fails        | throws, in the `failing` pass                                       | the `failing` pass provides `generatorWith(refuses(marker))` (the file's own helper, `Id.test.ts:166`), the `working` pass `Id.Generator.layer`                                                                                                                     |
+| `Id.test.ts:808`      | random-bit overflow at the last millisecond fails typed | all bytes 255                                                       | `generatorWith(bytes(255))`                                                                                                                                                                                                                                         |
+| `Id.test.ts:880`      | an entropy failure is a typed IdError, never a defect   | throws                                                              | `generatorWith(refuses(marker))`                                                                                                                                                                                                                                    |
+| `Id.test.ts:906`      | a fresh millisecond takes its bits from entropy         | bytes from generated `raw`                                          | `generatorWith((size) => Uint8Array.from({ length: size }, (_, i) => raw[i % raw.length]!))`                                                                                                                                                                        |
+| `Id.test.ts:982`      | shared fibers allocate unique, increasing ids           | all bytes `schedule.entropy`                                        | `generatorWith(bytes(schedule.entropy))`                                                                                                                                                                                                                            |
+| `Id.test.ts:975`      | the same law: allocation order                          | spies on the id format check's `run` to log ids as they are decoded | goes; the law checks the exact ids a model predicts (below)                                                                                                                                                                                                         |
 
 Every `try`/`finally` with `mockRestore` goes with its spy: the layer is scoped to the law's own
 provide, so nothing is left to restore. `vi` leaves both files' imports.
@@ -238,13 +248,23 @@ pinned cases, first failing case and all failure checks.
 // The generator's rule, written again from RFC 9562's counter method: a fresh millisecond takes the
 // 74 bits of `entropy`, a repeated one counts up, and the all-ones field moves the clock by one.
 const predicted = (schedule: Schedule): ReadonlyArray<string> => {
-  const seed = BigInt.asUintN(74, BigInt(`0x${schedule.entropy.toString(16).padStart(2, "0").repeat(10)}`));
-  let at = -1, random = 0n;
+  const seed = BigInt.asUintN(
+    74,
+    BigInt(`0x${schedule.entropy.toString(16).padStart(2, "0").repeat(10)}`),
+  );
+  let at = -1,
+    random = 0n;
   const ids: Array<string> = [];
   const one = (now: number) => {
-    if (now > at) { at = now; random = seed; }
-    else if (random === (1n << 74n) - 1n) { at++; random = 0n; }
-    else { random++; }
+    if (now > at) {
+      at = now;
+      random = seed;
+    } else if (random === (1n << 74n) - 1n) {
+      at++;
+      random = 0n;
+    } else {
+      random++;
+    }
     ids.push(wire(schedule.type, layout(at, random)));
   };
   for (const batch of schedule.batches) {
@@ -288,14 +308,14 @@ No law is deleted or loosened: each keeps its assertions and generated coverage 
 bytes come from the planned layer. New or rewritten properties use the current rule below;
 the source runner does not grant an exception.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| T1. The nine entropy laws above hold with their bytes from `SecureRandom` | test | Effect Arbitrary: Time | make `draw` read `crypto.getRandomValues` again in place of `secure.randomBytes`: the zero, 255 and `raw` laws go red | next/packages/libfabrika/src/Id.test.ts, next/packages/libfabrika/src/Id.cause.test.ts |
-| T2. A throw from the random source is `IdError` `entropy` with the thrown value as `cause`, never a defect (C1 and `Id.test.ts:880`) | test | fc.record: failures of three kinds, prefixes, `before` 0 to 3 | drop the `catchDefect`: the generator dies, C1 red. 100 runs, as today | next/packages/libfabrika/src/Id.cause.test.ts |
-| T3. A bad clock is `clock` even when the random source throws (`Id.test.ts:773`) | test | Effect Arbitrary: Count | move the clock check after the draw: the `failing` pass answers `entropy`, red | next/packages/libfabrika/src/Id.test.ts |
-| T4. Shared fibers give exactly the ids the model predicts, over generated schedules and the pinned four-fiber case | test | fc.record: prefix, entropy byte, 2 to 6 batches of 2 to 8 fibers with 2000 to 2070 yields, and pinned: the four-fiber case | the T518 review 5 P1 shape: in `allocate`, take `fresh` whenever it is given, without `now > at`, so four fibers that drew for one millisecond each reseed it: duplicates, red. A second plant: an `Effect.yieldNow()` between reading and writing `at`, red. 40 runs, as today | next/packages/libfabrika/src/Id.test.ts |
-| T5. `Generator.layer` needs nothing, and `makeGenerator` needs `SecureRandom` | type | type | drop the `Layer.provide(SecureRandom.layerWebCrypto)` from `Generator.layer`: red | next/packages/libfabrika/src/Id.types.test.ts |
-| L1. The top files of libfabrika's `src/` refuse `vi.fn`, `vi.mock`, `vi.doMock`, `vi.spyOn` and `vi.stubEnv`; this is node's M1 (amendment 2026-11-15, merge session ruling 2), run in this folder | lint | lint | delete the `fn` entry from the block in `.oxlintrc.json`: the planted `vi.fn()` line is not refused, L1 red; delete the `spyOn` entry: the `vi.spyOn` plant line is not refused, L1 red. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | oxlint-plugins/builtin-plants.ts, oxlint-plugins/plants.test.ts |
+| Law                                                                                                                                                                                                | Kind (lint, type or test?) | Generator                                                                                                                  | Plant                                                                                                                                                                                                                                                                                                                                                                                                                                  | Where                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| T1. The nine entropy laws above hold with their bytes from `SecureRandom`                                                                                                                          | test                       | Effect Arbitrary: Time                                                                                                     | make `draw` read `crypto.getRandomValues` again in place of `secure.randomBytes`: the zero, 255 and `raw` laws go red                                                                                                                                                                                                                                                                                                                  | next/packages/libfabrika/src/Id.test.ts, next/packages/libfabrika/src/Id.cause.test.ts |
+| T2. A throw from the random source is `IdError` `entropy` with the thrown value as `cause`, never a defect (C1 and `Id.test.ts:880`)                                                               | test                       | fc.record: failures of three kinds, prefixes, `before` 0 to 3                                                              | drop the `catchDefect`: the generator dies, C1 red. 100 runs, as today                                                                                                                                                                                                                                                                                                                                                                 | next/packages/libfabrika/src/Id.cause.test.ts                                          |
+| T3. A bad clock is `clock` even when the random source throws (`Id.test.ts:773`)                                                                                                                   | test                       | Effect Arbitrary: Count                                                                                                    | move the clock check after the draw: the `failing` pass answers `entropy`, red                                                                                                                                                                                                                                                                                                                                                         | next/packages/libfabrika/src/Id.test.ts                                                |
+| T4. Shared fibers give exactly the ids the model predicts, over generated schedules and the pinned four-fiber case                                                                                 | test                       | fc.record: prefix, entropy byte, 2 to 6 batches of 2 to 8 fibers with 2000 to 2070 yields, and pinned: the four-fiber case | the T518 review 5 P1 shape: in `allocate`, take `fresh` whenever it is given, without `now > at`, so four fibers that drew for one millisecond each reseed it: duplicates, red. A second plant: an `Effect.yieldNow()` between reading and writing `at`, red. 40 runs, as today                                                                                                                                                        | next/packages/libfabrika/src/Id.test.ts                                                |
+| T5. `Generator.layer` needs nothing, and `makeGenerator` needs `SecureRandom`                                                                                                                      | type                       | type                                                                                                                       | drop the `Layer.provide(SecureRandom.layerWebCrypto)` from `Generator.layer`: red                                                                                                                                                                                                                                                                                                                                                      | next/packages/libfabrika/src/Id.types.test.ts                                          |
+| L1. The top files of libfabrika's `src/` refuse `vi.fn`, `vi.mock`, `vi.doMock`, `vi.spyOn` and `vi.stubEnv`; this is node's M1 (amendment 2026-11-15, merge session ruling 2), run in this folder | lint                       | lint                                                                                                                       | delete the `fn` entry from the block in `.oxlintrc.json`: the planted `vi.fn()` line is not refused, L1 red; delete the `spyOn` entry: the `vi.spyOn` plant line is not refused, L1 red. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | oxlint-plugins/builtin-plants.ts, oxlint-plugins/plants.test.ts                        |
 
 - **T4's plant must turn it red,** or the doubt at the top holds and the law comes back here.
 - **L1's plant set** is node's `VI_METHODS` ([`mock-node-PLAN.md`](./mock-node-PLAN.md), M1),
@@ -328,10 +348,10 @@ block, and a later slice adds its glob to the block's `files`:
         "mock": "Give the code a service and provide a test layer.",
         "doMock": "Give the code a service and provide a test layer.",
         "spyOn": "Put the call behind a service and record it with a Recorder.",
-        "stubEnv": "Read through Config and provide a ConfigProvider layer."
-      }
-    ]
-  }
+        "stubEnv": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+  },
 }
 ```
 
@@ -357,7 +377,7 @@ block bans, each with the same message as that member's entry in the vitest rule
 `no-restricted-properties` matches the member access `vi.spyOn` itself, so it refuses the call
 with another call chained on; the vitest rule keeps what only it sees, such as `v.spyOn` after
 `import { vi as v }`. Both are trusted rules, as
- asks, and no rule of ours is
+asks, and no rule of ours is
 written. The upstream issue is [oxc#29656](https://github.com/oxc-project/oxc/issues/29656),
 filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
 `no-restricted-properties` half stays until oxc fixes it.
@@ -368,17 +388,37 @@ filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
   "files": ["next/packages/libfabrika/src/*.ts", "next/packages/libfabrika/src/*.tsx"],
   "rules": {
     // Kept on as it is: the same members, with the same messages as below.
-    "vitest/no-restricted-vi-methods": ["error", { /* fn, mock, doMock, spyOn, stubEnv */ }],
+    "vitest/no-restricted-vi-methods": ["error", {/* fn, mock, doMock, spyOn, stubEnv */}],
     "eslint/no-restricted-properties": [
       "warn",
       // Written out again, since an override replaces options: the `JSON.parse` entry and the four Reflect entries (`Reflect.get`, `Reflect.set`, `Reflect.has`, `globalThis.Reflect`), of the Reflect ban's warn block.
-      { "object": "vi", "property": "fn", "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder." },
-      { "object": "vi", "property": "mock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "doMock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "spyOn", "message": "Put the call behind a service and record it with a Recorder." },
-      { "object": "vi", "property": "stubEnv", "message": "Read through Config and provide a ConfigProvider layer." }
-    ]
-  }
+      {
+        "object": "vi",
+        "property": "fn",
+        "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "mock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "doMock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "spyOn",
+        "message": "Put the call behind a service and record it with a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "stubEnv",
+        "message": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+  },
 }
 ```
 
@@ -406,17 +446,17 @@ filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/Id.test.ts | tests | tests | nine spies go (`:599`, `:669`, `:736`, `:773`, `:808`, `:880`, `:906`, `:975`, `:982`), each law takes `generatorWith`; `checkSchedule` checks the model's ids; `vi` leaves the import |
-| next/packages/libfabrika/src/Id.cause.test.ts | tests | tests | C1's spy goes; its fill throws on the named call; `vi` leaves the import |
-| next/packages/libfabrika/src/Id.types.test.ts | tests | tests | T5 |
-| next/packages/libfabrika/src/Id.test-support.ts | tests | tests | `generatorWith`, `bytes`, `throws` |
-| oxlint-plugins/builtin-plants.ts | tests | tests | the `VI_METHODS` plant set; and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half |
-| oxlint-plugins/plants.test.ts | tests | tests | the scenario runs `VI_METHODS` in every folder of the block |
-| next/packages/libfabrika/src/Id.ts | build | 25 | `makeGenerator`, the draw before the synchronous step, `catchDefect`, `Generator.layer` over `layerWebCrypto`, the header comment |
-| .oxlintrc.json | tests | 18 | the block above, or two globs added to it |
-| .patterns/effect-crypto-through-services.md | build | docs | "Where it applies" no longer stops at `Id.ts`; the `uuidV7` line says what was checked; `Id.ts` joins the examples of a service asked for, with its bundled layer named |
+| File                                            | Owner | Product lines expected | Change                                                                                                                                                                                 |
+| ----------------------------------------------- | ----- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/Id.test.ts         | tests | tests                  | nine spies go (`:599`, `:669`, `:736`, `:773`, `:808`, `:880`, `:906`, `:975`, `:982`), each law takes `generatorWith`; `checkSchedule` checks the model's ids; `vi` leaves the import |
+| next/packages/libfabrika/src/Id.cause.test.ts   | tests | tests                  | C1's spy goes; its fill throws on the named call; `vi` leaves the import                                                                                                               |
+| next/packages/libfabrika/src/Id.types.test.ts   | tests | tests                  | T5                                                                                                                                                                                     |
+| next/packages/libfabrika/src/Id.test-support.ts | tests | tests                  | `generatorWith`, `bytes`, `throws`                                                                                                                                                     |
+| oxlint-plugins/builtin-plants.ts                | tests | tests                  | the `VI_METHODS` plant set; and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half                                                                   |
+| oxlint-plugins/plants.test.ts                   | tests | tests                  | the scenario runs `VI_METHODS` in every folder of the block                                                                                                                            |
+| next/packages/libfabrika/src/Id.ts              | build | 25                     | `makeGenerator`, the draw before the synchronous step, `catchDefect`, `Generator.layer` over `layerWebCrypto`, the header comment                                                      |
+| .oxlintrc.json                                  | tests | 18                     | the block above, or two globs added to it                                                                                                                                              |
+| .patterns/effect-crypto-through-services.md     | build | docs                   | "Where it applies" no longer stops at `Id.ts`; the `uuidV7` line says what was checked; `Id.ts` joins the examples of a service asked for, with its bundled layer named                |
 
 No file of pull request 1366's diff is in this table (its 57 files were read with `get_files`).
 

@@ -3,9 +3,19 @@
 // Read through its module, as port.test-support is.
 // edge: workerd writes a Durable Object's key-value rows with V8's serializer, and only node:v8 reads it
 import { deserialize } from "node:v8";
+
 import { NodeServices } from "@effect/platform-node";
 import { Activity } from "@kampus/libfabrika/processes/Process";
-import { Array as Arr, String as Str, Effect, FileSystem, Order, Path, Schema, Stream } from "effect";
+import {
+  Array as Arr,
+  String as Str,
+  Effect,
+  FileSystem,
+  Order,
+  Path,
+  Schema,
+  Stream,
+} from "effect";
 import { ChildProcess } from "effect/process";
 
 import { instanceDatabase } from "./instance-database.test-support.ts";
@@ -60,7 +70,9 @@ const workerd = Effect.fn("workerd.find")(function* (parent: number) {
   const [only] = pids;
 
   if (pids.length !== 1 || only === undefined) {
-    return yield* Effect.die(new Error(`expected one workerd under pid ${parent}, found ${pids.length}`));
+    return yield* Effect.die(
+      new Error(`expected one workerd under pid ${parent}, found ${pids.length}`),
+    );
   }
 
   return only;
@@ -84,7 +96,9 @@ const Saved = Schema.fromJsonString(
   Schema.Struct({
     name: Schema.String,
     journal: Schema.Union([
-      Schema.TaggedStruct("stepping", { attempt: Schema.Struct({ process: Schema.String, letter: Schema.String }) }),
+      Schema.TaggedStruct("stepping", {
+        attempt: Schema.Struct({ process: Schema.String, letter: Schema.String }),
+      }),
       Schema.TaggedStruct("idle", {}),
       Schema.Struct({}),
     ]),
@@ -93,7 +107,8 @@ const Saved = Schema.fromJsonString(
 
 /** One object's two rows, or null when its file holds no `process_recovery` row for `name`. */
 const objectRows = (db: Effect.Success<ReturnType<typeof instanceDatabase>>, name: string) => {
-  const table = (t: string) => db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(t);
+  const table = (t: string) =>
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(t);
 
   if (table("process_recovery") === undefined) {
     return null;
@@ -107,12 +122,17 @@ const objectRows = (db: Effect.Success<ReturnType<typeof instanceDatabase>>, nam
 
   // workerd's own key-value table (`_cf_KV`, key TEXT, value BLOB), read for its one `activity` row.
   const kv =
-    table("_cf_KV") !== undefined ? db.prepare("SELECT value FROM _cf_KV WHERE key='activity'").get() : undefined;
+    table("_cf_KV") !== undefined
+      ? db.prepare("SELECT value FROM _cf_KV WHERE key='activity'").get()
+      : undefined;
 
   return {
     journal: Schema.decodeUnknownSync(Saved)(saved.value).journal,
     // SAFETY: _cf_KV's value column is a BLOB, which node:sqlite reads as a Uint8Array.
-    marker: kv === undefined ? undefined : Schema.decodeUnknownSync(Activity)(deserialize(kv.value as Uint8Array)),
+    marker:
+      kv === undefined
+        ? undefined
+        : Schema.decodeUnknownSync(Activity)(deserialize(kv.value as Uint8Array)),
   };
 };
 
@@ -123,7 +143,11 @@ const objectRows = (db: Effect.Success<ReturnType<typeof instanceDatabase>>, nam
  * `stepping` for `pid`; between means neither.
  * It reads the home's SQLite files as instance-wire's `savedRows` does, and no row but these two.
  */
-export const killedMoment = Effect.fn("workerd.killedMoment")(function* (home: string, name: string, pid: string) {
+export const killedMoment = Effect.fn("workerd.killedMoment")(function* (
+  home: string,
+  name: string,
+  pid: string,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   // Walks real folders only: a test home may link `node_modules`, and a link is never followed.
@@ -158,7 +182,9 @@ export const killedMoment = Effect.fn("workerd.killedMoment")(function* (home: s
   const [only] = found;
 
   if (found.length !== 1 || only === undefined) {
-    return yield* Effect.die(new Error(`expected one saved supervision for ${name}, found ${found.length}`));
+    return yield* Effect.die(
+      new Error(`expected one saved supervision for ${name}, found ${found.length}`),
+    );
   }
 
   // One captured identity, one interruption: the saved attempt wins over the marker, as in Runner.ts.
@@ -167,9 +193,14 @@ export const killedMoment = Effect.fn("workerd.killedMoment")(function* (home: s
   const letter =
     "attempt" in journal && journal.attempt.process === pid
       ? journal.attempt.letter
-      : "_tag" in journal && journal._tag === "idle" && marker?._tag === "stepping" && marker.process === pid
+      : "_tag" in journal &&
+          journal._tag === "idle" &&
+          marker?._tag === "stepping" &&
+          marker.process === pid
         ? marker.letter
         : undefined;
 
-  return letter === undefined ? Moment.cases.between.make({}) : Moment.cases.inside.make({ letter });
+  return letter === undefined
+    ? Moment.cases.between.make({})
+    : Moment.cases.inside.make({ letter });
 }, Effect.provide(NodeServices.layer));

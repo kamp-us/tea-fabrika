@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
+
 import { Effect, Schema } from "effect";
 import fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { sealAsk } from "../../tickets/ask.ts";
 import { Entry } from "../../tickets/ticket.ts";
 import { boundOf, EMPTY, LaneStep, MAX_ROUNDS } from "./machine.ts";
@@ -38,7 +40,12 @@ it("a granted round survives restart after any trail, for sealed and replaced as
             what: "One more round?",
             picks: ["again", "stop"],
           },
-          { type: "answered", ask: `a-rounds_spent-${i}`, pick: grant ? "again" : "stop", note: "" },
+          {
+            type: "answered",
+            ask: `a-rounds_spent-${i}`,
+            pick: grant ? "again" : "stop",
+            note: "",
+          },
         ]);
 
         for (const replaced of [false, true]) {
@@ -63,7 +70,12 @@ it("a granted round survives restart after any trail, for sealed and replaced as
             ...before,
             ...(replaced
               ? [
-                  { type: "asked", ask: original, what: "One more round?", picks: ["again", "stop"] },
+                  {
+                    type: "asked",
+                    ask: original,
+                    what: "One more round?",
+                    picks: ["again", "stop"],
+                  },
                   { type: "withdrawn", ask: original, why: "changed" },
                 ]
               : []),

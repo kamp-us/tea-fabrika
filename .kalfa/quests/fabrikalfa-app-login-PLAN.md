@@ -66,28 +66,28 @@ their public entry points only; nothing under `kalfa/` changes. Two root config 
 - **Map, decision 4:** a record for each grant and each permission decision, allowed and refused: who asked, for what,
   the result, never the token, the key or the JWT.
 - **Ticket's spike comment:** the key the owner installs is PKCS#8 (`@kalfa/github`'s `Login.App` says so too).
-- **Ledger glossary:** "who wrote it is a slot of its metadata" (a **Stamp**). Who *asked* is not who wrote: the app
+- **Ledger glossary:** "who wrote it is a slot of its metadata" (a **Stamp**). Who _asked_ is not who wrote: the app
   writes every record. So the asker goes in the record's body, as a field of the fact. This answers the ledger lane's
   question on the ticket (90%).
 
 ### What the code already gives, read on main
 
-| Piece | Where | What this plan uses |
-|---|---|---|
-| `AccessGrant.ask`, `Ask<I>`, `Proof`, `AccessGrants.gives/grant` | `kalfa/codehost/src/AccessGrant.ts` | the ask, the proof key `I`, the core's die-before-asking check |
-| `CodeHostGitHub.grants(settings)`, GitHub's `gives` | `kalfa/codehost/src/github/CodeHostGitHub.ts`, `Permissions.ts` | the GitHub adapter: installation lookup, narrowed token, bot account |
-| `Login.App({ appId, key })`, `GitHubLive.layer({ login, settings })` | `kalfa/github/src/Login.ts`, `GitHubLive.ts` | the App login over Effect's `HttpClient`; checks `GET /app` at build |
-| `GitHubTest.answer/refuse`, `Answer { route, reply(request) }` | `kalfa/github/src/TestGitHub.ts` | GitHub's answers in the laws |
-| `Model.make`, `Relation.many`, `Permission<Self>()`, `check`, `provide`, `Denied` | `kalfa/permissions/src/*` | the app's model and its checks |
-| `@kalfa/permissions/memory` `layer(model, relationships)` | `kalfa/permissions/src/MemoryStore.ts` | the store, seeded from settings |
-| `Secret.make(name, { fetch })`, `Secrets.layer`, `SecretsSettings.routes` | `kalfa/secrets/src/*` | the App key, routed to the Cloudflare store |
-| `@kalfa/secrets/cloudflare` `store`, `layer({ env, version })` | `kalfa/secrets/src/CloudflareStore.ts` | reads `GITHUB_APP_KEY` from the Worker's env |
-| `@kalfa/secrets/ledger` `layer` | `kalfa/secrets/src/LedgerSlots.ts` | Secrets' own `Fetched` facts on the ledger |
-| `@kalfa/ledger/cloudflare` `layer`, `serve`, `stub` | `kalfa/ledger/src/cloudflare/*` (PR https://github.com/kamp-us/tea-fabrika/pull/2831) | the app's Ledger object and its stub |
-| `SettingGroup.make/layer/snapshots/layerFromSnapshots`, `Setting.fileOnly` | `kalfa/config/src/SettingGroup.ts`, `Declaration.ts` | the settings file, carried to the Worker |
-| `Cloudflare.WorkerEnvironment`, `Cloudflare.Workers.VersionMetadata()` | `@alchemy.run/cloudflare` 2.0.0-beta.85 (`Workers/WorkerRuntime.ts`, `VersionMetadata.ts`) | the env and the Worker version for the Cloudflare store |
-| Secrets set outside Alchemy survive a deploy | `@alchemy.run/cloudflare` `Workers/WorkerProvider.ts` (the `removedSecretNames` comment) | the owner sets the key with Wrangler |
-| bearer token, SHA-256 held, constant-time compare | `kalfa/turbo-cache/src/Server.ts` (`Mac.timingSafeEqual`) | the asker sign-in |
+| Piece                                                                             | Where                                                                                      | What this plan uses                                                  |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `AccessGrant.ask`, `Ask<I>`, `Proof`, `AccessGrants.gives/grant`                  | `kalfa/codehost/src/AccessGrant.ts`                                                        | the ask, the proof key `I`, the core's die-before-asking check       |
+| `CodeHostGitHub.grants(settings)`, GitHub's `gives`                               | `kalfa/codehost/src/github/CodeHostGitHub.ts`, `Permissions.ts`                            | the GitHub adapter: installation lookup, narrowed token, bot account |
+| `Login.App({ appId, key })`, `GitHubLive.layer({ login, settings })`              | `kalfa/github/src/Login.ts`, `GitHubLive.ts`                                               | the App login over Effect's `HttpClient`; checks `GET /app` at build |
+| `GitHubTest.answer/refuse`, `Answer { route, reply(request) }`                    | `kalfa/github/src/TestGitHub.ts`                                                           | GitHub's answers in the laws                                         |
+| `Model.make`, `Relation.many`, `Permission<Self>()`, `check`, `provide`, `Denied` | `kalfa/permissions/src/*`                                                                  | the app's model and its checks                                       |
+| `@kalfa/permissions/memory` `layer(model, relationships)`                         | `kalfa/permissions/src/MemoryStore.ts`                                                     | the store, seeded from settings                                      |
+| `Secret.make(name, { fetch })`, `Secrets.layer`, `SecretsSettings.routes`         | `kalfa/secrets/src/*`                                                                      | the App key, routed to the Cloudflare store                          |
+| `@kalfa/secrets/cloudflare` `store`, `layer({ env, version })`                    | `kalfa/secrets/src/CloudflareStore.ts`                                                     | reads `GITHUB_APP_KEY` from the Worker's env                         |
+| `@kalfa/secrets/ledger` `layer`                                                   | `kalfa/secrets/src/LedgerSlots.ts`                                                         | Secrets' own `Fetched` facts on the ledger                           |
+| `@kalfa/ledger/cloudflare` `layer`, `serve`, `stub`                               | `kalfa/ledger/src/cloudflare/*` (PR https://github.com/kamp-us/tea-fabrika/pull/2831)      | the app's Ledger object and its stub                                 |
+| `SettingGroup.make/layer/snapshots/layerFromSnapshots`, `Setting.fileOnly`        | `kalfa/config/src/SettingGroup.ts`, `Declaration.ts`                                       | the settings file, carried to the Worker                             |
+| `Cloudflare.WorkerEnvironment`, `Cloudflare.Workers.VersionMetadata()`            | `@alchemy.run/cloudflare` 2.0.0-beta.85 (`Workers/WorkerRuntime.ts`, `VersionMetadata.ts`) | the env and the Worker version for the Cloudflare store              |
+| Secrets set outside Alchemy survive a deploy                                      | `@alchemy.run/cloudflare` `Workers/WorkerProvider.ts` (the `removedSecretNames` comment)   | the owner sets the key with Wrangler                                 |
+| bearer token, SHA-256 held, constant-time compare                                 | `kalfa/turbo-cache/src/Server.ts` (`Mac.timingSafeEqual`)                                  | the asker sign-in                                                    |
 
 Versions in `pnpm-lock.yaml`: effect 4.1.3, alchemy and `@alchemy.run/cloudflare` 2.0.0-beta.85.
 
@@ -157,12 +157,12 @@ export const group = SettingGroup.make("fabrikalfa", [
 name = "owner"
 token-sha256 = "ASKER_OWNER_SHA256"
 
-[[relationships]]                       # the owner may read this repository
+[[relationships]] # the owner may read this repository
 subject = "asker:owner"
 relation = "reader"
 object = "repository:kamp-us/tea-fabrika"
 
-[[relationships]]                       # the app may fetch its own key
+[[relationships]] # the app may fetch its own key
 subject = "app:fabrikalfa"
 relation = "fetcher"
 object = "secret:github/app-key"
@@ -200,24 +200,48 @@ export const model = Model.make("fabrikalfa")
   .type("app", {})
   .type("repository", {
     relations: {
-      reader: Relation.many(["asker"]), pusher: Relation.many(["asker"]), opener: Relation.many(["asker"]),
-      closer: Relation.many(["asker"]), checker: Relation.many(["asker"]), commenter: Relation.many(["asker"]),
-      ruler: Relation.many(["asker"]), setter: Relation.many(["asker"]),
+      reader: Relation.many(["asker"]),
+      pusher: Relation.many(["asker"]),
+      opener: Relation.many(["asker"]),
+      closer: Relation.many(["asker"]),
+      checker: Relation.many(["asker"]),
+      commenter: Relation.many(["asker"]),
+      ruler: Relation.many(["asker"]),
+      setter: Relation.many(["asker"]),
     },
     permissions: {
-      read: (r) => r.union("reader"), push: (r) => r.union("pusher"), open: (r) => r.union("opener"),
-      close: (r) => r.union("closer"), postCheck: (r) => r.union("checker"), comment: (r) => r.union("commenter"),
-      putRefRule: (r) => r.union("ruler"), putHostSettings: (r) => r.union("setter"),
+      read: (r) => r.union("reader"),
+      push: (r) => r.union("pusher"),
+      open: (r) => r.union("opener"),
+      close: (r) => r.union("closer"),
+      postCheck: (r) => r.union("checker"),
+      comment: (r) => r.union("commenter"),
+      putRefRule: (r) => r.union("ruler"),
+      putHostSettings: (r) => r.union("setter"),
     },
   })
-  .type("secret", { relations: { fetcher: Relation.many(["app"]) }, permissions: { fetch: (r) => r.union("fetcher") } });
+  .type("secret", {
+    relations: { fetcher: Relation.many(["app"]) },
+    permissions: { fetch: (r) => r.union("fetcher") },
+  });
 
-export class MayRead extends Permission<MayRead>()("fabrikalfa/MayRead", { model, on: "repository", permission: "read" }) {}
+export class MayRead extends Permission<MayRead>()("fabrikalfa/MayRead", {
+  model,
+  on: "repository",
+  permission: "read",
+}) {}
 // ... MayPush, MayOpen, MayClose, MayPostCheck, MayComment, MayPutRefRule, MayPutHostSettings
-export class MayFetch extends Permission<MayFetch>()("fabrikalfa/MayFetch", { model, on: "secret", permission: "fetch" }) {}
+export class MayFetch extends Permission<MayFetch>()("fabrikalfa/MayFetch", {
+  model,
+  on: "secret",
+  permission: "fetch",
+}) {}
 
 /** Each action's check. A `Record<Action, ...>`, so a ninth action does not compile until it has one. */
-export const may: { readonly [A in Action]: ActionCheck } = { read: MayRead, push: MayPush, /* ... */ };
+export const may: { readonly [A in Action]: ActionCheck } = {
+  read: MayRead,
+  push: MayPush /* ... */,
+};
 ```
 
 Calls, each the codehost or permissions note's own words: relations have no `change` (no run-time writes; the keep
@@ -412,27 +436,27 @@ with `@kalfa/github/test` (`GitHubTest.answer`, `GitHubTest.refuse`), records wh
 key's public half. So auth-app really signs, in every law. Generators are Effect Arbitraries with a fixed seed, as
 `Health.test.ts` does.
 
-| Id | Kind | Law | Generated from | Plant (wrong product rule that turns it red) |
-|---|---|---|---|---|
-| S1 | test | A drawn valid settings file, started with `SettingGroup.layer`, snapshotted, written as JSON and started again with `layerFromSnapshots`, gives the same values and origins | (m+) | Init starts a group that leaves out `relationships`, or parses the snapshot into another group |
-| S2 | test | A settings file with no `github-app.id`, an id of 0 or less, two askers of one name, or an asker name that is not a word, stops the start with a `SettingsError` naming the setting; a relationship row the model refuses throws at the store's layer naming the row | (m) | give `github-app.id` a default; drop the unique-names check |
-| R1 | test | Every record kind round-trips through a ledger entry: encoded body, appended, read back, decoded equal; no record's encoding has a key named `secret`, `token`, `key` or `jwt` at any depth | (a)(b)(h) | add the AccessGrant whole to `Granted` |
-| A1 | test | A request with no `authorization`, a scheme other than `Bearer`, a token one byte off, an unknown token, or a known asker whose env secret is unset or empty, answers 401, keeps no record, reads no relationship and sends no request | (t)(u) | treat an unset hash as matching an empty token; compare only the first 32 hex digits |
-| A2 | test | A body that is not JSON, an empty `actions`, an unknown action, or a repository that is no path answers 400 and keeps nothing; `GET /grants` answers 405 with `allow: POST`; `/health` still answers as H1 to H5 say | (w) | default `actions` to `["read"]`; route `/grants` before `/health` by prefix |
-| G1 | test | An asker who holds every relation for `gives(asked)`: one `Decided` allowed per action of `gives`, in `ACTIONS` order, then one for the fetch, then one `Granted` whose `given.gives` is `gives` and whose `given.repository` is the asked one; all on `fabrikalfa/records` under children of one ask id; answer 200 | (a)(b)(r) | build the proof with `actions: ask.actions` (open asks die in the core); keep `Granted` before the grant answers |
-| G2 | test | An asker who lacks an asked action, or holds every asked action but lacks a partner `gives` adds (opener without closer, ruler without setter): a `Decided` per action of `gives` with the missing ones refused, no fetch decision, no `Fetched`, no request seen by the stand-in, no `Granted`; answer 403 | (c)(d) | check `ask.actions` instead of `gives` (class (c) gets a grant); stop recording after the first refusal |
-| G3 | test | When the ledger fails or refuses the k-th append of an ask, nothing after it runs: no request after a failed decision record, no grant answer returned after a failed `Granted` keep; answer 503; the records before k are kept | (f) | keep records with `Effect.forkDaemon` after the step; ignore a failed keep |
-| G4 | test | A host that refuses (installation 404, token 422), fails (5xx past `github.longest-wait` of 0), or answers too little, another repository or another letter case: one `GrantFailed` with the reason, after the decisions; answer 502 | (h) | keep nothing on a failure; map every failure to `host_refused` |
-| G5 | test | No secret anywhere: across every span (a test tracer), every log line (a test logger), every kept ledger entry, every answer body and header, and every failure's `Cause.pretty`, there is no 16-character window of the key's base64 body, no installation token the fake gave, no JWT the stand-in saw, and no bearer token | (k), crossed with (b)(c)(h) | put `Redacted.value(grant.secret)` in `Granted`; log the request's `authorization`; annotate the span with the key |
-| G6 | test | When `app:fabrikalfa` lacks `fetcher` on the key, every action check passes and is kept, then a refused fetch `Decided` is kept; no key is read, no request is sent; answer 403 | (s) | fetch the key before its check (`AppKey` with a hand-made proof: does not compile, T1), or skip keeping the fetch decision |
-| G7 | test | Every JWT the stand-in saw verifies with the drawn key's public half, its `iss` is the settings' App id, and it is sent only on the App's routes; the token request names exactly the asked repository | (k)(b) | build `Login.App` from a constant id; ask without `repositories` |
-| G8 | test | When `GITHUB_APP_KEY` is unset or empty: `GrantFailed` `key_missing` after the decisions, no request; a key that is PKCS#1 text: `GrantFailed` `login`, and the message holds no key text | (k) | fall back to an empty key; put the login failure's message in the record |
-| T1 | type | `Grant.types.test.ts`: `import { Checked }` from `./Grant.ts` is an error; a program that asks `AccessGrants` with its own key keeps `AccessGrants` in its needs and is refused as the Worker's handler; `AppKey` run with no `MayFetch.provide` keeps `MayFetch` in its needs; `grant`'s type is the one above | none: types | export `Checked`; widen the handler's needs to `any`; give `grant` `R = never` with a provided proof |
-| X1 | lint | In `fabrikalfa/src/`, importing `@kalfa/codehost/github`, or `AccessGrant` from `@kalfa/codehost`, fails `pnpm lint`, except the one `edge:` line in `Grant.ts` | none: lint | import `AccessGrant` in `worker.ts` |
-| W1 | integration | In workerd (a test-support Worker built by Alchemy's local dev, as the ledger and GitHub packages do): a throwaway PKCS#8 key and an asker hash in its env, the app's real `Records` Ledger object and Cloudflare store, and the stand-in for GitHub. `POST /grants` with an allowed ask answers 200 with `Decided` and `Granted` records, the Ledger object holds them, and the JWT the stand-in saw verifies with the key's public half | (k)(b) one draw | make the Worker bind a literal key; skip the `Granted` keep |
-| W2 | integration | The same Worker: a refused ask answers 403, the Ledger object holds the refused `Decided`, and the stand-in saw no request | (c) one draw | as G2 |
-| W3 | integration | Over W1 and W2's answers and the Ledger object's whole stream, G5's scan finds no key window, token, JWT or bearer token | (k) | as G5 |
-| H6, H7 | integration | The existing laws of the real stack stay green with the settings snapshot, the Ledger object and the version binding | (a) as today | doubt 2's carry fails; the Ledger class is not bound |
+| Id     | Kind        | Law                                                                                                                                                                                                                                                                                                                                                                                                                                       | Generated from              | Plant (wrong product rule that turns it red)                                                                               |
+| ------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| S1     | test        | A drawn valid settings file, started with `SettingGroup.layer`, snapshotted, written as JSON and started again with `layerFromSnapshots`, gives the same values and origins                                                                                                                                                                                                                                                               | (m+)                        | Init starts a group that leaves out `relationships`, or parses the snapshot into another group                             |
+| S2     | test        | A settings file with no `github-app.id`, an id of 0 or less, two askers of one name, or an asker name that is not a word, stops the start with a `SettingsError` naming the setting; a relationship row the model refuses throws at the store's layer naming the row                                                                                                                                                                      | (m)                         | give `github-app.id` a default; drop the unique-names check                                                                |
+| R1     | test        | Every record kind round-trips through a ledger entry: encoded body, appended, read back, decoded equal; no record's encoding has a key named `secret`, `token`, `key` or `jwt` at any depth                                                                                                                                                                                                                                               | (a)(b)(h)                   | add the AccessGrant whole to `Granted`                                                                                     |
+| A1     | test        | A request with no `authorization`, a scheme other than `Bearer`, a token one byte off, an unknown token, or a known asker whose env secret is unset or empty, answers 401, keeps no record, reads no relationship and sends no request                                                                                                                                                                                                    | (t)(u)                      | treat an unset hash as matching an empty token; compare only the first 32 hex digits                                       |
+| A2     | test        | A body that is not JSON, an empty `actions`, an unknown action, or a repository that is no path answers 400 and keeps nothing; `GET /grants` answers 405 with `allow: POST`; `/health` still answers as H1 to H5 say                                                                                                                                                                                                                      | (w)                         | default `actions` to `["read"]`; route `/grants` before `/health` by prefix                                                |
+| G1     | test        | An asker who holds every relation for `gives(asked)`: one `Decided` allowed per action of `gives`, in `ACTIONS` order, then one for the fetch, then one `Granted` whose `given.gives` is `gives` and whose `given.repository` is the asked one; all on `fabrikalfa/records` under children of one ask id; answer 200                                                                                                                      | (a)(b)(r)                   | build the proof with `actions: ask.actions` (open asks die in the core); keep `Granted` before the grant answers           |
+| G2     | test        | An asker who lacks an asked action, or holds every asked action but lacks a partner `gives` adds (opener without closer, ruler without setter): a `Decided` per action of `gives` with the missing ones refused, no fetch decision, no `Fetched`, no request seen by the stand-in, no `Granted`; answer 403                                                                                                                               | (c)(d)                      | check `ask.actions` instead of `gives` (class (c) gets a grant); stop recording after the first refusal                    |
+| G3     | test        | When the ledger fails or refuses the k-th append of an ask, nothing after it runs: no request after a failed decision record, no grant answer returned after a failed `Granted` keep; answer 503; the records before k are kept                                                                                                                                                                                                           | (f)                         | keep records with `Effect.forkDaemon` after the step; ignore a failed keep                                                 |
+| G4     | test        | A host that refuses (installation 404, token 422), fails (5xx past `github.longest-wait` of 0), or answers too little, another repository or another letter case: one `GrantFailed` with the reason, after the decisions; answer 502                                                                                                                                                                                                      | (h)                         | keep nothing on a failure; map every failure to `host_refused`                                                             |
+| G5     | test        | No secret anywhere: across every span (a test tracer), every log line (a test logger), every kept ledger entry, every answer body and header, and every failure's `Cause.pretty`, there is no 16-character window of the key's base64 body, no installation token the fake gave, no JWT the stand-in saw, and no bearer token                                                                                                             | (k), crossed with (b)(c)(h) | put `Redacted.value(grant.secret)` in `Granted`; log the request's `authorization`; annotate the span with the key         |
+| G6     | test        | When `app:fabrikalfa` lacks `fetcher` on the key, every action check passes and is kept, then a refused fetch `Decided` is kept; no key is read, no request is sent; answer 403                                                                                                                                                                                                                                                           | (s)                         | fetch the key before its check (`AppKey` with a hand-made proof: does not compile, T1), or skip keeping the fetch decision |
+| G7     | test        | Every JWT the stand-in saw verifies with the drawn key's public half, its `iss` is the settings' App id, and it is sent only on the App's routes; the token request names exactly the asked repository                                                                                                                                                                                                                                    | (k)(b)                      | build `Login.App` from a constant id; ask without `repositories`                                                           |
+| G8     | test        | When `GITHUB_APP_KEY` is unset or empty: `GrantFailed` `key_missing` after the decisions, no request; a key that is PKCS#1 text: `GrantFailed` `login`, and the message holds no key text                                                                                                                                                                                                                                                 | (k)                         | fall back to an empty key; put the login failure's message in the record                                                   |
+| T1     | type        | `Grant.types.test.ts`: `import { Checked }` from `./Grant.ts` is an error; a program that asks `AccessGrants` with its own key keeps `AccessGrants` in its needs and is refused as the Worker's handler; `AppKey` run with no `MayFetch.provide` keeps `MayFetch` in its needs; `grant`'s type is the one above                                                                                                                           | none: types                 | export `Checked`; widen the handler's needs to `any`; give `grant` `R = never` with a provided proof                       |
+| X1     | lint        | In `fabrikalfa/src/`, importing `@kalfa/codehost/github`, or `AccessGrant` from `@kalfa/codehost`, fails `pnpm lint`, except the one `edge:` line in `Grant.ts`                                                                                                                                                                                                                                                                           | none: lint                  | import `AccessGrant` in `worker.ts`                                                                                        |
+| W1     | integration | In workerd (a test-support Worker built by Alchemy's local dev, as the ledger and GitHub packages do): a throwaway PKCS#8 key and an asker hash in its env, the app's real `Records` Ledger object and Cloudflare store, and the stand-in for GitHub. `POST /grants` with an allowed ask answers 200 with `Decided` and `Granted` records, the Ledger object holds them, and the JWT the stand-in saw verifies with the key's public half | (k)(b) one draw             | make the Worker bind a literal key; skip the `Granted` keep                                                                |
+| W2     | integration | The same Worker: a refused ask answers 403, the Ledger object holds the refused `Decided`, and the stand-in saw no request                                                                                                                                                                                                                                                                                                                | (c) one draw                | as G2                                                                                                                      |
+| W3     | integration | Over W1 and W2's answers and the Ledger object's whole stream, G5's scan finds no key window, token, JWT or bearer token                                                                                                                                                                                                                                                                                                                  | (k)                         | as G5                                                                                                                      |
+| H6, H7 | integration | The existing laws of the real stack stay green with the settings snapshot, the Ledger object and the version binding                                                                                                                                                                                                                                                                                                                      | (a) as today                | doubt 2's carry fails; the Ledger class is not bound                                                                       |
 
 W1 to W3 start workerd and bind a port, so they are `*.integration.test.ts`, run in CI and in a cloud session, never
 on the laptop. Why no stand-in will do for them: the Ledger object's object calls, the Cloudflare store's env read
@@ -471,25 +495,25 @@ the test-support Worker provides it as the `HttpClient` where the real Worker pr
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `fabrikalfa/.fabrikalfa/fabrikalfa.toml` | new: askers, relationships, secret route, the App id slot | 25 |
-| `fabrikalfa/src/Settings.ts` | new: the group, `AskerName`, `Asker` | 80 |
-| `fabrikalfa/src/Model.ts` | new: the model, nine permission classes, `may` | 70 |
-| `fabrikalfa/src/Record.ts` | new: `AskId`, `Decided`, `Granted`, `GrantFailed`, `Record`, `STREAM`, `keep` | 100 |
-| `fabrikalfa/src/Grant.ts` | new: `Checked` (private), `AppKey`, `grant`, `Outcome` | 160 |
-| `fabrikalfa/src/Ask.ts` | new: `POST /grants`, sign-in, decode, answer | 120 |
-| `fabrikalfa/src/worker.ts` | class form, `Records` Ledger object, layers, route table | 80 (from 26) |
-| `fabrikalfa/alchemy.run.ts` | settings snapshot at deploy | 25 |
-| `fabrikalfa/package.json` | dependencies: `@kalfa/codehost`, `@kalfa/github`, `@kalfa/permissions`, `@kalfa/secrets`, `@kalfa/ledger`, `@kalfa/config` | 6 |
-| `fabrikalfa/GLOSSARY.md` | the words below | 25 |
-| `.oxlintrc.json` | one override for `fabrikalfa/src/**`: the root paths minus `@kalfa/permissions/memory`, plus X1's two bans, with the why | 30 |
-| `boundary-rules.json` | a `fabrikalfa` row and its library type, only if `pnpm lint:boundaries` fails without one | 0 to 8 |
-| `.kalfa/runbooks/deploy-fabrikalfa.md` | one line in step 4: `GITHUB_APP_KEY` and asker hashes are set with Wrangler and survive a deploy | 3 |
-| `fabrikalfa/src/github-wire.test-support.ts` | new: the `HttpClient` stand-in carrying `GitHubTest` answers, JWT check | test |
-| `fabrikalfa/src/laws.test-support.ts` | new: generators, the world (stores, ledger wrapper, tracer, logger) | test |
-| `fabrikalfa/src/Settings.test.ts`, `Record.test.ts`, `Ask.test.ts`, `Grant.test.ts`, `Grant.types.test.ts` | S1 S2, R1, A1 A2, G1 to G8, T1 | test |
-| `fabrikalfa/src/grant-worker.test-support.ts`, `grant.integration.test.ts` | W1 to W3 | test |
+| File                                                                                                       | What changes                                                                                                               | Product lines expected |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `fabrikalfa/.fabrikalfa/fabrikalfa.toml`                                                                   | new: askers, relationships, secret route, the App id slot                                                                  | 25                     |
+| `fabrikalfa/src/Settings.ts`                                                                               | new: the group, `AskerName`, `Asker`                                                                                       | 80                     |
+| `fabrikalfa/src/Model.ts`                                                                                  | new: the model, nine permission classes, `may`                                                                             | 70                     |
+| `fabrikalfa/src/Record.ts`                                                                                 | new: `AskId`, `Decided`, `Granted`, `GrantFailed`, `Record`, `STREAM`, `keep`                                              | 100                    |
+| `fabrikalfa/src/Grant.ts`                                                                                  | new: `Checked` (private), `AppKey`, `grant`, `Outcome`                                                                     | 160                    |
+| `fabrikalfa/src/Ask.ts`                                                                                    | new: `POST /grants`, sign-in, decode, answer                                                                               | 120                    |
+| `fabrikalfa/src/worker.ts`                                                                                 | class form, `Records` Ledger object, layers, route table                                                                   | 80 (from 26)           |
+| `fabrikalfa/alchemy.run.ts`                                                                                | settings snapshot at deploy                                                                                                | 25                     |
+| `fabrikalfa/package.json`                                                                                  | dependencies: `@kalfa/codehost`, `@kalfa/github`, `@kalfa/permissions`, `@kalfa/secrets`, `@kalfa/ledger`, `@kalfa/config` | 6                      |
+| `fabrikalfa/GLOSSARY.md`                                                                                   | the words below                                                                                                            | 25                     |
+| `.oxlintrc.json`                                                                                           | one override for `fabrikalfa/src/**`: the root paths minus `@kalfa/permissions/memory`, plus X1's two bans, with the why   | 30                     |
+| `boundary-rules.json`                                                                                      | a `fabrikalfa` row and its library type, only if `pnpm lint:boundaries` fails without one                                  | 0 to 8                 |
+| `.kalfa/runbooks/deploy-fabrikalfa.md`                                                                     | one line in step 4: `GITHUB_APP_KEY` and asker hashes are set with Wrangler and survive a deploy                           | 3                      |
+| `fabrikalfa/src/github-wire.test-support.ts`                                                               | new: the `HttpClient` stand-in carrying `GitHubTest` answers, JWT check                                                    | test                   |
+| `fabrikalfa/src/laws.test-support.ts`                                                                      | new: generators, the world (stores, ledger wrapper, tracer, logger)                                                        | test                   |
+| `fabrikalfa/src/Settings.test.ts`, `Record.test.ts`, `Ask.test.ts`, `Grant.test.ts`, `Grant.types.test.ts` | S1 S2, R1, A1 A2, G1 to G8, T1                                                                                             | test                   |
+| `fabrikalfa/src/grant-worker.test-support.ts`, `grant.integration.test.ts`                                 | W1 to W3                                                                                                                   | test                   |
 
 About 840 product lines. Every new kalfa import is a public entry point: `@kalfa/codehost`, `@kalfa/codehost/github`,
 `@kalfa/github`, `@kalfa/github/live`, `@kalfa/github/Settings`, `@kalfa/github/test` (tests), `@kalfa/permissions`,
@@ -556,6 +580,7 @@ and the laws are green. No agent sees the key, the token or the JWT. Names are t
    ```
 
    Then delete `<app-key>.pkcs8.pem`.
+
 5. **Make the asker token and put its hash in** as the secret `ASKER_OWNER_SHA256` (keep the token in a password
    manager; the Worker never holds it):
 
@@ -575,6 +600,7 @@ and the laws are green. No agent sees the key, the token or the JWT. Names are t
 
    A good answer is `200` with two `Decided` records (read, and the key fetch) and one `Granted`. Write
    `<account-subdomain>` in the pull request, never the real one.
+
 7. **Ask for one the owner may not have**, for the refused record:
 
    ```sh

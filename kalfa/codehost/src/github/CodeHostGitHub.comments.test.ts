@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Cause, DateTime, Effect, Exit, Layer, Predicate, Redacted, Result, Schema } from "effect";
+
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { changeId, forms, path, SEED, shown, traced, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -52,7 +53,8 @@ const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 const everything = new ChangeRequest.Filter({});
 
-const ask = <A>(read: Read.Read<A>) => Effect.result(CodeHost.CodeHost.use((host) => host.get(read)));
+const ask = <A>(read: Read.Read<A>) =>
+  Effect.result(CodeHost.CodeHost.use((host) => host.get(read)));
 
 /** The layer under test over this `GitHub` service, with a limit far above any list here. */
 const over = (github: Layer.Layer<GitHub.GitHub>, most = 1000) =>
@@ -64,9 +66,10 @@ CodeHostTest.comments("github comments", commentSubject, { runs: 100, timeout: 6
 // Vitest runs the tests of a file in order, so this one runs after every law the suite call above made.
 it("J4 scenario: the comment suite ran every law it holds to its end on GitHub", () => {
   // scenario: the suite's own tally; no generated input says which laws a suite names.
-  expect(CodeHostTest.lawsRun("github comments"), "every comment law ran to its end on /github").toEqual(
-    CodeHostTest.COMMENT_LAWS,
-  );
+  expect(
+    CodeHostTest.lawsRun("github comments"),
+    "every comment law ran to its end on /github",
+  ).toEqual(CodeHostTest.COMMENT_LAWS);
 });
 
 const Body = Schema.Struct({ body: Schema.String });
@@ -82,7 +85,11 @@ it.effect.prop(
 
       const n = drawn.base.number;
       // Paths with dots, dashes and nested parts: the client sends all past the first slash as the repository.
-      const repositories = [world.here, path(`${world.here}/n.e-s_t`), path(`x.y-z/${drawn.word}.git-x`)];
+      const repositories = [
+        world.here,
+        path(`${world.here}/n.e-s_t`),
+        path(`x.y-z/${drawn.word}.git-x`),
+      ];
       const targets = repositories.flatMap((repository) => [
         onChangeRequest(repository, n),
         onIssue(repository, n + 10),
@@ -103,7 +110,9 @@ it.effect.prop(
             `${place}: one check of the target's kind, then one post`,
           ).toEqual([checkRoute(on), PostAComment.route]);
           expect(check?.params, `${place}: the check's owner, repository and number`).toEqual(
-            on._tag === "OnIssue" ? { owner, repo, issue_number: number } : { owner, repo, pull_number: number },
+            on._tag === "OnIssue"
+              ? { owner, repo, issue_number: number }
+              : { owner, repo, pull_number: number },
           );
           expect(post?.params, `${place}: the post's owner, repository and number`).toEqual({
             owner,
@@ -111,11 +120,18 @@ it.effect.prop(
             issue_number: number,
           });
           expect(post?.body, `${place}: the payload is exactly the text`).toEqual({ body: text });
-          expect(Schema.decodeUnknownSync(Body)(post?.body).body, `${place}: byte for byte`).toBe(text);
+          expect(Schema.decodeUnknownSync(Body)(post?.body).body, `${place}: byte for byte`).toBe(
+            text,
+          );
           expect(
-            Result.isSuccess(answer) ? { id: answer.success.id, link: answer.success.link } : answer.failure._tag,
+            Result.isSuccess(answer)
+              ? { id: answer.success.id, link: answer.success.link }
+              : answer.failure._tag,
             `${place}: the answer's id and link are the comment`,
-          ).toEqual({ id: drawn.id, link: linkOf({ owner, repo, issue_number: number }, drawn.id) });
+          ).toEqual({
+            id: drawn.id,
+            link: linkOf({ owner, repo, issue_number: number }, drawn.id),
+          });
         }
       }
     }),
@@ -152,9 +168,13 @@ it.effect.prop(
             const place = `${on._tag}, ${failure.label} at the ${step}`;
             // The plain fake holds every number as an issue on the issues route, so a change request's 404 there is the other kind.
             const fallsBack =
-              on._tag === "OnChangeRequest" && step === "check" && failure.label === "(e3) ClientError 404";
+              on._tag === "OnChangeRequest" &&
+              step === "check" &&
+              failure.label === "(e3) ClientError 404";
 
-            expect(said(answer), `${place}: the table's error`).toBe(fallsBack ? "HostRefused kind" : failure[step]);
+            expect(said(answer), `${place}: the table's error`).toBe(
+              fallsBack ? "HostRefused kind" : failure[step],
+            );
             expect(
               requests.map((each) => each.route),
               `${place}: ${step === "check" ? "no post" : "the one post"}`,
@@ -185,7 +205,8 @@ it.effect.prop(
       }
 
       for (const { label, kind, answer: wrong, refused } of wrongChecks(n + 10)) {
-        const on = kind === "issue" ? onIssue(world.here, n + 10) : onChangeRequest(world.here, n + 10);
+        const on =
+          kind === "issue" ? onIssue(world.here, n + 10) : onChangeRequest(world.here, n + 10);
         const { answer, requests } = yield* commentOver(
           steppedOver(wrong.route, GitHubTest.layer([wrong]), anyTarget(drawn.id)),
           on,
@@ -235,7 +256,9 @@ const CoreError = Schema.Union([
 const rendered = (spans: ReadonlyArray<Parameters<typeof shown>[0]>): ReadonlyArray<string> =>
   spans.flatMap((span) => [
     ...shown(span),
-    ...(span.status._tag === "Ended" && Exit.isFailure(span.status.exit) ? [Cause.pretty(span.status.exit.cause)] : []),
+    ...(span.status._tag === "Ended" && Exit.isFailure(span.status.exit)
+      ? [Cause.pretty(span.status.exit.cause)]
+      : []),
   ]);
 
 // J3. Plant: drop the cause in `readError`; hold the cause as `Schema.Defect()`.
@@ -268,7 +291,9 @@ it.effect.prop(
             label: "a list read",
             route: ManyPulls.route,
             run: (github: Layer.Layer<GitHub.GitHub>): Effect.Effect<Failed> =>
-              ask(Read.Read.changeRequests(world.here, everything)).pipe(Effect.provide(over(github))),
+              ask(Read.Read.changeRequests(world.here, everything)).pipe(
+                Effect.provide(over(github)),
+              ),
           },
           ...[
             {
@@ -276,13 +301,23 @@ it.effect.prop(
               on: onChangeRequest(world.here, n),
               route: OnePull.route,
             },
-            { label: "a comment's check of an issue", on: onIssue(world.here, n + 10), route: OneIssue.route },
-            { label: "a comment's post", on: onIssue(world.here, n + 10), route: PostAComment.route },
+            {
+              label: "a comment's check of an issue",
+              on: onIssue(world.here, n + 10),
+              route: OneIssue.route,
+            },
+            {
+              label: "a comment's post",
+              on: onIssue(world.here, n + 10),
+              route: PostAComment.route,
+            },
           ].map(({ label, on, route }) => ({
             label,
             route,
             run: (github: Layer.Layer<GitHub.GitHub>): Effect.Effect<Failed> =>
-              commentOn(on, text).pipe(Effect.provide(over(steppedOver(route, github, anyTarget(drawn.id))))),
+              commentOn(on, text).pipe(
+                Effect.provide(over(steppedOver(route, github, anyTarget(drawn.id)))),
+              ),
           })),
         ];
 
@@ -300,10 +335,14 @@ it.effect.prop(
           const failure = answer.failure;
           const cause = Predicate.isTagged(failure, "TooMany") ? undefined : failure.cause;
 
-          expect(cause !== undefined && Redacted.isRedacted(cause), `${place}: a hidden cause`).toBe(true);
-          expect(cause === undefined ? undefined : Redacted.value(cause), `${place}: the very client failure`).toBe(
-            thrown,
-          );
+          expect(
+            cause !== undefined && Redacted.isRedacted(cause),
+            `${place}: a hidden cause`,
+          ).toBe(true);
+          expect(
+            cause === undefined ? undefined : Redacted.value(cause),
+            `${place}: the very client failure`,
+          ).toBe(thrown);
           expect(
             Predicate.isTagged(failure, "TooMany")
               ? undefined
@@ -330,14 +369,18 @@ it.effect.prop(
       );
       const decoded: ReadonlyArray<Failed> = [
         yield* ask(Read.Read.changeRequest(id)).pipe(
-          Effect.provide(over(GitHubTest.layer([raw(OnePull.route, 200, JSON.stringify(refusedBranch?.json))]))),
+          Effect.provide(
+            over(GitHubTest.layer([raw(OnePull.route, 200, JSON.stringify(refusedBranch?.json))])),
+          ),
         ),
         yield* commentOn(onIssue(world.here, n + 10), text).pipe(
           Effect.provide(
             over(
               steppedOver(
                 PostAComment.route,
-                GitHubTest.layer([raw(PostAComment.route, 201, JSON.stringify({ id: 0, html_url: "https://x/y" }))]),
+                GitHubTest.layer([
+                  raw(PostAComment.route, 201, JSON.stringify({ id: 0, html_url: "https://x/y" })),
+                ]),
                 anyTarget(drawn.id),
               ),
             ),
@@ -345,13 +388,21 @@ it.effect.prop(
         ),
       ];
 
-      expect(decoded.map(said), "an answer the core's words refuse").toEqual(["HostUnreadable", "WriteMayHaveApplied"]);
+      expect(decoded.map(said), "an answer the core's words refuse").toEqual([
+        "HostUnreadable",
+        "WriteMayHaveApplied",
+      ]);
 
       for (const answer of decoded) {
         const cause =
-          Result.isFailure(answer) && !Predicate.isTagged(answer.failure, "TooMany") ? answer.failure.cause : undefined;
+          Result.isFailure(answer) && !Predicate.isTagged(answer.failure, "TooMany")
+            ? answer.failure.cause
+            : undefined;
 
-        expect(cause !== undefined && Schema.isSchemaError(Redacted.value(cause)), "holds its SchemaError").toBe(true);
+        expect(
+          cause !== undefined && Schema.isSchemaError(Redacted.value(cause)),
+          "holds its SchemaError",
+        ).toBe(true);
       }
     }),
   RUNS,

@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { type Name, outcomesOf } from "../outcome.ts";
 
 // What a plan's lane hands back (./machine.ts), in the shape every stage uses (`../outcome.ts`).

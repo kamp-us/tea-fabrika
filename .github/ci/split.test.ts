@@ -1,6 +1,7 @@
 import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { matrix, split } from "./split.ts";
 
 // Today's CI, serving both versions. Covers split.ts, the plan job's split of turbo's test tasks over parallel test
@@ -66,10 +67,15 @@ const specs: fc.Arbitrary<Spec[]> = fc
           fc.record({
             script: fc.boolean(),
             hit: fc.boolean(),
-            seconds: fc.option(fc.oneof(fc.integer({ min: 0, max: 400 }), fc.integer({ min: 0, max: 100_000 })), {
-              nil: undefined,
+            seconds: fc.option(
+              fc.oneof(fc.integer({ min: 0, max: 400 }), fc.integer({ min: 0, max: 100_000 })),
+              {
+                nil: undefined,
+              },
+            ),
+            deps: fc.uniqueArray(fc.integer({ min: 0, max: Math.max(0, at - 1) }), {
+              maxLength: at === 0 ? 0 : 4,
             }),
-            deps: fc.uniqueArray(fc.integer({ min: 0, max: Math.max(0, at - 1) }), { maxLength: at === 0 ? 0 : 4 }),
           }),
         ),
       )
@@ -101,7 +107,9 @@ const flat: fc.Arbitrary<Spec[]> = fc
     }),
     { maxLength: 12 },
   )
-  .map((rows) => rows.map((row, at) => ({ ...row, id: `flat-${at}#test`, script: true, deps: [] })));
+  .map((rows) =>
+    rows.map((row, at) => ({ ...row, id: `flat-${at}#test`, script: true, deps: [] })),
+  );
 
 const drawn: fc.Arbitrary<Drawn> = fc.record({
   tasks: fc.oneof(specs, flat),
@@ -130,7 +138,9 @@ const timesOf = (tasks: readonly Spec[], extra: Readonly<Record<string, number>>
   version: 1,
   seconds: {
     ...extra,
-    ...Object.fromEntries(tasks.flatMap((task) => (task.seconds === undefined ? [] : [[task.id, task.seconds]]))),
+    ...Object.fromEntries(
+      tasks.flatMap((task) => (task.seconds === undefined ? [] : [[task.id, task.seconds]])),
+    ),
   },
 });
 
@@ -183,7 +193,9 @@ const model = (tasks: readonly Spec[], settings: Settings): Model => {
   }
   const units = [...pieces.values()];
 
-  const known = scripts.flatMap((id) => (byId.get(id)?.seconds === undefined ? [] : [byId.get(id)?.seconds ?? 0]));
+  const known = scripts.flatMap((id) =>
+    byId.get(id)?.seconds === undefined ? [] : [byId.get(id)?.seconds ?? 0],
+  );
   const sorted = known.toSorted((a, b) => a - b);
   const middle = sorted.length >> 1;
   const median =
@@ -204,12 +216,17 @@ const model = (tasks: readonly Spec[], settings: Settings): Model => {
     }
   }
 
-  const unitSeconds = units.map((unit) => unit.reduce((sum, id) => sum + (weights.get(id) ?? 0), 0));
+  const unitSeconds = units.map((unit) =>
+    unit.reduce((sum, id) => sum + (weights.get(id) ?? 0), 0),
+  );
   const total = unitSeconds.reduce((sum, seconds) => sum + seconds, 0);
   const count =
     units.length === 0
       ? 1
-      : Math.min(Math.max(Math.ceil(total / settings.aim), 1), Math.min(settings.most, units.length));
+      : Math.min(
+          Math.max(Math.ceil(total / settings.aim), 1),
+          Math.min(settings.most, units.length),
+        );
 
   return {
     scripts,
@@ -226,10 +243,13 @@ const model = (tasks: readonly Spec[], settings: Settings): Model => {
 const jobsOf = (result: ReturnType<typeof split>) => {
   expect(result._tag, result._tag === "refused" ? result.error : "").toBe("split");
 
-  return result._tag === "split" ? result : { _tag: "split" as const, jobs: [], guessed: [], notes: [] };
+  return result._tag === "split"
+    ? result
+    : { _tag: "split" as const, jobs: [], guessed: [], notes: [] };
 };
 
-const run = ({ tasks, extra, settings: setting }: Drawn) => split(dryOf(tasks), timesOf(tasks, extra), setting);
+const run = ({ tasks, extra, settings: setting }: Drawn) =>
+  split(dryOf(tasks), timesOf(tasks, extra), setting);
 
 law("S1: every task with a script is in exactly one job, and no other id is", drawn, (input) => {
   // Plant: drop the units whose time is unknown; or put a unit in every job its tie matches.
@@ -260,7 +280,9 @@ law(
     const { units, count } = model(input.tasks, input.settings);
 
     expect(jobs.length).toBeGreaterThanOrEqual(1);
-    expect(jobs.length).toBeLessThanOrEqual(Math.max(1, Math.min(input.settings.most, units.length)));
+    expect(jobs.length).toBeLessThanOrEqual(
+      Math.max(1, Math.min(input.settings.most, units.length)),
+    );
     expect(jobs.map((job) => job.job)).toEqual(jobs.map((_, at) => at + 1));
     expect(jobs.length).toBe(count);
 
@@ -275,15 +297,19 @@ law(
   },
 );
 
-law("S4: the slowest job's seconds are at most total / jobs plus the longest unit", drawn, (input) => {
-  // Plant: put each unit in job `i % n` in id order; or fill job 1 first.
-  const { jobs } = jobsOf(run(input));
-  const { total, longest } = model(input.tasks, input.settings);
-  const slowest = Math.max(...jobs.map((job) => job.seconds));
+law(
+  "S4: the slowest job's seconds are at most total / jobs plus the longest unit",
+  drawn,
+  (input) => {
+    // Plant: put each unit in job `i % n` in id order; or fill job 1 first.
+    const { jobs } = jobsOf(run(input));
+    const { total, longest } = model(input.tasks, input.settings);
+    const slowest = Math.max(...jobs.map((job) => job.seconds));
 
-  expect(slowest).toBeLessThanOrEqual(total / jobs.length + longest);
-  expect(jobs.reduce((sum, job) => sum + job.seconds, 0)).toBe(total);
-});
+    expect(slowest).toBeLessThanOrEqual(total / jobs.length + longest);
+    expect(jobs.reduce((sum, job) => sum + job.seconds, 0)).toBe(total);
+  },
+);
 
 law(
   "S5: the job count is clamp(ceil(total / aim), 1, min(most, units)); every task cached with the cache honored gives 1",
@@ -377,10 +403,14 @@ const brokenTimes: fc.Arbitrary<(id: string) => unknown> = fc.constantFrom(
   (id: string) => ({ version: 1, seconds: { [id]: 9000, "other#test": Number.NaN } }),
 );
 
-law("S7: a dry run that does not decode refuses", fc.tuple(brokenDry, settings), ([dry, setting]) => {
-  // Plant: read a broken dry run as zero tasks, so every test is silently skipped.
-  expect(split(dry, undefined, setting)._tag).toBe("refused");
-});
+law(
+  "S7: a dry run that does not decode refuses",
+  fc.tuple(brokenDry, settings),
+  ([dry, setting]) => {
+    // Plant: read a broken dry run as zero tasks, so every test is silently skipped.
+    expect(split(dry, undefined, setting)._tag).toBe("refused");
+  },
+);
 
 law(
   "S7: a times file that does not decode gives the jobs of no times file, and a note",
@@ -409,7 +439,9 @@ law(
     expect(result.guessed).toEqual(guessed);
 
     for (const job of result.jobs) {
-      expect(job.seconds).toBe(job.tasks.reduce((sum, id) => sum + (weights.get(id) ?? Number.NaN), 0));
+      expect(job.seconds).toBe(
+        job.tasks.reduce((sum, id) => sum + (weights.get(id) ?? Number.NaN), 0),
+      );
     }
   },
 );

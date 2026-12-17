@@ -1,4 +1,5 @@
 import type { AgentEvent, ToolCall } from "@demlik/tea/agent";
+
 import type { Ended, Seen, Usage } from "./transcript.ts";
 
 // One ACP turn as tea's agent events, for `agentSpans` (src/trace/agent.ts):
@@ -69,7 +70,9 @@ export const acpEvents = (runId: string): AcpEvents => {
     }
 
     const ended =
-      event.status === "completed" || event.status === "failed" ? settle(event.id, event.status === "failed", at) : [];
+      event.status === "completed" || event.status === "failed"
+        ? settle(event.id, event.status === "failed", at)
+        : [];
     return [...started, ...ended];
   };
 
@@ -97,7 +100,9 @@ export const acpEvents = (runId: string): AcpEvents => {
   };
 
   return {
-    start: (at, model) => [{ ...head(at), type: "BrainStarted", turn: 1, purpose: "turn", model, payload: null }],
+    start: (at, model) => [
+      { ...head(at), type: "BrainStarted", turn: 1, purpose: "turn", model, payload: null },
+    ],
     seen,
     end,
   };

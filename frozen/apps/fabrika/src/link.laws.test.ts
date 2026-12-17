@@ -1,8 +1,24 @@
-import { arbMsg, arbRecordMsg, type MsgArbitraryTable, propertyInvariant, type Step } from "@demlik/tea/pbt";
+import {
+  arbMsg,
+  arbRecordMsg,
+  type MsgArbitraryTable,
+  propertyInvariant,
+  type Step,
+} from "@demlik/tea/pbt";
 import type { MsgOf } from "@kampus/fabrika-old";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { deliver, drop, greet, type Link, type LinkCmd, type LinkCtx, linkMachine, refuse } from "./link.ts";
+
+import {
+  deliver,
+  drop,
+  greet,
+  type Link,
+  type LinkCmd,
+  type LinkCtx,
+  linkMachine,
+  refuse,
+} from "./link.ts";
 
 // The laws of the link's handshake (link.ts), on tea's pbt: after every step of any list of what
 // the other side may do, from the real init, on the host's side and on the app's. The other side
@@ -92,7 +108,8 @@ const keepsCtx = everyStep(
 
 const upOnlyEqual = everyStep(
   "it is up only after a hello in the version it speaks",
-  ({ prev, msg, next }) => next.at !== "up" || prev.at === "up" || (msg.type === "hello" && msg.version === next.ours),
+  ({ prev, msg, next }) =>
+    next.at !== "up" || prev.at === "up" || (msg.type === "hello" && msg.version === next.ours),
 );
 
 const deliversOnlyUp = everyStep(
@@ -104,14 +121,20 @@ const deliversOnlyUp = everyStep(
       return true;
     }
 
-    return prev.at === "up" && next.at === "up" && msg.type === "line" && same(handed, [deliver({ m: msg.m })]);
+    return (
+      prev.at === "up" &&
+      next.at === "up" &&
+      msg.type === "line" &&
+      same(handed, [deliver({ m: msg.m })])
+    );
   },
 );
 
 const neverSpeaksFirst = everyStep(
   "the host never greets unasked: it greets once, in answer to the first hello",
   ({ prev, msg, cmds }) =>
-    cmds.every((c) => c.type !== "greet") || (prev.side === "host" && prev.at === "hello" && msg.type === "hello"),
+    cmds.every((c) => c.type !== "greet") ||
+    (prev.side === "host" && prev.at === "hello" && msg.type === "hello"),
 );
 
 // ---------------------------------------------------------------- something good
@@ -135,12 +158,16 @@ const appGreets: Law = {
 const hostAnswers = everyStep(
   "the host answers the first hello with its own version, right or wrong",
   ({ prev, msg, cmds }) =>
-    prev.side !== "host" || prev.at !== "hello" || msg.type !== "hello" || same(cmds[0], greet({ version: prev.ours })),
+    prev.side !== "host" ||
+    prev.at !== "hello" ||
+    msg.type !== "hello" ||
+    same(cmds[0], greet({ version: prev.ours })),
 );
 
 const comesUp = everyStep(
   "a hello in its own version, while it waits for one, brings the link up",
-  ({ prev, msg, next }) => prev.at !== "hello" || msg.type !== "hello" || msg.version !== prev.ours || next.at === "up",
+  ({ prev, msg, next }) =>
+    prev.at !== "hello" || msg.type !== "hello" || msg.version !== prev.ours || next.at === "up",
 );
 
 const refusesOther = everyStep(
@@ -163,7 +190,9 @@ const refusesOther = everyStep(
 const deliversLines = everyStep(
   "while the link is up, every line is handed on",
   ({ prev, msg, next, cmds }) =>
-    prev.at !== "up" || msg.type !== "line" || (next.at === "up" && same(cmds, [deliver({ m: msg.m })])),
+    prev.at !== "up" ||
+    msg.type !== "line" ||
+    (next.at === "up" && same(cmds, [deliver({ m: msg.m })])),
 );
 
 const closesSocket = everyStep(
@@ -227,12 +256,16 @@ const PLANTS = {
   takesTheirVersion: plant({
     hello: (s, m) => {
       const [next, cmds] = real.hello(s, m);
-      return [s.at === "hello" && next.at === "refused" ? { ...next, ours: m.version } : next, cmds];
+      return [
+        s.at === "hello" && next.at === "refused" ? { ...next, ours: m.version } : next,
+        cmds,
+      ];
     },
   }),
   /** Any version brings the link up. */
   upForAny: plant({
-    hello: (s, m) => (s.at === "hello" ? real.hello(s, { ...m, version: s.ours }) : real.hello(s, m)),
+    hello: (s, m) =>
+      s.at === "hello" ? real.hello(s, { ...m, version: s.ours }) : real.hello(s, m),
   }),
   /** A line before the hello is handed on. */
   talksBeforeHello: plant({
@@ -244,7 +277,9 @@ const PLANTS = {
       const [next, cmds] = real.hello(s, m);
       return [
         next,
-        s.at !== "hello" || cmds.some((c) => c.type === "greet") ? cmds : [greet({ version: s.ours }), ...cmds],
+        s.at !== "hello" || cmds.some((c) => c.type === "greet")
+          ? cmds
+          : [greet({ version: s.ours }), ...cmds],
       ];
     },
   }),
@@ -259,7 +294,8 @@ const PLANTS = {
   }),
   /** A hello in its own version is taken for another. */
   refusesItsOwn: plant({
-    hello: (s, m) => (s.at === "hello" ? real.hello(s, { ...m, version: s.ours + 1 }) : real.hello(s, m)),
+    hello: (s, m) =>
+      s.at === "hello" ? real.hello(s, { ...m, version: s.ours + 1 }) : real.hello(s, m),
   }),
   /** Another version is refused, and the socket left open. */
   refusesQuietly: plant({
@@ -282,7 +318,9 @@ describe("the link's laws", () => {
   });
 
   it("each law is seen to fail on a planted mistake", () => {
-    const caught = Object.fromEntries(Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]));
+    const caught = Object.fromEntries(
+      Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]),
+    );
     expect(caught).toEqual({
       opensAgain: [overStays.name, upOnlyEqual.name],
       takesTheirVersion: [keepsCtx.name],

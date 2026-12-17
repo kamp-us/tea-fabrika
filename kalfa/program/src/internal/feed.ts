@@ -1,4 +1,5 @@
 import { Effect, Pull, Queue, Stream } from "effect";
+
 import type { Message } from "./step.ts";
 
 /** What a life takes next: a message of the input, or a nudge that a timer may be due. */
@@ -22,7 +23,9 @@ export interface Feed {
 }
 
 /** The feed over one process's input, its pump running in the caller's scope. */
-export const feedOf = (input: Stream.Stream<Message, unknown, unknown>): Effect.Effect<Feed, never, unknown> =>
+export const feedOf = (
+  input: Stream.Stream<Message, unknown, unknown>,
+): Effect.Effect<Feed, never, unknown> =>
   Effect.gen(function* () {
     const events = yield* Queue.bounded<Event, unknown>(1);
     const asks = yield* Queue.bounded<void>(1);

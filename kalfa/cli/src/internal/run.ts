@@ -8,6 +8,7 @@ import type { NodeServices } from "@effect/platform-node/NodeServices";
  */
 import { Cause, Console, Effect, Exit, Option, Order, Path, Predicate, Ref, Schema } from "effect";
 import { CliError, Command } from "effect/cli";
+
 import pkg from "../../package.json" with { type: "json" };
 import { Folders, type Subcommand } from "../Subcommand.ts";
 import type { Refused } from "./failure.ts";
@@ -53,14 +54,18 @@ const failedWith = (cause: Cause.Cause<unknown>): string => {
       : stop.errors.map((error) => error.message).join(" ");
   }
 
-  return Predicate.hasProperty(stop, "message") && Predicate.isString(stop.message) ? stop.message : NO_MESSAGE;
+  return Predicate.hasProperty(stop, "message") && Predicate.isString(stop.message)
+    ? stop.message
+    : NO_MESSAGE;
 };
 
 /** `kalfa`'s command with every subcommand under it, sorted by root name. */
 const tree = (subcommands: ReadonlyArray<Subcommand>) =>
   Command.make("kalfa").pipe(
     Command.withSubcommands(
-      subcommands.toSorted(Order.mapInput(Order.String, (each) => each.name)).map((each) => each.command),
+      subcommands
+        .toSorted(Order.mapInput(Order.String, (each) => each.name))
+        .map((each) => each.command),
     ),
   );
 
@@ -111,14 +116,19 @@ const run = Effect.fn("cli.run")(function* (
   const { folders } = yield* Packages;
   const path = yield* Path.Path;
 
-  yield* Effect.annotateCurrentSpan("kalfa.cli.here", path.relative(folders.root, folders.here) || ".");
+  yield* Effect.annotateCurrentSpan(
+    "kalfa.cli.here",
+    path.relative(folders.root, folders.here) || ".",
+  );
 
   const counts = yield* Ref.make<Print.Counts>({ errors: 0, warnings: 0 });
 
   // A handler that interrupts itself is a failure of the run, caught by `exit`. Ctrl-C interrupts the whole run, which `main` says before it ends.
   const finished = yield* Effect.exit(
     Effect.gen(function* () {
-      const subcommands = yield* Effect.forEach(yield* find(listed), load, { concurrency: "unbounded" });
+      const subcommands = yield* Effect.forEach(yield* find(listed), load, {
+        concurrency: "unbounded",
+      });
 
       yield* command(subcommands, args, counts);
     }),
@@ -150,7 +160,9 @@ const run = Effect.fn("cli.run")(function* (
  *
  * @category running
  */
-export const main = (args: ReadonlyArray<string>): Effect.Effect<0 | 1 | 2, never, Packages | NodeServices> =>
+export const main = (
+  args: ReadonlyArray<string>,
+): Effect.Effect<0 | 1 | 2, never, Packages | NodeServices> =>
   Effect.gen(function* () {
     const started = yield* Effect.exit(
       Effect.gen(function* () {

@@ -18,8 +18,8 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-
 import * as fc from "fast-check";
+
 import { fcResult } from "../../tasks/TasksTest.ts";
 import { Reply } from "../HandsTasks.ts";
 import { handsDelivery, Replied, State } from "./handsDelivery.ts";
@@ -33,10 +33,15 @@ const rev = fc.integer({ min: 1, max: 1_000_000 });
 const arrivedAt = fc.integer({ min: 1_700_000_000_000, max: 1_900_000_000_000 });
 
 const reply = fc.oneof(
-  { weight: 3, arbitrary: fc.record({ rev, arrivedAt }).map((fields) => Reply.cases.waiting.make(fields)) },
   {
     weight: 3,
-    arbitrary: fc.record({ result: fcResult, rev, arrivedAt }).map((fields) => Reply.cases.finished.make(fields)),
+    arbitrary: fc.record({ rev, arrivedAt }).map((fields) => Reply.cases.waiting.make(fields)),
+  },
+  {
+    weight: 3,
+    arbitrary: fc
+      .record({ result: fcResult, rev, arrivedAt })
+      .map((fields) => Reply.cases.finished.make(fields)),
   },
   {
     weight: 2,
@@ -63,18 +68,25 @@ const loaded = fc.oneof(
   fc.constant(null),
   fc
     .record({ rev, arrivedAt })
-    .map((fields) => Schema.decodeUnknownSync(State)(Schema.encodeSync(Reply)(Reply.cases.waiting.make(fields)))),
+    .map((fields) =>
+      Schema.decodeUnknownSync(State)(Schema.encodeSync(Reply)(Reply.cases.waiting.make(fields))),
+    ),
 );
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 const key = (msg: Msg) =>
-  msg.reply._tag === "refused" ? `replied:refused:${msg.reply.reason}` : `replied:${msg.reply._tag}`;
+  msg.reply._tag === "refused"
+    ? `replied:refused:${msg.reply.reason}`
+    : `replied:${msg.reply._tag}`;
 
 describe("P39 slice 3: one hands Cmd's delivery", () => {
   it("D1: a settled delivery never moves again, a saved task never goes back to pending, and a refusal settles only an unsaved task or one that is another process's", () => {
     const reached = new Set<string>();
-    expect(handsDelivery.init(null, undefined)[0]._tag, "D1: a Cmd saved as dispatched starts pending").toBe("pending");
+    expect(
+      handsDelivery.init(null, undefined)[0]._tag,
+      "D1: a Cmd saved as dispatched starts pending",
+    ).toBe("pending");
     propertyInvariant(
       handsDelivery,
       ctx,

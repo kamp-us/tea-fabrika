@@ -22,6 +22,7 @@
 // Node at the edge: it is a build-time script, and esbuild's API is Node's.
 import { builtinModules } from "node:module";
 import { relative } from "node:path";
+
 import { build, type Plugin } from "esbuild";
 
 const here = import.meta.dirname;
@@ -108,7 +109,10 @@ const modules = Object.keys(result.metafile.inputs).length;
 const bytes = Object.values(result.metafile.outputs).reduce((n, o) => n + o.bytes, 0);
 
 const counts = Object.fromEntries(
-  FORBIDDEN.map((f) => [f.name, new Set(hits.filter((h) => h.rule === f.name).map((h) => h.spec)).size]),
+  FORBIDDEN.map((f) => [
+    f.name,
+    new Set(hits.filter((h) => h.rule === f.name).map((h) => h.spec)).size,
+  ]),
 );
 
 console.log(

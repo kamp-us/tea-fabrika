@@ -28,6 +28,7 @@ import {
   Struct,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import type { BuildId, Report } from "../Build.ts";
 import {
   asBuildId,
@@ -52,7 +53,10 @@ export type { Trouble } from "./GitHubBuildHost.reply.test-support.ts";
 // ---- the stand-in GitHub: refs, commits, runs, jobs and notes held in memory, answering in GitHub's own JSON so the host's real decoding runs
 
 /** The repository every stand-in holds. */
-export const REPOSITORY = GitHubBuildHost.Repository.make({ owner: "kamp-us", name: "tea-fabrika" });
+export const REPOSITORY = GitHubBuildHost.Repository.make({
+  owner: "kamp-us",
+  name: "tea-fabrika",
+});
 
 /** The workflow every stand-in runs on a branch push. */
 export const WORKFLOW = "check.yaml";
@@ -189,7 +193,9 @@ export class StandIn extends Context.Service<
 >()("@kalfa/ci/github/test/StandIn") {}
 
 /** What a branch push sends: the ref and its commit. */
-const decodeRefBody = Schema.decodeUnknownSync(Schema.Struct({ ref: Schema.String, sha: Schema.String }));
+const decodeRefBody = Schema.decodeUnknownSync(
+  Schema.Struct({ ref: Schema.String, sha: Schema.String }),
+);
 
 /** A time as GitHub writes it: to the whole second, as every vector holds it (`2026-11-29T02:27:50Z`). The clock the app reads keeps its milliseconds. */
 export const isoText = (millis: number): string =>
@@ -279,7 +285,11 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
       }));
 
     const notesFrom = (id: number, jobs: ReadonlyArray<StandJob>) =>
-      new Map(jobs.flatMap((job, index) => (job.notes === undefined ? [] : [[id * 100 + index, job.notes] as const])));
+      new Map(
+        jobs.flatMap((job, index) =>
+          job.notes === undefined ? [] : [[id * 100 + index, job.notes] as const],
+        ),
+      );
 
     const newest = (branch: string): StandRun => {
       const found = runs.findLast((run) => run.head_branch === branch && run.event === "push");
@@ -317,7 +327,9 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
 
     const number = (value: GitHub.QueryValue | undefined): number => Number(value);
 
-    const answers: Readonly<Record<keyof typeof ROUTES, (request: GitHub.Request) => GitHub.Reply>> = {
+    const answers: Readonly<
+      Record<keyof typeof ROUTES, (request: GitHub.Request) => GitHub.Reply>
+    > = {
       getCommit: ({ params }) =>
         commits.has(params["ref"] ?? "")
           ? reply(200, { sha: params["ref"] ?? "" })
@@ -342,7 +354,10 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
         if (body.ref.startsWith("refs/heads/")) {
           const id = nextRun++;
           const status = options.startAs ?? "queued";
-          const listed = (options.jobs ?? ["ci-required"]).map((name) => ({ name, conclusion: "success" }));
+          const listed = (options.jobs ?? ["ci-required"]).map((name) => ({
+            name,
+            conclusion: "success",
+          }));
 
           runs.push({
             id,
@@ -367,7 +382,9 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
       getRef: ({ params }) => {
         const sha = refs.get(`refs/${params["ref"]}`);
 
-        return sha === undefined ? reply(404, { message: "Not Found" }) : reply(200, { object: { sha } });
+        return sha === undefined
+          ? reply(404, { message: "Not Found" })
+          : reply(200, { object: { sha } });
       },
       deleteRef: ({ params }) =>
         refs.delete(`refs/${params["ref"]}`)
@@ -400,7 +417,9 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
         const last = Math.max(1, Math.ceil(all.length / size));
 
         const link = (to: number, rel: string) => {
-          const each = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)]));
+          const each = new URLSearchParams(
+            Object.entries(query).map(([key, value]) => [key, String(value)]),
+          );
           each.set("page", String(to));
 
           return `<https://api.github.com${request.path}?${each.toString()}>; rel="${rel}"`;
@@ -410,7 +429,9 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
           200,
           {
             total_count: all.length,
-            workflow_runs: all.slice((page - 1) * size, page * size).map((each) => toWire(each, sendsStart)),
+            workflow_runs: all
+              .slice((page - 1) * size, page * size)
+              .map((each) => toWire(each, sendsStart)),
           },
           page < last ? { link: [link(page + 1, "next"), link(last, "last")].join(", ") } : {},
         );
@@ -418,7 +439,9 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
       getRun: ({ params }) => {
         const run = runs.find((each) => each.id === number(params["run_id"]));
 
-        return run === undefined ? reply(404, { message: "Not Found" }) : reply(200, toWire(run, sendsStart));
+        return run === undefined
+          ? reply(404, { message: "Not Found" })
+          : reply(200, toWire(run, sendsStart));
       },
       listJobs: ({ params }) => {
         const run = runs.find((each) => each.id === number(params["run_id"]));
@@ -482,9 +505,13 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
 
     /** GitHub's `date` for a reply it answered at this time, as the options say: IMF-fixdate, to the whole second. */
     const dateText = (at: number): string =>
-      options.dates === "unreadable" ? "not a time" : new Date(Math.floor(at / 1000) * 1000).toUTCString();
+      options.dates === "unreadable"
+        ? "not a time"
+        : new Date(Math.floor(at / 1000) * 1000).toUTCString();
     const dated = (answer: GitHub.Reply, at: number): GitHub.Reply =>
-      options.dates === "none" ? answer : { ...answer, headers: { ...answer.headers, date: dateText(at) } };
+      options.dates === "none"
+        ? answer
+        : { ...answer, headers: { ...answer.headers, date: dateText(at) } };
 
     const github = GitHub.GitHub.of({
       send: (request) =>
@@ -516,7 +543,10 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
               operation: request.route,
               reason:
                 head.kind === "drop"
-                  ? new GitHub.Unavailable({ mayHaveApplied: false, cause: new Error("connection reset") })
+                  ? new GitHub.Unavailable({
+                      mayHaveApplied: false,
+                      cause: new Error("connection reset"),
+                    })
                   : new GitHub.LoginFailed({ login: "installation", cause: loginCause(head.over) }),
             });
           }
@@ -595,7 +625,10 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
         }),
       fail: (route, trouble, times = 1) =>
         Effect.sync(() => {
-          troubles.set(route, [...(troubles.get(route) ?? []), ...Array.from({ length: times }, () => trouble)]);
+          troubles.set(route, [
+            ...(troubles.get(route) ?? []),
+            ...Array.from({ length: times }, () => trouble),
+          ]);
         }),
       startTimes: (send) =>
         Effect.sync(() => {
@@ -615,7 +648,9 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
 /** A stand-in and its `GitHub` service, as Layers. */
 export const standInLayer = (options: StandInOptions = {}): Layer.Layer<StandIn | GitHub.GitHub> =>
   Layer.effectContext(
-    Effect.map(standIn(options), (made) => Context.make(StandIn, made).pipe(Context.add(GitHub.GitHub, made.github))),
+    Effect.map(standIn(options), (made) =>
+      Context.make(StandIn, made).pipe(Context.add(GitHub.GitHub, made.github)),
+    ),
   );
 
 /** The GitHub host over a stand-in, with the stand-in's controls beside it. */
@@ -623,7 +658,9 @@ const hostOver = (
   settings: Settings.Values,
   options: StandInOptions = {},
 ): Layer.Layer<BuildHost | StandIn | GitHub.GitHub> =>
-  GitHubBuildHost.layer({ repository: REPOSITORY, settings }).pipe(Layer.provideMerge(standInLayer(options)));
+  GitHubBuildHost.layer({ repository: REPOSITORY, settings }).pipe(
+    Layer.provideMerge(standInLayer(options)),
+  );
 
 /** The poll every host law runs on, but the shared suite's: the clock moves by it, and each reader then polls once. */
 const POLL = "10 seconds";
@@ -636,19 +673,29 @@ export const RUNS = { arbitrary: { runs: 100 }, timeout: 60_000 };
 
 /** The GitHub host over a stand-in on the poll above. */
 export const world = (
-  given: { readonly prefix?: string; readonly pageSize?: number; readonly lookback?: string } & StandInOptions = {},
+  given: {
+    readonly prefix?: string;
+    readonly pageSize?: number;
+    readonly lookback?: string;
+  } & StandInOptions = {},
 ) => hostOver(hostSettings(given), { ...given, poll: POLL });
 
 // ---- what the host laws share: a reader of changes, the requests sent, and the builds and jobs a law asks for
 
 /** Whether a request is a poll's list: a list of the workflow's runs with no branch and no `created`. */
 export const isPoll = (sent: Sent): boolean =>
-  sent.route === ROUTES.listRuns && sent.query["branch"] === undefined && sent.query["created"] === undefined;
+  sent.route === ROUTES.listRuns &&
+  sent.query["branch"] === undefined &&
+  sent.query["created"] === undefined;
 
 export const sentTo = (route: string) =>
-  StandIn.use((standIn) => Effect.map(standIn.sent, (all) => all.filter((each) => each.route === route)));
+  StandIn.use((standIn) =>
+    Effect.map(standIn.sent, (all) => all.filter((each) => each.route === route)),
+  );
 
-const polls = StandIn.use((standIn) => Effect.map(standIn.sent, (all) => all.filter(isPoll).length));
+const polls = StandIn.use((standIn) =>
+  Effect.map(standIn.sent, (all) => all.filter(isPoll).length),
+);
 
 /** A reader of the host's changes that keeps each one it sees, and has set its baseline when this returns. */
 export const reader = Effect.gen(function* () {
@@ -674,7 +721,9 @@ export const words = (change: HostBuild): string =>
     change._tag,
     change.build,
     DateTime.formatIso(change.at),
-    ...(Predicate.isTagged(change, "HostEnded") ? [JSON.stringify(Object.entries(change.jobs).toSorted())] : []),
+    ...(Predicate.isTagged(change, "HostEnded")
+      ? [JSON.stringify(Object.entries(change.jobs).toSorted())]
+      : []),
   ].join(" ");
 
 /** The tag of the error a fiber ended with, `still running` while it runs, and `ended` when it ended well. */
@@ -686,11 +735,13 @@ export const ending = (exit: Option.Option<Exit.Exit<unknown, unknown>>): string
         ? "ended"
         : Result.match(Cause.findError(each.cause), {
             onFailure: () => "a defect",
-            onSuccess: (error) => (Predicate.hasProperty(error, "_tag") ? String(error._tag) : "unknown"),
+            onSuccess: (error) =>
+              Predicate.hasProperty(error, "_tag") ? String(error._tag) : "unknown",
           }),
   });
 
-export const buildAt = (word: string, index: number): BuildId => asBuildId(buildText(`${word}.${index}`));
+export const buildAt = (word: string, index: number): BuildId =>
+  asBuildId(buildText(`${word}.${index}`));
 
 /** The jobs a host law's builds ask for. */
 export const JOBS: Arr.NonEmptyReadonlyArray<ReturnType<typeof toJob>> = [
@@ -701,11 +752,16 @@ export const JOBS: Arr.NonEmptyReadonlyArray<ReturnType<typeof toJob>> = [
 
 /** The report a step's verdicts make of the jobs asked. */
 export const reportFrom = (verdicts: ReadonlyArray<boolean>): Report =>
-  Object.fromEntries(JOBS.map((job, index) => [job, verdicts[index] === false ? "failed" : "passed"] as const));
+  Object.fromEntries(
+    JOBS.map((job, index) => [job, verdicts[index] === false ? "failed" : "passed"] as const),
+  );
 
 /** The jobs of a report, as the stand-in ends a run with them: a job that passed is `success`, one that failed is `failure`. */
 export const jobsFrom = (report: Report): ReadonlyArray<StandJob> =>
-  Object.entries(report).map(([name, verdict]) => ({ name, conclusion: verdict === "passed" ? "success" : "failure" }));
+  Object.entries(report).map(([name, verdict]) => ({
+    name,
+    conclusion: verdict === "passed" ? "success" : "failure",
+  }));
 
 /** CI's branch of a build under the default prefix. */
 export const ciBranch = (build: BuildId, prefix = "kalfa-ci"): string =>
@@ -731,7 +787,11 @@ export const holdsTroubles: ReadonlyArray<{
   readonly answer: false | string;
 }> = [
   { label: "404", trouble: { kind: "status", status: 404 }, answer: false },
-  { label: "422", trouble: { kind: "status", status: 422, message: "No commit found for SHA" }, answer: false },
+  {
+    label: "422",
+    trouble: { kind: "status", status: 422, message: "No commit found for SHA" },
+    answer: false,
+  },
   { label: "403", trouble: { kind: "status", status: 403 }, answer: "ClientError" },
   { label: "500", trouble: { kind: "status", status: 500 }, answer: "ServerError" },
   { label: "a dropped connection", trouble: { kind: "drop" }, answer: "Unavailable" },
@@ -745,7 +805,11 @@ export const holdsTroubles: ReadonlyArray<{
     trouble: { kind: "login", over: "Unavailable" },
     answer: "LoginFailed",
   },
-  { label: "a login whose key was refused", trouble: { kind: "login", over: "KeyRefused" }, answer: "LoginFailed" },
+  {
+    label: "a login whose key was refused",
+    trouble: { kind: "login", over: "KeyRefused" },
+    answer: "LoginFailed",
+  },
 ];
 
 /** The plan's classes (j) to (l): a pool for the commits, the build ids' word, and how many times each of two builds is started, in turn and at once. */
@@ -760,7 +824,11 @@ export const startTexture = Arbitrary.all({
 type PollStep =
   | { readonly kind: "start" }
   | { readonly kind: "run" }
-  | { readonly kind: "end"; readonly conclusion: "success" | "failure"; readonly verdicts: ReadonlyArray<boolean> }
+  | {
+      readonly kind: "end";
+      readonly conclusion: "success" | "failure";
+      readonly verdicts: ReadonlyArray<boolean>;
+    }
   | { readonly kind: "touch" }
   | { readonly kind: "nothing" }
   | { readonly kind: "elsewhere"; readonly place: "branch" | "event" };
@@ -788,7 +856,9 @@ type PollTexture = typeof pollTexture extends Arbitrary.Arbitrary<infer A> ? A :
  * there (n); after them come an unchanged poll, a change of `updated_at` alone, a run on another branch and one of another event, and the end of every
  * build still running (m). A drawn step that cannot happen in the scene's state is a start.
  */
-export const pollScene = (texture: PollTexture): { readonly steps: ReadonlyArray<PollStep>; readonly join: number } => {
+export const pollScene = (
+  texture: PollTexture,
+): { readonly steps: ReadonlyArray<PollStep>; readonly join: number } => {
   const drawn = texture.steps.map((each): PollStep => {
     switch (each.kind) {
       case 0:
@@ -796,7 +866,11 @@ export const pollScene = (texture: PollTexture): { readonly steps: ReadonlyArray
       case 1:
         return { kind: "run" };
       case 2:
-        return { kind: "end", conclusion: each.success ? "success" : "failure", verdicts: each.verdicts };
+        return {
+          kind: "end",
+          conclusion: each.success ? "success" : "failure",
+          verdicts: each.verdicts,
+        };
       case 3:
         return { kind: "touch" };
       case 4:
@@ -837,7 +911,11 @@ export const repeatTexture = Arbitrary.all({
   ended: Arbitrary.array(pick([true, false]), { minLength: 1, maxLength: 3 }),
   repeats: between(1, 3),
   // What the reader's first poll meets: a 500, a dropped connection, or a failed login over an outage.
-  trouble: pick<Trouble>([{ kind: "status", status: 500 }, { kind: "drop" }, { kind: "login", over: "Unavailable" }]),
+  trouble: pick<Trouble>([
+    { kind: "status", status: 500 },
+    { kind: "drop" },
+    { kind: "login", over: "Unavailable" },
+  ]),
 });
 
 /**
@@ -858,7 +936,11 @@ export const joinSecondTexture = Arbitrary.all({
   // (z2) The verdicts of an ending; a red one ends the run `failure`.
   verdicts: Arbitrary.array(pick([true, false]), { minLength: 3, maxLength: 3 }),
   // (z3) What the reader's first poll meets: a 500, a dropped connection, or a failed login over an outage.
-  trouble: pick<Trouble>([{ kind: "status", status: 500 }, { kind: "drop" }, { kind: "login", over: "Unavailable" }]),
+  trouble: pick<Trouble>([
+    { kind: "status", status: 500 },
+    { kind: "drop" },
+    { kind: "login", over: "Unavailable" },
+  ]),
 });
 
 /** The plan's class (p): the page size, how many of each kind of run, and where `since` falls. */
@@ -934,7 +1016,12 @@ export const throughs = (texture: ThroughTexture): ReadonlyArray<Through> =>
       label: "a cancel after a red job",
       conclusion: "cancelled",
       jobs: [
-        { name: "typecheck", conclusion: "failure", failedStep: true, early: texture.early + texture.late },
+        {
+          name: "typecheck",
+          conclusion: "failure",
+          failedStep: true,
+          early: texture.early + texture.late,
+        },
         { name: "ci-required", conclusion: "cancelled", early: texture.late },
       ],
       answer: "Failed" as const,
@@ -942,7 +1029,13 @@ export const throughs = (texture: ThroughTexture): ReadonlyArray<Through> =>
     {
       label: "a time limit",
       conclusion: "cancelled",
-      jobs: [{ name: "ci-required", conclusion: "cancelled", notes: [TIME_LIMIT_TEXT, "The operation was canceled."] }],
+      jobs: [
+        {
+          name: "ci-required",
+          conclusion: "cancelled",
+          notes: [TIME_LIMIT_TEXT, "The operation was canceled."],
+        },
+      ],
       answer: "Failed" as const,
     },
     {
@@ -984,5 +1077,8 @@ export const runningTexture = Arbitrary.all({
   // The poll (ab)'s start moves alone at, counted with the switch's poll left out: G14 maps it to 1 .. RUNNING_POLLS - 1, never `switchAt`.
   startMovesAt: between(1, RUNNING_POLLS - 2),
   // How many rounds of touches come before each poll: in round k, each running build whose count is k or more is touched, one second after round k - 1.
-  touches: Arbitrary.array(between(0, 3), { minLength: RUNNING_POLLS * 4, maxLength: RUNNING_POLLS * 4 }),
+  touches: Arbitrary.array(between(0, 3), {
+    minLength: RUNNING_POLLS * 4,
+    maxLength: RUNNING_POLLS * 4,
+  }),
 });

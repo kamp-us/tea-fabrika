@@ -5,6 +5,7 @@
 import { expect, it } from "@effect/vitest";
 import { ProgramDown } from "@kampus/libfabrika";
 import { Arbitrary, Array as Arr, Effect, Schema } from "effect";
+
 import {
   BadMsgCases,
   badInput,
@@ -38,9 +39,10 @@ it.effect.prop(
           return yield* Effect.die("seed append refused");
         }
 
-        yield* w.store.save({ saved: { v: 1, build, model: empty, after: 0 }, turn: null, cmds: [] }, [
-          { id: m.id, rev: placed.rev, pos: placed.pos },
-        ]);
+        yield* w.store.save(
+          { saved: { v: 1, build, model: empty, after: 0 }, turn: null, cmds: [] },
+          [{ id: m.id, rev: placed.rev, pos: placed.pos }],
+        );
 
         const before = yield* w.rows(),
           runner = yield* w.runner();
@@ -77,8 +79,12 @@ it.prop(
   "p25: a ProgramDown names its saved error class, else the thrown class",
   { name: Arbitrary.schema(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(96))) },
   ({ name }) => {
-    expect(ProgramDown.make({ reason: "step", error: name, cause: new RangeError("x") }).errorClass).toBe(name);
-    expect(ProgramDown.make({ reason: "step", cause: new RangeError("x") }).errorClass).toBe("RangeError");
+    expect(
+      ProgramDown.make({ reason: "step", error: name, cause: new RangeError("x") }).errorClass,
+    ).toBe(name);
+    expect(ProgramDown.make({ reason: "step", cause: new RangeError("x") }).errorClass).toBe(
+      "RangeError",
+    );
     expect(ProgramDown.make({ reason: "step", cause: null }).errorClass).toBe("null");
     expect(ProgramDown.make({ reason: "step" }).errorClass).toBe("ProgramDown");
   },
@@ -100,9 +106,10 @@ it.effect.prop(
         return yield* Effect.die("seed append refused");
       }
 
-      yield* w.store.save({ saved: { v: 1, build, model: empty, after: 0 }, turn: null, cmds: [] }, [
-        { id: m.id, rev: placed.rev, pos: placed.pos },
-      ]);
+      yield* w.store.save(
+        { saved: { v: 1, build, model: empty, after: 0 }, turn: null, cmds: [] },
+        [{ id: m.id, rev: placed.rev, pos: placed.pos }],
+      );
 
       const before = yield* w.rows(),
         runner = yield* w.runner();
@@ -132,9 +139,10 @@ it.effect.prop(
         return yield* Effect.die("seed append refused");
       }
 
-      yield* w.store.save({ saved: { v: 1, build, model: empty, after: 0 }, turn: null, cmds: [] }, [
-        { id: input.id, rev: placed.rev, pos: placed.pos },
-      ]);
+      yield* w.store.save(
+        { saved: { v: 1, build, model: empty, after: 0 }, turn: null, cmds: [] },
+        [{ id: input.id, rev: placed.rev, pos: placed.pos }],
+      );
 
       const before = yield* w.rows(),
         runner = yield* w.runner();

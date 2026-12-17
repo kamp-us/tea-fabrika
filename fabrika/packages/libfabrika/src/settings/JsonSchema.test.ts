@@ -28,8 +28,8 @@ import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Declarations from "./Declarations.ts";
 import * as Setting from "./Fabrika.ts";
 
@@ -82,7 +82,10 @@ const scopes = fc.constantFrom<Setting.Scope>(["person"], ["repo"], ["person", "
 // Words with Markdown punctuation and line breaks, which the schema must keep as written.
 const doc = fc
   .array(
-    fc.oneof(fc.stringMatching(/^[a-z]{1,8}$/), fc.constantFrom("|", "*", "_", "`", "#", "<b>", "[x](y)", "\\", "\n")),
+    fc.oneof(
+      fc.stringMatching(/^[a-z]{1,8}$/),
+      fc.constantFrom("|", "*", "_", "`", "#", "<b>", "[x](y)", "\\", "\n"),
+    ),
     {
       minLength: 1,
       maxLength: 8,
@@ -94,7 +97,13 @@ const declared = pool.chain((schemas) =>
   fc.tuple(
     fc.constant(schemas),
     fc.uniqueArray(
-      fc.record({ table: segment, key: segment, schema: fc.nat(schemas.length - 1), scope: scopes, doc }),
+      fc.record({
+        table: segment,
+        key: segment,
+        schema: fc.nat(schemas.length - 1),
+        scope: scopes,
+        doc,
+      }),
       { minLength: 1, maxLength: 4, selector: (d) => `${d.table}.${d.key}` },
     ),
   ),
@@ -150,7 +159,10 @@ type Json = Record<string, unknown>;
 const target = (document: Json, ref: string) => {
   const prefix = "#/$defs/";
   expect(Str.startsWith(prefix)(ref), ref).toBe(true);
-  const name = Str.replaceAll("~0", "~")(Str.replaceAll("~1", "/")(decodeURIComponent(Str.slice(prefix.length)(ref))));
+  const name = Str.replaceAll(
+    "~0",
+    "~",
+  )(Str.replaceAll("~1", "/")(decodeURIComponent(Str.slice(prefix.length)(ref))));
   const defs = document.$defs;
   expect(Predicate.isObject(defs) && Rec.has(defs, name), `${ref} names no definition`).toBe(true);
 
@@ -181,7 +193,9 @@ const refs = (value: unknown): Array<string> =>
   Array.isArray(value)
     ? value.flatMap(refs)
     : Predicate.isObject(value)
-      ? Rec.toEntries(value).flatMap(([key, v]) => (key === "$ref" && Predicate.isString(v) ? [v] : refs(v)))
+      ? Rec.toEntries(value).flatMap(([key, v]) =>
+          key === "$ref" && Predicate.isString(v) ? [v] : refs(v),
+        )
       : [];
 
 /** The generated document read back by Effect's own JSON Schema reader. */
@@ -199,7 +213,10 @@ const contents = (input: Declared) =>
       ...input[1].map((_, n) =>
         fc.oneof(
           fc.constant({ _tag: "absent" as const }),
-          (build(input).values(n).valid as fc.Arbitrary<unknown>).map((value) => ({ _tag: "valid" as const, value })),
+          (build(input).values(n).valid as fc.Arbitrary<unknown>).map((value) => ({
+            _tag: "valid" as const,
+            value,
+          })),
           build(input)
             .values(n)
             .invalid.map((value) => ({ _tag: "invalid" as const, value })),
@@ -241,7 +258,10 @@ const tree = ([, ds]: Declared, c: Contents) => {
       (out as Json)[stray.key] = 1;
     }
 
-    if (stray.table !== undefined && ds.every((d) => d.table !== stray.table || d.key !== stray.key)) {
+    if (
+      stray.table !== undefined &&
+      ds.every((d) => d.table !== stray.table || d.key !== stray.key)
+    ) {
       out[stray.table] = { ...out[stray.table], [stray.key]: 1 };
     }
   }
@@ -253,7 +273,9 @@ describe("L2, the editor schema accepts and refuses exactly what the file's own 
   it("generated documents, valid, omitted, empty, stray or of the other file, decode alike under both", () => {
     fc.assert(
       fc.property(
-        withDefaults.chain(([input, defaults]) => fc.tuple(fc.constant(input), fc.constant(defaults), contents(input))),
+        withDefaults.chain(([input, defaults]) =>
+          fc.tuple(fc.constant(input), fc.constant(defaults), contents(input)),
+        ),
         ([input, defaults, c]) => {
           const group = groupWith(input, defaults);
           const own = Files.schema(group, c.file);
@@ -261,9 +283,13 @@ describe("L2, the editor schema accepts and refuses exactly what the file's own 
           const document = tree(input, c);
           const expected = Schema.decodeUnknownExit(own)(document, { onExcessProperty: "error" });
           const got = Schema.decodeUnknownExit(editor)(document, { onExcessProperty: "error" });
-          expect(Exit.isSuccess(got), JSON.stringify({ file: c.file, document })).toBe(Exit.isSuccess(expected));
+          expect(Exit.isSuccess(got), JSON.stringify({ file: c.file, document })).toBe(
+            Exit.isSuccess(expected),
+          );
           // An empty file and a file of empty tables are valid for the editor too.
-          expect(Exit.isSuccess(Schema.decodeUnknownExit(editor)({}, { onExcessProperty: "error" }))).toBe(true);
+          expect(
+            Exit.isSuccess(Schema.decodeUnknownExit(editor)({}, { onExcessProperty: "error" })),
+          ).toBe(true);
         },
       ),
       check,
@@ -308,15 +334,23 @@ it("T753 L7 shared byte schemas keep distinct file defaults, descriptions and re
           expect(node.description).toBe(d.doc);
           expect(node.default).toBeTypeOf("string");
           expect(node.default).not.toBe(String(d.default));
-          expect(Schema.decodeUnknownSync(Schema.toCodecStringTree(shared))(node.default)).toBe(d.default);
+          expect(Schema.decodeUnknownSync(Schema.toCodecStringTree(shared))(node.default)).toBe(
+            d.default,
+          );
           const input = { limits: { [d.segments[1]!]: node.default } };
-          expect(Exit.isSuccess(Schema.decodeUnknownExit(editor)(input, { onExcessProperty: "error" }))).toBe(true);
-          expect(Exit.isSuccess(Schema.decodeUnknownExit(Files.schema(group, v.file))(input))).toBe(true);
+          expect(
+            Exit.isSuccess(Schema.decodeUnknownExit(editor)(input, { onExcessProperty: "error" })),
+          ).toBe(true);
+          expect(Exit.isSuccess(Schema.decodeUnknownExit(Files.schema(group, v.file))(input))).toBe(
+            true,
+          );
           expect(d.since).toBe("1.2.3");
         }
 
         // A failed conversion must throw; an unrestricted replacement loses these words and defaults.
-        expect(leaf(document, ["limits", "first"])!.default).not.toEqual(leaf(document, ["limits", "second"])!.default);
+        expect(leaf(document, ["limits", "first"])!.default).not.toEqual(
+          leaf(document, ["limits", "second"])!.default,
+        );
       },
     ),
     check,
@@ -339,7 +373,9 @@ describe("L3, every allowed declaration keeps its own words and encoded default 
 
             if (node !== undefined) {
               expect(node.description).toBe(d.doc);
-              expect(node.default).toEqual(Schema.encodeSync(Schema.toCodecJson(d.schema))(defaults[n]));
+              expect(node.default).toEqual(
+                Schema.encodeSync(Schema.toCodecJson(d.schema))(defaults[n]),
+              );
             }
 
             // The declaration's own schema keeps the words a refused value is explained with.
@@ -365,7 +401,8 @@ describe("L3, every allowed declaration keeps its own words and encoded default 
         if (node !== undefined) {
           expect(node.description).toBe(d.doc);
           // The default as the file spells it: JSON, or a `text` setting's text, as `mail.chunk`'s "65536 bytes".
-          const spelled = d.format === "text" ? Schema.toCodecStringTree(d.schema) : Schema.toCodecJson(d.schema);
+          const spelled =
+            d.format === "text" ? Schema.toCodecStringTree(d.schema) : Schema.toCodecJson(d.schema);
           expect(node.default).toEqual(Schema.encodeSync(spelled)(d.default));
         }
       }
@@ -381,7 +418,9 @@ describe("L3, every allowed declaration keeps its own words and encoded default 
         { instance: { port: 18800 } },
         { instance: {} },
       ]) {
-        const want = Exit.isSuccess(Schema.decodeUnknownExit(own)(value, { onExcessProperty: "error" }));
+        const want = Exit.isSuccess(
+          Schema.decodeUnknownExit(own)(value, { onExcessProperty: "error" }),
+        );
         expect(
           Exit.isSuccess(Schema.decodeUnknownExit(editor)(value, { onExcessProperty: "error" })),
           `${file}: ${JSON.stringify(value)}`,
@@ -395,13 +434,17 @@ describe("L4, generated local references resolve, with every definition present"
   it("named, shared and punctuated schemas: each $ref has its definition, and Effect reads the document back", () => {
     fc.assert(
       fc.property(
-        withDefaults.chain(([input, defaults]) => fc.tuple(fc.constant(input), fc.constant(defaults), contents(input))),
+        withDefaults.chain(([input, defaults]) =>
+          fc.tuple(fc.constant(input), fc.constant(defaults), contents(input)),
+        ),
         ([input, defaults, c]) => {
           const group = groupWith(input, defaults);
           const document = JsonSchema.make(Files.schema(group, c.file)) as Json;
           expect(document.$schema).toBe(DIALECT);
           // Effect names a definition only for a named schema, so a named one in scope gives a $ref.
-          const named = input[1].some((d) => d.scope.includes(c.file) && input[0][d.schema]!.identifier !== undefined);
+          const named = input[1].some(
+            (d) => d.scope.includes(c.file) && input[0][d.schema]!.identifier !== undefined,
+          );
           expect(refs(document).length > 0).toBe(named);
 
           for (const ref of refs(document)) {
@@ -435,9 +478,11 @@ describe("L4, generated local references resolve, with every definition present"
           if (broken !== undefined) {
             const [[table, keys]] = Rec.toEntries(broken) as [[string, Record<string, unknown>]];
             const document = { ...valid, [table]: { ...valid[table], ...keys } };
-            expect(Exit.isFailure(Schema.decodeUnknownExit(editor)(document, { onExcessProperty: "error" }))).toBe(
-              true,
-            );
+            expect(
+              Exit.isFailure(
+                Schema.decodeUnknownExit(editor)(document, { onExcessProperty: "error" }),
+              ),
+            ).toBe(true);
           }
         },
       ),
@@ -476,7 +521,9 @@ describe("L4, generated local references resolve, with every definition present"
           } else {
             // `Setting.make` refuses a schema with no text codec, so this leaf sits beside the
             // file's schema: Effect writes it as `{}`, which accepts anything.
-            const opaque = Schema.toCodecJson(kind === "map" ? Schema.instanceOf(Map) : Schema.instanceOf(Thing));
+            const opaque = Schema.toCodecJson(
+              kind === "map" ? Schema.instanceOf(Map) : Schema.instanceOf(Thing),
+            );
 
             const schema = Schema.Struct({
               file: Schema.optionalKey(Files.schema(group, file)),

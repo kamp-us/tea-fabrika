@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
+
 import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 import { STREAM } from "./Record.ts";
@@ -16,7 +17,11 @@ const drawn = {
   number: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))),
 };
 
-type Draw = { readonly [K in keyof typeof drawn]: (typeof drawn)[K] extends Arbitrary.Arbitrary<infer A> ? A : never };
+type Draw = {
+  readonly [K in keyof typeof drawn]: (typeof drawn)[K] extends Arbitrary.Arbitrary<infer A>
+    ? A
+    : never;
+};
 type Action = (typeof actions)[number];
 
 const example = ({ appId, name, token, repository, branch, number }: Draw) => {
@@ -28,11 +33,20 @@ const example = ({ appId, name, token, repository, branch, number }: Draw) => {
     target: `Main-${branch}`,
     title: `Draft ${branch}`,
   };
-  const close = { _tag: "CloseChangeRequest", on: { repository, number }, note: ` \t**${branch}** café 漢字\n ` };
+  const close = {
+    _tag: "CloseChangeRequest",
+    on: { repository, number },
+    note: ` \t**${branch}** café 漢字\n `,
+  };
   const world = (rows: ReadonlyArray<Law.Row>): World.World => ({
     file: Law.tomlOf({ appId, askers: [asker], rows: [...rows, Law.FETCHER] }),
     env: Law.envOf(Law.keyAt(0).pkcs8, [asker]),
-    answers: Law.answers({ appId, repository, installationToken: "ghs_change_request", host: "good" }),
+    answers: Law.answers({
+      appId,
+      repository,
+      installationToken: "ghs_change_request",
+      host: "good",
+    }),
   });
   const holds = (action: Action, place: string = repository) => Law.holds(name, action, place);
   return { asker, repository, open, close, world, holds };
@@ -47,12 +61,18 @@ const signed = (draw: Example, input: unknown): World.RequestInput => ({
 });
 
 const expectDecisions = (run: World.Run, draw: Example, allowed: ReadonlyArray<Action>) => {
-  expect(run.entries.map(({ stream, type }) => [stream, type])).toEqual(actions.map(() => [STREAM, "Decided"]));
+  expect(run.entries.map(({ stream, type }) => [stream, type])).toEqual(
+    actions.map(() => [STREAM, "Decided"]),
+  );
   expect(run.records).toMatchObject(
     actions.map((permission) => ({
       _tag: "Decided",
       asker: draw.asker.name,
-      for: { subject: `asker:${draw.asker.name}`, permission, object: `repository:${draw.repository}` },
+      for: {
+        subject: `asker:${draw.asker.name}`,
+        permission,
+        object: `repository:${draw.repository}`,
+      },
       result: allowed.includes(permission) ? "allowed" : "refused",
     })),
   );
@@ -69,7 +89,9 @@ it.effect.prop(
       const { open, close } = draw;
       const valid = [open, { ...open, description: ` \n_${data.branch}_ café\n` }, close];
       const world = draw.world([]);
-      const accepted = yield* Effect.forEach(valid, (body) => World.send(world, signed(draw, body)));
+      const accepted = yield* Effect.forEach(valid, (body) =>
+        World.send(world, signed(draw, body)),
+      );
       expect(
         accepted.map(({ status }) => status),
         "open, open with description, and close reach permission checks",
@@ -83,7 +105,10 @@ it.effect.prop(
         { ...open, target: `${open.target}..base` },
         ...blank.map((title) => ({ ...open, title })),
         { ...close, on: { ...close.on, repository: `/${draw.repository}` } },
-        ...[0, -data.number, data.number + 0.5].map((number) => ({ ...close, on: { ...close.on, number } })),
+        ...[0, -data.number, data.number + 0.5].map((number) => ({
+          ...close,
+          on: { ...close.on, number },
+        })),
         ...blank.map((note) => ({ ...close, note })),
         { ...open, asker: "other" },
         { ...open, actions: ["read"] },
@@ -129,7 +154,9 @@ it.effect.prop(
       ] as const;
       for (const { rows, allowed } of cases) {
         const world = draw.world(rows);
-        const refused = yield* Effect.forEach([draw.open, draw.close], (body) => World.send(world, signed(draw, body)));
+        const refused = yield* Effect.forEach([draw.open, draw.close], (body) =>
+          World.send(world, signed(draw, body)),
+        );
         expect(
           refused.map(({ status }) => status),
           `open and close with permissions [${allowed.join(", ")}]`,

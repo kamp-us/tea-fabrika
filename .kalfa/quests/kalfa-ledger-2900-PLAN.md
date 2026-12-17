@@ -15,11 +15,11 @@ storage and answers it with where the next page starts:
 ```ts
 // The whole idea, a sketch.
 interface Page {
-  readonly entries: ReadonlyArray<Entry> // at most one page, of the types asked for
-  readonly next: Option.Option<Revision> // Some: read again after it; None: the stream ends here
+  readonly entries: ReadonlyArray<Entry>; // at most one page, of the types asked for
+  readonly next: Option.Option<Revision>; // Some: read again after it; None: the stream ends here
 }
 
-const page = tx.read(stream, after) // { limit } is optional: a page by default, never more than one
+const page = tx.read(stream, after); // { limit } is optional: a page by default, never more than one
 ```
 
 Words: `kalfa/ledger/GLOSSARY.md` (log, stream, entry, revision, position, head, read, step, transaction, admission,
@@ -89,7 +89,11 @@ export interface Transaction {
   readonly read: (stream: string, after: Revision, options?: StepReadOptions) => Page; // was ReadonlyArray<Entry>
   readonly get: (stream: string, id: EntryId) => Option.Option<Entry>; // unchanged
   readonly head: (stream: string) => Head; // unchanged
-  readonly append: (stream: string, id: EntryId, entry: NewEntry) => Result.Result<Placed, BadEntry | TooBig | IdReused>; // unchanged
+  readonly append: (
+    stream: string,
+    id: EntryId,
+    entry: NewEntry,
+  ) => Result.Result<Placed, BadEntry | TooBig | IdReused>; // unchanged
 }
 ```
 
@@ -104,7 +108,13 @@ read maps `next` to its cursor. So there is one page type and one page rule:
 
 ```ts
 // A sketch. One page on the draft: at most `size` rows after `after`, never past `head`.
-const page = (draft: Draft, stream: string, after: Revision, head: Revision, size: number): Page => {
+const page = (
+  draft: Draft,
+  stream: string,
+  after: Revision,
+  head: Revision,
+  size: number,
+): Page => {
   const count = Math.min(size, head - after);
   const rows = count > 0 ? draft.entries(stream, after, count) : [];
   const at = rows.at(-1)?.revision; // the last row taken, never the last entry given
@@ -121,7 +131,13 @@ look(book, (draft) => {
 // The step's read: the head as the step has left it, at each call. `rest` goes.
 const stepPage = (draft, stream, after, types, limit): Page => {
   if (!Checks.isName(stream)) return { entries: [], next: Option.none() };
-  const found = page(draft, stream, after, draft.head(stream).revision, Math.min(limit ?? size, size));
+  const found = page(
+    draft,
+    stream,
+    after,
+    draft.head(stream).revision,
+    Math.min(limit ?? size, size),
+  );
   return { entries: ofTypes(found.entries, types), next: found.next };
 };
 ```
@@ -141,27 +157,32 @@ Every `tx.read` caller in the repo. No file in `next/`, `packages/`, `programs/`
 (`next/` reads its own libfabrika ledger, whose `turn.read` is not this one); `fabrikalfa/`, `kalfa/ci`,
 `kalfa/secrets`, `kalfa/permissions` and `kalfa/telemetry` call no step read.
 
-| Caller | Path | What changes |
-| --- | --- | --- |
-| Program's view admission, `programOf` | `kalfa/program/src/ViewAdmission.ts:38` | walks the pages of `started` facts, keeping the newest |
-| Program's live-name admission | `kalfa/program/src/InboxLedger.ts:65` | `factsIn` takes the walked entries |
-| Identity's membership admission | `kalfa/identity/src/MembershipLedger.ts:256` | `catchUp` runs page by page, from the memo's revision |
-| Identity's laws LG13 and LG14 (handle wrappers) | `kalfa/identity/src/LedgerAdmission.test.ts:422`, `:475` | 422 passes through; 475 counts `page.entries.length` |
-| Ledger's step laws | `kalfa/ledger/src/laws/pages.test-support.ts:334`, `:359` | L4, rewritten below |
-| Ledger's T5 and T6 | `kalfa/ledger/src/laws/transactions.test-support.ts:378`, `:521`, `:534`, `:537`, `:571`, `:585` | compare pages; T6 gains `limit` classes |
-| Ledger's model of a step (T2) | `kalfa/ledger/src/Ledger.test-support.ts:2144` | `got` is the walk |
-| Ledger's admission rules | `kalfa/ledger/src/Admissions.test-support.ts:100`, `:542` | 100 walks; 542 unchanged |
-| Ledger's admission laws | `kalfa/ledger/src/laws/admissions.test-support.ts:723` | unchanged (a late call throws) |
-| Ledger's stamp kit | `kalfa/ledger/src/laws/stamp-kit.test-support.ts:44` | unchanged, passes through |
-| Ledger's failure laws | `kalfa/ledger/src/SqliteLedger.failures.test.ts:447`, `:451` | `.entries.length` |
-| Ledger's type law | `kalfa/ledger/src/Ledger.types.test.ts:171`, `:186`, `:195` | T13 below |
+| Caller                                          | Path                                                                                             | What changes                                           |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| Program's view admission, `programOf`           | `kalfa/program/src/ViewAdmission.ts:38`                                                          | walks the pages of `started` facts, keeping the newest |
+| Program's live-name admission                   | `kalfa/program/src/InboxLedger.ts:65`                                                            | `factsIn` takes the walked entries                     |
+| Identity's membership admission                 | `kalfa/identity/src/MembershipLedger.ts:256`                                                     | `catchUp` runs page by page, from the memo's revision  |
+| Identity's laws LG13 and LG14 (handle wrappers) | `kalfa/identity/src/LedgerAdmission.test.ts:422`, `:475`                                         | 422 passes through; 475 counts `page.entries.length`   |
+| Ledger's step laws                              | `kalfa/ledger/src/laws/pages.test-support.ts:334`, `:359`                                        | L4, rewritten below                                    |
+| Ledger's T5 and T6                              | `kalfa/ledger/src/laws/transactions.test-support.ts:378`, `:521`, `:534`, `:537`, `:571`, `:585` | compare pages; T6 gains `limit` classes                |
+| Ledger's model of a step (T2)                   | `kalfa/ledger/src/Ledger.test-support.ts:2144`                                                   | `got` is the walk                                      |
+| Ledger's admission rules                        | `kalfa/ledger/src/Admissions.test-support.ts:100`, `:542`                                        | 100 walks; 542 unchanged                               |
+| Ledger's admission laws                         | `kalfa/ledger/src/laws/admissions.test-support.ts:723`                                           | unchanged (a late call throws)                         |
+| Ledger's stamp kit                              | `kalfa/ledger/src/laws/stamp-kit.test-support.ts:44`                                             | unchanged, passes through                              |
+| Ledger's failure laws                           | `kalfa/ledger/src/SqliteLedger.failures.test.ts:447`, `:451`                                     | `.entries.length`                                      |
+| Ledger's type law                               | `kalfa/ledger/src/Ledger.types.test.ts:171`, `:186`, `:195`                                      | T13 below                                              |
 
 Each walk is the same small loop. Program gets one helper, used by both its callers, in
 `kalfa/program/src/internal/ledgerFacts.ts`:
 
 ```ts
 // A sketch. Every entry of a stream after `after`, page by page: one page in hand at a time.
-export function* walk(tx: Transaction, stream: string, after: Revision, options?: StepReadOptions): Generator<Entry> {
+export function* walk(
+  tx: Transaction,
+  stream: string,
+  after: Revision,
+  options?: StepReadOptions,
+): Generator<Entry> {
   let from = Option.some(after);
   while (Option.isSome(from)) {
     const page = tx.read(stream, from.value, options);
@@ -229,32 +250,32 @@ reads head 6, takes rows 5 and 6, and gives 6 if it is `started`. A `limit` of 1
 L4, L6, T2, T5, T6 and T13 run inside `transactions` (and T13 in `Ledger.types.test.ts`), so every runner of
 `transactions` runs them with no new wiring. How each provider is run:
 
-| Provider | Runner | Laws here | Where it runs |
-| --- | --- | --- | --- |
-| Memory, plain, under `wrap()`, and with an admission | `src/MemoryLedger.test.ts` | L4, L6, T2, T5, T6 | every pull request |
-| SQLite, `node:sqlite` and `better-sqlite3`, each plain and under `wrap()` | `src/Sqlite.test-support.ts` from `src/SqliteLedger.node.test.ts`, `src/SqliteLedger.better.test.ts` | L4, L6, T2, T5, T6 | every pull request |
-| SQLite, both drivers, the rows the database answers | `src/SqliteLedger.test.ts` | Q17 | every pull request |
-| The Ledger object on the stand-in storage (`node:sqlite`, the platform's rules) | `src/cloudflare/Object.test.ts`, O1 | L4, L6, T2, T5, T6 | every pull request |
-| The Ledger object on workerd | `src/cloudflare/Laws.integration.test.ts` | C18 | CI only: `test:integration`, the lead's proof run and main's full run, never the laptop |
-| The stub, the halves, the class over a connection | `Stub.test.ts`, `Halves.test.ts`, `Class.test.ts`, `Connections.test.ts`, C2, C11 | none: a `RemoteLedger` has no step | |
+| Provider                                                                        | Runner                                                                                               | Laws here                          | Where it runs                                                                           |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------- |
+| Memory, plain, under `wrap()`, and with an admission                            | `src/MemoryLedger.test.ts`                                                                           | L4, L6, T2, T5, T6                 | every pull request                                                                      |
+| SQLite, `node:sqlite` and `better-sqlite3`, each plain and under `wrap()`       | `src/Sqlite.test-support.ts` from `src/SqliteLedger.node.test.ts`, `src/SqliteLedger.better.test.ts` | L4, L6, T2, T5, T6                 | every pull request                                                                      |
+| SQLite, both drivers, the rows the database answers                             | `src/SqliteLedger.test.ts`                                                                           | Q17                                | every pull request                                                                      |
+| The Ledger object on the stand-in storage (`node:sqlite`, the platform's rules) | `src/cloudflare/Object.test.ts`, O1                                                                  | L4, L6, T2, T5, T6                 | every pull request                                                                      |
+| The Ledger object on workerd                                                    | `src/cloudflare/Laws.integration.test.ts`                                                            | C18                                | CI only: `test:integration`, the lead's proof run and main's full run, never the laptop |
+| The stub, the halves, the class over a connection                               | `Stub.test.ts`, `Halves.test.ts`, `Class.test.ts`, `Connections.test.ts`, C2, C11                    | none: a `RemoteLedger` has no step |                                                                                         |
 
 C18 is the only `*.integration.test.*` law. The others need no host: they prove the behavior on memory, both SQLite
 drivers and the stand-in storage first.
 
-| Law | What it says | Kind | Plant (the wrong product rule that turns it red) |
-| --- | --- | --- | --- |
-| L4 (rewritten) | A step walks past one page: under either page size, walking `tx.read` from any `after` along `next` until `None` gives exactly the stream's entries after it, of the types asked for, oldest first, each once, the step's own appends included, whether made before the walk or between its pages; and so does a walk of a stream longer than `PAGE_MOST`. Over (a) x (b) x (c) x (d), (s), (e). | test, generated | `next` from the last entry given, not the last row taken: a page with no entry asked for ends the walk (c). `next = None` when a page has fewer entries than its limit after the filter (c). `next` kept from a head read before the step's appends (s). |
-| L6 (new) | A step's read holds one page: under either page size, each `tx.read` takes at most `min(limit ?? p, p)` rows; with no types its entries are exactly the next `min(limit ?? p, p, head - after)` entries after `after`, in order; `next` is `Some(last row's revision)` exactly when that revision is below the head, and `None` otherwise. Over (a) x (b) x (d) x (l), (e). | test, generated | The default limit is `head - after` (today's `rest`): one page and one gives `p + 1` (a). A limit above a page is honored (l, `p + 1` and 10,000). The cap is `PAGE_MOST`, not `p` (e with 10,000). `next` is `Some` at the head (b, the head minus 1). |
-| T6 (grows) | A step's read with a bad `limit` (m) throws an `Error` naming `limit`, a later read is the same, and a step that lets it through dies naming `limit` and keeps nothing; the throwing getter throws naming `options`. Today's `after`, `types` and `options` classes stay. | test, generated | No limit check: a limit of 0 answers an empty page and the step goes on (m). `limit` read a second time outside the `Result.try`: the getter class throws its own error, not one naming `options` (m). |
-| T2 (adjusted) | The model of a step: each read's `got` is the walk, compared with `modelRead` as today. | test, generated (existing) | Its plants stand: read from `after` inclusive, and the rest. |
-| T5 (adjusted) | A read on a handle after its step returned still throws naming `read`. | test, generated (existing) | Its plant stands. |
-| T13 (type) | `tx.read` answers exactly `Ledger.Page`; its parameters are `[stream: string, after: Revision, options?: StepReadOptions \| undefined]`; `Page` is exactly `{ readonly entries: ReadonlyArray<Entry>; readonly next: Option<Revision> }`, so a `Position` is no `next`; a plain read's `ReadOptions` has no `limit`. Replaces lines 171 and 186. | type | `next: Option<Position>`; `limit` put on `ReadOptions`. |
-| Q17 (new) | On both SQLite drivers, under either page size, no `run` of the database during a step's walk answers more rows than one page, and the walk gives the whole stream. Over (a) x (d) x (l). A counting port wraps `db.port`, as Q14 does. | test, generated | The core asks the draft for `head - after` rows and slices the page itself. L6 stays green under it; only the port sees the rows. |
-| C18 (new) | On workerd, a step inside a `LedgerLaws` object walks a stream of `2p + 1` entries at the fixture's limit: each page holds at most `p` entries and the walk gives all of them in order. | test, `*.integration.test.ts`, drawn count | The default limit is `head - after`. Why not only the stand-in: only workerd has the platform's own SQLite and the 128 MB object; the stand-in proves the logic first (O1 runs L4 and L6). It cannot see heap bytes. |
-| LG16 (new, identity) | A cold membership admission over a stream longer than one page (created and `k * p` grants, `k` from 2 to 3, under defaults) lets in a valid next change and refuses an invalid one, as a model of the walk does. | test, generated | Read the first page only (drop `next`): the admission misses the later grants and refuses the valid change. |
-| V17 (new, program) | With `admissions(programs)` over a facts stream whose newest `started` lies past the first page, an inbox append is judged by that newest program. | test, generated | Read the first page only: an older `started` decides. |
-| I20 (new, program) | The live-name admission over a facts stream whose `exited` (down) lies past the first page refuses with `down`. | test, generated | Read the first page only: the name reads live and the entry is kept. |
-| LG14 (adjusted) | Counts `page.entries.length` over every read of the membership stream; still 0 on a warm admit. | test, generated (existing) | Its plant stands. |
+| Law                  | What it says                                                                                                                                                                                                                                                                                                                                                                                     | Kind                                       | Plant (the wrong product rule that turns it red)                                                                                                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L4 (rewritten)       | A step walks past one page: under either page size, walking `tx.read` from any `after` along `next` until `None` gives exactly the stream's entries after it, of the types asked for, oldest first, each once, the step's own appends included, whether made before the walk or between its pages; and so does a walk of a stream longer than `PAGE_MOST`. Over (a) x (b) x (c) x (d), (s), (e). | test, generated                            | `next` from the last entry given, not the last row taken: a page with no entry asked for ends the walk (c). `next = None` when a page has fewer entries than its limit after the filter (c). `next` kept from a head read before the step's appends (s). |
+| L6 (new)             | A step's read holds one page: under either page size, each `tx.read` takes at most `min(limit ?? p, p)` rows; with no types its entries are exactly the next `min(limit ?? p, p, head - after)` entries after `after`, in order; `next` is `Some(last row's revision)` exactly when that revision is below the head, and `None` otherwise. Over (a) x (b) x (d) x (l), (e).                      | test, generated                            | The default limit is `head - after` (today's `rest`): one page and one gives `p + 1` (a). A limit above a page is honored (l, `p + 1` and 10,000). The cap is `PAGE_MOST`, not `p` (e with 10,000). `next` is `Some` at the head (b, the head minus 1).  |
+| T6 (grows)           | A step's read with a bad `limit` (m) throws an `Error` naming `limit`, a later read is the same, and a step that lets it through dies naming `limit` and keeps nothing; the throwing getter throws naming `options`. Today's `after`, `types` and `options` classes stay.                                                                                                                        | test, generated                            | No limit check: a limit of 0 answers an empty page and the step goes on (m). `limit` read a second time outside the `Result.try`: the getter class throws its own error, not one naming `options` (m).                                                   |
+| T2 (adjusted)        | The model of a step: each read's `got` is the walk, compared with `modelRead` as today.                                                                                                                                                                                                                                                                                                          | test, generated (existing)                 | Its plants stand: read from `after` inclusive, and the rest.                                                                                                                                                                                             |
+| T5 (adjusted)        | A read on a handle after its step returned still throws naming `read`.                                                                                                                                                                                                                                                                                                                           | test, generated (existing)                 | Its plant stands.                                                                                                                                                                                                                                        |
+| T13 (type)           | `tx.read` answers exactly `Ledger.Page`; its parameters are `[stream: string, after: Revision, options?: StepReadOptions \| undefined]`; `Page` is exactly `{ readonly entries: ReadonlyArray<Entry>; readonly next: Option<Revision> }`, so a `Position` is no `next`; a plain read's `ReadOptions` has no `limit`. Replaces lines 171 and 186.                                                 | type                                       | `next: Option<Position>`; `limit` put on `ReadOptions`.                                                                                                                                                                                                  |
+| Q17 (new)            | On both SQLite drivers, under either page size, no `run` of the database during a step's walk answers more rows than one page, and the walk gives the whole stream. Over (a) x (d) x (l). A counting port wraps `db.port`, as Q14 does.                                                                                                                                                          | test, generated                            | The core asks the draft for `head - after` rows and slices the page itself. L6 stays green under it; only the port sees the rows.                                                                                                                        |
+| C18 (new)            | On workerd, a step inside a `LedgerLaws` object walks a stream of `2p + 1` entries at the fixture's limit: each page holds at most `p` entries and the walk gives all of them in order.                                                                                                                                                                                                          | test, `*.integration.test.ts`, drawn count | The default limit is `head - after`. Why not only the stand-in: only workerd has the platform's own SQLite and the 128 MB object; the stand-in proves the logic first (O1 runs L4 and L6). It cannot see heap bytes.                                     |
+| LG16 (new, identity) | A cold membership admission over a stream longer than one page (created and `k * p` grants, `k` from 2 to 3, under defaults) lets in a valid next change and refuses an invalid one, as a model of the walk does.                                                                                                                                                                                | test, generated                            | Read the first page only (drop `next`): the admission misses the later grants and refuses the valid change.                                                                                                                                              |
+| V17 (new, program)   | With `admissions(programs)` over a facts stream whose newest `started` lies past the first page, an inbox append is judged by that newest program.                                                                                                                                                                                                                                               | test, generated                            | Read the first page only: an older `started` decides.                                                                                                                                                                                                    |
+| I20 (new, program)   | The live-name admission over a facts stream whose `exited` (down) lies past the first page refuses with `down`.                                                                                                                                                                                                                                                                                  | test, generated                            | Read the first page only: the name reads live and the entry is kept.                                                                                                                                                                                     |
+| LG14 (adjusted)      | Counts `page.entries.length` over every read of the membership stream; still 0 on a warm admit.                                                                                                                                                                                                                                                                                                  | test, generated (existing)                 | Its plant stands.                                                                                                                                                                                                                                        |
 
 Laws that hold and must stay green with no edit: L1 to L3 and L5, Q14 to Q16, S2, the admission laws and spans, every
 `suite` law, C5.
@@ -268,30 +289,30 @@ Laws that hold and must stay green with no edit: L1 to L3 and L5, Q14 to Q16, S2
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `.kalfa/decisions/0112-a-steps-read-answers-one-page.md` | new ADR, with the adr skill (the next free number at planning time is 0112) | prose |
-| `kalfa/ledger/src/Ledger.ts` | `Page`, `StepReadOptions`, `Transaction.read`'s type and doc comment | about 25 |
-| `kalfa/ledger/src/internal/provider.ts` | one `page` answering `Page`; the plain read maps `next`; `rest` becomes `stepPage`; the handle reads `limit` | about +25, -25 |
-| `kalfa/ledger/src/internal/checks.ts` | `readLimit` beside `readTypes` | about 15 |
-| `kalfa/program/src/internal/ledgerFacts.ts` | `walk` | about 12 |
-| `kalfa/program/src/ViewAdmission.ts`, `kalfa/program/src/InboxLedger.ts` | each reads through `walk` | 2 to 4 each |
-| `kalfa/identity/src/MembershipLedger.ts` | the page loop in `admit` | about 8 |
-| `kalfa/ledger/src/laws/pages.test-support.ts` | L4 rewritten, L6, (l), (s) | tests only, about 120 |
-| `kalfa/ledger/src/laws/transactions.test-support.ts` | T5 and T6 on pages, (m) | tests only, about 30 |
-| `kalfa/ledger/src/Ledger.test-support.ts` | a test `walk` for the laws; T2's `got` | tests only, about 15 |
-| `kalfa/ledger/src/Ledger.types.test.ts` | T13 | tests only, about 15 |
-| `kalfa/ledger/src/SqliteLedger.test.ts` | Q17; its header names it | tests only, about 50 |
-| `kalfa/ledger/src/SqliteLedger.failures.test.ts`, `src/Admissions.test-support.ts` | `.entries` | tests only, 3 |
-| `kalfa/ledger/src/cloudflare/ledger-worker.test-support.ts`, `src/cloudflare/Laws.integration.test.ts` | the fixture's `step` may walk a stream; C18 | tests only, about 40 |
-| `kalfa/identity/src/LedgerAdmission.test.ts` | LG14 counts pages; LG16 | tests only, about 50 |
-| `kalfa/program/src/ViewAdmission.test.ts`, `kalfa/program/src/InboxLedger.send.test.ts` | V17, I20 | tests only, about 40 each |
-| `kalfa/ledger/docs/reference/Ledger.md` | the `Transaction` row, new `Page` and `StepReadOptions` sections, a bad limit throws | prose |
-| `kalfa/ledger/docs/reference/LedgerAdmission.md` | the handle's `read` answers a page | prose |
-| `kalfa/ledger/docs/how-to/run-a-transaction.md` | a section, "Read a long stream in a step", with the walk loop and the empty-page case | prose |
-| `kalfa/ledger/GLOSSARY.md` | **Page** reworded, **Page size** new, **Read** drops "all of them" for a step | prose |
-| `.changeset/ledger-step-read-pages.md` | `"@kalfa/ledger": minor`, the release note below | prose |
-| `.changeset/program-step-read-pages.md` | `"@kalfa/program": patch`: its admissions read facts a page at a time; no API change | prose |
+| File                                                                                                   | Change                                                                                                       | Product lines expected    |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| `.kalfa/decisions/0112-a-steps-read-answers-one-page.md`                                               | new ADR, with the adr skill (the next free number at planning time is 0112)                                  | prose                     |
+| `kalfa/ledger/src/Ledger.ts`                                                                           | `Page`, `StepReadOptions`, `Transaction.read`'s type and doc comment                                         | about 25                  |
+| `kalfa/ledger/src/internal/provider.ts`                                                                | one `page` answering `Page`; the plain read maps `next`; `rest` becomes `stepPage`; the handle reads `limit` | about +25, -25            |
+| `kalfa/ledger/src/internal/checks.ts`                                                                  | `readLimit` beside `readTypes`                                                                               | about 15                  |
+| `kalfa/program/src/internal/ledgerFacts.ts`                                                            | `walk`                                                                                                       | about 12                  |
+| `kalfa/program/src/ViewAdmission.ts`, `kalfa/program/src/InboxLedger.ts`                               | each reads through `walk`                                                                                    | 2 to 4 each               |
+| `kalfa/identity/src/MembershipLedger.ts`                                                               | the page loop in `admit`                                                                                     | about 8                   |
+| `kalfa/ledger/src/laws/pages.test-support.ts`                                                          | L4 rewritten, L6, (l), (s)                                                                                   | tests only, about 120     |
+| `kalfa/ledger/src/laws/transactions.test-support.ts`                                                   | T5 and T6 on pages, (m)                                                                                      | tests only, about 30      |
+| `kalfa/ledger/src/Ledger.test-support.ts`                                                              | a test `walk` for the laws; T2's `got`                                                                       | tests only, about 15      |
+| `kalfa/ledger/src/Ledger.types.test.ts`                                                                | T13                                                                                                          | tests only, about 15      |
+| `kalfa/ledger/src/SqliteLedger.test.ts`                                                                | Q17; its header names it                                                                                     | tests only, about 50      |
+| `kalfa/ledger/src/SqliteLedger.failures.test.ts`, `src/Admissions.test-support.ts`                     | `.entries`                                                                                                   | tests only, 3             |
+| `kalfa/ledger/src/cloudflare/ledger-worker.test-support.ts`, `src/cloudflare/Laws.integration.test.ts` | the fixture's `step` may walk a stream; C18                                                                  | tests only, about 40      |
+| `kalfa/identity/src/LedgerAdmission.test.ts`                                                           | LG14 counts pages; LG16                                                                                      | tests only, about 50      |
+| `kalfa/program/src/ViewAdmission.test.ts`, `kalfa/program/src/InboxLedger.send.test.ts`                | V17, I20                                                                                                     | tests only, about 40 each |
+| `kalfa/ledger/docs/reference/Ledger.md`                                                                | the `Transaction` row, new `Page` and `StepReadOptions` sections, a bad limit throws                         | prose                     |
+| `kalfa/ledger/docs/reference/LedgerAdmission.md`                                                       | the handle's `read` answers a page                                                                           | prose                     |
+| `kalfa/ledger/docs/how-to/run-a-transaction.md`                                                        | a section, "Read a long stream in a step", with the walk loop and the empty-page case                        | prose                     |
+| `kalfa/ledger/GLOSSARY.md`                                                                             | **Page** reworded, **Page size** new, **Read** drops "all of them" for a step                                | prose                     |
+| `.changeset/ledger-step-read-pages.md`                                                                 | `"@kalfa/ledger": minor`, the release note below                                                             | prose                     |
+| `.changeset/program-step-read-pages.md`                                                                | `"@kalfa/program": patch`: its admissions read facts a page at a time; no API change                         | prose                     |
 
 `@kalfa/identity` is private, so it takes no note (`.changeset/README.md`). `@kalfa/program` is the only published
 dependent: its `src/` changes, so CI's `changeset status` needs its own note, and changesets moves its dependency range

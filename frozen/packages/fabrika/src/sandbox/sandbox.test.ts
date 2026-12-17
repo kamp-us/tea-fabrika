@@ -1,11 +1,28 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Effect, Exit, Layer, Redacted, Stream } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { layerOs } from "./os.ts";
-import { envOf, type Job, layerNone, Sandbox, type SandboxError, type Workspace } from "./sandbox.ts";
+import {
+  envOf,
+  type Job,
+  layerNone,
+  Sandbox,
+  type SandboxError,
+  type Workspace,
+} from "./sandbox.ts";
 
 // The Sandbox service in both versions, on made-up keys only. What the sandbox
 // is handed, what it refuses to start, and, for `os`, what it can and cannot
@@ -105,9 +122,11 @@ describe("the sandbox's environment", () => {
 
   it("does not let a job's own names replace where Volta holds the tools", () => {
     const job = sh("", { env: { VOLTA_HOME: "/h" } });
-    expect(envOf(job, workspace, { PATH: "/o/.volta/bin", VOLTA_HOME: "/o/.volta" })).toMatchObject({
-      VOLTA_HOME: "/o/.volta",
-    });
+    expect(envOf(job, workspace, { PATH: "/o/.volta/bin", VOLTA_HOME: "/o/.volta" })).toMatchObject(
+      {
+        VOLTA_HOME: "/o/.volta",
+      },
+    );
   });
 
   it("holds the credential it is lent, and a job's own names cannot replace the sandbox's", () => {
@@ -148,34 +167,46 @@ describe.each(["none", "os"] as const)("the %s sandbox", (kind) => {
     expect(error?.what).toBe("GH_TOKEN");
   });
 
-  it.skipIf(!ready)("refuses the host's key under another name, in an argument, or in a credential", async () => {
-    const named = await refusal(kind, sh("true", { env: { HARMLESS: `x${KEY}x` } }));
-    expect([named?.why, named?.what]).toEqual(["key_in_sandbox", "HARMLESS"]);
-    const arg = await refusal(kind, sh(`echo ${KEY}`));
-    expect(arg?.why).toBe("key_in_sandbox");
-    expect(arg?.what).toMatch(/^argument /);
-    const credential = await refusal(kind, sh("true", { credential: { _tag: "claude", token: Redacted.make(KEY) } }));
-    expect([credential?.why, credential?.what]).toEqual(["key_in_sandbox", "CLAUDE_CODE_OAUTH_TOKEN"]);
-    // The error names where, never the value.
-    expect(JSON.stringify([named, arg, credential])).not.toContain(KEY);
-  });
+  it.skipIf(!ready)(
+    "refuses the host's key under another name, in an argument, or in a credential",
+    async () => {
+      const named = await refusal(kind, sh("true", { env: { HARMLESS: `x${KEY}x` } }));
+      expect([named?.why, named?.what]).toEqual(["key_in_sandbox", "HARMLESS"]);
+      const arg = await refusal(kind, sh(`echo ${KEY}`));
+      expect(arg?.why).toBe("key_in_sandbox");
+      expect(arg?.what).toMatch(/^argument /);
+      const credential = await refusal(
+        kind,
+        sh("true", { credential: { _tag: "claude", token: Redacted.make(KEY) } }),
+      );
+      expect([credential?.why, credential?.what]).toEqual([
+        "key_in_sandbox",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+      ]);
+      // The error names where, never the value.
+      expect(JSON.stringify([named, arg, credential])).not.toContain(KEY);
+    },
+  );
 
-  it.skipIf(!ready)("lends a Codex credential as a file, and takes it back with the sandbox", async () => {
-    const exit = await run(
-      kind,
-      sh('cat "$CODEX_HOME/auth.json"; echo; echo "$HOME"', {
-        credential: { _tag: "codex", auth: Redacted.make('{"lent": true}') },
-      }),
-    );
+  it.skipIf(!ready)(
+    "lends a Codex credential as a file, and takes it back with the sandbox",
+    async () => {
+      const exit = await run(
+        kind,
+        sh('cat "$CODEX_HOME/auth.json"; echo; echo "$HOME"', {
+          credential: { _tag: "codex", auth: Redacted.make('{"lent": true}') },
+        }),
+      );
 
-    if (!Exit.isSuccess(exit)) {
-      throw new Error("did not start");
-    }
+      if (!Exit.isSuccess(exit)) {
+        throw new Error("did not start");
+      }
 
-    const [auth, home = ""] = exit.value.out.trim().split("\n");
-    expect(auth).toBe('{"lent": true}');
-    expect(existsSync(home)).toBe(false);
-  });
+      const [auth, home = ""] = exit.value.out.trim().split("\n");
+      expect(auth).toBe('{"lent": true}');
+      expect(existsSync(home)).toBe(false);
+    },
+  );
 });
 
 describe.skipIf(!osRuns)("the os sandbox's fence", () => {
@@ -275,7 +306,9 @@ describe.skipIf(!osRuns)("the os sandbox's fence", () => {
       ].join("\n"),
       { mode: 0o755 },
     );
-    const box = layerOs({ parent: { PATH: `${bin}:/usr/bin:/bin` } }).pipe(Layer.provide(nodeServices));
+    const box = layerOs({ parent: { PATH: `${bin}:/usr/bin:/bin` } }).pipe(
+      Layer.provide(nodeServices),
+    );
     const code = await Effect.gen(function* () {
       const sandbox = yield* Sandbox;
       const handle = yield* sandbox.start(

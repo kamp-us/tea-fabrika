@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
@@ -17,12 +18,18 @@ const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
 
 // The package's files as git lists them, tracked or new and never ignored. `-z` keeps a name with a space or a quote
 // whole. A file deleted but not yet committed is still listed, so a name that is gone is skipped.
-const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
-  cwd: root,
-  encoding: "utf8",
-})
+const files = execFileSync(
+  "git",
+  ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+  {
+    cwd: root,
+    encoding: "utf8",
+  },
+)
   .split("\0")
-  .filter((path) => path !== "" && existsSync(join(root, path)) && statSync(join(root, path)).isFile())
+  .filter(
+    (path) => path !== "" && existsSync(join(root, path)) && statSync(join(root, path)).isFile(),
+  )
   .sort();
 
 // A word this package must not hold is built from parts, so this file does not hold it either.
@@ -73,7 +80,10 @@ it("scenario: P2 nothing of this repo: no file names it, the manifest's reposito
 });
 
 // The package's docs: the README, the home page, and every Markdown page under docs/, in a fixed order.
-const docs = ["README.md", ...files.filter((path) => path.startsWith("docs/") && path.endsWith(".md"))].map((file) => ({
+const docs = [
+  "README.md",
+  ...files.filter((path) => path.startsWith("docs/") && path.endsWith(".md")),
+].map((file) => ({
   file,
   text: readFileSync(join(root, file), "utf8"),
 }));
@@ -112,7 +122,9 @@ const importedModules = (text: string): ReadonlyArray<string> =>
 it("scenario: P3 every code block of the docs is in the file the compiler checks", () => {
   const source = readFileSync(join(root, "src", "docs.types.test.ts"), "utf8");
   const checked = layoutFree(source);
-  const blocks = docs.flatMap(({ file, text }) => codeBlocks(text).map((block) => ({ file, block })));
+  const blocks = docs.flatMap(({ file, text }) =>
+    codeBlocks(text).map((block) => ({ file, block })),
+  );
   const modules = new Set(importedModules(source));
 
   // Only a fence line written exactly as the reader above expects can open a block: three backticks and `ts`, `sh` or
@@ -126,7 +138,9 @@ it("scenario: P3 every code block of the docs is in the file the compiler checks
   expect(blocks.length).toBeGreaterThan(0);
   expect(blocks.filter(({ block }) => !checked.includes(block))).toEqual([]);
   expect(
-    fences.filter(({ line, at }) => (at % 2 === 0 ? !["```ts", "```sh", "```text"].includes(line) : line !== "```")),
+    fences.filter(({ line, at }) =>
+      at % 2 === 0 ? !["```ts", "```sh", "```text"].includes(line) : line !== "```",
+    ),
   ).toEqual([]);
   expect(
     docs.flatMap(({ file, text }) =>

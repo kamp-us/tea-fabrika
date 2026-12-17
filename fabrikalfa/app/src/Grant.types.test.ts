@@ -6,6 +6,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import { AccessGrant, RepositoryPath } from "@kalfa/codehost";
 import { Context, Effect } from "effect";
 import type { HttpServerResponse } from "effect/http";
+
 // @ts-expect-error The key of the grant's proof is not exported: no other module can provide it.
 import type { Checked } from "./Grant.ts"; // oxlint-disable-line no-unused-vars -- the import is the law: it must not compile
 // @ts-expect-error The App's key is not exported: no other module can fetch it, even with a check of its own.
@@ -35,11 +36,16 @@ type Handler = Effect.Effect<
 const grantTypes = () => {
   // A plain object is no `Passed`, whatever it holds.
   // @ts-expect-error A `Passed` comes only from the guard.
-  const literal = Effect.provideService(Effect.void, SameShape, { object: "repository:o/r", actions: ["read"] });
+  const literal = Effect.provideService(Effect.void, SameShape, {
+    object: "repository:o/r",
+    actions: ["read"],
+  });
 
   // A program that asks for a grant with its own key keeps that key and `AccessGrants` in its needs: it is no handler.
   const own = AccessGrant.AccessGrants.use((grants) =>
-    grants.grant(AccessGrant.ask(RepositoryPath.RepositoryPath.make("o/r"), ["read"], { proof: OwnKey })),
+    grants.grant(
+      AccessGrant.ask(RepositoryPath.RepositoryPath.make("o/r"), ["read"], { proof: OwnKey }),
+    ),
   );
 
   expectTypeOf<Effect.Services<typeof own>>().toEqualTypeOf<AccessGrant.AccessGrants | OwnKey>();
@@ -49,11 +55,17 @@ const grantTypes = () => {
   const handler: Handler = own.pipe(Effect.orDie, Effect.as(undefined as never));
 
   // The handler's needs hold no grant service and no proof key: the route provides the only proof inside `Grant.ts`.
-  expectTypeOf<Extract<Effect.Services<Handler>, AccessGrant.AccessGrants | OwnKey>>().toEqualTypeOf<never>();
+  expectTypeOf<
+    Extract<Effect.Services<Handler>, AccessGrant.AccessGrants | OwnKey>
+  >().toEqualTypeOf<never>();
 
   // `grant` needs what it names, and no proof key.
   expectTypeOf(Grant.grant).returns.toEqualTypeOf<
-    Effect.Effect<Grant.Outcome, Grant.GrantStopped, Effect.Services<ReturnType<typeof Grant.grant>>>
+    Effect.Effect<
+      Grant.Outcome,
+      Grant.GrantStopped,
+      Effect.Services<ReturnType<typeof Grant.grant>>
+    >
   >();
   expectTypeOf<
     Extract<Effect.Services<ReturnType<typeof Grant.grant>>, AccessGrant.AccessGrants>

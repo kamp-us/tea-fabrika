@@ -1,7 +1,7 @@
+import { Stub } from "@kampus/vitest";
 import * as Cause from "effect/Cause";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Match from "effect/Match";
 // P14 slice 1, fabrika/ (ticket 698): the Worker serves a built tab's page at `/` (S1.3). Later slices
 // add the control and bootstrap laws here.
 //
@@ -14,16 +14,20 @@ import * as Match from "effect/Match";
 // S1.3 is a generated walk. Each step reads the walk's state (the table the brain carries now, the
 // tables it carried before) and builds a move that state allows: a rebuild, or a request for a route
 // the current table holds, a fresh absent route or `/`, with the current validator or a stale one.
-
-import { Stub } from "@kampus/vitest";
-import * as Digest from "effect/crypto/Digest";
+import * as Exit from "effect/Exit";
+import * as Match from "effect/Match";
 import * as Rec from "effect/Record";
-
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import * as Start from "../settings/Start.ts";
 import * as StartsTest from "../settings/StartsTest.ts";
-import type { ConnectionBinding, ProcessBinding, ProjectBinding, RecordBinding } from "./bindings.ts";
+import type {
+  ConnectionBinding,
+  ProcessBinding,
+  ProjectBinding,
+  RecordBinding,
+} from "./bindings.ts";
 import * as Route from "./fetch.ts";
 import type { Env } from "./runtime.ts";
 
@@ -34,9 +38,9 @@ type Assets = Readonly<Record<string, Asset>>;
 /** A text's SHA-256 in hex, through Effect's Digest on the platform's WebCrypto. */
 const sha = (text: string) =>
   Effect.runPromise(
-    Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text))).pipe(
-      Effect.provide(Digest.layerWebCrypto),
-    ),
+    Digest.Digest.use((digest) =>
+      digest.digestHex(Digest.sha256, new TextEncoder().encode(text)),
+    ).pipe(Effect.provide(Digest.layerWebCrypto)),
   );
 
 const HTML = "text/html; charset=utf-8";
@@ -76,7 +80,8 @@ const world = (input: Awaited<ReturnType<typeof config>>) => {
     PROJECT: {
       getByName: () =>
         Stub.make<ProjectBinding>(recorded("project"), {
-          settingsStart: async () => Start.Reply.cases.ok.make({ value: StartsTest.receipt(input) }),
+          settingsStart: async () =>
+            Start.Reply.cases.ok.make({ value: StartsTest.receipt(input) }),
         }),
     },
     CONNECTION: {
@@ -133,14 +138,29 @@ const rebuilt = async (s: Step, generation: number): Promise<Assets> => {
   await add("/window.js", JS, `export const g = ${generation}; ${JSON.stringify(s.text)};`);
 
   for (const [n, name] of s.extra.entries()) {
-    await add(`/${name}-${n}.${n % 2 === 0 ? "js" : "css"}`, n % 2 === 0 ? JS : CSS, `/* ${generation} ${name} */`);
+    await add(
+      `/${name}-${n}.${n % 2 === 0 ? "js" : "css"}`,
+      n % 2 === 0 ? JS : CSS,
+      `/* ${generation} ${name} */`,
+    );
   }
 
   return assets;
 };
 
 /** What reached means for this walk: each a case a run must have exercised to claim coverage. */
-const REACH = ["page", "plain-root", "asset", "absent", "head", "write", "stale", "current", "host", "origin"] as const;
+const REACH = [
+  "page",
+  "plain-root",
+  "asset",
+  "absent",
+  "head",
+  "write",
+  "stale",
+  "current",
+  "host",
+  "origin",
+] as const;
 
 describe("P14 S1.3: the brain serves the built page at / and keeps P16's serving rules", () => {
   it("generated walks of rebuilds and requests: GET, HEAD, ETag, missing routes, root fallback and access checks", async () => {
@@ -183,10 +203,13 @@ describe("P14 S1.3: the brain serves the built page at / and keeps P16's serving
               Match.orElse(() => null),
             );
 
-            const target = path === "/" ? (current !== undefined && Rec.has(current, PAGE) ? PAGE : null) : path;
+            const target =
+              path === "/" ? (current !== undefined && Rec.has(current, PAGE) ? PAGE : null) : path;
 
             const asset =
-              target !== null && current !== undefined && Rec.has(current, target) ? current[target] : undefined;
+              target !== null && current !== undefined && Rec.has(current, target)
+                ? current[target]
+                : undefined;
 
             const validators = [
               ...(asset === undefined ? [] : [`"${asset.hash}"`]),
@@ -194,9 +217,13 @@ describe("P14 S1.3: the brain serves the built page at / and keeps P16's serving
             ];
 
             const validator =
-              validators.length > 0 && s.validator % 3 !== 0 ? validators[s.validator % validators.length]! : null;
+              validators.length > 0 && s.validator % 3 !== 0
+                ? validators[s.validator % validators.length]!
+                : null;
 
-            const headers: Record<string, string> = { host: wrongHost ? "evil.example" : `127.0.0.1:${port}` };
+            const headers: Record<string, string> = {
+              host: wrongHost ? "evil.example" : `127.0.0.1:${port}`,
+            };
 
             if (originHeader !== null) {
               headers.origin = originHeader;
@@ -248,9 +275,10 @@ describe("P14 S1.3: the brain serves the built page at / and keeps P16's serving
             if (reads && asset !== undefined) {
               reached.add(path === "/" ? "page" : "asset");
               expect(response.headers.get("content-type"), `${method} ${path}`).toBe(asset.type);
-              expect(response.headers.get("etag"), `${method} ${path} carries the current table's validator`).toBe(
-                `"${asset.hash}"`,
-              );
+              expect(
+                response.headers.get("etag"),
+                `${method} ${path} carries the current table's validator`,
+              ).toBe(`"${asset.hash}"`);
 
               if (validator === `"${asset.hash}"`) {
                 reached.add("current");
@@ -274,7 +302,9 @@ describe("P14 S1.3: the brain serves the built page at / and keeps P16's serving
 
               // No page, a write, or a brain with no table: the plain answer, as P12 and P16 have it.
               expect(response.status, `${method} ${path}`).toBe(200);
-              expect(response.headers.get("content-type"), `${method} ${path}`).toContain("text/plain");
+              expect(response.headers.get("content-type"), `${method} ${path}`).toContain(
+                "text/plain",
+              );
             } else {
               reached.add("absent");
               expect(response.status, `${method} ${path} is not in the table`).toBe(404);
@@ -286,6 +316,8 @@ describe("P14 S1.3: the brain serves the built page at / and keeps P16's serving
       ),
       { seed: 119120, numRuns: 100 },
     );
-    expect([...reached].sort(), "every serving case was reached by the generated walks").toEqual([...REACH].sort());
+    expect([...reached].sort(), "every serving case was reached by the generated walks").toEqual(
+      [...REACH].sort(),
+    );
   });
 });

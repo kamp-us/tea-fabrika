@@ -1,5 +1,6 @@
 import { DEFAULT_JEV_MODEL } from "@demlik/tea/jev";
 import { Effect, Schema } from "effect";
+
 import { createYesNoJudge } from "../primitives.ts";
 import { Body, type Ticket, TicketNumber, Title, Yes } from "./ticket.ts";
 
@@ -61,7 +62,9 @@ const COMMON = new Set(
   `about after again also because been before being both does done each even every first from
 	have here into just like made make many more most much must need needs only other over same
 	should show shows some still such than that their them then there these they this those ticket
-	tickets through very want were what when where which while will with without would your`.split(/\s+/),
+	tickets through very want were what when where which while will with without would your`.split(
+    /\s+/,
+  ),
 );
 
 /** A text's words, for the filter: letters and digits, four or more, lower case, no plural `s`. */
@@ -143,7 +146,11 @@ export const scoresOf = (
   );
 
 /** The hints: at or above the floor, the surest first, at most `top`. */
-export const hintsOf = (scores: readonly Scored[], floor: number = FLOOR, top: number = TOP): readonly Scored[] =>
+export const hintsOf = (
+  scores: readonly Scored[],
+  floor: number = FLOOR,
+  top: number = TOP,
+): readonly Scored[] =>
   scores
     .filter((s) => s.yes >= floor)
     .toSorted((a, b) => b.yes - a.yes || a.of - b.of)

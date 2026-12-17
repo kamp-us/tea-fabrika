@@ -4,6 +4,7 @@
  */
 import { Effect, Result, Schema } from "effect";
 import { Base64Url } from "effect/encoding";
+
 import { Crypto, GatewayError, Storage } from "./GatewayError.ts";
 import type { gatewayStore } from "./GatewayStore.ts";
 
@@ -72,7 +73,10 @@ export const gatewayNonce = Effect.fn("gateway.nonce")(function* (
     const issuedAt = yield* clock;
     const salt = Base64Url.encode(crypto.getRandomValues(new Uint8Array(24)));
     const data = text(client, issuedAt, salt);
-    const work = Effect.tryPromise({ try: () => crypto.subtle.sign("HMAC", key, data), catch: fail });
+    const work = Effect.tryPromise({
+      try: () => crypto.subtle.sign("HMAC", key, data),
+      catch: fail,
+    });
     const mac = yield* work;
 
     return `${issuedAt}.${salt}.${Base64Url.encode(new Uint8Array(mac))}`;
@@ -91,7 +95,12 @@ export const gatewayNonce = Effect.fn("gateway.nonce")(function* (
 
     const at = yield* clock;
 
-    if (!Number.isSafeInteger(issuedAt) || issuedAt > at || issuedAt + ttl <= at || Result.isFailure(mac)) {
+    if (
+      !Number.isSafeInteger(issuedAt) ||
+      issuedAt > at ||
+      issuedAt + ttl <= at ||
+      Result.isFailure(mac)
+    ) {
       return null;
     }
 
@@ -110,11 +119,17 @@ export const gatewayNonce = Effect.fn("gateway.nonce")(function* (
 
   // Called in the signature-checked transaction. Never evict a still-live receipt.
   const spend = (nonce: string, until: number, at: number) => {
-    if (until <= at || store.sql.exec("SELECT nonce FROM gateway_spent WHERE nonce=?", nonce).length > 0) {
+    if (
+      until <= at ||
+      store.sql.exec("SELECT nonce FROM gateway_spent WHERE nonce=?", nonce).length > 0
+    ) {
       return Result.succeed(false);
     }
 
-    if (Number(store.sql.exec("SELECT count(*) n FROM gateway_spent WHERE until>?", at)[0]?.n ?? 0) >= cap) {
+    if (
+      Number(store.sql.exec("SELECT count(*) n FROM gateway_spent WHERE until>?", at)[0]?.n ?? 0) >=
+      cap
+    ) {
       return Result.fail(new GatewayError({ reason: new Storage({ cause: undefined }) }));
     }
 

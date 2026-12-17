@@ -8,12 +8,12 @@ cannot read would end the process as a defect, so the check runs inside the appe
 Build the admission over every program your app runs, and give it to your Ledger as you give any admission:
 
 ```ts
-import { Effect, Layer, Schema } from "effect";
 import { defaults, EntryId, RemoteLedger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Process, Program, State } from "@kalfa/program";
 import { JournalLedger, ProcessLedger } from "@kalfa/program/ledger";
 import * as ProgramView from "@kalfa/program/view";
+import { Effect, Layer, Schema } from "effect";
 
 const Refresh = Schema.TaggedStruct("refresh", {});
 const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
@@ -52,7 +52,8 @@ const tryAppend = (stream: string, id: string, body: Schema.Json) =>
   Effect.flatMap(RemoteLedger, (remote) =>
     remote.append(stream, EntryId.make(id), { type: "refresh", body }).pipe(
       Effect.match({
-        onFailure: (error) => (error._tag === "AdmissionRefused" ? `refused: ${error.reason}` : error._tag),
+        onFailure: (error) =>
+          error._tag === "AdmissionRefused" ? `refused: ${error.reason}` : error._tag,
         onSuccess: (placed) => `kept at revision ${placed.revision}`,
       }),
     ),
@@ -60,7 +61,10 @@ const tryAppend = (stream: string, id: string, body: Schema.Json) =>
 
 const program = Effect.gen(function* () {
   const process = yield* Process;
-  yield* process.startChild({ name: Process.Name.make("board"), program: board }, { id: "start-board" });
+  yield* process.startChild(
+    { name: Process.Name.make("board"), program: board },
+    { id: "start-board" },
+  );
 
   console.log(yield* tryAppend("inbox/board", "press-1", { _tag: "refresh" }));
   console.log(yield* tryAppend("inbox/board", "press-2", { _tag: "open" }));

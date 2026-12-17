@@ -7,6 +7,7 @@
 import { describe, expect } from "@effect/vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
 import * as fc from "fast-check";
+
 import type { Sql } from "../Sql.ts";
 import { Doorbell, Ledger, LedgerError, type LedgerCalls } from "./Ledger.ts";
 import * as LedgerRemote from "./LedgerRemote.ts";
@@ -113,7 +114,11 @@ const throwing = (sql: Sql, failure: object): { readonly sql: Sql; readonly arm:
 };
 
 /** Runs one property: generated input, each case an Effect on the real code. The runner gives it. */
-export type Law = <T>(name: string, input: fc.Arbitrary<T>, check: (input: T) => Effect.Effect<void, unknown>) => void;
+export type Law = <T>(
+  name: string,
+  input: fc.Arbitrary<T>,
+  check: (input: T) => Effect.Effect<void, unknown>,
+) => void;
 
 /**
  * The ledger's laws on a fresh `Sql` each. `corrupt` is the runner's plant on a stored row: it sets
@@ -142,8 +147,14 @@ export const suite = (law: Law, fresh: () => Sql, corrupt: (sql: Sql, text: stri
         Effect.gen(function* () {
           const error = yield* Effect.flip(callOn(method));
           expect(error.reason).toBe("bad_row");
-          expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
-        }).pipe(Effect.provide(LedgerRemote.layer(answering(damaged(method, rev, bad)), { reader: READER }))),
+          expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+            true,
+          );
+        }).pipe(
+          Effect.provide(
+            LedgerRemote.layer(answering(damaged(method, rev, bad)), { reader: READER }),
+          ),
+        ),
     );
 
     // C2: a remote call whose referee failed keeps the whole chain: the outer `unreachable` holds
@@ -151,18 +162,27 @@ export const suite = (law: Law, fresh: () => Sql, corrupt: (sql: Sql, text: stri
     // cause with its message (`cause: String(error)` in ledgerStore.ts or Ledger.ts).
     law(
       "C2: a referee's typed failure across the stub keeps its tag, its reason and its own cause",
-      fc.record({ methodsRun: fc.array(methods, { minLength: 1, maxLength: 4 }), failure: failures }),
+      fc.record({
+        methodsRun: fc.array(methods, { minLength: 1, maxLength: 4 }),
+        failure: failures,
+      }),
       ({ methodsRun, failure }) =>
         Effect.gen(function* () {
           const context = yield* Effect.context<never>();
           const planted = throwing(fresh(), failure);
-          const referee = yield* Effect.provide(Referee, RefereeSql.layer(planted.sql).pipe(Layer.provide(ring)));
+          const referee = yield* Effect.provide(
+            Referee,
+            RefereeSql.layer(planted.sql).pipe(Layer.provide(ring)),
+          );
 
           // The stub bridges to the real referee, as a Durable Object stub does: through a Promise.
           const calls: LedgerCalls = {
-            append: (stream, id, raw) => Effect.runPromiseWith(context)(referee.append(stream, id, raw)),
-            read: (stream, after, reader) => Effect.runPromiseWith(context)(referee.read(stream, after, reader)),
-            wait: (stream, after, reader) => Effect.runPromiseWith(context)(referee.wait(stream, after, reader)),
+            append: (stream, id, raw) =>
+              Effect.runPromiseWith(context)(referee.append(stream, id, raw)),
+            read: (stream, after, reader) =>
+              Effect.runPromiseWith(context)(referee.read(stream, after, reader)),
+            wait: (stream, after, reader) =>
+              Effect.runPromiseWith(context)(referee.wait(stream, after, reader)),
           };
 
           const remote = LedgerRemote.layer(calls, { reader: READER });
@@ -209,16 +229,22 @@ export const suite = (law: Law, fresh: () => Sql, corrupt: (sql: Sql, text: stri
           const sql = fresh();
           const ledger = LedgerSql.layer(sql, { reader: READER }).pipe(Layer.provide(ring));
           yield* Effect.provide(
-            Effect.forEach(notes, (note, n) => Ledger.use((l) => l.append("notes:1", `w-${n}`, line(note))), {
-              concurrency: 1,
-            }),
+            Effect.forEach(
+              notes,
+              (note, n) => Ledger.use((l) => l.append("notes:1", `w-${n}`, line(note))),
+              {
+                concurrency: 1,
+              },
+            ),
             ledger,
           );
           // A required integer column now holds text, as a row this ledger never wrote.
           corrupt(sql, `x${bad}`);
           const error = yield* Effect.flip(Effect.provide(callOn("read"), ledger));
           expect(error.reason).toBe("bad_row");
-          expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+          expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+            true,
+          );
         }),
     );
 

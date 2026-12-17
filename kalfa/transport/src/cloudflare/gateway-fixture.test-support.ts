@@ -6,6 +6,7 @@
 // only reported. What `open` and `closed` do is the script the world gives it, since neither is told anything by a client.
 import { Cause, Effect, Exit, Latch, Layer, Option, Redacted, References, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
+
 import type { Format } from "../index.ts";
 import {
   Called,
@@ -23,9 +24,12 @@ import { CloseCode, CloseReason, Gateway, serve } from "./index.ts";
 import type { Connection, NoteError, Hibernation } from "./index.ts";
 
 /** What a failing handler fails with: the app's own error, holding the text the command gave. */
-class FixtureError extends Schema.TaggedError<FixtureError, { readonly brand: unique symbol }>()("FixtureError", {
-  secret: Schema.String,
-}) {}
+class FixtureError extends Schema.TaggedError<FixtureError, { readonly brand: unique symbol }>()(
+  "FixtureError",
+  {
+    secret: Schema.String,
+  },
+) {}
 
 type Json = typeof Schema.Json.Type;
 
@@ -89,7 +93,11 @@ export const fixtureGateway = (
       const seen = (
         event: Seen["event"],
         connection: Connection<Held>,
-        detail: { readonly text?: string; readonly close?: Seen["close"]; readonly outcome?: Json | null },
+        detail: {
+          readonly text?: string;
+          readonly close?: Seen["close"];
+          readonly outcome?: Json | null;
+        },
       ) =>
         Effect.gen(function* () {
           const note = yield* connection.note.pipe(
@@ -100,7 +108,10 @@ export const fixtureGateway = (
                 onSome: (value) => NoteSeen.cases.some.make({ note: encodeNote(value) }),
               }),
               onFailure: (error) =>
-                NoteSeen.cases.failed.make({ reason: error.reason, hidden: Redacted.isRedacted(error.cause) }),
+                NoteSeen.cases.failed.make({
+                  reason: error.reason,
+                  hidden: Redacted.isRedacted(error.cause),
+                }),
             }),
           );
 
@@ -120,8 +131,13 @@ export const fixtureGateway = (
                 name: current.name,
                 traceId: current.traceId,
                 spanId: current.spanId,
-                parentId: Option.match(current.parent, { onNone: () => null, onSome: (parent) => parent.spanId }),
-                attributes: Object.fromEntries([...current.attributes].map(([key, value]) => [key, String(value)])),
+                parentId: Option.match(current.parent, {
+                  onNone: () => null,
+                  onSome: (parent) => parent.spanId,
+                }),
+                attributes: Object.fromEntries(
+                  [...current.attributes].map(([key, value]) => [key, String(value)]),
+                ),
               }),
             }),
             text: detail.text ?? "",
@@ -130,10 +146,14 @@ export const fixtureGateway = (
           });
         });
 
-      const say = (connection: Connection<Held>, called: Seen) => connection.send(encodeReport(called));
+      const say = (connection: Connection<Held>, called: Seen) =>
+        connection.send(encodeReport(called));
 
       /** Carries out one command. Its outcome is what the reply says it did. */
-      const carry = (connection: Connection<Held>, command: typeof Command.Type): Effect.Effect<Json, unknown> => {
+      const carry = (
+        connection: Connection<Held>,
+        command: typeof Command.Type,
+      ): Effect.Effect<Json, unknown> => {
         const kept = (note: Held) =>
           Effect.match(connection.save(note), {
             onSuccess: (): Json => ({ saved: true }),
@@ -158,10 +178,12 @@ export const fixtureGateway = (
               while (low < high) {
                 const middle = Math.ceil((low + high) / 2);
 
-                const fits = yield* connection.save({ text: "x".repeat(middle), n: 0, big: 0n, items: [] }).pipe(
-                  Effect.as(true),
-                  Effect.orElseSucceed(() => false),
-                );
+                const fits = yield* connection
+                  .save({ text: "x".repeat(middle), n: 0, big: 0n, items: [] })
+                  .pipe(
+                    Effect.as(true),
+                    Effect.orElseSucceed(() => false),
+                  );
 
                 if (fits) {
                   low = middle;
@@ -170,7 +192,9 @@ export const fixtureGateway = (
                 }
               }
 
-              yield* Effect.orDie(connection.save({ text: "x".repeat(low), n: 0, big: 0n, items: [] }));
+              yield* Effect.orDie(
+                connection.save({ text: "x".repeat(low), n: 0, big: 0n, items: [] }),
+              );
 
               return { largest: low };
             }),
@@ -183,14 +207,21 @@ export const fixtureGateway = (
           close: () => Effect.succeed({ closing: true }),
           closeTwice: () => Effect.succeed({ closing: true }),
           closeThenFail: ({ code, secret }) =>
-            Effect.andThen(connection.close(CloseCode.make(code)), Effect.fail(new FixtureError({ secret }))),
+            Effect.andThen(
+              connection.close(CloseCode.make(code)),
+              Effect.fail(new FixtureError({ secret })),
+            ),
           closeThenDie: ({ code, secret }) =>
             Effect.andThen(connection.close(CloseCode.make(code)), Effect.die(new Error(secret))),
         });
       };
 
       // After the close, a send reaches no one and fails nothing.
-      const closeThenSend = (connection: Connection<Held>, code: number | undefined, reason: string | undefined) =>
+      const closeThenSend = (
+        connection: Connection<Held>,
+        code: number | undefined,
+        reason: string | undefined,
+      ) =>
         Effect.andThen(
           connection.close(
             code === undefined ? undefined : CloseCode.make(code),
@@ -217,7 +248,10 @@ export const fixtureGateway = (
               holdClose: () => closeThenSend(connection, undefined, undefined),
               close: ({ code, reason }) => closeThenSend(connection, code, reason),
               closeTwice: ({ code }) =>
-                Effect.andThen(closeThenSend(connection, code, undefined), connection.close(CloseCode.make(1000))),
+                Effect.andThen(
+                  closeThenSend(connection, code, undefined),
+                  connection.close(CloseCode.make(1000)),
+                ),
               closeThenFail: () => Effect.void,
               closeThenDie: () => Effect.void,
               save: () => Effect.void,
@@ -243,50 +277,58 @@ export const fixtureGateway = (
           ),
         );
 
-      const opening = (given: typeof OpenScript.Type, secret: string) => (connection: Connection<Held>) =>
-        Effect.gen(function* () {
-          if (given.save !== undefined) {
-            yield* Effect.orDie(Effect.flatMap(decodeNote(given.save), (note) => connection.save(note)));
-          }
+      const opening =
+        (given: typeof OpenScript.Type, secret: string) => (connection: Connection<Held>) =>
+          Effect.gen(function* () {
+            if (given.save !== undefined) {
+              yield* Effect.orDie(
+                Effect.flatMap(decodeNote(given.save), (note) => connection.save(note)),
+              );
+            }
 
-          yield* report(yield* seen("open", connection, {}));
+            yield* report(yield* seen("open", connection, {}));
 
-          for (let index = 0; index < given.frames; index++) {
-            yield* connection.send(`open-${index}`);
-          }
+            for (let index = 0; index < given.frames; index++) {
+              yield* connection.send(`open-${index}`);
+            }
 
-          if (given.ending === "fail") {
-            return yield* Effect.fail(new FixtureError({ secret }));
-          }
-
-          if (given.ending === "die") {
-            return yield* Effect.die(new Error(secret));
-          }
-
-          if (given.ending !== "ok") {
-            const { code, reason } = given.ending.close;
-
-            yield* connection.close(
-              code === undefined ? undefined : CloseCode.make(code),
-              reason === undefined ? undefined : CloseReason.make(reason),
-            );
-
-            if (given.ending.afterClose === "fail") {
+            if (given.ending === "fail") {
               return yield* Effect.fail(new FixtureError({ secret }));
             }
 
-            if (given.ending.afterClose === "die") {
+            if (given.ending === "die") {
               return yield* Effect.die(new Error(secret));
             }
-          }
-        });
+
+            if (given.ending !== "ok") {
+              const { code, reason } = given.ending.close;
+
+              yield* connection.close(
+                code === undefined ? undefined : CloseCode.make(code),
+                reason === undefined ? undefined : CloseReason.make(reason),
+              );
+
+              if (given.ending.afterClose === "fail") {
+                return yield* Effect.fail(new FixtureError({ secret }));
+              }
+
+              if (given.ending.afterClose === "die") {
+                return yield* Effect.die(new Error(secret));
+              }
+            }
+          });
 
       const closing =
         (mode: typeof ClosedMode.Type, secret: string) =>
-        (connection: Connection<Held>, event: { readonly code: number; readonly reason?: string | undefined }) =>
+        (
+          connection: Connection<Held>,
+          event: { readonly code: number; readonly reason?: string | undefined },
+        ) =>
           Effect.gen(function* () {
             yield* report(
-              yield* seen("closed", connection, { close: { code: event.code, reason: event.reason ?? "" } }),
+              yield* seen("closed", connection, {
+                close: { code: event.code, reason: event.reason ?? "" },
+              }),
             );
             // The connection ended: this reaches no one and fails nothing.
             yield* connection.send("sent in closed");
@@ -307,7 +349,9 @@ export const fixtureGateway = (
 
       const handlers = serve({
         note: Note,
-        ...(script.open === undefined ? {} : { open: opening(script.open, script.secret ?? "open") }),
+        ...(script.open === undefined
+          ? {}
+          : { open: opening(script.open, script.secret ?? "open") }),
         frame,
         closed: closing(script.closed, script.secret ?? "closed"),
       });
@@ -319,7 +363,10 @@ export const fixtureGateway = (
           const gateway = yield* Gateway;
 
           const watch =
-            <A extends ReadonlyArray<unknown>>(slot: string, call: (...args: A) => Effect.Effect<never | void>) =>
+            <A extends ReadonlyArray<unknown>>(
+              slot: string,
+              call: (...args: A) => Effect.Effect<never | void>,
+            ) =>
             (...args: A) =>
               call(...args).pipe(
                 Effect.onExit((exit) =>

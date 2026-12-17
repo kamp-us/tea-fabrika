@@ -1,4 +1,5 @@
 import { createConnection } from "node:net";
+
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -9,6 +10,7 @@ import { pullRequestsOf } from "@tea-fabrika/tracker";
 import { Effect, Exit, Fiber, FileSystem, Layer, Logger, Path, Schedule, Scope } from "effect";
 import { ChildProcess } from "effect/process";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
 import { BUILD } from "../build-id.ts";
 import { gridOf } from "../editor/grid.ts";
 import type { Down } from "../link.ts";
@@ -85,7 +87,8 @@ const fieldsOf = (line: string): Record<string, string> => {
 };
 
 /** The lines whose message is `message`, read as fields. */
-const said = (lines: readonly string[], message: string) => lines.map(fieldsOf).filter((f) => f.message === message);
+const said = (lines: readonly string[], message: string) =>
+  lines.map(fieldsOf).filter((f) => f.message === message);
 
 /** Where the restart's note is: beside the host's socket and pid (made up: `restart.json`, the plan's). */
 const noteIn = (home: string) =>
@@ -112,7 +115,10 @@ const hostOn = (home: string, lines: string[], build?: string) =>
     );
     yield* reach(paths.mcp).pipe(
       Effect.repeat({ until: (r) => r === "live", schedule: Schedule.spaced("5 millis") }),
-      Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.die("no agents' socket") }),
+      Effect.timeoutOrElse({
+        duration: "5 seconds",
+        orElse: () => Effect.die("no agents' socket"),
+      }),
     );
     /** Done once the host ended of itself, ten seconds at most. */
     const ended = Fiber.await(fiber).pipe(
@@ -133,7 +139,8 @@ const appOn = (sock: string) =>
     wire.send({ type: "page" });
     yield* until("tile t1", () => got.find((m) => m.type === "port" && m.port === "tile:t1"));
     /** Keys typed in tile t1's terminal. */
-    const type = (data: string) => wire.send({ type: "on", port: "tile:t1", m: { type: "keys", data } });
+    const type = (data: string) =>
+      wire.send({ type: "on", port: "tile:t1", m: { type: "keys", data } });
     /** What tile t1's terminal shows, as rows, wide enough that no line wraps. */
     const rows = () =>
       gridOf(
@@ -299,7 +306,9 @@ describe("the restart tool", () => {
         const next = yield* hostOn(home, after, NEW);
         const again = yield* appOn(next.paths.sock);
         const job = yield* agent.jobWhen(2, (d) => tagOf(d) === "detached");
-        const restarted = yield* until("the host's restart, for the top bar", () => restartedOf(again.hostNow()));
+        const restarted = yield* until("the host's restart, for the top bar", () =>
+          restartedOf(again.hostNow()),
+        );
         const line = yield* until("t1's jobs from an earlier tsh", () =>
           again.rows().find((row) => row.includes("from an earlier tsh")),
         );
@@ -389,7 +398,9 @@ describe("the restart tool", () => {
     // The job ran in the background: none ran in front.
     expect(said(first, "host_restart")[0]?.foreground).toBe("");
     // None, as null or left out.
-    expect(seen.now.type === "host" ? (Reflect.get(seen.now.now, "restarted") ?? null) : "no host").toBeNull();
+    expect(
+      seen.now.type === "host" ? (Reflect.get(seen.now.now, "restarted") ?? null) : "no host",
+    ).toBeNull();
     expect(seen.line).toMatch(/%1\b/);
     expect(seen.line).not.toMatch(/restarted/);
     expect(seen.kept).toBe(false);
@@ -660,7 +671,12 @@ describe("a real host process, restarted by an agent", () => {
             orElse: () => Effect.die("the host process did not listen"),
           }),
         );
-        const app = yield* appWire(yield* NodeSocket.makeNet({ path: paths.sock }), () => {}, undefined, project.key);
+        const app = yield* appWire(
+          yield* NodeSocket.makeNet({ path: paths.sock }),
+          () => {},
+          undefined,
+          project.key,
+        );
         yield* app.up;
         const agent = yield* agentOn(home, "claude");
         const answer = yield* agent.call("restart", { why: WHY });
@@ -720,7 +736,9 @@ describe("a restart.json that does not read", () => {
       // The file is taken all the same, so no later host reads it either.
       expect(kept).toBe(false);
       // None, as null or left out.
-      expect(now.type === "host" ? (Reflect.get(now.now, "restarted") ?? null) : "no host").toBeNull();
+      expect(
+        now.type === "host" ? (Reflect.get(now.now, "restarted") ?? null) : "no host",
+      ).toBeNull();
       // It started as any host starts: its start line says its build, and no restart.
       expect(began).toMatchObject({ build: NEW });
       expect(began?.after).not.toBe("restart");

@@ -5,6 +5,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { BadRow, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { Effect, type Layer, type Option, type Stream } from "effect";
+
 import type { ChangeRefused, IdentityUnavailable } from "./Errors.ts";
 import type { Revision } from "./Ids.ts";
 import { Membership } from "./Membership.ts";
@@ -26,14 +27,20 @@ const membershipTypes = (membership: Membership["Service"], signed: Signed) => {
   >();
   expectTypeOf(membership.changes).toEqualTypeOf<Stream.Stream<Project, IdentityUnavailable>>();
   expectTypeOf(Membership.layer).toEqualTypeOf<Layer.Layer<Membership, never, MembershipLog>>();
-  expectTypeOf(Membership.make).toEqualTypeOf<Effect.Effect<Membership["Service"], never, MembershipLog>>();
+  expectTypeOf(Membership.make).toEqualTypeOf<
+    Effect.Effect<Membership["Service"], never, MembershipLog>
+  >();
   expectTypeOf(MemoryLog.layer).toEqualTypeOf<Layer.Layer<MembershipLog>>();
-  expectTypeOf<IdentityUnavailable["reason"]>().toEqualTypeOf<Unreachable | StorageFailed | BadRow>();
+  expectTypeOf<IdentityUnavailable["reason"]>().toEqualTypeOf<
+    Unreachable | StorageFailed | BadRow
+  >();
 
   // A caller reaches a reason by its tag.
   const stopped = membership
     .submit(signed)
-    .pipe(Effect.catchReason("IdentityUnavailable", "BadRow", () => Effect.succeed("stopped" as const)));
+    .pipe(
+      Effect.catchReason("IdentityUnavailable", "BadRow", () => Effect.succeed("stopped" as const)),
+    );
   expectTypeOf<Answers<typeof stopped>>().toEqualTypeOf<
     [Revision | "stopped", ChangeRefused | IdentityUnavailable, never]
   >();
@@ -45,8 +52,12 @@ const membershipTypes = (membership: Membership["Service"], signed: Signed) => {
   expectTypeOf(nothing).not.toBeNever();
 
   // No caller of Membership meets a lost race.
-  expectTypeOf<Answers<ReturnType<Membership["Service"]["submit"]>>[1]>().not.toExtend<RevisionConflict>();
-  expectTypeOf<RevisionConflict>().not.toExtend<Answers<ReturnType<Membership["Service"]["submit"]>>[1]>();
+  expectTypeOf<
+    Answers<ReturnType<Membership["Service"]["submit"]>>[1]
+  >().not.toExtend<RevisionConflict>();
+  expectTypeOf<RevisionConflict>().not.toExtend<
+    Answers<ReturnType<Membership["Service"]["submit"]>>[1]
+  >();
   expectTypeOf<RevisionConflict>().not.toExtend<Answers<Membership["Service"]["view"]>[1]>();
   expectTypeOf<RevisionConflict>().not.toExtend<Stream.Error<Membership["Service"]["changes"]>>();
 };

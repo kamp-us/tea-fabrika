@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+
 import type { Exited } from "./child.ts";
 
 // What a commit holds, read with git. Not there and git failing are two answers, never one:
@@ -27,7 +28,11 @@ export const listedAt = <R>(
   );
 
 /** A file's text at `commit`, to its last newline. `null`: it is not there. */
-export const textAt = <R>(git: Git<R>, commit: string, file: string): Effect.Effect<string | null, Exited, R> =>
+export const textAt = <R>(
+  git: Git<R>,
+  commit: string,
+  file: string,
+): Effect.Effect<string | null, Exited, R> =>
   listedAt(git, commit, [file]).pipe(
     Effect.flatMap((there) =>
       there.size === 0

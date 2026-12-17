@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+
 import {
   type AnyProgram,
   type AnyRun,
@@ -15,6 +16,7 @@ import {
   start,
 } from "@kampus/fabrika-old";
 import { Effect, type FileSystem, type Layer, type Path, Queue, Schema, type Scope } from "effect";
+
 import { AskId } from "../ids.ts";
 import { type Ask, Refused } from "./ask.ts";
 
@@ -91,7 +93,10 @@ export interface Pack {
    * places the host gives it. It fails with why, in words, when the settings
    * do not fit.
    */
-  readonly layer: (settings: unknown, places: Places) => Effect.Effect<Layer.Layer<any, never, Platform>, string>;
+  readonly layer: (
+    settings: unknown,
+    places: Places,
+  ) => Effect.Effect<Layer.Layer<any, never, Platform>, string>;
   /**
    * `true`: the core must not act on what this pack hears until the pack
    * answers it (experiment 89: a build must not ship before a check of it
@@ -123,7 +128,9 @@ export interface PackRefused {
 const refused = (name: string, why: string): PackRefused => ({ _tag: "pack_refused", name, why });
 
 const isRecordOfStrings = (value: unknown): value is Readonly<Record<string, string>> =>
-  typeof value === "object" && value !== null && Object.values(value).every((v) => typeof v === "string");
+  typeof value === "object" &&
+  value !== null &&
+  Object.values(value).every((v) => typeof v === "string");
 
 function isShell(value: unknown): value is Shell {
   if (typeof value !== "object" || value === null) {
@@ -171,7 +178,10 @@ function packOf(value: unknown): Pack | null {
 }
 
 /** Find and load each pack by package name, from `folder` as Node would. */
-export const loadPacks = (names: readonly string[], folder: string): Effect.Effect<readonly Loaded[], PackRefused> =>
+export const loadPacks = (
+  names: readonly string[],
+  folder: string,
+): Effect.Effect<readonly Loaded[], PackRefused> =>
   Effect.forEach(
     names,
     (name) =>
@@ -304,7 +314,9 @@ export interface Hosting {
 }
 
 /** The first started pack that reads typed replies, or `null`: none does. */
-export const readerOf = (wired: Wired): (StartedPack & { readonly pack: { readonly shell: Shell } }) | null =>
+export const readerOf = (
+  wired: Wired,
+): (StartedPack & { readonly pack: { readonly shell: Shell } }) | null =>
   (wired.packs.find((p) => p.pack.shell !== undefined) as
     | (StartedPack & { readonly pack: { readonly shell: Shell } })
     | undefined) ?? null;
@@ -349,7 +361,9 @@ export const startWithPacks = <R>(
           from,
           (value: unknown) => Queue.offerUnsafe(toCore, { input: to, value }),
         ]),
-        ...(unread === undefined ? [] : [[unread, (value: unknown) => hosting.unread?.(value as Refused)]]),
+        ...(unread === undefined
+          ? []
+          : [[unread, (value: unknown) => hosting.unread?.(value as Refused)]]),
       ]) as Listeners<any>;
       const begun = yield* (
         start(pack.program, {}, listeners, { id: `pack:${name}`, storage }) as Effect.Effect<
@@ -401,7 +415,9 @@ export const startWithPacks = <R>(
 
     const run = begun.run as AnyRun;
     yield* Effect.forkScoped(
-      Effect.forever(Queue.take(toCore).pipe(Effect.flatMap(({ input, value }) => run.offer(input, value)))),
+      Effect.forever(
+        Queue.take(toCore).pipe(Effect.flatMap(({ input, value }) => run.offer(input, value))),
+      ),
     );
     return { core: begun, packs: started };
   });

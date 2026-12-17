@@ -16,6 +16,7 @@ This is the first kalfa package moved to tsdown, so the recipe below is what 320
 // build fails when a built file imports anything but the package's own dependencies and peers, or when publint or
 // attw find a problem in the tarball pnpm packs.
 import { defineConfig } from "tsdown";
+
 import pkg from "./package.json" with { type: "json" };
 
 const manifest: { readonly dependencies?: object; readonly peerDependencies?: object } = pkg;
@@ -26,7 +27,10 @@ export default defineConfig({
   unbundle: true,
   sourcemap: true,
   dts: { sourcemap: true },
-  deps: { neverBundle: true, onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }) },
+  deps: {
+    neverBundle: true,
+    onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+  },
   exports: { devExports: true },
   publint: { level: "error" },
   attw: { level: "error" },
@@ -116,45 +120,45 @@ Each is my call under 80%. The lead can flip one without touching the rest.
 Run in the worktree: the recipe above, the manifest below, `pnpm exec tsdown` and `pnpm pack`, then every plant
 reverted.
 
-| # | What was tried | Result |
-| --- | --- | --- |
-| T1 | Clean build | exit 0; `✔ [attw] No problems found`, `✔ [publint] No issues found`. 4 `.js`, 4 `.d.ts`, 8 maps. |
-| T2 | `pnpm pack`, tarball read | `dist/` (16 files), `src/Diagnostic.ts`, `src/Diagnostics.ts`, `src/Hidden.ts`, `src/TestDiagnostics.ts`, `package.json`, `README.md`. No test, test-support or types-test file. |
-| T3 | Each map's `sources`, resolved inside the unpacked tarball | all 8 are `../src/<Name>.ts`, and each file exists. |
-| T4 | Packed `exports` | `./Diagnostic` to `./TestDiagnostics` and `./package.json`, each at `./dist/<Name>.js`. No `src`. |
-| T5 | `peerDependencies.effect: "catalog:peers"` with a stand-in `peers` catalog (`^4.1.0`) | packed as `"effect": "^4.1.0"`. |
-| T6 | Plant: `import { readFileSync } from "node:fs"` in `Hidden.ts` | exit 1: `node:fs is imported in Hidden.d.ts but is not included in deps.onlyImport option.` and the same for `Hidden.js`. |
-| T7 | Plant: `import type { TestContext } from "vitest"` exported from `Hidden.ts`, **without** `neverBundle` | **exit 0.** `Detected dependencies in bundle: tinybench, vitest`; `dist/node_modules/.pnpm/vitest@5.1.2.../config.d.*.d.ts` written into the package. |
-| T8 | T7 with `neverBundle: true` | exit 1: `vitest is imported in Hidden.d.ts but is not included in deps.onlyImport option.` |
-| T9 | Plant: value import of `@effect/platform-node` (a dev dependency), with `neverBundle: true` | exit 1: `@effect/platform-node is imported in Hidden.d.ts` and `in Hidden.js`. Without it, the package was copied in and only its own `node:*` imports failed. |
-| T10 | Plant: `export const bytes = (x: Buffer): Buffer => x` and `process.env["X"]` | **exit 0.** `dist/Hidden.d.ts`: `export declare const bytes: (x: Buffer) => Buffer;`. |
-| T11 | Plant: a published `types` path to a missing file | exit 1: `[publint] pkg.exports["./Hidden"].types is ./dist/Nope.d.ts but the file does not exist.` |
-| T12 | Plant: `default` before `types` | exit 1: `[publint] pkg.exports["./Hidden"].types should be the first in the object`. |
-| T13 | Plant: drop `dist` from `files` | exit 1: publint names all 8 missing files; attw reports problems. |
-| T14 | Plant: no `publishConfig`, so published `exports` point at `src/*.ts`; and one export at `./src/Hidden.ts` | **exit 0 both.** publint and attw pass. |
-| T15 | T14's second plant, with `exports: { devExports: true }`, then `pnpm pack` | packed `"./Hidden": "./dist/Hidden.js"`; the worktree's `package.json` rewritten to match. |
-| T16 | `exports: { devExports: true }` on the hand-written manifest | `exports` (to `src/`) unchanged; `publishConfig.exports` rewritten as strings, `./dist/<Name>.js`, the `types` found beside each file (attw passes). `publishConfig.access` and `repository` kept. |
-| T17 | Plant in `Hidden.ts`, then `pnpm pack` | `pnpm pack` exit 1, from `. prepack:  ERROR  Error: Build failed`. |
-| T18 | `tsc --noEmit -p .` with `tsdown.config.ts` in `include`; oxlint; oxfmt | all clean, once the JSON import is typed through `manifest` (a bare `pkg.dependencies` is TS2551). |
-| T19 | Package tests on the new manifest | 42 pass; only D11 fails, as planned. |
+| #   | What was tried                                                                                             | Result                                                                                                                                                                                             |
+| --- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | Clean build                                                                                                | exit 0; `✔ [attw] No problems found`, `✔ [publint] No issues found`. 4 `.js`, 4 `.d.ts`, 8 maps.                                                                                                   |
+| T2  | `pnpm pack`, tarball read                                                                                  | `dist/` (16 files), `src/Diagnostic.ts`, `src/Diagnostics.ts`, `src/Hidden.ts`, `src/TestDiagnostics.ts`, `package.json`, `README.md`. No test, test-support or types-test file.                   |
+| T3  | Each map's `sources`, resolved inside the unpacked tarball                                                 | all 8 are `../src/<Name>.ts`, and each file exists.                                                                                                                                                |
+| T4  | Packed `exports`                                                                                           | `./Diagnostic` to `./TestDiagnostics` and `./package.json`, each at `./dist/<Name>.js`. No `src`.                                                                                                  |
+| T5  | `peerDependencies.effect: "catalog:peers"` with a stand-in `peers` catalog (`^4.1.0`)                      | packed as `"effect": "^4.1.0"`.                                                                                                                                                                    |
+| T6  | Plant: `import { readFileSync } from "node:fs"` in `Hidden.ts`                                             | exit 1: `node:fs is imported in Hidden.d.ts but is not included in deps.onlyImport option.` and the same for `Hidden.js`.                                                                          |
+| T7  | Plant: `import type { TestContext } from "vitest"` exported from `Hidden.ts`, **without** `neverBundle`    | **exit 0.** `Detected dependencies in bundle: tinybench, vitest`; `dist/node_modules/.pnpm/vitest@5.1.2.../config.d.*.d.ts` written into the package.                                              |
+| T8  | T7 with `neverBundle: true`                                                                                | exit 1: `vitest is imported in Hidden.d.ts but is not included in deps.onlyImport option.`                                                                                                         |
+| T9  | Plant: value import of `@effect/platform-node` (a dev dependency), with `neverBundle: true`                | exit 1: `@effect/platform-node is imported in Hidden.d.ts` and `in Hidden.js`. Without it, the package was copied in and only its own `node:*` imports failed.                                     |
+| T10 | Plant: `export const bytes = (x: Buffer): Buffer => x` and `process.env["X"]`                              | **exit 0.** `dist/Hidden.d.ts`: `export declare const bytes: (x: Buffer) => Buffer;`.                                                                                                              |
+| T11 | Plant: a published `types` path to a missing file                                                          | exit 1: `[publint] pkg.exports["./Hidden"].types is ./dist/Nope.d.ts but the file does not exist.`                                                                                                 |
+| T12 | Plant: `default` before `types`                                                                            | exit 1: `[publint] pkg.exports["./Hidden"].types should be the first in the object`.                                                                                                               |
+| T13 | Plant: drop `dist` from `files`                                                                            | exit 1: publint names all 8 missing files; attw reports problems.                                                                                                                                  |
+| T14 | Plant: no `publishConfig`, so published `exports` point at `src/*.ts`; and one export at `./src/Hidden.ts` | **exit 0 both.** publint and attw pass.                                                                                                                                                            |
+| T15 | T14's second plant, with `exports: { devExports: true }`, then `pnpm pack`                                 | packed `"./Hidden": "./dist/Hidden.js"`; the worktree's `package.json` rewritten to match.                                                                                                         |
+| T16 | `exports: { devExports: true }` on the hand-written manifest                                               | `exports` (to `src/`) unchanged; `publishConfig.exports` rewritten as strings, `./dist/<Name>.js`, the `types` found beside each file (attw passes). `publishConfig.access` and `repository` kept. |
+| T17 | Plant in `Hidden.ts`, then `pnpm pack`                                                                     | `pnpm pack` exit 1, from `. prepack:  ERROR  Error: Build failed`.                                                                                                                                 |
+| T18 | `tsc --noEmit -p .` with `tsdown.config.ts` in `include`; oxlint; oxfmt                                    | all clean, once the JSON import is typed through `manifest` (a bare `pkg.dependencies` is TS2551).                                                                                                 |
+| T19 | Package tests on the new manifest                                                                          | 42 pass; only D11 fails, as planned.                                                                                                                                                               |
 
 Every build printed `WARN The tsgo generator on TypeScript 7.0 is deprecated and will be removed in the next minor.
 Upgrade to TypeScript 7.1 or later.` The build still passes (`failOnWarn` is off by default); see Findings 2.
 
 ### The bar, line by line, for this package
 
-| Line | Met by |
-| --- | --- |
-| 1, effect peer | `peerDependencies.effect: "catalog:peers"` (waits on 3197's catalog); 3197's low-end run already lists diagnostics. |
-| 2, test libraries | No shipped entry imports vitest or `@effect/vitest` (T8 would fail the build if one did). |
-| 3, source ships | `files` below; T2, T3, T4. |
-| 4, tsdown | The recipe; T1 to T16. No knip, no custom dist check. |
-| 5, runtime | `platform: 'neutral'` for every entry; no `platform: 'node'` block needed; `engines.node` goes. T10 is the gap. |
-| 6, `/test` entries | None. `./TestDiagnostics` is a fake and ships (below). |
-| 7, pnpm only | Diagnostics has no guard; `prepack` is `tsdown`. |
-| 8, manifest tests go | D11 deleted. |
-| 9, no pack-and-install test | None here; none added. |
-| 10, pkg.pr.new | Dropping `private: true` puts it in `./kalfa/*`'s list (pkg.pr.new skips private packages); 3198 adds the step. |
+| Line                        | Met by                                                                                                              |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 1, effect peer              | `peerDependencies.effect: "catalog:peers"` (waits on 3197's catalog); 3197's low-end run already lists diagnostics. |
+| 2, test libraries           | No shipped entry imports vitest or `@effect/vitest` (T8 would fail the build if one did).                           |
+| 3, source ships             | `files` below; T2, T3, T4.                                                                                          |
+| 4, tsdown                   | The recipe; T1 to T16. No knip, no custom dist check.                                                               |
+| 5, runtime                  | `platform: 'neutral'` for every entry; no `platform: 'node'` block needed; `engines.node` goes. T10 is the gap.     |
+| 6, `/test` entries          | None. `./TestDiagnostics` is a fake and ships (below).                                                              |
+| 7, pnpm only                | Diagnostics has no guard; `prepack` is `tsdown`.                                                                    |
+| 8, manifest tests go        | D11 deleted.                                                                                                        |
+| 9, no pack-and-install test | None here; none added.                                                                                              |
+| 10, pkg.pr.new              | Dropping `private: true` puts it in `./kalfa/*`'s list (pkg.pr.new skips private packages); 3198 adds the step.     |
 
 ## The shape
 
@@ -169,13 +173,13 @@ Upgrade to TypeScript 7.1 or later.` The build still passes (`failOnWarn` is off
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
-    "directory": "kalfa/diagnostics"
+    "directory": "kalfa/diagnostics",
   },
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:",
@@ -187,7 +191,7 @@ Upgrade to TypeScript 7.1 or later.` The build still passes (`failOnWarn` is off
     "publint": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
   },
   "files": ["dist", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts"],
   "exports": {
@@ -195,7 +199,7 @@ Upgrade to TypeScript 7.1 or later.` The build still passes (`failOnWarn` is off
     "./Diagnostics": "./src/Diagnostics.ts",
     "./Hidden": "./src/Hidden.ts",
     "./TestDiagnostics": "./src/TestDiagnostics.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
   },
   "publishConfig": {
     "exports": {
@@ -203,13 +207,13 @@ Upgrade to TypeScript 7.1 or later.` The build still passes (`failOnWarn` is off
       "./Diagnostics": "./dist/Diagnostics.js",
       "./Hidden": "./dist/Hidden.js",
       "./TestDiagnostics": "./dist/TestDiagnostics.js",
-      "./package.json": "./package.json"
+      "./package.json": "./package.json",
     },
-    "access": "public"
+    "access": "public",
   },
   "peerDependencies": {
-    "effect": "catalog:peers"
-  }
+    "effect": "catalog:peers",
+  },
 }
 ```
 
@@ -240,7 +244,7 @@ catalog:
   # The library build for published kalfa packages (readiness bar, line 4): tsdown, with publint and attw run on the
   # tarball pnpm packs. Held exact: 0.x, and a minor can change what the checks pass. tsdown 0.24 drops TypeScript 7.0
   # (its build warns now): bump typescript to 7.1 before it.
-  '@arethetypeswrong/core': 0.18.5
+  "@arethetypeswrong/core": 0.18.5
   publint: 0.3.25
   tsdown: 0.23.8
 ```
@@ -271,13 +275,13 @@ lane documents it. Its name stays: renaming it to `/test` would break those user
 
 ### Package.test.ts
 
-| Law | Fate | Why |
-| --- | --- | --- |
-| D10 (TestDiagnostics exports three names; Hidden exports two) | Stays, unchanged | It pins the public API, not the manifest. No tsdown check sees a new export. |
-| D11 (no repo package, no dependencies, one peer, the export lists, publishConfig's objects) | **Deleted** | Line 8's "dependency-list test"; tsdown's checks cover the publish shape. It also fails on the new string exports (T19). |
-| D12 (no file names this repo) | Stays, narrowed | 0047's rule, not a manifest pin. It now reads `package.json` without its `repository` field, which must name this repo. |
-| D24 (README shows each place; blocks compile; carried shape) | Stays, unchanged | README content, not the manifest. |
-| D25 (from 3228, if it landed) | Stays | See doubt 3. |
+| Law                                                                                         | Fate             | Why                                                                                                                      |
+| ------------------------------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| D10 (TestDiagnostics exports three names; Hidden exports two)                               | Stays, unchanged | It pins the public API, not the manifest. No tsdown check sees a new export.                                             |
+| D11 (no repo package, no dependencies, one peer, the export lists, publishConfig's objects) | **Deleted**      | Line 8's "dependency-list test"; tsdown's checks cover the publish shape. It also fails on the new string exports (T19). |
+| D12 (no file names this repo)                                                               | Stays, narrowed  | 0047's rule, not a manifest pin. It now reads `package.json` without its `repository` field, which must name this repo.  |
+| D24 (README shows each place; blocks compile; carried shape)                                | Stays, unchanged | README content, not the manifest.                                                                                        |
+| D25 (from 3228, if it landed)                                                               | Stays            | See doubt 3.                                                                                                             |
 
 D12's change, as a sketch:
 
@@ -331,13 +335,13 @@ that, so it is not tied to Node."
 
 ### Merging with the docs lane (3228), whichever lands first
 
-| File | 3228 does | This does | When the second one rebases |
-| --- | --- | --- | --- |
-| `package.json` `files` | adds `"docs"` after `"!dist/.rsbuild"` | removes `"!dist/.rsbuild"`, adds the `src` lines | One conflict in one hunk. Result: `["dist", "docs", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts"]`. |
-| `Package.test.ts`, header and `Manifest` | adds `files` to `Manifest`; D25 reads `(yield* manifest).files` | deletes D11 with `Manifest`, `devOnly`, `QUALITY` | Keep `Manifest = Schema.Struct({ files: Schema.Array(Schema.String) })` and `manifest` for D25 alone; delete the rest. |
-| `Package.test.ts`, D12 | untouched | narrows D12 | No conflict. |
-| README | rewrites it whole, with the table | adds the same table; fixes no Node line | If 3228 is first: take its README and change only the Node line. If this is first: 3228 takes its own README and changes the Node line. |
-| `README.types.test.ts` | renamed `docs.types.test.ts` | untouched | No conflict; both names match `!src/**/*.test.ts`. |
+| File                                     | 3228 does                                                       | This does                                         | When the second one rebases                                                                                                             |
+| ---------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `package.json` `files`                   | adds `"docs"` after `"!dist/.rsbuild"`                          | removes `"!dist/.rsbuild"`, adds the `src` lines  | One conflict in one hunk. Result: `["dist", "docs", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts"]`.                          |
+| `Package.test.ts`, header and `Manifest` | adds `files` to `Manifest`; D25 reads `(yield* manifest).files` | deletes D11 with `Manifest`, `devOnly`, `QUALITY` | Keep `Manifest = Schema.Struct({ files: Schema.Array(Schema.String) })` and `manifest` for D25 alone; delete the rest.                  |
+| `Package.test.ts`, D12                   | untouched                                                       | narrows D12                                       | No conflict.                                                                                                                            |
+| README                                   | rewrites it whole, with the table                               | adds the same table; fixes no Node line           | If 3228 is first: take its README and change only the Node line. If this is first: 3228 takes its own README and changes the Node line. |
+| `README.types.test.ts`                   | renamed `docs.types.test.ts`                                    | untouched                                         | No conflict; both names match `!src/**/*.test.ts`.                                                                                      |
 
 ## One value traced through
 
@@ -359,34 +363,34 @@ tests (line 9). Its checks are proven by the plants in the trial table, run agai
 evidence. No law takes generated inputs: each reads the package's own files at head, and no generated value says
 what a package ships.
 
-| Law | Kind | What it says | Plant that turns it red |
-| --- | --- | --- | --- |
-| B1 | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only the package's own dependencies and peers. | Import `node:fs` (T6), or a dev dependency as a type (T8) or a value (T9), from an entry. |
-| B2 | build | Published `exports` point at files that exist, `types` first. | Point a published `types` at a missing file (T11); put `default` first (T12); drop `dist` from `files` (T13). |
-| B3 | build | Published `exports` point at `dist/` only. | Point one `publishConfig.exports` entry at `./src/Hidden.ts`: `devExports` rewrites it (T15). Planting this needs `devExports` off, and then T14 shows nothing catches it. |
-| B4 | build | Every entry has types attw can resolve. | Point `types` at a missing file (T11). |
-| D10 | test | Unchanged. | As today. |
-| D12 | test | No file of the package names this repo, the manifest's `repository` aside. | Put the repo's name in `description`; or skip all of `package.json` in place of `repository`, and the `description` plant passes. |
-| D24 | test | Unchanged. | As today. |
-| T | type | `tsdown.config.ts` type-checks under the package's own `tsc`. | Read `pkg.dependencies` straight from the JSON import: TS2551 (T18). |
+| Law | Kind                | What it says                                                                    | Plant that turns it red                                                                                                                                                    |
+| --- | ------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1  | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only the package's own dependencies and peers. | Import `node:fs` (T6), or a dev dependency as a type (T8) or a value (T9), from an entry.                                                                                  |
+| B2  | build               | Published `exports` point at files that exist, `types` first.                   | Point a published `types` at a missing file (T11); put `default` first (T12); drop `dist` from `files` (T13).                                                              |
+| B3  | build               | Published `exports` point at `dist/` only.                                      | Point one `publishConfig.exports` entry at `./src/Hidden.ts`: `devExports` rewrites it (T15). Planting this needs `devExports` off, and then T14 shows nothing catches it. |
+| B4  | build               | Every entry has types attw can resolve.                                         | Point `types` at a missing file (T11).                                                                                                                                     |
+| D10 | test                | Unchanged.                                                                      | As today.                                                                                                                                                                  |
+| D12 | test                | No file of the package names this repo, the manifest's `repository` aside.      | Put the repo's name in `description`; or skip all of `package.json` in place of `repository`, and the `description` plant passes.                                          |
+| D24 | test                | Unchanged.                                                                      | As today.                                                                                                                                                                  |
+| T   | type                | `tsdown.config.ts` type-checks under the package's own `tsc`.                   | Read `pkg.dependencies` straight from the JSON import: TS2551 (T18).                                                                                                       |
 
 No law covers "src ships without its tests": it is held by `files` alone, as the bar's "no custom dist check" accepts.
 The pull request shows the tarball listing (T2) as its evidence.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/diagnostics/tsdown.config.ts` | New, the recipe | about 20 |
-| `kalfa/diagnostics/package.json` | As sketched; written partly by tsdown | 0 (config, about 25 lines changed) |
-| `kalfa/diagnostics/tsconfig.json` | `include` gains `tsdown.config.ts` | 0 (1 line) |
-| `kalfa/diagnostics/rslib.config.ts`, `tsconfig.build.json` | Deleted | 0 |
-| `kalfa/diagnostics/src/Package.test.ts` | D11 and its helpers deleted; D12 narrowed | 0 (about 60 lines out, 5 in) |
-| `kalfa/diagnostics/README.md` | Entry points table (or, after 3228, the Node line only) | 0 |
-| `pnpm-workspace.yaml` | Three catalog lines and their comment | 0 |
-| `pnpm-lock.yaml` | From `pnpm install` | 0 |
-| `.changeset/kalfa-diagnostics-first-release.md` | New | 0 |
-| `kalfa/GLOSSARY.md` | "Published package" | 0 |
+| File                                                       | Change                                                  | Product lines expected             |
+| ---------------------------------------------------------- | ------------------------------------------------------- | ---------------------------------- |
+| `kalfa/diagnostics/tsdown.config.ts`                       | New, the recipe                                         | about 20                           |
+| `kalfa/diagnostics/package.json`                           | As sketched; written partly by tsdown                   | 0 (config, about 25 lines changed) |
+| `kalfa/diagnostics/tsconfig.json`                          | `include` gains `tsdown.config.ts`                      | 0 (1 line)                         |
+| `kalfa/diagnostics/rslib.config.ts`, `tsconfig.build.json` | Deleted                                                 | 0                                  |
+| `kalfa/diagnostics/src/Package.test.ts`                    | D11 and its helpers deleted; D12 narrowed               | 0 (about 60 lines out, 5 in)       |
+| `kalfa/diagnostics/README.md`                              | Entry points table (or, after 3228, the Node line only) | 0                                  |
+| `pnpm-workspace.yaml`                                      | Three catalog lines and their comment                   | 0                                  |
+| `pnpm-lock.yaml`                                           | From `pnpm install`                                     | 0                                  |
+| `.changeset/kalfa-diagnostics-first-release.md`            | New                                                     | 0                                  |
+| `kalfa/GLOSSARY.md`                                        | "Published package"                                     | 0                                  |
 
 ## Size
 

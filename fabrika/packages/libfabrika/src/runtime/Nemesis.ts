@@ -4,6 +4,7 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
 import type { Fire, Fired, Report, Target } from "./Chaos.ts";
 
 /**
@@ -18,21 +19,27 @@ export class Off extends Schema.TaggedError<Off>()("Off", { cause: Schema.Defect
  *
  * @category errors
  */
-export class BadTarget extends Schema.TaggedError<BadTarget>()("BadTarget", { cause: Schema.Defect() }) {}
+export class BadTarget extends Schema.TaggedError<BadTarget>()("BadTarget", {
+  cause: Schema.Defect(),
+}) {}
 
 /**
  * The caller lacks the required grant.
  *
  * @category errors
  */
-export class NotGranted extends Schema.TaggedError<NotGranted>()("NotGranted", { cause: Schema.Defect() }) {}
+export class NotGranted extends Schema.TaggedError<NotGranted>()("NotGranted", {
+  cause: Schema.Defect(),
+}) {}
 
 /**
  * The operation did not reach its destination.
  *
  * @category errors
  */
-export class Unreachable extends Schema.TaggedError<Unreachable>()("Unreachable", { cause: Schema.Defect() }) {}
+export class Unreachable extends Schema.TaggedError<Unreachable>()("Unreachable", {
+  cause: Schema.Defect(),
+}) {}
 
 /**
  * History contained an undecodable known row or invalid position.

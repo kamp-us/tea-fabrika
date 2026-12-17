@@ -2,16 +2,17 @@
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it, afterEach } from "@effect/vitest";
 import { Effect, FileSystem, Path, Array as Arr, String as Str, Option } from "effect";
-
 import { FetchHttpClient, HttpClient } from "effect/http";
-
 import { ChildProcess } from "effect/process";
+
 import { type Child, start } from "./dev-child.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import { tree as descendants } from "./workerd.test-support.ts";
 
 // The real disk and paths, through Effect's FileSystem and Path.
-const disk = await Effect.runPromise(FileSystem.FileSystem.pipe(Effect.provide(NodeServices.layer)));
+const disk = await Effect.runPromise(
+  FileSystem.FileSystem.pipe(Effect.provide(NodeServices.layer)),
+);
 
 const { join, resolve } = Effect.runSync(Path.Path.pipe(Effect.provide(Path.layer)));
 
@@ -83,7 +84,11 @@ const launch = async (startupGate = false) => {
   const folder = await home();
   const at = await Effect.runPromise(heldPort());
   ports.push(at.release);
-  const env: Record<string, string | undefined> = { ...process.env, FABRIKA_HOME: folder, DO_NOT_TRACK: "1" };
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    FABRIKA_HOME: folder,
+    DO_NOT_TRACK: "1",
+  };
   delete env.TYPESAFE_API_KEY;
   delete env.FABRIKA_FOREGROUND;
   delete env.CLOUDFLARE_API_TOKEN;
@@ -176,11 +181,17 @@ const workerd = async (instance: Awaited<ReturnType<typeof launch>>, excluding =
     `excluding=${excluding}, observed=${JSON.stringify(instance.observed)}\ninstance output:\n${instance.output()}`;
 
   const { brainOutbox } = await import("@kampus/libfabrika/node/local-dev");
-  const outbox = await Effect.runPromise(brainOutbox(instance.folder).pipe(Effect.provide(NodeServices.layer)));
+  const outbox = await Effect.runPromise(
+    brainOutbox(instance.folder).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   for (;;) {
-    const pending = await Effect.runPromise(outbox.pending.pipe(Effect.provide(NodeServices.layer)));
-    const stopped = Option.getOrUndefined(Arr.findFirst(pending, (event) => event._tag === "braked"));
+    const pending = await Effect.runPromise(
+      outbox.pending.pipe(Effect.provide(NodeServices.layer)),
+    );
+    const stopped = Option.getOrUndefined(
+      Arr.findFirst(pending, (event) => event._tag === "braked"),
+    );
 
     if (stopped !== undefined) {
       throw new Error(`P12 workerd unavailable: ${stopped._tag} (${stopped.reason})\n${details()}`);
@@ -194,8 +205,14 @@ const workerd = async (instance: Awaited<ReturnType<typeof launch>>, excluding =
       throw new Error(`P12 workerd did not become ready within 10 seconds\n${details()}`);
     }
 
-    const children = Arr.filter(await tree(instance.child.pid), (r) => /\/workerd(?:\s|$)/.test(r.command));
-    const observation = { at: performance.now(), pids: Arr.map(children, (row) => row.pid), ready: false };
+    const children = Arr.filter(await tree(instance.child.pid), (r) =>
+      /\/workerd(?:\s|$)/.test(r.command),
+    );
+    const observation = {
+      at: performance.now(),
+      pids: Arr.map(children, (row) => row.pid),
+      ready: false,
+    };
     instance.observed.push(observation);
 
     if (children.length === 0 || children[0]!.pid === excluding) {
@@ -208,13 +225,17 @@ const workerd = async (instance: Awaited<ReturnType<typeof launch>>, excluding =
     // Alchemy retries SystemError spawns. A PID in ps may die before it ever listens.
     // Accept it only after HTTP answers and a fresh ps still shows that sole PID.
     try {
-      const answer = await Effect.runPromise(status(instance.url).pipe(Effect.timeout("250 millis")));
+      const answer = await Effect.runPromise(
+        status(instance.url).pipe(Effect.timeout("250 millis")),
+      );
       observation.ready = answer >= 200 && answer < 300;
     } catch {
       /* Spawn attempt has not reached its listener. */
     }
 
-    const current = Arr.filter(await tree(instance.child.pid), (r) => /\/workerd(?:\s|$)/.test(r.command));
+    const current = Arr.filter(await tree(instance.child.pid), (r) =>
+      /\/workerd(?:\s|$)/.test(r.command),
+    );
 
     if (observation.ready && current.length === 1 && current[0]!.pid === children[0]!.pid) {
       return children[0]!.pid;
@@ -240,7 +261,10 @@ describe("P12 local brain life", () => {
       await pause();
     }
 
-    expect(living(leader), "the detached child must notice its original parent died during startup").toBe(false);
+    expect(
+      living(leader),
+      "the detached child must notice its original parent died during startup",
+    ).toBe(false);
     expect(Arr.filter(await tree(leader), (row) => living(row.pid))).toEqual([]);
     await expect(Effect.runPromise(status(s.url))).rejects.toThrow();
   });
@@ -250,7 +274,10 @@ describe("P12 local brain life", () => {
 
     const rows = await tree(s.child.pid),
       leader = Option.getOrUndefined(
-        Arr.findFirst(rows, (row) => row.parent === s.child.pid && Str.includes("--child")(row.command)),
+        Arr.findFirst(
+          rows,
+          (row) => row.parent === s.child.pid && Str.includes("--child")(row.command),
+        ),
       );
 
     expect(leader).toBeDefined();
@@ -311,7 +338,9 @@ describe("P12 local brain life", () => {
 
       const read = () =>
         Effect.runPromise(
-          Effect.flatMap(brainOutbox(s.folder), (o) => o.pending).pipe(Effect.provide(NodeServices.layer)),
+          Effect.flatMap(brainOutbox(s.folder), (o) => o.pending).pipe(
+            Effect.provide(NodeServices.layer),
+          ),
         );
 
       // The instance writes `braked` after Alchemy stops, with a synced file write. Wait for
@@ -324,7 +353,9 @@ describe("P12 local brain life", () => {
         pending = await read();
       }
 
-      expect(pending, details()).toEqual(expect.arrayContaining([expect.objectContaining({ _tag: "braked" })]));
+      expect(pending, details()).toEqual(
+        expect.arrayContaining([expect.objectContaining({ _tag: "braked" })]),
+      );
       // Wait past every installed backoff. No new child or outer HTTP restart is allowed.
       await Effect.runPromise(Effect.sleep("2 seconds"));
       expect(

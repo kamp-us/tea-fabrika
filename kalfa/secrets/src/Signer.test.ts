@@ -6,6 +6,7 @@ import { Arbitrary, Effect, Layer, Redacted, Schema } from "effect";
 import { Signature as EffectSignature, WebCrypto } from "effect/crypto";
 import { Hex } from "effect/encoding";
 import { vi } from "vitest";
+
 import * as PublicKeys from "./PublicKeys.ts";
 import { between, marker, SEED } from "./Secrets.test-support.ts";
 import * as Signature from "./Signature.ts";
@@ -51,14 +52,23 @@ interface Subject {
   ) => ReadonlyArray<{ readonly form: Form; readonly text: string }>;
 }
 
-const drawn = Arbitrary.all({ seed: marker, bytes: bytesTexture, flip: between(0, 1023), plain: marker });
+const drawn = Arbitrary.all({
+  seed: marker,
+  bytes: bytesTexture,
+  flip: between(0, 1023),
+  plain: marker,
+});
 
 /** The refused texts of one algorithm: text that is no key, text in a key's armor that is no key, and a text for a key of the other algorithm. */
 const refusals = (
   subject: Subject,
   algorithm: Signature.Algorithm,
   texture: { readonly plain: string },
-): ReadonlyArray<{ readonly id: string; readonly text: string; readonly reason: "kind" | "algorithm" }> => {
+): ReadonlyArray<{
+  readonly id: string;
+  readonly text: string;
+  readonly reason: "kind" | "algorithm";
+}> => {
   const other = Signature.all.find((each) => each !== algorithm) ?? algorithm;
   const [otherKey] = subject.texts(other, 0);
 
@@ -133,7 +143,9 @@ const signerLaws = (name: string, make: (seed: string) => Subject, runs: number)
               const version = yield* signer.fingerprint(key.spki);
               const publicKey = keptKey(key, version);
 
-              expect(key.algorithm, `${algorithm.name} ${form}: the algorithm it was read as`).toBe(algorithm);
+              expect(key.algorithm, `${algorithm.name} ${form}: the algorithm it was read as`).toBe(
+                algorithm,
+              );
 
               for (const each of classes) {
                 const signature = yield* key.sign(each.bytes);
@@ -153,16 +165,21 @@ const signerLaws = (name: string, make: (seed: string) => Subject, runs: number)
                 ).toBe(false);
               }
 
-              expect(yield* signer.fingerprint(key.spki), `${algorithm.name} ${form}: one SPKI, one fingerprint`).toBe(
-                version,
-              );
+              expect(
+                yield* signer.fingerprint(key.spki),
+                `${algorithm.name} ${form}: one SPKI, one fingerprint`,
+              ).toBe(version);
               fingerprints.push(`${index}:${version}`);
             }
           }
 
           const byKey = [0, 1].map(
             (index) =>
-              new Set(fingerprints.filter((each) => each.startsWith(`${index}:`)).map((each) => each.slice(2))),
+              new Set(
+                fingerprints
+                  .filter((each) => each.startsWith(`${index}:`))
+                  .map((each) => each.slice(2)),
+              ),
           );
 
           expect(
@@ -173,13 +190,20 @@ const signerLaws = (name: string, make: (seed: string) => Subject, runs: number)
             [...(byKey[0] ?? []), ...(byKey[1] ?? [])].length,
             `${algorithm.name}: and the two keys have two`,
           ).toBe(2);
-          expect(new Set([...(byKey[0] ?? []), ...(byKey[1] ?? [])]).size, `${algorithm.name}: different ones`).toBe(2);
+          expect(
+            new Set([...(byKey[0] ?? []), ...(byKey[1] ?? [])]).size,
+            `${algorithm.name}: different ones`,
+          ).toBe(2);
 
           for (const refused of refusals(subject, algorithm, texture)) {
-            const error = yield* signer.read(algorithm, Redacted.make(refused.text)).pipe(Effect.flip);
+            const error = yield* signer
+              .read(algorithm, Redacted.make(refused.text))
+              .pipe(Effect.flip);
 
             expect(error._tag, `${algorithm.name}: ${refused.id}`).toBe("KeyRefused");
-            expect(error.reason, `${algorithm.name}: ${refused.id}: the reason`).toBe(refused.reason);
+            expect(error.reason, `${algorithm.name}: ${refused.id}: the reason`).toBe(
+              refused.reason,
+            );
           }
         }
 
@@ -252,9 +276,13 @@ it.effect(
         const key = yield* signer.read(Signature.rsaPkcs1v15Sha256, Redacted.make(text));
         const signature = yield* key.sign(VECTOR.payload);
 
-        expect(Hex.encode(signature), `${form}: the signature, byte for byte`).toBe(Hex.encode(VECTOR.signature));
+        expect(Hex.encode(signature), `${form}: the signature, byte for byte`).toBe(
+          Hex.encode(VECTOR.signature),
+        );
         expect(Hex.encode(key.spki), `${form}: the SPKI`).toBe(Hex.encode(VECTOR.spki));
-        expect(yield* signer.fingerprint(key.spki), `${form}: the fingerprint`).toBe(VECTOR.fingerprint);
+        expect(yield* signer.fingerprint(key.spki), `${form}: the fingerprint`).toBe(
+          VECTOR.fingerprint,
+        );
         expect(
           yield* signer.verify(keptKey(key, VECTOR.fingerprint), VECTOR.signature, VECTOR.payload),
           `${form}: the known signature checks with its SPKI`,
@@ -274,10 +302,13 @@ it("C3 pinned: each of Signature.all has the name of the Effect value Signer.ts 
   expect(Signature.rsaPkcs1v15Sha256.name, "our RSA algorithm has Effect's name").toBe(
     EffectSignature.rsaPkcs1v15Sha256.name,
   );
-  expect(Signature.ed25519.name, "our Ed25519 has Effect's name").toBe(EffectSignature.ed25519.name);
-  expect(Signature.AlgorithmName.literals.toSorted(), "the names a kept key can hold are exactly ours").toEqual(
-    Signature.all.map((each) => each.name).toSorted(),
+  expect(Signature.ed25519.name, "our Ed25519 has Effect's name").toBe(
+    EffectSignature.ed25519.name,
   );
+  expect(
+    Signature.AlgorithmName.literals.toSorted(),
+    "the names a kept key can hold are exactly ours",
+  ).toEqual(Signature.all.map((each) => each.name).toSorted());
   expect(
     Signature.all.map((each) => Schema.is(Signature.AlgorithmName)(each.name)),
     "each of ours is such a name",
@@ -300,9 +331,10 @@ it.effect(
       const real = yield* WebCrypto.WebCrypto;
 
       const texts = Signature.all.flatMap((algorithm) =>
-        (algorithm === Signature.rsaPkcs1v15Sha256 ? (["pkcs1", "pkcs8"] as const) : (["pkcs8"] as const)).map(
-          (form) => ({ algorithm, form, text: realKey(algorithm, 0)[form] ?? "" }),
-        ),
+        (algorithm === Signature.rsaPkcs1v15Sha256
+          ? (["pkcs1", "pkcs8"] as const)
+          : (["pkcs8"] as const)
+        ).map((form) => ({ algorithm, form, text: realKey(algorithm, 0)[form] ?? "" })),
       );
 
       const cells = texts.flatMap((each) => Signature.all.map((asked) => ({ ...each, asked })));
@@ -331,7 +363,10 @@ it.effect(
           keptKey ? exit._tag : "Failure",
           `${label}: a key is kept when it is of the algorithm asked, and refused when it is not`,
         ).toBe(exit._tag);
-        expect(handed.length, `${label}: a body was handed, so the check has one to look at`).toBeGreaterThan(0);
+        expect(
+          handed.length,
+          `${label}: a body was handed, so the check has one to look at`,
+        ).toBeGreaterThan(0);
         expect(
           handed.map((body) => body.length > 0 && body.every((byte) => byte === 0)),
           `${label}: every PKCS#8 body the read was handed is all zeros now`,
@@ -378,7 +413,9 @@ it.effect(
       ).toEqual([true]);
 
       // The key still signs, and its signature is the known one.
-      expect(Hex.encode(yield* key.sign(VECTOR.payload)), "and it still signs").toBe(Hex.encode(VECTOR.signature));
+      expect(Hex.encode(yield* key.sign(VECTOR.payload)), "and it still signs").toBe(
+        Hex.encode(VECTOR.signature),
+      );
 
       const [held, ...more] = kept.signedWith;
 
@@ -391,7 +428,10 @@ it.effect(
       expect(held.extractable, "the key it signed with is not extractable").toBe(false);
       expect(held.usages, "and only signs").toEqual(["sign"]);
 
-      const under = yield* EffectSignature.privateKeyFromCryptoKey(EffectSignature.rsaPkcs1v15Sha256, held);
+      const under = yield* EffectSignature.privateKeyFromCryptoKey(
+        EffectSignature.rsaPkcs1v15Sha256,
+        held,
+      );
       const refused = yield* EffectSignature.toBytes(under).pipe(Effect.flip);
 
       expect(refused.reason._tag, "Effect's own export of it").toBe("NotExtractable");
@@ -412,7 +452,8 @@ it.effect(
       expect(
         shown.filter(
           (text) =>
-            text.includes(VECTOR.pkcs1.split("\n")[1] ?? "x") || text.includes(VECTOR.pkcs8.split("\n")[1] ?? "x"),
+            text.includes(VECTOR.pkcs1.split("\n")[1] ?? "x") ||
+            text.includes(VECTOR.pkcs8.split("\n")[1] ?? "x"),
         ),
         "its display holds no line of the text it was read from",
       ).toEqual([]);

@@ -14,6 +14,7 @@ import type * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 import * as fc from "fast-check";
 import { vi } from "vitest";
+
 import type { Envelope } from "../access/SessionManager.ts";
 import * as ProjectAuditTest from "../cloudflare/ProjectAuditTest.ts";
 import type { ProjectDoorOptions } from "../cloudflare/runtime.ts";
@@ -34,9 +35,12 @@ import { BRAIN, type Harness } from "../runtime/RunnerRepliesTest.ts";
 import { Written } from "../telemetry/Records.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
@@ -52,21 +56,30 @@ const files = Effect.gen(function* () {
   const path = yield* Path.Path;
   const folder = yield* fs.makeTempDirectoryScoped({ prefix: "p13-admission-" });
 
-  return (name: string) => TestDatabase.make(path.join(folder, `${name}.sqlite`)).pipe(Effect.map(nodeSql));
+  return (name: string) =>
+    TestDatabase.make(path.join(folder, `${name}.sqlite`)).pipe(Effect.map(nodeSql));
 }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
 
 const services: Harness["services"] = (inbox, manager) =>
   Layer.mergeAll(
     Mailbox.layer.pipe(
-      Layer.provideMerge(LedgerSql.layer(inbox, { reader: "admission-fixture" }).pipe(Layer.provide(quiet))),
+      Layer.provideMerge(
+        LedgerSql.layer(inbox, { reader: "admission-fixture" }).pipe(Layer.provide(quiet)),
+      ),
     ),
     ProcessManager.layer(
       {
         by: BRAIN,
         owner: Owner.cases.brain.make({}),
-        recipient: Recipient.cases.client.make({ client: "fixture", session: "process_0000000000e008000000000003" }),
+        recipient: Recipient.cases.client.make({
+          client: "fixture",
+          session: "process_0000000000e008000000000003",
+        }),
       },
-      Id.Generator.use((ids) => ids.next(Id.Process)).pipe(Effect.provide(Id.Generator.layer), Effect.orDie),
+      Id.Generator.use((ids) => ids.next(Id.Process)).pipe(
+        Effect.provide(Id.Generator.layer),
+        Effect.orDie,
+      ),
     ).pipe(Layer.provide(LedgerTransactionSql.layer(manager).pipe(Layer.provide(quiet)))),
   );
 
@@ -85,7 +98,9 @@ const register = <A>(
         yield* promised(() =>
           fc.assert(
             fc.asyncProperty(tape, (cells: Array<A>) =>
-              Effect.runPromise(Effect.scoped(check(cells)).pipe(Effect.provide(TestClock.layer()))),
+              Effect.runPromise(
+                Effect.scoped(check(cells)).pipe(Effect.provide(TestClock.layer())),
+              ),
             ),
             options,
           ),
@@ -121,7 +136,10 @@ const environment: ProjectAuditTest.Harness["environment"] = (
     PROJECT: namespace(unused),
     CONNECTION: namespace(unused),
     LOADER: {
-      get: (key: string, code: Parameters<ReturnType<ProjectAuditTest.Harness["environment"]>["LOADER"]["get"]>[1]) => {
+      get: (
+        key: string,
+        code: Parameters<ReturnType<ProjectAuditTest.Harness["environment"]>["LOADER"]["get"]>[1],
+      ) => {
         loaded(key, code());
 
         return { getEntrypoint: vi.fn().mockReturnValue(box), getDurableObjectClass: unused };
@@ -134,7 +152,9 @@ const environment: ProjectAuditTest.Harness["environment"] = (
         usage: (rows: Parameters<typeof usage>[1]) => Promise.resolve(usage(object, rows)),
         msg: async (input: Incoming) => {
           const message = input.envelope.input;
-          const stamped = Predicate.isObject(message) ? { ...message, parent: input.envelope.id } : message;
+          const stamped = Predicate.isObject(message)
+            ? { ...message, parent: input.envelope.id }
+            : message;
 
           if ((await box.admit(stamped)) !== true) {
             return Sent.cases.refused.make({ reason: "bad_msg" });
@@ -146,7 +166,9 @@ const environment: ProjectAuditTest.Harness["environment"] = (
         },
       })),
     ),
-    RECORD: namespace(vi.fn().mockReturnValue({ write: () => Promise.resolve(Written.cases.written.make({})) })),
+    RECORD: namespace(
+      vi.fn().mockReturnValue({ write: () => Promise.resolve(Written.cases.written.make({})) }),
+    ),
     MEASUREMENTS: {
       head: unused,
       get: unused,
@@ -160,7 +182,8 @@ const environment: ProjectAuditTest.Harness["environment"] = (
 };
 
 const door: ProjectAuditTest.Harness["door"] =
-  (url: string, input: Parameters<ProjectAuditTest.Harness["door"]>[1]) => (options: ProjectDoorOptions) =>
+  (url: string, input: Parameters<ProjectAuditTest.Harness["door"]>[1]) =>
+  (options: ProjectDoorOptions) =>
     Gateway.pipe(
       Effect.provide(
         Gateway.layer({
@@ -186,13 +209,16 @@ const door: ProjectAuditTest.Harness["door"] =
             schema: input,
             raw: [],
             personOnly: [],
-            name: (m: typeof input.Type) => Option.getOrUndefined(Schema.decodeUnknownOption(Schema.String)(m["_tag"])),
+            name: (m: typeof input.Type) =>
+              Option.getOrUndefined(Schema.decodeUnknownOption(Schema.String)(m["_tag"])),
           },
           events: { personOnly: [] },
         }).pipe(
           Layer.provide(
             RateLimiter.layer.pipe(
-              Layer.provide(RateLimiterSql.layer(options.sql, { build: "build-a", policy: RATE_LIMIT })),
+              Layer.provide(
+                RateLimiterSql.layer(options.sql, { build: "build-a", policy: RATE_LIMIT }),
+              ),
             ),
           ),
         ),

@@ -9,6 +9,7 @@
  * it never throws.
  */
 import { Array as Arr, Context, Data, Effect, Predicate, Result } from "effect";
+
 import { AdmissionRefused } from "../Errors.ts";
 import type { Transaction } from "../Ledger.ts";
 import type { AnyAdmission, Incoming, LedgerAdmission } from "../LedgerAdmission.ts";
@@ -35,7 +36,9 @@ export const hold = <const A extends ReadonlyArray<AnyAdmission>>(
     const odd = keys.findIndex((key) => !Predicate.isString(key));
 
     if (odd !== -1) {
-      return yield* Effect.die(new Error(`an admission's key must be text: got ${Checks.shown(keys[odd])}`));
+      return yield* Effect.die(
+        new Error(`an admission's key must be text: got ${Checks.shown(keys[odd])}`),
+      );
     }
 
     const names = keys.filter(Predicate.isString);
@@ -47,7 +50,10 @@ export const hold = <const A extends ReadonlyArray<AnyAdmission>>(
 
     const context = yield* Effect.context<A[number]["Identifier"]>();
 
-    return Arr.zip(admissions, names).map(([tag, name]) => ({ name, service: Context.getUnsafe(context, tag) }));
+    return Arr.zip(admissions, names).map(([tag, name]) => ({
+      name,
+      service: Context.getUnsafe(context, tag),
+    }));
   });
 
 /**
@@ -145,7 +151,9 @@ const guarded = (opened: Opened, admitted: string) => {
       if (stream === admitted) {
         state.misused = true;
 
-        throw new Error(`an admission may not append to the stream it admits, ${JSON.stringify(admitted)}`);
+        throw new Error(
+          `an admission may not append to the stream it admits, ${JSON.stringify(admitted)}`,
+        );
       }
 
       return opened.tx.append(stream, id, entry);
@@ -183,16 +191,24 @@ export const run = (
     handle.close();
 
     if (handle.called()) {
-      return Result.fail(broke(each.name, "called the ledger it runs in: an admission uses the handle it is given"));
+      return Result.fail(
+        broke(each.name, "called the ledger it runs in: an admission uses the handle it is given"),
+      );
     }
 
     if (handle.misused()) {
-      return Result.fail(broke(each.name, `appended to the stream it admits, ${JSON.stringify(checked.stream)}`));
+      return Result.fail(
+        broke(each.name, `appended to the stream it admits, ${JSON.stringify(checked.stream)}`),
+      );
     }
 
     if (Result.isFailure(answered)) {
       return Result.fail(
-        broke(each.name, "threw: an admission refuses by its answer, and throws nothing", answered.failure),
+        broke(
+          each.name,
+          "threw: an admission refuses by its answer, and throws nothing",
+          answered.failure,
+        ),
       );
     }
 
@@ -200,7 +216,10 @@ export const run = (
 
     if (read === "none") {
       return Result.fail(
-        broke(each.name, "answered no Result: admit is synchronous and answers Result.void or Result.fail(reason)"),
+        broke(
+          each.name,
+          "answered no Result: admit is synchronous and answers Result.void or Result.fail(reason)",
+        ),
       );
     }
 

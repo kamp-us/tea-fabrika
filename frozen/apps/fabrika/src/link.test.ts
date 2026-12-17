@@ -1,5 +1,6 @@
 import { applyCell } from "@demlik/tea";
 import { describe, expect, it } from "vitest";
+
 import {
   foundOf,
   type Link,
@@ -101,7 +102,9 @@ describe("the link", () => {
 
   it("reads each side's lines strictly", () => {
     expect(linkMsgOf(readUp({ type: "hello", version: 1 }))).toEqual({ type: "hello", version: 1 });
-    expect(linkMsgOf(readUp({ type: "on", port: "tile:t1", m: { type: "keys", data: "l" } })).type).toBe("line");
+    expect(
+      linkMsgOf(readUp({ type: "on", port: "tile:t1", m: { type: "keys", data: "l" } })).type,
+    ).toBe("line");
     // A port's name is read as the page's bridge reads it: nothing else is a port.
     expect(linkMsgOf(readUp({ type: "on", port: "../t1", m: null })).type).toBe("bad");
     expect(linkMsgOf(readDown({ type: "page" })).type).toBe("bad");
@@ -113,7 +116,9 @@ describe("the link", () => {
     expect(readDown({ type: "hello", version: 1 }).kind).toBe("read");
     expect(readDown({ type: "hello", version: 1, build: 7 }).kind).toBe("refused");
     // A host reads strictly, so the app's hello names no build: one built before would refuse it.
-    expect(linkMsgOf(readUp({ type: "hello", version: 1, build: "3f9a0c21b7d4" })).type).toBe("bad");
+    expect(linkMsgOf(readUp({ type: "hello", version: 1, build: "3f9a0c21b7d4" })).type).toBe(
+      "bad",
+    );
   });
 
   it("compares the host's build with the app's: the same, another, or none named", () => {

@@ -1,9 +1,11 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Duration, Effect, FileSystem, Path } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { CheckRunner, checkRunner } from "./checks.ts";
 
 // Code runs `[build] checks` itself after every build, at the head, in a copy of it, the way the
@@ -49,7 +51,9 @@ const checksIn = (
             concurrency: 1,
           });
         }).pipe(Effect.provide(layer));
-        const tries = yield* fs.readFileString(path.join(dir, "tries")).pipe(Effect.orElseSucceed(() => ""));
+        const tries = yield* fs
+          .readFileString(path.join(dir, "tries"))
+          .pipe(Effect.orElseSucceed(() => ""));
         const left = (yield* fs.readDirectory(dir)).filter((name) => name !== "tries");
         const checked = all.at(-1);
 
@@ -124,7 +128,9 @@ describe("code's checks at a head", () => {
     const { checked } = await checksIn([SAYS_SIXTY]);
     expect(checked.result).toBe("red");
     expect(checked.failed).toEqual([]);
-    expect(checked.tail.trimEnd().split("\n")).toEqual(Array.from({ length: 40 }, (_, i) => `line ${i + 21}`));
+    expect(checked.tail.trimEnd().split("\n")).toEqual(
+      Array.from({ length: 40 }, (_, i) => `line ${i + 21}`),
+    );
   });
 
   it("answers red, never green, when a command with `{out}` fails and writes no report", async () => {
@@ -185,7 +191,9 @@ describe("code's checks at a head", () => {
 
   it("says the home folder as `~` in the last lines, since they go on a public ticket", async () => {
     const mine = join(homedir(), "code", "acme");
-    const { checked } = await checksIn([node("console.log(process.argv[1]); process.exit(1)", mine)]);
+    const { checked } = await checksIn([
+      node("console.log(process.argv[1]); process.exit(1)", mine),
+    ]);
     expect(checked.result).toBe("red");
     expect(checked.tail).toContain("~/code/acme");
     expect(checked.tail).not.toContain(homedir());
@@ -242,7 +250,11 @@ describe("code's checks at a head", () => {
   );
 
   it("keeps each command's exit code and how long it took, code null for one that could not start", async () => {
-    const { checked } = await checksIn([["sh", "-c", "sleep 0.3"], SAYS_SIXTY, ["no-such-program-for-checks"]]);
+    const { checked } = await checksIn([
+      ["sh", "-c", "sleep 0.3"],
+      SAYS_SIXTY,
+      ["no-such-program-for-checks"],
+    ]);
     expect(checked.result).toBe("not_run");
     expect(checked.commands).toEqual([
       { command: "sh -c sleep 0.3", code: 0, ms: expect.any(Number) },
@@ -259,7 +271,9 @@ describe("code's checks at a head", () => {
 
   it("cuts a key in a command's output out of the last lines, since they go on a public ticket", async () => {
     const key = `ghp_${"Ab3".repeat(12)}`;
-    const { checked } = await checksIn([node("console.log(process.argv[1]); process.exit(1)", key)]);
+    const { checked } = await checksIn([
+      node("console.log(process.argv[1]); process.exit(1)", key),
+    ]);
     expect(checked.result).toBe("red");
     expect(checked.tail).not.toContain(key);
     expect(checked.tail).toContain("[key cut]");

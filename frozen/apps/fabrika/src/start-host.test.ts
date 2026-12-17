@@ -1,9 +1,11 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import * as NodePath from "@effect/platform-node/NodePath";
 import { Effect } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { pathsOf } from "./host/socket.ts";
 import { startHost } from "./start-host.ts";
 
@@ -27,7 +29,13 @@ const started = (home: string, file: string) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const paths = yield* pathsOf(home);
-      const exited = yield* startHost({ binary: process.execPath, entry: file, home, paths, project });
+      const exited = yield* startHost({
+        binary: process.execPath,
+        entry: file,
+        home,
+        paths,
+        project,
+      });
       return { code: yield* exited, paths };
     }).pipe(Effect.provide(NodePath.layer)),
   );

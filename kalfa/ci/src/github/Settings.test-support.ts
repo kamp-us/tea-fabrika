@@ -16,6 +16,7 @@ import {
   Predicate,
   Schema,
 } from "effect";
+
 import { between, DIGITS, JOB_FIRST, pick, text } from "../BuildHost.test-support.ts";
 import { type BranchTexture, branchTexture } from "./Branch.test-support.ts";
 import * as Settings from "./Settings.ts";
@@ -26,9 +27,10 @@ import * as Settings from "./Settings.ts";
 export const goodPrefixes = (texture: BranchTexture): ReadonlyArray<string> => [
   "kalfa-ci",
   "a/b-c",
-  Array.from({ length: texture.parts }, (_, index) => `${Arr.getUnsafe(JOB_FIRST, index * 7)}${texture.part}`).join(
-    "/",
-  ),
+  Array.from(
+    { length: texture.parts },
+    (_, index) => `${Arr.getUnsafe(JOB_FIRST, index * 7)}${texture.part}`,
+  ).join("/"),
 ];
 
 /** The plan's class (d): prefixes the setting refuses, each with what it breaks. */
@@ -74,7 +76,9 @@ export const started = (toml: string) =>
               FileSystem.makeNoop({
                 exists: (path) => Effect.succeed(path === "/work/.demo/demo.toml"),
                 readFileString: (path) =>
-                  path === "/work/.demo/demo.toml" ? Effect.succeed(toml) : Effect.die(`no file at ${path}`),
+                  path === "/work/.demo/demo.toml"
+                    ? Effect.succeed(toml)
+                    : Effect.die(`no file at ${path}`),
               }),
             ),
             Path.layer,
@@ -110,9 +114,9 @@ export const boundedRule = (lookback: string): boolean =>
   Option.exists(readDuration(lookback), (length) => Duration.isLessThanOrEqualTo(length, LONGEST));
 
 /** Each unit spelling the duration text takes, singular and plural. */
-const SPELLINGS = (["nano", "micro", "milli", "second", "minute", "hour", "day", "week"] as const).flatMap(
-  (unit): ReadonlyArray<Duration.Unit> => [unit, `${unit}s`],
-);
+const SPELLINGS = (
+  ["nano", "micro", "milli", "second", "minute", "hour", "day", "week"] as const
+).flatMap((unit): ReadonlyArray<Duration.Unit> => [unit, `${unit}s`]);
 
 /** The most whole units of a spelling within 400 days. */
 const wholeLimit = (spelling: Duration.Unit): bigint =>

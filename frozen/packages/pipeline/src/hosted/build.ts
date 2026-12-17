@@ -19,6 +19,7 @@ import type { Ledger, Self } from "@kampus/fabrika-old";
 import { runEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Context, Effect, Exit, FileSystem, Option, Path, Schema } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
+
 import { runLow } from "../child.ts";
 import { sessionOf } from "../combos.ts";
 import { bodyText, messageText } from "../stages/build/body.ts";
@@ -74,7 +75,8 @@ export interface BuildAnswer {
 }
 
 /** The stage's one ask to its child, per round. */
-const askId = (brief: { readonly ticket: string; readonly round: number }) => `build/${brief.ticket}/r${brief.round}`;
+const askId = (brief: { readonly ticket: string; readonly round: number }) =>
+  `build/${brief.ticket}/r${brief.round}`;
 
 const repoOf = (ticket: string): Effect.Effect<Repo, Failed> => {
   const at = ticketOf(ticket);
@@ -188,10 +190,20 @@ const hostedBuildWrites = (o: {
       yield* copyAt(git, remote, tree, copied.base);
       const fs = yield* FileSystem.FileSystem;
       const file = `${tree}/.git/fabrika.patch`;
-      yield* fs.writeFileString(file, patch).pipe(Effect.mapError((): Failed => ({ _tag: "unknown" })));
+      yield* fs
+        .writeFileString(file, patch)
+        .pipe(Effect.mapError((): Failed => ({ _tag: "unknown" })));
       yield* git.ok(["-C", tree, "apply", "--index", "--binary", file]);
       const key = `${o.name}#push:${copied.branch}@${copied.base}`;
-      yield* o.commitGit.ok(["-C", tree, "commit", "--no-verify", "-q", "-m", `${message}\n\nFabrika-Key: ${key}`]);
+      yield* o.commitGit.ok([
+        "-C",
+        tree,
+        "commit",
+        "--no-verify",
+        "-q",
+        "-m",
+        `${message}\n\nFabrika-Key: ${key}`,
+      ]);
       const sha = (yield* git.ok(["-C", tree, "rev-parse", "HEAD"])).trim();
       const pushed: Pushed = { head: sha, changed: true };
       return yield* gate.once({
@@ -231,14 +243,18 @@ const hostedBuildWrites = (o: {
         subject: branch,
         answer: Schema.String,
         look: () =>
-          outside.prFrom(repo, branch).pipe(Effect.map((url) => (url === null ? Option.none() : Option.some(url)))),
+          outside
+            .prFrom(repo, branch)
+            .pipe(Effect.map((url) => (url === null ? Option.none() : Option.some(url)))),
         send: (k) => outside.open(k, { repo, branch, title, body }),
       });
     });
   return {
     build_copy: (cmd: ReturnType<typeof copyTree>) => copy(cmd.ticket, cmd.number),
-    build_push: (cmd: ReturnType<typeof pushBranch>) => push(cmd.ticket, cmd.copied, messageText(cmd.message)),
-    build_open: (cmd: ReturnType<typeof openPr>) => open(cmd.ticket, cmd.number, cmd.title, bodyText(cmd.body)),
+    build_push: (cmd: ReturnType<typeof pushBranch>) =>
+      push(cmd.ticket, cmd.copied, messageText(cmd.message)),
+    build_open: (cmd: ReturnType<typeof openPr>) =>
+      open(cmd.ticket, cmd.number, cmd.title, bodyText(cmd.body)),
   };
 };
 
@@ -269,7 +285,12 @@ export const buildTurn =
   ): Effect.Effect<
     Turn,
     never,
-    Builder | BuildWork | Outside | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+    | Builder
+    | BuildWork
+    | Outside
+    | FileSystem.FileSystem
+    | Path.Path
+    | ChildProcessSpawner.ChildProcessSpawner
   > =>
     Effect.gen(function* () {
       const read = readAsk(ask.brief);

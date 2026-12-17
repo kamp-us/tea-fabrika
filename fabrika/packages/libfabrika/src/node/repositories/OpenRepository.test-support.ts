@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+
 import {
   Repositories,
   RepositoriesError,
@@ -50,7 +51,9 @@ export const reader = (text: string | null, touches?: Array<string>) =>
           touches?.push("outside source");
 
           return Effect.fail(
-            RepositoriesError.make({ reason: ReadFailed.make({ cause: Redacted.make("must not resolve code") }) }),
+            RepositoriesError.make({
+              reason: ReadFailed.make({ cause: Redacted.make("must not resolve code") }),
+            }),
           );
         },
       }),

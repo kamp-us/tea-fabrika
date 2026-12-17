@@ -8,6 +8,7 @@
  * summoned agent's holds none. It is a Schema, so it can be written into a Ledger entry and read back.
  */
 import { Schema } from "effect";
+
 import { AgentId, AgentName, HumanId, KeyId } from "./Ids.ts";
 
 /**

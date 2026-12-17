@@ -1,5 +1,10 @@
 import type { Cmd, Machine, Sub } from "@demlik/tea";
-import type { EffectInterpret, EffectSubscribe, InterpretServices, SubscribeServices } from "@demlik/tea/effect";
+import type {
+  EffectInterpret,
+  EffectSubscribe,
+  InterpretServices,
+  SubscribeServices,
+} from "@demlik/tea/effect";
 import {
   Cause,
   Clock,
@@ -17,6 +22,7 @@ import {
   SubscriptionRef,
   type Tracer,
 } from "effect";
+
 import type { KeptFailed, KeptOptions, KeptRuntime } from "./kept.ts";
 import { type Outbox, outboxOf } from "./outbox.ts";
 import { type AlreadyStarted, type Conflict, lineOf, refsOf } from "./refs.ts";
@@ -176,7 +182,9 @@ export interface Forked<A, E, R> {
  * control input takes only a forked handler, and an ordinary input never
  * does: the types say so.
  */
-export const fork = <A, E, R>(handler: (value: A) => Effect.Effect<unknown, E, R>): Forked<A, E, R> => ({
+export const fork = <A, E, R>(
+  handler: (value: A) => Effect.Effect<unknown, E, R>,
+): Forked<A, E, R> => ({
   [ForkedId]: ForkedId,
   handler,
 });
@@ -261,7 +269,17 @@ export interface Drawn<S, M> {
  * One machine of a program, declared once. `Kt`: what `options` is handed,
  * a part of the program's {@link Kit}; the program checks that it is one.
  */
-export interface Kind<S, M extends { type: string }, C extends Cmd, U extends Sub, Ctx, I, B, Kt, P extends string> {
+export interface Kind<
+  S,
+  M extends { type: string },
+  C extends Cmd,
+  U extends Sub,
+  Ctx,
+  I,
+  B,
+  Kt,
+  P extends string,
+> {
   readonly machine: Machine<S, M, C, U, Ctx>;
   /**
    * Its state's schema, an Effect Schema: every state a run keeps is written
@@ -288,7 +306,9 @@ export interface Kind<S, M extends { type: string }, C extends Cmd, U extends Su
    */
   readonly recovered?: (kept: NoInfer<S>) => M | null;
   /** How its trace draws one run (experiment 70). */
-  readonly drawing: (run: Drawn<NoInfer<S>, NoInfer<M>>) => Drawing<NoInfer<S>, NoInfer<C>, NoInfer<U>>;
+  readonly drawing: (
+    run: Drawn<NoInfer<S>, NoInfer<M>>,
+  ) => Drawing<NoInfer<S>, NoInfer<C>, NoInfer<U>>;
   /**
    * Its status line: what one copy is doing, in a few plain words, read from
    * its state alone (experiment 73). A host shows it, one per copy, and sends
@@ -370,12 +390,24 @@ export interface Refs<S, M extends { type: string }, C extends Cmd, I, B> {
 // Every slot is inferred, none is `any`: tea's run options ask for `subscribe` once their types are
 // `any`, so a kind with no Listen would not match.
 export type RefsOf<Kd> =
-  Kd extends Kind<infer S, infer M, infer C, infer _U, infer _Ctx, infer I, infer B, infer _Kt, infer _P>
+  Kd extends Kind<
+    infer S,
+    infer M,
+    infer C,
+    infer _U,
+    infer _Ctx,
+    infer I,
+    infer B,
+    infer _Kt,
+    infer _P
+  >
     ? Refs<S, M, C, I, B>
     : never;
 
 /** The State of a kind's machine. */
-export type StateOfKind<Kd> = Kd extends { readonly machine: Machine<infer S, any, any, any, any> } ? S : never;
+export type StateOfKind<Kd> = Kd extends { readonly machine: Machine<infer S, any, any, any, any> }
+  ? S
+  : never;
 
 /** How `main` sends a value on one of its outputs. A value its output's shape refuses is a bug in the program, and dies. */
 export type Send<O extends Outputs> = <K extends keyof O & string>(
@@ -404,7 +436,8 @@ export type Watch<Ks extends Kinds> = <K extends keyof Ks & string>(
 ) => Effect.Effect<void, never, Scope.Scope>;
 
 /** The Msg of a tea machine. */
-export type MsgOf<X> = X extends Machine<any, infer M extends { type: string }, any, any, any> ? M : never;
+export type MsgOf<X> =
+  X extends Machine<any, infer M extends { type: string }, any, any, any> ? M : never;
 
 /**
  * What a kind's `options` is handed, and `main` with it: the flags, the
@@ -420,7 +453,12 @@ export interface Kit<F extends Flags, O extends Outputs, Ks extends Kinds> {
 }
 
 /** What `main` is handed. */
-export interface Io<F extends Flags, I extends Inputs, O extends Outputs, Ks extends Kinds> extends Kit<F, O, Ks> {
+export interface Io<
+  F extends Flags,
+  I extends Inputs,
+  O extends Outputs,
+  Ks extends Kinds,
+> extends Kit<F, O, Ks> {
   /** Show a machine that is not run through a ref (a table kept elsewhere) on the handle. */
   readonly watch: Watch<Ks>;
   /**
@@ -442,10 +480,19 @@ const made = new WeakSet<object>();
 /** How a run of a program `defineProgram` did not make dies, before anything runs: its refusals were skipped. */
 const notMade = (program: { readonly name: string }): Effect.Effect<never> =>
   Effect.die(
-    new Error(`the program ${JSON.stringify(program.name)} was not made by defineProgram, so nothing checked it`),
+    new Error(
+      `the program ${JSON.stringify(program.name)} was not made by defineProgram, so nothing checked it`,
+    ),
   );
 
-export interface Program<F extends Flags, I extends Inputs, O extends Outputs, Ks extends Kinds, E, R> {
+export interface Program<
+  F extends Flags,
+  I extends Inputs,
+  O extends Outputs,
+  Ks extends Kinds,
+  E,
+  R,
+> {
   readonly [defined]: true;
   readonly name: string;
   readonly description: string;
@@ -530,10 +577,14 @@ export type ViewOf<Ks extends Kinds, V, I extends Inputs = Inputs> = {
 }[keyof Ks & string];
 
 /** What `defineProgram` takes: `flags`, `machines`, `capacity` and `view` may be left out. */
-export interface Definition<F extends Flags, I extends Inputs, O extends Outputs, Ks extends Kinds, E, R> extends Omit<
-  Program<F, I, O, Ks, E, R>,
-  "flags" | "machines" | "capacity" | typeof defined
-> {
+export interface Definition<
+  F extends Flags,
+  I extends Inputs,
+  O extends Outputs,
+  Ks extends Kinds,
+  E,
+  R,
+> extends Omit<Program<F, I, O, Ks, E, R>, "flags" | "machines" | "capacity" | typeof defined> {
   readonly flags?: F;
   readonly machines?: Ks;
   readonly capacity?: number;
@@ -594,7 +645,10 @@ export function defineProgram<
       throw new Error(`${definition.name} gives no state schema for ${name}`);
     }
 
-    if (declared.parent === name || (declared.parent !== "main" && !Object.hasOwn(machines, declared.parent))) {
+    if (
+      declared.parent === name ||
+      (declared.parent !== "main" && !Object.hasOwn(machines, declared.parent))
+    ) {
       throw new Error(
         `${definition.name}'s ${name} names ${declared.parent} as its parent, which is not another of its machines or main`,
       );
@@ -604,7 +658,9 @@ export function defineProgram<
   const view = definition.view;
 
   if (view !== undefined && !Object.hasOwn(machines, view.machine)) {
-    throw new Error(`${definition.name}'s view reads ${view.machine}, which is not one of its machines`);
+    throw new Error(
+      `${definition.name}'s view reads ${view.machine}, which is not one of its machines`,
+    );
   }
 
   for (const input of Object.keys(view?.answers ?? {})) {
@@ -614,7 +670,14 @@ export function defineProgram<
   }
 
   // The mark is in the types only; `made` is what a run checks.
-  const program = { ...definition, flags: definition.flags ?? none, machines, capacity } as Program<F, I, O, Ks, E, R>;
+  const program = { ...definition, flags: definition.flags ?? none, machines, capacity } as Program<
+    F,
+    I,
+    O,
+    Ks,
+    E,
+    R
+  >;
   made.add(program);
 
   if (view !== undefined) {
@@ -679,7 +742,10 @@ export function readFlags<F extends Flags>(
  * (`defaulted`). A host fills a program's defaults from its own settings
  * this way, and a value that does not fit its flag is refused here.
  */
-export function withDefaults<F extends Flags>(flags: F, values: { readonly [K in keyof F]?: PayloadOf<F[K]> }): F {
+export function withDefaults<F extends Flags>(
+  flags: F,
+  values: { readonly [K in keyof F]?: PayloadOf<F[K]> },
+): F {
   return Object.fromEntries(
     Object.entries<Flag<unknown>>(flags).map(([name, declared]) => {
       const value: unknown = (values as Readonly<Record<string, unknown>>)[name];
@@ -700,7 +766,9 @@ const otherFlag = (given: unknown, kept: unknown): string | undefined => {
 
   const now = JSON.parse(JSON.stringify(given)) as Record<string, unknown>;
   const then = kept as Record<string, unknown>;
-  return [...new Set([...Object.keys(then), ...Object.keys(now)])].find((name) => !Equal.equals(now[name], then[name]));
+  return [...new Set([...Object.keys(then), ...Object.keys(now)])].find(
+    (name) => !Equal.equals(now[name], then[name]),
+  );
 };
 
 // How many values a run's mailbox holds that `serve` has not taken yet is the
@@ -830,7 +898,10 @@ export interface Run<F extends Flags, I extends Inputs, O extends Outputs, Ms ex
    * to `start`. Returns the way to stop listening. A listener that throws
    * hurts nobody else.
    */
-  listen<K extends keyof O & string>(name: K, listener: (value: PayloadOf<O[K]>) => void): () => void;
+  listen<K extends keyof O & string>(
+    name: K,
+    listener: (value: PayloadOf<O[K]>) => void,
+  ): () => void;
   /** Each of the program's machines, by name. */
   readonly machines: { readonly [K in keyof Ms]: MachineView<StateOfKind<Ms[K]>> };
   /** The mailbox now. Read when asked: a host that lists its runs reads it then. After the end, it is empty with nobody waiting. */
@@ -850,7 +921,9 @@ export type AnyRun = Run<any, any, any, any, any>;
 
 /** The run of a program. */
 export type RunOf<P> =
-  P extends Program<infer F, infer I, infer O, infer Ms, infer E, any> ? Run<F, I, O, Ms, E> : never;
+  P extends Program<infer F, infer I, infer O, infer Ms, infer E, any>
+    ? Run<F, I, O, Ms, E>
+    : never;
 
 /** Who hears a program's outputs from the first instant: one optional listener per output, typed by that output's shape. */
 export type Listeners<O extends Outputs> = {
@@ -858,7 +931,8 @@ export type Listeners<O extends Outputs> = {
 };
 
 /** The listeners of a program. */
-export type ListenersOf<P> = P extends Program<any, any, infer O, any, any, any> ? Listeners<O> : never;
+export type ListenersOf<P> =
+  P extends Program<any, any, infer O, any, any, any> ? Listeners<O> : never;
 
 /** Close one of a run's inputs. Saying it again changes nothing. */
 export type Close<I extends Inputs> = (name: keyof I & string) => void;
@@ -869,7 +943,13 @@ export type Close<I extends Inputs> = (name: keyof I & string) => void;
  * so whoever is handed `run` can tell it and listen to it, and nothing else:
  * the type has no `close` or `stop`, and neither does the object.
  */
-export interface Running<F extends Flags, I extends Inputs, O extends Outputs, Ms extends Kinds, E> {
+export interface Running<
+  F extends Flags,
+  I extends Inputs,
+  O extends Outputs,
+  Ms extends Kinds,
+  E,
+> {
   readonly kind: "running";
   readonly run: Run<F, I, O, Ms, E>;
   /**
@@ -886,7 +966,9 @@ export interface Running<F extends Flags, I extends Inputs, O extends Outputs, M
 
 /** What the starter of a program holds. */
 export type RunningOf<P> =
-  P extends Program<infer F, infer I, infer O, infer Ms, infer E, any> ? Running<F, I, O, Ms, E> : never;
+  P extends Program<infer F, infer I, infer O, infer Ms, infer E, any>
+    ? Running<F, I, O, Ms, E>
+    : never;
 
 /** What `start` answers. */
 export type Started<F extends Flags, I extends Inputs, O extends Outputs, Ms extends Kinds, E> =
@@ -979,7 +1061,9 @@ export interface Kept {
  * that way by leaving something out. A program with none may be given an id,
  * or both.
  */
-export type KeepingOf<Ms extends Kinds> = keyof Ms extends never ? { readonly id?: string } | Kept : Kept;
+export type KeepingOf<Ms extends Kinds> = keyof Ms extends never
+  ? { readonly id?: string } | Kept
+  : Kept;
 
 /**
  * Start a program and answer at once with its run, and the way to close its
@@ -1089,7 +1173,8 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
     // and a machine run its start Msg (./refs.ts): a later start under its id must give the same
     // ones, so its machines never go on under other flags than they began with. Read before the
     // open, so a refused start fences nothing.
-    const before = keeping.storage === undefined ? null : yield* keeping.storage.record(id).pipe(Effect.orDie);
+    const before =
+      keeping.storage === undefined ? null : yield* keeping.storage.record(id).pipe(Effect.orDie);
 
     if (before !== null) {
       const other = otherFlag(read.flags, before.flags);
@@ -1104,7 +1189,9 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
     }
 
     // A program with no machine and no storage keeps its record in memory: nothing asks for it after.
-    const handle: Handle = yield* (keeping.storage ?? memoryStorage()).open(id, read.flags).pipe(Effect.orDie);
+    const handle: Handle = yield* (keeping.storage ?? memoryStorage())
+      .open(id, read.flags)
+      .pipe(Effect.orDie);
 
     // The run's span: under the span current at its start (a shell's line), or, with
     // none, in the trace its id names, so a run started again writes into the same trace.
@@ -1125,7 +1212,9 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
     });
 
     if (wire?.into !== undefined) {
-      wire.into.addLinks([{ span, attributes: { [ATTR.pipeOutput]: wire.output, [ATTR.pipeInput]: wire.input } }]);
+      wire.into.addLinks([
+        { span, attributes: { [ATTR.pipeOutput]: wire.output, [ATTR.pipeInput]: wire.input } },
+      ]);
     }
 
     const clock = yield* Clock.Clock;
@@ -1186,13 +1275,17 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
     const views = new Map<string, SubscriptionRef.SubscriptionRef<Shown>>();
 
     for (const name of Object.keys(program.machines)) {
-      views.set(name, yield* SubscriptionRef.make<Shown>({ state: null, newest: null, copies: [], over: false }));
+      views.set(
+        name,
+        yield* SubscriptionRef.make<Shown>({ state: null, newest: null, copies: [], over: false }),
+      );
     }
 
     const ended = yield* Deferred.make<Ended<E>>();
     let open = true;
     /** Nothing told waits for a handler, and no handler holds a value. */
-    const quiet = () => held === 0 && busy === 0 && queue.every((waiter) => waiter.done === undefined);
+    const quiet = () =>
+      held === 0 && busy === 0 && queue.every((waiter) => waiter.done === undefined);
     /** Let go those that wait for `idle`: the set is emptied first, as one let go may wait again at once. */
     const letGo = () => {
       const waiting = [...idlers];
@@ -1283,7 +1376,9 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
           Effect.flatMap((word) =>
             word === "queued"
               ? Effect.void
-              : Effect.die(new Error(`${program.name} sent ${name} down a pipe that answered ${word}`)),
+              : Effect.die(
+                  new Error(`${program.name} sent ${name} down a pipe that answered ${word}`),
+                ),
           ),
         );
     };
@@ -1296,7 +1391,11 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
         Effect.flatMap((why) =>
           why === undefined
             ? Effect.suspend(() => heard(name, value))
-            : Effect.die(new Error(`${program.name} sent its output ${name} a value it does not take: ${why}`)),
+            : Effect.die(
+                new Error(
+                  `${program.name} sent its output ${name} a value it does not take: ${why}`,
+                ),
+              ),
         ),
       );
 
@@ -1311,7 +1410,9 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
         // Each kind's line is only ever handed the state of a copy of its own machine, watched
         // under its own name; the compiler cannot carry that through a lookup by a name read at
         // run time.
-        const status = (program.machines as Kinds)[name]?.status as ((state: unknown) => string) | undefined;
+        const status = (program.machines as Kinds)[name]?.status as
+          | ((state: unknown) => string)
+          | undefined;
         const showing = (shown: Shown, live: boolean): Shown => {
           const state = runtime.getState();
           return {
@@ -1544,7 +1645,9 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
             serving = false;
           }),
         );
-        const until = new Set((options?.until ?? Object.keys(program.inputs)).filter((name) => !seen.has(name)));
+        const until = new Set(
+          (options?.until ?? Object.keys(program.inputs)).filter((name) => !seen.has(name)),
+        );
 
         if (until.size === 0) {
           return;
@@ -1595,7 +1698,9 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
             }
 
             const handler = handlers[letter.to] as (value: unknown) => Effect.Effect<unknown>;
-            const handled = yield* Effect.suspend(() => handler(handed(letter.to, letter.told))).pipe(
+            const handled = yield* Effect.suspend(() =>
+              handler(handed(letter.to, letter.told)),
+            ).pipe(
               Effect.ensuring(
                 Effect.sync(() => {
                   busy -= 1;
@@ -1610,7 +1715,10 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
           }
         });
         yield* Effect.raceFirst(
-          ordered.pipe(Effect.andThen(FiberSet.clear(readers)), Effect.andThen(FiberSet.awaitEmpty(forks))),
+          ordered.pipe(
+            Effect.andThen(FiberSet.clear(readers)),
+            Effect.andThen(FiberSet.awaitEmpty(forks)),
+          ),
           Deferred.await(failed),
         );
       }).pipe(Effect.scoped);
@@ -1668,7 +1776,9 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
     }).pipe(
       Effect.scoped,
       // A copy's last save fails as `main`'s scope closes: the race below may not have heard it yet.
-      Effect.andThen(Effect.suspend(() => (Deferred.isDoneUnsafe(fatal) ? Deferred.await(fatal) : Effect.void))),
+      Effect.andThen(
+        Effect.suspend(() => (Deferred.isDoneUnsafe(fatal) ? Deferred.await(fatal) : Effect.void)),
+      ),
     );
 
     const fiber = yield* Effect.forkScoped(
@@ -1768,7 +1878,9 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
 
         const idler = Deferred.makeUnsafe<void>();
         idlers.add(idler);
-        return Deferred.await(idler).pipe(Effect.onInterrupt(() => Effect.sync(() => idlers.delete(idler))));
+        return Deferred.await(idler).pipe(
+          Effect.onInterrupt(() => Effect.sync(() => idlers.delete(idler))),
+        );
       }),
     };
     const shut = (name: string) => {
@@ -1810,7 +1922,9 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
       return {
         ack: declared?.ack ?? "auto",
         problem: (value) =>
-          declared === undefined ? `there is no input named ${input}` : declared.shape.problem(value),
+          declared === undefined
+            ? `there is no input named ${input}`
+            : declared.shape.problem(value),
         tell: (value, ack) => putWaiting(input, { value, ack }),
         gone: Deferred.await(ended).pipe(Effect.asVoid),
         end: () => {
@@ -1832,11 +1946,20 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
   });
 
 /** A program not started yet, with what it is to be started with. `keeping`: as `start` takes it, required the same way. */
-export type Startable<F extends Flags, I extends Inputs, O extends Outputs, Ms extends Kinds, E, R> = {
+export type Startable<
+  F extends Flags,
+  I extends Inputs,
+  O extends Outputs,
+  Ms extends Kinds,
+  E,
+  R,
+> = {
   readonly program: Program<F, I, O, Ms, E, R>;
   readonly flags: Given<F>;
   readonly listeners?: Listeners<O>;
-} & (keyof Ms extends never ? { readonly keeping?: KeepingOf<Ms> } : { readonly keeping: KeepingOf<Ms> });
+} & (keyof Ms extends never
+  ? { readonly keeping?: KeepingOf<Ms> }
+  : { readonly keeping: KeepingOf<Ms> });
 
 /** The inputs of `I` that take every value of type `T`. */
 export type Into<I extends Inputs, T> = {
@@ -1894,36 +2017,42 @@ export const pipe = <
   to: Running<any, TI, any, any, any>,
   input: Into<TI, PayloadOf<O[K]>>,
 ): Effect.Effect<Started<F, I, O, Ms, E> | DoesNotFit, never, R | Scope.Scope> =>
-  Effect.suspend((): Effect.Effect<Started<F, I, O, Ms, E> | DoesNotFit, never, R | Scope.Scope> => {
-    const out: Output<unknown> | undefined = from.program.outputs[output];
-    const into: Input<unknown> | undefined = to.run.program.inputs[input];
+  Effect.suspend(
+    (): Effect.Effect<Started<F, I, O, Ms, E> | DoesNotFit, never, R | Scope.Scope> => {
+      const out: Output<unknown> | undefined = from.program.outputs[output];
+      const into: Input<unknown> | undefined = to.run.program.inputs[input];
 
-    if (out === undefined || into === undefined || fit(out, into) === "does_not_fit") {
-      return Effect.succeed({ kind: "does_not_fit", output, input });
-    }
+      if (out === undefined || into === undefined || fit(out, into) === "does_not_fit") {
+        return Effect.succeed({ kind: "does_not_fit", output, input });
+      }
 
-    const opener = writers.get(to);
+      const opener = writers.get(to);
 
-    if (opener === undefined) {
-      return Effect.die(new Error(`pipe into ${to.run.program.name} was handed a copy of its starter's handle`));
-    }
+      if (opener === undefined) {
+        return Effect.die(
+          new Error(`pipe into ${to.run.program.name} was handed a copy of its starter's handle`),
+        );
+      }
 
-    // Before the writer opens: a refused `from` must not hold `to`'s input open.
-    if (!made.has(from.program)) {
-      return notMade(from.program);
-    }
+      // Before the writer opens: a refused `from` must not hold `to`'s input open.
+      if (!made.has(from.program)) {
+        return notMade(from.program);
+      }
 
-    const writer = opener(input);
-    return begin(from.program, from.flags, from.listeners ?? {}, from.keeping ?? {}, {
-      output,
-      input,
-      writer,
-      into: spans.get(to),
-    }).pipe(
-      // A run that never started is no writer.
-      Effect.tap((started) => (started.kind === "running" ? Effect.void : Effect.sync(writer.end))),
-    );
-  });
+      const writer = opener(input);
+      return begin(from.program, from.flags, from.listeners ?? {}, from.keeping ?? {}, {
+        output,
+        input,
+        writer,
+        into: spans.get(to),
+      }).pipe(
+        // A run that never started is no writer.
+        Effect.tap((started) =>
+          started.kind === "running" ? Effect.void : Effect.sync(writer.end),
+        ),
+      );
+    },
+  );
 
 /** One value a program sent, as a caller heard it: the output's name and the value. */
 export type Heard<O extends Outputs> = {
@@ -1948,7 +2077,9 @@ export type CallOptions<I extends Inputs, O extends Outputs, Ms extends Kinds> =
   readonly listeners?: Listeners<O>;
   /** When this finishes before the run ends, the call stops the run with the starter's `stop`: a terminal's Ctrl-C. */
   readonly stopOn?: Effect.Effect<unknown>;
-} & (keyof Ms extends never ? { readonly keeping?: KeepingOf<Ms> } : { readonly keeping: KeepingOf<Ms> });
+} & (keyof Ms extends never
+  ? { readonly keeping?: KeepingOf<Ms> }
+  : { readonly keeping: KeepingOf<Ms> });
 
 /**
  * Run a program like a command: flags in, its inputs told `told` and then
@@ -1962,7 +2093,9 @@ export type CallOptions<I extends Inputs, O extends Outputs, Ms extends Kinds> =
 export const call = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends Kinds, E, R>(
   program: Program<F, I, O, Ms, E, R>,
   flags: Given<F>,
-  ...options: keyof Ms extends never ? [options?: CallOptions<I, O, Ms>] : [options: CallOptions<I, O, Ms>]
+  ...options: keyof Ms extends never
+    ? [options?: CallOptions<I, O, Ms>]
+    : [options: CallOptions<I, O, Ms>]
 ): Effect.Effect<Called<O, E> | BadShape, never, R> =>
   Effect.gen(function* () {
     const given: CallOptions<I, O, Ms> | undefined = options[0];
@@ -1990,7 +2123,9 @@ export const call = <F extends Flags, I extends Inputs, O extends Outputs, Ms ex
 
     const heard: { readonly name: string; readonly value: unknown }[] = [];
     // Each one's type comes from the output it is named for, and `send` hands it only values that output's shape took.
-    const others = (given?.listeners ?? {}) as Readonly<Record<string, ((value: unknown) => void) | undefined>>;
+    const others = (given?.listeners ?? {}) as Readonly<
+      Record<string, ((value: unknown) => void) | undefined>
+    >;
     const listeners = Object.fromEntries(
       Object.keys(program.outputs).map((name) => [
         name,
@@ -2054,7 +2189,9 @@ export interface Listing {
   readonly status: readonly string[];
 }
 
-const listed = (declared: Readonly<Record<string, Flag<unknown> | Input<unknown> | Output<unknown>>>) =>
+const listed = (
+  declared: Readonly<Record<string, Flag<unknown> | Input<unknown> | Output<unknown>>>,
+) =>
   Object.entries(declared).map(([name, d]): Listed => ({
     name,
     description: d.description,

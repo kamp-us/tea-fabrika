@@ -7,6 +7,7 @@ import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { Ledger, LedgerError, type LedgerCalls } from "./Ledger.ts";
 import * as LedgerRemote from "./LedgerRemote.ts";
 import { Appended, Entry, Line, PAGE, Waited } from "./Log.ts";
@@ -16,12 +17,16 @@ const CHECK = { seed: 119120, numRuns: 40 };
 const text = fc.string({ minLength: 1, maxLength: 260 });
 
 const hex = (bytes: number) =>
-  fc.uint8Array({ minLength: bytes, maxLength: bytes }).map((a) => `1${Buffer.from(a).toString("hex").slice(1)}`);
+  fc
+    .uint8Array({ minLength: bytes, maxLength: bytes })
+    .map((a) => `1${Buffer.from(a).toString("hex").slice(1)}`);
 
 const context = fc.record({ traceId: hex(16), spanId: hex(8) });
 
 const cut = (key: string, value: string) =>
-  value.length <= 128 ? { [key]: value } : { [key]: Str.slice(0, 128)(value), [`${key}.length`]: value.length };
+  value.length <= 128
+    ? { [key]: value }
+    : { [key]: Str.slice(0, 128)(value), [`${key}.length`]: value.length };
 
 const capture = () => {
   const spans: Array<Tracer.NativeSpan> = [];
@@ -194,7 +199,9 @@ describe("ledger.call, fabrika/ tracing keep-laws", () => {
 
           for (const c of calls) {
             const send = () =>
-              c.unreachable ? Promise.reject(new Error("generated remote failure")) : Promise.resolve(c.bad);
+              c.unreachable
+                ? Promise.reject(new Error("generated remote failure"))
+                : Promise.resolve(c.bad);
 
             const stub: LedgerCalls = { append: send, read: send, wait: send };
 

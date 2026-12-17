@@ -12,6 +12,7 @@
  */
 import * as GitHub from "@kalfa/github";
 import { DateTime, Effect, Option, Redacted, Schema, Stream } from "effect";
+
 import * as Comment from "../Comment.ts";
 import { HostUnreadable, type ReadError } from "../Errors.ts";
 import type * as Issue from "../Issue.ts";
@@ -41,8 +42,12 @@ export const comment = (
   asked: RepositoryPath,
   row: CommentRow,
 ): Effect.Effect<Option.Option<Comment.Comment>, HostUnreadable> => {
-  const page = Option.flatMap(pathOf(row.html_url), (path) => Option.fromNullishOr(PAGE.exec(path)));
-  const issue = Option.flatMap(pathOf(row.issue_url), (path) => Option.fromNullishOr(NUMBER.exec(path)));
+  const page = Option.flatMap(pathOf(row.html_url), (path) =>
+    Option.fromNullishOr(PAGE.exec(path)),
+  );
+  const issue = Option.flatMap(pathOf(row.issue_url), (path) =>
+    Option.fromNullishOr(NUMBER.exec(path)),
+  );
 
   if (Option.isNone(page) || Option.isNone(issue) || page.value[2] !== issue.value[1]) {
     return Effect.fail(unreadable(row));
@@ -68,7 +73,8 @@ export const comment = (
 };
 
 // One second early: GitHub's description says "after", and the rest of that second is still to be read.
-const sinceOf = (since: Comment.Since): string => DateTime.formatIso(DateTime.subtract(since.at, { seconds: 1 }));
+const sinceOf = (since: Comment.Since): string =>
+  DateTime.formatIso(DateTime.subtract(since.at, { seconds: 1 }));
 
 /**
  * The comments on a repository's issues the filter passes, oldest update first, at most `most` and one, by the keyset loop. Every row
@@ -101,7 +107,8 @@ const onePerId = (comments: ReadonlyArray<Comment.Comment>): Iterable<Comment.Co
   const kept = new Map<number, Comment.Comment>();
   for (const each of comments) {
     const held = kept.get(each.id);
-    if (held === undefined || !DateTime.isGreaterThan(held.updatedAt, each.updatedAt)) kept.set(each.id, each);
+    if (held === undefined || !DateTime.isGreaterThan(held.updatedAt, each.updatedAt))
+      kept.set(each.id, each);
   }
   return kept.values();
 };
@@ -130,7 +137,13 @@ export const issue = (
     Effect.mapError(readError),
     Effect.flatMap((rows) => Effect.forEach(rows, (row) => comment(asked, row))),
     Effect.map((read) =>
-      [...onePerId(read.flatMap((each) => (Option.isSome(each) && filter.matches(each.value) ? [each.value] : [])))]
+      [
+        ...onePerId(
+          read.flatMap((each) =>
+            Option.isSome(each) && filter.matches(each.value) ? [each.value] : [],
+          ),
+        ),
+      ]
         .toSorted((a, b) => DateTime.Order(a.updatedAt, b.updatedAt) || a.id - b.id)
         .slice(0, most + 1),
     ),

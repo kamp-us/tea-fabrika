@@ -1,5 +1,6 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { HostCommit } from "@kalfa/codehost";
+
 import type { write } from "./HostCommit.ts";
 
 it("type: a host commit writer needs a checked repository and throwaway branch", () => {

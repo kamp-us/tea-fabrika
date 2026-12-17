@@ -5,6 +5,7 @@
 import { expect, it } from "@effect/vitest";
 import * as Rec from "effect/Record";
 import * as fc from "fast-check";
+
 import * as Stub from "./Stub.ts";
 
 const SEED = 119120;
@@ -31,12 +32,16 @@ const PROTOTYPE_NAMES = [
 ] as const;
 
 /** A method name the stub may be asked for, the prototype's own names included. `then` has its own law. */
-const Name = fc.oneof(fc.constantFrom(...PROTOTYPE_NAMES), fc.string()).filter((name) => name !== "then");
+const Name = fc
+  .oneof(fc.constantFrom(...PROTOTYPE_NAMES), fc.string())
+  .filter((name) => name !== "then");
 
 /** Some own member names, none of them equal, and a name outside them. */
 const Members = fc
   .uniqueArray(Name, { maxLength: 6 })
-  .chain((keys) => fc.record({ keys: fc.constant(keys), other: Name.filter((name) => !keys.includes(name)) }));
+  .chain((keys) =>
+    fc.record({ keys: fc.constant(keys), other: Name.filter((name) => !keys.includes(name)) }),
+  );
 
 const ownAnswer =
   (key: string): Method =>
@@ -94,7 +99,10 @@ it("an own member answers as given, and rest is not asked for it", () => {
 it("then and every symbol key answer undefined, so awaiting a stub gives the stub back", async () => {
   await fc.assert(
     fc.asyncProperty(Members, fc.string(), async ({ keys }, description) => {
-      const stub = Stub.make<Record<string | symbol, unknown>>(() => () => "rest", ownMembers(keys));
+      const stub = Stub.make<Record<string | symbol, unknown>>(
+        () => () => "rest",
+        ownMembers(keys),
+      );
       expect(stub["then"]).toBeUndefined();
       expect(stub[Symbol(description)]).toBeUndefined();
       expect(stub[Symbol.iterator]).toBeUndefined();

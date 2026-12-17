@@ -8,6 +8,7 @@ import type { Vitest } from "@effect/vitest";
 import { Arbitrary, Deferred, Effect, Exit, Predicate, Queue, Schema } from "effect";
 import type { Scope, Duration } from "effect";
 import type { Socket } from "effect/socket";
+
 import { between, pick, SEED, wellFormedText, word } from "../Transport.test-support.ts";
 import * as MemoryGateway from "./MemoryGateway.ts";
 import {
@@ -19,7 +20,13 @@ import {
 } from "./platform-gate-wire.test-support.ts";
 import { rawGateway } from "./platform-gateway.test-support.ts";
 import { Attachment } from "./platform-wire.test-support.ts";
-import { clientOn, CLOSE_CLASSES, closesFrom, platformCloses, SERVER_CLOSE_EVENT } from "./Platform.test-support.ts";
+import {
+  clientOn,
+  CLOSE_CLASSES,
+  closesFrom,
+  platformCloses,
+  SERVER_CLOSE_EVENT,
+} from "./Platform.test-support.ts";
 import type { Client } from "./Platform.test-support.ts";
 import { ofBytes } from "./PushLaws.test-support.ts";
 
@@ -86,11 +93,17 @@ export const memoryWorld: Effect.Effect<World, never, Scope.Scope> = Effect.gen(
     maxSleeps: 3,
     patience: "2 seconds",
     open: (options) =>
-      Effect.flatMap(gateway.connect(options === undefined ? undefined : rawOptions(options)), session),
+      Effect.flatMap(
+        gateway.connect(options === undefined ? undefined : rawOptions(options)),
+        session,
+      ),
     stranger: Effect.flatMap(gateway.stranger, session),
     sleep: gateway.sleep,
     // The stand-in runs its events as fibers in this process: letting them all run is enough.
-    settle: Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { concurrency: 1, discard: true }),
+    settle: Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, {
+      concurrency: 1,
+      discard: true,
+    }),
     drop: ({ client }) => {
       const socket = sockets.get(client);
 
@@ -186,7 +199,9 @@ const sleeps: Arbitrary.Arbitrary<SleepSeed> = Arbitrary.all({
 });
 
 /** The generator `overlap`, class (n): 2 to 10 frames sent at once while the first is held. */
-const overlap: Arbitrary.Arbitrary<{ readonly frames: number }> = Arbitrary.all({ frames: between(2, 10) });
+const overlap: Arbitrary.Arbitrary<{ readonly frames: number }> = Arbitrary.all({
+  frames: between(2, 10),
+});
 
 /** The options of `upgrade` a typed caller writes, and a drawn number of frames the server sends and of frames a stranger sends. */
 interface UpgradeSeed {
@@ -252,7 +267,10 @@ export const platformLaws = <R>(
     Arbitrary.array(arbitrary, { minLength: options.draws, maxLength: options.draws });
 
   /** Runs `body` on a world of its own for each draw. */
-  const each = <A, R>(drawn: ReadonlyArray<A>, body: (world: World, seed: A) => Effect.Effect<void, never, R>) =>
+  const each = <A, R>(
+    drawn: ReadonlyArray<A>,
+    body: (world: World, seed: A) => Effect.Effect<void, never, R>,
+  ) =>
     Effect.forEach(drawn, (seed) => Effect.flatMap(make, (world) => body(world, seed)), {
       concurrency: options.concurrency,
       discard: true,
@@ -302,17 +320,28 @@ export const platformLaws = <R>(
           }
 
           // An object changed after it was written: the platform stored a clone, so the change is not seen.
-          const mutated = yield* ask(world, session, GateCommand.cases.putMutated.make({ value: nested }));
+          const mutated = yield* ask(
+            world,
+            session,
+            GateCommand.cases.putMutated.make({ value: nested }),
+          );
 
           // What the object holds from now on is `{ value: nested }`: the stored object as written, without the change after it.
           const afterMutated: Json = { value: nested };
 
-          expect(mutated.body, "mutated: the store is accepted and the change after it is not seen").toEqual({
+          expect(
+            mutated.body,
+            "mutated: the store is accepted and the change after it is not seen",
+          ).toEqual({
             outcome: { stored: true },
             read: { value: afterMutated },
           });
 
-          const big = yield* ask(world, session, GateCommand.cases.put.make({ value: "x".repeat(seed.big) }));
+          const big = yield* ask(
+            world,
+            session,
+            GateCommand.cases.put.make({ value: "x".repeat(seed.big) }),
+          );
 
           expect(big.body, "big: a value over 16384 bytes of JSON is refused as a write").toEqual({
             refused: "write",
@@ -338,23 +367,34 @@ export const platformLaws = <R>(
           // A value read is a clone too: what the reader changes is not seen by the next read.
           const changed = yield* ask(world, session, GateCommand.cases.getChanged.make({}));
 
-          expect(changed.body, "changed: a change after a read is made, and the next read does not see it").toEqual({
+          expect(
+            changed.body,
+            "changed: a change after a read is made, and the next read does not see it",
+          ).toEqual({
             changed: true,
             again: { value: afterMutated },
           });
 
           // A schema that refuses what it is given: a failed encode is the wrapper's `encode`, a stored value the read schema refuses is its
           // `decode`, and a refused write keeps the value before.
-          const whole = yield* ask(world, session, GateCommand.cases.putWhole.make({ value: seed.n }));
+          const whole = yield* ask(
+            world,
+            session,
+            GateCommand.cases.putWhole.make({ value: seed.n }),
+          );
 
-          expect(whole.body, "whole: a whole number is stored through a whole-number schema").toEqual({ stored: true });
+          expect(
+            whole.body,
+            "whole: a whole number is stored through a whole-number schema",
+          ).toEqual({ stored: true });
           expect(
             (yield* ask(world, session, GateCommand.cases.getWhole.make({}))).body,
             "whole: and read back through it",
           ).toEqual({ value: seed.n });
 
           expect(
-            (yield* ask(world, session, GateCommand.cases.putWhole.make({ value: seed.n + 0.5 }))).body,
+            (yield* ask(world, session, GateCommand.cases.putWhole.make({ value: seed.n + 0.5 })))
+              .body,
             "encode: a number the schema refuses fails as an encode, kalfa's own error",
           ).toEqual({ refused: "encode", kalfa: true });
           expect(
@@ -369,9 +409,16 @@ export const platformLaws = <R>(
           ).toEqual({ refused: "decode", kalfa: true });
 
           // A read built before a write and run after it sees the write: the platform reads when the effect runs, not when it is made.
-          const early = yield* ask(world, session, GateCommand.cases.getBuiltBeforePut.make({ value: nested }));
+          const early = yield* ask(
+            world,
+            session,
+            GateCommand.cases.getBuiltBeforePut.make({ value: nested }),
+          );
 
-          expect(early.body, "built before: a read built before a write and run after it sees the write").toEqual({
+          expect(
+            early.body,
+            "built before: a read built before a write and run after it sees the write",
+          ).toEqual({
             seen: nested,
           });
 
@@ -382,7 +429,10 @@ export const platformLaws = <R>(
           ];
 
           for (const [id, command] of empties) {
-            expect((yield* ask(world, session, command)).body, `${id}: the store is accepted`).toEqual({
+            expect(
+              (yield* ask(world, session, command)).body,
+              `${id}: the store is accepted`,
+            ).toEqual({
               stored: true,
             });
             expect(
@@ -410,7 +460,9 @@ export const platformLaws = <R>(
       each(seeds, (world, seed) =>
         Effect.gen(function* () {
           const session = yield* world.open();
-          const at = new Set(seed.sleepsAt.filter((place) => place < seed.frames).slice(0, world.maxSleeps));
+          const at = new Set(
+            seed.sleepsAt.filter((place) => place < seed.frames).slice(0, world.maxSleeps),
+          );
           const replies: Array<Reply> = [];
           const slept: Array<boolean> = [];
 
@@ -425,7 +477,9 @@ export const platformLaws = <R>(
               yield* ask(
                 world,
                 session,
-                frame === 0 ? GateCommand.cases.put.make({ value: seed.text }) : GateCommand.cases.ping.make({}),
+                frame === 0
+                  ? GateCommand.cases.put.make({ value: seed.text })
+                  : GateCommand.cases.ping.make({}),
               ),
             );
           }
@@ -441,10 +495,14 @@ export const platformLaws = <R>(
             }
           }
 
-          expect(Deferred.isDoneUnsafe(session.client.ended), "the socket stays open through every sleep").toBe(false);
-          expect((yield* ask(world, session, GateCommand.cases.get.make({}))).body, "and its attachment stays").toEqual(
-            { value: seed.text },
-          );
+          expect(
+            Deferred.isDoneUnsafe(session.client.ended),
+            "the socket stays open through every sleep",
+          ).toBe(false);
+          expect(
+            (yield* ask(world, session, GateCommand.cases.get.make({}))).body,
+            "and its attachment stays",
+          ).toEqual({ value: seed.text });
         }),
       ),
     check,
@@ -461,7 +519,9 @@ export const platformLaws = <R>(
           const session = yield* world.open();
 
           const send = (command: typeof GateCommand.Type) =>
-            Effect.orDie(Effect.flatMap(encodeCommand(command), (text) => session.client.send(text)));
+            Effect.orDie(
+              Effect.flatMap(encodeCommand(command), (text) => session.client.send(text)),
+            );
 
           // All at once: the first is held, and nothing answers it until it is released.
           yield* send(GateCommand.cases.hold.make({}));
@@ -480,10 +540,16 @@ export const platformLaws = <R>(
             pings.map(({ seq }) => seq),
             "each message is one slot call, started in the order written, while the first still runs",
           ).toEqual(Array.from({ length: seed.frames - 1 }, (_, index) => index + 2));
-          expect(Math.max(...pings.map(({ active }) => active)), "slot calls overlap").toBeGreaterThanOrEqual(2);
+          expect(
+            Math.max(...pings.map(({ active }) => active)),
+            "slot calls overlap",
+          ).toBeGreaterThanOrEqual(2);
 
           yield* send(GateCommand.cases.release.make({}));
-          const rest = [yield* nextReply(world, session.client), yield* nextReply(world, session.client)];
+          const rest = [
+            yield* nextReply(world, session.client),
+            yield* nextReply(world, session.client),
+          ];
 
           expect(
             rest.map(({ seq }) => seq).sort((left, right) => left - right),
@@ -509,7 +575,9 @@ export const platformLaws = <R>(
         Effect.gen(function* () {
           const closes = closesFrom([seed]);
 
-          expect([...new Set(closes.map(({ id }) => id))], "every class of (r) is reached").toEqual([...CLOSE_CLASSES]);
+          expect([...new Set(closes.map(({ id }) => id))], "every class of (r) is reached").toEqual(
+            [...CLOSE_CLASSES],
+          );
 
           for (const close of closes) {
             const session = yield* world.open();
@@ -521,7 +589,9 @@ export const platformLaws = <R>(
             if (close.by === "server") {
               yield* Effect.orDie(
                 Effect.flatMap(
-                  encodeCommand(GateCommand.cases.close.make({ code: close.code, reason: close.reason })),
+                  encodeCommand(
+                    GateCommand.cases.close.make({ code: close.code, reason: close.reason }),
+                  ),
                   (text) => session.client.send(text),
                 ),
               );
@@ -537,12 +607,22 @@ export const platformLaws = <R>(
                   ? tags
                   : [event.code, event.reason, event.wasClean, event.attachment, event.closing],
                 `${close.id}: a close event comes, in an event of its own (no close() of the gateway running), as real workerd gave it (code the client's Close frame carried, no reason, clean, attachment kept)`,
-              ).toEqual([close.code, SERVER_CLOSE_EVENT.reason, SERVER_CLOSE_EVENT.wasClean, attached, 0]);
+              ).toEqual([
+                close.code,
+                SERVER_CLOSE_EVENT.reason,
+                SERVER_CLOSE_EVENT.wasClean,
+                attached,
+                0,
+              ]);
 
-              const ended = yield* Effect.orDie(Effect.timeout(Deferred.await(session.client.ended), world.patience));
+              const ended = yield* Effect.orDie(
+                Effect.timeout(Deferred.await(session.client.ended), world.patience),
+              );
 
               expect(
-                Predicate.isTagged(ended.error.reason, "SocketCloseError") ? ended.error.reason.code : undefined,
+                Predicate.isTagged(ended.error.reason, "SocketCloseError")
+                  ? ended.error.reason.code
+                  : undefined,
                 `${close.id}: the client saw the server's code`,
               ).toBe(close.code);
             } else {
@@ -623,7 +703,9 @@ export const platformLaws = <R>(
             yield* drained(session);
             yield* Effect.orDie(
               Effect.flatMap(
-                encodeCommand(GateCommand.cases.closeTwice.make({ code: twice.code, reason: twice.reason })),
+                encodeCommand(
+                  GateCommand.cases.closeTwice.make({ code: twice.code, reason: twice.reason }),
+                ),
                 (text) => session.client.send(text),
               ),
             );
@@ -635,14 +717,20 @@ export const platformLaws = <R>(
             ).toEqual(["TypeError", attached]);
 
             expect(
-              event === undefined ? tags : [event.code, event.reason, event.attachment, event.closing],
+              event === undefined
+                ? tags
+                : [event.code, event.reason, event.attachment, event.closing],
               "twice: one close event comes, with the first close's code, in an event of its own",
             ).toEqual([twice.code, SERVER_CLOSE_EVENT.reason, attached, 0]);
 
-            const ended = yield* Effect.orDie(Effect.timeout(Deferred.await(session.client.ended), world.patience));
+            const ended = yield* Effect.orDie(
+              Effect.timeout(Deferred.await(session.client.ended), world.patience),
+            );
 
             expect(
-              Predicate.isTagged(ended.error.reason, "SocketCloseError") ? ended.error.reason.code : undefined,
+              Predicate.isTagged(ended.error.reason, "SocketCloseError")
+                ? ended.error.reason.code
+                : undefined,
               "twice: the client saw the first close's code",
             ).toBe(twice.code);
             yield* world.settle;
@@ -660,12 +748,18 @@ export const platformLaws = <R>(
             yield* world.drop(session);
             const event = yield* nextReport(world, session);
 
-            expect(event._tag, "an error event gives webSocketError, and no close event").toBe("ErrorEvent");
+            expect(event._tag, "an error event gives webSocketError, and no close event").toBe(
+              "ErrorEvent",
+            );
 
-            const ended = yield* Effect.orDie(Effect.timeout(Deferred.await(session.client.ended), world.patience));
+            const ended = yield* Effect.orDie(
+              Effect.timeout(Deferred.await(session.client.ended), world.patience),
+            );
 
             expect(
-              Predicate.isTagged(ended.error.reason, "SocketCloseError") ? ended.error.reason.code : undefined,
+              Predicate.isTagged(ended.error.reason, "SocketCloseError")
+                ? ended.error.reason.code
+                : undefined,
               "a dropped connection ends the client's socket with 1006",
             ).toBe(1006);
             yield* world.settle;
@@ -721,7 +815,10 @@ export const platformLaws = <R>(
 
             const reply = yield* ask(world, stranger, GateCommand.cases.get.make({}));
 
-            expect(reply.body, "a stranger has no attachment").toEqual({ refused: "missing", kalfa: true });
+            expect(reply.body, "a stranger has no attachment").toEqual({
+              refused: "missing",
+              kalfa: true,
+            });
           }
 
           yield* Effect.orDie(stranger.client.close(1000, ""));
@@ -754,27 +851,42 @@ export const platformLaws = <R>(
         Effect.gen(function* () {
           const probe = yield* world.open();
           const named = [...new Set(seed.words)].map((each, index) => `m${index}:${each}`);
-          const long = Array.from({ length: 10 }, (_, index) => `${index}${ofBytes(255, seed.start + index)}`);
+          const long = Array.from(
+            { length: 10 },
+            (_, index) => `${index}${ofBytes(255, seed.start + index)}`,
+          );
           const tenWords = Array.from({ length: 10 }, (_, index) => `r${index}:${seed.mark}`);
 
-          const lists: ReadonlyArray<{ readonly id: string; readonly given: ReadonlyArray<string> }> = [
+          const lists: ReadonlyArray<{
+            readonly id: string;
+            readonly given: ReadonlyArray<string>;
+          }> = [
             { id: `${named.length} distinct words`, given: named },
             { id: "10 distinct tags of 256 bytes", given: long },
             // workerd reads the list in order and refuses any entry once it holds 10 distinct tags, so the repeats come first.
             {
               id: "12 entries with 10 distinct, the repeats before the 10th",
-              given: [tenWords[0] ?? "", ...tenWords.slice(0, 2), tenWords[1] ?? "", ...tenWords.slice(2)],
+              given: [
+                tenWords[0] ?? "",
+                ...tenWords.slice(0, 2),
+                tenWords[1] ?? "",
+                ...tenWords.slice(2),
+              ],
             },
           ];
 
-          const held: Array<{ readonly id: string; readonly session: Session; readonly tags: ReadonlyArray<string> }> =
-            [];
+          const held: Array<{
+            readonly id: string;
+            readonly session: Session;
+            readonly tags: ReadonlyArray<string>;
+          }> = [];
 
           for (const [index, { id, given }] of lists.entries()) {
             const session = yield* world.open({ tags: given });
 
             expect(
-              (yield* ask(world, session, GateCommand.cases.put.make({ value: { mark: index } }))).body,
+              (yield* ask(world, session, GateCommand.cases.put.make({ value: { mark: index } })))
+                .body,
               `${id}: taken`,
             ).toEqual({
               stored: true,
@@ -786,7 +898,10 @@ export const platformLaws = <R>(
             Effect.forEach(held, ({ id, tags }, index) =>
               Effect.forEach(tags, (tag) =>
                 Effect.map(find(world, probe, tag), (body) => {
-                  expect(body, `${id}, ${when}: find lists the socket for each of its tags, once`).toEqual({
+                  expect(
+                    body,
+                    `${id}, ${when}: find lists the socket for each of its tags, once`,
+                  ).toEqual({
                     found: 1,
                     kept: [{ mark: index }],
                   });
@@ -801,13 +916,22 @@ export const platformLaws = <R>(
             yield* listedOnce("after a sleep");
           }
 
-          const refused: ReadonlyArray<{ readonly id: string; readonly given: ReadonlyArray<string> }> = [
+          const refused: ReadonlyArray<{
+            readonly id: string;
+            readonly given: ReadonlyArray<string>;
+          }> = [
             {
               id: "11 distinct tags",
-              given: [`x0:${seed.mark}`, ...Array.from({ length: 10 }, (_, index) => `y${index}:${seed.mark}`)],
+              given: [
+                `x0:${seed.mark}`,
+                ...Array.from({ length: 10 }, (_, index) => `y${index}:${seed.mark}`),
+              ],
             },
             { id: "a tag of 257 bytes", given: [`x1:${seed.mark}`, ofBytes(257, seed.start)] },
-            { id: "129 characters of two bytes (258 bytes)", given: [`x2:${seed.mark}`, "é".repeat(129)] },
+            {
+              id: "129 characters of two bytes (258 bytes)",
+              given: [`x2:${seed.mark}`, "é".repeat(129)],
+            },
             {
               id: "a repeat after the 10th distinct tag",
               given: [
@@ -822,7 +946,10 @@ export const platformLaws = <R>(
             const exit = yield* Effect.exit(world.open({ tags: given }));
 
             expect(Exit.isFailure(exit), `${id}: the accept throws`).toBe(true);
-            expect(yield* find(world, probe, `x${index}:${seed.mark}`), `${id}: and no socket is accepted`).toEqual({
+            expect(
+              yield* find(world, probe, `x${index}:${seed.mark}`),
+              `${id}: and no socket is accepted`,
+            ).toEqual({
               found: 0,
               kept: [],
             });
@@ -918,16 +1045,23 @@ export const limitLaws = <R>(
           const count = Math.floor(BODY_BYTES / width);
           const exact = unit.repeat(count) + pad.repeat(BODY_BYTES - count * width);
 
-          expect(new TextEncoder().encode(JSON.stringify(exact)).length, `${unit}: the text is the limit`).toBe(16_384);
+          expect(
+            new TextEncoder().encode(JSON.stringify(exact)).length,
+            `${unit}: the text is the limit`,
+          ).toBe(16_384);
           expect(
             (yield* ask(world, session, GateCommand.cases.put.make({ value: exact }))).body,
             `${unit}: exactly the limit is kept`,
           ).toEqual({ stored: true });
-          expect((yield* ask(world, session, GateCommand.cases.get.make({}))).body, `${unit}: and read back`).toEqual({
+          expect(
+            (yield* ask(world, session, GateCommand.cases.get.make({}))).body,
+            `${unit}: and read back`,
+          ).toEqual({
             value: exact,
           });
           expect(
-            (yield* ask(world, session, GateCommand.cases.put.make({ value: `${exact}${pad}` }))).body,
+            (yield* ask(world, session, GateCommand.cases.put.make({ value: `${exact}${pad}` })))
+              .body,
             `${unit}: one byte more is refused`,
           ).toEqual({ refused: "write", kalfa: true });
           expect(

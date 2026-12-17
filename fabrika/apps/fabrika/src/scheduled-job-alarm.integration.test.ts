@@ -5,8 +5,8 @@ import type { From } from "@kampus/libfabrika/processes/Mailbox";
 import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
 import { Clock, Effect, FileSystem, Path, Schema, Array as Arr, Formatter, Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
-
 import { expect, it } from "vitest";
+
 import { noTracking, scopedEnv } from "./env.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
@@ -37,7 +37,9 @@ const until = <A>(label: string, look: Effect.Effect<A, unknown>, done: (value: 
       yield* Effect.sleep("50 millis");
     }
 
-    return yield* Effect.die(new Error(`${label}: timed out; last observed ${Formatter.format(last)}`));
+    return yield* Effect.die(
+      new Error(`${label}: timed out; last observed ${Formatter.format(last)}`),
+    );
   });
 
 const Beat = Schema.TaggedStruct("beat", {
@@ -71,14 +73,22 @@ it("scenario: L5 real local alarms write three beats and save the idle model's n
       yield* Effect.sync(noTracking);
       const { localState } = yield* Effect.promise(() => import("alchemy/State/LocalState"));
       const { build } = yield* Effect.promise(() => import("./build.ts"));
-      const { SuiteRoot } = yield* Effect.promise(() => import("../e2e/suite-root.test-support.ts"));
+      const { SuiteRoot } = yield* Effect.promise(
+        () => import("../e2e/suite-root.test-support.ts"),
+      );
       const { raw, line: founder, fingerprint } = yield* SshsigTest.identity;
-      yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+      yield* fs.symlink(
+        path.resolve(import.meta.dirname, "../node_modules"),
+        path.join(home, "node_modules"),
+      );
       const module = path.join(home, "beat.ts");
       const fixture = path.resolve(import.meta.dirname, "../fixtures/packs/schedules/beat.ts");
       // Build beside the app's dependencies; the fixture directory has no package links.
       // The app builder selects `program`, so the copy exports the fixture's `beat` under that name.
-      yield* fs.writeFileString(module, `${yield* fs.readFileString(fixture)}\nexport { beat as program };\n`);
+      yield* fs.writeFileString(
+        module,
+        `${yield* fs.readFileString(fixture)}\nexport { beat as program };\n`,
+      );
       const built = yield* build({ out: path.join(home, "dist"), programs: { [PROGRAM]: module } });
       const code = built.programs[PROGRAM];
       expect(code).toBeDefined();
@@ -107,12 +117,20 @@ it("scenario: L5 real local alarms write three beats and save the idle model's n
         };
 
         const started = yield* Effect.promise(() =>
-          instance
-            .project(PROJECT)
-            .start({ _tag: "first", id: "start-beat", name: NAME, code: { program: PROGRAM, hash: code!.hash } }, from),
+          instance.project(PROJECT).start(
+            {
+              _tag: "first",
+              id: "start-beat",
+              name: NAME,
+              code: { program: PROGRAM, hash: code!.hash },
+            },
+            from,
+          ),
         );
 
-        const pid = (yield* Schema.decodeUnknownEffect(Schema.Struct({ process: Schema.String }))(started)).process;
+        const pid = (yield* Schema.decodeUnknownEffect(Schema.Struct({ process: Schema.String }))(
+          started,
+        )).process;
 
         const beats = yield* until(
           "three beat facts",
@@ -149,7 +167,9 @@ it("scenario: L5 real local alarms write three beats and save the idle model's n
         }
 
         for (const beat of beats) {
-          expect(Arr.some(timers, (row) => row.id === `${pid}/due/${beat.body.due}/${row.pos - 1}`)).toBe(true);
+          expect(
+            Arr.some(timers, (row) => row.id === `${pid}/due/${beat.body.due}/${row.pos - 1}`),
+          ).toBe(true);
         }
 
         // Bracket the alarm read with views: retry when a tick crosses the observation.
@@ -168,7 +188,8 @@ it("scenario: L5 real local alarms write three beats and save the idle model's n
 
             return { before, alarm, after };
           }),
-          ({ before, after }) => before.view._tag === "idle" && after.view._tag === "idle" && before.rev === after.rev,
+          ({ before, after }) =>
+            before.view._tag === "idle" && after.view._tag === "idle" && before.rev === after.rev,
         );
 
         expect(stable.before.view._tag).toBe("idle");
@@ -177,6 +198,9 @@ it("scenario: L5 real local alarms write three beats and save the idle model's n
           expect(stable.alarm).toBe(stable.before.view.next);
         }
       }).pipe(Effect.provide(localState()));
-    }).pipe(Effect.scoped, Effect.provide(SecureRandom.layerWebCrypto.pipe(Layer.provideMerge(NodeServices.layer)))),
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(SecureRandom.layerWebCrypto.pipe(Layer.provideMerge(NodeServices.layer))),
+    ),
   );
 }, 180_000);

@@ -5,8 +5,13 @@
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+
 import { NotGranted, type Writer } from "../access/SessionManager.ts";
-import { QuotasError, type Accounting, type RecoveryReserveExhausted } from "../processes/Quotas.ts";
+import {
+  QuotasError,
+  type Accounting,
+  type RecoveryReserveExhausted,
+} from "../processes/Quotas.ts";
 import type { ProgramRunner } from "./Runner.ts";
 
 /**
@@ -53,7 +58,10 @@ export const reserveFault = (error: unknown): RecoveryReserveExhausted | undefin
  *
  * @category combinators
  */
-export const guard = (runner: ProgramRunner["Service"], accounting: Accounting): ProgramRunner["Service"] => {
+export const guard = (
+  runner: ProgramRunner["Service"],
+  accounting: Accounting,
+): ProgramRunner["Service"] => {
   const checked = <A, E>(work: Effect.Effect<A, E>) =>
     Effect.andThen(accounting.check, work).pipe(
       Effect.catch((error): Effect.Effect<never, E | QuotasError> => {
@@ -63,13 +71,17 @@ export const guard = (runner: ProgramRunner["Service"], accounting: Accounting):
           ? Effect.fail(error)
           : Effect.andThen(
               accounting.recordFault(fault),
-              Effect.fail(error instanceof QuotasError ? error : new QuotasError({ reason: fault })),
+              Effect.fail(
+                error instanceof QuotasError ? error : new QuotasError({ reason: fault }),
+              ),
             );
       }),
     );
 
   const automatic = (work: ReturnType<ProgramRunner["Service"]["due"]>) =>
-    checked(work).pipe(Effect.catchReason("QuotasError", "RecoveryReserveExhausted", () => Effect.void));
+    checked(work).pipe(
+      Effect.catchReason("QuotasError", "RecoveryReserveExhausted", () => Effect.void),
+    );
 
   return {
     open: (client) => checked(runner.open(client)),

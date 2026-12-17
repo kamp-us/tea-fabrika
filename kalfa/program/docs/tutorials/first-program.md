@@ -23,8 +23,8 @@ Our files are TypeScript, so we run them with `tsx`.
 Make a file named `counter.ts` with this text:
 
 ```ts
-import { Console, Effect, Schema, Stream } from "effect";
 import { Journal, Program, State } from "@kalfa/program";
+import { Console, Effect, Schema, Stream } from "effect";
 
 const Add = Schema.TaggedStruct("add", { n: Schema.Finite });
 
@@ -70,11 +70,11 @@ After each step, its outputs show the total. We sent two messages, so it showed 
 Now we keep the journal on a ledger, and run the program twice on it. Make a file named `again.ts`:
 
 ```ts
-import { Console, Effect, Schema, Stream } from "effect";
 import { RemoteLedger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Program, State } from "@kalfa/program";
 import { JournalLedger } from "@kalfa/program/ledger";
+import { Console, Effect, Schema, Stream } from "effect";
 
 const Add = Schema.TaggedStruct("add", { n: Schema.Finite });
 

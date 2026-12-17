@@ -3,8 +3,18 @@
 // invite fixture, so every class is reached in every run; the draw varies the keys, the ids, the names and the times.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
+
 import * as Change from "./Change.ts";
-import { agentsHeld, answer, contextFor, humanId, keysHeld, kept, N, sceneTexture } from "./History.test-support.ts";
+import {
+  agentsHeld,
+  answer,
+  contextFor,
+  humanId,
+  keysHeld,
+  kept,
+  N,
+  sceneTexture,
+} from "./History.test-support.ts";
 import {
   acceptProbes,
   grantProbes,
@@ -68,18 +78,25 @@ it.effect.prop(
           ).toEqual({
             id: ctx.world(move.invite).key,
             human: humanId(ctx, move.human),
-            brings: move.brings._ === "ownKey" ? { _tag: "ownKey", kind: move.brings.kind } : { _tag: move.brings._ },
+            brings:
+              move.brings._ === "ownKey"
+                ? { _tag: "ownKey", kind: move.brings.kind }
+                : { _tag: move.brings._ },
             invitedBy: ctx.world(move.signer).key,
             invitedAt: at,
             state: InviteState.cases.open.make({}),
           });
-          expect(made?.state, `(i1) ${note} at ${at}: open`).toEqual(InviteState.cases.open.make({}));
-          expect(invitesHeld(next.success), `(i1) ${note} at ${at}: the invites before it, then it`).toEqual(
-            invitesFor(ctx, verdict.model),
+          expect(made?.state, `(i1) ${note} at ${at}: open`).toEqual(
+            InviteState.cases.open.make({}),
           );
-          expect(besideInvites(next.success), `(i1) ${note} at ${at}: nothing else changes`).toEqual(
-            besideInvites(project),
-          );
+          expect(
+            invitesHeld(next.success),
+            `(i1) ${note} at ${at}: the invites before it, then it`,
+          ).toEqual(invitesFor(ctx, verdict.model));
+          expect(
+            besideInvites(next.success),
+            `(i1) ${note} at ${at}: nothing else changes`,
+          ).toEqual(besideInvites(project));
         }
       }
 
@@ -116,13 +133,17 @@ it.effect.prop(
           InviteState.cases.accepted.make({
             key: ctx.world(move.device).key,
             kind: move.kind,
-            sheet: move.sheet === undefined ? Option.none() : Option.some(ctx.world(move.sheet).key),
+            sheet:
+              move.sheet === undefined ? Option.none() : Option.some(ctx.world(move.sheet).key),
           }),
         );
-        expect(invitesHeld(next.success), `(a1) ${note}: the invites`).toEqual(invitesFor(ctx, verdict.model));
-        expect(besideInvites(next.success), `(a1) ${note}: the keys, humans, agents and senders`).toEqual(
-          besideInvites(project),
+        expect(invitesHeld(next.success), `(a1) ${note}: the invites`).toEqual(
+          invitesFor(ctx, verdict.model),
         );
+        expect(
+          besideInvites(next.success),
+          `(a1) ${note}: the keys, humans, agents and senders`,
+        ).toEqual(besideInvites(project));
 
         const proved = SignIn.check(
           next.success,
@@ -158,7 +179,10 @@ it.effect.prop(
   ({ scene, time }) =>
     Effect.sync(() => {
       for (const probe of grantProbes(inviteFixture(scene, time.t0))) {
-        const before = { ...besideInvites(probe.base.project), invites: invitesHeld(probe.base.project) };
+        const before = {
+          ...besideInvites(probe.base.project),
+          invites: invitesHeld(probe.base.project),
+        };
 
         expect(probeAnswer(probe), `${probe.cls} ${probe.note}`).toBe(probe.reason);
         expect(
@@ -203,7 +227,11 @@ it.effect.prop(
         { project: ctx.project, kind: "human", sheet: sheet.key },
         { project: ctx.project, kind: "command" },
       ] as const) {
-        const calls: Array<{ readonly who: string; readonly bytes: Uint8Array; readonly answered: Uint8Array }> = [];
+        const calls: Array<{
+          readonly who: string;
+          readonly bytes: Uint8Array;
+          readonly answered: Uint8Array;
+        }> = [];
         const signed = yield* Signed.accept(
           answer,
           recording("device", device, calls),
@@ -220,7 +248,10 @@ it.effect.prop(
         expect(calls[0]?.bytes, `${answer.kind}: exactly the UTF-8 bytes`).toEqual(utf8(text));
 
         const read = Change.read(signed.body);
-        const change = Result.isSuccess(read) && Change.Change.guards.accepted(read.success) ? read.success : undefined;
+        const change =
+          Result.isSuccess(read) && Change.Change.guards.accepted(read.success)
+            ? read.success
+            : undefined;
 
         expect(change, `${answer.kind}: the change as accepted`).toEqual(
           Change.Accepted.make({
@@ -233,16 +264,22 @@ it.effect.prop(
           }),
         );
         expect(signed.key, `${answer.kind}: the device's key`).toBe(device.key);
-        expect(signed.signature, `${answer.kind}: what the device answered`).toEqual(calls[1]?.answered);
+        expect(signed.signature, `${answer.kind}: what the device answered`).toEqual(
+          calls[1]?.answered,
+        );
       }
 
       expect(Result.isFailure(Change.read(text)), "an accept text is no change").toBe(true);
 
       for (const value of [inviteKey.key, device.key, ctx.project, "A".repeat(43)]) {
-        expect(text, "no sign-in text of the same values").not.toBe(signInTextOf(ctx.project, value));
+        expect(text, "no sign-in text of the same values").not.toBe(
+          signInTextOf(ctx.project, value),
+        );
       }
 
-      expect(text.split("\n")[0], "its first line is its own").not.toBe(signInTextOf(ctx.project, "x").split("\n")[0]);
+      expect(text.split("\n")[0], "its first line is its own").not.toBe(
+        signInTextOf(ctx.project, "x").split("\n")[0],
+      );
       expect(V.FRESH > N.Z, "the invite numbers are past the history's").toBe(true);
     }),
   { arbitrary: { runs: 50, seed: SEED } },

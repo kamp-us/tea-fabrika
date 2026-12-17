@@ -3,6 +3,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { RuntimeLifecycle, type RuntimeEvent } from "@alchemy.run/cloudflare-runtime/core/Runtime";
 import { NodeServices } from "@effect/platform-node";
 import { it as effectIt } from "@effect/vitest";
@@ -26,9 +27,9 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-
 import * as fc from "fast-check";
 import { expect, it, type Mock, vi } from "vitest";
+
 import { ProcessIdGenerator } from "../../processes/ProcessIdGenerator.ts";
 import type { BrainEvent } from "../../runtime/BrainEvent.ts";
 import type { Install } from "../../runtime/Code.ts";
@@ -133,12 +134,20 @@ const sequence = fc.record({
   reason: fc.constantFrom<"intensity" | "restart_failed">("intensity", "restart_failed"),
 });
 
-it("every observed exit is durable once across restart or brake, with its reason and RSS", ({ signal }) =>
+it("every observed exit is durable once across restart or brake, with its reason and RSS", ({
+  signal,
+}) =>
   fc.assert(
     fc.asyncProperty(sequence, async ({ restarts, final, reason }) => {
       const platform = { rss: 0, samples: 0 };
 
-      type Call = { target: string; project: string; name: string; method: string; args: unknown[] };
+      type Call = {
+        target: string;
+        project: string;
+        name: string;
+        method: string;
+        args: unknown[];
+      };
 
       const calls: Call[] = [];
       const spawned: Array<{ command: string; args: ReadonlyArray<unknown> }> = [];
@@ -152,7 +161,9 @@ it("every observed exit is durable once across restart or brake, with its reason
 
         // Keep lifecycle events in the real outbox while the real record sink still flushes.
         return Response.json(
-          call.method === "brain" ? { error: { reason: "offline" } } : { value: { _tag: "written" } },
+          call.method === "brain"
+            ? { error: { reason: "offline" } }
+            : { value: { _tag: "written" } },
         );
       });
 
@@ -169,16 +180,20 @@ it("every observed exit is durable once across restart or brake, with its reason
                 // SAFETY: the dev client posts each call as JSON that names its `method`.
                 const call = JSON.parse(bodyText(options)) as { method: string };
 
-                return Response.json({ value: call.method === "write" ? { _tag: "written" } : null });
+                return Response.json({
+                  value: call.method === "write" ? { _tag: "written" } : null,
+                });
               });
-              yield* startDev({ name: "life-test", port: 18787, build: "test", home, ...BRAIN }, (local) =>
-                Effect.gen(function* () {
-                  observe = Context.get(local, RuntimeLifecycle);
-                  // Alchemy pins the ports, so every replacement listens on the first one's port.
-                  listen = listenOn(local, 27002);
-                  observe({ type: "start", worker: "life-test", pid: 27001 });
-                  yield* listen;
-                }),
+              yield* startDev(
+                { name: "life-test", port: 18787, build: "test", home, ...BRAIN },
+                (local) =>
+                  Effect.gen(function* () {
+                    observe = Context.get(local, RuntimeLifecycle);
+                    // Alchemy pins the ports, so every replacement listens on the first one's port.
+                    listen = listenOn(local, 27002);
+                    observe({ type: "start", worker: "life-test", pid: 27001 });
+                    yield* listen;
+                  }),
               );
               fetch.mockImplementation(async (_url, options) => {
                 // SAFETY: the dev client posts each call as a JSON Call: target, project, name, method and args.
@@ -186,7 +201,9 @@ it("every observed exit is durable once across restart or brake, with its reason
                 calls.push(call);
 
                 return Response.json(
-                  call.method === "brain" ? { error: { reason: "offline" } } : { value: { _tag: "written" } },
+                  call.method === "brain"
+                    ? { error: { reason: "offline" } }
+                    : { value: { _tag: "written" } },
                 );
               });
               const outbox = yield* brainOutbox(home);
@@ -249,7 +266,12 @@ it("every observed exit is durable once across restart or brake, with its reason
                 if (item.rss !== null) {
                   // The replace records its fact before the SIGTERM goes out, so the signal may follow
                   // the sample by a file write. The enclosing test's abort signal bounds this wait.
-                  while (!Arr.some(kill.mock.calls, ([pid, sent]) => pid === 27001 + index && sent === "SIGTERM")) {
+                  while (
+                    !Arr.some(
+                      kill.mock.calls,
+                      ([pid, sent]) => pid === 27001 + index && sent === "SIGTERM",
+                    )
+                  ) {
                     yield* TestClock.withLive(Effect.sleep("10 millis"));
                   }
                 }
@@ -258,7 +280,8 @@ it("every observed exit is durable once across restart or brake, with its reason
 
                 // Startup may already be acknowledged; last remains durable in either case.
                 const start =
-                  Arr.filter(rows, (event) => event._tag === "started").at(-1)?.start ?? (yield* outbox.last)!;
+                  Arr.filter(rows, (event) => event._tag === "started").at(-1)?.start ??
+                  (yield* outbox.last)!;
 
                 const exit = { exitCode: item.exitCode, signal: item.signal, stderr: "" };
                 expected.push({
@@ -272,7 +295,9 @@ it("every observed exit is durable once across restart or brake, with its reason
 
                 if (index < restarts.length) {
                   observe({ type: "restart", worker: "life-test", exit, delay: item.delay });
-                  yield* waitForEvent((event) => event._tag === "restarting" && event.start === start);
+                  yield* waitForEvent(
+                    (event) => event._tag === "restarting" && event.start === start,
+                  );
                   expect(
                     Option.getOrUndefined(
                       Arr.findFirst(
@@ -296,7 +321,9 @@ it("every observed exit is durable once across restart or brake, with its reason
                   ).toMatchObject({ reason: item.rss === null ? "crash" : "memory" });
                 } else {
                   observe({ type: "stop", worker: "life-test", exit, reason });
-                  const pending = yield* waitForEvent((event) => event._tag === "braked" && event.start === start);
+                  const pending = yield* waitForEvent(
+                    (event) => event._tag === "braked" && event.start === start,
+                  );
                   expect(Arr.filter(pending, (event) => event._tag === "braked")).toMatchObject([
                     { start, reason, exitCode: exit.exitCode, signal: expected.at(-1)!.signal },
                   ]);
@@ -305,7 +332,9 @@ it("every observed exit is durable once across restart or brake, with its reason
                 }
               }
 
-              const memoryPids = Arr.flatMap([...restarts, final], (item, i) => (item.rss === null ? [] : [27001 + i]));
+              const memoryPids = Arr.flatMap([...restarts, final], (item, i) =>
+                item.rss === null ? [] : [27001 + i],
+              );
               expect(kill.mock.calls).toEqual(Arr.map(memoryPids, (pid) => [pid, "SIGTERM"]));
             }),
           ).pipe(
@@ -339,7 +368,9 @@ it("every observed exit is durable once across restart or brake, with its reason
           ),
         );
 
-        expect(Arr.filter(pending, (event) => event._tag === "stopped")).toMatchObject([{ reason: "stop" }]);
+        expect(Arr.filter(pending, (event) => event._tag === "stopped")).toMatchObject([
+          { reason: "stop" },
+        ]);
         // A braked brain reaches no runtime, so what it could not send waits in this home for the next
         // start, which delivers it. The next start's own platform answers every call.
         fetch.mockImplementation(async (_url, options) => {
@@ -353,7 +384,10 @@ it("every observed exit is durable once across restart or brake, with its reason
           Effect.scoped(
             startDev({ name: "life-test", port: 18787, build: "test", home, ...BRAIN }, (local) =>
               Effect.gen(function* () {
-                Context.get(local, RuntimeLifecycle)({ type: "start", worker: "life-test", pid: 28001 });
+                Context.get(
+                  local,
+                  RuntimeLifecycle,
+                )({ type: "start", worker: "life-test", pid: 28001 });
                 yield* listenOn(local, 28002);
               }),
             ),
@@ -394,7 +428,10 @@ it("every observed exit is durable once across restart or brake, with its reason
         }
 
         // A stop while a replacement waits fails that replacement, and the failure is recorded.
-        const writes = Arr.filter(calls, (call) => call.target === "record" && call.method === "write");
+        const writes = Arr.filter(
+          calls,
+          (call) => call.target === "record" && call.method === "write",
+        );
 
         const failed = Arr.filter(
           Arr.flatMap(
@@ -405,7 +442,10 @@ it("every observed exit is durable once across restart or brake, with its reason
                 span: { name: string; ok: boolean; attributes: Record<string, unknown> };
               }>) ?? [],
           ),
-          ({ span }) => span.name === "brain.restart" && !span.ok && span.attributes["error.type"] === "ControlError",
+          ({ span }) =>
+            span.name === "brain.restart" &&
+            !span.ok &&
+            span.attributes["error.type"] === "ControlError",
         );
 
         expect(failed.length).toBeGreaterThan(0);
@@ -438,7 +478,8 @@ const NEW = { pid: 27003, port: 27004 };
 
 const REPLACE = "replace-test";
 
-const between = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+const between = (minimum: number, maximum: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 const install: Install = {
   id: "install-1",
@@ -459,7 +500,11 @@ type Request = { readonly port: number; readonly method: string; readonly at: nu
 
 // A fact the driver writes to disk or a signal it sends after a write: polled on the real clock while
 // the test clock stands still, and failed with what was seen once five seconds pass.
-const until = Effect.fnUntraced(function* <A>(label: string, look: Effect.Effect<A>, done: (value: A) => boolean) {
+const until = Effect.fnUntraced(function* <A>(
+  label: string,
+  look: Effect.Effect<A>,
+  done: (value: A) => boolean,
+) {
   for (let tries = 0; tries < 500; tries++) {
     const value = yield* look;
 
@@ -487,7 +532,11 @@ const replaceWorld = Effect.fnUntraced(function* (
   const clock = yield* Clock.Clock;
   const signals: Array<Sent> = [];
   const requests: Array<Request> = [];
-  const world: { startup: boolean; ended: string | null; asked: number } = { startup: true, ended: null, asked: 0 };
+  const world: { startup: boolean; ended: string | null; asked: number } = {
+    startup: true,
+    ended: null,
+    asked: 0,
+  };
 
   fetch.mockImplementation(async (url, options) => {
     const body = Schema.decodeSync(Body)(bodyText(options));
@@ -515,7 +564,11 @@ const replaceWorld = Effect.fnUntraced(function* (
   yield* Effect.acquireRelease(
     Effect.sync(() =>
       vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-        signals.push({ pid: Number(pid), signal: String(signal), at: clock.currentTimeMillisUnsafe() });
+        signals.push({
+          pid: Number(pid),
+          signal: String(signal),
+          at: clock.currentTimeMillisUnsafe(),
+        });
         const ends = signal === "SIGKILL" || (signal === "SIGTERM" && c.honors);
 
         if (Number(pid) === OLD.pid && ends && world.ended === null) {
@@ -566,7 +619,9 @@ const replaceWorld = Effect.fnUntraced(function* (
   // A process that drains on SIGTERM exits by itself, as workerd does, so its exit names no signal.
   const replaced = Effect.fnUntraced(function* (signal: "SIGTERM" | "SIGKILL") {
     const exit: Ended =
-      signal === "SIGKILL" ? { exitCode: null, signal, stderr: "" } : { exitCode: 0, signal: null, stderr: "" };
+      signal === "SIGKILL"
+        ? { exitCode: null, signal, stderr: "" }
+        : { exitCode: 0, signal: null, stderr: "" };
 
     observe({ type: "exit", worker: REPLACE, exit });
     observe({ type: "restart", worker: REPLACE, exit, delay: 250 });
@@ -590,7 +645,10 @@ const replaceWorld = Effect.fnUntraced(function* (
       Effect.sync(() => signals.length),
       (n) => n > 0,
     ).pipe(Effect.ignore);
-    expect(signals[0], "the sampler signals the old process").toMatchObject({ pid: OLD.pid, signal: "SIGTERM" });
+    expect(signals[0], "the sampler signals the old process").toMatchObject({
+      pid: OLD.pid,
+      signal: "SIGTERM",
+    });
 
     return signals[0]!;
   });
@@ -598,11 +656,26 @@ const replaceWorld = Effect.fnUntraced(function* (
   // What the runtime reports, as Alchemy's lifecycle hook hears it.
   const report = (event: RuntimeEvent) => observe(event);
 
-  return { dev, life, home, signals, requests, world, first, rows, replaced, term, listen, observe: report };
+  return {
+    dev,
+    life,
+    home,
+    signals,
+    requests,
+    world,
+    first,
+    rows,
+    replaced,
+    term,
+    listen,
+    observe: report,
+  };
 });
 
 // Each run gets its own platform stand-in, which the work answers through.
-const replaced = <A, E, R>(work: (fetch: Mock<typeof globalThis.fetch>) => Effect.Effect<A, E, R>) => {
+const replaced = <A, E, R>(
+  work: (fetch: Mock<typeof globalThis.fetch>) => Effect.Effect<A, E, R>,
+) => {
   const fetch = vi.fn<typeof globalThis.fetch>();
 
   return work(fetch).pipe(
@@ -686,7 +759,9 @@ effectIt.effect.prop(
         );
         expect(new Set(Arr.map(rows, (row) => row.id)).size).toBe(rows.length);
         const bytes = kib * 1024;
-        expect(Option.getOrUndefined(Arr.findFirst(rows, (row) => row._tag === "replacing"))).toMatchObject({
+        expect(
+          Option.getOrUndefined(Arr.findFirst(rows, (row) => row._tag === "replacing")),
+        ).toMatchObject({
           start: w.first,
           at: sent.at,
           reason: "memory",
@@ -696,15 +771,21 @@ effectIt.effect.prop(
           grace,
         });
         expect(Arr.filter(rows, (row) => row._tag === "killed")).toEqual(
-          honors ? [] : [expect.objectContaining({ start: w.first, at: sent.at + grace, pid: OLD.pid })],
+          honors
+            ? []
+            : [expect.objectContaining({ start: w.first, at: sent.at + grace, pid: OLD.pid })],
         );
-        expect(Option.getOrUndefined(Arr.findFirst(rows, (row) => row._tag === "exited"))).toMatchObject({
+        expect(
+          Option.getOrUndefined(Arr.findFirst(rows, (row) => row._tag === "exited")),
+        ).toMatchObject({
           start: w.first,
           reason: "memory",
           bytes,
           signal: honors ? null : "SIGKILL",
         });
-        expect(Option.getOrUndefined(Arr.findFirst(rows, (row) => row._tag === "started"))).toMatchObject({
+        expect(
+          Option.getOrUndefined(Arr.findFirst(rows, (row) => row._tag === "started")),
+        ).toMatchObject({
           after: w.first,
           pid: NEW.pid,
           reason: "memory",
@@ -761,11 +842,15 @@ effectIt.effect.prop(
           .sort(
             (a, b) =>
               a.at - b.at ||
-              ["call", "kill", "listen", "stop"].indexOf(a.move) - ["call", "kill", "listen", "stop"].indexOf(b.move),
+              ["call", "kill", "listen", "stop"].indexOf(a.move) -
+                ["call", "kill", "listen", "stop"].indexOf(b.move),
           );
 
         const made: Array<Called> = [];
-        const ended = new Map<Called, { readonly at: number; readonly exit: Exit.Exit<unknown, unknown> }>();
+        const ended = new Map<
+          Called,
+          { readonly at: number; readonly exit: Exit.Exit<unknown, unknown> }
+        >();
 
         for (const { at, move } of moves) {
           yield* TestClock.setTime(sent.at + at);
@@ -777,7 +862,9 @@ effectIt.effect.prop(
             yield* Effect.forkScoped(
               Fiber.await(fiber).pipe(
                 Effect.flatMap((exit) =>
-                  Clock.currentTimeMillis.pipe(Effect.map((now) => ended.set(called, { at: now - sent.at, exit }))),
+                  Clock.currentTimeMillis.pipe(
+                    Effect.map((now) => ended.set(called, { at: now - sent.at, exit })),
+                  ),
                 ),
               ),
             );
@@ -823,7 +910,8 @@ effectIt.effect.prop(
           const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : undefined;
           const found = error?._tag === "Some" ? error.value : undefined;
 
-          return Predicate.hasProperty(found, "cause") && Predicate.hasProperty(found.cause, "reason")
+          return Predicate.hasProperty(found, "cause") &&
+            Predicate.hasProperty(found.cause, "reason")
             ? found.cause.reason
             : found;
         };
@@ -891,11 +979,13 @@ effectIt.effect.prop(
 
           fetch.mockImplementation(async () => Response.json({ value: null }));
 
-          const exit = yield* startDev({ name: REPLACE, port: 18787, build: "test", home, ...BRAIN }, (local) =>
-            Effect.gen(function* () {
-              Context.get(local, RuntimeLifecycle)({ type: "start", worker: REPLACE, pid });
-              yield* listenOn(local, OLD.port);
-            }),
+          const exit = yield* startDev(
+            { name: REPLACE, port: 18787, build: "test", home, ...BRAIN },
+            (local) =>
+              Effect.gen(function* () {
+                Context.get(local, RuntimeLifecycle)({ type: "start", worker: REPLACE, pid });
+                yield* listenOn(local, OLD.port);
+              }),
           ).pipe(Effect.provide(rssLayer(() => 600_000)), Effect.scoped, Effect.exit);
 
           const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : undefined;
@@ -911,12 +1001,19 @@ effectIt.effect.prop(
         }
 
         // The first process crashes before any sample, and its replacement reports no process's pid.
-        const w = yield* replaceWorld(fetch, { limit: 500_000_000, kib: 600_000, grace: 5000, honors: false });
+        const w = yield* replaceWorld(fetch, {
+          limit: 500_000_000,
+          kib: 600_000,
+          grace: 5000,
+          honors: false,
+        });
         const exit: Ended = { exitCode: 1, signal: null, stderr: "" };
         w.observe({ type: "exit", worker: REPLACE, exit });
         w.observe({ type: "restart", worker: REPLACE, exit, delay: 250 });
         w.observe({ type: "start", worker: REPLACE, pid });
-        yield* until("the crash's exited row", w.rows, (all) => Arr.some(all, (row) => row._tag === "exited"));
+        yield* until("the crash's exited row", w.rows, (all) =>
+          Arr.some(all, (row) => row._tag === "exited"),
+        );
 
         for (let n = 0; n < 5; n++) {
           yield* TestClock.adjust("1 second");
@@ -925,7 +1022,9 @@ effectIt.effect.prop(
 
         expect(w.world.asked, "no sample of any process").toBe(0);
         expect(w.signals).toEqual([]);
-        expect(Arr.filter(yield* w.rows, (row) => row._tag === "started" && row.after === w.first)).toEqual([]);
+        expect(
+          Arr.filter(yield* w.rows, (row) => row._tag === "started" && row.after === w.first),
+        ).toEqual([]);
       }),
     ),
   { arbitrary: { seed: 119120, runs: runsFor({ fast: 10, full: 40 }) } },

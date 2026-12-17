@@ -11,6 +11,7 @@ import {
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import type { MsgOf } from "../../program/program.ts";
 import { memoryStorage } from "../../program/storage.ts";
 import { turnProgram } from "./turn.ts";
@@ -70,7 +71,8 @@ const eachStep: Law = {
       ctx,
       lists,
       ({ msg, next, cmds }) =>
-        cmds.length === 0 && (msg.type === "told" ? next.active === msg.active : next.active === null),
+        cmds.length === 0 &&
+        (msg.type === "told" ? next.active === msg.active : next.active === null),
       OPTS,
     ),
 };
@@ -132,7 +134,10 @@ const keepsTheFirst: TurnMachine = {
   update: { ...turnState.update, told: (s, m) => [{ active: s.active ?? m.active }, []] },
 };
 
-const neverEnds: TurnMachine = { ...turnState, update: { ...turnState.update, ended: (s) => [s, []] } };
+const neverEnds: TurnMachine = {
+  ...turnState,
+  update: { ...turnState.update, ended: (s) => [s, []] },
+};
 const startsBusy: TurnMachine = { ...turnState, init: (loaded) => [loaded ?? KEPT, []] };
 const forgetsTheKept: TurnMachine = { ...turnState, init: () => [{ active: null }, []] };
 

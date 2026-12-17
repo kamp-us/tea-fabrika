@@ -6,11 +6,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Scope from "effect/Scope";
 import * as ScopedRef from "effect/ScopedRef";
+
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import type * as ProcessesProgramMailTest from "../processes/ProgramMailTest.ts";
 import type * as RuntimeProgramMailTest from "../runtime/ProgramMailTest.ts";
@@ -30,7 +32,9 @@ const databases = Effect.gen(function* () {
   const held = new Map<string, ScopedRef.ScopedRef<{ db: DatabaseSync; sql: Sql }>>();
 
   const connect = (part: string) =>
-    TestDatabase.make(join(path, `${part}.db`)).pipe(Effect.map((db) => ({ db, sql: nodeSql(db) })));
+    TestDatabase.make(join(path, `${part}.db`)).pipe(
+      Effect.map((db) => ({ db, sql: nodeSql(db) })),
+    );
 
   const handle = (part: string) => {
     const found = held.get(part);
@@ -71,7 +75,8 @@ const databases = Effect.gen(function* () {
     concurrency: 1,
   });
 
-  const open = () => Arr.filter([...held.values()], (ref) => ScopedRef.getUnsafe(ref).db.isOpen).length;
+  const open = () =>
+    Arr.filter([...held.values()], (ref) => ScopedRef.getUnsafe(ref).db.isOpen).length;
 
   return { sql, reopen, open };
 });

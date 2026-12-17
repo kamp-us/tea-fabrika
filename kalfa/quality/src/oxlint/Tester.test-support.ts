@@ -36,7 +36,12 @@ const ANY = /[\s\S]/;
  * with every reporting line left out reports nothing, and the whole file reports on each line as many times as
  * its line says. Oxlint names the rule `rule-to-test/<name>` here.
  */
-export const check = (name: string, rule: CreateRule, lines: ReadonlyArray<Line>, setting: Setting = {}): void => {
+export const check = (
+  name: string,
+  rule: CreateRule,
+  lines: ReadonlyArray<Line>,
+  setting: Setting = {},
+): void => {
   const at = {
     filename: setting.filename ?? SAMPLE,
     ...(setting.options === undefined ? {} : { options: [...setting.options] }),
@@ -70,7 +75,13 @@ export const check = (name: string, rule: CreateRule, lines: ReadonlyArray<Line>
  * Every message a rule writes on one file. The file must report exactly `reports` times, which the tester holds;
  * the rule is run under a name of `rule-to-test/<name>`, the id a rule reads from its context here.
  */
-export const messages = (name: string, rule: Rule, code: string, reports: number, setting: Setting = {}) => {
+export const messages = (
+  name: string,
+  rule: Rule,
+  code: string,
+  reports: number,
+  setting: Setting = {},
+) => {
   const seen: Array<string> = [];
 
   const { create } = rule;
@@ -140,7 +151,10 @@ const EFFECT = 'import { Effect } from "effect";';
  */
 export const FIRING: Readonly<Record<RuleName, ReadonlyArray<Firing>>> = {
   "effect-functions": [
-    { code: `${EFFECT}\nexport const f = () => Effect.void.pipe(Effect.withSpan("s"));`, reports: 1 },
+    {
+      code: `${EFFECT}\nexport const f = () => Effect.void.pipe(Effect.withSpan("s"));`,
+      reports: 1,
+    },
   ],
   "no-cause-squash": [
     {
@@ -150,36 +164,58 @@ export const FIRING: Readonly<Record<RuleName, ReadonlyArray<Firing>>> = {
   ],
   "no-context-tag": [
     { code: 'import { Context } from "effect";\nexport const A = Context.Tag("a");', reports: 1 },
-    { code: 'import { Context } from "effect";\nexport const A = Context.GenericTag("a");', reports: 1 },
+    {
+      code: 'import { Context } from "effect";\nexport const A = Context.GenericTag("a");',
+      reports: 1,
+    },
     { code: `${EFFECT}\nexport const A = Effect.Service("a");`, reports: 1 },
   ],
   "no-data-taggederror": [
-    { code: 'import { Data } from "effect";\nexport class A extends Data.TaggedError("A") {}', reports: 1 },
+    {
+      code: 'import { Data } from "effect";\nexport class A extends Data.TaggedError("A") {}',
+      reports: 1,
+    },
   ],
   "no-effect-promise": [
     { code: `${EFFECT}\nexport const a = Effect.promise(() => Promise.resolve(1));`, reports: 1 },
-    { code: `${EFFECT}\nexport const a = Effect.tryPromise(() => Promise.resolve(1));`, reports: 1 },
+    {
+      code: `${EFFECT}\nexport const a = Effect.tryPromise(() => Promise.resolve(1));`,
+      reports: 1,
+    },
   ],
-  "no-effect-run-outside-edge": [{ code: `${EFFECT}\nexport const a = Effect.runPromise(Effect.void);`, reports: 1 }],
+  "no-effect-run-outside-edge": [
+    { code: `${EFFECT}\nexport const a = Effect.runPromise(Effect.void);`, reports: 1 },
+  ],
   "no-hand-tag": [{ code: 'export const a = { _tag: "x" };', reports: 1 }],
   "no-promises": [
     { code: "export const a = async () => 1;", reports: 1 },
     { code: "declare const p: Promise<number>;\nexport const a = await p;", reports: 1 },
-    { code: "declare const p: Promise<number>;\nexport {};\nfor await (const x of [p]) { void x; }", reports: 1 },
+    {
+      code: "declare const p: Promise<number>;\nexport {};\nfor await (const x of [p]) { void x; }",
+      reports: 1,
+    },
     { code: 'export const a = import("./a.ts");', reports: 1 },
     { code: "export const a = new Promise<number>(() => undefined);", reports: 1 },
     {
       code: 'import { tryPromise } from "effect/Effect";\ndeclare const p: () => unknown;\nexport const a = tryPromise(p);',
       reports: 1,
     },
-    { code: `${EFFECT}\ndeclare const p: () => unknown;\nexport const a = Effect.promise(p);`, reports: 1 },
+    {
+      code: `${EFFECT}\ndeclare const p: () => unknown;\nexport const a = Effect.promise(p);`,
+      reports: 1,
+    },
     { code: "export const a = Promise.resolve(1);", reports: 1 },
     { code: "declare const p: Promise<number>;\nexport const a = p.then((x) => x);", reports: 1 },
     { code: "declare const p: Promise<number>;\nexport const a = p.catch(() => 0);", reports: 1 },
   ],
-  "no-raw-try-catch": [{ code: `${EFFECT}\nexport const e = Effect.void;\ntry { e; } catch { e; }`, reports: 1 }],
+  "no-raw-try-catch": [
+    { code: `${EFFECT}\nexport const e = Effect.void;\ntry { e; } catch { e; }`, reports: 1 },
+  ],
   "no-throw-in-effect-gen": [
-    { code: `${EFFECT}\nexport const a = Effect.gen(function* () { throw new Error("a"); });`, reports: 1 },
+    {
+      code: `${EFFECT}\nexport const a = Effect.gen(function* () { throw new Error("a"); });`,
+      reports: 1,
+    },
   ],
   "no-type-assertions": [
     { code: "declare const x: number;\nexport const a = x as unknown as string;", reports: 1 },

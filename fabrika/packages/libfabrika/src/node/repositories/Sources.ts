@@ -62,11 +62,17 @@ export const resolver = Effect.fn("repositorySources.resolver")(function* (optio
 
     return (
       relative === "" ||
-      (!Function.pipe(relative, Str.startsWith(`..${path.sep}`)) && relative !== ".." && !path.isAbsolute(relative))
+      (!Function.pipe(relative, Str.startsWith(`..${path.sep}`)) &&
+        relative !== ".." &&
+        !path.isAbsolute(relative))
     );
   };
 
-  type Location = { readonly location: string; readonly committed: boolean; readonly directory: boolean };
+  type Location = {
+    readonly location: string;
+    readonly committed: boolean;
+    readonly directory: boolean;
+  };
 
   const target: (
     base: string,
@@ -121,7 +127,11 @@ export const resolver = Effect.fn("repositorySources.resolver")(function* (optio
       if (!committed || !contains(options.root, next)) {
         const stat = yield* fs
           .lstat(next)
-          .pipe(Effect.mapError((cause) => (cause.reason._tag === "NotFound" ? missing(cause) : failed(cause))));
+          .pipe(
+            Effect.mapError((cause) =>
+              cause.reason._tag === "NotFound" ? missing(cause) : failed(cause),
+            ),
+          );
 
         if (stat.type !== "SymbolicLink") {
           directory = stat.type === "Directory";
@@ -186,7 +196,9 @@ export const resolver = Effect.fn("repositorySources.resolver")(function* (optio
         Arr.join(Str.split(path.relative(options.root, located.location), path.sep), "/"),
       );
 
-      return bytes === null ? null : { ...SourceMetadata.cases.committed.make({ commit: options.commit }), bytes };
+      return bytes === null
+        ? null
+        : { ...SourceMetadata.cases.committed.make({ commit: options.commit }), bytes };
     }
 
     const bytes = yield* fs.readFile(located.location).pipe(Effect.mapError(failed));
@@ -203,12 +215,19 @@ export const resolver = Effect.fn("repositorySources.resolver")(function* (optio
         ? path.join(options.root, ".fabrika")
         : yield* fs
             .realPath(options.person)
-            .pipe(Effect.mapError((cause) => (cause.reason._tag === "NotFound" ? missing(cause) : failed(cause))));
+            .pipe(
+              Effect.mapError((cause) =>
+                cause.reason._tag === "NotFound" ? missing(cause) : failed(cause),
+              ),
+            );
 
     const located = yield* target(base, from, file === "repo");
 
     if (located.committed) {
-      const relative = Arr.join(Str.split(path.relative(options.root, located.location), path.sep), "/");
+      const relative = Arr.join(
+        Str.split(path.relative(options.root, located.location), path.sep),
+        "/",
+      );
       const entry = relative === "" ? null : yield* options.entry(relative);
 
       if (relative !== "" && entry === null) {
@@ -227,12 +246,19 @@ export const resolver = Effect.fn("repositorySources.resolver")(function* (optio
 
     const stat = yield* fs
       .stat(located.location)
-      .pipe(Effect.mapError((cause) => (cause.reason._tag === "NotFound" ? missing(cause) : failed(cause))));
+      .pipe(
+        Effect.mapError((cause) =>
+          cause.reason._tag === "NotFound" ? missing(cause) : failed(cause),
+        ),
+      );
 
     if (stat.type !== "Directory") {
       return yield* failed("source is not a folder");
     }
 
-    return { ...SourceMetadata.cases.disk.make({}), read: (name) => readAt(located.location, name, false) };
+    return {
+      ...SourceMetadata.cases.disk.make({}),
+      read: (name) => readAt(located.location, name, false),
+    };
   });
 });

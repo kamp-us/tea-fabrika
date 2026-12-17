@@ -32,7 +32,10 @@ export default defineConfig({
   inputOptions: { external: [PLATFORM] },
   deps: {
     neverBundle: true,
-    onlyImport: [...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }), PLATFORM],
+    onlyImport: [
+      ...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+      PLATFORM,
+    ],
   },
   exports: { devExports: true },
   publint: { level: "error" },
@@ -153,40 +156,40 @@ Each is my call under 80%. The lead can flip one without touching the rest.
 
 ## What the trial proved
 
-| # | What was tried | Result |
-| --- | --- | --- |
-| L1 | 3199's recipe with the object entry and a build tsconfig, peers `effect` only | exit 1: `@cloudflare/workers-types is imported in cloudflare/LedgerObject.d.ts` and `cloudflare/internal/storage.d.ts`; `cloudflare:workers is imported in cloudflare/internal/object.js`. |
-| L2 | L1 with `@cloudflare/workers-types` an optional peer and `cloudflare:workers` in `onlyImport` | exit 0, attw and publint clean, but `[UNRESOLVED_IMPORT] Could not resolve 'cloudflare:workers'`, treated as external. |
-| L3 | L2 with `inputOptions: { external: ["cloudflare:workers"] }` | exit 0, no warning, 87 files. `dist/cloudflare/internal/object.js` keeps `import { DurableObject } from "cloudflare:workers"`. |
-| L4 | Two blocks instead (cloudflare apart, `root: "src"`) | exit 0, but `SqliteLedger` is built twice (`dist/sqlite.js` and `dist/SqliteLedger.js`), two copies of one module. Rejected. |
-| L5 | L3 without `tsconfig.build.json` | exit 1: `src/laws/stamp-kit.ts(80,14): error TS4023 ... 'Played' from ... Ledger.test-support`. |
-| L6 | Built files' imports | `effect` (and `effect/encoding`, `effect/http`), `@kalfa/diagnostics/Hidden`, `fast-sha256`, `@cloudflare/workers-types` (two `.d.ts`), `cloudflare:workers` (one `.js`). No driver, no `node:`. |
-| L7 | `devExports` | `.`, `./cloudflare`, `./memory`, `./sqlite`, `./package.json` at `./dist/<key>.js`; the dev map rewritten in tsdown's order. |
-| L8 | `pnpm pack`, tarball read | `README.md`, `package.json`, `dist/`, `src/` without tests or test support, `docs/`. Also `src/LedgerTest.ts` and `src/laws/*.ts`, until renamed. |
-| L9 | Maps inside the unpacked tarball | 41 maps, 41 sources, every one resolves to a shipped `src/` file. `dist/index.js`, `dist/cloudflare.js` and their `.d.ts` have no map: they only re-export (Findings 4). |
-| L10 | Packed manifest | peers `effect: ^4.2.0`, `@cloudflare/workers-types` optional; `@kalfa/diagnostics: 0.0.0`, `fast-sha256: 1.3.0`. |
-| L11 | Plant: `import { readFileSync } from "node:fs"` in `SqliteLedger.ts` | exit 1: `node:fs is imported in sqlite.d.ts` and `in sqlite.js`. |
-| L12 | Plant: `import { DurableObject } from "cloudflare:workers"` in `SqliteLedger.ts` | **exit 0**, clean. The build lets any file import the platform module (law L2's reason). |
-| L13 | 3269's ledger source applied, fifth entry `transport`, `@kalfa/transport` an optional peer at `workspace:^` | exit 0, attw and publint clean. Built imports add `@kalfa/transport` (4) and `effect/socket` (2). Packed peer `^0.0.0`; exports gain `./transport`. |
-| L14 | Low-end run, ledger linked in by hand, `extends: true` as today | `MemoryLedger.test.ts` 149 pass; `Class.test.ts` fails: `Cannot find package 'cloudflare:workers'`. |
-| L15 | L14 with the project's `extends` at ledger's own `vitest.config.ts` | `Class.test.ts` 32 of 32 pass. |
+| #   | What was tried                                                                                              | Result                                                                                                                                                                                           |
+| --- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| L1  | 3199's recipe with the object entry and a build tsconfig, peers `effect` only                               | exit 1: `@cloudflare/workers-types is imported in cloudflare/LedgerObject.d.ts` and `cloudflare/internal/storage.d.ts`; `cloudflare:workers is imported in cloudflare/internal/object.js`.       |
+| L2  | L1 with `@cloudflare/workers-types` an optional peer and `cloudflare:workers` in `onlyImport`               | exit 0, attw and publint clean, but `[UNRESOLVED_IMPORT] Could not resolve 'cloudflare:workers'`, treated as external.                                                                           |
+| L3  | L2 with `inputOptions: { external: ["cloudflare:workers"] }`                                                | exit 0, no warning, 87 files. `dist/cloudflare/internal/object.js` keeps `import { DurableObject } from "cloudflare:workers"`.                                                                   |
+| L4  | Two blocks instead (cloudflare apart, `root: "src"`)                                                        | exit 0, but `SqliteLedger` is built twice (`dist/sqlite.js` and `dist/SqliteLedger.js`), two copies of one module. Rejected.                                                                     |
+| L5  | L3 without `tsconfig.build.json`                                                                            | exit 1: `src/laws/stamp-kit.ts(80,14): error TS4023 ... 'Played' from ... Ledger.test-support`.                                                                                                  |
+| L6  | Built files' imports                                                                                        | `effect` (and `effect/encoding`, `effect/http`), `@kalfa/diagnostics/Hidden`, `fast-sha256`, `@cloudflare/workers-types` (two `.d.ts`), `cloudflare:workers` (one `.js`). No driver, no `node:`. |
+| L7  | `devExports`                                                                                                | `.`, `./cloudflare`, `./memory`, `./sqlite`, `./package.json` at `./dist/<key>.js`; the dev map rewritten in tsdown's order.                                                                     |
+| L8  | `pnpm pack`, tarball read                                                                                   | `README.md`, `package.json`, `dist/`, `src/` without tests or test support, `docs/`. Also `src/LedgerTest.ts` and `src/laws/*.ts`, until renamed.                                                |
+| L9  | Maps inside the unpacked tarball                                                                            | 41 maps, 41 sources, every one resolves to a shipped `src/` file. `dist/index.js`, `dist/cloudflare.js` and their `.d.ts` have no map: they only re-export (Findings 4).                         |
+| L10 | Packed manifest                                                                                             | peers `effect: ^4.2.0`, `@cloudflare/workers-types` optional; `@kalfa/diagnostics: 0.0.0`, `fast-sha256: 1.3.0`.                                                                                 |
+| L11 | Plant: `import { readFileSync } from "node:fs"` in `SqliteLedger.ts`                                        | exit 1: `node:fs is imported in sqlite.d.ts` and `in sqlite.js`.                                                                                                                                 |
+| L12 | Plant: `import { DurableObject } from "cloudflare:workers"` in `SqliteLedger.ts`                            | **exit 0**, clean. The build lets any file import the platform module (law L2's reason).                                                                                                         |
+| L13 | 3269's ledger source applied, fifth entry `transport`, `@kalfa/transport` an optional peer at `workspace:^` | exit 0, attw and publint clean. Built imports add `@kalfa/transport` (4) and `effect/socket` (2). Packed peer `^0.0.0`; exports gain `./transport`.                                              |
+| L14 | Low-end run, ledger linked in by hand, `extends: true` as today                                             | `MemoryLedger.test.ts` 149 pass; `Class.test.ts` fails: `Cannot find package 'cloudflare:workers'`.                                                                                              |
+| L15 | L14 with the project's `extends` at ledger's own `vitest.config.ts`                                         | `Class.test.ts` 32 of 32 pass.                                                                                                                                                                   |
 
 Every build warned that tsdown's next minor drops TypeScript 7.0, as in 3199.
 
 ### The bar, line by line, for this package
 
-| Line | Met by |
-| --- | --- |
-| 1, effect peer | `catalog:peers` (`^4.2.0`); ledger joins `kalfa/effect-peers/4.2.0` (L14, L15). |
-| 2, test libraries | `vitest` and `@effect/vitest` leave the peers; the laws are test support, which no entry imports. |
-| 3, source ships | `files` as 3199; the renames; L8, L9. |
-| 4, tsdown | The recipe above; `@cloudflare/workers-types`, which a published `.d.ts` imports, is a peer (L1). |
-| 5, runtime | One `neutral` block for every entry; no Node block; `cloudflare:workers` named as the platform's module. |
-| 6, `/test` entries | `./test` leaves `exports`. |
-| 7, pnpm only | No guard; `prepack` is `tsdown`. |
-| 8, manifest tests go | P1 deleted. E1 and E2 stay: they pin the root's exports, not the manifest. |
-| 9, no pack-and-install test | None here. |
-| 10, pkg.pr.new | Dropping `private: true` lists it; no workflow edit. |
+| Line                        | Met by                                                                                                   |
+| --------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 1, effect peer              | `catalog:peers` (`^4.2.0`); ledger joins `kalfa/effect-peers/4.2.0` (L14, L15).                          |
+| 2, test libraries           | `vitest` and `@effect/vitest` leave the peers; the laws are test support, which no entry imports.        |
+| 3, source ships             | `files` as 3199; the renames; L8, L9.                                                                    |
+| 4, tsdown                   | The recipe above; `@cloudflare/workers-types`, which a published `.d.ts` imports, is a peer (L1).        |
+| 5, runtime                  | One `neutral` block for every entry; no Node block; `cloudflare:workers` named as the platform's module. |
+| 6, `/test` entries          | `./test` leaves `exports`.                                                                               |
+| 7, pnpm only                | No guard; `prepack` is `tsdown`.                                                                         |
+| 8, manifest tests go        | P1 deleted. E1 and E2 stay: they pin the root's exports, not the manifest.                               |
+| 9, no pack-and-install test | None here.                                                                                               |
+| 10, pkg.pr.new              | Dropping `private: true` lists it; no workflow edit.                                                     |
 
 ## The shape
 
@@ -224,7 +227,10 @@ export default defineConfig({
   // in `dist/node_modules/`. The platform's module is allowed too; L2 in .oxlintrc.json keeps it to one file.
   deps: {
     neverBundle: true,
-    onlyImport: [...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }), PLATFORM],
+    onlyImport: [
+      ...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+      PLATFORM,
+    ],
   },
   exports: { devExports: true },
   publint: { level: "error" },
@@ -259,7 +265,7 @@ git's file, byte for byte:
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
-    "directory": "kalfa/ledger"
+    "directory": "kalfa/ledger",
   },
   "scripts": {
     "build": "tsdown",
@@ -267,7 +273,7 @@ git's file, byte for byte:
     "lint": "oxlint --deny-warnings -c .oxlintrc.json src",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "test:integration": "vitest run integration.test",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
   },
   "files": ["dist", "docs", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts"],
   "exports": {
@@ -276,7 +282,7 @@ git's file, byte for byte:
     "./memory": "./src/MemoryLedger.ts",
     "./sqlite": "./src/SqliteLedger.ts",
     "./transport": "./src/transport/index.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
   },
   "publishConfig": {
     "access": "public",
@@ -286,21 +292,21 @@ git's file, byte for byte:
       "./memory": "./dist/memory.js",
       "./sqlite": "./dist/sqlite.js",
       "./transport": "./dist/transport.js",
-      "./package.json": "./package.json"
-    }
+      "./package.json": "./package.json",
+    },
   },
   "dependencies": {
     "@kalfa/diagnostics": "workspace:*",
-    "fast-sha256": "catalog:"
+    "fast-sha256": "catalog:",
   },
   "peerDependencies": {
     "@cloudflare/workers-types": "catalog:peers",
     "@kalfa/transport": "workspace:^",
-    "effect": "catalog:peers"
+    "effect": "catalog:peers",
   },
   "peerDependenciesMeta": {
     "@cloudflare/workers-types": { "optional": true },
-    "@kalfa/transport": { "optional": true }
+    "@kalfa/transport": { "optional": true },
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
@@ -319,8 +325,8 @@ git's file, byte for byte:
     "publint": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
-  }
+    "vitest": "catalog:",
+  },
 }
 ```
 
@@ -338,8 +344,8 @@ same packages:
 
 ```yaml
 catalog:
-  '@cloudflare/workers-types': 5.20261027.1
-  '@types/better-sqlite3': 9.6.0
+  "@cloudflare/workers-types": 5.20261027.1
+  "@types/better-sqlite3": 9.6.0
   better-sqlite3: 13.2.0
   fast-sha256: 1.3.0
 
@@ -348,8 +354,8 @@ catalogs:
   # effect, `^` on the `.0` of the build pin's minor, as Effect's own packages ask for effect; vitest is the range
   # @effect/vitest at that `.0` accepts. For any other peer, `^` on the version the package builds against.
   peers:
-    '@cloudflare/workers-types': ^5.20261027.1
-    '@effect/vitest': ^4.2.0
+    "@cloudflare/workers-types": ^5.20261027.1
+    "@effect/vitest": ^4.2.0
     effect: ^4.2.0
     vitest: ^5.0.0
 ```
@@ -387,7 +393,11 @@ export const project = (name: string) => {
     extends: join(root, "vitest.config.ts"),
     root,
     plugins: [PLUGIN],
-    test: { name: `${name} on effect ${lowEnd}`, exclude: UNIT_ONLY, setupFiles: [join(here, "src/version.setup.ts")] },
+    test: {
+      name: `${name} on effect ${lowEnd}`,
+      exclude: UNIT_ONLY,
+      setupFiles: [join(here, "src/version.setup.ts")],
+    },
   };
 };
 ```
@@ -401,10 +411,10 @@ comments of `src/index.ts` and `src/Ledger.ts` stop naming `@kalfa/ledger/test`:
 
 ### Package.test.ts
 
-| Law | Fate | Why |
-| --- | --- | --- |
+| Law                                                                                           | Fate                                                                                      | Why                                                                                              |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | P1 (the whole manifest: private, dependencies, peers, exports, Alchemy, the platform's types) | **Deleted** with `QUALITY`, `devOnly`, `Manifest`, `EXACT`, `DIAGNOSTICS`, `ROOT_PACKAGE` | Bar line 8. It also fails on every new field. 3269 amends P1 too: on the merge, delete it whole. |
-| E1, E2 (the root's exports are the very values their files make) | Stay | They pin the public API, not the manifest. |
+| E1, E2 (the root's exports are the very values their files make)                              | Stay                                                                                      | They pin the public API, not the manifest.                                                       |
 
 The header comment drops P1 and says the build holds what the package publishes. `part` stays if E1 still uses it
 (it does, for `Unavailable`).
@@ -444,13 +454,13 @@ Before 3269 is in, the last clause goes.
 
 ## Merge order and the neighbors
 
-| Pull request | What it means here |
-| --- | --- |
-| https://github.com/kamp-us/tea-fabrika/pull/3269 (2090, `./transport`) | Merged into this branch when it lands. Then: add the `transport` entry, make the peer `workspace:^`, delete P1's amended copy, fold its note, take its README row. This makes 3206 a blocker (The answer, last bullet). |
+| Pull request                                                             | What it means here                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| https://github.com/kamp-us/tea-fabrika/pull/3269 (2090, `./transport`)   | Merged into this branch when it lands. Then: add the `transport` entry, make the peer `workspace:^`, delete P1's amended copy, fold its note, take its README row. This makes 3206 a blocker (The answer, last bullet).                                                                                                                                                                                                                                                                 |
 | https://github.com/kamp-us/tea-fabrika/pull/3303 (2091, stacked on 3269) | Makes `./cloudflare` import `@kalfa/transport` and `@kalfa/transport/cloudflare` at run time. The optional peer then covers `/cloudflare` too, and the README must say so. Its `ledger-from-class.md` names `@kalfa/ledger` and `@kalfa/identity` together: with ledger public and identity private, Changesets refuses every command ("mixed changeset"). Whoever lands second splits it (Findings 3). It also edits four `src/laws/` files that this renames; git follows the rename. |
-| https://github.com/kamp-us/tea-fabrika/pull/3285 (3203, markdown) | Ledger needs no tsdown patch. Only `LICENSE`'s text is copied. No shared hunk in `pnpm-workspace.yaml` (3285 adds a `patchedDependencies` line; this adds catalog lines). |
-| https://github.com/kamp-us/tea-fabrika/pull/3297 (3198, release) | No edit. Its C4 law reads every real note, so this pull request's note must name ledger alone. |
-| 3206 (`@kalfa/transport` ready) | Must merge first once 3269 is in. Its plan should take the same `@cloudflare/workers-types` catalog and peer lines. |
+| https://github.com/kamp-us/tea-fabrika/pull/3285 (3203, markdown)        | Ledger needs no tsdown patch. Only `LICENSE`'s text is copied. No shared hunk in `pnpm-workspace.yaml` (3285 adds a `patchedDependencies` line; this adds catalog lines).                                                                                                                                                                                                                                                                                                               |
+| https://github.com/kamp-us/tea-fabrika/pull/3297 (3198, release)         | No edit. Its C4 law reads every real note, so this pull request's note must name ledger alone.                                                                                                                                                                                                                                                                                                                                                                                          |
+| 3206 (`@kalfa/transport` ready)                                          | Must merge first once 3269 is in. Its plan should take the same `@cloudflare/workers-types` catalog and peer lines.                                                                                                                                                                                                                                                                                                                                                                     |
 
 ## One value traced through
 
@@ -473,18 +483,18 @@ The publish shape is held by the build, as 3199's are; the builder runs each pla
 generated inputs: each reads the package's own files at head, and no generated value says what a package ships. So
 there is no `## Generators` list.
 
-| Law | Kind | What it says | Plant that turns it red |
-| --- | --- | --- | --- |
-| B1 | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only the manifest's dependencies and peers, and `cloudflare:workers`. | `node:fs` in `SqliteLedger.ts` (L11); `@cloudflare/workers-types` out of the peers (L1); `cloudflare:workers` out of `onlyImport` (L1); `@kalfa/transport` out of the peers, once 3269 is in. |
-| B2 | build | Published `exports` point at files that exist, `types` first. | 3199's T11 and T13 plants. |
-| B3 | build | Published `exports` point at `dist/` only, under the export names the entry keys give. | 3199's T15 plant; an array `entry` writes `./MemoryLedger` in place of `./memory` (3201's note: only `git diff` on the manifest shows it). |
-| B4 | build | The type build reads the shipped source only. | Drop `tsconfig: "tsconfig.build.json"`: TS4023 (L5). |
-| L2 | lint | Only `src/cloudflare/internal/object.ts` imports `cloudflare:`. | Import `cloudflare:workers` in `SqliteLedger.ts`: oxlint red, while the build passes (L12). |
-| LE11 | test (existing, repo) | Every package that peers `effect` from `catalog:peers` is in the low-end run. | Drop `@kalfa/ledger` from `kalfa/effect-peers/4.2.0`'s dev dependencies: `PeerNotRunAtLowEnd`. |
-| R | test (existing, low-end run) | Ledger's unit tests pass on effect 4.2.0, with its own config. | Set `extends` back to `true`: `Class.test.ts` fails on `cloudflare:workers` (L14). |
-| E1, E2 | test | Unchanged. | As today. |
-| T | type | `tsdown.config.ts` type-checks under the package's `tsc`. | Read `pkg.dependencies` straight from the JSON import (3199's T18). |
-| C4 | test (3297's, once on the base) | The real notes plan releases of published packages alone. | Name `@kalfa/transport` in the ledger note while it is private. |
+| Law    | Kind                            | What it says                                                                                           | Plant that turns it red                                                                                                                                                                       |
+| ------ | ------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1     | build (`pnpm pack`)             | A built `.js` or `.d.ts` imports only the manifest's dependencies and peers, and `cloudflare:workers`. | `node:fs` in `SqliteLedger.ts` (L11); `@cloudflare/workers-types` out of the peers (L1); `cloudflare:workers` out of `onlyImport` (L1); `@kalfa/transport` out of the peers, once 3269 is in. |
+| B2     | build                           | Published `exports` point at files that exist, `types` first.                                          | 3199's T11 and T13 plants.                                                                                                                                                                    |
+| B3     | build                           | Published `exports` point at `dist/` only, under the export names the entry keys give.                 | 3199's T15 plant; an array `entry` writes `./MemoryLedger` in place of `./memory` (3201's note: only `git diff` on the manifest shows it).                                                    |
+| B4     | build                           | The type build reads the shipped source only.                                                          | Drop `tsconfig: "tsconfig.build.json"`: TS4023 (L5).                                                                                                                                          |
+| L2     | lint                            | Only `src/cloudflare/internal/object.ts` imports `cloudflare:`.                                        | Import `cloudflare:workers` in `SqliteLedger.ts`: oxlint red, while the build passes (L12).                                                                                                   |
+| LE11   | test (existing, repo)           | Every package that peers `effect` from `catalog:peers` is in the low-end run.                          | Drop `@kalfa/ledger` from `kalfa/effect-peers/4.2.0`'s dev dependencies: `PeerNotRunAtLowEnd`.                                                                                                |
+| R      | test (existing, low-end run)    | Ledger's unit tests pass on effect 4.2.0, with its own config.                                         | Set `extends` back to `true`: `Class.test.ts` fails on `cloudflare:workers` (L14).                                                                                                            |
+| E1, E2 | test                            | Unchanged.                                                                                             | As today.                                                                                                                                                                                     |
+| T      | type                            | `tsdown.config.ts` type-checks under the package's `tsc`.                                              | Read `pkg.dependencies` straight from the JSON import (3199's T18).                                                                                                                           |
+| C4     | test (3297's, once on the base) | The real notes plan releases of published packages alone.                                              | Name `@kalfa/transport` in the ledger note while it is private.                                                                                                                               |
 
 No law holds "no shipped entry imports a test-support file" or "no Node global": the bar's two known gaps. Ledger has
 neither today (no shipped file imports a `*.test-support.ts`; the trial's built `.js` files hold no `process` or
@@ -492,22 +502,22 @@ neither today (no shipped file imports a `*.test-support.ts`; the trial's built 
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/ledger/tsdown.config.ts` | New, the recipe | about 35 |
-| `kalfa/ledger/tsconfig.build.json` | New, git's | 0 (5 lines) |
-| `kalfa/ledger/tsconfig.json` | `include` gains `tsdown.config.ts` | 0 (1 line) |
-| `kalfa/ledger/package.json` | As sketched; partly written by tsdown | 0 (config, about 40 lines changed) |
-| `kalfa/ledger/LICENSE` | New, 3285's text | 0 (21 lines) |
-| `kalfa/ledger/.oxlintrc.json` | L2 | 0 (config, about 15 lines) |
-| `kalfa/ledger/src/LedgerTest.ts`, `src/laws/*.ts` (13 files) | `git mv` to `*.test-support.ts`, imports follow | 0 (renames, about 25 import lines) |
-| `kalfa/ledger/src/index.ts`, `src/Ledger.ts` | Doc comments stop naming `/test` | about 4 |
-| `kalfa/ledger/src/Package.test.ts` | P1 and its helpers out | 0 (about 130 lines out) |
-| `kalfa/ledger/README.md`, 6 files in `docs/` (one deleted) | The lines above | 0 |
-| `pnpm-workspace.yaml`, `pnpm-lock.yaml` | Catalog lines, the `peers` line and comment; `pnpm install` | 0 |
-| `kalfa/effect-peers/4.2.0/package.json`, `src/Run.ts` | Ledger listed; `extends` | about 5 |
-| `.changeset/kalfa-ledger-first-release.md` | New; `ledger-object-class.md` deleted | 0 |
-| After 3269: the `transport` entry, the peer, the note, the README row | As above | about 2 |
+| File                                                                  | Change                                                      | Product lines expected             |
+| --------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------- |
+| `kalfa/ledger/tsdown.config.ts`                                       | New, the recipe                                             | about 35                           |
+| `kalfa/ledger/tsconfig.build.json`                                    | New, git's                                                  | 0 (5 lines)                        |
+| `kalfa/ledger/tsconfig.json`                                          | `include` gains `tsdown.config.ts`                          | 0 (1 line)                         |
+| `kalfa/ledger/package.json`                                           | As sketched; partly written by tsdown                       | 0 (config, about 40 lines changed) |
+| `kalfa/ledger/LICENSE`                                                | New, 3285's text                                            | 0 (21 lines)                       |
+| `kalfa/ledger/.oxlintrc.json`                                         | L2                                                          | 0 (config, about 15 lines)         |
+| `kalfa/ledger/src/LedgerTest.ts`, `src/laws/*.ts` (13 files)          | `git mv` to `*.test-support.ts`, imports follow             | 0 (renames, about 25 import lines) |
+| `kalfa/ledger/src/index.ts`, `src/Ledger.ts`                          | Doc comments stop naming `/test`                            | about 4                            |
+| `kalfa/ledger/src/Package.test.ts`                                    | P1 and its helpers out                                      | 0 (about 130 lines out)            |
+| `kalfa/ledger/README.md`, 6 files in `docs/` (one deleted)            | The lines above                                             | 0                                  |
+| `pnpm-workspace.yaml`, `pnpm-lock.yaml`                               | Catalog lines, the `peers` line and comment; `pnpm install` | 0                                  |
+| `kalfa/effect-peers/4.2.0/package.json`, `src/Run.ts`                 | Ledger listed; `extends`                                    | about 5                            |
+| `.changeset/kalfa-ledger-first-release.md`                            | New; `ledger-object-class.md` deleted                       | 0                                  |
+| After 3269: the `transport` entry, the peer, the note, the README row | As above                                                    | about 2                            |
 
 ## Size
 

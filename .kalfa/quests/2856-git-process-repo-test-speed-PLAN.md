@@ -32,29 +32,29 @@ One run on this box (4 cores, load under 1, `nice -n 15 pnpm exec vitest run kal
 --reporter=verbose`): 48.3 s, against the ticket's 41 s. So this box is about 1.17 times slower; the numbers below are
 this box's.
 
-| Law | s | Law | s | Law | s |
-| --- | ---: | --- | ---: | --- | ---: |
-| P2 | 3.24 | P8 | 0.57 | P12 | 2.20 |
-| U3 | 0.01 | P14 | 1.09 | P13 | 2.65 |
-| P3 | 0.24 | P14b | 0.39 | P24 | 0.58 |
+| Law |    s | Law  |    s | Law |     s |
+| --- | ---: | ---- | ---: | --- | ----: |
+| P2  | 3.24 | P8   | 0.57 | P12 |  2.20 |
+| U3  | 0.01 | P14  | 1.09 | P13 |  2.65 |
+| P3  | 0.24 | P14b | 0.39 | P24 |  0.58 |
 | P3k | 0.44 | P14c | 0.78 | P25 | 11.62 |
-| P3g | 0.00 | P16 | 1.81 | P19 | 1.17 |
-| P4 | 1.63 | P9 | 2.01 | P23 | 10.57 |
-| P5 | 0.29 | P10 | 0.82 | P22 | 4.86 |
-| P6 | 0.15 | P11 | 0.00 | | |
-| P7 | 0.34 | | | | |
+| P3g | 0.00 | P16  | 1.81 | P19 |  1.17 |
+| P4  | 1.63 | P9   | 2.01 | P23 | 10.57 |
+| P5  | 0.29 | P10  | 0.82 | P22 |  4.86 |
+| P6  | 0.15 | P11  | 0.00 |     |       |
+| P7  | 0.34 |      |      |     |       |
 
 I then took CPU profiles of P23, P25, P22, P2 and P13, each alone, with Node's inspector started from a scratch Vitest
 setup file outside the repo (not kept). Sampling at 200 µs.
 
 ## Repeated work
 
-| Law | Where its time goes | Repeated work? |
-| --- | --- | --- |
-| P23 | 29% in one line of `Parse.listing` (`String.fromCharCode(...)` over the 60-byte head); 11% in the stand-in's spawn; 4% `treeText` and 5% `TextEncoder` building each listing again per `ls-tree`; the rest Effect's runtime running `readFile`. | The listing text, yes: built per call from data fixed per commit. The spread is not repeated work but a slow product line; it is the biggest cut. |
-| P25 | 55% Effect's runtime running 43 rebases a run (each opens a layer and runs 10 to 25 commands); 15.5% `expectPinned`, nearly all chai's `expect` machinery; 3% the stand-in rebuilding a replayed commit's bytes per `cat-file`. | Yes: the per-command `expect` calls and the bytes. The 43 rebases are the claim. |
-| P22 | 23% the law's own body (building the trees per edit, `concat` per `ls-tree`); 14% opening layers (the law opens up to four per edit, each part of a claim). | A little: the base trees are rebuilt for each of about 12 edits. Left alone: under 1 s to win, and the law is 4.9 s. |
-| P2, P13 | 15% to 19% opening a layer (`Repository.make` decodes the settings); the rest is the calls. | No: each sample opens a layer on a drawn git version, which is the claim. |
+| Law     | Where its time goes                                                                                                                                                                                                                             | Repeated work?                                                                                                                                    |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P23     | 29% in one line of `Parse.listing` (`String.fromCharCode(...)` over the 60-byte head); 11% in the stand-in's spawn; 4% `treeText` and 5% `TextEncoder` building each listing again per `ls-tree`; the rest Effect's runtime running `readFile`. | The listing text, yes: built per call from data fixed per commit. The spread is not repeated work but a slow product line; it is the biggest cut. |
+| P25     | 55% Effect's runtime running 43 rebases a run (each opens a layer and runs 10 to 25 commands); 15.5% `expectPinned`, nearly all chai's `expect` machinery; 3% the stand-in rebuilding a replayed commit's bytes per `cat-file`.                 | Yes: the per-command `expect` calls and the bytes. The 43 rebases are the claim.                                                                  |
+| P22     | 23% the law's own body (building the trees per edit, `concat` per `ls-tree`); 14% opening layers (the law opens up to four per edit, each part of a claim).                                                                                     | A little: the base trees are rebuilt for each of about 12 edits. Left alone: under 1 s to win, and the law is 4.9 s.                              |
+| P2, P13 | 15% to 19% opening a layer (`Repository.make` decodes the settings); the rest is the calls.                                                                                                                                                     | No: each sample opens a layer on a drawn git version, which is the claim.                                                                         |
 
 Measured and left alone: the stand-in appends each call by copying its list (`Ref.update(calls, (all) => [...all, call])`),
 quadratic in calls per layer. P23 makes about 500 calls per layer, so about 25 million copies a law run, about 50 ms.
@@ -124,11 +124,23 @@ const carried = (call: Call) => ({
   verb: call.verb,
   renameLimit: startConfigs(call.args).includes("merge.renameLimit=7000"),
   attributes: call.env["GIT_ATTR_SOURCE"],
-  committer: [call.env["GIT_COMMITTER_NAME"], call.env["GIT_COMMITTER_EMAIL"], call.env["GIT_COMMITTER_DATE"]],
+  committer: [
+    call.env["GIT_COMMITTER_NAME"],
+    call.env["GIT_COMMITTER_EMAIL"],
+    call.env["GIT_COMMITTER_DATE"],
+  ],
 });
 
-const expectPinned = (seen: ReadonlyArray<Call>, committer: Committer, seconds: number, place: string): void => {
-  expect(seen.map(carried), `${place}: every command's pins, and a committer on replay alone`).toEqual(
+const expectPinned = (
+  seen: ReadonlyArray<Call>,
+  committer: Committer,
+  seconds: number,
+  place: string,
+): void => {
+  expect(
+    seen.map(carried),
+    `${place}: every command's pins, and a committer on replay alone`,
+  ).toEqual(
     seen.map((call) => ({
       verb: call.verb,
       renameLimit: true,
@@ -158,14 +170,14 @@ P23 once per commit, so each listing is built once per layer.
 
 Each file takes a run of today's file, in today's order, so `git diff --color-moved` shows each law as moved:
 
-| File | Laws | Today's lines | Lines after | Local s now | Local s after cuts |
-| --- | --- | --- | ---: | ---: | ---: |
-| `ProcessRepository.test.ts` (stays) | P2, U3, P3, P3k, P3g, P4, P5, P6, P7, P8 | 118 to 850 | about 770 | 6.9 | 6.9 |
-| `ProcessRepository.diffs.test.ts` | P14, P14b, P14c, P16 | 851 to 1662 | about 850 | 4.1 | about 4 |
-| `ProcessRepository.writes.test.ts` | P9, P10, P11, P12, P13 | 1663 to 2183 | about 560 | 7.7 | 7.7 |
-| `ProcessRepository.rebase.test.ts` | P24, P25 | 2185 to 3001 | about 840 | 12.2 | about 10 |
-| `ProcessRepository.files.test.ts` | P19, P23 | 3002 to 3352 | about 400 | 11.7 | about 8.5 |
-| `ProcessRepository.tree-edits.test.ts` | P22 | 3353 to 3906 | about 590 | 4.9 | 4.9 |
+| File                                   | Laws                                     | Today's lines | Lines after | Local s now | Local s after cuts |
+| -------------------------------------- | ---------------------------------------- | ------------- | ----------: | ----------: | -----------------: |
+| `ProcessRepository.test.ts` (stays)    | P2, U3, P3, P3k, P3g, P4, P5, P6, P7, P8 | 118 to 850    |   about 770 |         6.9 |                6.9 |
+| `ProcessRepository.diffs.test.ts`      | P14, P14b, P14c, P16                     | 851 to 1662   |   about 850 |         4.1 |            about 4 |
+| `ProcessRepository.writes.test.ts`     | P9, P10, P11, P12, P13                   | 1663 to 2183  |   about 560 |         7.7 |                7.7 |
+| `ProcessRepository.rebase.test.ts`     | P24, P25                                 | 2185 to 3001  |   about 840 |        12.2 |           about 10 |
+| `ProcessRepository.files.test.ts`      | P19, P23                                 | 3002 to 3352  |   about 400 |        11.7 |          about 8.5 |
+| `ProcessRepository.tree-edits.test.ts` | P22                                      | 3353 to 3906  |   about 590 |         4.9 |                4.9 |
 
 Each file also pays its own imports, about 0.5 to 1 s.
 
@@ -203,15 +215,15 @@ P23, run 1, the read of `dir<p>/é<p>0` in the second commit, after all three sl
 
 ## Laws
 
-| Id | Kind | Law | Generated inputs | Plant (what turns it red) |
-| --- | --- | --- | --- | --- |
-| L1 | test, committed, new file `internal/bytes.test.ts` | "B1 latin1: each byte is the character of the same number, for any bytes, as `String.fromCharCode` spreads them" | Yes: `Arbitrary.array` of bytes 0 to 255, length 0 to 200, plus every class of `## Generators` in every run. `runs: 100`, seed 119120. | `new TextDecoder("latin1").decode(bytes)`: (b) red. `new TextDecoder().decode(bytes)`: (b) and (c) red. Start the loop at index 1: (a) and (d) red. Stop at 0x00: (e) red. |
-| L2 | test, the existing laws | Every law in today's `ProcessRepository.test.ts` and `internal/parse.test.ts` passes unchanged after slice 1. They read `ls-tree`, commits, `cat-file --batch`, raw diffs and hunks through the seven changed lines. | Their own generators. | `latin1` that returns `""`: P19, P23, P22, P25 red. |
-| L3 | test, one-time, not committed | The 24 titles of today's file equal the titles across the six new files, each once, all passing. `vitest run --reporter=json` on main's file and on the new ones; the sorted lists are equal. Only with slice 3. | No: two fixed lists. | Leave P11 out of `ProcessRepository.writes.test.ts`: 23, red. Put P19 in two files: a title twice, red. |
-| L4 | review, by eye | Every law body, plant comment, `runs`, seed and helper moves unchanged. The only changed lines: imports, `export`, file heads, `expectPinned`'s body, `bodyFor`'s map, `readScript`'s listing map, and the seven `latin1` calls. `git diff -w --color-moved=dimmed-zebra origin/main`. | No: a diff check. | Change P25's `runs: 100` to 50 while moving it: shows as changed, review red. |
-| L5 | lint, `max-lines` (oxlint, 1,000) | Each of the six files and the new support file is under 1,000 lines, with no exception; `.oxlintrc.json` has no line for `ProcessRepository.test.ts`. | No: lint reads the files. | Keep P25 in `ProcessRepository.test.ts` and drop the exception: `pnpm lint` red. |
-| L6 | test, plants rerun once by hand, not kept | The rewritten checks still bite. `expectPinned`: drop the rename limit pin in `ProcessRepository.ts` (P24's plant): P24 and P25 red; set `GIT_ATTR_SOURCE` only on `merge-tree`: red; give `rev-list` the committer's variables: red. `readScript`'s map: match a listed name by its start in `folder.ts` (P23's plant): P23 red. `bodyFor`'s map: compare parsed commits and not bytes (P25's (g) plant): red. | The laws' own generators. | Each named plant is the plant. |
-| L7 | measure, in the done-when | Run the file (or the six) three times with `--reporter=verbose` on a 4-core box; the median per file is under 25 s, so under 30 s with CI's noise. With the split, every file is under 15 s. The PR body has before and after per law and per file. | No: a time. | Leave `expectPinned` as it is: P25 stays near 11.6 s; leave the spread in `listing`: P23 stays near 10 s. |
+| Id  | Kind                                               | Law                                                                                                                                                                                                                                                                                                                                                                                                             | Generated inputs                                                                                                                       | Plant (what turns it red)                                                                                                                                                  |
+| --- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1  | test, committed, new file `internal/bytes.test.ts` | "B1 latin1: each byte is the character of the same number, for any bytes, as `String.fromCharCode` spreads them"                                                                                                                                                                                                                                                                                                | Yes: `Arbitrary.array` of bytes 0 to 255, length 0 to 200, plus every class of `## Generators` in every run. `runs: 100`, seed 119120. | `new TextDecoder("latin1").decode(bytes)`: (b) red. `new TextDecoder().decode(bytes)`: (b) and (c) red. Start the loop at index 1: (a) and (d) red. Stop at 0x00: (e) red. |
+| L2  | test, the existing laws                            | Every law in today's `ProcessRepository.test.ts` and `internal/parse.test.ts` passes unchanged after slice 1. They read `ls-tree`, commits, `cat-file --batch`, raw diffs and hunks through the seven changed lines.                                                                                                                                                                                            | Their own generators.                                                                                                                  | `latin1` that returns `""`: P19, P23, P22, P25 red.                                                                                                                        |
+| L3  | test, one-time, not committed                      | The 24 titles of today's file equal the titles across the six new files, each once, all passing. `vitest run --reporter=json` on main's file and on the new ones; the sorted lists are equal. Only with slice 3.                                                                                                                                                                                                | No: two fixed lists.                                                                                                                   | Leave P11 out of `ProcessRepository.writes.test.ts`: 23, red. Put P19 in two files: a title twice, red.                                                                    |
+| L4  | review, by eye                                     | Every law body, plant comment, `runs`, seed and helper moves unchanged. The only changed lines: imports, `export`, file heads, `expectPinned`'s body, `bodyFor`'s map, `readScript`'s listing map, and the seven `latin1` calls. `git diff -w --color-moved=dimmed-zebra origin/main`.                                                                                                                          | No: a diff check.                                                                                                                      | Change P25's `runs: 100` to 50 while moving it: shows as changed, review red.                                                                                              |
+| L5  | lint, `max-lines` (oxlint, 1,000)                  | Each of the six files and the new support file is under 1,000 lines, with no exception; `.oxlintrc.json` has no line for `ProcessRepository.test.ts`.                                                                                                                                                                                                                                                           | No: lint reads the files.                                                                                                              | Keep P25 in `ProcessRepository.test.ts` and drop the exception: `pnpm lint` red.                                                                                           |
+| L6  | test, plants rerun once by hand, not kept          | The rewritten checks still bite. `expectPinned`: drop the rename limit pin in `ProcessRepository.ts` (P24's plant): P24 and P25 red; set `GIT_ATTR_SOURCE` only on `merge-tree`: red; give `rev-list` the committer's variables: red. `readScript`'s map: match a listed name by its start in `folder.ts` (P23's plant): P23 red. `bodyFor`'s map: compare parsed commits and not bytes (P25's (g) plant): red. | The laws' own generators.                                                                                                              | Each named plant is the plant.                                                                                                                                             |
+| L7  | measure, in the done-when                          | Run the file (or the six) three times with `--reporter=verbose` on a 4-core box; the median per file is under 25 s, so under 30 s with CI's noise. With the split, every file is under 15 s. The PR body has before and after per law and per file.                                                                                                                                                             | No: a time.                                                                                                                            | Leave `expectPinned` as it is: P25 stays near 11.6 s; leave the spread in `listing`: P23 stays near 10 s.                                                                  |
 
 Why L3 is one-time: it guards a law that is in no new file. Once the PR lands the old file is split, and the PR body
 keeps the two title lists. Why L1 draws: a byte's class is a range of values, and the two wrong decoders differ from the
@@ -231,19 +243,19 @@ Each id is named in a plant of L1.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/git/src/internal/bytes.ts` | add `latin1` | about 12 |
-| `kalfa/git/src/internal/parse.ts` | seven spreads become `latin1(...)`; one import | about 8 changed |
-| `kalfa/git/src/internal/bytes.test.ts` | new: L1 | 0; about 50 |
-| `kalfa/git/src/ProcessRepository.test.ts` | slice 2's cuts; with slice 3, keeps P2 to P8 and a new head | 0; about 770 with slice 3 |
-| `kalfa/git/src/ProcessRepository.test-support.ts` | new with slice 3: the shared helpers, moved | 0; about 170 |
-| `kalfa/git/src/ProcessRepository.diffs.test.ts` | new with slice 3: P14, P14b, P14c, P16 | 0; about 850 |
-| `kalfa/git/src/ProcessRepository.writes.test.ts` | new with slice 3: P9 to P13 | 0; about 560 |
-| `kalfa/git/src/ProcessRepository.rebase.test.ts` | new with slice 3: P24, P25 | 0; about 840 |
-| `kalfa/git/src/ProcessRepository.files.test.ts` | new with slice 3: P19, P23 | 0; about 400 |
-| `kalfa/git/src/ProcessRepository.tree-edits.test.ts` | new with slice 3: P22 | 0; about 590 |
-| `.oxlintrc.json` | drop the `ProcessRepository.test.ts` exception (slice 3), or set it to the new count | 0; 1 |
+| File                                                 | Change                                                                               | Product lines expected    |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------- |
+| `kalfa/git/src/internal/bytes.ts`                    | add `latin1`                                                                         | about 12                  |
+| `kalfa/git/src/internal/parse.ts`                    | seven spreads become `latin1(...)`; one import                                       | about 8 changed           |
+| `kalfa/git/src/internal/bytes.test.ts`               | new: L1                                                                              | 0; about 50               |
+| `kalfa/git/src/ProcessRepository.test.ts`            | slice 2's cuts; with slice 3, keeps P2 to P8 and a new head                          | 0; about 770 with slice 3 |
+| `kalfa/git/src/ProcessRepository.test-support.ts`    | new with slice 3: the shared helpers, moved                                          | 0; about 170              |
+| `kalfa/git/src/ProcessRepository.diffs.test.ts`      | new with slice 3: P14, P14b, P14c, P16                                               | 0; about 850              |
+| `kalfa/git/src/ProcessRepository.writes.test.ts`     | new with slice 3: P9 to P13                                                          | 0; about 560              |
+| `kalfa/git/src/ProcessRepository.rebase.test.ts`     | new with slice 3: P24, P25                                                           | 0; about 840              |
+| `kalfa/git/src/ProcessRepository.files.test.ts`      | new with slice 3: P19, P23                                                           | 0; about 400              |
+| `kalfa/git/src/ProcessRepository.tree-edits.test.ts` | new with slice 3: P22                                                                | 0; about 590              |
+| `.oxlintrc.json`                                     | drop the `ProcessRepository.test.ts` exception (slice 3), or set it to the new count | 0; 1                      |
 
 No change to `StandIn.test-support.ts`, `ProcessRepository.ts`, `Package.test.ts`, `layer-rules.json` or
 `boundary-rules.json`: every new file is in `kalfa/git/src`, which the rules already cover, and `Package.test.ts`'s K6

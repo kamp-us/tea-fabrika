@@ -2,6 +2,7 @@ import type { JobTrace, Span } from "@kampus/fabrika-old";
 import { LANE } from "@kampus/pipeline/stages/traced";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { T0 } from "./t117.ts";
 import { childrenOf } from "./ticket.ts";
 import { counted, OverCap } from "./work.test-support.ts";
@@ -43,7 +44,12 @@ import { counted, OverCap } from "./work.test-support.ts";
 const RUN = "r-long";
 
 /** A span of a lane's record, ending a millisecond after it starts. */
-const span = (id: string, parent: string | null, name: string, tags: Record<string, string> = {}): Span => ({
+const span = (
+  id: string,
+  parent: string | null,
+  name: string,
+  tags: Record<string, string> = {},
+): Span => ({
   span: id,
   parent,
   name,
@@ -162,7 +168,9 @@ describe("the spans under a long step (childrenOf)", () => {
         // A cap far above linear's few units per span, so a squared walk still shows its ratio; L1b
         // holds the tight one.
         const { once, four } = workAt(n, 10_000);
-        expect(once, `${4 * n} once: ${once} units; ${n} four times: ${four} units`).toBeLessThan(2 * four);
+        expect(once, `${4 * n} once: ${once} units; ${n} four times: ${four} units`).toBeLessThan(
+          2 * four,
+        );
       }),
       runs,
     );

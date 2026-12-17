@@ -5,6 +5,7 @@
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import { Sender, type Senders, SendersError } from "../permissions/Senders.ts";
 import { NotGranted, SigningRefused, type Writer } from "./SessionManager.ts";
 
@@ -56,5 +57,7 @@ export const make = (
   sender: (parent, process) =>
     parent === null
       ? Effect.succeedNone
-      : sender(parent, process).pipe(Effect.matchEffect({ onFailure: refused, onSuccess: decoded })),
+      : sender(parent, process).pipe(
+          Effect.matchEffect({ onFailure: refused, onSuccess: decoded }),
+        ),
 });

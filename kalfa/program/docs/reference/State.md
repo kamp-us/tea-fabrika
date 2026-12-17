@@ -12,22 +12,22 @@ import { State } from "@kalfa/program";
 State.make(name, { schema, defaultValue }): State<Name, A>
 ```
 
-| Option | Type | What it is |
-| --- | --- | --- |
-| `name` | a string literal | The state's name. A plain `string`, a text pattern or a union of words does not compile. |
-| `schema` | `Schema.Codec<A, unknown, never, never>` | How the value is saved. It needs no service, so any journal can encode it. |
-| `defaultValue` | `() => A` | The value before the first write. It is not saved until a step writes it. |
+| Option         | Type                                     | What it is                                                                               |
+| -------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `name`         | a string literal                         | The state's name. A plain `string`, a text pattern or a union of words does not compile. |
+| `schema`       | `Schema.Codec<A, unknown, never, never>` | How the value is saved. It needs no service, so any journal can encode it.               |
+| `defaultValue` | `() => A`                                | The value before the first write. It is not saved until a step writes it.                |
 
 Declare a state once, at the top level, as a library would. Its type is its own requirement, as a `Context.Service`
 key's is.
 
 ## Calls
 
-| Call | Type | Where |
-| --- | --- | --- |
-| `yield* state` | `Effect<A, never, State<Name, A>>` | A step, an init or an output. |
-| `state.set(value)` | `Effect<void, never, State<Name, A> \| Write>` | A step or an init. |
-| `state.update(f)` | `Effect<void, never, State<Name, A> \| Write>` | A step or an init. |
+| Call               | Type                                           | Where                         |
+| ------------------ | ---------------------------------------------- | ----------------------------- |
+| `yield* state`     | `Effect<A, never, State<Name, A>>`             | A step, an init or an output. |
+| `state.set(value)` | `Effect<void, never, State<Name, A> \| Write>` | A step or an init.            |
+| `state.update(f)`  | `Effect<void, never, State<Name, A> \| Write>` | A step or an init.            |
 
 - A read sees the step's own writes. `update` is handed the value the step sees now.
 - The writes are kept together when the step ends well, and dropped when it fails.
@@ -57,8 +57,8 @@ A program lists no states, so a clash of names is found at two moments:
 
 ## Types
 
-| Name | What it is |
-| --- | --- |
+| Name             | What it is                                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `State<Name, A>` | One state. It is an `Effect<A, never, State<Name, A>>` with `name`, `schema`, `defaultValue`, `set` and `update`. |
-| `Any` | Any state, whatever its name and value. |
-| `Write` | The right to change states. It sits in the requirements of `set` and `update`. |
+| `Any`            | Any state, whatever its name and value.                                                                           |
+| `Write`          | The right to change states. It sits in the requirements of `set` and `update`.                                    |

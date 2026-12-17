@@ -12,6 +12,7 @@
  */
 import * as GitHub from "@kalfa/github";
 import { Effect, Redacted, Schema, Stream } from "effect";
+
 import type * as ChangeRequest from "../ChangeRequest.ts";
 import { HostUnreadable, type ReadError } from "../Errors.ts";
 import * as Issue from "../Issue.ts";
@@ -124,7 +125,10 @@ const rows = (
     Stream.mapError(readError),
     Stream.flatMap(Stream.fromIterable),
     Stream.mapEffect((pull) =>
-      Effect.map(changeRequest(repository, pull), (each): Row => ({ changeRequest: each, node: pull.node_id })),
+      Effect.map(changeRequest(repository, pull), (each): Row => ({
+        changeRequest: each,
+        node: pull.node_id,
+      })),
     ),
     Stream.filter((row) => filter.matches(row.changeRequest)),
     // One past the limit is enough: the core fails it TooMany.
@@ -140,9 +144,11 @@ const allReferences = Effect.fnUntraced(function* (node: PullNode, most: Setting
   while (pageInfo.hasNextPage && read.length <= most) {
     if (pageInfo.endCursor === null) return yield* unreadable();
 
-    const next = yield* GitHub.call(ClosingIssuesAfter, { id: node.id, after: pageInfo.endCursor, first: PAGE }).pipe(
-      Effect.mapError(readError),
-    );
+    const next = yield* GitHub.call(ClosingIssuesAfter, {
+      id: node.id,
+      after: pageInfo.endCursor,
+      first: PAGE,
+    }).pipe(Effect.mapError(readError));
     if (next.node.id !== node.id) return yield* unreadable();
 
     read.push(...next.node.closingIssuesReferences.nodes);
@@ -163,17 +169,24 @@ const issueOf = (asked: RepositoryPath, own: string, reference: Reference) =>
   }).pipe(Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })));
 
 /** One batch of at most 100 rows: each answer node is matched to its row by id, never by position. */
-const batch = Effect.fnUntraced(function* (repository: RepositoryPath, rows: ReadonlyArray<Row>, most: Settings.Most) {
-  const answer = yield* GitHub.call(ClosingIssues, { ids: rows.map((row) => row.node), first: FIRST }).pipe(
-    Effect.mapError(readError),
-  );
+const batch = Effect.fnUntraced(function* (
+  repository: RepositoryPath,
+  rows: ReadonlyArray<Row>,
+  most: Settings.Most,
+) {
+  const answer = yield* GitHub.call(ClosingIssues, {
+    ids: rows.map((row) => row.node),
+    first: FIRST,
+  }).pipe(Effect.mapError(readError));
   const byId = new Map(answer.nodes.map((node) => [node.id, node]));
-  if (byId.size !== answer.nodes.length || answer.nodes.length !== rows.length) return yield* unreadable();
+  if (byId.size !== answer.nodes.length || answer.nodes.length !== rows.length)
+    return yield* unreadable();
 
   return yield* Effect.forEach(rows, (row) =>
     Effect.gen(function* () {
       const node = byId.get(row.node);
-      if (node === undefined || node.number !== row.changeRequest.id.number) return yield* unreadable();
+      if (node === undefined || node.number !== row.changeRequest.id.number)
+        return yield* unreadable();
 
       const references = yield* allReferences(node, most);
       const issues = yield* Effect.forEach(references, (reference) =>

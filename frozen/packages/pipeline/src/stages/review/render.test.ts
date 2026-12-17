@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { criterionId } from "../../ids.ts";
 import { HEADINGS, render, renderKind } from "./render.ts";
 import { briefOf, WHOLE } from "./scripted.ts";
@@ -85,7 +86,9 @@ describe("the printout", () => {
       expect(printed.map((comment) => comment.kind)).toEqual(["review-code", "review-doc"]);
 
       for (const { text } of printed) {
-        const at = [HEADINGS.change, HEADINGS.rows, HEADINGS.unseen].map((heading) => text.indexOf(`\n${heading}\n`));
+        const at = [HEADINGS.change, HEADINGS.rows, HEADINGS.unseen].map((heading) =>
+          text.indexOf(`\n${heading}\n`),
+        );
         expect(at.every((index) => index > 0)).toBe(true);
         expect([...at].sort((a, b) => a - b)).toEqual(at);
         expect(text.match(/^## /gm)).toHaveLength(3);
@@ -141,7 +144,11 @@ describe("the printout", () => {
   });
 
   it("puts a row that could not be seen, and a kind this stage does not do, under what was not looked at", () => {
-    const brief = briefOf({ ...WHOLE, kinds: ["review-code", "governance"], rubrics: WHOLE.rubrics });
+    const brief = briefOf({
+      ...WHOLE,
+      kinds: ["review-code", "governance"],
+      rubrics: WHOLE.rubrics,
+    });
     const form: Form = {
       ...PASSING,
       rows: [
@@ -154,7 +161,9 @@ describe("the printout", () => {
     expect(text).toMatch(/^\*\*review-code: unseen\*\*/);
     const notLooked = text.slice(text.indexOf(HEADINGS.unseen));
     expect(notLooked).toContain("- Criterion c2: Its proof is in the pull request's text.");
-    expect(notLooked).toContain("- governance: the change owes this review too. This stage does not do it.");
+    expect(notLooked).toContain(
+      "- governance: the change owes this review too. This stage does not do it.",
+    );
     expect(text).toContain("- `c2 v1` **unseen**: it is written down");
   });
 
@@ -162,10 +171,15 @@ describe("the printout", () => {
     const brief = briefOf({
       ...WHOLE,
       criteria: (WHOLE.criteria ?? []).map((criterion) =>
-        criterion.id === C2 ? { ...criterion, version: 3, text: "it is written down, said again" } : criterion,
+        criterion.id === C2
+          ? { ...criterion, version: 3, text: "it is written down, said again" }
+          : criterion,
       ),
     });
-    const text = renderKind(brief, sheetOf(PASSING, brief), { kind: "review-doc", verdict: "pass" });
+    const text = renderKind(brief, sheetOf(PASSING, brief), {
+      kind: "review-doc",
+      verdict: "pass",
+    });
     expect(text).toContain("- `c2 v3` **pass**: it is written down, said again");
   });
 

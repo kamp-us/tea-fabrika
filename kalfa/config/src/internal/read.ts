@@ -4,6 +4,7 @@
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import { Array as Arr, Config, ConfigProvider, Effect, Option, Schema, SemVer } from "effect";
 import * as Rec from "effect/Record";
+
 import type * as Setting from "../Declaration.ts";
 import { Origin, type Source } from "../Sources.ts";
 import * as Sources from "../Sources.ts";
@@ -72,7 +73,11 @@ const supported = Effect.fnUntraced(function* (setup: Setup, repo: Loaded) {
   // The running version is the program's own argument, so no person who edits a file can fix it: a bad one stops the program, and its text is not said.
   const running = yield* Schema.decodeUnknownEffect(Schema.SemVerFromString)(setup.version).pipe(
     Effect.catch(() =>
-      Effect.die(new Error("The running app's version is not a version, as 1.2.3: pass one to SettingGroup.layer.")),
+      Effect.die(
+        new Error(
+          "The running app's version is not a version, as 1.2.3: pass one to SettingGroup.layer.",
+        ),
+      ),
     ),
   );
 
@@ -101,7 +106,8 @@ const inFiles = (file: Setting.File, source: Source, folder?: string): Placed =>
 });
 
 /** A text read as a variable's text is: one value, answered at every path the schema asks about. */
-export const textSource = (text: string) => ConfigProvider.make(() => Effect.succeed(ConfigProvider.makeValue(text)));
+export const textSource = (text: string) =>
+  ConfigProvider.make(() => Effect.succeed(ConfigProvider.makeValue(text)));
 
 /** The first source that holds the setting. */
 const holder = (setup: Setup, s: Setting.Any, sources: ReadonlyArray<Placed>) =>
@@ -111,7 +117,9 @@ const holder = (setup: Setup, s: Setting.Any, sources: ReadonlyArray<Placed>) =>
       Effect.mapError((cause) =>
         unread(setup.group.app, cause, {
           subject: s.name,
-          place: Diagnostic.Place.cases.environment.make({ name: variable(setup.group.app, s.name) }),
+          place: Diagnostic.Place.cases.environment.make({
+            name: variable(setup.group.app, s.name),
+          }),
           closing: setup.closing,
         }),
       ),
@@ -132,7 +140,8 @@ interface Files {
 }
 
 /** The folder a repo file's values are written from: its name from the repo's root less the app's own `.<app>/<app>.<extension>`, so `fabrikalfa/app/` or nothing at the root. */
-const folderOf = (names: Names, loaded: Loaded): string => loaded.name.slice(0, loaded.name.length - names.repo.length);
+const folderOf = (names: Names, loaded: Loaded): string =>
+  loaded.name.slice(0, loaded.name.length - names.repo.length);
 
 const filed = (names: Names, file: Setting.File, loaded: Loaded): Filed => ({
   file,
@@ -142,7 +151,8 @@ const filed = (names: Names, file: Setting.File, loaded: Loaded): Filed => ({
     {
       ...Sources.file(loaded.name, loaded.document),
       // A list written as `[[name]]` blocks has no span of its own: it starts at its first block's header.
-      origin: (path) => Origin.cases.file.make({ file: loaded.name, line: locate(loaded.document, path) ?? 0 }),
+      origin: (path) =>
+        Origin.cases.file.make({ file: loaded.name, line: locate(loaded.document, path) ?? 0 }),
     },
     file === "repo" ? folderOf(names, loaded) : undefined,
   ),
@@ -150,7 +160,9 @@ const filed = (names: Names, file: Setting.File, loaded: Loaded): Filed => ({
 
 /** The files that hold a joined setting, the user's first, then the root's, then each nearer file's. */
 const holding = (s: Setting.Any, files: Files): ReadonlyArray<Filed> =>
-  [files.user, ...files.repo].filter((each) => at(each.loaded.document.value, segments(s.name)) !== undefined);
+  [files.user, ...files.repo].filter(
+    (each) => at(each.loaded.document.value, segments(s.name)) !== undefined,
+  );
 
 /** A setting's value as one source holds it: decoded from that source alone, and a refusal placed where that source says. */
 const decodeFrom = (setup: Setup, s: Setting.Any, source: Placed) => {
@@ -183,7 +195,13 @@ const counted = (s: Setting.Any, source: Placed, value: unknown): unknown =>
 const rechecked = (setup: Setup, s: Setting.Any, source: Placed, value: unknown) =>
   Schema.decodeUnknownEffect(Schema.toType(s.schema))(value).pipe(
     Effect.mapError((error) =>
-      refused(setup.group.app, s, source.place(source.origin(segments(s.name))), error.issue, setup.closing),
+      refused(
+        setup.group.app,
+        s,
+        source.place(source.origin(segments(s.name))),
+        error.issue,
+        setup.closing,
+      ),
     ),
   );
 
@@ -200,14 +218,17 @@ const joined = Effect.fnUntraced(function* (setup: Setup, s: Setting.Any, files:
 
   const lists = yield* Effect.forEach(
     found,
-    (each) => Effect.map(decodeFrom(setup, s, each.source), (list) => counted(s, each.source, list)),
+    (each) =>
+      Effect.map(decodeFrom(setup, s, each.source), (list) => counted(s, each.source, list)),
     { concurrency: 1 },
   );
 
   // Only a cast schema lies about being a list: the program's author made that, and no user can fix it.
   if (!lists.every(Arr.isArray)) {
     return yield* Effect.die(
-      new Error(`Settings cannot be declared: ${s.name} is joined, and its schema gives a value that is not a list.`),
+      new Error(
+        `Settings cannot be declared: ${s.name} is joined, and its schema gives a value that is not a list.`,
+      ),
     );
   }
 
@@ -286,7 +307,10 @@ const resolve = Effect.fnUntraced(function* (setup: Setup, s: Setting.Any, files
   const first =
     Option.isSome(set) || s.joined
       ? set
-      : yield* holder(setup, s, [...files.repo.toReversed().map(({ source }) => source), files.user.source]);
+      : yield* holder(setup, s, [
+          ...files.repo.toReversed().map(({ source }) => source),
+          files.user.source,
+        ]);
 
   if (Option.isNone(first)) {
     if (Option.isNone(s.default)) {
@@ -347,7 +371,11 @@ export const readUser = Effect.fnUntraced(function* (setup: Setup) {
 });
 
 /** Resolves every setting, in the group's order, from the files as they are. */
-export const settle = Effect.fnUntraced(function* (setup: Setup, repo: ReadonlyArray<Loaded>, user: Loaded) {
+export const settle = Effect.fnUntraced(function* (
+  setup: Setup,
+  repo: ReadonlyArray<Loaded>,
+  user: Loaded,
+) {
   const files: Files = {
     repo: repo.map((loaded) => filed(setup.names, "repo", loaded)),
     user: filed(setup.names, "user", user),

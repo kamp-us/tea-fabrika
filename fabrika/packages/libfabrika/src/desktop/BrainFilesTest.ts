@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Str from "effect/String";
+
 import type { BrainControl, BrainControlError } from "./BrainControl.ts";
 import type { BrainSpec } from "./BrainSpec.ts";
 
@@ -17,7 +18,10 @@ export type Fault = "none" | "compile" | "sync" | "publish" | "directory-sync";
 
 /** What a competing writer puts at the plist path. A path holds more than regular files. */
 export const Competing = Schema.TaggedUnion({
-  file: { bytes: Schema.String, mode: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0o777 })) },
+  file: {
+    bytes: Schema.String,
+    mode: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0o777 })),
+  },
   // Our own plist is a regular file with mode 0600, so only such a file passes the ownership check
   // and is told from ours by its bytes. `private` is one with other bytes. `copy` is one with our
   // plist's exact bytes. A generated mode almost never draws 0600, so each has an arm of its own.
@@ -94,13 +98,20 @@ type Files = {
   readonly failDirectorySync: Effect.Effect<void>;
 };
 
-export type Open = (fault: Fault, replacement?: Replacement) => Effect.Effect<Files, unknown, Scope.Scope>;
+export type Open = (
+  fault: Fault,
+  replacement?: Replacement,
+) => Effect.Effect<Files, unknown, Scope.Scope>;
 
 export const suite = (open: Open) =>
   describe("P19 shared atomic publication laws", () => {
     it.effect.prop(
       "L2/L6 failed install or removal leaves foreign bytes untouched",
-      [Schema.Literals(["compile", "sync", "publish"]), Schema.String, Schema.Literals(["install", "remove"])],
+      [
+        Schema.Literals(["compile", "sync", "publish"]),
+        Schema.String,
+        Schema.Literals(["install", "remove"]),
+      ],
       ([fault, tail, action]) =>
         Effect.gen(function* () {
           const disk = yield* open(fault);
@@ -146,7 +157,9 @@ export const suite = (open: Open) =>
             expect(ours).not.toBeNull();
 
             const exit = yield* Effect.scoped(disk.control.remove).pipe(Effect.exit);
-            expect(Arr.filter(disk.events, (event) => event === `replace:${checkpoint}`)).toHaveLength(1);
+            expect(
+              Arr.filter(disk.events, (event) => event === `replace:${checkpoint}`),
+            ).toHaveLength(1);
             const swapped = yield* disk.swapped;
             const typed = { defect: false, error: "BrainControlError" };
 
@@ -171,7 +184,9 @@ export const suite = (open: Open) =>
                 dirent: yield* disk.dirent,
               }).toEqual({ refusal: null, dirent: null });
               expect(yield* held).toEqual([]);
-              expect(Arr.filter(disk.events, (event) => event === `replace:${checkpoint}`)).toHaveLength(1);
+              expect(
+                Arr.filter(disk.events, (event) => event === `replace:${checkpoint}`),
+              ).toHaveLength(1);
 
               return;
             }
@@ -179,7 +194,8 @@ export const suite = (open: Open) =>
             // The swap really put the generated kind at the path.
             if (competing._tag === "symlink") {
               expect(
-                swapped?._tag === "symlink" && Str.startsWith("/")(swapped.target) === (competing.path === "absolute"),
+                swapped?._tag === "symlink" &&
+                  Str.startsWith("/")(swapped.target) === (competing.path === "absolute"),
               ).toBe(true);
             } else {
               expect(swapped).toEqual(
@@ -194,7 +210,10 @@ export const suite = (open: Open) =>
 
             // The competing entry is still there as it was put: same kind, and the same link target
             // or the same contents and mode. The removal refuses with its typed error, never a defect.
-            expect({ refusal: refusal(exit), dirent: yield* disk.dirent }).toEqual({ refusal: typed, dirent: swapped });
+            expect({ refusal: refusal(exit), dirent: yield* disk.dirent }).toEqual({
+              refusal: typed,
+              dirent: swapped,
+            });
             // Our own plist is gone: no captured copy of it outlives the removal.
             expect(yield* held).toEqual([]);
             yield* disk.recover;
@@ -243,7 +262,9 @@ export const suite = (open: Open) =>
           const typed = { defect: false, error: "BrainControlError" };
 
           const first = refusal(yield* Effect.scoped(disk.control.remove).pipe(Effect.exit));
-          expect(Arr.filter(disk.events, (event) => event === "replace:before-capture")).toHaveLength(1);
+          expect(
+            Arr.filter(disk.events, (event) => event === "replace:before-capture"),
+          ).toHaveLength(1);
           const kept = yield* place;
           expect(first).toEqual(typed);
           expect(["path", "held"]).toContain(kept);

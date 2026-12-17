@@ -2,6 +2,7 @@
 
 import { it, expect } from "@effect/vitest";
 import { Effect, Option, Logger, References, Cause, Result, Predicate } from "effect";
+
 import { credentialArb, CREDENTIAL_CLASSES, credentialFrom } from "./Credential.test-support.ts";
 import * as Credentials from "./Credentials.ts";
 import {
@@ -39,10 +40,15 @@ export const credentials: Laws<FetchSubject> = (subject, run) => {
             const slot = yield* recorder(Option.none());
 
             yield* call(seeded, seeded.named, under, slot.layer);
-            expect(yield* slot.asked, "one fetch, one ask, with the configured URL").toEqual([seeded.configured]);
+            expect(yield* slot.asked, "one fetch, one ask, with the configured URL").toEqual([
+              seeded.configured,
+            ]);
 
             yield* call(seeded, seeded.named, under, slot.layer);
-            expect(yield* slot.asked, "two fetches, two asks").toEqual([seeded.configured, seeded.configured]);
+            expect(yield* slot.asked, "two fetches, two asks").toEqual([
+              seeded.configured,
+              seeded.configured,
+            ]);
 
             for (const url of seeded.urls) {
               yield* call(seeded, url, under, slot.layer);
@@ -63,8 +69,16 @@ export const credentials: Laws<FetchSubject> = (subject, run) => {
             const refusing = yield* recorder("fails");
             const before = yield* seeded.fingerprint;
             const folders = yield* refsOfFolders(seeded);
-            const error = yield* failed(call(seeded, seeded.named, under, refusing.layer), "a failing slot");
-            expectFailure(error, Credentials.NoCredential, { url: seeded.configured }, "the slot failed");
+            const error = yield* failed(
+              call(seeded, seeded.named, under, refusing.layer),
+              "a failing slot",
+            );
+            expectFailure(
+              error,
+              Credentials.NoCredential,
+              { url: seeded.configured },
+              "the slot failed",
+            );
             expect(yield* refusing.asked, "the slot was asked").toEqual([seeded.configured]);
             expect(yield* seeded.fingerprint, "the repository is as it was").toEqual(before);
             expect(yield* refsOfFolders(seeded), "the refs are as they were").toEqual(folders);
@@ -112,7 +126,9 @@ export const credentials: Laws<FetchSubject> = (subject, run) => {
           "past, name, heads",
         ];
 
-        const chosen = carrier.attempts.filter((attempt) => wanted.some((label) => attempt.label.startsWith(label)));
+        const chosen = carrier.attempts.filter((attempt) =>
+          wanted.some((label) => attempt.label.startsWith(label)),
+        );
         expect(chosen.length, "the law holds every case").toBe(wanted.length);
 
         yield* eachAttempt(
@@ -135,19 +151,37 @@ export const credentials: Laws<FetchSubject> = (subject, run) => {
               const texts = [
                 shown(outcome.answer),
                 Result.isFailure(outcome.answer) ? String(outcome.answer.failure) : "",
-                Result.isFailure(outcome.answer) ? Cause.pretty(Cause.fail(outcome.answer.failure)) : "",
+                Result.isFailure(outcome.answer)
+                  ? Cause.pretty(Cause.fail(outcome.answer.failure))
+                  : "",
                 shown(yield* seeded.fingerprint),
-                shown(outcome.spans.map((span) => [span.name, [...span.attributes], span.events, span.status])),
+                shown(
+                  outcome.spans.map((span) => [
+                    span.name,
+                    [...span.attributes],
+                    span.events,
+                    span.status,
+                  ]),
+                ),
                 ...logs,
               ];
 
               for (const secret of secrets) {
                 for (const text of texts) {
-                  expect(text.includes(secret), `${place}: no output holds the credential`).toBe(false);
+                  expect(text.includes(secret), `${place}: no output holds the credential`).toBe(
+                    false,
+                  );
                 }
               }
 
-              expectNamedSpan(place, outcome.spans, "git.fetch", {}, [], [...secrets, ...seeded.hidden]);
+              expectNamedSpan(
+                place,
+                outcome.spans,
+                "git.fetch",
+                {},
+                [],
+                [...secrets, ...seeded.hidden],
+              );
             }),
         );
       }),
@@ -182,7 +216,12 @@ export const credentials: Laws<FetchSubject> = (subject, run) => {
 
             for (const [label, slot, remote, credential] of [
               ["by name, no credential", yield* recorder(Option.none()), seeded.named, false],
-              ["by URL, a credential", yield* recorder(Option.some(gives)), found(seeded.urls[0], "URL"), true],
+              [
+                "by URL, a credential",
+                yield* recorder(Option.some(gives)),
+                found(seeded.urls[0], "URL"),
+                true,
+              ],
             ] as const) {
               const made = yield* traced(Effect.result(call(seeded, remote, under, slot.layer)));
               expect(Result.isSuccess(made.answer), `${label}: it answers`).toBe(true);
@@ -204,7 +243,9 @@ export const credentials: Laws<FetchSubject> = (subject, run) => {
 
             // A fetch that fails still ends its span, with no count of refs, and a slot that was never asked leaves no `kalfa.git.credential`.
             const lost = yield* traced(
-              Effect.result(call(seeded, Remote.named(NOWHERE), under, (yield* recorder(Option.none())).layer)),
+              Effect.result(
+                call(seeded, Remote.named(NOWHERE), under, (yield* recorder(Option.none())).layer),
+              ),
             );
 
             expect(Result.isFailure(lost.answer), "a name with no remote fails").toBe(true);

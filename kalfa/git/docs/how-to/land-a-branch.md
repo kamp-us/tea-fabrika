@@ -14,7 +14,12 @@ import { Effect, Option } from "effect";
 
 const byMerge = Effect.gen(function* () {
   const repo = yield* Repository.Repository;
-  const merge = yield* MergeCommit.mergeCommit({ ours: main, theirs: branch, author: ada, message: "Merge c\n" });
+  const merge = yield* MergeCommit.mergeCommit({
+    ours: main,
+    theirs: branch,
+    author: ada,
+    message: "Merge c\n",
+  });
   yield* repo.moveRef({ ref: candidate, from: Option.none(), to: merge.id });
   return merge;
 });
@@ -46,7 +51,13 @@ const bySquash = Effect.gen(function* () {
   const own = yield* repo.walk({ include: [branch], exclude: [main] });
   const [first] = own;
   if (first === undefined) return Option.none();
-  const squashed = yield* repo.squash({ upstream: main, commit: branch, onto: main, author: first.author, message: "Add c (#12)\n" });
+  const squashed = yield* repo.squash({
+    upstream: main,
+    commit: branch,
+    onto: main,
+    author: first.author,
+    message: "Add c (#12)\n",
+  });
   if (Option.isSome(squashed)) {
     yield* repo.moveRef({ ref: candidate, from: Option.none(), to: squashed.value.id });
   }

@@ -84,7 +84,11 @@ export const ClientRecord = Schema.TaggedUnion({
   fold: { strips: Count, width: Pixels, height: Pixels },
   persist: { result: Schema.Literals(["granted", "refused", "failed"]) },
   /** A tile's monitor answered: the door keeps the watch, or refused it. */
-  monitor: { name: Schema.String, pid: Schema.String, result: Schema.Literals(["watching", "refused"]) },
+  monitor: {
+    name: Schema.String,
+    pid: Schema.String,
+    result: Schema.Literals(["watching", "refused"]),
+  },
   /** A tile took a DOWN for its watch: the DOWN reason's tag and the letter's rev. */
   down: { name: Schema.String, pid: Schema.String, reason: Word, rev: Count },
   failure: {
@@ -106,13 +110,13 @@ export const ClientRow = Schema.Struct({
 
 export type ClientRow = typeof ClientRow.Type;
 
-export class ClientRowsError extends Schema.TaggedError<ClientRowsError, { readonly brand: unique symbol }>()(
-  "ClientRowsError",
-  {
-    op: Schema.Literals(["open", "write"]),
-    error: ErrorClass,
-  },
-) {}
+export class ClientRowsError extends Schema.TaggedError<
+  ClientRowsError,
+  { readonly brand: unique symbol }
+>()("ClientRowsError", {
+  op: Schema.Literals(["open", "write"]),
+  error: ErrorClass,
+}) {}
 
 export class ClientRows extends Context.Service<
   ClientRows,

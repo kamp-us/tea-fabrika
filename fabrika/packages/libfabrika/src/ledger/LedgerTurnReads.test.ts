@@ -4,6 +4,7 @@
 // L3: `get(stream, id)` and `head(stream)` answer what `read(stream, 0)` holds, inside the turn that
 // appended and in a later turn. L4: SQLite answers both through an index of `entries`, never a scan.
 import { DatabaseSync } from "node:sqlite";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as Arr from "effect/Array";
@@ -12,6 +13,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Rec from "effect/Record";
 import * as fc from "fast-check";
+
 import type { Sql, SqlValue } from "../Sql.ts";
 import { property } from "../Testing.test-support.ts";
 import { Doorbell } from "./Ledger.ts";
@@ -97,10 +99,15 @@ const view = (turn: LedgerTurn) =>
 
 const agrees = (seen: ReturnType<typeof view>, moment: string) => {
   for (const { stream, head, last, gets } of seen) {
-    expect(head, `${moment}: head(${stream}) is the last rev read(${stream}, 0) holds, or 0`).toBe(last);
+    expect(head, `${moment}: head(${stream}) is the last rev read(${stream}, 0) holds, or 0`).toBe(
+      last,
+    );
 
     for (const { id, got, first } of gets) {
-      expect(got, `${moment}: get(${stream}, ${id}) is read(${stream}, 0)'s entry under ${id}`).toEqual(first);
+      expect(
+        got,
+        `${moment}: get(${stream}, ${id}) is read(${stream}, 0)'s entry under ${id}`,
+      ).toEqual(first);
     }
   }
 };
@@ -213,18 +220,24 @@ describe("T936 slice 1: the ledger turn's indexed reads", () => {
             expect(entries.length, `${read} asks SQLite for entries`).toBeGreaterThan(0);
 
             for (const { query, params } of entries) {
-              const details = Arr.map(db.prepare(`EXPLAIN QUERY PLAN ${query}`).all(...params), (row) =>
-                String(row["detail"]),
+              const details = Arr.map(
+                db.prepare(`EXPLAIN QUERY PLAN ${query}`).all(...params),
+                (row) => String(row["detail"]),
               );
 
               const named = Arr.filter(details, (detail) => /\bentries\b/.test(detail));
-              expect(named.length, `${read}: the plan of ${query} names entries`).toBeGreaterThan(0);
+              expect(named.length, `${read}: the plan of ${query} names entries`).toBeGreaterThan(
+                0,
+              );
 
               for (const detail of named) {
-                expect(detail, `${read}: ${query} never scans entries`).not.toMatch(/\bSCAN entries\b/);
-                expect(detail, `${read}: ${query} searches an index that leads with stream`).toMatch(
-                  /^SEARCH entries USING (?:COVERING )?INDEX \S+ \(stream=\?/,
+                expect(detail, `${read}: ${query} never scans entries`).not.toMatch(
+                  /\bSCAN entries\b/,
                 );
+                expect(
+                  detail,
+                  `${read}: ${query} searches an index that leads with stream`,
+                ).toMatch(/^SEARCH entries USING (?:COVERING )?INDEX \S+ \(stream=\?/);
               }
             }
           }

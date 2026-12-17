@@ -38,7 +38,7 @@
   keeping nothing in memory, where a step's `send`, `whereis` and timers run, and each step's output or refusal is
   appended to the process's output stream; supervised programs and the other Process calls do not run there yet
   (`/cloudflare`).
-  
+
   A process log written by a build of this package from before this release, stopped in the middle of a step that used
   tools, keeps each of that step's saved answers once more when it runs again, under the engine's new answer id; no tool
   runs again.

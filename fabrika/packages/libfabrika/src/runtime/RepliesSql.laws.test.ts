@@ -2,10 +2,12 @@
 // counts the CREATE statements the layer sends, never wall time, on in-memory node:sqlite. A twin
 // database where a fresh layer makes every call is the oracle for every answer and saved row.
 import { DatabaseSync } from "node:sqlite";
+
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Context, Effect, Exit, Layer, Schema } from "effect";
 import * as Str from "effect/String";
+
 import { InputId } from "../Id.ts";
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import type { Sql } from "../Sql.ts";
@@ -87,7 +89,10 @@ const rows = (sql: Sql) =>
     ? []
     : sql.exec("SELECT * FROM process_replies ORDER BY name, id");
 
-const options = { arbitrary: { seed: 119120, runs: runsFor({ fast: 25, full: 200 }) }, timeout: 120_000 };
+const options = {
+  arbitrary: { seed: 119120, runs: runsFor({ fast: 25, full: 200 }) },
+  timeout: 120_000,
+};
 
 it.effect.prop(
   "T2852 L7: the replies layer sends its CREATE once; after a first remember whose transaction rolled back, every call answers and writes as a fresh layer's",
@@ -111,7 +116,10 @@ it.effect.prop(
         const exit = yield* Effect.exit(answer(kept, call));
         const fresh = yield* Effect.exit(answer(yield* build(twin), call));
 
-        expect(exit, `call ${i + 1} (${call.call}, ${call.reason}) answers as a fresh layer`).toEqual(fresh);
+        expect(
+          exit,
+          `call ${i + 1} (${call.call}, ${call.reason}) answers as a fresh layer`,
+        ).toEqual(fresh);
         expect(rows(raw), `rows after call ${i + 1}`).toEqual(rows(twin));
         expect(sent.creates, `CREATE statements after call ${i + 1}`).toBe(1);
       }

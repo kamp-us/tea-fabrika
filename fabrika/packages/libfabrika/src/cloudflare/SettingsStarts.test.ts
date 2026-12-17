@@ -1,11 +1,13 @@
 // T753, fabrika/. The caller owns the SQLite driver; settings/StartsTest owns the shared laws.
 import { DatabaseSync } from "node:sqlite"; // edge: the ledger's synchronous Sql driver needs node:sqlite
+
 import { describe, expect } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Context, Effect, Exit, Layer, Option, Schema, Predicate } from "effect";
 import { Digest } from "effect/crypto";
 import * as Formatter from "effect/Formatter";
 import * as fc from "fast-check";
+
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import * as Start from "../settings/Start.ts";
 import { Starts, StartsError, Decode, Refused, Storage, Unreachable } from "../settings/Starts.ts";
@@ -79,7 +81,11 @@ StartsTest.suite(open, runsFor({ fast: 9, full: 34 }), 3);
 for (const kind of StartsTest.originKinds) {
   StartsTest.law(
     `L3 saved reads and repeats reject forbidden ${kind} origins`,
-    fc.tuple(StartsTest.recipe, StartsTest.originFault(kind), fc.array(fc.nat(), { minLength: 8, maxLength: 30 })),
+    fc.tuple(
+      StartsTest.recipe,
+      StartsTest.originFault(kind),
+      fc.array(fc.nat(), { minLength: 8, maxLength: 30 }),
+    ),
     ([recipe, fault, choices]) =>
       Effect.gen(function* () {
         const db = yield* Effect.acquireRelease(
@@ -121,27 +127,37 @@ for (const kind of StartsTest.originKinds) {
 
           if (Exit.isFailure(exit)) {
             expect(exit.cause).toMatchObject({
-              reasons: [{ _tag: "Fail", error: { _tag: "StartsError", reason: { _tag: "Decode" } } }],
+              reasons: [
+                { _tag: "Fail", error: { _tag: "StartsError", reason: { _tag: "Decode" } } },
+              ],
             });
           } else {
             expect(exit.value).toEqual(original);
           }
 
-          expect(db.prepare("SELECT count(*) AS total FROM entries").get()).toMatchObject({ total: 1 });
+          expect(db.prepare("SELECT count(*) AS total FROM entries").get()).toMatchObject({
+            total: 1,
+          });
         }
       }),
   );
 
   StartsTest.law(
     `L3 remote reads and matching acknowledgements reject forbidden ${kind} origins`,
-    fc.tuple(StartsTest.recipe, StartsTest.originFault(kind), fc.array(fc.nat(), { minLength: 8, maxLength: 30 })),
+    fc.tuple(
+      StartsTest.recipe,
+      StartsTest.originFault(kind),
+      fc.array(fc.nat(), { minLength: 8, maxLength: 30 }),
+    ),
     ([recipe, fault, choices]) =>
       Effect.gen(function* () {
         const input = yield* StartsTest.input(recipe);
         const bad = StartsTest.changeOrigin(input, fault);
         let poisoned = false;
         const call = async () => StartsTest.reply(poisoned ? bad : input);
-        const context = yield* Layer.build(SettingsStartsRemote.layer({ settingsStart: call, settingsRead: call }));
+        const context = yield* Layer.build(
+          SettingsStartsRemote.layer({ settingsStart: call, settingsRead: call }),
+        );
         const starts = Context.get(context, Starts);
 
         for (const choice of choices) {
@@ -156,13 +172,16 @@ for (const kind of StartsTest.originKinds) {
           }
 
           // Match even the poisoned input, so body comparison cannot mask missing origin validation.
-          const work = move === "record" ? starts.record(poisoned ? bad : input) : starts.read(input.start);
+          const work =
+            move === "record" ? starts.record(poisoned ? bad : input) : starts.read(input.start);
           const exit = yield* Effect.exit(work);
           expect(Exit.isFailure(exit)).toBe(poisoned);
 
           if (Exit.isFailure(exit)) {
             expect(exit.cause).toMatchObject({
-              reasons: [{ _tag: "Fail", error: { _tag: "StartsError", reason: { _tag: "Decode" } } }],
+              reasons: [
+                { _tag: "Fail", error: { _tag: "StartsError", reason: { _tag: "Decode" } } },
+              ],
             });
           } else {
             expect(exit.value).toEqual(StartsTest.receipt(input));
@@ -198,7 +217,10 @@ StartsTest.law(
         id: { name: input.name },
         storage: {
           sql: {
-            exec: (query: string, ...args: Parameters<typeof sql.exec> extends [string, ...infer A] ? A : never) => {
+            exec: (
+              query: string,
+              ...args: Parameters<typeof sql.exec> extends [string, ...infer A] ? A : never
+            ) => {
               if (/CREATE TABLE IF NOT EXISTS (unsent|spans|content|process_state)/i.test(query)) {
                 consumers++;
               }
@@ -231,7 +253,10 @@ StartsTest.law(
           projectRuntime(ctx, env, {
             programs: {},
             bootstrap: [{ id: "unexpected", name: "unexpected", program: "unexpected" }],
-            door: () => Effect.sync(unexpected).pipe(Effect.andThen(Effect.die("unexpected consumer construction"))),
+            door: () =>
+              Effect.sync(unexpected).pipe(
+                Effect.andThen(Effect.die("unexpected consumer construction")),
+              ),
           }),
         ),
         (owned) => owned.disposeEffect,
@@ -241,7 +266,9 @@ StartsTest.law(
       let current = input;
 
       for (const [index, choice] of choices.entries()) {
-        const moves = saved.has(current.start) ? ["repeat", "read", "concurrent", "deploy"] : ["record", "lost"];
+        const moves = saved.has(current.start)
+          ? ["repeat", "read", "concurrent", "deploy"]
+          : ["record", "lost"];
         const move = moves[choice % moves.length];
 
         if (move === "deploy") {
@@ -256,7 +283,8 @@ StartsTest.law(
 
         const replies = yield* Effect.forEach(
           Array.from({ length: move === "concurrent" ? 2 + (choice % 4) : 1 }),
-          () => (move === "read" ? runtime.settingsRead(current.start) : runtime.settingsStart(current)),
+          () =>
+            move === "read" ? runtime.settingsRead(current.start) : runtime.settingsStart(current),
           { concurrency: "unbounded" },
         );
 
@@ -293,9 +321,13 @@ describe("L5 minimal start path, fabrika/", () => {
         for (const choice of choices) {
           const before = driver.counts();
 
-          const receipts = yield* Effect.forEach(Array.from({ length: 1 + (choice % 4) }), () => driver.record(input), {
-            concurrency: "unbounded",
-          });
+          const receipts = yield* Effect.forEach(
+            Array.from({ length: 1 + (choice % 4) }),
+            () => driver.record(input),
+            {
+              concurrency: "unbounded",
+            },
+          );
 
           for (const receipt of receipts) {
             expect(receipt.settings).toEqual(input.settings);
@@ -348,7 +380,11 @@ describe("L5 minimal start path, fabrika/", () => {
 
 StartsTest.law(
   "L4 L17 rejected transports and malformed acknowledgements never supply a start",
-  fc.tuple(StartsTest.recipe, fc.array(fc.nat(), { minLength: 8, maxLength: 30 }), StartsTest.sentinel),
+  fc.tuple(
+    StartsTest.recipe,
+    fc.array(fc.nat(), { minLength: 8, maxLength: 30 }),
+    StartsTest.sentinel,
+  ),
   ([recipe, choices, secret]) =>
     Effect.gen(function* () {
       const input = yield* StartsTest.input(recipe);
@@ -362,7 +398,9 @@ StartsTest.law(
         return reject ? Promise.reject(lower) : Promise.resolve({ placed: true });
       };
 
-      const context = yield* Layer.build(SettingsStartsRemote.layer({ settingsStart: call, settingsRead: call }));
+      const context = yield* Layer.build(
+        SettingsStartsRemote.layer({ settingsStart: call, settingsRead: call }),
+      );
       const starts = Context.get(context, Starts);
 
       for (const choice of choices) {
@@ -418,7 +456,13 @@ StartsTest.law(
         // A start this ledger holds reads back its receipt; one only the other holds is Missing here.
         expect(exit).toMatchObject(
           receipt === undefined
-            ? { cause: { reasons: [{ _tag: "Fail", error: { _tag: "StartsError", reason: { _tag: "Missing" } } }] } }
+            ? {
+                cause: {
+                  reasons: [
+                    { _tag: "Fail", error: { _tag: "StartsError", reason: { _tag: "Missing" } } },
+                  ],
+                },
+              }
             : { _tag: "Success", value: receipt },
         );
       });
@@ -452,7 +496,11 @@ StartsTest.law(
 
 StartsTest.law(
   "L10 [secrets] nested lower failures stay out of checked RPC failures and start records",
-  fc.tuple(StartsTest.recipe, StartsTest.sentinel, fc.array(fc.nat(), { minLength: 8, maxLength: 35 })),
+  fc.tuple(
+    StartsTest.recipe,
+    StartsTest.sentinel,
+    fc.array(fc.nat(), { minLength: 8, maxLength: 35 }),
+  ),
   ([recipe, secret, choices]) =>
     Effect.gen(function* () {
       const input = yield* StartsTest.input(recipe);

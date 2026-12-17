@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect";
 import * as Formatter from "effect/Formatter";
 import * as Match from "effect/Match";
 import * as Predicate from "effect/Predicate";
+
 import { Saved } from "./State.ts";
 
 const Model = Schema.Struct({ count: Schema.Int, step: Schema.Int });
@@ -117,7 +118,9 @@ describe("S3 saved state and named upgrades", () => {
         name: "mutating",
         from: 1,
         run: (value: unknown) => {
-          Object.assign(Schema.decodeUnknownSync(Schema.Struct({ n: Schema.Int }))(value), { n: 99 });
+          Object.assign(Schema.decodeUnknownSync(Schema.Struct({ n: Schema.Int }))(value), {
+            n: 99,
+          });
 
           if (Predicate.isObjectOrArray(value)) {
             Object.assign(value, { n: 99 });

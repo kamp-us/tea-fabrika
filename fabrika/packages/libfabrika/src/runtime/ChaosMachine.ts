@@ -5,6 +5,7 @@ import { Cmd, Machine } from "@demlik/tea/effect";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import type * as Types from "effect/Types";
+
 import * as Chaos from "./Chaos.ts";
 import * as ChaosSchedule from "./ChaosSchedule.ts";
 import { MalformedResult } from "./MalformedResult.ts";
@@ -40,7 +41,11 @@ export const now = Cmd.make("now", { input: Schema.toType(Request), ok: Count, e
  *
  * @category commands
  */
-export const fire = Cmd.make("fire", { input: Schema.toType(Chaos.Fire), ok: Schema.toType(Chaos.Fired), err: Errors });
+export const fire = Cmd.make("fire", {
+  input: Schema.toType(Chaos.Fire),
+  ok: Schema.toType(Chaos.Fired),
+  err: Errors,
+});
 
 /**
  * Reads the target's bounded history once the fault cap is reached.
@@ -58,7 +63,10 @@ const Asked = Schema.Struct({ ordinal: Positive, fault: Chaos.Fault, deadline: C
 const Did = Schema.Struct({
   ordinal: Positive,
   at: Count,
-  result: Schema.TaggedUnion({ answered: { value: Chaos.Fired }, failed: { reason: Schema.Literals(SettledErrors) } }),
+  result: Schema.TaggedUnion({
+    answered: { value: Chaos.Fired },
+    failed: { reason: Schema.Literals(SettledErrors) },
+  }),
 });
 
 const Experiment = Schema.Struct({
@@ -79,7 +87,10 @@ const Phase = Schema.TaggedUnion({
   active: { experiment: Experiment },
   checking: { experiment: Experiment },
   done: { experiment: Experiment, report: Chaos.Report },
-  incomplete: { experiment: Experiment, reason: Schema.Literals(["clock", "overflow", "check", "unanswered", "fire"]) },
+  incomplete: {
+    experiment: Experiment,
+    reason: Schema.Literals(["clock", "overflow", "check", "unanswered", "fire"]),
+  },
   stopped: { start: Chaos.Start, asked: Schema.Array(Asked), answers: Schema.Array(Did) },
 });
 
@@ -114,7 +125,11 @@ export const Msg = Schema.TaggedUnion({
   now_err: { cmd: Schema.TaggedStruct("now", Request.fields), ...errorFields },
   fire_ok: { cmd: Schema.TaggedStruct("fire", Chaos.Fire.fields), value: Chaos.Fired, at: Count },
   fire_err: { cmd: Schema.TaggedStruct("fire", Chaos.Fire.fields), ...errorFields },
-  inspect_ok: { cmd: Schema.TaggedStruct("inspect", Inspect.fields), value: Chaos.Report, at: Count },
+  inspect_ok: {
+    cmd: Schema.TaggedStruct("inspect", Inspect.fields),
+    value: Chaos.Report,
+    at: Count,
+  },
   inspect_err: { cmd: Schema.TaggedStruct("inspect", Inspect.fields), ...errorFields },
 });
 
@@ -123,7 +138,11 @@ type Msg = typeof Msg.Type;
 const unfinished = (phase: typeof Phase.Type) =>
   phase._tag === "starting" || phase._tag === "active" || phase._tag === "checking";
 
-const initialExperiment = (m: Model, start: typeof Chaos.Start.Type, deadline: number): Experiment => ({
+const initialExperiment = (
+  m: Model,
+  start: typeof Chaos.Start.Type,
+  deadline: number,
+): Experiment => ({
   number: m.number,
   start,
   schedule: ChaosSchedule.seed(start.seed),
@@ -133,7 +152,11 @@ const initialExperiment = (m: Model, start: typeof Chaos.Start.Type, deadline: n
   answers: [],
 });
 
-const incomplete = (m: Model, experiment: Experiment, reason: typeof Phase.cases.incomplete.Type.reason): Model => ({
+const incomplete = (
+  m: Model,
+  experiment: Experiment,
+  reason: typeof Phase.cases.incomplete.Type.reason,
+): Model => ({
   ...m,
   phase: Phase.cases.incomplete.make({ experiment, reason }),
 });
@@ -187,7 +210,10 @@ export const chaosMachine = Machine.make({
 
       const { _tag: _type, ...start } = msg;
 
-      return [{ number: m.number + 1, phase: Phase.cases.starting.make({ start }) }, [now({ id: start.id })]];
+      return [
+        { number: m.number + 1, phase: Phase.cases.starting.make({ start }) },
+        [now({ id: start.id })],
+      ];
     },
     now_ok: (m, msg) => {
       if (m.phase._tag !== "starting" || m.phase.start.id !== msg.cmd.id) {
@@ -195,7 +221,11 @@ export const chaosMachine = Machine.make({
       }
 
       const deadline = msg.value + m.phase.start.gap;
-      const experiment = initialExperiment(m, m.phase.start, Number.isSafeInteger(deadline) ? deadline : 0);
+      const experiment = initialExperiment(
+        m,
+        m.phase.start,
+        Number.isSafeInteger(deadline) ? deadline : 0,
+      );
 
       return [
         Number.isSafeInteger(deadline)
@@ -228,13 +258,21 @@ export const chaosMachine = Machine.make({
         schedule,
         ordinal: last ? e.ordinal : e.ordinal + 1,
         deadline: last ? e.deadline : deadline,
-        asked: [...e.asked, Asked.make({ ordinal: e.ordinal, fault, deadline: e.deadline, at: msg.at })],
+        asked: [
+          ...e.asked,
+          Asked.make({ ordinal: e.ordinal, fault, deadline: e.deadline, at: msg.at }),
+        ],
       };
 
       const request = fire({ id: e.start.id, ordinal: e.ordinal, target: e.start.target, fault });
 
       return [
-        { ...m, phase: last ? Phase.cases.checking.make({ experiment }) : Phase.cases.active.make({ experiment }) },
+        {
+          ...m,
+          phase: last
+            ? Phase.cases.checking.make({ experiment })
+            : Phase.cases.active.make({ experiment }),
+        },
         last ? [request, inspect({ id: e.start.id, target: e.start.target })] : [request],
       ];
     },

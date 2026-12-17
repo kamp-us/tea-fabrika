@@ -23,6 +23,7 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import * as GitHub from "./GitHub.ts";
 import {
   CANCEL,
@@ -54,9 +55,10 @@ const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
 // ---- the stand-in for `send`, and what it saw
 
 /** The requests the stand-in has been handed, in order. */
-class Seen extends Context.Service<Seen, { readonly requests: Effect.Effect<ReadonlyArray<GitHub.Request>> }>()(
-  "@kalfa/github/test/Seen",
-) {}
+class Seen extends Context.Service<
+  Seen,
+  { readonly requests: Effect.Effect<ReadonlyArray<GitHub.Request>> }
+>()("@kalfa/github/test/Seen") {}
 
 /** The stand-in's poll interval: the service's other member, which no law of `call` reads. */
 const POLL = Duration.seconds(30);
@@ -84,7 +86,14 @@ const standInWith = (
   );
 
 /** A value that is JSON, or has an `undefined` where a key or an item was left out. */
-type Tree = undefined | null | boolean | number | string | ReadonlyArray<Tree> | { readonly [key: string]: Tree };
+type Tree =
+  | undefined
+  | null
+  | boolean
+  | number
+  | string
+  | ReadonlyArray<Tree>
+  | { readonly [key: string]: Tree };
 
 /** A reply with a JSON body: `value` written as text, `status` 200 unless given. */
 export const json = (value: Tree, status = 200): GitHub.Reply => ({
@@ -120,7 +129,9 @@ interface Recorded<A, E> {
 }
 
 /** Runs `effect` under a recording tracer and a recording logger at every level, and reads back what it showed. */
-export const recordedRun = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<Recorded<A, E>, never, R> =>
+export const recordedRun = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<Recorded<A, E>, never, R> =>
   Effect.gen(function* () {
     const { spans, tracer } = yield* watching;
     const logs: Array<string> = [];
@@ -209,7 +220,11 @@ export const checkCallCompletion = (
     expect(reasonHeld(exit)?.reason._tag, label).toBe("Undecodable");
   }
   if (place === "a 4xx message") {
-    expect(reasonHeld(exit)?.reason, label).toMatchObject({ _tag: "ClientError", status: 422, message: marker });
+    expect(reasonHeld(exit)?.reason, label).toMatchObject({
+      _tag: "ClientError",
+      status: 422,
+      message: marker,
+    });
   }
 };
 
@@ -220,7 +235,9 @@ export const interruptedCall = () =>
     const stopped = yield* Deferred.make<void>();
     const { exit, spans, requests } = yield* observedWith(
       Effect.gen(function* () {
-        const fiber = yield* Effect.forkChild(GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }));
+        const fiber = yield* Effect.forkChild(
+          GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }),
+        );
         yield* Deferred.await(started);
         const interrupt = yield* Effect.forkChild(Fiber.interrupt(fiber));
         yield* TestClock.adjust("1 second");
@@ -365,7 +382,9 @@ export const reasonHeld = <A>(
 ): { readonly operation: string; readonly reason: GitHub.GitHubError["reason"] } | undefined => {
   const held = failure(exit);
 
-  return Predicate.isTagged(held, "GitHubError") ? { operation: held.operation, reason: held.reason } : undefined;
+  return Predicate.isTagged(held, "GitHubError")
+    ? { operation: held.operation, reason: held.reason }
+    : undefined;
 };
 
 /** An `Undecodable` input refusal of `route`: the reason an exit holds when `call` refused before it sent. */
@@ -375,7 +394,11 @@ export const refusedInput = <A>(
 ): boolean => {
   const found = reasonHeld(exit);
 
-  return found?.operation === route && Predicate.isTagged(found.reason, "Undecodable") && found.reason.side === "input";
+  return (
+    found?.operation === route &&
+    Predicate.isTagged(found.reason, "Undecodable") &&
+    found.reason.side === "input"
+  );
 };
 
 // ---- text
@@ -483,7 +506,11 @@ export const textVariants = (base: string, length: number): ReadonlyArray<Varian
 // ---- numbers a path name takes
 
 /** The whole numbers a path name takes, and the numbers it refuses. */
-export const NUMBERS: ReadonlyArray<{ readonly name: string; readonly value: number; readonly refused: boolean }> = [
+export const NUMBERS: ReadonlyArray<{
+  readonly name: string;
+  readonly value: number;
+  readonly refused: boolean;
+}> = [
   { name: "k: zero", value: 0, refused: false },
   { name: "k: one", value: 1, refused: false },
   { name: "k: the largest safe integer", value: Number.MAX_SAFE_INTEGER, refused: false },
@@ -535,7 +562,11 @@ type RunJson = {
   readonly status: (typeof STATUSES)[number];
   readonly conclusion: (typeof CONCLUSIONS)[number];
   readonly head_sha: string;
-  readonly app: { readonly id: number; readonly slug: string; readonly more: { readonly deep: ReadonlyArray<number> } };
+  readonly app: {
+    readonly id: number;
+    readonly slug: string;
+    readonly more: { readonly deep: ReadonlyArray<number> };
+  };
 };
 
 /** A check run: its id from zero, one and the largest safe integer as often as from the whole range (E). */
@@ -559,7 +590,9 @@ const run: Arbitrary.Arbitrary<RunJson> = Arbitrary.all({
 );
 
 /** The runs of an answer: none, one, or up to fifty (C). */
-export const runs: Arbitrary.Arbitrary<ReadonlyArray<RunJson>> = Arbitrary.array(run, { maxLength: 50 });
+export const runs: Arbitrary.Arbitrary<ReadonlyArray<RunJson>> = Arbitrary.array(run, {
+  maxLength: 50,
+});
 
 /** The answer GitHub sends for `list`, with a key the caller does not read at the top and in each run (A). */
 export const answerBody = (list: ReadonlyArray<RunJson>) => ({
@@ -574,14 +607,19 @@ export const readBody = (list: ReadonlyArray<RunJson>) => ({
 });
 
 /** Every way the same value is printed as JSON: compact, pretty, and with every mark past ASCII written `\u`. */
-export const printings = (value: Tree): ReadonlyArray<{ readonly name: string; readonly body: string }> => [
+export const printings = (
+  value: Tree,
+): ReadonlyArray<{ readonly name: string; readonly body: string }> => [
   { name: "compact", body: JSON.stringify(value) },
   { name: "pretty", body: JSON.stringify(value, null, 2) },
   {
     name: "escaped",
     body: JSON.stringify(value)
       .replace(/\//g, "\\/")
-      .replace(/[\u007f-\uffff]/g, (mark) => `\\u${mark.charCodeAt(0).toString(16).padStart(4, "0")}`),
+      .replace(
+        /[\u007f-\uffff]/g,
+        (mark) => `\\u${mark.charCodeAt(0).toString(16).padStart(4, "0")}`,
+      ),
   },
 ];
 
@@ -590,9 +628,10 @@ export const printings = (value: Tree): ReadonlyArray<{ readonly name: string; r
 // ---- Schemas that may be async, or need a service
 
 /** A service the caller's Schemas below need to run. */
-export class Shouter extends Context.Service<Shouter, { readonly shout: (text: string) => Effect.Effect<string> }>()(
-  "@kalfa/github/test/Shouter",
-) {}
+export class Shouter extends Context.Service<
+  Shouter,
+  { readonly shout: (text: string) => Effect.Effect<string> }
+>()("@kalfa/github/test/Shouter") {}
 
 /** The text the service makes of one it is handed: the one change a transformation below makes. */
 export const shout = (text: string): string => `${text.toUpperCase()}!`;
@@ -612,19 +651,27 @@ const Shouted = Schema.String.pipe(
 /** The check runs route with a query value, a payload value and an answer value that each pass through the service. */
 export const ShoutedRuns = GitHub.route(CHECK_RUNS, {
   query: { per_page: Schema.Int, check_name: Shouted },
-  success: Schema.Struct({ check_runs: Schema.Array(Schema.Struct({ id: Schema.Int, name: Shouted })) }),
+  success: Schema.Struct({
+    check_runs: Schema.Array(Schema.Struct({ id: Schema.Int, name: Shouted })),
+  }),
 });
 
 /** The check runs route with the service in its query only. */
-export const ShoutedQuery = GitHub.route(CHECK_RUNS, { query: { per_page: Schema.Int, check_name: Shouted } });
+export const ShoutedQuery = GitHub.route(CHECK_RUNS, {
+  query: { per_page: Schema.Int, check_name: Shouted },
+});
 
 /** The check runs route with the service in its answer only: a success Schema whose decoding needs a service. */
 export const ShoutedAnswer = GitHub.route(CHECK_RUNS, {
-  success: Schema.Struct({ check_runs: Schema.Array(Schema.Struct({ id: Schema.Int, name: Shouted })) }),
+  success: Schema.Struct({
+    check_runs: Schema.Array(Schema.Struct({ id: Schema.Int, name: Shouted })),
+  }),
 });
 
 /** An issue whose title passes through the service. */
-export const ShoutedIssue = GitHub.route(CREATE_ISSUE, { payload: Schema.Struct({ title: Shouted }) });
+export const ShoutedIssue = GitHub.route(CREATE_ISSUE, {
+  payload: Schema.Struct({ title: Shouted }),
+});
 
 /** An issue a caller's filters refuse in some values: an integer milestone, and a title that is not empty. */
 export const FilteredIssue = GitHub.route(CREATE_ISSUE, {
@@ -672,7 +719,9 @@ export const Readme = GitHub.route(README, {
 });
 
 /** The check runs route with a query whose value is read as is, so a value a URL cannot carry reaches the check. */
-export const LooseQuery = GitHub.route(CHECK_RUNS, { query: untyped({ per_page: Schema.Unknown }) });
+export const LooseQuery = GitHub.route(CHECK_RUNS, {
+  query: untyped({ per_page: Schema.Unknown }),
+});
 
 const StarRepo = GitHub.route(STAR);
 
@@ -687,9 +736,21 @@ export const METHOD_CALLS: ReadonlyArray<{
 }> = [
   { method: "GET", program: GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }) },
   { method: "PUT", program: GitHub.call(StarRepo, { params: { owner: "o", repo: "r" } }) },
-  { method: "POST", program: GitHub.call(CreateIssue, { params: { owner: "o", repo: "r" }, payload: { title: "t" } }) },
-  { method: "PATCH", program: GitHub.call(PatchIssue, { params: { owner: "o", repo: "r", issue_number: 1 } }) },
-  { method: "DELETE", program: GitHub.call(DeleteComment, { params: { owner: "o", repo: "r", comment_id: 1 } }) },
+  {
+    method: "POST",
+    program: GitHub.call(CreateIssue, {
+      params: { owner: "o", repo: "r" },
+      payload: { title: "t" },
+    }),
+  },
+  {
+    method: "PATCH",
+    program: GitHub.call(PatchIssue, { params: { owner: "o", repo: "r", issue_number: 1 } }),
+  },
+  {
+    method: "DELETE",
+    program: GitHub.call(DeleteComment, { params: { owner: "o", repo: "r", comment_id: 1 } }),
+  },
 ];
 
 /** The texts a text answer holds: each class of the plan's `texts`, made from one drawn word and its length. */
@@ -708,10 +769,16 @@ export const textAnswers = (
   { name: "b: a quoted text", value: '"x"' },
   { name: "b: true", value: "true" },
   { name: "c: a quote and a backslash", value: `"${base}\\` },
-  { name: "c: control marks", value: Array.from({ length: 32 }, (_, code) => String.fromCharCode(code)).join("") },
+  {
+    name: "c: control marks",
+    value: Array.from({ length: 32 }, (_, code) => String.fromCharCode(code)).join(""),
+  },
   { name: "c: letters past ASCII", value: `éşİ设\uFFFD${base}` },
   { name: "c: an emoji", value: `${base}😀` },
-  { name: "d: 64 KB", value: base.repeat(Math.ceil(65536 / base.length)).slice(0, 65536 + (length % 7)) },
+  {
+    name: "d: 64 KB",
+    value: base.repeat(Math.ceil(65536 / base.length)).slice(0, 65536 + (length % 7)),
+  },
 ];
 
 /** What the laws of 1945's first slice draw: a word and its length for the texts, a token, a status of each kind. */

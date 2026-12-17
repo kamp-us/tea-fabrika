@@ -4,9 +4,8 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as Programs from "../runtime/Program.ts";
-import * as Tools from "./Tools.ts";
 
+import * as Programs from "../runtime/Program.ts";
 import {
   closed,
   encoded,
@@ -21,6 +20,7 @@ import {
   validator,
   withoutTag,
 } from "./Tools.test-support.ts";
+import * as Tools from "./Tools.ts";
 
 it.prop(
   "P2: a tool's wire message decodes to the same Msg update receives",
@@ -72,7 +72,8 @@ const oracle = (form: Form, key: string, value: unknown) => {
 
 for (const part of PARTS) {
   it.prop(
-    "P3: only the Msg's own closed JSON codec decides a write" + ` (part ${part} of ${PARTS.length})`,
+    "P3: only the Msg's own closed JSON codec decides a write" +
+      ` (part ${part} of ${PARTS.length})`,
     { sample: Forms.Outside },
     ({ sample: { description, key, value } }) => {
       const form = makeForm(description);
@@ -80,7 +81,9 @@ for (const part of PARTS) {
       expect(Option.isSome(port)).toBe(true);
 
       if (Option.isSome(port)) {
-        expect(Result.isSuccess(Schema.decodeUnknownResult(port.value, closed)(value))).toBe(oracle(form, key, value));
+        expect(Result.isSuccess(Schema.decodeUnknownResult(port.value, closed)(value))).toBe(
+          oracle(form, key, value),
+        );
       }
 
       const call = Tools.read([form.program], `drawn_${key}`, { value });

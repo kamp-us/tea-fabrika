@@ -7,6 +7,7 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import type { LedgerTurn } from "../ledger/LedgerTransaction.ts";
 import type { Line } from "../ledger/Log.ts";
 import type { Change, Tuples } from "./Relation.ts";
@@ -21,13 +22,13 @@ import type { Change, Tuples } from "./Relation.ts";
  *
  * @category errors
  */
-export class RelationsError extends Schema.TaggedError<RelationsError, { readonly brand: unique symbol }>()(
-  "RelationsError",
-  {
-    reason: Schema.Literals(["bad_row", "storage"]),
-    cause: Schema.Defect(),
-  },
-) {}
+export class RelationsError extends Schema.TaggedError<
+  RelationsError,
+  { readonly brand: unique symbol }
+>()("RelationsError", {
+  reason: Schema.Literals(["bad_row", "storage"]),
+  cause: Schema.Defect(),
+}) {}
 
 /**
  * Service that keeps the relation rows.

@@ -7,7 +7,9 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-const Cause = { cause: Schema.optionalKey(Schema.Redacted(Schema.Unknown, { disallowJsonEncode: true })) };
+const Cause = {
+  cause: Schema.optionalKey(Schema.Redacted(Schema.Unknown, { disallowJsonEncode: true })),
+};
 
 /**
  * The input cannot be decoded for audit selection.
@@ -61,7 +63,9 @@ export class AuditError extends Schema.TaggedError<AuditError>()("AuditError", {
  */
 export const Answer = Schema.TaggedUnion({
   ok: { value: Schema.Json },
-  AuditError: { reason: Schema.TaggedUnion({ Input: {}, Selection: {}, Output: {}, Transport: {}, Reply: {} }) },
+  AuditError: {
+    reason: Schema.TaggedUnion({ Input: {}, Selection: {}, Output: {}, Transport: {}, Reply: {} }),
+  },
 });
 
 /**
@@ -70,7 +74,9 @@ export const Answer = Schema.TaggedUnion({
  * @category constructors
  */
 export const failure = (error: AuditError): typeof Answer.cases.AuditError.Type =>
-  Answer.cases.AuditError.make({ reason: Answer.cases.AuditError.fields.reason.cases[error.reason._tag].make({}) });
+  Answer.cases.AuditError.make({
+    reason: Answer.cases.AuditError.fields.reason.cases[error.reason._tag].make({}),
+  });
 
 const reasons = { Input, Selection, Output, Transport, Reply };
 
@@ -100,26 +106,37 @@ type Declaration = {
  *
  * @category combinators
  */
-export const select = (program: Declaration, raw: unknown): Result.Result<Schema.Json, AuditError> => {
+export const select = (
+  program: Declaration,
+  raw: unknown,
+): Result.Result<Schema.Json, AuditError> => {
   const decoded = Result.try({
     try: () => Schema.decodeUnknownResult(program.msg)(raw),
     catch: (cause) => new AuditError({ reason: new Input({ cause: Redacted.make(cause) }) }),
   }).pipe(
     Result.flatMap((result) =>
-      Result.mapError(result, (cause) => new AuditError({ reason: new Input({ cause: Redacted.make(cause) }) })),
+      Result.mapError(
+        result,
+        (cause) => new AuditError({ reason: new Input({ cause: Redacted.make(cause) }) }),
+      ),
     ),
   );
 
   return Result.flatMap(decoded, (msg) => {
     const selected = Result.try({
-      try: () => (program.audit === undefined ? Schema.decodeUnknownSync(Minimal)(msg) : program.audit.select(msg)),
+      try: () =>
+        program.audit === undefined
+          ? Schema.decodeUnknownSync(Minimal)(msg)
+          : program.audit.select(msg),
       catch: (cause) => new AuditError({ reason: new Selection({ cause: Redacted.make(cause) }) }),
     });
 
     return Result.flatMap(selected, (value) =>
       Result.try({
         try: () =>
-          Schema.decodeUnknownSync(Schema.Json)(Schema.encodeUnknownSync(program.audit?.data ?? Minimal)(value)),
+          Schema.decodeUnknownSync(Schema.Json)(
+            Schema.encodeUnknownSync(program.audit?.data ?? Minimal)(value),
+          ),
         catch: (cause) => new AuditError({ reason: new Output({ cause: Redacted.make(cause) }) }),
       }),
     );

@@ -18,6 +18,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Mac from "effect/crypto/Mac";
 import * as Hex from "effect/encoding/Hex";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Comment from "./Comment.ts";
 import * as ConfigVariable from "./ConfigVariable.ts";
@@ -40,7 +41,9 @@ const decodeComment = Schema.decodeUnknownOption(Comment.Wanted, { onExcessPrope
 const decodeCommit = Schema.decodeUnknownOption(HostCommit.Wanted, { onExcessProperty: "error" });
 const decodeSet = Schema.decodeUnknownOption(ConfigVariable.Set, { onExcessProperty: "error" });
 
-const encodeAnswer = Schema.encodeSync(Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record) })));
+const encodeAnswer = Schema.encodeSync(
+  Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record) })),
+);
 const encodeBlocked = Schema.encodeSync(
   Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record), ask: AskId })),
 );
@@ -69,7 +72,9 @@ const signIn = Effect.fnUntraced(function* (shown: string) {
 });
 
 const variableAnswer = (reply: RepositoryVariable.Response) =>
-  HttpServerResponse.jsonUnsafe("ask" in reply ? encodeBlocked(reply) : encodeAnswer(reply), { status: reply.code });
+  HttpServerResponse.jsonUnsafe("ask" in reply ? encodeBlocked(reply) : encodeAnswer(reply), {
+    status: reply.code,
+  });
 
 const grantAnswer = (code: number, records: ReadonlyArray<Record>) =>
   HttpServerResponse.jsonUnsafe(encodeAnswer({ records }), { status: code });
@@ -115,7 +120,9 @@ export const serve = Effect.gen(function* () {
   if (Predicate.isTagged(input, "ResolveRepositoryVariable")) {
     const wanted = decodeResolve(input);
     if (Option.isNone(wanted)) return status(400);
-    return yield* RepositoryVariable.resolve(asker.value, wanted.value).pipe(Effect.map(variableAnswer));
+    return yield* RepositoryVariable.resolve(asker.value, wanted.value).pipe(
+      Effect.map(variableAnswer),
+    );
   }
   if (Predicate.isTagged(input, "SetRepositoryVariable")) {
     const wanted = decodeSet(input);
@@ -140,7 +147,10 @@ export const serve = Effect.gen(function* () {
     );
   }
 
-  if (Predicate.isTagged(input, "OpenChangeRequest") || Predicate.isTagged(input, "CloseChangeRequest")) {
+  if (
+    Predicate.isTagged(input, "OpenChangeRequest") ||
+    Predicate.isTagged(input, "CloseChangeRequest")
+  ) {
     const wanted = ChangeRequest.decode(input);
     if (Option.isNone(wanted)) return status(400);
     return yield* Grant.writeChangeRequest(asker.value, wanted.value).pipe(

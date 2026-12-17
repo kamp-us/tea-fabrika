@@ -14,6 +14,7 @@ import {
 } from "@kampus/fabrika-old";
 import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { holderOf, layerLanes } from "../../asks/claims.ts";
 import { type Ledger, memoryLedger, ticketName } from "../../asks/ledger.ts";
 import { codeHostOn } from "../../code-host-github.ts";
@@ -27,7 +28,14 @@ import { type Ticket, TicketUrl } from "../build/ticket.ts";
 import type { Brief } from "../review/gate.ts";
 import { criteriaIn } from "../review/pack.ts";
 import type { Drafted } from "../review/reviewer.ts";
-import { changed, HEADS, RUBRICS, recorded, recordedGh, scriptedReviewer } from "../review/scripted.ts";
+import {
+  changed,
+  HEADS,
+  RUBRICS,
+  recorded,
+  recordedGh,
+  scriptedReviewer,
+} from "../review/scripted.ts";
 import type { Form } from "../review/sheet.ts";
 import type { PrFacts } from "../ship/facts.ts";
 import { type Ended, operateProgram, type Step } from "./program.ts";
@@ -64,7 +72,9 @@ const ticket: Ticket = {
   title: "stop() hangs when the store's save never ends",
   body: "- [ ] it ends",
   plan: "approved",
-  criteria: [{ id: criterionId("c1"), version: 1, text: "it ends", checked: false, evidence: null }],
+  criteria: [
+    { id: criterionId("c1"), version: 1, text: "it ends", checked: false, evidence: null },
+  ],
   prs: [],
   rules: [],
 };
@@ -99,7 +109,9 @@ const passing = (brief: Brief): Form => ({
 const failing = (brief: Brief): Form => ({
   ...passing(brief),
   rows: passing(brief).rows.map((row) =>
-    row.id === C4 ? { id: C4, grade: "fail" as const, where: [], says: "The reference page does not name it." } : row,
+    row.id === C4
+      ? { id: C4, grade: "fail" as const, where: [], says: "The reference page does not name it." }
+      : row,
   ),
   findings: [
     {
@@ -121,7 +133,9 @@ const failingFirst =
     return {
       ...passing(brief),
       rows: passing(brief).rows.map((row) =>
-        failed.has(row.id) ? { id: row.id, grade: "fail" as const, where: [], says: "It does not." } : row,
+        failed.has(row.id)
+          ? { id: row.id, grade: "fail" as const, where: [], says: "It does not." }
+          : row,
       ),
       findings: [...failed].map((id) => ({
         kind: "review-doc" as const,
@@ -258,7 +272,8 @@ function world(
 const TTL_MS = 1500;
 
 /** One start's leases (one process's), on a ledger the starts may share. */
-const lanesOn = (ledger: Layer.Layer<Ledger>) => layerLanes({ ttlMs: TTL_MS }).pipe(Layer.provideMerge(ledger));
+const lanesOn = (ledger: Layer.Layer<Ledger>) =>
+  layerLanes({ ttlMs: TTL_MS }).pipe(Layer.provideMerge(ledger));
 
 /** The lane that holds `ticket`'s lease now, read from the ledger. */
 const holderNow = (ledger: Layer.Layer<Ledger>, ticket: string) =>
@@ -276,7 +291,9 @@ const once = <A, E>(
   w: ReturnType<typeof world>,
   storage: Storage,
   body: (run: OperateRun, heard: Heard, close: (name: "ticket") => void) => Effect.Effect<A, E>,
-  flags: typeof FLAGS | { readonly [K in keyof typeof FLAGS]: (typeof FLAGS)[K] | number | string } = FLAGS,
+  flags:
+    | typeof FLAGS
+    | { readonly [K in keyof typeof FLAGS]: (typeof FLAGS)[K] | number | string } = FLAGS,
 ) =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -323,12 +340,16 @@ describe("operate: the user's job", () => {
     // Round 2's builder was told what round 1's review left open, in its words.
     expect(w.briefs.map((b) => b.round)).toEqual([1, 2]);
     expect(w.briefs[0]?.open).toEqual([]);
-    expect(w.briefs[1]?.open).toMatchObject([{ criterion: "c4", wants: ["The page names exit 3."] }]);
+    expect(w.briefs[1]?.open).toMatchObject([
+      { criterion: "c4", wants: ["The page names exit 3."] },
+    ]);
     // One pull request, brought up to date each round; a FAIL then a PASS posted; one enqueue.
     expect(w.writes.filter((x) => x.startsWith("open"))).toEqual([`open ${PR}`, `open ${PR}`]);
     expect(w.posted.map((p) => p.verdict)).toContain("fail");
     expect(w.posted.at(-1)?.verdict).toBe("pass");
-    expect(w.writes.filter((x) => x.startsWith("enqueue"))).toEqual([`enqueue ${PR} ${HEADS.final}`]);
+    expect(w.writes.filter((x) => x.startsWith("enqueue"))).toEqual([
+      `enqueue ${PR} ${HEADS.final}`,
+    ]);
     // Ship merged on the rows the reviews kept: round 1's fail on c4, then round 2's pass on every criterion.
     const rows = w.book()?.verdicts ?? [];
     expect(rows.filter((v) => v.grade === "fail").map((v) => v.criterion)).toEqual([C4]);
@@ -354,7 +375,10 @@ describe("operate: the user's job", () => {
     const w = world([refused]);
     const steps = await once(w, memoryStorage(), (run, heard, close) =>
       toTheEnd(run, heard, close).pipe(
-        Effect.map((end) => ({ end, review: heard.steps.values.find((s) => s.stage === "review") })),
+        Effect.map((end) => ({
+          end,
+          review: heard.steps.values.find((s) => s.stage === "review"),
+        })),
       ),
     );
     const { end, review } = steps;
@@ -378,7 +402,9 @@ describe("operate: the user's job", () => {
     expect(end.outcome).toMatchObject({ kind: "done", pr: PR, rounds: 5 });
     expect(end.rounds.map((r) => r.open)).toEqual([4, 3, 2, 1, 0]);
     expect(w.briefs.map((b) => b.open.length)).toEqual([0, 4, 3, 2, 1]);
-    expect(w.writes.filter((x) => x.startsWith("enqueue"))).toEqual([`enqueue ${PR} ${HEADS.final}`]);
+    expect(w.writes.filter((x) => x.startsWith("enqueue"))).toEqual([
+      `enqueue ${PR} ${HEADS.final}`,
+    ]);
   });
 
   it("each stage of each round is said on step, in order", async () => {
@@ -394,7 +420,8 @@ describe("operate: the user's job", () => {
       "2 ship done",
     ]);
     // Each step says why in the stage's words: the open criterion after a failed review, nothing once all pass.
-    const said = (round: number, stage: string) => steps.find((s) => s.round === round && s.stage === stage)?.says;
+    const said = (round: number, stage: string) =>
+      steps.find((s) => s.round === round && s.stage === stage)?.says;
     expect(said(1, "review")).toEqual([expect.stringMatching(/^`c4 v1` .+: .+/)]);
     expect(said(2, "review")).toEqual([]);
     expect(said(2, "ship")).toEqual([]);
@@ -474,7 +501,9 @@ describe("operate: a ticket of any repository", () => {
     for (const shape of [operateProgram.inputs.ticket.shape, buildProgram.inputs.ticket.shape]) {
       expect(shape.check("https://github.com/acme/widgets/issues/670")).toBe(true);
       expect(shape.check(TICKET)).toBe(true);
-      expect(shape.problem("https://github.com/acme/widgets/pull/670")).toContain("not a ticket url");
+      expect(shape.problem("https://github.com/acme/widgets/pull/670")).toContain(
+        "not a ticket url",
+      );
     }
   });
 });
@@ -551,7 +580,9 @@ describe("operate: kept across a restart", () => {
 
     // The next start is told nothing: it finds the loop where it stood.
     const after = world([passing], { ledger });
-    const end = await once(after, storage, (_, heard) => heard.ended.upTo(1).pipe(Effect.map(([e]) => e as Ended)));
+    const end = await once(after, storage, (_, heard) =>
+      heard.ended.upTo(1).pipe(Effect.map(([e]) => e as Ended)),
+    );
     expect(end.name).toBe("done");
     expect(end.rounds.map((r) => r.n)).toEqual([1, 2]);
     expect(after.briefs).toEqual([]);
@@ -608,7 +639,10 @@ describe("operate killed (kill -9) twice and started again: the user's job", () 
    * never answers, with `reviewing` done once it has started. `queueHeld`: the
    * one the merge queue holds.
    */
-  const worldOf = (alive: () => boolean, more: { readonly reviewHeld?: string; readonly queueHeld?: string } = {}) => {
+  const worldOf = (
+    alive: () => boolean,
+    more: { readonly reviewHeld?: string; readonly queueHeld?: string } = {},
+  ) => {
     const note = (line: string) => {
       if (alive()) {
         log.push(line);
@@ -625,10 +659,13 @@ describe("operate killed (kill -9) twice and started again: the user's job", () 
       },
       checksSettled: () => Stream.make(undefined),
       leftQueue: (pr) =>
-        pr === more.queueHeld ? Stream.never : Stream.make({ reading: "landed" as const, commit: "c".repeat(40) }),
+        pr === more.queueHeld
+          ? Stream.never
+          : Stream.make({ reading: "landed" as const, commit: "c".repeat(40) }),
     });
     const shipWrites = Layer.succeed(CodeHostWrites, {
-      enqueue: (ready) => Effect.sync(() => note(`enqueue ${ready.pr}`)).pipe(Effect.as("queued" as const)),
+      enqueue: (ready) =>
+        Effect.sync(() => note(`enqueue ${ready.pr}`)).pipe(Effect.as("queued" as const)),
       merge: () => Effect.die("this repository has a merge queue"),
       rerunChecks: () => Effect.die("no checks are red here"),
     });
@@ -642,7 +679,10 @@ describe("operate killed (kill -9) twice and started again: the user's job", () 
           branch: `build/${number}`,
           base: "b".repeat(40),
         }),
-      push: (url) => Effect.sync(() => note(`push ${url}`)).pipe(Effect.as({ head: HEADS.final, changed: true })),
+      push: (url) =>
+        Effect.sync(() => note(`push ${url}`)).pipe(
+          Effect.as({ head: HEADS.final, changed: true }),
+        ),
       open: (url, number) => Effect.sync(() => note(`open ${url}`)).pipe(Effect.as(prOf(number))),
     });
     const reviewWrites = Layer.succeed(ReviewWrites, {
@@ -765,7 +805,12 @@ describe("operate killed (kill -9) twice and started again: the user's job", () 
     for (const [i, t] of TICKETS.entries()) {
       const pr = prOf(i + 1);
       expect(
-        [times(`push ${t}`), times(`open ${t}`), times(`post ${pr} review-code`), times(`enqueue ${pr}`)],
+        [
+          times(`push ${t}`),
+          times(`open ${t}`),
+          times(`post ${pr} review-code`),
+          times(`enqueue ${pr}`),
+        ],
         t,
       ).toEqual([1, 1, 1, 1]);
     }
@@ -842,7 +887,11 @@ describe("operate killed (kill -9) twice and started again: the user's job", () 
           }
 
           const up = yield* pipe(
-            { program: tickets, flags: {}, keeping: { id: "tickets:piped", storage: life.storage } },
+            {
+              program: tickets,
+              flags: {},
+              keeping: { id: "tickets:piped", storage: life.storage },
+            },
             "ticket",
             operate,
             "ticket",
@@ -898,8 +947,11 @@ describe("operate killed (kill -9) twice and started again: the user's job", () 
       two: [`${t} done`],
       ends: ["ended", "ended"],
     });
-    expect([times(`push ${t}`), times(`open ${t}`), times(`post ${pr} review-code`), times(`enqueue ${pr}`)]).toEqual([
-      1, 1, 1, 1,
-    ]);
+    expect([
+      times(`push ${t}`),
+      times(`open ${t}`),
+      times(`post ${pr} review-code`),
+      times(`enqueue ${pr}`),
+    ]).toEqual([1, 1, 1, 1]);
   });
 });

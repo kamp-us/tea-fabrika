@@ -8,7 +8,15 @@
  * for the `RemoteLedger`, so it runs the same in the app and in a command; a layer that gives the Ledger gives the `RemoteLedger` too, as the same ledger. The
  * memory ledger is `@kalfa/ledger/memory`. The laws every provider passes live in the package's own tests.
  */
-import { type Array as Arr, Context, type Effect, type Option, type Result, type Stream } from "effect";
+import {
+  type Array as Arr,
+  Context,
+  type Effect,
+  type Option,
+  type Result,
+  type Stream,
+} from "effect";
+
 import type { Entry, NewEntry, Placed, Position, Revision } from "./Entry.ts";
 import type { EntryId } from "./EntryId.ts";
 import type { BadEntry, EmptyTypes, Failure, IdReused, Refusal, TooBig } from "./Errors.ts";

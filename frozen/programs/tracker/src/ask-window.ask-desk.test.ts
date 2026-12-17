@@ -1,9 +1,17 @@
 import { applyCell } from "@demlik/tea";
 import { PICKS } from "@kampus/pipeline/stages/pipeline/machine";
-import { type AskShown, askShownOf, blindDraw, sealAsk, Answer, Rec } from "@kampus/pipeline/tickets/ask";
+import {
+  type AskShown,
+  askShownOf,
+  blindDraw,
+  sealAsk,
+  Answer,
+  Rec,
+} from "@kampus/pipeline/tickets/ask";
 import { Effect, Schema } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { DRAFT, NONE, NOW, policyFor } from "../../../fixtures/ask-desk/cases.ts";
 import { property, ticketNumber } from "../../../fixtures/ask-desk/property.ts";
 import { askMachine, askView, type AskView } from "./ask-window.tsx";
@@ -42,10 +50,18 @@ type Msg =
 
 type Cmd = { type: string; [key: string]: unknown };
 
-const start = async (hidden = false, rec: unknown = DRAFT.rec, ticket = 117, picks = DRAFT.picks): Promise<Model> => {
+const start = async (
+  hidden = false,
+  rec: unknown = DRAFT.rec,
+  ticket = 117,
+  picks = DRAFT.picks,
+): Promise<Model> => {
   const ask = await Effect.runPromise(
     // Review 2, medium 2: an approve ask is never drawn blind, so a blind ask here is a step's.
-    sealAsk({ ...DRAFT, rec, picks, ...(hidden ? { for: "step" } : {}) }, policyFor(DRAFT.ask, hidden, blindDraw)),
+    sealAsk(
+      { ...DRAFT, rec, picks, ...(hidden ? { for: "step" } : {}) },
+      policyFor(DRAFT.ask, hidden, blindDraw),
+    ),
   );
   const [model]: [Model, readonly Cmd[]] = askMachine.init(null, {
     ticket,
@@ -58,15 +74,20 @@ const start = async (hidden = false, rec: unknown = DRAFT.rec, ticket = 117, pic
 const step = (model: Model, msg: Msg): readonly [Model, readonly Cmd[]] =>
   applyCell<Model, Msg, Cmd>(askMachine, model, msg);
 
-const go = (model: Model, ...msgs: readonly Msg[]) => msgs.reduce((m, msg) => step(m, msg)[0], model);
+const go = (model: Model, ...msgs: readonly Msg[]) =>
+  msgs.reduce((m, msg) => step(m, msg)[0], model);
 
 describe("ask desk P8: honest editor actions", () => {
-  property("rec is unavailable when hidden or absent", { hidden: Schema.Boolean }, async ({ hidden }) => {
-    const model = await start(hidden, hidden ? DRAFT.rec : NONE);
-    const [after, cmds] = step(model, { type: "do", value: { _tag: "rec" } });
-    expect(cmds).toEqual([]);
-    expect(after.editor._tag).not.toBe("saving");
-  });
+  property(
+    "rec is unavailable when hidden or absent",
+    { hidden: Schema.Boolean },
+    async ({ hidden }) => {
+      const model = await start(hidden, hidden ? DRAFT.rec : NONE);
+      const [after, cmds] = step(model, { type: "do", value: { _tag: "rec" } });
+      expect(cmds).toEqual([]);
+      expect(after.editor._tag).not.toBe("saving");
+    },
+  );
   describe.each([false, true])("an optional note with hidden=%s", (hidden) => {
     property(
       "waits after the pick, then Enter sends the optional note",
@@ -113,12 +134,17 @@ describe("ask desk P8: honest editor actions", () => {
         pick: "approve",
         text: "",
       });
-      expect(go(model, { type: "do", value: { _tag: "picks" } }, { type: "pick", pick: "approve" }).editor).toEqual({
+      expect(
+        go(model, { type: "do", value: { _tag: "picks" } }, { type: "pick", pick: "approve" })
+          .editor,
+      ).toEqual({
         _tag: "note",
         pick: "approve",
         text: "",
       });
-      expect(go(model, { type: "do", value: { _tag: "picks" } }, { type: "pick", pick: "no" }).editor).toMatchObject({
+      expect(
+        go(model, { type: "do", value: { _tag: "picks" } }, { type: "pick", pick: "no" }).editor,
+      ).toMatchObject({
         _tag: "saving",
         answer: { _tag: "rec" },
       });
@@ -131,7 +157,11 @@ describe("ask desk P12: wait for the save", () => {
     "keeps the selected ask and note through saving and failure; only acknowledgment completes it",
     { note: Answer.cases.against.fields.note },
     async ({ note }) => {
-      const model = go(await start(), { type: "do", value: { _tag: "not" } }, { type: "note", text: note });
+      const model = go(
+        await start(),
+        { type: "do", value: { _tag: "not" } },
+        { type: "note", text: note },
+      );
       const [saving, writes] = step(model, { type: "submit", key: "Enter", now: NOW + 300 });
       expect(saving.ask.ask).toBe(DRAFT.ask);
       expect(saving.editor).toMatchObject({
@@ -152,7 +182,11 @@ describe("ask desk P12: wait for the save", () => {
     "a blank note never writes, and a second press while saving never writes again",
     { text: Schema.String.check(Schema.isPattern(/^[ \t]*$/)) },
     async ({ text }) => {
-      const model = go(await start(), { type: "do", value: { _tag: "not" } }, { type: "note", text });
+      const model = go(
+        await start(),
+        { type: "do", value: { _tag: "not" } },
+        { type: "note", text },
+      );
       expect(step(model, { type: "submit", key: "Enter", now: NOW })[1]).toEqual([]);
       const saving = step(await start(), { type: "do", value: { _tag: "rec" } })[0];
       expect(step(saving, { type: "do", value: { _tag: "rec" } })[1]).toEqual([]);
@@ -258,12 +292,16 @@ describe("ask desk P17: optional marks in the editor", () => {
   );
 });
 
-property("hands the later inbox the shared view identity and display data", { n: ticketNumber }, async ({ n }) => {
-  const draw: (model: Model) => AskView = askView;
-  const view = draw(await start(false, DRAFT.rec, n));
-  expect(view).toMatchObject({ key: `${n}/${DRAFT.ask}`, ticket: n });
-  expect(view.shows).toMatchObject({ what: DRAFT.what, picks: DRAFT.picks });
-});
+property(
+  "hands the later inbox the shared view identity and display data",
+  { n: ticketNumber },
+  async ({ n }) => {
+    const draw: (model: Model) => AskView = askView;
+    const view = draw(await start(false, DRAFT.rec, n));
+    expect(view).toMatchObject({ key: `${n}/${DRAFT.ask}`, ticket: n });
+    expect(view.shows).toMatchObject({ what: DRAFT.what, picks: DRAFT.picks });
+  },
+);
 
 describe("ask desk review 2, medium 3: the note editor names the pick it sends", () => {
   property(
@@ -284,7 +322,11 @@ describe("ask desk review 2, medium 3: the note editor names the pick it sends",
     "with no rec, the label and the send button say the pick chosen",
     { pick: Schema.Literals(["approve", "no"]) },
     async ({ pick }) => {
-      const chose = go(await start(false, NONE), { type: "do", value: { _tag: "picks" } }, { type: "pick", pick });
+      const chose = go(
+        await start(false, NONE),
+        { type: "do", value: { _tag: "picks" } },
+        { type: "pick", pick },
+      );
       expect(askView(chose)).toMatchObject({
         note: {
           label: expect.stringMatching(new RegExp(`\\b${pick}\\b`)),
@@ -296,19 +338,27 @@ describe("ask desk review 2, medium 3: the note editor names the pick it sends",
 });
 
 describe("ask desk review 2, low 2: only opening the evidence counts as opened", () => {
-  property("opening then closing the evidence records it once", { gap: ticketNumber }, async ({ gap }) => {
-    const model = go(
-      await start(),
-      { type: "open", name: "evidence", now: NOW },
-      { type: "open", name: "evidence", now: NOW + gap },
-    );
-    expect(model.took.opened).toEqual(["evidence"]);
-  });
-  property("opening a different part leaves the evidence closed", { gap: ticketNumber }, async ({ gap }) => {
-    const model = go(await start(), { type: "open", name: "plan", now: NOW + gap });
-    expect(model.evidence).not.toBe(true);
-    expect(model.took.opened).toEqual(["plan"]);
-  });
+  property(
+    "opening then closing the evidence records it once",
+    { gap: ticketNumber },
+    async ({ gap }) => {
+      const model = go(
+        await start(),
+        { type: "open", name: "evidence", now: NOW },
+        { type: "open", name: "evidence", now: NOW + gap },
+      );
+      expect(model.took.opened).toEqual(["evidence"]);
+    },
+  );
+  property(
+    "opening a different part leaves the evidence closed",
+    { gap: ticketNumber },
+    async ({ gap }) => {
+      const model = go(await start(), { type: "open", name: "plan", now: NOW + gap });
+      expect(model.evidence).not.toBe(true);
+      expect(model.took.opened).toEqual(["plan"]);
+    },
+  );
 });
 
 describe("ask desk mutation: the view keeps the answer's words through each editor state", () => {
@@ -316,21 +366,31 @@ describe("ask desk mutation: the view keeps the answer's words through each edit
     "a hidden rec explains when it will show, and an absent rec keeps its reason",
     { sure: Rec.cases.pick.fields.sure },
     async ({ sure }) => {
-      expect(askView(await start(true)).line).toBe("Your pick first: the rec shows once you answer");
+      expect(askView(await start(true)).line).toBe(
+        "Your pick first: the rec shows once you answer",
+      );
       expect(askView(await start(false, NONE)).line).toBe(NONE.why);
       expect(askView(await start(false, { ...DRAFT.rec, sure: null })).line).toBe(
         "Recommended Approve · sureness unknown",
       );
       expect(askView(await start()).line).toBe("Recommended Approve · 95% sure");
       expect(askView(await start(false, { ...DRAFT.rec, sure })).line).toBe(
-        sure === null ? "Recommended Approve · sureness unknown" : `Recommended Approve · ${sure}% sure`,
+        sure === null
+          ? "Recommended Approve · sureness unknown"
+          : `Recommended Approve · ${sure}% sure`,
       );
     },
   );
-  property("a saving view without a note draft has no note editor", { n: ticketNumber }, async ({ n }) => {
-    const initial = await start(false, DRAFT.rec, n);
-    expect(askView({ ...initial, editor: { _tag: "saving", answer: { _tag: "rec" } } }).note).toBeUndefined();
-  });
+  property(
+    "a saving view without a note draft has no note editor",
+    { n: ticketNumber },
+    async ({ n }) => {
+      const initial = await start(false, DRAFT.rec, n);
+      expect(
+        askView({ ...initial, editor: { _tag: "saving", answer: { _tag: "rec" } } }).note,
+      ).toBeUndefined();
+    },
+  );
   property(
     "keeps the note's labels while saving and closes it on Escape",
     { shown: Schema.Boolean, note: Answer.cases.against.fields.note },

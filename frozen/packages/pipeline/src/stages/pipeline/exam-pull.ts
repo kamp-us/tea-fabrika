@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+
 import type { Book } from "../../criteria/book.ts";
 import { type CriterionId, criterionId, PLAN } from "../../ids.ts";
 import { Tickets } from "../../tickets/tickets.ts";
@@ -57,7 +58,9 @@ export const examBook = (changes: readonly ExamChange[]): Book => ({
 
 /** What a review sent the exam's pull request back for, a line each, for the exam writer's redo. Pure. */
 export const sentBack = (reviewed: Pick<Reviewed, "outcome" | "criteria">): readonly string[] =>
-  openItems(reviewed).map((item) => [item.says, ...item.wants.map((wants) => `It wants: ${wants}`)].join(" "));
+  openItems(reviewed).map((item) =>
+    [item.says, ...item.wants.map((wants) => `It wants: ${wants}`)].join(" "),
+  );
 
 /**
  * What the exam writer's folder holds, for its brief's `folder` slot, which its first turn reads. Pure.
@@ -114,7 +117,13 @@ export const examReady = (number: number, pr: string, rules: readonly string[]) 
 
     if (head !== theirs) {
       yield* pushBranch({ work, tickets: yield* Tickets }, number, side.tree, head, side.branch);
-      const { id: _id, state: _state, verdicts: _verdicts, posted: _posted, ...row } = yield* pulls.find(pr);
+      const {
+        id: _id,
+        state: _state,
+        verdicts: _verdicts,
+        posted: _posted,
+        ...row
+      } = yield* pulls.find(pr);
       yield* pulls.open({ ...row, head });
     }
 

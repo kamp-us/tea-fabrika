@@ -3,6 +3,7 @@
 // the rule, over drawn worlds.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, DateTime, Effect, Option } from "effect";
+
 import { between, SEED } from "./CodeHost.test-support.ts";
 import {
   admitted,
@@ -34,7 +35,10 @@ const draws = {
 const pointsOf = (world: IssueWorld, offset: number, picks: ReadonlyArray<number>) => {
   const here = hereOf(world);
   const given = here.filter((_, index) => picks[index] === 1).map((each) => each.id.number);
-  const drawn = new Issue.Since({ at: second(world.start + offset), given: given.toSorted((a, b) => a - b) });
+  const drawn = new Issue.Since({
+    at: second(world.start + offset),
+    given: given.toSorted((a, b) => a - b),
+  });
 
   return [...startsOf(world), ["a drawn point", drawn] as const];
 };
@@ -49,9 +53,10 @@ it.effect.prop(
 
       for (const [label, since] of pointsOf(world, offset, picks)) {
         for (const each of world.held) {
-          expect(since.admits(each), `${label}: #${each.id.number} at ${secondsOf(each.updatedAt)}`).toBe(
-            admitted(since, each),
-          );
+          expect(
+            since.admits(each),
+            `${label}: #${each.id.number} at ${secondsOf(each.updatedAt)}`,
+          ).toBe(admitted(since, each));
         }
       }
     }),
@@ -84,9 +89,10 @@ it.effect.prop(
           expect(page.issues.map(plainIssue), `${label}, page ${step}: the first most`).toEqual(
             left.slice(0, world.most).map(plainIssue),
           );
-          expect(Option.isNone(page.next), `${label}, page ${step}: next is none only at the end`).toBe(
-            left.length <= world.most,
-          );
+          expect(
+            Option.isNone(page.next),
+            `${label}, page ${step}: next is none only at the end`,
+          ).toBe(left.length <= world.most);
           given = [...given, ...page.issues];
           if (Option.isNone(page.next)) break;
 
@@ -98,7 +104,9 @@ it.effect.prop(
           from = next;
         }
 
-        expect(given.map(plainIssue), `${label}: each issue once, in order`).toEqual(whole.map(plainIssue));
+        expect(given.map(plainIssue), `${label}: each issue once, in order`).toEqual(
+          whole.map(plainIssue),
+        );
       }
     }),
   run,

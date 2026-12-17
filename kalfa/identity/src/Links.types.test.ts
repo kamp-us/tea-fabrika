@@ -4,6 +4,7 @@
 // parameters, and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect, Option } from "effect";
+
 import type { Accounts, Authorizing, OutsideAccount } from "./Accounts.ts";
 import type * as Change from "./Change.ts";
 import type * as Ids from "./Ids.ts";
@@ -17,7 +18,12 @@ type Authorized = Extract<Authorizing, { readonly _tag: "authorized" }>;
 
 // Y9. Plant: add `links` to `Membership` (the Membership line fails); add `token` to `Authorizing.authorized` (its token line fails); answer `behind` as an
 // Effect (its line fails).
-const linkTypes = (project: Project, human: Ids.HumanId, account: OutsideAccount, key: Ids.KeyId) => {
+const linkTypes = (
+  project: Project,
+  human: Ids.HumanId,
+  account: OutsideAccount,
+  key: Ids.KeyId,
+) => {
   expectTypeOf(project.behind(account)).toEqualTypeOf<Option.Option<Ids.HumanId>>();
   expectTypeOf(project.accounts(human)).toEqualTypeOf<ReadonlyArray<OutsideAccount>>();
   expectTypeOf(project.behind(account)).not.toExtend<Effect.Effect<unknown, unknown, unknown>>();

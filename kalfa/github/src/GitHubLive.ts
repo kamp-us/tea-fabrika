@@ -14,7 +14,14 @@
  * key with `[]` after it, once per item (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
  */
 import { Effect, Layer, Predicate, Schema } from "effect";
-import { FetchHttpClient, type HttpClientError, HttpClient, HttpClientRequest, UrlParams } from "effect/http";
+import {
+  FetchHttpClient,
+  type HttpClientError,
+  HttpClient,
+  HttpClientRequest,
+  UrlParams,
+} from "effect/http";
+
 import * as GitHub from "./GitHub.ts";
 import * as limit from "./internal/limit.ts";
 import { type Failure, logIn, type Sent } from "./internal/login.ts";
@@ -24,7 +31,9 @@ import type * as Settings from "./Settings.ts";
 
 // A header cannot carry every text, and Node's `fetch` puts the bad value, the token, in its own error message: so the token is
 // checked against RFC 6750's `token68` (letters, digits and - . _ ~ + /, then = padding; not empty) before `fetch` sees it.
-const FitsHeader = Schema.is(Schema.Redacted(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._~+/-]+=*$/u))));
+const FitsHeader = Schema.is(
+  Schema.Redacted(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._~+/-]+=*$/u))),
+);
 
 const USER_AGENT = "kalfa-github";
 
@@ -90,7 +99,9 @@ export const layer = <L extends Login.Login>(options: {
         const token = request.auth._tag === "Token" ? request.auth.token : undefined;
 
         if (token !== undefined && !FitsHeader(token)) {
-          return yield* undecodable("the token is not RFC 6750 token68 text, so no header can carry it");
+          return yield* undecodable(
+            "the token is not RFC 6750 token68 text, so no header can carry it",
+          );
         }
 
         const base = rest
@@ -104,7 +115,9 @@ export const layer = <L extends Login.Login>(options: {
             })
           : graphqlUrl === undefined
             ? undefined
-            : HttpClientRequest.post(graphqlUrl, { headers: { accept: "application/json", "user-agent": USER_AGENT } });
+            : HttpClientRequest.post(graphqlUrl, {
+                headers: { accept: "application/json", "user-agent": USER_AGENT },
+              });
         if (base === undefined) return yield* undecodable("the GraphQL API address is not a URL");
         const built = base.pipe(
           token === undefined ? (self) => self : HttpClientRequest.bearerToken(token),
@@ -117,21 +130,30 @@ export const layer = <L extends Login.Login>(options: {
         const unavailable = (error: HttpClientError.HttpClientError) => {
           // A request that could not be built never left; any other failure may have been carried out.
           const left =
-            !Predicate.isTagged(error.reason, "EncodeError") && !Predicate.isTagged(error.reason, "InvalidUrlError");
+            !Predicate.isTagged(error.reason, "EncodeError") &&
+            !Predicate.isTagged(error.reason, "InvalidUrlError");
           return new GitHub.GitHubError({
             operation,
             reason: new GitHub.Unavailable({
-              mayHaveApplied: rest ? wire.mayHaveApplied(request.method, left) : left && request.kind === "mutation",
+              mayHaveApplied: rest
+                ? wire.mayHaveApplied(request.method, left)
+                : left && request.kind === "mutation",
               cause: error.reason.cause ?? error.reason._tag,
             }),
           });
         };
 
         // Do not forward a GraphQL POST's body to a redirect, even with its auth stripped.
-        const response = yield* exchange((rest ? client : http).execute(built)).pipe(Effect.mapError(unavailable));
+        const response = yield* exchange((rest ? client : http).execute(built)).pipe(
+          Effect.mapError(unavailable),
+        );
         const body = yield* response.text.pipe(Effect.mapError(unavailable));
 
-        return yield* limit.pass(operation, { status: response.status, headers: response.headers, body });
+        return yield* limit.pass(operation, {
+          status: response.status,
+          headers: response.headers,
+          body,
+        });
       });
 
       const service = yield* logIn(options.login, {
@@ -149,7 +171,10 @@ export const layer = <L extends Login.Login>(options: {
         send: (request) => limit.sending(service.send(request), longest),
         ...(sendGraphQL === undefined
           ? {}
-          : { sendGraphQL: (request: GitHub.GraphQLRequest) => limit.sending(sendGraphQL(request), longest) }),
+          : {
+              sendGraphQL: (request: GitHub.GraphQLRequest) =>
+                limit.sending(sendGraphQL(request), longest),
+            }),
       };
     }),
   );

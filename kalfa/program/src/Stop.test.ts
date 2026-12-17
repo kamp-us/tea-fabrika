@@ -2,8 +2,20 @@
 // around the run. They run in memory on every pull request: the only journal is memory, the time limit runs on Effect's `TestClock`, and every stop is
 // plain Effect.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Cause, Deferred, Duration, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
+
 import { Journal } from "./index.ts";
 import { tracing } from "./laws/support.test-support.ts";
 import {
@@ -43,13 +55,18 @@ it.effect.prop(
         Effect.withTracer(made.tracer),
       );
 
-      expect(shown.at(-1), "the last step's output is the last element").toEqual(want.outputs.at(-1));
+      expect(shown.at(-1), "the last step's output is the last element").toEqual(
+        want.outputs.at(-1),
+      );
       expect(shown, "and every output before it is there").toEqual(want.outputs);
       expect(reads.length, "every message was a step").toBe(messages.length);
 
       const run = made.spans().find((span) => span.name === "program.run");
 
-      expect(run?.exit !== undefined && Exit.isSuccess(run.exit), "the run span has ended, and ended well").toBe(true);
+      expect(
+        run?.exit !== undefined && Exit.isSuccess(run.exit),
+        "the run span has ended, and ended well",
+      ).toBe(true);
     }),
   check(100),
 );
@@ -72,7 +89,10 @@ it.effect.prop(
         yield* Deferred.await(hold.entered);
         yield* Fiber.interrupt(run.fiber);
 
-        expect(hold.cut, "the interrupt returned with the waiting step's own onInterrupt run").toEqual([id]);
+        expect(
+          hold.cut,
+          "the interrupt returned with the waiting step's own onInterrupt run",
+        ).toEqual([id]);
 
         const exit = yield* Fiber.await(run.fiber);
 
@@ -80,8 +100,12 @@ it.effect.prop(
           Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),
           "the run's exit is interrupt-only, with no defect and no error",
         ).toBe(true);
-        expect(run.outputs, "the steps before it are shown, and nothing more").toEqual(want.outputs);
-        expect(changes(run.saves()), "nothing of the waiting step is saved").toEqual(changes(want.models));
+        expect(run.outputs, "the steps before it are shown, and nothing more").toEqual(
+          want.outputs,
+        );
+        expect(changes(run.saves()), "nothing of the waiting step is saved").toEqual(
+          changes(want.models),
+        );
         expect(run.reads, "no step after it runs").toEqual(want.reads);
         expect(run.heard(), "the reporter hears nothing").toEqual([]);
       }),
@@ -93,7 +117,10 @@ it.effect.prop(
 // waits on the step.
 it.effect.prop(
   "G3 property: the time limit: the same run under Effect.timeout, after earlier steps ended well, fails with Cause.TimeoutError once the clock passes the limit; the earlier outputs and saves are kept, nothing of the waiting step is saved, and the reporter hears nothing",
-  { draw: draws, limit: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3600 }))) },
+  {
+    draw: draws,
+    limit: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3600 }))),
+  },
   ({ draw, limit }) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -110,14 +137,16 @@ it.effect.prop(
         const exit = yield* Fiber.await(run.fiber);
 
         expect(
-          Exit.isFailure(exit) && Option.exists(Cause.findErrorOption(exit.cause), Cause.isTimeoutError),
+          Exit.isFailure(exit) &&
+            Option.exists(Cause.findErrorOption(exit.cause), Cause.isTimeoutError),
           "the run fails with Cause.TimeoutError",
         ).toBe(true);
         expect(hold.cut, "the waiting step was interrupted").toEqual([id]);
         expect(run.outputs, "the earlier steps' outputs are kept").toEqual(want.outputs);
-        expect(changes(run.saves()), "the earlier saves are kept, and nothing of the waiting step").toEqual(
-          changes(want.models),
-        );
+        expect(
+          changes(run.saves()),
+          "the earlier saves are kept, and nothing of the waiting step",
+        ).toEqual(changes(want.models));
         expect(run.heard(), "the reporter hears nothing").toEqual([]);
       }),
     ),

@@ -14,8 +14,15 @@
  */
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
-import { Digest, KeyFormat, SecureRandom, Signature as EffectSignature, WebCrypto } from "effect/crypto";
+import {
+  Digest,
+  KeyFormat,
+  SecureRandom,
+  Signature as EffectSignature,
+  WebCrypto,
+} from "effect/crypto";
 import { Base64Url } from "effect/encoding";
+
 import * as Name from "./Name.ts";
 import type * as PublicKeys from "./PublicKeys.ts";
 import * as Signature from "./Signature.ts";
@@ -42,10 +49,13 @@ export interface PrivateKey {
  *
  * @category errors
  */
-export class KeyRefused extends Schema.TaggedError<KeyRefused, { readonly brand: unique symbol }>()("KeyRefused", {
-  reason: Schema.Literals(["kind", "algorithm"]),
-  cause: Hidden.Cause,
-}) {}
+export class KeyRefused extends Schema.TaggedError<KeyRefused, { readonly brand: unique symbol }>()(
+  "KeyRefused",
+  {
+    reason: Schema.Literals(["kind", "algorithm"]),
+    cause: Hidden.Cause,
+  },
+) {}
 
 /**
  * What signs with a held key.
@@ -109,7 +119,9 @@ const make = Effect.gen(function* () {
   const crypto = yield* WebCrypto.WebCrypto;
 
   /** An RSA key's public key as SPKI and its private key as PKCS#8 DER. */
-  const rsaMaterial = Effect.fnUntraced(function* (key: EffectSignature.PrivateKey<EffectSignature.RsaPkcs1v15>) {
+  const rsaMaterial = Effect.fnUntraced(function* (
+    key: EffectSignature.PrivateKey<EffectSignature.RsaPkcs1v15>,
+  ) {
     const publicKey = yield* signature.publicKeyOf(key);
 
     return {
@@ -119,7 +131,9 @@ const make = Effect.gen(function* () {
   });
 
   /** An Ed25519 key's public key as SPKI and its private key as PKCS#8 DER. */
-  const edMaterial = Effect.fnUntraced(function* (key: EffectSignature.PrivateKey<EffectSignature.Ed25519>) {
+  const edMaterial = Effect.fnUntraced(function* (
+    key: EffectSignature.PrivateKey<EffectSignature.Ed25519>,
+  ) {
     const publicKey = yield* signature.publicKeyOf(key);
 
     return {
@@ -130,9 +144,17 @@ const make = Effect.gen(function* () {
 
   /** Reads text as an RSA key, written as PKCS#8 or as PKCS#1: its two encodings, or Effect's error. */
   const decodeRsa = (text: string) =>
-    KeyFormat.decodePrivate(KeyFormat.pem(KeyFormat.pkcs8), EffectSignature.rsaPkcs1v15Sha256, text).pipe(
+    KeyFormat.decodePrivate(
+      KeyFormat.pem(KeyFormat.pkcs8),
+      EffectSignature.rsaPkcs1v15Sha256,
+      text,
+    ).pipe(
       Effect.catch(() =>
-        KeyFormat.decodePrivate(KeyFormat.pem(KeyFormat.pkcs1), EffectSignature.rsaPkcs1v15Sha256, text),
+        KeyFormat.decodePrivate(
+          KeyFormat.pem(KeyFormat.pkcs1),
+          EffectSignature.rsaPkcs1v15Sha256,
+          text,
+        ),
       ),
       Effect.flatMap(rsaMaterial),
     );
@@ -146,7 +168,10 @@ const make = Effect.gen(function* () {
   const decode = (algorithm: Signature.Algorithm, text: string) =>
     algorithm === Signature.ed25519 ? decodeEd(text) : decodeRsa(text);
 
-  const read = Effect.fnUntraced(function* (algorithm: Signature.Algorithm, text: Redacted.Redacted<string>) {
+  const read = Effect.fnUntraced(function* (
+    algorithm: Signature.Algorithm,
+    text: Redacted.Redacted<string>,
+  ) {
     // The one place a held key's text is opened.
     const pem = Redacted.value(text);
 
@@ -168,7 +193,10 @@ const make = Effect.gen(function* () {
         ).pipe(
           Effect.flatMap((readable) =>
             Effect.fail(
-              new KeyRefused({ reason: readable.includes(true) ? "algorithm" : "kind", cause: Redacted.make(failure) }),
+              new KeyRefused({
+                reason: readable.includes(true) ? "algorithm" : "kind",
+                cause: Redacted.make(failure),
+              }),
             ),
           ),
         ),
@@ -180,7 +208,8 @@ const make = Effect.gen(function* () {
 
     // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto answers only with a Promise
     const imported = Effect.tryPromise({
-      try: () => crypto.subtle.importKey("pkcs8", taken, importParams[algorithm.name], false, ["sign"]),
+      try: () =>
+        crypto.subtle.importKey("pkcs8", taken, importParams[algorithm.name], false, ["sign"]),
       catch: () => new Broken({ step: "could not be imported" }),
     }).pipe(
       Effect.ensuring(
@@ -193,9 +222,10 @@ const make = Effect.gen(function* () {
 
     const cryptoKey = yield* imported.pipe(Effect.orDie);
 
-    const held = yield* EffectSignature.privateKeyFromCryptoKey(effectAlgorithm[algorithm.name], cryptoKey).pipe(
-      Effect.catch(() => broken("could not be wrapped")),
-    );
+    const held = yield* EffectSignature.privateKeyFromCryptoKey(
+      effectAlgorithm[algorithm.name],
+      cryptoKey,
+    ).pipe(Effect.catch(() => broken("could not be wrapped")));
 
     return privateKey(algorithm, spki, (bytes) =>
       signature.sign(held, bytes).pipe(Effect.catch(() => broken("could not sign"))),
@@ -206,7 +236,8 @@ const make = Effect.gen(function* () {
     // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto answers only with a Promise
     const made = yield* Effect.tryPromise({
       // Not extractable: WebCrypto keeps the private key, and no code of ours can turn it into bytes. A public key can always be exported.
-      try: () => crypto.subtle.generateKey(generateParams[algorithm.name], false, ["sign", "verify"]),
+      try: () =>
+        crypto.subtle.generateKey(generateParams[algorithm.name], false, ["sign", "verify"]),
       catch: () => new Broken({ step: "could not be made" }),
     }).pipe(Effect.orDie);
 
@@ -220,9 +251,10 @@ const make = Effect.gen(function* () {
       catch: () => new Broken({ step: "could not show its public key" }),
     }).pipe(Effect.orDie);
 
-    const held = yield* EffectSignature.privateKeyFromCryptoKey(effectAlgorithm[algorithm.name], made.privateKey).pipe(
-      Effect.catch(() => broken("could not be wrapped")),
-    );
+    const held = yield* EffectSignature.privateKeyFromCryptoKey(
+      effectAlgorithm[algorithm.name],
+      made.privateKey,
+    ).pipe(Effect.catch(() => broken("could not be wrapped")));
 
     return privateKey(algorithm, new Uint8Array(spki), (bytes) =>
       signature.sign(held, bytes).pipe(Effect.catch(() => broken("could not sign"))),
@@ -230,7 +262,8 @@ const make = Effect.gen(function* () {
   });
 
   const verify = (key: typeof PublicKeys.PublicKey.Type, signed: Uint8Array, bytes: Uint8Array) => {
-    const algorithm = Signature.all.find((each) => each.name === key.algorithm) ?? Signature.rsaPkcs1v15Sha256;
+    const algorithm =
+      Signature.all.find((each) => each.name === key.algorithm) ?? Signature.rsaPkcs1v15Sha256;
 
     return KeyFormat.decodePublic(KeyFormat.spki, effectAlgorithm[algorithm.name], key.spki).pipe(
       Effect.flatMap((publicKey) => signature.verify(publicKey, signed, bytes)),

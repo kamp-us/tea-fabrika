@@ -4,6 +4,7 @@
 // role and accessible name as a person or a screen reader meets it; the keys a person presses; and
 // the shots, taken only when `SHOTS` names a folder, never into the repo (0160).
 import { join } from "node:path";
+
 import * as Layout from "@kampus/libfabrika/tezgah/Layout";
 import {
   type TezgahView,
@@ -12,9 +13,20 @@ import {
   TezgahView as View,
   tezgahName,
 } from "@kampus/libfabrika/tezgah/Workspace";
-import { String as Str, Array as Arr, DateTime, Effect, Formatter, Option, Predicate, Schema, Config } from "effect";
+import {
+  String as Str,
+  Array as Arr,
+  DateTime,
+  Effect,
+  Formatter,
+  Option,
+  Predicate,
+  Schema,
+  Config,
+} from "effect";
 import type { Locator, Page } from "playwright";
 import { expect } from "vitest";
+
 import { PERSON, type reader } from "./p14.test-support.ts";
 
 type Reader = Effect.Success<ReturnType<typeof reader>>;
@@ -31,12 +43,20 @@ const EDGE = 1;
 const GAP = 4;
 
 /** A rectangle in CSS pixels. */
-type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+type Box = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
 
 /** Where each tile is drawn inside `area` by the plan's seventh amendment, written here from the rule
  *  and never from the product's `rects`: a container leaves `parts - 1` gaps between its parts, and
  *  each part takes its percent of what is left. */
-const drawnRule = (layout: TezgahView["workspaces"][number]["layout"], area: Box): ReadonlyMap<string, Box> => {
+const drawnRule = (
+  layout: TezgahView["workspaces"][number]["layout"],
+  area: Box,
+): ReadonlyMap<string, Box> => {
   const out = new Map<string, Box>();
 
   const walk = (node: typeof layout, box: Box): void => {
@@ -113,7 +133,9 @@ export const tezgahPid = (r: Reader) =>
 
 /** tezgah's view now, as the brain sends it to any client that opens it. */
 export const tezgahView = (r: Reader, pid: string): Effect.Effect<TezgahView> =>
-  Effect.flatMap(r.call("view.open", { pid }), (frame) => Schema.decodeUnknownEffect(Opened)(frame)).pipe(
+  Effect.flatMap(r.call("view.open", { pid }), (frame) =>
+    Schema.decodeUnknownEffect(Opened)(frame),
+  ).pipe(
     Effect.map((o) => o.result.view),
     Effect.orDie,
   );
@@ -122,7 +144,13 @@ export const tezgahView = (r: Reader, pid: string): Effect.Effect<TezgahView> =>
  *  moves are the next slice), never for what a law presses. */
 export const tell = (r: Reader, pid: string, m: Schema.Json, letter: string) =>
   Effect.flatMap(
-    r.call("process.send", { pid, letter, m, sentAt: DateTime.formatIso(DateTime.nowUnsafe()), seen: 0 }),
+    r.call("process.send", {
+      pid,
+      letter,
+      m,
+      sentAt: DateTime.formatIso(DateTime.nowUnsafe()),
+      seen: 0,
+    }),
     (frame) =>
       frame.error === undefined
         ? Effect.void
@@ -148,7 +176,9 @@ const promised = <A>(f: () => Promise<A>) => Effect.promise(f);
  *  name is never left without its box, and a poll's next read tells the truth (the flake of tickets
  *  1166 and L33: a snapshot, then Playwright's `boundingBox` per name, which waits 30 s for a region
  *  that left in between). A part with no layout has `box: null`. */
-const parts = (match: Locator): Effect.Effect<ReadonlyArray<{ readonly name: string; readonly box: Box | null }>> =>
+const parts = (
+  match: Locator,
+): Effect.Effect<ReadonlyArray<{ readonly name: string; readonly box: Box | null }>> =>
   promised(() =>
     match.evaluateAll((els) =>
       els.map((el) => {
@@ -164,7 +194,9 @@ const parts = (match: Locator): Effect.Effect<ReadonlyArray<{ readonly name: str
                   .join(" ")
               : (el.getAttribute("aria-label") ?? el.textContent?.trim() ?? ""),
           box:
-            el.getClientRects().length === 0 ? null : { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+            el.getClientRects().length === 0
+              ? null
+              : { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
         };
       }),
     ),
@@ -231,7 +263,9 @@ export const differences = (view: TezgahView, d: Drawn): ReadonlyArray<string> =
   }
 
   if (JSON.stringify(Arr.map(d.regions, (r) => r.name)) !== JSON.stringify(want)) {
-    out.push(`regions ${JSON.stringify(Arr.map(d.regions, (r) => r.name))}, tezgah ${JSON.stringify(want)}`);
+    out.push(
+      `regions ${JSON.stringify(Arr.map(d.regions, (r) => r.name))}, tezgah ${JSON.stringify(want)}`,
+    );
   }
 
   const focused = named(space.focus);
@@ -251,7 +285,8 @@ export const differences = (view: TezgahView, d: Drawn): ReadonlyArray<string> =
 
     for (const id of Layout.order(space.layout)) {
       const name = named(id);
-      const box = Option.getOrUndefined(Arr.findFirst(d.regions, (r) => r.name === name))?.box ?? null;
+      const box =
+        Option.getOrUndefined(Arr.findFirst(d.regions, (r) => r.name === name))?.box ?? null;
       const r = rects.get(id);
 
       if (box === null || r === undefined) {
@@ -267,7 +302,9 @@ export const differences = (view: TezgahView, d: Drawn): ReadonlyArray<string> =
       ];
 
       if (Arr.some(off, (o) => Math.abs(o) > EDGE)) {
-        out.push(`${name} drawn at ${JSON.stringify(box)}, tezgah's ${JSON.stringify(r)} in ${JSON.stringify(d.main)}`);
+        out.push(
+          `${name} drawn at ${JSON.stringify(box)}, tezgah's ${JSON.stringify(r)} in ${JSON.stringify(d.main)}`,
+        );
       }
     }
   }
@@ -319,11 +356,20 @@ export const focused = (view: TezgahView): Tile => {
 
 /** Presses keys in order, as a person types them: `Control+b`, then `%`. */
 export const keys = (page: Page, ...pressed: ReadonlyArray<string>) =>
-  Effect.forEach(pressed, (key) => promised(() => page.keyboard.press(key)), { concurrency: 1, discard: true });
+  Effect.forEach(pressed, (key) => promised(() => page.keyboard.press(key)), {
+    concurrency: 1,
+    discard: true,
+  });
 
 /** The five layouts a window is shot at (AGENTS.md, "Shoot more than one layout"), and the narrow
  *  420x700 window the fold law draws a band in. */
-export type Shot = "one-tile" | "side-by-side" | "stacked" | "grid-2x2" | "small-1024x700" | "narrow-420x700";
+export type Shot =
+  | "one-tile"
+  | "side-by-side"
+  | "stacked"
+  | "grid-2x2"
+  | "small-1024x700"
+  | "narrow-420x700";
 
 /** A shot of the tab as it is now, named by state and layout, into the folder `SHOTS` names; nothing
  *  when `SHOTS` is unset, so a plain run writes no file. */
@@ -333,7 +379,12 @@ export const shoot = (page: Page, state: string, layout: Shot) =>
     Effect.flatMap((folder) =>
       folder === ""
         ? Effect.void
-        : promised(() => page.screenshot({ path: join(folder, `tezgah-${state}-${layout}.png`), fullPage: false })),
+        : promised(() =>
+            page.screenshot({
+              path: join(folder, `tezgah-${state}-${layout}.png`),
+              fullPage: false,
+            }),
+          ),
     ),
   );
 
@@ -352,7 +403,9 @@ export const processId = (r: Reader, name: string) =>
 
     const pid = started.at(-1);
 
-    return pid === undefined ? yield* Effect.die(new Error(`the brain did not start ${name}`)) : pid;
+    return pid === undefined
+      ? yield* Effect.die(new Error(`the brain did not start ${name}`))
+      : pid;
   });
 
 /** Where DOM focus is in a tab: the name of the tile region holding it (null outside every tile),
@@ -403,7 +456,9 @@ const SMALLEST = { width: 220, height: 120 } as const;
 export const stripName = (tile: Pick<Tile, "program" | "n">): string => `open ${regionName(tile)}`;
 
 /** What the tab draws, with each strip in document order: its name and box. */
-export type FoldDrawn = Drawn & { readonly strips: ReadonlyArray<{ readonly name: string; readonly box: Box | null }> };
+export type FoldDrawn = Drawn & {
+  readonly strips: ReadonlyArray<{ readonly name: string; readonly box: Box | null }>;
+};
 
 /** Reads what the tab draws now, strips included, by role and accessible name. No read in it waits
  *  (see `parts`): the strips are the main's buttons named `open <tile>`, read in one page task. */
@@ -451,7 +506,9 @@ const foldRule = (space: Space, area: Box, strips: ReadonlySet<string>) => {
     const left = (row ? box.width : box.height) - (node.parts.length - 1) * GAP;
     const fixed = Arr.map(node.parts, (p) => Arr.every(tilesIn(p.inner), (t) => strips.has(t)));
     const has = left - Arr.filter(fixed, (f) => f).length * STRIP_ACROSS[node.dir];
-    const total = Arr.reduce(node.parts, 0, (sum, p, i) => (fixed[i] === true ? sum : sum + p.percent));
+    const total = Arr.reduce(node.parts, 0, (sum, p, i) =>
+      fixed[i] === true ? sum : sum + p.percent,
+    );
     const lead = Arr.findFirstIndex(node.parts, (p) => tilesIn(p.inner).includes(space.focus));
 
     let shares = Arr.map(node.parts, (p, i) =>
@@ -521,7 +578,10 @@ export const stripsHere = (view: TezgahView, main: Box): ReadonlyArray<Tile> => 
 
     const due = Arr.filter(
       [...boxes],
-      ([t, r]) => !strips.has(t) && t !== space.focus && (r.width < SMALLEST.width || r.height < SMALLEST.height),
+      ([t, r]) =>
+        !strips.has(t) &&
+        t !== space.focus &&
+        (r.width < SMALLEST.width || r.height < SMALLEST.height),
     );
 
     if (due.length === 0) {
@@ -533,7 +593,12 @@ export const stripsHere = (view: TezgahView, main: Box): ReadonlyArray<Tile> => 
 };
 
 const off = (a: Box, b: Box) =>
-  Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width), Math.abs(a.height - b.height));
+  Math.max(
+    Math.abs(a.x - b.x),
+    Math.abs(a.y - b.y),
+    Math.abs(a.width - b.width),
+    Math.abs(a.height - b.height),
+  );
 
 /** Every way the tab's drawing differs from workspace 1 of tezgah's `view` folded at the tab's own
  *  size by amendment 13: the regions are the open tiles in reading order, each strip is a button named
@@ -568,19 +633,30 @@ export const foldDifferences = (view: TezgahView, d: FoldDrawn): ReadonlyArray<s
   const wantStrips = Arr.map(strips, stripName);
 
   if (JSON.stringify(drawnStrips) !== JSON.stringify(wantStrips)) {
-    out.push(`strips ${JSON.stringify(drawnStrips)}, the fold's strips here ${JSON.stringify(wantStrips)}`);
+    out.push(
+      `strips ${JSON.stringify(drawnStrips)}, the fold's strips here ${JSON.stringify(wantStrips)}`,
+    );
   }
 
   if (focus !== undefined && drawnStrips.includes(stripName(focus))) {
     out.push(`the focused tile ${regionName(focus)} is a strip`);
   }
 
-  if (JSON.stringify(d.current) !== JSON.stringify(focus === undefined ? [] : [regionName(focus)])) {
+  if (
+    JSON.stringify(d.current) !== JSON.stringify(focus === undefined ? [] : [regionName(focus)])
+  ) {
     out.push(`aria-current on ${JSON.stringify(d.current)}, tezgah's focus ${focus?.n}`);
   }
 
-  for (const r of Arr.filter(d.regions, (x) => focus === undefined || x.name !== regionName(focus))) {
-    if (r.box === null || r.box.width < SMALLEST.width - EDGE || r.box.height < SMALLEST.height - EDGE) {
+  for (const r of Arr.filter(
+    d.regions,
+    (x) => focus === undefined || x.name !== regionName(focus),
+  )) {
+    if (
+      r.box === null ||
+      r.box.width < SMALLEST.width - EDGE ||
+      r.box.height < SMALLEST.height - EDGE
+    ) {
       out.push(`open ${r.name} is drawn at ${JSON.stringify(r.box)}, under 220x120`);
     }
   }
@@ -624,7 +700,9 @@ export const foldDifferences = (view: TezgahView, d: FoldDrawn): ReadonlyArray<s
         b.x + b.width > band.box.x + band.box.width + EDGE ||
         b.y + b.height > band.box.y + band.box.height + EDGE
       ) {
-        out.push(`${name} drawn at ${JSON.stringify(b)}, outside its band ${JSON.stringify(band.box)}`);
+        out.push(
+          `${name} drawn at ${JSON.stringify(b)}, outside its band ${JSON.stringify(band.box)}`,
+        );
       }
 
       for (const c of boxes.slice(i + 1)) {
@@ -701,7 +779,8 @@ export const statusBar = (on: Page) =>
         );
       };
 
-      const uncut = (el: Element) => el instanceof HTMLElement && el.scrollWidth <= el.clientWidth + 1;
+      const uncut = (el: Element) =>
+        el instanceof HTMLElement && el.scrollWidth <= el.clientWidth + 1;
 
       const ends = [...bar.querySelectorAll("*")]
         .filter((el) => el.textContent === "prefix" || el.textContent === "Esc cancel")
@@ -714,7 +793,10 @@ export const statusBar = (on: Page) =>
         text: bar.textContent ?? "",
         height: edge.height,
         ends,
-        right: out === undefined ? null : { gap: edge.right - padding - out.getBoundingClientRect().right, padding },
+        right:
+          out === undefined
+            ? null
+            : { gap: edge.right - padding - out.getBoundingClientRect().right, padding },
         tiles,
         over: [...document.querySelectorAll("main section[aria-label], main button[aria-label]")]
           .filter((el) => el.getBoundingClientRect().bottom > edge.top + 0.5)

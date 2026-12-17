@@ -4,6 +4,7 @@ import { dayLabel, dayOf, type Experiment } from "@kampus/pipeline/experiments/e
 import { Experiments, experimentsOnLedger } from "@kampus/pipeline/experiments/experiments";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { experiments } from "./index.ts";
 
 // experiments on a ledger in memory: two experiments, the second with one finished run.
@@ -33,11 +34,9 @@ describe("experiments", () => {
     }
 
     expect(called.ended.kind).toBe("ended");
-    expect(called.heard.map((h) => (h.name === "row" ? [h.value.n, h.value.runs] : h.name))).toEqual([
-      ["170", 1],
-      ["09", 0],
-      "markdown",
-    ]);
+    expect(
+      called.heard.map((h) => (h.name === "row" ? [h.value.n, h.value.runs] : h.name)),
+    ).toEqual([["170", 1], ["09", 0], "markdown"]);
     const markdown = called.heard.at(-1)?.value;
     expect(typeof markdown === "string" && markdown.split("\n").filter((l) => l !== "")).toEqual([
       "# Experiments",
@@ -87,7 +86,9 @@ describe("experiments", () => {
     });
 
     it("says what to type to read the first row", () => {
-      expect(view?.next?.(row(null))).toEqual([{ line: "experiment --n 170 | markdown", for: "to read one" }]);
+      expect(view?.next?.(row(null))).toEqual([
+        { line: "experiment --n 170 | markdown", for: "to read one" },
+      ]);
     });
 
     it("prints the markdown only into a pipe or a window", () => {

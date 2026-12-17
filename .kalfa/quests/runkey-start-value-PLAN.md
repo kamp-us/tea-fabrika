@@ -170,10 +170,10 @@ Each is an Effect `Arbitrary` in `GitHubBuildHost.test-support.ts`, drawn by `it
 
 ## Laws
 
-| Law | Kind | Generator | Plant: the wrong product rule that turns it red | Where |
-|---|---|---|---|---|
+| Law                                                                                                                                                              | Kind | Generator                | Plant: the wrong product rule that turns it red                                                                                                                                                                                                                                                                                                                          | Where                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
 | G14 **amended**: as today, and a running build whose start time moves alone, with no touch, is reported again at its new time. Title gains that clause. 100 runs | test | running (aa), (ab), (ac) | as today: date by `updated_at` with no start: (ac) red; leave the time out of `inWords`: (ab) red; answer none for a running run with no start: (aa) red; leave `run_started_at` out of `runKey`: (ab) red. **New**: key on whether the start is there, `run.run_started_at === undefined ? "-" : "+"`: (ab)'s move red, in the pass where the start is sent at `moveAt` | `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` |
-| G3, G4, G6, G9, G12, G13 unchanged and green | test | as today | as today | as today |
+| G3, G4, G6, G9, G12, G13 unchanged and green                                                                                                                     | test | as today                 | as today                                                                                                                                                                                                                                                                                                                                                                 | as today                                              |
 
 Lint, type or test: a test. The rule is about which values a key reads; no lint rule or type sees it.
 
@@ -194,10 +194,10 @@ None. This adds a test input; nothing is written anywhere.
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
+| File                                                  | What changes                                                                                                                          | Product lines expected  |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | `kalfa/ci/src/github/GitHubBuildHost.test-support.ts` | `moveStart` in `StandIn`'s type (doc + signature) and in `standIn` (4 lines); `startMovesAt` in `runningTexture`, and its doc comment | 0 (about 10 test lines) |
-| `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` | G14: the plant comment, the title clause, `moveAt` and `touchesAt`, the move in its pass, (ab)'s final want read from the stand-in | 0 (about 15 test lines) |
+| `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` | G14: the plant comment, the title clause, `moveAt` and `touchesAt`, the move in its pass, (ab)'s final want read from the stand-in    | 0 (about 15 test lines) |
 
 Not touched: `GitHubBuildHost.ts` (its `runKey` and comment are already right), `Translate.ts`, `kalfa/ci/README.md`,
 `kalfa/ci/GLOSSARY.md`, `BuildHostTest.ts`.

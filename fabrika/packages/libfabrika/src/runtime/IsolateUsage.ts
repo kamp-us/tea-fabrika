@@ -4,6 +4,7 @@
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
+
 import { ProcessId } from "../ProcessId.ts";
 
 const Millis = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isFinite());
@@ -33,7 +34,14 @@ export const Method = Schema.Literals([
  *
  * @category schemas
  */
-export const Outcome = Schema.Literals(["ok", "exception", "exceededCpu", "exceededMemory", "canceled", "other"]);
+export const Outcome = Schema.Literals([
+  "ok",
+  "exception",
+  "exceededCpu",
+  "exceededMemory",
+  "canceled",
+  "other",
+]);
 
 /**
  * Schema for one call's CPU and wall milliseconds. The process comes from its load.

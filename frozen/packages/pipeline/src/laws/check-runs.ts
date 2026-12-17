@@ -1,5 +1,13 @@
 import { checkRuns, checksAt, NONE, type Ran, type Runs } from "../check-runs.ts";
-import { broke, type Law, type MsgOf, stepOf, type Update, type World, watched } from "./explore.ts";
+import {
+  broke,
+  type Law,
+  type MsgOf,
+  stepOf,
+  type Update,
+  type World,
+  watched,
+} from "./explore.ts";
 
 // The local check runs under every order of runs: their world, their law, and
 // the planted mistakes it must catch.
@@ -75,7 +83,8 @@ export function showRunsMsg(m: Msg): string {
 // ---------------------------------------------------------------- planted mistakes
 
 /** A run is filed under the commit it was asked for, not the one its copy stood at. */
-export const filesUnderTheAskedHead: Update<Runs, Msg, Cmd> = (s, m) => runsUpdate(s, { ...m, at: m.asked });
+export const filesUnderTheAskedHead: Update<Runs, Msg, Cmd> = (s, m) =>
+  runsUpdate(s, { ...m, at: m.asked });
 
 /** A head keeps its first run: a run again at the same head is not read. */
 export const firstRunWins: Update<Runs, Msg, Cmd> = (s, m) =>

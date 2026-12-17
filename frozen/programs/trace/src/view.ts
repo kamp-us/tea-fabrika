@@ -1,6 +1,14 @@
-import { Job, type JobTrace, type Json, jsonPatchOf, type Span, type Step } from "@kampus/fabrika-old";
+import {
+  Job,
+  type JobTrace,
+  type Json,
+  jsonPatchOf,
+  type Span,
+  type Step,
+} from "@kampus/fabrika-old";
 import type { Entry } from "@kampus/pipeline/tickets/ticket";
 import { Schema } from "effect";
+
 import { isRunning, type Model, type Read } from "./machine.ts";
 import { childrenOf, type Lane, type LaneRow, lanesOf, stopsOf, summaryOf } from "./ticket.ts";
 import { findOf, type Kind, type Node, nodesOf, treeOf } from "./tree.ts";
@@ -79,7 +87,16 @@ export type Change = typeof Change.Type;
  * still on a person, one a newer lane cut off (it never ended, or was never answered), or how a
  * step ended. Never colour alone: each comes with its word.
  */
-export const State = Schema.Literals(["running", "waiting", "cut", "done", "send", "ask", "skip", "stuck"]);
+export const State = Schema.Literals([
+  "running",
+  "waiting",
+  "cut",
+  "done",
+  "send",
+  "ask",
+  "skip",
+  "stuck",
+]);
 export type State = typeof State.Type;
 
 /** How a wait on a person stands: still `waiting`, `done` once answered, `cut` when a newer lane began first. */
@@ -114,7 +131,9 @@ export const Detail = Schema.Union([
     took: Schema.Number,
     status: Schema.Literals(["unset", "ok", "error"]),
     tags: Schema.Array(Tag),
-    events: Schema.Array(Schema.Struct({ name: Schema.String, at: Schema.Number, tags: Schema.Array(Tag) })),
+    events: Schema.Array(
+      Schema.Struct({ name: Schema.String, at: Schema.Number, tags: Schema.Array(Tag) }),
+    ),
     run: Schema.NullOr(RunInfo),
     /** The job's own facts, on the job's row. */
     job: Schema.NullOr(Job),
@@ -327,7 +346,8 @@ const at = (doc: unknown, path: string): unknown =>
     .slice(1)
     .map((p) => p.replaceAll("~1", "/").replaceAll("~0", "~"))
     .reduce<unknown>(
-      (v, part) => (typeof v === "object" && v !== null ? (v as Record<string, unknown>)[part] : undefined),
+      (v, part) =>
+        typeof v === "object" && v !== null ? (v as Record<string, unknown>)[part] : undefined,
       doc,
     );
 
@@ -397,7 +417,13 @@ const stepDetail = (key: string, step: Step, before: Step | null, zero: number):
 });
 
 /** A span opened, Jaeger's way: its tags and events, with the run and the job it belongs to. */
-const spanDetail = (key: string, span: Span, run: RunInfo | null, job: JobTrace["job"], zero: number): Detail => ({
+const spanDetail = (
+  key: string,
+  span: Span,
+  run: RunInfo | null,
+  job: JobTrace["job"],
+  zero: number,
+): Detail => ({
   kind: "span",
   key,
   name: span.name,
@@ -413,9 +439,14 @@ const spanDetail = (key: string, span: Span, run: RunInfo | null, job: JobTrace[
   job,
 });
 
-const detailOf = (node: Node, trace: Extract<Read, { readonly at: "read" }>["trace"], zero: number): Detail => {
+const detailOf = (
+  node: Node,
+  trace: Extract<Read, { readonly at: "read" }>["trace"],
+  zero: number,
+): Detail => {
   const record = trace.runs.find((r) => r.run === node.note || `run:${r.run}` === node.key);
-  const run = record === undefined ? null : { run: record.run, status: record.status, flags: record.flags };
+  const run =
+    record === undefined ? null : { run: record.run, status: record.status, flags: record.flags };
   const job = node.kind === "job" ? trace.job : null;
   const of = node.of;
 
@@ -435,7 +466,14 @@ const detailOf = (node: Node, trace: Extract<Read, { readonly at: "read" }>["tra
     case "step":
       return stepDetail(node.key, of.step, of.before, zero);
     case "group":
-      return { kind: "group", key: node.key, name: node.name, size: node.children.length, run, job };
+      return {
+        kind: "group",
+        key: node.key,
+        name: node.name,
+        size: node.children.length,
+        run,
+        job,
+      };
   }
 };
 
@@ -489,11 +527,16 @@ const stepShown = (row: StepRow, lane: Lane): { readonly state: State; readonly 
       : { state: "cut", outcome: "never ended" };
 
 /** A wait's state: answered, else waiting in an open lane, else cut off. */
-const waitState = (row: WaitRow, lane: Lane): WaitState => (row.pick !== null ? "done" : lane.open ? "waiting" : "cut");
+const waitState = (row: WaitRow, lane: Lane): WaitState =>
+  row.pick !== null ? "done" : lane.open ? "waiting" : "cut";
 
 /** A step's price, in words: a step a newer lane cut off never has one, as it has no tokens. */
 const pricedOf = (row: StepRow, lane: Lane): typeof Priced.Type =>
-  row.price.kind === "usd" ? "known" : row.price.kind === "pending" && !lane.open ? "never" : row.price.kind;
+  row.price.kind === "usd"
+    ? "known"
+    : row.price.kind === "pending" && !lane.open
+      ? "never"
+      : row.price.kind;
 
 /** A lane's state and its words: live, else as its last row was left, else as its last step ended. */
 const laneState = (lane: Lane): { readonly state: State; readonly outcome: string } => {
@@ -521,7 +564,12 @@ const isCall = (s: Span): boolean => s.tags["http.request.method"] !== undefined
  * `calls` row, which opens to one row per call. The spans are grouped by parent in one pass, in
  * their order, so a step with many calls costs one look at each (ticket 182).
  */
-const spanRowsOf = (under: readonly Span[], open: ReadonlySet<string>, zero: number, depth: number): TicketRow[] => {
+const spanRowsOf = (
+  under: readonly Span[],
+  open: ReadonlySet<string>,
+  zero: number,
+  depth: number,
+): TicketRow[] => {
   const ids = new Set(under.map((s) => s.span));
   // The top spans: no parent, or a parent that is not under the step.
   const top: Span[] = [];
@@ -610,8 +658,10 @@ const spanRowsOf = (under: readonly Span[], open: ReadonlySet<string>, zero: num
 };
 
 /** A lane's record, as the `follow` Sub last read it. */
-const recordOf = (shows: Extract<Model["shows"], { readonly kind: "ticket" }>, trace: string): Read | null =>
-  shows.records.find((r) => r.id === trace)?.read ?? null;
+const recordOf = (
+  shows: Extract<Model["shows"], { readonly kind: "ticket" }>,
+  trace: string,
+): Read | null => shows.records.find((r) => r.id === trace)?.read ?? null;
 
 /** How a lane's record stands, from how its `Read` does. */
 const recordWord: Readonly<Record<Read["at"], LaneShown["record"]>> = {
@@ -790,7 +840,10 @@ const titleOf = (timeline: readonly Entry[], number: number): string => {
 };
 
 /** The ticket view, from the machine's state alone. */
-const ticketShownOf = (s: Model, shows: Extract<Model["shows"], { readonly kind: "ticket" }>): Shown => {
+const ticketShownOf = (
+  s: Model,
+  shows: Extract<Model["shows"], { readonly kind: "ticket" }>,
+): Shown => {
   const { facts } = shows;
   const base = { ...waiting, shows: "ticket", id: null, title: `ticket ${facts.number}` } as const;
 

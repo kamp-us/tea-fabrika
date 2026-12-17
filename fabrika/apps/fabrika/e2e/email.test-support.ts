@@ -2,16 +2,23 @@
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import type { Page } from "playwright";
+
 import { launch as launchWindow, type TestWindow } from "../test-window.ts";
 import { startWorker, type EmailFixture } from "./email-worker.test-support.ts";
 
-class PromiseFailed extends Schema.TaggedError<PromiseFailed, { readonly brand: unique symbol }>()("PromiseFailed", {
-  cause: Schema.Defect(),
-}) {}
+class PromiseFailed extends Schema.TaggedError<PromiseFailed, { readonly brand: unique symbol }>()(
+  "PromiseFailed",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
-class ExamFailed extends Schema.TaggedError<ExamFailed, { readonly brand: unique symbol }>()("ExamFailed", {
-  message: Schema.String,
-}) {}
+class ExamFailed extends Schema.TaggedError<ExamFailed, { readonly brand: unique symbol }>()(
+  "ExamFailed",
+  {
+    message: Schema.String,
+  },
+) {}
 
 export const EPOCH = 1_800_000_000_000;
 
@@ -25,7 +32,14 @@ export const IntegrationFlow = Schema.Struct({
 });
 
 export const INTEGRATION = {
-  arbitrary: { seed: 119120, runs: 30, size: 40, maxDiscards: 500, maxShrinks: 200, concurrency: 1 },
+  arbitrary: {
+    seed: 119120,
+    runs: 30,
+    size: 40,
+    maxDiscards: 500,
+    maxShrinks: 200,
+    concurrency: 1,
+  },
 };
 
 export type IntegrationFlow = typeof IntegrationFlow.Type;
@@ -54,7 +68,11 @@ interface Instance {
   readonly home: string;
   readonly url: string;
   readonly call: <A>(path: string, body?: unknown) => Effect.Effect<A, unknown>;
-  readonly outputs: { readonly urls: unknown[]; readonly replies: unknown[]; readonly errors: unknown[] };
+  readonly outputs: {
+    readonly urls: unknown[];
+    readonly replies: unknown[];
+    readonly errors: unknown[];
+  };
 }
 
 // The response boundary is private to this exam; the law checks every observed result.
@@ -75,7 +93,10 @@ const request = Effect.fn("emailExam.request")(function* <A>(
   const response = yield* (
     body === undefined
       ? HttpClient.get(target)
-      : HttpClientRequest.post(target).pipe(HttpClientRequest.bodyJson(body), Effect.flatMap(HttpClient.execute))
+      : HttpClientRequest.post(target).pipe(
+          HttpClientRequest.bodyJson(body),
+          Effect.flatMap(HttpClient.execute),
+        )
   ).pipe(Effect.provide(FetchHttpClient.layer));
 
   // Inspect bytes before decoding or refusing, so a raw error body cannot escape the law.
@@ -130,7 +151,8 @@ export const mailCode = Effect.fn("emailExam.mailCode")(function* (instance: Ins
   return match[1];
 });
 
-export const device = (instance: Instance, label: string) => instance.call<Session>("/__test/device", { label });
+export const device = (instance: Instance, label: string) =>
+  instance.call<Session>("/__test/device", { label });
 
 export const snapshot = (instance: Instance) => instance.call<Snapshot>("/__test/snapshot");
 
@@ -169,7 +191,8 @@ export const redeem = Effect.fn("emailExam.redeem")(function* (
   });
 });
 
-export const launch = (instance: Instance, label: string) => launchWindow({ instance: instance.url, label });
+export const launch = (instance: Instance, label: string) =>
+  launchWindow({ instance: instance.url, label });
 
 type Window = TestWindow;
 
@@ -187,7 +210,9 @@ export const shots = Effect.fn("emailExam.shots")(function* (window: Window, sta
 
   for (const layout of ["full", "side-by-side", "stacked", "grid", "small"]) {
     yield* play(() =>
-      window.page.setViewportSize(layout === "small" ? { width: 1024, height: 700 } : { width: 1440, height: 900 }),
+      window.page.setViewportSize(
+        layout === "small" ? { width: 1024, height: 700 } : { width: 1440, height: 900 },
+      ),
     );
 
     if (layout === "side-by-side" || layout === "grid") {
@@ -200,6 +225,8 @@ export const shots = Effect.fn("emailExam.shots")(function* (window: Window, sta
       yield* play(() => window.page.keyboard.press("-"));
     }
 
-    yield* play(() => window.page.screenshot({ path: path.join(folder, `${state}-${layout}.png`) }));
+    yield* play(() =>
+      window.page.screenshot({ path: path.join(folder, `${state}-${layout}.png`) }),
+    );
   }
 });

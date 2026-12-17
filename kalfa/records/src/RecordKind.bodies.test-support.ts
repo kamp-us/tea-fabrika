@@ -1,6 +1,7 @@
 // Generated Markdown bodies for the laws on the heading summary's result and cost (ticket 2268, fix round 1): blocks
 // drawn from a list of shapes that hide, imitate or change a level-one heading, joined by one or two line breaks.
 import { Arbitrary } from "effect";
+
 import { pick, WORDS } from "./Records.files.test-support.ts";
 
 /** Words of a heading or a paragraph. */
@@ -110,7 +111,11 @@ const block = (shape: Shape, text: string): string => {
 const blocks = (shapes: ReadonlyArray<Shape>) =>
   Arbitrary.array(Arbitrary.all({ shape: pick(shapes), text: words, gap: pick(["\n", "\n\n"]) }), {
     maxLength: 6,
-  }).pipe(Arbitrary.map((drawn) => drawn.map(({ shape, text, gap }) => `${block(shape, text)}${gap}`).join("")));
+  }).pipe(
+    Arbitrary.map((drawn) =>
+      drawn.map(({ shape, text, gap }) => `${block(shape, text)}${gap}`).join(""),
+    ),
+  );
 
 /** (f+) Any body: blocks of every shape, in any order. */
 export const anyBody = blocks([...QUIET, ...LOUD]);
@@ -130,6 +135,10 @@ export const titledBody = Arbitrary.all({
   Arbitrary.map(({ before, title, setext, after, tail }) => {
     const head = `${before}\n${setext ? `${title}\n===` : `# ${title}`}\n`;
 
-    return { body: `${head}\n${after}${"More words after the title.\n\n".repeat(tail)}`, title, through: head.length };
+    return {
+      body: `${head}\n${after}${"More words after the title.\n\n".repeat(tail)}`,
+      title,
+      through: head.length,
+    };
   }),
 );

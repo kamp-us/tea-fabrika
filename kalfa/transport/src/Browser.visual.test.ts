@@ -4,12 +4,14 @@
 // a hello-and-echo app on `serve` that names a ping of 200 ms. It starts Chromium and binds a port, so it runs only in the `visual` leg of
 // the scheduled run, never on a laptop step; every other class is reached in memory by N1 to N7, so it holds two fixed cases.
 import { fileURLToPath } from "node:url";
+
 import { NodeSocketServer } from "@effect/platform-node";
 import { assert, expect, it } from "@effect/vitest";
 import { Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
 import { Socket, SocketServer } from "effect/socket";
 import { chromium } from "playwright";
 import { rolldown } from "rolldown";
+
 import { Answer, Challenge, PageReport, Proof, signed } from "./browser-wire.test-support.ts";
 import { serve } from "./cloudflare/index.ts";
 import * as MemoryGateway from "./cloudflare/MemoryGateway.ts";
@@ -53,7 +55,9 @@ const echoApp = (frames: Array<Frame>) =>
           yield* Transport.answer(Answer)({
             version: hello.version,
             ping: PING,
-            answer: { name: hello.proof.signature === signed(NONCE).signature ? "admitted" : "refused" },
+            answer: {
+              name: hello.proof.signature === signed(NONCE).signature ? "admitted" : "refused",
+            },
           }),
         );
       }),
@@ -97,7 +101,12 @@ const copy = (
   ).pipe(Effect.ignore, Effect.andThen(Effect.ignore(to.write(new Socket.CloseEvent(1000)))));
 
 /** Bridges one browser socket to a client of the stand-in object, both ways, until either end closes. */
-const bridge = (browser: Socket.Socket, object: MemoryGateway.MemoryGateway, counts: Counts, dropPongs: boolean) =>
+const bridge = (
+  browser: Socket.Socket,
+  object: MemoryGateway.MemoryGateway,
+  counts: Counts,
+  dropPongs: boolean,
+) =>
   Effect.gen(function* () {
     const inner = yield* object.connect();
     const toBrowser = yield* browser.writer;
@@ -152,7 +161,10 @@ const page = (code: string) =>
   });
 
 /** One case: a fresh object and server, the bridge dropping pongs or not, and what the page reports after `wait`. */
-const runCase = (code: string, options: { readonly dropPongs: boolean; readonly values: ReadonlyArray<string> }) =>
+const runCase = (
+  code: string,
+  options: { readonly dropPongs: boolean; readonly values: ReadonlyArray<string> },
+) =>
   Effect.gen(function* () {
     const frames: Array<Frame> = [];
     const counts: Counts = { pings: 0, pongs: 0 };
@@ -167,14 +179,18 @@ const runCase = (code: string, options: { readonly dropPongs: boolean; readonly 
 
     const url = `ws://${HOST}:${address.port}`;
 
-    yield* Effect.forkScoped(server.run((socket) => bridge(socket, object, counts, options.dropPongs)));
+    yield* Effect.forkScoped(
+      server.run((socket) => bridge(socket, object, counts, options.dropPongs)),
+    );
 
     const shown = yield* page(code);
     const every = Duration.toMillis(PING);
     const wait = every * 5 + every / 2;
 
     const reported = yield* Effect.promise(() =>
-      shown.evaluate(`transportCase(${JSON.stringify(url)}, ${JSON.stringify(options.values)}, ${every}, ${wait})`),
+      shown.evaluate(
+        `transportCase(${JSON.stringify(url)}, ${JSON.stringify(options.values)}, ${every}, ${wait})`,
+      ),
     );
 
     return { report: Schema.decodeUnknownSync(PageReport)(reported), frames, counts };

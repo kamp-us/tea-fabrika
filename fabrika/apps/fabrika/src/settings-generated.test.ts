@@ -74,7 +74,9 @@ describe("L1, the schemas and reference are deterministic", () => {
     ({ limit, window }) => {
       expect(
         Result.isSuccess(
-          Schema.decodeResult(Files.schema(Declarations.all, "person"), { onExcessProperty: "error" })({
+          Schema.decodeResult(Files.schema(Declarations.all, "person"), {
+            onExcessProperty: "error",
+          })({
             gateway: { limit, window },
           }),
         ),
@@ -83,7 +85,9 @@ describe("L1, the schemas and reference are deterministic", () => {
       for (const gateway of [{ limit }, { window }, { limit, window }]) {
         expect(
           Result.isFailure(
-            Schema.decodeResult(Files.schema(Declarations.all, "repo"), { onExcessProperty: "error" })({
+            Schema.decodeResult(Files.schema(Declarations.all, "repo"), {
+              onExcessProperty: "error",
+            })({
               gateway,
             }),
           ),
@@ -109,7 +113,9 @@ describe("L1, the schemas and reference are deterministic", () => {
             fc.nat(ds.length - 1),
             fc.oneof(
               doc.map((d) => ({ _tag: "doc" as const, doc: d })),
-              fc.integer({ min: 1, max: 65535 }).map((v) => ({ _tag: "default" as const, default: v })),
+              fc
+                .integer({ min: 1, max: 65535 })
+                .map((v) => ({ _tag: "default" as const, default: v })),
             ),
           ),
         ),
@@ -118,10 +124,17 @@ describe("L1, the schemas and reference are deterministic", () => {
           expect(outputs(grouped(Arr.map(order, (n) => ds[n]!)))).toEqual(base);
 
           const before = ds[at]!;
-          const after = change._tag === "doc" ? { ...before, doc: change.doc } : { ...before, default: change.default };
+          const after =
+            change._tag === "doc"
+              ? { ...before, doc: change.doc }
+              : { ...before, default: change.default };
           // A doc that differs only in spacing may read the same in Markdown, so the change is in its words.
           const words = (text: string) => Str.trim(Str.replace(/\s+/g, " ")(text));
-          fc.pre(change._tag === "doc" ? words(change.doc) !== words(before.doc) : change.default !== before.default);
+          fc.pre(
+            change._tag === "doc"
+              ? words(change.doc) !== words(before.doc)
+              : change.default !== before.default,
+          );
           const changed = outputs(grouped(Arr.map(ds, (d, n) => (n === at ? after : d))));
           expect(changed.reference).not.toBe(base.reference);
           expect(changed.person !== base.person).toBe(before.scope.includes("person"));

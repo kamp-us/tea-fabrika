@@ -1,11 +1,13 @@
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { Duration, Effect, type FileSystem, type Path, type Scope } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
+
 import { ear } from "../../program/ear.ts";
 import { type Given, start, tell } from "../../program/program.ts";
 import { memoryStorage, type Storage } from "../../program/storage.ts";
@@ -96,13 +98,18 @@ type Node = ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Pa
 const onNode = <A, E>(effect: Effect.Effect<A, E, Node | Scope.Scope>) =>
   effect.pipe(Effect.scoped, Effect.provide(nodeServices));
 
-const run = <A, E>(effect: Effect.Effect<A, E, Node | Scope.Scope>) => Effect.runPromise(onNode(effect));
+const run = <A, E>(effect: Effect.Effect<A, E, Node | Scope.Scope>) =>
+  Effect.runPromise(onNode(effect));
 
 describe("acp on the fake agent", () => {
   it("sets the requested permission mode before reporting opened", async () => {
     const opened = await run(
       Effect.gen(function* () {
-        const { started, heard } = yield* life(fake(scratch(), { mode: "plan" }), memoryStorage(), "acp:initial-mode");
+        const { started, heard } = yield* life(
+          fake(scratch(), { mode: "plan" }),
+          memoryStorage(),
+          "acp:initial-mode",
+        );
         return yield* Effect.race(heard.opened.upTo(1), Effect.as(started.run.ended, []));
       }),
     );
@@ -238,7 +245,11 @@ describe("acp on the fake agent", () => {
       const { results, transcript } = yield* onNode(
         Effect.gen(function* () {
           runs += 1;
-          const { started, heard, transcript } = yield* life(fake(folder), memoryStorage(), `acp:test-${runs}`);
+          const { started, heard, transcript } = yield* life(
+            fake(folder),
+            memoryStorage(),
+            `acp:test-${runs}`,
+          );
           yield* tell(started.run, "prompt", "slowly read a.txt and b.txt");
           yield* tell(started.run, "prompt", "and now?");
           started.close("prompt");

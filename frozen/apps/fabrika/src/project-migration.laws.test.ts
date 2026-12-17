@@ -1,11 +1,21 @@
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
 import { fileStorage } from "@kampus/fabrika-old/storage/node";
 import { Effect, FileSystem, PlatformError, Result, Schema } from "effect";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { deskMachine, savedOf } from "./desk/desk.ts";
 import { go, home, options, plant, repo, word } from "./project.test-support.ts";
 
@@ -16,7 +26,9 @@ const saved = fc.record({
   failAt: fc.nat({ max: 30 }),
 });
 
-const snapshot = (folder: string): Record<string, { digest: string; bytes: number; mode: number }> => {
+const snapshot = (
+  folder: string,
+): Record<string, { digest: string; bytes: number; mode: number }> => {
   const found: Record<string, { digest: string; bytes: number; mode: number }> = {};
   const walk = (at: string) => {
     for (const entry of readdirSync(at, { withFileTypes: true })) {
@@ -56,7 +68,11 @@ const fixture = async (body: string, job: number, folders: readonly string[]) =>
     "desk.json": JSON.stringify(savedOf(desk)),
     "asks.json": JSON.stringify({ seen: ["7/ask"], later: [] }),
     history: `${body}\n`,
-    [`storage/jobs/job-${job}.json`]: JSON.stringify({ n: job, id: `job:${body}`, text: "counter" }),
+    [`storage/jobs/job-${job}.json`]: JSON.stringify({
+      n: job,
+      id: `job:${body}`,
+      text: "counter",
+    }),
     "records/fixture.jsonl": `${JSON.stringify({ id: body, input: 7, output: 11, cost: 0 })}\n`,
     "ledger.json": JSON.stringify({
       url: "https://fixture.invalid",
@@ -189,11 +205,15 @@ const recovers = async (
         });
         const disk = FileSystem.FileSystem.of({
           ...fs,
-          writeFile: (...args) => (boundary++ === failure ? Effect.fail(fault) : fs.writeFile(...args)),
-          writeFileString: (...args) => (boundary++ === failure ? Effect.fail(fault) : fs.writeFileString(...args)),
-          copyFile: (...args) => (boundary++ === failure ? Effect.fail(fault) : fs.copyFile(...args)),
+          writeFile: (...args) =>
+            boundary++ === failure ? Effect.fail(fault) : fs.writeFile(...args),
+          writeFileString: (...args) =>
+            boundary++ === failure ? Effect.fail(fault) : fs.writeFileString(...args),
+          copyFile: (...args) =>
+            boundary++ === failure ? Effect.fail(fault) : fs.copyFile(...args),
           copy: (...args) => (boundary++ === failure ? Effect.fail(fault) : fs.copy(...args)),
-          makeDirectory: (...args) => (boundary++ === failure ? Effect.fail(fault) : fs.makeDirectory(...args)),
+          makeDirectory: (...args) =>
+            boundary++ === failure ? Effect.fail(fault) : fs.makeDirectory(...args),
           chmod: (...args) => (boundary++ === failure ? Effect.fail(fault) : fs.chmod(...args)),
           rename: (...args) => (boundary++ === failure ? Effect.fail(fault) : fs.rename(...args)),
         });
@@ -216,18 +236,31 @@ const recovers = async (
       }
     }
 
-    const recovered = await go(migrateProject({ home: f.app, legacy: f.old, project: right, restart: "accepted" }));
+    const recovered = await go(
+      migrateProject({ home: f.app, legacy: f.old, project: right, restart: "accepted" }),
+    );
     const target = sameRoot ? left : right;
     expect(recovered.project.key).toBe(target.key);
     expect(recovered.rule).toBe(sameRoot ? "summons" : "first_accepted");
     expect(recovered.phase).toBe("complete");
     sameFiles(snapshot(join(f.app, "projects", target.key)), f.before);
     sameFiles(snapshot(f.old), f.before);
-    const again = await go(migrateProject({ home: f.app, legacy: f.old, project: left, restart: "accepted" }));
+    const again = await go(
+      migrateProject({ home: f.app, legacy: f.old, project: left, restart: "accepted" }),
+    );
     expect(again.project.key).toBe(target.key);
     const record = JSON.parse(readFileSync(join(f.app, "migration.json"), "utf8"));
 
-    for (const field of ["format", "project", "rule", "files", "digests", "phase", "at", "result"]) {
+    for (const field of [
+      "format",
+      "project",
+      "rule",
+      "files",
+      "digests",
+      "phase",
+      "at",
+      "result",
+    ]) {
       expect(record).toHaveProperty(field);
     }
   }
@@ -257,10 +290,16 @@ plant("P11 mark complete before publication", saved, async (input) => {
   );
 });
 
-const restartOrders = fc.array(fc.constantFrom("refused", "accepted", "failed"), { minLength: 1, maxLength: 12 });
+const restartOrders = fc.array(fc.constantFrom("refused", "accepted", "failed"), {
+  minLength: 1,
+  maxLength: 12,
+});
 
 /** P12's check: a live legacy host is stopped before any copy, only once accepted, and the source stays. */
-const leavesLiveHost = async (migrateProject: Migrate, orders: readonly ("refused" | "accepted" | "failed")[]) => {
+const leavesLiveHost = async (
+  migrateProject: Migrate,
+  orders: readonly ("refused" | "accepted" | "failed")[],
+) => {
   const { Project } = await import("./project.ts");
   const root = home();
   const project = await go(Project.check(repo(root, "repo")));
@@ -340,5 +379,8 @@ it("P12: refusal leaves a live legacy host alone; acceptance precedes copying; f
 // The plant: the move never asks whether the old host is live, so it copies the live SQLite.
 plant("P12 copy live SQLite before the restart", restartOrders, async (orders) => {
   const { migrateProject } = await import("./project-migration.ts");
-  await leavesLiveHost((move) => migrateProject({ ...move, live: () => Effect.succeed(false) }), orders);
+  await leavesLiveHost(
+    (move) => migrateProject({ ...move, live: () => Effect.succeed(false) }),
+    orders,
+  );
 });

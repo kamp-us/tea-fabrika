@@ -11,7 +11,16 @@ import type { MsgOf } from "@kampus/fabrika-old";
 import { Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { Mutation, type MutationCmd, mutation, outcomeOf, readScope, runMutants, runTests } from "./machine.ts";
+
+import {
+  Mutation,
+  type MutationCmd,
+  mutation,
+  outcomeOf,
+  readScope,
+  runMutants,
+  runTests,
+} from "./machine.ts";
 import type { MutationOutcome } from "./outcome.ts";
 import { changesOf, unapproved } from "./scope.ts";
 import { ASK, GREEN, HEAD, RED, SCOPE, SURVIVED } from "./scripted.ts";
@@ -71,14 +80,17 @@ interface Checked {
 
 const checkedAt = (head: string, result: Checked["result"]): Checked => ({
   head,
-  commands: [{ command: "node_modules/.bin/vitest run", code: result === "green" ? 0 : 1, ms: 4_210 }],
+  commands: [
+    { command: "node_modules/.bin/vitest run", code: result === "green" ? 0 : 1, ms: 4_210 },
+  ],
   result,
   failed: [],
 });
 
 const GREEN_HERE = checkedAt(HEAD, "green");
 
-const checkedOf = (ask: unknown): Checked | null => (ask as { readonly checked?: Checked }).checked ?? null;
+const checkedOf = (ask: unknown): Checked | null =>
+  (ask as { readonly checked?: Checked }).checked ?? null;
 
 const trustedOf = (report: unknown): Checked | null =>
   (report as { readonly trusted?: Checked | null }).trusted ?? null;
@@ -191,7 +203,10 @@ const redGoesBack: Law = ({ prev, msg, next }) => {
   }
 
   const sentBack =
-    prev.phase !== "over" && next.phase === "over" && next.outcome.kind === "send" && next.outcome.to === "builder";
+    prev.phase !== "over" &&
+    next.phase === "over" &&
+    next.outcome.kind === "send" &&
+    next.outcome.to === "builder";
   return sentBack ? `sent to the builder on ${msg.type}` : null;
 };
 
@@ -232,7 +247,11 @@ const skipIsWritten: TraceLaw = (steps) => {
       tested = false;
     }
 
-    if (msg.type === "mutation_tests_ok" && prev.phase === "testing" && msg.value.result === "green") {
+    if (
+      msg.type === "mutation_tests_ok" &&
+      prev.phase === "testing" &&
+      msg.value.result === "green"
+    ) {
       tested = true;
     }
 
@@ -275,11 +294,14 @@ const encode = Schema.encodeSync(Mutation);
 const decode = Schema.decodeUnknownSync(Mutation);
 
 /** Every state saves and loads back equal, so a restart reads what it left. */
-const kept: Law = ({ next }) => (JSON.stringify(decode(encode(next))) === JSON.stringify(next) ? null : "lost on save");
+const kept: Law = ({ next }) =>
+  JSON.stringify(decode(encode(next))) === JSON.stringify(next) ? null : "lost on save";
 
-const checkEach = (machine: Machine, law: Law) => propertyInvariant(machine, undefined, lists, each(law), RUNS);
+const checkEach = (machine: Machine, law: Law) =>
+  propertyInvariant(machine, undefined, lists, each(law), RUNS);
 
-const checkWhole = (machine: Machine, law: TraceLaw) => propertyTrace(machine, undefined, lists, whole(law), RUNS);
+const checkWhole = (machine: Machine, law: TraceLaw) =>
+  propertyTrace(machine, undefined, lists, whole(law), RUNS);
 
 describe("the mutation step's laws", () => {
   it("hold on the real machine", () => {
@@ -345,7 +367,9 @@ describe("each law is seen to fail on a planted mistake", () => {
   it("Stryker started on red tests", () => {
     const onRed = plant({
       mutation_tests_ok: (s, m) =>
-        s.phase === "testing" ? mutation.update.mutation_tests_ok(s, { ...m, value: GREEN }) : [s, []],
+        s.phase === "testing"
+          ? mutation.update.mutation_tests_ok(s, { ...m, value: GREEN })
+          : [s, []],
     });
     expect(() => checkEach(onRed, testsFirst)).toThrow();
   });

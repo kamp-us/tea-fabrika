@@ -3,6 +3,7 @@
  * belong here. Input bodies stay out.
  */
 import { Effect, Result, Schema } from "effect";
+
 import { type Sql } from "../Sql.ts";
 import { BadRow, GatewayError, Storage } from "./GatewayError.ts";
 
@@ -23,10 +24,16 @@ export const gatewayStore = (sql: Sql) => {
   let ready = false;
 
   const ensure = () => {
-    sql.exec("CREATE TABLE IF NOT EXISTS gateway_state (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS gateway_state (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    );
     sql.exec("CREATE TABLE IF NOT EXISTS gateway_starts (id TEXT PRIMARY KEY)");
-    sql.exec("CREATE TABLE IF NOT EXISTS gateway_pending (client TEXT PRIMARY KEY, until REAL NOT NULL)");
-    sql.exec("CREATE TABLE IF NOT EXISTS gateway_spent (nonce TEXT PRIMARY KEY, until REAL NOT NULL)");
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS gateway_pending (client TEXT PRIMARY KEY, until REAL NOT NULL)",
+    );
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS gateway_spent (nonce TEXT PRIMARY KEY, until REAL NOT NULL)",
+    );
     sql.exec("CREATE INDEX IF NOT EXISTS gateway_spent_until ON gateway_spent (until)");
     sql.exec(
       "CREATE TABLE IF NOT EXISTS gateway_bindings (id TEXT PRIMARY KEY, letter TEXT UNIQUE, value TEXT NOT NULL)",
@@ -51,7 +58,10 @@ export const gatewayStore = (sql: Sql) => {
 
         return answer;
       },
-      catch: (cause) => (Schema.is(GatewayError)(cause) ? cause : new GatewayError({ reason: new Storage({ cause }) })),
+      catch: (cause) =>
+        Schema.is(GatewayError)(cause)
+          ? cause
+          : new GatewayError({ reason: new Storage({ cause }) }),
     });
   });
 

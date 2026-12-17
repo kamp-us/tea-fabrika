@@ -1,5 +1,6 @@
 import { Machine } from "@demlik/tea/effect";
 import * as Schema from "effect/Schema";
+
 import { Exceeded, RecoveryReserveExhausted, type Allowance } from "../Quotas.ts";
 
 const Amount = Schema.Struct({ writes: Schema.Finite, bytes: Schema.Finite });
@@ -122,18 +123,21 @@ export const make = (options: { readonly account: Account; readonly limits: Allo
 
         const replay =
           m.replay !== undefined &&
-          (s.replay.recovery !== m.replay.recovery || !s.replay.messages.includes(m.replay.message)) &&
+          (s.replay.recovery !== m.replay.recovery ||
+            !s.replay.messages.includes(m.replay.message)) &&
           m.writes <= options.limits.message.writes &&
           Math.max(0, m.bytes) <= options.limits.message.bytes;
 
         const writes = replay ? 0 : m.writes + m.ahead.writes;
         const bytes = replay ? 0 : Math.max(0, m.bytes + m.ahead.bytes);
         const usedWrites = s.writes + writes;
-        const usedBytes = account._tag === "recovery" ? s.bytes + bytes : s.bytes + m.bytes + m.ahead.bytes;
+        const usedBytes =
+          account._tag === "recovery" ? s.bytes + bytes : s.bytes + m.bytes + m.ahead.bytes;
         const resource = usedWrites > options.limits.writes ? "writes" : "storage";
 
         const exceeded =
-          account._tag !== "local" && (usedWrites > options.limits.writes || usedBytes > options.limits.bytes);
+          account._tag !== "local" &&
+          (usedWrites > options.limits.writes || usedBytes > options.limits.bytes);
 
         if (exceeded) {
           if (account._tag === "recovery") {
@@ -148,7 +152,10 @@ export const make = (options: { readonly account: Account; readonly limits: Allo
                   location: account.location,
                   process: account.name,
                   required: resource === "writes" ? writes : bytes,
-                  remaining: resource === "writes" ? options.limits.writes - s.writes : options.limits.bytes - s.bytes,
+                  remaining:
+                    resource === "writes"
+                      ? options.limits.writes - s.writes
+                      : options.limits.bytes - s.bytes,
                   cause: null,
                 }),
               }),
@@ -182,7 +189,11 @@ export const make = (options: { readonly account: Account; readonly limits: Allo
 
         if (writes !== 0 || bytes !== 0) {
           if (last?.at === at) {
-            groups[groups.length - 1] = { at, writes: last.writes + writes, bytes: last.bytes + bytes };
+            groups[groups.length - 1] = {
+              at,
+              writes: last.writes + writes,
+              bytes: last.bytes + bytes,
+            };
           } else {
             groups.push({ at, writes, bytes });
           }
@@ -196,12 +207,18 @@ export const make = (options: { readonly account: Account; readonly limits: Allo
             writes: usedWrites,
             bytes: usedBytes,
             total: { writes: s.total.writes + m.writes, bytes: s.total.bytes + m.bytes },
-            ahead: { writes: s.ahead.writes + m.ahead.writes, bytes: s.ahead.bytes + m.ahead.bytes },
+            ahead: {
+              writes: s.ahead.writes + m.ahead.writes,
+              bytes: s.ahead.bytes + m.ahead.bytes,
+            },
             replay:
               replay && m.replay !== undefined
                 ? {
                     recovery: m.replay.recovery,
-                    messages: [...(s.replay.recovery === m.replay.recovery ? s.replay.messages : []), m.replay.message],
+                    messages: [
+                      ...(s.replay.recovery === m.replay.recovery ? s.replay.messages : []),
+                      m.replay.message,
+                    ],
                   }
                 : s.replay,
             decision: Decision.cases.admitted.make({}),

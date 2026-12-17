@@ -2,6 +2,7 @@
  * Instance starts recorded and read through RPC calls to the object that keeps them.
  */
 import { Effect, Layer, Match, Schema } from "effect";
+
 import * as Start from "../settings/Start.ts";
 import {
   Decode,
@@ -41,8 +42,13 @@ const unreachable = (cause: unknown) => new StartsError({ reason: new Unreachabl
 export const layer = (calls: Calls) =>
   Layer.succeed(Starts, {
     record: (input) =>
-      call(Effect.tryPromise({ try: () => calls.settingsStart(input), catch: unreachable }), input.start, input),
-    read: (start) => call(Effect.tryPromise({ try: () => calls.settingsRead(start), catch: unreachable }), start),
+      call(
+        Effect.tryPromise({ try: () => calls.settingsStart(input), catch: unreachable }),
+        input.start,
+        input,
+      ),
+    read: (start) =>
+      call(Effect.tryPromise({ try: () => calls.settingsRead(start), catch: unreachable }), start),
   });
 
 const call = Effect.fnUntraced(function* (
@@ -55,9 +61,9 @@ const call = Effect.fnUntraced(function* (
   );
   const raw = yield* work;
 
-  const reply = yield* Schema.decodeUnknownEffect(Start.Reply)(raw, { onExcessProperty: "error" }).pipe(
-    Effect.mapError((cause) => new StartsError({ reason: new Decode({ cause }) })),
-  );
+  const reply = yield* Schema.decodeUnknownEffect(Start.Reply)(raw, {
+    onExcessProperty: "error",
+  }).pipe(Effect.mapError((cause) => new StartsError({ reason: new Decode({ cause }) })));
 
   if (reply._tag === "ok") {
     const saved = yield* SettingsInput.receipt(reply.value, input).pipe(
@@ -65,7 +71,9 @@ const call = Effect.fnUntraced(function* (
     );
 
     if (saved.start !== start) {
-      return yield* new StartsError({ reason: new Decode({ cause: "Start acknowledgement mismatch" }) });
+      return yield* new StartsError({
+        reason: new Decode({ cause: "Start acknowledgement mismatch" }),
+      });
     }
 
     return saved;

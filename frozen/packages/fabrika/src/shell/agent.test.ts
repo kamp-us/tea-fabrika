@@ -1,6 +1,7 @@
 import { Effect, Layer, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, type JobTable, openJobs } from "../host/host-jobs.ts";
 import type { Job } from "../host/jobs.ts";
 import { ear } from "../program/ear.ts";
@@ -68,7 +69,10 @@ const tshAs = (by: string, list: ProgramList = LIST) =>
       { show: "short" },
       { printed: printed.hear, ready: ready.hear },
       { id: "tsh:agent", storage },
-    ).pipe(Effect.provideService(HostJobs, { ...jobs, owner: "t1", by }), Effect.provideService(Programs, list));
+    ).pipe(
+      Effect.provideService(HostJobs, { ...jobs, owner: "t1", by }),
+      Effect.provideService(Programs, list),
+    );
 
     if (started.kind !== "running") {
       return yield* Effect.die("tsh did not start");
@@ -97,7 +101,9 @@ const detachedJob = (table: JobTable, by: string | null) =>
     yield* table.dispatch({
       type: "began",
       text: LONG,
-      stages: [{ program: "sleep", flags: { ms: 60000 }, run: "sleep:kept", wire: null, ended: false }],
+      stages: [
+        { program: "sleep", flags: { ms: 60000 }, run: "sleep:kept", wire: null, ended: false },
+      ],
       background: true,
       owner: "t2",
       by,
@@ -107,7 +113,8 @@ const detachedJob = (table: JobTable, by: string | null) =>
     return n;
   });
 
-const jobIn = (table: JobTable, n: number): Job | undefined => table.getState().jobs.find((job) => job.n === n);
+const jobIn = (table: JobTable, n: number): Job | undefined =>
+  table.getState().jobs.find((job) => job.n === n);
 
 /** Wait for `check` to answer something, three seconds at most. */
 const until = <T>(what: string, check: () => T | undefined) =>
@@ -217,7 +224,10 @@ describe("attach keeps a job's one writer (d9)", () => {
                 // Whoever attached it, or not, the job keeps the writer it began with.
                 by: theirs,
                 // The whole line: whose job it is, and where it goes on.
-                refusal: theirs === null || may ? null : `tsh: this job is ${theirs}'s: attach it in ${TILE[theirs]}`,
+                refusal:
+                  theirs === null || may
+                    ? null
+                    : `tsh: this job is ${theirs}'s: attach it in ${TILE[theirs]}`,
               });
             }).pipe(Effect.scoped),
           ),
@@ -358,7 +368,9 @@ describe("an agent's tsh drops no one else's job (d10)", () => {
       }).pipe(Effect.scoped),
     );
     expect(seen.refused.status).toBe(2);
-    expect(seen.refused.err).toContain(`tsh: %${seen.theirs} is ${PERSON}'s: the stop tool asks why`);
+    expect(seen.refused.err).toContain(
+      `tsh: %${seen.theirs} is ${PERSON}'s: the stop tool asks why`,
+    );
     expect(seen.dropped.status).toBe(0);
     expect(seen.left).toEqual([seen.theirs]);
   });
@@ -400,7 +412,9 @@ describe("a tsh on forAgent's list reaches no input only a person tells (d8)", (
       }).pipe(Effect.scoped),
     );
     expect(seen.said.status).not.toBe(0);
-    expect(seen.said.err.some((text) => text.includes("asker has no input named answer"))).toBe(true);
+    expect(seen.said.err.some((text) => text.includes("asker has no input named answer"))).toBe(
+      true,
+    );
     expect(seen.jobs).toBe(0);
     expect(saidBy(seen.printed)).toEqual([]);
   });
@@ -412,13 +426,17 @@ describe("a tsh on forAgent's list reaches no input only a person tells (d8)", (
         const began = yield* t.line("asker &");
         const answered = yield* t.line("tell %1 answer 1");
         const added = yield* t.line("tell %1 add 2");
-        yield* until("asker's add", () => (saidBy(t.printed.values).includes("add 2") ? true : undefined));
+        yield* until("asker's add", () =>
+          saidBy(t.printed.values).includes("add 2") ? true : undefined,
+        );
         return { began, answered, added, said: saidBy(t.printed.values) };
       }).pipe(Effect.scoped),
     );
     expect(seen.began.status).toBe(0);
     expect(seen.answered.status).not.toBe(0);
-    expect(seen.answered.err.some((text) => text.includes("asker has no input named answer"))).toBe(true);
+    expect(seen.answered.err.some((text) => text.includes("asker has no input named answer"))).toBe(
+      true,
+    );
     expect(seen.added.status).toBe(0);
     expect(seen.said).toEqual(["add 2"]);
   });
@@ -429,7 +447,9 @@ describe("a tsh on forAgent's list reaches no input only a person tells (d8)", (
         const t = yield* tshAs(AGENT, forAgent(ASKING));
         const named = yield* t.line("seq --to 1 | asker <answer &");
         const fed = yield* t.line("seq --to 2 | asker &");
-        yield* until("asker's adds", () => (saidBy(t.printed.values).includes("add 2") ? true : undefined));
+        yield* until("asker's adds", () =>
+          saidBy(t.printed.values).includes("add 2") ? true : undefined,
+        );
         return { named, fed, said: saidBy(t.printed.values) };
       }).pipe(Effect.scoped),
     );

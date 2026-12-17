@@ -4,22 +4,37 @@ import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Arbitrary, Context, Effect, Stream } from "effect";
 import type { Duration, Option, Scope, Tracer, Schema } from "effect";
 import { Socket } from "effect/socket";
+
 import { ConnectWait, Format, Transport } from "./index.ts";
 import type { FormatError, Frame, Stalled, Traced } from "./index.ts";
 import * as MemorySocket from "./MemorySocket.ts";
-import { between, end, finished, mailbox, Message, Progress, SEED, settled } from "./Transport.test-support.ts";
+import {
+  between,
+  end,
+  finished,
+  mailbox,
+  Message,
+  Progress,
+  SEED,
+  settled,
+} from "./Transport.test-support.ts";
 
 class Needs extends Context.Service<Needs, string>()("@kalfa/transport/test/Needs") {}
 
 class Other extends Context.Service<Other, string>()("@kalfa/transport/test/Other") {}
 
 // Plant: type `socket`'s errors as `SocketError` alone, dropping `E`; drop `Format` from `encode`'s needs; give `decode` a `Socket`.
-const functionTypes = <E, R>(values: Stream.Stream<Message, E, R>, frames: Stream.Stream<Frame, E, R>) => {
+const functionTypes = <E, R>(
+  values: Stream.Stream<Message, E, R>,
+  frames: Stream.Stream<Frame, E, R>,
+) => {
   const encoded = values.pipe(Transport.encode(Message));
   expectTypeOf(encoded).toEqualTypeOf<Stream.Stream<Frame, E | FormatError, R | Format>>();
 
   const sent = frames.pipe(Transport.socket);
-  expectTypeOf(sent).toEqualTypeOf<Stream.Stream<Frame, E | Socket.SocketError | Stalled, R | Socket.Socket>>();
+  expectTypeOf(sent).toEqualTypeOf<
+    Stream.Stream<Frame, E | Socket.SocketError | Stalled, R | Socket.Socket>
+  >();
 
   const decoded = frames.pipe(Transport.decode(Message));
   expectTypeOf(decoded).toEqualTypeOf<Stream.Stream<Message, E | FormatError, R | Format>>();
@@ -52,11 +67,15 @@ const schemaTypes = <E, R>(
   expectTypeOf(frames.pipe(Transport.decode(Message))).toEqualTypeOf<
     Stream.Stream<Message, E | FormatError, R | Format>
   >();
-  expectTypeOf(frames.pipe(Transport.decode(top))).toEqualTypeOf<Stream.Stream<unknown, E | FormatError, unknown>>();
+  expectTypeOf(frames.pipe(Transport.decode(top))).toEqualTypeOf<
+    Stream.Stream<unknown, E | FormatError, unknown>
+  >();
   expectTypeOf(frames.pipe(Transport.decode(unknown))).toEqualTypeOf<
     Stream.Stream<unknown, E | FormatError, R | Format>
   >();
-  expectTypeOf(frames.pipe(Transport.decode(loose))).toExtend<Stream.Stream<unknown, unknown, unknown>>();
+  expectTypeOf(frames.pipe(Transport.decode(loose))).toExtend<
+    Stream.Stream<unknown, unknown, unknown>
+  >();
 
   return [needsDecoding, needsEncoding, top, unknown, loose];
 };
@@ -134,9 +153,16 @@ it.effect.prop(
                 send: box.stream,
                 expected: clicks.length,
                 chain: (values) =>
-                  values.pipe(Transport.encode(Progress), Transport.socket, Transport.decode(Progress)),
+                  values.pipe(
+                    Transport.encode(Progress),
+                    Transport.socket,
+                    Transport.decode(Progress),
+                  ),
                 react: (progress, index) =>
-                  Effect.andThen(box.send(progress), index + 1 >= clicks.length ? box.finish : Effect.void),
+                  Effect.andThen(
+                    box.send(progress),
+                    index + 1 >= clicks.length ? box.finish : Effect.void,
+                  ),
               }),
             ],
             { concurrency: "unbounded" },

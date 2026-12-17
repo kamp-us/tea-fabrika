@@ -21,6 +21,7 @@ import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import { backoff, CAP, Link, linkMachine, type LinkMsg, linkTimer } from "./Link.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -43,7 +44,9 @@ const BEAT_BOUND = 10_000; // L1: an unanswered beat leaves online within 10 s
 const REMOVED = 4003;
 
 // L20: every Link Msg about a dial must carry it; blocked is the one profile-wide failure.
-expectTypeOf<Exclude<LinkMsg, { readonly _tag: "blocked" }>>().toMatchTypeOf<{ readonly dial: number }>();
+expectTypeOf<Exclude<LinkMsg, { readonly _tag: "blocked" }>>().toMatchTypeOf<{
+  readonly dial: number;
+}>();
 
 type Step = readonly [Link, ReadonlyArray<{ readonly _tag: string; readonly dial?: number }>];
 
@@ -92,7 +95,14 @@ const moves = (w: Walk, c: Choice): ReadonlyArray<LinkMsg> => {
   if (s._tag === "dialing") {
     out.push(
       { ...Tag.cases.admitted.make({}), dial: s.dial, ping: c.ping, ms: c.ms },
-      { ...Tag.cases.not_granted.make({}), dial: s.dial, fingerprint, code: c.word, until: c.ping, ms: c.ms },
+      {
+        ...Tag.cases.not_granted.make({}),
+        dial: s.dial,
+        fingerprint,
+        code: c.word,
+        until: c.ping,
+        ms: c.ms,
+      },
       { ...Tag.cases.closed.make({}), dial: s.dial, code: closeCode(c), fingerprint, ms: c.ms },
       blocked,
     );
@@ -109,7 +119,13 @@ const moves = (w: Walk, c: Choice): ReadonlyArray<LinkMsg> => {
         ms: c.ms,
       },
       { ...Tag.cases.admitted.make({}), dial: s.dial, ping: c.ping, ms: c.ms },
-      { ...Tag.cases.closed.make({}), dial: s.dial, code: closeCode(c), fingerprint: s.fingerprint, ms: c.ms },
+      {
+        ...Tag.cases.closed.make({}),
+        dial: s.dial,
+        code: closeCode(c),
+        fingerprint: s.fingerprint,
+        ms: c.ms,
+      },
       blocked,
     );
   } else if (s._tag === "online") {
@@ -135,7 +151,10 @@ const moves = (w: Walk, c: Choice): ReadonlyArray<LinkMsg> => {
 };
 
 /** Folds a walk through the real machine, handing each step to `each`. */
-const fold = (list: ReadonlyArray<Choice>, each: (prev: Walk, m: LinkMsg, next: Link, cmds: Step[1]) => void): Walk => {
+const fold = (
+  list: ReadonlyArray<Choice>,
+  each: (prev: Walk, m: LinkMsg, next: Link, cmds: Step[1]) => void,
+): Walk => {
   const w: Walk = { s: linkMachine.init(null, {})[0], delivered: [], dials: 1 };
 
   for (const c of list) {
@@ -166,14 +185,20 @@ describe("L1: the link machine", () => {
     fc.assert(
       fc.property(walks, (list) => {
         fold(list, (prev, m, next, cmds) => {
-          if (m._tag === "ask_again" || !("dial" in m) || !live(prev.s) || m.dial === currentDial(prev.s)) {
+          if (
+            m._tag === "ask_again" ||
+            !("dial" in m) ||
+            !live(prev.s) ||
+            m.dial === currentDial(prev.s)
+          ) {
             return;
           }
 
           stale++;
-          expect(next, `${m._tag} for dial ${m.dial} moved ${prev.s._tag} on dial ${currentDial(prev.s)}`).toEqual(
-            prev.s,
-          );
+          expect(
+            next,
+            `${m._tag} for dial ${m.dial} moved ${prev.s._tag} on dial ${currentDial(prev.s)}`,
+          ).toEqual(prev.s);
           expect(cmds).toEqual([]);
         });
       }),
@@ -199,9 +224,10 @@ describe("L1: the link machine", () => {
             m._tag === "blocked";
 
           expect(allowed, `${m._tag} took a grant wait to ${next._tag}`).toBe(true);
-          expect(m._tag !== "granted" || next._tag === "dialing", "granted signs a fresh hello on the same dial").toBe(
-            true,
-          );
+          expect(
+            m._tag !== "granted" || next._tag === "dialing",
+            "granted signs a fresh hello on the same dial",
+          ).toBe(true);
           expect(m._tag !== "granted" || currentDial(next) === prev.s.dial).toBe(true);
         });
       }),
@@ -217,7 +243,12 @@ describe("L1: the link machine", () => {
     fc.assert(
       fc.property(walks, (list) => {
         fold(list, (prev, m, next, cmds) => {
-          if (m._tag === "closed" && m.code === REMOVED && live(prev.s) && m.dial === currentDial(prev.s)) {
+          if (
+            m._tag === "closed" &&
+            m.code === REMOVED &&
+            live(prev.s) &&
+            m.dial === currentDial(prev.s)
+          ) {
             if (prev.s._tag !== "retrying") {
               removed++;
               expect(next).toEqual(Link.cases.removed.make({ fingerprint: m.fingerprint }));
@@ -232,7 +263,9 @@ describe("L1: the link machine", () => {
             asked++;
             expect(next._tag).toBe("dialing");
             expect(currentDial(next)).toBe(m.dial);
-            expect(m.dial).toBeGreaterThan(Math.max(0, ...Arr.map(prev.delivered, (d) => ("dial" in d ? d.dial : 0))));
+            expect(m.dial).toBeGreaterThan(
+              Math.max(0, ...Arr.map(prev.delivered, (d) => ("dial" in d ? d.dial : 0))),
+            );
 
             return;
           }
@@ -264,10 +297,14 @@ describe("L1: the link machine", () => {
           expect(timer!.after).toBeLessThanOrEqual(CAP);
           const [after, cmds] = step(s, timer!.msg);
           expect(after !== s || cmds.length > 0, `${s._tag}'s timer did nothing`).toBe(true);
-          expect(s._tag !== "waiting_grant" || after._tag === "waiting_grant", "a timer admitted a grant wait").toBe(
-            true,
-          );
-          expect(s._tag !== "waiting_grant" || Arr.some(cmds, (c) => c._tag === "knock"), "renew knocks").toBe(true);
+          expect(
+            s._tag !== "waiting_grant" || after._tag === "waiting_grant",
+            "a timer admitted a grant wait",
+          ).toBe(true);
+          expect(
+            s._tag !== "waiting_grant" || Arr.some(cmds, (c) => c._tag === "knock"),
+            "renew knocks",
+          ).toBe(true);
         });
       }),
       opts,
@@ -338,6 +375,13 @@ describe("L1: the link machine", () => {
       }),
       opts,
     );
-    expect([...reached].sort()).toEqual(["blocked", "dialing", "online", "removed", "retrying", "waiting_grant"]);
+    expect([...reached].sort()).toEqual([
+      "blocked",
+      "dialing",
+      "online",
+      "removed",
+      "retrying",
+      "waiting_grant",
+    ]);
   });
 });

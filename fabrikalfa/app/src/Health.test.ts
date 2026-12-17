@@ -3,7 +3,13 @@
 // run on Node with no workerd. Every generator is an Effect Arbitrary.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Exit, Schema } from "effect";
-import { HttpClientRequest, HttpClientResponse, HttpServerRequest, HttpServerResponse } from "effect/http";
+import {
+  HttpClientRequest,
+  HttpClientResponse,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
+
 import { Commit, Health, serve } from "./Health.ts";
 
 /** A fixed seed makes a red run repeat. */
@@ -14,7 +20,9 @@ const ORIGIN = "https://fabrikalfa.invalid";
 // ---- generators
 
 const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
-  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum }))).pipe(Arbitrary.map((n) => n + 0));
+  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum }))).pipe(
+    Arbitrary.map((n) => n + 0),
+  );
 
 const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
   between(0, choices.length - 1).pipe(Arbitrary.map((index) => Arr.getUnsafe(choices, index)));
@@ -45,16 +53,20 @@ const sha256Text = text(HEX, 64, 64);
 const OUTSIDE = "ABCDEFghijklmnopqrstuvwxyz-_./:+ #%GXZ";
 
 /** (c) 40 characters with at least one outside `[0-9a-f]`. */
-const wrongCharacter = Arbitrary.all({ core: commitText, at: between(0, 39), bad: pick(OUTSIDE.split("")) }).pipe(
-  Arbitrary.map(({ core, at, bad }) => `${core.slice(0, at)}${bad}${core.slice(at + 1)}`),
-);
+const wrongCharacter = Arbitrary.all({
+  core: commitText,
+  at: between(0, 39),
+  bad: pick(OUTSIDE.split("")),
+}).pipe(Arbitrary.map(({ core, at, bad }) => `${core.slice(0, at)}${bad}${core.slice(at + 1)}`));
 
 /** (d) A commit with a space, tab or newline before or after it. */
 const padded = Arbitrary.all({
   core: commitText,
   space: pick([" ", "\t", "\n", "\r\n"]),
   before: pick([true, false]),
-}).pipe(Arbitrary.map(({ core, space, before }) => (before ? `${space}${core}` : `${core}${space}`)));
+}).pipe(
+  Arbitrary.map(({ core, space, before }) => (before ? `${space}${core}` : `${core}${space}`)),
+);
 
 /** The paths a prefix, suffix or case-blind match would take; each run checks all of them beside its draw. */
 const NEAR = [
@@ -70,10 +82,13 @@ const NEAR = [
 ];
 
 /** (e) A path that is not `/health`. */
-const otherPath = Arbitrary.array(text("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.", 0, 12), {
-  minLength: 1,
-  maxLength: 4,
-}).pipe(
+const otherPath = Arbitrary.array(
+  text("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.", 0, 12),
+  {
+    minLength: 1,
+    maxLength: 4,
+  },
+).pipe(
   Arbitrary.map((segments) => `/${segments.join("/")}`),
   Arbitrary.filter((path) => path !== "/health"),
 );
@@ -195,7 +210,13 @@ const decodes = (raw: string) => Exit.isSuccess(Schema.decodeUnknownExit(Commit)
 // Plants: the pattern loses an anchor, so a padded commit and long hex pass; or it gains the `i` flag, so an uppercase `A`-`F` passes.
 it.prop(
   "H5: Commit decodes every 40-character lowercase hex id and refuses hex of any other length, any character outside [0-9a-f], and whitespace around an id",
-  { good: commitText, long: wrongLength, sha256: sha256Text, wrong: wrongCharacter, around: padded },
+  {
+    good: commitText,
+    long: wrongLength,
+    sha256: sha256Text,
+    wrong: wrongCharacter,
+    around: padded,
+  },
   ({ good, long, sha256, wrong, around }) => {
     expect(decodes(good), good).toBe(true);
     expect(decodes(long), long).toBe(false);

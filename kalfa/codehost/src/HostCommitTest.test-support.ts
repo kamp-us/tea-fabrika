@@ -6,6 +6,7 @@ import { describe, expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { Effect, type Layer, Option, Predicate, Result } from "effect";
+
 import { SEED, shown, traced } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type * as Errors from "./Errors.ts";
@@ -37,7 +38,10 @@ export interface CommitSubject<R> {
     name: Ref.BranchName,
   ) => Effect.Effect<Option.Option<CommitId>, never, R>;
   /** A commit the host holds, with its parents, message and files (with modes), or none. */
-  readonly commit: (repository: RepositoryPath, id: CommitId) => Effect.Effect<Option.Option<Held>, never, R>;
+  readonly commit: (
+    repository: RepositoryPath,
+    id: CommitId,
+  ) => Effect.Effect<Option.Option<Held>, never, R>;
   /** A person moves, makes or removes a branch, with no lease. */
   readonly point: (
     repository: RepositoryPath,
@@ -56,7 +60,19 @@ export interface CommitSuiteOptions {
 }
 
 /** The ids of the host commit laws every suite holds. */
-export const COMMIT_LAWS: ReadonlyArray<string> = ["H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H10", "H11"];
+export const COMMIT_LAWS: ReadonlyArray<string> = [
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "H7",
+  "H8",
+  "H9",
+  "H10",
+  "H11",
+];
 
 /** The attributes of a `codehost.commit` span, but the new commit, which only a success has. */
 const SPAN_KEYS = [
@@ -96,8 +112,10 @@ export const hostCommitSuite = <R>(
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
 
   /** Each case runs on a new host of the world's seed. */
-  const onHost = <A, E>(world: CommitWorld, effect: Effect.Effect<A, E, CodeHost.CommitWriter | R>) =>
-    effect.pipe(Effect.provide(subject.host(world.seed)));
+  const onHost = <A, E>(
+    world: CommitWorld,
+    effect: Effect.Effect<A, E, CodeHost.CommitWriter | R>,
+  ) => effect.pipe(Effect.provide(subject.host(world.seed)));
 
   /** Where every branch the world names is, in both repositories, as plain data. */
   const branches = (world: CommitWorld) =>
@@ -142,7 +160,8 @@ export const hostCommitSuite = <R>(
     });
 
   /** `madeHere` on a new host of the world's seed. */
-  const made = (world: CommitWorld, ask: HostCommit.HostCommit) => onHost(world, madeHere(world, ask));
+  const made = (world: CommitWorld, ask: HostCommit.HostCommit) =>
+    onHost(world, madeHere(world, ask));
 
   const refMoved = (branch: Ref.BranchName) => ({ _tag: "RefMoved", ref: Ref.toRef(branch) });
 
@@ -157,7 +176,9 @@ export const hostCommitSuite = <R>(
     id: CommitId,
   ) =>
     before.map((each) =>
-      each.repository === ask.repository && each.branch === ask.on.branch ? { ...each, at: id } : each,
+      each.repository === ask.repository && each.branch === ask.on.branch
+        ? { ...each, at: id }
+        : each,
     );
 
   /** Checks one made commit whole: its id, the branch, its one parent, its message and its files by the rule. */
@@ -178,21 +199,28 @@ export const hostCommitSuite = <R>(
     const { parent } = ask.on;
     const files = parent === world.c1 ? world.files1 : world.files0;
 
-    expect([world.c0, world.c1, world.cf], `${label}: a new id, never a seeded one`).not.toContain(id);
+    expect([world.c0, world.c1, world.cf], `${label}: a new id, never a seeded one`).not.toContain(
+      id,
+    );
     expect(Option.getOrUndefined(seen.at), `${label}: the branch is at the new commit`).toBe(id);
     expect(held, `${label}: the host holds the new commit`).toBeDefined();
     expect(held?.parents, `${label}: one parent, the one asked`).toEqual([parent]);
     expect(held?.message, `${label}: the message, byte for byte`).toBe(ask.message);
-    expect(plainFiles(held?.files ?? new Map()), `${label}: the files the rule gives, modes included`).toEqual(
-      plainFiles(expectedFiles(files, ask.changes)),
-    );
+    expect(
+      plainFiles(held?.files ?? new Map()),
+      `${label}: the files the rule gives, modes included`,
+    ).toEqual(plainFiles(expectedFiles(files, ask.changes)));
     expect(seen.after, `${label}: only the asked branch moved, in the asked repository`).toEqual(
       movedOnly(seen.before, ask, id),
     );
   };
 
   /** Checks one refused write: its failure, and that no branch moved anywhere. */
-  const checkRefused = (label: string, seen: Effect.Success<ReturnType<typeof refused>>, failure: unknown): void => {
+  const checkRefused = (
+    label: string,
+    seen: Effect.Success<ReturnType<typeof refused>>,
+    failure: unknown,
+  ): void => {
     expect(outcome(seen.answer), `${label}: the failure`).toEqual(failure);
     expect(seen.after, `${label}: no branch moved in either repository`).toEqual(seen.before);
   };
@@ -247,12 +275,14 @@ export const hostCommitSuite = <R>(
           );
 
           expect(outcome(twice.first), "(j) the first write makes its commit").toBe("a commit");
-          expect(outcome(twice.second), "(j) the same ask again: the branch is at a newer commit").toEqual(
-            refMoved(world.branches.x),
-          );
-          expect(Option.getOrUndefined(twice.at), "and the branch keeps the first write's commit").toBe(
-            Result.getOrUndefined(twice.first),
-          );
+          expect(
+            outcome(twice.second),
+            "(j) the same ask again: the branch is at a newer commit",
+          ).toEqual(refMoved(world.branches.x));
+          expect(
+            Option.getOrUndefined(twice.at),
+            "and the branch keeps the first write's commit",
+          ).toBe(Result.getOrUndefined(twice.first));
 
           yield* done("H2");
         }),
@@ -269,7 +299,12 @@ export const hostCommitSuite = <R>(
           const world = commitWorld(drawn);
           expect(reachedCommits(world), "the generator reaches every class").toBe(COMMIT_REACHED);
 
-          checkMade(world, "(k) a new branch", world.asks.newFresh, yield* made(world, world.asks.newFresh));
+          checkMade(
+            world,
+            "(k) a new branch",
+            world.asks.newFresh,
+            yield* made(world, world.asks.newFresh),
+          );
 
           for (const { label, ask, other } of world.asks.inTheWay) {
             checkRefused(label, yield* refused(world, ask), {
@@ -340,10 +375,14 @@ export const hostCommitSuite = <R>(
           const world = commitWorld(drawn);
           expect(reachedCommits(world), "the generator reaches every class").toBe(COMMIT_REACHED);
 
-          checkRefused("(n) a commit of the fork only", yield* refused(world, world.asks.unknownParent), {
-            _tag: "NoSuchCommit",
-            id: world.cf,
-          });
+          checkRefused(
+            "(n) a commit of the fork only",
+            yield* refused(world, world.asks.unknownParent),
+            {
+              _tag: "NoSuchCommit",
+              id: world.cf,
+            },
+          );
 
           yield* done("H6");
         }),
@@ -362,7 +401,10 @@ export const hostCommitSuite = <R>(
           for (const { label, ask, fails } of world.asks.twoRules) {
             const seen = yield* refused(world, ask);
 
-            expect(Result.isFailure(seen.answer) ? seen.answer.failure._tag : "a commit", label).toBe(fails);
+            expect(
+              Result.isFailure(seen.answer) ? seen.answer.failure._tag : "a commit",
+              label,
+            ).toBe(fails);
             expect(seen.after, `${label}: no branch moved`).toEqual(seen.before);
           }
 
@@ -396,9 +438,14 @@ export const hostCommitSuite = <R>(
               }),
             );
 
-            expect(outcome(seen.failing), `${trouble._tag}: the write fails with it`).toEqual({ _tag: trouble._tag });
+            expect(outcome(seen.failing), `${trouble._tag}: the write fails with it`).toEqual({
+              _tag: trouble._tag,
+            });
             expect(seen.between, `${trouble._tag}: nothing moved`).toEqual(seen.before);
-            expect(outcome(seen.again), `${trouble._tag}: after none, the same ask makes its commit`).toBe("a commit");
+            expect(
+              outcome(seen.again),
+              `${trouble._tag}: after none, the same ask makes its commit`,
+            ).toBe("a commit");
             expect(Option.getOrUndefined(seen.at), `${trouble._tag}: and the branch is at it`).toBe(
               Result.getOrUndefined(seen.again),
             );
@@ -429,31 +476,45 @@ export const hostCommitSuite = <R>(
                 const stale = yield* commitOf(world.asks.staleBack);
                 const afterStale = yield* branches(world);
                 const unclear = yield* commitOf(world.asks.a);
-                const at = Option.getOrUndefined(yield* subject.branch(world.repository, world.branches.x));
-                const held = at === undefined ? Option.none<Held>() : yield* subject.commit(world.repository, at);
+                const at = Option.getOrUndefined(
+                  yield* subject.branch(world.repository, world.branches.x),
+                );
+                const held =
+                  at === undefined
+                    ? Option.none<Held>()
+                    : yield* subject.commit(world.repository, at);
                 yield* subject.trouble(Option.none());
                 const retry = yield* commitOf(world.asks.a);
-                const last = Option.getOrUndefined(yield* subject.branch(world.repository, world.branches.x));
+                const last = Option.getOrUndefined(
+                  yield* subject.branch(world.repository, world.branches.x),
+                );
                 const lastHeld =
-                  last === undefined ? Option.none<Held>() : yield* subject.commit(world.repository, last);
+                  last === undefined
+                    ? Option.none<Held>()
+                    : yield* subject.commit(world.repository, last);
 
                 return { before, stale, afterStale, unclear, at, held, retry, last, lastHeld };
               }),
             );
 
-            expect(outcome(seen.stale), `${label}: an ask that would fail RefMoved fails RefMoved`).toEqual(
-              refMoved(world.branches.back),
-            );
+            expect(
+              outcome(seen.stale),
+              `${label}: an ask that would fail RefMoved fails RefMoved`,
+            ).toEqual(refMoved(world.branches.back));
             expect(seen.afterStale, `${label}: and moves nothing`).toEqual(seen.before);
-            expect(outcome(seen.unclear), `${label}: an ask that would succeed may have applied`).toEqual({
+            expect(
+              outcome(seen.unclear),
+              `${label}: an ask that would succeed may have applied`,
+            ).toEqual({
               _tag: "WriteMayHaveApplied",
             });
 
             if (applies) {
               expect(seen.at, `${label}: the branch is at a new commit`).not.toBe(world.c1);
-              expect(Option.getOrUndefined(seen.held)?.parents, `${label}: whose one parent is the old`).toEqual([
-                world.c1,
-              ]);
+              expect(
+                Option.getOrUndefined(seen.held)?.parents,
+                `${label}: whose one parent is the old`,
+              ).toEqual([world.c1]);
               expect(outcome(seen.retry), `${label}: a retry is refused by the lease`).toEqual(
                 refMoved(world.branches.x),
               );
@@ -461,7 +522,9 @@ export const hostCommitSuite = <R>(
             } else {
               expect(seen.at, `${label}: the branch is at the old commit`).toBe(world.c1);
               expect(outcome(seen.retry), `${label}: a retry makes the commit`).toBe("a commit");
-              expect(seen.last, `${label}: and the branch is at it`).toBe(Result.getOrUndefined(seen.retry));
+              expect(seen.last, `${label}: and the branch is at it`).toBe(
+                Result.getOrUndefined(seen.retry),
+              );
             }
 
             expect(
@@ -489,8 +552,16 @@ export const hostCommitSuite = <R>(
 
           const cases = [
             { label: "(a) a commit", ask: world.asks.a, trouble: Option.none<Trouble>() },
-            { label: "(k) a new branch", ask: world.asks.newFresh, trouble: Option.none<Trouble>() },
-            { label: "(j) a stale branch", ask: world.asks.staleBack, trouble: Option.none<Trouble>() },
+            {
+              label: "(k) a new branch",
+              ask: world.asks.newFresh,
+              trouble: Option.none<Trouble>(),
+            },
+            {
+              label: "(j) a stale branch",
+              ask: world.asks.staleBack,
+              trouble: Option.none<Trouble>(),
+            },
             ...world.asks.notAFile.map((each) => ({ ...each, trouble: Option.none<Trouble>() })),
             ...world.troubles.map((each) => ({
               label: `(t) ${each._tag}`,
@@ -514,20 +585,32 @@ export const hostCommitSuite = <R>(
               [...(named[0]?.attributes ?? [])].map(([key, value]) => [key, String(value)]),
             );
 
-            expect(attributes["kalfa.codehost.repository"], `${label}: the repository`).toBe(ask.repository);
+            expect(attributes["kalfa.codehost.repository"], `${label}: the repository`).toBe(
+              ask.repository,
+            );
             expect(attributes["vcs.ref.head.name"], `${label}: the branch`).toBe(ask.on.branch);
             expect(attributes["vcs.ref.base.revision"], `${label}: the parent`).toBe(ask.on.parent);
-            expect(attributes["kalfa.codehost.branch.new"], `${label}: whether the branch is new`).toBe(
-              String(ask.on._tag === "NewBranch"),
+            expect(
+              attributes["kalfa.codehost.branch.new"],
+              `${label}: whether the branch is new`,
+            ).toBe(String(ask.on._tag === "NewBranch"));
+            expect(attributes["kalfa.codehost.changes"], `${label}: how many paths`).toBe(
+              String(ask.changes.size),
             );
-            expect(attributes["kalfa.codehost.changes"], `${label}: how many paths`).toBe(String(ask.changes.size));
-            expect(attributes["vcs.ref.head.revision"], `${label}: the new commit, only on success`).toBe(
-              Result.getOrUndefined(answer),
-            );
+            expect(
+              attributes["vcs.ref.head.revision"],
+              `${label}: the new commit, only on success`,
+            ).toBe(Result.getOrUndefined(answer));
 
             // The span holds these attributes and no other, so nothing else can ride on it in any form.
-            expect(Object.keys(attributes).toSorted(), `${label}: exactly the attributes the rule names`).toEqual(
-              [...SPAN_KEYS, ...(Result.isSuccess(answer) ? ["vcs.ref.head.revision"] : [])].toSorted(),
+            expect(
+              Object.keys(attributes).toSorted(),
+              `${label}: exactly the attributes the rule names`,
+            ).toEqual(
+              [
+                ...SPAN_KEYS,
+                ...(Result.isSuccess(answer) ? ["vcs.ref.head.revision"] : []),
+              ].toSorted(),
             );
 
             for (const span of spans) {

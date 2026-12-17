@@ -44,9 +44,11 @@ const Job = Schema.Struct({
   AbandonProcessGroup: Schema.Literal(false),
 });
 
-const storage = (cause: unknown) => BrainControlError.make({ reason: Storage.make({ cause: Redacted.make(cause) }) });
+const storage = (cause: unknown) =>
+  BrainControlError.make({ reason: Storage.make({ cause: Redacted.make(cause) }) });
 
-const conflict = (cause: unknown) => BrainControlError.make({ reason: Conflict.make({ cause: Redacted.make(cause) }) });
+const conflict = (cause: unknown) =>
+  BrainControlError.make({ reason: Conflict.make({ cause: Redacted.make(cause) }) });
 
 const commandError = (cause: unknown, code?: number) =>
   BrainControlError.make({
@@ -75,7 +77,11 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
   const job = yield* Schema.decodeEffect(Job)({
     Label: label,
     ProgramArguments: [spec.executable, ...spec.args],
-    EnvironmentVariables: { ELECTRON_RUN_AS_NODE: "1", FABRIKA_HOME: spec.home, FABRIKA_BUILD: spec.build },
+    EnvironmentVariables: {
+      ELECTRON_RUN_AS_NODE: "1",
+      FABRIKA_HOME: spec.home,
+      FABRIKA_BUILD: spec.build,
+    },
     RunAtLoad: true,
     KeepAlive: { SuccessfulExit: false },
     ThrottleInterval: throttle,
@@ -88,7 +94,12 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
         // An interrupted command gets one poll interval after SIGTERM, then SIGKILL: a command that
         // ignores SIGTERM would otherwise hold this scope, and the caller's operation lock, forever.
         const handle = yield* spawner.spawn(
-          ChildProcess.make(executable, args, { extendEnv: false, env: {}, stdin: "ignore", forceKillAfter: poll }),
+          ChildProcess.make(executable, args, {
+            extendEnv: false,
+            env: {},
+            stdin: "ignore",
+            forceKillAfter: poll,
+          }),
         );
 
         const text = (stream: typeof handle.stdout) =>
@@ -103,14 +114,18 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
         const exitCode = handle.exitCode.pipe(
           Effect.mapError((cause) => {
             // platform-node 4.1.2 exposes signal termination only through this exact exitCode cause.
-            const native = Schema.decodeUnknownResult(Schema.Struct({ message: Schema.String }))(cause.reason.cause);
+            const native = Schema.decodeUnknownResult(Schema.Struct({ message: Schema.String }))(
+              cause.reason.cause,
+            );
 
             const signal = Schema.decodeUnknownResult(Command.fields.signal.schema)(
               cause.reason._tag === "Unknown" &&
                 cause.reason.module === "ChildProcess" &&
                 cause.reason.method === "exitCode" &&
                 Result.isSuccess(native)
-                ? /^Process interrupted due to receipt of signal: '(SIG[A-Z0-9]+)'$/u.exec(native.success.message)?.[1]
+                ? /^Process interrupted due to receipt of signal: '(SIG[A-Z0-9]+)'$/u.exec(
+                    native.success.message,
+                  )?.[1]
                 : undefined,
             );
 
@@ -123,13 +138,20 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
           }),
         );
 
-        const [code, stdout, stderr] = yield* Effect.all([exitCode, text(handle.stdout), text(handle.stderr)], {
-          concurrency: "unbounded",
-        });
+        const [code, stdout, stderr] = yield* Effect.all(
+          [exitCode, text(handle.stdout), text(handle.stderr)],
+          {
+            concurrency: "unbounded",
+          },
+        );
 
         return { code: Number(code), stdout, stderr };
       }),
-    ).pipe(Effect.mapError((cause) => (cause._tag === "BrainControlError" ? cause : commandError(cause))));
+    ).pipe(
+      Effect.mapError((cause) =>
+        cause._tag === "BrainControlError" ? cause : commandError(cause),
+      ),
+    );
   });
 
   const success = Effect.fnUntraced(function* (executable: string, args: ReadonlyArray<string>) {
@@ -157,7 +179,10 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
   const inspect = Effect.gen(function* () {
     const target = `${yield* domain}/${label}`;
 
-    return yield* LaunchdStatus.decode({ target, ...(yield* run("/bin/launchctl", ["print", target])) });
+    return yield* LaunchdStatus.decode({
+      target,
+      ...(yield* run("/bin/launchctl", ["print", target])),
+    });
   });
 
   const owned = Effect.gen(function* () {
@@ -205,7 +230,9 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
     const json = path.join(dir, "job.json"),
       xml = path.join(dir, "job.plist");
 
-    yield* fs.writeFileString(json, Formatter.formatJson(job), { mode: 0o600 }).pipe(Effect.mapError(storage));
+    yield* fs
+      .writeFileString(json, Formatter.formatJson(job), { mode: 0o600 })
+      .pipe(Effect.mapError(storage));
     yield* success("/usr/bin/plutil", ["-convert", "xml1", "-o", xml, json]);
     yield* fs.chmod(xml, 0o600).pipe(Effect.mapError(storage));
     const file = yield* fs.open(xml, { flag: "r+", noFollow: true }).pipe(Effect.mapError(storage));
@@ -308,10 +335,14 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
     // closes; this one goes only once the entry has left it, so an entry that could not be put back
     // stays in it for a person.
     const held = yield* Effect.acquireRelease(
-      fs.makeTempDirectory({ directory: spec.home, prefix: ".brain-" }).pipe(Effect.mapError(storage)),
+      fs
+        .makeTempDirectory({ directory: spec.home, prefix: ".brain-" })
+        .pipe(Effect.mapError(storage)),
       (folder) =>
         fs.lstat(path.join(folder, "brain.plist")).pipe(
-          Effect.catchReason("PlatformError", "NotFound", () => fs.remove(folder, { recursive: true })),
+          Effect.catchReason("PlatformError", "NotFound", () =>
+            fs.remove(folder, { recursive: true }),
+          ),
           Effect.ignore,
         ),
     );
@@ -369,8 +400,9 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
     // Rename captures the actual directory entry; checking before unlink would race a replacement.
     // Keep it until the lifecycle accepts the reply, including its deadline check. A release has no
     // error channel: a restore that fails here leaves the entry in its folder.
-    yield* Effect.acquireRelease(fs.rename(plist, captured).pipe(Effect.mapError(storage)), (_, exit) =>
-      (Exit.isSuccess(exit) ? discard : restore).pipe(Effect.ignore),
+    yield* Effect.acquireRelease(
+      fs.rename(plist, captured).pipe(Effect.mapError(storage)),
+      (_, exit) => (Exit.isSuccess(exit) ? discard : restore).pipe(Effect.ignore),
     );
     yield* Effect.gen(function* () {
       if ((yield* readPlist(captured)) !== compiled.bytes) {
@@ -393,4 +425,5 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
  *
  * @category layers
  */
-export const layer = (spec: BrainSpec, settings: Snapshot.Snapshot) => Layer.effect(BrainControl, make(spec, settings));
+export const layer = (spec: BrainSpec, settings: Snapshot.Snapshot) =>
+  Layer.effect(BrainControl, make(spec, settings));

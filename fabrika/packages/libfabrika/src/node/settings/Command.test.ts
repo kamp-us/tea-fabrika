@@ -40,8 +40,8 @@ import * as Sink from "effect/Sink";
 import * as Str from "effect/String";
 import * as TestConsole from "effect/testing/TestConsole";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
+
 import * as Declarations from "../../settings/Declarations.ts";
 import * as Command from "./Command.ts";
 import * as Load from "./Load.ts";
@@ -93,7 +93,12 @@ const WRITES: ReadonlySet<Recorder.Method<FileSystem.FileSystem>> = new Set([
 ]);
 
 const missing = (method: string, path: string) =>
-  PlatformError.systemError({ _tag: "NotFound", module: "FileSystem", method, pathOrDescriptor: path });
+  PlatformError.systemError({
+    _tag: "NotFound",
+    module: "FileSystem",
+    method,
+    pathOrDescriptor: path,
+  });
 
 /**
  * A FileSystem that holds only the person's file at `at`, with every call recorded. Each member it
@@ -174,7 +179,12 @@ const spans = () => {
     Arr.join(
       Arr.map(ended, (span) =>
         JSON.stringify(
-          { name: span.name, attributes: [...span.attributes], events: span.events, status: span.status },
+          {
+            name: span.name,
+            attributes: [...span.attributes],
+            events: span.events,
+            status: span.status,
+          },
           (_key, value: unknown) => (Predicate.isBigInt(value) ? String(value) : value),
         ),
       ),
@@ -222,10 +232,9 @@ const run = (input: Input) => {
   const logged = logs();
 
   return Effect.gen(function* () {
-    const exit = yield* Cli.runWith(Command.make({ version: VERSION }), { version: VERSION })(input.args).pipe(
-      Effect.withTracer(traced.tracer),
-      Effect.exit,
-    );
+    const exit = yield* Cli.runWith(Command.make({ version: VERSION }), { version: VERSION })(
+      input.args,
+    ).pipe(Effect.withTracer(traced.tracer), Effect.exit);
 
     const stdout = Arr.map(yield* TestConsole.logLines, String);
     const stderr = Arr.map(yield* TestConsole.errorLines, String);
@@ -259,12 +268,16 @@ const expected = (input: Input, flags: Readonly<Record<string, string>>, all: bo
   );
 
   return Load.load({ person: at, flags, env, version: VERSION }).pipe(
-    Effect.map((loaded) => Print.report(Reference.rows(Declarations.all, loaded.snapshot), { all })),
+    Effect.map((loaded) =>
+      Print.report(Reference.rows(Declarations.all, loaded.snapshot), { all }),
+    ),
     Effect.exit,
     Effect.provide(
-      Layer.mergeAll(files(at.path, input.person, []), TomlParser.layer, Digest.layerWebCrypto).pipe(
-        Layer.provideMerge(NodeServices.layer),
-      ),
+      Layer.mergeAll(
+        files(at.path, input.person, []),
+        TomlParser.layer,
+        Digest.layerWebCrypto,
+      ).pipe(Layer.provideMerge(NodeServices.layer)),
     ),
     Effect.runPromise,
   );
@@ -272,7 +285,10 @@ const expected = (input: Input, flags: Readonly<Record<string, string>>, all: bo
 
 const port = fc.integer({ min: 1, max: 65535 });
 
-const badPort = fc.oneof(fc.integer({ min: 65536, max: 2 ** 30 }), fc.integer({ min: -(2 ** 30), max: 0 }));
+const badPort = fc.oneof(
+  fc.integer({ min: 65536, max: 2 ** 30 }),
+  fc.integer({ min: -(2 ** 30), max: 0 }),
+);
 
 // The person's file: missing, empty, a valid port, or each way it can fail to load.
 const person = fc.oneof(
@@ -338,7 +354,10 @@ const shape = (g: Generated) => {
     ...(g.envVersion === undefined ? {} : { [Declarations.version.env]: g.envVersion }),
   };
 
-  const args = [...(g.all ? ["--all"] : []), ...Arr.map(Rec.toEntries(flags), ([path, v]) => `--${path}=${v}`)];
+  const args = [
+    ...(g.all ? ["--all"] : []),
+    ...Arr.map(Rec.toEntries(flags), ([path, v]) => `--${path}=${v}`),
+  ];
 
   return { input: { args, env, person: g.person }, flags };
 };
@@ -346,7 +365,9 @@ const shape = (g: Generated) => {
 /** Whether a line of output is a report row: it starts with a declared path. */
 const row = (line: string) =>
   Arr.some(Str.split(line, "\n"), (l) =>
-    Arr.some(Declarations.all.declarations, (d) => Function.pipe(l, Str.trimStart, Str.startsWith(d.path))),
+    Arr.some(Declarations.all.declarations, (d) =>
+      Function.pipe(l, Str.trimStart, Str.startsWith(d.path)),
+    ),
   );
 
 describe("L7, the command loads once, prints only after success, selects no repo and writes nothing", () => {
@@ -418,7 +439,13 @@ describe("L8 [secrets], unrelated environment values and refused file values nev
       fc.asyncProperty(
         secret.chain((word) => fc.tuple(fc.constant(word), placed(word))),
         fc.subarray(
-          ["GITHUB_TOKEN", "FABRIKA_TOKEN", "FABRIKA_INSTANCE", "FABRIKA_INSTANCE_TOKEN", "CLOUDFLARE_API_TOKEN"],
+          [
+            "GITHUB_TOKEN",
+            "FABRIKA_TOKEN",
+            "FABRIKA_INSTANCE",
+            "FABRIKA_INSTANCE_TOKEN",
+            "CLOUDFLARE_API_TOKEN",
+          ],
           {
             minLength: 1,
           },
@@ -432,7 +459,11 @@ describe("L8 [secrets], unrelated environment values and refused file values nev
             ...(envPort === undefined ? {} : { [Declarations.port.env]: String(envPort) }),
           };
 
-          const ran = await run({ args: all ? ["--all"] : [], env, person: { _tag: "text", text } });
+          const ran = await run({
+            args: all ? ["--all"] : [],
+            env,
+            person: { _tag: "text", text },
+          });
 
           const outputs = [
             ...ran.stdout,

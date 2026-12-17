@@ -3,11 +3,7 @@ tier = "global"
 owner = "design"
 description = "the resting edge: a background step used as a line, a bend; the part's own text and fill say what it is"
 theme = "edge"
-on = [
-	"surface-sunken",
-	"surface",
-	"surface-raised",
-]
+on = ["surface-sunken", "surface", "surface-raised"]
 carries = "nothing"
 
 [colors]

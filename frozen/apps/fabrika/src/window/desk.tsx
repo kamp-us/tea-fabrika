@@ -13,8 +13,17 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+
 import type { AsksNow } from "../asks.ts";
-import { activeOf, type Desk, focusedOf, type Open, questionOf, tilesOf, type Workspace } from "../desk/desk.ts";
+import {
+  activeOf,
+  type Desk,
+  focusedOf,
+  type Open,
+  questionOf,
+  tilesOf,
+  type Workspace,
+} from "../desk/desk.ts";
 import { type Hold, type HoldCmd, type HoldMsg, holdMachine, type Key } from "../desk/hold.ts";
 import { programCommandOn, defaults, type Keys, spell } from "../desk/keymap.ts";
 import { keyName } from "../desk/keys.ts";
@@ -250,7 +259,11 @@ const editKeys = (message: EditorMsg) => {
     return;
   }
 
-  const [next, cmds] = applyCell<Editor, EditorMsg, EditorCmd>(editorMachine, store.keysEditor, message);
+  const [next, cmds] = applyCell<Editor, EditorMsg, EditorCmd>(
+    editorMachine,
+    store.keysEditor,
+    message,
+  );
   store.keysEditor = next;
 
   for (const command of cmds) {
@@ -268,7 +281,8 @@ const editKeys = (message: EditorMsg) => {
 /** What the page tells the app itself: on the desk's port, read by main and not passed on. */
 const toApp = (m: ToApp) => window.fabrika.send("desk", m);
 /** One of a run's own inputs, on its port, as its window sends them (View, below). */
-const toRun = (run: string, msg: unknown) => window.fabrika.send(`run:${run}`, { type: "msg", msg });
+const toRun = (run: string, msg: unknown) =>
+  window.fabrika.send(`run:${run}`, { type: "msg", msg });
 
 /** Hear a run's view on its port, from now on. */
 const follow = (run: string) =>
@@ -543,7 +557,9 @@ const focusNamed = (name: string): boolean => {
   const css = (v: string) => CSS.escape(v);
   const el =
     kind === "tile"
-      ? document.querySelector<HTMLElement>(`[data-tile="${css(id)}"] .screen, [data-view="${css(id)}"]`)
+      ? document.querySelector<HTMLElement>(
+          `[data-tile="${css(id)}"] .screen, [data-view="${css(id)}"]`,
+        )
       : kind === "button"
         ? document.querySelector<HTMLElement>(`[data-item="${css(id)}"]`)
         : kind === "input"
@@ -564,7 +580,9 @@ const cycleFocus = (to: "next" | "previous") => {
   const screen =
     tile === null
       ? null
-      : document.querySelector<HTMLElement>(`[data-tile="${tile.id}"] .screen, [data-view="${tile.id}"]`);
+      : document.querySelector<HTMLElement>(
+          `[data-tile="${tile.id}"] .screen, [data-view="${tile.id}"]`,
+        );
   const regions = [
     document.querySelector<HTMLElement>(".topbar button"),
     screen,
@@ -607,7 +625,9 @@ let keyedFrom: KeyedFrom | null = null;
 
 /** What keyboard focus is on, in info mode's words: through the desk's key, the item it was on. */
 const focusWords = (): string | null =>
-  document.activeElement === document.body ? (keyedFrom?.words ?? null) : wordsAt(document.activeElement);
+  document.activeElement === document.body
+    ? (keyedFrom?.words ?? null)
+    : wordsAt(document.activeElement);
 
 /** Ctrl-B pressed: note the bottom line's item focus is on, if any, before the key takes it away. */
 const noteKeyedFrom = (at: EventTarget | null) => {
@@ -615,7 +635,10 @@ const noteKeyedFrom = (at: EventTarget | null) => {
     return;
   }
 
-  const item = at instanceof Element ? at.closest<HTMLElement>(".bottomline [data-item]")?.dataset.item : undefined;
+  const item =
+    at instanceof Element
+      ? at.closest<HTMLElement>(".bottomline [data-item]")?.dataset.item
+      : undefined;
   keyedFrom = item === undefined ? null : { item, words: wordsAt(at) };
 };
 
@@ -668,7 +691,12 @@ const openProjects = (press: Press) => {
     return changed();
   }
 
-  frameStep({ type: "projects", rows: store.projectRows, focus: focusName(document.activeElement), press });
+  frameStep({
+    type: "projects",
+    rows: store.projectRows,
+    focus: focusName(document.activeElement),
+    press,
+  });
 };
 
 /** The window's title: the project's full name, so two windows of equal folders differ (P15). */
@@ -957,7 +985,9 @@ const onKey = (e: KeyboardEvent) => {
 /** A key the frame, the over or the desk has (`keyRoute`'s `desk`): Escape first, then the over, then the hold. */
 const deskKey = (e: KeyboardEvent, name: string | null, press: Key["press"]) => {
   const innerAsk =
-    e.target instanceof Element ? e.target.closest("[data-ask-editor=note], [data-ask-editor=picks]") : null;
+    e.target instanceof Element
+      ? e.target.closest("[data-ask-editor=note], [data-ask-editor=picks]")
+      : null;
 
   if (e.key === "Escape" && innerAsk !== null && !midKey().armed) {
     return;
@@ -1013,7 +1043,12 @@ function View({ tile, run }: { readonly tile: TileId; readonly run: string }): R
   const known = view === undefined ? undefined : WINDOWS.get(view.program);
   return (
     // Focus sits here when the tile is focused: the keys a view takes go to it alone.
-    <main className="program" aria-label={`${view?.program ?? "program"} view`} data-view={tile} tabIndex={-1}>
+    <main
+      className="program"
+      aria-label={`${view?.program ?? "program"} view`}
+      data-view={tile}
+      tabIndex={-1}
+    >
       {view?.program === "keys" ? null : view === undefined ? (
         <p className="starting">starting</p>
       ) : known === undefined ? (
@@ -1069,7 +1104,9 @@ function Container(props: {
   const row = container.orientation === "horizontal";
   const open = container.children.filter((child) => !isFolded(child)).map((child) => child.id);
   const cell = (id: NodeId) =>
-    [...(ref.current?.children ?? [])].find((el) => el instanceof HTMLElement && el.dataset.cell === id);
+    [...(ref.current?.children ?? [])].find(
+      (el) => el instanceof HTMLElement && el.dataset.cell === id,
+    );
   const border = (a: NodeId, b: NodeId) => (e: ReactPointerEvent<HTMLHRElement>) => {
     e.preventDefault();
     e.stopPropagation();
@@ -1116,7 +1153,12 @@ function Container(props: {
                   onPointerDown={border(before, child.id)}
                 />,
               ]),
-          <div key={child.id} className="cell" data-cell={child.id} style={{ flexGrow: shares[child.id] ?? 1 }}>
+          <div
+            key={child.id}
+            className="cell"
+            data-cell={child.id}
+            style={{ flexGrow: shares[child.id] ?? 1 }}
+          >
             <Node node={child} ws={ws} desk={desk} />
           </div>,
         ];
@@ -1125,7 +1167,11 @@ function Container(props: {
   );
 }
 
-function Node(props: { readonly node: LayoutNode; readonly ws: Workspace; readonly desk: Open }): ReactNode {
+function Node(props: {
+  readonly node: LayoutNode;
+  readonly ws: Workspace;
+  readonly desk: Open;
+}): ReactNode {
   const { node, ws, desk } = props;
 
   if (node.tag === "tile") {
@@ -1139,7 +1185,11 @@ function Node(props: { readonly node: LayoutNode; readonly ws: Workspace; readon
  * A tile as the desk has it now: focused or not, asking or not, closing or not, zoomed or not,
  * able to fold or not, with its terminal and the view over it as its body.
  */
-function DeskTile(props: { readonly tile: TileNode; readonly ws: Workspace; readonly desk: Open }): ReactNode {
+function DeskTile(props: {
+  readonly tile: TileNode;
+  readonly ws: Workspace;
+  readonly desk: Open;
+}): ReactNode {
   const { tile, ws, desk } = props;
   const run = runOf(tile);
   return (
@@ -1162,7 +1212,8 @@ function DeskTile(props: { readonly tile: TileNode; readonly ws: Workspace; read
 }
 
 /** What a restart does to the jobs, said before the person confirms. */
-const JOBS_STOP = "Its running jobs stop. Their saved lists stay, and each comes back with attach %n.";
+const JOBS_STOP =
+  "Its running jobs stop. Their saved lists stay, and each comes back with attach %n.";
 
 /** The one way out of a host that runs older code: the person confirms it, never the app on its own. */
 function Restart(): ReactNode {
@@ -1350,7 +1401,11 @@ function App(): ReactNode {
   );
 }
 
-function ZoomedTile(props: { readonly ws: Workspace; readonly id: TileId; readonly desk: Open }): ReactNode {
+function ZoomedTile(props: {
+  readonly ws: Workspace;
+  readonly id: TileId;
+  readonly desk: Open;
+}): ReactNode {
   const { ws, id, desk } = props;
   const tile = findTile(ws.layout, id);
 

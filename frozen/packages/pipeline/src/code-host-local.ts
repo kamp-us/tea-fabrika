@@ -2,6 +2,7 @@ import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { runEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Effect, FileSystem, Layer, Path, Ref, Semaphore, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import { Ledger, readFacts } from "./asks/ledger.ts";
 import { criteriaOf, foldLedger } from "./asks/rules.ts";
 import { apply, checksAt, lastAt, NONE, type Ran, type Runs } from "./check-runs.ts";
@@ -115,12 +116,14 @@ const services = (settings: LocalSettings, ref: Ref.Ref<Runs>) =>
           env: { ...runEnv(), GIT_TERMINAL_PROMPT: "0" },
         }),
       );
-    const ok = (ran: Exited): Effect.Effect<string, Failed> => (ran.code === 0 ? Effect.succeed(ran.out) : failed);
+    const ok = (ran: Exited): Effect.Effect<string, Failed> =>
+      ran.code === 0 ? Effect.succeed(ran.out) : failed;
     /** What git printed, or `null` when it said no. */
     const maybe = (ran: Exited): string | null => (ran.code === 0 ? ran.out : null);
     const git = (args: readonly string[]) => gitIn(settings.repo, args);
     /** A file's text at a commit. `null`: it is not there. Git failing is not that: it fails. */
-    const show = (at: string, file: string) => textAt(git, at, file).pipe(Effect.catch(() => failed));
+    const show = (at: string, file: string) =>
+      textAt(git, at, file).pipe(Effect.catch(() => failed));
     const commitOf = (dir: string, rev: string) =>
       gitIn(dir, ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`]).pipe(
         Effect.flatMap(ok),
@@ -137,7 +140,8 @@ const services = (settings: LocalSettings, ref: Ref.Ref<Runs>) =>
           return { criteria: null, ticket: "none" as const };
         }
 
-        const current = task.task === PLAN ? currentOf(track.book) : criteriaOf(state, task.plan, task.task);
+        const current =
+          task.task === PLAN ? currentOf(track.book) : criteriaOf(state, task.plan, task.task);
         const criteria = current.map((c): Criterion => ({
           id: c.id,
           version: c.version,
@@ -148,7 +152,8 @@ const services = (settings: LocalSettings, ref: Ref.Ref<Runs>) =>
         const [ticket] = track.tickets;
         return {
           criteria,
-          ticket: ticket === undefined ? ("none" as const) : { id: ticket, link: "part_of_it" as const },
+          ticket:
+            ticket === undefined ? ("none" as const) : { id: ticket, link: "part_of_it" as const },
         };
       });
 
@@ -162,7 +167,9 @@ const services = (settings: LocalSettings, ref: Ref.Ref<Runs>) =>
         }
 
         const head = yield* commitOf(settings.repo, asked ?? "HEAD");
-        const from = (yield* git(["merge-base", settings.base, head]).pipe(Effect.flatMap(ok))).trim();
+        const from = (yield* git(["merge-base", settings.base, head]).pipe(
+          Effect.flatMap(ok),
+        )).trim();
         const listed =
           maybe(yield* git(["diff", "--name-only", "-z", "--no-renames", from, head]))
             ?.split("\0")
@@ -171,12 +178,17 @@ const services = (settings: LocalSettings, ref: Ref.Ref<Runs>) =>
         const diff =
           paths === null
             ? null
-            : maybe(yield* git(["diff", "--no-color", "--no-ext-diff", "--no-renames", from, head]));
+            : maybe(
+                yield* git(["diff", "--no-color", "--no-ext-diff", "--no-renames", from, head]),
+              );
         // The base's and the head's: a change cannot take itself out of a review. A side that
         // could not be read is not a side with no file: the kinds are not known.
-        const kindRules = yield* Effect.all([show(settings.base, SETTINGS_FILE), show(head, SETTINGS_FILE)], {
-          concurrency: 1,
-        }).pipe(
+        const kindRules = yield* Effect.all(
+          [show(settings.base, SETTINGS_FILE), show(head, SETTINGS_FILE)],
+          {
+            concurrency: 1,
+          },
+        ).pipe(
           Effect.map(rulesOfBoth),
           Effect.orElseSucceed(() => null),
         );
@@ -195,8 +207,14 @@ const services = (settings: LocalSettings, ref: Ref.Ref<Runs>) =>
           ticket,
           criteria,
           // A diff that did not come leaves the files without their text: neither is given.
-          files: paths === null || diff === null ? null : paths.map((file) => ({ path: file, kind: textKindOf(file) })),
-          kinds: paths === null || paths.length === 0 || kindRules === null ? null : kindsNeeded(paths, kindRules),
+          files:
+            paths === null || diff === null
+              ? null
+              : paths.map((file) => ({ path: file, kind: textKindOf(file) })),
+          kinds:
+            paths === null || paths.length === 0 || kindRules === null
+              ? null
+              : kindsNeeded(paths, kindRules),
           diff,
           deviations: { state: "absent" },
           checks: checksAt(yield* Ref.get(ref), head, names),
@@ -271,8 +289,9 @@ const services = (settings: LocalSettings, ref: Ref.Ref<Runs>) =>
  */
 export function localCodeHost(settings: LocalSettings) {
   const ref = Ref.makeUnsafe<Runs>(NONE);
-  const layer: Layer.Layer<CodeHost, never, Ledger> = Layer.effect(CodeHost, services(settings, ref)).pipe(
-    Layer.provide(nodeServices),
-  );
+  const layer: Layer.Layer<CodeHost, never, Ledger> = Layer.effect(
+    CodeHost,
+    services(settings, ref),
+  ).pipe(Layer.provide(nodeServices));
   return { layer, runs: () => Effect.runSync(Ref.get(ref)) };
 }

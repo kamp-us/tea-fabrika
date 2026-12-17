@@ -1,5 +1,6 @@
 // P12, fabrika/. Run the real build and dev command with a recorded FileSystem and Path layer.
 import { tmpdir } from "node:os";
+
 import { NodeServices } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import * as Declarations from "@kampus/libfabrika/settings/Declarations";
@@ -26,28 +27,35 @@ import {
   String as Str,
 } from "effect";
 import { ChildProcessSpawner } from "effect/process";
-
 import * as fc from "fast-check";
 import { expect, vi } from "vitest";
+
 import { build } from "./build.ts";
 import { Row } from "./exam/compiler.ts";
 
-class ImportError extends Schema.TaggedError<ImportError, { readonly brand: unique symbol }>()("ImportError", {
-  message: Schema.String,
-  cause: Schema.Defect(),
-}) {}
+class ImportError extends Schema.TaggedError<ImportError, { readonly brand: unique symbol }>()(
+  "ImportError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {}
 
 // The real disk, through Effect's FileSystem, holds each law's own temp folder and source files;
 // the recorded layer below is what the build and dev command see.
-const disk = await Effect.runPromise(FileSystem.FileSystem.pipe(Effect.provide(NodeServices.layer)));
+const disk = await Effect.runPromise(
+  FileSystem.FileSystem.pipe(Effect.provide(NodeServices.layer)),
+);
 
 const { join, relative, resolve } = Effect.runSync(Path.Path.pipe(Effect.provide(Path.layer)));
 
 const tempFolder = (prefix: string) => Effect.runPromise(disk.makeTempDirectory({ prefix }));
 
-const removeFolder = (folder: string) => Effect.runPromise(disk.remove(folder, { recursive: true, force: true }));
+const removeFolder = (folder: string) =>
+  Effect.runPromise(disk.remove(folder, { recursive: true, force: true }));
 
-const writeText = (file: string, text: string) => Effect.runPromise(disk.writeFileString(file, text));
+const writeText = (file: string, text: string) =>
+  Effect.runPromise(disk.writeFileString(file, text));
 
 const cli = vi.hoisted(() => ({
   // SAFETY: work starts unset; the CLI mock below stores the Effect it was handed.
@@ -122,7 +130,10 @@ it.effect.prop(
           // Plant (run once): in dev.ts, call fs.makeDirectory before the parent check; the recorded
           // list is not [].
           const files = yield* Layer.build(
-            Recorder.layer(FileSystem.FileSystem, FileSystem.makeNoop({ makeDirectory: () => Effect.never })),
+            Recorder.layer(
+              FileSystem.FileSystem,
+              FileSystem.makeNoop({ makeDirectory: () => Effect.never }),
+            ),
           );
 
           cli.layer = Layer.merge(Layer.succeedContext(files), Path.layer);
@@ -133,7 +144,9 @@ it.effect.prop(
           });
           instanceFailure(yield* Effect.exit(cli.work!), "parent_gone");
           expect(
-            yield* Recorder.calls(FileSystem.FileSystem, "makeDirectory").pipe(Effect.provideContext(files)),
+            yield* Recorder.calls(FileSystem.FileSystem, "makeDirectory").pipe(
+              Effect.provideContext(files),
+            ),
           ).toEqual([]);
         }).pipe(Effect.scoped),
       { concurrency: 1, discard: true },
@@ -155,7 +168,10 @@ it("dev defaults to a scoped detached child and reports its nonzero exit as chil
             return ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(27000),
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
-              exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(code) }),
+              exitStatus: Effect.succeed({
+                _tag: "Exited",
+                code: ChildProcessSpawner.ExitCode(code),
+              }),
               isRunning: Effect.succeed(false),
               kill: () => Effect.void,
               stdin: Sink.drain,
@@ -188,7 +204,13 @@ it("dev defaults to a scoped detached child and reports its nonzero exit as chil
         expect(commands[0]).toMatchObject({
           _tag: "StandardCommand",
           command: process.execPath,
-          args: [resolve(import.meta.dirname, "../dev.ts"), "--name", name, "--child", `--parent=${process.pid}`],
+          args: [
+            resolve(import.meta.dirname, "../dev.ts"),
+            "--name",
+            name,
+            "--child",
+            `--parent=${process.pid}`,
+          ],
           options: {
             detached: true,
             stdin: "inherit",
@@ -275,7 +297,13 @@ vi.mock("@kampus/libfabrika/node/build", async (original) => ({
       output: [
         { type: "chunk", code: "export default {};" },
         ...(options.phase === "tab"
-          ? [{ type: "asset", fileName: "index.html", source: '<!doctype html><script src="/window.js"></script>' }]
+          ? [
+              {
+                type: "asset",
+                fileName: "index.html",
+                source: '<!doctype html><script src="/window.js"></script>',
+              },
+            ]
           : []),
       ],
     }),
@@ -312,7 +340,13 @@ const generated = fc.record({
 
 const boundary = { name: "saved-home", label: "first build", port: 18787 };
 
-const recorded = (folder: string, source: string, text: string, failPublish: boolean, unreadable?: string) => {
+const recorded = (
+  folder: string,
+  source: string,
+  text: string,
+  failPublish: boolean,
+  unreadable?: string,
+) => {
   const out = join(folder, "build"),
     pending = join(folder, ".fabrika-build-test"),
     backup = `${pending}.old`;
@@ -323,8 +357,15 @@ const recorded = (folder: string, source: string, text: string, failPublish: boo
     [join(out, "brain.mjs"), "last good"],
   ]);
 
-  for (const module of ["@manti-ui/styles/index.css", "@kampus/fabrika-design/tokens.css", "@kampus/tuval/style.css"]) {
-    files.set(decodeURIComponent(new URL(import.meta.resolve(module)).pathname), ":root { --test-color: red; }");
+  for (const module of [
+    "@manti-ui/styles/index.css",
+    "@kampus/fabrika-design/tokens.css",
+    "@kampus/tuval/style.css",
+  ]) {
+    files.set(
+      decodeURIComponent(new URL(import.meta.resolve(module)).pathname),
+      ":root { --test-color: red; }",
+    );
   }
 
   const modes: Array<ReadonlyArray<unknown>> = [];
@@ -355,7 +396,11 @@ const recorded = (folder: string, source: string, text: string, failPublish: boo
     realPath: (path) => Effect.succeed(path),
     glob: () => Effect.succeed([relative(root, source)]),
     exists: (path) =>
-      Effect.sync(() => files.has(path) || Arr.some([...files.keys()], (file) => Str.startsWith(`${path}/`)(file))),
+      Effect.sync(
+        () =>
+          files.has(path) ||
+          Arr.some([...files.keys()], (file) => Str.startsWith(`${path}/`)(file)),
+      ),
     readFileString: (path) =>
       Effect.suspend(() => {
         note("read", path);
@@ -456,11 +501,15 @@ for (const failed of [false, true]) {
 
           // P14 slice 2 (ticket 828): the app's build selects its tab, so the tab's three stylesheets are
           // read through the same FileSystem too, and every read still comes before the first write.
-          const reads = Arr.flatMap(w.calls, ([call, file]) => (call === "read" ? [String(file)] : []));
-          expect(Arr.filter(reads, (file) => file === source || file === join(root, "compiler-ledger.json"))).toEqual([
-            source,
-            join(root, "compiler-ledger.json"),
-          ]);
+          const reads = Arr.flatMap(w.calls, ([call, file]) =>
+            call === "read" ? [String(file)] : [],
+          );
+          expect(
+            Arr.filter(
+              reads,
+              (file) => file === source || file === join(root, "compiler-ledger.json"),
+            ),
+          ).toEqual([source, join(root, "compiler-ledger.json")]);
           expect(w.calls[0]).toEqual(["read", source]);
           expect(w.calls[1]).toEqual(["read", join(root, "compiler-ledger.json")]);
 
@@ -480,7 +529,9 @@ for (const failed of [false, true]) {
           const lastRead = Arr.findLastIndex(w.calls, ([call]) => call === "read");
           const firstWrite = Arr.findFirstIndex(w.calls, ([call]) => call === "write");
           expect(
-            Option.isNone(firstWrite) || Option.isNone(lastRead) || lastRead.value < firstWrite.value,
+            Option.isNone(firstWrite) ||
+              Option.isNone(lastRead) ||
+              lastRead.value < firstWrite.value,
             "a read came after a write",
           ).toBe(true);
           const renames = Arr.filter(w.calls, ([call]) => call === "rename");
@@ -489,17 +540,23 @@ for (const failed of [false, true]) {
             ["rename", w.pending, w.out],
             ...(failed ? [["rename", w.backup, w.out]] : []),
           ]);
-          const firstRename = Option.getOrThrow(Arr.findFirstIndex(w.calls, ([call]) => call === "rename"));
+          const firstRename = Option.getOrThrow(
+            Arr.findFirstIndex(w.calls, ([call]) => call === "rename"),
+          );
           const writes = Arr.flatMap(w.calls, ([call], index) => (call === "write" ? [index] : []));
           // P16 publishes one file: brain.mjs is the only file written, into the pending folder.
-          expect(Arr.map(writes, (index) => w.calls[index]![1])).toEqual([join(w.pending, "brain.mjs")]);
+          expect(Arr.map(writes, (index) => w.calls[index]![1])).toEqual([
+            join(w.pending, "brain.mjs"),
+          ]);
           expect(Arr.every(writes, (index) => index < firstRename)).toBe(true);
           expect(w.calls.slice(-2)).toEqual([
             ["remove", w.pending],
             ["remove", w.backup],
           ]);
           expect(w.paths.length).toBeGreaterThan(0);
-          expect(w.files.get(join(w.out, "brain.mjs"))).toBe(failed ? "last good" : "export default {};");
+          expect(w.files.get(join(w.out, "brain.mjs"))).toBe(
+            failed ? "last good" : "export default {};",
+          );
           expect(Exit.isFailure(result)).toBe(failed);
           const cause = Exit.isFailure(result) ? result.cause : Cause.empty;
           expect(Cause.hasDies(cause)).toBe(false);
@@ -593,7 +650,9 @@ it("dev chooses flags, saved settings or defaults and saves with mode 0600 befor
           await import("../dev.ts");
           expect(cli.work).toBeDefined();
           const exit = await Effect.runPromiseExit(cli.work!);
-          expect(Cause.findErrorOption(Exit.isFailure(exit) ? exit.cause : Cause.empty)).toMatchObject({
+          expect(
+            Cause.findErrorOption(Exit.isFailure(exit) ? exit.cause : Cause.empty),
+          ).toMatchObject({
             _tag: "Some",
             value: { reason: "test_instance_ready" },
           });
@@ -609,7 +668,9 @@ it("dev chooses flags, saved settings or defaults and saves with mode 0600 befor
             build: "pending",
           };
 
-          expect(Arr.map(instances, (instance) => instance.port)).toEqual([choices.port ? port : 18787]);
+          expect(Arr.map(instances, (instance) => instance.port)).toEqual([
+            choices.port ? port : 18787,
+          ]);
           expect(calls).toEqual([
             ["mkdir", folder],
             ...(choices.saved ? [["read", file]] : []),
@@ -656,9 +717,17 @@ const loadFailures = fc.oneof(
   }),
   fc.record({
     kind: fc.constant("unknown" as const),
-    body: fc.constantFrom("[nope]\n", "[instance]\nprot = 18800\n", "telemetry = false\n", "stage = 1\n"),
+    body: fc.constantFrom(
+      "[nope]\n",
+      "[instance]\nprot = 18800\n",
+      "telemetry = false\n",
+      "stage = 1\n",
+    ),
   }),
-  fc.record({ kind: fc.constant("scope" as const), body: fc.constant('fabrika-version = "0.0.0"\n') }),
+  fc.record({
+    kind: fc.constant("scope" as const),
+    body: fc.constant('fabrika-version = "0.0.0"\n'),
+  }),
   fc.record({
     kind: fc.constant("invalid" as const),
     body: fc
@@ -714,7 +783,9 @@ it("L11: no failed settings load reaches the instance write, the build or the in
               "--child",
               `--parent=${process.ppid}`,
               ...Arr.map(["name", "person", "founder"], (field) => `--${field}=${name}`),
-              ...(failure.kind === "flag" ? [`--${alias ? "port" : "instance.port"}=${failure.body}`] : []),
+              ...(failure.kind === "flag"
+                ? [`--${alias ? "port" : "instance.port"}=${failure.body}`]
+                : []),
             ];
 
             vi.resetModules();
@@ -722,7 +793,9 @@ it("L11: no failed settings load reaches the instance write, the build or the in
             const exit = yield* Effect.exit(cli.work!);
             instanceFailure(exit, "settings");
             // The dev edge translates the load's error and keeps it as the cause.
-            expect(Cause.findErrorOption(Exit.isFailure(exit) ? exit.cause : Cause.empty)).toMatchObject({
+            expect(
+              Cause.findErrorOption(Exit.isFailure(exit) ? exit.cause : Cause.empty),
+            ).toMatchObject({
               _tag: "Some",
               value: {
                 cause: {
@@ -733,7 +806,10 @@ it("L11: no failed settings load reaches the instance write, the build or the in
             });
             // Counted fakes: the build reads its source first, the instance records each start.
             expect(
-              Arr.filter(w.calls, ([call, path]) => call === "write" || call === "temp" || path === source),
+              Arr.filter(
+                w.calls,
+                ([call, path]) => call === "write" || call === "temp" || path === source,
+              ),
             ).toEqual([]);
             expect(instances).toEqual([]);
           }),
@@ -746,37 +822,41 @@ it("L11: no failed settings load reaches the instance write, the build or the in
 
 it("dev without saved settings reports settings for each missing required value", async () => {
   await fc.assert(
-    fc.asyncProperty(fc.uuid(), fc.constantFrom("name", "person", "founder"), async (name, missing) => {
-      const folder = await tempFolder("p12-empty-");
-      const source = join(folder, "view.tsx");
-      const w = recorded(folder, source, "export const view = 1;", false);
-      const argv = process.argv;
-      vi.stubEnv("FABRIKA_HOME", folder);
-      cli.layer = w.layer;
-      process.argv = [
-        process.execPath,
-        "dev.ts",
-        "--child",
-        `--parent=${process.ppid}`,
-        ...Arr.map(
-          Arr.filter(["name", "person", "founder"], (field) => field !== missing),
-          (field) => `--${field}=${name}`,
-        ),
-      ];
+    fc.asyncProperty(
+      fc.uuid(),
+      fc.constantFrom("name", "person", "founder"),
+      async (name, missing) => {
+        const folder = await tempFolder("p12-empty-");
+        const source = join(folder, "view.tsx");
+        const w = recorded(folder, source, "export const view = 1;", false);
+        const argv = process.argv;
+        vi.stubEnv("FABRIKA_HOME", folder);
+        cli.layer = w.layer;
+        process.argv = [
+          process.execPath,
+          "dev.ts",
+          "--child",
+          `--parent=${process.ppid}`,
+          ...Arr.map(
+            Arr.filter(["name", "person", "founder"], (field) => field !== missing),
+            (field) => `--${field}=${name}`,
+          ),
+        ];
 
-      try {
-        vi.resetModules();
-        await import("../dev.ts");
-        instanceFailure(await Effect.runPromiseExit(cli.work!), "settings");
-        expect(Arr.filter(w.calls, ([call]) => call === "write" || call === "temp")).toEqual([]);
-      } finally {
-        process.argv = argv;
-        cli.layer = undefined;
-        cli.work = undefined;
-        vi.unstubAllEnvs();
-        await removeFolder(folder);
-      }
-    }),
+        try {
+          vi.resetModules();
+          await import("../dev.ts");
+          instanceFailure(await Effect.runPromiseExit(cli.work!), "settings");
+          expect(Arr.filter(w.calls, ([call]) => call === "write" || call === "temp")).toEqual([]);
+        } finally {
+          process.argv = argv;
+          cli.layer = undefined;
+          cli.work = undefined;
+          vi.unstubAllEnvs();
+          await removeFolder(folder);
+        }
+      },
+    ),
     { seed: 119120, numRuns: runsFor({ fast: 3, full: 15 }) },
   );
 });
@@ -801,7 +881,9 @@ it("build returns BuildError for malformed compiler ledger bytes supplied by Fil
       await writeText(source, "export const view = 1;");
 
       try {
-        const exit = await Effect.runPromiseExit(build({ out: w.out, files: [source] }).pipe(Effect.provide(w.layer)));
+        const exit = await Effect.runPromiseExit(
+          build({ out: w.out, files: [source] }).pipe(Effect.provide(w.layer)),
+        );
         expect(Exit.isFailure(exit)).toBe(true);
         const cause = Exit.isFailure(exit) ? exit.cause : Cause.empty;
         expect(Cause.hasDies(cause)).toBe(false);
@@ -815,7 +897,11 @@ it("build returns BuildError for malformed compiler ledger bytes supplied by Fil
         await removeFolder(folder);
       }
     }),
-    { seed: 119120, numRuns: runsFor({ fast: 5, full: 20 }), examples: [["{"], ["null"], ['[{"file":17}]']] },
+    {
+      seed: 119120,
+      numRuns: runsFor({ fast: 5, full: 20 }),
+      examples: [["{"], ["null"], ['[{"file":17}]']],
+    },
   );
 });
 
@@ -880,10 +966,15 @@ it.effect.prop(
   "L10 [secrets] invalid saved legacy ports never reach warning logs across replacement and restart flows",
   [
     Arbitrary.schema(
-      Schema.Struct({ word: Schema.String.check(Schema.isUUID()), mark: Schema.Literals(['"', "+", "/", "&", " "]) }),
+      Schema.Struct({
+        word: Schema.String.check(Schema.isUUID()),
+        mark: Schema.Literals(['"', "+", "/", "&", " "]),
+      }),
     ).pipe(Arbitrary.map(({ word, mark }) => `private-${word}${mark}end`)),
     Declarations.port.schema,
-    Arbitrary.schema(Schema.Json).pipe(Arbitrary.filter((value) => !Schema.is(Declarations.port.schema)(value))),
+    Arbitrary.schema(Schema.Json).pipe(
+      Arbitrary.filter((value) => !Schema.is(Declarations.port.schema)(value)),
+    ),
     Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))), {
       minLength: 3,
       maxLength: 8,
@@ -930,7 +1021,9 @@ it.effect.prop(
         ];
 
         for (const choice of choices) {
-          const moves = w.files.has(file) ? ["reopen", "replace", "valid", "remove"] : ["replace", "valid"];
+          const moves = w.files.has(file)
+            ? ["reopen", "replace", "valid", "remove"]
+            : ["replace", "valid"];
           const move = moves[choice % moves.length];
 
           if (move === "remove") {
@@ -941,16 +1034,20 @@ it.effect.prop(
               file,
               Formatter.formatJson({
                 ...founding,
-                port: move === "valid" ? port : rejected[Math.floor(choice / moves.length) % rejected.length],
+                port:
+                  move === "valid"
+                    ? port
+                    : rejected[Math.floor(choice / moves.length) % rejected.length],
               }),
             );
           }
 
-          const saved = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(
-            w.files.get(file) ?? "{}",
-          );
+          const saved = yield* Schema.decodeEffect(
+            Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+          )(w.files.get(file) ?? "{}");
 
-          const refused = saved.port !== undefined && !Schema.is(Declarations.port.schema)(saved.port);
+          const refused =
+            saved.port !== undefined && !Schema.is(Declarations.port.schema)(saved.port);
           const entries: Array<{ readonly level: string; readonly text: string }> = [];
 
           const logger = Logger.layer([
@@ -970,11 +1067,18 @@ it.effect.prop(
           expect(cli.work).toBeDefined();
 
           const exit = yield* Effect.exit(
-            cli.work!.pipe(Effect.provide(logger), Effect.provideService(References.MinimumLogLevel, "All")),
+            cli.work!.pipe(
+              Effect.provide(logger),
+              Effect.provideService(References.MinimumLogLevel, "All"),
+            ),
           );
 
           for (const entry of entries) {
-            for (const form of [secret, Str.slice(1, -1)(Formatter.formatJson(secret)), encodeURIComponent(secret)]) {
+            for (const form of [
+              secret,
+              Str.slice(1, -1)(Formatter.formatJson(secret)),
+              encodeURIComponent(secret),
+            ]) {
               expect(entry.text).not.toContain(form);
             }
           }
@@ -990,8 +1094,12 @@ it.effect.prop(
             ).toEqual([]);
             expect(instances).toEqual([]);
           } else {
-            expect(Arr.map(instances, (instance) => instance.port)).toEqual([Declarations.port.default]);
-            expect(Arr.some(entries, (entry) => entry.level === "Warn")).toBe(saved.port !== undefined);
+            expect(Arr.map(instances, (instance) => instance.port)).toEqual([
+              Declarations.port.default,
+            ]);
+            expect(Arr.some(entries, (entry) => entry.level === "Warn")).toBe(
+              saved.port !== undefined,
+            );
           }
         }
       }),

@@ -12,6 +12,7 @@ import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+
 import type { Sql } from "../Sql.ts";
 import type * as RecordPartTest from "../telemetry/RecordPartTest.ts";
 import * as RecordPartSupport from "./RecordPart.test-support.ts";
@@ -125,9 +126,9 @@ describe("T641 record-part stores on node:sqlite", () => {
                   yield* write(move.row)(sql);
                   // Every folder acquired so far is still there while a use runs.
                   const folders = watch.folders();
-                  expect(yield* Effect.forEach(folders, (path) => fs.exists(path), { concurrency: 1 })).toEqual(
-                    Arr.map(folders, () => true),
-                  );
+                  expect(
+                    yield* Effect.forEach(folders, (path) => fs.exists(path), { concurrency: 1 }),
+                  ).toEqual(Arr.map(folders, () => true));
                 });
 
               if (move.exit === "interrupt") {
@@ -135,7 +136,10 @@ describe("T641 record-part stores on node:sqlite", () => {
 
                 const fiber = yield* Effect.forkChild(
                   store.use((sql) =>
-                    body(sql).pipe(Effect.andThen(Deferred.succeed(ready, undefined)), Effect.andThen(Effect.never)),
+                    body(sql).pipe(
+                      Effect.andThen(Deferred.succeed(ready, undefined)),
+                      Effect.andThen(Effect.never),
+                    ),
                   ),
                 );
 
@@ -148,7 +152,9 @@ describe("T641 record-part stores on node:sqlite", () => {
                       Effect.andThen(
                         Match.value(move.exit).pipe(
                           Match.when("fail", () => Effect.fail("planted failure")),
-                          Match.when("throw", () => Effect.sync(() => expect(move.row).toBe(`${move.row}!`))),
+                          Match.when("throw", () =>
+                            Effect.sync(() => expect(move.row).toBe(`${move.row}!`)),
+                          ),
                           Match.orElse(() => Effect.void),
                         ),
                       ),
@@ -217,7 +223,11 @@ describe("T641 record-part stores on node:sqlite", () => {
 
   it.effect.prop(
     "R5: a reopen closes the previous handle before it opens the next, on the same saved rows",
-    { cuts: Schema.Array(Schema.Array(Row).check(Schema.isMaxLength(4))).check(Schema.isMaxLength(6)) },
+    {
+      cuts: Schema.Array(Schema.Array(Row).check(Schema.isMaxLength(4))).check(
+        Schema.isMaxLength(6),
+      ),
+    },
     ({ cuts }) =>
       Effect.gen(function* () {
         const watch = watched();
@@ -238,10 +248,12 @@ describe("T641 record-part stores on node:sqlite", () => {
                   }
 
                   // Each earlier handle closed before this one began to open.
-                  const opening = Option.getOrThrow(Arr.findLastIndex(watch.events, (e) => e.step === "opening"));
-                  expect(Arr.filter(watch.events.slice(0, opening), (e) => e.step === "closed")).toHaveLength(
-                    earlier.length,
+                  const opening = Option.getOrThrow(
+                    Arr.findLastIndex(watch.events, (e) => e.step === "opening"),
                   );
+                  expect(
+                    Arr.filter(watch.events.slice(0, opening), (e) => e.step === "closed"),
+                  ).toHaveLength(earlier.length);
                   expect(saved(sql)).toEqual(kept);
 
                   for (const row of cut) {

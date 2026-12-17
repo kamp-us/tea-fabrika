@@ -16,6 +16,7 @@
 // credential the request came with, never from the request. On a ledger in this
 // process (memory, node:sqlite), the caller still names it.
 import { Option, Schema } from "effect";
+
 import { type Stamp, stampText } from "./door.ts";
 
 /** One user's or one agent's id: some text, no spaces. */

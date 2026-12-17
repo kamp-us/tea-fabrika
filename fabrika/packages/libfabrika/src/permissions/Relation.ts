@@ -3,6 +3,7 @@
  * Zanzibar's model (0526).
  */
 import * as Schema from "effect/Schema";
+
 import type { TuplesTypeId } from "./internal/relationsTable.ts";
 
 /**
@@ -12,7 +13,11 @@ import type { TuplesTypeId } from "./internal/relationsTable.ts";
  */
 export const STREAM = "permissions/relations";
 
-const Tuple = { subject: Schema.NonEmptyString, relation: Schema.NonEmptyString, object: Schema.NonEmptyString };
+const Tuple = {
+  subject: Schema.NonEmptyString,
+  relation: Schema.NonEmptyString,
+  object: Schema.NonEmptyString,
+};
 
 /**
  * Schema for one relation row: `related` writes a tuple, `unrelated` removes it. A subject and an

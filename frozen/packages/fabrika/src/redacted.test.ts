@@ -2,8 +2,21 @@
 // line, `JSON.stringify`, `String()`, Node's inspect (what `console.log` prints), an Effect error
 // and its cause, a span attribute, and a schema's encoding. Never its text.
 import { inspect } from "node:util";
-import { Cause, Config, ConfigProvider, Effect, Exit, Layer, Logger, Option, Redacted, Schema } from "effect";
+
+import {
+  Cause,
+  Config,
+  ConfigProvider,
+  Effect,
+  Exit,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
 import { describe, expect, it } from "vitest";
+
 import { Session } from "./host/http.ts";
 import { memoryTracing } from "./shell/trace/otel.ts";
 
@@ -53,7 +66,9 @@ describe("a secret held as a Redacted", () => {
   });
 
   it("leaves an Effect error, its message and its cause as <redacted>", async () => {
-    const exit = await Effect.runPromiseExit(Effect.fail(new Refused({ token: secret, why: "no" })));
+    const exit = await Effect.runPromiseExit(
+      Effect.fail(new Refused({ token: secret, why: "no" })),
+    );
     expect(Exit.isFailure(exit)).toBe(true);
 
     if (Exit.isSuccess(exit)) {

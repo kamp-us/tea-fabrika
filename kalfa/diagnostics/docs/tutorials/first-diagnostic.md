@@ -72,7 +72,10 @@ run yet. To run, it needs a `Diagnostics` service to hand the report to.
 The package comes with a test service that keeps every report in a list. Add these lines at the end of the file:
 
 ```ts
-const collected = checkNote.pipe(Effect.andThen(TestDiagnostics.reported), Effect.provide(TestDiagnostics.layer));
+const collected = checkNote.pipe(
+  Effect.andThen(TestDiagnostics.reported),
+  Effect.provide(TestDiagnostics.layer),
+);
 
 console.log(Effect.runSync(collected));
 ```

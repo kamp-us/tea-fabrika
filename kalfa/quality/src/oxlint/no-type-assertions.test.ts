@@ -7,6 +7,7 @@
 // - drop the `TSTypeAssertion` visitor: `<string>x` stops firing;
 // - report a double cast whose inner type is no top or bottom type (`message !== null` into `true`): `x as number as number` fires.
 import { it } from "@effect/vitest";
+
 import { noTypeAssertions } from "./no-type-assertions.ts";
 import { check } from "./Tester.test-support.ts";
 

@@ -21,8 +21,20 @@
  * hook can act between two calls. Nothing sleeps and nothing reads a clock: three `Deferred`s force the order.
  */
 import { expect } from "@effect/vitest";
-import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Logger, References, Schema, Tracer } from "effect";
+import {
+  ConfigProvider,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Logger,
+  References,
+  Schema,
+  Tracer,
+} from "effect";
 import * as PlatformError from "effect/PlatformError";
+
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import {
@@ -43,7 +55,10 @@ import { doSet, mustText } from "./SettingGroup.edit.test-support.ts";
 const Word = Schema.String.check(Schema.isPattern(/^[a-z]{3,6}$/u));
 
 /** Text that a file can hold: no lone surrogate, no DEL. */
-const Held = Schema.String.check(Schema.isPattern(/^[^\uD800-\uDFFF\u007f]*$/u), Schema.isMaxLength(12));
+const Held = Schema.String.check(
+  Schema.isPattern(/^[^\uD800-\uDFFF\u007f]*$/u),
+  Schema.isMaxLength(12),
+);
 
 export const CleanupDraw = Schema.Struct({
   ...DiskDraw.fields,
@@ -79,7 +94,16 @@ export type Turn = "inside" | "finished" | "after";
 
 export const FAULTS: ReadonlyArray<Fault> = ["create", "write", "rename"];
 
-export const ARRIVALS: ReadonlyArray<Arrival> = ["lock", "file", "other", "folder", "none", "gone", "kept", "refused"];
+export const ARRIVALS: ReadonlyArray<Arrival> = [
+  "lock",
+  "file",
+  "other",
+  "folder",
+  "none",
+  "gone",
+  "kept",
+  "refused",
+];
 
 export const TURNS: ReadonlyArray<Turn> = ["inside", "finished", "after"];
 
@@ -155,7 +179,10 @@ export const sceneFor = (draw: CleanupDraw, site: Site, root: string, relativeRe
 type Scene = ReturnType<typeof sceneFor>;
 
 /** The file an arrival leaves in A's folder, and its text: none for a folder or nothing. */
-const arrivedFile = (scene: Scene, arrival: Arrival): { readonly path: string; readonly text: string } | undefined => {
+const arrivedFile = (
+  scene: Scene,
+  arrival: Arrival,
+): { readonly path: string; readonly text: string } | undefined => {
   switch (arrival) {
     case "lock":
       return { path: scene.lock, text: scene.text };
@@ -213,20 +240,19 @@ export const survey = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, ro
   const files: Record<string, string> = {};
   const folders: Array<string> = [];
 
-  const walk: (folder: string) => Effect.Effect<void, PlatformError.PlatformError> = Effect.fnUntraced(function* (
-    folder: string,
-  ) {
-    for (const entry of yield* fs.readDirectoryEntries(folder)) {
-      const full = `${folder === "/" ? "" : folder}/${entry.name}`;
+  const walk: (folder: string) => Effect.Effect<void, PlatformError.PlatformError> =
+    Effect.fnUntraced(function* (folder: string) {
+      for (const entry of yield* fs.readDirectoryEntries(folder)) {
+        const full = `${folder === "/" ? "" : folder}/${entry.name}`;
 
-      if (entry.type === "File") {
-        files[full.slice(root.length)] = yield* fs.readFileString(full);
-      } else if (entry.type === "Directory") {
-        folders.push(full.slice(root.length));
-        yield* walk(full);
+        if (entry.type === "File") {
+          files[full.slice(root.length)] = yield* fs.readFileString(full);
+        } else if (entry.type === "Directory") {
+          folders.push(full.slice(root.length));
+          yield* walk(full);
+        }
       }
-    }
-  });
+    });
 
   yield* walk(root === "" ? "/" : root);
 
@@ -248,15 +274,20 @@ const below = (scene: Scene, step: MemoryFiles.Step): MemoryFiles.Step => ({
 /** Whether a fault names this step. */
 const planted = (fault: MemoryFiles.Fault, step: MemoryFiles.Step) =>
   fault.path === step.path &&
-  (Array.isArray(fault.method) ? fault.method.some((m) => m === step.method) : fault.method === step.method) &&
+  (Array.isArray(fault.method)
+    ? fault.method.some((m) => m === step.method)
+    : fault.method === step.method) &&
   (fault.flag === undefined || fault.flag === step.flag);
 
 /** A removal of A's folder: the call whose gap another writer's file falls into. */
-const removal = (dir: string, step: MemoryFiles.Step) => step.path === dir && step.method === "remove";
+const removal = (dir: string, step: MemoryFiles.Step) =>
+  step.path === dir && step.method === "remove";
 
 /** The parts of an answer a law compares across runs: the reason, the file, the line and the message, never the text of the stack that `printed` holds. */
 export const shown = (found: Answer) =>
-  found._tag === "failed" ? ["failed", found.reason, found.file, found.line, found.message] : ["done"];
+  found._tag === "failed"
+    ? ["failed", found.reason, found.file, found.line, found.message]
+    : ["done"];
 
 // ---------------------------------------------------------------------------------------------
 // One writer.
@@ -351,7 +382,13 @@ export const cleanup = Effect.fnUntraced(function* (
 });
 
 /** What a case leaves, by arrival. `none` is the answer of the same set with nothing arriving. */
-export const holdsCleanup = (found: Cleaned, none: Answer, scene: Scene, arrival: Arrival, label: string) => {
+export const holdsCleanup = (
+  found: Cleaned,
+  none: Answer,
+  scene: Scene,
+  arrival: Arrival,
+  label: string,
+) => {
   const dir = scene.dir.slice(scene.root.length);
   const file = arrivedFile(scene, arrival);
 
@@ -364,10 +401,16 @@ export const holdsCleanup = (found: Cleaned, none: Answer, scene: Scene, arrival
   expect(found.after.folders, `${label}: the folders after`).toEqual(
     arrival === "none" || arrival === "gone"
       ? found.before.folders
-      : [...found.before.folders, dir, ...(arrival === "folder" ? [scene.folder.slice(scene.root.length)] : [])].sort(),
+      : [
+          ...found.before.folders,
+          dir,
+          ...(arrival === "folder" ? [scene.folder.slice(scene.root.length)] : []),
+        ].sort(),
   );
 
-  expect(shown(found.answer), `${label}: the answer is the one with nothing arriving`).toEqual(shown(none));
+  expect(shown(found.answer), `${label}: the answer is the one with nothing arriving`).toEqual(
+    shown(none),
+  );
   expect(none._tag, `${label}: the set fails`).toBe("failed");
 
   if (none._tag === "failed") {
@@ -382,15 +425,21 @@ export const holdsCleanup = (found: Cleaned, none: Answer, scene: Scene, arrival
 
   expect(
     found.order.filter(
-      (step) => step.path === dir && (step.method === "readDirectory" || step.method === "readDirectoryEntries"),
+      (step) =>
+        step.path === dir &&
+        (step.method === "readDirectory" || step.method === "readDirectoryEntries"),
     ),
     `${label}: the folder is never listed or removed by another call`,
   ).toEqual([]);
 
   const message = `${scene.name}'s folder was not removed.`;
-  const levels = found.logs.filter((entry) => entry.message === message).map((entry) => entry.level);
+  const levels = found.logs
+    .filter((entry) => entry.message === message)
+    .map((entry) => entry.level);
 
-  expect(levels, `${label}: the folder clean-up log levels`).toEqual(arrival === "refused" ? ["WARN"] : []);
+  expect(levels, `${label}: the folder clean-up log levels`).toEqual(
+    arrival === "refused" ? ["WARN"] : [],
+  );
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -430,7 +479,8 @@ export const race = (
   scene: Scene,
   fault: Fault,
   turn: Turn | "pre-lock",
-  beforeB: (step: MemoryFiles.Step) => Effect.Effect<void, PlatformError.PlatformError> = () => Effect.void,
+  beforeB: (step: MemoryFiles.Step) => Effect.Effect<void, PlatformError.PlatformError> = () =>
+    Effect.void,
 ) =>
   Effect.gen(function* () {
     yield* prepare(base.fileSystem, scene);
@@ -502,7 +552,8 @@ export const race = (
       Effect.suspend(() => {
         order.push({ writer: "b", step: below(scene, step) });
 
-        const wx = step.method === "writeFileString" && step.flag === "wx" && step.path === scene.lock;
+        const wx =
+          step.method === "writeFileString" && step.flag === "wx" && step.path === scene.lock;
         const preLock = turn === "pre-lock" && wx && firstLock;
 
         if (preLock) {
@@ -510,7 +561,8 @@ export const race = (
         }
 
         const gate =
-          preLock || (turn === "inside" && step.method === "readFileString" && step.path === scene.path)
+          preLock ||
+          (turn === "inside" && step.method === "readFileString" && step.path === scene.path)
             ? Effect.sync(() => {
                 held = true;
               }).pipe(
@@ -529,7 +581,10 @@ export const race = (
     );
 
     // Observe what the gated operations actually answered, not just which calls were made.
-    const observed = <A>(name: RecoveryCall, action: Effect.Effect<A, PlatformError.PlatformError>) =>
+    const observed = <A>(
+      name: RecoveryCall,
+      action: Effect.Effect<A, PlatformError.PlatformError>,
+    ) =>
       action.pipe(
         Effect.tap(() => Effect.sync(() => recovery.push([name, "done"]))),
         Effect.tapError((cause) => Effect.sync(() => recovery.push([name, cause.reason._tag]))),
@@ -544,7 +599,8 @@ export const race = (
               viewB.layer,
               Layer.succeed(FileSystem.FileSystem)({
                 ...disk,
-                makeDirectory: (path, options) => observed("makeDirectory", disk.makeDirectory(path, options)),
+                makeDirectory: (path, options) =>
+                  observed("makeDirectory", disk.makeDirectory(path, options)),
                 writeFileString: (path, text, options) =>
                   options?.flag === "wx"
                     ? observed("wx", disk.writeFileString(path, text, options))
@@ -571,7 +627,9 @@ export const race = (
         case "pre-lock":
         case "inside": {
           // If B never reaches its gate, let A finish and report the missed cut in the law.
-          const fiberB = yield* Effect.forkChild(b.pipe(Effect.ensuring(Deferred.succeed(go, undefined))));
+          const fiberB = yield* Effect.forkChild(
+            b.pipe(Effect.ensuring(Deferred.succeed(go, undefined))),
+          );
           const a = yield* Fiber.join(fiberA);
 
           yield* Deferred.succeed(aDone, undefined);
@@ -628,25 +686,33 @@ export const holdsRace = Effect.fnUntraced(function* (
   const lock = scene.lock.slice(scene.root.length);
 
   expect(shown(found.b), `${label}: B is done`).toEqual(["done"]);
-  expect(found.after.files, `${label}: only B's file is there, holding B's text, and no lock is left`).toEqual({
+  expect(
+    found.after.files,
+    `${label}: only B's file is there, holding B's text, and no lock is left`,
+  ).toEqual({
     [path]: wanted,
   });
-  expect(found.after.folders, `${label}: the folder is there`).toEqual([...found.before.folders, dir].sort());
+  expect(found.after.folders, `${label}: the folder is there`).toEqual(
+    [...found.before.folders, dir].sort(),
+  );
   expect(shown(found.a), `${label}: A fails as it fails alone`).toEqual(shown(alone));
 
   const at = found.order.findIndex(({ writer, step }) => writer === "a" && removal(dir, step));
 
   expect(at, `${label}: A removes its folder`).toBeGreaterThanOrEqual(0);
-  expect(found.held, `${label}: B is held at the gate when A's removal ends, and only in turn (i)`).toBe(
-    turn === "inside",
-  );
+  expect(
+    found.held,
+    `${label}: B is held at the gate when A's removal ends, and only in turn (i)`,
+  ).toBe(turn === "inside");
 
   const first = (predicate: (step: MemoryFiles.Step) => boolean) =>
     found.order.findIndex(({ writer, step }) => writer === "b" && predicate(step));
 
   switch (turn) {
     case "inside": {
-      const created = first((step) => step.method === "writeFileString" && step.flag === "wx" && step.path === lock);
+      const created = first(
+        (step) => step.method === "writeFileString" && step.flag === "wx" && step.path === lock,
+      );
       const renamed = first((step) => step.method === "rename");
 
       expect(created, `${label}: B made its lock`).toBeGreaterThanOrEqual(0);

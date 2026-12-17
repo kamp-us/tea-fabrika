@@ -6,10 +6,14 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import { Effect, Schema, Stream } from "effect";
 import { HttpClient } from "effect/http";
+
 import { type Journal, Program, State } from "./index.ts";
 
 /** The typed error an init fails with. */
-class NoToken extends Schema.TaggedError<NoToken, { readonly brand: unique symbol }>()("NoToken", {}) {}
+class NoToken extends Schema.TaggedError<NoToken, { readonly brand: unique symbol }>()(
+  "NoToken",
+  {},
+) {}
 
 const Args = Schema.Struct({ start: Schema.Finite });
 
@@ -78,7 +82,15 @@ const failingInput = Stream.make(1).pipe(
 
 /** The error type parameter of a program: what its steps can fail with. */
 type StepError<P> =
-  P extends Program.Program<infer _Name, infer _Args, infer _In, infer _Out, infer E, infer _R, infer _I>
+  P extends Program.Program<
+    infer _Name,
+    infer _Args,
+    infer _In,
+    infer _Out,
+    infer E,
+    infer _R,
+    infer _I
+  >
     ? E
     : "no program";
 
@@ -112,7 +124,9 @@ const again = function* () {
 // IT2. Plant: take any init slot on `self` in place of `NoInit`, and both second-init lines compile.
 const onceTypes = () => {
   expectTypeOf(initAfterInputs).not.toBeNever();
-  expectTypeOf(Stream.make(1).pipe(initAfterInputs())).toEqualTypeOf<Stream.Stream<never, never, Journal>>();
+  expectTypeOf(Stream.make(1).pipe(initAfterInputs())).toEqualTypeOf<
+    Stream.Stream<never, never, Journal>
+  >();
 
   // @ts-expect-error a second init
   const second = () => initOnce.pipe(Program.init(again));
@@ -176,8 +190,12 @@ const formTypes = () => {
   const fromGenerator = Stream.make(1).pipe(counter({ start: 1 }));
   const fromEffect = Stream.make(1).pipe(counterAsEffect({ start: 1 }));
 
-  expectTypeOf<Stream.Error<typeof fromEffect>>().toEqualTypeOf<Stream.Error<typeof fromGenerator>>();
-  expectTypeOf<Stream.Services<typeof fromEffect>>().toEqualTypeOf<Stream.Services<typeof fromGenerator>>();
+  expectTypeOf<Stream.Error<typeof fromEffect>>().toEqualTypeOf<
+    Stream.Error<typeof fromGenerator>
+  >();
+  expectTypeOf<Stream.Services<typeof fromEffect>>().toEqualTypeOf<
+    Stream.Services<typeof fromGenerator>
+  >();
   expectTypeOf<Stream.Error<typeof fromEffect>>().toEqualTypeOf<NoToken>();
 };
 

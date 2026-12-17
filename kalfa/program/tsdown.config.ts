@@ -2,6 +2,7 @@
 // build copies no package in, and fails when a built file imports anything but the package's own dependencies and peers
 // and the platform's module, or when publint or attw find a problem in the tarball pnpm packs.
 import { defineConfig } from "tsdown";
+
 import pkg from "./package.json" with { type: "json" };
 
 const manifest: { readonly dependencies?: object; readonly peerDependencies?: object } = pkg;
@@ -33,7 +34,10 @@ export default defineConfig({
   // line keeps it to one file.
   deps: {
     neverBundle: true,
-    onlyImport: [...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }), PLATFORM],
+    onlyImport: [
+      ...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+      PLATFORM,
+    ],
   },
   // Rewrites `publishConfig.exports` from the entries on every build, so the tarball's `exports` name `dist/` only.
   exports: { devExports: true },

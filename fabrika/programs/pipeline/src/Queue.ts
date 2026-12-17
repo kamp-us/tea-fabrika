@@ -1,7 +1,16 @@
 import type { Settled } from "@demlik/tea";
 import { Machine } from "@demlik/tea/effect";
-import { CodeHost, MalformedResult, Program, Send, StartChild, Started, type Refusal } from "@kampus/libfabrika";
+import {
+  CodeHost,
+  MalformedResult,
+  Program,
+  Send,
+  StartChild,
+  Started,
+  type Refusal,
+} from "@kampus/libfabrika";
 import { Array as Arr, Record as Rec, Schema } from "effect";
+
 import { Abandon, Drop, Enqueue, Land, Reply, Resume } from "./Mail.ts";
 import type { Values } from "./Settings.ts";
 
@@ -16,7 +25,12 @@ const Entry = Schema.Struct({
 const Current = Schema.Struct({ ...Entry.fields, name: Schema.NonEmptyString });
 
 const Stop = Schema.TaggedUnion({
-  tree_drift: { change: CodeHost.ChangeId, commit: CodeHost.Commit, tree: CodeHost.Tree, checked: CodeHost.Tree },
+  tree_drift: {
+    change: CodeHost.ChangeId,
+    commit: CodeHost.Commit,
+    tree: CodeHost.Tree,
+    checked: CodeHost.Tree,
+  },
   start_refused: { change: CodeHost.ChangeId, name: Schema.NonEmptyString, refusal: Schema.String },
 });
 
@@ -39,7 +53,12 @@ type Command = ReturnType<typeof StartChild.startChild | typeof Send.send>;
 
 type Cell = readonly [Model, ReadonlyArray<Command>];
 
-const answers = <const N extends string, F extends Schema.Struct.Fields, O extends Schema.Top, const T extends string>(
+const answers = <
+  const N extends string,
+  F extends Schema.Struct.Fields,
+  O extends Schema.Top,
+  const T extends string,
+>(
   name: N,
   input: Schema.Struct<F>,
   ok: O,
@@ -54,7 +73,10 @@ const answers = <const N extends string, F extends Schema.Struct.Fields, O exten
     Schema.TaggedStruct(`${name}_ok`, { cmd, value: ok, at: Schema.Finite }),
     Schema.TaggedStruct(`${name}_err`, {
       cmd,
-      error: Schema.Union([...Arr.map(tags, (tag) => Schema.TaggedStruct(tag, {})), MalformedResult]),
+      error: Schema.Union([
+        ...Arr.map(tags, (tag) => Schema.TaggedStruct(tag, {})),
+        MalformedResult,
+      ]),
       at: Schema.Finite,
     }),
   ]);
@@ -83,13 +105,18 @@ const Msg = Schema.Union([
 /** What the machine decodes: the inputs alone, since tea mints each answer from the Cmd list. */
 const Input = Schema.Union([Enqueue, Drop, Resume, Reply]);
 
-type Message = typeof Input.Type | Settled<typeof StartChild.startChild | typeof Send.send> | typeof StartRefused.Type;
+type Message =
+  | typeof Input.Type
+  | Settled<typeof StartChild.startChild | typeof Send.send>
+  | typeof StartRefused.Type;
 
 /** The whole Msg the program declares, as tea types it: the inputs and each Cmd's settled answers. */
 const Whole: Schema.Codec<Message, typeof Msg.Encoded> = Msg;
 
 const forward = (entry: Entry, reply: typeof Reply.Type): ReadonlyArray<Command> =>
-  entry.reply === null ? [] : [Send.send({ to: entry.reply.to, m: { ...reply, ref: entry.reply.ref } })];
+  entry.reply === null
+    ? []
+    : [Send.send({ to: entry.reply.to, m: { ...reply, ref: entry.reply.ref } })];
 
 /** One queue, registered under the same name its host supplies here. */
 export const queue = ({ name, settings }: { readonly name: string; readonly settings: Values }) => {
@@ -111,7 +138,12 @@ export const queue = ({ name, settings }: { readonly name: string; readonly sett
         StartChild.startChild({
           program: "pipeline/merger",
           name: current.name,
-          input: Land.make({ ref: String(attempt), change: entry.change, head: entry.head, reply: name }),
+          input: Land.make({
+            ref: String(attempt),
+            change: entry.change,
+            head: entry.head,
+            reply: name,
+          }),
         }),
       ],
     ];
@@ -170,7 +202,13 @@ export const queue = ({ name, settings }: { readonly name: string; readonly sett
 
       if (m._tag === "start_child_ok" && m.value._tag === "started") {
         return [
-          Model.cases.landing.make({ attempt: s.attempt, late: s.late, line: s.line, current: s.current, since: m.at }),
+          Model.cases.landing.make({
+            attempt: s.attempt,
+            late: s.late,
+            line: s.line,
+            current: s.current,
+            since: m.at,
+          }),
           [],
         ];
       }
@@ -183,7 +221,12 @@ export const queue = ({ name, settings }: { readonly name: string; readonly sett
           reason: Stop.cases.start_refused.make({
             change: s.current.change,
             name: s.current.name,
-            refusal: m._tag === "start_child_err" ? ("reason" in m ? m.reason : m.error._tag) : m.value._tag,
+            refusal:
+              m._tag === "start_child_err"
+                ? "reason" in m
+                  ? m.reason
+                  : m.error._tag
+                : m.value._tag,
           }),
         }),
         [],
@@ -221,12 +264,16 @@ export const queue = ({ name, settings }: { readonly name: string; readonly sett
 
     if (m._tag === "drop" && s._tag !== "idle") {
       if (s._tag === "landing" && s.current.change === m.change) {
-        return [s, [Send.send({ to: s.current.name, m: Abandon.make({ ref: String(s.attempt) }) })]];
+        return [
+          s,
+          [Send.send({ to: s.current.name, m: Abandon.make({ ref: String(s.attempt) }) })],
+        ];
       }
 
       const sent = Arr.flatMap(
         Arr.filter(s.line, (entry) => entry.change === m.change),
-        (entry: Entry) => forward(entry, Reply.cases.abandoned.make({ ref: "dropped", change: entry.change })),
+        (entry: Entry) =>
+          forward(entry, Reply.cases.abandoned.make({ ref: "dropped", change: entry.change })),
       );
 
       return [{ ...s, line: Arr.filter(s.line, (entry) => entry.change !== m.change) }, sent];

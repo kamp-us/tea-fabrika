@@ -1,5 +1,6 @@
 import { defineMachine, type Sub } from "@demlik/tea";
 import { Schema } from "effect";
+
 import { PlanId, TaskId } from "../../ids.ts";
 import { act, gather, intentOf, listen } from "../../primitives.ts";
 import { inert } from "../build/body.ts";
@@ -64,7 +65,10 @@ export type TaskAsk = typeof TaskAsk.Type;
 
 type At = { readonly task: TaskId; readonly round: number; readonly run: number };
 
-export type TaskRunSub = Sub<"task_run", At & { readonly brief: BuildBrief; readonly settings: Settings }>;
+export type TaskRunSub = Sub<
+  "task_run",
+  At & { readonly brief: BuildBrief; readonly settings: Settings }
+>;
 
 /** How many times one round may start its builder: the first, and once more after a restart. */
 export const MAX_RUNS = 2;
@@ -120,7 +124,8 @@ const end = (s: Held, outcome: TaskOutcome, report: Partial<TaskReport> = {}): S
   [],
 ];
 
-const intent = (s: Held, step: string) => intentOf("task", s.ask.plan, s.ask.task, s.ask.round, step);
+const intent = (s: Held, step: string) =>
+  intentOf("task", s.ask.plan, s.ask.task, s.ask.round, step);
 
 /** The brief one run is handed. The child makes its own copy, so `tree` is its to fill. Pure. */
 export const briefOf = (s: Read): BuildBrief => ({
@@ -182,7 +187,10 @@ export const task = defineMachine({
       }
 
       const asked = readTask({ plan: m.ask.plan, task: m.ask.task });
-      return [{ ask: m.ask, settings: m.settings, session: m.session, phase: "reading", asked }, [asked]];
+      return [
+        { ask: m.ask, settings: m.settings, session: m.session, phase: "reading", asked },
+        [asked],
+      ];
     },
     resume: (s): Step => {
       if (s.phase === "reading" || s.phase === "pushing") {
@@ -219,7 +227,8 @@ export const task = defineMachine({
       const base = view.base ?? "";
       return [{ ...held(s), view, base, criteria: gate.criteria, phase: "building", run: 1 }, []];
     },
-    task_read_err: (s): Step => (s.phase === "reading" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s)),
+    task_read_err: (s): Step =>
+      s.phase === "reading" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s),
     task_built: (s, m): Step => {
       if (!isRun(s, m)) {
         return stay(s);
@@ -273,6 +282,8 @@ export const task = defineMachine({
           )
         : stay(s),
     task_push_err: (s): Step =>
-      s.phase === "pushing" ? end(s, { kind: "stuck", why: "push_failed" }, { runs: s.runs }) : stay(s),
+      s.phase === "pushing"
+        ? end(s, { kind: "stuck", why: "push_failed" }, { runs: s.runs })
+        : stay(s),
   },
 });

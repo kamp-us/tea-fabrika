@@ -120,11 +120,7 @@ const firstEntries = (entries: number) =>
 
 // In `lister`, in place of the scan, takeUntil, runLast and getOrElse:
 const seen =
-  yield *
-  handle.stdout.pipe(
-    Stream.run(firstEntries(entries)),
-    Effect.mapError(unreadable),
-  );
+  yield * handle.stdout.pipe(Stream.run(firstEntries(entries)), Effect.mapError(unreadable));
 
 if (full(entries)(seen)) {
   return yield * new Repository.TooMany({ limit: "files", most: entries });

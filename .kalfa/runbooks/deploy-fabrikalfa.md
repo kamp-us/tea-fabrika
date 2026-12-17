@@ -62,9 +62,9 @@ commit is live. This records the deploy first run for real on 2026-11-30, from a
   the first deploy.
 
 - [ ] **4. Know where the state is.** Alchemy keeps state in the account's `alchemy-state-store` Worker, under stack
-  `fabrikalfa`, stage `prod`, so it outlives the container. A resource taken out of the stack is deleted on the next
-  deploy, and `alchemy destroy` works from any container. A local dev run, such as the laws in
-  `fabrikalfa/app/src/worker.integration.test.ts`, keeps its state in its own `.alchemy/state` and never touches the store.
+      `fabrikalfa`, stage `prod`, so it outlives the container. A resource taken out of the stack is deleted on the next
+      deploy, and `alchemy destroy` works from any container. A local dev run, such as the laws in
+      `fabrikalfa/app/src/worker.integration.test.ts`, keeps its state in its own `.alchemy/state` and never touches the store.
 
   Deploy from one session at a time: the store's source shows no lock, so two deploys at once are not known to be safe.
   Durable Object migrations are read from Cloudflare, not from state. Secrets set outside Alchemy, in the dashboard,
@@ -73,7 +73,7 @@ commit is live. This records the deploy first run for real on 2026-11-30, from a
   `fabrikalfa/app/.fabrikalfa/fabrikalfa.toml`. No agent sets or sees them.
 
 - [ ] **5. Never print** the account ID or the account subdomain in a public place, such as an issue, a commit or a
-  pull request. Write `<account-id>` and `<account-subdomain>` instead.
+      pull request. Write `<account-id>` and `<account-subdomain>` instead.
 
 ## CI config
 

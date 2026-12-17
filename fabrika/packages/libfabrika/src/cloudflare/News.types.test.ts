@@ -5,6 +5,7 @@
 // `pnpm typecheck`.
 // Plant: put `unknown` back on any one of them.
 import { expectTypeOf, it } from "@effect/vitest";
+
 import type { News, Published } from "../runtime/News.ts";
 import type { ConnectionBinding, ProjectBinding } from "./bindings.ts";
 import type { ConnectionService } from "./connection.ts";
@@ -20,16 +21,34 @@ type Fronts = ReturnType<typeof Publish.make>;
 
 it("type: L4 every cloud hop's news parameter is News and every hop's update parameter is Published", () => {
   // The Connection object: its contract, its binding, its service and its client.
-  expectTypeOf<Parameters<ConnectionShape["notify"]>>().toEqualTypeOf<[client: string, news: News]>();
-  expectTypeOf<Parameters<ConnectionBinding["notify"]>>().toEqualTypeOf<[client: string, news: News]>();
-  expectTypeOf<Parameters<ConnectionService["Service"]["notify"]>>().toEqualTypeOf<[client: string, news: News]>();
-  expectTypeOf<Parameters<GatewayClient["Service"]["notify"]>>().toEqualTypeOf<[client: string, news: News]>();
+  expectTypeOf<Parameters<ConnectionShape["notify"]>>().toEqualTypeOf<
+    [client: string, news: News]
+  >();
+  expectTypeOf<Parameters<ConnectionBinding["notify"]>>().toEqualTypeOf<
+    [client: string, news: News]
+  >();
+  expectTypeOf<Parameters<ConnectionService["Service"]["notify"]>>().toEqualTypeOf<
+    [client: string, news: News]
+  >();
+  expectTypeOf<Parameters<GatewayClient["Service"]["notify"]>>().toEqualTypeOf<
+    [client: string, news: News]
+  >();
 
   // The Project: what its door is given, the route lookup, its binding and its service.
-  expectTypeOf<Parameters<ProjectDoorOptions["notify"]>>().toEqualTypeOf<[client: string, news: News]>();
-  expectTypeOf<Parameters<Send>>().toEqualTypeOf<[connection: string, client: string, news: News]>();
+  expectTypeOf<Parameters<ProjectDoorOptions["notify"]>>().toEqualTypeOf<
+    [client: string, news: News]
+  >();
+  expectTypeOf<Parameters<Send>>().toEqualTypeOf<
+    [connection: string, client: string, news: News]
+  >();
   expectTypeOf<Parameters<Fronts["notify"]>>().toEqualTypeOf<[client: string, news: News]>();
-  expectTypeOf<Parameters<Fronts["publish"]>>().toEqualTypeOf<[client: string, update: Published]>();
-  expectTypeOf<Parameters<ProjectBinding["publish"]>>().toEqualTypeOf<[client: string, update: Published]>();
-  expectTypeOf<Parameters<ProjectService["Service"]["publish"]>>().toEqualTypeOf<[client: string, update: Published]>();
+  expectTypeOf<Parameters<Fronts["publish"]>>().toEqualTypeOf<
+    [client: string, update: Published]
+  >();
+  expectTypeOf<Parameters<ProjectBinding["publish"]>>().toEqualTypeOf<
+    [client: string, update: Published]
+  >();
+  expectTypeOf<Parameters<ProjectService["Service"]["publish"]>>().toEqualTypeOf<
+    [client: string, update: Published]
+  >();
 });

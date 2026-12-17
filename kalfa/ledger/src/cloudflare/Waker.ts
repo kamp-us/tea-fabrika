@@ -4,6 +4,7 @@
  * never waits on a reader, and any failure, defect or hang of a wake is dropped there, leaving only its span.
  */
 import { type Duration, Effect, Context, Layer, Schema } from "effect";
+
 import { Revision } from "../Entry.ts";
 
 /**
@@ -11,7 +12,11 @@ import { Revision } from "../Entry.ts";
  *
  * @category models
  */
-export const Wake = Schema.Struct({ reader: Schema.NonEmptyString, stream: Schema.NonEmptyString, revision: Revision });
+export const Wake = Schema.Struct({
+  reader: Schema.NonEmptyString,
+  stream: Schema.NonEmptyString,
+  revision: Revision,
+});
 
 export type Wake = typeof Wake.Type;
 
@@ -55,9 +60,8 @@ export const layer = (
     Waker,
     Waker.of({
       wake: (wake) =>
-        Effect.suspend(() => send(wake.reader, { stream: wake.stream, revision: wake.revision })).pipe(
-          Effect.timeout(options?.timeout ?? TIMEOUT),
-          Effect.asVoid,
-        ),
+        Effect.suspend(() =>
+          send(wake.reader, { stream: wake.stream, revision: wake.revision }),
+        ).pipe(Effect.timeout(options?.timeout ?? TIMEOUT), Effect.asVoid),
     }),
   );

@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import * as ProcessGroups from "./ProcessGroups.test-support.ts";
 
 const id = fc.integer({ min: -2, max: 40 });
@@ -24,7 +25,8 @@ it("property: every group returned is led by the root or by a process beneath it
       // Walks up from a pid to the root, the other way from the code under test.
       const beneath = (pid: number, seen: ReadonlyArray<number> = []): boolean =>
         pid === root ||
-        (!seen.includes(pid) && Arr.some(table, (row) => row.pid === pid && beneath(row.parent, [...seen, pid])));
+        (!seen.includes(pid) &&
+          Arr.some(table, (row) => row.pid === pid && beneath(row.parent, [...seen, pid])));
 
       for (const group of ProcessGroups.descendants(table, root)) {
         expect(beneath(group)).toBe(true);
@@ -67,10 +69,14 @@ it("scenario: a service that leads its own group, with a child in it and a child
 
 it("property: a saved list that holds a group of 1 or below does not decode", () => {
   fc.assert(
-    fc.property(fc.array(fc.integer({ min: 2, max: 99_999 })), fc.integer({ min: -9, max: 1 }), (good, bad) => {
-      const decode = Schema.decodeUnknownSync(Schema.fromJsonString(ProcessGroups.Saved));
-      expect(decode(JSON.stringify(good))).toEqual(good);
-      expect(() => decode(JSON.stringify([...good, bad]))).toThrow();
-    }),
+    fc.property(
+      fc.array(fc.integer({ min: 2, max: 99_999 })),
+      fc.integer({ min: -9, max: 1 }),
+      (good, bad) => {
+        const decode = Schema.decodeUnknownSync(Schema.fromJsonString(ProcessGroups.Saved));
+        expect(decode(JSON.stringify(good))).toEqual(good);
+        expect(() => decode(JSON.stringify([...good, bad]))).toThrow();
+      },
+    ),
   );
 });

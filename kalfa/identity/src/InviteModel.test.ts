@@ -4,6 +4,7 @@
 // behind its invite's time.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
+
 import {
   agentsFor,
   agentsHeld,
@@ -16,7 +17,13 @@ import {
   sceneTexture,
   startProject,
 } from "./History.test-support.ts";
-import { humansFor, humansHeld, invitesFor, invitesHeld, verdictAnswer } from "./Invite.test-support.ts";
+import {
+  humansFor,
+  humansHeld,
+  invitesFor,
+  invitesHeld,
+  verdictAnswer,
+} from "./Invite.test-support.ts";
 import { inviteHistoryFor, type TimedStep } from "./InviteWalk.test-support.ts";
 import { SEED } from "./Keys.test-support.ts";
 
@@ -49,7 +56,9 @@ const classesOf = (step: TimedStep, before: Model, want: string): ReadonlyArray<
   return [
     ...classes,
     move.bent === undefined ? `${move._} ${brings}: ${want}` : `${move._} [${move.bent}]: ${want}`,
-    ...(invite !== undefined && step.at < invite.invitedAt ? [`accept behind its invite's time: ${want}`] : []),
+    ...(invite !== undefined && step.at < invite.invitedAt
+      ? [`accept behind its invite's time: ${want}`]
+      : []),
   ];
 };
 
@@ -72,7 +81,9 @@ it.effect.prop(
           reached.add(each);
         }
 
-        expect(answer(result), `step ${index}: ${JSON.stringify(step.move)} at ${step.at}`).toBe(want);
+        expect(answer(result), `step ${index}: ${JSON.stringify(step.move)} at ${step.at}`).toBe(
+          want,
+        );
         project = Result.isSuccess(result) ? result.success : project;
 
         expect(

@@ -2,6 +2,7 @@
 // every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import { between, settingsWithLimit } from "../Ledger.test-support.ts";
 import { PAGE_BYTES, PAGE_MOST, pageSize } from "./pages.ts";
@@ -26,9 +27,18 @@ it.effect.prop(
       for (const bytes of [...edges(), drawn, small]) {
         const size = pageSize(settingsWithLimit(bytes));
 
-        expect(Number.isInteger(size) && size >= 1 && size <= PAGE_MOST, `${bytes}: from 1 to PAGE_MOST`).toBe(true);
-        expect(size === 1 || size * bytes <= PAGE_BYTES, `${bytes}: ${size} entries fit PAGE_BYTES`).toBe(true);
-        expect(size === PAGE_MOST || (size + 1) * bytes > PAGE_BYTES, `${bytes}: one more would not fit`).toBe(true);
+        expect(
+          Number.isInteger(size) && size >= 1 && size <= PAGE_MOST,
+          `${bytes}: from 1 to PAGE_MOST`,
+        ).toBe(true);
+        expect(
+          size === 1 || size * bytes <= PAGE_BYTES,
+          `${bytes}: ${size} entries fit PAGE_BYTES`,
+        ).toBe(true);
+        expect(
+          size === PAGE_MOST || (size + 1) * bytes > PAGE_BYTES,
+          `${bytes}: one more would not fit`,
+        ).toBe(true);
       }
     }),
   draw({ fast: 15, full: 300 }),

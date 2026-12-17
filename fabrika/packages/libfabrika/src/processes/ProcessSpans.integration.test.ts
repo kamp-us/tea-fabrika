@@ -91,7 +91,8 @@ const capture = () => {
   return {
     tracer,
     spans,
-    ended: (name: string) => spans.filter((span) => span.name === name && span.status._tag === "Ended"),
+    ended: (name: string) =>
+      spans.filter((span) => span.name === name && span.status._tag === "Ended"),
   };
 };
 
@@ -122,11 +123,17 @@ const records = () => {
 };
 
 const recorded = (process: string) =>
-  RecordManager.use((records) => Stream.runCollect(records.read(Chain.cases.job.make({ process }))));
+  RecordManager.use((records) =>
+    Stream.runCollect(records.read(Chain.cases.job.make({ process }))),
+  );
 
 const leakFree = (rows: ReadonlyArray<SpanRow>, marks: ReadonlyArray<string>) => {
   for (const row of rows) {
-    const text = JSON.stringify({ attributes: row.attributes, events: row.events, links: row.links });
+    const text = JSON.stringify({
+      attributes: row.attributes,
+      events: row.events,
+      links: row.links,
+    });
 
     for (const mark of marks) {
       expect(text, row.name).not.toContain(mark);
@@ -151,9 +158,15 @@ describe("p97, process calls", () => {
       return Effect.gen(function* () {
         const processes = yield* ProcessManager;
         const placed = yield* processes.start(first(), from());
-        yield* processes.start(first("watcher:start", "watcher:1", { program: "watcher", hash: "build-a" }), from());
+        yield* processes.start(
+          first("watcher:start", "watcher:1", { program: "watcher", hash: "build-a" }),
+          from(),
+        );
         yield* Effect.flip(
-          processes.start(first("start:counter:1", "counter:1", { program: "counter", hash: "changed" }), from()),
+          processes.start(
+            first("start:counter:1", "counter:1", { program: "counter", hash: "changed" }),
+            from(),
+          ),
         );
         yield* processes.info;
         expect(yield* processes.isLive(A)).toBe(true);
@@ -161,7 +174,11 @@ describe("p97, process calls", () => {
         yield* processes.exit(A, CRASHED, from());
         yield* receive(W);
         yield* processes.demonitor(ref, from());
-        yield* processes.down(A, { reason: "step", crashes: 3, until: 50_000 } satisfies DownPolicy, from());
+        yield* processes.down(
+          A,
+          { reason: "step", crashes: 3, until: 50_000 } satisfies DownPolicy,
+          from(),
+        );
         expect(trace.ended("process.start")).toHaveLength(3);
 
         for (const name of [
@@ -177,13 +194,20 @@ describe("p97, process calls", () => {
         }
 
         const refusal = trace.ended("process.start")[2]!;
-        expect([...refusal.attributes].find(([key]) => Str.endsWith(".reason")(key))?.[1]).toBe("id_reused");
-        expect(trace.ended("process.start")[0]!.attributes.get("fab.process")).toBe(A);
-        expect([...trace.ended("process.start")[0]!.attributes].find(([key]) => Str.endsWith(".rev")(key))?.[1]).toBe(
-          placed.rev,
+        expect([...refusal.attributes].find(([key]) => Str.endsWith(".reason")(key))?.[1]).toBe(
+          "id_reused",
         );
+        expect(trace.ended("process.start")[0]!.attributes.get("fab.process")).toBe(A);
+        expect(
+          [...trace.ended("process.start")[0]!.attributes].find(([key]) =>
+            Str.endsWith(".rev")(key),
+          )?.[1],
+        ).toBe(placed.rev);
         expect(trace.ended("process.exit")[0]!.attributes.get("fab.process")).toBe(A);
-      }).pipe(Effect.provide(manager(store, brain(), ids(A, W).next)), Effect.withTracer(trace.tracer));
+      }).pipe(
+        Effect.provide(manager(store, brain(), ids(A, W).next)),
+        Effect.withTracer(trace.tracer),
+      );
     }),
     options,
   );
@@ -214,7 +238,9 @@ describe("p97, process calls", () => {
         expect(old.filter((row) => row.name === "process.exit")).toHaveLength(1);
         expect(replacement.filter((row) => row.name === "process.start")).toHaveLength(1);
         expect(
-          old.filter((row) => Str.startsWith("process.")(row.name)).every((row) => row.attributes["fab.process"] === A),
+          old
+            .filter((row) => Str.startsWith("process.")(row.name))
+            .every((row) => row.attributes["fab.process"] === A),
         ).toBe(true);
         expect(
           replacement
@@ -253,7 +279,9 @@ describe("p97, process calls", () => {
             Effect.provide(manager(store)),
           );
           yield* TestClock.setTime(now + lag);
-          expect(yield* receive(W).pipe(Effect.provide(manager(store, processCaller(W))))).toHaveLength(1);
+          expect(
+            yield* receive(W).pipe(Effect.provide(manager(store, processCaller(W)))),
+          ).toHaveLength(1);
           yield* SpanSink.use((sink) => sink.flush);
 
           const measurements = world.sink
@@ -281,39 +309,51 @@ describe("p99, process content stays out of span tags and measurements", () => {
         Arbitrary.map((text) => `p33-redacted-secret-${text}`),
       ),
     ],
-    examples([["p33-private-message-marker", "p33-redacted-secret-marker"]], (MESSAGE: string, SECRET: string) => {
-      const store = storage();
-      const world = records();
+    examples(
+      [["p33-private-message-marker", "p33-redacted-secret-marker"]],
+      (MESSAGE: string, SECRET: string) => {
+        const store = storage();
+        const world = records();
 
-      return Effect.gen(function* () {
-        yield* Effect.gen(function* () {
-          const processes = yield* ProcessManager;
-          const mailbox = yield* Mailbox;
-          yield* processes.start(first(), from());
-          yield* mailbox.send("counter:1", "message-17", { ...Tag.cases.save.make({}), text: MESSAGE }, from());
-          expect(yield* receive(A)).toHaveLength(1);
-          store.fault.after = 0;
-          store.fault.error = new Error(MESSAGE, { cause: Redacted.make(SECRET) });
-          yield* Effect.exit(processes.exit(A, CRASHED, from()));
-          store.fault.after = null;
-        }).pipe(Effect.provide(manager(store)));
-        yield* SpanSink.use((sink) => sink.flush);
+        return Effect.gen(function* () {
+          yield* Effect.gen(function* () {
+            const processes = yield* ProcessManager;
+            const mailbox = yield* Mailbox;
+            yield* processes.start(first(), from());
+            yield* mailbox.send(
+              "counter:1",
+              "message-17",
+              { ...Tag.cases.save.make({}), text: MESSAGE },
+              from(),
+            );
+            expect(yield* receive(A)).toHaveLength(1);
+            store.fault.after = 0;
+            store.fault.error = new Error(MESSAGE, { cause: Redacted.make(SECRET) });
+            yield* Effect.exit(processes.exit(A, CRASHED, from()));
+            store.fault.after = null;
+          }).pipe(Effect.provide(manager(store)));
+          yield* SpanSink.use((sink) => sink.flush);
 
-        const rows = [
-          ...(yield* recorded(A)),
-          ...(yield* RecordManager.use((r) => Stream.runCollect(r.read(Chain.cases.spans.make({}))))),
-        ];
+          const rows = [
+            ...(yield* recorded(A)),
+            ...(yield* RecordManager.use((r) =>
+              Stream.runCollect(r.read(Chain.cases.spans.make({}))),
+            )),
+          ];
 
-        expect(rows.some((row) => row.name === "process.receive")).toBe(true);
-        expect(rows.some((row) => row.name === "process.exit" && !row.ok)).toBe(true);
-        leakFree(rows, [MESSAGE, SECRET, "SQLITE_FULL planted after an earlier write"]);
-        const measurements = Formatter.formatJson(world.sink.db().prepare("SELECT * FROM measurements").all());
+          expect(rows.some((row) => row.name === "process.receive")).toBe(true);
+          expect(rows.some((row) => row.name === "process.exit" && !row.ok)).toBe(true);
+          leakFree(rows, [MESSAGE, SECRET, "SQLITE_FULL planted after an earlier write"]);
+          const measurements = Formatter.formatJson(
+            world.sink.db().prepare("SELECT * FROM measurements").all(),
+          );
 
-        for (const mark of [MESSAGE, SECRET, "SQLITE_FULL planted after an earlier write"]) {
-          expect(measurements).not.toContain(mark);
-        }
-      }).pipe(Effect.provide(world.layer));
-    }),
+          for (const mark of [MESSAGE, SECRET, "SQLITE_FULL planted after an earlier write"]) {
+            expect(measurements).not.toContain(mark);
+          }
+        }).pipe(Effect.provide(world.layer));
+      },
+    ),
     options,
   );
 });

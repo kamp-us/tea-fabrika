@@ -30,7 +30,9 @@ const loop = (repository: RepositoryPath, from: Issue.Since) =>
     const seen = new Map<Issue.IssueNumber, Issue.Issue>();
     let since = Option.some(from);
     while (Option.isSome(since)) {
-      const page = yield* host.get(Read.issues(repository, new Issue.Filter({ states: ["Open"], updatedSince: since.value })));
+      const page = yield* host.get(
+        Read.issues(repository, new Issue.Filter({ states: ["Open"], updatedSince: since.value })),
+      );
       for (const each of page.issues) seen.set(each.id.number, each); // a later one replaces an earlier: keep one by id
       since = page.next;
     }
@@ -84,6 +86,7 @@ const loop = (repository: RepositoryPath, from: Issue.Since) =>
 
 ```ts
 import { DateTime, Equal, Option, Schema } from "effect";
+
 import { HostAccount } from "./HostAccount.ts";
 // IssueNumber and IssueId stay as they are.
 
@@ -91,11 +94,15 @@ import { HostAccount } from "./HostAccount.ts";
 export const Label = Schema.NonEmptyString.pipe(Schema.brand("@kalfa/codehost/Label"));
 export type Label = typeof Label.Type;
 
-export const MilestoneNumber = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("@kalfa/codehost/MilestoneNumber"));
+export const MilestoneNumber = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("@kalfa/codehost/MilestoneNumber"),
+);
 export type MilestoneNumber = typeof MilestoneNumber.Type;
 
 /** A milestone, the same one as another when the numbers are; its title is only shown. */
-export class Milestone extends Schema.Class<Milestone, { readonly brand: unique symbol }>("@kalfa/codehost/Milestone")({
+export class Milestone extends Schema.Class<Milestone, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/Milestone",
+)({
   number: MilestoneNumber,
   title: Schema.String,
 }) {}
@@ -110,10 +117,14 @@ const fields = {
   updatedAt: Schema.DateTimeUtc,
 };
 
-export class Open extends Schema.TaggedClass<Open, { readonly brand: unique symbol }>("@kalfa/codehost/IssueOpen")("Open", fields) {}
+export class Open extends Schema.TaggedClass<Open, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/IssueOpen",
+)("Open", fields) {}
 
 export const ClosedAs = Schema.Literals(["Completed", "NotPlanned", "Duplicate"]);
-export class Closed extends Schema.TaggedClass<Closed, { readonly brand: unique symbol }>("@kalfa/codehost/IssueClosed")("Closed", {
+export class Closed extends Schema.TaggedClass<Closed, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/IssueClosed",
+)("Closed", {
   ...fields,
   closedAs: ClosedAs,
   closedAt: Schema.DateTimeUtc,
@@ -127,7 +138,9 @@ export const State = Schema.Literals(["Open", "Closed"]);
  * Where an issue read starts: issues updated after `at`, and those updated exactly at `at` whose numbers are not in `given`.
  * `given` holds the issues an earlier page gave at that second, so the next read neither repeats nor skips one.
  */
-export class Since extends Schema.Class<Since, { readonly brand: unique symbol }>("@kalfa/codehost/IssueSince")({
+export class Since extends Schema.Class<Since, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/IssueSince",
+)({
   at: Schema.DateTimeUtc,
   given: Schema.UniqueArray(IssueNumber), // ascending
 }) {
@@ -137,7 +150,9 @@ export class Since extends Schema.Class<Since, { readonly brand: unique symbol }
   admits(issue: Issue): boolean; // updatedAt > at || (updatedAt == at && !given.includes(number))
 }
 
-export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>("@kalfa/codehost/IssueFilter")({
+export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/IssueFilter",
+)({
   states: Schema.optionalKey(Schema.NonEmptyArray(State)),
   labels: Schema.optionalKey(Schema.NonEmptyArray(Label)), // all of them
   milestone: Schema.optionalKey(MilestoneNumber),
@@ -148,7 +163,9 @@ export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol
 }
 
 /** One page of an issue read, oldest update first, and where to read from next: none when the read reached the end. */
-export class Page extends Schema.Class<Page, { readonly brand: unique symbol }>("@kalfa/codehost/IssuePage")({
+export class Page extends Schema.Class<Page, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/IssuePage",
+)({
   issues: Schema.Array(Issue),
   next: Schema.OptionFromNullOr(Since),
 }) {
@@ -221,10 +238,16 @@ tell us").
 ```ts
 export interface IssueSubject<R> {
   /** A new host holding these issues, with these settings: one for each run of each law. */
-  readonly host: (held: ReadonlyArray<Issue.Issue>, settings: Settings.Values) => Layer.Layer<CodeHost.CodeHost | R>;
+  readonly host: (
+    held: ReadonlyArray<Issue.Issue>,
+    settings: Settings.Values,
+  ) => Layer.Layer<CodeHost.CodeHost | R>;
   /** A person edits a held issue: the new one, with a later updatedAt, replaces it. */
   readonly change: (issue: Issue.Issue) => Effect.Effect<void, never, R>;
-  readonly fail: (name: "issue" | "issues", error: Option.Option<Errors.ReadError>) => Effect.Effect<void, never, R>;
+  readonly fail: (
+    name: "issue" | "issues",
+    error: Option.Option<Errors.ReadError>,
+  ) => Effect.Effect<void, never, R>;
 }
 export const ISSUE_LAWS = ["I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8"] as const;
 // CodeHostTest.ts gains `issueReads(name, subject, options)` and re-exports ISSUE_LAWS and IssueSubject, as it does for
@@ -240,10 +263,16 @@ const IssueRow = Schema.Struct({
   title: Schema.String,
   state: Schema.Literals(["open", "closed"]),
   state_reason: Schema.optionalKey(Schema.NullOr(Schema.String)), // read on this side: unknown on a closed issue is HostUnreadable
-  labels: Schema.Array(Schema.Union([Schema.String, Schema.Struct({ name: Schema.optionalKey(Schema.String) })])),
+  labels: Schema.Array(
+    Schema.Union([Schema.String, Schema.Struct({ name: Schema.optionalKey(Schema.String) })]),
+  ),
   milestone: Schema.NullOr(Schema.Struct({ number: Schema.Int, title: Schema.String })),
-  assignees: Schema.optionalKey(Schema.Array(Schema.Struct({ id: Schema.Int, login: Schema.String }))),
-  created_at: Schema.String, updated_at: Schema.String, closed_at: Schema.NullOr(Schema.String),
+  assignees: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ id: Schema.Int, login: Schema.String })),
+  ),
+  created_at: Schema.String,
+  updated_at: Schema.String,
+  closed_at: Schema.NullOr(Schema.String),
   repository_url: Schema.String,
   pull_request: Schema.optionalKey(Schema.Struct({})),
 });
@@ -261,7 +290,9 @@ export const ListIssues = GitHub.route("GET /repos/{owner}/{repo}/issues", {
   },
   success: Schema.Array(IssueRow),
 });
-export const ReadIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}", { success: IssueRow });
+export const ReadIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}", {
+  success: IssueRow,
+});
 // Today's GetIssue (the comment check) stays as it is: it reads only number and pull_request.
 ```
 
@@ -309,26 +340,26 @@ With a skip count in place of `given` ("skip 1 at 10:00:05"), read 2 skips which
 Every law runs in CI and on the laptop: no signal, no `launchctl`, no Electron, no real GitHub. Seed 119120, 100 runs, as
 the other codehost suites.
 
-| Law | Kind | File | Holds | Inputs | Plant (product code that turns it red) |
-| --- | --- | --- | --- | --- | --- |
-| IV1 | test | `Issue.test.ts` | `Since.admits` gives an issue iff `updatedAt > at`, or `= at` and its number is not in `given`. | (h), (c) | `admits` as `updatedAt >= at` (ignores `given`); `admits` as `updatedAt > at` (drops the rest of a second) |
-| IV2 | test | `Issue.test.ts` | `Page.cut`: the page is the first `most`; `next` is none iff at most `most` were given; reading the same admitted list under `next` gives exactly those after the page. | (c), (i) | `given` not joined when the time did not move (c); `next` taken from the `most + 1`th issue (i); `next` some on a list of exactly `most` (i) |
-| IV3 | test | `Issue.test.ts` | `Filter.matches`: states listed; every label, exact text; milestone by number; `updatedSince` admits. | (d), (e), (f), (h) | labels "any of" (d); labels compared without case (d); milestone compared by title (e); `matches` skips `updatedSince` (h) |
-| IV4 | type | `Read.types.test.ts` | `Read.issues` is `Read<Issue.Page>` and not assignable to `Read<ReadonlyArray<Issue.Issue>>`; `Open` takes no `closedAs` or `closedAt`, `Closed` needs both. | n/a | `issues` returns a list; one `Issue` class with optional close fields |
-| I1 | test, shared | `IssueTest.ts` | `Read.issue`: each held issue of each class reads back equal; a number not held, and a held number asked in another repository, give none; after `change`, the new one. | (a), (b) | memory `issue` ignores the repository (b); the core's id check dropped and the adapter stamps the asked number (b) |
-| I2 | test, shared | `IssueTest.ts` | Each page holds at most `most` issues, sorted by `updatedAt`, all of the asked repository and passing the filter. | (b), (c), (f) | the core skips its sort; the core skips its `matches` check (b, with a stand-in adapter answer in `Read.test.ts`) |
-| I3 | test, shared | `IssueTest.ts` | The loop: from a time before all, reading with `updatedSince = next` until none, keeping the last per number, gives exactly the held issues the filter passes, and ends within `ceil(n / most) + 2` reads. | (c), (d), (e), (f), (i) | `given` not joined (c: the loop never ends, so the bound fails); a skip count in place of `given` (c with (l) on GitHub: one issue missed); next from the `most + 1`th issue (i: one missed) |
-| I4 | test, shared | `IssueTest.ts` | Catch-up: after a full loop, `change` some issues; a loop from `Since.from(t)`, `t` the earliest new time, gives exactly the changed ones, in their new form, plus any held at or after `t`. | (g), (h) | memory `changeIssue` keeps the old `updatedAt`; `admits` with `>` (h: an issue at exactly `t` missed) |
-| I5 | test, shared | `IssueTest.ts` | Changes between pages: an issue already given is edited to a later time, and an issue not yet given is edited too; the loop still ends with every issue once, each in its newest form. | (g) | `next` taken as the newest time held rather than the page's last (an unread issue skipped) |
-| I6 | test, shared | `IssueTest.ts` | More held than `most` never fails `TooMany`: every page answers, `most` from 1 to 4. | (c), (i) | `Read.issues` reuses `changeRequests`'s `TooMany` check |
-| I7 | test, shared | `IssueTest.ts` | Each of `HostUnavailable`, `HostRefused`, `HostUnreadable` set on `issue` or `issues` fails that read with it, never an empty page; the other answers; after none, both answer. | `hostErrors` | memory `issues` ignores `failing`; GitHub's 503 mapped to an empty page |
-| I8 | test, shared | `IssueTest.ts` | Each read ends one `codehost.get` span with read, repository, issue number or count and `more`, found and state; no span, attribute or event holds a title, label, milestone title or account name. | (a), (d), (e) | the core annotates the title or a label |
-| GI1 | test | `github/Issues.test.ts` | No pull request comes back from either read, including a GitHub page made only of pull requests and pull requests sharing a second with issues. | (j) | the `pull_request` drop removed; a PR-only GitHub page read as the end of the list |
-| GI2 | test | `github/Issues.test.ts` | Each wire form reads as its class or fails `HostUnreadable`, as listed under `issue(asked, row)`. | (n) | `null` reason read as unreadable; `reopened` on a closed row read as `Completed`; string labels refused |
-| GI3 | test | `github/Issues.test.ts` | `Read.issue` gives none for a 404, a 410, a pull request's number, another number, and another repository's `repository_url`; a 5xx is `HostUnavailable`. | (o) | 410 left as `HostRefused missing`; `repository_url` not read |
-| GI4 | test | `github/Issues.test.ts` | One read over several GitHub pages, while the fake edits an issue already served between two requests, still gives every issue: the loop of I3 ends with all of them. | (m) | `issues` built on `GitHub.pages` (link-following page numbers): the issue that shifts back across the page edge is missed |
-| GI5 | test | `github/Issues.test.ts` | The query sent: `sort=updated`, `direction=asc`, `per_page=100`, `since` one second before `Since.at`, `labels` only when no label holds a comma, `milestone` as a number, `state` from the states. Under both fake modes of `since` the shared I3 passes. | (d), (k) | `since` sent as `Since.at` (with (k) strict: the rest of a second is missed); labels sent with a comma inside a name |
-| GI6 | test | `github/Issues.test.ts` | Under `granted`, a grant without `read`, or an expired one, fails both reads `HostRefused` and sends nothing. | (p) | `issues` not behind `guard` |
+| Law | Kind         | File                    | Holds                                                                                                                                                                                                                                                      | Inputs                  | Plant (product code that turns it red)                                                                                                                                                       |
+| --- | ------------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| IV1 | test         | `Issue.test.ts`         | `Since.admits` gives an issue iff `updatedAt > at`, or `= at` and its number is not in `given`.                                                                                                                                                            | (h), (c)                | `admits` as `updatedAt >= at` (ignores `given`); `admits` as `updatedAt > at` (drops the rest of a second)                                                                                   |
+| IV2 | test         | `Issue.test.ts`         | `Page.cut`: the page is the first `most`; `next` is none iff at most `most` were given; reading the same admitted list under `next` gives exactly those after the page.                                                                                    | (c), (i)                | `given` not joined when the time did not move (c); `next` taken from the `most + 1`th issue (i); `next` some on a list of exactly `most` (i)                                                 |
+| IV3 | test         | `Issue.test.ts`         | `Filter.matches`: states listed; every label, exact text; milestone by number; `updatedSince` admits.                                                                                                                                                      | (d), (e), (f), (h)      | labels "any of" (d); labels compared without case (d); milestone compared by title (e); `matches` skips `updatedSince` (h)                                                                   |
+| IV4 | type         | `Read.types.test.ts`    | `Read.issues` is `Read<Issue.Page>` and not assignable to `Read<ReadonlyArray<Issue.Issue>>`; `Open` takes no `closedAs` or `closedAt`, `Closed` needs both.                                                                                               | n/a                     | `issues` returns a list; one `Issue` class with optional close fields                                                                                                                        |
+| I1  | test, shared | `IssueTest.ts`          | `Read.issue`: each held issue of each class reads back equal; a number not held, and a held number asked in another repository, give none; after `change`, the new one.                                                                                    | (a), (b)                | memory `issue` ignores the repository (b); the core's id check dropped and the adapter stamps the asked number (b)                                                                           |
+| I2  | test, shared | `IssueTest.ts`          | Each page holds at most `most` issues, sorted by `updatedAt`, all of the asked repository and passing the filter.                                                                                                                                          | (b), (c), (f)           | the core skips its sort; the core skips its `matches` check (b, with a stand-in adapter answer in `Read.test.ts`)                                                                            |
+| I3  | test, shared | `IssueTest.ts`          | The loop: from a time before all, reading with `updatedSince = next` until none, keeping the last per number, gives exactly the held issues the filter passes, and ends within `ceil(n / most) + 2` reads.                                                 | (c), (d), (e), (f), (i) | `given` not joined (c: the loop never ends, so the bound fails); a skip count in place of `given` (c with (l) on GitHub: one issue missed); next from the `most + 1`th issue (i: one missed) |
+| I4  | test, shared | `IssueTest.ts`          | Catch-up: after a full loop, `change` some issues; a loop from `Since.from(t)`, `t` the earliest new time, gives exactly the changed ones, in their new form, plus any held at or after `t`.                                                               | (g), (h)                | memory `changeIssue` keeps the old `updatedAt`; `admits` with `>` (h: an issue at exactly `t` missed)                                                                                        |
+| I5  | test, shared | `IssueTest.ts`          | Changes between pages: an issue already given is edited to a later time, and an issue not yet given is edited too; the loop still ends with every issue once, each in its newest form.                                                                     | (g)                     | `next` taken as the newest time held rather than the page's last (an unread issue skipped)                                                                                                   |
+| I6  | test, shared | `IssueTest.ts`          | More held than `most` never fails `TooMany`: every page answers, `most` from 1 to 4.                                                                                                                                                                       | (c), (i)                | `Read.issues` reuses `changeRequests`'s `TooMany` check                                                                                                                                      |
+| I7  | test, shared | `IssueTest.ts`          | Each of `HostUnavailable`, `HostRefused`, `HostUnreadable` set on `issue` or `issues` fails that read with it, never an empty page; the other answers; after none, both answer.                                                                            | `hostErrors`            | memory `issues` ignores `failing`; GitHub's 503 mapped to an empty page                                                                                                                      |
+| I8  | test, shared | `IssueTest.ts`          | Each read ends one `codehost.get` span with read, repository, issue number or count and `more`, found and state; no span, attribute or event holds a title, label, milestone title or account name.                                                        | (a), (d), (e)           | the core annotates the title or a label                                                                                                                                                      |
+| GI1 | test         | `github/Issues.test.ts` | No pull request comes back from either read, including a GitHub page made only of pull requests and pull requests sharing a second with issues.                                                                                                            | (j)                     | the `pull_request` drop removed; a PR-only GitHub page read as the end of the list                                                                                                           |
+| GI2 | test         | `github/Issues.test.ts` | Each wire form reads as its class or fails `HostUnreadable`, as listed under `issue(asked, row)`.                                                                                                                                                          | (n)                     | `null` reason read as unreadable; `reopened` on a closed row read as `Completed`; string labels refused                                                                                      |
+| GI3 | test         | `github/Issues.test.ts` | `Read.issue` gives none for a 404, a 410, a pull request's number, another number, and another repository's `repository_url`; a 5xx is `HostUnavailable`.                                                                                                  | (o)                     | 410 left as `HostRefused missing`; `repository_url` not read                                                                                                                                 |
+| GI4 | test         | `github/Issues.test.ts` | One read over several GitHub pages, while the fake edits an issue already served between two requests, still gives every issue: the loop of I3 ends with all of them.                                                                                      | (m)                     | `issues` built on `GitHub.pages` (link-following page numbers): the issue that shifts back across the page edge is missed                                                                    |
+| GI5 | test         | `github/Issues.test.ts` | The query sent: `sort=updated`, `direction=asc`, `per_page=100`, `since` one second before `Since.at`, `labels` only when no label holds a comma, `milestone` as a number, `state` from the states. Under both fake modes of `since` the shared I3 passes. | (d), (k)                | `since` sent as `Since.at` (with (k) strict: the rest of a second is missed); labels sent with a comma inside a name                                                                         |
+| GI6 | test         | `github/Issues.test.ts` | Under `granted`, a grant without `read`, or an expired one, fails both reads `HostRefused` and sends nothing.                                                                                                                                              | (p)                     | `issues` not behind `guard`                                                                                                                                                                  |
 
 The GitHub runner runs the shared suite twice, once per fake mode of (k), each with (j) and (l) on. A builder checks every
 `ISSUE_LAWS` id ran on both runners, as `MemoryReviewCheck.test.ts` does with `lawsRun`.
@@ -365,29 +396,29 @@ are common.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/codehost/src/Issue.ts` (28) | the classes, `Label`, `Milestone`, `Since`, `Filter`, `Page` | +170 |
-| `kalfa/codehost/src/Read.ts` (190) | `Name`, `Reads.issue`, `Reads.issues`, `Read.issue`, `Read.issues` | +70 |
-| `kalfa/codehost/src/Settings.ts` | `listMost`'s description | +1 |
-| `kalfa/codehost/src/internal/memoryIssues.ts` (new) | `file`, `changeIssue`, the two memory reads | +60 |
-| `kalfa/codehost/src/MemoryHost.ts` (998) | `Host.issues` a map, re-exports, reads wired, `refusal` | +0 net (stays under 1,000) |
-| `kalfa/codehost/src/github/Routes.ts` (425) | `IssueRow`, `ListIssues`, `ReadIssue` | +45 |
-| `kalfa/codehost/src/github/Issues.ts` (new) | `issue`, `query`, `scan` | +170 |
-| `kalfa/codehost/src/github/CodeHostGitHub.ts` (628) | the two reads, the layer's doc comment | +25 |
-| `kalfa/codehost/src/index.ts` | `Issue`'s one-line doc | +1 |
-| `kalfa/codehost/src/IssueTest.ts` (new) | I1 to I8 | 0 (about +330) |
-| `kalfa/codehost/src/CodeHostTest.ts` (992) | `issueReads`, re-exports | 0 (at most +8) |
-| `kalfa/codehost/src/Issue.test-support.ts` (new) | (a) to (i), `openIssue(id)` for comment seeds | 0 (about +200) |
-| `kalfa/codehost/src/Issue.test.ts` (new) | IV1 to IV3 | 0 (about +150) |
-| `kalfa/codehost/src/Read.types.test.ts`, `Read.test.ts` | IV4; I2's stand-in adapter answer | 0 (about +40) |
-| `kalfa/codehost/src/MemoryIssue.test.ts` (new) | runs I1 to I8, `lawsRun` check, `file`/`changeIssue` refusals | 0 (about +60) |
-| `kalfa/codehost/src/github/Issues.test-support.ts` (new) | the fake: held issues and pull requests, (j) to (m) | 0 (about +220) |
-| `kalfa/codehost/src/github/Issues.test.ts` (new) | runs I1 to I8 twice, GI1 to GI6 | 0 (about +380) |
-| `kalfa/codehost/src/Write.test-support.ts`, `MemoryHost.test.ts`, `MemoryChangeRequests.test-support.ts` | `file` takes `openIssue(id)` | 0 (about +6) |
-| `kalfa/codehost/README.md` | Read (issue reads, the loop), memory host (`file`, `changeIssue`), laws (`IssueSubject`), On GitHub (routes, keyset, PRs dropped, `since` one second early) | 0 (about +70) |
-| `kalfa/codehost/GLOSSARY.md` | the words below | 0 (about +16) |
-| `.changeset/codehost-issue-reads.md` (new) | `"@kalfa/codehost": minor`, one paragraph | 0 (+6) |
+| File                                                                                                     | Change                                                                                                                                                      | Product lines expected     |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `kalfa/codehost/src/Issue.ts` (28)                                                                       | the classes, `Label`, `Milestone`, `Since`, `Filter`, `Page`                                                                                                | +170                       |
+| `kalfa/codehost/src/Read.ts` (190)                                                                       | `Name`, `Reads.issue`, `Reads.issues`, `Read.issue`, `Read.issues`                                                                                          | +70                        |
+| `kalfa/codehost/src/Settings.ts`                                                                         | `listMost`'s description                                                                                                                                    | +1                         |
+| `kalfa/codehost/src/internal/memoryIssues.ts` (new)                                                      | `file`, `changeIssue`, the two memory reads                                                                                                                 | +60                        |
+| `kalfa/codehost/src/MemoryHost.ts` (998)                                                                 | `Host.issues` a map, re-exports, reads wired, `refusal`                                                                                                     | +0 net (stays under 1,000) |
+| `kalfa/codehost/src/github/Routes.ts` (425)                                                              | `IssueRow`, `ListIssues`, `ReadIssue`                                                                                                                       | +45                        |
+| `kalfa/codehost/src/github/Issues.ts` (new)                                                              | `issue`, `query`, `scan`                                                                                                                                    | +170                       |
+| `kalfa/codehost/src/github/CodeHostGitHub.ts` (628)                                                      | the two reads, the layer's doc comment                                                                                                                      | +25                        |
+| `kalfa/codehost/src/index.ts`                                                                            | `Issue`'s one-line doc                                                                                                                                      | +1                         |
+| `kalfa/codehost/src/IssueTest.ts` (new)                                                                  | I1 to I8                                                                                                                                                    | 0 (about +330)             |
+| `kalfa/codehost/src/CodeHostTest.ts` (992)                                                               | `issueReads`, re-exports                                                                                                                                    | 0 (at most +8)             |
+| `kalfa/codehost/src/Issue.test-support.ts` (new)                                                         | (a) to (i), `openIssue(id)` for comment seeds                                                                                                               | 0 (about +200)             |
+| `kalfa/codehost/src/Issue.test.ts` (new)                                                                 | IV1 to IV3                                                                                                                                                  | 0 (about +150)             |
+| `kalfa/codehost/src/Read.types.test.ts`, `Read.test.ts`                                                  | IV4; I2's stand-in adapter answer                                                                                                                           | 0 (about +40)              |
+| `kalfa/codehost/src/MemoryIssue.test.ts` (new)                                                           | runs I1 to I8, `lawsRun` check, `file`/`changeIssue` refusals                                                                                               | 0 (about +60)              |
+| `kalfa/codehost/src/github/Issues.test-support.ts` (new)                                                 | the fake: held issues and pull requests, (j) to (m)                                                                                                         | 0 (about +220)             |
+| `kalfa/codehost/src/github/Issues.test.ts` (new)                                                         | runs I1 to I8 twice, GI1 to GI6                                                                                                                             | 0 (about +380)             |
+| `kalfa/codehost/src/Write.test-support.ts`, `MemoryHost.test.ts`, `MemoryChangeRequests.test-support.ts` | `file` takes `openIssue(id)`                                                                                                                                | 0 (about +6)               |
+| `kalfa/codehost/README.md`                                                                               | Read (issue reads, the loop), memory host (`file`, `changeIssue`), laws (`IssueSubject`), On GitHub (routes, keyset, PRs dropped, `since` one second early) | 0 (about +70)              |
+| `kalfa/codehost/GLOSSARY.md`                                                                             | the words below                                                                                                                                             | 0 (about +16)              |
+| `.changeset/codehost-issue-reads.md` (new)                                                               | `"@kalfa/codehost": minor`, one paragraph                                                                                                                   | 0 (+6)                     |
 
 About 540 product lines in all. Every file stays under 1,000 lines.
 

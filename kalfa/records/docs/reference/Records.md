@@ -5,9 +5,9 @@
 
 ## The service
 
-| Call | Gives | Fails with |
-|---|---|---|
-| `kinds` | The repo's record kinds, in the order the settings file writes them. | Nothing. |
+| Call         | Gives                                                                                     | Fails with                             |
+| ------------ | ----------------------------------------------------------------------------------------- | -------------------------------------- |
+| `kinds`      | The repo's record kinds, in the order the settings file writes them.                      | Nothing.                               |
 | `list(kind)` | One kind's records, in path order, each with its path from the repo root and its summary. | `UnknownKind`, for a name no kind has. |
 
 A `RecordKind` has a `name`, a `path`, a `prompt` and a `summary`: an `Option` of the frontmatter value that is each
@@ -37,11 +37,11 @@ const program = Effect.gen(function* () {
 }).pipe(Effect.provide(Records.layer({ version: "0.1.0", repo: "." })));
 ```
 
-| Option | Meaning |
-|---|---|
-| `version` | The version of the app that starts the service. A repo that needs a newer one is refused. |
-| `repo` | The repo's folder. Defaults to `"."`. |
-| `here` | The folder the program ran in, from which each nested settings file is read. Defaults to the repo's root. |
+| Option    | Meaning                                                                                                   |
+| --------- | --------------------------------------------------------------------------------------------------------- |
+| `version` | The version of the app that starts the service. A repo that needs a newer one is refused.                 |
+| `repo`    | The repo's folder. Defaults to `"."`.                                                                     |
+| `here`    | The folder the program ran in, from which each nested settings file is read. Defaults to the repo's root. |
 
 The layer needs `FileSystem` and `Path` and stops with `SettingsError` when the setting is wrong. Each call makes one
 span, `records.kinds` or `records.list` (with `kalfa.records.kind`).

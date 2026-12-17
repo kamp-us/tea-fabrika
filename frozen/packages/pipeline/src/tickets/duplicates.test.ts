@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { Jev } from "../services.ts";
 import {
   type Candidate,
@@ -84,7 +85,9 @@ describe("the question", () => {
         }),
     });
     const filed = { title: "Cannot log in from Safari", body: "Login spins." };
-    const scores = await Effect.runPromise(scoresOf(filed, open.slice(0, 2)).pipe(Effect.provide(jev)));
+    const scores = await Effect.runPromise(
+      scoresOf(filed, open.slice(0, 2)).pipe(Effect.provide(jev)),
+    );
     expect(scores).toEqual([
       { of: 1, yes: 0.5 },
       { of: 2, yes: 0.5 },
@@ -115,7 +118,9 @@ describe("the question", () => {
               },
             }),
     });
-    const exit = await Effect.runPromiseExit(scoresOf({ title: "Login", body: "" }, open).pipe(Effect.provide(jev)));
+    const exit = await Effect.runPromiseExit(
+      scoresOf({ title: "Login", body: "" }, open).pipe(Effect.provide(jev)),
+    );
     expect(exit._tag).toBe("Failure");
   });
 });

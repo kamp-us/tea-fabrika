@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+
 import { layer as nodeFileSystem } from "@effect/platform-node/NodeFileSystem";
 import { layer as nodePath } from "@effect/platform-node/NodePath";
 import { runMain } from "@effect/platform-node/NodeRuntime";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { type BuildOptions, build } from "esbuild";
+
 import { bundlesOf, common } from "./bundles.ts";
 
 // Build the app into dist/, with esbuild: the bundles (bundles.ts) and the page's plain files.
@@ -83,7 +85,9 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(at("dist"), { recursive: true });
   yield* Effect.all(
     [
-      ...bundles.map((b) => bundle({ ...b, define: { ...b.define, FABRIKA_BUILD: JSON.stringify(id) } })),
+      ...bundles.map((b) =>
+        bundle({ ...b, define: { ...b.define, FABRIKA_BUILD: JSON.stringify(id) } }),
+      ),
       fs.copyFile(at("src/window/desk.html"), at("dist/desk.html")),
       fs.copyFile(at("icon/icon.png"), at("dist/icon.png")),
       // The step briefs stay plain files in the bundle's folder: changing one changes no code.
@@ -100,7 +104,10 @@ const program = Effect.gen(function* () {
         const tokens = yield* read(TOKENS_CSS);
         const reset = yield* fs.readFileString(at("src/window/manti-reset.css"));
         const own = yield* fs.readFileString(at("src/window/window.css"));
-        yield* fs.writeFileString(at("dist/window.css"), `${manti}\n${flow}\n${tokens}\n${reset}\n${own}`);
+        yield* fs.writeFileString(
+          at("dist/window.css"),
+          `${manti}\n${flow}\n${tokens}\n${reset}\n${own}`,
+        );
       }),
     ],
     { concurrency: "unbounded", discard: true },

@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
+
 import { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   NUMBER,
   YES,
@@ -47,7 +49,8 @@ describe("the exam's pull request", () => {
   /** The rule file as the fake exam writer writes it (fixtures/pipeline-lane/codex.mjs). */
   const WRITTEN_RULE = '{"rules": {}}\n';
   /** The brief's words for a redo on the pull request's head: false on main. */
-  const ON_THE_HEAD = "On a redo, your folder holds the pull request's head, with your last changes in it.";
+  const ON_THE_HEAD =
+    "On a redo, your folder holds the pull request's head, with your last changes in it.";
 
   // Tracker 194, ticket 117: the lane's tree was made before the exam merged, so the test writer was
   // given the old main, never saw the exam, and wrote a test of its own for it. A tree made at the
@@ -87,9 +90,9 @@ describe("the exam's pull request", () => {
     const said = ran.lines.join("\n");
     const merged = ran.facts[endOf(ran, "exam_merge")];
     expect(merged?.outcome, said).toMatchObject({ kind: "done" });
-    const { base, head } = Schema.decodeUnknownSync(Schema.Struct({ base: Schema.String, head: Schema.String }))(
-      merged?.carry,
-    );
+    const { base, head } = Schema.decodeUnknownSync(
+      Schema.Struct({ base: Schema.String, head: Schema.String }),
+    )(merged?.carry);
     expect(base, said).toMatch(/^[0-9a-f]{40}$/);
     expect(head).toBe(base);
     // Main's tip as the merge left it: on main, with the exam's rule file in it.
@@ -158,7 +161,8 @@ describe("the exam's pull request", () => {
     // The conflicts redo: main, with main's rule file, and what it lands takes main.
     expect(runs[2]?.seen[RULE], "the conflicts redo stands on main").toBe(MAIN_RULE);
     const ends = ran.facts.filter((f) => f.type === "ended" && f.stage === "exam");
-    const head = (ends[2]?.carry as { readonly examPull?: { readonly head: string } } | undefined)?.examPull?.head;
+    const head = (ends[2]?.carry as { readonly examPull?: { readonly head: string } } | undefined)
+      ?.examPull?.head;
     expect(head, said).toMatch(/^[0-9a-f]{40}$/);
     expect(descends(ran.remote, moved, head ?? ""), "the redo's head takes main").toBe(true);
   });
@@ -256,7 +260,8 @@ describe("the exam's pull request", () => {
     const said = ran.lines.join("\n");
     const ends = ran.facts.filter((f) => f.type === "ended");
     const refused = ends.findIndex(
-      (f) => f.stage === "exam_review" && (f.outcome as { readonly why?: string }).why === "conflicts",
+      (f) =>
+        f.stage === "exam_review" && (f.outcome as { readonly why?: string }).why === "conflicts",
     );
     expect(refused, said).toBeGreaterThan(-1);
     const old = pullHead(ends[refused]);

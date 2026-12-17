@@ -10,7 +10,8 @@ import { keys, tezgah, window, windowFor } from "./views.ts";
 const page = Effect.scoped(
   Effect.gen(function* () {
     const origin = globalThis.location.origin;
-    const build = document.querySelector('meta[name="fabrika-build"]')?.getAttribute("content") ?? "unknown";
+    const build =
+      document.querySelector('meta[name="fabrika-build"]')?.getAttribute("content") ?? "unknown";
     const element = document.getElementById("root");
 
     if (element === null) {
@@ -25,7 +26,14 @@ const page = Effect.scoped(
     return yield* Effect.never;
   }),
 ).pipe(
-  Effect.provide(Layer.mergeAll(browserKey, browserRows, Socket.layerWebSocketConstructorGlobal, Id.Generator.layer)),
+  Effect.provide(
+    Layer.mergeAll(
+      browserKey,
+      browserRows,
+      Socket.layerWebSocketConstructorGlobal,
+      Id.Generator.layer,
+    ),
+  ),
 );
 
 page.pipe(runMain);

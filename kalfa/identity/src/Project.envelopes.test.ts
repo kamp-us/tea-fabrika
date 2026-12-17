@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { Effect } from "effect";
 import { Base64Url } from "effect/encoding";
+
 import * as Change from "./Change.ts";
 import {
   answer,
@@ -29,7 +30,15 @@ import {
 } from "./History.test-support.ts";
 import * as Ids from "./Ids.ts";
 import { Join } from "./Key.ts";
-import { between, bytes, looseOnlySignature, NON_CANONICAL, notAPoint, SEED, utf8 } from "./Keys.test-support.ts";
+import {
+  between,
+  bytes,
+  looseOnlySignature,
+  NON_CANONICAL,
+  notAPoint,
+  SEED,
+  utf8,
+} from "./Keys.test-support.ts";
 import { grant, revoke, world } from "./Project.test-support.ts";
 import { Project } from "./Project.ts";
 import * as Signed from "./Signed.ts";
@@ -69,7 +78,9 @@ it.effect.prop(
       expect(project.humans, "one human, from created").toEqual([
         { id: ctx.human, joins: [Join.cases.created.make({})] },
       ]);
-      expect(keysHeld(project), "the device and the sheet, in and from created").toEqual(keysFor(ctx, modelCreated));
+      expect(keysHeld(project), "the device and the sheet, in and from created").toEqual(
+        keysFor(ctx, modelCreated),
+      );
       expect(
         keysHeld(project).map((key) => `${key.kind}`),
         "of kind human and kind recovery",
@@ -78,7 +89,12 @@ it.effect.prop(
       const probes = [
         probe("(s)", "the sheet signs", signText(body, sheet), "BadSignature"),
         probe("(s)", "a stranger signs", signText(body, stranger), "BadSignature"),
-        probe("(s)", "the device is named, the sheet signs", signText(body, sheet, device), "BadSignature"),
+        probe(
+          "(s)",
+          "the device is named, the sheet signs",
+          signText(body, sheet, device),
+          "BadSignature",
+        ),
         probe(
           "tampered",
           "a created with another body",
@@ -89,16 +105,36 @@ it.effect.prop(
           }),
           "BadSignature",
         ),
-        probe("(t)", "the device is the sheet", signText(Change.text(created(ctx, N.D, N.D)), device), "KeyKnown"),
-        probe("(v)", "a granted change", signText(Change.text(granted(ctx, N.S, "human")), device), "NotCreated"),
-        probe("(v)", "a revoked change", signText(Change.text(revoked(ctx, N.S)), device), "NotCreated"),
-        ...FORMS.map((form) => probe("(i)", `${form}`, signText(formed(change, form), device), "NotAChange")),
+        probe(
+          "(t)",
+          "the device is the sheet",
+          signText(Change.text(created(ctx, N.D, N.D)), device),
+          "KeyKnown",
+        ),
+        probe(
+          "(v)",
+          "a granted change",
+          signText(Change.text(granted(ctx, N.S, "human")), device),
+          "NotCreated",
+        ),
+        probe(
+          "(v)",
+          "a revoked change",
+          signText(Change.text(revoked(ctx, N.S)), device),
+          "NotCreated",
+        ),
+        ...FORMS.map((form) =>
+          probe("(i)", `${form}`, signText(formed(change, form), device), "NotAChange"),
+        ),
         // (x): a sheet that is no point. The body passes the pattern and the write-back; the point check refuses it, so no project starts with a sheet that can never sign.
         probe(
           "(x)",
           "a sheet that is no point",
           signText(
-            body.replace(sheet.key, `ed25519:${Buffer.from(notAPoint(scene.salt)).toString("base64url")}`),
+            body.replace(
+              sheet.key,
+              `ed25519:${Buffer.from(notAPoint(scene.salt)).toString("base64url")}`,
+            ),
             device,
           ),
           "NotAChange",
@@ -108,7 +144,10 @@ it.effect.prop(
           probe(
             "(n)",
             `a sheet that is non-canonical point ${index}`,
-            signText(body.replace(sheet.key, `ed25519:${Buffer.from(point).toString("base64url")}`), device),
+            signText(
+              body.replace(sheet.key, `ed25519:${Buffer.from(point).toString("base64url")}`),
+              device,
+            ),
             "NotAChange",
           ),
         ),
@@ -121,16 +160,10 @@ it.effect.prop(
         ),
       ];
 
-      expect([...new Set(probes.map((each) => each.cls))], "the generator reaches every class of created").toEqual([
-        "(s)",
-        "tampered",
-        "(t)",
-        "(v)",
-        "(i)",
-        "(x)",
-        "(n)",
-        "garbage",
-      ]);
+      expect(
+        [...new Set(probes.map((each) => each.cls))],
+        "the generator reaches every class of created",
+      ).toEqual(["(s)", "tampered", "(t)", "(v)", "(i)", "(x)", "(n)", "garbage"]);
 
       for (const each of probes) {
         expect(answer(Project.created(each.signed)), `${each.cls} ${each.note}`).toBe(each.reason);
@@ -149,7 +182,8 @@ it.effect.prop(
     Effect.sync(() => {
       const { ctx, pair, project } = world(scene);
       const grantBy = (signer: number) => signedMove(ctx, grant(signer, 300));
-      const malformed = (signer: number) => signedMove(ctx, { _: "form", signer, target: 300, form: "no line feed" });
+      const malformed = (signer: number) =>
+        signedMove(ctx, { _: "form", signer, target: 300, form: "no line feed" });
 
       const probes: Array<Probe> = [
         // (f): a key the project never had, signing validly, and signing a body that is no change: its key is looked up first.
@@ -161,7 +195,12 @@ it.effect.prop(
           probe("(e)", `key ${n} is out and revokes`, signedMove(ctx, revoke(n, N.W)), "KeyOut"),
         ]),
         probe("(e)", "an out key signs a malformed body", malformed(N.P), "KeyOut"),
-        probe("(e)", "an out key signs a created", signedMove(ctx, { _: "created", signer: N.P }), "KeyOut"),
+        probe(
+          "(e)",
+          "an out key signs a created",
+          signedMove(ctx, { _: "created", signer: N.P }),
+          "KeyOut",
+        ),
         // (d): a key of each client kind, in the project, signing a grant and a revoke validly.
         ...[N.W, N.A, N.H, N.C, N.X].flatMap((n) => [
           probe("(d)", `client key ${n} grants`, grantBy(n), "NotHuman"),
@@ -183,7 +222,11 @@ it.effect.prop(
         probe(
           "(g)",
           "a malformed body with a signature of zeros",
-          new Signed.Signed({ key: pair(N.D).key, body: "not json", signature: new Uint8Array(64) }),
+          new Signed.Signed({
+            key: pair(N.D).key,
+            body: "not json",
+            signature: new Uint8Array(64),
+          }),
           "BadSignature",
         ),
         // (h): a signature by another key that is in, with the envelope naming a key that is in.
@@ -249,27 +292,31 @@ it.effect.prop(
           "OtherProject",
         ),
         // (k): a validly signed created change, sent to apply by a key of kind human that is in.
-        probe("(k)", "a created, by D", signedMove(ctx, { _: "created", signer: N.D }), "AlreadyCreated"),
-        probe("(k)", "a created, by L", signedMove(ctx, { _: "created", signer: N.L }), "AlreadyCreated"),
+        probe(
+          "(k)",
+          "a created, by D",
+          signedMove(ctx, { _: "created", signer: N.D }),
+          "AlreadyCreated",
+        ),
+        probe(
+          "(k)",
+          "a created, by L",
+          signedMove(ctx, { _: "created", signer: N.L }),
+          "AlreadyCreated",
+        ),
       ];
 
-      expect([...new Set(probes.map((each) => each.cls))], "the generator reaches every class of apply").toEqual([
-        "(f)",
-        "(e)",
-        "(d)",
-        "(g)",
-        "(h)",
-        "(i)",
-        "(w)",
-        "garbage",
-        "(j)",
-        "(k)",
-      ]);
+      expect(
+        [...new Set(probes.map((each) => each.cls))],
+        "the generator reaches every class of apply",
+      ).toEqual(["(f)", "(e)", "(d)", "(g)", "(h)", "(i)", "(w)", "garbage", "(j)", "(k)"]);
 
       const before = keysHeld(project);
 
       for (const each of probes) {
-        expect(answer(project.apply(kept(each.signed))), `${each.cls} ${each.note}`).toBe(each.reason);
+        expect(answer(project.apply(kept(each.signed))), `${each.cls} ${each.note}`).toBe(
+          each.reason,
+        );
       }
 
       expect(keysHeld(project), "refusals changed nothing").toEqual(before);
@@ -295,7 +342,10 @@ it.effect.prop(
         answer(other.apply(kept(signedMove(ctx, { _: "other", signer: N.D, target: 300 })))),
         "(j) the grant is valid in the project it names",
       ).toBe("ok");
-      expect(answer(project.apply(kept(grantBy(N.D)))), "and a plain grant by a human key is taken").toBe("ok");
+      expect(
+        answer(project.apply(kept(grantBy(N.D)))),
+        "and a plain grant by a human key is taken",
+      ).toBe("ok");
     }),
   { arbitrary: { runs: 60, seed: SEED } },
 );
@@ -310,9 +360,10 @@ it("A2.1 vector: a grant signed by a human key that is in, whose R is the identi
     const body = Change.text(granted(ctx, 300, "window"));
     const signature = looseOnlySignature(device, utf8(body));
 
-    expect(Buffer.from(signature.subarray(0, 32)).toString("hex"), "R is the identity written as y = p + 1").toBe(
-      `ee${"ff".repeat(30)}7f`,
-    );
+    expect(
+      Buffer.from(signature.subarray(0, 32)).toString("hex"),
+      "R is the identity written as y = p + 1",
+    ).toBe(`ee${"ff".repeat(30)}7f`);
     expect(
       ed25519.verify(signature, utf8(body), Ids.publicKey(device.key), { zip215: true }),
       "a loose check takes it",
@@ -367,7 +418,11 @@ it.effect.prop(
       const pastTypes = (key: Ids.KeyId, body: string, signature: Uint8Array): Signed.Signed =>
         new Signed.Signed({ key, body, signature }, { disableChecks: true });
 
-      const resized = (real: Uint8Array, length: number, style: (typeof HOWS)[number]): Uint8Array => {
+      const resized = (
+        real: Uint8Array,
+        length: number,
+        style: (typeof HOWS)[number],
+      ): Uint8Array => {
         switch (style) {
           case "the real signature cut or run on":
             return length <= real.length
@@ -382,7 +437,9 @@ it.effect.prop(
 
       // A key whose bytes are not 32: its text is `ed25519:` and that many bytes in base64url, which the key schema refuses.
       const wrongKey = (count: number): Ids.KeyId =>
-        Ids.KeyId.make(`ed25519:${Base64Url.encode(noise.slice(0, count))}`, { disableChecks: true });
+        Ids.KeyId.make(`ed25519:${Base64Url.encode(noise.slice(0, count))}`, {
+          disableChecks: true,
+        });
 
       const grantBody = Change.text(granted(ctx, 300, "window"));
       const createdBody = Change.text(created(ctx, N.D, N.S));
@@ -441,7 +498,11 @@ it.effect.prop(
             probe(
               "key",
               `${count} bytes, a signature of ${length}`,
-              pastTypes(key, grantBody, resized(realGrant, length, "the real signature cut or run on")),
+              pastTypes(
+                key,
+                grantBody,
+                resized(realGrant, length, "the real signature cut or run on"),
+              ),
               "UnknownKey",
             ),
           );
@@ -449,24 +510,35 @@ it.effect.prop(
             probe(
               "key",
               `${count} bytes, a signature of ${length}`,
-              pastTypes(key, createdBody, resized(realCreated, length, "the real signature cut or run on")),
+              pastTypes(
+                key,
+                createdBody,
+                resized(realCreated, length, "the real signature cut or run on"),
+              ),
               "BadSignature",
             ),
           );
         }
       }
 
-      expect([...new Set(forApply.map((each) => each.cls))], "the generator reaches both classes of apply").toEqual([
+      expect(
+        [...new Set(forApply.map((each) => each.cls))],
+        "the generator reaches both classes of apply",
+      ).toEqual(["signature", "key"]);
+      expect([...new Set(forCreated.map((each) => each.cls))], "and both of created").toEqual([
         "signature",
         "key",
       ]);
-      expect([...new Set(forCreated.map((each) => each.cls))], "and both of created").toEqual(["signature", "key"]);
       expect(
-        lengths.some((length) => length < 64) && lengths.some((length) => length > 64) && !lengths.includes(64),
+        lengths.some((length) => length < 64) &&
+          lengths.some((length) => length > 64) &&
+          !lengths.includes(64),
         "the signature lengths are short and long, and never 64",
       ).toBe(true);
       expect(
-        keyBytes.some((count) => count < 32) && keyBytes.some((count) => count > 32) && !keyBytes.includes(32),
+        keyBytes.some((count) => count < 32) &&
+          keyBytes.some((count) => count > 32) &&
+          !keyBytes.includes(32),
         "the key sizes are short and long, and never 32",
       ).toBe(true);
 
@@ -474,11 +546,21 @@ it.effect.prop(
 
       // One expectation for the lot: a `Result` for each, and the ones that answered another reason.
       const wrong = [
-        ...forApply.map((each) => ({ ...each, entry: "apply", answered: answer(project.apply(kept(each.signed))) })),
-        ...forCreated.map((each) => ({ ...each, entry: "created", answered: answer(Project.created(each.signed)) })),
+        ...forApply.map((each) => ({
+          ...each,
+          entry: "apply",
+          answered: answer(project.apply(kept(each.signed))),
+        })),
+        ...forCreated.map((each) => ({
+          ...each,
+          entry: "created",
+          answered: answer(Project.created(each.signed)),
+        })),
       ]
         .filter((each) => each.answered !== each.reason)
-        .map((each) => `${each.entry} ${each.cls} ${each.note}: ${each.answered}, not ${each.reason}`);
+        .map(
+          (each) => `${each.entry} ${each.cls} ${each.note}: ${each.answered}, not ${each.reason}`,
+        );
 
       expect(wrong, "each answers its reason and none throws").toEqual([]);
       expect(keysHeld(project), "refusals changed nothing").toEqual(before);

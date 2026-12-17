@@ -67,8 +67,8 @@ angle brackets are placeholders, not real shots.
 ```markdown
 ## X2: <name>
 
-| Do | Don't |
-|---|---|
+| Do                                                         | Don't                                                           |
+| ---------------------------------------------------------- | --------------------------------------------------------------- |
 | ![<what the do shot shows>](shots/<state>.<layout>.do.png) | ![<what the don't shot shows>](shots/<state>.<layout>.dont.png) |
 
 - **Means:** ...
@@ -81,13 +81,13 @@ angle brackets are placeholders, not real shots.
 
 - [ ] The frontmatter's `summary` says in one line what the page covers.
 - [ ] The first line after the frontmatter is the status alone: **Proposed DATE.** or
-  **Approved DATE.**
+      **Approved DATE.**
 - [ ] The research file is linked, and the running example opens the page.
 - [ ] Every principle is a `## X1: <name>` with Means, Why, Example, Linear, Elm or OTP and WCAG,
-  in plain words.
+      in plain words.
 - [ ] Every Why quotes a source and links it. Every Example is a real case or a real shot.
 - [ ] The page names no test, type, file or `file:line`.
 - [ ] A visual principle opens with a do and don't pair.
 - [ ] The kinds, the leans, their numbers, the `file:line`s and the smaller calls are in the pull
-  request's body, and the page holds none of them.
+      request's body, and the page holds none of them.
 - [ ] Every relative link resolves.

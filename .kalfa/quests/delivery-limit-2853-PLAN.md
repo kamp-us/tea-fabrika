@@ -95,14 +95,10 @@ export type Phase = typeof Phase.Type;
 const Attempt = Schema.Struct({ ...AttemptFields, phase: Phase, at: Millis }); // the same encoded shape as today
 
 /** @internal Which delivery limit wins: the program's own, else the policy's. */
-export const deliveryLimit = (s: Supervision): number =>
-  s.maxDeliveries ?? s.policy.maxDeliveries;
+export const deliveryLimit = (s: Supervision): number => s.maxDeliveries ?? s.policy.maxDeliveries;
 
 /** @internal The failure an attempt's throw becomes: fresh or saved, as the attempt began. */
-export const capture = (
-  attempt: typeof Attempt.Type,
-  error: string,
-): Failure => {
+export const capture = (attempt: typeof Attempt.Type, error: string): Failure => {
   const { phase, at: _at, ...fields } = attempt;
 
   return (phase === "fresh" ? Failure.cases.fresh : Failure.cases.saved).make({

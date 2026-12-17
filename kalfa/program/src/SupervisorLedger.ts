@@ -11,6 +11,7 @@
  */
 import { child, EntryId, EntryName, Failure, RemoteLedger } from "@kalfa/ledger";
 import { Cause, Effect, ErrorReporter, Layer, Schema } from "effect";
+
 import { ProgramUnavailable } from "./JournalLedger.ts";
 import { Entry, Supervisor } from "./Supervisor.ts";
 
@@ -47,14 +48,19 @@ export const layer: Layer.Layer<Supervisor, never, RemoteLedger> = Layer.effect(
   Effect.map(RemoteLedger, (ledger) =>
     Supervisor.of({
       record: (entry) =>
-        ledger.append(streamOf(entry.process), idOf(entry), { type: entry._tag, body: encodeEntry(entry) }).pipe(
-          Effect.asVoid,
-          Effect.catch((error) =>
-            isFailure(error)
-              ? ErrorReporter.report(Cause.fail(new ProgramUnavailable({ reason: error })))
-              : Effect.die(error),
+        ledger
+          .append(streamOf(entry.process), idOf(entry), {
+            type: entry._tag,
+            body: encodeEntry(entry),
+          })
+          .pipe(
+            Effect.asVoid,
+            Effect.catch((error) =>
+              isFailure(error)
+                ? ErrorReporter.report(Cause.fail(new ProgramUnavailable({ reason: error })))
+                : Effect.die(error),
+            ),
           ),
-        ),
     }),
   ),
 );

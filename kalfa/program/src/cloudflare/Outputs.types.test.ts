@@ -4,6 +4,7 @@
 // above it, so a refusal that stops being a compile error fails `tsc` as an unused directive.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect, Option } from "effect";
+
 import type { bootLife, Labelled } from "../internal/process.ts";
 import type { Outputs } from "./internal/outputs.ts";
 
@@ -12,7 +13,9 @@ type Life = Effect.Success<ReturnType<typeof bootLife>>;
 // O9. Plant: type `write`'s input as `unknown` (the raw value line compiles, and its directive is unused).
 it("O9 type: Life.present is an Option of the erased output; Outputs.write takes Labelled ends only", () => {
   // type: the shapes are fixed; no generated input says what compiles.
-  expectTypeOf<Life["present"]>().toEqualTypeOf<Effect.Effect<Option.Option<unknown>, unknown, unknown>>();
+  expectTypeOf<Life["present"]>().toEqualTypeOf<
+    Effect.Effect<Option.Option<unknown>, unknown, unknown>
+  >();
   expectTypeOf<Parameters<Outputs["write"]>[0]>().toEqualTypeOf<ReadonlyArray<Labelled>>();
 
   const refused = (outputs: Outputs) => [

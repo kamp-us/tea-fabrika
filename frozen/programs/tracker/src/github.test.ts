@@ -1,6 +1,7 @@
 import { CodeTree } from "@kampus/pipeline/services";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { FoldersUnreachable, RepoTree } from "./folders.ts";
 import { gitHubRepoTree } from "./github.ts";
 
@@ -16,13 +17,18 @@ const A = "https://github.com/example/app";
 const B = "https://github.com/example/tools";
 
 /** A `CodeTree` that answers each repository's folders, or fails for one in `breaks`, and its calls. */
-const fakeTree = (answers: Readonly<Record<string, readonly string[]>>, breaks = new Set<string>()) => {
+const fakeTree = (
+  answers: Readonly<Record<string, readonly string[]>>,
+  breaks = new Set<string>(),
+) => {
   const calls: (readonly [string, readonly string[]])[] = [];
   const layer = Layer.succeed(CodeTree, {
     folders: (repo, under) =>
       Effect.suspend(() => {
         calls.push([repo, under]);
-        return breaks.has(repo) ? Effect.fail({ _tag: "unknown" as const }) : Effect.succeed(answers[repo] ?? []);
+        return breaks.has(repo)
+          ? Effect.fail({ _tag: "unknown" as const })
+          : Effect.succeed(answers[repo] ?? []);
       }),
   });
   return { layer, calls };
@@ -36,12 +42,18 @@ const read = (times: number, layer: Layer.Layer<CodeTree>, repos = [A, B]) =>
 
       for (let i = 0; i < times; i++) {
         out.push(
-          yield* tree.folders.pipe(Effect.match({ onSuccess: (ok) => ({ ok }), onFailure: (err) => ({ err }) })),
+          yield* tree.folders.pipe(
+            Effect.match({ onSuccess: (ok) => ({ ok }), onFailure: (err) => ({ err }) }),
+          ),
         );
       }
 
       return out;
-    }).pipe(Effect.provide(gitHubRepoTree({ repos, under: ["apps", "programs"] }).pipe(Layer.provide(layer)))),
+    }).pipe(
+      Effect.provide(
+        gitHubRepoTree({ repos, under: ["apps", "programs"] }).pipe(Layer.provide(layer)),
+      ),
+    ),
   );
 
 describe("the folders of the connected repositories", () => {
@@ -61,7 +73,11 @@ describe("the folders of the connected repositories", () => {
   it("reads once a session: a list that came back is kept", async () => {
     const { layer, calls } = fakeTree({ [A]: ["apps/fabrika"], [B]: [] });
     const got = await read(3, layer);
-    expect(got).toEqual([{ ok: ["apps/fabrika"] }, { ok: ["apps/fabrika"] }, { ok: ["apps/fabrika"] }]);
+    expect(got).toEqual([
+      { ok: ["apps/fabrika"] },
+      { ok: ["apps/fabrika"] },
+      { ok: ["apps/fabrika"] },
+    ]);
     expect(calls).toHaveLength(2);
   });
 

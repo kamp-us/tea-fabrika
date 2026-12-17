@@ -13,8 +13,10 @@
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+
 import { Redacted } from "effect";
 import type * as Esbuild from "esbuild";
+
 import { beside } from "./beside.ts";
 
 /**
@@ -151,7 +153,11 @@ export const ledgerOptions = (o: LedgerOptions) => ({
   durableObjectsPersist: o.persist,
   bindings: ledgerBindings(o),
   // Miniflare sends the Worker's own outgoing `fetch` here, so a test's GitHub is a fake.
-  ...(o.door?.kind === "shared" && o.door.keys.api !== undefined ? { outboundService: o.door.keys.api } : {}),
+  ...(o.door?.kind === "shared" && o.door.keys.api !== undefined
+    ? { outboundService: o.door.keys.api }
+    : {}),
   host: "127.0.0.1",
-  ...(o.direct === undefined ? {} : { unsafeDirectSockets: [{ host: "127.0.0.1", port: o.direct }] }),
+  ...(o.direct === undefined
+    ? {}
+    : { unsafeDirectSockets: [{ host: "127.0.0.1", port: o.direct }] }),
 });

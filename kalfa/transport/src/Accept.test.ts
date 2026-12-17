@@ -3,6 +3,7 @@
 // value, and needs only the format.
 import { assert, expect, it } from "@effect/vitest";
 import { Duration, Effect, Exit, Option, Schema } from "effect";
+
 import { Format, FormatError, NoSharedVersion, Transport } from "./index.ts";
 import {
   Admitted,
@@ -42,25 +43,36 @@ it.effect.prop(
 
       for (const each of lists) {
         const frame = notification("hello", helloValue(draw, { versions: [...each.client] }));
-        const exit = yield* Effect.exit(Transport.accept({ versions: each.gateway, hello: Proof })(frame));
+        const exit = yield* Effect.exit(
+          Transport.accept({ versions: each.gateway, hello: Proof })(frame),
+        );
 
         if (Option.isSome(each.picked)) {
           assert.isTrue(Exit.isSuccess(exit), `${each.name}: a version is picked`);
 
           if (Exit.isSuccess(exit)) {
             const hello = exit.value;
-            expect(hello.version, `${each.name}: the highest in both lists`).toBe(each.picked.value);
-            assert.deepStrictEqual(hello.features, [...draw.features], `${each.name}: the hello's features`);
-            expect(Schema.toEquivalence(Proof)(hello.proof, helloValueProof(draw)), `${each.name}: the proof`).toBe(
-              true,
+            expect(hello.version, `${each.name}: the highest in both lists`).toBe(
+              each.picked.value,
             );
+            assert.deepStrictEqual(
+              hello.features,
+              [...draw.features],
+              `${each.name}: the hello's features`,
+            );
+            expect(
+              Schema.toEquivalence(Proof)(hello.proof, helloValueProof(draw)),
+              `${each.name}: the proof`,
+            ).toBe(true);
           }
         } else {
           const { error, defect } = failureFrom(exit);
           expect(defect, `${each.name}: never a defect`).toBe(false);
           expect(
             Option.map(error, (value) =>
-              Schema.is(NoSharedVersion)(value) ? { client: value.client, gateway: value.gateway } : value,
+              Schema.is(NoSharedVersion)(value)
+                ? { client: value.client, gateway: value.gateway }
+                : value,
             ),
             `${each.name}: no version is shared`,
           ).toEqual(Option.some({ client: [...each.client], gateway: [...each.gateway] }));
@@ -88,7 +100,9 @@ it.effect.prop(
       const [p0 = 1] = draw.pool;
 
       for (const each of frames) {
-        const exit = yield* Effect.exit(Transport.accept({ versions: [p0], hello: Proof })(each.frame));
+        const exit = yield* Effect.exit(
+          Transport.accept({ versions: [p0], hello: Proof })(each.frame),
+        );
         const { error, defect } = failureFrom(exit);
 
         expect(defect, `${each.name}: never a defect`).toBe(false);
@@ -120,10 +134,14 @@ it.effect.prop(
           const written = valueFrom(frame);
 
           expect(written.method, `${klass.name}: the method`).toBe("challenge");
-          expect(metaFrom(frame).params._meta, `${klass.name}: no trace is written`).toBeUndefined();
-          expect(JSON.stringify(written.params.value), `${klass.name}: the value is the codec's writing`).toBe(
-            JSON.stringify(Schema.encodeUnknownSync(Schema.toCodecJson(klass.schema))(value)),
-          );
+          expect(
+            metaFrom(frame).params._meta,
+            `${klass.name}: no trace is written`,
+          ).toBeUndefined();
+          expect(
+            JSON.stringify(written.params.value),
+            `${klass.name}: the value is the codec's writing`,
+          ).toBe(JSON.stringify(Schema.encodeUnknownSync(Schema.toCodecJson(klass.schema))(value)));
         }
       }
 
@@ -131,7 +149,11 @@ it.effect.prop(
       for (const [index, answer] of answersFrom(draw.text).entries()) {
         for (const each of versionLists(draw.pool).filter(({ id }) => id === "n")) {
           const version = Option.getOrThrow(each.picked);
-          const frame = yield* Transport.answer(SignInAnswer)({ version, ping: Duration.millis(draw.ping), answer });
+          const frame = yield* Transport.answer(SignInAnswer)({
+            version,
+            ping: Duration.millis(draw.ping),
+            answer,
+          });
           const written = valueFrom(frame);
 
           expect(written.method, `answer ${index}: the method`).toBe("answer");
@@ -162,7 +184,11 @@ it.effect.prop(
 
       for (const { name, ping } of pings) {
         const exit = yield* Effect.exit(
-          Transport.answer(SignInAnswer)({ version: 1, ping, answer: Admitted.make({ name: draw.nonce }) }),
+          Transport.answer(SignInAnswer)({
+            version: 1,
+            ping,
+            answer: Admitted.make({ name: draw.nonce }),
+          }),
         );
 
         const { error, defect } = failureFrom(exit);

@@ -6,6 +6,7 @@
  * Every value is required, with no default: the app gives each one where it builds the layer. A setting's value is plain data, so a time limit is duration text such as `"10 seconds"`, by the same rule as `@kalfa/config`'s `Setting.DurationText`, and `timeLimit` and `remoteLimit` decode them.
  */
 import { Duration, Option, Schema } from "effect";
+
 import * as Commit from "./Commit.ts";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
@@ -25,12 +26,17 @@ const WHOLE = String.raw`0*[1-9]\d{0,14}`;
 const PART = String.raw`0+\.(?:[1-9]\d{0,2}|0[1-9]\d?|00[1-9])`;
 
 // The `u` flag is what gives the pattern a JSON Schema form.
-const PATTERN = new RegExp(String.raw`^(?:(?:${WHOLE}(?:\.\d{1,3})?|${PART})\s+(?:${UNITS})|${WHOLE}\s+nanos?)$`, "u");
+const PATTERN = new RegExp(
+  String.raw`^(?:(?:${WHOLE}(?:\.\d{1,3})?|${PART})\s+(?:${UNITS})|${WHOLE}\s+nanos?)$`,
+  "u",
+);
 
 const RULE =
   "a number above zero, white space and a unit from nanos to weeks, such as 10 seconds or 1.5 hours. Nanos take a whole number, a fraction has at most three places, and a number has a whole part of at most 15 digits";
 
-const DurationText = Schema.String.check(Schema.isPattern(PATTERN, { message: `Expected ${RULE}.` })).annotate({
+const DurationText = Schema.String.check(
+  Schema.isPattern(PATTERN, { message: `Expected ${RULE}.` }),
+).annotate({
   title: "a length of time above zero",
   description: `Write it as text: ${RULE}.`,
 });
@@ -67,7 +73,8 @@ export const Limits = Schema.Struct({
     return (
       millis(limits.stale) > millis(limits.remote) + 2 * millis(limits.kill) || {
         path: ["stale"],
-        issue: "Expected stale above remote plus two kill waits, the longest a fetch keeps its folder",
+        issue:
+          "Expected stale above remote plus two kill waits, the longest a fetch keeps its folder",
       }
     );
   }),
@@ -100,8 +107,9 @@ export type Settings = typeof Settings.Type;
  * @category conversions
  */
 export const timeLimit = (settings: Settings): Duration.Duration =>
-  Schema.decodeUnknownSync(Schema.Struct({ limits: Schema.Struct({ time: Schema.DurationFromString }) }))(settings)
-    .limits.time;
+  Schema.decodeUnknownSync(
+    Schema.Struct({ limits: Schema.Struct({ time: Schema.DurationFromString }) }),
+  )(settings).limits.time;
 
 /**
  * The remote limit as a length of time, decoded from its text.
@@ -113,8 +121,9 @@ export const timeLimit = (settings: Settings): Duration.Duration =>
  * @category conversions
  */
 export const remoteLimit = (settings: Settings): Duration.Duration =>
-  Schema.decodeUnknownSync(Schema.Struct({ limits: Schema.Struct({ remote: Schema.DurationFromString }) }))(settings)
-    .limits.remote;
+  Schema.decodeUnknownSync(
+    Schema.Struct({ limits: Schema.Struct({ remote: Schema.DurationFromString }) }),
+  )(settings).limits.remote;
 
 /**
  * The kill wait as a length of time, decoded from its text.
@@ -126,8 +135,9 @@ export const remoteLimit = (settings: Settings): Duration.Duration =>
  * @category conversions
  */
 export const killWait = (settings: Settings): Duration.Duration =>
-  Schema.decodeUnknownSync(Schema.Struct({ limits: Schema.Struct({ kill: Schema.DurationFromString }) }))(settings)
-    .limits.kill;
+  Schema.decodeUnknownSync(
+    Schema.Struct({ limits: Schema.Struct({ kill: Schema.DurationFromString }) }),
+  )(settings).limits.kill;
 
 /**
  * The stale age as a length of time, decoded from its text.
@@ -139,5 +149,6 @@ export const killWait = (settings: Settings): Duration.Duration =>
  * @category conversions
  */
 export const staleAge = (settings: Settings): Duration.Duration =>
-  Schema.decodeUnknownSync(Schema.Struct({ limits: Schema.Struct({ stale: Schema.DurationFromString }) }))(settings)
-    .limits.stale;
+  Schema.decodeUnknownSync(
+    Schema.Struct({ limits: Schema.Struct({ stale: Schema.DurationFromString }) }),
+  )(settings).limits.stale;

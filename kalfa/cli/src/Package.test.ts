@@ -18,7 +18,10 @@ const Manifest = Schema.Struct({
       exports: Schema.optional(
         Schema.Record(
           Schema.String,
-          Schema.Union([Schema.String, Schema.Struct({ types: Schema.String, default: Schema.String })]),
+          Schema.Union([
+            Schema.String,
+            Schema.Struct({ types: Schema.String, default: Schema.String }),
+          ]),
         ),
       ),
     }),
@@ -64,27 +67,37 @@ it.effect("scenario: P12 every export has a published twin in dist, and the bin 
     ]);
 
     expect(Object.keys(published).toSorted()).toEqual(exported);
-    expect(targets.filter(([name, target]) => name !== "./package.json" && !target?.startsWith("./dist/"))).toEqual([]);
+    expect(
+      targets.filter(
+        ([name, target]) => name !== "./package.json" && !target?.startsWith("./dist/"),
+      ),
+    ).toEqual([]);
     expect(found.publishConfig?.bin).toEqual({ kalfa: "./dist/bin.js" });
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 // P7b, the manifest's link fields, which npm's trusted publishing and Homepage read. Plant: point the homepage at
 // another folder, and the second check fails; drop `repository`, and the first fails.
-it.effect("scenario: P7b the manifest names this repository and the package's own folder, and LICENSE ships", () =>
-  Effect.gen(function* () {
-    // scenario: the package's own manifest at head; no generated input says what a link holds.
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const found = yield* manifest;
+it.effect(
+  "scenario: P7b the manifest names this repository and the package's own folder, and LICENSE ships",
+  () =>
+    Effect.gen(function* () {
+      // scenario: the package's own manifest at head; no generated input says what a link holds.
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const found = yield* manifest;
 
-    expect(found.repository).toEqual({
-      url: ["git+https://github.com/kamp", "-us/tea-fab", "rika.git"].join(""),
-      directory: "kalfa/cli",
-    });
-    expect(found.homepage).toBe(["https://github.com/kamp", "-us/tea-fab", "rika/tree/main/kalfa/cli#readme"].join(""));
-    expect(yield* fs.exists(path.join(yield* packageDir, "LICENSE")), "LICENSE is there").toBe(true);
-  }).pipe(Effect.provide(NodeServices.layer)),
+      expect(found.repository).toEqual({
+        url: ["git+https://github.com/kamp", "-us/tea-fab", "rika.git"].join(""),
+        directory: "kalfa/cli",
+      });
+      expect(found.homepage).toBe(
+        ["https://github.com/kamp", "-us/tea-fab", "rika/tree/main/kalfa/cli#readme"].join(""),
+      );
+      expect(yield* fs.exists(path.join(yield* packageDir, "LICENSE")), "LICENSE is there").toBe(
+        true,
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 // P11, the bar's line 11: docs/ holds the four kinds, each with an index the README links. Plant: delete
@@ -97,8 +110,12 @@ it.effect("scenario: P11 docs/ holds the four kinds, each with an index the READ
     const path = yield* Path.Path;
     const root = yield* packageDir;
     const readme = yield* fs.readFileString(path.join(root, "README.md"));
-    const indexes = ["tutorials", "how-to", "reference", "explanation"].map((kind) => `docs/${kind}/index.md`);
-    const missing = yield* Effect.filter(indexes, (index) => Effect.map(fs.exists(path.join(root, index)), (x) => !x));
+    const indexes = ["tutorials", "how-to", "reference", "explanation"].map(
+      (kind) => `docs/${kind}/index.md`,
+    );
+    const missing = yield* Effect.filter(indexes, (index) =>
+      Effect.map(fs.exists(path.join(root, index)), (x) => !x),
+    );
 
     expect(missing).toEqual([]);
     expect(indexes.filter((index) => !readme.includes(`(./${index})`))).toEqual([]);
@@ -132,7 +149,9 @@ const readable = (file: string, text: string): string =>
       : text
   )
     .split("\n")
-    .map((line) => (DIRECTIVE.test(line) ? (line.includes(" -- ") ? line.slice(line.indexOf(" -- ")) : "") : line))
+    .map((line) =>
+      DIRECTIVE.test(line) ? (line.includes(" -- ") ? line.slice(line.indexOf(" -- ")) : "") : line,
+    )
     .join("\n");
 
 // K15 (P8). Plant: write the repo's own name into the README or into the manifest's `description`, and that file is
@@ -153,7 +172,9 @@ it.effect("K15 scenario: no file of the package names this repo", () =>
 
     // `-z` keeps a name with a space or a quote whole. A git that fails lists nothing, and the checks below are red.
     const listed = yield* spawner.string(
-      ChildProcess.make("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root }),
+      ChildProcess.make("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+        cwd: root,
+      }),
     );
     const files = listed.split("\0").filter((file) => file !== "");
 
@@ -173,43 +194,60 @@ it.effect("K15 scenario: no file of the package names this repo", () =>
     // pnpm makes node_modules in every package folder before a test runs, and git ignores it: it is the ignored
     // folder every run has, so a list that skipped git's ignores would hold it.
     expect(files.filter((file) => file.startsWith("node_modules/"))).toEqual([]);
-    expect(texts.filter(({ text }) => FORBIDDEN.some((word) => text.includes(word))).map(({ file }) => file)).toEqual(
-      [],
-    );
+    expect(
+      texts
+        .filter(({ text }) => FORBIDDEN.some((word) => text.includes(word)))
+        .map(({ file }) => file),
+    ).toEqual([]);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 // K16, slice 1. Plant: delete the README's line that links Diagnostics' npm page (P9), or link `../diagnostics/README.md`, and the link check fails; delete the
 // sentence that says a reporting package imports `@kalfa/diagnostics`, and the import check fails; delete the sentence
 // that limits `@kalfa/cli` to `Subcommand`, and the last check fails.
-it.effect("K16 scenario: the README links Diagnostics' README in one line and says what a package imports", () =>
-  Effect.gen(function* () {
-    // scenario: the package's own README at head; no generated input says what a README says.
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
+it.effect(
+  "K16 scenario: the README links Diagnostics' README in one line and says what a package imports",
+  () =>
+    Effect.gen(function* () {
+      // scenario: the package's own README at head; no generated input says what a README says.
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
 
-    const lines = (yield* fs.readFileString(path.join(yield* packageDir, "README.md"))).split("\n");
+      const lines = (yield* fs.readFileString(path.join(yield* packageDir, "README.md"))).split(
+        "\n",
+      );
 
-    // One line holds the link to Diagnostics' README and says what it is for: a message and a hint.
-    const linked = lines.filter(
-      (line) =>
-        line.includes("](https://www.npmjs.com/package/@kalfa/diagnostics)") &&
-        /message/i.test(line) &&
-        /hint/i.test(line),
-    );
+      // One line holds the link to Diagnostics' README and says what it is for: a message and a hint.
+      const linked = lines.filter(
+        (line) =>
+          line.includes("](https://www.npmjs.com/package/@kalfa/diagnostics)") &&
+          /message/i.test(line) &&
+          /hint/i.test(line),
+      );
 
-    // A package that reports imports Diagnostics, and one that only gives a subcommand imports `Subcommand` and
-    // nothing else of this package.
-    const reports = lines.filter((line) => line.includes("@kalfa/diagnostics") && /report/i.test(line));
+      // A package that reports imports Diagnostics, and one that only gives a subcommand imports `Subcommand` and
+      // nothing else of this package.
+      const reports = lines.filter(
+        (line) => line.includes("@kalfa/diagnostics") && /report/i.test(line),
+      );
 
-    const only = lines.filter(
-      (line) => line.includes("@kalfa/cli") && line.includes("Subcommand") && /only/i.test(line),
-    );
+      const only = lines.filter(
+        (line) => line.includes("@kalfa/cli") && line.includes("Subcommand") && /only/i.test(line),
+      );
 
-    expect(linked.length, "one line links Diagnostics' README for a message and a hint").toBeGreaterThan(0);
-    expect(reports.length, "a sentence says a package that reports imports @kalfa/diagnostics").toBeGreaterThan(0);
-    expect(only.length, "a sentence says a package imports @kalfa/cli only for Subcommand").toBeGreaterThan(0);
-  }).pipe(Effect.provide(NodeServices.layer)),
+      expect(
+        linked.length,
+        "one line links Diagnostics' README for a message and a hint",
+      ).toBeGreaterThan(0);
+      expect(
+        reports.length,
+        "a sentence says a package that reports imports @kalfa/diagnostics",
+      ).toBeGreaterThan(0);
+      expect(
+        only.length,
+        "a sentence says a package imports @kalfa/cli only for Subcommand",
+      ).toBeGreaterThan(0);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 // The README's section of one name, from its heading to the next heading of the same level or above.
@@ -222,26 +260,35 @@ const section = (readme: string, title: string): string | undefined => {
   }
 
   const level = (lines[start]?.match(/^#+/)?.[0] ?? "#").length;
-  const length = lines.slice(start + 1).findIndex((line) => new RegExp(`^#{1,${level}}\\s`).test(line));
+  const length = lines
+    .slice(start + 1)
+    .findIndex((line) => new RegExp(`^#{1,${level}}\\s`).test(line));
 
   return lines.slice(start + 1, length < 0 ? undefined : start + 1 + length).join("\n");
 };
 
 // K16, slice 2, the "One file" section. Plant: delete the section, and it is not found; write it without an answer,
 // and the answer check fails; leave it with the answer and no reason, and the second check fails.
-it.effect("K16 scenario: the README has a section One file that answers yes or no and says why", () =>
-  Effect.gen(function* () {
-    // scenario: the package's own README at head; no generated input says what a README says.
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
+it.effect(
+  "K16 scenario: the README has a section One file that answers yes or no and says why",
+  () =>
+    Effect.gen(function* () {
+      // scenario: the package's own README at head; no generated input says what a README says.
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
 
-    const found = section(yield* fs.readFileString(path.join(yield* packageDir, "README.md")), "One file");
+      const found = section(
+        yield* fs.readFileString(path.join(yield* packageDir, "README.md")),
+        "One file",
+      );
 
-    expect(found, "a section named One file").toBeDefined();
-    expect(found ?? "").toMatch(/\b(?:yes|no)\b/i);
-    // The reason is a second sentence: the answer alone is one.
-    expect((found ?? "").split(/[.!?](?:\s|$)/).filter((sentence) => sentence.trim() !== "").length).toBeGreaterThan(1);
-  }).pipe(Effect.provide(NodeServices.layer)),
+      expect(found, "a section named One file").toBeDefined();
+      expect(found ?? "").toMatch(/\b(?:yes|no)\b/i);
+      // The reason is a second sentence: the answer alone is one.
+      expect(
+        (found ?? "").split(/[.!?](?:\s|$)/).filter((sentence) => sentence.trim() !== "").length,
+      ).toBeGreaterThan(1);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 // The README's code blocks, as written, without their import lines (the types file holds each import once, at its
@@ -261,30 +308,34 @@ const readmeBlocks = (readme: string): ReadonlyArray<string> =>
 // every code block of the README and of every page under docs/ is in that file, so an example cannot change in the README without the compiler seeing
 // it, and a block cannot leave the file.
 // Plant: edit one README block so it no longer matches the types file, and that block is in the failure.
-it.effect("K16 scenario: every code block of the README and the docs is in the file the compiler checks", () =>
-  Effect.gen(function* () {
-    // scenario: the package's own README and types file at head; no generated input says what an example holds.
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const root = yield* packageDir;
+it.effect(
+  "K16 scenario: every code block of the README and the docs is in the file the compiler checks",
+  () =>
+    Effect.gen(function* () {
+      // scenario: the package's own README and types file at head; no generated input says what an example holds.
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* packageDir;
 
-    const pages = [
-      "README.md",
-      ...(yield* fs.readDirectory(path.join(root, "docs"), { recursive: true }))
-        .filter((file) => file.endsWith(".md"))
-        .toSorted()
-        .map((file) => path.join("docs", file)),
-    ];
-    const checked = (yield* fs.readFileString(path.join(root, "src", "README.types.test.ts"))).replace(/\s+/g, " ");
-    const blocks = yield* Effect.forEach(pages, (page) =>
-      Effect.map(fs.readFileString(path.join(root, page)), (text) =>
-        readmeBlocks(text).map((block) => ({ page, block })),
-      ),
-    );
+      const pages = [
+        "README.md",
+        ...(yield* fs.readDirectory(path.join(root, "docs"), { recursive: true }))
+          .filter((file) => file.endsWith(".md"))
+          .toSorted()
+          .map((file) => path.join("docs", file)),
+      ];
+      const checked = (yield* fs.readFileString(
+        path.join(root, "src", "README.types.test.ts"),
+      )).replace(/\s+/g, " ");
+      const blocks = yield* Effect.forEach(pages, (page) =>
+        Effect.map(fs.readFileString(path.join(root, page)), (text) =>
+          readmeBlocks(text).map((block) => ({ page, block })),
+        ),
+      );
 
-    expect(blocks[0]?.length).toBeGreaterThan(0);
-    expect(blocks.flat().filter(({ block }) => !checked.includes(block))).toEqual([]);
-  }).pipe(Effect.provide(NodeServices.layer)),
+      expect(blocks[0]?.length).toBeGreaterThan(0);
+      expect(blocks.flat().filter(({ block }) => !checked.includes(block))).toEqual([]);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 // K16, slice 3, the "The store" section. It says what a store package exports, and its example is checked as the others
@@ -301,7 +352,9 @@ it.effect(
       const root = yield* packageDir;
 
       const found = section(yield* fs.readFileString(path.join(root, "README.md")), "The store");
-      const checked = (yield* fs.readFileString(path.join(root, "src", "README.types.test.ts"))).replace(/\s+/g, " ");
+      const checked = (yield* fs.readFileString(
+        path.join(root, "src", "README.types.test.ts"),
+      )).replace(/\s+/g, " ");
       const blocks = readmeBlocks(found ?? "");
 
       expect(found, "a section named The store").toBeDefined();

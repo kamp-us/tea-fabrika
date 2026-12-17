@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { vi } from "vitest";
+
 import { lineFor } from "../ledger/Log.ts";
 import { Start } from "../processes/Process.ts";
 import { hash } from "../runtime/Built.ts";
@@ -41,7 +42,10 @@ describe("P15 slice 1: the brain installs and selects code", () => {
             const pid = i.descriptors.get("counter:1")!.id;
             let k = baseFixture().k;
             let personOnly = false;
-            const facts: Array<{ id: string; line: Parameters<ProjectService["Service"]["append"]>[2] }> = [];
+            const facts: Array<{
+              id: string;
+              line: Parameters<ProjectService["Service"]["append"]>[2];
+            }> = [];
             const steps = g(fc.integer, { min: 2, max: 5 });
 
             for (let n = 0; n < steps; n++) {
@@ -171,7 +175,13 @@ describe("P15 slice 1: the brain installs and selects code", () => {
               const pushes = i.pushed.length;
 
               const answer = yield* i.run(
-                i.p.codeInstall({ id: `isolated_${n}`, program, hash: digest, source, from: "watch" }),
+                i.p.codeInstall({
+                  id: `isolated_${n}`,
+                  program,
+                  hash: digest,
+                  source,
+                  from: "watch",
+                }),
               );
 
               expect(answer._tag).toBe("loaded");
@@ -278,9 +288,12 @@ describe("P15 slice 1: the brain installs and selects code", () => {
               const replacement = { ...baseFixture(), k: k + g(fc.integer, { min: 10, max: 99 }) };
               const before = code(i);
               const pushes = i.pushed.length;
-              const expected = i.running.get(i.descriptors.get("counter:1")!.id) === selected ? [] : [selected];
+              const expected =
+                i.running.get(i.descriptors.get("counter:1")!.id) === selected ? [] : [selected];
               // Check persistence before reopening too, so a missing bundle reports its cause.
-              const recorded = new Set(before.filter((e) => e.tag === "code.loaded").map((e) => String(e.body.hash)));
+              const recorded = new Set(
+                before.filter((e) => e.tag === "code.loaded").map((e) => String(e.body.hash)),
+              );
 
               for (const digest of recorded) {
                 expect(
@@ -297,7 +310,10 @@ describe("P15 slice 1: the brain installs and selects code", () => {
               expect(i.pushed.slice(pushes).map((p) => p.hash)).toEqual(expected);
 
               for (const digest of recorded) {
-                expect(yield* i.run(i.p.code(digest))).toEqual({ hash: digest, source: i.sources.get(digest) });
+                expect(yield* i.run(i.p.code(digest))).toEqual({
+                  hash: digest,
+                  source: i.sources.get(digest),
+                });
               }
 
               const kept = i.running.get(i.descriptors.get("counter:1")!.id)!;
@@ -348,7 +364,11 @@ describe("P15 slice 1: the brain installs and selects code", () => {
             expect(
               Exit.isFailure(exit)
                 ? Cause.squash(exit.cause)
-                : { opened: [...i.isolates.keys()].filter((id) => !before.has(id) && Str.endsWith(`/${pid}`)(id)) },
+                : {
+                    opened: [...i.isolates.keys()].filter(
+                      (id) => !before.has(id) && Str.endsWith(`/${pid}`)(id),
+                    ),
+                  },
               "the open fails loud, and counter:1 runs no other code",
             ).toMatchObject({ _tag: "ProgramDown", reason: "no_program" });
           }),

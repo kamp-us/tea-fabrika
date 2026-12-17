@@ -28,10 +28,20 @@ export const LIMIT_CLASSES = [
  */
 export const limitCarrier = (
   texture: Texture,
-): { readonly history: History; readonly before: ReadonlyArray<FileSpec>; readonly after: ReadonlyArray<FileSpec> } => {
-  const [a, b, c, d] = [at(texture.blobs, 0), at(texture.blobs, 1), at(texture.blobs, 2), at(texture.blobs, 3)];
+): {
+  readonly history: History;
+  readonly before: ReadonlyArray<FileSpec>;
+  readonly after: ReadonlyArray<FileSpec>;
+} => {
+  const [a, b, c, d] = [
+    at(texture.blobs, 0),
+    at(texture.blobs, 1),
+    at(texture.blobs, 2),
+    at(texture.blobs, 3),
+  ];
   const p = at(texture.parts, 0);
-  const big = (k: number): Uint8Array => Uint8Array.from({ length: 4000 }, (_, i) => (i * 7 + k) & 255);
+  const big = (k: number): Uint8Array =>
+    Uint8Array.from({ length: 4000 }, (_, i) => (i * 7 + k) & 255);
   const longer = Uint8Array.from([...a, 0x41]);
 
   const before = [
@@ -171,7 +181,13 @@ export const rangeCarrier = (texture: Texture): RangeCarrier => {
       commit: m0,
       base: m0,
     },
-    { label: "the tip is the upstream", classes: ["(r) the tip is the upstream"], upstream: m1, commit: m1, base: m1 },
+    {
+      label: "the tip is the upstream",
+      classes: ["(r) the tip is the upstream"],
+      upstream: m1,
+      commit: m1,
+      base: m1,
+    },
   ];
 
   return {

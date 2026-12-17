@@ -45,12 +45,19 @@ import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
+
 import { grantText, revokeText } from "../access/Text.ts";
 import * as Id from "../Id.ts";
 import { MailWakeups, MailWakeupsError } from "../runtime/MailWakeups.ts";
 import type { News } from "../runtime/News.ts";
 import type { Sql } from "../Sql.ts";
-import { Task, State, type Request, Request as RequestSchema, Result as TaskResult } from "../tasks/Task.ts";
+import {
+  Task,
+  State,
+  type Request,
+  Request as RequestSchema,
+  Result as TaskResult,
+} from "../tasks/Task.ts";
 import { Tasks, targetStream } from "../tasks/Tasks.ts";
 import { Chain, REFUSED } from "../telemetry/Trace.ts";
 import { connection } from "../transport/Connection.ts";
@@ -72,7 +79,11 @@ export type Store = {
   readonly gateway: (
     options: Parameters<typeof Gateway.layer<Schema.Json, never, never, never>>[0],
   ) => Layer.Layer<Gateway | Tasks, never, MailWakeups>;
-  readonly rings: ReadonlyArray<{ readonly to: string; readonly stream: string; readonly rev: number }>;
+  readonly rings: ReadonlyArray<{
+    readonly to: string;
+    readonly stream: string;
+    readonly rev: number;
+  }>;
 };
 
 const PERSON = "person_01m6v5270hf3c8x2q7w9z4k5mn";
@@ -112,9 +123,12 @@ const field = (a: string | Uint8Array) => {
 };
 
 // A shared suite is not a `*.test.ts` file, so its failures are tagged like product code's.
-class CryptoFailed extends Schema.TaggedError<CryptoFailed, { readonly brand: unique symbol }>()("CryptoFailed", {
-  cause: Schema.Defect(),
-}) {}
+class CryptoFailed extends Schema.TaggedError<CryptoFailed, { readonly brand: unique symbol }>()(
+  "CryptoFailed",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 const fail = (cause: unknown) => new CryptoFailed({ cause });
 
@@ -124,10 +138,16 @@ const key = Effect.fnUntraced(function* () {
   const sign: KeyUsage[] = ["sign"];
   const uses = ["sign", "verify"] as const;
   const pair = yield* Effect.tryPromise({ try: () => s.generateKey(ed, true, uses), catch: fail });
-  const raw = yield* Effect.tryPromise({ try: () => s.exportKey("raw", pair.publicKey), catch: fail });
+  const raw = yield* Effect.tryPromise({
+    try: () => s.exportKey("raw", pair.publicKey),
+    catch: fail,
+  });
   const bytes = new Uint8Array(raw);
   // WebCrypto exports only these generated test keys, never a key from a file or account.
-  const exported = yield* Effect.tryPromise({ try: () => s.exportKey("pkcs8", pair.privateKey), catch: fail });
+  const exported = yield* Effect.tryPromise({
+    try: () => s.exportKey("pkcs8", pair.privateKey),
+    catch: fail,
+  });
   const stored = Redacted.make(Base64.encode(new Uint8Array(exported)));
   const blob = join(field("ssh-ed25519"), field(bytes));
 
@@ -145,12 +165,27 @@ const key = Effect.fnUntraced(function* () {
     fingerprint: yield* fingerprint(bytes),
     sshFingerprint: yield* fingerprint(blob),
     sign: Effect.fnUntraced(function* (value: string) {
-      const digest = yield* Effect.tryPromise({ try: () => s.digest("SHA-512", text(value)), catch: fail });
+      const digest = yield* Effect.tryPromise({
+        try: () => s.digest("SHA-512", text(value)),
+        catch: fail,
+      });
       const hash = new Uint8Array(digest);
-      const body = join(text("SSHSIG"), field("fabrika-client"), field(""), field("sha512"), field(hash));
+      const body = join(
+        text("SSHSIG"),
+        field("fabrika-client"),
+        field(""),
+        field("sha512"),
+        field(hash),
+      );
       const bytes = new Uint8Array(R.getOrThrow(Base64.decode(Redacted.value(stored))));
-      const signer = yield* Effect.tryPromise({ try: () => s.importKey("pkcs8", bytes, ed, false, sign), catch: fail });
-      const signature = yield* Effect.tryPromise({ try: () => s.sign(ed, signer, body), catch: fail });
+      const signer = yield* Effect.tryPromise({
+        try: () => s.importKey("pkcs8", bytes, ed, false, sign),
+        catch: fail,
+      });
+      const signature = yield* Effect.tryPromise({
+        try: () => s.sign(ed, signer, body),
+        catch: fail,
+      });
       const signed = new Uint8Array(signature);
 
       const packed = join(
@@ -211,7 +246,8 @@ const Tape = Schema.Struct({
 
 type Tape = typeof Tape.Type;
 
-const last = <A>(values: ReadonlyArray<A>): A => values.at(-1) ?? expect.fail("an accepted transition has an event");
+const last = <A>(values: ReadonlyArray<A>): A =>
+  values.at(-1) ?? expect.fail("an accepted transition has an event");
 
 const TakeReply = Schema.TaggedUnion({ idle: {}, refused: { reason: Schema.String } });
 
@@ -268,7 +304,9 @@ const world = Effect.fnUntraced(function* (open: Effect.Effect<Store, never, Sco
     opened: Array<unknown> = [],
     frames: Array<string> = [];
 
-  const controls: { pause: null | { entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> } } = {
+  const controls: {
+    pause: null | { entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> };
+  } = {
     pause: null,
   };
 
@@ -297,7 +335,9 @@ const world = Effect.fnUntraced(function* (open: Effect.Effect<Store, never, Sco
         // A wake inside the write turn would hold every other task call behind the recipient's alarm.
         const free = Option.isSome(yield* turn.withPermitsIfAvailable(1)(Effect.void));
         const span = yield* Effect.option(Effect.currentSpan);
-        const trace = Option.isSome(span) ? { traceId: span.value.traceId, spanId: span.value.spanId } : undefined;
+        const trace = Option.isSome(span)
+          ? { traceId: span.value.traceId, spanId: span.value.spanId }
+          : undefined;
         wakes.push({ name, free, trace });
 
         if (wakeFault.fail) {
@@ -375,10 +415,12 @@ const world = Effect.fnUntraced(function* (open: Effect.Effect<Store, never, Sco
     },
   });
 
-  const trace = <A, E, R>(work: Effect.Effect<A, E, R>) => work.pipe(Effect.withTracer(tracer), Effect.provide(logger));
+  const trace = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+    work.pipe(Effect.withTracer(tracer), Effect.provide(logger));
   const door = () => Gateway.pipe(Effect.provide(life));
   let d = yield* door();
-  const j = <A, E>(f: (tasks: Tasks["Service"]) => Effect.Effect<A, E>) => Tasks.use(f).pipe(Effect.provide(life));
+  const j = <A, E>(f: (tasks: Tasks["Service"]) => Effect.Effect<A, E>) =>
+    Tasks.use(f).pipe(Effect.provide(life));
   const clients: Array<Client> = [];
 
   const grant = Effect.fnUntraced(function* (k: Key, role: Client["role"], id: string) {
@@ -389,10 +431,19 @@ const world = Effect.fnUntraced(function* (open: Effect.Effect<Store, never, Sco
       to: "tasks-law",
       as: role,
       sentAt: SENT,
-      saw: { label: "test", location: "test", code: "1234", method: "command", check: "touch", has: [] },
+      saw: {
+        label: "test",
+        location: "test",
+        code: "1234",
+        method: "command",
+        check: "touch",
+        has: [],
+      },
     });
 
-    expect((yield* d.grant({ text: value, armored: yield* root.sign(value) }))._tag).toBe("applied");
+    expect((yield* d.grant({ text: value, armored: yield* root.sign(value) }))._tag).toBe(
+      "applied",
+    );
   });
 
   const hello = Effect.fnUntraced(function* (
@@ -444,7 +495,10 @@ const world = Effect.fnUntraced(function* (open: Effect.Effect<Store, never, Sco
     // A second gateway over the same store takes the membership write before a held call.
     const b = yield* Gateway.pipe(Effect.provide(gatewayFor()));
     expect(
-      (yield* b.grant({ text: value, armored: yield* (ancestor === true ? backup : root).sign(value) }))._tag,
+      (yield* b.grant({
+        text: value,
+        armored: yield* (ancestor === true ? backup : root).sign(value),
+      }))._tag,
     ).toBe("applied");
 
     for (const old of Arr.filter(clients, (x) => ancestor || x.key.raw === c.key.raw)) {
@@ -460,7 +514,14 @@ const world = Effect.fnUntraced(function* (open: Effect.Effect<Store, never, Sco
       to: "tasks-law",
       as: "hands",
       sentAt: SENT,
-      saw: { label: "test", location: "test", code: "1234", method: "command", check: "touch", has: ["git"] },
+      saw: {
+        label: "test",
+        location: "test",
+        code: "1234",
+        method: "command",
+        check: "touch",
+        has: ["git"],
+      },
     });
 
     const answer = yield* trace(d.grant({ text: value, armored: yield* c.key.sign(value) }));
@@ -504,11 +565,16 @@ const world = Effect.fnUntraced(function* (open: Effect.Effect<Store, never, Sco
         frames.push(f);
       },
       close: () => {},
-      wait: () => (answer._tag === "refused" ? Effect.fail(answer) : Effect.die("hands ledger.wait must be refused")),
+      wait: () =>
+        answer._tag === "refused"
+          ? Effect.fail(answer)
+          : Effect.die("hands ledger.wait must be refused"),
       call: () => Effect.succeed(answer),
     });
 
-    yield* trace(transport.frame(Formatter.formatJson({ jsonrpc: "2.0", id: frames.length, method, params })));
+    yield* trace(
+      transport.frame(Formatter.formatJson({ jsonrpc: "2.0", id: frames.length, method, params })),
+    );
 
     return answer;
   });
@@ -517,8 +583,14 @@ const world = Effect.fnUntraced(function* (open: Effect.Effect<Store, never, Sco
    * W2b: two calls through a second door over the same store whose budget is one call a minute; a
    * new budget starts a new window, so the first spends it and the second is over it.
    */
-  const routeLimited = Effect.fnUntraced(function* (c: Client, method: string, params: Schema.Json) {
-    const tight = store.gateway({ ...options, rateLimit: { limit: 1, window: 60_000 } }).pipe(Layer.provide(wakeups));
+  const routeLimited = Effect.fnUntraced(function* (
+    c: Client,
+    method: string,
+    params: Schema.Json,
+  ) {
+    const tight = store
+      .gateway({ ...options, rateLimit: { limit: 1, window: 60_000 } })
+      .pipe(Layer.provide(wakeups));
 
     return yield* Gateway.use((g) =>
       Effect.gen(function* () {
@@ -543,7 +615,12 @@ const world = Effect.fnUntraced(function* (open: Effect.Effect<Store, never, Sco
   return {
     store,
     root,
-    privateKeys: [root.stored, backup.stored, stranger.stored, ...Arr.map(keys, (key) => key.stored)],
+    privateKeys: [
+      root.stored,
+      backup.stored,
+      stranger.stored,
+      ...Arr.map(keys, (key) => key.stored),
+    ],
     primary,
     other,
     clients,
@@ -561,7 +638,8 @@ const world = Effect.fnUntraced(function* (open: Effect.Effect<Store, never, Sco
     wakeFault,
     rings: store.rings,
     /** One call straight at the door, as a connection's `call` makes it, with no frame around it. */
-    door: (c: Client, method: string, params: Schema.Json) => trace(d.route(c.client, method, params)),
+    door: (c: Client, method: string, params: Schema.Json) =>
+      trace(d.route(c.client, method, params)),
     keys,
     grant,
     hello,
@@ -588,7 +666,18 @@ const moves: Record<Focus, ReadonlyArray<string>> = {
   A9: ["advance", "take", "forbidden", "grant"],
   A10: ["advance", "take", "retry", "reconnect", "reopen"],
   A11: ["advance", "take", "malformed", "reserved"],
-  A12: ["advance", "take", "retry", "malformed", "reserved", "reconnect", "reopen", "forbidden", "role", "grant"],
+  A12: [
+    "advance",
+    "take",
+    "retry",
+    "malformed",
+    "reserved",
+    "reconnect",
+    "reopen",
+    "forbidden",
+    "role",
+    "grant",
+  ],
   W1: ["advance", "take", "retry", "fail_wake", "reopen"],
 };
 
@@ -601,7 +690,10 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
 
     const said = (cell: Cell) => ({
       sentAt: cell.sentAt,
-      seen: cell.seen % (Math.max(0, ...Arr.flatMap(saved, (s) => Arr.map(s.task.events, (event) => event.rev))) + 1),
+      seen:
+        cell.seen %
+        (Math.max(0, ...Arr.flatMap(saved, (s) => Arr.map(s.task.events, (event) => event.rev))) +
+          1),
     });
 
     const add = Effect.fnUntraced(function* (process: string, cell: Cell) {
@@ -684,11 +776,14 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
         "W1: a taken finish wakes the requester's name once, after the write turn",
       ).toEqual([{ name: s.request.name, free: true }]);
       done.add("woke");
-      const trace = pick(fresh, 0).trace ?? expect.fail("W2: a taken finish's wake carries a trace");
+      const trace =
+        pick(fresh, 0).trace ?? expect.fail("W2: a taken finish's wake carries a trace");
       const tasks = Arr.filter(last(w.calls).spans, (span) => span.name === "gateway.tasks");
       expect(tasks, "W2: the finish ran in one gateway.tasks span").toHaveLength(1);
       const span = pick(tasks, 0);
-      expect(trace.traceId, "W2: the wake joins the trace of the call's gateway.tasks span").toBe(span.traceId);
+      expect(trace.traceId, "W2: the wake joins the trace of the call's gateway.tasks span").toBe(
+        span.traceId,
+      );
       expect(
         Option.getOrUndefined(span.parent)?.spanId,
         "W2: the span that woke is the gateway.tasks span's parent",
@@ -701,7 +796,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
 
     /** W2b: each tasks call that reaches the tasks branch has one `gateway.route` span, and it holds the answer's tag as its outcome. */
     const outcomes = (from: number) => {
-      for (const call of Arr.filter(w.calls.slice(from), (call) => Str.startsWith("tasks.")(call.method))) {
+      for (const call of Arr.filter(w.calls.slice(from), (call) =>
+        Str.startsWith("tasks.")(call.method),
+      )) {
         const routes = Arr.filter(call.spans, (span) => span.name === "gateway.route");
         expect(routes, `W2b: ${call.method} opens one gateway.route span`).toHaveLength(1);
         expect(
@@ -720,7 +817,10 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
       );
 
       const metadata = said(cell);
-      const answer = yield* w.route(current, "tasks.take", { process: s.request.process, ...metadata });
+      const answer = yield* w.route(current, "tasks.take", {
+        process: s.request.process,
+        ...metadata,
+      });
       const able = current.live && current.role === "hands" && current.build !== undefined;
 
       if (!able || (candidates.length === 1 && !current.has.includes("git"))) {
@@ -739,7 +839,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
         done.add("ambiguous");
       } else {
         const selected = pick(candidates, 0);
-        const task = (yield* Schema.decodeUnknownEffect(Schema.TaggedStruct("assigned", { task: Task }))(result)).task;
+        const task = (yield* Schema.decodeUnknownEffect(
+          Schema.TaggedStruct("assigned", { task: Task }),
+        )(result)).task;
         expect(task).toEqual(yield* w.j((j) => j.read(selected.request.id)));
 
         if (phase(selected) === "requested") {
@@ -777,7 +879,11 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
         Match.value(move).pipe(
           Match.when(
             "race",
-            () => current.live && current.build !== undefined && current.has.includes("git") && p !== "requested",
+            () =>
+              current.live &&
+              current.build !== undefined &&
+              current.has.includes("git") &&
+              p !== "requested",
           ),
           Match.when("revoke", () => current.live && p !== "requested"),
           Match.when("retry", () => p === "started" || p === "finished"),
@@ -790,7 +896,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
       done.add(move);
 
       if (move === "add") {
-        const process = yield* Id.Generator.use((g) => g.next(Id.Process)).pipe(Effect.provide(Id.Generator.layer));
+        const process = yield* Id.Generator.use((g) => g.next(Id.Process)).pipe(
+          Effect.provide(Id.Generator.layer),
+        );
         yield* add(process, cell);
       } else if (move === "ambiguous") {
         yield* add(s.request.process, cell);
@@ -801,10 +909,18 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
           yield* take(s, cell);
         } else {
           if (current.live && focus === "A10") {
-            current = yield* w.hello(current.key, "hands", ["git", ...cell.has], `${cell.build}-${sequence++}`);
+            current = yield* w.hello(
+              current.key,
+              "hands",
+              ["git", ...cell.has],
+              `${cell.build}-${sequence++}`,
+            );
             expect(current.client).not.toBe(assignment(s).executor.connection);
             done.add(`reconnect@${p}`);
-          } else if (current.live && (current.build === undefined || !current.has.includes("git"))) {
+          } else if (
+            current.live &&
+            (current.build === undefined || !current.has.includes("git"))
+          ) {
             current = yield* w.hello(current.key, "hands", ["git"], cell.build);
           }
 
@@ -822,12 +938,16 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
           const answer = yield* w.route(current, method, params);
           const able = current.live && current.build !== undefined && current.has.includes("git");
 
-          const wake = focus === "W1" ? woke(s, woken, able && method === "tasks.finish") : undefined;
+          const wake =
+            focus === "W1" ? woke(s, woken, able && method === "tasks.finish") : undefined;
 
           /** W2: a first finish's wake carries the trace its `finished` event saved. */
           const traced = () => {
             if (wake !== undefined) {
-              expect(last(s.task.events).traceId, "W2: the first finish's wake carries the trace it saved").toBe(wake);
+              expect(
+                last(s.task.events).traceId,
+                "W2: the first finish's wake carries the trace it saved",
+              ).toBe(wake);
               done.add("traced");
             }
           };
@@ -843,7 +963,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
             s.task = yield* w.j((j) => j.read(s.request.id));
             checkEvent(s, current, cell, params.seen);
             expect(s.task.events).toHaveLength(first.events.length + 1);
-            expect(s.task.state._tag, "W1: a failed wake leaves the task finished").toBe("finished");
+            expect(s.task.state._tag, "W1: a failed wake leaves the task finished").toBe(
+              "finished",
+            );
             expect(s.task.state).toMatchObject({ result: cell.result });
             traced();
             s.finish = { rev: last(s.task.events).rev, arrivedAt: last(s.task.events).arrivedAt };
@@ -860,7 +982,10 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
             }
 
             expect(s.task.events).toHaveLength(first.events.length + 1);
-            expect(receipt).toMatchObject({ rev: last(s.task.events).rev, arrivedAt: last(s.task.events).arrivedAt });
+            expect(receipt).toMatchObject({
+              rev: last(s.task.events).rev,
+              arrivedAt: last(s.task.events).arrivedAt,
+            });
 
             if (method === "tasks.started") {
               s.starts = receipt;
@@ -876,7 +1001,13 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
         }
       } else if (move === "reconnect" || move === "capabilities") {
         const has =
-          focus === "A7" ? ["git"] : move === "capabilities" ? (cell.variant % 2 === 0 ? [] : ["git"]) : cell.has;
+          focus === "A7"
+            ? ["git"]
+            : move === "capabilities"
+              ? cell.variant % 2 === 0
+                ? []
+                : ["git"]
+              : cell.has;
 
         if (current.live) {
           current = yield* w.hello(
@@ -885,7 +1016,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
             has,
             focus !== "A7" && cell.variant % 5 === 0 ? undefined : cell.build,
           );
-          done.add(`hello:${current.build === undefined ? "old" : current.has.includes("git") ? "able" : "lacking"}`);
+          done.add(
+            `hello:${current.build === undefined ? "old" : current.has.includes("git") ? "able" : "lacking"}`,
+          );
           yield* take(s, cell);
         }
       } else if (move === "role") {
@@ -929,7 +1062,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
           refused(yield* w.route(current, method, { ...base, process: wrongProcess }));
 
           if (method !== "tasks.read") {
-            refused(yield* w.route(current, method, { ...base, execution: `${params.execution}x` }));
+            refused(
+              yield* w.route(current, method, { ...base, execution: `${params.execution}x` }),
+            );
           }
         }
 
@@ -999,7 +1134,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
 
         if (focus === "A10") {
           for (const kept of saved) {
-            expect(taskReply(yield* w.route(w.primary, "tasks.read", snapshot(kept)))).toEqual(kept.task);
+            expect(taskReply(yield* w.route(w.primary, "tasks.read", snapshot(kept)))).toEqual(
+              kept.task,
+            );
             done.add(`reopen@${phase(kept)}`);
           }
         }
@@ -1014,7 +1151,12 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
         const method = pick(
           p === "finished"
             ? ["tasks.read", "tasks.finish"]
-            : ["tasks.take", "tasks.read", "tasks.started", ...(p === "started" ? ["tasks.finish"] : [])],
+            : [
+                "tasks.take",
+                "tasks.read",
+                "tasks.started",
+                ...(p === "started" ? ["tasks.finish"] : []),
+              ],
           cell.variant,
         );
 
@@ -1075,7 +1217,14 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
             sentAt: SENT,
             seen: 0,
             key: w.other.key.raw,
-            saw: { label: "test", location: "test", code: "1234", method: "command", check: "touch", has: [] },
+            saw: {
+              label: "test",
+              location: "test",
+              code: "1234",
+              method: "command",
+              check: "touch",
+              has: [],
+            },
             chain: Chain.cases.spans.make({}),
             spanId: "known",
             reason: "test",
@@ -1084,7 +1233,10 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
         expect([w.delivered.length, w.opened.length]).toEqual(before);
         done.add(`forbidden:${method}`);
       } else if (move === "malformed" || move === "reserved") {
-        const method = pick(["tasks.take", "tasks.read", "tasks.started", "tasks.finish"], cell.pick);
+        const method = pick(
+          ["tasks.take", "tasks.read", "tasks.started", "tasks.finish"],
+          cell.pick,
+        );
 
         const base = Match.value(method).pipe(
           Match.when("tasks.take", () => ({ process: s.request.process, ...said(cell) })),
@@ -1104,7 +1256,8 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
           cell.variant,
         );
 
-        const inputs = () => w.store.sql.exec("SELECT * FROM entries WHERE stream='gateway/inputs'");
+        const inputs = () =>
+          w.store.sql.exec("SELECT * FROM entries WHERE stream='gateway/inputs'");
         const beforeInputs = inputs();
 
         const beforeStored = move === "reserved" ? w.store.storedRows() : [];
@@ -1115,7 +1268,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
           expect(w.store.storedRows()).toEqual(beforeStored);
           const sums = w.store.sql.exec("SELECT * FROM sums WHERE refused='reserved'");
           expect(sums.length).toBeGreaterThan(0);
-          expect(new Set(Arr.map(sums, (row) => JSON.stringify([row.piece, row.hour]))).size).toBe(sums.length);
+          expect(new Set(Arr.map(sums, (row) => JSON.stringify([row.piece, row.hour]))).size).toBe(
+            sums.length,
+          );
           expect(Arr.every(sums, (row) => Number(row.count) > 0)).toBe(true);
         }
 
@@ -1162,7 +1317,11 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
 
     if (focus === "A12") {
       // These generated key-store sentinels never enter a protocol parameter.
-      const sentinels = [`private-${tape.secret}-key`, `pass-${tape.secret}`, `recovery-${tape.secret}`];
+      const sentinels = [
+        `private-${tape.secret}-key`,
+        `pass-${tape.secret}`,
+        `recovery-${tape.secret}`,
+      ];
 
       for (const privateKey of w.privateKeys) {
         sentinels.push(Redacted.value(privateKey));
@@ -1184,8 +1343,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
         ledger: [],
       };
 
-      const tables = Arr.map(w.store.sql.exec("SELECT name FROM sqlite_master WHERE type='table'"), (row) =>
-        String(row.name),
+      const tables = Arr.map(
+        w.store.sql.exec("SELECT name FROM sqlite_master WHERE type='table'"),
+        (row) => String(row.name),
       );
 
       for (const table of tables) {
@@ -1320,7 +1480,11 @@ const Listed = Schema.Struct({ tasks: Schema.Array(Pointer), rev: Schema.Int });
 const Ready = Schema.Struct({ rev: Schema.Int });
 
 /** One task the walk asked for and has not finished: which phase it is in, and its execution once taken. */
-type Asked = { readonly request: Request; phase: "requested" | "assigned" | "started"; execution?: string };
+type Asked = {
+  readonly request: Request;
+  phase: "requested" | "assigned" | "started";
+  execution?: string;
+};
 
 type TargetFocus = "G1" | "G2";
 
@@ -1343,7 +1507,16 @@ const targetRequired: Record<TargetFocus, ReadonlyArray<string>> = {
     "role:agent",
     "reopen",
   ],
-  G2: ["wait:ready", "wait:parked", "rung", "not_rung", "wait_bad:stream", "wait_bad:key", "role:window", "reopen"],
+  G2: [
+    "wait:ready",
+    "wait:parked",
+    "rung",
+    "not_rung",
+    "wait_bad:stream",
+    "wait_bad:key",
+    "role:window",
+    "reopen",
+  ],
 };
 
 /**
@@ -1352,7 +1525,11 @@ const targetRequired: Record<TargetFocus, ReadonlyArray<string>> = {
  * calling key, and a wait starts after a rev the same key's list just answered. The oracle is this
  * walk's own record of what each key was asked for and what it has finished.
  */
-const targetWalk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: TargetFocus, done: Set<string>) =>
+const targetWalk = (
+  open: Effect.Effect<Store, never, Scope.Scope>,
+  focus: TargetFocus,
+  done: Set<string>,
+) =>
   Effect.fnUntraced(function* (tape: Tape) {
     const w = yield* world(open);
     const hands = [w.primary, w.other];
@@ -1374,15 +1551,18 @@ const targetWalk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Targe
 
     /** `tasks.list` by a hands key: exactly its open tasks as pointers, and a cursor that moved only for its own requests. */
     const list = Effect.fnUntraced(function* (c: Client) {
-      const listed = yield* Schema.decodeUnknownEffect(Listed)(accepted(yield* w.door(c, "tasks.list", {})));
+      const listed = yield* Schema.decodeUnknownEffect(Listed)(
+        accepted(yield* w.door(c, "tasks.list", {})),
+      );
       const wanted = Arr.map(mine(c), (a) => ({ id: a.request.id, process: a.request.process }));
 
       const order = (all: ReadonlyArray<{ readonly id: string }>) =>
         [...all].sort((a, b) => Str.localeCompare(b.id)(a.id));
 
-      expect(order(listed.tasks), "G1: tasks.list answers exactly the caller's open tasks, as pointers").toEqual(
-        order(wanted),
-      );
+      expect(
+        order(listed.tasks),
+        "G1: tasks.list answers exactly the caller's open tasks, as pointers",
+      ).toEqual(order(wanted));
       const before = seen.get(c.key.fingerprint) ?? { rev: 0, since: 0 };
       expect(
         before.since > 0 ? listed.rev > before.rev : listed.rev === before.rev,
@@ -1403,14 +1583,20 @@ const targetWalk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Targe
       const pending = mine(c);
 
       const available = Arr.filter(targetMoves[focus], (move) =>
-        move === "repeat" || move === "conflict" ? saved.length > 0 : move === "advance" ? pending.length > 0 : true,
+        move === "repeat" || move === "conflict"
+          ? saved.length > 0
+          : move === "advance"
+            ? pending.length > 0
+            : true,
       );
 
       const move = pick(available, cell.move);
       done.add(move);
 
       if (move === "request") {
-        const process = yield* Id.Generator.use((g) => g.next(Id.Process)).pipe(Effect.provide(Id.Generator.layer));
+        const process = yield* Id.Generator.use((g) => g.next(Id.Process)).pipe(
+          Effect.provide(Id.Generator.layer),
+        );
 
         const request = {
           ...tape.request,
@@ -1479,17 +1665,22 @@ const targetWalk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Targe
           ),
         );
 
-        expect(R.isSuccess(answer), `G1: a ${move} answers as the tasks service always did`).toBe(move === "repeat");
+        expect(R.isSuccess(answer), `G1: a ${move} answers as the tasks service always did`).toBe(
+          move === "repeat",
+        );
         // Nothing new for the key: its next list must answer the same cursor.
       } else if (move === "advance") {
         const a = pick(pending, cell.variant);
         const meta = said(cell);
 
         if (a.phase === "requested") {
-          const answer = accepted(yield* w.door(c, "tasks.take", { process: a.request.process, ...meta }));
+          const answer = accepted(
+            yield* w.door(c, "tasks.take", { process: a.request.process, ...meta }),
+          );
 
-          const task = (yield* Schema.decodeUnknownEffect(Schema.TaggedStruct("assigned", { task: Task }))(answer))
-            .task;
+          const task = (yield* Schema.decodeUnknownEffect(
+            Schema.TaggedStruct("assigned", { task: Task }),
+          )(answer)).task;
 
           a.phase = "assigned";
           a.execution = assignment({ request: a.request, task }).execution;
@@ -1529,12 +1720,16 @@ const targetWalk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Targe
         }
       } else if (move === "list_bad") {
         const field = pick(["stream", "key", "target", "after", "process"], cell.variant);
-        expect(yield* w.door(c, "tasks.list", { [field]: tape.secret }), "G1: tasks.list takes no field").toEqual(
-          Answer.cases.refused.make({ reason: "bad_input" }),
-        );
+        expect(
+          yield* w.door(c, "tasks.list", { [field]: tape.secret }),
+          "G1: tasks.list takes no field",
+        ).toEqual(Answer.cases.refused.make({ reason: "bad_input" }));
       } else if (move === "wait") {
         const { rev } = yield* list(c);
-        const after = pick([rev, rev, Math.max(0, rev - 1), 0, rev + 1 + (cell.seen % 5)], cell.variant);
+        const after = pick(
+          [rev, rev, Math.max(0, rev - 1), 0, rev + 1 + (cell.seen % 5)],
+          cell.variant,
+        );
         const answer = yield* w.door(c, "tasks.wait", { after });
 
         if (after < rev) {
@@ -1546,24 +1741,27 @@ const targetWalk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Targe
           });
           done.add("wait:ready");
         } else {
-          expect(answer, "G2: a wait at or past the stream's end parks on the caller's own stream").toEqual(
-            Answer.cases.parked.make({ stream: targetStream(c.key.fingerprint), after }),
-          );
+          expect(
+            answer,
+            "G2: a wait at or past the stream's end parks on the caller's own stream",
+          ).toEqual(Answer.cases.parked.make({ stream: targetStream(c.key.fingerprint), after }));
           parked.set(c.key.fingerprint, Math.min(after, parked.get(c.key.fingerprint) ?? after));
           done.add("wait:parked");
         }
       } else if (move === "wait_bad") {
         const field = pick(["stream", "key", "target", "process"], cell.variant);
         const other = pick(hands, cell.pick + 1);
-        const value = field === "stream" ? targetStream(other.key.fingerprint) : other.key.fingerprint;
+        const value =
+          field === "stream" ? targetStream(other.key.fingerprint) : other.key.fingerprint;
         const rings = w.rings.length;
         expect(
           yield* w.door(c, "tasks.wait", { after: 0, [field]: value }),
           "G2: tasks.wait takes `after` and nothing else",
         ).toEqual(Answer.cases.refused.make({ reason: "bad_input" }));
-        expect(yield* w.door(c, "tasks.wait", {}), "G2: tasks.wait without `after` is bad_input").toEqual(
-          Answer.cases.refused.make({ reason: "bad_input" }),
-        );
+        expect(
+          yield* w.door(c, "tasks.wait", {}),
+          "G2: tasks.wait without `after` is bad_input",
+        ).toEqual(Answer.cases.refused.make({ reason: "bad_input" }));
         expect(w.rings.length).toBe(rings);
         done.add(`wait_bad:${field}`);
       } else if (move === "role") {
@@ -1604,7 +1802,11 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
                 Effect.as(true),
                 Effect.catchCause((cause) => Effect.fail(cause)),
               ),
-            { seed: 119120, runs: runsFor({ fast: 10, full: focus === "G1" ? 100 : 60 }), concurrency: 1 },
+            {
+              seed: 119120,
+              runs: runsFor({ fast: 10, full: focus === "G1" ? 100 : 60 }),
+              concurrency: 1,
+            },
           );
 
           expect(result._tag, Arbitrary.formatCheckFailure(result)).toBe("Passed");

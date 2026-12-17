@@ -1,5 +1,6 @@
 import { type Row, sha256Hex, TraceId, Writer, writerOf } from "@kampus/fabrika-old";
 import { Equal, Option, Schema } from "effect";
+
 import { Title } from "../tickets/ticket.ts";
 
 // An experiment: one stream of facts on the ledger, with its own fold, apart from the tracker's.
@@ -58,7 +59,11 @@ export type RunLabel = typeof RunLabel.Type;
 export const Key = Schema.String.check(Schema.isPattern(/^[\w.\-/: ]{1,250}$/));
 
 /** A case's name: one line, such as `ticket-41` or `pr-44`. */
-export const Item = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(256), Schema.isPattern(/^[^\r\n]*$/));
+export const Item = Schema.String.check(
+  Schema.isNonEmpty(),
+  Schema.isMaxLength(256),
+  Schema.isPattern(/^[^\r\n]*$/),
+);
 
 /** A day, as the write-ups date them: `2026-10-30`. */
 export const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
@@ -145,7 +150,11 @@ export type WriteUp = typeof WriteUp.Type;
  * however often it is started. A job's trace id, an import's `import/<results file>`, or an id
  * a person's start makes once, before its first try, and keeps for its retries.
  */
-export const RunKey = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(256), Schema.isPattern(/^[^\r\n]*$/));
+export const RunKey = Schema.String.check(
+  Schema.isNonEmpty(),
+  Schema.isMaxLength(256),
+  Schema.isPattern(/^[^\r\n]*$/),
+);
 
 /**
  * The id of experiment `n`'s run keyed `key`. A hash, not the key itself: a key is up to 256
@@ -155,7 +164,8 @@ export const RunKey = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLengt
  *
  *   runIdOf("170", "job-7f3a")   // "170.49af0a19b683", the same in any process, on any platform
  */
-export const runIdOf = (n: ExperimentId, key: string): RunId => `${n}.${sha256Hex(key).slice(0, HEX)}`;
+export const runIdOf = (n: ExperimentId, key: string): RunId =>
+  `${n}.${sha256Hex(key).slice(0, HEX)}`;
 
 /**
  * What a run starts with: its key, its settings, and `job`, the trace id of the job it runs in,
@@ -232,7 +242,10 @@ export class RunRecord extends Schema.Opaque<RunRecord>()(
    *   RunRecord.headline({...run, metrics: {agreed: 0.9, ms: 840}}, "ms")   {key: "ms", value: 840}
    *   RunRecord.headline({...run, metrics: {agreed: 0.9, ms: 840}}, null)   {key: "agreed", value: 0.9}
    */
-  static headline(run: RunRecord, key: string | null): { readonly key: string; readonly value: number } | null {
+  static headline(
+    run: RunRecord,
+    key: string | null,
+  ): { readonly key: string; readonly value: number } | null {
     const named = key === null ? undefined : run.metrics[key];
 
     if (key !== null && named !== undefined) {
@@ -391,13 +404,22 @@ export class ExperimentPage extends Schema.Opaque<ExperimentPage>()(
   static toMarkdown(page: ExperimentPage, today: Day): string {
     const w = page.writeUp;
     const day = w?.date === null || w?.date === undefined ? [] : [dayLabel(w.date, today)];
-    const head = [`# ${page.title}`, "", `_${[page.n, ...day, counted(page.runs.length, "run")].join(" · ")}_`, ""];
+    const head = [
+      `# ${page.title}`,
+      "",
+      `_${[page.n, ...day, counted(page.runs.length, "run")].join(" · ")}_`,
+      "",
+    ];
     const written =
       w === null
         ? ["Nothing written yet.", ""]
         : [
             ...(w.answer === "" ? [] : [`**Answer.** ${w.answer}`, ""]),
-            ...w.sections.flatMap((s) => [...(s.heading === "" ? [] : [`## ${s.heading}`, ""]), s.text, ""]),
+            ...w.sections.flatMap((s) => [
+              ...(s.heading === "" ? [] : [`## ${s.heading}`, ""]),
+              s.text,
+              "",
+            ]),
           ];
     const runs =
       page.runs.length === 0
@@ -749,7 +771,10 @@ const step = (kept: Kept | undefined, entry: Entry): Kept | string => {
         case "case":
           return {
             ...kept,
-            cases: [...kept.cases, { run: fact.run, item: what.item, output: what.output, scores: what.scores }],
+            cases: [
+              ...kept.cases,
+              { run: fact.run, item: what.item, output: what.output, scores: what.scores },
+            ],
           };
       }
     }

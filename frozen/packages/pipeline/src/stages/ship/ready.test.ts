@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import type { Row as Judged } from "../../criteria/book.ts";
 import { criterionId } from "../../ids.ts";
 import { enqueue, merge } from "./machine.ts";
@@ -112,10 +113,9 @@ describe("readyToMerge", () => {
     }
 
     expect({ pr: r.ready.pr, head: r.ready.head }).toEqual({ pr: "P", head: "A" });
-    expect(r.ready.rows.map((row) => `${row.id}: ${row.criterion} v${row.version}@${row.head}`)).toEqual([
-      "v1: c1 v1@A",
-      "v2: c2 v2@A",
-    ]);
+    expect(
+      r.ready.rows.map((row) => `${row.id}: ${row.criterion} v${row.version}@${row.head}`),
+    ).toEqual(["v1: c1 v1@A", "v2: c2 v2@A"]);
   });
 
   it("names every reason it is not", () => {
@@ -188,7 +188,13 @@ describe("readyToMerge", () => {
           const p = proof({ rows, checks: c });
           const rule =
             CRITERIA.every((k) =>
-              rows.some((v) => v.criterion === k.id && v.version === k.version && v.head === "A" && v.grade === "pass"),
+              rows.some(
+                (v) =>
+                  v.criterion === k.id &&
+                  v.version === k.version &&
+                  v.head === "A" &&
+                  v.grade === "pass",
+              ),
             ) &&
             c.head === "A" &&
             c.state === "green";
@@ -229,14 +235,27 @@ describe("readyToMerge, with rows carried to the head", () => {
   it("takes a carry only from the row's head to this one", () => {
     const rows = [pass(C1, "B"), pass(C2, "B")];
     expect(whys(proof({ rows }))).toEqual(["other_head", "other_head"]);
-    expect(whys(proof({ rows, carried: [{ from: "B", to: "C" }] }))).toEqual(["other_head", "other_head"]);
-    expect(whys(proof({ rows, carried: [{ from: "A", to: "B" }] }))).toEqual(["other_head", "other_head"]);
-    expect(whys(proof({ rows, carried: [{ from: "C", to: "A" }] }))).toEqual(["other_head", "other_head"]);
+    expect(whys(proof({ rows, carried: [{ from: "B", to: "C" }] }))).toEqual([
+      "other_head",
+      "other_head",
+    ]);
+    expect(whys(proof({ rows, carried: [{ from: "A", to: "B" }] }))).toEqual([
+      "other_head",
+      "other_head",
+    ]);
+    expect(whys(proof({ rows, carried: [{ from: "C", to: "A" }] }))).toEqual([
+      "other_head",
+      "other_head",
+    ]);
   });
 
   it("keeps every other reason: a carried fail, a carried old wording, and checks at another head", () => {
-    expect(whys(proof({ rows: [pass(C1, "B"), fail(C2, "B")], carried: [carried] }))).toEqual(["not_met"]);
-    expect(whys(proof({ rows: [pass(C1, "B"), pass(C2, "B", 1)], carried: [carried] }))).toEqual(["old_version"]);
+    expect(whys(proof({ rows: [pass(C1, "B"), fail(C2, "B")], carried: [carried] }))).toEqual([
+      "not_met",
+    ]);
+    expect(whys(proof({ rows: [pass(C1, "B"), pass(C2, "B", 1)], carried: [carried] }))).toEqual([
+      "old_version",
+    ]);
     expect(
       whys(
         proof({
@@ -250,11 +269,13 @@ describe("readyToMerge, with rows carried to the head", () => {
 
   it("takes the latest row among those at the head and those carried there", () => {
     // A review at the head itself, after the carried pass, failed it.
-    expect(whys(proof({ rows: [pass(C1, "B"), pass(C2, "B"), fail(C2, "A")], carried: [carried] }))).toEqual([
-      "not_met",
-    ]);
+    expect(
+      whys(proof({ rows: [pass(C1, "B"), pass(C2, "B"), fail(C2, "A")], carried: [carried] })),
+    ).toEqual(["not_met"]);
     // A later review at the old head passed what had failed, and it was carried.
-    expect(whys(proof({ rows: [pass(C1), fail(C2, "B"), pass(C2, "B")], carried: [carried] }))).toEqual([]);
+    expect(
+      whys(proof({ rows: [pass(C1), fail(C2, "B"), pass(C2, "B")], carried: [carried] })),
+    ).toEqual([]);
   });
 
   it("keeps both hops when rows judged at two heads are each carried to this one", () => {
@@ -269,7 +290,9 @@ describe("readyToMerge, with rows carried to the head", () => {
     expect(r.ready.rows.map((row) => `${row.criterion}@${row.head}`)).toEqual(["c1@B", "c2@C"]);
     expect(r.ready.carried).toEqual(hops);
     // The same hop twice goes in once.
-    const twice = readyToMerge(proof({ rows: [pass(C1, "B"), pass(C2, "B")], carried: [carried, carried] }));
+    const twice = readyToMerge(
+      proof({ rows: [pass(C1, "B"), pass(C2, "B")], carried: [carried, carried] }),
+    );
 
     if (!("ready" in twice)) {
       throw new Error("not ready");
@@ -329,7 +352,10 @@ describe("readyToMerge, with rows carried to the head", () => {
       { from: "A", to: "B" },
       { from: "B", to: "C" },
     ];
-    const hopSets = HOPS.reduce<(typeof HOPS)[]>((sets, hop) => [...sets, ...sets.map((s) => [...s, hop])], [[]]);
+    const hopSets = HOPS.reduce<(typeof HOPS)[]>(
+      (sets, hop) => [...sets, ...sets.map((s) => [...s, hop])],
+      [[]],
+    );
     const checks: readonly Checks[] = [green, { head: "A", state: "red" }];
     let tried = 0;
     const wrong: string[] = [];
@@ -345,8 +371,9 @@ describe("readyToMerge, with rows carried to the head", () => {
             const rule =
               CRITERIA.every(
                 (k) =>
-                  moved.findLast((v) => v.criterion === k.id && v.version === k.version && v.head === "A")?.grade ===
-                  "pass",
+                  moved.findLast(
+                    (v) => v.criterion === k.id && v.version === k.version && v.head === "A",
+                  )?.grade === "pass",
               ) &&
               c.head === "A" &&
               c.state === "green";

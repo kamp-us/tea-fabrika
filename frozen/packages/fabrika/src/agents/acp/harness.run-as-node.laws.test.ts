@@ -1,10 +1,12 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { Schema } from "effect";
 import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { SystemPrompt } from "../agent/turn.ts";
 import { type Harness, harnessOf, type Row, withSystem } from "./harness.ts";
 
@@ -53,7 +55,11 @@ const on = <A>(electron: boolean, body: () => A): A => {
     return body();
   }
 
-  Object.defineProperty(process.versions, "electron", { value: ELECTRON, configurable: true, enumerable: true });
+  Object.defineProperty(process.versions, "electron", {
+    value: ELECTRON,
+    configurable: true,
+    enumerable: true,
+  });
 
   try {
     return body();
@@ -63,15 +69,24 @@ const on = <A>(electron: boolean, body: () => A): A => {
 };
 
 const ELECTRON_KEY = /^ELECTRON_/;
-const electronKeys = (env: Readonly<Record<string, string>>) => Object.keys(env).filter((k) => ELECTRON_KEY.test(k));
+const electronKeys = (env: Readonly<Record<string, string>>) =>
+  Object.keys(env).filter((k) => ELECTRON_KEY.test(k));
 
 /** A parent's environment: what a machine has, keys nobody named, and Electron's own keys, the switch among them. */
 const parent$ = fc
   .record({
-    other: fc.dictionary(fc.stringMatching(/^[A-Z][A-Z0-9_]{0,11}$/), fc.string({ maxLength: 12 }), { maxKeys: 6 }),
-    electron: fc.dictionary(fc.stringMatching(/^ELECTRON_[A-Z_]{1,16}$/), fc.string({ maxLength: 8 }), {
-      maxKeys: 4,
-    }),
+    other: fc.dictionary(
+      fc.stringMatching(/^[A-Z][A-Z0-9_]{0,11}$/),
+      fc.string({ maxLength: 12 }),
+      { maxKeys: 6 },
+    ),
+    electron: fc.dictionary(
+      fc.stringMatching(/^ELECTRON_[A-Z_]{1,16}$/),
+      fc.string({ maxLength: 8 }),
+      {
+        maxKeys: 4,
+      },
+    ),
     // A parent that is itself run as Node has the switch, as the app's host does (start-host.ts).
     runAsNode: fc.option(fc.constantFrom("1", "", "0", "true"), { nil: undefined }),
     user: fc.option(fc.constant("someone"), { nil: undefined }),
@@ -106,7 +121,13 @@ const system$: fc.Arbitrary<SystemPrompt | null> = fc.option(
 
 const budget$ = fc.option(fc.double({ min: 0.01, max: 50, noNaN: true }), { nil: null });
 
-const case$ = fc.record({ row: row$, system: system$, electron: fc.boolean(), parent: parent$, budget: budget$ });
+const case$ = fc.record({
+  row: row$,
+  system: system$,
+  electron: fc.boolean(),
+  parent: parent$,
+  budget: budget$,
+});
 
 /** The harness a caller gets: the row, then told a turn's system prompt when there is one. */
 type Case = typeof case$ extends fc.Arbitrary<infer A> ? A : never;
@@ -134,7 +155,8 @@ describe("L1: every helper started on this process's own binary runs as Node on 
 });
 
 /** The Agent SDK options the Claude row hands its adapter. */
-const claudeOf = (h: Harness) => (h.meta as { claudeCode: { options: Options } }).claudeCode.options;
+const claudeOf = (h: Harness) =>
+  (h.meta as { claudeCode: { options: Options } }).claudeCode.options;
 
 /** What Codex hands each command it runs, from the config the adapter is given. */
 const codexShellOf = (h: Harness) =>
@@ -153,15 +175,20 @@ describe("L2: the commands an agent runs never inherit the switch", () => {
         // CLI (acp-agent.js, lines 9010 to 9012): a key can only be set there, so on Electron it is
         // set empty, which Electron reads as unset. On plain Node there is nothing to clear.
         const claude = h.name === "claude" ? claudeOf(h) : null;
-        const cleared = claude === null ? "not claude" : "env" in claude ? claude.env?.ELECTRON_RUN_AS_NODE : "no env";
+        const cleared =
+          claude === null
+            ? "not claude"
+            : "env" in claude
+              ? claude.env?.ELECTRON_RUN_AS_NODE
+              : "no env";
         expect(cleared, "what the Claude CLI's commands see of the switch").toBe(
           claude === null ? "not claude" : c.electron ? "" : "no env",
         );
         // Codex hands each command the core variables and its fenced set, never an ELECTRON_* key.
         const shell = h.name === "codex" ? codexShellOf(h) : null;
-        expect(shell === null ? null : { inherit: shell.inherit, electron: electronKeys(shell.set) }).toEqual(
-          shell === null ? null : { inherit: "core", electron: [] },
-        );
+        expect(
+          shell === null ? null : { inherit: shell.inherit, electron: electronKeys(shell.set) },
+        ).toEqual(shell === null ? null : { inherit: "core", electron: [] });
       }),
       { numRuns: 200 },
     );

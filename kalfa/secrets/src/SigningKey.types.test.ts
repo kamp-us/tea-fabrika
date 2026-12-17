@@ -4,6 +4,7 @@
 // helper, so the file also runs under vitest by path and holds no value the types alone could give.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Schema } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import type * as PublicKeys from "./PublicKeys.ts";
 import type * as Secrets from "./Secrets.ts";
@@ -16,7 +17,9 @@ class MaySignWith extends Context.Service<MaySignWith, { readonly object: string
   "@kalfa/secrets/types/MaySignWith",
 ) {}
 
-class MayRotate extends Context.Service<MayRotate, { readonly object: string }>()("@kalfa/secrets/types/MayRotate") {}
+class MayRotate extends Context.Service<MayRotate, { readonly object: string }>()(
+  "@kalfa/secrets/types/MayRotate",
+) {}
 
 /** What a library that signs asks for: a kind of key, and no permission named (the shape of 1953's `appLogin`). */
 const appLogin = <R, E>(
@@ -38,7 +41,11 @@ const keyTypes = (everyAlgorithm: SigningKey.SigningKey<Signature.Algorithm, May
     place: "memory",
   });
 
-  const EdKey = SigningKey.given("github/ed-key", { algorithm: Signature.ed25519, sign: MaySignWith, place: "store" });
+  const EdKey = SigningKey.given("github/ed-key", {
+    algorithm: Signature.ed25519,
+    sign: MaySignWith,
+    place: "store",
+  });
 
   const Rotating = SigningKey.make("github/rotating-key", {
     algorithm: Signature.rsaPkcs1v15Sha256,
@@ -50,7 +57,9 @@ const keyTypes = (everyAlgorithm: SigningKey.SigningKey<Signature.Algorithm, May
   const signed = AppKey.sign(new Uint8Array(0));
 
   // A sign gives a signature with its version and algorithm, fails as a fetch does, and needs the proof key and the service.
-  expectTypeOf<Effect.Success<typeof signed>>().toEqualTypeOf<SigningKey.Signed<Signature.RsaPkcs1v15>>();
+  expectTypeOf<Effect.Success<typeof signed>>().toEqualTypeOf<
+    SigningKey.Signed<Signature.RsaPkcs1v15>
+  >();
   expectTypeOf<Effect.Error<typeof signed>>().toEqualTypeOf<
     Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused
   >();
@@ -78,13 +87,19 @@ const keyTypes = (everyAlgorithm: SigningKey.SigningKey<Signature.Algorithm, May
   expectTypeOf<Effect.Services<typeof guarded>>().toEqualTypeOf<Secrets.Secrets>();
 
   // A generated key asks for a library's kind of key too, and its rotate is a call that needs the proof key of its rotation.
-  expectTypeOf(appLogin(Rotating, "1")).toExtend<Effect.Effect<unknown, unknown, MaySignWith | Secrets.Secrets>>();
-  expectTypeOf<Effect.Services<typeof Rotating.rotate>>().toEqualTypeOf<MayRotate | Secrets.Secrets>();
+  expectTypeOf(appLogin(Rotating, "1")).toExtend<
+    Effect.Effect<unknown, unknown, MaySignWith | Secrets.Secrets>
+  >();
+  expectTypeOf<Effect.Services<typeof Rotating.rotate>>().toEqualTypeOf<
+    MayRotate | Secrets.Secrets
+  >();
 
   // The public keys are public: they need `Secrets` and no proof key.
   expectTypeOf<Effect.Services<typeof AppKey.publicKey>>().toEqualTypeOf<Secrets.Secrets>();
   expectTypeOf<Effect.Services<typeof AppKey.publicKeys>>().toEqualTypeOf<Secrets.Secrets>();
-  expectTypeOf<Effect.Success<typeof AppKey.publicKey>>().toEqualTypeOf<typeof PublicKeys.PublicKey.Type>();
+  expectTypeOf<Effect.Success<typeof AppKey.publicKey>>().toEqualTypeOf<
+    typeof PublicKeys.PublicKey.Type
+  >();
   expectTypeOf<Effect.Success<typeof AppKey.publicKeys>>().toEqualTypeOf<
     ReadonlyArray<typeof PublicKeys.PublicKey.Type>
   >();
@@ -93,7 +108,9 @@ const keyTypes = (everyAlgorithm: SigningKey.SigningKey<Signature.Algorithm, May
   // No call gives a private key or a store.
   expectTypeOf<Effect.Success<typeof signed>>().not.toExtend<Signer.PrivateKey>();
   expectTypeOf<Effect.Success<typeof AppKey.publicKey>>().not.toExtend<Signer.PrivateKey>();
-  expectTypeOf<Effect.Success<typeof AppKey.publicKeys>>().not.toExtend<ReadonlyArray<Signer.PrivateKey>>();
+  expectTypeOf<Effect.Success<typeof AppKey.publicKeys>>().not.toExtend<
+    ReadonlyArray<Signer.PrivateKey>
+  >();
   expectTypeOf<Effect.Success<typeof signed>>().not.toExtend<Store.Any>();
   expectTypeOf<Effect.Success<typeof AppKey.publicKey>>().not.toExtend<Store.Any>();
 
@@ -104,16 +121,22 @@ const keyTypes = (everyAlgorithm: SigningKey.SigningKey<Signature.Algorithm, May
   const unionAsRsa = appLogin(everyAlgorithm, "1");
 
   // Explicit type arguments that name Ed25519 over an RSA value do not compile.
-  const wrongArgument = SigningKey.given<"github/wrong-key", Signature.Ed25519, MaySignWith>("github/wrong-key", {
-    // @ts-expect-error the algorithm is Ed25519 by the type argument, and the value is RSA
-    algorithm: Signature.rsaPkcs1v15Sha256,
-    sign: MaySignWith,
-    place: "memory",
-  });
+  const wrongArgument = SigningKey.given<"github/wrong-key", Signature.Ed25519, MaySignWith>(
+    "github/wrong-key",
+    {
+      // @ts-expect-error the algorithm is Ed25519 by the type argument, and the value is RSA
+      algorithm: Signature.rsaPkcs1v15Sha256,
+      sign: MaySignWith,
+      place: "memory",
+    },
+  );
 
   // A place is required, and `undefined` is no place.
   // @ts-expect-error a key says the loosest place it accepts
-  const noPlace = SigningKey.given("github/no-place", { algorithm: Signature.ed25519, sign: MaySignWith });
+  const noPlace = SigningKey.given("github/no-place", {
+    algorithm: Signature.ed25519,
+    sign: MaySignWith,
+  });
 
   const undefinedPlace = SigningKey.given("github/undefined-place", {
     algorithm: Signature.ed25519,
@@ -166,7 +189,11 @@ it("D2 type: a signing key's sign gives a Signed of its algorithm and fails Secr
 // D9. Plant: drop the literal check from `given` (the `string` line compiles); check only `string extends N` (the union line compiles); check only that N is
 // a union (the `string` line compiles); take a template type with a `string` hole as a literal (its line compiles); take `any` (its line compiles); drop
 // it from `make` only (the `make` lines compile).
-const nameTypes = (text: string, either: "github/app-key" | "github/other-key", holed: `github/${string}`) => {
+const nameTypes = (
+  text: string,
+  either: "github/app-key" | "github/other-key",
+  holed: `github/${string}`,
+) => {
   const options = { algorithm: Signature.ed25519, sign: MaySignWith, place: "store" } as const;
   const rotating = { ...options, rotate: MayRotate } as const;
 

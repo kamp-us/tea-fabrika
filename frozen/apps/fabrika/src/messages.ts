@@ -1,5 +1,6 @@
 import { AskAnswer } from "@tea-fabrika/tracker";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
+
 import { AskKey, AsksNow } from "./asks.ts";
 import { DeskSchema, TileIdSchema } from "./desk/desk.ts";
 import { Does, KeyName, Keys } from "./desk/keymap.ts";
@@ -84,7 +85,10 @@ const PressId = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const AsksMessage = Schema.Struct({ type: Schema.Literal("asks"), now: AsksNow });
 
 /** A size on the page, in whole px: no screen is wider than this. */
-const Pixels = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(100_000));
+const Pixels = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(100_000),
+);
 
 /**
  * What the app found of the host on its home, once a try to attach answered: the window's
@@ -206,7 +210,9 @@ export const WindowLook = Schema.Union([
   Schema.Struct({
     _tag: Schema.Literal("welcome"),
     recent: Schema.Array(Recent),
-    refusal: Schema.NullOr(Schema.Struct({ _tag: Schema.Literals(["folder", "migration"]), why: Schema.String })),
+    refusal: Schema.NullOr(
+      Schema.Struct({ _tag: Schema.Literals(["folder", "migration"]), why: Schema.String }),
+    ),
   }),
   Schema.Struct({ _tag: Schema.Literal("project"), project: ProjectSchema, name: Schema.String }),
 ]);
@@ -261,7 +267,11 @@ export const ToPage = Schema.Union([
     request: Schema.String,
     version: Schema.String,
   }),
-  Schema.Struct({ type: Schema.Literal("keys.failed"), request: Schema.String, why: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("keys.failed"),
+    request: Schema.String,
+    why: Schema.String,
+  }),
   Schema.Struct({ type: Schema.Literal("keys.opened"), run: Schema.String }),
   Schema.Struct({ type: Schema.Literal("keys.closed"), run: Schema.String }),
   Schema.Struct({ type: Schema.Literal("host"), now: HostNow }),
@@ -384,7 +394,9 @@ export const FromPage = Schema.Union([
 export type FromPage = typeof FromPage.Type;
 
 /** A message read: what it says, or why it was refused, in the schema's words. */
-export type Read<T> = { readonly kind: "read"; readonly msg: T } | { readonly kind: "refused"; readonly why: string };
+export type Read<T> =
+  | { readonly kind: "read"; readonly msg: T }
+  | { readonly kind: "refused"; readonly why: string };
 
 /**
  * A reader for one of the message types: strict, so a key the schema does not name is refused.

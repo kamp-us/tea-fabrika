@@ -17,8 +17,8 @@ import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { BuildError, decodeBuilt } from "./Built.ts";
 import { ProgramLoader } from "./Entry.ts";
 import { executionFailure, nodeExecution } from "./Execution.ts";
@@ -35,7 +35,11 @@ const SEED = 119120; // the shared seed (AGENTS.md), so a red run repeats
 const RUNS = 100;
 
 /** A property over generated input, each run an Effect on the real code. */
-const law = <T>(name: string, input: fc.Arbitrary<T>, check: (input: T) => Effect.Effect<void, unknown, never>) =>
+const law = <T>(
+  name: string,
+  input: fc.Arbitrary<T>,
+  check: (input: T) => Effect.Effect<void, unknown, never>,
+) =>
   it(name, () =>
     fc.assert(
       fc.asyncProperty(input, (value) => Effect.runPromise(check(value))),
@@ -94,7 +98,10 @@ const program = (faults: Faults) => ({
     init: (loaded) => [loaded ?? { count: 0 }, []],
     update: {
       // SAFETY: faults.model is a wrong model on purpose: the law checks that the runtime refuses it.
-      inc: (s) => [(faults.model === undefined ? { count: s.count + 1 } : faults.model) as typeof s, []],
+      inc: (s) => [
+        (faults.model === undefined ? { count: s.count + 1 } : faults.model) as typeof s,
+        [],
+      ],
     },
   }),
   state: { v: 2, schema: Model, upgrades: upgrades(faults) },
@@ -124,7 +131,10 @@ const seenProgram = (faults: Faults) => ({
     init: (loaded) => [loaded ?? { count: 0, seen: {} }, []],
     update: {
       // SAFETY: faults.model is a wrong model on purpose: the law checks that the runtime refuses it.
-      inc: (s) => [(faults.model === undefined ? { ...s, count: s.count + 1 } : faults.model) as typeof s, []],
+      inc: (s) => [
+        (faults.model === undefined ? { ...s, count: s.count + 1 } : faults.model) as typeof s,
+        [],
+      ],
     },
   }),
   state: { v: 2, schema: Seen, upgrades: upgrades(faults) },
@@ -153,7 +163,9 @@ describe("T695, a step's ProgramDown keeps what failed", () => {
         const error = yield* Effect.flip(work);
         expect(error).toBeInstanceOf(ProgramDown);
         expect(error.reason).toBe("saved_state");
-        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+          true,
+        );
       }),
   );
 
@@ -174,7 +186,9 @@ describe("T695, a step's ProgramDown keeps what failed", () => {
           ...(view === undefined ? {} : { view: { count: view } }),
         };
 
-        const error = yield* Effect.flip(nodeExecution(program(faults)).step({ count }, Tag.cases.inc.make({})));
+        const error = yield* Effect.flip(
+          nodeExecution(program(faults)).step({ count }, Tag.cases.inc.make({})),
+        );
         expect(error.reason, "the reason stays the one the check returned").toBe("step");
         expect(holdsSchemaError(error.cause), "the cause holds the failed results").toBe(true);
       }),
@@ -191,9 +205,13 @@ describe("T695, a step's ProgramDown keeps what failed", () => {
     ({ count, field, bad }) =>
       Effect.gen(function* () {
         const refusal = { ...Refusal, [field]: bad };
-        const error = yield* Effect.flip(nodeExecution(program({ refusal })).step({ count }, Tag.cases.inc.make({})));
+        const error = yield* Effect.flip(
+          nodeExecution(program({ refusal })).step({ count }, Tag.cases.inc.make({})),
+        );
         expect(error.reason).toBe("step");
-        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+          true,
+        );
       }),
   );
 });
@@ -210,10 +228,15 @@ describe("T695, saved state keeps what failed", () => {
     }),
     ({ field, bad }) =>
       Effect.gen(function* () {
-        const saved = { ...row(2, { count: 1 }), [field]: field === "build" && bad === -1 ? "" : bad };
+        const saved = {
+          ...row(2, { count: 1 }),
+          [field]: field === "build" && bad === -1 ? "" : bad,
+        };
         const error = yield* Effect.flip(nodeExecution(program({})).upgrade(saved));
         expect(error.reason).toBe("saved_state");
-        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+          true,
+        );
       }),
   );
 
@@ -223,7 +246,9 @@ describe("T695, saved state keeps what failed", () => {
     fc.record({ ahead: fc.integer({ min: 1, max: 1_000 }), count: fc.integer() }),
     ({ ahead, count }) =>
       Effect.gen(function* () {
-        const error = yield* Effect.flip(nodeExecution(program({})).upgrade(row(2 + ahead, { count })));
+        const error = yield* Effect.flip(
+          nodeExecution(program({})).upgrade(row(2 + ahead, { count })),
+        );
         expect(error.reason).toBe("saved_state");
         expect(error.cause).toBeUndefined();
       }),
@@ -251,7 +276,9 @@ describe("T695, saved state keeps what failed", () => {
         const run = nodeExecution(program({ upgrade: { gives: { count: bad } } }));
         const error = yield* Effect.flip(run.upgrade(row(1, { count: 1 })));
         expect(error.reason).toBe("saved_state");
-        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+          true,
+        );
       }),
   );
 });
@@ -284,9 +311,14 @@ describe("T695, a declaration that does not load keeps why", () => {
         // SAFETY: the expect above failed the law unless the error is a ProgramDown.
         expect((error as ProgramDown).reason).toBe("load");
         // SAFETY: the expect above failed the law unless the error is a ProgramDown.
-        expect(Schema.isSchemaError((error as ProgramDown).cause), "the cause is the stepper's SchemaError").toBe(true);
+        expect(
+          Schema.isSchemaError((error as ProgramDown).cause),
+          "the cause is the stepper's SchemaError",
+        ).toBe(true);
         // SAFETY: the expect above failed the law unless the error is a ProgramDown.
-        expect((error as ProgramDown).cause).toEqual(Result.isFailure(expected) ? expected.failure : null);
+        expect((error as ProgramDown).cause).toEqual(
+          Result.isFailure(expected) ? expected.failure : null,
+        );
       }),
   );
 
@@ -299,7 +331,9 @@ describe("T695, a declaration that does not load keeps why", () => {
         const error = yield* Effect.flip(decodeBuilt(raw));
         expect(error).toBeInstanceOf(BuildError);
         expect(error.reason).toBe("table");
-        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+          true,
+        );
       }),
   );
 });
@@ -314,10 +348,15 @@ const causedAt = {
   step_view: (bad: unknown) =>
     nodeExecution(program({ view: { count: bad } })).step({ count: 1 }, Tag.cases.inc.make({})),
   refusal: (bad: unknown) =>
-    nodeExecution(program({ refusal: { ...Refusal, reason: bad } })).step({ count: 1 }, Tag.cases.inc.make({})),
+    nodeExecution(program({ refusal: { ...Refusal, reason: bad } })).step(
+      { count: 1 },
+      Tag.cases.inc.make({}),
+    ),
   saved_row: (bad: unknown) => nodeExecution(program({})).upgrade({ ...row1, after: bad }),
-  upgrade_throws: (bad: unknown) => nodeExecution(program({ upgrade: { throws: bad } })).upgrade(row1),
-  upgrade_gives: (bad: unknown) => nodeExecution(program({ upgrade: { gives: { count: bad } } })).upgrade(row1),
+  upgrade_throws: (bad: unknown) =>
+    nodeExecution(program({ upgrade: { throws: bad } })).upgrade(row1),
+  upgrade_gives: (bad: unknown) =>
+    nodeExecution(program({ upgrade: { gives: { count: bad } } })).upgrade(row1),
   load: (bad: unknown) => nodeExecution({ name: bad, v: "1" }).init(null),
 } as const;
 
@@ -353,7 +392,11 @@ law(
 // the reply's `content` as `Cause.pretty` of the cause.
 describe("T695, C7 [secrets]: an execution failure reply holds no input-bearing text", () => {
   const words = fc.stringMatching(/^[a-z]{12}$/);
-  const forms = (text: string) => [text, Str.slice(1, -1)(JSON.stringify(text)), encodeURIComponent(text)];
+  const forms = (text: string) => [
+    text,
+    Str.slice(1, -1)(JSON.stringify(text)),
+    encodeURIComponent(text),
+  ];
   const calls = ["init", "step", "fold", "upgrade_row", "upgrade_gives", "encode"] as const;
 
   /** The call that feeds `seen`, keyed by `key`, to the decoder at one site. */
@@ -371,7 +414,10 @@ describe("T695, C7 [secrets]: an execution failure reply holds no input-bearing 
       case "upgrade_row":
         return nodeExecution(seenProgram({})).upgrade({ v: 1, build: seen, model: null, after: 0 });
       case "upgrade_gives":
-        return nodeExecution(seenProgram({ upgrade: { gives: saved } })).upgrade({ ...row1, model: saved });
+        return nodeExecution(seenProgram({ upgrade: { gives: saved } })).upgrade({
+          ...row1,
+          model: saved,
+        });
       case "encode":
         return nodeExecution(seenProgram({ model: saved })).step({ count: 0, seen: {} }, inc);
     }
@@ -393,12 +439,17 @@ describe("T695, C7 [secrets]: an execution failure reply holds no input-bearing 
           const valueCore = `sntlv${value}`;
           const keyText = `${decor}${keyCore}${decor}`;
           const valueText = `${decor}${valueCore}${decor}`;
-          const error = yield* Effect.flip<unknown, ProgramDown, never>(feed(call, { [keyText]: valueText }));
+          const error = yield* Effect.flip<unknown, ProgramDown, never>(
+            feed(call, { [keyText]: valueText }),
+          );
           expect(error).toBeInstanceOf(ProgramDown);
           const reply = Formatter.formatJson(executionFailure(error));
 
           for (const form of [keyCore, valueCore, ...forms(keyText), ...forms(valueText)]) {
-            expect(Str.includes(form)(reply), "the RPC reply holds a cause's input-bearing text").toBe(false);
+            expect(
+              Str.includes(form)(reply),
+              "the RPC reply holds a cause's input-bearing text",
+            ).toBe(false);
           }
         }
       }),

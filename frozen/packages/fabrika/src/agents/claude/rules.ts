@@ -163,4 +163,5 @@ export const emptyFolderRefusal = (folder: string = NO_PROJECT_CONFIG): string |
  * this machine's is not ready (`emptyFolderRefusal`).
  */
 export const startRefusal = (options: SettingsFrom): string | null =>
-  settingsRefusal(options) ?? (options.projectConfigRoot === NO_PROJECT_CONFIG ? emptyFolderRefusal() : null);
+  settingsRefusal(options) ??
+  (options.projectConfigRoot === NO_PROJECT_CONFIG ? emptyFolderRefusal() : null);

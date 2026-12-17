@@ -2,8 +2,8 @@
   "name": "@kampus/tuval",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "The new fabrika's window: the parent machine, the page boot and its one tile, and the browser's key, socket and row store, and the page's runner (Tier 1, P14).",
+  "type": "module",
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
@@ -27,8 +27,8 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
-    "@kalfa/quality": "workspace:*",
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:",

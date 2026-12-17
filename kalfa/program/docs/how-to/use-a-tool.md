@@ -8,22 +8,32 @@ must not do it twice. A tool keeps its answer on the journal, so the step run ag
 Declare it once, with its schemas and its `execute`. `execute` uses your own service:
 
 ```ts
-import { Context, Effect, Schema, Stream } from "effect";
 import { Journal, Program, Tool } from "@kalfa/program";
+import { Context, Effect, Schema, Stream } from "effect";
 
-class ThreadLocked extends Schema.TaggedError<ThreadLocked, { readonly brand: unique symbol }>()("ThreadLocked", {}) {}
+class ThreadLocked extends Schema.TaggedError<ThreadLocked, { readonly brand: unique symbol }>()(
+  "ThreadLocked",
+  {},
+) {}
 const Comment = Schema.Struct({ url: Schema.String });
 
 class Conversation extends Context.Service<
   Conversation,
-  { readonly post: (thread: string, text: string, key: Tool.Key) => Effect.Effect<typeof Comment.Type, ThreadLocked> }
+  {
+    readonly post: (
+      thread: string,
+      text: string,
+      key: Tool.Key,
+    ) => Effect.Effect<typeof Comment.Type, ThreadLocked>;
+  }
 >()("app/Conversation") {}
 
 const PostReply = Tool.make("PostReply", {
   parameters: Schema.Struct({ thread: Schema.String, text: Schema.String }),
   success: Comment, // Schema.Void when left out
   error: ThreadLocked, // Schema.Never when left out
-  execute: ({ thread, text }, key) => Effect.flatMap(Effect.service(Conversation), (c) => c.post(thread, text, key)),
+  execute: ({ thread, text }, key) =>
+    Effect.flatMap(Effect.service(Conversation), (c) => c.post(thread, text, key)),
 });
 ```
 

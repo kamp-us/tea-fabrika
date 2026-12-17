@@ -1,6 +1,7 @@
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { refusal } from "./refusal.ts";
 
 // Ticket 837: how a contained run says no to one permission request. ACP's kind cannot tell a no
@@ -31,10 +32,14 @@ const kind: fc.Arbitrary<acp.PermissionOptionKind> = fc.oneof(
 );
 
 /** Codex's own ids come up often, so a drawn list holds `cancel` and `decline` side by side. */
-const optionId = fc.oneof(fc.constantFrom("cancel", "decline", "yes", "no", "reject_permissions"), fc.string());
+const optionId = fc.oneof(
+  fc.constantFrom("cancel", "decline", "yes", "no", "reject_permissions"),
+  fc.string(),
+);
 
-const option = (kinds: fc.Arbitrary<acp.PermissionOptionKind> = kind): fc.Arbitrary<acp.PermissionOption> =>
-  fc.record({ optionId, name: fc.string(), kind: kinds });
+const option = (
+  kinds: fc.Arbitrary<acp.PermissionOptionKind> = kind,
+): fc.Arbitrary<acp.PermissionOption> => fc.record({ optionId, name: fc.string(), kind: kinds });
 
 interface Drawn {
   readonly options: readonly acp.PermissionOption[];
@@ -75,7 +80,11 @@ const opt = (optionId: string, kind: acp.PermissionOptionKind): acp.PermissionOp
 
 /** codex-acp 2.5.0 `fileChangeDecisionOptions` (dist/index.js:38352-38367): `cancel` its only no. */
 const CODEX_FILE_CHANGE: Drawn = {
-  options: [opt("allow_once", "allow_once"), opt("allow_for_session", "allow_always"), opt("cancel", "reject_once")],
+  options: [
+    opt("allow_once", "allow_once"),
+    opt("allow_for_session", "allow_always"),
+    opt("cancel", "reject_once"),
+  ],
   cancels: ["cancel"],
 };
 
@@ -143,7 +152,10 @@ describe("refusal (ticket 837)", () => {
   it("L4: the order of the list never changes the tag or the kind picked", () => {
     const shuffled = drawn.chain((d) =>
       fc
-        .shuffledSubarray([...d.options], { minLength: d.options.length, maxLength: d.options.length })
+        .shuffledSubarray([...d.options], {
+          minLength: d.options.length,
+          maxLength: d.options.length,
+        })
         .map((options) => ({ d, again: { ...d, options } })),
     );
     fc.assert(
@@ -158,12 +170,19 @@ describe("refusal (ticket 837)", () => {
   it("L5: never an allow, even when allows come first", () => {
     const allowsFirst = fc
       .tuple(
-        fc.uniqueArray(option(fc.constantFrom(...ALLOWS)), { selector: (o) => o.optionId, minLength: 1, maxLength: 3 }),
+        fc.uniqueArray(option(fc.constantFrom(...ALLOWS)), {
+          selector: (o) => o.optionId,
+          minLength: 1,
+          maxLength: 3,
+        }),
         drawn,
       )
       .map(([allows, d]) => ({
         ...d,
-        options: [...allows.filter((a) => !d.options.some((o) => o.optionId === a.optionId)), ...d.options],
+        options: [
+          ...allows.filter((a) => !d.options.some((o) => o.optionId === a.optionId)),
+          ...d.options,
+        ],
       }));
     fc.assert(
       fc.property(allowsFirst, (d) => {

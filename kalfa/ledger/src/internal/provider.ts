@@ -12,6 +12,7 @@
  * the admission did with the throw. The core checks a stream name and an id before any Draft call, so a value past the types never reaches a provider.
  */
 import { Clock, Context, Data, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
+
 import { Placed, Position, Revision } from "../Entry.ts";
 import type { Entry, NewEntry } from "../Entry.ts";
 import type { EntryId } from "../EntryId.ts";
@@ -102,9 +103,12 @@ export interface NamesAsked {
  *
  * @category models
  */
-export class Failed extends Schema.TaggedError<Failed, { readonly brand: unique symbol }>()("Failed", {
-  failure: Failure,
-}) {}
+export class Failed extends Schema.TaggedError<Failed, { readonly brand: unique symbol }>()(
+  "Failed",
+  {
+    failure: Failure,
+  },
+) {}
 
 /**
  * How the core reaches a provider.
@@ -195,7 +199,8 @@ class Watch implements Draft {
 }
 
 /** The stream's head, as the draft holds it: a stream name no append would take has none. */
-const headOf = (draft: Draft, stream: string): Head => (Checks.isName(stream) ? draft.head(stream) : NO_HEAD);
+const headOf = (draft: Draft, stream: string): Head =>
+  Checks.isName(stream) ? draft.head(stream) : NO_HEAD;
 
 /** The entry under an id, as the draft holds it: a stream name or an id no append would take holds none. */
 const entryOf = (draft: Draft, stream: string, id: EntryId): Entry | undefined =>
@@ -203,7 +208,10 @@ const entryOf = (draft: Draft, stream: string, id: EntryId): Entry | undefined =
   Checks.isName(stream) && Checks.isEntryId(id) ? draft.get(stream, id) : undefined;
 
 /** The entries a read keeps: those of the types asked for, every one when none are. */
-const ofTypes = (entries: ReadonlyArray<Entry>, types: ReadonlyArray<string> | undefined): ReadonlyArray<Entry> =>
+const ofTypes = (
+  entries: ReadonlyArray<Entry>,
+  types: ReadonlyArray<string> | undefined,
+): ReadonlyArray<Entry> =>
   types === undefined ? entries : entries.filter((each) => types.includes(each.type));
 
 /**
@@ -211,7 +219,13 @@ const ofTypes = (entries: ReadonlyArray<Entry>, types: ReadonlyArray<string> | u
  * below the head. `next` moves by the last row taken, never by the last entry given, so a page whose rows hold no type asked for still moves it. A page that
  * took nothing ends the read, which only a row removed outside the ledger leads to.
  */
-const page = (draft: Draft, stream: string, after: Revision, head: Revision, size: number): Page => {
+const page = (
+  draft: Draft,
+  stream: string,
+  after: Revision,
+  head: Revision,
+  size: number,
+): Page => {
   const count = Math.min(size, head - after);
   const entries = count > 0 ? draft.entries(stream, after, count) : [];
   const at = entries.at(-1)?.revision;
@@ -278,12 +292,20 @@ interface NamePage {
  */
 const namePage = (draft: Draft, prefix: string, cursor: NameCursor, size: number): NamePage => {
   const upTo = cursor._tag === "First" ? draft.last().position : cursor.upTo;
-  const names = draft.names({ prefix, after: cursor._tag === "First" ? undefined : cursor.name, upTo, count: size });
+  const names = draft.names({
+    prefix,
+    after: cursor._tag === "First" ? undefined : cursor.name,
+    upTo,
+    count: size,
+  });
   const name = names.at(-1);
 
   return {
     names,
-    next: name === undefined || names.length < size ? Option.none() : Option.some({ _tag: "After", name, upTo }),
+    next:
+      name === undefined || names.length < size
+        ? Option.none()
+        : Option.some({ _tag: "After", name, upTo }),
   };
 };
 
@@ -333,7 +355,10 @@ const place = (
     metadata: checked.metadata,
   });
 
-  return Result.succeed({ answer: "placed", placed: Placed.make({ revision: decided.success.revision, position }) });
+  return Result.succeed({
+    answer: "placed",
+    placed: Placed.make({ revision: decided.success.revision, position }),
+  });
 };
 
 /** A step that threw a refusal: the transaction fails with it. */
@@ -376,7 +401,8 @@ const isPlainAnswer = (answer: unknown): boolean => {
 };
 
 /** What a step calling its own ledger dies with, the call inside and the transaction around it. */
-const CALLED_INSIDE = "a transaction's step may not call the ledger it runs in: it uses the handle it is given";
+const CALLED_INSIDE =
+  "a transaction's step may not call the ledger it runs in: it uses the handle it is given";
 
 /**
  * Whether a step or an append's admissions of one ledger are running, and how many times that ledger was called while they ran. A plain cell, not a `Ref`: a step
@@ -511,7 +537,10 @@ const handle = (
 };
 
 /** What one append answers once the admissions have run: a placement, a refusal of steps 9 and 10, an admission's refusal, or a broken admission. */
-type Entered = Result.Result<Answer, IdReused | RevisionConflict | AdmissionRefused | Admissions.Broke>;
+type Entered = Result.Result<
+  Answer,
+  IdReused | RevisionConflict | AdmissionRefused | Admissions.Broke
+>;
 
 /**
  * One append's decision, admissions and keep, on the draft (steps 9 to 12): what a plain append and a step's `tx.append` both call. A resend, a reused id and a
@@ -620,7 +649,9 @@ const run = <A>(
 
   if (Result.isFailure(ran)) {
     return Result.fail(
-      isRefusal(ran.failure) ? new Refused({ refusal: ran.failure }) : new Died({ thrown: ran.failure }),
+      isRefusal(ran.failure)
+        ? new Refused({ refusal: ran.failure })
+        : new Died({ thrown: ran.failure }),
     );
   }
 
@@ -629,7 +660,11 @@ const run = <A>(
 
   if (Result.isFailure(plain) || !plain.success) {
     return Result.fail(
-      new Died({ thrown: new Error("a transaction's step is synchronous: it may not answer a Promise or an Effect") }),
+      new Died({
+        thrown: new Error(
+          "a transaction's step is synchronous: it may not answer a Promise or an Effect",
+        ),
+      }),
     );
   }
 
@@ -638,7 +673,9 @@ const run = <A>(
 
 /** Sets a failed call's `error.type` to the failure's tag, and fails it with the failure. */
 const annotated = <A>(effect: Effect.Effect<A, Failure>): Effect.Effect<A, Failure> =>
-  Effect.tapError(effect, (failure) => Effect.annotateCurrentSpan(Spans.Attribute.errorType, failure._tag));
+  Effect.tapError(effect, (failure) =>
+    Effect.annotateCurrentSpan(Spans.Attribute.errorType, failure._tag),
+  );
 
 /**
  * Runs `body` on the book's draft as one atomic change, watched: a failure recorded by any Draft call fails the change with it, whatever the body did
@@ -731,7 +768,8 @@ export const make = (
     // The admissions run under the gate, as a step does: one that calls this ledger breaks, named by its handle, and the append keeps nothing.
     const decided = yield* atomically(
       book,
-      (draft): Entered => gate.during(() => enter(rules, gate, draft, checked.success, now, settings)).answer,
+      (draft): Entered =>
+        gate.during(() => enter(rules, gate, draft, checked.success, now, settings)).answer,
     );
 
     if (Result.isFailure(decided)) {
@@ -768,7 +806,11 @@ export const make = (
   const size = Pages.pageSize(settings);
 
   // A read's guards, then its pages: each pull of the stream takes one page from storage, in its own look, and the span counts what the read gave so far.
-  const paged = Effect.fnUntraced(function* (stream: string, after: Revision, options?: ReadOptions) {
+  const paged = Effect.fnUntraced(function* (
+    stream: string,
+    after: Revision,
+    options?: ReadOptions,
+  ) {
     yield* Effect.annotateCurrentSpan({ ...Spans.readStart, [Spans.Attribute.after]: after });
 
     const wrongAfter = Checks.badAfter(after);
@@ -815,7 +857,10 @@ export const make = (
 
           given += kept.length;
 
-          return Effect.as(Effect.annotateCurrentSpan(Spans.Attribute.batchCount, given), [kept, next] as const);
+          return Effect.as(Effect.annotateCurrentSpan(Spans.Attribute.batchCount, given), [
+            kept,
+            next,
+          ] as const);
         }),
       ),
     );
@@ -866,7 +911,9 @@ export const make = (
 
       yield* Effect.annotateCurrentSpan(Spans.Attribute.errorType, Spans.otherError);
 
-      return yield* Effect.die(Predicate.isTagged(failure, "Broke") ? failure.defect : failure.thrown);
+      return yield* Effect.die(
+        Predicate.isTagged(failure, "Broke") ? failure.defect : failure.thrown,
+      );
     }
 
     yield* Effect.annotateCurrentSpan(Spans.Attribute.batchCount, ran.success.kept);
@@ -940,14 +987,18 @@ export const make = (
         Effect.flatMap(({ names, next }) => {
           given += names.length;
 
-          return Effect.as(Effect.annotateCurrentSpan(Spans.Attribute.streamCount, given), [names, next] as const);
+          return Effect.as(Effect.annotateCurrentSpan(Spans.Attribute.streamCount, given), [
+            names,
+            next,
+          ] as const);
         }),
       ),
     );
   });
 
   // One span for the list's whole life, whatever its page count: it ends when the stream ends, fails or is stopped.
-  const list = (prefix: string) => Stream.unwrap(listed(prefix)).pipe(Stream.withSpan("ledger.streams"));
+  const list = (prefix: string) =>
+    Stream.unwrap(listed(prefix)).pipe(Stream.withSpan("ledger.streams"));
 
   const ledger = Ledger.of({
     append,

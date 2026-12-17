@@ -6,6 +6,7 @@ import { applyCell } from "@demlik/tea";
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { Option, Result, Schema, Predicate } from "effect";
 import * as fc from "fast-check";
+
 import { LedgerError } from "../../ledger/Ledger.ts";
 import { type Entry, lineFor } from "../../ledger/Log.ts";
 import {
@@ -22,7 +23,17 @@ import {
   SHUTDOWN,
   X,
 } from "../Process.test-support.ts";
-import { Activity, Down, Owner, ProcessEvent, ProcessTable, Recipient, signalId, Start, State } from "../Process.ts";
+import {
+  Activity,
+  Down,
+  Owner,
+  ProcessEvent,
+  ProcessTable,
+  Recipient,
+  signalId,
+  Start,
+  State,
+} from "../Process.ts";
 import { processTableFor } from "./processTable.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -105,14 +116,20 @@ const empty: Folded = {
   restarts: new Map(),
 };
 
-const put = <K, V>(map: ReadonlyMap<K, V>, key: K, value: V): ReadonlyMap<K, V> => new Map(map).set(key, value);
+const put = <K, V>(map: ReadonlyMap<K, V>, key: K, value: V): ReadonlyMap<K, V> =>
+  new Map(map).set(key, value);
 
 /** The canonical recipient key, byte for byte as main writes it. */
 const keyFor = (to: To, ref: string): string =>
-  JSON.stringify([to._tag === "process" ? { _tag: "process", process: to.process } : { ...CLIENT_TO, ...to }, ref]);
+  JSON.stringify([
+    to._tag === "process" ? { _tag: "process", process: to.process } : { ...CLIENT_TO, ...to },
+    ref,
+  ]);
 
 const sameOwner = (a: Owned | undefined, b: Owned): boolean =>
-  a !== undefined && a._tag === b._tag && (a._tag === "brain" || (b._tag === "process" && a.process === b.process));
+  a !== undefined &&
+  a._tag === b._tag &&
+  (a._tag === "brain" || (b._tag === "process" && a.process === b.process));
 
 /** One step of a walk: the entry offered, and what the transition table says it does. */
 type Step =
@@ -150,7 +167,8 @@ const EXITED_WATCH: typeof Walk extends fc.Arbitrary<infer T> ? T : never = {
   cuts: [0],
 };
 
-const at = <T>(list: ReadonlyArray<T>, n: number): T | undefined => list[n % Math.max(list.length, 1)];
+const at = <T>(list: ReadonlyArray<T>, n: number): T | undefined =>
+  list[n % Math.max(list.length, 1)];
 
 /** Folds a walk by the transition table. Each choice reads the state reached so far. */
 const walk = (choices: ReadonlyArray<Choice>): ReadonlyArray<Step> => {
@@ -207,8 +225,14 @@ const walk = (choices: ReadonlyArray<Choice>): ReadonlyArray<Step> => {
       steps.push({ effect: "applied", entry, after: reached() });
     } else if (move < 25) {
       // A start again for a known life, else a process this walk has not used.
-      const process = c.other % 3 === 0 && life !== undefined ? target : (unused[fresh++ % unused.length] ?? absent);
-      const code = { program: c.other % 2 === 0 ? CODE.program : "echo", hash: `build-${c.pick % 3}` };
+      const process =
+        c.other % 3 === 0 && life !== undefined
+          ? target
+          : (unused[fresh++ % unused.length] ?? absent);
+      const code = {
+        program: c.other % 2 === 0 ? CODE.program : "echo",
+        hash: `build-${c.pick % 3}`,
+      };
       const entry = entryFor(ProcessEvent.cases.started.make({ process, name, ...code }));
 
       const started: Life = {
@@ -236,7 +260,12 @@ const walk = (choices: ReadonlyArray<Choice>): ReadonlyArray<Step> => {
             })
           : move < 45
             ? ProcessEvent.cases.exited.make({ process: target, reason: EXITS[c.reason] })
-            : ProcessEvent.cases.down.make({ process: target, reason: c.reason, crashes: c.crashes, until: c.until });
+            : ProcessEvent.cases.down.make({
+                process: target,
+                reason: c.reason,
+                crashes: c.crashes,
+                until: c.until,
+              });
 
       const entry = entryFor(event);
 
@@ -255,7 +284,10 @@ const walk = (choices: ReadonlyArray<Choice>): ReadonlyArray<Step> => {
         });
 
         lives = put(lives, target, { ...life, request });
-        restarts = put(restarts, event.name, [...(restarts.get(event.name) ?? []), entry.arrivedAt]);
+        restarts = put(restarts, event.name, [
+          ...(restarts.get(event.name) ?? []),
+          entry.arrivedAt,
+        ]);
       } else {
         const code = life.state.code;
         lives = put(
@@ -287,7 +319,10 @@ const walk = (choices: ReadonlyArray<Choice>): ReadonlyArray<Step> => {
       const watched = old !== undefined && c.other % 4 !== 0 ? old.process : target;
 
       const to =
-        old?.to ?? (c.pick % 3 === 0 ? CLIENT_TO : Recipient.cases.process.make({ process: at(known, c.other) ?? B }));
+        old?.to ??
+        (c.pick % 3 === 0
+          ? CLIENT_TO
+          : Recipient.cases.process.make({ process: at(known, c.other) ?? B }));
 
       const ref = old?.ref ?? at(REFS, c.other) ?? "watch-a";
       const entry = entryFor(ProcessEvent.cases.monitored.make({ ref, process: watched, to }));
@@ -327,7 +362,11 @@ const walk = (choices: ReadonlyArray<Choice>): ReadonlyArray<Step> => {
       // A known brain case whose body does not decode: the same failure as main.
       steps.push({
         effect: "malformed",
-        entry: entryFor(ProcessEvent.cases.exited.make({ process: target, reason: CRASHED }), BRAIN, { reason: 7 }),
+        entry: entryFor(
+          ProcessEvent.cases.exited.make({ process: target, reason: CRASHED }),
+          BRAIN,
+          { reason: 7 },
+        ),
       });
     }
   }
@@ -370,18 +409,27 @@ const shown = (w: Watch) => ({
 const parent = (s: Folded, process: string, owner: Owned) => {
   const life = s.lives.get(process);
 
-  return life === undefined ? "ended" : sameOwner(s.names.get(life.name)?.owner, owner) ? life : "not_parent";
+  return life === undefined
+    ? "ended"
+    : sameOwner(s.names.get(life.name)?.owner, owner)
+      ? life
+      : "not_parent";
 };
 
-const answer = <A, E extends { readonly reason: string }>(result: Result.Result<A, E>): A | string =>
-  Result.isFailure(result) ? result.failure.reason : result.success;
+const answer = <A, E extends { readonly reason: string }>(
+  result: Result.Result<A, E>,
+): A | string => (Result.isFailure(result) ? result.failure.reason : result.success);
 
 /** A start's answer: a refusal, the saved process to retry, or undefined for a fresh write. */
-const started = <A, E extends { readonly reason: string }>(result: Result.Result<Option.Option<A>, E>) =>
-  Result.isFailure(result) ? result.failure.reason : Option.getOrUndefined(result.success);
+const started = <A, E extends { readonly reason: string }>(
+  result: Result.Result<Option.Option<A>, E>,
+) => (Result.isFailure(result) ? result.failure.reason : Option.getOrUndefined(result.success));
 
 /** The pids a query is asked about: every life the fold holds, and one it does not. */
-const pids = (s: Folded): ReadonlyArray<string> => [...s.lives.keys(), PIDS.find((pid) => !s.lives.has(pid)) ?? X];
+const pids = (s: Folded): ReadonlyArray<string> => [
+  ...s.lives.keys(),
+  PIDS.find((pid) => !s.lives.has(pid)) ?? X,
+];
 
 /** Every query answer, for one reached state, through the public table. */
 const answers = (table: ProcessTable, s: Folded) => {
@@ -401,13 +449,19 @@ const answers = (table: ProcessTable, s: Folded) => {
   const statuses = NAMES.map((name) => OWNERS.map((owner) => answer(table.status(name, owner))));
 
   const starts = [...s.lives.values()].flatMap((life) => [
-    started(table.start(life.request, caller(s.names.get(life.name)?.owner ?? BRAIN_OWNER), life.from)),
+    started(
+      table.start(life.request, caller(s.names.get(life.name)?.owner ?? BRAIN_OWNER), life.from),
+    ),
     started(table.start({ ...life.request, name: "renamed:1" }, caller(BRAIN_OWNER), life.from)),
   ]);
 
   const fresh = NAMES.flatMap((name) => [
     started(
-      table.start(Start.cases.first.make({ id: `fresh:${name}`, name, code: CODE }), caller(BRAIN_OWNER), from()),
+      table.start(
+        Start.cases.first.make({ id: `fresh:${name}`, name, code: CODE }),
+        caller(BRAIN_OWNER),
+        from(),
+      ),
     ),
     ...OWNERS.map((owner) =>
       started(
@@ -434,7 +488,9 @@ const answers = (table: ProcessTable, s: Folded) => {
     monitor: [w.process, B].map((process) => {
       const result = table.monitor(w.ref, process, w.to);
 
-      return Result.isFailure(result) ? result.failure.reason : Option.getOrUndefined(result.success);
+      return Result.isFailure(result)
+        ? result.failure.reason
+        : Option.getOrUndefined(result.success);
     }),
     deliver: deliveries(w).map(({ entry, m, receiver }) => table.deliver(entry, m, receiver)),
   }));
@@ -459,7 +515,10 @@ const deliveries = (w: Watch) =>
             m: Down.make({ ref: w.ref, process, reason: CRASHED, to: w.to }),
             // SAFETY: the spread line gives every Entry field but the five set here, so the object is a whole Entry.
             entry: {
-              ...lineFor(from({ by }), Down.make({ ref: w.ref, process, reason: CRASHED, to: w.to })),
+              ...lineFor(
+                from({ by }),
+                Down.make({ ref: w.ref, process, reason: CRASHED, to: w.to }),
+              ),
               id: signalId(w.to, w.ref, n),
               stream: "watcher/inbox",
               pos: 1,
@@ -487,7 +546,8 @@ const expected = (s: Folded) => {
       exits: REASONS.map((reason) =>
         Predicate.isString(owned)
           ? owned
-          : owned.state._tag !== "live" && (owned.exited === undefined || !sameExit(owned.exited, EXITS[reason]))
+          : owned.state._tag !== "live" &&
+              (owned.exited === undefined || !sameExit(owned.exited, EXITS[reason]))
             ? "ended"
             : owned,
       ),
@@ -502,7 +562,9 @@ const expected = (s: Folded) => {
       const process = s.current.get(name);
       const owned = process === undefined ? "ended" : parent(s, process, owner);
 
-      return Predicate.isString(owned) ? owned : { name, state: owned.state, restarts: s.restarts.get(name) ?? [] };
+      return Predicate.isString(owned)
+        ? owned
+        : { name, state: owned.state, restarts: s.restarts.get(name) ?? [] };
     }),
   );
 
@@ -513,7 +575,10 @@ const expected = (s: Folded) => {
   const starts = lives.flatMap((life) => {
     const retry = parent(s, life.state.process, s.names.get(life.name)?.owner ?? BRAIN_OWNER);
 
-    return [Predicate.isString(retry) ? retry : { process: life.state.process, rev: life.rev }, "id_reused"];
+    return [
+      Predicate.isString(retry) ? retry : { process: life.state.process, rev: life.rev },
+      "id_reused",
+    ];
   });
 
   const fresh = NAMES.flatMap((name) => {
@@ -557,7 +622,10 @@ const expected = (s: Folded) => {
       deliver: deliveries(w).map(({ n, by, target, receiver }) =>
         by !== BRAIN || held === undefined || held.process !== target || n > held.round
           ? "mail"
-          : n === held.round && held.tag === "live" && held.to._tag === "process" && held.to.process === receiver
+          : n === held.round &&
+              held.tag === "live" &&
+              held.to._tag === "process" &&
+              held.to.process === receiver
             ? "signal"
             : "drop",
       ),
@@ -577,7 +645,9 @@ const expected = (s: Folded) => {
   // A session holds its live watches on processes that still run. A watch on a process that exited,
   // or is down, already sent its DOWN, and as in OTP a monitor that fired is gone (ticket 979).
   const held = SESSIONS.map((session) =>
-    liveWatches.filter((w) => w.to._tag === "client" && w.to.session === session && live(w.process)).map(shown),
+    liveWatches
+      .filter((w) => w.to._tag === "client" && w.to.session === session && live(w.process))
+      .map(shown),
   );
 
   return { lifecycle, statuses, starts, fresh, watches, held, info };
@@ -666,7 +736,9 @@ describe("ticket 704: the process table's fold is one tea machine", () => {
           expect(model.restarts).toEqual(step.after.restarts);
 
           for (const [process, life] of step.after.lives) {
-            expect(after.lives.get(process)?.from, "the original entry, every field kept").toEqual(life.from);
+            expect(after.lives.get(process)?.from, "the original entry, every field kept").toEqual(
+              life.from,
+            );
           }
 
           const table = new ProcessTable([...log, step.entry], BRAIN);
@@ -725,11 +797,15 @@ describe("ticket 704: the process table's fold is one tea machine", () => {
           const after = record(machine, before, step.entry);
           const model = folded(after);
           expect(model.watches).toEqual(step.after.watches);
-          expect([...model.watches.keys()], "insertion order of watches").toEqual([...step.after.watches.keys()]);
+          expect([...model.watches.keys()], "insertion order of watches").toEqual([
+            ...step.after.watches.keys(),
+          ]);
           const table = new ProcessTable([...log, step.entry], BRAIN);
           const got = answers(table, step.after).watches;
           const want = expected(step.after).watches;
-          expect(got.map((w) => [w.demonitor, w.monitor])).toEqual(want.map((w) => [w.demonitor, w.monitor]));
+          expect(got.map((w) => [w.demonitor, w.monitor])).toEqual(
+            want.map((w) => [w.demonitor, w.monitor]),
+          );
 
           return after;
         });
@@ -793,12 +869,17 @@ describe("ticket 704: the process table's fold is one tea machine", () => {
         }
 
         const other = processTableFor(BRAIN);
-        expect(log.reduce((model, entry) => record(other, model, entry), init(other))).toEqual(last);
-        const end = steps.findLast((step) => step.effect === "applied" || step.effect === "ignored");
-        const state = end !== undefined && "after" in end ? end.after : empty;
-        expect(answers(new ProcessTable(log, BRAIN), state), "a rebuilt table gives the same answers").toEqual(
-          expected(state),
+        expect(log.reduce((model, entry) => record(other, model, entry), init(other))).toEqual(
+          last,
         );
+        const end = steps.findLast(
+          (step) => step.effect === "applied" || step.effect === "ignored",
+        );
+        const state = end !== undefined && "after" in end ? end.after : empty;
+        expect(
+          answers(new ProcessTable(log, BRAIN), state),
+          "a rebuilt table gives the same answers",
+        ).toEqual(expected(state));
       }),
       RUNS,
     ));

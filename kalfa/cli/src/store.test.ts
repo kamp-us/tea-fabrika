@@ -4,8 +4,10 @@
 // (bin.integration.test.ts). Each law applies every class to each seed it draws and fails when a class it lists was not
 // reached. What a run does with a store is judged against the same repo run with `kalfa.spans` taken off every package.
 import { posix } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Option, Ref, Tracer } from "effect";
+
 import { guard } from "./internal/store.ts";
 import { buildWorld } from "./run.cases.test-support.ts";
 import {
@@ -52,7 +54,12 @@ import {
 const check = { arbitrary: { seed: SEED, runs: 100 } };
 
 /** The ways a run ends that a broken store is crossed with: a reported error, a failure, a bad invocation and help. */
-const GOING_ON: ReadonlyArray<string> = ["finish/mixed", "fail/message", "parse/unknown-flag", "help/root"];
+const GOING_ON: ReadonlyArray<string> = [
+  "finish/mixed",
+  "fail/message",
+  "parse/unknown-flag",
+  "help/root",
+];
 
 const KINDS: ReadonlyArray<Kind> = ["own", "shared"];
 
@@ -70,9 +77,10 @@ it.effect.prop(
       const all = yield* bases(drawn);
 
       reached.add("bases");
-      expect(reachedAll(new Set(all.map((one) => one.id)), BASE_IDS), "a base the law must cross was not made").toEqual(
-        [],
-      );
+      expect(
+        reachedAll(new Set(all.map((one) => one.id)), BASE_IDS),
+        "a base the law must cross was not made",
+      ).toEqual([]);
 
       for (const base of all) {
         // (a) No store named: the run as it was before the store, spans to the tracer the test runs under.
@@ -82,7 +90,9 @@ it.effect.prop(
         expect(none.code, `a/${base.id}: the exit code`).toBe(base.expected.code);
         expect(none.out, `a/${base.id}: standard output`).toEqual(base.expected.out);
         expect(none.err, `a/${base.id}: standard error`).toEqual(base.expected.err);
-        expect(names(none.spans), `a/${base.id}: cli.run reaches the test's tracer`).toContain("cli.run");
+        expect(names(none.spans), `a/${base.id}: cli.run reaches the test's tracer`).toContain(
+          "cli.run",
+        );
 
         for (const kind of KINDS) {
           const label = `${kind === "own" ? "b" : "n"}/${base.id}`;
@@ -99,7 +109,9 @@ it.effect.prop(
           expect(names(store.journal.spans()), `${label}: the spans the store was given`).toEqual(
             names(baseline.spans),
           );
-          expect(names(store.journal.spans())).toEqual(expect.arrayContaining(["cli.run", "cli.find", "cli.exit"]));
+          expect(names(store.journal.spans())).toEqual(
+            expect.arrayContaining(["cli.run", "cli.find", "cli.exit"]),
+          );
 
           // Its closing step ran once, by the time `main` answered, and found every span ended and no more to come.
           const closes = store.journal.closes();
@@ -112,7 +124,9 @@ it.effect.prop(
             closed.filter((span) => !span.ended).map((span) => span.name),
             `${label}: spans still open at the closing step`,
           ).toEqual([]);
-          expect(closed.length, `${label}: spans made after the closing step`).toBe(store.journal.spans().length);
+          expect(closed.length, `${label}: spans made after the closing step`).toBe(
+            store.journal.spans().length,
+          );
 
           expect(run.code, `${label}: the exit code`).toBe(baseline.code);
           expect(run.out, `${label}: standard output`).toEqual(baseline.out);
@@ -120,9 +134,12 @@ it.effect.prop(
         }
       }
 
-      expect(reachedAll(reached, ["bases", ...BASE_IDS.flatMap((id) => [`a/${id}`, `b/${id}`, `n/${id}`])])).toEqual(
-        [],
-      );
+      expect(
+        reachedAll(reached, [
+          "bases",
+          ...BASE_IDS.flatMap((id) => [`a/${id}`, `b/${id}`, `n/${id}`]),
+        ]),
+      ).toEqual([]);
     }),
   check,
 );
@@ -149,7 +166,10 @@ it.effect.prop(
         expect(run.out, `${label}: standard output`).toEqual([]);
         expect((yield* Ref.get(found.ran)) - before, `${label}: no handler ran`).toBe(0);
         expect(holdsRaw(run.err[0] ?? ""), label).toBe(false);
-        expect(run.err[0]?.includes(repoFolder(drawn)), `${label}: the line names the repo's folder`).toBe(false);
+        expect(
+          run.err[0]?.includes(repoFolder(drawn)),
+          `${label}: the line names the repo's folder`,
+        ).toBe(false);
 
         const loaded = run.calls.filter(Call.$is("Load")).map((call) => call.specifier);
 
@@ -179,9 +199,10 @@ it.effect.prop(
       const reached = new Set<string>();
       const all = (yield* bases(drawn)).filter((one) => GOING_ON.includes(one.id));
 
-      expect(reachedAll(new Set(all.map((one) => one.id)), GOING_ON), "a base the law must cross was not made").toEqual(
-        [],
-      );
+      expect(
+        reachedAll(new Set(all.map((one) => one.id)), GOING_ON),
+        "a base the law must cross was not made",
+      ).toEqual([]);
 
       // Each class meets one of the ways a run ends, and the seed moves which: a class crossed with all of them is four times the runs for no new class.
       const turn = drawn.nums[0] ?? 0;
@@ -208,8 +229,12 @@ it.effect.prop(
           }
 
           if (found.journal !== undefined) {
-            expect(found.journal.built(), `${label}: the store's Layer began to build`).toBe(found.built);
-            expect(found.journal.closes().length, `${label}: the store's closing step ran`).toBe(found.closed);
+            expect(found.journal.built(), `${label}: the store's Layer began to build`).toBe(
+              found.built,
+            );
+            expect(found.journal.closes().length, `${label}: the store's closing step ran`).toBe(
+              found.closed,
+            );
           }
         }
       }
@@ -228,7 +253,11 @@ it.effect.prop(
     Effect.gen(function* () {
       const text = at(drawn.words, 6);
       const segments = [at(drawn.words, 2), at(drawn.words, 3)];
-      const world = yield* buildWorld(drawn, [Step.Log({ text }), Step.Resolve({ segments }), Step.Probe()]);
+      const world = yield* buildWorld(drawn, [
+        Step.Log({ text }),
+        Step.Resolve({ segments }),
+        Step.Probe(),
+      ]);
       const store = makeStore({ beside: true });
       const repo = storeIn("own", drawn, world.repo, spansEntry(store.layer));
       const args = [at(world.specs, 0).root, "act"];
@@ -242,7 +271,9 @@ it.effect.prop(
         at(world.specs, 0).probe,
       ]);
       expect(store.journal.console(), "what the store's console was given").toEqual([]);
-      expect(names(store.journal.spans()), "the spans the store was given").toEqual(names(baseline.spans));
+      expect(names(store.journal.spans()), "the spans the store was given").toEqual(
+        names(baseline.spans),
+      );
       expect(run.err, "standard error").toEqual(baseline.err);
       expect(run.code, "the exit code").toBe(baseline.code);
     }),
@@ -265,7 +296,10 @@ it.effect.prop(
       // The store's Layer never finishes building.
       {
         const started = yield* Deferred.make<void>();
-        const store = makeStore({ build: "never", onBuild: Effect.asVoid(Deferred.succeed(started, undefined)) });
+        const store = makeStore({
+          build: "never",
+          onBuild: Effect.asVoid(Deferred.succeed(started, undefined)),
+        });
 
         const run = yield* runStopped(
           storeIn("own", drawn, world.repo, spansEntry(store.layer)),
@@ -294,7 +328,11 @@ it.effect.prop(
           },
         ]);
 
-        const run = yield* runStopped(storeIn("own", drawn, waiting, spansEntry(store.layer)), [root, "act"], started);
+        const run = yield* runStopped(
+          storeIn("own", drawn, waiting, spansEntry(store.layer)),
+          [root, "act"],
+          started,
+        );
 
         reached.add("handling");
         expect(run.reached, "handling: the run reached the handler").toBe(true);
@@ -306,7 +344,10 @@ it.effect.prop(
       // The run has ended and the store's closing step waits for ever.
       {
         const started = yield* Deferred.make<void>();
-        const store = makeStore({ close: "hangs", onClose: Effect.asVoid(Deferred.succeed(started, undefined)) });
+        const store = makeStore({
+          close: "hangs",
+          onClose: Effect.asVoid(Deferred.succeed(started, undefined)),
+        });
 
         const run = yield* runStopped(
           storeIn("own", drawn, world.repo, spansEntry(store.layer)),
@@ -325,7 +366,15 @@ it.effect.prop(
   check,
 );
 
-const METHODS: ReadonlyArray<Method> = ["span", "end", "attribute", "event", "addLinks", "spanId", "traceId"];
+const METHODS: ReadonlyArray<Method> = [
+  "span",
+  "end",
+  "attribute",
+  "event",
+  "addLinks",
+  "spanId",
+  "traceId",
+];
 
 /** The calls whose throw drops the whole span: the store could not make it, or could not say its ids. */
 const MAKING: ReadonlyArray<Method> = ["span", "spanId", "traceId"];
@@ -348,7 +397,10 @@ it.effect.prop(
       const shape = tree(drawn);
       const order = opening(shape);
       const value = at(drawn.words, 11);
-      const external = Tracer.externalSpan({ spanId: `s${at(drawn.words, 10)}`, traceId: `t${at(drawn.words, 9)}` });
+      const external = Tracer.externalSpan({
+        spanId: `s${at(drawn.words, 10)}`,
+        traceId: `t${at(drawn.words, 9)}`,
+      });
       const nameOf = (index: number) => at(shape.nodes, index).name;
 
       const targets: ReadonlyArray<readonly [string, Throws["on"]]> = [
@@ -360,7 +412,10 @@ it.effect.prop(
       const classes: ReadonlyArray<readonly [string, Throws | undefined]> = [
         ["none", undefined],
         ...METHODS.flatMap((method) =>
-          targets.map(([target, on]): readonly [string, Throws] => [`${method}/${target}`, { method, on }]),
+          targets.map(([target, on]): readonly [string, Throws] => [
+            `${method}/${target}`,
+            { method, on },
+          ]),
         ),
       ];
 
@@ -377,8 +432,11 @@ it.effect.prop(
           reached.add(id);
           expect(exit, `${id}: the program's exit`).toStrictEqual(Exit.succeed(value));
 
-          const dropped = (index: number) => MAKING.some((method) => throwsOn(throws, method, nameOf(index)));
-          const kept = store.made().filter((span) => !MAKING.some((method) => throwsOn(throws, method, span.name)));
+          const dropped = (index: number) =>
+            MAKING.some((method) => throwsOn(throws, method, nameOf(index)));
+          const kept = store
+            .made()
+            .filter((span) => !MAKING.some((method) => throwsOn(throws, method, span.name)));
           const ofStore = (index: number) => kept.find((span) => span.name === nameOf(index));
 
           // A span as the law names it: the outside span, one the store made and kept, or anything else.
@@ -429,7 +487,9 @@ it.effect.prop(
               return Option.getOrUndefined(Option.map(root, (span) => span.traceId));
             }
 
-            return dropped(index) ? traceOf(at(shape.nodes, index).parent) : ofStore(index)?.ownTraceId();
+            return dropped(index)
+              ? traceOf(at(shape.nodes, index).parent)
+              : ofStore(index)?.ownTraceId();
           };
 
           for (const node of shape.nodes) {
@@ -437,20 +497,31 @@ it.effect.prop(
             const own = ofStore(node.index);
             const trace = traceOf(node.index);
 
-            expect(span?.sampled, `${id}: whether Effect's ${node.name} is sampled`).toBe(sampled(node.index));
+            expect(span?.sampled, `${id}: whether Effect's ${node.name} is sampled`).toBe(
+              sampled(node.index),
+            );
 
             if (own !== undefined) {
-              expect(span?.spanId, `${id}: the span id Effect holds for ${node.name}`).toBe(own.ownSpanId());
-              expect(own.sampled, `${id}: whether the store's ${node.name} is sampled`).toBe(sampled(node.index));
+              expect(span?.spanId, `${id}: the span id Effect holds for ${node.name}`).toBe(
+                own.ownSpanId(),
+              );
+              expect(own.sampled, `${id}: whether the store's ${node.name} is sampled`).toBe(
+                sampled(node.index),
+              );
             }
 
             if (trace !== undefined) {
               reached.add(own === undefined ? "trace-of-dropped" : "trace-of-made");
-              expect(span?.traceId, `${id}: the trace id Effect holds for ${node.name}`).toBe(trace);
+              expect(span?.traceId, `${id}: the trace id Effect holds for ${node.name}`).toBe(
+                trace,
+              );
             }
           }
 
-          expect(kept.map((span) => span.name).toSorted(), `${id}: the spans the store kept`).toEqual(
+          expect(
+            kept.map((span) => span.name).toSorted(),
+            `${id}: the spans the store kept`,
+          ).toEqual(
             shape.nodes
               .filter((node) => !dropped(node.index))
               .map((node) => node.name)
@@ -468,15 +539,22 @@ it.effect.prop(
             const expected = nearest(parent);
 
             if (parent !== undefined && dropped(parent)) {
-              reached.add(`parent-after-drop/${expected === "none" || expected === "external" ? expected : "made"}`);
+              reached.add(
+                `parent-after-drop/${expected === "none" || expected === "external" ? expected : "made"}`,
+              );
             }
 
-            expect(label(Option.getOrUndefined(span.parent)), `${id}: the parent of ${span.name}`).toBe(expected);
+            expect(
+              label(Option.getOrUndefined(span.parent)),
+              `${id}: the parent of ${span.name}`,
+            ).toBe(expected);
 
             const earlier = order.slice(0, position);
             const previous = earlier.at(-1);
             const creation = linked([...(previous === undefined ? [] : [previous]), "external"]);
-            const added = throwsOn(throws, "addLinks", span.name) ? [] : linked([...earlier, "external"]);
+            const added = throwsOn(throws, "addLinks", span.name)
+              ? []
+              : linked([...earlier, "external"]);
 
             if (earlier.some(dropped)) {
               reached.add("link-to-dropped");

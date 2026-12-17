@@ -12,8 +12,8 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
+
 import { LedgerError } from "../ledger/Ledger.ts";
 import { A, B, W, storage } from "../processes/Process.test-support.ts";
 import { Connections } from "./Connections.ts";
@@ -53,7 +53,11 @@ const setup = (now: number) => {
 
 const time = fc.integer({ min: 0, max: 2 ** 47 });
 
-const check = <A, E, R>(arb: fc.Arbitrary<A>, examples: NoInfer<A>[], law: (a: A) => Effect.Effect<void, E, R>) =>
+const check = <A, E, R>(
+  arb: fc.Arbitrary<A>,
+  examples: NoInfer<A>[],
+  law: (a: A) => Effect.Effect<void, E, R>,
+) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<R>();
     yield* Effect.promise(() =>
@@ -162,7 +166,9 @@ describe("p79, online is a fresh read of admitted gateway sessions", () => {
       check(
         fc.tuple(
           time,
-          state === "online" ? fc.integer({ min: 0, max: 74_999 }) : fc.integer({ min: 75_000, max: 1_000_000 }),
+          state === "online"
+            ? fc.integer({ min: 0, max: 74_999 })
+            : fc.integer({ min: 75_000, max: 1_000_000 }),
         ),
         [[NOW, elapsed]],
         ([NOW, elapsed]) => {
@@ -189,21 +195,23 @@ describe("p79, online is a fresh read of admitted gateway sessions", () => {
     );
   }
 
-  it.effect("plant, no first ping means away: a new session uses its admitted connection time", () =>
-    check(time, [NOW], (NOW) => {
-      const world = setup(NOW);
-      const { connection } = world;
+  it.effect(
+    "plant, no first ping means away: a new session uses its admitted connection time",
+    () =>
+      check(time, [NOW], (NOW) => {
+        const world = setup(NOW);
+        const { connection } = world;
 
-      return Effect.gen(function* () {
-        yield* TestClock.setTime(NOW);
-        const gateways = yield* Connections;
-        yield* gateways.join(connection());
-        yield* TestClock.setTime(NOW + 74_999);
-        expect((yield* gateways.online("key-a"))[0]?.state).toBe("online");
-        yield* TestClock.setTime(NOW + 75_000);
-        expect((yield* gateways.online("key-a"))[0]?.state).toBe("away");
-      }).pipe(Effect.provide(world.layer()));
-    }),
+        return Effect.gen(function* () {
+          yield* TestClock.setTime(NOW);
+          const gateways = yield* Connections;
+          yield* gateways.join(connection());
+          yield* TestClock.setTime(NOW + 74_999);
+          expect((yield* gateways.online("key-a"))[0]?.state).toBe("online");
+          yield* TestClock.setTime(NOW + 75_000);
+          expect((yield* gateways.online("key-a"))[0]?.state).toBe("away");
+        }).pipe(Effect.provide(world.layer()));
+      }),
   );
   it.effect("plant, merge tabs across keys: keys group only their own current sessions", () =>
     check(time, [NOW], (NOW) => {
@@ -216,36 +224,44 @@ describe("p79, online is a fresh read of admitted gateway sessions", () => {
         yield* gateways.join(connection());
         yield* gateways.join(connection("tab-b", B));
         yield* gateways.join(connection("tab-c", W, "key-b"));
-        expect(Arr.map(yield* gateways.online("key-a"), (row) => row.client).sort()).toEqual(["tab-a", "tab-b"]);
+        expect(Arr.map(yield* gateways.online("key-a"), (row) => row.client).sort()).toEqual([
+          "tab-a",
+          "tab-b",
+        ]);
         expect(Arr.map(yield* gateways.online("key-b"), (row) => row.client)).toEqual(["tab-c"]);
       }).pipe(Effect.provide(world.layer()));
     }),
   );
-  it.effect("plant, guess after a failed probe: failure is unknown and does not hide healthy tabs", () =>
-    check(time, [NOW], (NOW) => {
-      const world = setup(NOW);
-      const { connection } = world;
-      world.failed.add(A);
-      world.pings.set(B, NOW);
+  it.effect(
+    "plant, guess after a failed probe: failure is unknown and does not hide healthy tabs",
+    () =>
+      check(time, [NOW], (NOW) => {
+        const world = setup(NOW);
+        const { connection } = world;
+        world.failed.add(A);
+        world.pings.set(B, NOW);
 
-      return Effect.gen(function* () {
-        yield* TestClock.setTime(NOW);
-        const gateways = yield* Connections;
-        yield* gateways.join(connection());
-        yield* gateways.join(connection("tab-b", B));
-        expect(
-          Arr.map(yield* gateways.online("key-a"), (row) => ({ client: row.client, state: row.state })).sort((a, b) =>
-            Function.pipe(a.client, Str.localeCompare(b.client)),
-          ),
-        ).toEqual([
-          { client: "tab-a", state: "unknown" },
-          { client: "tab-b", state: "online" },
-        ]);
-        world.failed.delete(A);
-        world.pings.set(A, NOW);
-        expect(Arr.every(yield* gateways.online("key-a"), (row) => row.state === "online")).toBe(true);
-      }).pipe(Effect.provide(world.layer()));
-    }),
+        return Effect.gen(function* () {
+          yield* TestClock.setTime(NOW);
+          const gateways = yield* Connections;
+          yield* gateways.join(connection());
+          yield* gateways.join(connection("tab-b", B));
+          expect(
+            Arr.map(yield* gateways.online("key-a"), (row) => ({
+              client: row.client,
+              state: row.state,
+            })).sort((a, b) => Function.pipe(a.client, Str.localeCompare(b.client))),
+          ).toEqual([
+            { client: "tab-a", state: "unknown" },
+            { client: "tab-b", state: "online" },
+          ]);
+          world.failed.delete(A);
+          world.pings.set(A, NOW);
+          expect(Arr.every(yield* gateways.online("key-a"), (row) => row.state === "online")).toBe(
+            true,
+          );
+        }).pipe(Effect.provide(world.layer()));
+      }),
   );
   it.effect("plant, old close removes a reconnect: leave affects only its own session", () =>
     check(time, [NOW], (NOW) => {
@@ -290,18 +306,21 @@ describe("p79, online is a fresh read of admitted gateway sessions", () => {
       return Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
         yield* Connections.use((g) => g.join(connection())).pipe(Effect.provide(world.layer()));
-        expect((yield* Connections.use((g) => g.online("key-a")).pipe(Effect.provide(world.layer())))[0]?.state).toBe(
-          "online",
-        );
+        expect(
+          (yield* Connections.use((g) => g.online("key-a")).pipe(Effect.provide(world.layer())))[0]
+            ?.state,
+        ).toBe("online");
         world.store.reopen();
         yield* TestClock.setTime(NOW + 75_001);
-        expect((yield* Connections.use((g) => g.online("key-a")).pipe(Effect.provide(world.layer())))[0]?.state).toBe(
-          "away",
-        );
+        expect(
+          (yield* Connections.use((g) => g.online("key-a")).pipe(Effect.provide(world.layer())))[0]
+            ?.state,
+        ).toBe("away");
         world.pings.set(A, NOW + 75_000);
-        expect((yield* Connections.use((g) => g.online("key-a")).pipe(Effect.provide(world.layer())))[0]?.state).toBe(
-          "online",
-        );
+        expect(
+          (yield* Connections.use((g) => g.online("key-a")).pipe(Effect.provide(world.layer())))[0]
+            ?.state,
+        ).toBe("online");
         expect(world.asked).toHaveLength(3);
         expect(world.store.rows()).toEqual([]);
       });
@@ -324,40 +343,49 @@ describe("p79, online is a fresh read of admitted gateway sessions", () => {
       }).pipe(Effect.provide(world.layer()));
     }),
   );
-  it.effect("p97 plant, omit failed probe span: every gateway call and probe ends its named span", () =>
-    check(time, [NOW], (NOW) => {
-      const world = setup(NOW);
-      const { connection } = world;
-      world.failed.add(A);
-      const spans: Array<Tracer.NativeSpan> = [];
+  it.effect(
+    "p97 plant, omit failed probe span: every gateway call and probe ends its named span",
+    () =>
+      check(time, [NOW], (NOW) => {
+        const world = setup(NOW);
+        const { connection } = world;
+        world.failed.add(A);
+        const spans: Array<Tracer.NativeSpan> = [];
 
-      const tracer = Tracer.make({
-        span: (options) => {
-          const span = new Tracer.NativeSpan(options);
-          spans.push(span);
+        const tracer = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            spans.push(span);
 
-          return span;
-        },
-      });
+            return span;
+          },
+        });
 
-      return Effect.gen(function* () {
-        yield* TestClock.setTime(NOW);
-        const gateways = yield* Connections;
-        yield* gateways.join(connection());
-        yield* gateways.online("key-a");
-        yield* gateways.leave("tab-a", A);
+        return Effect.gen(function* () {
+          yield* TestClock.setTime(NOW);
+          const gateways = yield* Connections;
+          yield* gateways.join(connection());
+          yield* gateways.online("key-a");
+          yield* gateways.leave("tab-a", A);
 
-        for (const name of ["connections.join", "connections.online", "connections.probe", "connections.leave"]) {
-          expect(
-            Arr.filter(spans, (span) => span.name === name && span.status._tag === "Ended"),
-            name,
-          ).toHaveLength(1);
-        }
+          for (const name of [
+            "connections.join",
+            "connections.online",
+            "connections.probe",
+            "connections.leave",
+          ]) {
+            expect(
+              Arr.filter(spans, (span) => span.name === name && span.status._tag === "Ended"),
+              name,
+            ).toHaveLength(1);
+          }
 
-        const join = Option.getOrThrow(Arr.findFirst(spans, (span) => span.name === "connections.join"));
-        expect(join.attributes.get("fab.connection.client")).toBe("tab-a");
-        expect(join.attributes.get("fab.connection.session")).toBe(A);
-      }).pipe(Effect.provide(world.layer()), Effect.withTracer(tracer));
-    }),
+          const join = Option.getOrThrow(
+            Arr.findFirst(spans, (span) => span.name === "connections.join"),
+          );
+          expect(join.attributes.get("fab.connection.client")).toBe("tab-a");
+          expect(join.attributes.get("fab.connection.session")).toBe(A);
+        }).pipe(Effect.provide(world.layer()), Effect.withTracer(tracer));
+      }),
   );
 });

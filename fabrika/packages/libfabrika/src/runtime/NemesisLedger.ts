@@ -4,6 +4,7 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
+
 import { ProcessHistory, type ProcessHistoryError } from "../processes/ProcessHistory.ts";
 import * as Chaos from "./Chaos.ts";
 import { BadRow, Nemesis, NemesisError, Storage, Unreachable } from "./Nemesis.ts";
@@ -25,7 +26,9 @@ const make = Effect.fnUntraced(function* (operation: Nemesis["Service"]["fire"])
       return yield* operation(request);
     }),
     check: Effect.fn("nemesis.check")(function* (target: Chaos.Target) {
-      const { letters, ...snapshot } = yield* history.read(target.name).pipe(Effect.mapError(translate));
+      const { letters, ...snapshot } = yield* history
+        .read(target.name)
+        .pipe(Effect.mapError(translate));
       const counts = Chaos.checkHistory(letters);
       yield* Effect.annotateCurrentSpan({
         "fab.nemesis.letters": counts.letters,
@@ -48,5 +51,6 @@ const make = Effect.fnUntraced(function* (operation: Nemesis["Service"]["fire"])
  *
  * @category layers
  */
-export const layer = (operation: Nemesis["Service"]["fire"]): Layer.Layer<Nemesis, never, ProcessHistory> =>
-  Layer.effect(Nemesis, make(operation));
+export const layer = (
+  operation: Nemesis["Service"]["fire"],
+): Layer.Layer<Nemesis, never, ProcessHistory> => Layer.effect(Nemesis, make(operation));

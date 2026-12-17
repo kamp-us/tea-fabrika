@@ -3,7 +3,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { afterEach, describe, expect, it } from "vitest";
+
 import { HELD, parseArgs, rowOf, toStop, under } from "./guard.ts";
 
 // The guard, on real processes. `fixtures/builder-stop/parent.ts` stands in
@@ -13,7 +15,9 @@ import { HELD, parseArgs, rowOf, toStop, under } from "./guard.ts";
 // `claude` starts a Bash command), which starts a grandchild, and says the
 // three pids.
 
-const PARENT = fileURLToPath(new URL("../../../../../fixtures/builder-stop/parent.ts", import.meta.url));
+const PARENT = fileURLToPath(
+  new URL("../../../../../fixtures/builder-stop/parent.ts", import.meta.url),
+);
 
 interface Started {
   readonly proc: ChildProcess;
@@ -26,9 +30,13 @@ const started: ChildProcess[] = [];
 const left: number[] = [];
 
 const start = (lock: string, wait: number, mode: "wait" | "end" = "wait"): Started => {
-  const proc = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", PARENT, lock, String(wait), mode], {
-    stdio: ["ignore", "pipe", "inherit"],
-  });
+  const proc = spawn(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", PARENT, lock, String(wait), mode],
+    {
+      stdio: ["ignore", "pipe", "inherit"],
+    },
+  );
   started.push(proc);
   const lines: string[] = [];
   let rest = "";

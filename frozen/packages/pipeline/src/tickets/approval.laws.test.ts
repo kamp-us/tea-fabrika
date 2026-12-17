@@ -2,6 +2,7 @@ import type { Writer } from "@kampus/fabrika-old";
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { changesRequested, covers, hashOf, textOf } from "./approval.ts";
 import { type Entry, type Fact, fold, type Hash } from "./ticket.ts";
 
@@ -59,7 +60,11 @@ describe("changes requested", () => {
       fc.property(timeline, fc.nat(), (entries, raw) => {
         const since = raw % (entries.length + 1);
         const expected = entries.some(
-          (e) => e.pos > since && e.by.kind === "user" && e.fact.type === "commented" && e.fact.asks === "changes",
+          (e) =>
+            e.pos > since &&
+            e.by.kind === "user" &&
+            e.fact.type === "commented" &&
+            e.fact.asks === "changes",
         );
         expect(changesRequested(entries, since)).toBe(expected);
       }),
@@ -80,7 +85,10 @@ describe("changes requested", () => {
 });
 
 const ticketOf = (title: string, body: string) => {
-  const [ticket] = fold([], [{ pos: 1, ticket: 1, by: owner, at: 0, fact: { type: "filed", title, body } }]).tickets;
+  const [ticket] = fold(
+    [],
+    [{ pos: 1, ticket: 1, by: owner, at: 0, fact: { type: "filed", title, body } }],
+  ).tickets;
 
   if (ticket === undefined) {
     throw new Error("the ticket did not fold");
@@ -97,7 +105,9 @@ const answer = (text?: Hash) => ({
   ...(text === undefined ? {} : { text }),
 });
 
-const title = fc.string({ minLength: 1, maxLength: 20 }).filter((t) => /^\S(.*\S)?$/.test(t) && !/[\r\n]/.test(t));
+const title = fc
+  .string({ minLength: 1, maxLength: 20 })
+  .filter((t) => /^\S(.*\S)?$/.test(t) && !/[\r\n]/.test(t));
 
 const body = fc.string({ maxLength: 40 });
 

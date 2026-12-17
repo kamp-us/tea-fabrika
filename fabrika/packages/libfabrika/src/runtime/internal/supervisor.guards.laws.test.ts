@@ -14,6 +14,7 @@ import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import { InputId } from "../../Id.ts";
 import { A, ExitReason, from } from "../../processes/Process.test-support.ts";
 import {
@@ -130,7 +131,11 @@ const identityOf = (model: Model): Identity => {
     until: 0,
   };
 
-  const attempt = ({ attempt }: { readonly attempt: { process: string; seq: number; letter: string } }) => ({
+  const attempt = ({
+    attempt,
+  }: {
+    readonly attempt: { process: string; seq: number; letter: string };
+  }) => ({
     ...none,
     process: attempt.process,
     after: attempt.process,
@@ -151,7 +156,12 @@ const identityOf = (model: Model): Identity => {
     stepping: attempt,
     writing_reply: attempt,
     clearing_attempt: attempt,
-    swapping: (j) => ({ ...none, process: j.change.process, after: j.change.process, load: j.change.load }),
+    swapping: (j) => ({
+      ...none,
+      process: j.change.process,
+      after: j.change.process,
+      load: j.change.load,
+    }),
     writing_dead: (j) => ({
       ...none,
       process: j.failure.process,
@@ -237,7 +247,15 @@ const fitting = (model: Model): Record<Judged, SupervisorMsg> => {
     finished: { _tag: "finished", seq },
     threw: { _tag: "threw", seq, error: "TypeError", reason: thrown, from: meta },
     abandoned: { _tag: "abandoned", seq },
-    interrupted: { _tag: "interrupted", process, letter, build: model.build, reason, from: meta, at },
+    interrupted: {
+      _tag: "interrupted",
+      process,
+      letter,
+      build: model.build,
+      reason,
+      from: meta,
+      at,
+    },
     reply_written: { _tag: "reply_written", seq },
     attempt_cleared: { _tag: "attempt_cleared", seq },
     dead_written: { _tag: "dead_written", seq },
@@ -302,7 +320,9 @@ it("T2957 L1: in every journal state, a Msg naming the state's own work changes 
 });
 
 const roundTrip = (model: Model): Schema.Json =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(JSON.stringify(Schema.encodeSync(Supervision)(model)));
+  Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
+    JSON.stringify(Schema.encodeSync(Supervision)(model)),
+  );
 
 it("T2957 L2: a swapping model decodes only while its build is the change's previous one", () => {
   let checked = 0;
@@ -313,10 +333,15 @@ it("T2957 L2: a swapping model decodes only while its build is the change's prev
         Match.value(model.journal).pipe(
           Match.tag("swapping", () => {
             const raw = roundTrip(model);
-            expect(Result.isSuccess(Schema.decodeUnknownResult(Supervision)(raw)), "the swap as made").toBe(true);
+            expect(
+              Result.isSuccess(Schema.decodeUnknownResult(Supervision)(raw)),
+              "the swap as made",
+            ).toBe(true);
 
             // Generator (d): the same saved model, with only its build changed.
-            const broken = { ...Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(raw) };
+            const broken = {
+              ...Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(raw),
+            };
             broken.build = `${model.build}:other`;
             expect(
               Result.isFailure(Schema.decodeUnknownResult(Supervision)(broken)),
@@ -361,7 +386,13 @@ it("T2957 L3: a person's restart exits the live process, starts its successor at
         origin: { _tag: "manual", request: { id, build } },
       });
 
-      const waiting = apply(exiting, { _tag: "exit_written", process: A, restarts: [], at: 10, program: PROGRAM });
+      const waiting = apply(exiting, {
+        _tag: "exit_written",
+        process: A,
+        restarts: [],
+        at: 10,
+        program: PROGRAM,
+      });
       expect(waiting.journal).toMatchObject({
         _tag: "waiting_start",
         timing: { _tag: "immediate" },
@@ -372,7 +403,13 @@ it("T2957 L3: a person's restart exits the live process, starts its successor at
       const started = apply(waiting, { _tag: "started", id, process: next, at: 10 });
       expect(started.journal).toMatchObject({ _tag: "checkpointing", after: A, process: next });
 
-      const done = apply(started, { _tag: "checkpointed", after: A, process: next, restarts: [10], at: 10 });
+      const done = apply(started, {
+        _tag: "checkpointed",
+        after: A,
+        process: next,
+        restarts: [10],
+        at: 10,
+      });
       expect(done.journal).toEqual({ _tag: "idle", process: next });
       expect(done.build).toBe(build);
       expect(done.requests).toEqual([{ id, build, process: next }]);
@@ -413,7 +450,10 @@ it("T2958 L1: an own-process `swapped` naming the build the model holds returns 
             expect(after, "the walk's swap to the build already held").toBe(before);
             seen.add("walk_swapped_same");
           } else {
-            expect(after, "the walk's swap to another build").toStrictEqual({ ...before, build: move.msg.build });
+            expect(after, "the walk's swap to another build").toStrictEqual({
+              ...before,
+              build: move.msg.build,
+            });
             seen.add("swapped_moved");
           }
         },
@@ -431,7 +471,9 @@ it("T2958 L1: an own-process `swapped` naming the build the model holds returns 
 });
 
 /** The oracle for T2974 L1: each named guard and the journal tags it accepts. */
-const GUARDS: ReadonlyArray<readonly [string, (j: Journal) => boolean, ReadonlyArray<Journal["_tag"]>]> = [
+const GUARDS: ReadonlyArray<
+  readonly [string, (j: Journal) => boolean, ReadonlyArray<Journal["_tag"]>]
+> = [
   ["idle", idle, ["idle"]],
   ["checking", checking, ["checking"]],
   ["stepping", stepping, ["stepping"]],

@@ -34,7 +34,13 @@ import { Link, linkMachine, LinkMsg, ping, socketDial, timerDeps } from "../tran
 import { PAGE } from "../transport/Wire.ts";
 import * as Keys from "./Keys.ts";
 import { Prefix, prefixMachine, PrefixMsg } from "./Prefix.ts";
-import { optimisticState, TezgahClient, type TezgahCmd, TezgahMsg, tezgahMachine } from "./Tezgah.ts";
+import {
+  optimisticState,
+  TezgahClient,
+  type TezgahCmd,
+  TezgahMsg,
+  tezgahMachine,
+} from "./Tezgah.ts";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
@@ -296,7 +302,10 @@ export const WindowOwn = Own;
 
 const key = Cmd.make("key", {
   input: Schema.Struct({ rejected: Schema.NullOr(Schema.String) }),
-  ok: Schema.Struct({ found: Schema.Literals(["created", "reused", "replaced"]), fingerprint: Schema.String }),
+  ok: Schema.Struct({
+    found: Schema.Literals(["created", "reused", "replaced"]),
+    fingerprint: Schema.String,
+  }),
   err: ["ClientKeyError"],
 });
 
@@ -341,14 +350,20 @@ const mint = Cmd.make("mint", {
 });
 
 const platformFailure = (cause: unknown) => {
-  const decoded = Schema.decodeUnknownResult(Schema.Union([ClientKeyError, ClientRowsError]))(cause);
+  const decoded = Schema.decodeUnknownResult(Schema.Union([ClientKeyError, ClientRowsError]))(
+    cause,
+  );
 
   return Result.isSuccess(decoded) ? decoded.success.error : ("other" as const);
 };
 
 const now = Cmd.make("now", {
   input: Schema.Struct({ n: Schema.Int }),
-  ok: Schema.Struct({ letter: Schema.String, sentAt: Schema.String, traceId: Schema.optionalKey(Schema.String) }),
+  ok: Schema.Struct({
+    letter: Schema.String,
+    sentAt: Schema.String,
+    traceId: Schema.optionalKey(Schema.String),
+  }),
   err: ["clock", "entropy"],
 });
 
@@ -398,13 +413,17 @@ const RpcAnswer = Schema.Struct({
   id: Schema.Union([Schema.String, Schema.Finite]),
   result: Schema.optionalKey(Schema.Json),
   error: Schema.optionalKey(
-    Schema.Struct({ data: Schema.optionalKey(Schema.Struct({ reason: Schema.optionalKey(Schema.String) })) }),
+    Schema.Struct({
+      data: Schema.optionalKey(Schema.Struct({ reason: Schema.optionalKey(Schema.String) })),
+    }),
   ),
 });
 
 const Notice = Schema.Struct({ method: Schema.String, params: Schema.optionalKey(Schema.Json) });
 
-const decodeFrame = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Union([RpcAnswer, Notice])));
+const decodeFrame = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Union([RpcAnswer, Notice])),
+);
 
 const Nonce = Schema.Struct({ nonce: Schema.String });
 
@@ -423,11 +442,20 @@ const AGAIN: ReadonlySet<string> = new Set(["unreachable", "not_granted", "no_he
 
 type Step = readonly [WindowModel, Out];
 
-type ClientStep = (client: C.Client, msg: C.ClientMsg) => readonly [C.Client, ReadonlyArray<string>];
+type ClientStep = (
+  client: C.Client,
+  msg: C.ClientMsg,
+) => readonly [C.Client, ReadonlyArray<string>];
 
 type AnyProgram = Program<any, any, any, any, any>;
 
-type ProgramTile<P extends AnyProgram> = Machine<any, any, TeaCmd<"press"> & { readonly m: ProgramMsg<P> }, any, any> &
+type ProgramTile<P extends AnyProgram> = Machine<
+  any,
+  any,
+  TeaCmd<"press"> & { readonly m: ProgramMsg<P> },
+  any,
+  any
+> &
   Pick<AnyTile, "model" | "msg">;
 
 type WindowChecks<P extends AnyProgram> = {
@@ -448,7 +476,10 @@ type Shown = { readonly id: string; readonly name: string };
 
 type TileRow = WindowModel["tiles"][number];
 
-type SocketSub = Sub<"socket", { readonly dial: number; readonly rejected: string | null; readonly tries: number }>;
+type SocketSub = Sub<
+  "socket",
+  { readonly dial: number; readonly rejected: string | null; readonly tries: number }
+>;
 
 const wrote = (s: WindowModel, dial: number, calls: ReadonlyArray<Call>): Step => {
   const out = Arr.map(calls, (call, i) => write({ call, id: s.serial + i, dial }));
@@ -488,7 +519,11 @@ const flush = (s: WindowModel): Step => {
     attempts[call.letter] = (attempts[call.letter] ?? 0) + 1;
   }
 
-  return wrote({ ...s, sent: [...s.sent, ...Arr.map(calls, (c) => c.letter)], attempts }, s.link.dial, calls);
+  return wrote(
+    { ...s, sent: [...s.sent, ...Arr.map(calls, (c) => c.letter)], attempts },
+    s.link.dial,
+    calls,
+  );
 };
 
 /** The write an answer is for: its id and dial. */
@@ -499,13 +534,16 @@ const answered = (s: WindowModel, m: On, tag: Call["_tag"]) => {
     Arr.findFirst(s.flight, (f) => f.id === m.id && f.dial === m.dial && f.call._tag === tag),
   );
 
-  return found === undefined ? null : { call: found.call, rest: Arr.filter(s.flight, (f) => f !== found) };
+  return found === undefined
+    ? null
+    : { call: found.call, rest: Arr.filter(s.flight, (f) => f !== found) };
 };
 
 // --- Following a tile's process ---------------------------------------------------------------------
 
 /** The writer the window trusts for process facts and DOWNs: the brain's own. */
-const isBrain = (by: string): boolean => by === "brain" || Function.pipe(by, Str.startsWith("brain:"));
+const isBrain = (by: string): boolean =>
+  by === "brain" || Function.pipe(by, Str.startsWith("brain:"));
 
 /** The watch a tile holds and the pid it shows, while it is opening or open. */
 const held = (reach: Reach): { readonly pid: string; readonly ref: string } | null =>
@@ -540,7 +578,10 @@ const tellEnded = (s: WindowModel, tile: TileRow, pid: string, reason: ExitReaso
     return s;
   }
 
-  const noted: WindowModel = { ...s, tiles: Arr.map(s.tiles, (t) => (t.id === tile.id ? { ...t, told: pid } : t)) };
+  const noted: WindowModel = {
+    ...s,
+    tiles: Arr.map(s.tiles, (t) => (t.id === tile.id ? { ...t, told: pid } : t)),
+  };
 
   return drawnSpace(s.tezgah)?.space.focus === tile.id
     ? noted
@@ -550,7 +591,9 @@ const tellEnded = (s: WindowModel, tile: TileRow, pid: string, reason: ExitReaso
 /** Reads each tile in `ids` from rev 0 of its name, as a dial's start does, with a fresh fold. */
 const resolveAgain = (s: WindowModel, dial: number, ids: ReadonlySet<string>): Step => {
   const picked = Arr.filter(s.tiles, (t) => ids.has(t.id));
-  const reads = Arr.map(picked, (t) => Call.cases.read.make({ stream: nameStream(t.name), after: 0 }));
+  const reads = Arr.map(picked, (t) =>
+    Call.cases.read.make({ stream: nameStream(t.name), after: 0 }),
+  );
   const [written, out] = wrote(s, dial, reads);
   const flights = new Map(Arr.map(picked, (t, i) => [t.id, s.serial + i]));
 
@@ -560,7 +603,11 @@ const resolveAgain = (s: WindowModel, dial: number, ids: ReadonlySet<string>): S
     // A new life starts its own view recovery, as a new dial does.
     return id === undefined
       ? t
-      : { ...t, reach: Reach.cases.resolving.make({ id, life: C.emptyFold }), recovery: Recovery.make("ready") };
+      : {
+          ...t,
+          reach: Reach.cases.resolving.make({ id, life: C.emptyFold }),
+          recovery: Recovery.make("ready"),
+        };
   });
 
   return [{ ...written, tiles }, out];
@@ -568,13 +615,18 @@ const resolveAgain = (s: WindowModel, dial: number, ids: ReadonlySet<string>): S
 
 /** Parks one `ledger.wait` on the window's own inbox past `after`. */
 const waitInbox = (s: WindowModel, dial: number, after: number): Step => {
-  const [written, out] = wrote(s, dial, [Call.cases.wait.make({ stream: clientInbox(s.tab), after })]);
+  const [written, out] = wrote(s, dial, [
+    Call.cases.wait.make({ stream: clientInbox(s.tab), after }),
+  ]);
 
   return [{ ...written, inbox: Inbox.cases.waiting.make({ after, id: s.serial }) }, out];
 };
 
 /** The inbox is idle again with its cursor kept; the resend timer arms it while online. */
-const inboxIdle = (s: WindowModel): WindowModel => ({ ...s, inbox: Inbox.cases.idle.make({ after: s.inbox.after }) });
+const inboxIdle = (s: WindowModel): WindowModel => ({
+  ...s,
+  inbox: Inbox.cases.idle.make({ after: s.inbox.after }),
+});
 
 /**
  * Decides a tile from `life`, its name's fold after one more page. A full page reads the next page
@@ -582,7 +634,13 @@ const inboxIdle = (s: WindowModel): WindowModel => ({ ...s, inbox: Inbox.cases.i
  * Then a live process is monitored under a ref never used before, and opened; a name whose newest
  * life ended waits for its next start; a name with neither is missing.
  */
-const resolved = (s: WindowModel, dial: number, tile: TileRow, life: C.NameFold, full: boolean): Step => {
+const resolved = (
+  s: WindowModel,
+  dial: number,
+  tile: TileRow,
+  life: C.NameFold,
+  full: boolean,
+): Step => {
   const stream = nameStream(tile.name);
 
   if (full) {
@@ -595,10 +653,16 @@ const resolved = (s: WindowModel, dial: number, tile: TileRow, life: C.NameFold,
     const pid = life.live;
     // `serial` only grows and is saved, so a ref made from it never repeats in the Model's life.
     const ref = `w${s.serial}`;
-    const calls = [Call.cases.monitor.make({ ref, pid, tile: tile.id }), Call.cases.open.make({ pid })];
+    const calls = [
+      Call.cases.monitor.make({ ref, pid, tile: tile.id }),
+      Call.cases.open.make({ pid }),
+    ];
     const [written, out] = wrote(s, dial, calls);
 
-    return [reached(written, tile.id, Reach.cases.opening.make({ pid, id: s.serial + 1, ref })), out];
+    return [
+      reached(written, tile.id, Reach.cases.opening.make({ pid, id: s.serial + 1, ref })),
+      out,
+    ];
   }
 
   if (life.ended !== null) {
@@ -606,7 +670,12 @@ const resolved = (s: WindowModel, dial: number, tile: TileRow, life: C.NameFold,
     const [written, out] = wrote(s, dial, [Call.cases.wait.make({ stream, after: life.after })]);
 
     return [
-      tellEnded(reached(written, tile.id, Reach.cases.ended.make({ pid, reason, id: s.serial })), tile, pid, reason),
+      tellEnded(
+        reached(written, tile.id, Reach.cases.ended.make({ pid, reason, id: s.serial })),
+        tile,
+        pid,
+        reason,
+      ),
       out,
     ];
   }
@@ -615,7 +684,12 @@ const resolved = (s: WindowModel, dial: number, tile: TileRow, life: C.NameFold,
 };
 
 const decodeLetter = Schema.decodeUnknownOption(
-  Schema.Struct({ by: Schema.String, id: Schema.String, rev: Schema.Int, body: Schema.Struct({ m: Schema.Unknown }) }),
+  Schema.Struct({
+    by: Schema.String,
+    id: Schema.String,
+    rev: Schema.Int,
+    body: Schema.Struct({ m: Schema.Unknown }),
+  }),
 );
 
 const decodeRev = Schema.decodeUnknownOption(Schema.Struct({ rev: Schema.Int }));
@@ -657,11 +731,18 @@ const downFor = (s: WindowModel, raw: unknown) => {
  */
 const inboxRead = (s: WindowModel, dial: number, page: ReadonlyArray<unknown>): Step => {
   const downs = Arr.flatMap(page, (letter) => Arr.fromNullishOr(downFor(s, letter)));
-  const revs = Arr.flatMap(page, (letter) => Arr.map(Option.toArray(decodeRev(letter)), ({ rev }) => rev));
+  const revs = Arr.flatMap(page, (letter) =>
+    Arr.map(Option.toArray(decodeRev(letter)), ({ rev }) => rev),
+  );
 
   const rows = Arr.map(downs, ({ tile, down, rev }) =>
     record({
-      record: ClientRecord.cases.down.make({ name: tile.name, pid: down.process, reason: down.reason._tag, rev }),
+      record: ClientRecord.cases.down.make({
+        name: tile.name,
+        pid: down.process,
+        reason: down.reason._tag,
+        rev,
+      }),
     }),
   );
 
@@ -683,7 +764,9 @@ const monitorAnswered = (s: WindowModel, m: On, result: "watching" | "refused"):
   const asker = Option.getOrUndefined(Arr.findFirst(s.tiles, (t) => t.id === tile));
 
   const rows =
-    asker === undefined ? [] : [record({ record: ClientRecord.cases.monitor.make({ name: asker.name, pid, result }) })];
+    asker === undefined
+      ? []
+      : [record({ record: ClientRecord.cases.monitor.make({ name: asker.name, pid, result }) })];
 
   return [{ ...s, flight: found.rest }, rows];
 };
@@ -707,12 +790,16 @@ const waitAnswered = (s: WindowModel, m: On, woke: boolean): Step => {
     }
 
     const { after } = s.inbox;
-    const [written, out] = wrote(next, m.dial, [Call.cases.read.make({ stream: clientInbox(s.tab), after })]);
+    const [written, out] = wrote(next, m.dial, [
+      Call.cases.read.make({ stream: clientInbox(s.tab), after }),
+    ]);
 
     return [{ ...written, inbox: Inbox.cases.reading.make({ after, id: s.serial }) }, out];
   }
 
-  const tile = Option.getOrUndefined(Arr.findFirst(s.tiles, (t) => t.reach._tag === "ended" && t.reach.id === m.id));
+  const tile = Option.getOrUndefined(
+    Arr.findFirst(s.tiles, (t) => t.reach._tag === "ended" && t.reach.id === m.id),
+  );
 
   return tile === undefined ? [next, []] : resolveAgain(next, m.dial, new Set([tile.id]));
 };
@@ -752,10 +839,15 @@ const noticed = (
 
   const shown = client.views[pid];
   const changed = shown !== undefined && shown !== s.client.views[pid];
-  const patch = Predicate.isObject(note) && Predicate.hasProperty(note, "type") && note.type === "patch";
+  const patch =
+    Predicate.isObject(note) && Predicate.hasProperty(note, "type") && note.type === "patch";
 
   if (changed && patch) {
-    return [{ ...s, client, patches: { ...s.patches, [pid]: (s.patches[pid] ?? 0) + 1 } }, [], asks];
+    return [
+      { ...s, client, patches: { ...s.patches, [pid]: (s.patches[pid] ?? 0) + 1 } },
+      [],
+      asks,
+    ];
   }
 
   if (!changed && asks.length === 0) {
@@ -765,7 +857,15 @@ const noticed = (
   const rows = [
     ...runEnd(s, pid),
     ...(changed
-      ? [record({ record: ClientRecord.cases.view.make({ pid, result: "whole", rev: Math.max(0, shown?.rev ?? 0) }) })]
+      ? [
+          record({
+            record: ClientRecord.cases.view.make({
+              pid,
+              result: "whole",
+              rev: Math.max(0, shown?.rev ?? 0),
+            }),
+          }),
+        ]
       : []),
     ...Arr.map(asks, (p) =>
       record({
@@ -784,7 +884,12 @@ const noticed = (
       client,
       tiles: Arr.map(s.tiles, (t) =>
         held(t.reach)?.pid === pid
-          ? { ...t, recovery: Recovery.make(changed ? "ready" : asks.includes(pid) ? "asked" : t.recovery) }
+          ? {
+              ...t,
+              recovery: Recovery.make(
+                changed ? "ready" : asks.includes(pid) ? "asked" : t.recovery,
+              ),
+            }
           : t,
       ),
       patches: Rec.fromEntries(Arr.filter(Rec.toEntries(s.patches), ([p]) => p !== pid)),
@@ -800,12 +905,20 @@ const opened = (s: WindowModel, pid: string): WindowModel => ({
   tiles: Arr.map(s.tiles, (t) => {
     const watch = held(t.reach);
 
-    return watch?.pid === pid ? { ...t, last: pid, reach: Reach.cases.open.make({ pid, ref: watch.ref }) } : t;
+    return watch?.pid === pid
+      ? { ...t, last: pid, reach: Reach.cases.open.make({ pid, ref: watch.ref }) }
+      : t;
   }),
   flight: Arr.filter(s.flight, (f) => f.call._tag !== "open" || f.call.pid !== pid),
 });
 
-const pressed = (s: WindowModel, step: ClientStep, tile: string, m: Schema.Json, via: "button" | "key"): Step => {
+const pressed = (
+  s: WindowModel,
+  step: ClientStep,
+  tile: string,
+  m: Schema.Json,
+  via: "button" | "key",
+): Step => {
   const found = Option.getOrUndefined(Arr.findFirst(s.tiles, (t) => t.id === tile));
 
   if (found?.reach._tag !== "open") {
@@ -874,16 +987,28 @@ const followed = (s: WindowModel, fresh: (t: Shown) => TileRow): Step => {
 /** tezgah's view reached the tezgah window, whole or as a patch: its tezgah child takes it, the tiles
  *  follow, a patch it cannot apply opens the view again, and a first look at a workspace tezgah does
  *  not have yet mints the tile id for the window's own attach. */
-const tezgahTook = (s: WindowModel, pid: string, msg: TezgahMsg, fresh: (t: Shown) => TileRow): Step => {
+const tezgahTook = (
+  s: WindowModel,
+  pid: string,
+  msg: TezgahMsg,
+  fresh: (t: Shown) => TileRow,
+): Step => {
   if (s.tezgah === null) {
     return [s, []];
   }
 
   const link = s.tezgah;
-  const [client, cmds] = applyCell<TezgahClient, TezgahMsg, TezgahCmd>(tezgahMachine, link.client, msg);
+  const [client, cmds] = applyCell<TezgahClient, TezgahMsg, TezgahCmd>(
+    tezgahMachine,
+    link.client,
+    msg,
+  );
   const asks = Arr.filter(cmds, (c) => c._tag === "ask");
   const view = client.serverState;
-  const due = link.attach === "waiting" && view !== null && !Arr.some(view.workspaces, (w) => w.n === client.workspace);
+  const due =
+    link.attach === "waiting" &&
+    view !== null &&
+    !Arr.some(view.workspaces, (w) => w.n === client.workspace);
 
   const [after, reads] = followed(
     {
@@ -916,7 +1041,11 @@ const tezgahTook = (s: WindowModel, pid: string, msg: TezgahMsg, fresh: (t: Show
 const focusRows = (cmds: ReadonlyArray<TezgahCmd>) =>
   Arr.flatMap(cmds, (c) =>
     c._tag === "settled"
-      ? [record({ record: ClientRecord.cases.focus.make({ letter: c.letter, result: c.result, ms: c.ms }) })]
+      ? [
+          record({
+            record: ClientRecord.cases.focus.make({ letter: c.letter, result: c.result, ms: c.ms }),
+          }),
+        ]
       : [],
   );
 
@@ -927,7 +1056,11 @@ const tezgahStep = (s: WindowModel, msg: TezgahMsg): Step => {
     return [s, []];
   }
 
-  const [client, cmds] = applyCell<TezgahClient, TezgahMsg, TezgahCmd>(tezgahMachine, s.tezgah.client, msg);
+  const [client, cmds] = applyCell<TezgahClient, TezgahMsg, TezgahCmd>(
+    tezgahMachine,
+    s.tezgah.client,
+    msg,
+  );
 
   return [{ ...s, tezgah: { ...s.tezgah, client } }, focusRows(cmds)];
 };
@@ -944,7 +1077,9 @@ const drawnSpace = (link: TezgahLink | null) => {
   const space =
     view === null
       ? undefined
-      : Option.getOrUndefined(Arr.findFirst(view.workspaces, (w) => w.n === link?.client.workspace));
+      : Option.getOrUndefined(
+          Arr.findFirst(view.workspaces, (w) => w.n === link?.client.workspace),
+        );
 
   return view === null || space === undefined ? null : { view, space };
 };
@@ -968,7 +1103,11 @@ const folded = (was: WindowModel, [next, cmds]: Step): Step => {
   }
 
   const size = next.size ?? { width: 0, height: 0 };
-  const row = ClientRecord.cases.fold.make({ strips: after.size, width: size.width, height: size.height });
+  const row = ClientRecord.cases.fold.make({
+    strips: after.size,
+    width: size.width,
+    height: size.height,
+  });
 
   return [next, [...cmds, record({ record: row })]];
 };
@@ -988,7 +1127,13 @@ const roomFor = (space: Workspace, at: TileId, dir: Dir, size: typeof Size.Type)
 };
 
 /** One letter to the window's tezgah on the press path, named by its command for the press row. */
-const toTezgah = (s: WindowModel, step: ClientStep, m: Schema.Json, does: string, from: string): Step => {
+const toTezgah = (
+  s: WindowModel,
+  step: ClientStep,
+  m: Schema.Json,
+  does: string,
+  from: string,
+): Step => {
   const link = s.tezgah;
 
   if (link === null || link.reach._tag !== "open") {
@@ -998,7 +1143,10 @@ const toTezgah = (s: WindowModel, step: ClientStep, m: Schema.Json, does: string
   const n = s.client.written;
   const [client] = step(s.client, C.ClientMsg.cases.press.make({ pid: link.reach.pid, m }));
 
-  return [{ ...s, client, from: { ...s.from, [n]: { tile: from, via: "key", does } } }, [now({ n })]];
+  return [
+    { ...s, client, from: { ...s.from, [n]: { tile: from, via: "key", does } } },
+    [now({ n })],
+  ];
 };
 
 /** A close of `tile`, given by keys. */
@@ -1072,7 +1220,11 @@ const moved = (
     C.ClientMsg.cases.press.make({ pid, m: TezgahDid.make({ does, from, to, via, cursor }) }),
   );
 
-  const [moving] = applyCell(tezgahMachine, link.client, TezgahMsg.cases.move.make({ n, from, to, cursor }));
+  const [moving] = applyCell(
+    tezgahMachine,
+    link.client,
+    TezgahMsg.cases.move.make({ n, from, to, cursor }),
+  );
 
   return [
     {
@@ -1094,13 +1246,18 @@ const focusedIn = (s: WindowModel, step: ClientStep, tile: string, cursor: strin
   const drawn = drawnSpace(link);
 
   const at =
-    drawn === null ? undefined : Option.getOrUndefined(Arr.findFirst(order(drawn.space.layout), (t) => t === tile));
+    drawn === null
+      ? undefined
+      : Option.getOrUndefined(Arr.findFirst(order(drawn.space.layout), (t) => t === tile));
 
   if (link === null || drawn === null || at === undefined) {
     return [s, []];
   }
 
-  const noted: WindowModel = { ...s, tezgah: { ...link, cursors: { ...link.cursors, [at]: cursor } } };
+  const noted: WindowModel = {
+    ...s,
+    tezgah: { ...link, cursors: { ...link.cursors, [at]: cursor } },
+  };
 
   return at === drawn.space.focus
     ? [noted, []]
@@ -1114,7 +1271,13 @@ const idle = Prefix.cases.idle.make({});
  * a record leaves before the command is known. A split is checked against the window's size and
  * minted its tile; a close of a tile tezgah started asks first; a close of any other goes at once.
  */
-const pressedKey = (s: WindowModel, step: ClientStep, table: Keys.Table, key: string, at: number): Step => {
+const pressedKey = (
+  s: WindowModel,
+  step: ClientStep,
+  table: Keys.Table,
+  key: string,
+  at: number,
+): Step => {
   const routed = Keys.route(table, s.prefix, null, { key });
   const prefix = (msg: typeof prefixMachine.msg.Type) => applyCell(prefixMachine, s.prefix, msg)[0];
 
@@ -1130,11 +1293,16 @@ const pressedKey = (s: WindowModel, step: ClientStep, table: Keys.Table, key: st
     const asked = s.prefix;
     const done = { ...s, prefix: prefix(PrefixMsg.cases.done.make({})) };
 
-    return routed.yes && asked._tag === "asking" ? closing(done, step, asked.tile, `${table.prefix} x y`) : [done, []];
+    return routed.yes && asked._tag === "asking"
+      ? closing(done, step, asked.tile, `${table.prefix} x y`)
+      : [done, []];
   }
 
   if (routed._tag === "tile" || routed._tag === "dropped") {
-    return [s.prefix._tag === "idle" ? s : { ...s, prefix: prefix(PrefixMsg.cases.done.make({})) }, []];
+    return [
+      s.prefix._tag === "idle" ? s : { ...s, prefix: prefix(PrefixMsg.cases.done.make({})) },
+      [],
+    ];
   }
 
   const does = routed.does;
@@ -1173,7 +1341,10 @@ const pressedKey = (s: WindowModel, step: ClientStep, table: Keys.Table, key: st
     const tile = Option.getOrUndefined(Arr.findFirst(drawn.view.tiles, (t) => t.id === from));
 
     if (tile?.child === true && order(drawn.space.layout).length > 1) {
-      return [{ ...s, prefix: prefix(PrefixMsg.cases.question.make({ tile: from, at })), polite: null }, [row]];
+      return [
+        { ...s, prefix: prefix(PrefixMsg.cases.question.make({ tile: from, at })), polite: null },
+        [row],
+      ];
     }
 
     const [sent, cmds] = closing({ ...done, polite: null }, step, from, keys);
@@ -1192,7 +1363,11 @@ const pressedKey = (s: WindowModel, step: ClientStep, table: Keys.Table, key: st
   return [done, [row]];
 };
 
-const Whole = Schema.Struct({ type: Schema.Literal("whole"), rev: Schema.Int, view: Schema.Unknown });
+const Whole = Schema.Struct({
+  type: Schema.Literal("whole"),
+  rev: Schema.Int,
+  view: Schema.Unknown,
+});
 
 const Patched = Schema.Struct({
   type: Schema.Literal("patch"),
@@ -1224,7 +1399,8 @@ const dated = (
       ? slot.m._tag
       : "other";
 
-  const command = owner?.does ?? `${tile === undefined ? "program" : Str.split(tile.name, ":")[0]}.${type}`;
+  const command =
+    owner?.does ?? `${tile === undefined ? "program" : Str.split(tile.name, ":")[0]}.${type}`;
 
   const rows =
     before?._tag === "dating" && slot?._tag === "ready" && owner !== undefined
@@ -1269,7 +1445,11 @@ const linked = (s: WindowModel, m: LinkMsg): Step => {
     // A new dial starts its own hello exchange.
     handshake:
       open !== null && open > s.handshake.dial
-        ? applyCell(handshakeMachine, s.handshake, HandshakeMsg.cases.opened.make({ dial: open }))[0]
+        ? applyCell(
+            handshakeMachine,
+            s.handshake,
+            HandshakeMsg.cases.opened.make({ dial: open }),
+          )[0]
         : s.handshake,
     dials: Math.max(s.dials, open ?? 0),
     tries: link._tag === "dialing" && open !== socketDial(s.link) ? (link.tries ?? 0) : s.tries,
@@ -1278,7 +1458,10 @@ const linked = (s: WindowModel, m: LinkMsg): Step => {
     flight: Arr.filter(s.flight, (f) => f.dial === open),
   };
 
-  const out: Array<Out[number]> = Arr.filter(cmds, (c): c is ReturnType<typeof ping> => c._tag === "ping");
+  const out: Array<Out[number]> = Arr.filter(
+    cmds,
+    (c): c is ReturnType<typeof ping> => c._tag === "ping",
+  );
 
   const knocks = Arr.map(
     Arr.filter(cmds, (c) => c._tag === "knock"),
@@ -1332,7 +1515,10 @@ const linked = (s: WindowModel, m: LinkMsg): Step => {
           reach: Reach.cases.unresolved.make({}),
           recovery: Recovery.make("ready"),
         })),
-        tezgah: next.tezgah === null ? null : { ...next.tezgah, reach: TezgahReach.cases.unresolved.make({}) },
+        tezgah:
+          next.tezgah === null
+            ? null
+            : { ...next.tezgah, reach: TezgahReach.cases.unresolved.make({}) },
         sent: [],
         patches: s.link._tag === "online" ? {} : s.patches,
       },
@@ -1359,7 +1545,11 @@ const linked = (s: WindowModel, m: LinkMsg): Step => {
       ? asked.tezgah
       : { ...asked.tezgah, reach: TezgahReach.cases.resolving.make({ id: next.serial }) };
 
-  const [reading, reads] = resolveAgain({ ...asked, tezgah }, link.dial, new Set(Arr.map(s.tiles, (t) => t.id)));
+  const [reading, reads] = resolveAgain(
+    { ...asked, tezgah },
+    link.dial,
+    new Set(Arr.map(s.tiles, (t) => t.id)),
+  );
   const [waiting, waits] = waitInbox(reading, link.dial, reading.inbox.after);
   next = { ...waiting, trouble: null };
   const askPersist = next.persist === "due";
@@ -1370,7 +1560,10 @@ const linked = (s: WindowModel, m: LinkMsg): Step => {
 
   const [flushed, sends] = flush(next);
 
-  return [flushed, [...out, ...firsts, ...reads, ...waits, ...sends, ...(askPersist ? [persist({})] : [])]];
+  return [
+    flushed,
+    [...out, ...firsts, ...reads, ...waits, ...sends, ...(askPersist ? [persist({})] : [])],
+  ];
 };
 
 // SAFETY: the list names each of LinkMsg's eleven `_tag` literals once (transport/Link.ts), and
@@ -1395,7 +1588,9 @@ const linkUpdate = Rec.fromEntries(
 ) as { readonly [K in LinkMsg["_tag"]]: (s: WindowModel, m: Types.ExtractTag<LinkMsg, K>) => Step };
 
 type HandshakeIn =
-  typeof handshakeMachine extends Machine<Handshake, infer M, infer _C, infer _U, infer _X> ? M : never;
+  typeof handshakeMachine extends Machine<Handshake, infer M, infer _C, infer _U, infer _X>
+    ? M
+    : never;
 
 /** The Link Msg a change of the hello exchange means, if any. */
 const outcome = (was: Handshake, now: Handshake, fingerprint: string): LinkMsg | null => {
@@ -1403,7 +1598,10 @@ const outcome = (was: Handshake, now: Handshake, fingerprint: string): LinkMsg |
     return LinkMsg.cases.admitted.make({ dial: now.dial, ping: now.ping, ms: now.ms });
   }
 
-  if (now._tag === "waiting" && (was._tag !== "waiting" || was.code !== now.code || was.until !== now.until)) {
+  if (
+    now._tag === "waiting" &&
+    (was._tag !== "waiting" || was.code !== now.code || was.until !== now.until)
+  ) {
     return LinkMsg.cases.not_granted.make({
       dial: now.dial,
       fingerprint,
@@ -1413,30 +1611,38 @@ const outcome = (was: Handshake, now: Handshake, fingerprint: string): LinkMsg |
     });
   }
 
-  return was._tag === "waiting" && now._tag === "initializing" ? LinkMsg.cases.granted.make({ dial: now.dial }) : null;
+  return was._tag === "waiting" && now._tag === "initializing"
+    ? LinkMsg.cases.granted.make({ dial: now.dial })
+    : null;
 };
 
 /** Steps the hello exchange by hand, sends its Cmds on and tells the Link what changed. */
 const shook = (s: WindowModel, m: HandshakeIn): Step => {
-  const [handshake, cmds] = applyCell<Handshake, HandshakeIn, ReturnType<typeof hello> | ReturnType<typeof knock>>(
-    handshakeMachine,
-    s.handshake,
-    m,
-  );
+  const [handshake, cmds] = applyCell<
+    Handshake,
+    HandshakeIn,
+    ReturnType<typeof hello> | ReturnType<typeof knock>
+  >(handshakeMachine, s.handshake, m);
 
   if (handshake === s.handshake && cmds.length === 0) {
     return [s, []];
   }
 
   const next: WindowModel = { ...s, handshake };
-  const sent: Out = Arr.map(cmds, (c) => (c._tag === "knock" ? enroll({ dial: c.dial, id: c.id }) : c));
+  const sent: Out = Arr.map(cmds, (c) =>
+    c._tag === "knock" ? enroll({ dial: c.dial, id: c.id }) : c,
+  );
 
   if (handshake._tag === "failed" && s.handshake._tag !== "failed") {
     const [blocked, out] = linked(next, LinkMsg.cases.blocked.make({ reason: handshake.error }));
 
     return [
       blocked,
-      [...sent, ...out, record({ record: ClientRecord.cases.failure.make({ op: "key", error: handshake.error }) })],
+      [
+        ...sent,
+        ...out,
+        record({ record: ClientRecord.cases.failure.make({ op: "key", error: handshake.error }) }),
+      ],
     ];
   }
 
@@ -1447,7 +1653,12 @@ const shook = (s: WindowModel, m: HandshakeIn): Step => {
 
     return [
       next,
-      [...sent, record({ record: ClientRecord.cases.connect.make({ dial, result: "refused", reason, ms }) })],
+      [
+        ...sent,
+        record({
+          record: ClientRecord.cases.connect.make({ dial, result: "refused", reason, ms }),
+        }),
+      ],
     ];
   }
 
@@ -1463,15 +1674,22 @@ const shook = (s: WindowModel, m: HandshakeIn): Step => {
 };
 
 /** A dial's socket closed: the Link's `closed`, timed from when the dial opened. */
-const closedIn = (s: WindowModel, m: { readonly dial: number; readonly code: number; readonly at: number }): Step => {
+const closedIn = (
+  s: WindowModel,
+  m: { readonly dial: number; readonly code: number; readonly at: number },
+): Step => {
   if (socketDial(s.link) !== m.dial) {
     return [s, []];
   }
 
   const h = s.handshake;
-  const ms = h.dial === m.dial && "since" in h && h.since !== undefined ? Math.max(0, m.at - h.since) : 0;
+  const ms =
+    h.dial === m.dial && "since" in h && h.since !== undefined ? Math.max(0, m.at - h.since) : 0;
 
-  return linked(s, LinkMsg.cases.closed.make({ dial: m.dial, code: m.code, fingerprint: s.fingerprint ?? "", ms }));
+  return linked(
+    s,
+    LinkMsg.cases.closed.make({ dial: m.dial, code: m.code, fingerprint: s.fingerprint ?? "", ms }),
+  );
 };
 
 type OwnerMsg = LinkMsg | typeof Own.Type;
@@ -1499,7 +1717,9 @@ const answerTo = (
         onSome: (value) => [Own.cases.wait_ok.make({ ...on, value, ms })],
       });
     case "monitor":
-      return Schema.is(Schema.Null)(result) ? [Own.cases.monitor_ok.make({ ...on, value: null, ms })] : [];
+      return Schema.is(Schema.Null)(result)
+        ? [Own.cases.monitor_ok.make({ ...on, value: null, ms })]
+        : [];
     case "open":
       return Option.match(Schema.decodeUnknownOption(Opened)(result), {
         onNone: () => [],
@@ -1565,7 +1785,9 @@ const frameIn = (s: WindowModel, m: Frame, own: (s: WindowModel, msg: OwnerMsg) 
     }
 
     const id = frame.id;
-    const flight = Option.getOrUndefined(Arr.findFirst(s.flight, (f) => f.id === id && f.dial === m.dial));
+    const flight = Option.getOrUndefined(
+      Arr.findFirst(s.flight, (f) => f.id === id && f.dial === m.dial),
+    );
 
     if (flight === undefined) {
       return [s, []];
@@ -1634,7 +1856,9 @@ const frameIn = (s: WindowModel, m: Frame, own: (s: WindowModel, msg: OwnerMsg) 
  * saved burst is not said again, and its id is kept.
  */
 const loadedInto = (loaded: WindowModel, tab: string): WindowModel =>
-  hushed(loaded.tab === tab ? loaded : { ...loaded, tab, inbox: Inbox.cases.idle.make({ after: 0 }) });
+  hushed(
+    loaded.tab === tab ? loaded : { ...loaded, tab, inbox: Inbox.cases.idle.make({ after: 0 }) },
+  );
 
 /**
  * Makes the window parent for one client, from the checks of the programs its tiles show.
@@ -1652,7 +1876,11 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
   const client = C.clientMachineFor(checks);
 
   const step: ClientStep = (s, m) => {
-    const [next, cmds] = applyCell<C.Client, C.ClientMsg, ReturnType<typeof client.init>[1][number]>(client, s, m);
+    const [next, cmds] = applyCell<
+      C.Client,
+      C.ClientMsg,
+      ReturnType<typeof client.init>[1][number]
+    >(client, s, m);
 
     return [next, Arr.map(cmds, (c) => c.pid)];
   };
@@ -1725,7 +1953,8 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
       ...linkUpdate,
       press: (s, m): Step => pressed(s, step, m.tile, m.m, m.via ?? "button"),
       key: (s, m): Step => {
-        const [next, cmds] = checks.keys === undefined ? [s, []] : pressedKey(s, step, checks.keys, m.key, m.at);
+        const [next, cmds] =
+          checks.keys === undefined ? [s, []] : pressedKey(s, step, checks.keys, m.key, m.at);
 
         return [{ ...next, presses: s.presses + 1 }, cmds];
       },
@@ -1742,7 +1971,10 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
         const msg = Schema.decodeUnknownResult(Schema.toType(child.msg))(m.msg);
 
         // A tile's own Msg names its case by its key, as every tea Msg does.
-        if (Result.isFailure(msg) || !Schema.is(Schema.Struct({ _tag: Schema.String }))(msg.success)) {
+        if (
+          Result.isFailure(msg) ||
+          !Schema.is(Schema.Struct({ _tag: Schema.String }))(msg.success)
+        ) {
           return [s, []];
         }
 
@@ -1757,7 +1989,10 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
           return [s, []];
         }
 
-        let next: WindowModel = { ...s, tiles: Arr.map(s.tiles, (row) => (row.id === t.id ? { ...row, own } : row)) };
+        let next: WindowModel = {
+          ...s,
+          tiles: Arr.map(s.tiles, (row) => (row.id === t.id ? { ...row, own } : row)),
+        };
         const out: Array<Out[number]> = [];
 
         for (const cmd of cmds) {
@@ -1778,7 +2013,10 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
         const error = platformFailure(m.error);
         const [next, cmds] = linked(s, LinkMsg.cases.blocked.make({ reason: error }));
 
-        return [next, [...cmds, record({ record: ClientRecord.cases.failure.make({ op: "key", error }) })]];
+        return [
+          next,
+          [...cmds, record({ record: ClientRecord.cases.failure.make({ op: "key", error }) })],
+        ];
       },
       socket_failure: (s, m): Step => [
         s,
@@ -1787,13 +2025,16 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
           : [],
       ],
       socket_opened: (s, m): Step =>
-        socketDial(s.link) === m.dial ? shook(s, HandshakeMsg.cases.opened.make({ dial: m.dial, at: m.at })) : [s, []],
+        socketDial(s.link) === m.dial
+          ? shook(s, HandshakeMsg.cases.opened.make({ dial: m.dial, at: m.at }))
+          : [s, []],
       frame: (s, m): Step => frameIn(s, m, (at, msg) => applyCell(machine, at, msg)),
       socket_closed: (s, m): Step => closedIn(s, m),
       hello_ok: (s, m): Step => shook(s, m),
       hello_err: (s, m): Step => shook(s, m),
       enroll_ok: (s, m): Step => shook(s, knock.ok(knock(m.cmd), null, m.at)),
-      enroll_err: (s, m): Step => shook(s, { _tag: "knock_err", cmd: knock(m.cmd), error: m.error, at: m.at }),
+      enroll_err: (s, m): Step =>
+        shook(s, { _tag: "knock_err", cmd: knock(m.cmd), error: m.error, at: m.at }),
       now_ok: (s, m): Step => dated(s, step, m.cmd.n, m.value),
       now_err: (s, m): Step => [{ ...s, redate: [...new Set([...s.redate, m.cmd.n])] }, []],
       write_ok: (s): Step => [s, []],
@@ -1837,19 +2078,33 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
 
         const link = s.tezgah;
 
-        if (link !== null && link.reach._tag === "resolving" && link.reach.id === m.id && found.call._tag === "read") {
+        if (
+          link !== null &&
+          link.reach._tag === "resolving" &&
+          link.reach.id === m.id &&
+          found.call._tag === "read"
+        ) {
           const name = Function.pipe(found.call.stream, Str.slice("processes/".length));
           const pid = C.resolveName(m.value, name, isBrain);
           const next = { ...s, flight: found.rest };
 
           if (pid === null) {
-            return [{ ...next, tezgah: { ...link, reach: TezgahReach.cases.missing.make({}) } }, []];
+            return [
+              { ...next, tezgah: { ...link, reach: TezgahReach.cases.missing.make({}) } },
+              [],
+            ];
           }
 
           const [written, cmds] = wrote(next, m.dial, [Call.cases.open.make({ pid })]);
 
           return [
-            { ...written, tezgah: { ...link, reach: TezgahReach.cases.opening.make({ pid, id: written.serial - 1 }) } },
+            {
+              ...written,
+              tezgah: {
+                ...link,
+                reach: TezgahReach.cases.opening.make({ pid, id: written.serial - 1 }),
+              },
+            },
             cmds,
           ];
         }
@@ -1870,13 +2125,23 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
             rev: Math.max(
               s.client.seen,
               ...Arr.flatMap(m.value, (e) =>
-                Predicate.isObject(e) && Predicate.hasProperty(e, "rev") && Predicate.isNumber(e.rev) ? [e.rev] : [],
+                Predicate.isObject(e) &&
+                Predicate.hasProperty(e, "rev") &&
+                Predicate.isNumber(e.rev)
+                  ? [e.rev]
+                  : [],
               ),
             ),
           }),
         );
 
-        return resolved({ ...s, client: seen, flight: found.rest }, m.dial, tile, life, m.value.length === PAGE);
+        return resolved(
+          { ...s, client: seen, flight: found.rest },
+          m.dial,
+          tile,
+          life,
+          m.value.length === PAGE,
+        );
       },
       read_err: (s, m): Step => {
         const found = answered(s, m, "read");
@@ -1922,7 +2187,10 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
           );
         }
 
-        const [next, rows, asks] = noticed({ ...s, flight: found.rest }, step, pid, { type: "whole", ...m.value });
+        const [next, rows, asks] = noticed({ ...s, flight: found.rest }, step, pid, {
+          type: "whole",
+          ...m.value,
+        });
 
         if (asks.length > 0 && s.link._tag === "online") {
           const calls = Arr.map(
@@ -1939,7 +2207,9 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
         }
 
         return [
-          next.client.views[pid] !== s.client.views[pid] ? opened(next, pid) : { ...next, trouble: "Bad view" },
+          next.client.views[pid] !== s.client.views[pid]
+            ? opened(next, pid)
+            : { ...next, trouble: "Bad view" },
           rows,
         ];
       },
@@ -1988,7 +2258,10 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
           sent: Arr.filter(s.sent, (l) => l !== letter),
           attempts: Rec.fromEntries(Arr.filter(Rec.toEntries(s.attempts), ([l]) => l !== letter)),
           from: Rec.fromEntries(Arr.filter(Rec.toEntries(s.from), ([n]) => Number(n) !== slot?.n)),
-          tiles: refusal === null ? s.tiles : Arr.map(s.tiles, (t) => (t.id === owner ? { ...t, refusal } : t)),
+          tiles:
+            refusal === null
+              ? s.tiles
+              : Arr.map(s.tiles, (t) => (t.id === owner ? { ...t, refusal } : t)),
         };
 
         return [
@@ -2054,15 +2327,24 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
                 m.pid,
                 note.value.type === "whole"
                   ? TezgahMsg.cases.server.make({ rev: note.value.rev, view: note.value.view })
-                  : TezgahMsg.cases.patch.make({ base: note.value.base, rev: note.value.rev, patch: note.value.patch }),
+                  : TezgahMsg.cases.patch.make({
+                      base: note.value.base,
+                      rev: note.value.rev,
+                      patch: note.value.patch,
+                    }),
                 fresh,
               );
         }
 
         const [next, rows, asks] = noticed(s, step, m.pid, m.note);
-        const after = next.client.views[m.pid] !== s.client.views[m.pid] ? opened(next, m.pid) : next;
+        const after =
+          next.client.views[m.pid] !== s.client.views[m.pid] ? opened(next, m.pid) : next;
 
-        if (asks.length === 0 || s.link._tag !== "online" || !Arr.some(s.tiles, (t) => held(t.reach)?.pid === m.pid)) {
+        if (
+          asks.length === 0 ||
+          s.link._tag !== "online" ||
+          !Arr.some(s.tiles, (t) => held(t.reach)?.pid === m.pid)
+        ) {
           return [after, rows];
         }
 
@@ -2074,7 +2356,10 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
 
         return [written, [...rows, ...writes]];
       },
-      seen: (s, m): Step => [{ ...s, client: step(s.client, C.ClientMsg.cases.read.make({ rev: m.rev }))[0] }, []],
+      seen: (s, m): Step => [
+        { ...s, client: step(s.client, C.ClientMsg.cases.read.make({ rev: m.rev }))[0] },
+        [],
+      ],
       resend: (s, m): Step => {
         // Every tick ends the polite region's burst, on any dial or none.
         const quiet = hushed(s);
@@ -2094,7 +2379,11 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
       },
       persist_ok: (s, m): Step => [
         s,
-        [record({ record: ClientRecord.cases.persist.make({ result: m.value ? "granted" : "refused" }) })],
+        [
+          record({
+            record: ClientRecord.cases.persist.make({ result: m.value ? "granted" : "refused" }),
+          }),
+        ],
       ],
       persist_err: (s, m): Step => [
         s,
@@ -2118,7 +2407,14 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
         s,
         m.cmd.record._tag === "failure"
           ? []
-          : [record({ record: ClientRecord.cases.failure.make({ op: "record", error: platformFailure(m.error) }) })],
+          : [
+              record({
+                record: ClientRecord.cases.failure.make({
+                  op: "record",
+                  error: platformFailure(m.error),
+                }),
+              }),
+            ],
       ],
       ping_ok: (s): Step => [s, []],
       ping_err: (s): Step => [s, []],
@@ -2157,7 +2453,10 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
 
         const n = s.client.written;
         const attach = TezgahAttach.make({ workspace: link.client.workspace, tile: m.value.tile });
-        const [client] = step(s.client, C.ClientMsg.cases.press.make({ pid: link.reach.pid, m: attach }));
+        const [client] = step(
+          s.client,
+          C.ClientMsg.cases.press.make({ pid: link.reach.pid, m: attach }),
+        );
 
         return [{ ...s, client, tezgah: { ...link, attach: "sent" } }, [now({ n })]];
       },
@@ -2174,7 +2473,8 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
           s.redate.length > 0 ||
           s.said.messages.length > 0 ||
           (s.link._tag === "online" &&
-            (s.inbox._tag === "idle" || Arr.some(C.sendable(s.client), (p) => !s.sent.includes(p.letter))))
+            (s.inbox._tag === "idle" ||
+              Arr.some(C.sendable(s.client), (p) => !s.sent.includes(p.letter))))
             ? { ms: 2000, msg: Own.cases.resend.make({ dial: socketDial(s.link) ?? 0 }) }
             : null,
       },
@@ -2193,10 +2493,13 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
   // SAFETY: the entries are machine.update's own, key for key, and each new cell takes the same
   // `s` and `m` and returns `folded`'s Step, so the object keeps machine.update's type.
   const update = Rec.fromEntries(
-    Arr.map(Rec.toEntries(machine.update), ([type, cell]: [string, (s: WindowModel, m: never) => Step]) => [
-      type,
-      (s: WindowModel, m: never): Step => folded(s, cell(s, m)),
-    ]),
+    Arr.map(
+      Rec.toEntries(machine.update),
+      ([type, cell]: [string, (s: WindowModel, m: never) => Step]) => [
+        type,
+        (s: WindowModel, m: never): Step => folded(s, cell(s, m)),
+      ],
+    ),
   ) as typeof machine.update;
 
   // The machine's `model` is `WindowModel` itself; its own type lets a caller save and load it.
@@ -2209,7 +2512,15 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
  * @category models
  */
 export type WindowMsg =
-  ReturnType<typeof windowMachineFor> extends Machine<WindowModel, infer M, infer _C, infer _U, infer _X> ? M : never;
+  ReturnType<typeof windowMachineFor> extends Machine<
+    WindowModel,
+    infer M,
+    infer _C,
+    infer _U,
+    infer _X
+  >
+    ? M
+    : never;
 
 /**
  * One key press a page hands its window, as the window's `key` Msg says it.

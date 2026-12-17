@@ -12,8 +12,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Duration, Effect, Fiber, Layer } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
 import { memoryLedger } from "../../asks/ledger.ts";
 import type { Settings } from "../../settings.ts";
 import { ticketsOnLedger } from "../../tickets/tickets.ts";
@@ -156,8 +158,16 @@ describe("the folder the lane runs its checks in (tracker ticket 184)", () => {
       Effect.gen(function* () {
         const lane = yield* LaneWork;
         const { tree, base } = yield* lane.tree(1);
-        const first = yield* lane.commit(tree, [{ path: "src/a.ts", text: "export const a = 1;\n" }], "a");
-        const second = yield* lane.commit(tree, [{ path: "src/b.ts", text: "export const b = 2;\n" }], "b");
+        const first = yield* lane.commit(
+          tree,
+          [{ path: "src/a.ts", text: "export const a = 1;\n" }],
+          "a",
+        );
+        const second = yield* lane.commit(
+          tree,
+          [{ path: "src/b.ts", text: "export const b = 2;\n" }],
+          "b",
+        );
         const heads = [base, first, second];
         const checks = yield* CheckRunner;
         const runs = yield* Effect.forEach(heads, (head) => checks.run(head), { concurrency: 1 });
@@ -181,7 +191,11 @@ describe("the folder the lane runs its checks in (tracker ticket 184)", () => {
     ["git ls-files --error-unmatch", ["git", "ls-files", "--error-unmatch", "src/slug.ts"]],
     [
       "lint.ts's read of what a .gitignore hides",
-      ["sh", "-c", 'set -e; hidden=$(git ls-files -ci --exclude-per-directory=.gitignore); test -z "$hidden"'],
+      [
+        "sh",
+        "-c",
+        'set -e; hidden=$(git ls-files -ci --exclude-per-directory=.gitignore); test -z "$hidden"',
+      ],
     ],
   ])("a check that calls git ends with 0: %s", async (_, command) => {
     const made = newHome();
@@ -338,7 +352,9 @@ describe("the exam's format step (tracker ticket 184)", () => {
       ),
     );
     const tickets = ticketsOnLedger({ kind: "agent", id: "lane", for: "owner" });
-    const all = Layer.mergeAll(work, tickets).pipe(Layer.provideMerge(Layer.fresh(memoryLedger().layer)));
+    const all = Layer.mergeAll(work, tickets).pipe(
+      Layer.provideMerge(Layer.fresh(memoryLedger().layer)),
+    );
     const RULE = "docs/rules.md";
     const { written, after, text } = await Effect.runPromise(
       Effect.gen(function* () {

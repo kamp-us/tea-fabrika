@@ -21,7 +21,7 @@ export const holdsLogin = (
   ).toEqual(requests.map((request) => hostSends(grant, request)));
 
 // F6 keeps the whole host it made, not only its layer, and checks each GitHub branch after both writes ran.
-const commentApp = yield* host.on(commentWorlds.here);   // { layer, grant }
+const commentApp = yield * host.on(commentWorlds.here); // { layer, grant }
 // ... comment branch: return { ...inner, after: yield* posts, requests: yield* sent };
 holdsLogin(place, commentApp.grant, out.requests);
 // ... commit branch: return { ..., requests: (yield* held).sent };  `after` becomes out.requests.map(stepOf)
@@ -59,8 +59,7 @@ line maps `out.requests` through `stepOf`. Same check, one source.
 ## Searched first
 
 - `rg -il "test-support"` and `rg -il "login"` over `.kalfa/decisions`, `.kalfa/patterns`: decision 0098 says each module owns its
-  own test support, split once a shared file grows past a few hundred lines. `Apps.test-support.ts` is 128 lines and grows by about
-  20. Nothing rules where a GitHub app check lives. 0103 and 0028 are about how the app logs in, not about tests.
+  own test support, split once a shared file grows past a few hundred lines. `Apps.test-support.ts` is 128 lines and grows by about 20. Nothing rules where a GitHub app check lives. 0103 and 0028 are about how the app logs in, not about tests.
 - The line's plans: `.kalfa/quests/2829-codehost-test-cleanups-PLAN.md` (F7 over both hosts, the login check, its Findings name
   this gap), `.kalfa/quests/kalfa-codehost-2735-PLAN.md` (made `granted` and `HOSTS`).
 - `.oxlintrc.json:5`: 1,000-line cap, no override for either test file.
@@ -107,10 +106,10 @@ the wrong repository already fails "the app's own writer makes the commit". It s
 
 ## Laws
 
-| Law | Kind | File | Inputs | What it holds | Plant that turns it red |
-|---|---|---|---|---|---|
-| F6 over `layer` and F6 over `granted` | test, `it.effect.prop`, one per host | `src/github/CodeHostGitHub.test.ts:873` | `commitScene`, `commentScene` (`RUNS`, `SEED`), as today | as today; plus, on each GitHub branch, every request the app's GitHub got goes with the host's login, to a repository it opens | (P3) `gitDataHost` ignores `host` (builds `layer`): `(c)` red over `granted`, on `holdsLogin`. (P4) `gitHubApp` ignores `host`: `(m)` red over `granted`. (P5, product) `sendWith` leaves `Login` as it is: `(c)` and `(m)` red over `granted`. Over `layer` each plant changes nothing, so it stays green there |
-| F7 over `layer` and `granted` (existing) | test | `src/github/ByHand.test.ts:364` | as today | as today, through `holdsLogin` | P3 and P4 as recorded in https://github.com/kamp-us/tea-fabrika/pull/2887: still red, same message |
+| Law                                      | Kind                                 | File                                    | Inputs                                                   | What it holds                                                                                                                  | Plant that turns it red                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------- | ------------------------------------ | --------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F6 over `layer` and F6 over `granted`    | test, `it.effect.prop`, one per host | `src/github/CodeHostGitHub.test.ts:873` | `commitScene`, `commentScene` (`RUNS`, `SEED`), as today | as today; plus, on each GitHub branch, every request the app's GitHub got goes with the host's login, to a repository it opens | (P3) `gitDataHost` ignores `host` (builds `layer`): `(c)` red over `granted`, on `holdsLogin`. (P4) `gitHubApp` ignores `host`: `(m)` red over `granted`. (P5, product) `sendWith` leaves `Login` as it is: `(c)` and `(m)` red over `granted`. Over `layer` each plant changes nothing, so it stays green there |
+| F7 over `layer` and `granted` (existing) | test                                 | `src/github/ByHand.test.ts:364`         | as today                                                 | as today, through `holdsLogin`                                                                                                 | P3 and P4 as recorded in https://github.com/kamp-us/tea-fabrika/pull/2887: still red, same message                                                                                                                                                                                                               |
 
 The plant names P3 and P4 keep F7's numbering, so one plant means the same thing in both laws. The builder writes the change, then
 plants P3, P4 and P5 by hand, one at a time, not committed, runs `nice -n 15 pnpm exec vitest run
@@ -123,12 +122,12 @@ as F7's did; the file header (`:5`) needs no change.
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/codehost/src/github/Apps.test-support.ts` | gains `sentAs`, `hostSends` (moved, unexported) and `holdsLogin` (exported); imports `expect` and `Redacted`; header names the check | 0 (test support, about 25 in) |
-| `kalfa/codehost/src/github/ByHand.test.ts` | the two helpers go; its two login `expect`s become `holdsLogin(...)`; unused `GitHub`, `Redacted`, `AccessGrant` imports go | 0 (test, about 20 out) |
-| `kalfa/codehost/src/github/CodeHostGitHub.test.ts` | F6 keeps each host whole; each GitHub branch returns its requests and calls `holdsLogin`; plant comment and title | 0 (test, about 6 to 8 in) |
-| `kalfa/codehost/GLOSSARY.md` | none: no new word | 0 |
+| File                                               | What changes                                                                                                                         | Product lines expected        |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
+| `kalfa/codehost/src/github/Apps.test-support.ts`   | gains `sentAs`, `hostSends` (moved, unexported) and `holdsLogin` (exported); imports `expect` and `Redacted`; header names the check | 0 (test support, about 25 in) |
+| `kalfa/codehost/src/github/ByHand.test.ts`         | the two helpers go; its two login `expect`s become `holdsLogin(...)`; unused `GitHub`, `Redacted`, `AccessGrant` imports go          | 0 (test, about 20 out)        |
+| `kalfa/codehost/src/github/CodeHostGitHub.test.ts` | F6 keeps each host whole; each GitHub branch returns its requests and calls `holdsLogin`; plant comment and title                    | 0 (test, about 6 to 8 in)     |
+| `kalfa/codehost/GLOSSARY.md`                       | none: no new word                                                                                                                    | 0                             |
 
 No product file, no `.oxlintrc.json` line.
 

@@ -5,6 +5,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Result, Schema } from "effect";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { ExitReason } from "./ExitReason.ts";
 import {
   copied,
@@ -31,7 +32,10 @@ describe("P34c slice 1: the exit reason schema", () => {
           expect(Result.getOrThrow(decoded)).toEqual(reason);
           expect(Schema.encodeSync(ExitReason)(Result.getOrThrow(decoded))).toEqual(reason);
           expect(fixture(bad), "the mutation is invalid by the fixture's own schema").toBe(false);
-          expect(Result.isFailure(decode(bad)), `invalid input is refused: ${JSON.stringify(bad)}`).toBe(true);
+          expect(
+            Result.isFailure(decode(bad)),
+            `invalid input is refused: ${JSON.stringify(bad)}`,
+          ).toBe(true);
         },
       ),
       { seed: 119120, numRuns: 100 },
@@ -55,18 +59,32 @@ describe("P34c slice 1: the exit reason schema", () => {
               error,
             });
           } else {
-            expect(Result.isFailure(answer), `a class of ${length} characters is refused`).toBe(true);
+            expect(Result.isFailure(answer), `a class of ${length} characters is refused`).toBe(
+              true,
+            );
           }
 
-          expect(Result.getOrThrow(decode({ _tag: "crashed", phase })), "the class is optional").toEqual({
+          expect(
+            Result.getOrThrow(decode({ _tag: "crashed", phase })),
+            "the class is optional",
+          ).toEqual({
             _tag: "crashed",
             phase,
           });
-          expect(Result.isFailure(decode({ _tag: "crashed", error: "Error" })), "the phase is required").toBe(true);
+          expect(
+            Result.isFailure(decode({ _tag: "crashed", error: "Error" })),
+            "the phase is required",
+          ).toBe(true);
           // SAFETY: PHASES is a tuple of strings; widening it only lets `includes` test any generated word.
           const unknown = (PHASES as ReadonlyArray<string>).includes(word) ? `${word}_` : word;
-          expect(Result.isFailure(decode({ _tag: "crashed", phase: unknown })), "an unknown phase").toBe(true);
-          expect(Result.isFailure(decode({ _tag: "noproc" })), "noproc is a monitor result, never an exit").toBe(true);
+          expect(
+            Result.isFailure(decode({ _tag: "crashed", phase: unknown })),
+            "an unknown phase",
+          ).toBe(true);
+          expect(
+            Result.isFailure(decode({ _tag: "noproc" })),
+            "noproc is a monitor result, never an exit",
+          ).toBe(true);
         },
       ),
       {

@@ -11,7 +11,15 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Option } from "effect";
-import { Draw, makeGroup, named, number, Reach, readGroup } from "../SettingGroup.snapshot.test-support.ts";
+
+import {
+  Draw,
+  makeGroup,
+  named,
+  number,
+  Reach,
+  readGroup,
+} from "../SettingGroup.snapshot.test-support.ts";
 import type { Origin } from "../Sources.ts";
 import { Origin as OriginMaker } from "../Sources.ts";
 import { reported, updates } from "./apply.ts";
@@ -22,7 +30,15 @@ const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 }
 
 type Class = "live" | "restart" | "order" | "copy" | "names" | "window" | "absent";
 
-const CLASSES: ReadonlyArray<Class> = ["live", "restart", "order", "copy", "names", "window", "absent"];
+const CLASSES: ReadonlyArray<Class> = [
+  "live",
+  "restart",
+  "order",
+  "copy",
+  "names",
+  "window",
+  "absent",
+];
 
 /** What each setting of a case holds: a number, or a table for the setting that holds one. */
 type Held = Readonly<Record<string, unknown>>;
@@ -56,7 +72,8 @@ it.effect.prop(
         [WINDOW]: "100 millis",
       };
 
-      const lineFor = (n: number) => OriginMaker.cases.file.make({ file: `.${draw.app}/${draw.app}.toml`, line: n });
+      const lineFor = (n: number) =>
+        OriginMaker.cases.file.make({ file: `.${draw.app}/${draw.app}.toml`, line: n });
 
       const list = (held: Held, line: number): ReadonlyArray<Settled> =>
         settings.map((setting, i) => ({
@@ -68,11 +85,16 @@ it.effect.prop(
       /** A copy of every value that is equal and is another object: frozen apart. */
       const copied = (held: Held): Held =>
         Object.fromEntries(
-          Object.entries(held).map(([name, value]) => [name, Option.getOrElse(frozen(value), () => value)]),
+          Object.entries(held).map(([name, value]) => [
+            name,
+            Option.getOrElse(frozen(value), () => value),
+          ]),
         );
 
       const before = list(base, 1);
-      const started = new Map<string, Origin>(before.map(({ setting, origin }) => [setting.name, origin]));
+      const started = new Map<string, Origin>(
+        before.map(({ setting, origin }) => [setting.name, origin]),
+      );
 
       // Each case: what `after` holds, whether it is in the group's order, and the updates the model says.
       const cases: ReadonlyArray<{
@@ -85,7 +107,11 @@ it.effect.prop(
       }> = [
         {
           id: "live",
-          after: { ...base, [named(draw.a)]: number(draw, 2) + 1, "to-string": { a: number(draw, 1) + 1 } },
+          after: {
+            ...base,
+            [named(draw.a)]: number(draw, 2) + 1,
+            "to-string": { a: number(draw, 1) + 1 },
+          },
           reversed: false,
           want: [
             { name: "to-string", live: true },
@@ -100,7 +126,11 @@ it.effect.prop(
         },
         {
           id: "order",
-          after: { ...base, constructor: number(draw, 0) + 1, [named(draw.a)]: number(draw, 2) + 1 },
+          after: {
+            ...base,
+            constructor: number(draw, 0) + 1,
+            [named(draw.a)]: number(draw, 2) + 1,
+          },
           reversed: true,
           want: [
             { name: named(draw.a), live: true },
@@ -110,7 +140,11 @@ it.effect.prop(
         { id: "copy", after: copied(base), reversed: false, want: [] },
         {
           id: "names",
-          after: { ...base, constructor: number(draw, 0) + 1, "to-string": { a: number(draw, 1) + 1 } },
+          after: {
+            ...base,
+            constructor: number(draw, 0) + 1,
+            "to-string": { a: number(draw, 1) + 1 },
+          },
           reversed: false,
           want: [
             { name: "constructor", live: false },
@@ -119,7 +153,11 @@ it.effect.prop(
         },
         {
           id: "absent",
-          after: { ...base, constructor: number(draw, 0) + 1, [named(draw.a)]: number(draw, 2) + 1 },
+          after: {
+            ...base,
+            constructor: number(draw, 0) + 1,
+            [named(draw.a)]: number(draw, 2) + 1,
+          },
           reversed: false,
           without: "constructor",
           want: [{ name: named(draw.a), live: true }],
@@ -152,20 +190,24 @@ it.effect.prop(
 
         for (const change of got) {
           if (change._tag === "live") {
-            expect(change.value, `${one.id}: a live update holds the value after`).toEqual(one.after[change.name]);
+            expect(change.value, `${one.id}: a live update holds the value after`).toEqual(
+              one.after[change.name],
+            );
           } else {
             // A restart update has no value: a running process cannot set a restart value from it.
-            expect(Object.keys(change).sort(), `${one.id}: a restart update holds a name and nothing else`).toEqual([
-              "_tag",
-              "name",
-            ]);
+            expect(
+              Object.keys(change).sort(),
+              `${one.id}: a restart update holds a name and nothing else`,
+            ).toEqual(["_tag", "name"]);
           }
         }
 
         // The origins a running process reports: a live setting's from `after`, a restart setting's from the start.
         const origins = reported(started, after);
 
-        expect(Object.keys(origins).sort(), `${one.id}: one origin for each setting`).toEqual(order.toSorted());
+        expect(Object.keys(origins).sort(), `${one.id}: one origin for each setting`).toEqual(
+          order.toSorted(),
+        );
 
         for (const { setting, origin } of after) {
           expect(origins[setting.name], `${one.id}: ${setting.name}'s origin`).toEqual(

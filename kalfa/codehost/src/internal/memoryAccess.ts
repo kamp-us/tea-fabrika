@@ -3,6 +3,7 @@
  * `/memory` gives the same names it did; this file imports nothing from it, and each control takes any host that holds an `access`.
  */
 import { DateTime, type Duration, HashSet, Option, type Redacted, Result } from "effect";
+
 import type * as AccessGrant from "../AccessGrant.ts";
 import { HostRefused, type HostUnavailable, type HostUnreadable } from "../Errors.ts";
 import type * as HostAccount from "../HostAccount.ts";
@@ -60,8 +61,10 @@ export const install = <H extends Granting>(host: H, repository: RepositoryPath)
  *
  * @category constructors
  */
-export const grantAs = <H extends Granting>(host: H, how: Partial<Pick<Access, "account" | "opens" | "lasts">>): H =>
-  withAccess(host, how);
+export const grantAs = <H extends Granting>(
+  host: H,
+  how: Partial<Pick<Access, "account" | "opens" | "lasts">>,
+): H => withAccess(host, how);
 
 /**
  * Makes every access grant fail with this trouble from now on.
@@ -76,7 +79,8 @@ export const failGrants = <H extends Granting>(host: H, trouble: GrantTrouble): 
  *
  * @category constructors
  */
-export const answerGrants = <H extends Granting>(host: H): H => withAccess(host, { failing: Option.none() });
+export const answerGrants = <H extends Granting>(host: H): H =>
+  withAccess(host, { failing: Option.none() });
 
 /**
  * The memory host's rule for an access grant, pure. A trouble set fails first. A repository it is not installed on, by exact text, is `HostRefused`:

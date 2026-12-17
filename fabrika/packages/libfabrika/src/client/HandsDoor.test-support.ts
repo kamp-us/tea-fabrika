@@ -90,7 +90,12 @@ const task = (s: Saved): Task => {
       ? undefined
       : {
           execution: s.execution,
-          executor: { key: s.executor, connection: "connection_hands", has: ["git"], build: "hands-build" },
+          executor: {
+            key: s.executor,
+            connection: "connection_hands",
+            has: ["git"],
+            build: "hands-build",
+          },
         };
 
   const state =
@@ -146,7 +151,12 @@ export const brain = () => {
   };
 
   /** Answers one call by `key`, and changes what the call changes. `finish` says how a finish is answered. */
-  const call = (key: string, method: string, params: unknown, finish: FinishMode = "ok"): Outcome => {
+  const call = (
+    key: string,
+    method: string,
+    params: unknown,
+    finish: FinishMode = "ok",
+  ): Outcome => {
     const p = Predicate.isObject(params) ? new Map(Rec.toEntries(params)) : new Map();
 
     const text = (name: string) => {
@@ -159,7 +169,10 @@ export const brain = () => {
       const mine = Arr.filter([...tasks.values()], (s) => s.request.target === key && open(s));
 
       return Outcome.cases.result.make({
-        result: { tasks: Arr.map(mine, (s) => ({ id: s.request.id, process: s.request.process })), rev: rev(key) },
+        result: {
+          tasks: Arr.map(mine, (s) => ({ id: s.request.id, process: s.request.process })),
+          rev: rev(key),
+        },
       });
     }
 
@@ -185,7 +198,9 @@ export const brain = () => {
       }
 
       if (candidates.length > 1) {
-        return Outcome.cases.result.make({ result: TakeReply.cases.refused.make({ reason: "ambiguous" }) });
+        return Outcome.cases.result.make({
+          result: TakeReply.cases.refused.make({ reason: "ambiguous" }),
+        });
       }
 
       if (one.phase === "requested") {
@@ -195,7 +210,9 @@ export const brain = () => {
         head++;
       }
 
-      return Outcome.cases.result.make({ result: TakeReply.cases.assigned.make({ task: task(one) }) });
+      return Outcome.cases.result.make({
+        result: TakeReply.cases.assigned.make({ task: task(one) }),
+      });
     }
 
     const s = tasks.get(text("task"));
@@ -263,7 +280,12 @@ export const brain = () => {
       return s === undefined
         ? null
         : TakeReply.cases.assigned.make({
-            task: task({ ...s, phase: "assigned", execution: s.execution ?? `execution_other_${id}`, executor: key }),
+            task: task({
+              ...s,
+              phase: "assigned",
+              execution: s.execution ?? `execution_other_${id}`,
+              executor: key,
+            }),
           });
     },
     sentAt: SENT,
@@ -280,7 +302,11 @@ export const answerText = (id: string | number, outcome: Outcome): string | null
     : JSON.stringify(
         outcome._tag === "result"
           ? { jsonrpc: "2.0", id, result: outcome.result }
-          : { jsonrpc: "2.0", id, error: { code: -32000, message: outcome.reason, data: { reason: outcome.reason } } },
+          : {
+              jsonrpc: "2.0",
+              id,
+              error: { code: -32000, message: outcome.reason, data: { reason: outcome.reason } },
+            },
       );
 
 /** The door's admission of the hands key `key`, as it answers `initialize`. */
@@ -292,7 +318,10 @@ export const admitted = (key: string) => ({
 
 /** The result the fake `Commands` gives for the `n`th command it runs. */
 export const fakeResult = (n: number): Result =>
-  Result.cases.exited.make({ code: n % 3 === 0 ? 1 : 0, version: `git version 2.${40 + (n % 9)}.0` });
+  Result.cases.exited.make({
+    code: n % 3 === 0 ? 1 : 0,
+    version: `git version 2.${40 + (n % 9)}.0`,
+  });
 
 /** One JSON-RPC call the client wrote. */
 const Call = Schema.fromJsonString(
@@ -318,17 +347,26 @@ export const HelloAnswer = Schema.TaggedUnion({
 /** How the door answers a hello and a knock: a knock gets the waiting code, or a refusal for `reason`. */
 export type Gate = {
   readonly hello: () => typeof HelloAnswer.Type;
-  readonly knock: () => { readonly code: string; readonly until: number } | { readonly reason: string };
+  readonly knock: () =>
+    | { readonly code: string; readonly until: number }
+    | { readonly reason: string };
 };
 
 /** The door every 4a law meets: it admits every hello. */
-const admitsAll: Gate = { hello: () => HelloAnswer.cases.admit.make({}), knock: () => ({ reason: "not_allowed" }) };
+const admitsAll: Gate = {
+  hello: () => HelloAnswer.cases.admit.make({}),
+  knock: () => ({ reason: "not_allowed" }),
+};
 
 /** What the door holds: the socket open now, the cut armed, the waits it parked, and what it heard. */
 type DoorState = {
   open: MemorySocket | null;
   cut: CallCut;
-  parked: Array<{ readonly id: string | number; readonly after: number; readonly on: MemorySocket }>;
+  parked: Array<{
+    readonly id: string | number;
+    readonly after: number;
+    readonly on: MemorySocket;
+  }>;
   readonly hellos: Array<unknown>;
   readonly calls: Array<{ readonly method: string; readonly params: unknown }>;
   /** Every socket the client dialed, in order: its `url` and every text it `sent`. */
@@ -337,11 +375,23 @@ type DoorState = {
 };
 
 const failed = (id: string | number, reason: string) =>
-  JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: reason, data: { reason } } });
+  JSON.stringify({
+    jsonrpc: "2.0",
+    id,
+    error: { code: -32000, message: reason, data: { reason } },
+  });
 
 /** The door as a script over the brain `b`, for the hands key `key`: one socket per dial, the challenge waiting in it. */
 export const door = (b: Brain, key: string, gate: Gate = admitsAll) => {
-  const state: DoorState = { open: null, cut: null, parked: [], hellos: [], calls: [], sockets: [], dials: 0 };
+  const state: DoorState = {
+    open: null,
+    cut: null,
+    parked: [],
+    hellos: [],
+    calls: [],
+    sockets: [],
+    dials: 0,
+  };
 
   const answer = (text: string, on: MemorySocket) => {
     if (text === "ping") {
@@ -375,7 +425,9 @@ export const door = (b: Brain, key: string, gate: Gate = admitsAll) => {
     if (call.method === "gateway.knock") {
       const said = gate.knock();
       on.receive(
-        "reason" in said ? failed(call.id, said.reason) : JSON.stringify({ jsonrpc: "2.0", id: call.id, result: said }),
+        "reason" in said
+          ? failed(call.id, said.reason)
+          : JSON.stringify({ jsonrpc: "2.0", id: call.id, result: said }),
       );
 
       return;
@@ -423,7 +475,13 @@ export const door = (b: Brain, key: string, gate: Gate = admitsAll) => {
     state.open = made;
     state.sockets.push(made);
     made.open();
-    made.receive(JSON.stringify({ jsonrpc: "2.0", method: "challenge", params: { nonce: `nonce_${state.dials}` } }));
+    made.receive(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "challenge",
+        params: { nonce: `nonce_${state.dials}` },
+      }),
+    );
 
     return made;
   });
@@ -447,7 +505,11 @@ export const door = (b: Brain, key: string, gate: Gate = admitsAll) => {
     /** A person grants the key: the door sends `client.granted` with a fresh nonce on the open socket. */
     grant: () =>
       state.open?.receive(
-        JSON.stringify({ jsonrpc: "2.0", method: "client.granted", params: { nonce: `grant_${state.dials}` } }),
+        JSON.stringify({
+          jsonrpc: "2.0",
+          method: "client.granted",
+          params: { nonce: `grant_${state.dials}` },
+        }),
       ),
     /** A person removes the key: the door closes the open socket with 4003. */
     remove: () => state.open?.drop(4003),

@@ -1,8 +1,15 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { Effect } from "effect";
 import * as Rec from "effect/Record";
+
 import * as Audit from "../runtime/Audit.ts";
-import { Declaration, type Execution, executionFailure, nodeExecution, Reply } from "../runtime/Execution.ts";
+import {
+  Declaration,
+  type Execution,
+  executionFailure,
+  nodeExecution,
+  Reply,
+} from "../runtime/Execution.ts";
 import { ProgramDown, stepper } from "../runtime/Program.ts";
 
 const checked = Effect.fnUntraced(function* <A>(work: Effect.Effect<A, ProgramDown>) {
@@ -14,7 +21,11 @@ const checked = Effect.fnUntraced(function* <A>(work: Effect.Effect<A, ProgramDo
   );
 });
 
-const reply = Effect.fnUntraced(function* (execution: Pick<Execution, "reply">, cmd: unknown, outcome: unknown) {
+const reply = Effect.fnUntraced(function* (
+  execution: Pick<Execution, "reply">,
+  cmd: unknown,
+  outcome: unknown,
+) {
   return yield* execution.reply(cmd, outcome).pipe(
     Effect.match({
       onSuccess: (value) => Reply.cases.ok.make({ value }),
@@ -44,10 +55,15 @@ export const programBox = (declared: unknown, build: string) => {
         Declaration.make({
           name: pure.program.name,
           v: pure.program.state.v,
-          ...(pure.program.maxDeliveries === undefined ? {} : { maxDeliveries: pure.program.maxDeliveries }),
+          ...(pure.program.maxDeliveries === undefined
+            ? {}
+            : { maxDeliveries: pure.program.maxDeliveries }),
           ...(pure.program.policy === undefined ? {} : { policy: pure.program.policy }),
           writes: Rec.fromEntries(
-            Rec.toEntries(pure.program.writes).map(([name, p]) => [name, { personOnly: p.personOnly }]),
+            Rec.toEntries(pure.program.writes).map(([name, p]) => [
+              name,
+              { personOnly: p.personOnly },
+            ]),
           ),
           inputs: Rec.fromEntries(
             Rec.toEntries(pure.program.inputs).map(([name, p]) => [

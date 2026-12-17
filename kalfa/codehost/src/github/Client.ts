@@ -9,7 +9,14 @@
  */
 import * as GitHub from "@kalfa/github";
 import { Effect, Match, Predicate, Redacted, Stream } from "effect";
-import { HostRefused, HostUnavailable, HostUnreadable, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
+
+import {
+  HostRefused,
+  HostUnavailable,
+  HostUnreadable,
+  type WriteError,
+  WriteMayHaveApplied,
+} from "../Errors.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 
 /**
@@ -40,13 +47,19 @@ export const pagesInOrder = <A>(
           const { page: next, ...query } = request.query;
           const sameQuery =
             Object.keys(query).length === Object.keys(fixed).length &&
-            Object.entries(fixed).every(([key, value]) => query[key] === value || query[key] === String(value));
-          if (sameQuery && next === (page === 1 ? undefined : String(page))) return github.send(request);
+            Object.entries(fixed).every(
+              ([key, value]) => query[key] === value || query[key] === String(value),
+            );
+          if (sameQuery && next === (page === 1 ? undefined : String(page)))
+            return github.send(request);
 
           return Effect.fail(
             new GitHub.GitHubError({
               operation: request.route,
-              reason: new GitHub.Undecodable({ side: "answer", message: "unexpected GitHub lookup page" }),
+              reason: new GitHub.Undecodable({
+                side: "answer",
+                message: "unexpected GitHub lookup page",
+              }),
             }),
           );
         },
@@ -84,7 +97,11 @@ type Side = "read" | "write";
  * host's own no, `denied`, as is every other 4xx.
  */
 const refusedFor = (status: number, side: Side): HostRefused["reason"] =>
-  status === 401 ? "login" : side === "read" && (status === 404 || status === 410) ? "missing" : "denied";
+  status === 401
+    ? "login"
+    : side === "read" && (status === 404 || status === 410)
+      ? "missing"
+      : "denied";
 
 /**
  * A login that failed when its token was asked again, before any request went out: a GitHub outage under it is the host
@@ -110,12 +127,15 @@ const asRead =
         Match.valueTags(reason, {
           // A 404 on a list is a repository GitHub does not have, or one hidden from this login: it cannot tell which. A rate
           // limit is never a ClientError: the client fails with RateLimited, read from GitHub's headers.
-          ClientError: ({ status }) => new HostRefused({ reason: refusedFor(status, side), ...cause }),
+          ClientError: ({ status }) =>
+            new HostRefused({ reason: refusedFor(status, side), ...cause }),
           ServerError: () => new HostUnavailable(cause),
           Unavailable: () => new HostUnavailable(cause),
           // Only a login token no header can carry fails as input here: the login is not taken.
           Undecodable: ({ side: at }) =>
-            at === "answer" ? new HostUnreadable(cause) : new HostRefused({ reason: "login", ...cause }),
+            at === "answer"
+              ? new HostUnreadable(cause)
+              : new HostRefused({ reason: "login", ...cause }),
           GraphQLErrors: () => new HostUnreadable(cause),
           LoginFailed: (failed) => loginError(failed, cause),
         }),
@@ -128,7 +148,8 @@ const asRead =
  *
  * @category conversions
  */
-export const readError: (error: ClientFailure) => HostUnavailable | HostRefused | HostUnreadable = asRead("read");
+export const readError: (error: ClientFailure) => HostUnavailable | HostRefused | HostUnreadable =
+  asRead("read");
 
 /** A read inside a write could not change the host, even when its answer cannot be read. */
 export const preflightError = (error: ClientFailure): HostRefused | HostUnavailable => {
@@ -140,7 +161,9 @@ export const preflightError = (error: ClientFailure): HostRefused | HostUnavaila
 
 /** GitHub uses 404 when the resource is absent to this login. */
 export const isNotFound = (error: ClientFailure): boolean =>
-  error._tag === "GitHubError" && error.reason._tag === "ClientError" && error.reason.status === 404;
+  error._tag === "GitHubError" &&
+  error.reason._tag === "ClientError" &&
+  error.reason.status === 404;
 
 /**
  * Every failure of the client on a post nothing can reach yet (a blob, a folder or a commit no ref points at): the errors a read gets,
@@ -149,7 +172,8 @@ export const isNotFound = (error: ClientFailure): boolean =>
  *
  * @category conversions
  */
-export const objectError: (error: ClientFailure) => HostUnavailable | HostRefused | HostUnreadable = asRead("write");
+export const objectError: (error: ClientFailure) => HostUnavailable | HostRefused | HostUnreadable =
+  asRead("write");
 
 /**
  * Every failure of the client on a write that changes what a caller can see (a comment's post, a ref's move), holding the very
@@ -166,13 +190,16 @@ export const writeError = (error: ClientFailure): WriteError => {
     GitHubError: ({ reason }) =>
       Match.valueTags(reason, {
         // A 4xx is GitHub's no: locked, gone, or a body it calls blank or too long. A rate limit is RateLimited, never a 4xx.
-        ClientError: ({ status }) => new HostRefused({ reason: refusedFor(status, "write"), ...cause }),
+        ClientError: ({ status }) =>
+          new HostRefused({ reason: refusedFor(status, "write"), ...cause }),
         ServerError: ({ mayHaveApplied }) =>
           mayHaveApplied ? new WriteMayHaveApplied(cause) : new HostUnavailable(cause),
         Unavailable: ({ mayHaveApplied }) =>
           mayHaveApplied ? new WriteMayHaveApplied(cause) : new HostUnavailable(cause),
         Undecodable: ({ side }) =>
-          side === "answer" ? new WriteMayHaveApplied(cause) : new HostRefused({ reason: "login", ...cause }),
+          side === "answer"
+            ? new WriteMayHaveApplied(cause)
+            : new HostRefused({ reason: "login", ...cause }),
         GraphQLErrors: () => new WriteMayHaveApplied(cause),
         // The login fails before the request is sent, so nothing was written: the same errors a read gets.
         LoginFailed: (failed) => loginError(failed, cause),

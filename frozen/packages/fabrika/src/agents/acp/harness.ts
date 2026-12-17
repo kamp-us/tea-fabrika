@@ -3,10 +3,21 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { Effect, FileSystem, Option } from "effect";
+
 import type { SystemPrompt } from "../agent/turn.ts";
 import { agentEnv, type Env, notAsNode, runAsNode, runEnv, toolHome } from "../claude/env.ts";
-import { fencedEnv, filesOf, gitOf, inside, LOGIN_FILES, opens, TOOLS, toolchain } from "../claude/sandbox.ts";
+import {
+  fencedEnv,
+  filesOf,
+  gitOf,
+  inside,
+  LOGIN_FILES,
+  opens,
+  TOOLS,
+  toolchain,
+} from "../claude/sandbox.ts";
 import type { Spawnable } from "./client.ts";
 
 // The harnesses `acp --agent` can start, and how each is contained. Swapping
@@ -249,10 +260,12 @@ const ODD = /[*?[\]"]|(?![\u0080-\u009f])\p{Cc}/u;
  * inside a pattern (a brace, a backslash), each stand in brackets. A control character and a quote
  * cannot, so `?` takes their place: it matches that one byte, and may close a name beside it too.
  */
-const pattern = (path: string) => path.replace(/[*?[\]{}\\]/g, "[$&]").replace(/"|(?![\u0080-\u009f])\p{Cc}/gu, "?");
+const pattern = (path: string) =>
+  path.replace(/[*?[\]{}\\]/g, "[$&]").replace(/"|(?![\u0080-\u009f])\p{Cc}/gu, "?");
 
 /** The keys that close a path. A pattern closes one name and not what is in it, so an odd path takes two. */
-const closing = (path: string): readonly string[] => (ODD.test(path) ? [pattern(path), `${pattern(path)}/**`] : [path]);
+const closing = (path: string): readonly string[] =>
+  ODD.test(path) ? [pattern(path), `${pattern(path)}/**`] : [path];
 
 /**
  * What may stand in a pattern: a class and `?` work by byte, so nothing of more than one byte, and
@@ -390,7 +403,8 @@ export const homeFence = (
     paths.map((path) => realSoFar(`${under}/${path}`, disk.real));
   const loginTargets = homes.flatMap((under) => targets(under, LOGINS));
   const opensNothing = (path: string) =>
-    homes.some((under) => opens(path, under, LOGINS)) || loginTargets.some((target) => inside(target, path));
+    homes.some((under) => opens(path, under, LOGINS)) ||
+    loginTargets.some((target) => inside(target, path));
   const realLine = (path: string) => {
     const there = disk.real(plain(path));
     return there === null || opensNothing(there) ? [] : [there];
@@ -412,7 +426,9 @@ export const homeFence = (
       return !link && (opened.includes(path) || holdsOpened(path));
     });
     const kept = ways.map(({ name }) => name);
-    const plainEnough = PATTERN_FOLDER.test(dir) && kept.every((name) => IN_A_PATTERN.test(name.slice(0, disk.depth)));
+    const plainEnough =
+      PATTERN_FOLDER.test(dir) &&
+      kept.every((name) => IN_A_PATTERN.test(name.slice(0, disk.depth)));
     return [
       ...closingAllBut(
         dir,
@@ -577,7 +593,8 @@ export const shellSet = (parent: Env): Record<string, string> => ({
 });
 
 /** The owner's login file, by where Codex keeps it. Only ever linked to. */
-export const codexLogin = (parent: Env) => `${parent.CODEX_HOME ?? `${parent.HOME ?? ""}/.codex`}/auth.json`;
+export const codexLogin = (parent: Env) =>
+  `${parent.CODEX_HOME ?? `${parent.HOME ?? ""}/.codex`}/auth.json`;
 
 /**
  * Whether a Codex login is the plan's and holds no API key, by two of its
@@ -610,7 +627,8 @@ export const planLogin = (text: string): "plan" | "not_json" | "not_plan" | "has
 const PLAN_REFUSED = {
   not_json: "the codex login file is not one codex wrote: run `codex login`",
   not_plan: "the codex login is not a ChatGPT plan login: this row runs only on the plan",
-  has_key: "the codex login holds an API key: a plan run could be billed to it; run `codex logout` and `codex login`",
+  has_key:
+    "the codex login holds an API key: a plan run could be billed to it; run `codex logout` and `codex login`",
 } as const;
 
 /**
@@ -787,7 +805,10 @@ export const withSystem = (
       const prepare = harness.prepare ?? Effect.void;
       return {
         ...harness,
-        ...node(harness.script, codexEnv(parent, folder, harness.access, toolchain(parent), config)),
+        ...node(
+          harness.script,
+          codexEnv(parent, folder, harness.access, toolchain(parent), config),
+        ),
         prepare: Effect.andThen(prepare, writeSystem(file)),
       };
     }
@@ -858,13 +879,21 @@ const claudeRepoOptions = (folder: string, budget: number | null) => {
  * Node. So the env carries the switch, and a row gets its command only with it (`runAsNode`). The
  * adapter's own Node children inherit it from there: codex-acp hands Codex its whole environment.
  */
-const node = (script: string, env: Readonly<Record<string, string>>): Pick<Spawnable, "command" | "args" | "env"> => ({
+const node = (
+  script: string,
+  env: Readonly<Record<string, string>>,
+): Pick<Spawnable, "command" | "args" | "env"> => ({
   command: process.execPath,
   args: ["--disable-warning=ExperimentalWarning", script],
   env: { ...env, ...runAsNode() },
 });
 
-export function harnessOf(row: Row, folder: string, budget: number | null, parent: Env = process.env): Harness {
+export function harnessOf(
+  row: Row,
+  folder: string,
+  budget: number | null,
+  parent: Env = process.env,
+): Harness {
   if (typeof row !== "string") {
     return {
       name: row.name,
@@ -893,6 +922,12 @@ export function harnessOf(row: Row, folder: string, budget: number | null, paren
       };
     case "fake":
       // The fake's `cancel` ends its turn, as Codex's does (./fake-agent.ts).
-      return { name: row, ...node(FAKE, runEnv(parent)), script: FAKE, meta: undefined, cancels: ["cancel"] };
+      return {
+        name: row,
+        ...node(FAKE, runEnv(parent)),
+        script: FAKE,
+        meta: undefined,
+        cancels: ["cancel"],
+      };
   }
 }

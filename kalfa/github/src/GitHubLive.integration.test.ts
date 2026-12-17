@@ -9,12 +9,14 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer, Option, Predicate, Redacted, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
+
 import * as GitHub from "./GitHub.ts";
 import { liveSettings, makeRequest, send } from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
 import { ADVISORIES, BRANCHES, GET_REPO, ZEN } from "./Octokit.test-support.ts";
 
-const SKIP = "GitHub's anonymous limit of 60 an hour is used up for this address; this law did not run";
+const SKIP =
+  "GitHub's anonymous limit of 60 an hour is used up for this address; this law did not run";
 
 /** The reads this law makes count against the limit: the repository read, `/zen`, the missing repository, and the version read. */
 const NEEDED = 4;
@@ -27,7 +29,9 @@ const ReadZen = GitHub.route(ZEN, { body: "text", auth: "none", success: Schema.
 
 const RateLimit = GitHub.route("GET /rate_limit", {
   auth: "none",
-  success: Schema.Struct({ resources: Schema.Struct({ core: Schema.Struct({ remaining: Schema.Finite }) }) }),
+  success: Schema.Struct({
+    resources: Schema.Struct({ core: Schema.Struct({ remaining: Schema.Finite }) }),
+  }),
 });
 
 // Nobody is logged in: each route here sends no token, so the login the Layer holds is never read.
@@ -37,7 +41,8 @@ const live = GitHubLive.layer({
 }).pipe(Layer.provide(FetchHttpClient.layer));
 
 /** Whether a failure is GitHub saying the limit is used up: the client reads that from the reply's headers. */
-const limited = (error: GitHub.GitHubError | GitHub.RateLimited): boolean => Predicate.isTagged(error, "RateLimited");
+const limited = (error: GitHub.GitHubError | GitHub.RateLimited): boolean =>
+  Predicate.isTagged(error, "RateLimited");
 
 // I1. Plant: drop the `user-agent` header (GitHub answers 403 with HTML); skip on every 403 and not only the rate limit's (the no-user-agent
 // 403 skips); send `X-GitHub-Api-Version: 2026-13-99` (GitHub answers 400).
@@ -53,7 +58,9 @@ it("I1 vector: an anonymous read of octocat/Hello-World, /zen and a missing repo
         return undefined;
       }
 
-      const repo = yield* GitHub.call(ReadRepo, { params: { owner: "octocat", repo: "Hello-World" } });
+      const repo = yield* GitHub.call(ReadRepo, {
+        params: { owner: "octocat", repo: "Hello-World" },
+      });
       const zen = yield* GitHub.call(ReadZen, {});
 
       const missing = yield* GitHub.call(ReadRepo, {
@@ -61,7 +68,11 @@ it("I1 vector: an anonymous read of octocat/Hello-World, /zen and a missing repo
       }).pipe(Effect.exit);
 
       const version = yield* send(
-        makeRequest({ method: "GET", path: "/repos/octocat/Hello-World", auth: GitHub.Auth.None() }),
+        makeRequest({
+          method: "GET",
+          path: "/repos/octocat/Hello-World",
+          auth: GitHub.Auth.None(),
+        }),
       );
 
       return { repo, zen, missing, version };
@@ -87,7 +98,10 @@ it("I1 vector: an anonymous read of octocat/Hello-World, /zen and a missing repo
 
     expect(Predicate.isTagged(failed, "GitHubError")).toBe(true);
 
-    if (Predicate.isTagged(failed, "GitHubError") && Predicate.isTagged(failed.reason, "ClientError")) {
+    if (
+      Predicate.isTagged(failed, "GitHubError") &&
+      Predicate.isTagged(failed.reason, "ClientError")
+    ) {
       expect(failed.reason.status).toBe(404);
       expect(failed.reason.message).toBe("Not Found");
       expect(failed.reason.documentationUrl, "a documentation address").toBeDefined();
@@ -125,7 +139,10 @@ it("I2 vector: the real GitHub pages the branches of octocat/Hello-World as the 
       }
 
       return yield* Stream.runCollect(
-        GitHub.pages(ReadBranches, { params: { owner: "octocat", repo: "Hello-World" }, query: { per_page: 1 } }),
+        GitHub.pages(ReadBranches, {
+          params: { owner: "octocat", repo: "Hello-World" },
+          query: { per_page: 1 },
+        }),
       );
     }).pipe(
       Effect.provide(live),
@@ -191,14 +208,18 @@ it("I3 vector: the real GitHub reads a query list the client sends as a list, no
       const second = yield* newest("89");
 
       if (first.advisory === undefined || second.advisory === undefined) {
-        return { told: "a CWE has no advisory, so the law could not tell the forms apart" } as const;
+        return {
+          told: "a CWE has no advisory, so the law could not tell the forms apart",
+        } as const;
       }
 
       if (
         first.advisory.ghsa_id === second.advisory.ghsa_id ||
         first.advisory.published_at === second.advisory.published_at
       ) {
-        return { told: "the newest advisory of each CWE is the same, or both came out at once" } as const;
+        return {
+          told: "the newest advisory of each CWE is the same, or both came out at once",
+        } as const;
       }
 
       const [newer, older] =
@@ -207,7 +228,9 @@ it("I3 vector: the real GitHub reads a query list the client sends as a list, no
           : [second, first];
 
       // The older CWE last: a reader that keeps only the last value answers the older advisory first.
-      const both = yield* GitHub.call(Advisories, { query: { cwes: [newer.cwe, older.cwe], per_page: 2 } });
+      const both = yield* GitHub.call(Advisories, {
+        query: { cwes: [newer.cwe, older.cwe], per_page: 2 },
+      });
 
       return { newer: newer.advisory, both } as const;
     }).pipe(
@@ -224,7 +247,9 @@ it("I3 vector: the real GitHub reads a query list the client sends as a list, no
     return skip(outcome.told);
   }
 
-  expect(outcome.both[0]?.ghsa_id, "the newest of either CWE comes first").toBe(outcome.newer?.ghsa_id);
+  expect(outcome.both[0]?.ghsa_id, "the newest of either CWE comes first").toBe(
+    outcome.newer?.ghsa_id,
+  );
 
   for (const advisory of outcome.both) {
     expect(

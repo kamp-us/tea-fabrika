@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { it } from "@effect/vitest";
 import { expect } from "vitest";
 import { parse } from "yaml";
@@ -44,7 +45,9 @@ it("CJ1: ci-required needs every other job of check.yaml and runs even when one 
   const required = all["ci-required"];
 
   expect(required, "check.yaml has the ci-required job").toBeDefined();
-  expect(new Set(needsOf(required))).toEqual(new Set(Object.keys(all).filter((name) => name !== "ci-required")));
+  expect(new Set(needsOf(required))).toEqual(
+    new Set(Object.keys(all).filter((name) => name !== "ci-required")),
+  );
   expect(required?.if).toBe("always()");
 });
 
@@ -84,7 +87,9 @@ it("W3: the tests job takes its matrix from plan's output with fail-fast off, pa
   const tests = jobs()["tests"];
   const lines = taskRuns(tests);
 
-  expect(tests?.strategy?.matrix, "the matrix is plan's output").toBe("${{ fromJSON(needs.plan.outputs.matrix) }}");
+  expect(tests?.strategy?.matrix, "the matrix is plan's output").toBe(
+    "${{ fromJSON(needs.plan.outputs.matrix) }}",
+  );
   expect(tests?.strategy?.["fail-fast"]).toBe(false);
   expect(lines.length, "the tests job runs turbo over $TASKS").toBeGreaterThan(0);
 
@@ -120,18 +125,23 @@ it("W5: the times cache is saved only on a push, under a key that starts with th
   // Plant: save on pull_request too, make the `if` `github.event_name == 'push' || github.event_name != 'push'`, or rename
   // the key on one side.
   const all = jobs();
-  const steps = Object.entries(all).flatMap(([name, job]) => (job.steps ?? []).map((step) => ({ name, step })));
+  const steps = Object.entries(all).flatMap(([name, job]) =>
+    (job.steps ?? []).map((step) => ({ name, step })),
+  );
   const saves = steps.filter(({ step }) => (step.uses ?? "").startsWith("actions/cache/save@"));
-  const restores = steps.filter(({ step }) => (step.uses ?? "").startsWith("actions/cache/restore@"));
+  const restores = steps.filter(({ step }) =>
+    (step.uses ?? "").startsWith("actions/cache/restore@"),
+  );
 
   expect(
     steps.filter(({ step }) => (step.uses ?? "").startsWith("actions/cache@")),
     "no step both restores and saves",
   ).toEqual([]);
   expect(saves.map(({ name }) => name)).toEqual(["times"]);
-  expect(saves[0]?.step.if?.replace(/^\$\{\{|\}\}$/g, "").trim(), "the save runs on a push and nothing else").toBe(
-    "github.event_name == 'push'",
-  );
+  expect(
+    saves[0]?.step.if?.replace(/^\$\{\{|\}\}$/g, "").trim(),
+    "the save runs on a push and nothing else",
+  ).toBe("github.event_name == 'push'");
   expect(restores.map(({ name }) => name).toSorted()).toEqual(["plan", "times"]);
 
   for (const { step } of restores) {

@@ -55,7 +55,8 @@ const written: Readonly<Record<Part["kind"], (name: string) => string>> = {
 };
 
 /** `text` cut at spaces into lines of at most `width`. A word longer than that stays whole. */
-const wrap = (text: string, width: number): readonly string[] => wrapWords(text.split(/\s+/), width);
+const wrap = (text: string, width: number): readonly string[] =>
+  wrapWords(text.split(/\s+/), width);
 
 /** Words put on lines of at most `width`, a space between two. A word is never cut. */
 function wrapWords(words: readonly string[], width: number): readonly string[] {
@@ -108,13 +109,17 @@ export function columns(rows: readonly Row[]): readonly string[] {
     }
 
     const under = rest.map((l) => pad + l);
-    return head.length + 2 <= at ? [head.padEnd(at) + first, ...under] : [head, pad + first, ...under];
+    return head.length + 2 <= at
+      ? [head.padEnd(at) + first, ...under]
+      : [head, pad + first, ...under];
   });
 }
 
 /** A part's description, with its default when it has one. */
 const told = (d: Listed) =>
-  d.default === undefined ? d.description : `${d.description} (default: ${JSON.stringify(d.default.value)})`;
+  d.default === undefined
+    ? d.description
+    : `${d.description} (default: ${JSON.stringify(d.default.value)})`;
 
 /** The word that stands for a flag's or an input's value in a usage line: its name in capitals. */
 const holder = (name: string) => name.toUpperCase().replaceAll("-", "_");
@@ -139,7 +144,9 @@ function usage(entry: Entry): readonly string[] {
   ];
   // The usage line wraps at the width, each further line under the first word after the name.
   const lead = `Usage: ${program.name} `;
-  const lines = wrapWords(words, WIDTH - lead.length).map((l, i) => (i === 0 ? lead + l : " ".repeat(lead.length) + l));
+  const lines = wrapWords(words, WIDTH - lead.length).map((l, i) =>
+    i === 0 ? lead + l : " ".repeat(lead.length) + l,
+  );
   const indent = " ".repeat("Usage: ".length);
   return [
     lines.length === 0 ? `Usage: ${program.name}` : lines,
@@ -169,7 +176,9 @@ function piped(a: Entry, b: Entry): Pipe | null {
   }
 
   const line =
-    pairs.length === 1 ? `${bare(a)} | ${bare(b)}` : `${bare(a)} >${pair.output} | ${bare(b)} <${pair.input}`;
+    pairs.length === 1
+      ? `${bare(a)} | ${bare(b)}`
+      : `${bare(a)} >${pair.output} | ${bare(b)} <${pair.input}`;
   return { line, says: pair.says };
 }
 
@@ -181,12 +190,17 @@ function pipes(entry: Entry, list: ProgramList): readonly string[] {
       .sort((x, y) => y.says - x.says)
       .slice(0, PIPES)
       .map((p) => p.line);
-  return [...few(others.flatMap((e) => piped(e, entry) ?? [])), ...few(others.flatMap((e) => piped(entry, e) ?? []))];
+  return [
+    ...few(others.flatMap((e) => piped(e, entry) ?? [])),
+    ...few(others.flatMap((e) => piped(entry, e) ?? [])),
+  ];
 }
 
 /** The `--all` row of a program that shows a person a table: tsh's word, as `--help` is. */
 const allRow = (entry: Entry): readonly Row[] =>
-  hasTable(entry) ? [{ name: "--all", shape: "", text: "Every row of its table, not one screen of them." }] : [];
+  hasTable(entry)
+    ? [{ name: "--all", shape: "", text: "Every row of its table, not one screen of them." }]
+    : [];
 
 /** The help row every program has, its text naming one of the program's own parts. */
 function helpRow(entry: Entry): Row {
@@ -205,7 +219,8 @@ function helpRow(entry: Entry): Row {
   return {
     name: "--help",
     shape: "",
-    text: one === undefined ? "This help (or -h)." : `This help (or -h). One part whole: --help ${one}`,
+    text:
+      one === undefined ? "This help (or -h)." : `This help (or -h). One part whole: --help ${one}`,
   };
 }
 
@@ -221,22 +236,31 @@ export function helpOf(entry: Entry, list?: ProgramList): readonly string[] {
     text: told(d),
   });
   const flags = [...page.flags.map(row("flag")), ...allRow(entry), helpRow(entry)];
-  const section = (title: string, rows: readonly Row[]) => (rows.length === 0 ? [] : ["", title, ...columns(rows)]);
+  const section = (title: string, rows: readonly Row[]) =>
+    rows.length === 0 ? [] : ["", title, ...columns(rows)];
   const examples = list === undefined ? [] : pipes(entry, list);
   return [
     ...usage(entry),
     "",
     ...wrap(page.description, WIDTH),
     ...section("Flags:", flags),
-    ...section("Inputs: told on the line as name=value, or fed by a pipe", page.inputs.map(row("input"))),
-    ...section("Outputs: printed, or sent into a pipe (>name picks one)", page.outputs.map(row("output"))),
+    ...section(
+      "Inputs: told on the line as name=value, or fed by a pipe",
+      page.inputs.map(row("input")),
+    ),
+    ...section(
+      "Outputs: printed, or sent into a pipe (>name picks one)",
+      page.outputs.map(row("output")),
+    ),
     ...(examples.length === 0 ? [] : ["", "Example pipes:", ...examples.map((l) => `  ${l}`)]),
     ...section(
       "Machines:",
       page.machines.map((name) => ({
         name,
         shape: "",
-        text: page.status.includes(name) ? "one status line per copy, under its job in jobs" : "no status line",
+        text: page.status.includes(name)
+          ? "one status line per copy, under its job in jobs"
+          : "no status line",
       })),
     ),
   ];

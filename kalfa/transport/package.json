@@ -1,22 +1,13 @@
 {
   "name": "@kalfa/transport",
   "version": "0.1.2",
-  "type": "module",
-  "license": "MIT",
   "description": "Move typed values over a socket: a value becomes one frame, a frame comes back as a value, and the sender's trace rides along. A format turns values into frames, and an in-memory pair of sockets stands in for a real one.",
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/transport#readme",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/transport"
-  },
-  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/transport#readme",
-  "scripts": {
-    "build": "tsdown",
-    "prepack": "tsdown",
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
-    "test:visual": "vitest run visual.test --maxWorkers=1 --no-file-parallelism --testTimeout=120000 --hookTimeout=120000",
-    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.worker.json"
   },
   "files": [
     "dist",
@@ -25,6 +16,7 @@
     "!src/**/*.test.ts",
     "!src/**/*.test-support.ts"
   ],
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./cloudflare": "./src/cloudflare/index.ts",
@@ -44,18 +36,17 @@
     },
     "access": "public"
   },
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "tsdown",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:visual": "vitest run visual.test --maxWorkers=1 --no-file-parallelism --testTimeout=120000 --hookTimeout=120000",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.worker.json"
+  },
   "dependencies": {
     "@kalfa/config": "workspace:^",
     "@kalfa/diagnostics": "workspace:^"
-  },
-  "peerDependencies": {
-    "@cloudflare/workers-types": "catalog:peers",
-    "effect": "catalog:peers"
-  },
-  "peerDependenciesMeta": {
-    "@cloudflare/workers-types": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
@@ -74,5 +65,14 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "@cloudflare/workers-types": "catalog:peers",
+    "effect": "catalog:peers"
+  },
+  "peerDependenciesMeta": {
+    "@cloudflare/workers-types": {
+      "optional": true
+    }
   }
 }

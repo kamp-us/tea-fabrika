@@ -1,4 +1,5 @@
 import { Context } from "effect";
+
 import type { Line, Stage } from "./check.ts";
 
 // What a line typed at tsh is called in a trace: what ran, not what was typed.
@@ -26,11 +27,14 @@ const stageTitle = (stage: Stage, short: Short): string => {
 
   for (const { name, source } of stage.told) {
     const refs = told.get(name) ?? [];
-    const ref = source.kind === "value" && typeof source.value === "string" ? short(source.value) : null;
+    const ref =
+      source.kind === "value" && typeof source.value === "string" ? short(source.value) : null;
     told.set(name, ref === null ? refs : [...refs, ref]);
   }
 
-  return [stage.entry.program.name, ...[...told].flatMap(([name, refs]) => [name, ...refs])].join(" ");
+  return [stage.entry.program.name, ...[...told].flatMap(([name, refs]) => [name, ...refs])].join(
+    " ",
+  );
 };
 
 /** A line, by what ran: its stages, as a pipe joins them. */
@@ -38,4 +42,5 @@ export const titleOf = (line: Line, short: Short): string =>
   line.stages.map((stage) => stageTitle(stage, short)).join(" | ");
 
 /** A job started again by `attach`: the programs it runs, as a pipe joins them. */
-export const attachTitleOf = (programs: readonly string[]): string => `attach ${programs.join(" | ")}`;
+export const attachTitleOf = (programs: readonly string[]): string =>
+  `attach ${programs.join(" | ")}`;

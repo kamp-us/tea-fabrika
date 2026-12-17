@@ -2,6 +2,7 @@
 // that carry one, the messages that come after it, and a tracer that keeps the order spans start and end in. The plain model is the steps' own
 // `expected`: an init that ends well is folded as the first message, and its output dropped, since no output follows an init.
 import { Arbitrary, Effect, Exit, Option, Predicate, Schema, Stream, Tracer } from "effect";
+
 import { Process, Program } from "./index.ts";
 import { nameOf, send } from "./Process.test-support.ts";
 import {
@@ -27,10 +28,15 @@ type Ending = Go["ending"];
 /** What a waiting init tells its law. */
 type Hold = Effect.Success<typeof holding>;
 
-const op = (target: Operation["target"], kind: Operation["kind"], value = 0): Operation => ({ target, kind, value });
+const op = (target: Operation["target"], kind: Operation["kind"], value = 0): Operation => ({
+  target,
+  kind,
+  value,
+});
 
 /** A number an init uses: far from what the steps' own numbers hold, so a value init wrote is never one a step wrote. */
-const seeded = (draw: Draw, index: number): number => 50_000 + 1000 * index + (draw.spread[index] ?? 0);
+const seeded = (draw: Draw, index: number): number =>
+  50_000 + 1000 * index + (draw.spread[index] ?? 0);
 
 // ---- the inits
 
@@ -55,11 +61,19 @@ export const busyInit = (draw: Draw, ending: Ending = "ok"): Go =>
 
 /** An init that writes nothing (a): it only reads. */
 export const quietInit = (): Go =>
-  Go.make({ id: 0, ops: [op("whole", "read"), op("plain", "read"), op("text", "read")], ending: "ok" });
+  Go.make({
+    id: 0,
+    ops: [op("whole", "read"), op("plain", "read"), op("text", "read")],
+    ending: "ok",
+  });
 
 /** An init that writes two states and then ends as `ending` says. */
 export const failingInit = (draw: Draw, ending: Ending): Go =>
-  Go.make({ id: 0, ops: [op("plain", "set", seeded(draw, 3)), op("text", "update", seeded(draw, 4))], ending });
+  Go.make({
+    id: 0,
+    ops: [op("plain", "set", seeded(draw, 3)), op("text", "update", seeded(draw, 4))],
+    ending,
+  });
 
 /** An init that writes a half to the integer state, which its schema cannot encode (g). */
 export const unencodableInit = (draw: Draw): Go =>
@@ -75,7 +89,11 @@ export const unencodableInit = (draw: Draw): Go =>
  */
 export const afterInit = (draw: Draw): ReadonlyArray<Go> =>
   [
-    Go.make({ id: 0, ops: [op("plain", "read"), op("text", "read"), op("whole", "read")], ending: "ok" }),
+    Go.make({
+      id: 0,
+      ops: [op("plain", "read"), op("text", "read"), op("whole", "read")],
+      ending: "ok",
+    }),
     ...okSteps(draw),
   ].map((message, index) => Go.make({ ...message, id: index + 1 }));
 
@@ -104,7 +122,11 @@ export const twinRun = (twin: InitTwin) => {
   const init = Go.make({ id: 0, ops: twin.inInit ? [first, second] : [first], ending: "ok" });
 
   const messages = [
-    Go.make({ id: 1, ops: twin.inInit ? [op("plain", "set", twin.value + 1000)] : [second], ending: "ok" }),
+    Go.make({
+      id: 1,
+      ops: twin.inInit ? [op("plain", "set", twin.value + 1000)] : [second],
+      ending: "ok",
+    }),
     Go.make({ id: 2, ops: [op("plain", "set", twin.value + 2000)], ending: "ok" }),
   ];
 
@@ -127,7 +149,12 @@ interface InitRecord {
 export const initRecord = (): InitRecord => ({ began: [], reads: [], given: [] });
 
 /** What an init does first, in either form: it notes how many steps had begun and what it was handed, then throws when its ending says so. */
-const enter = (init: Go, record: InitRecord, steps: ReadonlyArray<unknown>, given: object): void => {
+const enter = (
+  init: Go,
+  record: InitRecord,
+  steps: ReadonlyArray<unknown>,
+  given: object,
+): void => {
   record.began.push(steps.length);
   record.given.push(given);
   throwBefore(init);
@@ -168,7 +195,10 @@ export const tags = Arbitrary.all({
 });
 
 /** The args of a process whose init is `busyInit` over `draw`. */
-export const seedFor = (draw: Draw, tag: { readonly label: string; readonly size: number }): Seed => ({
+export const seedFor = (
+  draw: Draw,
+  tag: { readonly label: string; readonly size: number },
+): Seed => ({
   ...tag,
   init: busyInit(draw),
 });

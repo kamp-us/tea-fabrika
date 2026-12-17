@@ -6,6 +6,7 @@
  * The stream functions of `Transport` ask the `Format` service for every frame, so another format is a Layer in its place and no stream function changes.
  */
 import { Context, Effect, Function, Layer, Option, Schema, Tracer } from "effect";
+
 import type { Frame } from "./Frame.ts";
 import * as JsonRpc from "./internal/jsonRpc.ts";
 
@@ -29,7 +30,10 @@ export interface Notification {
  *
  * @category errors
  */
-export class FormatError extends Schema.TaggedError<FormatError, { readonly brand: unique symbol }>()("FormatError", {
+export class FormatError extends Schema.TaggedError<
+  FormatError,
+  { readonly brand: unique symbol }
+>()("FormatError", {
   reason: Schema.Literals(["text", "message", "method", "value"]),
 }) {}
 
@@ -38,7 +42,9 @@ export class FormatError extends Schema.TaggedError<FormatError, { readonly bran
  *
  * @category services
  */
-export class TraceState extends Context.Service<TraceState, string>()("@kalfa/transport/TraceState") {}
+export class TraceState extends Context.Service<TraceState, string>()(
+  "@kalfa/transport/TraceState",
+) {}
 
 /**
  * The service that turns values into frames and frames into values.
@@ -74,7 +80,12 @@ export class Format extends Context.Service<
     return Format.of({
       // The one cast: the cache cannot carry each key's type, and the codec was built from this very schema.
       codecFor: <S extends Schema.Top>(schema: S) =>
-        jsonCodecs(schema) as Schema.Codec<S["Type"], unknown, S["DecodingServices"], S["EncodingServices"]>,
+        jsonCodecs(schema) as Schema.Codec<
+          S["Type"],
+          unknown,
+          S["DecodingServices"],
+          S["EncodingServices"]
+        >,
       write: ({ method, value, trace }) =>
         Effect.fromResult(
           JsonRpc.write({

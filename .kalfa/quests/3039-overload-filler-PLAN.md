@@ -118,12 +118,12 @@ The fill look-alikes stay as they are; each must stay out per slot too (probed: 
 
 ## Laws
 
-| Law | Kind | Generated inputs | Plant |
-| --- | --- | --- | --- |
-| **T7, the walk over fill fixtures**: `ProofKeyPaths<FillFixtures>` is today's 29 paths plus (oa), (on), (oi), (op), (ol) | type | No: types have no inputs; the fixtures are the classes | None in product code. Seen red on the walk: today's file gives none of (oa), (on), (oi), (op). The builder confirms by hand: `FillsHere` alone in place of `FillHere` drops `.rs(ask) fills` (probed); keep only slot 4 drops (oa), (on), (oi), (op); keep only slot 1 drops (ol), which the whole-value check misses too (seen in the build) |
-| **T7, the fill look-alikes and look-alikes** stay `never` | type | No, as above | None in product code. Drop the `Ignores` guard or the no-ask guard in `FillHere` and `.dn`, `.an`, `.ps` or `.na` give a path (as today) |
-| **T7, the module**: `ProofKeyPaths<typeof AccessGrant>` stays `never` | type | No, as above | In `AccessGrant.ts`, an object static on `Given` typed `{ deep: { <I>(ask: Ask<I>, proof: Proof): <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, Exclude<R, I>>; (proof: Proof): any } }`, set to `{ deep: ((ask, proof) => Effect.provideService(readProof(ask), proof)) as never }`, gives `.Given.fo.deep(ask) fills`. Probed: green today, red with the change |
-| **T7, the reader lines and `ProofReaders`**, and T13 | type | As today | No change |
+| Law                                                                                                                      | Kind | Generated inputs                                       | Plant                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------ | ---- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **T7, the walk over fill fixtures**: `ProofKeyPaths<FillFixtures>` is today's 29 paths plus (oa), (on), (oi), (op), (ol) | type | No: types have no inputs; the fixtures are the classes | None in product code. Seen red on the walk: today's file gives none of (oa), (on), (oi), (op). The builder confirms by hand: `FillsHere` alone in place of `FillHere` drops `.rs(ask) fills` (probed); keep only slot 4 drops (oa), (on), (oi), (op); keep only slot 1 drops (ol), which the whole-value check misses too (seen in the build)                                      |
+| **T7, the fill look-alikes and look-alikes** stay `never`                                                                | type | No, as above                                           | None in product code. Drop the `Ignores` guard or the no-ask guard in `FillHere` and `.dn`, `.an`, `.ps` or `.na` give a path (as today)                                                                                                                                                                                                                                           |
+| **T7, the module**: `ProofKeyPaths<typeof AccessGrant>` stays `never`                                                    | type | No, as above                                           | In `AccessGrant.ts`, an object static on `Given` typed `{ deep: { <I>(ask: Ask<I>, proof: Proof): <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, Exclude<R, I>>; (proof: Proof): any } }`, set to `{ deep: ((ask, proof) => Effect.provideService(readProof(ask), proof)) as never }`, gives `.Given.fo.deep(ask) fills`. Probed: green today, red with the change |
+| **T7, the reader lines and `ProofReaders`**, and T13                                                                     | type | As today                                               | No change                                                                                                                                                                                                                                                                                                                                                                          |
 
 T7's plant comment gains: a fill of `readProof(ask)` overloaded beside a signature that returns `any`, `never` or a
 function of no program, or one that takes only a proof, plain or in an object static, the fill first or last. The
@@ -131,8 +131,8 @@ break list gains "the fills not also read one signature at a time". The `it` tit
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
+| File                                           | Change                                                                                                         | Product lines expected   |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------ |
 | `kalfa/codehost/src/AccessGrant.types.test.ts` | `Signatures` and `FillsHere` new, one line in `PathsBelow`, five fill fixtures, six expected paths, T7 comment | 0 (about +35 test lines) |
 
 ## Size

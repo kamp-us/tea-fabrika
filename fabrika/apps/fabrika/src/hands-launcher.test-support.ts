@@ -10,7 +10,18 @@
 // Every other request goes to the real `Control` untouched. The product's list gains nothing.
 import { Command } from "@kampus/libfabrika/tasks/Task";
 import { Tasks } from "@kampus/libfabrika/tasks/Tasks";
-import { Array as Arr, String as Str, Cause, Effect, Formatter, Match, Option, Schema, Record as Rec } from "effect";
+import {
+  Array as Arr,
+  String as Str,
+  Cause,
+  Effect,
+  Formatter,
+  Match,
+  Option,
+  Schema,
+  Record as Rec,
+} from "effect";
+
 import { Control as RealControl, Project as RealProject } from "./brain.ts";
 import { projectTasksLayer } from "./runtime.ts";
 
@@ -79,7 +90,9 @@ export class Project extends RealProject {
   /** The task E2 asked, as the brain holds it. */
   readHandsTask() {
     return Effect.scoped(
-      Tasks.use((tasks) => tasks.read(TASK)).pipe(Effect.provide(projectTasksLayer(this.ctx, this.env))),
+      Tasks.use((tasks) => tasks.read(TASK)).pipe(
+        Effect.provide(projectTasksLayer(this.ctx, this.env)),
+      ),
     );
   }
 
@@ -90,8 +103,9 @@ export class Project extends RealProject {
   allRows() {
     const sql = this.ctx.storage.sql;
 
-    const tables = Arr.map(sql.exec("SELECT name FROM sqlite_master WHERE type='table'").toArray(), (row) =>
-      String(row["name"]),
+    const tables = Arr.map(
+      sql.exec("SELECT name FROM sqlite_master WHERE type='table'").toArray(),
+      (row) => String(row["name"]),
     );
 
     return Rec.fromEntries(
@@ -131,7 +145,12 @@ export class Project extends RealProject {
         Effect.map((value) => Response.json({ value: value ?? null })),
         // The whole cause is the reason, so a red run says why the brain refused.
         Effect.catchCause((cause) =>
-          Effect.succeed(Response.json({ error: { reason: `fixture: ${Cause.pretty(cause)}` } }, { status: 500 })),
+          Effect.succeed(
+            Response.json(
+              { error: { reason: `fixture: ${Cause.pretty(cause)}` } },
+              { status: 500 },
+            ),
+          ),
         ),
       ),
     );

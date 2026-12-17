@@ -69,7 +69,10 @@
   "overrides": [
     // Tests walk a whole context with no key, to prove a forger finds nothing; Effect 4.1.3
     // has no public way to list a context's entries. Product code never needs that walk.
-    { "files": ["**/*.test.ts", "**/*.test-support.ts"], "rules": { "no-restricted-properties": "off" } },
+    {
+      "files": ["**/*.test.ts", "**/*.test-support.ts"],
+      "rules": { "no-restricted-properties": "off" }
+    },
     // fabrikalfa (ticket 2667, X1): only src/Grant.ts asks for an access grant or joins the GitHub grant adapter,
     // so no other module can make its own proof key and skip the app's checks. No other module may declare a secret, start Secrets, or
     // reach the Worker's env, where the App's key is. A file that already holds the env (worker.ts, which gives it; Ask.ts and Grant.ts,
@@ -402,7 +405,11 @@
     // ban is copied in too (rows recorded on https://github.com/kamp-us/tea-fabrika/issues/2544). Keep it before the
     // DocsOnly block, which stays last.
     {
-      "files": ["kalfa/records/src/Records.ts", "kalfa/records/src/RecordKind.ts", "kalfa/records/src/Settings.ts"],
+      "files": [
+        "kalfa/records/src/Records.ts",
+        "kalfa/records/src/RecordKind.ts",
+        "kalfa/records/src/Settings.ts"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",

@@ -4,6 +4,7 @@
 import { Effect, Layer } from "effect";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+
 import type { From } from "../processes/Mailbox.ts";
 import { needs } from "../tasks/Task.ts";
 import { Tasks, type TasksError } from "../tasks/Tasks.ts";
@@ -52,7 +53,12 @@ export const layer = (options: { readonly target: string | null; readonly settin
               return Reply.cases.refused.make({ reason: "no_hands" });
             }
 
-            const request = { ...ask, needs: needs(ask.command), target: options.target, settings: options.settings };
+            const request = {
+              ...ask,
+              needs: needs(ask.command),
+              target: options.target,
+              settings: options.settings,
+            };
 
             return Reply.cases.waiting.make(yield* tasks.request(request, from));
           }
@@ -77,7 +83,11 @@ export const layer = (options: { readonly target: string | null; readonly settin
             return Reply.cases.waiting.make({ rev: requested.rev, arrivedAt: requested.arrivedAt });
           }
 
-          const receipt = yield* tasks.collected(ask.id, { process: ask.process, letter: `${ask.id}/answer` }, from);
+          const receipt = yield* tasks.collected(
+            ask.id,
+            { process: ask.process, letter: `${ask.id}/answer` },
+            from,
+          );
 
           return Reply.cases.finished.make({ result: s.result, ...receipt });
         },

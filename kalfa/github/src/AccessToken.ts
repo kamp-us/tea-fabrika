@@ -11,6 +11,7 @@
  * `RevokeToken` ends a token the caller will not use.
  */
 import { Effect, Schema } from "effect";
+
 import * as GitHub from "./GitHub.ts";
 import * as Login from "./Login.ts";
 
@@ -101,7 +102,9 @@ export const AccessToken = GitHub.route("POST /app/installations/{installation_i
  *
  * @category reading
  */
-export const read = (issued: typeof Issued.Type): Effect.Effect<typeof Answer.Type, GitHub.GitHubError> => {
+export const read = (
+  issued: typeof Issued.Type,
+): Effect.Effect<typeof Answer.Type, GitHub.GitHubError> => {
   const { token: held, ...rest } = issued;
 
   return Schema.decodeUnknownEffect(Details)(rest).pipe(

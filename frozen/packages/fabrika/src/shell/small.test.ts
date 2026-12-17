@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { call } from "../program/program.ts";
 import { memoryStorage } from "../program/storage.ts";
 import { tally } from "./small.ts";
@@ -19,7 +20,9 @@ describe("tally", () => {
       { name: "total", value: first + 1 },
     ]);
     const handle = await Effect.runPromise(storage.open("tally:r1", null));
-    expect(await Effect.runPromise(handle.read("count", "total", tally.machines.count.state))).toEqual({
+    expect(
+      await Effect.runPromise(handle.read("count", "total", tally.machines.count.state)),
+    ).toEqual({
       total: first + 1,
     });
   });

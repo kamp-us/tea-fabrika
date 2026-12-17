@@ -8,6 +8,7 @@
  * shape across its arity and type-argument variants, in values and in types.
  */
 import type { CreateRule } from "@oxlint/plugins";
+
 import { banNames } from "./internal/Syntax.ts";
 
 /**

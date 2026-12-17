@@ -1,6 +1,7 @@
 // The admission span and log laws (R12, R13).
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Layer, Option, References } from "effect";
+
 import {
   admittedSecret,
   admittedSecretTexture,
@@ -38,7 +39,11 @@ import type { AdmissionSubject } from "./admissions.test-support.ts";
 import { type SuiteOptions, ROOMY, REQUESTS } from "./common.test-support.ts";
 import { answerTexts } from "./stamp-kit.test-support.ts";
 
-export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, options: SuiteOptions): void => {
+export const admissionSpans = <E>(
+  name: string,
+  subject: AdmissionSubject<E>,
+  options: SuiteOptions,
+): void => {
   const run = draw(options.runs, options.timeout);
 
   /** The subject's ledger under a list of admissions, with their layers. */
@@ -56,11 +61,19 @@ export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, op
       ({ texture }) =>
         Effect.gen(function* () {
           const reason = `stop ${texture.word}`;
-          const charge: Rule = { kind: "charge", quota: Arr.getUnsafe(QUOTAS, 0), limit: 1_000, reason: "full" };
+          const charge: Rule = {
+            kind: "charge",
+            quota: Arr.getUnsafe(QUOTAS, 0),
+            limit: 1_000,
+            reason: "full",
+          };
           const rules: ReadonlyArray<Rule | Given> = [
             charge,
             { kind: "refuse", types: [STOP_TYPE], reason },
-            { kind: "given", admission: broken("throws an Error", { ledger: undefined }, texture.word) },
+            {
+              kind: "given",
+              admission: broken("throws an Error", { ledger: undefined }, texture.word),
+            },
           ];
 
           const entry = (type: string) => ({ type, body: { leaf: texture.leaf } });
@@ -77,7 +90,9 @@ export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, op
             readonly id: string;
             readonly span: string;
             readonly outcome: string;
-            readonly call: (ledger: Service) => Effect.Effect<unknown, Errors.Refusal | Errors.Failure>;
+            readonly call: (
+              ledger: Service,
+            ) => Effect.Effect<unknown, Errors.Refusal | Errors.Failure>;
             readonly attributes: Readonly<Record<string, unknown>>;
           }> = [
             {
@@ -85,7 +100,11 @@ export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, op
               span: "ledger.append",
               outcome: "placed",
               call: (ledger) => send(ledger, REQUESTS, "k1", entry("T")),
-              attributes: { "kalfa.ledger.answer": "placed", "kalfa.ledger.revision": 1, "kalfa.ledger.position": 2 },
+              attributes: {
+                "kalfa.ledger.answer": "placed",
+                "kalfa.ledger.revision": 1,
+                "kalfa.ledger.position": 2,
+              },
             },
             {
               id: "a resent append",
@@ -99,7 +118,10 @@ export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, op
               span: "ledger.append",
               outcome: "AdmissionRefused",
               call: (ledger) => send(ledger, REQUESTS, "r1", entry(STOP_TYPE)),
-              attributes: { "error.type": "AdmissionRefused", "kalfa.ledger.admission": RuleTwo.key },
+              attributes: {
+                "error.type": "AdmissionRefused",
+                "kalfa.ledger.admission": RuleTwo.key,
+              },
             },
             {
               id: "a broken append",
@@ -120,14 +142,20 @@ export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, op
               span: "ledger.transaction",
               outcome: "AdmissionRefused",
               call: (ledger) => ledger.transaction(step([...plain, STOP_TYPE], false)),
-              attributes: { "error.type": "AdmissionRefused", "kalfa.ledger.admission": RuleTwo.key },
+              attributes: {
+                "error.type": "AdmissionRefused",
+                "kalfa.ledger.admission": RuleTwo.key,
+              },
             },
             {
               id: "a refused transaction whose step caught it",
               span: "ledger.transaction",
               outcome: "AdmissionRefused",
               call: (ledger) => ledger.transaction(step([STOP_TYPE, ...plain], true)),
-              attributes: { "error.type": "AdmissionRefused", "kalfa.ledger.admission": RuleTwo.key },
+              attributes: {
+                "error.type": "AdmissionRefused",
+                "kalfa.ledger.admission": RuleTwo.key,
+              },
             },
             {
               id: "a broken transaction",
@@ -143,7 +171,9 @@ export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, op
           const exits = yield* Effect.gen(function* () {
             const ledger = yield* Ledger;
 
-            return yield* Effect.forEach(calls, (each) => Effect.exit(each.call(ledger)), { concurrency: 1 });
+            return yield* Effect.forEach(calls, (each) => Effect.exit(each.call(ledger)), {
+              concurrency: 1,
+            });
           }).pipe(Effect.provide(under(rules)), Effect.withTracer(watch.tracer));
 
           expect(
@@ -155,7 +185,9 @@ export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, op
             const span = Arr.getUnsafe(watch.spans, at);
             const attributes = ledgerAttributes(span);
 
-            expect(answerKind(Arr.getUnsafe(exits, at)), `${each.id}: the answer`).toBe(each.outcome);
+            expect(answerKind(Arr.getUnsafe(exits, at)), `${each.id}: the answer`).toBe(
+              each.outcome,
+            );
             expect(span.status._tag, `${each.id}: the span ended`).toBe("Ended");
             expect(
               Object.fromEntries(Object.keys(each.attributes).map((key) => [key, attributes[key]])),
@@ -174,7 +206,9 @@ export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, op
                 `${each.id}: no answer, revision or position`,
               ).toEqual([]);
             } else {
-              expect("kalfa.ledger.admission" in attributes, `${each.id}: no admission named`).toBe(false);
+              expect("kalfa.ledger.admission" in attributes, `${each.id}: no admission named`).toBe(
+                false,
+              );
             }
           }
         }),
@@ -189,16 +223,30 @@ export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, op
       ({ texture }) =>
         Effect.gen(function* () {
           const secret = admittedSecret(texture);
-          const charge: Rule = { kind: "charge", quota: Arr.getUnsafe(QUOTAS, 0), limit: 1_000, reason: "full" };
-          const rules: ReadonlyArray<Rule> = [charge, { kind: "refuse", types: [STOP_TYPE], reason: texture.reason }];
-          const entry = (type: string) => ({ type, body: { note: secret }, metadata: { slot: secret } });
+          const charge: Rule = {
+            kind: "charge",
+            quota: Arr.getUnsafe(QUOTAS, 0),
+            limit: 1_000,
+            reason: "full",
+          };
+          const rules: ReadonlyArray<Rule> = [
+            charge,
+            { kind: "refuse", types: [STOP_TYPE], reason: texture.reason },
+          ];
+          const entry = (type: string) => ({
+            type,
+            body: { note: secret },
+            metadata: { slot: secret },
+          });
 
           const flows: ReadonlyArray<{
             readonly id: string;
             readonly rules: ReadonlyArray<Rule | Given>;
             readonly answer: string;
             readonly answerShown: boolean;
-            readonly call: (ledger: Service) => Effect.Effect<unknown, Errors.Refusal | Errors.Failure>;
+            readonly call: (
+              ledger: Service,
+            ) => Effect.Effect<unknown, Errors.Refusal | Errors.Failure>;
           }> = [
             {
               id: "refused by an admission",
@@ -251,7 +299,11 @@ export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, op
             expect(answerKind(exit), `${flow.id}: the answer`).toBe(flow.answer);
             expect(
               showsAny(
-                [...watch.spans.map(spanText), ...log.lines, ...(flow.answerShown ? [] : answerTexts(exit))],
+                [
+                  ...watch.spans.map(spanText),
+                  ...log.lines,
+                  ...(flow.answerShown ? [] : answerTexts(exit)),
+                ],
                 needles(texture.secret),
               ),
               `${flow.id}: no span, log line${flow.answerShown ? "" : " or answer"} holds the secret in any form`,

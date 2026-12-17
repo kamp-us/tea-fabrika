@@ -13,6 +13,7 @@ import { asRng, backoffDelay } from "@demlik/tea/retry-backoff";
 import type { MsgOf } from "@kampus/fabrika-old";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import {
   attach,
   jitter,
@@ -89,7 +90,10 @@ const tried: fc.Arbitrary<Tried> = fc.oneof(
 const attempt = fc.integer({ min: 0, max: 5 });
 
 /** A pick the jitter Cmd's answer lets through: 0 to 30 s. Any other comes back as jitter_err. */
-const pick = fc.oneof(fc.double({ min: 0, max: MOST_WAIT, noNaN: true }), fc.constantFrom(0, MOST_WAIT));
+const pick = fc.oneof(
+  fc.double({ min: 0, max: MOST_WAIT, noNaN: true }),
+  fc.constantFrom(0, MOST_WAIT),
+);
 
 /** One entry per Msg type, the Cmds' answers too: leaving one out does not compile. */
 const table: MsgArbitraryTable<Msg> = {
@@ -137,7 +141,9 @@ const weights = {
   restart_err: 1,
 };
 
-const lists = fc.array(fc.tuple(arbMsg(table, { weights }), gap), { maxLength: 40, size: "max" }).map(timed);
+const lists = fc
+  .array(fc.tuple(arbMsg(table, { weights }), gap), { maxLength: 40, size: "max" })
+  .map(timed);
 
 // ---------------------------------------------------------------- runs: the world as it is
 
@@ -191,7 +197,8 @@ const asked = (w: World, cmds: readonly ReconnectCmd[]): World => ({
  */
 const subscribed = (machine: Machine, w: World, s: Reconnect): World => {
   const { link, timer } = subsOf(machine, s);
-  const kept = w.timer !== null && timer !== null && structuralHash(w.timer.deps) === structuralHash(timer);
+  const kept =
+    w.timer !== null && timer !== null && structuralHash(w.timer.deps) === structuralHash(timer);
   const stopped = w.timer !== null && !kept && !w.timer.fired ? [w.timer.deps.msg] : [];
   return {
     ...w,
@@ -339,7 +346,8 @@ const choice: fc.Arbitrary<Choice> = fc.oneof(
 const choices = fc.array(choice, { maxLength: 100, size: "max" });
 
 /** The Msgs the world sends `machine`, for tea's pbt to fold again. */
-const worldLists = (machine: Machine) => choices.map((cs) => simulate(machine, cs).moments.map((m) => m.step.msg));
+const worldLists = (machine: Machine) =>
+  choices.map((cs) => simulate(machine, cs).moments.map((m) => m.step.msg));
 
 const OPTS = { numRuns: 300, seed: 1 };
 
@@ -362,7 +370,10 @@ const everyStep = (name: string, holds: (step: ReStep, machine: Machine) => bool
 });
 
 /** A law over a whole list of steps, on lists and on runs. */
-const everyTrace = (name: string, holds: (steps: readonly ReStep[], machine: Machine) => boolean): Law => ({
+const everyTrace = (
+  name: string,
+  holds: (steps: readonly ReStep[], machine: Machine) => boolean,
+): Law => ({
   name,
   check: (machine) => {
     for (const msgs of [lists, worldLists(machine)]) {
@@ -390,18 +401,21 @@ const states = (run: Run) => [
 /** A failure the ticket counts: the link that was up ended, or the try out failed. */
 const isFailure = ({ prev, msg }: ReStep) =>
   (prev.at === "up" && msg.type === "ended") ||
-  (prev.at === "attaching" && (msg.type === "attach_err" || (msg.type === "attach_ok" && msg.value.kind === "lost"))) ||
+  (prev.at === "attaching" &&
+    (msg.type === "attach_err" || (msg.type === "attach_ok" && msg.value.kind === "lost"))) ||
   (prev.at === "restarting" &&
     (msg.type === "restart_err" || (msg.type === "restart_ok" && msg.value.kind === "lost")));
 
 /** May the person restart the host in `s`? On a host of another version, or of another build. */
-const restartable = (s: Reconnect) => s.at === "refused" || (s.at === "up" && s.found.kind === "build");
+const restartable = (s: Reconnect) =>
+  s.at === "refused" || (s.at === "up" && s.found.kind === "build");
 
 /** The person's restart, where one is offered. */
 const isRestart = ({ prev, msg }: ReStep) => msg.type === "restart" && restartable(prev);
 
 /** The attempts the step's picks are asked for. */
-const picksOf = (cmds: readonly ReconnectCmd[]) => cmds.flatMap((c) => (c.type === "jitter" ? [c.attempt] : []));
+const picksOf = (cmds: readonly ReconnectCmd[]) =>
+  cmds.flatMap((c) => (c.type === "jitter" ? [c.attempt] : []));
 
 /** A failure that does not stop asks exactly one pick, for `n` failures in a row. */
 const picksFor = (step: ReStep, n: number) =>
@@ -472,7 +486,10 @@ const neverStopsEarly = inTheWorld(
   "it never stops before five minutes have passed since the link ended (or the app started, or Try again)",
   (run) =>
     outagesOf(run).every(
-      ({ m, from }) => m.step.prev.at === "stopped" || m.step.next.at !== "stopped" || m.world.now - from >= GIVE_UP,
+      ({ m, from }) =>
+        m.step.prev.at === "stopped" ||
+        m.step.next.at !== "stopped" ||
+        m.world.now - from >= GIVE_UP,
     ),
 );
 
@@ -566,7 +583,8 @@ const refusedOnlyByHost = everyStep(
   "it is refused only when the try or restart out met another version, with both versions kept, and such a try always ends there",
   ({ prev, msg, next }) => {
     const answer =
-      (prev.at === "attaching" && msg.type === "attach_ok") || (prev.at === "restarting" && msg.type === "restart_ok")
+      (prev.at === "attaching" && msg.type === "attach_ok") ||
+      (prev.at === "restarting" && msg.type === "restart_ok")
         ? msg.value
         : null;
 
@@ -787,7 +805,8 @@ const plantSubs = (subs: NonNullable<Machine["subs"]>): Machine => ({ ...reconne
 
 /** When the failures in a row began, while a try is out after one. */
 const originOf = (s: Reconnect) => {
-  const from = s.at === "attaching" && "firstFailureAtMs" in s.retry ? s.retry.firstFailureAtMs : null;
+  const from =
+    s.at === "attaching" && "firstFailureAtMs" in s.retry ? s.retry.firstFailureAtMs : null;
   return typeof from === "number" ? from : null;
 };
 
@@ -821,7 +840,9 @@ const PLANTS = {
   /** A host of another version is restarted at once, unasked. */
   restartsUnasked: plant({
     attach_ok: (s, m) =>
-      s.at === "attaching" && m.value.kind === "version" ? [{ at: "restarting" }, [restart({})]] : real.attach_ok(s, m),
+      s.at === "attaching" && m.value.kind === "version"
+        ? [{ at: "restarting" }, [restart({})]]
+        : real.attach_ok(s, m),
   }),
   /** The restart is offered on a host of this build too. */
   restartsSameBuild: plant({
@@ -836,25 +857,32 @@ const PLANTS = {
   }),
   /** Try again while waiting cuts the wait short. */
   againWhileWaiting: plant({
-    again: (s, m) => (s.at === "waiting" ? real.again({ at: "stopped", why: s.why }, m) : real.again(s, m)),
+    again: (s, m) =>
+      s.at === "waiting" ? real.again({ at: "stopped", why: s.why }, m) : real.again(s, m),
   }),
   /** Any due counts while a wait is picked, an old one too. */
   staleDue: plant({
     due: (s, m) =>
-      s.at === "waiting" && s.wait !== null ? real.due(s, { ...m, attempt: s.retry.attempt }) : real.due(s, m),
+      s.at === "waiting" && s.wait !== null
+        ? real.due(s, { ...m, attempt: s.retry.attempt })
+        : real.due(s, m),
   }),
   /** Any pick counts while waiting: an old one, or a second one. */
   stalePick: plant({
-    jitter_ok: (s, m) => (s.at === "waiting" ? [{ ...s, wait: m.value }, []] : real.jitter_ok(s, m)),
+    jitter_ok: (s, m) =>
+      s.at === "waiting" ? [{ ...s, wait: m.value }, []] : real.jitter_ok(s, m),
   }),
   /** A link that ends after a success counts as the third failure. */
   keepsCount: plant({
     ended: (s, m) =>
-      s.at === "up" ? lostFrom({ at: "attaching", retry: { attempt: 2 }, why: null }, m.why, m.at) : real.ended(s, m),
+      s.at === "up"
+        ? lostFrom({ at: "attaching", retry: { attempt: 2 }, why: null }, m.why, m.at)
+        : real.ended(s, m),
   }),
   /** Every failed try picks for attempt 1: the waits never grow. */
   flatLadder: plant({
-    attach_ok: (s, m) => real.attach_ok(s.at === "attaching" ? { ...s, retry: { ...s.retry, attempt: 0 } } : s, m),
+    attach_ok: (s, m) =>
+      real.attach_ok(s.at === "attaching" ? { ...s, retry: { ...s.retry, attempt: 0 } } : s, m),
   }),
   /** The link is watched while waiting too. */
   watchesWhileWaiting: plantSubs([
@@ -866,14 +894,18 @@ const PLANTS = {
     ...linkSubs,
     {
       type: "timer",
-      deps: (s) => (s.at === "waiting" ? { ms: s.wait ?? 0, msg: { type: "due", attempt: s.retry.attempt } } : null),
+      deps: (s) =>
+        s.at === "waiting"
+          ? { ms: s.wait ?? 0, msg: { type: "due", attempt: s.retry.attempt } }
+          : null,
     },
   ]),
   /** A link end waits, and forgets to ask for the pick. */
   forgetsToPick: plant({ ended: (s, m) => [real.ended(s, m)[0], []] }),
   /** A try whose answer did not read is taken for another version. */
   refusesOnError: plant({
-    attach_err: (s, m) => (s.at === "attaching" ? [{ at: "refused", theirs: 0, ours: 1 }, []] : real.attach_err(s, m)),
+    attach_err: (s, m) =>
+      s.at === "attaching" ? [{ at: "refused", theirs: 0, ours: 1 }, []] : real.attach_err(s, m),
   }),
   /** Try again does nothing. */
   againIgnored: plant({ again: (s) => [s, []] }),
@@ -881,13 +913,18 @@ const PLANTS = {
   againKeepsCount: plant({
     again: (s, m) => {
       const [next, cmds] = real.again(s, m);
-      return [s.at === "stopped" && next.at === "attaching" ? { ...next, retry: { attempt: 4 } } : next, cmds];
+      return [
+        s.at === "stopped" && next.at === "attaching" ? { ...next, retry: { attempt: 4 } } : next,
+        cmds,
+      ];
     },
   }),
   /** Stopped, an old due starts the tries again. */
   stoppedRetriesAlone: plant({
     due: (s, m) =>
-      s.at === "stopped" ? [{ at: "attaching", retry: { attempt: 0 }, why: s.why }, [attach({})]] : real.due(s, m),
+      s.at === "stopped"
+        ? [{ at: "attaching", retry: { attempt: 0 }, why: s.why }, [attach({})]]
+        : real.due(s, m),
   }),
   /** A try after a wait forgets why the link ended, so the window says nothing. */
   forgetsWhy: plant({
@@ -911,14 +948,23 @@ describe("the reconnect machine's laws", () => {
     const sentTypes = new Set(runs.flatMap((run) => run.moments.map((m) => m.step.msg.type)));
     const stopped = runs.filter((run) => states(run).some(({ s }) => s.at === "stopped"));
     const restarted = runs.filter((run) => run.moments.some((m) => isAgain(m.step)));
-    expect([...reached].sort()).toEqual(["attaching", "refused", "restarting", "stopped", "up", "waiting"]);
+    expect([...reached].sort()).toEqual([
+      "attaching",
+      "refused",
+      "restarting",
+      "stopped",
+      "up",
+      "waiting",
+    ]);
     expect([...sentTypes].sort()).toEqual(Object.keys(table).sort());
     expect(stopped.length).toBeGreaterThan(OPTS.numRuns / 10);
     expect(restarted.length).toBeGreaterThan(OPTS.numRuns / 20);
   });
 
   it("each law is seen to fail on a planted mistake", () => {
-    const caught = Object.fromEntries(Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]));
+    const caught = Object.fromEntries(
+      Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]),
+    );
     expect(caught).toEqual({
       againWhileTrying: [oneTryOut.name, tryOnlyWhenNoneOut.name, againOnlyStopped.name],
       waitsAMinute: [waitsAtMost30.name],
@@ -938,14 +984,25 @@ describe("the reconnect machine's laws", () => {
       // With no pick asked, a pick nobody asked for is the only way on, and the machine takes it.
       forgetsToPick: [staleChangesNothing.name, neverStalls.name, successResets.name],
       // A try that did not read is a failure: it must wait and try again, not give up.
-      refusesOnError: [stopsOnTime.name, refusedOnlyByHost.name, successResets.name, againStartsOver.name, ladder.name],
+      refusesOnError: [
+        stopsOnTime.name,
+        refusedOnlyByHost.name,
+        successResets.name,
+        againStartsOver.name,
+        ladder.name,
+      ],
       againIgnored: [againStartsOver.name],
       againKeepsCount: [againStartsOver.name],
       stoppedRetriesAlone: [staleChangesNothing.name, stoppedStays.name],
       forgetsWhy: [noteSays.name],
       // Stopping a host the person was never asked about: the restart's own law, and what it
       // takes from the failures that should have waited on the refusal instead.
-      restartsUnasked: [stopsOnTime.name, restartOnlyAsked.name, refusedOnlyByHost.name, ladder.name],
+      restartsUnasked: [
+        stopsOnTime.name,
+        restartOnlyAsked.name,
+        refusedOnlyByHost.name,
+        ladder.name,
+      ],
       restartsSameBuild: [restartOnlyAsked.name],
       restartKeepsCount: [successResets.name],
     });
@@ -981,6 +1038,11 @@ describe("the wait main.ts picks, and what the machine takes back", () => {
     };
     const outside = [-1, -0.001, MOST_WAIT + 0.001, 60_000, Number.NaN, Infinity, -Infinity];
     expect(await Promise.all(outside.map(reads))).toEqual(outside.map(() => false));
-    expect(await Promise.all([0, 1, 499.9, MOST_WAIT].map(reads))).toEqual([true, true, true, true]);
+    expect(await Promise.all([0, 1, 499.9, MOST_WAIT].map(reads))).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
   });
 });

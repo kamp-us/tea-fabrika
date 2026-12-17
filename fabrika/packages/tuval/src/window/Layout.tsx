@@ -20,7 +20,13 @@
 // folds and the parts share the area by percent.
 import { lengths, STRIP, shut } from "@kampus/libfabrika/tezgah/Fold";
 import { GAP, order } from "@kampus/libfabrika/tezgah/Layout";
-import type { Dir, Layout as Tree, Tile, TileId, Workspace } from "@kampus/libfabrika/tezgah/Workspace";
+import type {
+  Dir,
+  Layout as Tree,
+  Tile,
+  TileId,
+  Workspace,
+} from "@kampus/libfabrika/tezgah/Workspace";
 import * as Arr from "effect/Array";
 import * as Function from "effect/Function";
 import * as Option from "effect/Option";
@@ -90,10 +96,15 @@ export const landing = (region: HTMLElement, cursor: string | null): HTMLElement
   const row =
     cursor === null
       ? Option.none()
-      : Arr.findFirst([...region.querySelectorAll("[data-cursor]")], (e) => e.getAttribute("data-cursor") === cursor);
+      : Arr.findFirst(
+          [...region.querySelectorAll("[data-cursor]")],
+          (e) => e.getAttribute("data-cursor") === cursor,
+        );
 
   return (
-    Option.getOrElse(row, () => region.querySelector(".tile-body"))?.querySelector<HTMLElement>(FOCUSABLE) ?? region
+    Option.getOrElse(row, () => region.querySelector(".tile-body"))?.querySelector<HTMLElement>(
+      FOCUSABLE,
+    ) ?? region
   );
 };
 
@@ -105,7 +116,8 @@ const NONE: ReadonlySet<TileId> = new Set();
 const stripName = (tile: Pick<Tile, "program" | "n">): string => `open ${tileName(tile)}`;
 
 /** A box's classes: its own, and the direction it lays its parts in when it holds a container. */
-const flow = (own: string, inner: Tree): string => (Predicate.isString(inner) ? own : `${own} flow-${inner.dir}`);
+const flow = (own: string, inner: Tree): string =>
+  Predicate.isString(inner) ? own : `${own} flow-${inner.dir}`;
 
 /** The close question, in the tile guidelines' words, as tmux asks it. */
 export const question = (tile: Pick<Tile, "n">): string => `close t${tile.n}? (y/n)`;
@@ -241,7 +253,8 @@ export const Layout = ({
     }
 
     const row = node.dir === "row";
-    const shares = box === null ? null : lengths(node, row ? box.width : box.height, strips, workspace.focus);
+    const shares =
+      box === null ? null : lengths(node, row ? box.width : box.height, strips, workspace.focus);
 
     return Arr.flatMap(node.parts, (part, i) => {
       const share = shares?.[i];
@@ -265,7 +278,10 @@ export const Layout = ({
       // A band: every tile of a folded container lies along it, one strip each, sharing its length.
       const body =
         folded && !Predicate.isString(part.inner)
-          ? Arr.flatMap(order(part.inner), (t, k) => [...(k === 0 ? [] : [divider(k)]), ...strip(t, node.dir)])
+          ? Arr.flatMap(order(part.inner), (t, k) => [
+              ...(k === 0 ? [] : [divider(k)]),
+              ...strip(t, node.dir),
+            ])
           : draw(part.inner, node.dir, inner);
 
       const flows =

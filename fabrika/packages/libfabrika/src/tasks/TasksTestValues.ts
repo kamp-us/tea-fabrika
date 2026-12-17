@@ -5,8 +5,8 @@ import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Function from "effect/Function";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Id from "../Id.ts";
 import { Command, type Executor, type Recorded, type Request, Result } from "./Task.ts";
 
@@ -34,7 +34,9 @@ export const fcResult: fc.Arbitrary<Result> = fc.oneof(
   fc
     .record({ code: fc.integer({ min: -255, max: 255 }), version: fc.string({ maxLength: 40 }) })
     .map((fields) => Result.cases.exited.make(fields)),
-  fc.constantFrom("unavailable", "spawn_failed", "output_limit").map((reason) => Result.cases.failed.make({ reason })),
+  fc
+    .constantFrom("unavailable", "spawn_failed", "output_limit")
+    .map((reason) => Result.cases.failed.make({ reason })),
   fc.constant(Result.cases.unknown.make({ reason: "interrupted" })),
 );
 
@@ -108,8 +110,12 @@ export const flipLast = (id: string): string =>
 
 /** One field of a request changed to another valid value: same id, different bytes. */
 export const changedRequest = (request: Request, pick: number, other: Request): Request => {
-  const field = choose(["target", "process", "name", "program", "needs", "build", "settings", "parent"] as const, pick);
-  const differs = <A>(a: A, b: A, fallback: A): A => (JSON.stringify(a) === JSON.stringify(b) ? fallback : b);
+  const field = choose(
+    ["target", "process", "name", "program", "needs", "build", "settings", "parent"] as const,
+    pick,
+  );
+  const differs = <A>(a: A, b: A, fallback: A): A =>
+    JSON.stringify(a) === JSON.stringify(b) ? fallback : b;
 
   if (field === "target") {
     return { ...request, target: differs(request.target, other.target, `${request.target}x`) };
@@ -130,7 +136,10 @@ export const changedRequest = (request: Request, pick: number, other: Request): 
   }
 
   if (field === "needs") {
-    return { ...request, needs: request.needs.length === 1 ? [...CAPABILITIES] : request.needs.slice(0, 1) };
+    return {
+      ...request,
+      needs: request.needs.length === 1 ? [...CAPABILITIES] : request.needs.slice(0, 1),
+    };
   }
 
   if (field === "build") {
@@ -149,7 +158,11 @@ export const changedRequest = (request: Request, pick: number, other: Request): 
 };
 
 /** A value one field away from valid: wrong type, empty text or a missing key. */
-export const broken = (value: object, pick: number, bad: ReadonlyArray<readonly [string, unknown]>): object => {
+export const broken = (
+  value: object,
+  pick: number,
+  bad: ReadonlyArray<readonly [string, unknown]>,
+): object => {
   const [key, replacement] = choose(bad, pick);
 
   if (replacement === MISSING) {
@@ -245,7 +258,8 @@ export const brokenResult = (result: Result, pick: number): object => {
   const fits = Arr.filter(
     BAD_RESULT,
     ([key]) =>
-      key === "_tag" || (key === "code" ? result._tag === "exited" : key === "reason" && result._tag !== "exited"),
+      key === "_tag" ||
+      (key === "code" ? result._tag === "exited" : key === "reason" && result._tag !== "exited"),
   );
 
   return broken(result, pick, fits);

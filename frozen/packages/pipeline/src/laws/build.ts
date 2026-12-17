@@ -1,12 +1,31 @@
 import { structuralHash } from "@demlik/tea";
+
 import { criterionId } from "../ids.ts";
 import { bodyText, messageText } from "../stages/build/body.ts";
 import type { Built } from "../stages/build/form.ts";
-import { type Build, type BuildCmd, build, copyTree, openPr, pushBranch, readTicket } from "../stages/build/machine.ts";
+import {
+  type Build,
+  type BuildCmd,
+  build,
+  copyTree,
+  openPr,
+  pushBranch,
+  readTicket,
+} from "../stages/build/machine.ts";
 import type { Ticket } from "../stages/build/ticket.ts";
 import type { Criterion } from "../stages/review/pack.ts";
 import { noRun, type Settings } from "../stages/review/reviewer.ts";
-import { broke, type Law, law, type MsgOf, type Step, stepOf, type Update, type World, watched } from "./explore.ts";
+import {
+  broke,
+  type Law,
+  law,
+  type MsgOf,
+  type Step,
+  stepOf,
+  type Update,
+  type World,
+  watched,
+} from "./explore.ts";
 
 // The build machine under every order of messages. What matters here is the
 // one channel an agent has into it: the builder's form (`build_built`). The
@@ -69,7 +88,9 @@ export const BUILTS: Readonly<Record<string, Built>> = {
 
 const UNKNOWN = { _tag: "unknown" as const };
 
-export function buildWorld(options: { readonly echoes?: boolean } = {}): World<Build, Msg, BuildCmd> {
+export function buildWorld(
+  options: { readonly echoes?: boolean } = {},
+): World<Build, Msg, BuildCmd> {
   return {
     outside: (s) => {
       const runs = s.phase === "building" ? [s.run, s.run - 1] : [1];
@@ -90,7 +111,15 @@ export function buildWorld(options: { readonly echoes?: boolean } = {}): World<B
             built,
             ran: noRun,
           })),
-          { type: "build_failed", ticket: "T", round: 1, run, why: "broke", error: null, ran: noRun },
+          {
+            type: "build_failed",
+            ticket: "T",
+            round: 1,
+            run,
+            why: "broke",
+            error: null,
+            ran: noRun,
+          },
         ]),
       ];
     },
@@ -104,7 +133,10 @@ export function buildWorld(options: { readonly echoes?: boolean } = {}): World<B
             readTicket.err(cmd, UNKNOWN, 0),
           ];
         case "build_copy":
-          return [copyTree.ok(cmd, { tree: "w", branch: "build/1", base: "base" }, 0), copyTree.err(cmd, UNKNOWN, 0)];
+          return [
+            copyTree.ok(cmd, { tree: "w", branch: "build/1", base: "base" }, 0),
+            copyTree.err(cmd, UNKNOWN, 0),
+          ];
         case "build_push":
           return [
             pushBranch.ok(cmd, { head: "A", changed: true }, 0),
@@ -138,7 +170,9 @@ export const closes = (text: string): readonly string[] =>
  * What a write of the build would close, if it landed: its text, as the one
  * writer the handlers use makes it. `null`: the Cmd writes no text.
  */
-const closedBy = (cmd: BuildCmd): { readonly what: string; readonly named: readonly string[] } | null => {
+const closedBy = (
+  cmd: BuildCmd,
+): { readonly what: string; readonly named: readonly string[] } | null => {
   switch (cmd.type) {
     case "build_open":
       return { what: "the pull request's text", named: closes(bodyText(cmd.body)) };
@@ -158,7 +192,9 @@ export function buildLaws<S extends Build>(): readonly Law<S, Msg, BuildCmd>[] {
       null,
       (read, step) => {
         const ticketRead =
-          step.msg.type === "build_ticket_ok" && step.prev.phase === "reading" ? step.msg.value.criteria : read;
+          step.msg.type === "build_ticket_ok" && step.prev.phase === "reading"
+            ? step.msg.value.criteria
+            : read;
         const now = criteriaIn(step.next);
 
         if (now !== null && structuralHash(now) !== structuralHash(ticketRead)) {
@@ -204,7 +240,9 @@ export function showBuildMsg(m: Msg): string {
     case "build_ticket_ok":
       return `ticket read: ${m.value.state}, ${m.value.prs.length} pull request(s)`;
     case "build_built": {
-      const name = Object.entries(BUILTS).find(([, b]) => structuralHash(b) === structuralHash(m.built))?.[0];
+      const name = Object.entries(BUILTS).find(
+        ([, b]) => structuralHash(b) === structuralHash(m.built),
+      )?.[0];
       return `builder hands back "${name ?? "?"}" (run ${m.run})`;
     }
     case "build_push_ok":
@@ -234,4 +272,6 @@ export const leftDescopes: Update<Build, Msg, BuildCmd> = (s, m) => {
 
 /** A restart after the end reads the ticket again. */
 export const actsAfterTheEnd: Update<Build, Msg, BuildCmd> = (s, m) =>
-  s.phase === "over" && m.type === "resume" ? [s, [readTicket({ ticket: "T", number: NUMBER })]] : buildUpdate(s, m);
+  s.phase === "over" && m.type === "resume"
+    ? [s, [readTicket({ ticket: "T", number: NUMBER })]]
+    : buildUpdate(s, m);

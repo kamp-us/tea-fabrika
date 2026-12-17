@@ -4,9 +4,18 @@
 // `JournalLedger.test-support.ts` when a law makes trouble.
 import { EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Arbitrary, Context, Effect, Layer, Option, Schema, Stream } from "effect";
+
 import { Journal, Process, Program, Supervisor } from "./index.ts";
 import { ProcessLedger } from "./ledger.ts";
-import { between, goodNames, Lab, nameOf, Poke, pick, TICKET_NAMES } from "./Process.test-support.ts";
+import {
+  between,
+  goodNames,
+  Lab,
+  nameOf,
+  Poke,
+  pick,
+  TICKET_NAMES,
+} from "./Process.test-support.ts";
 
 type Name = typeof Process.Name.Type;
 
@@ -22,7 +31,9 @@ type Service = RemoteLedger["Service"];
 
 /** The process service of one place over `ledger`. */
 export const placeOn = (ledger: Service, place: string): Layer.Layer<Process> =>
-  ProcessLedger.layer({ place: Process.Place.make(place) }).pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger)));
+  ProcessLedger.layer({ place: Process.Place.make(place) }).pipe(
+    Layer.provide(Layer.succeed(RemoteLedger, ledger)),
+  );
 
 /** The process service a layer gives, built in the caller's scope, so its children live as long as that scope. */
 export const serviceOf = (layer: Layer.Layer<Process>) =>
@@ -34,7 +45,9 @@ export const entriesOf = (ledger: Service, stream: string) =>
 
 /** Every stream under a prefix, sorted. */
 export const streamsOf = (ledger: Service, prefix: string) =>
-  Effect.map(Stream.runCollect(ledger.streams(prefix)).pipe(Effect.orDie), (names) => names.toSorted());
+  Effect.map(Stream.runCollect(ledger.streams(prefix)).pipe(Effect.orDie), (names) =>
+    names.toSorted(),
+  );
 
 // ---- (n): name pools
 
@@ -80,12 +93,15 @@ const call: Arbitrary.Arbitrary<Call> = Arbitrary.all({
 export const callRuns = Arbitrary.array(call, { minLength: 1, maxLength: 20 });
 
 /** A program with no init, of a drawn name: what a call run starts. */
-const plainOf = <const N extends string>(name: N) => Program.make(name).pipe(Program.inputs(Poke, () => Effect.void));
+const plainOf = <const N extends string>(name: N) =>
+  Program.make(name).pipe(Program.inputs(Poke, () => Effect.void));
 
 const PROGRAMS = { alpha: plainOf("alpha"), beta: plainOf("beta") };
 
 const callerOf = (name: (typeof CALLERS)[number]) =>
-  name === "app" ? {} : { caller: { name, pid: Process.Pid.make(`pid-of-${name.replace(":", "-")}`) } };
+  name === "app"
+    ? {}
+    : { caller: { name, pid: Process.Pid.make(`pid-of-${name.replace(":", "-")}`) } };
 
 /** What a call answered. */
 type Seen =
@@ -103,7 +119,10 @@ type Line =
  * which both places read.
  */
 class Model {
-  readonly tables = new Map<string, Map<string, { program: string; parent: string; pid: Pid | undefined }>>();
+  readonly tables = new Map<
+    string,
+    Map<string, { program: string; parent: string; pid: Pid | undefined }>
+  >();
   readonly answers = new Map<string, Seen>();
   readonly streams = new Map<string, Array<Line>>();
 
@@ -158,7 +177,12 @@ class Model {
             : Process.Pid.make("a-start-was-due");
 
         table.set(name, { program: call.program, parent: call.caller, pid });
-        this.write(name, { _tag: "started", pid, place: Process.Place.make(call.place), program: call.program });
+        this.write(name, {
+          _tag: "started",
+          pid,
+          place: Process.Place.make(call.place),
+          program: call.program,
+        });
         said = { kind: "start", answer: { _tag: "started", pid } };
       }
     } else if (held === undefined || held.parent !== call.caller) {
@@ -181,7 +205,9 @@ class Model {
   registry(): ReadonlyArray<ProcessLedger.Registered> {
     return [...this.streams.keys()]
       .toSorted()
-      .flatMap((name) => Option.toArray(this.whereis(name)).map((where) => ({ process: nameOf(name), ...where })));
+      .flatMap((name) =>
+        Option.toArray(this.whereis(name)).map((where) => ({ process: nameOf(name), ...where })),
+      );
   }
 }
 
@@ -191,10 +217,13 @@ const runCall = (process: Process["Service"], call: Call, name: Name) => {
 
   switch (call.kind) {
     case "start":
-      return Effect.map(process.startChild({ name, program: PROGRAMS[call.program] }, options), (answer): Seen => ({
-        kind: "start",
-        answer,
-      }));
+      return Effect.map(
+        process.startChild({ name, program: PROGRAMS[call.program] }, options),
+        (answer): Seen => ({
+          kind: "start",
+          answer,
+        }),
+      );
     case "terminate":
       return process.terminateChild(name, options).pipe(
         Effect.as(true),
@@ -220,7 +249,11 @@ interface Step {
 }
 
 /** Runs the drawn calls over two places on `ledger`, each against the model; then reads the registry through `b`. */
-export const twoPlaces = (ledger: Service, calls: ReadonlyArray<Call>, pool: ReadonlyArray<string>) =>
+export const twoPlaces = (
+  ledger: Service,
+  calls: ReadonlyArray<Call>,
+  pool: ReadonlyArray<string>,
+) =>
   Effect.gen(function* () {
     const a = yield* serviceOf(placeOn(ledger, "a"));
     const b = yield* serviceOf(placeOn(ledger, "b"));
@@ -245,19 +278,34 @@ export const twoPlaces = (ledger: Service, calls: ReadonlyArray<Call>, pool: Rea
       steps.push({ call, real, want, after });
     }
 
-    const registry = yield* ProcessLedger.readRegistry.pipe(Effect.provideService(RemoteLedger, ledger));
+    const registry = yield* ProcessLedger.readRegistry.pipe(
+      Effect.provideService(RemoteLedger, ledger),
+    );
 
     return { steps, model, registry };
   }).pipe(Effect.provide(Journal.layerMemory), Effect.scoped);
 
 // ---- (s): foreign entries
 
-export const FOREIGN = ["badSuffix", "emptySuffix", "missingJournal", "otherProcess", "takenOver", "noproc"] as const;
+export const FOREIGN = [
+  "badSuffix",
+  "emptySuffix",
+  "missingJournal",
+  "otherProcess",
+  "takenOver",
+  "noproc",
+] as const;
 
 type Foreign = (typeof FOREIGN)[number];
 
 /** The started body every foreign entry builds on, for the process `name`. */
-const startedBody = (name: string) => ({ _tag: "started", pid: "p-1", process: name, program: "alpha", place: "a" });
+const startedBody = (name: string) => ({
+  _tag: "started",
+  pid: "p-1",
+  process: name,
+  program: "alpha",
+  place: "a",
+});
 
 /** Where each foreign entry goes, its type and its body. */
 const foreignOf = (kind: Foreign, name: string) => {
@@ -274,13 +322,21 @@ const foreignOf = (kind: Foreign, name: string) => {
     case "missingJournal":
       return { stream: `processes/${name}`, type: "started", body: startedBody(name) };
     case "otherProcess":
-      return { stream: `processes/${name}`, type: "started", body: { ...startedBody(`${name}/other`), journal: "k" } };
+      return {
+        stream: `processes/${name}`,
+        type: "started",
+        body: { ...startedBody(`${name}/other`), journal: "k" },
+      };
     case "takenOver":
     case "noproc":
       return {
         stream: `processes/${name}`,
         type: "exited",
-        body: { _tag: "exited", pid: "p-1", reason: { _tag: kind === "takenOver" ? "taken_over" : "noproc" } },
+        body: {
+          _tag: "exited",
+          pid: "p-1",
+          reason: { _tag: kind === "takenOver" ? "taken_over" : "noproc" },
+        },
       };
   }
 };
@@ -289,7 +345,9 @@ const foreignOf = (kind: Foreign, name: string) => {
 export const writeForeign = (ledger: Service, kind: Foreign, name: string) => {
   const { stream, type, body } = foreignOf(kind, name);
 
-  return ledger.append(stream, EntryId.make(`${type}:p-1`), { type, body }).pipe(Effect.orDie, Effect.as(stream));
+  return ledger
+    .append(stream, EntryId.make(`${type}:p-1`), { type, body })
+    .pipe(Effect.orDie, Effect.as(stream));
 };
 
 // ---- the Supervisor's records: a program whose messages die a drawn number of times
@@ -344,5 +402,8 @@ export const recordsFor = (deaths: ReadonlyArray<number>, restarts: number) => {
 };
 
 /** A Supervisor that hands each record to both `first` and `second`, in that order. */
-export const tee = (first: Supervisor["Service"], second: Supervisor["Service"]): Supervisor["Service"] =>
+export const tee = (
+  first: Supervisor["Service"],
+  second: Supervisor["Service"],
+): Supervisor["Service"] =>
   Supervisor.of({ record: (entry) => Effect.andThen(first.record(entry), second.record(entry)) });

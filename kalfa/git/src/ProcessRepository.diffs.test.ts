@@ -3,6 +3,7 @@
 // The adapter's stand-in laws run in six files by part, so each runs in its own worker (ticket 2856).
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Option, Result, Schema } from "effect";
+
 import * as Diff from "./Diff.ts";
 import { commitIdArb, ModelDiff, partArb } from "./History.test-support.ts";
 import { byBytes } from "./internal/object.ts";
@@ -32,13 +33,19 @@ import { type Call, type Reply } from "./StandIn.test-support.ts";
 // git's raw list, as `diff-tree -r -z --no-renames` prints it: `:<mode> <mode> <id> <id> <status>`, a NUL, the path, a NUL.
 const rawList = (entries: ReadonlyArray<Entry>): string =>
   entries
-    .map((e) => `:${e.mode.before} ${e.mode.after} ${e.id.before} ${e.id.after} ${e.status}\0${e.path}\0`)
+    .map(
+      (e) =>
+        `:${e.mode.before} ${e.mode.after} ${e.id.before} ${e.id.after} ${e.status}\0${e.path}\0`,
+    )
     .join("");
 
 // The sizes of the blobs git is asked about, and the commits it is asked about, as `cat-file --batch-check` answers.
 const checking = (script: Script, call: Call): Reply => {
   const sizes = new Map(
-    script.entries.flatMap((e) => [[e.id.before, e.size.before] as const, [e.id.after, e.size.after] as const]),
+    script.entries.flatMap((e) => [
+      [e.id.before, e.size.before] as const,
+      [e.id.after, e.size.after] as const,
+    ]),
   );
 
   const asked = new TextDecoder()
@@ -48,7 +55,9 @@ const checking = (script: Script, call: Call): Reply => {
 
   return {
     code: 0,
-    stdout: asked.map((id) => (sizes.has(id) ? `${id} blob ${sizes.get(id)}\n` : `${id} commit 200\n`)).join(""),
+    stdout: asked
+      .map((id) => (sizes.has(id) ? `${id} blob ${sizes.get(id)}\n` : `${id} commit 200\n`))
+      .join(""),
   };
 };
 
@@ -135,11 +144,17 @@ it.effect.prop(
 
       const PATCH_ID = ["patch-id", "--verbatim"];
 
-      const ask = (limits: Parameters<typeof settings>[0], rest?: (call: Call) => Reply | undefined) =>
+      const ask = (
+        limits: Parameters<typeof settings>[0],
+        rest?: (call: Call) => Reply | undefined,
+      ) =>
         Effect.gen(function* () {
           const { repo, stand } = yield* open(patchScript(script, rest), limits);
 
-          return { result: yield* Effect.result(repo.patchId(first, second)), seen: yield* stand.calls };
+          return {
+            result: yield* Effect.result(repo.patchId(first, second)),
+            seen: yield* stand.calls,
+          };
         });
 
       // Exactly at both limits: every command, in order, and the patch reaches `patch-id` byte for byte.
@@ -161,7 +176,10 @@ it.effect.prop(
 
       expect(asked(known), "known is asked about both commits").toEqual(new Set([first, second]));
       expect(idCall?.input, "the patch reaches patch-id byte for byte").toEqual(patch);
-      expect(asked(sizesCall), "the sizes are asked of each blob of the raw list, and of no submodule").toEqual(blobs);
+      expect(
+        asked(sizesCall),
+        "the sizes are asked of each blob of the raw list, and of no submodule",
+      ).toEqual(blobs);
 
       // One entry more than `files`: TooMany, and no size is asked.
       const crowded = yield* ask({ files: files - 1, diff: bytes });
@@ -176,27 +194,40 @@ it.effect.prop(
         );
       }
 
-      expect(commandsSeen(crowded.seen), "no size is asked before the files limit is checked").toEqual(
-        [...OPENING, CHECK, RAW].map((rest) => [...START, ...rest]),
-      );
+      expect(
+        commandsSeen(crowded.seen),
+        "no size is asked before the files limit is checked",
+      ).toEqual([...OPENING, CHECK, RAW].map((rest) => [...START, ...rest]));
 
       // One byte more than `diff`: DiffTooLarge, and no patch is printed.
       const heavy = yield* ask({ files, diff: bytes - 1 });
       expect(Result.isFailure(heavy.result), "one byte too many fails").toBe(true);
 
       if (Result.isFailure(heavy.result)) {
-        expectFailure(heavy.result.failure, Repository.DiffTooLarge, { most: bytes - 1 }, "the diff limit");
+        expectFailure(
+          heavy.result.failure,
+          Repository.DiffTooLarge,
+          { most: bytes - 1 },
+          "the diff limit",
+        );
       }
 
-      expect(commandsSeen(heavy.seen), "no patch is printed before the size limit is checked").toEqual(
-        [...OPENING, CHECK, RAW, CHECK].map((rest) => [...START, ...rest]),
-      );
+      expect(
+        commandsSeen(heavy.seen),
+        "no patch is printed before the size limit is checked",
+      ).toEqual([...OPENING, CHECK, RAW, CHECK].map((rest) => [...START, ...rest]));
 
       // Nothing changed: the raw list is empty, the answer is none, and no later command runs.
       const quiet = yield* Effect.gen(function* () {
-        const { repo, stand } = yield* open(patchScript({ ...script, entries: [] }), { files, diff: bytes });
+        const { repo, stand } = yield* open(patchScript({ ...script, entries: [] }), {
+          files,
+          diff: bytes,
+        });
 
-        return { result: yield* Effect.result(repo.patchId(first, second)), seen: yield* stand.calls };
+        return {
+          result: yield* Effect.result(repo.patchId(first, second)),
+          seen: yield* stand.calls,
+        };
       });
 
       expect(Result.isSuccess(quiet.result), "an empty raw list answers").toBe(true);
@@ -211,9 +242,15 @@ it.effect.prop(
 
       // A raw list of submodules only holds no blob: git is asked no size, and the patch goes on to `patch-id`.
       const linked = yield* Effect.gen(function* () {
-        const { repo, stand } = yield* open(patchScript({ ...script, entries: [GITLINK] }), { files, diff: bytes });
+        const { repo, stand } = yield* open(patchScript({ ...script, entries: [GITLINK] }), {
+          files,
+          diff: bytes,
+        });
 
-        return { result: yield* Effect.result(repo.patchId(first, second)), seen: yield* stand.calls };
+        return {
+          result: yield* Effect.result(repo.patchId(first, second)),
+          seen: yield* stand.calls,
+        };
       });
 
       expect(Result.isSuccess(linked.result), "a list of submodules answers").toBe(true);
@@ -226,7 +263,9 @@ it.effect.prop(
         call.verb === "patch-id" ? { code: 0, stdout: "" } : undefined,
       );
 
-      expect(Result.isFailure(silent.result), "an id that is missing after changes fails").toBe(true);
+      expect(Result.isFailure(silent.result), "an id that is missing after changes fails").toBe(
+        true,
+      );
 
       if (Result.isFailure(silent.result)) {
         unavailable(silent.result.failure, Repository.Unreadable, {}, "patch-id printed nothing");
@@ -244,10 +283,17 @@ it.effect.prop(
           is(call) ? { code: 128, stderr: "fatal" } : undefined,
         );
 
-        expect(Result.isFailure(failing.result), `${label} that exits 128 fails the call`).toBe(true);
+        expect(Result.isFailure(failing.result), `${label} that exits 128 fails the call`).toBe(
+          true,
+        );
 
         if (Result.isFailure(failing.result)) {
-          unavailable(failing.result.failure, Repository.Exited, { code: 128 }, `${label} exits 128`);
+          unavailable(
+            failing.result.failure,
+            Repository.Exited,
+            { code: 128 },
+            `${label} exits 128`,
+          );
         }
       }
     }),
@@ -263,7 +309,10 @@ const patching = (
   Effect.gen(function* () {
     const { repo, stand } = yield* open(patchScript(made.script, rest), limits);
 
-    return { result: yield* Effect.result(repo.patchId(made.first, made.second)), seen: yield* stand.calls };
+    return {
+      result: yield* Effect.result(repo.patchId(made.first, made.second)),
+      seen: yield* stand.calls,
+    };
   });
 
 // Plant: delete the check that each blob of the raw list is a blob git found (a missing one counts as 0 bytes); accept any type
@@ -285,12 +334,20 @@ it.effect.prop(
             ? {
                 code: 0,
                 stdout: [...asked(call)]
-                  .map((id, i) => (i === 0 ? `${id} ${found}${found === "missing" ? "" : " 1"}\n` : `${id} blob 1\n`))
+                  .map((id, i) =>
+                    i === 0
+                      ? `${id} ${found}${found === "missing" ? "" : " 1"}\n`
+                      : `${id} blob 1\n`,
+                  )
                   .join(""),
               }
             : undefined;
 
-        const { result, seen } = yield* patching(made, { files: made.files, diff: made.bytes + 1000 }, answer);
+        const { result, seen } = yield* patching(
+          made,
+          { files: made.files, diff: made.bytes + 1000 },
+          answer,
+        );
         expect(Result.isFailure(result), `a blob that is ${found} fails the call`).toBe(true);
 
         if (Result.isFailure(result)) {
@@ -398,18 +455,28 @@ const expectedFiles = (entries: ReadonlyArray<Entry>) =>
     const added = ModelDiff.Added.make({ at: 1, text: `line${index}\n` });
 
     if (entry.status === "A") {
-      return ModelDiff.New.make({ path: entry.path, after, content: ModelDiff.Text.make({ lines: [added] }) });
+      return ModelDiff.New.make({
+        path: entry.path,
+        after,
+        content: ModelDiff.Text.make({ lines: [added] }),
+      });
     }
 
     if (entry.status === "D") {
-      return ModelDiff.Deleted.make({ path: entry.path, before, content: ModelDiff.Text.make({ lines: [removed] }) });
+      return ModelDiff.Deleted.make({
+        path: entry.path,
+        before,
+        content: ModelDiff.Text.make({ lines: [removed] }),
+      });
     }
 
     // A changed file is binary in the scene, and a type change holds the old line and a link with no newline.
     const content =
       entry.status === "M"
         ? ModelDiff.Binary.make({})
-        : ModelDiff.Text.make({ lines: [removed, ModelDiff.Added.make({ at: 1, text: "target" })] });
+        : ModelDiff.Text.make({
+            lines: [removed, ModelDiff.Added.make({ at: 1, text: "target" })],
+          });
 
     return ModelDiff.Modified.make({ path: entry.path, before, after, content });
   });
@@ -449,7 +516,11 @@ it.effect.prop(
         expect.arrayContaining([...STATUSES]),
       );
 
-      const withPatch = (entries: ReadonlyArray<Entry>, patch: Uint8Array) => ({ ...made, entries, patch });
+      const withPatch = (entries: ReadonlyArray<Entry>, patch: Uint8Array) => ({
+        ...made,
+        entries,
+        patch,
+      });
       const good = withPatch(real, patchText(real, lineText));
 
       const RAW = ["diff-tree", "-r", "-z", "--no-renames", first, second];
@@ -480,7 +551,10 @@ it.effect.prop(
         Effect.gen(function* () {
           const { repo, stand } = yield* open(patchScript(scripted, rest), limits);
 
-          return { result: yield* Effect.result(repo.diff(first, second)), seen: yield* stand.calls };
+          return {
+            result: yield* Effect.result(repo.diff(first, second)),
+            seen: yield* stand.calls,
+          };
         });
 
       const ran = (...commands: ReadonlyArray<ReadonlyArray<string>>) =>
@@ -491,17 +565,22 @@ it.effect.prop(
       expect(Result.isSuccess(whole.result), "at both limits it answers").toBe(true);
 
       if (Result.isSuccess(whole.result)) {
-        expect(encodeDiff(whole.result.success), "the raw list's entries and the patch's lines").toEqual(
-          expectedFiles(real),
-        );
+        expect(
+          encodeDiff(whole.result.success),
+          "the raw list's entries and the patch's lines",
+        ).toEqual(expectedFiles(real));
       }
 
-      expect(commandsSeen(whole.seen), "every command, in order").toEqual(ran(CHECK, RAW, CHECK, PATCH));
+      expect(commandsSeen(whole.seen), "every command, in order").toEqual(
+        ran(CHECK, RAW, CHECK, PATCH),
+      );
       expect(
         whole.seen.some((seen) => seen.piped),
         "no command is a pipe",
       ).toBe(false);
-      expect(asked(whole.seen[4]), "the sizes are asked of each blob of the raw list").toEqual(blobs);
+      expect(asked(whole.seen[4]), "the sizes are asked of each blob of the raw list").toEqual(
+        blobs,
+      );
 
       // One entry more than `files`: TooMany, and nothing after the raw list runs.
       const crowded = yield* ask(good, { files: files - 1, diff: bytes });
@@ -516,7 +595,9 @@ it.effect.prop(
         );
       }
 
-      expect(commandsSeen(crowded.seen), "no size is asked before the files limit").toEqual(ran(CHECK, RAW));
+      expect(commandsSeen(crowded.seen), "no size is asked before the files limit").toEqual(
+        ran(CHECK, RAW),
+      );
 
       // A submodule in the raw list: NotAFile naming its path, before any size is asked, and after the files limit.
       const gitlinks: ReadonlyArray<readonly [string, Entry]> = [
@@ -540,10 +621,15 @@ it.effect.prop(
           );
         }
 
-        expect(commandsSeen(named.seen), `${label}: no size is asked and no patch is printed`).toEqual(ran(CHECK, RAW));
+        expect(
+          commandsSeen(named.seen),
+          `${label}: no size is asked and no patch is printed`,
+        ).toEqual(ran(CHECK, RAW));
 
         const crowdedToo = yield* ask(scripted, { files: entries.length - 1, diff: 1 });
-        expect(Result.isFailure(crowdedToo.result), `${label}: over the files limit it fails`).toBe(true);
+        expect(Result.isFailure(crowdedToo.result), `${label}: over the files limit it fails`).toBe(
+          true,
+        );
 
         if (Result.isFailure(crowdedToo.result)) {
           expectFailure(
@@ -556,14 +642,21 @@ it.effect.prop(
       }
 
       // Two submodules in one raw list: the first in the list is named, whichever order they come in.
-      const other: Entry = { ...GITLINK, path: "sub-module-two", id: { before: ZEROS, after: `${"c".repeat(39)}4` } };
+      const other: Entry = {
+        ...GITLINK,
+        path: "sub-module-two",
+        id: { before: ZEROS, after: `${"c".repeat(39)}4` },
+      };
 
       for (const pair of [
         [GITLINK, other],
         [other, GITLINK],
       ]) {
         const entries = [...real, ...pair];
-        const both = yield* ask(withPatch(entries, patchText(real, lineText)), { files: entries.length, diff: bytes });
+        const both = yield* ask(withPatch(entries, patchText(real, lineText)), {
+          files: entries.length,
+          diff: bytes,
+        });
         expect(Result.isFailure(both.result), "two submodules fail").toBe(true);
 
         if (Result.isFailure(both.result)) {
@@ -581,15 +674,27 @@ it.effect.prop(
       expect(Result.isFailure(heavy.result), "one byte too many fails").toBe(true);
 
       if (Result.isFailure(heavy.result)) {
-        expectFailure(heavy.result.failure, Repository.DiffTooLarge, { most: bytes - 1 }, "the diff limit");
+        expectFailure(
+          heavy.result.failure,
+          Repository.DiffTooLarge,
+          { most: bytes - 1 },
+          "the diff limit",
+        );
       }
 
-      expect(commandsSeen(heavy.seen), "no patch is printed before the size limit").toEqual(ran(CHECK, RAW, CHECK));
+      expect(commandsSeen(heavy.seen), "no patch is printed before the size limit").toEqual(
+        ran(CHECK, RAW, CHECK),
+      );
 
       // Nothing changed: the answer is [], and nothing runs after the raw list.
       const quiet = yield* ask(withPatch([], new Uint8Array()), { files, diff: bytes });
-      expect(Result.isSuccess(quiet.result) ? quiet.result.success : undefined, "an empty raw list is []").toEqual([]);
-      expect(commandsSeen(quiet.seen), "nothing runs after an empty raw list").toEqual(ran(CHECK, RAW));
+      expect(
+        Result.isSuccess(quiet.result) ? quiet.result.success : undefined,
+        "an empty raw list is []",
+      ).toEqual([]);
+      expect(commandsSeen(quiet.seen), "nothing runs after an empty raw list").toEqual(
+        ran(CHECK, RAW),
+      );
 
       // Lines that are not UTF-8: the first file in path order that holds one is named, and a binary file never fails.
       const odd =
@@ -603,7 +708,10 @@ it.effect.prop(
       const firstMarked = real[Math.min(...marked)];
       expect(marked.size, "two files hold lines that are not UTF-8").toBe(2);
 
-      const broken = yield* ask(withPatch(real, patchText(real, odd(marked))), { files, diff: bytes });
+      const broken = yield* ask(withPatch(real, patchText(real, odd(marked))), {
+        files,
+        diff: bytes,
+      });
       expect(Result.isFailure(broken.result), "lines that are not UTF-8 fail").toBe(true);
 
       if (Result.isFailure(broken.result)) {
@@ -617,12 +725,18 @@ it.effect.prop(
 
       // A patch with a section more or fewer than the raw list has is no answer, and a failed command is never no change.
       const patched = patchText(real, lineText);
-      const fewer = yield* ask(withPatch(real, patchText(real.slice(0, -1), lineText)), { files, diff: bytes });
-
-      const more = yield* ask(withPatch(real, concat(patched, sectionText(real[0] ?? GITLINK, 0, lineText))), {
+      const fewer = yield* ask(withPatch(real, patchText(real.slice(0, -1), lineText)), {
         files,
         diff: bytes,
       });
+
+      const more = yield* ask(
+        withPatch(real, concat(patched, sectionText(real[0] ?? GITLINK, 0, lineText))),
+        {
+          files,
+          diff: bytes,
+        },
+      );
 
       for (const [label, outcome] of [
         ["a section fewer", fewer],
@@ -645,10 +759,17 @@ it.effect.prop(
           is(call) ? { code: 128, stderr: "fatal" } : undefined,
         );
 
-        expect(Result.isFailure(failing.result), `${label} that exits 128 fails the call`).toBe(true);
+        expect(Result.isFailure(failing.result), `${label} that exits 128 fails the call`).toBe(
+          true,
+        );
 
         if (Result.isFailure(failing.result)) {
-          unavailable(failing.result.failure, Repository.Exited, { code: 128 }, `${label} exits 128`);
+          unavailable(
+            failing.result.failure,
+            Repository.Exited,
+            { code: 128 },
+            `${label} exits 128`,
+          );
         }
       }
 
@@ -660,10 +781,18 @@ it.effect.prop(
       expect(Result.isFailure(unknown.result), "an unknown commit fails").toBe(true);
 
       if (Result.isFailure(unknown.result)) {
-        expectFailure(unknown.result.failure, Repository.NoSuchCommit, { id: first }, "the unknown commit is named");
+        expectFailure(
+          unknown.result.failure,
+          Repository.NoSuchCommit,
+          { id: first },
+          "the unknown commit is named",
+        );
       }
 
-      expect(commandsSeen(unknown.seen), "nothing runs after the commits are found unknown").toEqual(ran(CHECK));
+      expect(
+        commandsSeen(unknown.seen),
+        "nothing runs after the commits are found unknown",
+      ).toEqual(ran(CHECK));
     }),
   { arbitrary: { runs: 100, seed: 119120 } },
 );

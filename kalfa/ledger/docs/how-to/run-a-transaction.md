@@ -10,9 +10,9 @@ have a transaction. A program that reaches the Ledger through `stub` does not: i
 `transaction(step)` runs a plain, synchronous function with a handle, `tx`, and answers what the step returns:
 
 ```ts
-import { Console, Effect, Result } from "effect";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
+import { Console, Effect, Result } from "effect";
 
 const found = (person: string) =>
   Effect.gen(function* () {
@@ -66,8 +66,8 @@ thrown is a defect, and the transaction dies with it.
 at once could fill the memory it runs in. To read all of it, read again after each page's `next` until it is none:
 
 ```ts
-import { Effect, Option } from "effect";
 import { Ledger, Revision } from "@kalfa/ledger";
+import { Effect, Option } from "effect";
 
 const orderIds = Effect.gen(function* () {
   const ledger = yield* Ledger;

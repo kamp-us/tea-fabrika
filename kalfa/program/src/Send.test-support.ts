@@ -2,6 +2,7 @@
 // where its message says, a restart policy whose answer waits at a gate, the plan's generators (a), (b), (d) and (e), and a plain model of
 // what each target should hear. The package names no app's words, so every program here is made up.
 import { Arbitrary, Cause, Duration, Effect, Layer, Schedule, Schema } from "effect";
+
 import { Process, Program } from "./index.ts";
 import { registries, remember } from "./internal/registry.ts";
 import { between, CUTS, Lab, nameOf, pick, Poke } from "./Process.test-support.ts";
@@ -16,14 +17,20 @@ export const SEED = 213701;
 // ---- the programs
 
 /** A message a listener hears: the target it was sent to, who sent it, and the id it was sent with. */
-export const Ping = Schema.TaggedStruct("ping", { to: Schema.String, from: Schema.String, id: Schema.String });
+export const Ping = Schema.TaggedStruct("ping", {
+  to: Schema.String,
+  from: Schema.String,
+  id: Schema.String,
+});
 
 /** Where a listener notes what it heard, by the target's name. */
 export const heardAt = (to: string): string => `heard/${to}`;
 
 /** A program whose step notes each ping it heard, as `<from>/<id>`, under the target's name. */
 export const listener = Program.make("listener").pipe(
-  Program.inputs(Ping, (ping) => Effect.flatMap(Lab, (lab) => lab.note(heardAt(ping.to), `${ping.from}/${ping.id}`))),
+  Program.inputs(Ping, (ping) =>
+    Effect.flatMap(Lab, (lab) => lab.note(heardAt(ping.to), `${ping.from}/${ping.id}`)),
+  ),
 );
 
 /** What a relay is told: send a poke labelled `label` to `to`, and on its first run die where `cut` says. */
@@ -69,7 +76,9 @@ export const relaySupervised = Program.supervise(relay, { restart: Schedule.recu
 
 /** A child whose init sends to `listener:early`: it never starts, since an init is not a step. */
 export const early = Program.make("early").pipe(
-  Program.init(() => Process.send(nameOf("listener:early"), Ping.make({ to: "early", from: "init", id: "0" }))),
+  Program.init(() =>
+    Process.send(nameOf("listener:early"), Ping.make({ to: "early", from: "init", id: "0" })),
+  ),
   Program.inputs(Poke, () => Effect.void),
 );
 
@@ -81,7 +90,9 @@ export const witness = Program.make("witness").pipe(
   Program.inputs(Wrapped, function* (wrapped) {
     const step = yield* Program.Step;
 
-    yield* Effect.flatMap(Lab, (lab) => lab.note("witness", { step: step.id, carried: wrapped.id }));
+    yield* Effect.flatMap(Lab, (lab) =>
+      lab.note("witness", { step: step.id, carried: wrapped.id }),
+    );
   }),
 );
 
@@ -129,10 +140,18 @@ export const sendRuns = Arbitrary.array(
 export const optionsOf = (sent: Sent) =>
   sent.sender === "app"
     ? { id: sent.id }
-    : { id: sent.id, caller: { name: sent.sender, pid: Process.Pid.make(`pid-of-${sent.sender.replace(":", "-")}`) } };
+    : {
+        id: sent.id,
+        caller: {
+          name: sent.sender,
+          pid: Process.Pid.make(`pid-of-${sent.sender.replace(":", "-")}`),
+        },
+      };
 
 /** What each target should hear, in order: each sender and id once, a repeat of the same sender and id adding nothing. */
-export const heardBy = (sends: ReadonlyArray<Sent>): Record<(typeof TARGETS)[number], ReadonlyArray<string>> => {
+export const heardBy = (
+  sends: ReadonlyArray<Sent>,
+): Record<(typeof TARGETS)[number], ReadonlyArray<string>> => {
   const seen = new Set<string>();
   const heard: Record<string, Array<string>> = { "t:0": [], "t:1": [] };
 

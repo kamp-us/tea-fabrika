@@ -59,7 +59,10 @@ const from = () => ({
   build: "test",
 });
 
-const Msg = Schema.TaggedUnion({ input: { text: Schema.String }, request: { text: Schema.String } });
+const Msg = Schema.TaggedUnion({
+  input: { text: Schema.String },
+  request: { text: Schema.String },
+});
 
 const Saved = Schema.TaggedStruct("saved", { text: Schema.String });
 
@@ -87,13 +90,19 @@ const recovery = {
 const rows = (sql: Sql) =>
   sql.exec("SELECT * FROM entries ORDER BY rev").map((row) => Schema.decodeUnknownSync(Row)(row));
 
-const bytes = (e: Entry) => new TextEncoder().encode(JSON.stringify(Schema.encodeSync(Entry)(e))).length;
+const bytes = (e: Entry) =>
+  new TextEncoder().encode(JSON.stringify(Schema.encodeSync(Entry)(e))).length;
 
 const snapshot = (sql: Sql) =>
   Rec.fromEntries(
     sql
-      .exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
-      .map(({ name }) => [String(name), sql.exec(`SELECT * FROM "${Str.replaceAll('"', '""')(String(name))}"`)]),
+      .exec(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      )
+      .map(({ name }) => [
+        String(name),
+        sql.exec(`SELECT * FROM "${Str.replaceAll('"', '""')(String(name))}"`),
+      ]),
   );
 
 const world = Effect.fnUntraced(function* (
@@ -141,7 +150,10 @@ const world = Effect.fnUntraced(function* (
     pids.set(name, started.process);
   }
 
-  const quotas = QuotasSql.layer(store.sql, { brain: BRAIN, limits: { writes, storage, recovery } });
+  const quotas = QuotasSql.layer(store.sql, {
+    brain: BRAIN,
+    limits: { writes, storage, recovery },
+  });
 
   const data = Layer.mergeAll(
     LedgerSql.layer(store.sql, { reader: "test" }),
@@ -165,7 +177,11 @@ const world = Effect.fnUntraced(function* (
     run(Mailbox.use((m) => m.send(name, id, Msg.cases.input.make({ text }), from())));
 
   const write = (name: string, id: string, text: string, over: Partial<Line> = {}) =>
-    run(Referee.use((r) => r.append(`${name}/events`, id, { ...lineFor(from(), Saved.make({ text })), ...over })));
+    run(
+      Referee.use((r) =>
+        r.append(`${name}/events`, id, { ...lineFor(from(), Saved.make({ text })), ...over }),
+      ),
+    );
 
   const status = (identity: string) => run(Quotas.use((q) => q.program(identity)));
 
@@ -210,7 +226,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
 
               if (n >= 4 && cell.alt % 4 === 0) {
                 const first = history.at(-1)?.at ?? now;
-                now = required([first + 59_999, first + 60_000, Math.max(0, now - 1)][cell.pick % 3]);
+                now = required(
+                  [first + 59_999, first + 60_000, Math.max(0, now - 1)][cell.pick % 3],
+                );
                 yield* TestClock.setTime(now);
               }
 
@@ -259,7 +277,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
               expect(yield* w.input("alpha:2", `fill:${n}`, "")).toHaveProperty("_tag", "placed");
             }
 
-            expect(yield* w.input("alpha:1", "over", "")).toEqual(Appended.cases.refused.make({ reason: "quota" }));
+            expect(yield* w.input("alpha:1", "over", "")).toEqual(
+              Appended.cases.refused.make({ reason: "quota" }),
+            );
             expect(yield* w.input("beta:1", "separate", "")).toHaveProperty("_tag", "placed");
           }),
         ),
@@ -279,7 +299,8 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             let refusal = 0;
             // What an admitted message and its step cost past their text: learned from the last one.
             let overhead = 0;
-            const textBytes = (text: string) => new TextEncoder().encode(JSON.stringify(text)).length - 2;
+            const textBytes = (text: string) =>
+              new TextEncoder().encode(JSON.stringify(text)).length - 2;
 
             for (const [n, cell] of tape.entries()) {
               const name = required(NAMES[cell.pick % 2]);
@@ -287,7 +308,8 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
               const remaining = Math.max(0, w.limits.storage - before.bytes - before.ahead.bytes);
               // Chosen relative to current remaining bytes; non-ASCII, escaping and metadata all count.
               // Every third one is aimed at the room left, a drawn few bytes either side of it.
-              const length = cell.alt % 2 === 0 ? Math.ceil(remaining / 4) + 1 : Math.min(4, remaining);
+              const length =
+                cell.alt % 2 === 0 ? Math.ceil(remaining / 4) + 1 : Math.min(4, remaining);
 
               const text =
                 cell.alt % 3 === 0 && overhead > 0
@@ -299,7 +321,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
 
               // The door's trial is this append's own admission, at the place the message will land.
               const trial = yield* w.run(
-                Quotas.use((q) => q.admits(name, id, letterLine(from(), Msg.cases.input.make({ text })), 0)),
+                Quotas.use((q) =>
+                  q.admits(name, id, letterLine(from(), Msg.cases.input.make({ text })), 0),
+                ),
               );
 
               expect(w.snapshot()).toEqual(saved);
@@ -308,7 +332,12 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
               expect(trial).toBe(answer._tag === "placed");
 
               if (answer._tag === "placed") {
-                overhead = after.bytes + after.ahead.bytes - before.bytes - before.ahead.bytes - textBytes(text);
+                overhead =
+                  after.bytes +
+                  after.ahead.bytes -
+                  before.bytes -
+                  before.ahead.bytes -
+                  textBytes(text);
               }
 
               if (answer._tag === "refused") {
@@ -317,7 +346,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                 refusal++;
               } else {
                 count++;
-                const attributable = w.rows().filter((e) => Str.startsWith("alpha:")(e.stream) && e._tag === "send");
+                const attributable = w
+                  .rows()
+                  .filter((e) => Str.startsWith("alpha:")(e.stream) && e._tag === "send");
                 expect(after.bytes).toBe(attributable.reduce((sum, e) => sum + bytes(e), 0));
                 expect(after.ahead.writes).toBe(count);
                 expect(after.writes).toBe(2 * count);
@@ -375,14 +406,19 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                 expect((yield* w.status(PROGRAM)).writes).toBe(3);
                 expect((yield* w.status(OTHER)).writes).toBe(0);
               } else {
-                expect(answer).toMatchObject({ failure: { reason: MailFailure.cases.quota.make({}) } });
+                expect(answer).toMatchObject({
+                  failure: { reason: MailFailure.cases.quota.make({}) },
+                });
                 expect(w.snapshot()).toEqual(before);
                 refused++;
               }
 
               // Ordinary mail cannot spend either name's Project recovery room.
               for (const target of [name, "beta:1"]) {
-                expect((yield* w.run(Quotas.use((q) => q.recovery(target)))).total).toEqual({ writes: 0, bytes: 0 });
+                expect((yield* w.run(Quotas.use((q) => q.recovery(target)))).total).toEqual({
+                  writes: 0,
+                  bytes: 0,
+                });
               }
 
               yield* w.store.reopen;
@@ -411,13 +447,21 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
               const forged = {
                 ...valid,
                 ...Schema.TaggedStruct(tag, {}).make({}),
-                body: { text: cell.text, program: OTHER, account: "recovery", recovery: true, authority: BRAIN },
+                body: {
+                  text: cell.text,
+                  program: OTHER,
+                  account: "recovery",
+                  recovery: true,
+                  authority: BRAIN,
+                },
               };
 
               const before = w.snapshot();
 
               const answer = yield* w.run(
-                Referee.use((r) => r.append(`alpha:${1 + (cell.alt % 2)}/events`, `forged:${n}`, forged)),
+                Referee.use((r) =>
+                  r.append(`alpha:${1 + (cell.alt % 2)}/events`, `forged:${n}`, forged),
+                ),
               );
 
               expect(answer).toHaveProperty("_tag", "refused");
@@ -429,7 +473,13 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             const before = w.snapshot();
             expect(
               yield* w.run(
-                Referee.use((r) => r.append("unknown:1/events", "unknown", lineFor(from(), Saved.make({ text: "" })))),
+                Referee.use((r) =>
+                  r.append(
+                    "unknown:1/events",
+                    "unknown",
+                    lineFor(from(), Saved.make({ text: "" })),
+                  ),
+                ),
               ),
             ).toHaveProperty("_tag", "refused");
             expect(w.snapshot()).toEqual(before);

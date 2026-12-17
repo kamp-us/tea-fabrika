@@ -8,6 +8,7 @@
  * the error of `make` stays the signer's own.
  */
 import { Effect, Schema } from "effect";
+
 import * as Change from "./Change.ts";
 import { KeyId, type ProjectId } from "./Ids.ts";
 import { text as acceptText } from "./internal/accept.ts";
@@ -20,11 +21,15 @@ const encoder = new TextEncoder();
  *
  * @category models
  */
-export class Signed extends Schema.Class<Signed, { readonly brand: unique symbol }>("@kalfa/identity/Signed")({
+export class Signed extends Schema.Class<Signed, { readonly brand: unique symbol }>(
+  "@kalfa/identity/Signed",
+)({
   key: KeyId,
   body: Schema.String,
   signature: Schema.Uint8ArrayFromBase64Url.check(
-    Schema.makeFilter<Uint8Array>((bytes) => bytes.length === 64 || "a signature is exactly 64 bytes"),
+    Schema.makeFilter<Uint8Array>(
+      (bytes) => bytes.length === 64 || "a signature is exactly 64 bytes",
+    ),
   ),
 }) {}
 
@@ -51,7 +56,10 @@ export interface Signer<E, R> {
  *
  * @category constructors
  */
-export const make = Effect.fn("identity.sign")(function* <E, R>(change: Change.Change, signer: Signer<E, R>) {
+export const make = Effect.fn("identity.sign")(function* <E, R>(
+  change: Change.Change,
+  signer: Signer<E, R>,
+) {
   yield* Effect.annotateCurrentSpan({
     "kalfa.identity.change": change._tag,
     "kalfa.identity.project": change.project,
@@ -92,7 +100,12 @@ export const accept = Effect.fn("identity.accept")(function* <E1, R1, E2, R2>(
     "kalfa.identity.invite": invite.key,
   });
 
-  const inviteSignature = yield* invite.sign(encoder.encode(acceptText(answer.project, invite.key, device.key)));
+  const inviteSignature = yield* invite.sign(
+    encoder.encode(acceptText(answer.project, invite.key, device.key)),
+  );
 
-  return yield* make(Change.Accepted.make({ ...answer, invite: invite.key, key: device.key, inviteSignature }), device);
+  return yield* make(
+    Change.Accepted.make({ ...answer, invite: invite.key, key: device.key, inviteSignature }),
+    device,
+  );
 });

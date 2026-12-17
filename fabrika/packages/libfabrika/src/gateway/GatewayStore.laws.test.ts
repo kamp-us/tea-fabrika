@@ -1,7 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
+
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Result, Schema } from "effect";
+
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import type { Sql } from "../Sql.ts";
 import { BadRow, GatewayError } from "./GatewayError.ts";
@@ -24,7 +26,8 @@ const gatewaySchema = [
 const schemaNames = gatewaySchema.map(({ name }) => name);
 const inventory = (raw: Sql) =>
   raw.exec("SELECT name, type FROM sqlite_schema WHERE name GLOB 'gateway_*' ORDER BY name");
-const createdName = (query: string) => /^CREATE (?:TABLE|INDEX) IF NOT EXISTS (gateway_\w+)/i.exec(query)?.[1];
+const createdName = (query: string) =>
+  /^CREATE (?:TABLE|INDEX) IF NOT EXISTS (gateway_\w+)/i.exec(query)?.[1];
 
 const observe = (raw: Sql) => {
   const queries: Array<string> = [];
@@ -143,7 +146,9 @@ it.effect("scenario: T2969 L3 cold DDL, step and commit faults all roll back and
       if (fault === "commit") {
         raw.exec("PRAGMA foreign_keys = ON");
         raw.exec("CREATE TABLE parent (id INTEGER PRIMARY KEY)");
-        raw.exec("CREATE TABLE child (parent INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)");
+        raw.exec(
+          "CREATE TABLE child (parent INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)",
+        );
       }
 
       const sent = observe({
@@ -185,7 +190,9 @@ it.effect("scenario: T2969 L3 cold DDL, step and commit faults all roll back and
 
       if (fault === "ddl") {
         expectStorage(error, ddlError);
-        expect(beforeLastIndex).toEqual(gatewaySchema.filter(({ name }) => name !== "gateway_delivered_trace"));
+        expect(beforeLastIndex).toEqual(
+          gatewaySchema.filter(({ name }) => name !== "gateway_delivered_trace"),
+        );
         expect(stepReached).toBe(false);
       } else if (fault === "step") {
         expect(writeFinished).toBe(true);
@@ -212,34 +219,39 @@ it.effect("scenario: T2969 L3 cold DDL, step and commit faults all roll back and
       expect(inventory(raw)).toEqual(gatewaySchema);
       expect(store.get("fixture", Schema.Int)).toBe(23);
 
-      expect(yield* store.atomic(() => store.get("fixture", Schema.Int)), `${fault}: value after retry`).toBe(23);
+      expect(
+        yield* store.atomic(() => store.get("fixture", Schema.Int)),
+        `${fault}: value after retry`,
+      ).toBe(23);
       sent.checkStep(`${fault}: warm step after retry`, []);
     }
   }),
 );
 
-it.effect("scenario: T2969 L4 a warm fault rolls back all its writes and leaves the store ready", () =>
-  Effect.gen(function* () {
-    const sent = observe(nodeSql(yield* memory));
-    const store = gatewayStore(sent.sql);
-    yield* store.atomic(() => store.set("fixture", Schema.Int, 17));
-    sent.checkStep("committed first step", schemaNames);
+it.effect(
+  "scenario: T2969 L4 a warm fault rolls back all its writes and leaves the store ready",
+  () =>
+    Effect.gen(function* () {
+      const sent = observe(nodeSql(yield* memory));
+      const store = gatewayStore(sent.sql);
+      yield* store.atomic(() => store.set("fixture", Schema.Int, 17));
+      sent.checkStep("committed first step", schemaNames);
 
-    const failure = new Error("fault after both writes");
-    const error = yield* Effect.flip(
-      store.atomic(() => {
-        store.set("fixture", Schema.Int, 23);
-        store.set("second", Schema.Int, 29);
-        throw failure;
-      }),
-    );
-    expectStorage(error, failure);
+      const failure = new Error("fault after both writes");
+      const error = yield* Effect.flip(
+        store.atomic(() => {
+          store.set("fixture", Schema.Int, 23);
+          store.set("second", Schema.Int, 29);
+          throw failure;
+        }),
+      );
+      expectStorage(error, failure);
 
-    expect(store.get("fixture", Schema.Int)).toBe(17);
-    expect(store.get("second", Schema.Int)).toBeNull();
-    sent.checkStep("warm fault", []);
+      expect(store.get("fixture", Schema.Int)).toBe(17);
+      expect(store.get("second", Schema.Int)).toBeNull();
+      sent.checkStep("warm fault", []);
 
-    expect(yield* store.atomic(() => store.get("fixture", Schema.Int))).toBe(17);
-    sent.checkStep("step after warm fault", []);
-  }),
+      expect(yield* store.atomic(() => store.get("fixture", Schema.Int))).toBe(17);
+      sent.checkStep("step after warm fault", []);
+    }),
 );

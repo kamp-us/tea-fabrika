@@ -2,6 +2,7 @@ import type { Settled } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { Ci, CodeHost, MalformedResult, Program, Send, StartChild } from "@kampus/libfabrika";
 import { Array as Arr, Match, Schema } from "effect";
+
 import * as Change from "./Change.ts";
 import { Abandon, Land, Reply } from "./Mail.ts";
 import type { Values } from "./Settings.ts";
@@ -29,7 +30,11 @@ const update = Cmd.make("update", {
   err: Faults,
 });
 
-const checks = Cmd.make("checks", { input: Schema.toType(Inputs.checks), ok: Schema.toType(Ci.Checks), err: Faults });
+const checks = Cmd.make("checks", {
+  input: Schema.toType(Inputs.checks),
+  ok: Schema.toType(Ci.Checks),
+  err: Faults,
+});
 
 const merge = Cmd.make("merge", {
   input: Schema.toType(Inputs.merge),
@@ -74,8 +79,19 @@ const Previous = Schema.TaggedUnion({
 const Model = Schema.TaggedUnion({
   idle: counts,
   reading: { ...working, step: Schema.Union([Step, First]) },
-  updating: { ...prepared, head: CodeHost.Commit, round: Count, checked: Schema.NullOr(CodeHost.Tree) },
-  checking: { ...prepared, head: CodeHost.Commit, tree: CodeHost.Tree, until: Schema.Finite, round: Count },
+  updating: {
+    ...prepared,
+    head: CodeHost.Commit,
+    round: Count,
+    checked: Schema.NullOr(CodeHost.Tree),
+  },
+  checking: {
+    ...prepared,
+    head: CodeHost.Commit,
+    tree: CodeHost.Tree,
+    until: Schema.Finite,
+    round: Count,
+  },
   merging: { ...working, head: CodeHost.Commit, tree: CodeHost.Tree },
 });
 
@@ -87,7 +103,10 @@ const rounds = {
 
     return Previous.matchOrElse(
       s,
-      { updating: (s) => ({ ...s, head: s.job.head, round: 0, checked: null }), checking: (s) => ({ ...s, round: 0 }) },
+      {
+        updating: (s) => ({ ...s, head: s.job.head, round: 0, checked: null }),
+        checking: (s) => ({ ...s, round: 0 }),
+      },
       (s) => s,
     );
   },
@@ -98,13 +117,23 @@ type Model = typeof Model.Type;
 type Working = Exclude<Model, typeof Model.cases.idle.Type>;
 
 type Command = ReturnType<
-  typeof change | typeof update | typeof checks | typeof merge | typeof Send.send | typeof StartChild.exit
+  | typeof change
+  | typeof update
+  | typeof checks
+  | typeof merge
+  | typeof Send.send
+  | typeof StartChild.exit
 >;
 
 type Cell = readonly [Model, ReadonlyArray<Command>];
 
 // The runner accepts settled letters itself; declaring them here also lets pure clients decode them.
-const answers = <const N extends string, F extends Schema.Struct.Fields, O extends Schema.Top, const T extends string>(
+const answers = <
+  const N extends string,
+  F extends Schema.Struct.Fields,
+  O extends Schema.Top,
+  const T extends string,
+>(
   name: N,
   input: Schema.Struct<F>,
   ok: O,
@@ -119,7 +148,10 @@ const answers = <const N extends string, F extends Schema.Struct.Fields, O exten
     Schema.TaggedStruct(`${name}_ok`, { cmd, value: ok, at: Schema.Finite }),
     Schema.TaggedStruct(`${name}_err`, {
       cmd,
-      error: Schema.Union([...Arr.map(tags, (tag) => Schema.TaggedStruct(tag, {})), MalformedResult]),
+      error: Schema.Union([
+        ...Arr.map(tags, (tag) => Schema.TaggedStruct(tag, {})),
+        MalformedResult,
+      ]),
       at: Schema.Finite,
     }),
   ]);
@@ -169,10 +201,18 @@ export const merger = (settings: Values) => {
   const backoff = settings.backoff * 1000;
   const asking = (at: number, tries = 0) => Step.cases.asking.make({ tries, at: clamp(at + wait) });
 
-  const waiting = (s: Working, at: number, reason: (typeof Step.cases.waiting.Type)["reason"]): typeof Step.Type => {
+  const waiting = (
+    s: Working,
+    at: number,
+    reason: (typeof Step.cases.waiting.Type)["reason"],
+  ): typeof Step.Type => {
     const tries = s.step.tries + 1;
 
-    return Step.cases.waiting.make({ tries, reason, at: clamp(at + Math.min(poll * 2 ** (tries - 1), backoff)) });
+    return Step.cases.waiting.make({
+      tries,
+      reason,
+      at: clamp(at + Math.min(poll * 2 ** (tries - 1), backoff)),
+    });
   };
 
   const ask = (s: Working, at: number, tries: number, start: boolean): Cell => {
@@ -191,13 +231,25 @@ export const merger = (settings: Values) => {
 
   type Message =
     | typeof Input.Type
-    | Settled<typeof change | typeof update | typeof checks | typeof merge | typeof Send.send | typeof StartChild.exit>;
+    | Settled<
+        | typeof change
+        | typeof update
+        | typeof checks
+        | typeof merge
+        | typeof Send.send
+        | typeof StartChild.exit
+      >;
 
   /** The whole Msg the program declares, as tea types it: the inputs and each Cmd's settled answers. */
   const Whole: Schema.Codec<Message, typeof Msg.Encoded> = Msg;
 
   const reduce = (s: Model, m: Message): Cell => {
-    if (m._tag === "send_ok" || m._tag === "send_err" || m._tag === "exit_ok" || m._tag === "exit_err") {
+    if (
+      m._tag === "send_ok" ||
+      m._tag === "send_err" ||
+      m._tag === "exit_ok" ||
+      m._tag === "exit_err"
+    ) {
       return [s, []];
     }
 
@@ -212,7 +264,13 @@ export const merger = (settings: Values) => {
       }
 
       if ("error" in m) {
-        return [{ ...s, step: waiting(s, m.at, m.error._tag === "malformed_result" ? "bad_cmd" : m.error._tag) }, []];
+        return [
+          {
+            ...s,
+            step: waiting(s, m.at, m.error._tag === "malformed_result" ? "bad_cmd" : m.error._tag),
+          },
+          [],
+        ];
       }
     }
 
@@ -224,7 +282,12 @@ export const merger = (settings: Values) => {
       const attempt = s.attempt + 1;
 
       return [
-        Model.cases.reading.make({ late: s.late, job: Job.make(m), attempt, step: First.make({ tries: 0, at: null }) }),
+        Model.cases.reading.make({
+          late: s.late,
+          job: Job.make(m),
+          attempt,
+          step: First.make({ tries: 0, at: null }),
+        }),
         [change({ attempt, change: m.change })],
       ];
     }
@@ -247,7 +310,9 @@ export const merger = (settings: Values) => {
     }
 
     if (m._tag === "abandon") {
-      return s._tag === "merging" || s.job.ref !== m.ref ? [s, []] : finish(s, Reply.cases.abandoned.make(identity(s)));
+      return s._tag === "merging" || s.job.ref !== m.ref
+        ? [s, []]
+        : finish(s, Reply.cases.abandoned.make(identity(s)));
     }
 
     if (s._tag === "reading" && m._tag === "change_ok") {
@@ -294,7 +359,12 @@ export const merger = (settings: Values) => {
       if (v._tag === "current" || v._tag === "updated") {
         if (v._tag === "current" && s.checked !== null) {
           return ask(
-            Model.cases.merging.make({ ...progress(s), head: s.head, tree: s.checked, step: asking(m.at) }),
+            Model.cases.merging.make({
+              ...progress(s),
+              head: s.head,
+              tree: s.checked,
+              step: asking(m.at),
+            }),
             m.at,
             0,
             false,
@@ -302,7 +372,15 @@ export const merger = (settings: Values) => {
         }
 
         if (v._tag === "updated" && s.round === settings.rounds) {
-          return finish(s, Reply.cases.behind.make({ ...identity(s), head: v.head, main: v.main, rounds: s.round }));
+          return finish(
+            s,
+            Reply.cases.behind.make({
+              ...identity(s),
+              head: v.head,
+              main: v.main,
+              rounds: s.round,
+            }),
+          );
         }
 
         return ask(
@@ -323,7 +401,10 @@ export const merger = (settings: Values) => {
       }
 
       if (v._tag === "conflict") {
-        return finish(s, Reply.cases.conflict.make({ ...identity(s), main: v.main, paths: v.paths }));
+        return finish(
+          s,
+          Reply.cases.conflict.make({ ...identity(s), main: v.main, paths: v.paths }),
+        );
       }
 
       if (v._tag === "moved") {
@@ -337,7 +418,10 @@ export const merger = (settings: Values) => {
       const verdict = Change.verdict(s.checks, m.value);
 
       if (verdict._tag === "red") {
-        return finish(s, Reply.cases.red.make({ ...identity(s), head: s.head, runs: verdict.runs }));
+        return finish(
+          s,
+          Reply.cases.red.make({ ...identity(s), head: s.head, runs: verdict.runs }),
+        );
       }
 
       if (verdict._tag === "green") {
@@ -369,7 +453,14 @@ export const merger = (settings: Values) => {
       }
 
       return [
-        { ...s, step: Step.cases.waiting.make({ tries: s.step.tries, at: clamp(m.at + poll), reason: "pending" }) },
+        {
+          ...s,
+          step: Step.cases.waiting.make({
+            tries: s.step.tries,
+            at: clamp(m.at + poll),
+            reason: "pending",
+          }),
+        },
         [],
       ];
     }
@@ -380,7 +471,13 @@ export const merger = (settings: Values) => {
       if (v._tag === "merged") {
         return finish(
           s,
-          Reply.cases.merged.make({ ...identity(s), head: s.head, commit: v.commit, tree: v.tree, checked: s.tree }),
+          Reply.cases.merged.make({
+            ...identity(s),
+            head: s.head,
+            commit: v.commit,
+            tree: v.tree,
+            checked: s.tree,
+          }),
         );
       }
 
@@ -389,7 +486,10 @@ export const merger = (settings: Values) => {
       }
 
       if (v._tag === "conflict") {
-        return finish(s, Reply.cases.conflict.make({ ...identity(s), main: v.main, paths: v.paths }));
+        return finish(
+          s,
+          Reply.cases.conflict.make({ ...identity(s), main: v.main, paths: v.paths }),
+        );
       }
 
       return finish(s, Reply.cases.closed.make({ ...identity(s), state: v.state }));
@@ -451,7 +551,10 @@ export const merger = (settings: Values) => {
               : m.ref !== s.job.ref
                 ? { reason: "other_job" }
                 : null,
-    inputs: { land: "Land this change at its pinned head", abandon: "Abandon this job before merging" },
+    inputs: {
+      land: "Land this change at its pinned head",
+      abandon: "Abandon this job before merging",
+    },
     outputs: {},
     writes: {},
     wake: (s) => (s._tag === "idle" ? null : s.step.at),

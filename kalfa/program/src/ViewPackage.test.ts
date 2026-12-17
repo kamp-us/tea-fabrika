@@ -3,6 +3,7 @@
 // are written in pieces, so this file does not hold them whole.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 
@@ -35,15 +36,21 @@ const ruleFiles = (rule: string): ReadonlyArray<string> => {
     );
 
     return readdirSync(join(repo, folder))
-      .filter((file) => name.test(file) && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"))
+      .filter(
+        (file) =>
+          name.test(file) && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"),
+      )
       .map((file) => join(folder, file));
   });
 };
 
 /** Each module a source file names, and whether the whole statement is `import type`. */
-const importsOf = (text: string): ReadonlyArray<{ readonly from: string; readonly typeOnly: boolean }> =>
-  [...text.matchAll(/^(?:import|export)\s+(type\s+)?(?:[^;]*?\s+from\s+)?"([^"]+)";$/gms)].flatMap((found) =>
-    found[2] === undefined ? [] : [{ from: found[2], typeOnly: found[1] !== undefined }],
+const importsOf = (
+  text: string,
+): ReadonlyArray<{ readonly from: string; readonly typeOnly: boolean }> =>
+  [...text.matchAll(/^(?:import|export)\s+(type\s+)?(?:[^;]*?\s+from\s+)?"([^"]+)";$/gms)].flatMap(
+    (found) =>
+      found[2] === undefined ? [] : [{ from: found[2], typeOnly: found[1] !== undefined }],
   );
 
 /** Every file of this repository `start` reaches through run-time imports, repo-relative: `import type` and `export type` lines are not followed. */
@@ -98,32 +105,48 @@ it.effect(
 
         expect(imported.length, `${file}'s imports are read`).toBeGreaterThan(0);
         expect(
-          imported.filter(({ from }) => from !== "effect" && !from.startsWith("effect/") && !from.startsWith("./")),
+          imported.filter(
+            ({ from }) =>
+              from !== "effect" && !from.startsWith("effect/") && !from.startsWith("./"),
+          ),
           `${file} imports only effect, the Ledger's types and this package's files`,
         ).toEqual(imported.filter(({ from, typeOnly }) => from === LEDGER && typeOnly));
         expect(
-          imported.filter(({ from }) => from.startsWith("./") && ledgerFiles.has(join(file, "..", from))),
+          imported.filter(
+            ({ from }) => from.startsWith("./") && ledgerFiles.has(join(file, "..", from)),
+          ),
           `${file} imports no file of the ledger entry point`,
         ).toEqual([]);
-        expect(new RegExp(`\\b${REACT}\\b`, "i").test(text), `${file} names no drawing library`).toBe(false);
+        expect(
+          new RegExp(`\\b${REACT}\\b`, "i").test(text),
+          `${file} names no drawing library`,
+        ).toBe(false);
       }
 
       const reached = reachedFrom("kalfa/program/src/view.ts");
 
       expect(reached, "the walk reaches the core files the view uses").toEqual(
-        expect.arrayContaining(["kalfa/program/src/ViewAdmission.ts", "kalfa/program/src/internal/streams.ts"]),
+        expect.arrayContaining([
+          "kalfa/program/src/ViewAdmission.ts",
+          "kalfa/program/src/internal/streams.ts",
+        ]),
       );
 
       for (const file of reached) {
-        const runTime = importsOf(readFileSync(join(repo, file), "utf8")).filter(({ typeOnly }) => !typeOnly);
+        const runTime = importsOf(readFileSync(join(repo, file), "utf8")).filter(
+          ({ typeOnly }) => !typeOnly,
+        );
 
         expect(
-          runTime.filter(({ from }) => from === LEDGER || from.startsWith(`${LEDGER}/`) || from === REACT),
+          runTime.filter(
+            ({ from }) => from === LEDGER || from.startsWith(`${LEDGER}/`) || from === REACT,
+          ),
           `${file}, reached from the entry, imports neither the Ledger nor the drawing library at run time`,
         ).toEqual([]);
-        expect(ledgerFiles.has(file), `${file}, reached from the entry, is no file of the ledger entry point`).toBe(
-          false,
-        );
+        expect(
+          ledgerFiles.has(file),
+          `${file}, reached from the entry, is no file of the ledger entry point`,
+        ).toBe(false);
       }
 
       const entry = yield* Effect.promise(() => import("./view.ts"));
@@ -160,6 +183,8 @@ it.effect(
     Effect.gen(function* () {
       const entry = yield* Effect.promise(() => import("./view.ts"));
 
-      expect(entry.outputStream(NAME), "the kind first, then the name whole").toBe(`outputs/${NAME}`);
+      expect(entry.outputStream(NAME), "the kind first, then the name whole").toBe(
+        `outputs/${NAME}`,
+      );
     }),
 );

@@ -29,6 +29,7 @@ import {
   type Transaction,
 } from "@kalfa/ledger";
 import { Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
+
 import * as Change from "./Change.ts";
 import { ChangeRefused, IdentityUnavailable } from "./Errors.ts";
 import { Revision } from "./Ids.ts";
@@ -50,7 +51,10 @@ export const STREAM = "identity/membership";
 
 /** A change, read from a signed body that `Membership` or the admission has already taken: one that reads as none is a defect. */
 const changeOf = (signed: Signed): Change.Change =>
-  Result.getOrThrowWith(Change.read(signed.body), () => new Error("a kept change's body reads as no change"));
+  Result.getOrThrowWith(
+    Change.read(signed.body),
+    () => new Error("a kept change's body reads as no change"),
+  );
 
 /** The one-use part of a change, which its id names. */
 const parentOf = (signed: Signed, change: Change.Change): string => {
@@ -100,7 +104,12 @@ const textOf = Schema.encodeSync(KeptJson);
 // ---- the log
 
 /** An id met again: a moved head is a lost race; a head that has not moved means two changes the project took share an id, Identity's bug. */
-const moved = (remote: RemoteLedger["Service"], id: EntryId, expected: Revision, answered: string) =>
+const moved = (
+  remote: RemoteLedger["Service"],
+  id: EntryId,
+  expected: Revision,
+  answered: string,
+) =>
   Stream.runCount(remote.read(STREAM, LedgerRevision.make(expected))).pipe(
     Effect.catchTag("EmptyTypes", (error) => Effect.die(error)),
     Effect.mapError((failure) => new IdentityUnavailable({ reason: failure })),
@@ -150,7 +159,9 @@ const make = Effect.map(Effect.service(RemoteLedger), (remote) =>
             ),
             Effect.catchTags({
               RevisionConflict: (conflict) =>
-                Effect.fail(new RevisionConflict({ expected, actual: Revision.make(conflict.actual) })),
+                Effect.fail(
+                  new RevisionConflict({ expected, actual: Revision.make(conflict.actual) }),
+                ),
               IdReused: () => moved(remote, id, expected, "IdReused"),
               AdmissionRefused: () => Effect.fail(new ChangeRefused({ reason: "NotAdmitted" })),
               TooBig: (big) =>
@@ -159,7 +170,10 @@ const make = Effect.map(Effect.service(RemoteLedger), (remote) =>
                     `the membership entry ${id} is ${big.bytes} bytes, past the ledger's limit of ${big.limit}`,
                   ),
                 ),
-              BadEntry: (bad) => Effect.die(new Error(`the ledger refused the ${bad.part} of membership entry ${id}`)),
+              BadEntry: (bad) =>
+                Effect.die(
+                  new Error(`the ledger refused the ${bad.part} of membership entry ${id}`),
+                ),
               Unreachable: (failure) => Effect.fail(new IdentityUnavailable({ reason: failure })),
               StorageFailed: (failure) => Effect.fail(new IdentityUnavailable({ reason: failure })),
               BadRow: (failure) => Effect.fail(new IdentityUnavailable({ reason: failure })),
@@ -179,7 +193,10 @@ const make = Effect.map(Effect.service(RemoteLedger), (remote) =>
  *
  * @category layers
  */
-export const layer: Layer.Layer<MembershipLog, never, RemoteLedger> = Layer.effect(MembershipLog, make);
+export const layer: Layer.Layer<MembershipLog, never, RemoteLedger> = Layer.effect(
+  MembershipLog,
+  make,
+);
 
 // ---- the admission
 
@@ -340,7 +357,10 @@ export const signIn = {
   proof: SignIn.Proof,
   answer: LedgerAnswer,
   issue: Effect.sync(() => SignIn.fromBytes(draw(32))),
-  check: (proof: SignIn.Proof, challenge: SignIn.Challenge): Effect.Effect<LedgerSigned, never, RemoteLedger> =>
+  check: (
+    proof: SignIn.Proof,
+    challenge: SignIn.Challenge,
+  ): Effect.Effect<LedgerSigned, never, RemoteLedger> =>
     Effect.gen(function* (): Effect.fn.Return<LedgerSigned, never, MembershipLog> {
       const membership = yield* Membership.make;
       const project = yield* Effect.orDie(membership.view);

@@ -2,6 +2,7 @@
 // workerd alike: the value a law pushes, how the route reads a push from its query, and how it answers. It is a file of its own, so the
 // Worker bundles the schemas and no test tool, and `gateway-wire.test-support.ts` stays as it is.
 import { Schema } from "effect";
+
 import { Target } from "./Connection.ts";
 
 /** The value a push law sends: a whole number and a text, so a value the schema refuses is one number away. */
@@ -11,7 +12,9 @@ export const Pushed = Schema.Struct({ n: Schema.Int, text: Schema.String });
  * The value as the route reads it from its query: any finite number, so a value `Pushed` refuses (a number that is not whole) reaches `push`, which
  * must refuse it there.
  */
-export const LoosePushedText = Schema.fromJsonString(Schema.Struct({ n: Schema.Finite, text: Schema.String }));
+export const LoosePushedText = Schema.fromJsonString(
+  Schema.Struct({ n: Schema.Finite, text: Schema.String }),
+);
 
 /** Who a push goes to, as the route reads it from its query. */
 export const TargetText = Schema.fromJsonString(Target);

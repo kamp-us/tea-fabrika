@@ -1,5 +1,11 @@
 import { type AnyProgram, envelope, fit, type ShapeSchema, shapeOf } from "@kampus/fabrika-old";
-import { Answer as AsksAnswer, Ask as AsksAsk, Refused, Settled, Waiting } from "@kampus/pipeline/asks/ask";
+import {
+  Answer as AsksAnswer,
+  Ask as AsksAsk,
+  Refused,
+  Settled,
+  Waiting,
+} from "@kampus/pipeline/asks/ask";
 import {
   Built as AsksBuilt,
   Reviewed as AsksReviewed,
@@ -17,7 +23,12 @@ import { Built, buildProgram } from "@kampus/pipeline/stages/build/program";
 import { TicketUrl } from "@kampus/pipeline/stages/build/ticket";
 import { Ended, operateProgram, Step } from "@kampus/pipeline/stages/operate/program";
 import { Planned, planProgram } from "@kampus/pipeline/stages/plan/program";
-import { Filed, Reviewed, ReviewTarget, reviewProgram } from "@kampus/pipeline/stages/review/program";
+import {
+  Filed,
+  Reviewed,
+  ReviewTarget,
+  reviewProgram,
+} from "@kampus/pipeline/stages/review/program";
 import { Look } from "@kampus/pipeline/stages/ship/look";
 import {
   Answer,
@@ -44,6 +55,7 @@ import {
 } from "@tea-fabrika/tracker";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { familyOf, PROGRAMS, type ProgramName, SPOTS, WIRES } from "./map.ts";
 
 // The map's table is checked against the programs it draws: every name it gives is the name in
@@ -154,9 +166,10 @@ describe("the program map", () => {
 
         for (const [port, declared] of ports) {
           const schema = typeOf(node.name, port.type);
-          expect(fit({ shape: shapeOf(schema) }, declared as never), `${node.name}.${port.name}: ${port.type}`).toBe(
-            "fits",
-          );
+          expect(
+            fit({ shape: shapeOf(schema) }, declared as never),
+            `${node.name}.${port.name}: ${port.type}`,
+          ).toBe("fits");
         }
       });
     });
@@ -170,7 +183,10 @@ describe("the program map", () => {
       const into = REAL[intoProgram].inputs[inn];
       expect(from, `${fromProgram}.${out}`).toBeDefined();
       expect(into, `${intoProgram}.${inn}`).toBeDefined();
-      expect(fit(from as never, into as never), `${fromProgram}.${out} into ${intoProgram}.${inn}`).toBe("fits");
+      expect(
+        fit(from as never, into as never),
+        `${fromProgram}.${out} into ${intoProgram}.${inn}`,
+      ).toBe("fits");
     }
   });
 
@@ -179,11 +195,11 @@ describe("the program map", () => {
   });
 
   it("gives a ticket its fact family, a plan its turn, a pull request its checks", () => {
-    expect([familyOf("TicketUrl"), familyOf("Planned"), familyOf("Passed"), familyOf("Step")]).toEqual([
-      "fact",
-      "turn",
-      "checks",
-      "step",
-    ]);
+    expect([
+      familyOf("TicketUrl"),
+      familyOf("Planned"),
+      familyOf("Passed"),
+      familyOf("Step"),
+    ]).toEqual(["fact", "turn", "checks", "step"]);
   });
 });

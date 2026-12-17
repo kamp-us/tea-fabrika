@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+
 import { type Effect, Schema } from "effect";
+
 import { Place } from "./sheet.ts";
 
 // The tools the review machine opens to its agent, beyond its reads.
@@ -64,7 +66,9 @@ export const SERVER = "review";
 export const toolName = (name: ToolName) => `mcp__${SERVER}__${name}`;
 
 /** Every opened tool, as the agent sees it. */
-export const OPENED_NAMES: readonly string[] = Object.keys(OPENED).map((name) => toolName(name as ToolName));
+export const OPENED_NAMES: readonly string[] = Object.keys(OPENED).map((name) =>
+  toolName(name as ToolName),
+);
 
 const plain = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
 

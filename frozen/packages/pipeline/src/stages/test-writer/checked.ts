@@ -1,4 +1,5 @@
 import { Option, Schema } from "effect";
+
 import { mustFail, mustPass, Result } from "../../controls.ts";
 import { type Property, PropertyId } from "./brief.ts";
 import { Surprise } from "./outcome.ts";
@@ -42,7 +43,9 @@ export type Found = typeof Found.Type;
 
 /** The surprises the writer's own answers hold: each Property it says no test can check. */
 export const cannotOf = (answers: readonly Answer[]): readonly Found[] =>
-  answers.flatMap((a) => (a.kind === "cannot" ? [{ property: a.property, for: "cannot_test" }] : []));
+  answers.flatMap((a) =>
+    a.kind === "cannot" ? [{ property: a.property, for: "cannot_test" }] : [],
+  );
 
 export const testsOf = (answers: readonly Answer[]): readonly TestAnswer[] =>
   answers.flatMap((a) => (a.kind === "test" ? [a] : []));
@@ -56,7 +59,13 @@ export const testsOf = (answers: readonly Answer[]): readonly TestAnswer[] =>
  *   no_report     the box ended, and `{out}` is not there
  *   bad_report    `{out}` is not JSON, or not vitest's report
  */
-export const RunWhy = Schema.Literals(["no_command", "copy_failed", "box_failed", "no_report", "bad_report"]);
+export const RunWhy = Schema.Literals([
+  "no_command",
+  "copy_failed",
+  "box_failed",
+  "no_report",
+  "bad_report",
+]);
 export type RunWhy = typeof RunWhy.Type;
 
 /**
@@ -77,7 +86,8 @@ export type RunFailure = typeof RunFailure.Type;
 const decodeFailure = Schema.decodeUnknownOption(RunFailure);
 
 /** The cause a failed run gave beside its tag. `null`: a bare tag, or one that is not of the five. Pure. */
-export const failureOf = (error: unknown): RunFailure | null => Option.getOrNull(decodeFailure(error));
+export const failureOf = (error: unknown): RunFailure | null =>
+  Option.getOrNull(decodeFailure(error));
 
 const RUN_WORDS: Readonly<Record<RunWhy, string>> = {
   no_command: "no test command could be read from the settings",
@@ -139,7 +149,9 @@ export function readRun(
   }
 
   const [first, ...rest] = missing;
-  return first === undefined ? { read: true, checked, found } : { read: false, missing: [first, ...rest] };
+  return first === undefined
+    ? { read: true, checked, found }
+    : { read: false, missing: [first, ...rest] };
 }
 
 /** The surprise the outcome names: the first in `SURPRISES`' order. `null`: none. */
@@ -150,6 +162,10 @@ export const firstOf = (found: readonly Found[]): Surprise | null =>
 export const shows = (read: readonly Checked[], wrote: readonly Checked[]): boolean =>
   wrote.every((w) =>
     read.some(
-      (r) => r.property === w.property && r.version === w.version && r.head === w.head && r.result === w.result,
+      (r) =>
+        r.property === w.property &&
+        r.version === w.version &&
+        r.head === w.head &&
+        r.result === w.result,
     ),
   );

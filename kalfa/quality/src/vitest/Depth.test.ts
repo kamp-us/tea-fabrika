@@ -8,25 +8,31 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import { DEPTH_VARIABLE, decodeDepth, depth, LEAST, runsAt, runsFor } from "./Depth.ts";
 
 const SEED = 119120;
 
 /** A law's two counts, inside what `runsAt` takes. */
-const Counts = fc
-  .integer({ min: 1, max: 1000 })
-  .chain((full) => fc.record({ fast: fc.integer({ min: Math.min(LEAST, full), max: full }), full: fc.constant(full) }));
-
-it.effect("pinned: unset is fast, the two words name themselves, and this run reads KALFA_QUALITY_VITEST_DEPTH", () =>
-  Effect.gen(function* () {
-    expect(decodeDepth(undefined)).toBe("fast");
-    expect(decodeDepth("fast")).toBe("fast");
-    expect(decodeDepth("full")).toBe("full");
-    // D4: the name is exported once, and it is the protocol's name.
-    expect(DEPTH_VARIABLE).toBe("KALFA_QUALITY_VITEST_DEPTH");
-    const set = yield* Config.option(Config.String(DEPTH_VARIABLE));
-    expect(depth).toBe(decodeDepth(Option.getOrUndefined(set)));
+const Counts = fc.integer({ min: 1, max: 1000 }).chain((full) =>
+  fc.record({
+    fast: fc.integer({ min: Math.min(LEAST, full), max: full }),
+    full: fc.constant(full),
   }),
+);
+
+it.effect(
+  "pinned: unset is fast, the two words name themselves, and this run reads KALFA_QUALITY_VITEST_DEPTH",
+  () =>
+    Effect.gen(function* () {
+      expect(decodeDepth(undefined)).toBe("fast");
+      expect(decodeDepth("fast")).toBe("fast");
+      expect(decodeDepth("full")).toBe("full");
+      // D4: the name is exported once, and it is the protocol's name.
+      expect(DEPTH_VARIABLE).toBe("KALFA_QUALITY_VITEST_DEPTH");
+      const set = yield* Config.option(Config.String(DEPTH_VARIABLE));
+      expect(depth).toBe(decodeDepth(Option.getOrUndefined(set)));
+    }),
 );
 
 it("any other value fails the run rather than falling back to a depth", () => {
@@ -48,7 +54,11 @@ it("fast runs its own count, full runs the law's count, and runsFor follows this
       expect(runsAt("full", runs)).toBe(runs.full);
       expect(runsFor(runs)).toBe(runsAt(depth, runs));
     }),
-    { seed: SEED, numRuns: 100, examples: [[{ fast: 10, full: 100 }], [{ fast: 1, full: 1 }], [{ fast: 3, full: 3 }]] },
+    {
+      seed: SEED,
+      numRuns: 100,
+      examples: [[{ fast: 10, full: 100 }], [{ fast: 1, full: 1 }], [{ fast: 3, full: 3 }]],
+    },
   );
 });
 
@@ -90,9 +100,12 @@ const Other = Schema.Union([
 const Setting = Schema.Union([Schema.Undefined, Schema.Literals(["fast", "full"]), Other]);
 
 /** The load of `Depth.ts` threw: the one kind of failure the law reads. */
-class LoadFailed extends Schema.TaggedError<LoadFailed, { readonly brand: unique symbol }>()("LoadFailed", {
-  cause: Schema.Defect(),
-}) {}
+class LoadFailed extends Schema.TaggedError<LoadFailed, { readonly brand: unique symbol }>()(
+  "LoadFailed",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * Loads a fresh `Depth.ts` while the two variables hold what is given (unset is `undefined`), and puts them back as
@@ -109,7 +122,10 @@ const loaded = (env: { readonly next: string | undefined; readonly old: string |
       }),
       () =>
         Effect.map(
-          Effect.tryPromise({ try: () => import("./Depth.ts"), catch: (cause) => LoadFailed.make({ cause }) }),
+          Effect.tryPromise({
+            try: () => import("./Depth.ts"),
+            catch: (cause) => LoadFailed.make({ cause }),
+          }),
           (module) => module.depth,
         ),
       () =>
@@ -133,18 +149,25 @@ it.effect.prop(
       expect(yield* loaded({ next: undefined, old: "full" }), "a: unset, the old one full").toEqual(
         Exit.succeed("fast"),
       );
-      expect(yield* loaded({ next: "full", old }), "b: full, the old one anything").toEqual(Exit.succeed("full"));
-      expect(yield* loaded({ next: "fast", old: "full" }), "c: fast, the old one full").toEqual(Exit.succeed("fast"));
+      expect(yield* loaded({ next: "full", old }), "b: full, the old one anything").toEqual(
+        Exit.succeed("full"),
+      );
+      expect(yield* loaded({ next: "fast", old: "full" }), "c: fast, the old one full").toEqual(
+        Exit.succeed("fast"),
+      );
       expect(
         Exit.isFailure(yield* loaded({ next: other, old })),
         `d: ${JSON.stringify(other)}, the old one anything`,
       ).toBe(true);
-      expect(yield* loaded({ next: undefined, old: undefined }), "e: both unset").toEqual(Exit.succeed("fast"));
+      expect(yield* loaded({ next: undefined, old: undefined }), "e: both unset").toEqual(
+        Exit.succeed("fast"),
+      );
 
       const drawn = yield* loaded({ next, old });
-      expect(Exit.isSuccess(drawn), "the drawn pair loads exactly when the new variable is unset or a depth").toBe(
-        next === undefined || next === "fast" || next === "full",
-      );
+      expect(
+        Exit.isSuccess(drawn),
+        "the drawn pair loads exactly when the new variable is unset or a depth",
+      ).toBe(next === undefined || next === "fast" || next === "full");
 
       if (Exit.isSuccess(drawn)) {
         expect(drawn.value).toBe(next === "full" ? "full" : "fast");

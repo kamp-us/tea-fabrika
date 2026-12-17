@@ -16,7 +16,9 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
  *
  * @category models
  */
-export const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).pipe(Schema.brand("Commit"));
+export const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).pipe(
+  Schema.brand("Commit"),
+);
 
 /**
  * A decoded commit id.
@@ -41,7 +43,11 @@ const ALLOW = "GET, HEAD";
  */
 export const serve = (
   commit: Commit,
-): Effect.Effect<HttpServerResponse.HttpServerResponse, never, HttpServerRequest.HttpServerRequest> =>
+): Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  never,
+  HttpServerRequest.HttpServerRequest
+> =>
   Effect.map(HttpServerRequest.HttpServerRequest, (request) => {
     const path = Option.map(HttpServerRequest.toURL(request), (url) => url.pathname);
 

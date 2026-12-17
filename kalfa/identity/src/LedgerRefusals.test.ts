@@ -2,8 +2,21 @@
 // again reads once to tell a lost race from a clash. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { RemoteLedger, Settings } from "@kalfa/ledger";
-import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Predicate, Result, Schema } from "effect";
+import {
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
+
 import {
   createdSigned,
   modelCreated,
@@ -35,7 +48,9 @@ const serviceOn = (
   wrap: (log: MembershipLog["Service"]) => MembershipLog["Service"] = (log) => log,
 ) =>
   Effect.gen(function* () {
-    const built = yield* Layer.build(MembershipLedger.layer.pipe(Layer.provide(Layer.succeedContext(ledger))));
+    const built = yield* Layer.build(
+      MembershipLedger.layer.pipe(Layer.provide(Layer.succeedContext(ledger))),
+    );
     const log = wrap(Context.get(built, MembershipLog));
 
     return yield* Membership.make.pipe(Effect.provideService(MembershipLog, log));
@@ -54,7 +69,9 @@ it.effect.prop(
     Effect.gen(function* () {
       const { ctx, items } = submittedFor(scene);
       const created = createdSigned(ctx);
-      const grants = validGrants(modelCreated, 3, scene.picks[0] ?? 0).map((move) => signedMove(ctx, move));
+      const grants = validGrants(modelCreated, 3, scene.picks[0] ?? 0).map((move) =>
+        signedMove(ctx, move),
+      );
       const values = [created, ...grants, ...items.slice(1).map((item) => item.signed)];
 
       // (u1): a test admission after Identity's undoes every third value the door keeps, the first grant among them.
@@ -86,12 +103,14 @@ it.effect.prop(
 
         const failure = failureOf(exit);
 
-        expect(Predicate.isTagged(failure, "ChangeRefused") && failure.reason, `value ${index}: NotAdmitted`).toBe(
-          "NotAdmitted",
-        );
-        expect(Option.getOrUndefined(yield* membership.view), `value ${index}: view is the very value`).toBe(
-          Option.getOrUndefined(before),
-        );
+        expect(
+          Predicate.isTagged(failure, "ChangeRefused") && failure.reason,
+          `value ${index}: NotAdmitted`,
+        ).toBe("NotAdmitted");
+        expect(
+          Option.getOrUndefined(yield* membership.view),
+          `value ${index}: view is the very value`,
+        ).toBe(Option.getOrUndefined(before));
         expect((yield* streamOf(remote)).length, `value ${index}: nothing kept`).toBe(length);
       }
 
@@ -101,7 +120,9 @@ it.effect.prop(
       ).toEqual(Option.map(held.project, (project) => project.revision));
 
       // (big): a ledger whose size limit is 200 bytes.
-      const small = yield* Layer.build(identityLedger(Schema.decodeUnknownSync(Settings)({ limits: { bytes: 200 } })));
+      const small = yield* Layer.build(
+        identityLedger(Schema.decodeUnknownSync(Settings)({ limits: { bytes: 200 } })),
+      );
       const tooBig = yield* Effect.exit((yield* serviceOn(small)).submit(created));
 
       expect(defectMessage(tooBig), "TooBig dies naming the limit").toMatch(/200/u);
@@ -123,7 +144,9 @@ it.effect.prop(
 
       // (race): two services over two logs on one ledger send one change G; the second read the head before the first kept it. The first may keep 0 to 2
       // other grants before G, so the second's resend lands at its first revision, 2 or more past the head the second read.
-      const moves = validGrants(modelCreated, 3, scene.picks[1] ?? 0).map((move) => signedMove(ctx, move));
+      const moves = validGrants(modelCreated, 3, scene.picks[1] ?? 0).map((move) =>
+        signedMove(ctx, move),
+      );
       const grant = moves[2];
 
       if (grant === undefined) {
@@ -183,8 +206,13 @@ it.effect.prop(
 
         const label = `${apart} ms apart, ${before} kept between`;
 
-        expect(yield* Fiber.join(second), `${label}: the second answers the first revision`).toBe(first);
-        expect((yield* streamOf(Context.get(ledger, RemoteLedger))).length, `${label}: kept once`).toBe(2 + before);
+        expect(yield* Fiber.join(second), `${label}: the second answers the first revision`).toBe(
+          first,
+        );
+        expect(
+          (yield* streamOf(Context.get(ledger, RemoteLedger))).length,
+          `${label}: kept once`,
+        ).toBe(2 + before);
       }
 
       expect(kept > 1, "an undone append is reached").toBe(true);

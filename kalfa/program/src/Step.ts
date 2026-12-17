@@ -8,6 +8,7 @@
  * reading it in an init, an output or plain code does not compile. The program carries the metadata to the step and reads none of it.
  */
 import { Context, Schema } from "effect";
+
 import { DeliveryTypeId } from "./internal/delivery.ts";
 
 /**
@@ -68,4 +69,9 @@ export interface Delivery<M> {
 export const deliver = <M>(
   message: M,
   options: { readonly id?: DeliveryId | undefined; readonly metadata?: Metadata | undefined },
-): Delivery<M> => ({ [DeliveryTypeId]: DeliveryTypeId, message, id: options.id, metadata: options.metadata ?? {} });
+): Delivery<M> => ({
+  [DeliveryTypeId]: DeliveryTypeId,
+  message,
+  id: options.id,
+  metadata: options.metadata ?? {},
+});

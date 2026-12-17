@@ -4,6 +4,7 @@ import { dayLabel, dayOf } from "@kampus/pipeline/experiments/experiment";
 import { Experiments, experimentsOnLedger } from "@kampus/pipeline/experiments/experiments";
 import { Cause, Effect, Layer, Option } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { experiment } from "./index.ts";
 
 // experiment on a ledger in memory: 170 with its write-up and one run.
@@ -25,7 +26,9 @@ const onLedger = <A, E>(use: Effect.Effect<A, E, Experiments>) =>
       return yield* use;
     }).pipe(
       Effect.provide(
-        experimentsOnLedger({ kind: "agent", id: "test" }).pipe(Layer.provide(Layer.succeed(Ledger, memoryService()))),
+        experimentsOnLedger({ kind: "agent", id: "test" }).pipe(
+          Layer.provide(Layer.succeed(Ledger, memoryService())),
+        ),
       ),
     ),
   );
@@ -39,11 +42,12 @@ describe("experiment", () => {
     }
 
     const [page, markdown] = called.heard;
-    expect(page?.name === "page" && [page.value.title, page.value.runs.map((r) => [r.run, r.label])]).toEqual([
-      "The experiments program",
-      [["170.ed1e1dcf9719", "170-1"]],
-    ]);
-    expect(typeof markdown?.value === "string" && markdown.value.split("\n").filter((l) => l !== "")).toEqual([
+    expect(
+      page?.name === "page" && [page.value.title, page.value.runs.map((r) => [r.run, r.label])],
+    ).toEqual(["The experiments program", [["170.ed1e1dcf9719", "170-1"]]]);
+    expect(
+      typeof markdown?.value === "string" && markdown.value.split("\n").filter((l) => l !== ""),
+    ).toEqual([
       "# The experiments program",
       `_170 · ${dayLabel("2026-10-30", dayOf(Date.now()))} · 1 run_`,
       "**Answer.** Yes, on today's blocks.",

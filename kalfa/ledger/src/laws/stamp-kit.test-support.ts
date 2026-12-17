@@ -1,5 +1,17 @@
 // What the stamp laws share (ticket 2084): the wrapped and bare ledgers of a subject, the twins, and the textures they draw.
-import { Arbitrary, Array as Arr, Cause, Effect, Exit, Inspectable, Layer, Option, Predicate, Stream } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Cause,
+  Effect,
+  Exit,
+  Inspectable,
+  Layer,
+  Option,
+  Predicate,
+  Stream,
+} from "effect";
+
 import type { Entry, NewEntry } from "../Entry.ts";
 import type * as Errors from "../Errors.ts";
 import {
@@ -33,7 +45,8 @@ import { type Subject, ROOMY, clock, everything } from "./common.test-support.ts
 /** The ledger `inner` with each entry it is handed, plain or inside a transaction, replaced by what `each` makes of it. */
 const handing = (inner: Service, each: (entry: NewEntry) => NewEntry): Service =>
   Ledger.of({
-    append: (stream, id, entry, options) => Effect.suspend(() => inner.append(stream, id, each(entry), options)),
+    append: (stream, id, entry, options) =>
+      Effect.suspend(() => inner.append(stream, id, each(entry), options)),
     read: inner.read,
     wait: inner.wait,
     follow: inner.follow,
@@ -81,7 +94,10 @@ const replaying = (handed: ReadonlyArray<NewEntry>): Layer.Layer<Ledger, never, 
 export const leftRight = (left: Script, right: Script) => {
   const seen = { left: played(), right: played() };
 
-  return { seen, layer: Layer.merge(scripted(Left, left, seen.left), scripted(Right, right, seen.right)) };
+  return {
+    seen,
+    layer: Layer.merge(scripted(Left, left, seen.left), scripted(Right, right, seen.right)),
+  };
 };
 
 /** What one run of a program answered, as text, and the log it left on the streams it names. */
@@ -95,7 +111,8 @@ export const died = (answers: ReadonlyArray<unknown>): ReadonlyArray<number> =>
   answers.flatMap((answer, at) => (answer === "defect" ? [at] : []));
 
 /** The calls of (b) whose secret ends a run of (y): `Left` holds the secret, `Right` has nothing to say. */
-export const secretScripts = (secret: string) => leftRight({ kind: "json", value: secret }, { kind: "none" });
+export const secretScripts = (secret: string) =>
+  leftRight({ kind: "json", value: secret }, { kind: "none" });
 
 /** Every text an answer shows: a failure's causes and its error's own properties, or a success's value. */
 export const answerTexts = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> => {
@@ -148,7 +165,8 @@ export const readOnceTexture = Arbitrary.all({
 export const walkedSteps = (
   ledger: Service,
   texture: Drawn<typeof stepTexture>,
-  afterRound: (round: number) => Effect.Effect<void, Errors.EmptyTypes | Errors.Failure> = () => Effect.void,
+  afterRound: (round: number) => Effect.Effect<void, Errors.EmptyTypes | Errors.Failure> = () =>
+    Effect.void,
 ) =>
   Effect.gen(function* () {
     const log: Log = [];
@@ -167,7 +185,9 @@ export const walkedSteps = (
       const inStep = new Set<string>();
 
       answers.push(
-        yield* ledger.transaction((tx) => walk(tx, log, base, texture, round, inStep).seen.map((each) => each.got)),
+        yield* ledger.transaction((tx) =>
+          walk(tx, log, base, texture, round, inStep).seen.map((each) => each.got),
+        ),
       );
       yield* afterRound(round);
     }
@@ -176,9 +196,9 @@ export const walkedSteps = (
   });
 
 /** The streams a run of (a) wrote to, each once. */
-export const stampedStreams = (moves: ReadonlyArray<{ readonly stream: string }>): ReadonlyArray<string> => [
-  ...new Set(moves.map((move) => move.stream)),
-];
+export const stampedStreams = (
+  moves: ReadonlyArray<{ readonly stream: string }>,
+): ReadonlyArray<string> => [...new Set(moves.map((move) => move.stream))];
 
 /** What one value of `Arbitrary.all` draws. */
 export type Drawn<A> = A extends Arbitrary.Arbitrary<infer B> ? B : never;
@@ -194,12 +214,16 @@ export const stampKit = <E>(subject: Subject<E>) => {
   ): Layer.Layer<Ledger, E> =>
     outer.pipe(
       Layer.provide(
-        Layer.merge(spying(handed).pipe(Layer.provide(subject.ledger(settingsWithLimit(bytes)))), stampsLayer),
+        Layer.merge(
+          spying(handed).pipe(Layer.provide(subject.ledger(settingsWithLimit(bytes)))),
+          stampsLayer,
+        ),
       ),
     );
 
   /** The subject's own ledger, unwrapped. */
-  const bare = (bytes: number = ROOMY): Layer.Layer<Ledger, E> => subject.ledger(settingsWithLimit(bytes));
+  const bare = (bytes: number = ROOMY): Layer.Layer<Ledger, E> =>
+    subject.ledger(settingsWithLimit(bytes));
 
   /** The subject's ledger as a stub over a connection gives it: the RemoteLedger alone. */
   const remoteOnly = (bytes: number = ROOMY): Layer.Layer<RemoteLedger, E> =>
@@ -220,15 +244,22 @@ export const stampKit = <E>(subject: Subject<E>) => {
     stampsLayer: () => Layer.Layer<X>,
   ) =>
     Effect.gen(function* () {
-      const viaLedger = Effect.flatMap(Effect.service(Ledger), (ledger) => program(ledger, "wrap, through the Ledger"));
-      const viaRemote = (way: string) => Effect.flatMap(Effect.service(RemoteLedger), (ledger) => program(ledger, way));
+      const viaLedger = Effect.flatMap(Effect.service(Ledger), (ledger) =>
+        program(ledger, "wrap, through the Ledger"),
+      );
+      const viaRemote = (way: string) =>
+        Effect.flatMap(Effect.service(RemoteLedger), (ledger) => program(ledger, way));
 
-      yield* viaLedger.pipe(Effect.provide(tags().wrap.pipe(Layer.provide(Layer.merge(bare(), stampsLayer())))));
+      yield* viaLedger.pipe(
+        Effect.provide(tags().wrap.pipe(Layer.provide(Layer.merge(bare(), stampsLayer())))),
+      );
       yield* viaRemote("wrap, through the RemoteLedger").pipe(
         Effect.provide(tags().wrap.pipe(Layer.provide(Layer.merge(bare(), stampsLayer())))),
       );
       yield* viaRemote("wrapRemote over the RemoteLedger alone").pipe(
-        Effect.provide(tags().wrapRemote.pipe(Layer.provide(Layer.merge(remoteOnly(), stampsLayer())))),
+        Effect.provide(
+          tags().wrapRemote.pipe(Layer.provide(Layer.merge(remoteOnly(), stampsLayer()))),
+        ),
       );
     });
 
@@ -253,7 +284,9 @@ export const stampKit = <E>(subject: Subject<E>) => {
   /** Every entry a ledger holds, by the streams a run wrote to, as reads of the RemoteLedger give them. */
   const everythingOf = (ledger: Remote, streams: ReadonlyArray<string>) =>
     Effect.map(
-      Effect.forEach(streams, (stream) => Stream.runCollect(ledger.read(stream, asRevision(0))), { concurrency: 1 }),
+      Effect.forEach(streams, (stream) => Stream.runCollect(ledger.read(stream, asRevision(0))), {
+        concurrency: 1,
+      }),
       (lists) => lists.flat(),
     );
 

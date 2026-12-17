@@ -23,6 +23,7 @@
  * `// oxlint-disable-next-line <this rule> -- edge: <why>`.
  */
 import type { CreateRule, ESTree } from "@oxlint/plugins";
+
 import { effectNames, type Node } from "./internal/Syntax.ts";
 
 /** Effect 4's calls that take or make a Promise, by the name after the dot. */
@@ -111,7 +112,10 @@ export const noPromises: CreateRule = {
           refuse(node, `\`Promise.${name}\` works on Promises`);
         } else if (name === "then") {
           refuse(node, "`.then` chains a Promise");
-        } else if (name === "catch" && !(callee.object.type === "Identifier" && effect.has(callee.object.name))) {
+        } else if (
+          name === "catch" &&
+          !(callee.object.type === "Identifier" && effect.has(callee.object.name))
+        ) {
           refuse(node, "`.catch` on something not imported from Effect is a Promise's");
         }
       },

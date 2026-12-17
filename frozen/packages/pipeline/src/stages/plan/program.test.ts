@@ -2,10 +2,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { ear, memoryStorage, start, tell } from "@kampus/fabrika-old";
 import type { DraftRun } from "@kampus/fabrika-old/agents/claude";
 import { Effect, Layer, Stream } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { initOf, resultOf, scriptedOpen } from "../../draft-scripted.ts";
 import type { Criterion, PlanDraft as Plan, DraftTask as Task } from "./plan.ts";
 import { livePlanner } from "./planner.ts";
@@ -92,7 +94,9 @@ const world = (answers: readonly Plan[], facts: string | null) => {
     Layer.succeed(PlanHost, { ticket: () => Effect.succeed(TICKET) }),
     Layer.succeed(PlanFacts, {
       gather: () =>
-        facts === null ? Effect.fail({ _tag: "unknown" as const }) : Effect.succeed({ text: facts, names: [] }),
+        facts === null
+          ? Effect.fail({ _tag: "unknown" as const })
+          : Effect.succeed({ text: facts, names: [] }),
     }),
     planner.layer,
   );
@@ -152,7 +156,8 @@ describe("plan: the user's job", () => {
 describe("the live planner", () => {
   const repo = mkdtempSync(join(tmpdir(), "plan-repo-"));
   afterAll(() => rmSync(repo, { recursive: true, force: true }));
-  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
   git("init", "-q");
   writeFileSync(join(repo, "slug.ts"), "export const slug = (s: string) => s;\n");
   git("add", ".");
@@ -227,7 +232,9 @@ describe("the live planner", () => {
               .pipe(Stream.takeUntil((m) => m.type !== "plan_tool")),
           );
         }).pipe(
-          Effect.provide(livePlanner({ repo, open: scripted.open, kept: () => Effect.succeed(kept) })),
+          Effect.provide(
+            livePlanner({ repo, open: scripted.open, kept: () => Effect.succeed(kept) }),
+          ),
           Effect.scoped,
         ),
       );

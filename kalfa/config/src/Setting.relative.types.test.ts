@@ -6,6 +6,7 @@
 // `@ts-expect-error` is unused, and the exact-type line fails.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Schema } from "effect";
+
 import { Setting } from "./index.ts";
 
 const relativeTypes = () => {
@@ -17,9 +18,9 @@ const relativeTypes = () => {
 
   const live = Setting.live(text);
 
-  expectTypeOf(Setting.relative((value: string, folder: string) => `${folder}${value}`)(live)).toEqualTypeOf<
-    typeof live
-  >();
+  expectTypeOf(
+    Setting.relative((value: string, folder: string) => `${folder}${value}`)(live),
+  ).toEqualTypeOf<typeof live>();
 
   const list = Setting.joined(Setting.make("l.items", Schema.Array(Schema.String)));
 
@@ -30,7 +31,9 @@ const relativeTypes = () => {
   ).toEqualTypeOf<typeof list>();
 
   // @ts-expect-error a rebase that gives a number for a text setting
-  const gives = Setting.relative((value: string, folder: string) => value.length + folder.length)(text);
+  const gives = Setting.relative((value: string, folder: string) => value.length + folder.length)(
+    text,
+  );
 
   // @ts-expect-error a rebase of numbers on a text setting
   const takes = Setting.relative((value: number, folder: string) => `${value}${folder}`)(text);

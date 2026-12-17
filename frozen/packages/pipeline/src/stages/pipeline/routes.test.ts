@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
+
 import { BUILD_NAMES, type BuildName } from "../build/outcome.ts";
 import { EXAM_NAMES, type ExamOutcome } from "../exam/machine.ts";
 import { MUTATION_NAMES, type MutationName } from "../mutation/outcome.ts";
@@ -11,7 +12,16 @@ import { SORT_NAMES, type SortName } from "../sort/outcome.ts";
 import { MUTANTS_NAMES, type MutantsOutcome } from "../test-writer/mutants.ts";
 import { TEST_WRITER_NAMES, type TestWriterName } from "../test-writer/outcome.ts";
 import { type LaneStep, STEPS } from "./machine.ts";
-import { back, EXAM_MERGE_SENDS, fresh, type Move, once, ROUTES, type Routes, run } from "./routes.ts";
+import {
+  back,
+  EXAM_MERGE_SENDS,
+  fresh,
+  type Move,
+  once,
+  ROUTES,
+  type Routes,
+  run,
+} from "./routes.ts";
 
 // Today's version. A ship refusal at `exam_merge` goes to the step that can fix it, never to
 // `stuck:sent_back` (self-fix PR 10, Part 3). The rows are typed over ship's own names, so a send with
@@ -100,7 +110,9 @@ describe("ROUTES, typed over every name each step can say (self-fix PR 11a)", ()
     expectTypeOf<keyof (typeof ROUTES)["triage"]>().toEqualTypeOf<SortName>();
     expectTypeOf<keyof (typeof ROUTES)["plan"]>().toEqualTypeOf<PlanName | "stuck:unchecked">();
     expectTypeOf<keyof (typeof ROUTES)["exam"]>().toEqualTypeOf<Name<ExamOutcome>>();
-    expectTypeOf<keyof (typeof ROUTES)["exam_review"]>().toEqualTypeOf<ReviewName | MadeAtExamReview>();
+    expectTypeOf<keyof (typeof ROUTES)["exam_review"]>().toEqualTypeOf<
+      ReviewName | MadeAtExamReview
+    >();
     expectTypeOf<keyof (typeof ROUTES)["exam_merge"]>().toEqualTypeOf<ShipName>();
     expectTypeOf<keyof (typeof ROUTES)["test_writer"]>().toEqualTypeOf<TestWriterName>();
     expectTypeOf<keyof (typeof ROUTES)["build"]>().toEqualTypeOf<BuildName | MadeAtBuild>();
@@ -127,7 +139,9 @@ describe("ROUTES, typed over every name each step can say (self-fix PR 11a)", ()
   it("routes every name each stage exports, at run time too, so a row deleted behind a cast is caught", () => {
     const table: Readonly<Record<string, Readonly<Record<string, Move | undefined>>>> = ROUTES;
     const unrouted = STEPS.flatMap((step) =>
-      NAMES_AT[step].filter((name) => table[step]?.[name] === undefined).map((name) => `${step} ${name}`),
+      NAMES_AT[step]
+        .filter((name) => table[step]?.[name] === undefined)
+        .map((name) => `${step} ${name}`),
     );
     expect(unrouted).toEqual([]);
   });

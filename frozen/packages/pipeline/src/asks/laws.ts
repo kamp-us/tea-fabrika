@@ -1,8 +1,19 @@
 import { fresh, type LawResult, say } from "@kampus/fabrika-old/laws";
 import { Duration, Effect, Exit, Layer, Scope } from "effect";
+
 import { type LaneId, laneId, planOf, type TicketId, taskId, ticketId } from "../ids.ts";
 import { claim, Lanes, layerLanes, release } from "./claims.ts";
-import { appendFact, type Fact, factsOf, homeOf, Ledger, planName, readFacts, sendFact, ticketName } from "./ledger.ts";
+import {
+  appendFact,
+  type Fact,
+  factsOf,
+  homeOf,
+  Ledger,
+  planName,
+  readFacts,
+  sendFact,
+  ticketName,
+} from "./ledger.ts";
 import { planAskId, rulingId } from "./rules.ts";
 
 // The pipeline's own laws over the one ledger: what its facts and claims promise on top of the
@@ -27,7 +38,11 @@ const verdict = (law: string, list: readonly Step[]): LawResult => {
 
 const steps = () => {
   const list: Step[] = [];
-  const step = <A, E extends { readonly _tag: string }>(what: string, e: Effect.Effect<A, E>, want: string) =>
+  const step = <A, E extends { readonly _tag: string }>(
+    what: string,
+    e: Effect.Effect<A, E>,
+    want: string,
+  ) =>
     Effect.map(say(e), (s) => {
       list.push({ what, got: s.word, want });
       return s.value;
@@ -58,7 +73,8 @@ const proc = (l: Service, ttlMs: number) =>
     };
   });
 
-const onLedger = <A, E>(l: Service, e: Effect.Effect<A, E, Ledger>) => Effect.provideService(e, Ledger, l);
+const onLedger = <A, E>(l: Service, e: Effect.Effect<A, E, Ledger>) =>
+  Effect.provideService(e, Ledger, l);
 
 /** P1. Every fact reads back once, in the order written, from the name it belongs to. */
 export const lawHome = (l: Service) =>
@@ -93,11 +109,17 @@ export const lawHome = (l: Service) =>
     yield* p.close;
     const written = [...facts, { type: "released", ticket: T, lane } satisfies Fact];
     const mine = new Set([ticketName(T), planName(P)]);
-    const back = (yield* onLedger(l, readFacts)).map((e) => e.fact).filter((f) => mine.has(homeOf(f) ?? ""));
+    const back = (yield* onLedger(l, readFacts))
+      .map((e) => e.fact)
+      .filter((f) => mine.has(homeOf(f) ?? ""));
     check("facts read back", JSON.stringify(back), JSON.stringify(written));
     // The lease holder's own facts went under its fence; the plan's to the plan's inbox.
     const own = yield* l.readStream(factsOf(ticketName(T)));
-    check("under the ticket's lease", own.map((r) => r.kind).join(","), "lane,ruling_needed,answered,released");
+    check(
+      "under the ticket's lease",
+      own.map((r) => r.kind).join(","),
+      "lane,ruling_needed,answered,released",
+    );
     return verdict(law, list);
   });
 
@@ -156,7 +178,10 @@ export const lawLost = (l: Service, ttlMs = 500, graceMs = 1000) =>
     yield* step("late write under the ticket", onLedger(l, appendFact(late, hold)), "fenced");
     yield* step(
       "late send to its plan",
-      onLedger(l, sendFact({ type: "reviewed", plan: planOf(T), task: taskId("t1"), open: 0 }, { hold })),
+      onLedger(
+        l,
+        sendFact({ type: "reviewed", plan: planOf(T), task: taskId("t1"), open: 0 }, { hold }),
+      ),
       "fenced",
     );
     yield* next.close;
@@ -217,7 +242,9 @@ export const lawRelease = (l: Service) =>
 
 const guard = (law: string, e: Effect.Effect<LawResult, unknown>) =>
   e.pipe(
-    Effect.catchCause((c) => Effect.succeed({ law, pass: false, numbers: `stopped: ${String(c).slice(0, 300)}` })),
+    Effect.catchCause((c) =>
+      Effect.succeed({ law, pass: false, numbers: `stopped: ${String(c).slice(0, 300)}` }),
+    ),
   );
 
 export interface PipelineLawOptions {

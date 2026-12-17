@@ -1,4 +1,5 @@
 Approved by the lead agent
+
 # Plan: `fabrikalfa/`, the app's folder, its Worker and its stack, deployed from a cloud session (ticket 2666)
 
 Ticket: https://github.com/kamp-us/tea-fabrika/issues/2666. Map: https://github.com/kamp-us/tea-fabrika/issues/2659 and its
@@ -60,13 +61,13 @@ export const Worker = Cloudflare.Worker("Fabrikalfa", { name: "fabrikalfa", main
 
 ### What the folder is shaped for, not built here
 
-| Later ticket | What it adds | Where it plugs in |
-|---|---|---|
+| Later ticket                                       | What it adds                                                                                | Where it plugs in                                                                                                                                      |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | https://github.com/kamp-us/tea-fabrika/issues/2667 | App login, the Ledger's Durable Object, grant and permission records, the Permissions model | Layers provided to the Worker's Init effect in `src/worker.ts`, as turbo-cache provides `TurboCache.layer`; the model in the app's code (`Model.make`) |
-| 2667 (settled comment, item 3) | The settings file: who holds which relation, read through `@kalfa/config` | A file in `fabrikalfa/`, read at start |
-| https://github.com/kamp-us/tea-fabrika/issues/2668 | `POST` ask route behind one bearer token per asker | A second route beside `/health` in the Worker's fetch |
-| https://github.com/kamp-us/tea-fabrika/issues/2671 | The board's read-only route behind its own token | A third route |
-| 2669, 2670 | Open and close a pull request, push a commit | Through `@kalfa/codehost`, from the ask route |
+| 2667 (settled comment, item 3)                     | The settings file: who holds which relation, read through `@kalfa/config`                   | A file in `fabrikalfa/`, read at start                                                                                                                 |
+| https://github.com/kamp-us/tea-fabrika/issues/2668 | `POST` ask route behind one bearer token per asker                                          | A second route beside `/health` in the Worker's fetch                                                                                                  |
+| https://github.com/kamp-us/tea-fabrika/issues/2671 | The board's read-only route behind its own token                                            | A third route                                                                                                                                          |
+| 2669, 2670                                         | Open and close a pull request, push a commit                                                | Through `@kalfa/codehost`, from the ask route                                                                                                          |
 
 None of these is stubbed now: no empty Layer, no placeholder route, no settings file.
 
@@ -107,13 +108,13 @@ None of these is stubbed now: no empty Layer, no placeholder route, no settings 
 The token has Workers Scripts Edit, Account Settings Read and Workers R2 Storage Edit
 (`.kalfa/runbooks/rotate-cloudflare-token.md`). Read in the installed source:
 
-| Store | Where state lives | Works with today's token? | Outlives the container? |
-|---|---|---|---|
-| `Alchemy.localState()` (`alchemy/src/State/LocalState.ts`) | `.alchemy/state` in the folder, gitignored | yes | no |
-| `Cloudflare.state()` (`@alchemy.run/cloudflare/src/StateStore/State.ts`, `Token.ts`, `Store.ts`) | a Durable Object in an `alchemy-state-store` Worker, AES-encrypted; its token and key in the account's Secrets Store | **no**: it creates and lists the Secrets Store (`Token.ts:12`, `State.ts:597-605`), and a fresh container gets its token back only through the Secrets Store | yes |
-| `makeBucketState` (`alchemy/src/State/BucketState.ts`) | objects in a bucket, with a lease made of conditional writes | no backend is shipped for R2 in the installed packages; R2's conditional writes go through its S3 API, which needs S3 keys | yes, if we wrote the backend |
-| `makeHttpStateStore` (`alchemy/src/State/HttpStateStore.ts`) | any server speaking `StateApi` | only with a server we would run; `Cloudflare.state()` is that server | yes |
-| `localState()` committed to git | the repo | no: state holds bound values, and this repo is public | yes |
+| Store                                                                                            | Where state lives                                                                                                    | Works with today's token?                                                                                                                                    | Outlives the container?      |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- |
+| `Alchemy.localState()` (`alchemy/src/State/LocalState.ts`)                                       | `.alchemy/state` in the folder, gitignored                                                                           | yes                                                                                                                                                          | no                           |
+| `Cloudflare.state()` (`@alchemy.run/cloudflare/src/StateStore/State.ts`, `Token.ts`, `Store.ts`) | a Durable Object in an `alchemy-state-store` Worker, AES-encrypted; its token and key in the account's Secrets Store | **no**: it creates and lists the Secrets Store (`Token.ts:12`, `State.ts:597-605`), and a fresh container gets its token back only through the Secrets Store | yes                          |
+| `makeBucketState` (`alchemy/src/State/BucketState.ts`)                                           | objects in a bucket, with a lease made of conditional writes                                                         | no backend is shipped for R2 in the installed packages; R2's conditional writes go through its S3 API, which needs S3 keys                                   | yes, if we wrote the backend |
+| `makeHttpStateStore` (`alchemy/src/State/HttpStateStore.ts`)                                     | any server speaking `StateApi`                                                                                       | only with a server we would run; `Cloudflare.state()` is that server                                                                                         | yes                          |
+| `localState()` committed to git                                                                  | the repo                                                                                                             | no: state holds bound values, and this repo is public                                                                                                        | yes                          |
 
 **Call:** `localState()` and `--adopt`, as turbo-cache does. Why: it is the only store that works with today's token
 and needs no code of ours; adopt takes the Worker over by its name on each deploy. What it loses, said in the runbook:
@@ -132,7 +133,9 @@ import { Effect, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 
 /** A commit id as `git rev-parse HEAD` prints it in this repo (SHA-1): 40 lowercase hex characters, nothing around them. */
-export const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).pipe(Schema.brand("Commit"));
+export const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).pipe(
+  Schema.brand("Commit"),
+);
 export type Commit = typeof Commit.Type;
 
 /** What `/health` answers. */
@@ -141,7 +144,11 @@ export const Health = Schema.Struct({ status: Schema.Literal("up"), commit: Comm
 /** The Worker's fetch handler: `/health` and nothing else. */
 export const serve = (
   commit: Commit,
-): Effect.Effect<HttpServerResponse.HttpServerResponse, never, HttpServerRequest.HttpServerRequest> =>
+): Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  never,
+  HttpServerRequest.HttpServerRequest
+> =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     // The path alone: a query string does not change the route.
@@ -149,7 +156,7 @@ export const serve = (
     if (request.method !== "GET" && request.method !== "HEAD")
       return HttpServerResponse.empty({ status: 405, headers: { allow: "GET, HEAD" } });
     // HEAD: the same status and headers, no body.
-    return /* 200, content-type application/json, cache-control no-store, body {"status":"up","commit":commit} */;
+    return; /* 200, content-type application/json, cache-control no-store, body {"status":"up","commit":commit} */
   });
 ```
 
@@ -198,17 +205,17 @@ Each is an Effect `Arbitrary` with a fixed seed, as `kalfa/turbo-cache/src/Serve
 
 ## Laws
 
-| Id | Law | Kind | Inputs | Plant (wrong product rule that turns it red) |
-|---|---|---|---|---|
-| H1 | `GET /health` answers 200, `content-type: application/json`, `cache-control: no-store`, and a body that decodes as `Health` with `commit` equal to the one handed to `serve` | test, `src/Health.test.ts` | `(a)` × `(g)` | `serve` answers `commit.slice(0, 7)`; or drops `no-store`; or matches the full URL (with query) instead of the path, so `(g)` gets 404 |
-| H2 | `HEAD /health` answers H1's status and headers, with an empty body | test | `(a)`, `(g)` | `HEAD` falls into the 405 branch |
-| H3 | any other method on `/health` answers 405 with `allow: GET, HEAD` and no commit in the body | test | `(a)`, `(f)` | the method is not checked, so `POST` gets 200 |
-| H4 | any other path answers 404 with no commit in the body | test | `(a)`, `(e)` | the route matches `startsWith("/health")` or lowercases the path, so `/healthz` or `/Health` gets 200 |
-| H5 | `Commit` decodes every `(a)` and refuses every `(b)`, `(c)` and `(d)` | test | `(a)`, `(b)`, `(c)`, `(d)` | the pattern loses an anchor (`/[0-9a-f]{40}/`, so `(d)` and the long `(b)` pass) or gains the `i` flag (`(c)` with `A`-`F` passes) |
-| H6 | the real stack, deployed by Alchemy's local dev into workerd with `FABRIKALFA_COMMIT` set to one drawn commit, answers `GET <url>/health` with that commit | test, `src/worker.integration.test.ts`: starts workerd and binds a port, so it runs in CI (main's full run, the lead's proof run) and in a cloud session, never on the laptop | one `(a)` per run: each draw is a workerd start, and one start fits the test's time | `src/worker.ts` hands `serve` a literal commit instead of the Config read |
-| H7 | the same local deploy with `FABRIKALFA_COMMIT` unset, and again with one `(c)`, fails with a `ConfigError` and starts no Worker | test, same file | unset, one `(c)` | the Config read gets `Config.withDefault("unknown")`, or reads `Config.String` without the schema |
-| H8 | the folder passes format, oxlint, layers, boundaries, dead code and the runbook check | lint, `pnpm lint` | the repo | (each check's own plants) |
-| H9 | the folder type-checks with Effect's language service | type, `pnpm typecheck` | the repo | (tsc's own) |
+| Id  | Law                                                                                                                                                                          | Kind                                                                                                                                                                          | Inputs                                                                              | Plant (wrong product rule that turns it red)                                                                                           |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| H1  | `GET /health` answers 200, `content-type: application/json`, `cache-control: no-store`, and a body that decodes as `Health` with `commit` equal to the one handed to `serve` | test, `src/Health.test.ts`                                                                                                                                                    | `(a)` × `(g)`                                                                       | `serve` answers `commit.slice(0, 7)`; or drops `no-store`; or matches the full URL (with query) instead of the path, so `(g)` gets 404 |
+| H2  | `HEAD /health` answers H1's status and headers, with an empty body                                                                                                           | test                                                                                                                                                                          | `(a)`, `(g)`                                                                        | `HEAD` falls into the 405 branch                                                                                                       |
+| H3  | any other method on `/health` answers 405 with `allow: GET, HEAD` and no commit in the body                                                                                  | test                                                                                                                                                                          | `(a)`, `(f)`                                                                        | the method is not checked, so `POST` gets 200                                                                                          |
+| H4  | any other path answers 404 with no commit in the body                                                                                                                        | test                                                                                                                                                                          | `(a)`, `(e)`                                                                        | the route matches `startsWith("/health")` or lowercases the path, so `/healthz` or `/Health` gets 200                                  |
+| H5  | `Commit` decodes every `(a)` and refuses every `(b)`, `(c)` and `(d)`                                                                                                        | test                                                                                                                                                                          | `(a)`, `(b)`, `(c)`, `(d)`                                                          | the pattern loses an anchor (`/[0-9a-f]{40}/`, so `(d)` and the long `(b)` pass) or gains the `i` flag (`(c)` with `A`-`F` passes)     |
+| H6  | the real stack, deployed by Alchemy's local dev into workerd with `FABRIKALFA_COMMIT` set to one drawn commit, answers `GET <url>/health` with that commit                   | test, `src/worker.integration.test.ts`: starts workerd and binds a port, so it runs in CI (main's full run, the lead's proof run) and in a cloud session, never on the laptop | one `(a)` per run: each draw is a workerd start, and one start fits the test's time | `src/worker.ts` hands `serve` a literal commit instead of the Config read                                                              |
+| H7  | the same local deploy with `FABRIKALFA_COMMIT` unset, and again with one `(c)`, fails with a `ConfigError` and starts no Worker                                              | test, same file                                                                                                                                                               | unset, one `(c)`                                                                    | the Config read gets `Config.withDefault("unknown")`, or reads `Config.String` without the schema                                      |
+| H8  | the folder passes format, oxlint, layers, boundaries, dead code and the runbook check                                                                                        | lint, `pnpm lint`                                                                                                                                                             | the repo                                                                            | (each check's own plants)                                                                                                              |
+| H9  | the folder type-checks with Effect's language service                                                                                                                        | type, `pnpm typecheck`                                                                                                                                                        | the repo                                                                            | (tsc's own)                                                                                                                            |
 
 H6 and H7 deploy the real `alchemy.run.ts` default export, not a stack written in the test, so they test what ships.
 They follow `kalfa/transport/src/cloudflare/Platform.integration.test.ts`: a temporary `ALCHEMY_HOME` and `.alchemy`,
@@ -225,25 +232,25 @@ subdomain replaced by `<account-subdomain>`.
 
 ## Files
 
-| File | What | Product lines expected |
-|---|---|---|
-| `fabrikalfa/package.json` | `@kampus/fabrikalfa`, private, `type: module`; scripts `deploy` (above), `test` (`vitest run --exclude '**/*.{integration,visual,repo}.test.*'`), `test:integration` (`vitest run integration.test`), `typecheck` (`tsc --noEmit -p .`); deps `@alchemy.run/cloudflare`, `alchemy`, `effect` (catalog); devDeps `@effect/platform-node`, `@effect/vitest`, `@kalfa/quality`, `@types/node`, `typescript`, `vitest` | 30 |
-| `fabrikalfa/tsconfig.json` | extends `../tsconfig.base.json`, Effect language service overrides as turbo-cache's, `erasableSyntaxOnly`, `types: ["node"]` | 25 |
-| `fabrikalfa/vitest.config.ts` | `export default base` from `@kalfa/quality/vitest` | 3 |
-| `fabrikalfa/alchemy.run.ts` | the stack, head comment on local state | 20 |
-| `fabrikalfa/src/Health.ts` | `Commit`, `Health`, `serve` | 50 |
-| `fabrikalfa/src/worker.ts` | the Worker | 25 |
-| `fabrikalfa/src/Health.test.ts` | H1 to H5 | 130 (test) |
-| `fabrikalfa/src/worker.integration.test.ts` | H6, H7 | 120 (test) |
-| `fabrikalfa/GLOSSARY.md` | `git mv` from `.kalfa/glossary/fabrikalfa/GLOSSARY.md`; its "lives here until" sentence goes; one new term (below) | 6 |
-| `.kalfa/glossary/GLOSSARY-MAP.md` | the fabrikalfa line links `../../fabrikalfa/GLOSSARY.md` and drops "its file moves beside the app's code once that has a folder" | 3 |
-| `.kalfa/runbooks/deploy-fabrikalfa.md` | the runbook (below), with `summary` frontmatter | 70 |
-| `pnpm-workspace.yaml` | `- fabrikalfa` with a one-line comment: the app, neither `next/` nor today's version | 2 |
-| `pnpm-lock.yaml` | the new importer, from `pnpm install` | generated |
-| `vitest.config.ts` (root) | `fabrikalfa` added to the projects glob, so `pnpm exec vitest run fabrikalfa/...` from the root uses the package's config | 1 |
-| `boundary-rules.json` | only if `pnpm lint:boundaries` fails without it: a `fabrikalfa` type importing nothing, and `"fabrikalfa": "fabrikalfa"`, as PR 2651 added turbo-cache's (0098 says a root file grows only where no per-package mechanism exists; issue 2501 will move it) | 0 or 4 |
-| `README.md` | one bullet in "What is in this repository": `fabrikalfa/`, the app that runs this repo's own work on Cloudflare, neither `next/` nor today's version, with its runbook | 2 |
-| `AGENTS.md` | one sentence after "Two versions": `fabrikalfa/` is the app that runs this repo's own work (decision 0101), neither version; its words are in `fabrikalfa/GLOSSARY.md` | 1 |
+| File                                        | What                                                                                                                                                                                                                                                                                                                                                                                                               | Product lines expected |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| `fabrikalfa/package.json`                   | `@kampus/fabrikalfa`, private, `type: module`; scripts `deploy` (above), `test` (`vitest run --exclude '**/*.{integration,visual,repo}.test.*'`), `test:integration` (`vitest run integration.test`), `typecheck` (`tsc --noEmit -p .`); deps `@alchemy.run/cloudflare`, `alchemy`, `effect` (catalog); devDeps `@effect/platform-node`, `@effect/vitest`, `@kalfa/quality`, `@types/node`, `typescript`, `vitest` | 30                     |
+| `fabrikalfa/tsconfig.json`                  | extends `../tsconfig.base.json`, Effect language service overrides as turbo-cache's, `erasableSyntaxOnly`, `types: ["node"]`                                                                                                                                                                                                                                                                                       | 25                     |
+| `fabrikalfa/vitest.config.ts`               | `export default base` from `@kalfa/quality/vitest`                                                                                                                                                                                                                                                                                                                                                                 | 3                      |
+| `fabrikalfa/alchemy.run.ts`                 | the stack, head comment on local state                                                                                                                                                                                                                                                                                                                                                                             | 20                     |
+| `fabrikalfa/src/Health.ts`                  | `Commit`, `Health`, `serve`                                                                                                                                                                                                                                                                                                                                                                                        | 50                     |
+| `fabrikalfa/src/worker.ts`                  | the Worker                                                                                                                                                                                                                                                                                                                                                                                                         | 25                     |
+| `fabrikalfa/src/Health.test.ts`             | H1 to H5                                                                                                                                                                                                                                                                                                                                                                                                           | 130 (test)             |
+| `fabrikalfa/src/worker.integration.test.ts` | H6, H7                                                                                                                                                                                                                                                                                                                                                                                                             | 120 (test)             |
+| `fabrikalfa/GLOSSARY.md`                    | `git mv` from `.kalfa/glossary/fabrikalfa/GLOSSARY.md`; its "lives here until" sentence goes; one new term (below)                                                                                                                                                                                                                                                                                                 | 6                      |
+| `.kalfa/glossary/GLOSSARY-MAP.md`           | the fabrikalfa line links `../../fabrikalfa/GLOSSARY.md` and drops "its file moves beside the app's code once that has a folder"                                                                                                                                                                                                                                                                                   | 3                      |
+| `.kalfa/runbooks/deploy-fabrikalfa.md`      | the runbook (below), with `summary` frontmatter                                                                                                                                                                                                                                                                                                                                                                    | 70                     |
+| `pnpm-workspace.yaml`                       | `- fabrikalfa` with a one-line comment: the app, neither `next/` nor today's version                                                                                                                                                                                                                                                                                                                               | 2                      |
+| `pnpm-lock.yaml`                            | the new importer, from `pnpm install`                                                                                                                                                                                                                                                                                                                                                                              | generated              |
+| `vitest.config.ts` (root)                   | `fabrikalfa` added to the projects glob, so `pnpm exec vitest run fabrikalfa/...` from the root uses the package's config                                                                                                                                                                                                                                                                                          | 1                      |
+| `boundary-rules.json`                       | only if `pnpm lint:boundaries` fails without it: a `fabrikalfa` type importing nothing, and `"fabrikalfa": "fabrikalfa"`, as PR 2651 added turbo-cache's (0098 says a root file grows only where no per-package mechanism exists; issue 2501 will move it)                                                                                                                                                         | 0 or 4                 |
+| `README.md`                                 | one bullet in "What is in this repository": `fabrikalfa/`, the app that runs this repo's own work on Cloudflare, neither `next/` nor today's version, with its runbook                                                                                                                                                                                                                                             | 2                      |
+| `AGENTS.md`                                 | one sentence after "Two versions": `fabrikalfa/` is the app that runs this repo's own work (decision 0101), neither version; its words are in `fabrikalfa/GLOSSARY.md`                                                                                                                                                                                                                                             | 1                      |
 
 No `kalfa/*` package changes. The lockfile, `pnpm-workspace.yaml` and the root `vitest.config.ts` are shared with other
 lanes, so a conflict there is settled by rebasing and rerunning `pnpm install`, never by hand-editing the lockfile.

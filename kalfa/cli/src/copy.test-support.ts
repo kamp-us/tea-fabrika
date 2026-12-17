@@ -33,10 +33,14 @@ export const given = (facts: Facts) => ({
 });
 
 /** What the plan says `decide` answers: this copy runs when told to skip, when no copy is found and when the found one is this one; another copy with a bin is deferred to; another with none is `broken`. */
-export const model = (facts: Facts): { readonly _tag: "here" | "defer" | "broken" } & Record<string, unknown> => {
+export const model = (
+  facts: Facts,
+): { readonly _tag: "here" | "defer" | "broken" } & Record<string, unknown> => {
   if (facts.skip || facts.nearest === "none" || facts.nearest === "own") {
     return { _tag: "here" };
   }
 
-  return facts.nearest === "other-with-bin" ? { _tag: "defer", bin: facts.bin } : { _tag: "broken", reason: "no-bin" };
+  return facts.nearest === "other-with-bin"
+    ? { _tag: "defer", bin: facts.bin }
+    : { _tag: "broken", reason: "no-bin" };
 };

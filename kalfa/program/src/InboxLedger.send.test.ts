@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { AdmissionRefused, EntryId } from "@kalfa/ledger";
 import { Arbitrary, Cause, Context, Effect, Exit, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
+
 import {
   admittingLedger,
   appSend,
@@ -26,7 +27,18 @@ import {
 import { Process, Program } from "./index.ts";
 import { between } from "./laws/support.test-support.ts";
 import { InboxLedger, ProcessLedger } from "./ledger.ts";
-import { calm, kid, nameOf, notesOf, Poke, pick, policyOf, send, settle, until } from "./Process.test-support.ts";
+import {
+  calm,
+  kid,
+  nameOf,
+  notesOf,
+  Poke,
+  pick,
+  policyOf,
+  send,
+  settle,
+  until,
+} from "./Process.test-support.ts";
 import { Relay, relaySupervised, sending } from "./Send.test-support.ts";
 import { DeliveryId } from "./Step.ts";
 
@@ -38,7 +50,10 @@ const SEND_CUTS = ["none", "before", "afterExecute", "afterKept"] as const;
 // the cut after the append is red, two entries.
 it.effect.prop(
   "I3 property: an in-step send is one entry, under the sender and the key: for every cut of two supervised relays' steps around their send, each handling a delivery with the same id, so their keys are equal, the target's inbox holds exactly two entries, `send:<base64url of the relay's name>:<key>` for each relay, once",
-  { cut: pick(SEND_CUTS), id: Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z0-9]{1,20}$/u))) },
+  {
+    cut: pick(SEND_CUTS),
+    id: Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z0-9]{1,20}$/u))),
+  },
   ({ cut, id }) =>
     Effect.gen(function* () {
       const w = yield* world();
@@ -59,13 +74,21 @@ it.effect.prop(
         yield* appSend(
           w,
           name,
-          Relay.make({ cut: cut === "afterExecute" ? "none" : cut, to: "h:0", label: `${name}-${id}` }),
+          Relay.make({
+            cut: cut === "afterExecute" ? "none" : cut,
+            to: "h:0",
+            label: `${name}-${id}`,
+          }),
           `d-${id}`,
         );
       }
 
       yield* untilHeard(w.lab, "h:0", 2);
-      yield* until(() => notesOf(w.lab.bench, "relay/answers").length >= 2, "both relays answered", 5_000);
+      yield* until(
+        () => notesOf(w.lab.bench, "relay/answers").length >= 2,
+        "both relays answered",
+        5_000,
+      );
       yield* settle();
 
       const ids = (yield* inboxOf(w.raw, "h:0")).map((entry) => entry.id).toSorted();
@@ -84,7 +107,11 @@ const LONG_SENDERS = [156, 157, 158, 320, 407] as const;
 // part, and two senders that differ only at the start share one entry: red; keep only the first part, and two that differ only at the end do.
 it.effect.prop(
   "I3 property, long senders: a send from a process whose name is too long for one entry name is still one entry under one valid id: for every drawn length, two relays whose names differ only in their first or only in their last letter send with the same key, the inbox holds one entry for each, and a step run again after its send adds nothing",
-  { length: pick(LONG_SENDERS), cut: pick(["none", "afterKept"] as const), where: pick(["first", "last"] as const) },
+  {
+    length: pick(LONG_SENDERS),
+    cut: pick(["none", "afterKept"] as const),
+    where: pick(["first", "last"] as const),
+  },
   ({ length, cut, where }) =>
     Effect.gen(function* () {
       const w = yield* world();
@@ -94,17 +121,29 @@ it.effect.prop(
       yield* startHearer(w, "h:0", plain("h:0"));
 
       for (const [index, name] of senders.entries()) {
-        yield* w.run(w.process.startChild({ name: nameOf(name), program: relaySupervised }, { id: `start-r${index}` }));
+        yield* w.run(
+          w.process.startChild(
+            { name: nameOf(name), program: relaySupervised },
+            { id: `start-r${index}` },
+          ),
+        );
         yield* appSend(w, name, Relay.make({ cut, to: "h:0", label: `long-${index}` }), "d-long");
       }
 
       yield* untilHeard(w.lab, "h:0", 2);
-      yield* until(() => notesOf(w.lab.bench, "relay/answers").length >= 2, "both relays answered", 5_000);
+      yield* until(
+        () => notesOf(w.lab.bench, "relay/answers").length >= 2,
+        "both relays answered",
+        5_000,
+      );
       yield* settle();
 
       const ids = (yield* inboxOf(w.raw, "h:0")).map((entry) => entry.id);
 
-      expect(ids.length, `${length} letters, ${cut}, differing at the ${where}: one entry per relay`).toBe(2);
+      expect(
+        ids.length,
+        `${length} letters, ${cut}, differing at the ${where}: one entry per relay`,
+      ).toBe(2);
       expect(new Set(ids).size, "two senders, two ids").toBe(2);
       expect(
         ids.every((id) => Schema.is(EntryId)(id) && id.startsWith("send:")),
@@ -120,7 +159,19 @@ it.effect.prop(
 const idStrings = Arbitrary.all({
   drawn: pick([true, false]),
   text: Arbitrary.schema(Schema.String),
-  boundary: pick(["", "a b", "a/b", "a#b", "\uD800", "x".repeat(255), "x".repeat(256), "A-z_0.9:", ":", "-", "."]),
+  boundary: pick([
+    "",
+    "a b",
+    "a/b",
+    "a#b",
+    "\uD800",
+    "x".repeat(255),
+    "x".repeat(256),
+    "A-z_0.9:",
+    ":",
+    "-",
+    ".",
+  ]),
 }).pipe(Arbitrary.map(({ drawn, text, boundary }) => (drawn ? text : boundary)));
 
 // I4. Plant: prefix the caller's id, and the id line is red; answer `IdReused` as success, and the resend line is red; take an id that is no
@@ -138,9 +189,10 @@ it.effect.prop(
 
       if (!Schema.is(EntryId)(id)) {
         expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), "a bad id dies").toBe(true);
-        expect(Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "", "naming the id").toContain(
-          JSON.stringify(id),
-        );
+        expect(
+          Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "",
+          "naming the id",
+        ).toContain(JSON.stringify(id));
         expect((yield* inboxOf(w.raw, "h:0")).length, "nothing appended").toBe(0);
 
         return;
@@ -157,8 +209,14 @@ it.effect.prop(
 
       const other = yield* Effect.exit(appSend(w, "h:0", Poke.make({ label: "two" }), id));
 
-      expect(Exit.isFailure(other) && Cause.hasDies(other.cause), "another message under the id dies").toBe(true);
-      expect(Exit.isFailure(other) ? String(Cause.squash(other.cause)) : "", "naming the id").toContain(id);
+      expect(
+        Exit.isFailure(other) && Cause.hasDies(other.cause),
+        "another message under the id dies",
+      ).toBe(true);
+      expect(
+        Exit.isFailure(other) ? String(Cause.squash(other.cause)) : "",
+        "naming the id",
+      ).toContain(id);
       expect((yield* inboxOf(w.raw, "h:0")).length, "and adds nothing").toBe(1);
     }).pipe(Effect.scoped),
   check(100),
@@ -177,7 +235,15 @@ it.effect.prop(
 
 // ---- I5: an end during the send keeps nothing
 
-const MID_ENDS = ["normal", "shutdown", "killed", "defect", "endedWhileOwed", "terminate", "restartBetween"] as const;
+const MID_ENDS = [
+  "normal",
+  "shutdown",
+  "killed",
+  "defect",
+  "endedWhileOwed",
+  "terminate",
+  "restartBetween",
+] as const;
 
 /** The facts body of an `exited` of `pid`, as a writer other than this place would append it. */
 const exitedBody = (pid: string, reason: Schema.Json) => ({ _tag: "exited", pid, reason });
@@ -201,7 +267,12 @@ it.effect.prop(
               { id: "s" },
             ),
           )
-        : yield* w.run(w.process.startChild({ name: nameOf(name), program: kid, args: calm("kid-t") }, { id: "s" }));
+        : yield* w.run(
+            w.process.startChild(
+              { name: nameOf(name), program: kid, args: calm("kid-t") },
+              { id: "s" },
+            ),
+          );
       const pid = answer._tag === "started" ? answer.pid : "none";
 
       if (owed) {
@@ -223,7 +294,11 @@ it.effect.prop(
             case "killed":
               return yield* append(`exited:${pid}`, exitedBody(pid, { _tag: end }), "exited");
             case "defect":
-              return yield* append(`exited:${pid}`, exitedBody(pid, { _tag: "defect", class: "Crash" }), "exited");
+              return yield* append(
+                `exited:${pid}`,
+                exitedBody(pid, { _tag: "defect", class: "Crash" }),
+                "exited",
+              );
             case "endedWhileOwed":
               return yield* append(`ended:${pid}`, { _tag: "ended", pid }, "ended");
             case "terminate":
@@ -238,7 +313,14 @@ it.effect.prop(
 
               return yield* append(
                 "started:p-new",
-                { _tag: "started", pid: "p-new", process: name, program: "kid", place: "tab-2", journal: "k" },
+                {
+                  _tag: "started",
+                  pid: "p-new",
+                  process: name,
+                  program: "kid",
+                  place: "tab-2",
+                  journal: "k",
+                },
                 "started",
               );
           }
@@ -280,7 +362,9 @@ it.effect.prop(
       yield* arrange(fate, name, w);
 
       const before = (yield* inboxOf(w.raw, name)).length;
-      const sending1 = yield* Effect.forkChild(appSend(w, name, Poke.make({ label: "sent" }), "sent-1"));
+      const sending1 = yield* Effect.forkChild(
+        appSend(w, name, Poke.make({ label: "sent" }), "sent-1"),
+      );
 
       yield* settle();
       yield* answerFate(fate, w);
@@ -291,12 +375,18 @@ it.effect.prop(
       if (KEPT.has(fate)) {
         expect(Exit.isSuccess(exit), `${fate}: kept`).toBe(true);
         expect(after, `${fate}: one entry`).toBe(before + 1);
-        yield* until(() => kidHeard(w.lab, "sent").length === 1, `${fate}: the right life read it`, 5_000);
+        yield* until(
+          () => kidHeard(w.lab, "sent").length === 1,
+          `${fate}: the right life read it`,
+          5_000,
+        );
 
         return;
       }
 
-      expect(errorOf(exit), `${fate}: NoProcess`).toEqual(new Process.NoProcess({ process: nameOf(name) }));
+      expect(errorOf(exit), `${fate}: NoProcess`).toEqual(
+        new Process.NoProcess({ process: nameOf(name) }),
+      );
       expect(after, `${fate}: nothing appended`).toBe(before);
     }).pipe(Effect.scoped),
   check(60),
@@ -313,7 +403,9 @@ it.effect(
       yield* arrange("downYes", "t:0", w);
 
       const before = (yield* inboxOf(w.raw, "t:0")).length;
-      const sending1 = yield* Effect.forkChild(appSend(w, "t:0", Poke.make({ label: "sent" }), "sent-1"));
+      const sending1 = yield* Effect.forkChild(
+        appSend(w, "t:0", Poke.make({ label: "sent" }), "sent-1"),
+      );
 
       yield* settle();
       expect(sending1.pollUnsafe(), "still waiting before the bound").toBeUndefined();
@@ -345,7 +437,9 @@ it.effect(
 
       w.stood.arm("h:0", Effect.sleep("5 seconds"));
 
-      const sending1 = yield* Effect.forkChild(appSend(w, "h:0", Poke.make({ label: "slow" }), "slow-1"));
+      const sending1 = yield* Effect.forkChild(
+        appSend(w, "h:0", Poke.make({ label: "slow" }), "slow-1"),
+      );
 
       yield* settle();
 
@@ -395,7 +489,10 @@ it.effect.prop(
       expect(errorOf(exit), `${fate}: refused`).toEqual(
         new AdmissionRefused({ admission: InboxLedger.LiveNameAdmission.key, reason }),
       );
-      expect(isRefused(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined), "as AdmissionRefused").toBe(true);
+      expect(
+        isRefused(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined),
+        "as AdmissionRefused",
+      ).toBe(true);
     }).pipe(Effect.scoped),
   check(60),
 );

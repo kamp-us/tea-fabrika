@@ -5,6 +5,7 @@
 // The model keeps every link in the order it came: the account, the human's number and the number of the key that signed its `linked`. Whether a link is
 // here is worked out from the key rows each time, never stored: a link is here while the key that signed it is in.
 import { Arbitrary, Option, Result } from "effect";
+
 import type { OutsideAccount } from "./Accounts.ts";
 import type { Reason } from "./Errors.ts";
 import {
@@ -56,7 +57,10 @@ const longSite: Arbitrary.Arbitrary<string> = Arbitrary.all({
   first: between(0, SITE_FIRST.length - 1),
   rest: Arbitrary.array(between(0, SITE_REST.length - 1), { minLength: 31, maxLength: 31 }),
 }).pipe(
-  Arbitrary.map(({ first, rest }) => `${SITE_FIRST[first] ?? "a"}${rest.map((index) => SITE_REST[index]).join("")}`),
+  Arbitrary.map(
+    ({ first, rest }) =>
+      `${SITE_FIRST[first] ?? "a"}${rest.map((index) => SITE_REST[index]).join("")}`,
+  ),
 );
 
 /**
@@ -84,7 +88,11 @@ export const drawnOf = (draw: LinkDraw): Drawn => {
   const all = [1, MAX_ID, draw.mid] as const;
   const at = (offset: number): number => all[(draw.pick + offset) % 3] ?? 1;
 
-  return { sites: [SITES.github, SITES.slack, draw.long], ids: [at(0), at(1), at(2)], long: draw.long };
+  return {
+    sites: [SITES.github, SITES.slack, draw.long],
+    ids: [at(0), at(1), at(2)],
+    long: draw.long,
+  };
 };
 
 /** An account as the project takes it. */
@@ -127,11 +135,19 @@ export const signedL = (ctx: Ctx, move: LMove): Signed.Signed => {
     return signedAny(ctx, move);
   }
 
-  const body = linkedText(move.bent === "other project" ? ctx.other : ctx.project, move.site, move.id);
+  const body = linkedText(
+    move.bent === "other project" ? ctx.other : ctx.project,
+    move.site,
+    move.id,
+  );
   const signer = ctx.world(move.signer);
 
   if (move.bent === "other bytes") {
-    return new Signed.Signed({ key: signer.key, body, signature: signText(`${body} `, signer).signature });
+    return new Signed.Signed({
+      key: signer.key,
+      body,
+      signature: signText(`${body} `, signer).signature,
+    });
   }
 
   return signText(body, signer);
@@ -153,15 +169,19 @@ interface LState {
   readonly links: ReadonlyArray<LinkRow>;
 }
 
-const isInRow = (model: Model, n: number): boolean => model.rows.some((row) => row.n === n && row.out === undefined);
+const isInRow = (model: Model, n: number): boolean =>
+  model.rows.some((row) => row.n === n && row.out === undefined);
 
 /** Whether a link of the model is here: while the key that signed it is in. */
 const hereIn = (state: LState, row: LinkRow): boolean => isInRow(state.model, row.by);
 
 /** The links of the model that are here, in the order they came. */
-const hereLinks = (state: LState): ReadonlyArray<LinkRow> => state.links.filter((row) => hereIn(state, row));
+const hereLinks = (state: LState): ReadonlyArray<LinkRow> =>
+  state.links.filter((row) => hereIn(state, row));
 
-type Verdict = { readonly _: "ok"; readonly state: LState } | { readonly _: "refused"; readonly reason: Reason };
+type Verdict =
+  | { readonly _: "ok"; readonly state: LState }
+  | { readonly _: "refused"; readonly reason: Reason };
 
 const refused = (reason: Reason): Verdict => ({ _: "refused", reason });
 
@@ -210,7 +230,10 @@ const judgeLink = (state: LState, move: LinkMove): Verdict => {
 
   return {
     _: "ok",
-    state: { ...state, links: [...state.links, { site: move.site, id: move.id, human, by: move.signer }] },
+    state: {
+      ...state,
+      links: [...state.links, { site: move.site, id: move.id, human, by: move.signer }],
+    },
   };
 };
 
@@ -240,7 +263,12 @@ export const linksWhole = (project: Project): ReadonlyArray<Link> =>
   project.links.map((each) => ({ ...each, account: { ...each.account } }));
 
 /** The human behind an account: the human of the link here that names it, or none. */
-export const behindExpected = (ctx: Ctx, state: LState, site: string, id: number): Option.Option<HumanId> => {
+export const behindExpected = (
+  ctx: Ctx,
+  state: LState,
+  site: string,
+  id: number,
+): Option.Option<HumanId> => {
   const found = hereLinks(state).find((row) => row.site === site && row.id === id);
 
   return found === undefined ? Option.none() : Option.some(humanId(ctx, found.human));
@@ -280,7 +308,12 @@ export const foldL = (from: LFixture, moves: ReadonlyArray<LMove>): LFixture =>
       );
     }
 
-    return { ...fixture, project: applied.success, state: verdict.state, signed: [...fixture.signed, signed] };
+    return {
+      ...fixture,
+      project: applied.success,
+      state: verdict.state,
+      signed: [...fixture.signed, signed],
+    };
   }, from);
 
 /** The answer a project gives to any move at a time. */
@@ -288,7 +321,8 @@ const tryOn = (project: Project, ctx: Ctx, move: LMove, at: number): string =>
   answer(project.apply(kept(signedL(ctx, move), at)));
 
 /** The answer a fixture's project gives to a move at the fixture's time. */
-export const tryL = (fixture: LFixture, move: LMove): string => tryOn(fixture.project, fixture.ctx, move, fixture.at);
+export const tryL = (fixture: LFixture, move: LMove): string =>
+  tryOn(fixture.project, fixture.ctx, move, fixture.at);
 
 /** The link fixture of the invite fixture at a time: h1 with D and L in and P out, h2 with L2, keyed agent A of h1, and no link. */
 export const linkFixture = (scene: Scene, t0: number): LFixture => {
@@ -319,7 +353,10 @@ interface LinkScene extends LFixture {
 export const linkScene = (scene: Scene, draw: LinkDraw): LinkScene => {
   const drawn = drawnOf(draw);
   const [X, Y] = drawn.ids;
-  const built = foldL(linkFixture(scene, draw.t0), [link(N.D, SITES.github, X), link(V.L2, drawn.long, Y)]);
+  const built = foldL(linkFixture(scene, draw.t0), [
+    link(N.D, SITES.github, X),
+    link(V.L2, drawn.long, Y),
+  ]);
 
   return { ...built, drawn, X, Y };
 };
@@ -334,14 +371,23 @@ export interface LProbe {
   readonly reason: string;
 }
 
-const probe = (cls: string, note: string, move: LMove, reason: string): LProbe => ({ cls, note, move, reason });
+const probe = (cls: string, note: string, move: LMove, reason: string): LProbe => ({
+  cls,
+  note,
+  move,
+  reason,
+});
 
 /** (l1): links that land on the link scene, each tried on the scene alone, with the number of the signer's human. */
 export const validLinks = (
   s: LinkScene,
 ): ReadonlyArray<{ readonly note: string; readonly move: LinkMove; readonly human: number }> => [
   // Y is h2's id on the long site: an answer that matched the id alone would give h2.
-  { note: "by D, slack-a Y, the id of h2's link on another site", move: link(N.D, SITES.slack, s.Y), human: H.h1 },
+  {
+    note: "by D, slack-a Y, the id of h2's link on another site",
+    move: link(N.D, SITES.slack, s.Y),
+    human: H.h1,
+  },
   { note: "by L, the long site X", move: link(N.L, s.drawn.long, s.X), human: H.h1 },
   { note: "by L2, of h2, github Y", move: link(V.L2, SITES.github, s.Y), human: H.h2 },
 ];
@@ -358,15 +404,45 @@ export const linkProbes = (s: LinkScene): ReadonlyArray<LProbe> => {
       link(N.D, SITES.github, s.X),
       "AccountKnown",
     ),
-    probe("(l2)", "github X, by L, another key of h1 (its site too)", link(N.L, SITES.github, s.X), "AccountKnown"),
-    probe("(l2)", "github X, by L2, a key of the other human", link(V.L2, SITES.github, s.X), "AccountKnown"),
-    probe("(l2)", "h2's long Y, by L2, which linked it (its site too)", link(V.L2, long, s.Y), "AccountKnown"),
+    probe(
+      "(l2)",
+      "github X, by L, another key of h1 (its site too)",
+      link(N.L, SITES.github, s.X),
+      "AccountKnown",
+    ),
+    probe(
+      "(l2)",
+      "github X, by L2, a key of the other human",
+      link(V.L2, SITES.github, s.X),
+      "AccountKnown",
+    ),
+    probe(
+      "(l2)",
+      "h2's long Y, by L2, which linked it (its site too)",
+      link(V.L2, long, s.Y),
+      "AccountKnown",
+    ),
     probe("(l2)", "h2's long Y, by D, of the other human", link(N.D, long, s.Y), "AccountKnown"),
-    probe("(l3)", "github Z, by D, the key that linked github", link(N.D, SITES.github, Z), "SiteLinked"),
+    probe(
+      "(l3)",
+      "github Z, by D, the key that linked github",
+      link(N.D, SITES.github, Z),
+      "SiteLinked",
+    ),
     probe("(l3)", "github Z, by L, another key of h1", link(N.L, SITES.github, Z), "SiteLinked"),
     probe("(l3)", "long Z, by L2, h2's own site", link(V.L2, long, Z), "SiteLinked"),
-    probe("(l3)", "slack-a X, by D, another site of the same human", link(N.D, SITES.slack, s.X), "ok"),
-    probe("(l3)", "github Z, by L2, the same site of the other human", link(V.L2, SITES.github, Z), "ok"),
+    probe(
+      "(l3)",
+      "slack-a X, by D, another site of the same human",
+      link(N.D, SITES.slack, s.X),
+      "ok",
+    ),
+    probe(
+      "(l3)",
+      "github Z, by L2, the same site of the other human",
+      link(V.L2, SITES.github, Z),
+      "ok",
+    ),
     probe("(l3)", "long Z, by D, h2's site, by h1", link(N.D, long, Z), "ok"),
   ];
 };
@@ -384,7 +460,9 @@ export const gateProbes = (s: LinkScene): ReadonlyArray<LProbe> => {
   ];
 
   return [
-    ...kinds.map(([kind, n]) => probe("(g)", `signed by a key of kind ${kind}`, move(n), "NotHuman")),
+    ...kinds.map(([kind, n]) =>
+      probe("(g)", `signed by a key of kind ${kind}`, move(n), "NotHuman"),
+    ),
     probe("(g)", "signed by P, out", move(N.P), "KeyOut"),
     probe("(g)", "signed by Z, never had", move(N.Z), "UnknownKey"),
     probe("(g)", "for the other project", move(N.D, "other project"), "OtherProject"),
@@ -416,14 +494,32 @@ export const badBodies = (
     { note: "a site with a capital", body: account({ site: `G${site.slice(1)}`, id }) },
     { note: "a site of 33 characters", body: account({ site: `a${"b".repeat(32)}`, id }) },
     { note: "a site that starts with a digit", body: account({ site: `1${site}`, id }) },
-    { note: "an extra human", body: line({ _tag: "linked", project, account: { site, id }, human: "h1" }) },
-    { note: "an extra agent", body: line({ _tag: "linked", project, account: { site, id }, agent: "a1" }) },
-    { note: "an extra token", body: line({ _tag: "linked", project, account: { site, id }, token: "gho_x" }) },
+    {
+      note: "an extra human",
+      body: line({ _tag: "linked", project, account: { site, id }, human: "h1" }),
+    },
+    {
+      note: "an extra agent",
+      body: line({ _tag: "linked", project, account: { site, id }, agent: "a1" }),
+    },
+    {
+      note: "an extra token",
+      body: line({ _tag: "linked", project, account: { site, id }, token: "gho_x" }),
+    },
     { note: "a token in the account", body: account({ site, id, token: "gho_x" }) },
-    { note: "the account before the project", body: line({ _tag: "linked", account: { site, id }, project }) },
+    {
+      note: "the account before the project",
+      body: line({ _tag: "linked", account: { site, id }, project }),
+    },
     { note: "the id before the site", body: account({ id, site }) },
-    { note: "spaces", body: `${JSON.stringify({ _tag: "linked", project, account: { site, id } }, null, 1)}\n` },
-    { note: "no line feed", body: JSON.stringify({ _tag: "linked", project, account: { site, id } }) },
+    {
+      note: "spaces",
+      body: `${JSON.stringify({ _tag: "linked", project, account: { site, id } }, null, 1)}\n`,
+    },
+    {
+      note: "no line feed",
+      body: JSON.stringify({ _tag: "linked", project, account: { site, id } }),
+    },
     { note: "no account", body: line({ _tag: "linked", project }) },
   ];
 };
@@ -439,7 +535,9 @@ export const startedOver = (s: LinkScene): { readonly project: Project; readonly
     signed: s.signed,
     t0: s.at - 10_000,
   });
-  const granted = before.project.apply(kept(signedAny(s.ctx, inviteGrant(N.D, S.key, S.invite)), at));
+  const granted = before.project.apply(
+    kept(signedAny(s.ctx, inviteGrant(N.D, S.key, S.invite)), at),
+  );
 
   if (Result.isFailure(granted)) {
     throw new Error(`the start-over was refused: ${granted.failure.reason}`);
@@ -454,7 +552,12 @@ export const recovered = (
   at: number,
   X: number,
   Y: number,
-): { readonly ctx: Ctx; readonly linked: Project; readonly project: Project; readonly device: number } => {
+): {
+  readonly ctx: Ctx;
+  readonly linked: Project;
+  readonly project: Project;
+  readonly device: number;
+} => {
   const r = recoveryScene(scene, at);
   const step = (project: Project, signed: Signed.Signed): Project => {
     const applied = project.apply(kept(signed, at));
@@ -492,13 +595,20 @@ const WALK_FRESH = V.FRESH + 300;
 
 /** The accounts a walk draws from: two of the three sites and two of the three ids, so links meet often. */
 const walkAccounts = (drawn: Drawn): ReadonlyArray<readonly [string, number]> =>
-  [SITES.github, drawn.long].flatMap((site) => [drawn.ids[0], drawn.ids[1]].map((id) => [site, id] as const));
+  [SITES.github, drawn.long].flatMap((site) =>
+    [drawn.ids[0], drawn.ids[1]].map((id) => [site, id] as const),
+  );
 
 /** The keys of kind human that are in, with their human. */
-const humanKeys = (state: LState) => state.model.rows.filter((row) => row.out === undefined && row.kind === "human");
+const humanKeys = (state: LState) =>
+  state.model.rows.filter((row) => row.out === undefined && row.kind === "human");
 
 /** A start-over of a human that holds a link here, as its three moves: an invite of the same human, its accept with a sheet, and the grant. */
-const startOverMoves = (state: LState, fresh: number, next: (limit: number) => number): ReadonlyArray<LMove> => {
+const startOverMoves = (
+  state: LState,
+  fresh: number,
+  next: (limit: number) => number,
+): ReadonlyArray<LMove> => {
   const target = nth(hereLinks(state), next);
   const signer = nth(humanKeys(state), next)?.n;
 
@@ -528,12 +638,16 @@ const nextMoves = (
   const accounts = walkAccounts(drawn);
   const humans = humanKeys(state);
   const here = hereLinks(state);
-  const free = (site: string, id: number) => !here.some((row) => row.site === site && row.id === id);
-  const siteFree = (human: number, site: string) => !here.some((row) => row.human === human && row.site === site);
+  const free = (site: string, id: number) =>
+    !here.some((row) => row.site === site && row.id === id);
+  const siteFree = (human: number, site: string) =>
+    !here.some((row) => row.human === human && row.site === site);
   const fitting = (rows: ReadonlyArray<readonly [string, number]>, signer: number | undefined) => {
     const human = humans.find((row) => row.n === signer)?.human;
 
-    return human === undefined ? [] : rows.filter(([site, id]) => free(site, id) && siteFree(human, site));
+    return human === undefined
+      ? []
+      : rows.filter(([site, id]) => free(site, id) && siteFree(human, site));
   };
   const signer = nth(humans, next)?.n;
 
@@ -563,7 +677,10 @@ const nextMoves = (
               humans.filter((row) => row.human === own.human),
               next,
             )?.n;
-      const other = own === undefined ? undefined : accounts.find(([site, id]) => site === own.site && free(site, id));
+      const other =
+        own === undefined
+          ? undefined
+          : accounts.find(([site, id]) => site === own.site && free(site, id));
 
       if (own !== undefined && ownSigner !== undefined && other !== undefined) {
         return [link(ownSigner, other[0], other[1])];
@@ -583,7 +700,9 @@ const nextMoves = (
       break;
     }
     case 8: {
-      const gone = state.links.filter((row) => !hereIn(state, row)).map((row) => [row.site, row.id] as const);
+      const gone = state.links
+        .filter((row) => !hereIn(state, row))
+        .map((row) => [row.site, row.id] as const);
       const pick = nth(fitting(gone, signer), next);
 
       if (pick !== undefined && signer !== undefined) {
@@ -618,7 +737,10 @@ const nextMoves = (
   const targets = state.model.rows.filter(
     (row) => row.out === undefined && row.n !== drawnSigner && row.kind !== "recovery",
   );
-  const target = behind !== undefined && behind !== drawnSigner && next(3) !== 0 ? behind : nth(targets, next)?.n;
+  const target =
+    behind !== undefined && behind !== drawnSigner && next(3) !== 0
+      ? behind
+      : nth(targets, next)?.n;
 
   return [{ _: "revoke", signer: drawnSigner, target: target ?? drawnSigner }];
 };
@@ -643,7 +765,9 @@ export const walkFor = (
       const relinks =
         verdict._ === "ok" &&
         move._ === "link" &&
-        state.links.some((row) => row.site === move.site && row.id === move.id && !hereIn(state, row));
+        state.links.some(
+          (row) => row.site === move.site && row.id === move.id && !hereIn(state, row),
+        );
 
       steps.push({ move, verdict, takesOut, relinks });
       state = after;

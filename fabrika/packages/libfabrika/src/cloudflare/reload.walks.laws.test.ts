@@ -7,6 +7,7 @@ import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { vi } from "vitest";
+
 import { Start } from "../processes/Process.ts";
 import { hash } from "../runtime/Built.ts";
 import { control } from "./control.ts";
@@ -49,7 +50,16 @@ describe("P15 slice 1: the brain installs and selects code", () => {
           50,
         );
 
-        for (const move of ["good", "same", "bundle", "compiler", "load", "name", "too_large", "restart"]) {
+        for (const move of [
+          "good",
+          "same",
+          "bundle",
+          "compiler",
+          "load",
+          "name",
+          "too_large",
+          "restart",
+        ]) {
           expect(seen.has(move), `the walk reaches ${move}`).toBe(true);
         }
       }),
@@ -66,29 +76,42 @@ describe("P15 slice 1: the brain installs and selects code", () => {
             const { i } = yield* walk(g, g(fc.integer, { min: 1, max: 10 }), true);
 
             const entries = i.entries();
-            const loaded = entries.filter((e) => e.stream === "gateway/code" && e.tag === "code.loaded");
+            const loaded = entries.filter(
+              (e) => e.stream === "gateway/code" && e.tag === "code.loaded",
+            );
 
             for (const e of loaded) {
               expect(["boot", "watch"]).toContain(e.body.from);
             }
 
-            const earlier = (digest: string, rev: number) => loaded.some((l) => l.body.hash === digest && l.rev < rev);
+            const earlier = (digest: string, rev: number) =>
+              loaded.some((l) => l.body.hash === digest && l.rev < rev);
 
             // The built-in program's first load is from the boot, with nothing before it.
-            expect(loaded[0]?.body).toMatchObject({ program: PROGRAM, hash: i.builtHash, was: null, from: "boot" });
+            expect(loaded[0]?.body).toMatchObject({
+              program: PROGRAM,
+              hash: i.builtHash,
+              was: null,
+              from: "boot",
+            });
 
             for (const e of entries) {
               // SAFETY: a start entry's body may carry the `code` it starts on, an object with its `hash`, or none; `typeof` below checks it.
               const start = e.body.code as { readonly hash?: string } | undefined;
 
               if (Str.startsWith("processes/")(e.stream) && Predicate.isString(start?.hash)) {
-                expect(earlier(start.hash, e.rev), `${e.stream} ${e.id} starts on ${start.hash}`).toBe(true);
+                expect(
+                  earlier(start.hash, e.rev),
+                  `${e.stream} ${e.id} starts on ${start.hash}`,
+                ).toBe(true);
               }
 
               if (Str.startsWith("gateway/")(e.stream)) {
                 expect(e.build, `${e.stream} ${e.id} is the brain's own entry`).toBe(BRAIN_BUILD);
               } else if (Str.startsWith("app/")(e.stream)) {
-                expect(earlier(e.build, e.rev), "a process record's build was loaded first").toBe(true);
+                expect(earlier(e.build, e.rev), "a process record's build was loaded first").toBe(
+                  true,
+                );
               }
             }
 
@@ -119,7 +142,15 @@ describe("P15 slice 1: the brain installs and selects code", () => {
               const steps = g(fc.integer, { min: 1, max: 8 });
 
               for (let n = 0; n < steps; n++) {
-                const moves = ["control", "wrong_target", "no_token", "mismatch", "gateway_write", "repeat", "policy"];
+                const moves = [
+                  "control",
+                  "wrong_target",
+                  "no_token",
+                  "mismatch",
+                  "gateway_write",
+                  "repeat",
+                  "policy",
+                ];
                 const move = moves[g(fc.nat, { max: moves.length - 1 })]!;
                 seen.add(move);
                 const fixture = { ...builtIn, ...g(() => fixtures) };
@@ -127,14 +158,26 @@ describe("P15 slice 1: the brain installs and selects code", () => {
                 const digest = yield* hash(source);
                 i.sources.set(digest, source);
                 const before = code(i).length;
-                const body = { id: `install_${n}`, program: PROGRAM, hash: digest, source, from: "watch" };
+                const body = {
+                  id: `install_${n}`,
+                  program: PROGRAM,
+                  hash: digest,
+                  source,
+                  from: "watch",
+                };
 
                 const ask = (target: string, method: string, bearer: string | null) =>
                   control(
                     new Request("http://127.0.0.1/control", {
                       method: "POST",
                       headers: bearer === null ? {} : { authorization: `Bearer ${bearer}` },
-                      body: JSON.stringify({ target, project: "project-test", name: "", method, args: [body] }),
+                      body: JSON.stringify({
+                        target,
+                        project: "project-test",
+                        name: "",
+                        method,
+                        args: [body],
+                      }),
                     }),
                     i.env,
                     Redacted.make(TOKEN),
@@ -167,18 +210,26 @@ describe("P15 slice 1: the brain installs and selects code", () => {
                 } else if (move === "mismatch") {
                   // A real hash from another source: the bytes do not hash to the name they carry.
                   const other = yield* hash(sourceFor({ ...fixture, k: fixture.k + 100 }));
-                  const exit = yield* i.run(Effect.exit(i.p.codeInstall({ ...body, hash: other, from: "watch" })));
+                  const exit = yield* i.run(
+                    Effect.exit(i.p.codeInstall({ ...body, hash: other, from: "watch" })),
+                  );
                   expect(Exit.isFailure(exit), "the install is refused").toBe(true);
                   expect(yield* i.run(i.p.code(other)), "nothing stored").toBeNull();
                   expect(code(i), "no fact").toHaveLength(before);
                 } else if (move === "gateway_write") {
                   const info = yield* i.run(i.p.info);
                   const pid = info[0]!.process;
-                  const stream = g(() => fc.constantFrom("gateway/code", "gateway/brain", "gateway/x"));
+                  const stream = g(() =>
+                    fc.constantFrom("gateway/code", "gateway/brain", "gateway/x"),
+                  );
 
                   const exit = yield* i.run(
                     Effect.exit(
-                      i.p.own(pid, `own_${n}`, stream, { _tag: "code.loaded", program: PROGRAM, hash: digest }),
+                      i.p.own(pid, `own_${n}`, stream, {
+                        _tag: "code.loaded",
+                        program: PROGRAM,
+                        hash: digest,
+                      }),
                     ),
                   );
 

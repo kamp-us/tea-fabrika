@@ -2,7 +2,14 @@
 // an adapter with the model and never with another adapter. Part of the history value; History.test-support.ts
 // re-exports what the laws use.
 
-import { type History, type Node, type Texture, Draw, type Shape, CRISS } from "./History.draw.test-support.ts";
+import {
+  type History,
+  type Node,
+  type Texture,
+  Draw,
+  type Shape,
+  CRISS,
+} from "./History.draw.test-support.ts";
 import { byBytes, type FlatSignature, TREE_ID, utf8 } from "./History.values.test-support.ts";
 
 // ---------------------------------------------------------------------------------------------------------
@@ -41,7 +48,9 @@ export const basesModel = (history: History, a: number, b: number): ReadonlyArra
   const fromA = reach(history, [a]);
   const common = [...reach(history, [b])].filter((i) => fromA.has(i));
 
-  return common.filter((c) => !common.some((d) => d !== c && reach(history, [d]).has(c))).sort((x, y) => x - y);
+  return common
+    .filter((c) => !common.some((d) => d !== c && reach(history, [d]).has(c)))
+    .sort((x, y) => x - y);
 };
 
 export const isAncestorModel = (history: History, ancestor: number, descendant: number): boolean =>
@@ -58,9 +67,13 @@ export const parentsFirst = (history: History, order: ReadonlyArray<number>): bo
   );
 
 /** The one order a set has when it is a single line of commits, or undefined when it is not one. */
-export const lineOrder = (history: History, set: ReadonlyArray<number>): ReadonlyArray<number> | undefined => {
+export const lineOrder = (
+  history: History,
+  set: ReadonlyArray<number>,
+): ReadonlyArray<number> | undefined => {
   const inside = new Set(set);
-  const parentIn = (i: number): ReadonlyArray<number> => (history.nodes[i]?.parents ?? []).filter((p) => inside.has(p));
+  const parentIn = (i: number): ReadonlyArray<number> =>
+    (history.nodes[i]?.parents ?? []).filter((p) => inside.has(p));
   const childCount = (i: number): number => set.filter((c) => parentIn(c).includes(i)).length;
   const roots = set.filter((i) => parentIn(i).length === 0);
 
@@ -94,7 +107,9 @@ export const refQueries = (history: History): ReadonlyArray<string> => {
   const folders = history.refs.flatMap((ref) => {
     const parts = ref.name.split("/");
 
-    return Array.from({ length: Math.max(0, parts.length - 2) }, (_, i) => parts.slice(0, i + 2).join("/"));
+    return Array.from({ length: Math.max(0, parts.length - 2) }, (_, i) =>
+      parts.slice(0, i + 2).join("/"),
+    );
   });
 
   return [
@@ -110,7 +125,8 @@ export const refQueries = (history: History): ReadonlyArray<string> => {
 
 /** A commit object's size in bytes, as git writes it: the empty tree, the parents, both idents, a blank line, the message. */
 export const objectSize = (node: Node, parentIds: ReadonlyArray<string>): number => {
-  const ident = (flat: FlatSignature): string => `${flat.name} <${flat.email}> ${flat.seconds} ${flat.offset}`;
+  const ident = (flat: FlatSignature): string =>
+    `${flat.name} <${flat.email}> ${flat.seconds} ${flat.offset}`;
 
   const head = [
     `tree ${TREE_ID}`,
@@ -148,7 +164,11 @@ export const drawRanges = (history: History, texture: Texture, k: number): Reado
 
   return [
     { label: "one tip, nothing excluded", include: [a], exclude: [] },
-    { label: "exclude reaches the include", include: [a], exclude: [descendant === -1 ? a : descendant] },
+    {
+      label: "exclude reaches the include",
+      include: [a],
+      exclude: [descendant === -1 ? a : descendant],
+    },
     { label: "include equal to exclude", include: [a, b], exclude: [a, b] },
     {
       label: "an include an exclude reaches",
@@ -177,7 +197,10 @@ export const drawPairs = (shape: Shape, texture: Texture, k: number): ReadonlyAr
     return [];
   }
 
-  const draw = new Draw({ ...texture, nums: [...texture.nums.slice((k * 3) % 32), ...texture.nums] });
+  const draw = new Draw({
+    ...texture,
+    nums: [...texture.nums.slice((k * 3) % 32), ...texture.nums],
+  });
 
   const pairs: Array<Pair> = [
     { kind: "plain", a: draw.int(n), b: draw.int(n) },

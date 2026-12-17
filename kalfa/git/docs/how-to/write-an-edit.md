@@ -34,12 +34,21 @@ const changes: Repository.Edit = new Map<Tree.Path, Uint8Array | "absent">([
 ## Commit it and move the branch
 
 ```ts
-const author = new Commit.Signature({ name: "Ada", email: "ada@example.test", at: { seconds: 1767225600, offset: "+0000" } });
+const author = new Commit.Signature({
+  name: "Ada",
+  email: "ada@example.test",
+  at: { seconds: 1767225600, offset: "+0000" },
+});
 
 const adopt = (main: Ref.RefName, at: CommitId) =>
   Effect.gen(function* () {
     const repo = yield* Repository.Repository;
-    const commit = yield* CommitEdit.commitEdit({ parent: at, changes, message: "Use port 4000\n", author });
+    const commit = yield* CommitEdit.commitEdit({
+      parent: at,
+      changes,
+      message: "Use port 4000\n",
+      author,
+    });
     yield* repo.moveRef({ ref: main, from: Option.some(at), to: commit.id });
     return commit;
   });

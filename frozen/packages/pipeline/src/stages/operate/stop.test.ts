@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { criterionId } from "../../ids.ts";
 import type { BuildReport } from "../build/machine.ts";
 import type { Item } from "../build/ticket.ts";
@@ -169,7 +170,9 @@ describe("the stop rule, after a review", () => {
   });
 
   it("a stall, then fewer, then a stall: the count starts over, so one more round", () => {
-    expect(afterReview([round(1, 3), round(2, 3), round(3, 2), round(4, 2)], failed, items(2))).toMatchObject({
+    expect(
+      afterReview([round(1, 3), round(2, 3), round(3, 2), round(4, 2)], failed, items(2)),
+    ).toMatchObject({
       go: "build",
     });
   });
@@ -186,11 +189,15 @@ describe("the stop rule, after a review", () => {
       go: "end",
       outcome: { kind: "stuck", why: "review" },
     });
-    expect(afterReview([round(1, null)], { outcome: { kind: "skip", why: "merged" } }, [])).toEqual({
-      go: "end",
-      outcome: { kind: "skip", why: "merged" },
-    });
-    expect(afterReview([round(1, null)], { outcome: { kind: "stuck", why: "over_budget" } }, [])).toEqual({
+    expect(afterReview([round(1, null)], { outcome: { kind: "skip", why: "merged" } }, [])).toEqual(
+      {
+        go: "end",
+        outcome: { kind: "skip", why: "merged" },
+      },
+    );
+    expect(
+      afterReview([round(1, null)], { outcome: { kind: "stuck", why: "over_budget" } }, []),
+    ).toEqual({
       go: "end",
       outcome: { kind: "stuck", why: "review" },
     });
@@ -198,7 +205,11 @@ describe("the stop rule, after a review", () => {
 });
 
 describe("what the next round is told", () => {
-  const judged = (n: number, state: "met" | "open", from: "ticket" | "review" = "ticket"): Judged => {
+  const judged = (
+    n: number,
+    state: "met" | "open",
+    from: "ticket" | "review" = "ticket",
+  ): Judged => {
     const id = criterionId(`c${n}`);
     const common = {
       text: `criterion ${n}`,
@@ -220,7 +231,9 @@ describe("what the next round is told", () => {
               },
             ],
     };
-    return from === "ticket" ? { from, id, version: 1, state, ...common } : { from, state: "open", ...common };
+    return from === "ticket"
+      ? { from, id, version: 1, state, ...common }
+      : { from, state: "open", ...common };
   };
 
   it("each open criterion, with where and what it wants; a criterion the review added has no id", () => {
@@ -273,7 +286,13 @@ describe("after a build", () => {
   });
 
   it("skip is passed on; anything else is stuck", () => {
-    expect(afterBuild(1, { outcome: { kind: "skip", why: "not_ready" }, name: "skip:not_ready", report })).toEqual({
+    expect(
+      afterBuild(1, {
+        outcome: { kind: "skip", why: "not_ready" },
+        name: "skip:not_ready",
+        report,
+      }),
+    ).toEqual({
       go: "end",
       outcome: { kind: "skip", why: "not_ready" },
     });

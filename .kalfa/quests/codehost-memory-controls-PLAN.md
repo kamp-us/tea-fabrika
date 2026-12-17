@@ -88,11 +88,11 @@ lane (https://github.com/kamp-us/tea-fabrika/pull/2765, plan only so far) lists 
 
 ### The forge paths
 
-| # | Path | Today | After |
-|---|---|---|---|
-| 1 | Declare `Context.Service<Mine, ...>()("@kalfa/codehost/MemoryHost")` and `yield*` it (Effect keys a service by its string) | the controls, `get` and `update` callable | a `Controls` with no own key and a prototype of only `constructor` |
-| 2 | No key: `Effect.context<never>()` and walk `mapUnsafe` | same as 1 | same as 1 |
-| 3 | `value.constructor`'s statics, or `new value.constructor(ref)` | (not a class today) | no static but a class's own `length`, `name`, `prototype`; a new `Controls` over the forger's own `Ref` reaches only that `Ref` |
+| #   | Path                                                                                                                       | Today                                     | After                                                                                                                           |
+| --- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Declare `Context.Service<Mine, ...>()("@kalfa/codehost/MemoryHost")` and `yield*` it (Effect keys a service by its string) | the controls, `get` and `update` callable | a `Controls` with no own key and a prototype of only `constructor`                                                              |
+| 2   | No key: `Effect.context<never>()` and walk `mapUnsafe`                                                                     | same as 1                                 | same as 1                                                                                                                       |
+| 3   | `value.constructor`'s statics, or `new value.constructor(ref)`                                                             | (not a class today)                       | no static but a class's own `length`, `name`, `prototype`; a new `Controls` over the forger's own `Ref` reaches only that `Ref` |
 
 Path 2 is why hiding the key (a random string, a symbol) cannot work: the context lists every value it holds. Only
 the value itself can be closed.
@@ -152,26 +152,34 @@ class Controls {
  *
  * @category services
  */
-export class MemoryHost extends Context.Service<MemoryHost, Controls>()("@kalfa/codehost/MemoryHost") {}
+export class MemoryHost extends Context.Service<MemoryHost, Controls>()(
+  "@kalfa/codehost/MemoryHost",
+) {}
 
 /**
  * Reads the host.
  *
  * @category controls
  */
-export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((controls) => Ref.get(open(controls)));
+export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((controls) =>
+  Ref.get(open(controls)),
+);
 
 /**
  * Takes one step on the host. A step that fails changes nothing.
  *
  * @category controls
  */
-export const update = (step: (host: Host) => Result.Result<Host, BadHost>): Effect.Effect<void, BadHost, MemoryHost> =>
+export const update = (
+  step: (host: Host) => Result.Result<Host, BadHost>,
+): Effect.Effect<void, BadHost, MemoryHost> =>
   MemoryHost.use((controls) =>
     Ref.modify(open(controls), (now): [Result.Result<void, BadHost>, Host] => {
       const next = step(now);
 
-      return Result.isSuccess(next) ? [Result.succeed(undefined), next.success] : [Result.fail(next.failure), now];
+      return Result.isSuccess(next)
+        ? [Result.succeed(undefined), next.success]
+        : [Result.fail(next.failure), now];
     }).pipe(Effect.flatMap(Effect.fromResult)),
   );
 ```
@@ -185,17 +193,17 @@ return Context.make(CodeHost.CodeHost, CodeHost.make(reads, settings)).pipe(
 );
 
 // In `grants`: captured at build, opened only through `get` and `update`.
-const controls = yield* MemoryHost;
+const controls = yield * MemoryHost;
 const here = Effect.provideService(MemoryHost, controls);
 // ... inside give:
-const host = yield* here(get);
-yield* Effect.orDie(here(update((now) => Result.succeed(handOut(now, secret)))));
+const host = yield * here(get);
+yield * Effect.orDie(here(update((now) => Result.succeed(handOut(now, secret)))));
 ```
 
 ```ts
 // Sketch. A test call site, before and after.
-const controls = yield* MemoryHost.MemoryHost;       // gone
-const before = yield* controls.get;                  // becomes: yield* MemoryHost.get
+const controls = yield * MemoryHost.MemoryHost; // gone
+const before = yield * controls.get; // becomes: yield* MemoryHost.get
 MemoryHost.MemoryHost.use((controls) => controls.update(step)); // becomes: MemoryHost.update(step)
 ```
 
@@ -255,15 +263,15 @@ M6 runs `(r)` first and fails with "the forge reaches the memory host's value" w
 The helpers are the existing ones in `src/Write.test-support.ts` (`labels`, `probe`); no change to that file. The
 hand-declared service lives in `MemoryHost.test.ts`, so no shared test file grows.
 
-| Law | Kind | File | Inputs | What it holds | Plant that turns it red |
-|---|---|---|---|---|---|
-| M6 | test, `it.effect.prop` | `src/MemoryHost.test.ts` | `(h1)` to `(h5)`, `(k1)`, `(k2)`, `(s)`, `(r)` | over each host class, `(k1)` and `(k2)` reach the very value (`(r)`); its `labels` are exactly `constructor`, `static length`, `static name`, `static prototype`; `probe(value, [s])` and `probe(value, [])` run no Effect (answer `[]`); `MemoryHost.get` before and after is the same object (`toBe`), and its `made` is unchanged | (p1) put `get` and `update` back as members of the value, today's main shape (so M6 is red on main); (p2) `Controls` keeps the `Ref` in a public `readonly cell`; (p3) a public `static open(controls)` on `Controls`; (p4) `get` as a getter on `Controls`'s prototype; (p5) `layer` adds the `Ref` itself under the key, not a `Controls` |
-| M1, M3, M4, M5 | test, existing | `src/MemoryHost.test.ts` | as today | the controls still read and step the host, now through `MemoryHost.get` and `MemoryHost.update`; a failed step changes nothing | as today, plus (p6) `update` ignores a step's failure and sets the host anyway (M1's "a step that fails changes nothing" line turns red) |
-| M2 | test, existing | `src/MemoryHost.test.ts` | as today | the four shared suites, whose subjects now call `MemoryHost.get` and `MemoryHost.update`, run every law to its end | (p7) `get` reads a fresh `Ref` instead of the layer's cell (every write suite reads back an empty host) |
-| T9 | type | `src/CodeHost.types.test.ts` | none: types are fixed | `keyof MemoryHost.MemoryHost["Service"]` is `never`; `@ts-expect-error` an object literal `{ get, update }` as `MemoryHost.MemoryHost["Service"]`; `MemoryHost.get` is `Effect<Host, never, MemoryHost>`; `MemoryHost.update` is `(step: (host: Host) => Result<Host, BadHost>) => Effect<void, BadHost, MemoryHost>`; a program that yields a hand `Mine` keyed `"@kalfa/codehost/MemoryHost"` keeps `Mine` in its requirements over `MemoryHost.layer` (`@ts-expect-error` on `Effect.runPromise`) | (p1); (p8) `Controls` becomes an `interface` with a `cell` field, so the object literal compiles; (p9) `update` typed with `R = never` by a cast |
-| K3 | test, existing, one list changed | `src/Package.test.ts` | none: an export list is one fixed value | `/memory`'s names are today's plus `get` and `update`, with no `open` and no `Controls` | (p10) `export { open }`; (p11) `export class Controls` |
-| F1 | test, existing | `src/MemoryHost.test.ts` | as today | unchanged in what it holds; its comment drops "the README says a forged key reaches them", and its `controls.get` reads become `MemoryHost.get` | as today |
-| F4, F6, F7 | test, existing | `src/Write.test.ts`, `src/github/CodeHostGitHub.test.ts` | as today | unchanged; only the host read moves to `MemoryHost.get` | as today |
+| Law            | Kind                             | File                                                     | Inputs                                         | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Plant that turns it red                                                                                                                                                                                                                                                                                                                     |
+| -------------- | -------------------------------- | -------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M6             | test, `it.effect.prop`           | `src/MemoryHost.test.ts`                                 | `(h1)` to `(h5)`, `(k1)`, `(k2)`, `(s)`, `(r)` | over each host class, `(k1)` and `(k2)` reach the very value (`(r)`); its `labels` are exactly `constructor`, `static length`, `static name`, `static prototype`; `probe(value, [s])` and `probe(value, [])` run no Effect (answer `[]`); `MemoryHost.get` before and after is the same object (`toBe`), and its `made` is unchanged                                                                                                                                                                 | (p1) put `get` and `update` back as members of the value, today's main shape (so M6 is red on main); (p2) `Controls` keeps the `Ref` in a public `readonly cell`; (p3) a public `static open(controls)` on `Controls`; (p4) `get` as a getter on `Controls`'s prototype; (p5) `layer` adds the `Ref` itself under the key, not a `Controls` |
+| M1, M3, M4, M5 | test, existing                   | `src/MemoryHost.test.ts`                                 | as today                                       | the controls still read and step the host, now through `MemoryHost.get` and `MemoryHost.update`; a failed step changes nothing                                                                                                                                                                                                                                                                                                                                                                       | as today, plus (p6) `update` ignores a step's failure and sets the host anyway (M1's "a step that fails changes nothing" line turns red)                                                                                                                                                                                                    |
+| M2             | test, existing                   | `src/MemoryHost.test.ts`                                 | as today                                       | the four shared suites, whose subjects now call `MemoryHost.get` and `MemoryHost.update`, run every law to its end                                                                                                                                                                                                                                                                                                                                                                                   | (p7) `get` reads a fresh `Ref` instead of the layer's cell (every write suite reads back an empty host)                                                                                                                                                                                                                                     |
+| T9             | type                             | `src/CodeHost.types.test.ts`                             | none: types are fixed                          | `keyof MemoryHost.MemoryHost["Service"]` is `never`; `@ts-expect-error` an object literal `{ get, update }` as `MemoryHost.MemoryHost["Service"]`; `MemoryHost.get` is `Effect<Host, never, MemoryHost>`; `MemoryHost.update` is `(step: (host: Host) => Result<Host, BadHost>) => Effect<void, BadHost, MemoryHost>`; a program that yields a hand `Mine` keyed `"@kalfa/codehost/MemoryHost"` keeps `Mine` in its requirements over `MemoryHost.layer` (`@ts-expect-error` on `Effect.runPromise`) | (p1); (p8) `Controls` becomes an `interface` with a `cell` field, so the object literal compiles; (p9) `update` typed with `R = never` by a cast                                                                                                                                                                                            |
+| K3             | test, existing, one list changed | `src/Package.test.ts`                                    | none: an export list is one fixed value        | `/memory`'s names are today's plus `get` and `update`, with no `open` and no `Controls`                                                                                                                                                                                                                                                                                                                                                                                                              | (p10) `export { open }`; (p11) `export class Controls`                                                                                                                                                                                                                                                                                      |
+| F1             | test, existing                   | `src/MemoryHost.test.ts`                                 | as today                                       | unchanged in what it holds; its comment drops "the README says a forged key reaches them", and its `controls.get` reads become `MemoryHost.get`                                                                                                                                                                                                                                                                                                                                                      | as today                                                                                                                                                                                                                                                                                                                                    |
+| F4, F6, F7     | test, existing                   | `src/Write.test.ts`, `src/github/CodeHostGitHub.test.ts` | as today                                       | unchanged; only the host read moves to `MemoryHost.get`                                                                                                                                                                                                                                                                                                                                                                                                                                              | as today                                                                                                                                                                                                                                                                                                                                    |
 
 Why T9 and K3 use no generated input: a type and a module's export list are each one fixed thing.
 
@@ -274,18 +282,18 @@ No host-only law: everything runs in memory.
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/codehost/src/MemoryHost.ts` | `Controls` with `#cell` and its static block, the `open` `let`, `MemoryHost`'s value type, `get` and `update` as module functions, `layer` adds `new Controls(cell)`, `grants` uses `get`/`update` through `provideService`, header and service doc comments | about 35 (about 15 moved out of `layer`) |
-| `kalfa/codehost/README.md` | the "Read" example's comment unchanged; "The memory host": `MemoryHost.get` reads the host and `MemoryHost.update(step)` takes one step; the service's value holds nothing a program can call, so a forged key or a walk of the context gets a value with no member; only `/memory`'s functions open it | prose, about 8 |
-| `kalfa/codehost/src/MemoryHost.test.ts` | M6 (new), the hand service `ForgedControls`; every `controls.get`/`controls.update` and `MemoryHost.MemoryHost.use(...)` becomes `MemoryHost.get`/`MemoryHost.update(...)`; F1's comment | test, about 70 new and 40 changed |
-| `kalfa/codehost/src/CodeHost.types.test.ts` | T9 (new) | test, about 30 |
-| `kalfa/codehost/src/Package.test.ts` | K3: `get`, `update` added to `/memory`'s list; plant comment | test, about 3 |
-| `kalfa/codehost/src/Write.test.ts` | two host reads become `MemoryHost.get` | test, 2 |
-| `kalfa/codehost/src/github/CodeHostGitHub.test.ts` | F6 and F7's host reads become `MemoryHost.get` (test only; see call 6) | test, about 6 |
-| `kalfa/codehost/src/internal/write.ts` | none | 0 |
-| `kalfa/codehost/src/github/*.ts` (product) | none | 0 |
-| `kalfa/codehost/GLOSSARY.md` | none: `Controls` is not exported and the memory host is a test tool, not a word of Code hosting's callers | 0 |
+| File                                               | What changes                                                                                                                                                                                                                                                                                            | Product lines expected                   |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `kalfa/codehost/src/MemoryHost.ts`                 | `Controls` with `#cell` and its static block, the `open` `let`, `MemoryHost`'s value type, `get` and `update` as module functions, `layer` adds `new Controls(cell)`, `grants` uses `get`/`update` through `provideService`, header and service doc comments                                            | about 35 (about 15 moved out of `layer`) |
+| `kalfa/codehost/README.md`                         | the "Read" example's comment unchanged; "The memory host": `MemoryHost.get` reads the host and `MemoryHost.update(step)` takes one step; the service's value holds nothing a program can call, so a forged key or a walk of the context gets a value with no member; only `/memory`'s functions open it | prose, about 8                           |
+| `kalfa/codehost/src/MemoryHost.test.ts`            | M6 (new), the hand service `ForgedControls`; every `controls.get`/`controls.update` and `MemoryHost.MemoryHost.use(...)` becomes `MemoryHost.get`/`MemoryHost.update(...)`; F1's comment                                                                                                                | test, about 70 new and 40 changed        |
+| `kalfa/codehost/src/CodeHost.types.test.ts`        | T9 (new)                                                                                                                                                                                                                                                                                                | test, about 30                           |
+| `kalfa/codehost/src/Package.test.ts`               | K3: `get`, `update` added to `/memory`'s list; plant comment                                                                                                                                                                                                                                            | test, about 3                            |
+| `kalfa/codehost/src/Write.test.ts`                 | two host reads become `MemoryHost.get`                                                                                                                                                                                                                                                                  | test, 2                                  |
+| `kalfa/codehost/src/github/CodeHostGitHub.test.ts` | F6 and F7's host reads become `MemoryHost.get` (test only; see call 6)                                                                                                                                                                                                                                  | test, about 6                            |
+| `kalfa/codehost/src/internal/write.ts`             | none                                                                                                                                                                                                                                                                                                    | 0                                        |
+| `kalfa/codehost/src/github/*.ts` (product)         | none                                                                                                                                                                                                                                                                                                    | 0                                        |
+| `kalfa/codehost/GLOSSARY.md`                       | none: `Controls` is not exported and the memory host is a test tool, not a word of Code hosting's callers                                                                                                                                                                                               | 0                                        |
 
 ## Size
 

@@ -2,10 +2,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { Agent, request } from "node:http";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import { Effect, Redacted } from "effect";
 import * as fc from "fast-check";
 import { Miniflare } from "miniflare";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { doorOf } from "./http.ts";
 import { layerSignerKey } from "./signer.ts";
 import { keyLineOf } from "./sshsig.ts";
@@ -76,7 +78,9 @@ async function plant(from: string, to: string): Promise<Options> {
     writeFileSync(join(dir, `${f}.ts`), text);
   }
 
-  return (await import(/* @vite-ignore */ pathToFileURL(join(dir, "worker-options.ts")).href)) as Options;
+  return (await import(
+    /* @vite-ignore */ pathToFileURL(join(dir, "worker-options.ts")).href
+  )) as Options;
 }
 
 // ---------------------------------------------------------------- the harness
@@ -100,7 +104,10 @@ const fakeGitHub = (alice: string) => async (req: Request) => {
 
 /** A shared ledger in workerd, from `options`, with alice signed in as its founder. */
 const ledgerOf = async (options: Options) => {
-  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
   const line = keyLineOf(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
   const mf = new Miniflare(
     options.ledgerOptions({
@@ -158,7 +165,9 @@ const onOneConnection = async (url: string, calls: readonly Call[]) => {
             },
             (res) => {
               res.resume();
-              res.on("end", () => resolve({ status: res.statusCode ?? 0, reused: req.reusedSocket }));
+              res.on("end", () =>
+                resolve({ status: res.statusCode ?? 0, reused: req.reusedSocket }),
+              );
             },
           );
           req.on("error", () => resolve({ status: 0, reused: req.reusedSocket }));
@@ -190,14 +199,27 @@ const word = fc.stringMatching(/^[a-z][a-z-]{0,9}$/);
 const wire = fc.constantFrom("read", "register", "append", "claim", "readStream", "lease");
 
 const arbBad: fc.Arbitrary<Bad> = fc.oneof(
-  fc.record({ type: fc.constant("worker404" as const), path: fc.constantFrom("/", "//x", "/?a=1") }),
+  fc.record({
+    type: fc.constant("worker404" as const),
+    path: fc.constantFrom("/", "//x", "/?a=1"),
+  }),
   fc.record({ type: fc.constant("noCredential" as const), method: fc.oneof(wire, word) }),
   fc.record({ type: fc.constant("wrongSession" as const), guess: word }),
   fc.record({ type: fc.constant("badTail" as const), stream: word }),
   fc.record({
     type: fc.constant("unknownDoorStep" as const),
     step: word.filter(
-      (s) => !["challenge", "login", "agent-login", "who", "members", "invite", "remove", "agent"].includes(s),
+      (s) =>
+        ![
+          "challenge",
+          "login",
+          "agent-login",
+          "who",
+          "members",
+          "invite",
+          "remove",
+          "agent",
+        ].includes(s),
     ),
   }),
   fc.record({ type: fc.constant("badArgs" as const), method: fc.oneof(wire, word) }),
@@ -219,7 +241,8 @@ const arbBody = fc.record({
 
 type Body = typeof arbBody extends fc.Arbitrary<infer T> ? T : never;
 
-const bodyOf = (b: Body): string => (b.json ? JSON.stringify([0, 10, "x".repeat(b.size)]) : "y".repeat(b.size));
+const bodyOf = (b: Body): string =>
+  b.json ? JSON.stringify([0, 10, "x".repeat(b.size)]) : "y".repeat(b.size);
 
 /** The call a refusal is, with the signed-in person's token where the refusal needs one. */
 const callOf = (bad: Bad, body: string, token: string): Call => {
@@ -270,18 +293,27 @@ const nextCallAnswered = async (options: Options): Promise<void> => {
 
   try {
     await fc.assert(
-      fc.asyncProperty(fc.array(fc.tuple(arbBad, arbBody), { minLength: 1, maxLength: 3 }), async (bads) => {
-        const calls = [...bads.map(([b, body]) => callOf(b, bodyOf(body), L.token)), GOOD(L.token)];
-        const answers = await onOneConnection(L.url, calls);
-        const shown = `${JSON.stringify(bads)} answered ${JSON.stringify(answers)}`;
+      fc.asyncProperty(
+        fc.array(fc.tuple(arbBad, arbBody), { minLength: 1, maxLength: 3 }),
+        async (bads) => {
+          const calls = [
+            ...bads.map(([b, body]) => callOf(b, bodyOf(body), L.token)),
+            GOOD(L.token),
+          ];
+          const answers = await onOneConnection(L.url, calls);
+          const shown = `${JSON.stringify(bads)} answered ${JSON.stringify(answers)}`;
 
-        for (const [i, a] of answers.entries()) {
-          const last = i === answers.length - 1;
-          ensure(a.status !== 0, `call ${i} got no answer: ${shown}`);
-          ensure(i === 0 || a.reused, `call ${i} did not go on the same connection: ${shown}`);
-          ensure(last ? a.status === 200 : a.status >= 400, `call ${i} answered ${a.status}: ${shown}`);
-        }
-      }),
+          for (const [i, a] of answers.entries()) {
+            const last = i === answers.length - 1;
+            ensure(a.status !== 0, `call ${i} got no answer: ${shown}`);
+            ensure(i === 0 || a.reused, `call ${i} did not go on the same connection: ${shown}`);
+            ensure(
+              last ? a.status === 200 : a.status >= 400,
+              `call ${i} answered ${a.status}: ${shown}`,
+            );
+          }
+        },
+      ),
       { numRuns: 60, seed: 7, endOnFailure: true },
     );
   } finally {
@@ -292,7 +324,8 @@ const nextCallAnswered = async (options: Options): Promise<void> => {
 /** Each plant edits a copy of durable-object.ts. None touches the real code. */
 const PLANTS: Record<string, () => Promise<Options>> = {
   // The Durable Object answers without reading the rest of the body.
-  objectKeepsBody: () => plant("return drained(req, await this.through(req));", "return this.through(req);"),
+  objectKeepsBody: () =>
+    plant("return drained(req, await this.through(req));", "return this.through(req);"),
   // The Worker's own 404 answers without reading the body.
   workerKeepsBody: () =>
     plant(
@@ -315,7 +348,9 @@ describe("the door's wire law", () => {
         () => "held",
         (e: unknown) => {
           const why = String((e as Error).cause ?? e);
-          return /call [1-9][0-9]* (got no answer|did not go on the same connection)/.test(why) ? "caught" : why;
+          return /call [1-9][0-9]* (got no answer|did not go on the same connection)/.test(why)
+            ? "caught"
+            : why;
         },
       );
     }

@@ -6,6 +6,7 @@
  */
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
+
 import { ProcessId } from "../ProcessId.ts";
 import { type Recipient, Text } from "./internal/processTable.ts";
 import type { From } from "./Mailbox.ts";
@@ -40,7 +41,11 @@ export type Unwatch = {
  *
  * @category schemas
  */
-export const Watched = Schema.TaggedStruct("monitored", { ref: Text, process: ProcessId, name: ProcessName });
+export const Watched = Schema.TaggedStruct("monitored", {
+  ref: Text,
+  process: ProcessId,
+  name: ProcessName,
+});
 
 /**
  * Error for a watch that was refused or could not be saved.
@@ -87,7 +92,10 @@ export class MonitorsError extends Schema.TaggedError<MonitorsError>()("Monitors
 export class Monitors extends Context.Service<
   Monitors,
   {
-    readonly monitor: (watch: Watch, from: From) => Effect.Effect<typeof Watched.Type, MonitorsError>;
+    readonly monitor: (
+      watch: Watch,
+      from: From,
+    ) => Effect.Effect<typeof Watched.Type, MonitorsError>;
     readonly demonitor: (unwatch: Unwatch, from: From) => Effect.Effect<void, MonitorsError>;
   }
 >()("@kampus/libfabrika/processes/Monitors") {}

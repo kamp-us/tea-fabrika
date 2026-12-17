@@ -92,8 +92,18 @@ export const nonEmpty = /* ... */;
 // The laws of reading back (S1 to S4), one group of the shared laws of Repository. `GROUPS` in SharedLaws.test-support.ts
 // names it, so `/test`'s `suite` and MemoryRepository.reads.test.ts run it.
 import { expect, it } from "@effect/vitest";
+
 // ... only what this group uses
-import { DEFAULT, everyShape, failure, isMissing, nonEmpty, readBack, sorted, type Laws } from "./SharedChecks.test-support.ts";
+import {
+  DEFAULT,
+  everyShape,
+  failure,
+  isMissing,
+  nonEmpty,
+  readBack,
+  sorted,
+  type Laws,
+} from "./SharedChecks.test-support.ts";
 
 /** S1 to S4: read back, unknown ids, refs and walk. */
 export const reads: Laws = (subject, run) => {
@@ -104,6 +114,7 @@ export const reads: Laws = (subject, run) => {
 ```ts
 // kalfa/git/src/SharedLaws.test-support.ts after: the index of the groups, about 90 lines.
 import { describe } from "@effect/vitest";
+
 import * as Rebase from "./Rebase.test-support.ts";
 import type { Run } from "./Rebase.test-support.ts";
 import type { Subject, SuiteOptions } from "./RepositoryTest.ts";
@@ -112,25 +123,27 @@ import { diffs } from "./SharedLaws.diffs.test-support.ts";
 // ... one import per group file
 import * as Squash from "./Squash.test-support.ts";
 
-export const GROUPS = { /* the same keys, the same values, the same order */ } as const satisfies Record<string, Laws>;
+export const GROUPS = {
+  /* the same keys, the same values, the same order */
+} as const satisfies Record<string, Laws>;
 // Group, isGroup, title, runOf, PART_FILE, part: unchanged.
 ```
 
 The groups, their laws, their source lines today, and what moves with them:
 
-| Group | Laws | Lines today | Helpers only this group uses (move with it) | New file, about |
-|---|---|---|---|---|
-| reads | S1 S2 S3 S4 | 740-909 | none | 200 |
-| history | S5 S6 S7 S8 | 910-1188 | none | 310 |
-| spans | S9 | 1189-1515 | `Extra`, `NO_EXTRA`, `NOTHING_PATCHED`, `patched`, `counted`, `expectSpan`, `editSpans`, `reading` | 480 |
-| no-working-copy | S10 | 1516-1660 | `readPath` | 180 |
-| patch-ids | S11 S11b S20 S21 S17 | 1661-1943 | `patchIds` | 320 |
-| ranges | S18 S22 | 1944-2123 | `isUnclear` | 210 |
-| diffs | S23 S24 S19 | 2124-2357 | `diffCase` | 270 |
-| writes | S12 S13 S14 | 2358-2856 | `REFUSAL_CLASSES`, `MOVE_CLASSES`, `writeAndRead`, `refusedWrite`, `readModelBack` | 620 |
-| files | S25 S26 S27 S28 | 2857-3111 | `sampled`, `largestContent` | 320 |
-| text | S29 S30 S36 | 3112-3245 | none | 170 |
-| tree-edits | S31 S32 S33 | 3246-3416 | none | 210 |
+| Group           | Laws                 | Lines today | Helpers only this group uses (move with it)                                                        | New file, about |
+| --------------- | -------------------- | ----------- | -------------------------------------------------------------------------------------------------- | --------------- |
+| reads           | S1 S2 S3 S4          | 740-909     | none                                                                                               | 200             |
+| history         | S5 S6 S7 S8          | 910-1188    | none                                                                                               | 310             |
+| spans           | S9                   | 1189-1515   | `Extra`, `NO_EXTRA`, `NOTHING_PATCHED`, `patched`, `counted`, `expectSpan`, `editSpans`, `reading` | 480             |
+| no-working-copy | S10                  | 1516-1660   | `readPath`                                                                                         | 180             |
+| patch-ids       | S11 S11b S20 S21 S17 | 1661-1943   | `patchIds`                                                                                         | 320             |
+| ranges          | S18 S22              | 1944-2123   | `isUnclear`                                                                                        | 210             |
+| diffs           | S23 S24 S19          | 2124-2357   | `diffCase`                                                                                         | 270             |
+| writes          | S12 S13 S14          | 2358-2856   | `REFUSAL_CLASSES`, `MOVE_CLASSES`, `writeAndRead`, `refusedWrite`, `readModelBack`                 | 620             |
+| files           | S25 S26 S27 S28      | 2857-3111   | `sampled`, `largestContent`                                                                        | 320             |
+| text            | S29 S30 S36          | 3112-3245   | none                                                                                               | 170             |
+| tree-edits      | S31 S32 S33          | 3246-3416   | none                                                                                               | 210             |
 
 Each file's group-only helpers go above its group function, in today's order. `SharedChecks.test-support.ts` gets the
 rest of lines 130-736, in today's order, about 340 lines plus imports, about 420. The usage map above was made by a
@@ -169,16 +182,16 @@ adding 340 lines would push it past a few hundred lines, the thing 0098 forbids.
 No product code changes, so the laws here hold the move. Two are one-off proofs for the PR body, as 2742's name list
 was. Inputs are fixed, not generated: they are this package's own files, which is the whole set to check.
 
-| Law | Kind | Inputs | Plant (turns it red) | Where |
-|---|---|---|---|---|
-| L1 every test, by its full name and file, in the same order, before and after | one-off check | `pnpm exec vitest list --json=<out>` in `kalfa/git`, on main and on the branch. `list` collects and does not run, so the integration file (`process: the shared laws of Repository > ...`) is listed too, with no git process started. Compare the `(file, name)` list, in order, with `diff`; it must be empty | delete one `it.effect.prop` from a group; swap two laws inside a group; swap two keys of `GROUPS` (the integration file's order moves) | PR body: the count (it must match main's), and the empty diff |
-| L2 every moved block is the same text | one-off check | a short Node script (about 60 lines, no dependency, in the PR body, not committed): split the old file and every new file into top-level blocks at each column-0 line that starts a declaration, with the comment lines just above it; key each block by its declared name; drop import blocks and the `export ` added before `const`, `type` and `interface`; each old name must be found exactly once in the new files, with the same text; no new name but `Laws` (moved from its old spot) may appear in the new files outside `SharedLaws.test-support.ts` | change a law's message, a `run` into `{ ...run, arbitrary: { runs: 10, seed: 1 } }`, or one character of a helper; drop a helper; define one helper in two files | PR body: the script and its "N blocks, all equal" line |
-| L3 run counts and limits | covered by L2 and the diff | `runOf`, `title`, `part`, `PART_FILE` sit in `SharedLaws.test-support.ts` unchanged; `MEMORY` and the integration file are not touched; L2 covers each `run` passed to each law | change `runOf`'s seed or `runs`, or a law's `run` | the diff, and L2 |
-| K6 unchanged: one memory file per group, and a part file's group is its name | test | as today | as today | `Package.test.ts`, untouched |
-| K4 unchanged: `/test` exports `FetchTest`, `settings`, `suite` only | test | as today | export `GROUPS` from `RepositoryTest.ts` | `Package.test.ts`, untouched |
-| K7 each group function lives in the file named for it: for each file `SharedLaws.<k>.test-support.ts`, `k` is a key of `GROUPS` and the file exports `GROUPS[k]` (same object); every key of `GROUPS` whose value is not exported by `Rebase.test-support.ts` or `Squash.test-support.ts` has such a file | test | scenario: the package's files as git lists them (`filesUnder`, as K6 does), each `SharedLaws.*.test-support.ts` loaded with `import()` | define a group again in `SharedLaws.test-support.ts` and point `GROUPS` at it (no file exports it); export `reads` from the history file; add `SharedLaws.extra.test-support.ts` | `Package.test.ts`, about 30 lines |
-| Types and lint | type, lint | `turbo run typecheck --filter=@kalfa/git`; `pnpm lint` | leave an import a file does not use; miss an import a group needs | `tsc`, oxlint |
-| Every law still passes, at the same runs | test | `turbo run test --filter=@kalfa/git` | (the move itself) | CI |
+| Law                                                                                                                                                                                                                                                                                                       | Kind                       | Inputs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Plant (turns it red)                                                                                                                                                             | Where                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| L1 every test, by its full name and file, in the same order, before and after                                                                                                                                                                                                                             | one-off check              | `pnpm exec vitest list --json=<out>` in `kalfa/git`, on main and on the branch. `list` collects and does not run, so the integration file (`process: the shared laws of Repository > ...`) is listed too, with no git process started. Compare the `(file, name)` list, in order, with `diff`; it must be empty                                                                                                                                                                                                                                                 | delete one `it.effect.prop` from a group; swap two laws inside a group; swap two keys of `GROUPS` (the integration file's order moves)                                           | PR body: the count (it must match main's), and the empty diff |
+| L2 every moved block is the same text                                                                                                                                                                                                                                                                     | one-off check              | a short Node script (about 60 lines, no dependency, in the PR body, not committed): split the old file and every new file into top-level blocks at each column-0 line that starts a declaration, with the comment lines just above it; key each block by its declared name; drop import blocks and the `export ` added before `const`, `type` and `interface`; each old name must be found exactly once in the new files, with the same text; no new name but `Laws` (moved from its old spot) may appear in the new files outside `SharedLaws.test-support.ts` | change a law's message, a `run` into `{ ...run, arbitrary: { runs: 10, seed: 1 } }`, or one character of a helper; drop a helper; define one helper in two files                 | PR body: the script and its "N blocks, all equal" line        |
+| L3 run counts and limits                                                                                                                                                                                                                                                                                  | covered by L2 and the diff | `runOf`, `title`, `part`, `PART_FILE` sit in `SharedLaws.test-support.ts` unchanged; `MEMORY` and the integration file are not touched; L2 covers each `run` passed to each law                                                                                                                                                                                                                                                                                                                                                                                 | change `runOf`'s seed or `runs`, or a law's `run`                                                                                                                                | the diff, and L2                                              |
+| K6 unchanged: one memory file per group, and a part file's group is its name                                                                                                                                                                                                                              | test                       | as today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | as today                                                                                                                                                                         | `Package.test.ts`, untouched                                  |
+| K4 unchanged: `/test` exports `FetchTest`, `settings`, `suite` only                                                                                                                                                                                                                                       | test                       | as today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | export `GROUPS` from `RepositoryTest.ts`                                                                                                                                         | `Package.test.ts`, untouched                                  |
+| K7 each group function lives in the file named for it: for each file `SharedLaws.<k>.test-support.ts`, `k` is a key of `GROUPS` and the file exports `GROUPS[k]` (same object); every key of `GROUPS` whose value is not exported by `Rebase.test-support.ts` or `Squash.test-support.ts` has such a file | test                       | scenario: the package's files as git lists them (`filesUnder`, as K6 does), each `SharedLaws.*.test-support.ts` loaded with `import()`                                                                                                                                                                                                                                                                                                                                                                                                                          | define a group again in `SharedLaws.test-support.ts` and point `GROUPS` at it (no file exports it); export `reads` from the history file; add `SharedLaws.extra.test-support.ts` | `Package.test.ts`, about 30 lines                             |
+| Types and lint                                                                                                                                                                                                                                                                                            | type, lint                 | `turbo run typecheck --filter=@kalfa/git`; `pnpm lint`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | leave an import a file does not use; miss an import a group needs                                                                                                                | `tsc`, oxlint                                                 |
+| Every law still passes, at the same runs                                                                                                                                                                                                                                                                  | test                       | `turbo run test --filter=@kalfa/git`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | (the move itself)                                                                                                                                                                | CI                                                            |
 
 K7 earns its place: without it, a later law could be written inline in `SharedLaws.test-support.ts` again and nothing
 would say so. 0098 says review alone holds the shape until a lint rule does (issue 2559); K7 holds this one file now.
@@ -186,14 +199,14 @@ would say so. 0098 says review alone holds the shape until a lint rule does (iss
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `kalfa/git/src/SharedLaws.test-support.ts` | keeps `GROUPS`, `Group`, `isGroup`, `title`, `runOf`, `PART_FILE`, `part` as they are; imports the 11 group files and `Laws`; header reworded; about 90 lines (from 3,474) | 0 |
-| `kalfa/git/src/SharedChecks.test-support.ts` | new: the shared helpers and `Laws`, moved, each `export`ed; about 420 lines | 0 |
-| `kalfa/git/src/SharedLaws.<group>.test-support.ts` × 11 | new: one group function and its own helpers each, moved; 170 to 620 lines (table above) | 0 |
-| `kalfa/git/src/Package.test.ts` | K7, about 30 lines; the file header's "K1 to K6" becomes "K1 to K7" | 0 |
-| `kalfa/git/src/Rebase.test-support.ts`, `Squash.test-support.ts` | untouched: their headers name `SharedLaws.test-support.ts`, still true | 0 |
-| `kalfa/git/README.md` | untouched: line 538 stays true. (PR 2764 also edits this file.) | 0 |
+| File                                                             | Change                                                                                                                                                                     | Product lines expected |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/git/src/SharedLaws.test-support.ts`                       | keeps `GROUPS`, `Group`, `isGroup`, `title`, `runOf`, `PART_FILE`, `part` as they are; imports the 11 group files and `Laws`; header reworded; about 90 lines (from 3,474) | 0                      |
+| `kalfa/git/src/SharedChecks.test-support.ts`                     | new: the shared helpers and `Laws`, moved, each `export`ed; about 420 lines                                                                                                | 0                      |
+| `kalfa/git/src/SharedLaws.<group>.test-support.ts` × 11          | new: one group function and its own helpers each, moved; 170 to 620 lines (table above)                                                                                    | 0                      |
+| `kalfa/git/src/Package.test.ts`                                  | K7, about 30 lines; the file header's "K1 to K6" becomes "K1 to K7"                                                                                                        | 0                      |
+| `kalfa/git/src/Rebase.test-support.ts`, `Squash.test-support.ts` | untouched: their headers name `SharedLaws.test-support.ts`, still true                                                                                                     | 0                      |
+| `kalfa/git/README.md`                                            | untouched: line 538 stays true. (PR 2764 also edits this file.)                                                                                                            | 0                      |
 
 Not touched: `RepositoryTest.ts`, `MemorySeed.test-support.ts`, `Fetch.test-support.ts`, `MemoryRepository.test.ts`,
 the 18 memory files, `Laws.test-support.ts`. No file outside `kalfa/git`. No new dependency, no new script.

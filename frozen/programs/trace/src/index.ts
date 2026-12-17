@@ -14,6 +14,7 @@ import {
 import { TicketNumber } from "@kampus/pipeline/tickets/ticket";
 import { Tickets } from "@kampus/pipeline/tickets/tickets";
 import { Clock, Duration, Effect, Option, Schema, Stream } from "effect";
+
 import {
   type FactsSub,
   type FollowSub,
@@ -102,7 +103,9 @@ const followOne = (id: string) =>
   ).pipe(
     Stream.switchMap(gotThenSettled),
     Stream.takeWhile((msg): msg is TraceMsg => msg !== null),
-    Stream.catchTag("TraceUnread", (e): Stream.Stream<TraceMsg> => Stream.make({ type: "lost", id, why: e.message })),
+    Stream.catchTag("TraceUnread", (e): Stream.Stream<TraceMsg> =>
+      Stream.make({ type: "lost", id, why: e.message }),
+    ),
   );
 
 /** The job view's record, or each of the ticket view's lanes' records, side by side. */
@@ -231,7 +234,9 @@ export const trace = defineProgram({
       TicketNumber,
       "A ticket to show now, by its number: what a pipe from the tracker, the ticket or the pipeline sends.",
     ),
-    any: anyInput("Anything else on a pipe, let go unread: being in the line is enough, as with `pv`."),
+    any: anyInput(
+      "Anything else on a pipe, let go unread: being in the line is enough, as with `pv`.",
+    ),
   },
   outputs: {},
   machines: { trace: traceKind },

@@ -16,8 +16,8 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { ObjectId, Repositories, SourceMetadata } from "../../repositories/Repositories.ts";
 import type { RepositoriesError, Repository } from "../../repositories/Repositories.ts";
 import * as RepositoryOpenTest from "../settings/RepositoryOpenTest.ts";
@@ -30,7 +30,13 @@ const SourceRead = Schema.Union([
   SourceMetadata.cases.disk.mapFields((fields) => ({ ...fields, bytes: Schema.Uint8Array })),
 ]);
 
-const checkRead = (value: unknown, committed: boolean, commit: string, text: string, privateRoot: string) => {
+const checkRead = (
+  value: unknown,
+  committed: boolean,
+  commit: string,
+  text: string,
+  privateRoot: string,
+) => {
   const read = Schema.decodeUnknownSync(SourceRead)(value);
   expect(read._tag).toBe(committed ? "committed" : "disk");
   expect(new TextDecoder().decode(read.bytes)).toBe(text);
@@ -79,7 +85,11 @@ const personBases = Effect.fnUntraced(function* (root: string) {
   return {
     linked,
     missing,
-    check: Effect.fnUntraced(function* (resolve: Repository["resolve"], absent: boolean, revision: number) {
+    check: Effect.fnUntraced(function* (
+      resolve: Repository["resolve"],
+      absent: boolean,
+      revision: number,
+    ) {
       const own = `settings ${revision}`,
         parent = `person parent ${revision}`;
 
@@ -90,7 +100,10 @@ const personBases = Effect.fnUntraced(function* (root: string) {
         expected = [];
 
       for (const from of [".", "./", "./.", "..", "../", "./.."]) {
-        const reads: ReadonlyArray<readonly [string, string]> = Function.pipe(from, Str.includes(".."))
+        const reads: ReadonlyArray<readonly [string, string]> = Function.pipe(
+          from,
+          Str.includes(".."),
+        )
           ? [
               ["entry.txt", parent],
               ["./.fabrika/entry.txt", own],
@@ -110,7 +123,11 @@ const personBases = Effect.fnUntraced(function* (root: string) {
                 const value = yield* source.read(file);
                 const read = Schema.decodeSync(Schema.NullOr(SourceRead))(value);
                 expect(Formatter.formatJson(value)).not.toContain(root);
-                values.push(read === null ? null : { tag: read._tag, text: new TextDecoder().decode(read.bytes) });
+                values.push(
+                  read === null
+                    ? null
+                    : { tag: read._tag, text: new TextDecoder().decode(read.bytes) },
+                );
               }
 
               return { tag: source._tag, values };
@@ -150,12 +167,18 @@ const regularFileLinks = Effect.fnUntraced(function* (root: string) {
 
   const entries = new Map<string, { mode: string; type: string; id: string }>([
     ["traversal", { mode: "040000", type: "tree", id: Function.pipe("b", Str.repeat(40)) }],
-    ["traversal/entry.txt", { mode: "100644", type: "blob", id: Function.pipe("c", Str.repeat(40)) }],
+    [
+      "traversal/entry.txt",
+      { mode: "100644", type: "blob", id: Function.pipe("c", Str.repeat(40)) },
+    ],
   ]);
 
   const links = [
     { name: "file-link", target: "entry.txt" },
-    ...Arr.map(directorySuffixes, (suffix, index) => ({ name: `target-${index}`, target: `entry.txt${suffix}` })),
+    ...Arr.map(directorySuffixes, (suffix, index) => ({
+      name: `target-${index}`,
+      target: `entry.txt${suffix}`,
+    })),
   ];
 
   for (const folder of [path.join(root, "repo/traversal"), path.join(root, "disk traversal")]) {
@@ -165,14 +188,21 @@ const regularFileLinks = Effect.fnUntraced(function* (root: string) {
     for (const link of links) {
       yield* fs.symlink(link.target, path.join(folder, link.name));
       blobs.set(`traversal/${link.name}`, link.target);
-      entries.set(`traversal/${link.name}`, { mode: "120000", type: "blob", id: Function.pipe("d", Str.repeat(40)) });
+      entries.set(`traversal/${link.name}`, {
+        mode: "120000",
+        type: "blob",
+        id: Function.pipe("d", Str.repeat(40)),
+      });
     }
   }
 
   return {
     blobs,
     entries,
-    check: Effect.fnUntraced(function* (resolve: Repository["resolve"], traversal: typeof Traversal.Type) {
+    check: Effect.fnUntraced(function* (
+      resolve: Repository["resolve"],
+      traversal: typeof Traversal.Type,
+    ) {
       const file = traversal.inTarget
         ? `target-${directorySuffixes.indexOf(traversal.suffix)}`
         : `file-link${traversal.suffix}`;
@@ -214,7 +244,9 @@ it.effect.prop(
   "L7: injected committed trees keep their base and symlinks while outside disk changes independently",
   {
     tape: Arbitrary.array(
-      Arbitrary.schema(Schema.Struct({ move: Schema.Natural, pick: Schema.Natural, traversal: Traversal })),
+      Arbitrary.schema(
+        Schema.Struct({ move: Schema.Natural, pick: Schema.Natural, traversal: Traversal }),
+      ),
       {
         minLength: 1,
         maxLength: 8,
@@ -239,12 +271,21 @@ it.effect.prop(
 
         const entries = new Map<string, { mode: string; type: string; id: string }>([
           [".fabrika", { mode: "040000", type: "tree", id: Function.pipe("b", Str.repeat(40)) }],
-          ["inside space", { mode: "040000", type: "tree", id: Function.pipe("c", Str.repeat(40)) }],
-          ["inside space/entry.txt", { mode: "100644", type: "blob", id: Function.pipe("e", Str.repeat(40)) }],
+          [
+            "inside space",
+            { mode: "040000", type: "tree", id: Function.pipe("c", Str.repeat(40)) },
+          ],
+          [
+            "inside space/entry.txt",
+            { mode: "100644", type: "blob", id: Function.pipe("e", Str.repeat(40)) },
+          ],
           ...Arr.map(
             ["local", "outside", "absolute", "cycle"],
             (name) =>
-              [`.fabrika/${name}`, { mode: "120000", type: "blob", id: Function.pipe("d", Str.repeat(40)) }] as const,
+              [
+                `.fabrika/${name}`,
+                { mode: "120000", type: "blob", id: Function.pipe("d", Str.repeat(40)) },
+              ] as const,
           ),
           ...Arr.map(
             ["local-file", "outside-file", "absolute-local", "absolute-outside"],
@@ -283,7 +324,8 @@ it.effect.prop(
           person,
           commit,
           entry: (file) => Effect.succeed(entries.get(file) ?? null),
-          read: (file) => Effect.succeed(blobs.has(file) ? new TextEncoder().encode(blobs.get(file)!) : null),
+          read: (file) =>
+            Effect.succeed(blobs.has(file) ? new TextEncoder().encode(blobs.get(file)!) : null),
         });
 
         const bases = yield* personBases(root);
@@ -296,12 +338,19 @@ it.effect.prop(
               person: base,
               commit,
               entry: (file) => Effect.succeed(entries.get(file) ?? null),
-              read: (file) => Effect.succeed(blobs.has(file) ? new TextEncoder().encode(blobs.get(file)!) : null),
+              read: (file) =>
+                Effect.succeed(blobs.has(file) ? new TextEncoder().encode(blobs.get(file)!) : null),
             }),
           { concurrency: 1 },
         );
 
-        const sources = ["../inside space", "./local", "./absolute", "../../outside space", "./outside"];
+        const sources = [
+          "../inside space",
+          "./local",
+          "./absolute",
+          "../../outside space",
+          "./outside",
+        ];
 
         let present = false,
           disk = "";
@@ -333,11 +382,21 @@ it.effect.prop(
 
           if (Exit.isSuccess(source)) {
             expect(source.value._tag).toBe(pick < 3 ? "committed" : "disk");
-            expect(string(yield* source.value.read("entry.txt"))).toBe(pick < 3 ? "committed" : disk);
-            checkRead(yield* source.value.read("entry.txt"), pick < 3, commit, pick < 3 ? "committed" : disk, root);
+            expect(string(yield* source.value.read("entry.txt"))).toBe(
+              pick < 3 ? "committed" : disk,
+            );
+            checkRead(
+              yield* source.value.read("entry.txt"),
+              pick < 3,
+              commit,
+              pick < 3 ? "committed" : disk,
+              root,
+            );
             expect(Formatter.formatJson(source.value)).not.toContain(root);
           } else {
-            const fail = Option.getOrUndefined(Arr.findFirst(source.cause.reasons, (reason) => reason._tag === "Fail"));
+            const fail = Option.getOrUndefined(
+              Arr.findFirst(source.cause.reasons, (reason) => reason._tag === "Fail"),
+            );
             expect(fail?._tag === "Fail" && fail.error.reason._tag).toBe("MissingPath");
           }
 
@@ -345,14 +404,25 @@ it.effect.prop(
             expect(Exit.isFailure(yield* resolve(bad, "repo").pipe(Effect.exit))).toBe(true);
           }
 
-          expect(string(yield* (yield* resolve("./local", "repo")).read("entry.txt"))).toBe("committed");
+          expect(string(yield* (yield* resolve("./local", "repo")).read("entry.txt"))).toBe(
+            "committed",
+          );
           const local = yield* resolve("./local", "repo");
 
-          for (const file of ["entry.txt", "local-file", "absolute-local", "../inside space/entry.txt"]) {
+          for (const file of [
+            "entry.txt",
+            "local-file",
+            "absolute-local",
+            "../inside space/entry.txt",
+          ]) {
             checkRead(yield* local.read(file), true, commit, "committed", root);
           }
 
-          for (const file of ["outside-file", "absolute-outside", "../../outside space/entry.txt"]) {
+          for (const file of [
+            "outside-file",
+            "absolute-outside",
+            "../../outside space/entry.txt",
+          ]) {
             if (present) {
               checkRead(yield* local.read(file), false, commit, disk, root);
             } else {
@@ -370,8 +440,16 @@ it.effect.prop(
             { concurrency: 1 },
           );
 
-          expect(Arr.map(baseReads, (read) => read.actual)).toEqual(Arr.map(baseReads, (read) => read.expected));
-          checkRead(yield* (yield* resolve("./local", "repo")).read("entry.txt"), true, commit, "committed", root);
+          expect(Arr.map(baseReads, (read) => read.actual)).toEqual(
+            Arr.map(baseReads, (read) => read.expected),
+          );
+          checkRead(
+            yield* (yield* resolve("./local", "repo")).read("entry.txt"),
+            true,
+            commit,
+            "committed",
+            root,
+          );
           yield* traversal.check(resolve, cell.traversal);
         }
       }),
@@ -401,7 +479,10 @@ it.each(GitLaws.gits)(
           fc.record({
             move: fc.nat(),
             pick: fc.nat(),
-            traversal: fc.record({ suffix: fc.constantFrom(...directorySuffixes), inTarget: fc.boolean() }),
+            traversal: fc.record({
+              suffix: fc.constantFrom(...directorySuffixes),
+              inTarget: fc.boolean(),
+            }),
           }),
           { minLength: 1, maxLength: 8 },
         ),
@@ -431,15 +512,24 @@ it.each(GitLaws.gits)(
                 yield* fs.writeFileString(path.join(repo, "inside space/entry.txt"), "commit 0");
                 yield* fs.symlink("../inside space", path.join(repo, ".fabrika/local-link"));
                 yield* fs.symlink("../../outside space", path.join(repo, ".fabrika/outside-link"));
-                yield* fs.symlink(path.join(repo, "inside space"), path.join(repo, ".fabrika/absolute-local"));
+                yield* fs.symlink(
+                  path.join(repo, "inside space"),
+                  path.join(repo, ".fabrika/absolute-local"),
+                );
                 yield* fs.symlink(outside, path.join(repo, ".fabrika/absolute-outside"));
                 yield* fs.symlink("entry.txt", path.join(repo, "inside space/local-file"));
-                yield* fs.symlink("../../outside space/entry.txt", path.join(repo, "inside space/outside-file"));
+                yield* fs.symlink(
+                  "../../outside space/entry.txt",
+                  path.join(repo, "inside space/outside-file"),
+                );
                 yield* fs.symlink(
                   path.join(repo, "inside space/entry.txt"),
                   path.join(repo, "inside space/absolute-local"),
                 );
-                yield* fs.symlink(path.join(outside, "entry.txt"), path.join(repo, "inside space/absolute-outside"));
+                yield* fs.symlink(
+                  path.join(outside, "entry.txt"),
+                  path.join(repo, "inside space/absolute-outside"),
+                );
                 yield* fs.symlink("cycle-b", path.join(repo, ".fabrika/cycle-a"));
                 yield* fs.symlink("cycle-a", path.join(repo, ".fabrika/cycle-b"));
                 const traversal = yield* regularFileLinks(root);
@@ -480,13 +570,24 @@ it.each(GitLaws.gits)(
 
                     if (move === 0) {
                       checkout = `dirty ${index}`;
-                      yield* fs.writeFileString(path.join(repo, "inside space/entry.txt"), checkout);
+                      yield* fs.writeFileString(
+                        path.join(repo, "inside space/entry.txt"),
+                        checkout,
+                      );
                       yield* fs.remove(path.join(repo, ".fabrika/local-link"));
-                      yield* fs.symlink("../../outside space", path.join(repo, ".fabrika/local-link"));
+                      yield* fs.symlink(
+                        "../../outside space",
+                        path.join(repo, ".fabrika/local-link"),
+                      );
                       yield* fs.remove(path.join(repo, ".fabrika/absolute-local"));
                       yield* fs.symlink(outside, path.join(repo, ".fabrika/absolute-local"));
 
-                      for (const name of ["local-file", "outside-file", "absolute-local", "absolute-outside"]) {
+                      for (const name of [
+                        "local-file",
+                        "outside-file",
+                        "absolute-local",
+                        "absolute-outside",
+                      ]) {
                         yield* fs.remove(path.join(repo, "inside space", name));
                         yield* fs.symlink("entry.txt", path.join(repo, "inside space", name));
                       }
@@ -506,7 +607,9 @@ it.each(GitLaws.gits)(
 
                     if (Exit.isSuccess(resolved)) {
                       expect(resolved.value._tag).toBe(committed ? "committed" : "disk");
-                      expect(string(yield* resolved.value.read("entry.txt"))).toBe(committed ? "commit 0" : disk);
+                      expect(string(yield* resolved.value.read("entry.txt"))).toBe(
+                        committed ? "commit 0" : disk,
+                      );
                       checkRead(
                         yield* resolved.value.read("entry.txt"),
                         committed,
@@ -525,22 +628,35 @@ it.each(GitLaws.gits)(
                         Arr.findFirst(resolved.cause.reasons, (r) => r._tag === "Fail"),
                       );
 
-                      expect(reason?._tag === "Fail" && reason.error.reason._tag).toBe("MissingPath");
+                      expect(reason?._tag === "Fail" && reason.error.reason._tag).toBe(
+                        "MissingPath",
+                      );
                     }
 
                     // Missing sources and cycles do not invalidate an unrelated committed source or selection.
                     for (const bad of ["./missing", "./cycle-a"]) {
-                      expect(Exit.isFailure(yield* selected.resolve(bad, "repo").pipe(Effect.exit))).toBe(true);
+                      expect(
+                        Exit.isFailure(yield* selected.resolve(bad, "repo").pipe(Effect.exit)),
+                      ).toBe(true);
                     }
 
                     const stillGood = yield* selected.resolve("../inside space", "repo");
                     expect(string(yield* stillGood.read("entry.txt"))).toBe("commit 0");
 
-                    for (const file of ["entry.txt", "local-file", "absolute-local", "../inside space/entry.txt"]) {
+                    for (const file of [
+                      "entry.txt",
+                      "local-file",
+                      "absolute-local",
+                      "../inside space/entry.txt",
+                    ]) {
                       checkRead(yield* stillGood.read(file), true, pinned, "commit 0", root);
                     }
 
-                    for (const file of ["outside-file", "absolute-outside", "../../outside space/entry.txt"]) {
+                    for (const file of [
+                      "outside-file",
+                      "absolute-outside",
+                      "../../outside space/entry.txt",
+                    ]) {
                       if (present) {
                         checkRead(yield* stillGood.read(file), false, pinned, disk, root);
                       } else {
@@ -554,7 +670,8 @@ it.each(GitLaws.gits)(
 
                     const baseReads = yield* Effect.forEach(
                       personSelections,
-                      (personSelection, base) => bases.check(personSelection.resolve, base === 1, index),
+                      (personSelection, base) =>
+                        bases.check(personSelection.resolve, base === 1, index),
                       { concurrency: 1 },
                     );
 

@@ -5,29 +5,36 @@ Plancheck-Version: 3
 // A sketch: the whole fix, in next/packages/libfabrika/src/runtime/Runner.ts, inside `swap`.
 // Before (main, since PR 1619): the maker throws on the new build's own answers, so a wake of 0.5
 // from its init, or a `ran` holding "" from its upgrade, is a defect.
-yield* complete(
-  SupervisorMsg.cases.swap_prepared.make({ change: { /* ...12 fields... */ wake: next.wake, ran: upgraded.ran } }), // throws
-);
+yield *
+  complete(
+    SupervisorMsg.cases.swap_prepared.make({
+      change: { /* ...12 fields... */ wake: next.wake, ran: upgraded.ran },
+    }), // throws
+  );
 
 // After: decode the change with its own schema, read off the Msg case, as an earlier decision says for
 // untrusted input. A change that does not decode is the new code's answer, so the swap is refused
 // `shape`, the word the same block already answers when the new build's upgrade or init fails.
-const change = yield* Effect.result(
-  Schema.decodeUnknownEffect(SupervisorMsg.cases.swap_prepared.fields.change)({ /* the same 12 fields */ }),
-);
+const change =
+  yield *
+  Effect.result(
+    Schema.decodeUnknownEffect(SupervisorMsg.cases.swap_prepared.fields.change)({
+      /* the same 12 fields */
+    }),
+  );
 
 if (Result.isFailure(change)) {
-  return yield* refuse("shape");
+  return yield * refuse("shape");
 }
 
-yield* complete(SupervisorMsg.cases.swap_prepared.make({ change: change.success }));
+yield * complete(SupervisorMsg.cases.swap_prepared.make({ change: change.success }));
 ```
 
 # Ticket 1181: a code swap whose new build answers out of range is refused `shape`, never a defect
 
 `next/` only: `next/packages/libfabrika/src/runtime/`. Ticket 1181, branch
 `fabrikalfa/t1181-runner-swap-wake` from origin/main at c3dac8a. It builds
- for the one `swap_prepared` make
+for the one `swap_prepared` make
 in `Runner.ts`, the bug in `field/findings/2026-11-18-make-on-untrusted-runner-swap-prepared.json`.
 Ticket 1182 owns the Runner's other 17 makes; this plan does not touch them, because this call is
 fixed alone (its decoded value feeds the later `swap_completed` make, so nothing else changes). It
@@ -124,7 +131,7 @@ No call here is under 80%. The two nearest to the line, both 80%:
    ledger on `node:sqlite` at `:memory:`, with the program's box doubled by `workerExecution`, so
    the test can hand back any `init` or `upgrade` answer. It is a `next` project file, not
    `.integration.`, so a pull request whose change reaches it runs it, as
- asks of a law that
+   asks of a law that
    can run on a stand-in. The two existing laws there stay as they are; the tests step writes a
    local rig function for the new one rather than reshaping theirs.
 6. **No plan doc row changes** (85%). This is a fix inside P15's existing swap; no tier row's status
@@ -158,37 +165,41 @@ No call here is under 80%. The two nearest to the line, both 80%:
 ### Runner.ts, inside `swap`, after (a sketch, not compiled)
 
 ```ts
-const kept = yield* Schema.decodeUnknownEffect(Checkpoint)({
-  ...checkpoint(next, null),
-  saved: { v: next.v, build: request.hash, model: next.model, after: next.after },
-}).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
+const kept =
+  yield *
+  Schema.decodeUnknownEffect(Checkpoint)({
+    ...checkpoint(next, null),
+    saved: { v: next.v, build: request.hash, model: next.model, after: next.after },
+  }).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
 
 // The new build's own answers (its init's wake and view, its upgrade's names and v) are untrusted
 //: a change they make that the journal cannot keep is refused as the new code's.
-const change = yield* Effect.result(
-  Schema.decodeUnknownEffect(SupervisorMsg.cases.swap_prepared.fields.change)({
-    process: process.id,
-    load: request.load,
-    program: request.program,
-    was: old,
-    checkpoint: kept,
-    from: state.v,
-    ran: upgraded.ran,
-    origin: { ...(yield* from(null, yield* traceId)), build: request.hash },
-    pos: next.pos,
-    view: next.view,
-    wake: next.wake,
-    maxDeliveries: loaded.declaration.maxDeliveries ?? null,
-  }),
-);
+const change =
+  yield *
+  Effect.result(
+    Schema.decodeUnknownEffect(SupervisorMsg.cases.swap_prepared.fields.change)({
+      process: process.id,
+      load: request.load,
+      program: request.program,
+      was: old,
+      checkpoint: kept,
+      from: state.v,
+      ran: upgraded.ran,
+      origin: { ...(yield * from(null, yield * traceId)), build: request.hash },
+      pos: next.pos,
+      view: next.view,
+      wake: next.wake,
+      maxDeliveries: loaded.declaration.maxDeliveries ?? null,
+    }),
+  );
 
 if (Result.isFailure(change)) {
-  return yield* refuse("shape");
+  return yield * refuse("shape");
 }
 
-yield* complete(SupervisorMsg.cases.swap_prepared.make({ change: change.success }));
-yield* fault("after_swap_prepared");
-yield* finishSwap(next);
+yield * complete(SupervisorMsg.cases.swap_prepared.make({ change: change.success }));
+yield * fault("after_swap_prepared");
+yield * finishSwap(next);
 // unchanged from here
 ```
 
@@ -232,7 +243,7 @@ it("ticket 1181: a swap whose new build answers a wake or an upgrade the journal
 ```
 
 A tagged answer is matched with `Match`, never by comparing `kind` by hand
- where lint asks for it. The rig reads
+where lint asks for it. The rig reads
 the ledger rows the way `Reload.integration.test.ts`'s `rows` does, or through the store it already
 holds; the tests step picks.
 
@@ -264,10 +275,10 @@ not, so on main the same make throws and after the fix the same `shape` refusal 
 
 ## Laws
 
-| Law | Kind | Generator | Plant that must fail | Law lives in | Runs |
-|---|---|---|---|---|---|
-| S1: a swap whose new build answers a wake or an upgrade the journal cannot keep is refused `shape`, keeps its old build with an idle journal and one `code.refused`, and a fitting swap after it swaps (new) | test | fc.oneof: the `Answer` kinds above (fractional and negative wakes, a `ran` with one `""`, a lower upgraded `v`, and a fitting answer), seed 119120, `runsFor({ fast: 5, full: 25 })`, so 5 runs on a pull request and 25 runs in the full run, with the four named examples | main as it is: every bad kind red with a `Die` (`Schema validation failed` at `Runner.ts:2792`). After build: decode only `wake` (red on `empty_ran` and `lower_v`); answer `refuse("load")` (red); map the failure to `LedgerError` `bad_row`, the shape before PR 1619 (red: a failure, not a refusal); refuse even when the change decodes (red on `fits`); call `complete` before the decode so the journal turns `swapping` (red: the journal is not idle, and the later fitting swap answers `not_now`) | `next/packages/libfabrika/src/runtime/RunnerRecovery.laws.test.ts` | every pull request whose change reaches the file, in the `next` project; main's full run |
-| L1 to L6, L14, L15: the reload laws, every fitting and refusing swap answers as before (unchanged) | test | fc.record: `ReloadTest.ts`'s own walks, seed 119120, default runs | After build: build the decoded change with `was: request.hash`, so its filter refuses every swap (L1 red, and S1's `fits` kind red) | `next/packages/libfabrika/src/runtime/ReloadTest.ts` | main's full run, through `next/packages/libfabrika/src/node/Reload.integration.test.ts`; the build step runs it once by hand |
+| Law                                                                                                                                                                                                          | Kind | Generator                                                                                                                                                                                                                                                                   | Plant that must fail                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Law lives in                                                       | Runs                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| S1: a swap whose new build answers a wake or an upgrade the journal cannot keep is refused `shape`, keeps its old build with an idle journal and one `code.refused`, and a fitting swap after it swaps (new) | test | fc.oneof: the `Answer` kinds above (fractional and negative wakes, a `ran` with one `""`, a lower upgraded `v`, and a fitting answer), seed 119120, `runsFor({ fast: 5, full: 25 })`, so 5 runs on a pull request and 25 runs in the full run, with the four named examples | main as it is: every bad kind red with a `Die` (`Schema validation failed` at `Runner.ts:2792`). After build: decode only `wake` (red on `empty_ran` and `lower_v`); answer `refuse("load")` (red); map the failure to `LedgerError` `bad_row`, the shape before PR 1619 (red: a failure, not a refusal); refuse even when the change decodes (red on `fits`); call `complete` before the decode so the journal turns `swapping` (red: the journal is not idle, and the later fitting swap answers `not_now`) | `next/packages/libfabrika/src/runtime/RunnerRecovery.laws.test.ts` | every pull request whose change reaches the file, in the `next` project; main's full run                                     |
+| L1 to L6, L14, L15: the reload laws, every fitting and refusing swap answers as before (unchanged)                                                                                                           | test | fc.record: `ReloadTest.ts`'s own walks, seed 119120, default runs                                                                                                                                                                                                           | After build: build the decoded change with `was: request.hash`, so its filter refuses every swap (L1 red, and S1's `fits` kind red)                                                                                                                                                                                                                                                                                                                                                                           | `next/packages/libfabrika/src/runtime/ReloadTest.ts`               | main's full run, through `next/packages/libfabrika/src/node/Reload.integration.test.ts`; the build step runs it once by hand |
 
 No law here is host-only: no launchd, no Electron, no real process, socket or signal. S1 runs on an
 in-memory stand-in, so it is not an `.integration.` law. No shape check fits lint or type: whether a
@@ -276,13 +287,13 @@ value is trusted depends on where it came from, which a lint rule cannot see (th
 
 ## Files
 
-| File | Change | Product lines expected | Owner | Slice | How judged |
-|---|---|---|---|---|---|
-| `next/packages/libfabrika/src/runtime/RunnerRecovery.laws.test.ts` | One new `describe` with S1: a local rig function (the two existing laws' wiring, with a loader that answers by build), the `Answer` generator, the walk. The header comment names ticket 1181. The two existing laws unchanged | tests | tests | 1 | S1 red at main on every bad kind |
-| `next/packages/libfabrika/src/runtime/Runner.ts` | In `swap`: decode the change with `SupervisorMsg.cases.swap_prepared.fields.change` through `Effect.result`, answer `refuse("shape")` on failure, make the Msg from the decoded change; one comment line | 8 | build | 1 | 0215; S1, the reload laws, the file's two laws |
-| `next/packages/libfabrika/src/runtime/ReloadTest.ts` | Not changed: the reload suite, which must stay green | 0 | tests | none | read only |
-| `next/packages/libfabrika/src/node/Reload.integration.test.ts` | Not changed: runs the reload suite on SQLite files | 0 | tests | none | read only |
-| `next/packages/libfabrika/src/runtime/Program.ts`, `next/packages/libfabrika/src/runtime/Execution.ts`, `next/packages/libfabrika/src/runtime/internal/supervisor.ts` | Not changed: `Step`, `Upgraded` and `CodeChange` keep their shapes (call 4) | 0 | build | none | read only |
+| File                                                                                                                                                                  | Change                                                                                                                                                                                                                         | Product lines expected | Owner | Slice | How judged                                     |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- | ----- | ----- | ---------------------------------------------- |
+| `next/packages/libfabrika/src/runtime/RunnerRecovery.laws.test.ts`                                                                                                    | One new `describe` with S1: a local rig function (the two existing laws' wiring, with a loader that answers by build), the `Answer` generator, the walk. The header comment names ticket 1181. The two existing laws unchanged | tests                  | tests | 1     | S1 red at main on every bad kind               |
+| `next/packages/libfabrika/src/runtime/Runner.ts`                                                                                                                      | In `swap`: decode the change with `SupervisorMsg.cases.swap_prepared.fields.change` through `Effect.result`, answer `refuse("shape")` on failure, make the Msg from the decoded change; one comment line                       | 8                      | build | 1     | 0215; S1, the reload laws, the file's two laws |
+| `next/packages/libfabrika/src/runtime/ReloadTest.ts`                                                                                                                  | Not changed: the reload suite, which must stay green                                                                                                                                                                           | 0                      | tests | none  | read only                                      |
+| `next/packages/libfabrika/src/node/Reload.integration.test.ts`                                                                                                        | Not changed: runs the reload suite on SQLite files                                                                                                                                                                             | 0                      | tests | none  | read only                                      |
+| `next/packages/libfabrika/src/runtime/Program.ts`, `next/packages/libfabrika/src/runtime/Execution.ts`, `next/packages/libfabrika/src/runtime/internal/supervisor.ts` | Not changed: `Step`, `Upgraded` and `CodeChange` keep their shapes (call 4)                                                                                                                                                    | 0                      | build | none  | read only                                      |
 
 ### Commit order
 
@@ -375,5 +386,19 @@ Estimate: 4 steps, $10
 ## Findings
 
 ```json
-{"_tag":"finding","id":"2026-11-18-swap-rpc-request-is-not-decoded","date":"2026-11-18","by":"plan","model":"claude-opus-5-5","rule":"bug","location":{"path":"next/packages/libfabrika/src/cloudflare/runtime.ts","line":2644},"says":"A Process object's swap RPC hands its request to the runner undecoded, so an empty program or hash reaches Schema make in the runner's refusal and the swap dies with a defect, while the restart RPC beside it decodes its request first.","proof":"next/packages/libfabrika/src/cloudflare/runtime.ts:2644 `swap: (request: Parameters<typeof runner.swap>[0]) => attributed(runner.swap(request))` passes the request as typed, with no decode; :2653-2655 `restart: (request: unknown) => Schema.decodeUnknownEffect(RestartRequest)(request).pipe(Effect.mapError(... bad_row ...))` decodes. In the runner, an empty `program` fails `loader.load` or the name check and calls `refuse(\"load\")`, which runs `RuntimeRecord.cases[\"code.refused\"].make({ program: request.program, hash: request.hash, ... })` (next/packages/libfabrika/src/runtime/Runner.ts:2724-2725), whose `program` and `hash` are `Schema.NonEmptyString` (next/packages/libfabrika/src/runtime/ProcessStore.ts:66-71), so make throws.","cost":"A malformed swap call from the wire answers a defect, not a typed error; today the only caller is the Project's own code push (runtime.ts:1718), so the cost is low until another caller exists.","head":"c3dac8ab55806e6f29b8a5a91961fbdadb92f665","ticket":"kamp-us/tea-fabrika#1181","pr":null}
+{
+  "_tag": "finding",
+  "id": "2026-11-18-swap-rpc-request-is-not-decoded",
+  "date": "2026-11-18",
+  "by": "plan",
+  "model": "claude-opus-5-5",
+  "rule": "bug",
+  "location": { "path": "next/packages/libfabrika/src/cloudflare/runtime.ts", "line": 2644 },
+  "says": "A Process object's swap RPC hands its request to the runner undecoded, so an empty program or hash reaches Schema make in the runner's refusal and the swap dies with a defect, while the restart RPC beside it decodes its request first.",
+  "proof": "next/packages/libfabrika/src/cloudflare/runtime.ts:2644 `swap: (request: Parameters<typeof runner.swap>[0]) => attributed(runner.swap(request))` passes the request as typed, with no decode; :2653-2655 `restart: (request: unknown) => Schema.decodeUnknownEffect(RestartRequest)(request).pipe(Effect.mapError(... bad_row ...))` decodes. In the runner, an empty `program` fails `loader.load` or the name check and calls `refuse(\"load\")`, which runs `RuntimeRecord.cases[\"code.refused\"].make({ program: request.program, hash: request.hash, ... })` (next/packages/libfabrika/src/runtime/Runner.ts:2724-2725), whose `program` and `hash` are `Schema.NonEmptyString` (next/packages/libfabrika/src/runtime/ProcessStore.ts:66-71), so make throws.",
+  "cost": "A malformed swap call from the wire answers a defect, not a typed error; today the only caller is the Project's own code push (runtime.ts:1718), so the cost is low until another caller exists.",
+  "head": "c3dac8ab55806e6f29b8a5a91961fbdadb92f665",
+  "ticket": "kamp-us/tea-fabrika#1181",
+  "pr": null
+}
 ```

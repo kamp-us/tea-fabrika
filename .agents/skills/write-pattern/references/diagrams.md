@@ -17,14 +17,14 @@ above the picture, why Mermaid could not.
 
 Which diagram fits which idea. All of these render on GitHub:
 
-| The idea | Mermaid type |
-|---|---|
-| who calls whom, in time order (a Cmd, a reply, a restart) | `sequenceDiagram` |
-| a machine's states and the Msgs that move it | `stateDiagram-v2` |
+| The idea                                                   | Mermaid type                     |
+| ---------------------------------------------------------- | -------------------------------- |
+| who calls whom, in time order (a Cmd, a reply, a restart)  | `sequenceDiagram`                |
+| a machine's states and the Msgs that move it               | `stateDiagram-v2`                |
 | a route, a choice, a process or data flowing through steps | `flowchart TD` or `flowchart LR` |
-| types and what holds or extends what | `classDiagram` |
-| stored records and their keys | `erDiagram` |
-| branches, merges, a stack of commits or pull requests | `gitGraph` |
+| types and what holds or extends what                       | `classDiagram`                   |
+| stored records and their keys                              | `erDiagram`                      |
+| branches, merges, a stack of commits or pull requests      | `gitGraph`                       |
 
 Things that break on GitHub:
 

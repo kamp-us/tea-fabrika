@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { apply, diff, type Json, PatchMisfit } from "./json-patch.ts";
 
 // A job's record keeps most steps as a patch on the step before (../host/job-rules.ts), and reads
@@ -39,8 +40,12 @@ describe("JSON Patch", () => {
 
   it("writes what changed, at its place", () => {
     expect(diff({ total: 1 }, { total: 3 })).toEqual([{ op: "replace", path: "/total", value: 3 }]);
-    expect(diff({ list: [1] }, { list: [1, 2] })).toEqual([{ op: "add", path: "/list/1", value: 2 }]);
-    expect(diff({ "a/b": { "~": 1 } }, { "a/b": { "~": 2 } })).toEqual([{ op: "replace", path: "/a~1b/~0", value: 2 }]);
+    expect(diff({ list: [1] }, { list: [1, 2] })).toEqual([
+      { op: "add", path: "/list/1", value: 2 },
+    ]);
+    expect(diff({ "a/b": { "~": 1 } }, { "a/b": { "~": 2 } })).toEqual([
+      { op: "replace", path: "/a~1b/~0", value: 2 },
+    ]);
   });
 
   it("refuses a patch that does not fit the value", () => {

@@ -2,6 +2,7 @@ import { run } from "@demlik/tea/effect";
 import { defineProgram, end, input, kind, output } from "@kampus/fabrika-old";
 import { TicketNumber } from "@kampus/pipeline/tickets/ticket";
 import { Effect, Schema } from "effect";
+
 import { duplicatesCell } from "./duplicates.ts";
 import { foldersCell } from "./folders.ts";
 import { clockRunner, loadCell, pollRunner, saveCell, saveHintsCell } from "./ledger.ts";
@@ -169,7 +170,11 @@ const queryMsgsOf = (q: Query): readonly TrackerMsg[] =>
     : [{ type: "list" }, { type: "show", show: q.status }, { type: "find", text: q.find ?? "" }];
 
 /** What the machine is told for one write. It gets its message id here, once. */
-const writeMsgOf = (write: Write): TrackerMsg => ({ type: "write", id: crypto.randomUUID(), write });
+const writeMsgOf = (write: Write): TrackerMsg => ({
+  type: "write",
+  id: crypto.randomUUID(),
+  write,
+});
 
 /** How the machine runs: its cells and Subs, on the `Ledger`, `Author` and `PullRequests` services. */
 export const ticketsOptions = {
@@ -225,7 +230,10 @@ export const tracker = defineProgram({
       Comment,
       'Comment on a ticket. `asks: "changes"` requests changes. Writes one `commented`. The answer has `failed`, `null` when it landed.',
     ),
-    close: input(OneTicket, "Close a ticket. Writes its `closed`. The answer has `failed`, `null` when it landed."),
+    close: input(
+      OneTicket,
+      "Close a ticket. Writes its `closed`. The answer has `failed`, `null` when it landed.",
+    ),
     reopen: input(
       OneTicket,
       "Reopen a closed ticket. Writes its `reopened`. The answer has `failed`, `null` when it landed.",
@@ -245,9 +253,13 @@ export const tracker = defineProgram({
       'Make an area, a part of the project: its name, and the suggestion it came from if a person ticked one. {_tag: "titles", word, tickets} | {_tag: "folder", path}. A person only. Writes one `area_made`, with the next number.',
       { personOnly: true },
     ),
-    rename_area: input(RenameArea, "Rename a live area. No ticket changes. A person only. Writes one `area_renamed`.", {
-      personOnly: true,
-    }),
+    rename_area: input(
+      RenameArea,
+      "Rename a live area. No ticket changes. A person only. Writes one `area_renamed`.",
+      {
+        personOnly: true,
+      },
+    ),
     merge_area: input(
       MergeArea,
       "Merge a live area into another: its tickets then read `into`. A person only. Writes one `area_merged`.",
@@ -304,10 +316,14 @@ export const tracker = defineProgram({
         query: (q) =>
           Effect.gen(function* () {
             // One message after another: a list query's `list`, `show` and `find` land in that order.
-            yield* Effect.forEach(queryMsgsOf(q), (msg) => runtime.dispatch(msg).pipe(Effect.orDie), {
-              concurrency: 1,
-              discard: true,
-            });
+            yield* Effect.forEach(
+              queryMsgsOf(q),
+              (msg) => runtime.dispatch(msg).pipe(Effect.orDie),
+              {
+                concurrency: 1,
+                discard: true,
+              },
+            );
             // Sent after the window moved. Down a pipe whose reader has gone, this send fails
             // and the tracker ends, as a writer on a closed Unix pipe does.
             const picked = pickOf(q, last);

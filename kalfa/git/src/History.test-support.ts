@@ -124,7 +124,11 @@ export {
   type EditCase,
   type EditCarrier,
 } from "./History.diffs.test-support.ts";
-export { EDIT_CLASSES, editCarrier, reachedEditClasses } from "./History.diff-carrier.test-support.ts";
+export {
+  EDIT_CLASSES,
+  editCarrier,
+  reachedEditClasses,
+} from "./History.diff-carrier.test-support.ts";
 export {
   LIMIT_CLASSES,
   limitCarrier,

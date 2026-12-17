@@ -1,4 +1,5 @@
 import { join } from "node:path";
+
 import { applyCell } from "@demlik/tea";
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -12,6 +13,7 @@ import { pullRequestsOf } from "@tea-fabrika/tracker";
 import * as askWindow from "@tea-fabrika/tracker/ask-window";
 import { Effect, Exit, FileSystem, Layer, Schedule, Scope } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { policyFor } from "../../../../fixtures/ask-desk/cases.ts";
 import { property } from "../../../../fixtures/ask-desk/property.ts";
 import { type Down } from "../link.ts";
@@ -91,13 +93,15 @@ const appOn = (sock: string) =>
         const read = readToPage(m.m);
         return read.kind === "read" ? [read.msg] : [];
       });
-    const answered = (id: string) => within(() => page().find((m) => m.type === "ask_answered" && m.id === id));
+    const answered = (id: string) =>
+      within(() => page().find((m) => m.type === "ask_answered" && m.id === id));
     return { wire, page, answered, leave: Scope.close(scope, Exit.void) };
   });
 
 const owner = writerText({ kind: "user", id: "owner" });
 const agent = writerText({ kind: "agent", id: "plan", for: "owner" });
-const ledgerOf = (home: string) => layerSqliteSync({ path: join(home, "ledger.sqlite"), tickMs: 1000 });
+const ledgerOf = (home: string) =>
+  layerSqliteSync({ path: join(home, "ledger.sqlite"), tickMs: 1000 });
 
 const write = (home: string, facts: readonly (readonly [string, Fact])[]) =>
   Effect.gen(function* () {

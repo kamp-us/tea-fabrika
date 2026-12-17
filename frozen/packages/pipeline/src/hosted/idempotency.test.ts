@@ -2,6 +2,7 @@ import { Ledger } from "@kampus/fabrika-old";
 import { layerMemory } from "@kampus/fabrika-old/memory";
 import { Duration, Effect, Layer, Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import {
   type Faults,
   gate,
@@ -47,7 +48,9 @@ const world = () => {
 };
 
 const run = <A, E>(effect: Effect.Effect<A, E, Ledger | Faults>) =>
-  Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory(), noFaults))));
+  Effect.runPromise(
+    effect.pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory(), noFaults))),
+  );
 
 const notes = () => {
   const said: WriteNote[] = [];
@@ -73,8 +76,18 @@ describe("the idempotency gate", () => {
     );
     expect(w.sent).toEqual([`${NAME}#comment:pr@abc`]);
     expect([out.first, out.again, out.third]).toEqual(Array(3).fill(`sent ${NAME}#comment:pr@abc`));
-    expect(out.rows.map((r) => r.id)).toEqual([`intent:${NAME}#comment:pr@abc`, `done:${NAME}#comment:pr@abc`]);
-    expect(said.map((n) => n.step)).toEqual(["intent", "send", "sent", "done", "done_found", "done_found"]);
+    expect(out.rows.map((r) => r.id)).toEqual([
+      `intent:${NAME}#comment:pr@abc`,
+      `done:${NAME}#comment:pr@abc`,
+    ]);
+    expect(said.map((n) => n.step)).toEqual([
+      "intent",
+      "send",
+      "sent",
+      "done",
+      "done_found",
+      "done_found",
+    ]);
   });
 
   it("after an intent row with no done row, looks out there first: found is not sent again", async () => {

@@ -53,7 +53,13 @@ const TypeId: unique symbol = Symbol.for("@kalfa/cli/Subcommand");
 export interface Subcommand<out Name extends string = string> {
   readonly [TypeId]: typeof TypeId;
   readonly name: Name;
-  readonly command: Command.Command<string, never, unknown, unknown, Diagnostics.Diagnostics | Platform>;
+  readonly command: Command.Command<
+    string,
+    never,
+    unknown,
+    unknown,
+    Diagnostics.Diagnostics | Platform
+  >;
   readonly diagnostics: ReadonlyArray<Diagnostic.Declared>;
 }
 

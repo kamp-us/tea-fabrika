@@ -9,6 +9,7 @@
  */
 import { Setting, type SettingGroup } from "@kalfa/config";
 import { Schema, SchemaTransformation } from "effect";
+
 import * as Name from "./Name.ts";
 
 /**
@@ -16,7 +17,11 @@ import * as Name from "./Name.ts";
  *
  * @category models
  */
-export const Route = Schema.Struct({ name: Name.SecretName, store: Name.StoreId, item: Schema.NonEmptyString });
+export const Route = Schema.Struct({
+  name: Name.SecretName,
+  store: Name.StoreId,
+  item: Schema.NonEmptyString,
+});
 
 /** One route as the `secrets.routes` table writes it, under its name: the store, and the item that store holds it under. */
 const RouteEntry = Schema.Struct({ store: Name.StoreId, item: Schema.NonEmptyString });
@@ -51,12 +56,15 @@ export const Routes = RouteTable.pipe(
       decode: (table) => Object.entries(table).map(([name, route]) => ({ name, ...route })),
       // The list's own check took each store id as it was encoded, so `make` never refuses one here.
       encode: (routes) =>
-        Object.fromEntries(routes.map(({ name, store, item }) => [name, { store: Name.StoreId.make(store), item }])),
+        Object.fromEntries(
+          routes.map(({ name, store, item }) => [name, { store: Name.StoreId.make(store), item }]),
+        ),
     }),
   ),
 ).annotate({
   title: "a table of routes, one for each secret name",
-  description: 'Write each route as "<name>" = { store = "<store id>", item = "<item>" }, under [secrets.routes].',
+  description:
+    'Write each route as "<name>" = { store = "<store id>", item = "<item>" }, under [secrets.routes].',
 });
 
 /**

@@ -82,7 +82,12 @@ const inline = (
         break;
       case "linkReference":
         // A reference-style link points where its definition says, which may be anywhere in the file.
-        inline(node.children, out, ref || RECORD.test(definitions.get(node.identifier) ?? ""), definitions);
+        inline(
+          node.children,
+          out,
+          ref || RECORD.test(definitions.get(node.identifier) ?? ""),
+          definitions,
+        );
         break;
       case "emphasis":
       case "strong":

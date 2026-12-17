@@ -2,6 +2,7 @@ import { Ledger } from "@kampus/fabrika-old";
 import { memoryService } from "@kampus/fabrika-old/memory";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { runIdOf } from "./experiment.ts";
 import { Experiments, experimentsOnLedger } from "./experiments.ts";
 import { load, transform } from "./import.ts";
@@ -68,7 +69,10 @@ describe("transform", () => {
       usd: 0.25,
       tokens: { input: 10, output: 4 },
     });
-    expect(old.runs[0]?.logs.filter((l) => l.kind === "case").map((l) => l.item)).toEqual(["t-1", "t-2"]);
+    expect(old.runs[0]?.logs.filter((l) => l.kind === "case").map((l) => l.item)).toEqual([
+      "t-1",
+      "t-2",
+    ]);
     expect(old.counts).toMatchObject({
       writeUps: 2,
       experiments: 2,
@@ -88,7 +92,8 @@ describe("transform", () => {
   });
 
   it("takes a write-up's own answer paragraph over its row's, so a page shows it once", () => {
-    const text = "# 01. The first one\n\n**Answer.** Yes,\non the blocks.\n\nThe rest.\n\n## How\n\nLike this.\n";
+    const text =
+      "# 01. The first one\n\n**Answer.** Yes,\non the blocks.\n\nThe rest.\n\n## How\n\nLike this.\n";
     const old = transform({ ...files, writeUps: [{ name: "01-a.md", text }] });
     expect(old.experiments[0]?.writeUp).toMatchObject({
       answer: "Yes, on the blocks.",

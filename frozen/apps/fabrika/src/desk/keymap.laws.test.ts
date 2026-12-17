@@ -2,6 +2,7 @@ import { applyCell } from "@demlik/tea";
 import { Result } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { capOf } from "../window/pop.ts";
 import { type Desk, type DeskCmd, type DeskMsg, deskMachine, savedOf, takenNow } from "./desk.ts";
 import { commandOn, decodeKeys, defaults, Does, type Keys, spell } from "./keymap.ts";
@@ -237,7 +238,10 @@ describe("today's PR 1 spelling and escape laws", () => {
           return;
         }
 
-        const again = decodeKeys(`tezgah.zoom = ${JSON.stringify(`<prefix>${spell(binding.key)}`)}`, false);
+        const again = decodeKeys(
+          `tezgah.zoom = ${JSON.stringify(`<prefix>${spell(binding.key)}`)}`,
+          false,
+        );
         expect(Result.isSuccess(again)).toBe(true);
 
         if (Result.isSuccess(again)) {
@@ -277,49 +281,69 @@ describe("today's PR 1 spelling and escape laws", () => {
       { word: "space", key: " " },
     );
     fc.assert(
-      fc.property(base, fc.boolean(), fc.boolean(), fc.boolean(), fc.boolean(), (baseKey, ctrl, alt, meta, shift) => {
-        const spelling = [
-          ...(ctrl ? ["control"] : []),
-          ...(alt ? ["option"] : []),
-          ...(shift ? ["shift"] : []),
-          ...(meta ? ["command"] : []),
-          baseKey.word,
-        ].join("+");
-        const decoded = decodeKeys(`tezgah.zoom = ${JSON.stringify(`<prefix>${spelling}`)}`, false);
+      fc.property(
+        base,
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        (baseKey, ctrl, alt, meta, shift) => {
+          const spelling = [
+            ...(ctrl ? ["control"] : []),
+            ...(alt ? ["option"] : []),
+            ...(shift ? ["shift"] : []),
+            ...(meta ? ["command"] : []),
+            baseKey.word,
+          ].join("+");
+          const decoded = decodeKeys(
+            `tezgah.zoom = ${JSON.stringify(`<prefix>${spelling}`)}`,
+            false,
+          );
 
-        if (Result.isFailure(decoded)) {
-          return;
-        }
+          if (Result.isFailure(decoded)) {
+            return;
+          }
 
-        const binding = decoded.success.rows.find((row) => row.does === "tezgah.zoom")?.keys[0];
-        expect(binding).toBeDefined();
+          const binding = decoded.success.rows.find((row) => row.does === "tezgah.zoom")?.keys[0];
+          expect(binding).toBeDefined();
 
-        if (binding === undefined) {
-          return;
-        }
+          if (binding === undefined) {
+            return;
+          }
 
-        const key = shift && /^[a-z]$/.test(baseKey.key) ? baseKey.key.toUpperCase() : baseKey.key;
-        expect(
-          matchPress({ key, code: "", ctrl, alt, meta, shift, composing: false, altGraph: false }, [binding], false),
-        ).toEqual(binding);
-        const roundtrip = decodeKeys(`tezgah.zoom = ${JSON.stringify(`<prefix>${spell(binding.key)}`)}`, false);
-        expect(Result.isSuccess(roundtrip)).toBe(true);
+          const key =
+            shift && /^[a-z]$/.test(baseKey.key) ? baseKey.key.toUpperCase() : baseKey.key;
+          expect(
+            matchPress(
+              { key, code: "", ctrl, alt, meta, shift, composing: false, altGraph: false },
+              [binding],
+              false,
+            ),
+          ).toEqual(binding);
+          const roundtrip = decodeKeys(
+            `tezgah.zoom = ${JSON.stringify(`<prefix>${spell(binding.key)}`)}`,
+            false,
+          );
+          expect(Result.isSuccess(roundtrip)).toBe(true);
 
-        if (Result.isSuccess(roundtrip)) {
-          expect(roundtrip.success.rows).toEqual(decoded.success.rows);
-        }
+          if (Result.isSuccess(roundtrip)) {
+            expect(roundtrip.success.rows).toEqual(decoded.success.rows);
+          }
 
-        expect(capOf(binding.key)).not.toContain("<");
+          expect(capOf(binding.key)).not.toContain("<");
 
-        if (shift && (/^(F\d+|Arrow|Enter|Escape)/.test(baseKey.key) || ctrl || alt || meta)) {
-          expect(capOf(binding.key)).toContain("⇧");
-        }
-      }),
+          if (shift && (/^(F\d+|Arrow|Enter|Escape)/.test(baseKey.key) || ctrl || alt || meta)) {
+            expect(capOf(binding.key)).toContain("⇧");
+          }
+        },
+      ),
       { seed: 119120, numRuns: 150 },
     );
   });
   it("K15: every accepted table keeps effective prefix navigation or a standalone focus command", () => {
-    const focusWords = defaults.rows.filter((row) => row.does.startsWith('tezgah."focus --to ')).map((row) => row.does);
+    const focusWords = defaults.rows
+      .filter((row) => row.does.startsWith('tezgah."focus --to '))
+      .map((row) => row.does);
     const emptied = focusWords.map((does) => `${does} = []`);
     const no = decodeKeys(emptied.join("\n"), true);
     expect(Result.isFailure(no)).toBe(true);
@@ -342,7 +366,9 @@ describe("today's PR 1 spelling and escape laws", () => {
             row.keys.some(
               (key) =>
                 key._tag === "after_prefix" ||
-                (key._tag === "alone" && !read.success.ignore.includes(key.key) && key.key !== read.success.prefix),
+                (key._tag === "alone" &&
+                  !read.success.ignore.includes(key.key) &&
+                  key.key !== read.success.prefix),
             ),
           ),
         ).toBe(true);
@@ -361,9 +387,12 @@ describe("today's PR 1 spelling and escape laws", () => {
 });
 
 /** Keys pressed into a fresh desk, a moment apart: it ends anywhere, armed or asking or not. */
-const pressed = fc.array(fc.constantFrom("<c-b>", "<c-b>", "|", "-", "z", "x", "y", "n", "N", "f", "h", "<c-h>"), {
-  maxLength: 30,
-});
+const pressed = fc.array(
+  fc.constantFrom("<c-b>", "<c-b>", "|", "-", "z", "x", "y", "n", "N", "f", "h", "<c-h>"),
+  {
+    maxLength: 30,
+  },
+);
 
 const deskAfter = (keys: readonly string[]): Desk => {
   let s: Desk = deskMachine.init(null, undefined)[0];
@@ -420,10 +449,14 @@ describe("the desk's laws for a swapped table (p9)", () => {
 
         const takes = takenNow(next, 0);
         const alone = swapped.rows.flatMap((r) =>
-          r.does.startsWith("tezgah.") ? r.keys.flatMap((k) => (k._tag === "alone" ? [k.key] : [])) : [],
+          r.does.startsWith("tezgah.")
+            ? r.keys.flatMap((k) => (k._tag === "alone" ? [k.key] : []))
+            : [],
         );
         const page = swapped.rows.flatMap((r) =>
-          r.does === "palette.open" ? r.keys.flatMap((k) => (k._tag === "alone" ? [k.key] : [])) : [],
+          r.does === "palette.open"
+            ? r.keys.flatMap((k) => (k._tag === "alone" ? [k.key] : []))
+            : [],
         );
         return (
           takes.keys.includes(swapped.prefix) &&

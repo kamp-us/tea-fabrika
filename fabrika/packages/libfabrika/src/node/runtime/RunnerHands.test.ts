@@ -4,8 +4,10 @@
 // a restarted brain would: the durable half of a reopen is the file twin's,
 // `RunnerHands.integration.test.ts`, on the schedule.
 import { DatabaseSync } from "node:sqlite";
+
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+
 import * as Id from "../../Id.ts";
 import { Doorbell } from "../../ledger/Ledger.ts";
 import * as LedgerSql from "../../ledger/LedgerSql.ts";
@@ -63,9 +65,15 @@ const databases = Effect.gen(function* () {
 });
 
 RunnerHandsTest.suite(
-  Effect.map(databases, (sql) => ({ sql, reopen: Effect.void, tasks }) satisfies RunnerHandsTest.Store),
+  Effect.map(
+    databases,
+    (sql) => ({ sql, reopen: Effect.void, tasks }) satisfies RunnerHandsTest.Store,
+  ),
 );
 
 HandsTasksTest.suite(
-  Effect.map(databases, (sql) => ({ tasks: tasks(sql("tasks")), reopen: Effect.void }) satisfies HandsTasksTest.Store),
+  Effect.map(
+    databases,
+    (sql) => ({ tasks: tasks(sql("tasks")), reopen: Effect.void }) satisfies HandsTasksTest.Store,
+  ),
 );

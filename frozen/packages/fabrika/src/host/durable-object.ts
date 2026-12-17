@@ -19,6 +19,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { Layer, ManagedRuntime, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
+
 import {
   configOf,
   Door,
@@ -93,7 +94,9 @@ const keysOf = (env: Env): Layer.Layer<Keys> | null => {
   }
 
   const token =
-    typeof env.GITHUB_TOKEN === "string" && env.GITHUB_TOKEN !== "" ? { token: Redacted.make(env.GITHUB_TOKEN) } : {};
+    typeof env.GITHUB_TOKEN === "string" && env.GITHUB_TOKEN !== ""
+      ? { token: Redacted.make(env.GITHUB_TOKEN) }
+      : {};
   return layerGitHub({ cacheMs, failMs, ...token }).pipe(Layer.provide(FetchHttpClient.layer));
 };
 
@@ -203,7 +206,14 @@ export class Ledger extends DurableObject {
   // 99: OTP's process calls. Each may write to several streams (DOWNs, EXITs, a dead letter):
   // every one it wrote is woken.
 
-  async exit(name: string, fence: number, reason: L.ExitReason, why: string, suspect: number | null, writer: string) {
+  async exit(
+    name: string,
+    fence: number,
+    reason: L.ExitReason,
+    why: string,
+    suspect: number | null,
+    writer: string,
+  ) {
     const now = Date.now();
     const res = L.exit(this.db, now, name, fence, reason, why, suspect, writer, this.maxDeliveries);
 
@@ -290,9 +300,24 @@ export class Ledger extends DurableObject {
     return L.usage(this.db, name);
   }
 
-  async exitChild(fence: number, child: string, incarnation: number, signal: L.Signal, why: string) {
+  async exitChild(
+    fence: number,
+    child: string,
+    incarnation: number,
+    signal: L.Signal,
+    why: string,
+  ) {
     const now = Date.now();
-    const res = L.exitChild(this.db, now, fence, child, incarnation, signal, why, this.maxDeliveries);
+    const res = L.exitChild(
+      this.db,
+      now,
+      fence,
+      child,
+      incarnation,
+      signal,
+      why,
+      this.maxDeliveries,
+    );
 
     if (res.ok) {
       this.wakeAll(res.written);
@@ -386,7 +411,9 @@ export class Ledger extends DurableObject {
     }
 
     const address = this.door.address(url.origin, ledger);
-    const offered = (req.headers.get("sec-websocket-protocol") ?? "").split(",").map((p) => p.trim());
+    const offered = (req.headers.get("sec-websocket-protocol") ?? "")
+      .split(",")
+      .map((p) => p.trim());
     const said =
       /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ??
       offered.find((p) => p.startsWith("bearer."))?.slice("bearer.".length) ??
@@ -440,8 +467,16 @@ export class Ledger extends DurableObject {
     }
   }
 
-  private async doorStep(req: Request, step: string, address: string, bearer: Redacted.Redacted<string> | null) {
-    const body = (req.method === "POST" ? await req.json().catch(() => ({})) : {}) as Record<string, unknown>;
+  private async doorStep(
+    req: Request,
+    step: string,
+    address: string,
+    bearer: Redacted.Redacted<string> | null,
+  ) {
+    const body = (req.method === "POST" ? await req.json().catch(() => ({})) : {}) as Record<
+      string,
+      unknown
+    >;
 
     if (step === "challenge") {
       return answer(this.door.challenge(address));
@@ -604,7 +639,9 @@ export class Ledger extends DurableObject {
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], tags);
     // Name the subprotocol the client offered, or it closes the socket; never echo the token.
-    const headers: Record<string, string> = offered.includes("fabrika") ? { "sec-websocket-protocol": "fabrika" } : {};
+    const headers: Record<string, string> = offered.includes("fabrika")
+      ? { "sec-websocket-protocol": "fabrika" }
+      : {};
     return new Response(null, { status: 101, webSocket: pair[0], headers });
   }
 
@@ -676,7 +713,8 @@ const rpc =
     return fn === undefined ? Promise.reject(new Error(`no method ${method}`)) : fn(...args);
   };
 
-const refused = (r: { status: number; why: string }) => Response.json({ error: r.why }, { status: r.status });
+const refused = (r: { status: number; why: string }) =>
+  Response.json({ error: r.why }, { status: r.status });
 
 const answer = (r: { ok: true; value: unknown } | { ok: false; status: number; why: string }) =>
   r.ok ? Response.json(r.value) : refused(r);
@@ -685,8 +723,9 @@ const answer = (r: { ok: true; value: unknown } | { ok: false; status: number; w
  * A session's answer, to the one who logged in: the one line where its token leaves its
  * `Redacted`. Through `answer` it would go out as `"<redacted>"`.
  */
-const session = (r: { ok: true; value: LoginAnswer } | { ok: false; status: number; why: string }) =>
-  r.ok ? Response.json({ ...r.value, token: Redacted.value(r.value.token) }) : refused(r);
+const session = (
+  r: { ok: true; value: LoginAnswer } | { ok: false; status: number; why: string },
+) => (r.ok ? Response.json({ ...r.value, token: Redacted.value(r.value.token) }) : refused(r));
 
 /**
  * `res`, once the rest of `req`'s body has been read and thrown away. workerd drops a kept-alive

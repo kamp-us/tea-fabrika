@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { keyFileText, keyLineOf, Ledger, PERSON_KINDS } from "@kampus/fabrika-old";
@@ -10,6 +11,7 @@ import { Context, Effect, Exit, type FileSystem, Layer, Logger, type Path, Scope
 import { TestClock } from "effect/testing";
 import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { agentLedger } from "./agent-session.ts";
 import { addressOf, connect, hostLedger, keepConnection } from "./connection.ts";
 
@@ -82,7 +84,10 @@ const CLAUDE = { kind: "agent", id: "claude", for: ALICE } as const;
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "se-"));
-  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
   writeFileSync(aliceKey(), await keyFileText(pair, "alice@laptop"), { mode: 0o600 });
   const line = keyLineOf(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
   users.set("alice", { id: 7, keys: [line] });
@@ -103,12 +108,17 @@ afterAll(async () => {
 });
 
 /** Run `e` on the laptop's file system, its log lines caught in `lines` as host/log holds them. */
-const run = <A, E>(e: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>, lines: string[] = []) =>
+const run = <A, E>(
+  e: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>,
+  lines: string[] = [],
+) =>
   Effect.runPromise(
     e.pipe(
       Effect.scoped,
       Effect.provide(platform),
-      Effect.provide(Logger.layer([Logger.make((o) => void lines.push(Logger.formatSimple.log(o)))])),
+      Effect.provide(
+        Logger.layer([Logger.make((o) => void lines.push(Logger.formatSimple.log(o)))]),
+      ),
     ),
   );
 
@@ -124,7 +134,8 @@ const fieldsOf = (line: string): Record<string, string> => {
   return out;
 };
 
-const said = (lines: readonly string[], message: string) => lines.map(fieldsOf).filter((f) => f.message === message);
+const said = (lines: readonly string[], message: string) =>
+  lines.map(fieldsOf).filter((f) => f.message === message);
 
 /**
  * The agent's services on `home`: who it writes as, its ledger, and `note`, one fact appended to
@@ -148,7 +159,8 @@ const rowsOf = (home: string, box: string) =>
     return yield* Context.get(services, Ledger).readStream(`${box}/inbox`);
   });
 
-const connectAlice = (home: string) => connect(home, { address, login: "alice", key: aliceKey() }).pipe(Effect.asVoid);
+const connectAlice = (home: string) =>
+  connect(home, { address, login: "alice", key: aliceKey() }).pipe(Effect.asVoid);
 
 // First in the file, on purpose: the twin is fresh, so alice has no session on it yet.
 describe("an agent's login while its person has no session", () => {
@@ -226,7 +238,10 @@ describe("an agent's session on a connected home", () => {
       }),
     );
     expect(seen.authors).toEqual([CLAUDE, { kind: "agent", id: "lead", for: ALICE }]);
-    expect(seen.rows.map((r) => r.writer)).toEqual(["agent:claude for:github:7", "agent:lead for:github:7"]);
+    expect(seen.rows.map((r) => r.writer)).toEqual([
+      "agent:claude for:github:7",
+      "agent:lead for:github:7",
+    ]);
   });
 
   it("is renewed before its end, with no prompt: one more session, ahead of the first's end", async () => {
@@ -278,7 +293,10 @@ describe("an agent's session on a connected home", () => {
     await run(connectAlice(home));
     writeFileSync(join(home, AGENT_KEY), "not a key\n", { mode: 0o600 });
     const failed = await run(asAgent(home, "claude").pipe(Effect.flip));
-    expect(failed).toMatchObject({ _tag: "ConnectFailed", why: expect.stringContaining(AGENT_KEY) });
+    expect(failed).toMatchObject({
+      _tag: "ConnectFailed",
+      why: expect.stringContaining(AGENT_KEY),
+    });
   });
 });
 
@@ -315,7 +333,9 @@ describe("the person-only rule on an agent's session", () => {
             fc.asyncProperty(anyonesKind, claimed, async (kind, writer) => {
               i += 1;
               const rows = await Effect.runPromise(
-                agent.note("law", kind, writer, { i }).pipe(Effect.andThen(person.readStream("law/inbox"))),
+                agent
+                  .note("law", kind, writer, { i })
+                  .pipe(Effect.andThen(person.readStream("law/inbox"))),
               );
               const last = rows.at(-1);
 

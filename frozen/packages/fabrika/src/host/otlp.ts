@@ -1,4 +1,5 @@
 import { Exit, Schema } from "effect";
+
 import { type Span, SpanId, TraceId } from "./traces.ts";
 
 // OTLP over HTTP, its JSON form: what an OpenTelemetry exporter posts to `/v1/traces`
@@ -37,7 +38,9 @@ const OtlpSpan = Schema.Struct({
   endTimeUnixNano: Nanos,
   attributes: Attributes,
   events: Schema.optional(
-    Schema.Array(Schema.Struct({ timeUnixNano: Nanos, name: Schema.String, attributes: Attributes })),
+    Schema.Array(
+      Schema.Struct({ timeUnixNano: Nanos, name: Schema.String, attributes: Attributes }),
+    ),
   ),
   status: Schema.optional(Schema.Struct({ code: Schema.optional(Schema.Int) })),
 });
@@ -47,7 +50,9 @@ const TracesRequest = Schema.Struct({
     Schema.Array(
       Schema.Struct({
         resource: Schema.optional(Schema.Struct({ attributes: Attributes })),
-        scopeSpans: Schema.optional(Schema.Array(Schema.Struct({ spans: Schema.optional(Schema.Array(OtlpSpan)) }))),
+        scopeSpans: Schema.optional(
+          Schema.Array(Schema.Struct({ spans: Schema.optional(Schema.Array(OtlpSpan)) })),
+        ),
       }),
     ),
   ),

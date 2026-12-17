@@ -11,24 +11,31 @@ https://github.com/kamp-us/tea-fabrika/issues/3177 (second comment, item 5). The
 https://github.com/kamp-us/tea-fabrika/pull/3243. Base: `origin/main` at `f55e9d1dc`. One pull request.
 
 ```ts
-// The whole idea, as a sketch. Read against effect 4.2.0 (the catalog's) and the package at f55e9d1dc; nothing was run.
-import { Schema } from "effect";
 import { Program, State } from "@kalfa/program";
 import * as ProgramView from "@kalfa/program/view";
+// The whole idea, as a sketch. Read against effect 4.2.0 (the catalog's) and the package at f55e9d1dc; nothing was run.
+import { Schema } from "effect";
 
 const Refresh = Schema.TaggedStruct("refresh", {});
 const Open = Schema.TaggedStruct("open", { issue: Schema.Int });
-const Columns = Schema.Struct({ columns: Schema.Array(Schema.Struct({ name: Schema.String, issues: Schema.Array(Schema.Int) })) });
+const Columns = Schema.Struct({
+  columns: Schema.Array(Schema.Struct({ name: Schema.String, issues: Schema.Array(Schema.Int) })),
+});
 
 export const board = Program.make("board").pipe(
-  Program.inputs(Schema.Union([Refresh, Open]), function* () { /* ... */ }),
-  Program.outputs(Columns, function* () { return { columns: [] }; }),
+  Program.inputs(Schema.Union([Refresh, Open]), function* () {
+    /* ... */
+  }),
+  Program.outputs(Columns, function* () {
+    return { columns: [] };
+  }),
 );
 
 // In the page: no React here; Node is whatever the app draws with.
 export const boardView = ProgramView.define(board, {
-  keys: { refresh: ["r"] },             // `open` carries a field, so `keys: { open: ["o"] }` does not compile
-  refused: (press, error) => (error === "HostUnavailable" ? "GitHub didn't answer." : `Refused: ${error}`),
+  keys: { refresh: ["r"] }, // `open` carries a field, so `keys: { open: ["o"] }` does not compile
+  refused: (press, error) =>
+    error === "HostUnavailable" ? "GitHub didn't answer." : `Refused: ${error}`,
   render: ({ data, press, hint, waiting, refusal }) => draw(data, press, hint, waiting, refusal),
 });
 boardView.data; // the program's own outputs codec, filled in by define: the author does not write it again
@@ -141,26 +148,45 @@ The owner is away. Each is a lane call the lead can take or flip in the build br
 ```ts
 // kalfa/program/src/ViewDefine.ts
 import { type Option, Schema } from "effect";
+
 import type { Process } from "./Process.ts";
 import type { Program, Supervised } from "./Program.ts";
 
-type AnyShown = Program<any, any, any, any, any, any, any> | Supervised<any, any, any, any, any, any, any>;
+type AnyShown =
+  | Program<any, any, any, any, any, any, any>
+  | Supervised<any, any, any, any, any, any, any>;
 
 /** The messages a program reads. */
-export type InputOf<P> = P extends Program<any, any, infer In, any, any, any, any> ? In
-  : P extends Supervised<any, any, infer In, any, any, any, any> ? In : never;
+export type InputOf<P> =
+  P extends Program<any, any, infer In, any, any, any, any>
+    ? In
+    : P extends Supervised<any, any, infer In, any, any, any, any>
+      ? In
+      : never;
 
 /** What a program shows. */
-export type OutputOf<P> = P extends Program<any, any, any, infer Out, any, any, any> ? Out
-  : P extends Supervised<any, any, any, infer Out, any, any, any> ? Out : never;
+export type OutputOf<P> =
+  P extends Program<any, any, any, infer Out, any, any, any>
+    ? Out
+    : P extends Supervised<any, any, any, infer Out, any, any, any>
+      ? Out
+      : never;
 
 /** What a page may press: the program's inputs but its own timers' and monitors' messages. */
-export type Pressable<P> = Exclude<InputOf<P>, typeof Process.Timeout.Type | typeof Process.Down.Type>;
+export type Pressable<P> = Exclude<
+  InputOf<P>,
+  typeof Process.Timeout.Type | typeof Process.Down.Type
+>;
 
 /** The tags of the pressable inputs that carry no data: the only ones a key may name. */
-export type Keyed<P> = Pressable<P> extends infer M
-  ? M extends { readonly _tag: infer T extends string } ? ([Exclude<keyof M, "_tag">] extends [never] ? T : never) : never
-  : never;
+export type Keyed<P> =
+  Pressable<P> extends infer M
+    ? M extends { readonly _tag: infer T extends string }
+      ? [Exclude<keyof M, "_tag">] extends [never]
+        ? T
+        : never
+      : never
+    : never;
 
 /** A press of this page that the program refused, and the words the view gives it. */
 export interface Refusal<In> {
@@ -201,7 +227,10 @@ export declare const define: <P extends AnyShown, Node>(
 ) => View<P, Node>;
 
 /** The input one keystroke presses, or none: a frame key or an unbound key. Built `{ _tag }`, decoded with the inputs codec. */
-export declare const keyed: <P, Node>(view: View<P, Node>, key: string) => Option.Option<Pressable<P>>;
+export declare const keyed: <P, Node>(
+  view: View<P, Node>,
+  key: string,
+) => Option.Option<Pressable<P>>;
 
 /** The props for one page, or none until the page has heard its first `shown`. */
 export declare const props: <P, Node>(
@@ -220,13 +249,20 @@ program works too.
 ```ts
 // kalfa/program/src/ViewEntry.ts
 import { Result, Schema } from "effect";
+
 import { DeliveryId } from "./Step.ts";
 
 /** A step's output, on the pane's output stream: the delivery ids it answers and the output's JSON form. Ledger `type`: "shown". */
-export const Shown = Schema.TaggedStruct("shown", { answers: Schema.Array(DeliveryId), value: Schema.Json });
+export const Shown = Schema.TaggedStruct("shown", {
+  answers: Schema.Array(DeliveryId),
+  value: Schema.Json,
+});
 
 /** A step that failed with a typed error: the delivery id it answers and the error's tag. Ledger `type`: "refused". */
-export const Refused = Schema.TaggedStruct("refused", { answers: DeliveryId, error: Schema.String });
+export const Refused = Schema.TaggedStruct("refused", {
+  answers: DeliveryId,
+  error: Schema.String,
+});
 
 export const OutputEntry = Schema.Union([Shown, Refused]);
 
@@ -236,7 +272,9 @@ export type Heard<Out> =
   | typeof Refused.Type;
 
 /** Decodes an output entry's body for this view. Pure: a body that fits neither, or a value the outputs schema refuses, is a failure. */
-export declare const decodeEntry: <P, Node>(view: View<P, Node>) => (body: unknown) => Result.Result<Heard<OutputOf<P>>, Schema.SchemaError>;
+export declare const decodeEntry: <P, Node>(
+  view: View<P, Node>,
+) => (body: unknown) => Result.Result<Heard<OutputOf<P>>, Schema.SchemaError>;
 ```
 
 The entry's Ledger `type` is its `_tag`, and the body holds the `_tag` too, as `ProcessLedger` writes its facts
@@ -249,6 +287,7 @@ The entry's Ledger `type` is its `_tag`, and the body holds the `_tag` too, as `
 ```ts
 // kalfa/program/src/ViewPage.ts
 import { type Effect, Option, Schema } from "effect";
+
 import type { DeliveryId } from "./Step.ts";
 
 /** One press this page sent: the id it minted, which is the inbox entry id, and the input. */
@@ -269,7 +308,10 @@ export interface Page<In, Out> {
 export declare const page: <In, Out>() => Page<In, Out>;
 
 /** A new press: a WebCrypto UUID for its id, and its body in the inputs' JSON form. Needs nothing: WebCrypto is a reference. */
-export declare const press: <P, Node>(view: View<P, Node>, input: Pressable<P>) => Effect.Effect<Press<Pressable<P>>>;
+export declare const press: <P, Node>(
+  view: View<P, Node>,
+  input: Pressable<P>,
+) => Effect.Effect<Press<Pressable<P>>>;
 
 /** This page sent `press`: it waits, and the refusal clears. */
 export declare const sent: <In, Out>(page: Page<In, Out>, press: Press<In>) => Page<In, Out>;
@@ -280,11 +322,11 @@ export declare const heard: <In, Out>(page: Page<In, Out>, entry: Heard<Out>) =>
 
 The rules of `heard`, the pure fold the laws hold:
 
-| Entry | `data` | `waiting` | `refusal` |
-| --- | --- | --- | --- |
-| `shown` | its value | minus every press whose id it lists | cleared if it lists one of this page's waiting presses, else kept |
-| `refused`, naming a waiting press of this page | kept | minus that press | that press and the error |
-| `refused`, naming any other id | kept | kept | kept |
+| Entry                                          | `data`    | `waiting`                           | `refusal`                                                         |
+| ---------------------------------------------- | --------- | ----------------------------------- | ----------------------------------------------------------------- |
+| `shown`                                        | its value | minus every press whose id it lists | cleared if it lists one of this page's waiting presses, else kept |
+| `refused`, naming a waiting press of this page | kept      | minus that press                    | that press and the error                                          |
+| `refused`, naming any other id                 | kept      | kept                                | kept                                                              |
 
 `sent` appends to `waiting` and clears `refusal`. Hearing one entry twice gives what hearing it once gave.
 
@@ -294,15 +336,17 @@ The rules of `heard`, the pure fold the laws hold:
 // kalfa/program/src/ViewAdmission.ts
 import type { LedgerAdmission, Revision } from "@kalfa/ledger";
 import { Brand, Context, Layer, Option, Result, Schema } from "effect";
+
 import * as facts from "./internal/facts.ts";
 import { runnableOf } from "./internal/parts.ts";
 import { INBOX, PROCESSES } from "./internal/streams.ts";
 import { Timeout } from "./internal/timers.ts";
 
 /** Checks every entry on `inbox/<process name>` against the inputs of the program that name runs. Other streams pass. */
-export class InboxAdmission extends Context.Service<InboxAdmission, LedgerAdmission.LedgerAdmission>()(
-  "@kalfa/program/view/InboxAdmission",
-) {}
+export class InboxAdmission extends Context.Service<
+  InboxAdmission,
+  LedgerAdmission.LedgerAdmission
+>()("@kalfa/program/view/InboxAdmission") {}
 
 /** A Revision with no runtime import of the Ledger: `Brand.nominal` builds the branded value from the type alone. */
 const start = Brand.nominal<Revision>()(0);
@@ -404,25 +448,25 @@ The board above, pane `board-1`, two pages A and B, both open on a `shown` that 
 Each property draws at least 100 cases (`it.effect.prop`, as `Facts.test.ts` does). A type law is a `@ts-expect-error`
 line in a `*.types.test.ts` file; its plant makes `tsc` report "unused directive".
 
-| Id | Kind | Statement | Plant (the wrong product rule that turns it red) |
-| --- | --- | --- | --- |
-| V1 | type | In `render`, `press` takes only the program's own inputs: a value of another program's input, or a plain object, does not compile; each of the program's pressable inputs does. | type `Props.press` as `(input: InputOf<P> \| { _tag: string }) => void`. |
-| V2 | type | `keys` names only inputs with no fields: a tag with a field (`open`), with only an optional field, or no tag of the program does not compile; `refresh` does. `hint` takes the same tags. | type `keys` as `Partial<Record<InputOf<P>["_tag"], ...>>`. |
-| V3 | type | `press`, `keys`, `waiting` and `refused` never take `Process.Timeout` or `Process.Down`, for a program that lists both; a program's own input tagged `"down"` with other fields stays pressable. | drop the `Exclude` in `Pressable`; exclude by `_tag` instead of by type (red on the own-`"down"` line). |
-| V4 | type | `define` of a program with no `outputs` does not compile; `render`'s `data` is the program's output type; `refused` gets `(Pressable, string)`; `define` takes a supervised program. | let `define` take `P` unchecked; type `data` as `unknown`. |
-| V5 | type | `admissions([board])` fits `MemoryLedger.layer(defaults, a.list).pipe(Layer.provide(a.layer))` and is an `Admissions<List>` (`import type` from `@kalfa/ledger/cloudflare`, `LedgerObject.ts:241`, the type `LedgerObject`'s `admissions` option takes; if that type import does not resolve from this package, the memory line alone stands); `start` is the Ledger's `Revision` type. | type `layer` as `Layer.Layer<never>`; type `start` as `number`. |
-| V6 | test, property (e) | For every output of the program, `decodeEntry(view)` of `{ _tag: "shown", answers, value: encode(outputs)(v) }` gives `v`; each other body of (e) gives a failure, and a `refused` gives itself. `view.data` is that same codec. | decode `value` with `Schema.Json` (the `DateTimeUtc` stays text); accept an `answers` item without the `DeliveryId` check; fill `data` with `Schema.Unknown`. |
-| V7 | test, property (b)(c)(d) | On `MemoryLedger` with `admissions(programs)`, an append to a stream of (d), after a facts history of (c), with a body of (b), is placed exactly when the stream is not under `inbox/`, or every entry on the name's facts stream reads as a fact (fail closed: one that does not read refuses, even beside a good `started`) and the newest `started` names a listed program, the body decodes with its inputs codec, and it is no `timeout`. Every refusal is `AdmissionRefused` with the key `@kalfa/program/view/InboxAdmission`, and the stream's head after equals the head before. | answer `Result.void` always; decode with `Schema.Unknown`; pick the first listed program instead of the named one; take the oldest `started` (red on the reused name); check every stream (red on `journal/`); test the prefix without the slash (red on `inboxes/`); drop step 5 (red on the `timeout` body); let a name with no `started` in. |
-| V8 | test, scenario | With `ProcessLedger.layer({ place })` and `admissions([board])` over one `MemoryLedger`, a started child `board-1`: a fitting press to `inbox/board-1` is placed, a forged one is refused, and a press to `inbox/nobody` is refused. | read facts from `process/<name>` (the prefix the registry does not write); keep a second copy of the prefix in the view and change it. Scenario: one real registry run; generated inputs are V7's. |
-| V9 | test, scenario | `admissions` of two different programs named alike dies when the layer is built, naming the name; the same program listed twice is fine. | let the last one win. Scenario: the build either dies or not. |
-| V10 | test, property (f) | After any life of (f): `waiting` is this page's sent presses, in send order, minus every one a heard `shown` listed or a heard `refused` named. | a `shown` empties `waiting`; a `refused` removes nothing. |
-| V11 | test, property (f) | `refusal` is the newest heard `refused` that named a press then waiting on this page, unless this page sent again or a heard `shown` listed one of its waiting presses after it; a `refused` of another page's id never sets it. | set `refusal` on any `refused`; never clear it on `sent`; clear it on every `shown`. |
-| V12 | test, property (f) | `data` is the value of the newest heard `shown`, and none before the first; no `refused` changes it. Hearing any entry twice in a row gives the same page as hearing it once. | a `refused` clears `data`; set `refusal` even when the named press is not waiting (red on the twice-heard `refused` after a new `sent`). |
-| V13 | test, scenario | The view's product files (the `kalfa-program-view` rule's paths but tests) import only `effect`, `@kalfa/ledger` with `import type` only, and files of this package outside the ledger rule; none names `react`. The manifest maps `./view` to `./src/view.ts`, and the entry exports exactly `define`, `keyed`, `props`, `page`, `press`, `sent`, `heard`, `decodeEntry`, `Shown`, `Refused`, `OutputEntry`, `InboxAdmission` and `admissions`. | import `Revision` from `@kalfa/ledger` as a value; import `ProcessLedger.ts`; import `react` in `ViewDefine.ts`; drop `admissions` from the entry. Scenario: the files at head, read as text, like L15. |
-| V14 | test, property (g) | `keyed(view, k)` gives `Some` of the input `{ _tag: t }` exactly when the view's row for `t` holds `k`, decoded by the inputs codec; any other key gives none. `hint(t)` is the row's first key, or null. A row set where one key is bound to two tags makes `define` die, naming the key. | answer the first tag in declaration order for a doubled key instead of dying; give `{ _tag }` without decoding (red for a `TaggedClass` input, where the class instance differs). |
-| V15 | test, property | `press(view, input)` with `WebCrypto.layer` of known bytes gives the UUID made from those bytes as its id, and its body is the input's JSON form (a `DateTimeUtc` field as text). | a module-wide counter shaped as a UUID; `crypto.randomUUID()` outside the reference; the body as the raw input. |
-| V16 | test, property (f) | `props(view, page, press)` is none until `data` is some; then its `waiting` is the inputs of `page.waiting`, and its `refusal`'s `words` is the view's `refused(press, error)`, or `Refused: <error>` when the view gives none. | hand render the raw `Press` objects; use the default words even when the view gives `refused`. |
-| P1 | test, scenario | (changed) The manifest's exports also hold `./view`. | drop the `./view` export. |
+| Id  | Kind                     | Statement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Plant (the wrong product rule that turns it red)                                                                                                                                                                                                                                                                                                |
+| --- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V1  | type                     | In `render`, `press` takes only the program's own inputs: a value of another program's input, or a plain object, does not compile; each of the program's pressable inputs does.                                                                                                                                                                                                                                                                                                                                                                                                           | type `Props.press` as `(input: InputOf<P> \| { _tag: string }) => void`.                                                                                                                                                                                                                                                                        |
+| V2  | type                     | `keys` names only inputs with no fields: a tag with a field (`open`), with only an optional field, or no tag of the program does not compile; `refresh` does. `hint` takes the same tags.                                                                                                                                                                                                                                                                                                                                                                                                 | type `keys` as `Partial<Record<InputOf<P>["_tag"], ...>>`.                                                                                                                                                                                                                                                                                      |
+| V3  | type                     | `press`, `keys`, `waiting` and `refused` never take `Process.Timeout` or `Process.Down`, for a program that lists both; a program's own input tagged `"down"` with other fields stays pressable.                                                                                                                                                                                                                                                                                                                                                                                          | drop the `Exclude` in `Pressable`; exclude by `_tag` instead of by type (red on the own-`"down"` line).                                                                                                                                                                                                                                         |
+| V4  | type                     | `define` of a program with no `outputs` does not compile; `render`'s `data` is the program's output type; `refused` gets `(Pressable, string)`; `define` takes a supervised program.                                                                                                                                                                                                                                                                                                                                                                                                      | let `define` take `P` unchecked; type `data` as `unknown`.                                                                                                                                                                                                                                                                                      |
+| V5  | type                     | `admissions([board])` fits `MemoryLedger.layer(defaults, a.list).pipe(Layer.provide(a.layer))` and is an `Admissions<List>` (`import type` from `@kalfa/ledger/cloudflare`, `LedgerObject.ts:241`, the type `LedgerObject`'s `admissions` option takes; if that type import does not resolve from this package, the memory line alone stands); `start` is the Ledger's `Revision` type.                                                                                                                                                                                                   | type `layer` as `Layer.Layer<never>`; type `start` as `number`.                                                                                                                                                                                                                                                                                 |
+| V6  | test, property (e)       | For every output of the program, `decodeEntry(view)` of `{ _tag: "shown", answers, value: encode(outputs)(v) }` gives `v`; each other body of (e) gives a failure, and a `refused` gives itself. `view.data` is that same codec.                                                                                                                                                                                                                                                                                                                                                          | decode `value` with `Schema.Json` (the `DateTimeUtc` stays text); accept an `answers` item without the `DeliveryId` check; fill `data` with `Schema.Unknown`.                                                                                                                                                                                   |
+| V7  | test, property (b)(c)(d) | On `MemoryLedger` with `admissions(programs)`, an append to a stream of (d), after a facts history of (c), with a body of (b), is placed exactly when the stream is not under `inbox/`, or every entry on the name's facts stream reads as a fact (fail closed: one that does not read refuses, even beside a good `started`) and the newest `started` names a listed program, the body decodes with its inputs codec, and it is no `timeout`. Every refusal is `AdmissionRefused` with the key `@kalfa/program/view/InboxAdmission`, and the stream's head after equals the head before. | answer `Result.void` always; decode with `Schema.Unknown`; pick the first listed program instead of the named one; take the oldest `started` (red on the reused name); check every stream (red on `journal/`); test the prefix without the slash (red on `inboxes/`); drop step 5 (red on the `timeout` body); let a name with no `started` in. |
+| V8  | test, scenario           | With `ProcessLedger.layer({ place })` and `admissions([board])` over one `MemoryLedger`, a started child `board-1`: a fitting press to `inbox/board-1` is placed, a forged one is refused, and a press to `inbox/nobody` is refused.                                                                                                                                                                                                                                                                                                                                                      | read facts from `process/<name>` (the prefix the registry does not write); keep a second copy of the prefix in the view and change it. Scenario: one real registry run; generated inputs are V7's.                                                                                                                                              |
+| V9  | test, scenario           | `admissions` of two different programs named alike dies when the layer is built, naming the name; the same program listed twice is fine.                                                                                                                                                                                                                                                                                                                                                                                                                                                  | let the last one win. Scenario: the build either dies or not.                                                                                                                                                                                                                                                                                   |
+| V10 | test, property (f)       | After any life of (f): `waiting` is this page's sent presses, in send order, minus every one a heard `shown` listed or a heard `refused` named.                                                                                                                                                                                                                                                                                                                                                                                                                                           | a `shown` empties `waiting`; a `refused` removes nothing.                                                                                                                                                                                                                                                                                       |
+| V11 | test, property (f)       | `refusal` is the newest heard `refused` that named a press then waiting on this page, unless this page sent again or a heard `shown` listed one of its waiting presses after it; a `refused` of another page's id never sets it.                                                                                                                                                                                                                                                                                                                                                          | set `refusal` on any `refused`; never clear it on `sent`; clear it on every `shown`.                                                                                                                                                                                                                                                            |
+| V12 | test, property (f)       | `data` is the value of the newest heard `shown`, and none before the first; no `refused` changes it. Hearing any entry twice in a row gives the same page as hearing it once.                                                                                                                                                                                                                                                                                                                                                                                                             | a `refused` clears `data`; set `refusal` even when the named press is not waiting (red on the twice-heard `refused` after a new `sent`).                                                                                                                                                                                                        |
+| V13 | test, scenario           | The view's product files (the `kalfa-program-view` rule's paths but tests) import only `effect`, `@kalfa/ledger` with `import type` only, and files of this package outside the ledger rule; none names `react`. The manifest maps `./view` to `./src/view.ts`, and the entry exports exactly `define`, `keyed`, `props`, `page`, `press`, `sent`, `heard`, `decodeEntry`, `Shown`, `Refused`, `OutputEntry`, `InboxAdmission` and `admissions`.                                                                                                                                          | import `Revision` from `@kalfa/ledger` as a value; import `ProcessLedger.ts`; import `react` in `ViewDefine.ts`; drop `admissions` from the entry. Scenario: the files at head, read as text, like L15.                                                                                                                                         |
+| V14 | test, property (g)       | `keyed(view, k)` gives `Some` of the input `{ _tag: t }` exactly when the view's row for `t` holds `k`, decoded by the inputs codec; any other key gives none. `hint(t)` is the row's first key, or null. A row set where one key is bound to two tags makes `define` die, naming the key.                                                                                                                                                                                                                                                                                                | answer the first tag in declaration order for a doubled key instead of dying; give `{ _tag }` without decoding (red for a `TaggedClass` input, where the class instance differs).                                                                                                                                                               |
+| V15 | test, property           | `press(view, input)` with `WebCrypto.layer` of known bytes gives the UUID made from those bytes as its id, and its body is the input's JSON form (a `DateTimeUtc` field as text).                                                                                                                                                                                                                                                                                                                                                                                                         | a module-wide counter shaped as a UUID; `crypto.randomUUID()` outside the reference; the body as the raw input.                                                                                                                                                                                                                                 |
+| V16 | test, property (f)       | `props(view, page, press)` is none until `data` is some; then its `waiting` is the inputs of `page.waiting`, and its `refusal`'s `words` is the view's `refused(press, error)`, or `Refused: <error>` when the view gives none.                                                                                                                                                                                                                                                                                                                                                           | hand render the raw `Press` objects; use the default words even when the view gives `refused`.                                                                                                                                                                                                                                                  |
+| P1  | test, scenario           | (changed) The manifest's exports also hold `./view`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | drop the `./view` export.                                                                                                                                                                                                                                                                                                                       |
 
 No law here needs a host, Electron, a signal or workerd: the admission runs on `MemoryLedger`, which runs the same
 `step 11` code as the Ledger object (`kalfa/ledger/docs/reference/LedgerAdmission.md`, "The list"), and
@@ -431,31 +475,31 @@ No law here needs a host, Electron, a signal or workerd: the admission runs on `
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/program/src/view.ts` | new: the entry, flat re-exports with a module doc | 40 |
-| `kalfa/program/src/ViewDefine.ts` | new: type extractors, `View`, `Props`, `define`, `keyed`, `props` | 150 |
-| `kalfa/program/src/ViewEntry.ts` | new: `Shown`, `Refused`, `OutputEntry`, `Heard`, `decodeEntry` | 50 |
-| `kalfa/program/src/ViewPage.ts` | new: `Press`, `Page`, `page`, `press`, `sent`, `heard` | 90 |
-| `kalfa/program/src/ViewAdmission.ts` | new: `InboxAdmission`, `admissions` | 80 |
-| `kalfa/program/src/internal/view.ts` | new: `showCodec`, `inputCodec` | 15 |
-| `kalfa/program/src/internal/streams.ts` | new: `PROCESSES`, `INBOX` | 10 |
-| `kalfa/program/src/internal/parts.ts` | `Parts.outputs` | 3 |
-| `kalfa/program/src/Program.ts` | `outputs` keeps its schema; `make` sets none | 3 |
-| `kalfa/program/src/ProcessLedger.ts` | import `PROCESSES` | 2 |
-| `kalfa/program/src/internal/delivery.ts`, `internal/process.ts` | `mint` moves | 10 |
-| `kalfa/program/package.json` | `./view` export | 1 |
-| `layer-rules.json` | `kalfa-program-view` rule | 10 |
-| `kalfa/program/src/View.types.test.ts` | new: V1 to V5 | 0 (about 150 test lines) |
-| `kalfa/program/src/ViewEntry.test.ts` | new: V6 | 0 (60) |
-| `kalfa/program/src/ViewAdmission.test.ts`, `ViewAdmission.test-support.ts` | new: V7 to V9, generators (b)(c)(d) | 0 (220) |
-| `kalfa/program/src/ViewPage.test.ts`, `ViewPage.test-support.ts` | new: V10 to V12, V15, V16, generator (f) | 0 (220) |
-| `kalfa/program/src/ViewDefine.test.ts` | new: V14 | 0 (70) |
-| `kalfa/program/src/ViewPackage.test.ts` | new: V13 (the view's file is in the view rule, so its text reads are its own) | 0 (80) |
-| `kalfa/program/src/Package.test.ts` | P1's export list gains `./view` | 0 (1) |
-| `kalfa/program/README.md` | a "Views" section: define, keys, press, the page's fold, the admission | 70 prose |
-| `kalfa/program/GLOSSARY.md` | the words below | 35 prose |
-| `.changeset/kalfa-program-view.md` | minor: the view entry | 4 prose |
+| File                                                                       | Change                                                                        | Product lines expected   |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------ |
+| `kalfa/program/src/view.ts`                                                | new: the entry, flat re-exports with a module doc                             | 40                       |
+| `kalfa/program/src/ViewDefine.ts`                                          | new: type extractors, `View`, `Props`, `define`, `keyed`, `props`             | 150                      |
+| `kalfa/program/src/ViewEntry.ts`                                           | new: `Shown`, `Refused`, `OutputEntry`, `Heard`, `decodeEntry`                | 50                       |
+| `kalfa/program/src/ViewPage.ts`                                            | new: `Press`, `Page`, `page`, `press`, `sent`, `heard`                        | 90                       |
+| `kalfa/program/src/ViewAdmission.ts`                                       | new: `InboxAdmission`, `admissions`                                           | 80                       |
+| `kalfa/program/src/internal/view.ts`                                       | new: `showCodec`, `inputCodec`                                                | 15                       |
+| `kalfa/program/src/internal/streams.ts`                                    | new: `PROCESSES`, `INBOX`                                                     | 10                       |
+| `kalfa/program/src/internal/parts.ts`                                      | `Parts.outputs`                                                               | 3                        |
+| `kalfa/program/src/Program.ts`                                             | `outputs` keeps its schema; `make` sets none                                  | 3                        |
+| `kalfa/program/src/ProcessLedger.ts`                                       | import `PROCESSES`                                                            | 2                        |
+| `kalfa/program/src/internal/delivery.ts`, `internal/process.ts`            | `mint` moves                                                                  | 10                       |
+| `kalfa/program/package.json`                                               | `./view` export                                                               | 1                        |
+| `layer-rules.json`                                                         | `kalfa-program-view` rule                                                     | 10                       |
+| `kalfa/program/src/View.types.test.ts`                                     | new: V1 to V5                                                                 | 0 (about 150 test lines) |
+| `kalfa/program/src/ViewEntry.test.ts`                                      | new: V6                                                                       | 0 (60)                   |
+| `kalfa/program/src/ViewAdmission.test.ts`, `ViewAdmission.test-support.ts` | new: V7 to V9, generators (b)(c)(d)                                           | 0 (220)                  |
+| `kalfa/program/src/ViewPage.test.ts`, `ViewPage.test-support.ts`           | new: V10 to V12, V15, V16, generator (f)                                      | 0 (220)                  |
+| `kalfa/program/src/ViewDefine.test.ts`                                     | new: V14                                                                      | 0 (70)                   |
+| `kalfa/program/src/ViewPackage.test.ts`                                    | new: V13 (the view's file is in the view rule, so its text reads are its own) | 0 (80)                   |
+| `kalfa/program/src/Package.test.ts`                                        | P1's export list gains `./view`                                               | 0 (1)                    |
+| `kalfa/program/README.md`                                                  | a "Views" section: define, keys, press, the page's fold, the admission        | 70 prose                 |
+| `kalfa/program/GLOSSARY.md`                                                | the words below                                                               | 35 prose                 |
+| `.changeset/kalfa-program-view.md`                                         | minor: the view entry                                                         | 4 prose                  |
 
 About 465 product lines, 880 test lines.
 

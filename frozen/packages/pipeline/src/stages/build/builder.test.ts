@@ -1,6 +1,7 @@
 import type { Open } from "@kampus/fabrika-old/agents/claude";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { initOf, resultOf, scriptedOpen } from "../../draft-scripted.ts";
 import { criterionId } from "../../ids.ts";
 import { carryOnOf, draftLive, promptOf } from "./builder.ts";
@@ -16,7 +17,8 @@ const C1 = criterionId("c1");
 const TREE = "/work/trees/1";
 const TEMP = ["/work/temp"];
 
-const refused = (tool: string, input: Record<string, unknown>) => builderRefusal(TREE, TEMP, tool, input);
+const refused = (tool: string, input: Record<string, unknown>) =>
+  builderRefusal(TREE, TEMP, tool, input);
 
 describe("the builder's rule", () => {
   it("reads stay in the working copy and the temp folder", () => {
@@ -42,7 +44,9 @@ describe("the builder's rule", () => {
   });
 
   it("a command that asks to leave the sandbox is refused; plain checks are not", () => {
-    expect(refused("Bash", { command: "ls", dangerouslyDisableSandbox: true })).toContain("sandbox");
+    expect(refused("Bash", { command: "ls", dangerouslyDisableSandbox: true })).toContain(
+      "sandbox",
+    );
     expect(refused("Bash", { command: "nice -n 19 pnpm --filter @demlik/tea test" })).toBeNull();
     expect(refused("Bash", { command: "git diff --stat" })).toBeNull();
   });
@@ -82,7 +86,9 @@ describe("the builder's prompt", () => {
   });
 
   it("a first round is told nothing is open", () => {
-    expect(promptOf({ ...brief, round: 1, open: [] }, [], "loaded")).not.toContain("no test proves it");
+    expect(promptOf({ ...brief, round: 1, open: [] }, [], "loaded")).not.toContain(
+      "no test proves it",
+    );
   });
 
   const RULE = "A change that touches a package's published surface also needs a changeset.";

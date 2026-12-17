@@ -23,7 +23,7 @@ https://github.com/kamp-us/tea-fabrika/pull/1315, not merged). This slice stacks
 line cited here is read on that branch.
 
 Builds,,,,,,
- and
+and
 [brain, hands, window, agent](../../direction/brain-hands-window-agent.md). Row P39 of
 [`docs/plan/tier-1.md`](../tier-1.md), build order step 5.
 
@@ -42,7 +42,7 @@ What "run a turn" means, from the notes:
 - [0001](../../../.kalfa/decisions/0001-fabrika-never-owns-agent-loop.md): a turn is the maker's own
   harness, unchanged, on the person's own login.:
   reached only through one agent service of ours.
--: Tier 1 holds
+  -: Tier 1 holds
   "hands far enough to run one turn", and Tier 2 builds hands for real.
 - `docs/plan/tier-1.md`, piece 5: "no slice of P39 runs an agent turn yet. The five slices end at
   `git --version`, so 'far enough to run a turn' needs more than the five, and how much more is not
@@ -79,13 +79,13 @@ starting the hands. See [What waits](#what-waits-and-on-what).
 
 ### What waits, and on what
 
-| Piece | Waits on | Why it is not here |
-|---|---|---|
-| A person approves the hands key | the thin menu bar (P21 in part) or the window's approve screen | A person presses it. 0280 says Approve asks for a finger; it is the same press as a new window's |
-| The app starts the hands | P19 slice 3, the Electron client | `next/` has no app main yet (no file imports `electron` outside an exam). By 0280's principle the hands start as a second launchd service beside the brain, with its plist in the app's home; the launchd layer and `ProcessGroups` already exist in `node/launchd/` |
-| A guard that ends the hands' child after a SIGKILL of the hands | the launchd start above | `git --version` ends in milliseconds. The guard outside the process is the launchd job's process group, built with the start |
-| Slice 5: a real program asks for `git --version` end to end | P40's pack path | Slice 3's plan: "a real pack whose program returns `hands`" |
-| An agent turn on hands | the owner's answer to [open question 1](#open-questions), then piece 6's walks | The turn's command shape is piece 6's design |
+| Piece                                                           | Waits on                                                                       | Why it is not here                                                                                                                                                                                                                                                   |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A person approves the hands key                                 | the thin menu bar (P21 in part) or the window's approve screen                 | A person presses it. 0280 says Approve asks for a finger; it is the same press as a new window's                                                                                                                                                                     |
+| The app starts the hands                                        | P19 slice 3, the Electron client                                               | `next/` has no app main yet (no file imports `electron` outside an exam). By 0280's principle the hands start as a second launchd service beside the brain, with its plist in the app's home; the launchd layer and `ProcessGroups` already exist in `node/launchd/` |
+| A guard that ends the hands' child after a SIGKILL of the hands | the launchd start above                                                        | `git --version` ends in milliseconds. The guard outside the process is the launchd job's process group, built with the start                                                                                                                                         |
+| Slice 5: a real program asks for `git --version` end to end     | P40's pack path                                                                | Slice 3's plan: "a real pack whose program returns `hands`"                                                                                                                                                                                                          |
+| An agent turn on hands                                          | the owner's answer to [open question 1](#open-questions), then piece 6's walks | The turn's command shape is piece 6's design                                                                                                                                                                                                                         |
 
 ## How others do it
 
@@ -130,15 +130,15 @@ platform (a child process, POSIX modes, node:sqlite), so they live in `node/`, i
 folder `node/client/`, as `node/jobs/` sits beside `jobs/`. The start file is composition only,
 like `dev.ts` and `grant.ts`, so it is the app's.
 
-| Piece | Lives in | Layer |
-|---|---|---|
-| The real command layer | `node/client/CommandsNode.ts` | 10 |
-| The capped child run it uses | `node/client/internal/capped.ts` | 10 |
-| The key file | `node/client/KeyFile.ts` | 10 |
-| The journal file's store | `node/client/JournalSqlite.ts` | 10 |
-| Fingerprint and key line from raw bytes | `transport/PublicKey.ts` | 2 |
-| The host's `os` in the hello | `client/HandsStart.ts` | 7 |
-| The launcher | `next/apps/fabrika/hands.ts` | app |
+| Piece                                   | Lives in                         | Layer |
+| --------------------------------------- | -------------------------------- | ----- |
+| The real command layer                  | `node/client/CommandsNode.ts`    | 10    |
+| The capped child run it uses            | `node/client/internal/capped.ts` | 10    |
+| The key file                            | `node/client/KeyFile.ts`         | 10    |
+| The journal file's store                | `node/client/JournalSqlite.ts`   | 10    |
+| Fingerprint and key line from raw bytes | `transport/PublicKey.ts`         | 2     |
+| The host's `os` in the hello            | `client/HandsStart.ts`           | 7     |
+| The launcher                            | `next/apps/fabrika/hands.ts`     | app   |
 
 The `next-node` row of `layer-rules.json` gains `next-client` and `next-transport`. Both are
 downward imports. It is the only permission that widens.
@@ -153,15 +153,18 @@ const ARGV: Record<Command["_tag"], readonly [string, ReadonlyArray<string>]> = 
   git_version: ["git", ["--version"]],
 };
 
-export const layer = Layer.effect(Commands, Effect.gen(function* () {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const path = yield* Config.String("PATH");   // the one value the child gets
-  const has = yield* onPath("git", path);       // FileSystem.stat: a file with an execute bit
-  return Commands.of({
-    has: has ? ["git"] : [],
-    execute: (command) => capped(spawner, ARGV[command._tag], { PATH: path }, CAP[command._tag]),
-  });
-}));
+export const layer = Layer.effect(
+  Commands,
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const path = yield* Config.String("PATH"); // the one value the child gets
+    const has = yield* onPath("git", path); // FileSystem.stat: a file with an execute bit
+    return Commands.of({
+      has: has ? ["git"] : [],
+      execute: (command) => capped(spawner, ARGV[command._tag], { PATH: path }, CAP[command._tag]),
+    });
+  }),
+);
 ```
 
 ```ts
@@ -187,10 +190,15 @@ export const layer = Layer.effect(Commands, Effect.gen(function* () {
 // node/client/KeyFile.ts, sketch.
 const Stored = Schema.Struct({
   /** Ed25519 private key, as WebCrypto's JWK; `d` is the private half, `x` the public. */
-  jwk: Schema.Struct({ kty: Schema.Literal("OKP"), crv: Schema.Literal("Ed25519"), d: Schema.String, x: Schema.String }),
+  jwk: Schema.Struct({
+    kty: Schema.Literal("OKP"),
+    crv: Schema.Literal("Ed25519"),
+    d: Schema.String,
+    x: Schema.String,
+  }),
 });
 
-export const layer = (options: { readonly file: string }) => Layer.effect(ClientKey, /* ... */);
+export const layer = (options: { readonly file: string }) => Layer.effect(ClientKey /* ... */);
 // current(null)
 //   no file        -> make a pair, write it to a temp name in the same folder with mode 0600,
 //                     link it to `file` only if `file` is still absent              -> found "created"
@@ -218,9 +226,12 @@ slice's change.
 // oxlint-disable-next-line fabrika/no-node-imports -- edge: no Effect SQL client for Node SQLite is installed; the repo's node:sqlite handle
 import { DatabaseSync } from "node:sqlite";
 export const layer = (options: { readonly file: string }) =>
-  Layer.effect(KeyValueStore.KeyValueStore, Effect.acquireRelease(open(options.file), close).pipe(
-    Effect.map((db) => KeyValueStore.makeStringOnly({ get, set, remove, clear, size })), // over nodeSql(db)
-  ));
+  Layer.effect(
+    KeyValueStore.KeyValueStore,
+    Effect.acquireRelease(open(options.file), close).pipe(
+      Effect.map((db) => KeyValueStore.makeStringOnly({ get, set, remove, clear, size })), // over nodeSql(db)
+    ),
+  );
 // table: journal (key TEXT PRIMARY KEY, value TEXT NOT NULL); `set` is one INSERT OR REPLACE.
 ```
 
@@ -285,25 +296,25 @@ CI's full run on the schedule, in its container, never on a laptop. None runs on
 owner's Mac, so none waits on 0178's yes; if the lead wants a Mac run, that waits for the lead's
 read of every kill line and the owner's yes.
 
-| Law | Kind | Generator | Plant that must fail | Law lives in | Runs |
-|---|---|---|---|---|---|
-| C1: `execute` answers exactly `exited { code, version }` for a child that exits, with `version` the stdout text less one trailing newline; `failed spawn_failed` when the spawn fails; `failed output_limit` once stdout and stderr together pass the cap, with the child's scope closed; never an error or a defect | test | fc.record: stdout and stderr split into generated chunks, a generated exit code, spawn failure or not, total sizes on both sides of the cap; over a fake `ChildProcessSpawner.make`; 100 runs | Count only stdout toward the cap | `node/client/CommandsNode.laws.test.ts` | merge line |
-| C2: [secrets] the spawned command is `git` with argv `["--version"]`, `extendEnv` false and env holding only `PATH`; a planted secret in the hands' environment never reaches the child | test | fc.dictionary: generated environment names and values, one planted secret among them; read the command the fake spawner received; 100 runs | Spawn with `extendEnv: true` | `node/client/CommandsNode.laws.test.ts` | merge line |
-| C3: `has` is `["git"]` exactly when a `PATH` folder holds a file named `git` with an execute bit, and `[]` otherwise | test | fc.array: generated `PATH` folders, each with no `git`, a `git` folder, a `git` without an execute bit, or an executable `git`; over `FileSystem.layerNoop`; 100 runs | Report `git` when the file exists without an execute bit | `node/client/CommandsNode.laws.test.ts` | merge line |
-| C4: the real `git --version` on the runner answers `exited` with code 0 and a version that starts with `git version `; its line becomes a `vector:` file for C1 | test | scenario: real git on the CI runner, through the real spawner | Keep the trailing newline in `version` | `node/client/CommandsNode.integration.test.ts` | schedule |
-| C5: a real child that prints past the cap is stopped: after `execute` answers `failed output_limit`, its pid is gone; host-only, since the scope's close sends it a real signal | test | scenario: a real Node child that prints without end, run through `internal/capped.ts` with the real spawner | Answer `output_limit` without closing the child's scope | `node/client/CommandsNode.integration.test.ts` | schedule, CI full run only |
-| K1: on an empty folder the first `current(null)` answers `created`, every later one `reused` with the same fingerprint; `current(stored)` answers `replaced` with a new one; a damaged file is a `read` error and is left as it was; a file with group or other bits is a `read` error and is never used | test | fc.commands: open, open with the stored fingerprint, open with another fingerprint, damage the file, widen its mode, from the current state; over `FileSystem.layerNoop`; 100 runs | Make a new key when the file does not decode | `node/client/KeyFile.laws.test.ts` | merge line |
-| K2: the key file's identity passes the door's own hello check: its `raw`, `fingerprint` and `line` agree, and a hello signed with its `sign` is admitted | test | fc.uint8Array: generated nonces and tabs, with keys the layer made; checked by `transport/Hello.ts`'s checker; 60 runs | Compute the fingerprint over the key line instead of the raw bytes | `node/client/KeyFile.laws.test.ts` | merge line |
-| K3: on the real file system, the key file and its folder are made with modes 0600 and 0700, and two layers opening one empty folder at once end with one key | test | fc.integer: delay between the two opens, 0 to 20 ms; 20 runs | Write the file with the default mode | `node/client/KeyFile.integration.test.ts` | schedule |
-| J1: the 4a journal over `JournalSqlite` on `:memory:` reads exactly what the same writes give over `KeyValueStore.layerMemory`, and a value that is no entry is `bad_entry` on both | test | fc.commands: write, read, overwrite and read a missing job, with generated entries; 100 runs | Leave out the `PRIMARY KEY`, so an overwrite adds a second row | `node/client/JournalSqlite.laws.test.ts` | merge line |
-| J2: a hands-like child that writes journal entries in a loop and is killed with SIGKILL at a generated moment leaves every key holding one whole entry when the file is opened again; host-only, since it sends a real SIGKILL | test | fc.integer: the kill delay, 1 to 200 ms; 20 runs | Swap the store for `KeyValueStore.layerFileSystem` | `node/client/JournalSqlite.integration.test.ts` | schedule, CI full run only |
-| O1: the hello carries the `os` the start was given, for every value the wire accepts | test | fc.constantFrom: `macos`, `windows`, `linux`, `android`, `ios`, `unknown`; 30 runs | Keep `os: "unknown"` | `client/HandsStart.laws.test.ts` | merge line |
-| E2: the real launcher, as its own Node process with a fresh `FABRIKA_HOME`, against a real local instance on workerd, prints `waiting`, then `online` once a test person key grants it as `hands`; a requested `git_version` job ends `finished` with `exited` code 0; after a SIGTERM and a new start the fingerprint is the same and the job is not run again; host-only | test | scenario: one real instance, one real hands process, one real git, as `jobs-wire.integration.test.ts` starts its instance | Open a fresh key file on every start | `next/apps/fabrika/src/hands-launcher.integration.test.ts` | schedule, CI full run only |
-| S2: [secrets] the private half (`jwk.d`) appears in no stdout line, no frame the client wrote, no journal row, no `job:` or `target:` row and no span of the E2 run | test | fc.constantFrom: the generated keys of E2's runs, each scanned in every named output, with base64 and base64url forms; 3 runs | Print the stored JWK in the `online` line | `next/apps/fabrika/src/hands-launcher.integration.test.ts` | schedule, CI full run only |
-| B2: `node/client/` imports `node:` only on a marked edge line | lint | lint | Import `node:fs` in `node/client/KeyFile.ts` with no edge comment | existing `fabrika/no-node-imports` and `fabrika/edge-comment` | lint |
-| K4: `node/client/` imports `client/`, `transport/`, `jobs/` and `ledger/`, never `gateway/` | lint | lint | Import `gateway/Jobs.ts` in `node/client/CommandsNode.ts` | existing `pnpm lint:layers` | lint |
-| T2: the three node layers provide `Commands`, `ClientKey` and `KeyValueStore` with no `PlatformError` left in their error or requirement channels past the layer's own build | type | type | Let `KeyFile`'s `current` fail with `PlatformError` | `node/client/HandsNode.types.test.ts` | typecheck |
-| W2: 4a's laws pass unchanged with the `os` field added | test | scenario: the existing `client/HandsStart.laws.test.ts`, `client/HandsMachine.laws.test.ts` and `hands-client.test.ts`, untouched but for O1's cases | Default `os` to a value other than the one given | the files named | merge line |
+| Law                                                                                                                                                                                                                                                                                                                                                                        | Kind | Generator                                                                                                                                                                                     | Plant that must fail                                               | Law lives in                                                  | Runs                       |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------- | -------------------------- |
+| C1: `execute` answers exactly `exited { code, version }` for a child that exits, with `version` the stdout text less one trailing newline; `failed spawn_failed` when the spawn fails; `failed output_limit` once stdout and stderr together pass the cap, with the child's scope closed; never an error or a defect                                                       | test | fc.record: stdout and stderr split into generated chunks, a generated exit code, spawn failure or not, total sizes on both sides of the cap; over a fake `ChildProcessSpawner.make`; 100 runs | Count only stdout toward the cap                                   | `node/client/CommandsNode.laws.test.ts`                       | merge line                 |
+| C2: [secrets] the spawned command is `git` with argv `["--version"]`, `extendEnv` false and env holding only `PATH`; a planted secret in the hands' environment never reaches the child                                                                                                                                                                                    | test | fc.dictionary: generated environment names and values, one planted secret among them; read the command the fake spawner received; 100 runs                                                    | Spawn with `extendEnv: true`                                       | `node/client/CommandsNode.laws.test.ts`                       | merge line                 |
+| C3: `has` is `["git"]` exactly when a `PATH` folder holds a file named `git` with an execute bit, and `[]` otherwise                                                                                                                                                                                                                                                       | test | fc.array: generated `PATH` folders, each with no `git`, a `git` folder, a `git` without an execute bit, or an executable `git`; over `FileSystem.layerNoop`; 100 runs                         | Report `git` when the file exists without an execute bit           | `node/client/CommandsNode.laws.test.ts`                       | merge line                 |
+| C4: the real `git --version` on the runner answers `exited` with code 0 and a version that starts with `git version `; its line becomes a `vector:` file for C1                                                                                                                                                                                                            | test | scenario: real git on the CI runner, through the real spawner                                                                                                                                 | Keep the trailing newline in `version`                             | `node/client/CommandsNode.integration.test.ts`                | schedule                   |
+| C5: a real child that prints past the cap is stopped: after `execute` answers `failed output_limit`, its pid is gone; host-only, since the scope's close sends it a real signal                                                                                                                                                                                            | test | scenario: a real Node child that prints without end, run through `internal/capped.ts` with the real spawner                                                                                   | Answer `output_limit` without closing the child's scope            | `node/client/CommandsNode.integration.test.ts`                | schedule, CI full run only |
+| K1: on an empty folder the first `current(null)` answers `created`, every later one `reused` with the same fingerprint; `current(stored)` answers `replaced` with a new one; a damaged file is a `read` error and is left as it was; a file with group or other bits is a `read` error and is never used                                                                   | test | fc.commands: open, open with the stored fingerprint, open with another fingerprint, damage the file, widen its mode, from the current state; over `FileSystem.layerNoop`; 100 runs            | Make a new key when the file does not decode                       | `node/client/KeyFile.laws.test.ts`                            | merge line                 |
+| K2: the key file's identity passes the door's own hello check: its `raw`, `fingerprint` and `line` agree, and a hello signed with its `sign` is admitted                                                                                                                                                                                                                   | test | fc.uint8Array: generated nonces and tabs, with keys the layer made; checked by `transport/Hello.ts`'s checker; 60 runs                                                                        | Compute the fingerprint over the key line instead of the raw bytes | `node/client/KeyFile.laws.test.ts`                            | merge line                 |
+| K3: on the real file system, the key file and its folder are made with modes 0600 and 0700, and two layers opening one empty folder at once end with one key                                                                                                                                                                                                               | test | fc.integer: delay between the two opens, 0 to 20 ms; 20 runs                                                                                                                                  | Write the file with the default mode                               | `node/client/KeyFile.integration.test.ts`                     | schedule                   |
+| J1: the 4a journal over `JournalSqlite` on `:memory:` reads exactly what the same writes give over `KeyValueStore.layerMemory`, and a value that is no entry is `bad_entry` on both                                                                                                                                                                                        | test | fc.commands: write, read, overwrite and read a missing job, with generated entries; 100 runs                                                                                                  | Leave out the `PRIMARY KEY`, so an overwrite adds a second row     | `node/client/JournalSqlite.laws.test.ts`                      | merge line                 |
+| J2: a hands-like child that writes journal entries in a loop and is killed with SIGKILL at a generated moment leaves every key holding one whole entry when the file is opened again; host-only, since it sends a real SIGKILL                                                                                                                                             | test | fc.integer: the kill delay, 1 to 200 ms; 20 runs                                                                                                                                              | Swap the store for `KeyValueStore.layerFileSystem`                 | `node/client/JournalSqlite.integration.test.ts`               | schedule, CI full run only |
+| O1: the hello carries the `os` the start was given, for every value the wire accepts                                                                                                                                                                                                                                                                                       | test | fc.constantFrom: `macos`, `windows`, `linux`, `android`, `ios`, `unknown`; 30 runs                                                                                                            | Keep `os: "unknown"`                                               | `client/HandsStart.laws.test.ts`                              | merge line                 |
+| E2: the real launcher, as its own Node process with a fresh `FABRIKA_HOME`, against a real local instance on workerd, prints `waiting`, then `online` once a test person key grants it as `hands`; a requested `git_version` job ends `finished` with `exited` code 0; after a SIGTERM and a new start the fingerprint is the same and the job is not run again; host-only | test | scenario: one real instance, one real hands process, one real git, as `jobs-wire.integration.test.ts` starts its instance                                                                     | Open a fresh key file on every start                               | `next/apps/fabrika/src/hands-launcher.integration.test.ts`    | schedule, CI full run only |
+| S2: [secrets] the private half (`jwk.d`) appears in no stdout line, no frame the client wrote, no journal row, no `job:` or `target:` row and no span of the E2 run                                                                                                                                                                                                        | test | fc.constantFrom: the generated keys of E2's runs, each scanned in every named output, with base64 and base64url forms; 3 runs                                                                 | Print the stored JWK in the `online` line                          | `next/apps/fabrika/src/hands-launcher.integration.test.ts`    | schedule, CI full run only |
+| B2: `node/client/` imports `node:` only on a marked edge line                                                                                                                                                                                                                                                                                                              | lint | lint                                                                                                                                                                                          | Import `node:fs` in `node/client/KeyFile.ts` with no edge comment  | existing `fabrika/no-node-imports` and `fabrika/edge-comment` | lint                       |
+| K4: `node/client/` imports `client/`, `transport/`, `jobs/` and `ledger/`, never `gateway/`                                                                                                                                                                                                                                                                                | lint | lint                                                                                                                                                                                          | Import `gateway/Jobs.ts` in `node/client/CommandsNode.ts`          | existing `pnpm lint:layers`                                   | lint                       |
+| T2: the three node layers provide `Commands`, `ClientKey` and `KeyValueStore` with no `PlatformError` left in their error or requirement channels past the layer's own build                                                                                                                                                                                               | type | type                                                                                                                                                                                          | Let `KeyFile`'s `current` fail with `PlatformError`                | `node/client/HandsNode.types.test.ts`                         | typecheck                  |
+| W2: 4a's laws pass unchanged with the `os` field added                                                                                                                                                                                                                                                                                                                     | test | scenario: the existing `client/HandsStart.laws.test.ts`, `client/HandsMachine.laws.test.ts` and `hands-client.test.ts`, untouched but for O1's cases                                          | Default `os` to a value other than the one given                   | the files named                                               | merge line                 |
 
 The existing job, gateway, window and 4a laws stay as they are; this slice adds cases and narrows
 none.
@@ -312,32 +323,32 @@ none.
 
 Product lines count additions and deletions.
 
-| File | Change | Product lines expected | Owner |
-|---|---|---|---|
-| `next/packages/libfabrika/src/node/client/CommandsNode.ts` | New: the real `Commands` layer | 70 | build |
-| `next/packages/libfabrika/src/node/client/internal/capped.ts` | New: one child run with a cap, in its own scope | 70 | build |
-| `next/packages/libfabrika/src/node/client/KeyFile.ts` | New: `ClientKey` over one file | 140 | build |
-| `next/packages/libfabrika/src/node/client/JournalSqlite.ts` | New: `KeyValueStore` over one SQLite file | 60 | build |
-| `next/packages/libfabrika/src/transport/PublicKey.ts` | New: fingerprint and key line from raw bytes | 30 | build |
-| `next/packages/libfabrika/src/client/HandsStart.ts` | `os` in `StartOptions`, sent in the hello | 6 | build |
-| `next/packages/libfabrika/package.json` | Exports for `node/client/*`, with `internal/*` closed, as `node/launchd/` has | 2 | build |
-| `next/apps/fabrika/hands.ts` | New: the launcher | 120 | build |
-| `next/apps/fabrika/package.json` | Script `hands` | 1 | build |
-| `layer-rules.json` | `next-node` imports gain `next-client` and `next-transport` | tests | tests |
-| `next/packages/libfabrika/src/node/client/CommandsNode.laws.test.ts` | New: C1, C2, C3 | tests | tests |
-| `next/packages/libfabrika/src/node/client/CommandsNode.integration.test.ts` | New: C4, C5 | tests | tests |
-| `next/packages/libfabrika/src/node/client/KeyFile.laws.test.ts` | New: K1, K2 | tests | tests |
-| `next/packages/libfabrika/src/node/client/KeyFile.integration.test.ts` | New: K3 | tests | tests |
-| `next/packages/libfabrika/src/node/client/JournalSqlite.laws.test.ts` | New: J1 | tests | tests |
-| `next/packages/libfabrika/src/node/client/JournalSqlite.integration.test.ts` | New: J2 | tests | tests |
-| `next/packages/libfabrika/src/node/client/JournalSqlite.child.test-support.ts` | New: the child J2 kills, a Node file | tests | tests |
-| `next/packages/libfabrika/src/node/client/HandsNode.types.test.ts` | New: T2 | tests | tests |
-| `next/packages/libfabrika/src/client/HandsStart.laws.test.ts` | Extend: O1 | tests | tests |
-| `next/apps/fabrika/src/hands-launcher.integration.test.ts` | New: E2, S2 | tests | tests |
-| `next/apps/fabrika/src/exam/layers.test.ts` | Read-only boundary check; no change unless the new row needs one | tests | tests |
-| `.glossary/TERMS.md` | Rows: hands launcher, key file (hands), journal file | docs | lead |
-| `docs/plan/tier-1.md` | P39: 4b's non-visible part landed; what waits, and on what | docs | lead |
-| `docs/plan/README.md` | Where we are now | docs | lead |
+| File                                                                           | Change                                                                        | Product lines expected | Owner |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ---------------------- | ----- |
+| `next/packages/libfabrika/src/node/client/CommandsNode.ts`                     | New: the real `Commands` layer                                                | 70                     | build |
+| `next/packages/libfabrika/src/node/client/internal/capped.ts`                  | New: one child run with a cap, in its own scope                               | 70                     | build |
+| `next/packages/libfabrika/src/node/client/KeyFile.ts`                          | New: `ClientKey` over one file                                                | 140                    | build |
+| `next/packages/libfabrika/src/node/client/JournalSqlite.ts`                    | New: `KeyValueStore` over one SQLite file                                     | 60                     | build |
+| `next/packages/libfabrika/src/transport/PublicKey.ts`                          | New: fingerprint and key line from raw bytes                                  | 30                     | build |
+| `next/packages/libfabrika/src/client/HandsStart.ts`                            | `os` in `StartOptions`, sent in the hello                                     | 6                      | build |
+| `next/packages/libfabrika/package.json`                                        | Exports for `node/client/*`, with `internal/*` closed, as `node/launchd/` has | 2                      | build |
+| `next/apps/fabrika/hands.ts`                                                   | New: the launcher                                                             | 120                    | build |
+| `next/apps/fabrika/package.json`                                               | Script `hands`                                                                | 1                      | build |
+| `layer-rules.json`                                                             | `next-node` imports gain `next-client` and `next-transport`                   | tests                  | tests |
+| `next/packages/libfabrika/src/node/client/CommandsNode.laws.test.ts`           | New: C1, C2, C3                                                               | tests                  | tests |
+| `next/packages/libfabrika/src/node/client/CommandsNode.integration.test.ts`    | New: C4, C5                                                                   | tests                  | tests |
+| `next/packages/libfabrika/src/node/client/KeyFile.laws.test.ts`                | New: K1, K2                                                                   | tests                  | tests |
+| `next/packages/libfabrika/src/node/client/KeyFile.integration.test.ts`         | New: K3                                                                       | tests                  | tests |
+| `next/packages/libfabrika/src/node/client/JournalSqlite.laws.test.ts`          | New: J1                                                                       | tests                  | tests |
+| `next/packages/libfabrika/src/node/client/JournalSqlite.integration.test.ts`   | New: J2                                                                       | tests                  | tests |
+| `next/packages/libfabrika/src/node/client/JournalSqlite.child.test-support.ts` | New: the child J2 kills, a Node file                                          | tests                  | tests |
+| `next/packages/libfabrika/src/node/client/HandsNode.types.test.ts`             | New: T2                                                                       | tests                  | tests |
+| `next/packages/libfabrika/src/client/HandsStart.laws.test.ts`                  | Extend: O1                                                                    | tests                  | tests |
+| `next/apps/fabrika/src/hands-launcher.integration.test.ts`                     | New: E2, S2                                                                   | tests                  | tests |
+| `next/apps/fabrika/src/exam/layers.test.ts`                                    | Read-only boundary check; no change unless the new row needs one              | tests                  | tests |
+| `.glossary/TERMS.md`                                                           | Rows: hands launcher, key file (hands), journal file                          | docs                   | lead  |
+| `docs/plan/tier-1.md`                                                          | P39: 4b's non-visible part landed; what waits, and on what                    | docs                   | lead  |
+| `docs/plan/README.md`                                                          | Where we are now                                                              | docs                   | lead  |
 
 ### Its edges
 
@@ -352,26 +363,26 @@ Product lines count additions and deletions.
 
 ## Is this a setting?
 
-| Choice | Setting? | Answer and why |
-|---|---|---|
-| Where the key file and the journal live | No | Both go in the fabrika home's `hands/` folder. The home is already the person's choice (`FABRIKA_HOME`), as `fabrika.toml`, `instance.json` and, by 0280, `brain.plist` are. A second path setting would let the key and the home drift apart. This changes 4a's lean, which said yes |
-| The output cap, 4096 bytes for `git_version` | No | It is part of the closed command, as `needs` is (`jobs/Job.ts:43`): every hands must mean the same `output_limit` for one command. The number is a guess, about 200 times git's one line; C4's vector records the real length, and the cap is set again from it if it is far off |
-| What the child's environment holds | No | `PATH` only, a security fact of the command, not a behavior a person picks |
-| The hands' `has` | No | Read from the host (C3), as 0102 says `has` is "can" |
-| The brain's address | No new one | The existing `instance.port` |
-| The launcher's stdout lines | No | A protocol between a parent and the launcher |
-| The host's `os` | No | A fact the platform reports |
+| Choice                                       | Setting?   | Answer and why                                                                                                                                                                                                                                                                        |
+| -------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where the key file and the journal live      | No         | Both go in the fabrika home's `hands/` folder. The home is already the person's choice (`FABRIKA_HOME`), as `fabrika.toml`, `instance.json` and, by 0280, `brain.plist` are. A second path setting would let the key and the home drift apart. This changes 4a's lean, which said yes |
+| The output cap, 4096 bytes for `git_version` | No         | It is part of the closed command, as `needs` is (`jobs/Job.ts:43`): every hands must mean the same `output_limit` for one command. The number is a guess, about 200 times git's one line; C4's vector records the real length, and the cap is set again from it if it is far off      |
+| What the child's environment holds           | No         | `PATH` only, a security fact of the command, not a behavior a person picks                                                                                                                                                                                                            |
+| The hands' `has`                             | No         | Read from the host (C3), as 0102 says `has` is "can"                                                                                                                                                                                                                                  |
+| The brain's address                          | No new one | The existing `instance.port`                                                                                                                                                                                                                                                          |
+| The launcher's stdout lines                  | No         | A protocol between a parent and the launcher                                                                                                                                                                                                                                          |
+| The host's `os`                              | No         | A fact the platform reports                                                                                                                                                                                                                                                           |
 
 ## Records
 
 Facts that exist only when they happen, kept now:
 
-| Row | Where | Keeps | Why |
-|---|---|---|---|
-| The hello's `os` (now real) | the door's connect rows, as today | `macos`, `linux` and so on, in place of `unknown` | Which kind of host ran each job; it is lost for every job run before it |
-| The hello's `has` (now real) | the door's connect rows and the job's `taken` event, as today | What this host could do when it took the job | A take judged on `has`; a later look at why a job was refused needs it |
-| `Commands.execute`'s span | the client's tracer | exit code, stdout and stderr byte counts, whether the cap stopped it, duration | The first real numbers for how long a command takes and how large its output is |
-| The key file | `hands/key.json` | The key, and by its mtime when it was made | Which key this host is; the door's grant row keeps the public half |
+| Row                          | Where                                                         | Keeps                                                                          | Why                                                                             |
+| ---------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| The hello's `os` (now real)  | the door's connect rows, as today                             | `macos`, `linux` and so on, in place of `unknown`                              | Which kind of host ran each job; it is lost for every job run before it         |
+| The hello's `has` (now real) | the door's connect rows and the job's `taken` event, as today | What this host could do when it took the job                                   | A take judged on `has`; a later look at why a job was refused needs it          |
+| `Commands.execute`'s span    | the client's tracer                                           | exit code, stdout and stderr byte counts, whether the cap stopped it, duration | The first real numbers for how long a command takes and how large its output is |
+| The key file                 | `hands/key.json`                                              | The key, and by its mtime when it was made                                     | Which key this host is; the door's grant row keeps the public half              |
 
 **Lost, said plainly:** stderr's text of a failed `git --version` is not kept anywhere. `Result` is
 a closed schema with no field for it, and the hands have no span sink at the brain yet (4a). When a
@@ -466,5 +477,19 @@ slices end at slice 5.
 ## Findings
 
 ```json
-{"_tag": "finding", "id": "2026-11-15-key-fingerprint-math-three-copies", "date": "2026-11-15", "by": "plan", "model": "claude-opus-5-5", "rule": "duplicate", "location": {"path": "next/packages/libfabrika/src/transport/Hello.ts", "line": 159}, "says": "In next/, the OpenSSH SHA256 fingerprint and ssh-ed25519 key line of a raw Ed25519 key are computed by hand in three places that must agree byte for byte.", "proof": "transport/Hello.ts:159 builds `SHA256:${Base64.encode(hash).replace(/=+$/, \"\")}` and lines 165-168 the 51-byte ssh-ed25519 blob; gateway/Gateway.ts:2047 returns the same `SHA256:` string from its own digest; tuval/src/browser/key.ts makeKey and lineFor build both again from the same raw bytes.", "cost": "A change to one copy (a padding rule, a key type) leaves the door, the gateway and the browser key disagreeing on who a key is, and each new client (the hands key file) would add a fourth copy.", "head": "7dad34bb679ef26e74df03f00294c455674a3ae1", "ticket": null, "pr": "kamp-us/tea-fabrika#1315"}
+{
+  "_tag": "finding",
+  "id": "2026-11-15-key-fingerprint-math-three-copies",
+  "date": "2026-11-15",
+  "by": "plan",
+  "model": "claude-opus-5-5",
+  "rule": "duplicate",
+  "location": { "path": "next/packages/libfabrika/src/transport/Hello.ts", "line": 159 },
+  "says": "In next/, the OpenSSH SHA256 fingerprint and ssh-ed25519 key line of a raw Ed25519 key are computed by hand in three places that must agree byte for byte.",
+  "proof": "transport/Hello.ts:159 builds `SHA256:${Base64.encode(hash).replace(/=+$/, \"\")}` and lines 165-168 the 51-byte ssh-ed25519 blob; gateway/Gateway.ts:2047 returns the same `SHA256:` string from its own digest; tuval/src/browser/key.ts makeKey and lineFor build both again from the same raw bytes.",
+  "cost": "A change to one copy (a padding rule, a key type) leaves the door, the gateway and the browser key disagreeing on who a key is, and each new client (the hands key file) would add a fourth copy.",
+  "head": "7dad34bb679ef26e74df03f00294c455674a3ae1",
+  "ticket": null,
+  "pr": "kamp-us/tea-fabrika#1315"
+}
 ```

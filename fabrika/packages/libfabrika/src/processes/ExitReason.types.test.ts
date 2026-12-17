@@ -6,6 +6,7 @@
 // The plan's plant: run the typecheck on this file while effect is still 4.1.2. There `Keys` is
 // `ReadonlyArray<unknown>`, so the first two assertions fail.
 import { expectTypeOf, it } from "@effect/vitest";
+
 import type { ExitReason } from "./ExitReason.ts";
 
 it("type: isAnyOf takes only the union's own tags, so a misspelled tag does not compile", () => {

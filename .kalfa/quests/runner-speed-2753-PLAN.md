@@ -68,21 +68,21 @@ All on this cloud box, main at `8281319`, the checkout restored with `git checko
    statement inside it and the phase it ran in. Base: 59,200 transactions. With change 1: 54,200.
 3. **Prototypes.** Each change written in a scratch patch, timed with the phase probe, then restored.
 
-| Run (phase sums, ms) | open | resend | total |
-| --- | --- | --- | --- |
-| base (three runs) | 4,558 to 4,936 | 6,422 to 7,122 | 12,770 to 14,032 |
-| change 3 only | 4,826 | 7,231 | 14,046 |
-| change 1 only | 5,052 | 5,263 | 12,300 |
-| change 2 only | 4,775 | 6,501 | 13,196 |
-| 1 + 3 | 4,556 to 4,784 | 4,904 to 5,129 | 11,265 to 11,795 |
-| 1 + 2 + 3 | 4,549 to 4,647 | 4,657 to 4,695 | 11,119 to 11,173 |
+| Run (phase sums, ms) | open           | resend         | total            |
+| -------------------- | -------------- | -------------- | ---------------- |
+| base (three runs)    | 4,558 to 4,936 | 6,422 to 7,122 | 12,770 to 14,032 |
+| change 3 only        | 4,826          | 7,231          | 14,046           |
+| change 1 only        | 5,052          | 5,263          | 12,300           |
+| change 2 only        | 4,775          | 6,501          | 13,196           |
+| 1 + 3                | 4,556 to 4,784 | 4,904 to 5,129 | 11,265 to 11,795 |
+| 1 + 2 + 3            | 4,549 to 4,647 | 4,657 to 4,695 | 11,119 to 11,173 |
 
 Counts from the statement probe, before and after:
 
-| What | before | after |
-| --- | --- | --- |
-| ledger transactions in the law | 59,200 | 54,200 |
-| inbox page reads during resends | 14,925 | 9,950 |
+| What                                   | before | after             |
+| -------------------------------------- | ------ | ----------------- |
+| ledger transactions in the law         | 59,200 | 54,200            |
+| inbox page reads during resends        | 14,925 | 9,950             |
 | `CREATE TABLE` sent by `RecoveryStore` | 31,785 | 900 (3 per store) |
 
 ### Settled notes searched
@@ -122,18 +122,22 @@ already in the code, so change 3 copies it.
 
 ```ts
 // msg, the accepted-placing branch (Runner.ts:2852-2862)
-const placed = (yield* store.placed(input.id)) ?? (yield* store.placedByAny(input.id));
+const placed = yield * store.placed(input.id) ?? yield * store.placedByAny(input.id);
 
 if (placed !== null) {
-  const letter = yield* Stream.runHead(mailbox.read(process.name, placed.rev - 1));
+  const letter = yield * Stream.runHead(mailbox.read(process.name, placed.rev - 1));
   // ... the body check, unchanged ...
-  return yield* accept(yield* ready(), input, { rev: placed.rev, letter });
+  return yield * accept(yield * ready(), input, { rev: placed.rev, letter });
 }
 
 // accept gains one optional argument: what msg already read, and at which placing.
-function accept(state: Live, input: Delivery, known?: { readonly rev: Rev; readonly letter: Option.Option<History> }) {
+function accept(
+  state: Live,
+  input: Delivery,
+  known?: { readonly rev: Rev; readonly letter: Option.Option<History> },
+) {
   // ... the bad_msg check, unchanged and still first ...
-  const prior = (yield* store.placed(input.id)) ?? (yield* store.placedByAny(input.id));
+  const prior = yield * store.placed(input.id) ?? yield * store.placedByAny(input.id);
 
   if (prior !== null) {
     // An entry never changes and revs only grow, so a letter found at this placing is still the first entry past
@@ -141,7 +145,7 @@ function accept(state: Live, input: Delivery, known?: { readonly rev: Rev; reado
     const letter =
       known !== undefined && known.rev === prior.rev && Option.isSome(known.letter)
         ? known.letter
-        : yield* Stream.runHead(mailbox.read(process.name, prior.rev - 1));
+        : yield * Stream.runHead(mailbox.read(process.name, prior.rev - 1));
     // ... the writer check and the accepted answer, unchanged ...
   }
 }
@@ -228,18 +232,18 @@ p25 seeds 5 letters, saves their placings, opens the runner, then resends letter
 
 ## Laws
 
-| Law | Kind | Inputs | What it says | Plant that turns it red |
-| --- | --- | --- | --- | --- |
-| L1 | test | `(a)` | A `RecoveryStore` sends each of its 3 `CREATE` statements once, on its first call, whatever the tape; every answer equals a fresh store's on the same rows. | `tables()` without the flag: 3 per call. |
-| L2 | test | `(b)` | The call whose `CREATE` throws fails with `Storage`; the next call sends the `CREATE` statements again and answers as a fresh store does. | `ready = true` set before the loop: the next call skips the tables and fails on a missing table. |
-| L3 | test | `(c)` | An accepted letter resent unchanged answers its first placing and reads its inbox twice: at `rev - 1`, then the catch-up at the checkpoint's `after`. | `accept` reads the letter again: 3 reads. |
-| L4 | test | `(d)` | A resend with another body is refused `id_reused`, steps nothing, and reads its inbox once. | `ready()` run before the body check: 2 reads. |
-| L5 | test | `(e)` | A resend with another writer is refused `id_reused`, steps nothing, and reads its inbox twice. | The reused letter skips the writer check: answers `accepted`. |
-| L6 | test | `(f)` | A placing whose first read finds nothing still answers that placing, and reads `rev - 1` again: 3 reads. | Reuse a read that found nothing: 2 reads. |
-| L7 | test | `(g)` | A placing whose first read finds another letter answers that placing, with no `id_reused`, in 2 reads. | Reuse the found letter without its id check: B's writer differs, so `id_reused`. |
-| L8 | test | `(h)` | `nodeSql(...).exec` returns plain objects (`Object.prototype`), `toStrictEqual` to the rows written, keys in `SELECT` order. | Return node:sqlite's rows as they are: null prototype. |
-| L9 | test | `(i)` | A blob column still throws `TypeError` from `exec`. | The loop copies without `value()`: no throw. |
-| L10 | test | existing | Unchanged laws stay green with no edit: p25 (all of `runner-contract-replay.test.ts`), P34 "id reuse at the runner" (`RunnerRecovery.laws.test.ts`), `RunnerAdmissionTest`'s retry and changed walk, `RecoveryStoreReadsTest` L5 to L7, `RuntimeCauseTest` C1 and C4. | Any change to an answer, a refusal reason or a written row. |
+| Law | Kind | Inputs   | What it says                                                                                                                                                                                                                                                          | Plant that turns it red                                                                          |
+| --- | ---- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| L1  | test | `(a)`    | A `RecoveryStore` sends each of its 3 `CREATE` statements once, on its first call, whatever the tape; every answer equals a fresh store's on the same rows.                                                                                                           | `tables()` without the flag: 3 per call.                                                         |
+| L2  | test | `(b)`    | The call whose `CREATE` throws fails with `Storage`; the next call sends the `CREATE` statements again and answers as a fresh store does.                                                                                                                             | `ready = true` set before the loop: the next call skips the tables and fails on a missing table. |
+| L3  | test | `(c)`    | An accepted letter resent unchanged answers its first placing and reads its inbox twice: at `rev - 1`, then the catch-up at the checkpoint's `after`.                                                                                                                 | `accept` reads the letter again: 3 reads.                                                        |
+| L4  | test | `(d)`    | A resend with another body is refused `id_reused`, steps nothing, and reads its inbox once.                                                                                                                                                                           | `ready()` run before the body check: 2 reads.                                                    |
+| L5  | test | `(e)`    | A resend with another writer is refused `id_reused`, steps nothing, and reads its inbox twice.                                                                                                                                                                        | The reused letter skips the writer check: answers `accepted`.                                    |
+| L6  | test | `(f)`    | A placing whose first read finds nothing still answers that placing, and reads `rev - 1` again: 3 reads.                                                                                                                                                              | Reuse a read that found nothing: 2 reads.                                                        |
+| L7  | test | `(g)`    | A placing whose first read finds another letter answers that placing, with no `id_reused`, in 2 reads.                                                                                                                                                                | Reuse the found letter without its id check: B's writer differs, so `id_reused`.                 |
+| L8  | test | `(h)`    | `nodeSql(...).exec` returns plain objects (`Object.prototype`), `toStrictEqual` to the rows written, keys in `SELECT` order.                                                                                                                                          | Return node:sqlite's rows as they are: null prototype.                                           |
+| L9  | test | `(i)`    | A blob column still throws `TypeError` from `exec`.                                                                                                                                                                                                                   | The loop copies without `value()`: no throw.                                                     |
+| L10 | test | existing | Unchanged laws stay green with no edit: p25 (all of `runner-contract-replay.test.ts`), P34 "id reuse at the runner" (`RunnerRecovery.laws.test.ts`), `RunnerAdmissionTest`'s retry and changed walk, `RecoveryStoreReadsTest` L5 to L7, `RuntimeCauseTest` C1 and C4. | Any change to an answer, a refusal reason or a written row.                                      |
 
 All laws use fast-check through `@effect/vitest`'s `it.effect.prop` or `fc.assert`, with `runsFor` as the files beside
 them do. Counting is on stand-ins, never wall time:
@@ -255,14 +259,14 @@ them do. Counting is on stand-ins, never wall time:
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/packages/libfabrika/src/runtime/RecoveryStore.ts` | `ready` flag in `tables()` | 4 |
-| `next/packages/libfabrika/src/ledger/NodeSqlite.ts` | one-loop row copy; drop the unused `Rec` import | 8 |
-| `next/packages/libfabrika/src/runtime/Runner.ts` | `msg` passes `{ rev, letter }`; `accept` takes `known?` and reuses | 10 |
-| `next/packages/libfabrika/src/runtime/RecoveryStore.laws.test.ts` | new: L1, L2 | 0 (about 90 test lines) |
-| `next/packages/libfabrika/src/runtime/RunnerResend.laws.test.ts` | new: L3 to L7, the world copied from P34 in `RunnerRecovery.laws.test.ts` | 0 (about 260 test lines) |
-| `next/packages/libfabrika/src/ledger/NodeSqlite.test.ts` | new: L8, L9 | 0 (about 60 test lines) |
+| File                                                              | Change                                                                    | Product lines expected   |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------ |
+| `next/packages/libfabrika/src/runtime/RecoveryStore.ts`           | `ready` flag in `tables()`                                                | 4                        |
+| `next/packages/libfabrika/src/ledger/NodeSqlite.ts`               | one-loop row copy; drop the unused `Rec` import                           | 8                        |
+| `next/packages/libfabrika/src/runtime/Runner.ts`                  | `msg` passes `{ rev, letter }`; `accept` takes `known?` and reuses        | 10                       |
+| `next/packages/libfabrika/src/runtime/RecoveryStore.laws.test.ts` | new: L1, L2                                                               | 0 (about 90 test lines)  |
+| `next/packages/libfabrika/src/runtime/RunnerResend.laws.test.ts`  | new: L3 to L7, the world copied from P34 in `RunnerRecovery.laws.test.ts` | 0 (about 260 test lines) |
+| `next/packages/libfabrika/src/ledger/NodeSqlite.test.ts`          | new: L8, L9                                                               | 0 (about 60 test lines)  |
 
 ## Size
 

@@ -2,6 +2,7 @@
  * Delivery of a view to one client: the contract, and the two ways a delivery can fail.
  */
 import { Context, type Effect, Schema } from "effect";
+
 import type { Update } from "./Entry.ts";
 
 /**
@@ -26,7 +27,9 @@ export class Gone extends Schema.TaggedError<Gone>()("Gone", { cause: Schema.Def
  *
  * @category errors
  */
-export class Unreachable extends Schema.TaggedError<Unreachable>()("Unreachable", { cause: Schema.Defect() }) {}
+export class Unreachable extends Schema.TaggedError<Unreachable>()("Unreachable", {
+  cause: Schema.Defect(),
+}) {}
 
 /**
  * Error for a view update that did not reach its client. Its `reason` says whether the client is
@@ -34,9 +37,12 @@ export class Unreachable extends Schema.TaggedError<Unreachable>()("Unreachable"
  *
  * @category errors
  */
-export class WatcherManagerError extends Schema.TaggedError<WatcherManagerError>()("WatcherManagerError", {
-  reason: Schema.Union([Gone, Unreachable]),
-}) {}
+export class WatcherManagerError extends Schema.TaggedError<WatcherManagerError>()(
+  "WatcherManagerError",
+  {
+    reason: Schema.Union([Gone, Unreachable]),
+  },
+) {}
 
 /**
  * Service that delivers a view update to one client. A failed delivery is a `WatcherManagerError`:

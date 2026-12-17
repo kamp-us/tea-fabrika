@@ -15,6 +15,7 @@
 import { Cmd, Machine } from "@demlik/tea/effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
 import { ErrorClass } from "./ClientRows.ts";
 
 const Dial = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -52,7 +53,14 @@ export const Handshake = Schema.TaggedUnion({
   /** The door said not granted, and `gateway.knock` went out with `id`. */
   knocking: { dial: Dial, since: Ms, sent: Count, id: Schema.String },
   /** The door shows `code` until `until`; only a grant moves on. */
-  waiting: { dial: Dial, since: Ms, sent: Count, code: Schema.String, until: Schema.Finite, ms: Ms },
+  waiting: {
+    dial: Dial,
+    since: Ms,
+    sent: Count,
+    code: Schema.String,
+    until: Schema.Finite,
+    ms: Ms,
+  },
   /** The door admitted the hello. `ping` is its interval in ms; `person` is who the door admitted. */
   admitted: { dial: Dial, since: Ms, ping: Schema.Finite, ms: Ms, person: Schema.String },
   /** The key could not sign the hello. */
@@ -140,7 +148,10 @@ const WaitingCode = Schema.Struct({ code: Schema.String, until: Schema.Finite })
 /** The class a key error carries beside its tag, or `other`. */
 const KeyFailure = Schema.Struct({ error: ErrorClass });
 
-type Step = readonly [Handshake, ReadonlyArray<ReturnType<typeof hello> | ReturnType<typeof knock>>];
+type Step = readonly [
+  Handshake,
+  ReadonlyArray<ReturnType<typeof hello> | ReturnType<typeof knock>>,
+];
 
 const stay = (s: Handshake): Step => [s, []];
 
@@ -149,19 +160,24 @@ const elapsed = (at: number, since: number): number => Math.max(0, at - since);
 const sentOn = (s: Handshake): number => ("sent" in s ? s.sent : 0);
 
 /** When the dial opened, or `at` when its opening time never came. */
-const sinceOn = (s: Handshake, at: number): number => ("since" in s && s.since !== undefined ? s.since : at);
+const sinceOn = (s: Handshake, at: number): number =>
+  "since" in s && s.since !== undefined ? s.since : at;
 
 const idOn = (s: Handshake): string | undefined => ("id" in s ? s.id : undefined);
 
 /** The dial's exchange reached an outcome: only a newer dial starts over. */
-const ended = (s: Handshake): boolean => s._tag === "admitted" || s._tag === "failed" || s._tag === "refused";
+const ended = (s: Handshake): boolean =>
+  s._tag === "admitted" || s._tag === "failed" || s._tag === "refused";
 
 /** Names the dial's next request and sends `hello` with it. */
 const helloFor = (s: Handshake, dial: number, since: number, nonce: string): Step => {
   const sent = sentOn(s) + 1;
   const id = `h${dial}.${sent}`;
 
-  return [Handshake.cases.initializing.make({ dial, since, sent, id }), [hello({ dial, id, nonce })]];
+  return [
+    Handshake.cases.initializing.make({ dial, since, sent, id }),
+    [hello({ dial, id, nonce })],
+  ];
 };
 
 /**
@@ -192,7 +208,9 @@ export const handshakeMachine = Machine.make({
           ]
         : stay(s),
     challenge: (s, m): Step =>
-      s._tag === "opened" && s.dial === m.dial ? helloFor(s, m.dial, sinceOn(s, Math.max(0, m.at)), m.nonce) : stay(s),
+      s._tag === "opened" && s.dial === m.dial
+        ? helloFor(s, m.dial, sinceOn(s, Math.max(0, m.at)), m.nonce)
+        : stay(s),
     // A grant brings a nonce to sign, so it starts a new hello wherever the dial stands, short of
     // an outcome. Only a grant while waiting is the Link's own `granted`.
     granted: (s, m): Step =>
@@ -235,12 +253,17 @@ export const handshakeMachine = Machine.make({
 
         if (m.reason !== undefined) {
           return [
-            Handshake.cases.refused.make({ dial: s.dial, reason: doorWord(m.reason), ms: elapsed(m.at, s.since) }),
+            Handshake.cases.refused.make({
+              dial: s.dial,
+              reason: doorWord(m.reason),
+              ms: elapsed(m.at, s.since),
+            }),
             [],
           ];
         }
 
-        const admitted = m.reason === undefined ? Schema.decodeUnknownOption(Admitted)(m.result) : Option.none();
+        const admitted =
+          m.reason === undefined ? Schema.decodeUnknownOption(Admitted)(m.result) : Option.none();
 
         return Option.match(admitted, {
           onNone: () => stay(s),

@@ -7,10 +7,27 @@
 import { grantText, revokeText } from "@kampus/libfabrika/access/Text";
 import { Recipient } from "@kampus/libfabrika/processes/Process";
 import { ProjectService } from "@kampus/libfabrika/workers/runtime";
-import { Array as Arr, String as Str, DateTime, Effect, Exit, Option, Schema, Scope, Duration } from "effect";
-
+import {
+  Array as Arr,
+  String as Str,
+  DateTime,
+  Effect,
+  Exit,
+  Option,
+  Schema,
+  Scope,
+  Duration,
+} from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { childHome, childProject, type Key, letter, PROJECT, SENT } from "./start-child.test-support.ts";
+
+import {
+  childHome,
+  childProject,
+  type Key,
+  letter,
+  PROJECT,
+  SENT,
+} from "./start-child.test-support.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
@@ -21,10 +38,22 @@ const Tag = Schema.TaggedUnion({
 
 // Each built-in program's hash is the SHA-256 of its source, as `BuiltProgram` requires.
 const CODE = vi.hoisted(() => ({
-  counter: { hash: "efe899c74558f20b08bbc19bf0228c0c25bddb7871d80bd34ac8b33c030b3698", source: "counter" },
-  checklist: { hash: "6da624dba5235ba1f3901c904a78ea41debbfb0d8a488aeba7063dba508d9211", source: "checklist" },
-  tezgah: { hash: "a789b5dbd2d82dbed50bc81e9689731dfbb2e3a068c8373ee22182129a7ceb41", source: "tezgah" },
-  child: { hash: "ddc9e669194254cef019a29d3619a2c16592e5d52e1a81e98b01bd52319149a3", source: "child" },
+  counter: {
+    hash: "efe899c74558f20b08bbc19bf0228c0c25bddb7871d80bd34ac8b33c030b3698",
+    source: "counter",
+  },
+  checklist: {
+    hash: "6da624dba5235ba1f3901c904a78ea41debbfb0d8a488aeba7063dba508d9211",
+    source: "checklist",
+  },
+  tezgah: {
+    hash: "a789b5dbd2d82dbed50bc81e9689731dfbb2e3a068c8373ee22182129a7ceb41",
+    source: "tezgah",
+  },
+  child: {
+    hash: "ddc9e669194254cef019a29d3619a2c16592e5d52e1a81e98b01bd52319149a3",
+    source: "child",
+  },
 }));
 
 vi.mock("virtual:fabrika-built", () => ({
@@ -47,7 +76,11 @@ const pause = (ms = 50) => Effect.runPromise(Effect.sleep(Duration.millis(ms)));
 const now = () => DateTime.toEpochMillis(DateTime.nowUnsafe());
 
 /** Polls an observable fact. A timeout fails with the last observed state. */
-const until = async <A>(label: string, look: () => Promise<A>, done: (value: A) => boolean): Promise<A> => {
+const until = async <A>(
+  label: string,
+  look: () => Promise<A>,
+  done: (value: A) => boolean,
+): Promise<A> => {
   const end = now() + WAIT;
   let last: { value: A } | { error: string } | null = null;
 
@@ -156,7 +189,10 @@ const rows = async (instance: Instance, stream: string): Promise<Array<any>> =>
 const livePid = async (instance: Instance, name: string): Promise<string | undefined> =>
   // SAFETY: info answers the project's process rows as an array.
   Option.getOrUndefined(
-    Arr.findFirst((await instance.project(PROJECT).info()) as Array<any>, (row) => row.name === name),
+    Arr.findFirst(
+      (await instance.project(PROJECT).info()) as Array<any>,
+      (row) => row.name === name,
+    ),
   )?.process;
 
 describe("T953: a start is checked against the member who caused it, end to end", () => {
@@ -184,8 +220,9 @@ describe("T953: a start is checked against the member who caused it, end to end"
             ),
           );
 
-          const starter = (yield* Schema.decodeUnknownEffect(Schema.Struct({ process: Schema.String }))(started))
-            .process;
+          const starter = (yield* Schema.decodeUnknownEffect(
+            Schema.Struct({ process: Schema.String }),
+          )(started)).process;
 
           yield* Effect.promise(async () => {
             const window = await client(instance, home.key, "member");
@@ -193,10 +230,16 @@ describe("T953: a start is checked against the member who caused it, end to end"
             try {
               const sent = await window.call(
                 "process.send",
-                letter(starter, "start-1", { ...Tag.cases.start.make({}), program: "p42/child", name: "child:1" }),
+                letter(starter, "start-1", {
+                  ...Tag.cases.start.make({}),
+                  program: "p42/child",
+                  name: "child:1",
+                }),
               );
 
-              expect(sent, "the starter takes the person's letter").toMatchObject({ result: { _tag: "accepted" } });
+              expect(sent, "the starter takes the person's letter").toMatchObject({
+                result: { _tag: "accepted" },
+              });
 
               const child = await until(
                 "L17: the child is live with no start grant",
@@ -211,7 +254,10 @@ describe("T953: a start is checked against the member who caused it, end to end"
                 ),
               );
 
-              expect(line?.body.member, "L17: the started line names the person whose input caused it").toEqual({
+              expect(
+                line?.body.member,
+                "L17: the started line names the person whose input caused it",
+              ).toEqual({
                 _tag: "person",
                 key: home.key.fingerprint,
                 for: home.from.for,
@@ -227,7 +273,10 @@ describe("T953: a start is checked against the member who caused it, end to end"
             const relations = await rows(again, "permissions/relations");
 
             const brain = Option.getOrUndefined(
-              Arr.findFirst(await rows(again, "processes/starter:1"), (row) => row._tag === "started"),
+              Arr.findFirst(
+                await rows(again, "processes/starter:1"),
+                (row) => row._tag === "started",
+              ),
             )?.by;
 
             expect(brain, "the brain signed the starter's started line").toBeDefined();
@@ -238,7 +287,11 @@ describe("T953: a start is checked against the member who caused it, end to end"
               {
                 by: brain,
                 _tag: "related",
-                body: { subject: `person:${home.from.for}`, relation: "owner", object: `fabrika:${PROJECT}` },
+                body: {
+                  subject: `person:${home.from.for}`,
+                  relation: "owner",
+                  object: `fabrika:${PROJECT}`,
+                },
               },
             ]);
           });
@@ -265,7 +318,12 @@ describe("T953: a start is checked against the member who caused it, end to end"
 
           const person = fixture.from.for;
           const url = "http://127.0.0.1:18787";
-          const saw = { label: "agent", location: "test", method: "command", check: "touch" } as const;
+          const saw = {
+            label: "agent",
+            location: "test",
+            method: "command",
+            check: "touch",
+          } as const;
 
           const signed = (text: string) =>
             fixture.founder.proof(text).pipe(Effect.map((armored) => ({ text, armored })));
@@ -285,7 +343,9 @@ describe("T953: a start is checked against the member who caused it, end to end"
 
           const granted = yield* call(ProjectService.use((p) => p.grant(grant)));
 
-          expect(granted, "the founder's grant lets the agent in").toMatchObject({ _tag: "applied" });
+          expect(granted, "the founder's grant lets the agent in").toMatchObject({
+            _tag: "applied",
+          });
           // The agent comes online and sends an input to the boot's process.
           const agent = yield* call(ProjectService.use((p) => p.connect()));
           const nonce = yield* call(ProjectService.use((p) => p.challenge(agent)));
@@ -342,7 +402,9 @@ describe("T953: a start is checked against the member who caused it, end to end"
 
           const revoked = yield* call(ProjectService.use((p) => p.grant(revoke)));
 
-          expect(revoked, "the founder's revoke removes the agent").toMatchObject({ _tag: "applied" });
+          expect(revoked, "the founder's revoke removes the agent").toMatchObject({
+            _tag: "applied",
+          });
 
           // The test plays the runner: the step on that input asks for a child.
           const child = {
@@ -353,14 +415,18 @@ describe("T953: a start is checked against the member who caused it, end to end"
           };
 
           const answer = yield* call(
-            ProjectService.use((p) => p.processChild(child, { ...fixture.from, parent: incoming.envelope.id })),
+            ProjectService.use((p) =>
+              p.processChild(child, { ...fixture.from, parent: incoming.envelope.id }),
+            ),
           );
 
           expect(answer, "L18: the removed sender's start is refused forbidden").toEqual({
             _tag: "ChildrenError",
             reason: "forbidden",
           });
-          const starts = yield* call(ProjectService.use((p) => p.read("processes/child:agent", 0, "audit")));
+          const starts = yield* call(
+            ProjectService.use((p) => p.read("processes/child:agent", 0, "audit")),
+          );
           expect(starts, "L18: the refused start wrote nothing").toEqual([]);
         }),
       ),

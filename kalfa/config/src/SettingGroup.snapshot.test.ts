@@ -16,6 +16,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Exit, Option, Schema } from "effect";
+
 import { fits } from "./internal/snapshot.ts";
 import {
   boot,
@@ -80,7 +81,9 @@ import {
 const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 } };
 
 const field = (name: string) =>
-  (name.split(".").at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
+  (name.split(".").at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) =>
+    letter.toUpperCase(),
+  );
 
 const WINDOW = "config.watch.debounce";
 
@@ -108,8 +111,13 @@ it.effect.prop(
         const closing = `${rig.app} did not start.`;
 
         expect(item.app, `${one.id}: the snapshot names its app`).toBe(rig.app);
-        expect(Object.keys(item.values), `${one.id}: every name of the group, the window included`).toEqual(names);
-        expect(Object.keys(item.origins), `${one.id}: every origin, in the group's order`).toEqual(names);
+        expect(
+          Object.keys(item.values),
+          `${one.id}: every name of the group, the window included`,
+        ).toEqual(names);
+        expect(Object.keys(item.origins), `${one.id}: every origin, in the group's order`).toEqual(
+          names,
+        );
 
         // The snapshot is plain JSON: carried as text, it reads the same.
         for (const [style, input] of [
@@ -137,9 +145,10 @@ it.effect.prop(
           }
 
           for (const [name, text] of one.texts) {
-            expect(settled.find((entry) => entry.setting.name === name)?.value, `${one.id} ${style}: the text`).toBe(
-              text,
-            );
+            expect(
+              settled.find((entry) => entry.setting.name === name)?.value,
+              `${one.id} ${style}: the text`,
+            ).toBe(text);
           }
         }
 
@@ -149,9 +158,10 @@ it.effect.prop(
           expect(origin?._tag, `${one.id}: ${name}'s origin is of its source`).toBe(want.tag);
 
           if (want.file !== undefined) {
-            expect(origin?._tag === "file" ? origin.file : undefined, `${one.id}: the file as a person reads it`).toBe(
-              want.file,
-            );
+            expect(
+              origin?._tag === "file" ? origin.file : undefined,
+              `${one.id}: the file as a person reads it`,
+            ).toBe(want.file);
           }
         }
 
@@ -159,7 +169,9 @@ it.effect.prop(
         if (one.id === "home") {
           const origin = item.origins[Object.keys(one.origins)[0] ?? ""];
 
-          expect(origin?._tag === "file" ? origin.file : undefined).toBe(siteFor(rig.app, true).user.name);
+          expect(origin?._tag === "file" ? origin.file : undefined).toBe(
+            siteFor(rig.app, true).user.name,
+          );
         }
 
         yield* close(rig);
@@ -188,7 +200,10 @@ it.effect.prop(
       const site = siteFor(draw.app, false);
 
       let layouts = initial(draw);
-      let taken = { repo: render(draw, "repo", layouts.repo), user: render(draw, "user", layouts.user) };
+      let taken = {
+        repo: render(draw, "repo", layouts.repo),
+        user: render(draw, "user", layouts.user),
+      };
 
       const rig = yield* boot(sceneFor(draw, layouts));
       const items = yield* collect(rig);
@@ -211,9 +226,10 @@ it.effect.prop(
         const fresh = yield* Effect.option(takeFirst(sceneOn(draw, candidate)));
         const after = Option.map(fresh, (result) => result.item);
 
-        expect(effect(draw, before, Option.getOrUndefined(after)), `a change of class ${step.change}`).toBe(
-          INTENT[step.change],
-        );
+        expect(
+          effect(draw, before, Option.getOrUndefined(after)),
+          `a change of class ${step.change}`,
+        ).toBe(INTENT[step.change]);
 
         if (Option.isSome(after)) {
           taken = candidate;
@@ -238,7 +254,8 @@ it.effect.prop(
 // SN3, the strict read refuses what does not fit
 // ---------------------------------------------------------------------------------------------
 
-const closings = (app: string) => [`${app} did not start.`, `${app} keeps the last good values.`] as const;
+const closings = (app: string) =>
+  [`${app} did not start.`, `${app} keeps the last good values.`] as const;
 
 // Plants: (m) decode the envelope without refusing excess keys: an extra top-level key passes, red; (n) delete the app
 // check: red; (o) check the names of `values` only: a missing origin passes, red; (p) delete the `fits` step: red; (q)
@@ -341,7 +358,9 @@ it.effect.prop(
 
         expect(found.reason, `${one.label}`).toBe("snapshot");
         // The secret sits where its step refuses it, so the message is that step's.
-        expect(found.message, `${one.label}: refused at step ${one.step}`).toContain(SAYS[one.step] ?? "");
+        expect(found.message, `${one.label}: refused at step ${one.step}`).toContain(
+          SAYS[one.step] ?? "",
+        );
 
         for (const form of forms(secret)) {
           expect(found.printed, `${one.label}: the failure holds no ${form}`).not.toContain(form);
@@ -370,7 +389,9 @@ it.effect.prop(
       const sum = yield* hashed(values);
 
       expect(yield* hashed(flipped(values)), "the keys in the opposite order").toBe(sum);
-      expect(yield* hashed({ ...values, [`Extra ${draw.app}`]: 1 }), "one more value").not.toBe(sum);
+      expect(yield* hashed({ ...values, [`Extra ${draw.app}`]: 1 }), "one more value").not.toBe(
+        sum,
+      );
 
       // The known values are spelled in no order, and their hash was made outside this package.
       expect(yield* hashed(KNOWN_VALUES)).toBe(KNOWN_HASH);
@@ -384,18 +405,24 @@ it.effect.prop(
         .read({ ...made.snapshot, values: { [made.path]: reversed(saved ?? null) } })
         .pipe(Effect.map((read) => read.snapshot.hash));
 
-      expect(again, "the older read of the same values in another key order").toBe(made.snapshot.hash);
+      expect(again, "the older read of the same values in another key order").toBe(
+        made.snapshot.hash,
+      );
 
       // Another value of the same shape: a key less, or a key more when it has none.
       const other = Object.fromEntries(Object.entries(tree).slice(1));
       const another = Object.keys(tree).length === 0 ? { zzzz: {} } : other;
-      const changed = yield* Effect.exit(made.read({ ...made.snapshot, values: { [made.path]: another } }));
+      const changed = yield* Effect.exit(
+        made.read({ ...made.snapshot, values: { [made.path]: another } }),
+      );
 
       expect(Exit.isFailure(changed), "the older read of other values").toBe(true);
 
       if (Exit.isFailure(changed)) {
         expect(
-          changed.cause.reasons.some((reason) => reason._tag === "Fail" && Schema.is(OldSnapshotError)(reason.error)),
+          changed.cause.reasons.some(
+            (reason) => reason._tag === "Fail" && Schema.is(OldSnapshotError)(reason.error),
+          ),
         ).toBe(true);
       }
     }),
@@ -420,7 +447,10 @@ it.effect.prop(
 
       // The author's bug: a defect, never a refusal a person could fix.
       for (const one of found.filter((candidate) => candidate.id === "cast")) {
-        expect(kinds(yield* Effect.exit(readItem(one.group, one.input, closing))), "a cast schema").toEqual(["Die"]);
+        expect(
+          kinds(yield* Effect.exit(readItem(one.group, one.input, closing))),
+          "a cast schema",
+        ).toEqual(["Die"]);
         reach.mark(one.id);
       }
 
@@ -428,7 +458,9 @@ it.effect.prop(
         const refused = refusal(yield* Effect.exit(readItem(one.group, one.input, closing)));
 
         expect(refused.reason).toBe("snapshot");
-        expect(refused.message).toBe(`${one.name}: the snapshot's value is refused by its schema.\n  ${closing}`);
+        expect(refused.message).toBe(
+          `${one.name}: the snapshot's value is refused by its schema.\n  ${closing}`,
+        );
 
         // The control: the same schema reads a value whose decoded form it also encodes.
         const fine = yield* readItem(one.group, one.fine, closing);

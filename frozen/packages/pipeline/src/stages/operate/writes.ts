@@ -2,6 +2,7 @@ import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { hostEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Context, Effect, Layer, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import { runChild } from "../../child.ts";
 import { codeHostWritesOn } from "../../code-host-github-writes.ts";
 import { answerOf, type Gh, prOf } from "../../code-host-github.ts";
@@ -91,7 +92,9 @@ export const gitHubLoopWrites = (): Layer.Layer<ReviewWrites | CodeHostWrites> =
   Layer.effectContext(
     ghOn.pipe(
       Effect.map((gh) =>
-        Context.make(ReviewWrites, reviewWritesOn(gh)).pipe(Context.add(CodeHostWrites, codeHostWritesOn(gh))),
+        Context.make(ReviewWrites, reviewWritesOn(gh)).pipe(
+          Context.add(CodeHostWrites, codeHostWritesOn(gh)),
+        ),
       ),
     ),
   ).pipe(Layer.provide(nodeServices));

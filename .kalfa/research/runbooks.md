@@ -48,12 +48,12 @@ Section 7 turns these into a short list of choices for a runbook skill here, wit
 
 The sources do not share one meaning for "runbook" and "playbook". That is the first thing to know.
 
-| Source | "Runbook" | "Playbook" |
-|---|---|---|
-| [AWS](https://docs.aws.amazon.com/wellarchitected/latest/framework/ops05-bp01.html) | A documented procedure with the same outcome "no matter who runs it" | Investigation when the outcome is not known; it points to the runbook that fixes a known cause |
-| [PagerDuty](https://www.pagerduty.com/resources/automation/learn/what-is-a-runbook/) | A detailed how-to for a commonly repeated task; manual, semi-automated or fully automated | The overall response to a larger event; "can include multiple runbooks and team members" |
-| [Google SRE Workbook](https://sre.google/workbook/on-call/) | Not their term for this | A per-alert entry: severity and impact, debugging suggestions, actions to mitigate and resolve |
-| [GitLab handbook](https://handbook.gitlab.com/handbook/engineering/infrastructure-platforms/alert-playbook-management/) | Their older, per-service docs, which "tend to be more architectural documents" | Their newer, per-alert docs; they are moving from the first to the second |
+| Source                                                                                                                  | "Runbook"                                                                                 | "Playbook"                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [AWS](https://docs.aws.amazon.com/wellarchitected/latest/framework/ops05-bp01.html)                                     | A documented procedure with the same outcome "no matter who runs it"                      | Investigation when the outcome is not known; it points to the runbook that fixes a known cause |
+| [PagerDuty](https://www.pagerduty.com/resources/automation/learn/what-is-a-runbook/)                                    | A detailed how-to for a commonly repeated task; manual, semi-automated or fully automated | The overall response to a larger event; "can include multiple runbooks and team members"       |
+| [Google SRE Workbook](https://sre.google/workbook/on-call/)                                                             | Not their term for this                                                                   | A per-alert entry: severity and impact, debugging suggestions, actions to mitigate and resolve |
+| [GitLab handbook](https://handbook.gitlab.com/handbook/engineering/infrastructure-platforms/alert-playbook-management/) | Their older, per-service docs, which "tend to be more architectural documents"            | Their newer, per-alert docs; they are moving from the first to the second                      |
 
 - **Runbook versus playbook.** AWS makes the playbook the investigation that comes first. PagerDuty makes it the wider
   plan that holds several runbooks. Both make the runbook the narrow procedure. Google and GitLab use "playbook" for one

@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
+
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { agentEnv, hostEnv, notAsNode, runAsNode, runEnv, shellEnv, toolHome } from "./env.ts";
 
 // The short environments, on a made-up parent: no test here reads a real key.
@@ -117,10 +119,14 @@ describe("the environment a started process is handed", () => {
     const parent = { ...process.env, TEA_FABRIKA_MARKER: "set", TYPESAFE_API_KEY: "not-a-key" };
     const names = (env: NodeJS.ProcessEnv): string[] =>
       JSON.parse(
-        execFileSync(process.execPath, ["-e", "console.log(JSON.stringify(Object.keys(process.env)))"], {
-          env,
-          encoding: "utf8",
-        }),
+        execFileSync(
+          process.execPath,
+          ["-e", "console.log(JSON.stringify(Object.keys(process.env)))"],
+          {
+            env,
+            encoding: "utf8",
+          },
+        ),
       );
 
     // The same child, handed everything, does see it: the test can tell the two apart.

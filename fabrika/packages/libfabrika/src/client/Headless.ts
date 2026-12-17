@@ -4,6 +4,7 @@
  */
 import * as Effect from "effect/Effect";
 import * as Socket from "effect/socket/Socket";
+
 import * as WindowStart from "./WindowStart.ts";
 
 /** A headless client's facts, as its hello and its knock state them. */
@@ -25,7 +26,9 @@ const HEADLESS: typeof WindowStart.ClientInfo.Type = {
  *
  * @category constructors
  */
-export const start = Effect.fn("Headless.start")(function* (options: Omit<WindowStart.StartOptions, "client">) {
+export const start = Effect.fn("Headless.start")(function* (
+  options: Omit<WindowStart.StartOptions, "client">,
+) {
   return yield* WindowStart.start({ ...options, client: HEADLESS }).pipe(
     Effect.provide(Socket.layerWebSocketConstructorGlobal),
   );

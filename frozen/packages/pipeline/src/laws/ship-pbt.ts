@@ -10,6 +10,7 @@ import {
   type Step,
 } from "@demlik/tea/pbt";
 import * as fc from "fast-check";
+
 import { intentOf } from "../primitives.ts";
 import { nameOf } from "../stages/outcome.ts";
 import type { ShipFacts } from "../stages/ship/facts.ts";
@@ -98,7 +99,10 @@ const UNKNOWN = { _tag: "unknown" as const };
  * third of reads are ready and about a third have one thing wrong.
  */
 const mostly = <T>(usual: T, ...others: readonly [T, ...T[]]): fc.Arbitrary<T> =>
-  fc.oneof({ weight: 8, arbitrary: fc.constant(usual) }, { weight: 1, arbitrary: fc.constantFrom(...others) });
+  fc.oneof(
+    { weight: 8, arbitrary: fc.constant(usual) },
+    { weight: 1, arbitrary: fc.constantFrom(...others) },
+  );
 
 type VerdictRow = ShipFacts["verdicts"][number];
 /**
@@ -175,7 +179,11 @@ export const facts: fc.Arbitrary<ShipFacts> = fc
     reviews,
     checks: mostly<ShipFacts["checks"]>("green", "red", "pending", "stuck"),
     mergeable: mostly<ShipFacts["mergeable"]>("clean", "conflicts", "unknown"),
-    comments: mostly<ShipFacts["comments"]>([], [{ id: "c", by: "person" }], [{ id: "c", by: "bot" }]),
+    comments: mostly<ShipFacts["comments"]>(
+      [],
+      [{ id: "c", by: "person" }],
+      [{ id: "c", by: "bot" }],
+    ),
     criteria: mostly<ShipFacts["criteria"]>(CRITERIA, null),
     proof: mostly<ProofKind>("met", "failed", "other_head", "carried", "old_version"),
     miss: fc.constantFrom<0 | 1 | 2>(0, 1, 2),
@@ -191,12 +199,14 @@ export const facts: fc.Arbitrary<ShipFacts> = fc
 // alone, the way the machine makes them, because a list of Msgs is drawn before it is folded.
 const reads = readShipFacts({ pr: PR });
 
-const rerunOf = (head: string) => rerunChecks({ pr: PR, head, intent: intentOf("ship", PR, "rerun", head) });
+const rerunOf = (head: string) =>
+  rerunChecks({ pr: PR, head, intent: intentOf("ship", PR, "rerun", head) });
 
 const enqueueOf = (head: string) =>
   enqueue({ ready: readyAt(PR, head), intent: intentOf("ship", PR, "enqueue", head) });
 
-const mergeOf = (head: string) => merge({ ready: readyAt(PR, head), intent: intentOf("ship", PR, "merge", head) });
+const mergeOf = (head: string) =>
+  merge({ ready: readyAt(PR, head), intent: intentOf("ship", PR, "merge", head) });
 
 const finishOf = (head: string) => finish({ pr: PR, intent: intentOf("ship", PR, "finish", head) });
 
@@ -224,7 +234,11 @@ export const table: MsgArbitraryTable<Msg> = {
   ship_merge_ok: fc
     .tuple(heads, fc.constantFrom("merged", "head_moved", "conflicts", "stale", "behind"))
     .map(([h, reading]) =>
-      merge.ok(mergeOf(h), reading === "merged" ? { reading, commit: `main-${h}` } : { reading }, 0),
+      merge.ok(
+        mergeOf(h),
+        reading === "merged" ? { reading, commit: `main-${h}` } : { reading },
+        0,
+      ),
     ),
   ship_merge_err: heads.map((h) => merge.err(mergeOf(h), UNKNOWN, 0)),
   ship_queue: fc.oneof(
@@ -349,7 +363,10 @@ export type Law =
       } | null;
     };
 
-const each = (name: string, check: (step: ShipStep) => string | null): Law => ({ name, each: check });
+const each = (name: string, check: (step: ShipStep) => string | null): Law => ({
+  name,
+  each: check,
+});
 
 /** A law that remembers: the memory before and one step in, the memory after, or what broke. */
 function along<W>(name: string, start: W, step: (memory: W, step: ShipStep) => W | Broke): Law {
@@ -392,12 +409,16 @@ const writes = (cmds: readonly ShipCmd[]) =>
   cmds.flatMap((c) => (c.type === "ship_enqueue" || c.type === "ship_merge" ? [c] : []));
 
 /** Every review row passed. Worked out here, not with the gate's own helper, so a slip there shows. */
-const allPassed = (reviews: ShipFacts["reviews"]): boolean => reviews?.every((k) => k.verdict === "passed") ?? false;
+const allPassed = (reviews: ShipFacts["reviews"]): boolean =>
+  reviews?.every((k) => k.verdict === "passed") ?? false;
 
 /** The latest row on its current version at the read's head, per criterion (`null`: none). */
 const latest = (f: ShipFacts, criteria: readonly NonNullable<ShipFacts["criteria"]>[number][]) =>
   criteria.map(
-    (c) => f.verdicts.findLast((v) => v.criterion === c.id && v.version === c.version && standsHere(f, v.head)) ?? null,
+    (c) =>
+      f.verdicts.findLast(
+        (v) => v.criterion === c.id && v.version === c.version && standsHere(f, v.head),
+      ) ?? null,
   );
 
 /** A row judged at `judged` counts at the read's head: judged there, or carried there by one hop. */
@@ -657,7 +678,8 @@ const send = (why: Extract<ShipOutcome, { kind: "send"; to: "builder" }>["why"])
   why,
 });
 
-const landingOf = (f: ShipFacts): Landing => (f.ticket !== "none" && f.ticket.link === "part_of_it" ? "part" : "whole");
+const landingOf = (f: ShipFacts): Landing =>
+  f.ticket !== "none" && f.ticket.link === "part_of_it" ? "part" : "whole";
 
 const done = (landing: Landing, commit: string, cleanup: "done" | "failed" | "not_run") => ({
   kind: "done" as const,
@@ -831,7 +853,8 @@ function calls(prev: Ship, msg: Msg, memory: Expect): ShipOutcome | null {
 
       break;
     case "queued": {
-      const here = "pr" in msg && msg.pr === prev.pr && "head" in msg && msg.head === prev.ready.head;
+      const here =
+        "pr" in msg && msg.pr === prev.pr && "head" in msg && msg.head === prev.ready.head;
 
       if (!here) {
         return null;
@@ -864,11 +887,15 @@ function calls(prev: Ship, msg: Msg, memory: Expect): ShipOutcome | null {
 function remember(memory: Expect, { prev, msg }: ShipStep): Expect {
   if (prev.phase === "reading" && msg.type === "ship_facts_ok") {
     const called = readCalls(prev, msg.value);
-    return typeof called === "object" && "go" in called ? { landing: called.go, commit: null } : memory;
+    return typeof called === "object" && "go" in called
+      ? { landing: called.go, commit: null }
+      : memory;
   }
 
   if (prev.phase === "queued" && msg.type === "ship_queue" && msg.reading === "landed") {
-    return msg.pr === prev.pr && msg.head === prev.ready.head ? { ...memory, commit: msg.commit } : memory;
+    return msg.pr === prev.pr && msg.head === prev.ready.head
+      ? { ...memory, commit: msg.commit }
+      : memory;
   }
 
   if (
@@ -957,7 +984,13 @@ const noiseOf = (kind: Noise, head: string): Msg => {
     case "rerun_err":
       return rerunChecks.err(rerunOf(head), UNKNOWN, 0);
     case "queue_other":
-      return { type: "ship_queue", pr: PR, head: other, reading: "landed", commit: `main-${other}` };
+      return {
+        type: "ship_queue",
+        pr: PR,
+        head: other,
+        reading: "landed",
+        commit: `main-${other}`,
+      };
     case "queue_overdue_other":
       return { type: "ship_queue_overdue", pr: PR, head: other };
     case "enqueue_other":
@@ -1013,7 +1046,10 @@ export type ReadyRun = typeof readyRuns extends fc.Arbitrary<infer T> ? T : neve
  * the fold cannot, and tea's `arbGuidedSequence`, which would, is not built yet. `null`: it landed
  * as it should.
  */
-export function landsWhenReady<S extends Ship, U extends Sub>(machine: ShipLike<S, U>, run: ReadyRun): string | null {
+export function landsWhenReady<S extends Ship, U extends Sub>(
+  machine: ShipLike<S, U>,
+  run: ReadyRun,
+): string | null {
   const head = run.facts.head;
   let [state] = machine.init(null, undefined);
   const sent: ShipCmd[] = [];
@@ -1092,7 +1128,16 @@ const proofOf = (head: string, tamper: (typeof TAMPER)[number]): ReadyToMerge =>
   return r;
 };
 
-const PHASES = ["reading", "rerunning", "waiting", "enqueueing", "merging", "queued", "finishing", "over"] as const;
+const PHASES = [
+  "reading",
+  "rerunning",
+  "waiting",
+  "enqueueing",
+  "merging",
+  "queued",
+  "finishing",
+  "over",
+] as const;
 
 /**
  * A state as storage may hand it back: any phase, its counts anywhere in range, its proofs as kept
@@ -1150,7 +1195,11 @@ export const saved = savedState(false);
 
 /** The proofs a kept state holds: its own, and the one in the Cmd in flight. */
 const proofsIn = (s: Ship): readonly ReadyToMerge[] =>
-  s.phase === "enqueueing" || s.phase === "merging" ? [s.ready, s.asked.ready] : s.phase === "queued" ? [s.ready] : [];
+  s.phase === "enqueueing" || s.phase === "merging"
+    ? [s.ready, s.asked.ready]
+    : s.phase === "queued"
+      ? [s.ready]
+      : [];
 
 /**
  * A run from a saved state, in words. `null`: it held. A kept proof that no longer proves its

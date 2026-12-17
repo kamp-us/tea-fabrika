@@ -4,6 +4,7 @@
 // vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Redacted, Schema } from "effect";
+
 import * as Hidden from "./Hidden.ts";
 
 class Held extends Schema.TaggedError<Held, { readonly brand: unique symbol }>()("Held", {

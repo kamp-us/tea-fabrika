@@ -1,4 +1,5 @@
 import { structuralHash } from "@demlik/tea";
+
 import type { Entry, Fact } from "../../asks/ledger.ts";
 import { foldLedger, openAsks, planAskId } from "../../asks/rules.ts";
 import { apply, type Book, currentOf, EMPTY } from "../../criteria/book.ts";
@@ -13,7 +14,14 @@ import {
   taskId,
   ticketId,
 } from "../../ids.ts";
-import { type Build, type BuildCmd, copyTree, openPr, pushBranch, readTicket } from "../../stages/build/machine.ts";
+import {
+  type Build,
+  type BuildCmd,
+  copyTree,
+  openPr,
+  pushBranch,
+  readTicket,
+} from "../../stages/build/machine.ts";
 import type { Ticket } from "../../stages/build/ticket.ts";
 import {
   claimTicket,
@@ -29,12 +37,23 @@ import {
 import { openItems, shipItems } from "../../stages/operate/stop.ts";
 import { nameOf } from "../../stages/outcome.ts";
 import type { Revision } from "../../stages/plan/plan.ts";
-import { fileNote, gatherPack, type Report, type Review, type ReviewCmd } from "../../stages/review/machine.ts";
+import {
+  fileNote,
+  gatherPack,
+  type Report,
+  type Review,
+  type ReviewCmd,
+} from "../../stages/review/machine.ts";
 import type { Criterion, Pack } from "../../stages/review/pack.ts";
 import { judgementOf, type Reviewed } from "../../stages/review/program.ts";
 import { noRun } from "../../stages/review/reviewer.ts";
 import type { Form } from "../../stages/review/sheet.ts";
-import { atTheDoor, atTheMergeDoor, type MergeDoor, type Door as ShipDoor } from "../../stages/ship/door.ts";
+import {
+  atTheDoor,
+  atTheMergeDoor,
+  type MergeDoor,
+  type Door as ShipDoor,
+} from "../../stages/ship/door.ts";
 import type { ShipFacts } from "../../stages/ship/facts.ts";
 import {
   enqueue,
@@ -221,7 +240,10 @@ type Stage =
   | { readonly stage: "ship"; readonly asked: ReturnType<typeof runShip>; readonly m: Ship };
 
 /** The loop's Acts the world answers itself. */
-type WorldAct = ReturnType<typeof postVerdicts> | ReturnType<typeof claimTicket> | ReturnType<typeof releaseTicket>;
+type WorldAct =
+  | ReturnType<typeof postVerdicts>
+  | ReturnType<typeof claimTicket>
+  | ReturnType<typeof releaseTicket>;
 
 type AnyCmd = BuildCmd | ReviewCmd | ShipCmd | WorldAct;
 
@@ -476,7 +498,9 @@ class Turn {
       this.o.claim === "cas" &&
       this.tick.holder !== cmd.lane
     ) {
-      this.toLoop(cmd.type === "loop_build" ? runBuild.err(cmd, UNKNOWN, 0) : runShip.err(cmd, UNKNOWN, 0));
+      this.toLoop(
+        cmd.type === "loop_build" ? runBuild.err(cmd, UNKNOWN, 0) : runShip.err(cmd, UNKNOWN, 0),
+      );
       return;
     }
 
@@ -535,7 +559,13 @@ class Turn {
         }
 
         this.lane = { ...this.lane, child: null };
-        this.toLoop(runBuild.ok(child.asked, { outcome: m.outcome, name: nameOf(m.outcome), report: m.report }, 0));
+        this.toLoop(
+          runBuild.ok(
+            child.asked,
+            { outcome: m.outcome, name: nameOf(m.outcome), report: m.report },
+            0,
+          ),
+        );
         return;
       }
       case "review": {
@@ -632,7 +662,10 @@ const ticketRead = (ticket: string, pr: Pr | null): Ticket => ({
   body: "b",
   plan: "approved",
   criteria: [...CRITERIA],
-  prs: pr === null || !pr.opened ? [] : [{ url: prUrl(ticket), state: pr.merged ? "merged" : "open", head: pr.head }],
+  prs:
+    pr === null || !pr.opened
+      ? []
+      : [{ url: prUrl(ticket), state: pr.merged ? "merged" : "open", head: pr.head }],
   rules: [],
 });
 
@@ -722,7 +755,9 @@ function answersOf(
     o.errors ? [choice(`${label} fails`, [t], go)] : [];
   /** Ship's door (../../stages/ship/door.ts), on the facts as they are now. */
   const doorOf = (ready: ReadyToMerge): ShipDoor =>
-    pr === null ? { stale: "no pull request" } : atTheDoor(ready, factsOf(lane.ticket, pr, tick.record, main));
+    pr === null
+      ? { stale: "no pull request" }
+      : atTheDoor(ready, factsOf(lane.ticket, pr, tick.record, main));
   /** A straight merge's door, which checks main too. `onMain` false: the planted door that does not. */
   const mergeDoorOf = (ready: ReadyToMerge, onMain: boolean): ShipDoor | MergeDoor =>
     pr === null
@@ -734,8 +769,12 @@ function answersOf(
   switch (cmd.type) {
     case "build_ticket":
       return [
-        choice("reads the ticket", [t], (turn) => turn.answer(cmd, readTicket.ok(cmd, ticketRead(lane.ticket, pr), 0))),
-        ...failing("reading the ticket", (turn) => turn.answer(cmd, readTicket.err(cmd, UNKNOWN, 0))),
+        choice("reads the ticket", [t], (turn) =>
+          turn.answer(cmd, readTicket.ok(cmd, ticketRead(lane.ticket, pr), 0)),
+        ),
+        ...failing("reading the ticket", (turn) =>
+          turn.answer(cmd, readTicket.err(cmd, UNKNOWN, 0)),
+        ),
       ];
     case "build_copy": {
       // A working copy on the branch if it was pushed, else on main as it is now.
@@ -818,33 +857,48 @@ function answersOf(
               ),
             ]),
         ...(pr === null || o.errors
-          ? [choice("reading the pack fails", [t], (turn) => turn.answer(cmd, gatherPack.err(cmd, UNKNOWN, 0)))]
+          ? [
+              choice("reading the pack fails", [t], (turn) =>
+                turn.answer(cmd, gatherPack.err(cmd, UNKNOWN, 0)),
+              ),
+            ]
           : []),
       ];
     case "review_file_note":
       return [choice("files a note", [], (turn) => turn.answer(cmd, fileNote.ok(cmd, "kept", 0)))];
     case "loop_post":
       return [
-        choice(`posts ${cmd.posts.map((p) => p.verdict).join(", ")} at ${cmd.head}`, [t], (turn) => {
-          const now = turn.tick.pr;
+        choice(
+          `posts ${cmd.posts.map((p) => p.verdict).join(", ")} at ${cmd.head}`,
+          [t],
+          (turn) => {
+            const now = turn.tick.pr;
 
-          if (now !== null) {
-            turn.setPr({
-              ...now,
-              verdicts: [...now.verdicts, ...cmd.posts.map((p) => ({ head: cmd.head, verdict: p.verdict }))],
-            });
-          }
+            if (now !== null) {
+              turn.setPr({
+                ...now,
+                verdicts: [
+                  ...now.verdicts,
+                  ...cmd.posts.map((p) => ({ head: cmd.head, verdict: p.verdict })),
+                ],
+              });
+            }
 
-          turn.answer(cmd, postVerdicts.ok(cmd, "posted", 0));
-        }),
+            turn.answer(cmd, postVerdicts.ok(cmd, "posted", 0));
+          },
+        ),
         ...failing("posting", (turn) => turn.answer(cmd, postVerdicts.err(cmd, UNKNOWN, 0))),
       ];
     case "loop_claim": {
-      const failed = failing("the claim", (turn) => turn.answer(cmd, claimTicket.err(cmd, UNKNOWN, 0)));
+      const failed = failing("the claim", (turn) =>
+        turn.answer(cmd, claimTicket.err(cmd, UNKNOWN, 0)),
+      );
 
       if (o.claim === "none") {
         return [
-          choice(`takes ${lane.ticket} with no claim`, [], (turn) => turn.answer(cmd, claimTicket.ok(cmd, me, 0))),
+          choice(`takes ${lane.ticket} with no claim`, [], (turn) =>
+            turn.answer(cmd, claimTicket.ok(cmd, me, 0)),
+          ),
           ...failed,
         ];
       }
@@ -877,10 +931,14 @@ function answersOf(
       // The ledger's claim, one compare-and-set: free, or held by this lane, it is this lane's.
       const holder = tick.holder ?? me;
       return [
-        choice(`claims ${lane.ticket}: ${holder === me ? "taken" : `${holder} holds it`}`, [t], (turn) => {
-          turn.tick = { ...turn.tick, holder };
-          turn.answer(cmd, claimTicket.ok(cmd, holder, 0));
-        }),
+        choice(
+          `claims ${lane.ticket}: ${holder === me ? "taken" : `${holder} holds it`}`,
+          [t],
+          (turn) => {
+            turn.tick = { ...turn.tick, holder };
+            turn.answer(cmd, claimTicket.ok(cmd, holder, 0));
+          },
+        ),
         ...failed,
       ];
     }
@@ -964,7 +1022,8 @@ function answersOf(
     }
     case "ship_merge": {
       // The door reads the facts again, and merges only a head tested on the main tip.
-      const door = o.door === "none" ? { write: cmd.ready } : mergeDoorOf(cmd.ready, o.door === "real");
+      const door =
+        o.door === "none" ? { write: cmd.ready } : mergeDoorOf(cmd.ready, o.door === "real");
 
       if ("stale" in door) {
         return [
@@ -1090,7 +1149,12 @@ function laneChoices(o: Required<LanesOptions>, w: Lanes, at: number): Choice[] 
   if (child?.stage === "review" && child.m.phase === "reviewing") {
     const s = child.m;
     const round = child.asked.round;
-    const forms = round > o.reviews ? [] : round > o.fails ? o.forms.filter((name) => name === "pass") : o.forms;
+    const forms =
+      round > o.reviews
+        ? []
+        : round > o.fails
+          ? o.forms.filter((name) => name === "pass")
+          : o.forms;
 
     for (const name of forms) {
       out.push({
@@ -1127,7 +1191,13 @@ function laneChoices(o: Required<LanesOptions>, w: Lanes, at: number): Choice[] 
         label: `${me} review's clock runs out, wait ${s.waited}`,
         touches: [own, t],
         fair: `${me}:clock:review:${s.waited}`,
-        go: (turn) => turn.toChild({ type: "review_checks_overdue", pr: s.ask.pr, head: s.head, wait: s.waited }),
+        go: (turn) =>
+          turn.toChild({
+            type: "review_checks_overdue",
+            pr: s.ask.pr,
+            head: s.head,
+            wait: s.waited,
+          }),
       });
     }
   }
@@ -1149,7 +1219,8 @@ function laneChoices(o: Required<LanesOptions>, w: Lanes, at: number): Choice[] 
         label: `${me} ship's clock runs out, wait ${s.waited}`,
         touches: [own, t],
         fair: `${me}:clock:ship:${s.waited}`,
-        go: (turn) => turn.toChild({ type: "ship_checks_overdue", pr: s.pr, head: s.head, wait: s.waited }),
+        go: (turn) =>
+          turn.toChild({ type: "ship_checks_overdue", pr: s.pr, head: s.head, wait: s.waited }),
       });
     }
   }
@@ -1240,7 +1311,9 @@ export function lanesWorld(options: LanesOptions): System<Lanes, Note> {
     throw new Error("one to three lanes");
   }
 
-  const names = Array.from({ length: o.lanes }, (_, i) => (o.tickets === "own" ? `T${i + 1}` : "T1"));
+  const names = Array.from({ length: o.lanes }, (_, i) =>
+    o.tickets === "own" ? `T${i + 1}` : "T1",
+  );
   const tickets = [...new Set(names)];
   /** The one lane on a ticket, or -1 when several are. */
   const ownerOf = (ticket: string): number => {
@@ -1259,14 +1332,23 @@ export function lanesWorld(options: LanesOptions): System<Lanes, Note> {
       restarts: 0,
     })),
     tickets: Object.fromEntries(
-      tickets.map((t) => [t, { pr: null, record: FIRST_RECORD, desk: o.desk ? firstDesk(t) : [], holder: null }]),
+      tickets.map((t) => [
+        t,
+        { pr: null, record: FIRST_RECORD, desk: o.desk ? firstDesk(t) : [], holder: null },
+      ]),
     ),
     main: 0,
     outsider: o.outsider,
   };
 
   /** Apply one choice of lane `at` (or of the world, at -1, on `ticket`). */
-  const apply = (w: Lanes, at: number, ticket: string, choice: Choice, lanes: readonly number[]) => {
+  const apply = (
+    w: Lanes,
+    at: number,
+    ticket: string,
+    choice: Choice,
+    lanes: readonly number[],
+  ) => {
     const tick = w.tickets[ticket] as Tick;
     const driver = at >= 0 ? at : (lanes[0] ?? 0);
     const turn = new Turn(o, driver, w.lanes[driver] as Lane, tick, w.main);
@@ -1305,7 +1387,10 @@ export function lanesWorld(options: LanesOptions): System<Lanes, Note> {
       const owner = ownerOf(ticket);
       const t = tickPart(ticket);
       const lanesOn = names.flatMap((n, i) => (n === ticket ? [i] : []));
-      const world = (choice: Choice, extra: (next: Lanes) => { next: Lanes; landings: Landing[] }) => {
+      const world = (
+        choice: Choice,
+        extra: (next: Lanes) => { next: Lanes; landings: Landing[] },
+      ) => {
         const after = extra(w);
         push(owner, choice, after.next, after.landings);
       };
@@ -1321,7 +1406,10 @@ export function lanesWorld(options: LanesOptions): System<Lanes, Note> {
               go: () => {},
             };
             world(choice, (w0) => ({
-              next: { ...w0, tickets: { ...w0.tickets, [ticket]: { ...tick, pr: { ...pr, checks } } } },
+              next: {
+                ...w0,
+                tickets: { ...w0.tickets, [ticket]: { ...tick, pr: { ...pr, checks } } },
+              },
               landings: [],
             }));
           }
@@ -1369,7 +1457,13 @@ export function lanesWorld(options: LanesOptions): System<Lanes, Note> {
               const head = pr.head;
 
               if (reading === "landed") {
-                const turn = new Turn(o, lanesOn[0] ?? 0, lanes[lanesOn[0] ?? 0] as Lane, now, main);
+                const turn = new Turn(
+                  o,
+                  lanesOn[0] ?? 0,
+                  lanes[lanesOn[0] ?? 0] as Lane,
+                  now,
+                  main,
+                );
                 turn.land(pr, main);
                 landings.push(...turn.landings);
                 main = turn.main;
@@ -1411,7 +1505,10 @@ export function lanesWorld(options: LanesOptions): System<Lanes, Note> {
           continue;
         }
 
-        for (const answer of [{ kind: "keep_going" as const, rounds: 1 }, { kind: "remove" as const }]) {
+        for (const answer of [
+          { kind: "keep_going" as const, rounds: 1 },
+          { kind: "remove" as const },
+        ]) {
           world(
             {
               label: `${ticket} owner answers ${ask.id}: ${answer.kind}`,
@@ -1426,7 +1523,10 @@ export function lanesWorld(options: LanesOptions): System<Lanes, Note> {
                   ...w0.tickets,
                   [ticket]: {
                     ...tick,
-                    desk: [...tick.desk, { seq: tick.desk.length + 1, fact: { type: "answered", id: ask.id, answer } }],
+                    desk: [
+                      ...tick.desk,
+                      { seq: tick.desk.length + 1, fact: { type: "answered", id: ask.id, answer } },
+                    ],
                   },
                 },
               },
@@ -1513,7 +1613,8 @@ export function lanesWorld(options: LanesOptions): System<Lanes, Note> {
 
       return best;
     },
-    mine: (lane, part) => part === lanePart(lane) || (part.startsWith("ticket:") && ownerOf(part.slice(7)) === lane),
+    mine: (lane, part) =>
+      part === lanePart(lane) || (part.startsWith("ticket:") && ownerOf(part.slice(7)) === lane),
     // What a law across lanes reads of a lane: whether it works its ticket. Only
     // a ticket another lane shares makes that matter; on a ticket of its own a
     // lane is read only by laws about that lane alone, or about main, which no

@@ -11,6 +11,7 @@
  * build only, so two builds over one database are not supported. The ledger never opens or closes the database: the app owns it, its file and its life.
  */
 import { Effect, Layer, Redacted, Result, Schema, SubscriptionRef } from "effect";
+
 import { type Entry, Metadata, Position, Revision } from "./Entry.ts";
 import { EntryId } from "./EntryId.ts";
 import { StorageFailed } from "./Errors.ts";
@@ -35,7 +36,10 @@ export type Value = string | number | null;
  * @category models
  */
 export interface Database {
-  readonly run: (query: string, params: ReadonlyArray<Value>) => ReadonlyArray<Readonly<Record<string, unknown>>>;
+  readonly run: (
+    query: string,
+    params: ReadonlyArray<Value>,
+  ) => ReadonlyArray<Readonly<Record<string, unknown>>>;
   readonly transaction: <A>(body: () => A) => A;
 }
 
@@ -162,7 +166,8 @@ const COLUMNS = "position, stream, revision, id, arrived_at, type, body, metadat
 
 const GET = `SELECT ${COLUMNS} FROM ledger_entries WHERE stream = ? AND id = ?`;
 
-const HEAD = "SELECT revision, position FROM ledger_entries WHERE stream = ? ORDER BY revision DESC LIMIT 1";
+const HEAD =
+  "SELECT revision, position FROM ledger_entries WHERE stream = ? ORDER BY revision DESC LIMIT 1";
 
 const ENTRIES = `SELECT ${COLUMNS} FROM ledger_entries WHERE stream = ? AND revision > ? ORDER BY revision LIMIT ?`;
 
@@ -265,9 +270,14 @@ const drafted = (database: Database, kept: () => void): Provider.Draft => ({
     kept();
   },
   names: ({ prefix, after, upTo, count }) =>
-    rowsOf(database, NAMES, [prefix, after ?? "", upTo, encoder.encode(prefix).length, prefix, count]).map((row) =>
-      decoded(() => readName(row).stream),
-    ),
+    rowsOf(database, NAMES, [
+      prefix,
+      after ?? "",
+      upTo,
+      encoder.encode(prefix).length,
+      prefix,
+      count,
+    ]).map((row) => decoded(() => readName(row).stream)),
 });
 
 const isFailed = Schema.is(Provider.Failed);
@@ -278,7 +288,10 @@ interface Escaped {
 }
 
 /** The book on the database: an atomic change is one `transaction`, a look runs with none, and a change that kept an entry moves `grown` once it committed. */
-const book = (database: Database, grown: SubscriptionRef.SubscriptionRef<number>): Provider.Book => ({
+const book = (
+  database: Database,
+  grown: SubscriptionRef.SubscriptionRef<number>,
+): Provider.Book => ({
   atomically: <A, B>(body: (draft: Provider.Draft) => Result.Result<A, B>) =>
     Effect.suspend(() => {
       let kept = 0;
@@ -336,7 +349,9 @@ const book = (database: Database, grown: SubscriptionRef.SubscriptionRef<number>
         return Effect.succeed(left.dropped);
       }
 
-      return Effect.fail(isFailed(thrown) ? thrown.failure : new StorageFailed({ cause: Redacted.make(thrown) }));
+      return Effect.fail(
+        isFailed(thrown) ? thrown.failure : new StorageFailed({ cause: Redacted.make(thrown) }),
+      );
     }),
   look: <A>(body: (draft: Provider.Draft) => A) =>
     Effect.suspend(() => {
@@ -346,7 +361,9 @@ const book = (database: Database, grown: SubscriptionRef.SubscriptionRef<number>
         return Effect.succeed(answer.success);
       }
 
-      return isFailed(answer.failure) ? Effect.fail(answer.failure.failure) : Effect.die(answer.failure);
+      return isFailed(answer.failure)
+        ? Effect.fail(answer.failure.failure)
+        : Effect.die(answer.failure);
     }),
   grown: SubscriptionRef.changes(grown),
 });

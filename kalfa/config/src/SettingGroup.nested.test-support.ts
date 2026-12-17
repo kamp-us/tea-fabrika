@@ -22,6 +22,7 @@ import {
   References,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import { Origin } from "./Sources.ts";
@@ -67,10 +68,15 @@ const Items = Schema.Union([
 
 /** A list whose items are all different, so a list that holds one name twice is refused. */
 const Distinct = Items.check(
-  Schema.makeFilter((items: ReadonlyArray<string>) => new Set(items).size === items.length || "no repeated item"),
+  Schema.makeFilter(
+    (items: ReadonlyArray<string>) => new Set(items).size === items.length || "no repeated item",
+  ),
 );
 
-const plain = Setting.make("l.plain", Items).pipe(Setting.withDescription("A list."), Setting.withDefault([]));
+const plain = Setting.make("l.plain", Items).pipe(
+  Setting.withDescription("A list."),
+  Setting.withDefault([]),
+);
 
 const joined = (schema: typeof Items | typeof Distinct) =>
   Setting.make("l.joined", schema).pipe(
@@ -102,7 +108,9 @@ const Held = Schema.Array(Schema.Boolean).check(Schema.isMinLength(6), Schema.is
 
 type Held = typeof Held.Type;
 
-const distinct = Schema.makeFilter((folders: ReadonlyArray<string>) => new Set(folders).size === folders.length);
+const distinct = Schema.makeFilter(
+  (folders: ReadonlyArray<string>) => new Set(folders).size === folders.length,
+);
 
 /** One to four files from the root down, and the user's: which settings each holds. */
 export const Chain = Schema.Struct({
@@ -114,7 +122,10 @@ export const Chain = Schema.Struct({
 export type Chain = typeof Chain.Type;
 
 /** For each file of a chain, the user's first and then the root's, whether its lists are written as text. */
-export const Texts = Schema.Array(Schema.Boolean).check(Schema.isMinLength(5), Schema.isMaxLength(5));
+export const Texts = Schema.Array(Schema.Boolean).check(
+  Schema.isMinLength(5),
+  Schema.isMaxLength(5),
+);
 
 /** The extras that write a chain's lists as text where `texts` says so: each file that holds anything, by path. */
 export const texted = (chain: Chain, texts: typeof Texts.Type): Record<string, Extras> => {
@@ -154,14 +165,21 @@ const nameOf = (folders: ReadonlyArray<string>, index: number): string =>
   [...folders.slice(0, index), `.${APP}/${APP}.toml`].join("/");
 
 /** The repo files of a chain, root first, then the user's. */
-export const filesOf = (chain: Chain): { readonly repo: ReadonlyArray<Placed>; readonly user: Placed } => ({
+export const filesOf = (
+  chain: Chain,
+): { readonly repo: ReadonlyArray<Placed>; readonly user: Placed } => ({
   repo: Array.from({ length: chain.folders.length + 1 }, (_, index) => ({
     rank: index + 1,
     path: `${folderOf(chain.folders, index)}/.${APP}/${APP}.toml`,
     name: nameOf(chain.folders, index),
     held: chain.held[index] ?? [],
   })),
-  user: { rank: 0, path: `${HOME}/.${APP}/${APP}.toml`, name: `~/.${APP}/${APP}.toml`, held: chain.user },
+  user: {
+    rank: 0,
+    path: `${HOME}/.${APP}/${APP}.toml`,
+    name: `~/.${APP}/${APP}.toml`,
+    held: chain.user,
+  },
 });
 
 /** The folder the program ran in: the last of the chain. */
@@ -171,7 +189,10 @@ export const hereOf = (chain: Chain): string => folderOf(chain.folders, chain.fo
 const valueAt = (rank: number, slot: number): number => 1000 * (rank + 1) + slot;
 
 /** The items a list has in a file. */
-const itemsAt = (rank: number, slot: number): ReadonlyArray<string> => [`r${rank}s${slot}a`, `r${rank}s${slot}b`];
+const itemsAt = (rank: number, slot: number): ReadonlyArray<string> => [
+  `r${rank}s${slot}a`,
+  `r${rank}s${slot}b`,
+];
 
 /** What a file may say beyond holding its settings. */
 interface Extras {
@@ -190,11 +211,14 @@ const render = (
   file: Placed,
   extras: Extras = {},
 ): { readonly text: string; readonly lines: Readonly<Record<string, number>> } => {
-  const rows: Array<string> = extras.version === undefined ? [] : [`${APP}-version = "${extras.version}"`];
+  const rows: Array<string> =
+    extras.version === undefined ? [] : [`${APP}-version = "${extras.version}"`];
   const lines: Record<string, number> = {};
 
   for (const table of ["a", "b", "l"]) {
-    const slots = SLOTS.flatMap((name, slot) => (name.startsWith(`${table}.`) && file.held[slot] ? [slot] : []));
+    const slots = SLOTS.flatMap((name, slot) =>
+      name.startsWith(`${table}.`) && file.held[slot] ? [slot] : [],
+    );
 
     if (slots.length === 0) {
       continue;
@@ -230,7 +254,10 @@ const render = (
 export const disk = (
   chain: Chain,
   extras: Readonly<Record<string, Extras>> = {},
-): { readonly files: Record<string, string>; readonly lines: Record<string, Readonly<Record<string, number>>> } => {
+): {
+  readonly files: Record<string, string>;
+  readonly lines: Record<string, Readonly<Record<string, number>>>;
+} => {
   const all = filesOf(chain);
   const files: Record<string, string> = {};
   const lines: Record<string, Readonly<Record<string, number>>> = {};
@@ -356,7 +383,9 @@ export const succeeded = (started: Started) => {
 /** The one error a failed start holds. */
 export const failure = (started: Started): SettingGroup.SettingsError | undefined =>
   Exit.isFailure(started.exit)
-    ? started.exit.cause.reasons.flatMap((reason) => (reason._tag === "Fail" ? [reason.error] : []))[0]
+    ? started.exit.cause.reasons.flatMap((reason) =>
+        reason._tag === "Fail" ? [reason.error] : [],
+      )[0]
     : undefined;
 
 /** The field a setting's value is read under. */
@@ -370,7 +399,10 @@ const WINDOW = 100;
 
 const TURNS = 10;
 
-const turns = Effect.forEach(Array.from({ length: TURNS }), () => Effect.yieldNow, { discard: true, concurrency: 1 });
+const turns = Effect.forEach(Array.from({ length: TURNS }), () => Effect.yieldNow, {
+  discard: true,
+  concurrency: 1,
+});
 
 interface Rig {
   readonly disk: MemoryFiles.LiveDisk;
@@ -387,11 +419,16 @@ export const boot = Effect.fnUntraced(function* (
   folders: ReadonlyArray<string>,
   here: string,
 ) {
-  const live = yield* MemoryFiles.live({ files, folders: [ROOT, HOME, `${HOME}/.${APP}`, ...folders] });
+  const live = yield* MemoryFiles.live({
+    files,
+    folders: [ROOT, HOME, `${HOME}/.${APP}`, ...folders],
+  });
   const scope = yield* Scope.make();
 
   const layer = SettingGroup.layer(liveGroup, { version: VERSION, repo: ROOT, here }).pipe(
-    Layer.provideMerge(Layer.merge(Layer.succeed(FileSystem.FileSystem)(live.fileSystem), Path.layer)),
+    Layer.provideMerge(
+      Layer.merge(Layer.succeed(FileSystem.FileSystem)(live.fileSystem), Path.layer),
+    ),
   );
 
   const context = yield* Layer.buildWithScope(layer, scope).pipe(
@@ -402,9 +439,9 @@ export const boot = Effect.fnUntraced(function* (
   const values = yield* Effect.provideContext(liveGroup, context);
   const seen: Array<unknown> = [];
 
-  yield* Stream.runForEach(values.x.changes, (value) => Effect.sync(() => void seen.push(value))).pipe(
-    Effect.forkIn(scope),
-  );
+  yield* Stream.runForEach(values.x.changes, (value) =>
+    Effect.sync(() => void seen.push(value)),
+  ).pipe(Effect.forkIn(scope));
 
   for (let left = 1000; left > 0 && seen.length === 0; left--) {
     yield* Effect.yieldNow;

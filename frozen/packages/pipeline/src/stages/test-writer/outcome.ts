@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { type Name, outcomesOf } from "../outcome.ts";
 
 // What the test writer hands back, in the shape every stage uses

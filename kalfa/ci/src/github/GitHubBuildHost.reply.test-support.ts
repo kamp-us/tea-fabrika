@@ -9,7 +9,12 @@ import type { Schema } from "effect";
 export type Trouble =
   | { readonly kind: "status"; readonly status: number; readonly message?: string }
   | { readonly kind: "garbled" }
-  | { readonly kind: "limit"; readonly until: number; readonly date?: string; readonly ref?: string }
+  | {
+      readonly kind: "limit";
+      readonly until: number;
+      readonly date?: string;
+      readonly ref?: string;
+    }
   | { readonly kind: "legacy-limit"; readonly error: GitHub.RateLimited }
   | { readonly kind: "drop" }
   | { readonly kind: "login"; readonly over: "ServerError" | "Unavailable" | "KeyRefused" };
@@ -39,7 +44,10 @@ const rateLimitReply = ({ until, date }: Extract<Trouble, { kind: "limit" }>): G
     },
   );
 
-export const scriptedReply = (trouble: Trouble | undefined, ref: string | undefined): GitHub.Reply | undefined => {
+export const scriptedReply = (
+  trouble: Trouble | undefined,
+  ref: string | undefined,
+): GitHub.Reply | undefined => {
   switch (trouble?.kind) {
     case "status":
       return reply(trouble.status, { message: trouble.message ?? "trouble" });

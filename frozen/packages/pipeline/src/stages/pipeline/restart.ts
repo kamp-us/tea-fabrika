@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from "effect";
+
 import { type Checked, Entry, type FactOf, readAnswer } from "../../tickets/ticket.ts";
 import { Tickets, type TicketsFailed } from "../../tickets/tickets.ts";
 import { nameOf } from "../outcome.ts";
@@ -43,7 +44,17 @@ import { LaneWork } from "./work.ts";
 export { FINAL } from "./outcome.ts";
 
 /** The fields of a carry the fold proves from facts, each with the step that writes it. */
-export const Field = Schema.Literals(["plan", "version", "rules", "decided", "base", "exam", "head", "count", "trail"]);
+export const Field = Schema.Literals([
+  "plan",
+  "version",
+  "rules",
+  "decided",
+  "base",
+  "exam",
+  "head",
+  "count",
+  "trail",
+]);
 export type Field = typeof Field.Type;
 
 /** A commit code made on the lane's branch: which step it was made for, and the files it touched. */
@@ -239,7 +250,9 @@ export const fold = (seen: Seen): Folded => {
 
         trail = [...trail, { step: fact.stage, said: nameOf(fact.outcome) }];
         const change = fact.carry === undefined ? Option.none() : changeOf(fact.carry);
-        carry = Option.isSome(change) ? { ...carry, ...change.value } : proven(fact.stage, fact.outcome);
+        carry = Option.isSome(change)
+          ? { ...carry, ...change.value }
+          : proven(fact.stage, fact.outcome);
 
         if (fact.stage === "plan") {
           approved = false;
@@ -286,9 +299,15 @@ export const fold = (seen: Seen): Folded => {
 
         if (kind === "approve" && answer.pick === "approve") {
           approved = true;
-          const asked = seen.timeline.find((e) => e.fact.type === "asked" && e.fact.ask === fact.ask)?.fact;
+          const asked = seen.timeline.find(
+            (e) => e.fact.type === "asked" && e.fact.ask === fact.ask,
+          )?.fact;
 
-          if (asked?.type === "asked" && "format" in asked && asked.shows.evidence._tag === "plan") {
+          if (
+            asked?.type === "asked" &&
+            "format" in asked &&
+            asked.shows.evidence._tag === "plan"
+          ) {
             carry = {
               ...carry,
               decided: {
@@ -367,7 +386,9 @@ export const seenOf = (number: number): Effect.Effect<Seen, TicketsFailed, Ticke
     const work = yield* LaneWork;
     const { timeline } = yield* tickets.read(number);
     const branch = `lane/${number}`;
-    const base = yield* work.mergeBase("origin/main", branch).pipe(Effect.orElseSucceed((): string | null => null));
+    const base = yield* work
+      .mergeBase("origin/main", branch)
+      .pipe(Effect.orElseSucceed((): string | null => null));
 
     if (base === null) {
       return { timeline, plan: null, base, commits: [] };
@@ -377,7 +398,9 @@ export const seenOf = (number: number): Effect.Effect<Seen, TicketsFailed, Ticke
     const commits: Made[] = [];
 
     for (const { sha, title } of listed) {
-      const files = yield* work.filesOf(work.at("clone"), sha).pipe(Effect.orElseSucceed((): readonly string[] => []));
+      const files = yield* work
+        .filesOf(work.at("clone"), sha)
+        .pipe(Effect.orElseSucceed((): readonly string[] => []));
       commits.push({
         sha,
         by: byTitle(

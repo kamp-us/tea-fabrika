@@ -7,19 +7,32 @@
 import type * as cf from "@cloudflare/workers-types";
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Layer, Result, Schema } from "effect";
+
 import type * as Core from "../index.ts";
 import { Ledger, type RemoteLedger } from "../Ledger.ts";
 import type { LedgerAdmission } from "../LedgerAdmission.ts";
 import { defaults } from "../Settings.ts";
 import type { SignIn } from "../transport/index.ts";
 import type * as LedgerCloudflare from "./index.ts";
-import { type layer, LedgerObject, type ParkedWaits, type Reader, stub, type Waited, Waker } from "./index.ts";
+import {
+  type layer,
+  LedgerObject,
+  type ParkedWaits,
+  type Reader,
+  stub,
+  type Waited,
+  Waker,
+} from "./index.ts";
 
 type Calls = LedgerCloudflare.Calls;
 
-class A extends Context.Service<A, LedgerAdmission>()("@kalfa/ledger/cloudflare/Cloudflare.types.test/A") {}
+class A extends Context.Service<A, LedgerAdmission>()(
+  "@kalfa/ledger/cloudflare/Cloudflare.types.test/A",
+) {}
 
-class B extends Context.Service<B, LedgerAdmission>()("@kalfa/ledger/cloudflare/Cloudflare.types.test/B") {}
+class B extends Context.Service<B, LedgerAdmission>()(
+  "@kalfa/ledger/cloudflare/Cloudflare.types.test/B",
+) {}
 
 const layerOfA: Layer.Layer<A> = Layer.succeed(A, A.of({ admit: () => Result.void }));
 
@@ -39,12 +52,19 @@ class WorkspaceLedger extends LedgerObject(defaults, {
 // optional reader; make the class's `waker` optional; add a third `Waited` case.
 it("C1 type: stub gives Layer<RemoteLedger | ParkedWaits, never, Reader>, so the Ledger under it is still asked for; layer asks for the Waker; Calls is append, read, wait and streams and no transaction, each taking JSON and answering a promise, a read and a list a byte stream, and a wait's call names its reader; a wait answers Ready or Parked; an instance of LedgerObject(...) has those four calls and no other public member beyond the platform's DurableObject, and the class asks for a Waker made from its env; a list and a layer that does not give it do not compile; and the platform's namespace of an app's class fits stub's first parameter", () => {
   // type: a type is one value; the compiler checks each line.
-  expectTypeOf(stub).returns.toEqualTypeOf<Layer.Layer<RemoteLedger | ParkedWaits, never, Reader.Reader>>();
+  expectTypeOf(stub).returns.toEqualTypeOf<
+    Layer.Layer<RemoteLedger | ParkedWaits, never, Reader.Reader>
+  >();
 
-  const underStub = Effect.provide(Effect.service(Ledger), stub({ getByName: () => ({}) as Calls }, "app"));
+  const underStub = Effect.provide(
+    Effect.service(Ledger),
+    stub({ getByName: () => ({}) as Calls }, "app"),
+  );
 
   expectTypeOf<Effect.Services<typeof underStub>>().toEqualTypeOf<Ledger | Reader.Reader>();
-  expectTypeOf<Layer.Services<ReturnType<typeof layer<readonly []>>>>().toEqualTypeOf<Waker.Waker>();
+  expectTypeOf<
+    Layer.Services<ReturnType<typeof layer<readonly []>>>
+  >().toEqualTypeOf<Waker.Waker>();
   expectTypeOf<keyof Calls>().toEqualTypeOf<"append" | "read" | "wait" | "streams">();
   expectTypeOf<Parameters<Calls["append"]>[0]>().toExtend<Schema.Json>();
   expectTypeOf<Parameters<Calls["read"]>[0]>().toExtend<Schema.Json>();
@@ -60,14 +80,18 @@ it("C1 type: stub gives Layer<RemoteLedger | ParkedWaits, never, Reader>, so the
   // The class: the platform's base, and the four calls; nothing else public, so no step crosses.
   expectTypeOf<WorkspaceLedger>().toExtend<cf.CloudflareWorkersModule.DurableObject<unknown>>();
   expectTypeOf<WorkspaceLedger>().toExtend<Calls>();
-  expectTypeOf<Exclude<keyof WorkspaceLedger, keyof cf.CloudflareWorkersModule.DurableObject<unknown>>>().toEqualTypeOf<
-    "append" | "read" | "wait" | "streams"
-  >();
-  expectTypeOf(LedgerObject(defaults, { waker: () => nobody })).toEqualTypeOf<LedgerCloudflare.LedgerClass>();
+  expectTypeOf<
+    Exclude<keyof WorkspaceLedger, keyof cf.CloudflareWorkersModule.DurableObject<unknown>>
+  >().toEqualTypeOf<"append" | "read" | "wait" | "streams">();
+  expectTypeOf(
+    LedgerObject(defaults, { waker: () => nobody }),
+  ).toEqualTypeOf<LedgerCloudflare.LedgerClass>();
 
   // The Waker is made from the Worker's env, and a class must have one.
   expectTypeOf(
-    LedgerObject(defaults, { waker: (env: { readonly READERS: string }) => (env.READERS === "" ? nobody : nobody) }),
+    LedgerObject(defaults, {
+      waker: (env: { readonly READERS: string }) => (env.READERS === "" ? nobody : nobody),
+    }),
   ).toEqualTypeOf<LedgerCloudflare.LedgerClass<{ readonly READERS: string }>>();
   // @ts-expect-error -- a class with no Waker would park a wait no wake ever reaches
   LedgerObject(defaults, { admissions: { list: [A], layer: layerOfA } });
@@ -78,7 +102,10 @@ it("C1 type: stub gives Layer<RemoteLedger | ParkedWaits, never, Reader>, so the
   // @ts-expect-error -- the layer gives A, and the list asks for A and B
   LedgerObject(defaults, { admissions: { list: [A, B], layer: layerOfA }, waker: () => nobody });
   // A layer that gives more than the list asks for is fine.
-  LedgerObject(defaults, { admissions: { list: [A], layer: Layer.merge(layerOfA, layerOfB) }, waker: () => nobody });
+  LedgerObject(defaults, {
+    admissions: { list: [A], layer: Layer.merge(layerOfA, layerOfB) },
+    waker: () => nobody,
+  });
 
   // The platform's own namespace of an app's class fits the stub as it is.
   expectTypeOf<cf.DurableObjectNamespace<WorkspaceLedger>>().toExtend<Parameters<typeof stub>[0]>();
@@ -87,7 +114,9 @@ it("C1 type: stub gives Layer<RemoteLedger | ParkedWaits, never, Reader>, so the
 // C9. Plant: re-export `Waited` from `src/index.ts`.
 it("C9 type: the core exports none of Waited, ParkedWaits, Waker or Reader: ready and parked are /cloudflare's words only", () => {
   // type: a type is one value; the compiler checks each line.
-  expectTypeOf<Extract<keyof typeof Core, "Waited" | "ParkedWaits" | "Waker" | "Reader">>().toEqualTypeOf<never>();
+  expectTypeOf<
+    Extract<keyof typeof Core, "Waited" | "ParkedWaits" | "Waker" | "Reader">
+  >().toEqualTypeOf<never>();
 });
 
 /** A sign-in as an app writes one: a text challenge, a proof that echoes it, and an answer that says in or out. */
@@ -97,7 +126,9 @@ const echo: SignIn<typeof Schema.String, typeof Schema.String, typeof Schema.Boo
   answer: Schema.Boolean,
   issue: Effect.succeed("a challenge"),
   check: (proof, challenge) =>
-    Effect.succeed(proof === challenge ? { _tag: "SignedIn", answer: true } : { _tag: "Refused", answer: false }),
+    Effect.succeed(
+      proof === challenge ? { _tag: "SignedIn", answer: true } : { _tag: "Refused", answer: false },
+    ),
 };
 
 /** An app's class that takes connections. */
@@ -112,7 +143,9 @@ it("T2 type: LedgerObject takes an optional signIn whose check needs the RemoteL
   ).toEqualTypeOf<LedgerCloudflare.LedgerClass>();
   expectTypeOf<ConnectedLedger>().toExtend<LedgerCloudflare.Sockets>();
   expectTypeOf<WorkspaceLedger>().toExtend<LedgerCloudflare.Sockets>();
-  expectTypeOf<LedgerCloudflare.Sockets["fetch"]>().toEqualTypeOf<(request: cf.Request) => Promise<cf.Response>>();
+  expectTypeOf<LedgerCloudflare.Sockets["fetch"]>().toEqualTypeOf<
+    (request: cf.Request) => Promise<cf.Response>
+  >();
   expectTypeOf<keyof LedgerCloudflare.Sockets>().toEqualTypeOf<
     "fetch" | "webSocketMessage" | "webSocketClose" | "webSocketError"
   >();

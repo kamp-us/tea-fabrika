@@ -2,6 +2,7 @@
 // test's own model of the glossary's rules (a higher class first, the oldest first within a class, a free slot to seat into), written as plain rows
 // and no Slots, so a history is valid whatever the code under test does.
 import { Arbitrary, Array as Arr, Effect, Match, Option, Result, Schema } from "effect";
+
 import { type Build, PriorityClass, type RequestId } from "./Build.ts";
 import {
   DIGITS,
@@ -24,7 +25,9 @@ import type { Slots } from "./Slots.ts";
 const MARKS = [":", ".", "-", "_"];
 
 /** The values of each distinct settings of some histories, made once each, and the function that gives a history its own. */
-export const valuesFor = (list: ReadonlyArray<History>): Effect.Effect<(history: History) => Settings.Values> =>
+export const valuesFor = (
+  list: ReadonlyArray<History>,
+): Effect.Effect<(history: History) => Settings.Values> =>
   Effect.gen(function* () {
     const made = new Map<RawSettings, Settings.Values>();
 
@@ -96,7 +99,12 @@ const decodeJobs = Schema.decodeUnknownSync(Requested.fields.jobs);
 const decodeReport = Schema.decodeUnknownSync(Ended.fields.jobs);
 
 /** A request fact from plain data: the ids and names go through their schemas, so a made fact is a real one. */
-export const requestFact = (request: string, commit: string, klass: string, jobs: ReadonlyArray<RawJob>): Fact =>
+export const requestFact = (
+  request: string,
+  commit: string,
+  klass: string,
+  jobs: ReadonlyArray<RawJob>,
+): Fact =>
   Requested.make({
     request: decodeRequest(request),
     commit: decodeCommit(commit),
@@ -108,13 +116,19 @@ export const requestFact = (request: string, commit: string, klass: string, jobs
 export const seatFact = (build: string): Fact => Seated.make({ build: asBuildId(build) });
 
 /** An ending fact for the build with this id, with the host's report. */
-export const endFact = (build: string, report: Readonly<Record<string, "passed" | "failed">>): Fact =>
-  Ended.make({ build: asBuildId(build), jobs: decodeReport(report) });
+export const endFact = (
+  build: string,
+  report: Readonly<Record<string, "passed" | "failed">>,
+): Fact => Ended.make({ build: asBuildId(build), jobs: decodeReport(report) });
 
 /** A cancel fact for the build with this id: a person stopped it. */
-export const cancelFact = (build: string): Fact => Canceled.make({ build: asBuildId(build), canceler: "person" });
+export const cancelFact = (build: string): Fact =>
+  Canceled.make({ build: asBuildId(build), canceler: "person" });
 
-type Mode = { readonly kind: "mixed" } | { readonly kind: "one"; readonly index: number } | { readonly kind: "cycle" };
+type Mode =
+  | { readonly kind: "mixed" }
+  | { readonly kind: "one"; readonly index: number }
+  | { readonly kind: "cycle" };
 
 /** The walker: it keeps the model, and each move is resolved against what is possible there. */
 const walker = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, start: number) => {
@@ -136,7 +150,9 @@ const walker = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, st
   const next = (): Row | undefined =>
     running() >= raw.slots
       ? undefined
-      : rows.filter((row) => row.state === "waiting").toSorted((a, b) => a.rank - b.rank || a.age - b.age)[0];
+      : rows
+          .filter((row) => row.state === "waiting")
+          .toSorted((a, b) => a.rank - b.rank || a.age - b.age)[0];
 
   const move = (row: Row, state: Row["state"], report: Row["report"] = {}): ReadonlyArray<Row> =>
     rows.map((each) => (each === row ? { ...each, state, report } : each));
@@ -455,7 +471,10 @@ export const refusedFacts = (history: History, texture: HistoryTexture): Readonl
 };
 
 /** The cancels of the plan's (ac) a fold must refuse, after the history that holds a build in each state: of a waiting, an ended, a canceled and an unknown build. */
-export const refusedCancels = (history: History, texture: HistoryTexture): ReadonlyArray<Refused> => {
+export const refusedCancels = (
+  history: History,
+  texture: HistoryTexture,
+): ReadonlyArray<Refused> => {
   const of = (state: Row["state"]) => history.rows.find((row) => row.state === state)?.build;
   const stranger = buildText(`${texture.pool.slice(10, 30)}.stranger`);
 
@@ -467,7 +486,15 @@ export const refusedCancels = (history: History, texture: HistoryTexture): Reado
   ].flatMap(([label, build]) =>
     label === undefined || build === undefined
       ? []
-      : [{ label, fact: cancelFact(build), error: "NoSuchBuild" as const, field: "build" as const, value: build }],
+      : [
+          {
+            label,
+            fact: cancelFact(build),
+            error: "NoSuchBuild" as const,
+            field: "build" as const,
+            value: build,
+          },
+        ],
   );
 };
 
@@ -487,14 +514,17 @@ export const observe = (
   rows: ReadonlyArray<Row>,
   strangers: ReadonlyArray<string> = [],
 ): ReadonlyArray<string> => [
-  ...[...rows.map((row) => row.build), ...strangers].map((id) => `${id} ${described(slots.build(asBuildId(id)))}`),
+  ...[...rows.map((row) => row.build), ...strangers].map(
+    (id) => `${id} ${described(slots.build(asBuildId(id)))}`,
+  ),
   `seat ${Option.match(slots.seat(), { onNone: () => "none", onSome: (seated) => seated.build })}`,
 ];
 
 /** Folds facts into a value, stopping at the first refusal. */
 export const fold = (start: Slots, facts: ReadonlyArray<Fact>): Result.Result<Slots, unknown> =>
   facts.reduce<Result.Result<Slots, unknown>>(
-    (slots, fact) => Result.flatMap(slots, (each) => Result.map(each.apply(fact), (applied) => applied.slots)),
+    (slots, fact) =>
+      Result.flatMap(slots, (each) => Result.map(each.apply(fact), (applied) => applied.slots)),
     Result.succeed(start),
   );
 
@@ -532,7 +562,10 @@ const INHERITED = [
 
 /** The settings of an ending law: 2 to 5 jobs, one at least that counts (named like an inherited key) and one at least that does not. */
 export const endingSettings = (texture: EndingTexture): RawSettings => {
-  const base = settingsFrom({ ...texture.settings, jobCount: Math.max(2, texture.settings.jobCount) });
+  const base = settingsFrom({
+    ...texture.settings,
+    jobCount: Math.max(2, texture.settings.jobCount),
+  });
   const hold = texture.which % base.jobs.length;
 
   return {
@@ -551,19 +584,23 @@ export const endings = (texture: EndingTexture): ReadonlyArray<Ending> => {
   const rest = jobs.filter((job) => !job.counts);
   const bit = (index: number): boolean => texture.bits[index % texture.bits.length] === true;
   const some = counting[texture.which % counting.length] ?? counting[0];
-  const inherited = jobs.find((job) => job.name === Arr.getUnsafe(INHERITED, texture.special)) ?? counting[0];
+  const inherited =
+    jobs.find((job) => job.name === Arr.getUnsafe(INHERITED, texture.special)) ?? counting[0];
 
   if (some === undefined || inherited === undefined) {
     return [];
   }
 
-  const report = (entries: ReadonlyArray<readonly [string, "passed" | "failed"]>) => Object.fromEntries(entries);
+  const report = (entries: ReadonlyArray<readonly [string, "passed" | "failed"]>) =>
+    Object.fromEntries(entries);
   const allPass = counting.map((job) => [job.name, "passed"] as const);
   const others = (word: "passed" | "failed") => rest.map((job) => [job.name, word] as const);
   const without = (name: string) => allPass.filter(([each]) => each !== name);
 
   const drawn = report(
-    jobs.flatMap((job, index) => (bit(index + 1) ? [[job.name, bit(index) ? "passed" : "failed"] as const] : [])),
+    jobs.flatMap((job, index) =>
+      bit(index + 1) ? [[job.name, bit(index) ? "passed" : "failed"] as const] : [],
+    ),
   );
 
   return [
@@ -589,7 +626,10 @@ export const endings = (texture: EndingTexture): ReadonlyArray<Ending> => {
     },
     {
       label: "(g) every job failed",
-      report: report([...counting.map((job) => [job.name, "failed"] as const), ...others("failed")]),
+      report: report([
+        ...counting.map((job) => [job.name, "failed"] as const),
+        ...others("failed"),
+      ]),
       verdict: "Failed",
     },
     {
@@ -626,7 +666,9 @@ export const missed = (history: History): string | undefined => {
   const lead = history.steps.findIndex((step) => !isRequested(step.fact));
   const waiting = lead === -1 ? history.steps.length : lead;
   const slots = history.raw.slots;
-  const requested = history.steps.flatMap((step) => (isRequested(step.fact) ? [step.fact.class] : []));
+  const requested = history.steps.flatMap((step) =>
+    isRequested(step.fact) ? [step.fact.class] : [],
+  );
 
   switch (history.name) {
     case "empty":
@@ -634,7 +676,9 @@ export const missed = (history: History): string | undefined => {
     case "one class":
       return new Set(requested).size === 1 ? undefined : "requests of more than one class";
     case "a class after another":
-      return requested.slice(0, history.raw.classes.length).every((each, index) => each === history.raw.classes[index])
+      return requested
+        .slice(0, history.raw.classes.length)
+        .every((each, index) => each === history.raw.classes[index])
         ? undefined
         : "requests that do not take each class in turn";
     case "fewer waiting than slots":
@@ -652,11 +696,17 @@ export const missed = (history: History): string | undefined => {
         return "no seat after the first ending";
       }
 
-      const chosen = seat.before.find((row) => row.build === (isSeated(seat.fact) ? seat.fact.build : ""));
+      const chosen = seat.before.find(
+        (row) => row.build === (isSeated(seat.fact) ? seat.fact.build : ""),
+      );
       const full = ending.before.filter((row) => row.state === "running").length === slots;
 
       const outranked = seat.before.some(
-        (row) => row.state === "waiting" && chosen !== undefined && row.age < chosen.age && row.rank > chosen.rank,
+        (row) =>
+          row.state === "waiting" &&
+          chosen !== undefined &&
+          row.age < chosen.age &&
+          row.rank > chosen.rank,
       );
 
       return full && outranked
@@ -675,10 +725,14 @@ export const missed = (history: History): string | undefined => {
         isEnded(step.fact) || isCanceled(step.fact) ? [step.fact.build] : [],
       );
 
-      const asked = history.steps.flatMap((step) => (isRequested(step.fact) ? [buildText(step.fact.request)] : []));
+      const asked = history.steps.flatMap((step) =>
+        isRequested(step.fact) ? [buildText(step.fact.request)] : [],
+      );
       const places = over.map((build) => asked.indexOf(build));
       const kinds = new Set(
-        history.steps.flatMap((step) => (isEnded(step.fact) || isCanceled(step.fact) ? [step.fact._tag] : [])),
+        history.steps.flatMap((step) =>
+          isEnded(step.fact) || isCanceled(step.fact) ? [step.fact._tag] : [],
+        ),
       );
       const between = history.steps.some(
         (step, index) =>
@@ -686,7 +740,9 @@ export const missed = (history: History): string | undefined => {
           history.steps.slice(0, index).some((each) => isEnded(each.fact) || isCanceled(each.fact)),
       );
 
-      const outOfOrder = places.some((place, index) => index > 0 && place < (places[index - 1] ?? 0));
+      const outOfOrder = places.some(
+        (place, index) => index > 0 && place < (places[index - 1] ?? 0),
+      );
 
       return outOfOrder && kinds.size === 2 && between && over.length <= 12
         ? undefined
@@ -757,7 +813,10 @@ export const asks = (texture: AskTexture): ReadonlyArray<Ask> => {
           Object.fromEntries(
             settings.jobs.map(
               (job, index) =>
-                [job.name, texture.bits[index % texture.bits.length] === true ? "passed" : "failed"] as const,
+                [
+                  job.name,
+                  texture.bits[index % texture.bits.length] === true ? "passed" : "failed",
+                ] as const,
             ),
           ),
         ),
@@ -772,7 +831,10 @@ export const asks = (texture: AskTexture): ReadonlyArray<Ask> => {
 export const uncounted = (
   texture: AskTexture,
 ): ReadonlyArray<{ readonly label: string; readonly jobs: ReadonlyArray<RawJob> }> => {
-  const settings = settingsFrom({ ...texture.settings, jobCount: Math.max(2, texture.settings.jobCount) });
+  const settings = settingsFrom({
+    ...texture.settings,
+    jobCount: Math.max(2, texture.settings.jobCount),
+  });
   const none = settings.jobs.map((job) => ({ ...job, counts: false }));
 
   return [

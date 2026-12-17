@@ -1,5 +1,6 @@
 import { defineMachine, type Sub } from "@demlik/tea";
 import { Schema } from "effect";
+
 import { PlanId, TaskId } from "../../ids.ts";
 import { act, gather, intentOf, listen } from "../../primitives.ts";
 import type { Ran } from "../build/form.ts";
@@ -137,10 +138,12 @@ export type CatchupMsg =
 type Step = readonly [Catchup, readonly CatchupCmd[]];
 const stay = (s: Catchup): Step => [s, []];
 
-const end = (s: Held, outcome: CatchupOutcome, problems: readonly string[] = [], spend = 0): Step => [
-  { ask: s.ask, phase: "over", outcome, problems, spend },
-  [],
-];
+const end = (
+  s: Held,
+  outcome: CatchupOutcome,
+  problems: readonly string[] = [],
+  spend = 0,
+): Step => [{ ask: s.ask, phase: "over", outcome, problems, spend }, []];
 
 /** The plan's branch. */
 export const branchOfPlan = (plan: PlanId) => `plan/${plan.slice(plan.indexOf("#") + 1)}`;
@@ -160,7 +163,9 @@ const push = (s: Held, input: Omit<Parameters<typeof pushCatchup>[0], "intent" |
 
 /** The resolver: on only while resolving. */
 export const resolveSub = listen("catchup_resolve", (s: Catchup) =>
-  s.phase === "resolving" ? { plan: s.ask.plan, base: s.base, main: s.main, conflicts: s.tried.conflicts } : null,
+  s.phase === "resolving"
+    ? { plan: s.ask.plan, base: s.base, main: s.main, conflicts: s.tried.conflicts }
+    : null,
 );
 
 const isFor = (s: Catchup, m: { readonly base: string; readonly main: string }) =>
@@ -181,7 +186,9 @@ export const catchup = defineMachine({
       return [{ ask: m.ask, phase: "reading", asked }, [asked]];
     },
     resume: (s): Step =>
-      s.phase === "reading" || s.phase === "trying" || s.phase === "pushing" ? [s, [s.asked]] : stay(s),
+      s.phase === "reading" || s.phase === "trying" || s.phase === "pushing"
+        ? [s, [s.asked]]
+        : stay(s),
     catchup_read_ok: (s, m): Step => {
       if (s.phase !== "reading") {
         return stay(s);
@@ -215,7 +222,8 @@ export const catchup = defineMachine({
       const asked = tryMerge({ plan: s.ask.plan, base: v.branch, main: v.main });
       return [{ ask: s.ask, base: v.branch, main: v.main, phase: "trying", asked }, [asked]];
     },
-    catchup_read_err: (s): Step => (s.phase === "reading" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s)),
+    catchup_read_err: (s): Step =>
+      s.phase === "reading" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s),
     catchup_try_ok: (s, m): Step => {
       if (s.phase !== "trying") {
         return stay(s);
@@ -236,7 +244,8 @@ export const catchup = defineMachine({
         message: mergeMessage(s.ask.plan, s.main),
       });
     },
-    catchup_try_err: (s): Step => (s.phase === "trying" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s)),
+    catchup_try_err: (s): Step =>
+      s.phase === "trying" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s),
     catchup_resolved: (s, m): Step => {
       if (!isFor(s, m) || s.phase !== "resolving") {
         return stay(s);

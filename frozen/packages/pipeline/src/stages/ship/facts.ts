@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { Criterion, Hop, Row } from "./ready.ts";
 
 /** One kind of review a pull request needs, and how it stands at the head commit. The kinds are today's fabrika's. */
@@ -73,7 +74,9 @@ export const PrFacts = Schema.Struct({
    */
   carried: Schema.optionalKey(Schema.Array(Hop)),
   /** Unresolved only. */
-  comments: Schema.Array(Schema.Struct({ id: Schema.String, by: Schema.Literals(["person", "bot"]) })),
+  comments: Schema.Array(
+    Schema.Struct({ id: Schema.String, by: Schema.Literals(["person", "bot"]) }),
+  ),
   main: Main,
 });
 export type PrFacts = typeof PrFacts.Type;

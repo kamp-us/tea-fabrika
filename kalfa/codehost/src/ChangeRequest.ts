@@ -12,6 +12,7 @@
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { Array as Arr, Equal, Order, Schema } from "effect";
+
 import * as Author from "./Author.ts";
 import * as Issue from "./Issue.ts";
 import { RepositoryPath } from "./RepositoryPath.ts";
@@ -32,16 +33,19 @@ export type ChangeNumber = typeof ChangeNumber.Type;
  *
  * @category models
  */
-export class ChangeRequestId extends Schema.Class<ChangeRequestId, { readonly brand: unique symbol }>(
-  "@kalfa/codehost/ChangeRequestId",
-)({ repository: RepositoryPath, number: ChangeNumber }) {}
+export class ChangeRequestId extends Schema.Class<
+  ChangeRequestId,
+  { readonly brand: unique symbol }
+>("@kalfa/codehost/ChangeRequestId")({ repository: RepositoryPath, number: ChangeNumber }) {}
 
 /**
  * The branches and text for a new change request. The source repository must be known.
  *
  * @category models
  */
-export class OpenAsk extends Schema.Class<OpenAsk, { readonly brand: unique symbol }>("@kalfa/codehost/OpenAsk")({
+export class OpenAsk extends Schema.Class<OpenAsk, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/OpenAsk",
+)({
   source: Schema.Struct({ repository: RepositoryPath, name: Ref.BranchName }),
   target: Ref.BranchName,
   title: Schema.String,
@@ -82,31 +86,43 @@ const fields = {
  *
  * @category models
  */
-export class Draft extends Schema.TaggedClass<Draft, { readonly brand: unique symbol }>()("Draft", fields) {}
+export class Draft extends Schema.TaggedClass<Draft, { readonly brand: unique symbol }>()(
+  "Draft",
+  fields,
+) {}
 
 /**
  * A change request that is not a draft and is neither merged nor closed.
  *
  * @category models
  */
-export class Open extends Schema.TaggedClass<Open, { readonly brand: unique symbol }>()("Open", fields) {}
+export class Open extends Schema.TaggedClass<Open, { readonly brand: unique symbol }>()(
+  "Open",
+  fields,
+) {}
 
 /**
  * A change request the host shows as brought in, and the commit it was merged as.
  *
  * @category models
  */
-export class Merged extends Schema.TaggedClass<Merged, { readonly brand: unique symbol }>()("Merged", {
-  ...fields,
-  mergedAs: CommitId,
-}) {}
+export class Merged extends Schema.TaggedClass<Merged, { readonly brand: unique symbol }>()(
+  "Merged",
+  {
+    ...fields,
+    mergedAs: CommitId,
+  },
+) {}
 
 /**
  * A change request closed without being brought in.
  *
  * @category models
  */
-export class Closed extends Schema.TaggedClass<Closed, { readonly brand: unique symbol }>()("Closed", fields) {}
+export class Closed extends Schema.TaggedClass<Closed, { readonly brand: unique symbol }>()(
+  "Closed",
+  fields,
+) {}
 
 /**
  * Schema for a change request in any of its four states.
@@ -129,7 +145,9 @@ export const State = Schema.Literals(["Draft", "Open", "Merged", "Closed"]);
  *
  * @category models
  */
-export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>("@kalfa/codehost/Filter")({
+export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/Filter",
+)({
   states: Schema.optionalKey(Schema.NonEmptyArray(State)),
   source: Schema.optionalKey(SourceBranch),
   author: Schema.optionalKey(Author.Author),
@@ -164,7 +182,10 @@ export class ClosingIssues extends Schema.Class<ClosingIssues, { readonly brand:
 )({ id: ChangeRequestId, issues: Schema.Array(Issue.IssueId) }) {
   /** Sorts the issues and drops repeats, so every host's answer reads the same whatever order it gave. */
   static of(id: ChangeRequestId, issues: ReadonlyArray<Issue.IssueId>): ClosingIssues {
-    const once = Arr.dedupeAdjacentWith(Arr.sort(issues, byPathThenNumber), (a, b) => byPathThenNumber(a, b) === 0);
+    const once = Arr.dedupeAdjacentWith(
+      Arr.sort(issues, byPathThenNumber),
+      (a, b) => byPathThenNumber(a, b) === 0,
+    );
 
     return new ClosingIssues({ id, issues: once });
   }

@@ -1,5 +1,6 @@
 import { ATTR } from "@kampus/fabrika-old";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { type FactOf, readAnswer } from "../../tickets/ticket.ts";
 import { nameOf as outcomeName } from "../outcome.ts";
 import { LANE } from "../traced.ts";
@@ -60,7 +61,14 @@ describe("a lane, whole", () => {
 
     // The real adapter ran the fake: the model from `fabrika.toml`, read-only and no key in reach.
     const runs = codexRuns(ran.dir);
-    expect(runs.map((r) => r.step)).toEqual(["triage", "plan", "tests", "build", "mutants", "review"]);
+    expect(runs.map((r) => r.step)).toEqual([
+      "triage",
+      "plan",
+      "tests",
+      "build",
+      "mutants",
+      "review",
+    ]);
 
     for (const run of runs) {
       expect(run.args).toContain("gpt-6-astra");
@@ -158,10 +166,15 @@ describe("a lane, whole", () => {
     // P3: each answer's "wait for the answer" span names the ask, what it was for, the pick and
     // who answered. `tea.ask.for` is in the plan's span tags (section 1, review B1).
     const waitSpans = ran.spans.filter((s) => s.name === "wait for the answer");
-    const answers = ran.entries.flatMap((e) => (e.fact.type === "answered" ? [{ fact: e.fact, by: e.by.id }] : []));
+    const answers = ran.entries.flatMap((e) =>
+      e.fact.type === "answered" ? [{ fact: e.fact, by: e.by.id }] : [],
+    );
     expect(answers.length).toBeGreaterThan(0);
     expect(
-      answers.some(({ fact }) => "format" in fact && fact.answer._tag === "against" && fact.answer.note === NOTE),
+      answers.some(
+        ({ fact }) =>
+          "format" in fact && fact.answer._tag === "against" && fact.answer.note === NOTE,
+      ),
     ).toBe(true);
 
     for (const { fact, by } of answers) {
@@ -217,9 +230,13 @@ describe("a lane, whole", () => {
     });
     expect(ran.stages).toEqual(["triage", "plan", "exam", "test_writer", "build"]);
     expect(ran.names.build).toContain("exam_touched");
-    const asked = ran.facts.filter((f) => f.type === "asked" && String(f.ask).startsWith("a-exam_touched-"));
+    const asked = ran.facts.filter(
+      (f) => f.type === "asked" && String(f.ask).startsWith("a-exam_touched-"),
+    );
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatchObject({ shows: { picks: PICKS.exam_touched.map((pick) => ({ pick })) } });
+    expect(asked[0]).toMatchObject({
+      shows: { picks: PICKS.exam_touched.map((pick) => ({ pick })) },
+    });
     expect(onMain(ran.remote, "src/lower.ts")).toBeNull();
     const said = ran.facts.filter((f) => f.type === "commented").map((f) => String(f.body));
     expect(said.some((body) => body.includes("src/lower.test.ts"))).toBe(true);
@@ -245,7 +262,15 @@ describe("a lane, whole", () => {
     });
     const said = ran.lines.join("\n");
     expect(ran.lines, said).not.toContain(TIMED_OUT);
-    expect(ran.stages, said).toEqual(["triage", "plan", "exam", "test_writer", "build", "build", "build"]);
+    expect(ran.stages, said).toEqual([
+      "triage",
+      "plan",
+      "exam",
+      "test_writer",
+      "build",
+      "build",
+      "build",
+    ]);
 
     // The ticket keeps the name each time the head was red: on the build's end, and on code's
     // `checked` at each head the builder left.
@@ -525,6 +550,8 @@ describe("a lane, whole", () => {
     const steps = codexRuns(ran.dir).map((r) => r.step);
     expect(steps.filter((s) => s === "plan")).toHaveLength(1);
     expect(steps.filter((s) => s === "build")).toHaveLength(1);
-    expect(ran.facts.filter((f) => f.type === "asked" && String(f.ask).startsWith("a-approve"))).toHaveLength(1);
+    expect(
+      ran.facts.filter((f) => f.type === "asked" && String(f.ask).startsWith("a-approve")),
+    ).toHaveLength(1);
   });
 });

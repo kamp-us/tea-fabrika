@@ -2,6 +2,7 @@ import type { Row } from "@kampus/fabrika-old";
 import { Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import {
   CodeFact,
   type Entry,
@@ -95,7 +96,12 @@ describe("the fold", () => {
     ]);
     const reopened = fold(tickets, [entry(5, 1, { type: "reopened" })]).tickets[0];
     expect(reopened?.state).toBe("open");
-    expect(reopened?.timeline.map((e) => e.fact.type)).toEqual(["filed", "commented", "closed", "reopened"]);
+    expect(reopened?.timeline.map((e) => e.fact.type)).toEqual([
+      "filed",
+      "commented",
+      "closed",
+      "reopened",
+    ]);
   });
 
   it("keeps a fact that does not fit out of every ticket, and says why", () => {
@@ -143,7 +149,9 @@ describe("a lane's facts", () => {
       [filed, asked, by(3, build, { type: "answered", ask: "a-1", pick: "approve", note: "" })],
     );
     expect(tickets[0]?.timeline.map((e) => e.fact.type)).toEqual(["filed", "asked"]);
-    expect(problems).toEqual(["row 3 on #1: answered written by an agent, but only a person writes it"]);
+    expect(problems).toEqual([
+      "row 3 on #1: answered written by an agent, but only a person writes it",
+    ]);
     expect(WRITTEN_BY.answered).toBe("person");
     expect(mayWrite(build, "answered")).toBe(false);
     expect(mayWrite(owner, "answered")).toBe(true);
@@ -219,7 +227,9 @@ describe("a lane's facts", () => {
         entry(5, 1, { type: "duplicate_rated", of: 4, says: "dismiss" }),
       ],
     );
-    expect(problems).toEqual(["row 3 on #1: duplicate_rated written by an agent, but only a person writes it"]);
+    expect(problems).toEqual([
+      "row 3 on #1: duplicate_rated written by an agent, but only a person writes it",
+    ]);
     expect(tickets[0]?.timeline.map((e) => e.fact.type)).toEqual([
       "filed",
       "maybe_duplicate",
@@ -320,7 +330,9 @@ describe("a lane's facts", () => {
       ["no time", { why: "no_report", code: 1, tail: "" }],
       ["a code that is words", { why: "no_report", code: "one", ms: 5, tail: "" }],
     ])("a cause with %s is broken", (_, failure) => {
-      expect(readRow(row({ data: JSON.stringify(ended(failure)), kind: "ended" })).kind).toBe("broken");
+      expect(readRow(row({ data: JSON.stringify(ended(failure)), kind: "ended" })).kind).toBe(
+        "broken",
+      );
     });
   });
 
@@ -340,8 +352,14 @@ describe("a lane's facts", () => {
     });
 
     it("read as a `checked` fact, green, red with its names, or not_run, and nothing else", () => {
-      for (const fact of [checked("green"), checked("red", [name(1), name(2)]), checked("not_run")]) {
-        const read = readRow(row({ data: JSON.stringify(fact), kind: "checked", writer: "agent:lane" }));
+      for (const fact of [
+        checked("green"),
+        checked("red", [name(1), name(2)]),
+        checked("not_run"),
+      ]) {
+        const read = readRow(
+          row({ data: JSON.stringify(fact), kind: "checked", writer: "agent:lane" }),
+        );
         expect(read.kind === "entry" && read.entry.fact).toEqual(fact);
       }
 
@@ -371,7 +389,9 @@ describe("a lane's facts", () => {
           { command: "pnpm lint", code: null, ms: 7 },
         ],
       };
-      const read = readRow(row({ data: JSON.stringify(fact), kind: "checked", writer: "agent:lane" }));
+      const read = readRow(
+        row({ data: JSON.stringify(fact), kind: "checked", writer: "agent:lane" }),
+      );
       expect(read.kind === "entry" && read.entry.fact).toEqual(fact);
     });
 
@@ -460,14 +480,16 @@ describe("what a lane records wide", () => {
   });
 
   it("takes a run's session once, after its start", () => {
-    const session = (pos: number, run: string): Entry => by(pos, lane, { type: "session", run, id: `fake-${run}` });
+    const session = (pos: number, run: string): Entry =>
+      by(pos, lane, { type: "session", run, id: `fake-${run}` });
     expect(fold([], [filed, start(2, "r-build-1"), session(3, "r-build-1")]).problems).toEqual([]);
     expect(fold([], [filed, session(2, "r-build-1")]).problems).toEqual([
       "row 2 on #1: run r-build-1 opened a session, but it never started",
     ]);
-    expect(fold([], [filed, start(2, "r-build-1"), session(3, "r-build-1"), session(4, "r-build-1")]).problems).toEqual(
-      ["row 4 on #1: run r-build-1 opened a session a second time"],
-    );
+    expect(
+      fold([], [filed, start(2, "r-build-1"), session(3, "r-build-1"), session(4, "r-build-1")])
+        .problems,
+    ).toEqual(["row 4 on #1: run r-build-1 opened a session a second time"]);
   });
 
   it("names the live run from its start alone, before its session opens", () => {
@@ -495,7 +517,9 @@ describe("what a lane records wide", () => {
     expect(liveRun([filed, start(2, "r-build-1")])).toBe("r-build-1");
     expect(liveRun([filed, start(2, "r-build-1"), said(3)])).toBe("r-build-1");
     expect(liveRun([filed, start(2, "r-build-1"), end(3, "r-build-1")])).toBeNull();
-    expect(liveRun([filed, start(2, "r-build-1"), end(3, "r-build-1"), start(4, "r-review-1")])).toBe("r-review-1");
+    expect(
+      liveRun([filed, start(2, "r-build-1"), end(3, "r-build-1"), start(4, "r-review-1")]),
+    ).toBe("r-review-1");
   });
 
   it("names no run once a later run ended, though an earlier one never did: that one died", () => {
@@ -533,7 +557,9 @@ describe("what a lane records wide", () => {
         const at = timeline.findLastIndex((e) => e.fact.type === "started");
         const last = timeline[at]?.fact;
         const run = last?.type === "started" ? last.run : null;
-        const ended = timeline.slice(at + 1).some((e) => e.fact.type === "ended" && e.fact.run === run);
+        const ended = timeline
+          .slice(at + 1)
+          .some((e) => e.fact.type === "ended" && e.fact.run === run);
         expect(liveRun(timeline)).toBe(run === null || ended ? null : run);
       }),
       { numRuns: 300, seed: 119120 },
@@ -619,7 +645,10 @@ describe("what a yes was given on", () => {
   });
 
   it("an exam head's checks keep its pull request, so the lane never reads them as its own", () => {
-    kept({ type: "checked", head: HEAD, commands: [], result: "green", failed: [], pr: EXAM_PR }, "checked");
+    kept(
+      { type: "checked", head: HEAD, commands: [], result: "green", failed: [], pr: EXAM_PR },
+      "checked",
+    );
   });
 
   it("a carried yes is a fact of its own: from which head, to which, and why", () => {
@@ -629,12 +658,16 @@ describe("what a yes was given on", () => {
   });
 
   it("a carried yes is code's to write, never only a person's", () => {
-    expect(mayWrite({ kind: "agent", id: "lane", for: "owner" }, "carried" as Fact["type"])).toBe(true);
+    expect(mayWrite({ kind: "agent", id: "lane", for: "owner" }, "carried" as Fact["type"])).toBe(
+      true,
+    );
     expect((WRITTEN_BY as Record<string, string>)["carried"]).toBe("anyone");
   });
 
   it("a carried yes to a head that is not a sha is broken", () => {
-    expect(read({ type: "carried", from: HEAD, to: "main", why: "replayed" }, "carried").kind).toBe("broken");
+    expect(read({ type: "carried", from: HEAD, to: "main", why: "replayed" }, "carried").kind).toBe(
+      "broken",
+    );
   });
 });
 
@@ -674,11 +707,19 @@ describe("a filing that says where it came from", () => {
     ],
     ["a pull request, no step named", { _tag: "pr", url: `${REPO}/pull/352` }],
     ["a lane run (193)", { _tag: "run", ticket: 117, run: "r-test_writer-26" }],
-    ["a lane run at a head (194)", { _tag: "run", ticket: 117, run: "r-test_writer-25", head: "b5b969a0" }],
+    [
+      "a lane run at a head (194)",
+      { _tag: "run", ticket: 117, run: "r-test_writer-25", head: "b5b969a0" },
+    ],
     ["a walk of a pull request (191)", { _tag: "walk", url: `${REPO}/pull/332` }],
   ];
   it.each(cases)("from %s reads back as written, `_tag` and all", (_, from) => {
-    expect(factRead({ from })).toStrictEqual({ type: "filed", title: "Login fails", body: "", from });
+    expect(factRead({ from })).toStrictEqual({
+      type: "filed",
+      title: "Login fails",
+      body: "",
+      from,
+    });
   });
 
   it("keeps its `from` on the ticket the fold makes", () => {
@@ -698,7 +739,10 @@ describe("a filing that says where it came from", () => {
     ["an unknown case", { _tag: "job", url: `${REPO}/pull/352` }],
     ["a `pr` url that is an issue, not a pull request", { _tag: "pr", url: `${REPO}/issues/352` }],
     ["a `pr` url on another host", { _tag: "pr", url: "https://gitlab.com/a/b/pull/3" }],
-    ["a `pr` step that is no stage's name", { _tag: "pr", url: `${REPO}/pull/352`, step: "Re view" }],
+    [
+      "a `pr` step that is no stage's name",
+      { _tag: "pr", url: `${REPO}/pull/352`, step: "Re view" },
+    ],
     ["a `run` on ticket 0", { _tag: "run", ticket: 0, run: "r-1" }],
     ["a `run` with no run id", { _tag: "run", ticket: 117 }],
     ["a `run` at a short sha", { _tag: "run", ticket: 117, run: "r-1", head: "b5b96" }],

@@ -1,5 +1,6 @@
 Approved by the lead agent, builds 0054, 0178, 0565, 0577, 0587, 0589; body 7c592decdaae
 Plancheck-Version: 3
+
 # E88 recovery: reuse SSHSIG test support and restore test behavior
 
 Proposed destination: docs/plan/quests/e88-recovery-PLAN.md.  
@@ -240,14 +241,14 @@ For a generated 32-byte seed:
 
 ## Laws
 
-| Law | Lint, type or test | Generator | Plant |
-|---|---|---|---|
-| R1. E88's three scopes have zero nodeBuiltinImport hits with the diagnostic at error | type | type | Add node:fs in a disposable validation copy of an E88 source file; recount reports it, then remove it |
-| R2. Library imports added or changed by E88 follow 0577 | type | type | Change one repaired Digest import back to the crypto barrel; the checker identifies it |
-| R3. Shared identity preserves proof acceptance, wrong-text/key rejection, both fingerprints, line encoding and seed stability | test | fc.tuple: two strings and a 32-byte Uint8Array, 100 runs, seed 119120 | Sign changed text; hash the blob for the raw fingerprint; change the namespace, version or signature wrapper. Run and undo each plant |
-| R4. The independent writer still round-trips saved OpenSSH bytes and checks hash names | test | vector: existing saved OpenSSH signatures, plus existing generated Sshsig laws | Alter a shared field length or include the version in signed bytes; existing laws fail |
-| R5. Both probes bind IPv4 loopback, answer the control and remain unreachable to the sealed program | test | scenario: existing instance-one-file and instance-records probe laws | Remove the patch's host; actual-address assertion fails. Remove outbound isolation; the existing denial/hit assertion fails |
-| R6. Child cleanup and workerd selection retain their existing behavior | test | scenario: existing brain-life, instance-wire and worker-supervision crash and cleanup laws | Select a workerd outside the requested tree; the crash/replacement law fails. Use only disposable container processes |
+| Law                                                                                                                           | Lint, type or test | Generator                                                                                  | Plant                                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| R1. E88's three scopes have zero nodeBuiltinImport hits with the diagnostic at error                                          | type               | type                                                                                       | Add node:fs in a disposable validation copy of an E88 source file; recount reports it, then remove it                                 |
+| R2. Library imports added or changed by E88 follow 0577                                                                       | type               | type                                                                                       | Change one repaired Digest import back to the crypto barrel; the checker identifies it                                                |
+| R3. Shared identity preserves proof acceptance, wrong-text/key rejection, both fingerprints, line encoding and seed stability | test               | fc.tuple: two strings and a 32-byte Uint8Array, 100 runs, seed 119120                      | Sign changed text; hash the blob for the raw fingerprint; change the namespace, version or signature wrapper. Run and undo each plant |
+| R4. The independent writer still round-trips saved OpenSSH bytes and checks hash names                                        | test               | vector: existing saved OpenSSH signatures, plus existing generated Sshsig laws             | Alter a shared field length or include the version in signed bytes; existing laws fail                                                |
+| R5. Both probes bind IPv4 loopback, answer the control and remain unreachable to the sealed program                           | test               | scenario: existing instance-one-file and instance-records probe laws                       | Remove the patch's host; actual-address assertion fails. Remove outbound isolation; the existing denial/hit assertion fails           |
+| R6. Child cleanup and workerd selection retain their existing behavior                                                        | test               | scenario: existing brain-life, instance-wire and worker-supervision crash and cleanup laws | Select a workerd outside the requested tree; the crash/replacement law fails. Use only disposable container processes                 |
 
 R1 and R2 use the checker, not new tests of code spelling. R2 requires no new
 E88 import violations, not zero preexisting E61 hits.
@@ -265,40 +266,40 @@ browser visual law also runs in a suitable container before review.
 Owner tests includes the single fix agent's exam changes. Read-only rows grant
 no edit permission.
 
-| File | Owner | Product lines expected | What changes |
-|---|---|---|---|
-| next/apps/fabrika/src/person-key.test-support.ts | tests | tests | Remove after callers use shared support |
-| next/apps/fabrika/src/person-key.test.ts | tests | tests | Move all assertions into Sshsig laws, then remove |
-| next/packages/libfabrika/src/transport/Sshsig.test-support.ts | tests | tests | Shared identity and one independent writer |
-| next/packages/libfabrika/src/transport/Sshsig.test.ts | tests | tests | Moved property and existing writer callers |
-| next/packages/libfabrika/src/transport/Sshsig.integration.test.ts | tests | tests | Read and run; no assertion change expected |
-| next/apps/fabrika/src/dev-child.test-support.ts | tests | tests | Retain bounded adapter and document reuse |
-| next/apps/fabrika/src/workerd.test-support.ts | tests | tests | Preserve dirty reuse and exact-one selection |
-| next/apps/fabrika/src/brain-life.integration.test.ts | tests | tests | Existing child/tree and cleanup coverage |
-| next/apps/fabrika/src/port-home.laws.integration.test.ts | tests | tests | Existing child-adapter coverage |
-| next/apps/fabrika/src/instance-one-file.integration.test.ts | tests | tests | Shared identity and loopback-address assertion |
-| next/apps/fabrika/src/instance-records.integration.test.ts | tests | tests | Shared identity and loopback-address assertion |
-| next/apps/fabrika/src/instance-wire.integration.test.ts | tests | tests | Shared identity and existing crash laws |
-| next/apps/fabrika/src/worker-supervision.integration.test.ts | tests | tests | Shared identity and existing crash laws |
-| next/apps/fabrika/src/*.test.ts | tests | tests | Only E88 identity callers; run changed laws |
-| next/apps/fabrika/src/*.test-support.ts | tests | tests | Only E88 identity callers |
-| next/apps/fabrika/e2e/ next/apps/fabrika/e2e/** | tests | tests | Run changed browser and chaos laws; only required identity callers change |
-| next/packages/libfabrika/src/cloudflare/ProjectAuditTest.ts | tests | tests | Reuse PublicKey and repair added imports |
-| next/packages/libfabrika/src/cloudflare/*.test.ts | tests | tests | Repair E88 imports and run changed laws |
-| next/packages/libfabrika/src/runtime/*.test.ts | tests | tests | Repair E88 imports and run changed laws |
-| next/packages/libfabrika/src/node/**/*.integration.test.ts | tests | tests | Run files already changed by E88 |
-| next/packages/libfabrika/src/settings/StartsTest.ts | tests | tests | Review and run E88 caller coverage |
-| patches/ patches/@effect__platform-node@4.1.3.patch | tests | tests | Only layerTest's host in source and shipped JavaScript |
-| pnpm-workspace.yaml | tests | tests | Exact-version patch and upstream link |
-| pnpm-lock.yaml | tests | tests | Patch hash; no version bump |
-| next/apps/fabrika/src/zz-probe-scratch.ts | tests | 0 | Preserve untracked, read-only |
-| next/apps/fabrika/tsconfig.zz-scratch.json | tests | 0 | Preserve untracked, read-only |
-| field/runs/2026-11-16-effect-e88-tests.json | lead | docs | Immutable evidence, read-only |
-| field/runs/2026-11-16-effect-e88-review.json | lead | docs | Immutable review, read-only |
-| field/runs/2026-11-16-effect-e88-fix1.json | tests | docs | New fix run; use execution date if later |
-| field/runs/2026-11-16-effect-e88-review2.json | review | docs | Fresh whole-diff review; use execution date if later |
-| field/findings/ | lead | docs | Only recovered or newly proved observations |
-| docs/plan/quests/e88-recovery-PLAN.md | lead | docs | Save and approve this plan |
+| File                                                              | Owner  | Product lines expected | What changes                                                              |
+| ----------------------------------------------------------------- | ------ | ---------------------- | ------------------------------------------------------------------------- |
+| next/apps/fabrika/src/person-key.test-support.ts                  | tests  | tests                  | Remove after callers use shared support                                   |
+| next/apps/fabrika/src/person-key.test.ts                          | tests  | tests                  | Move all assertions into Sshsig laws, then remove                         |
+| next/packages/libfabrika/src/transport/Sshsig.test-support.ts     | tests  | tests                  | Shared identity and one independent writer                                |
+| next/packages/libfabrika/src/transport/Sshsig.test.ts             | tests  | tests                  | Moved property and existing writer callers                                |
+| next/packages/libfabrika/src/transport/Sshsig.integration.test.ts | tests  | tests                  | Read and run; no assertion change expected                                |
+| next/apps/fabrika/src/dev-child.test-support.ts                   | tests  | tests                  | Retain bounded adapter and document reuse                                 |
+| next/apps/fabrika/src/workerd.test-support.ts                     | tests  | tests                  | Preserve dirty reuse and exact-one selection                              |
+| next/apps/fabrika/src/brain-life.integration.test.ts              | tests  | tests                  | Existing child/tree and cleanup coverage                                  |
+| next/apps/fabrika/src/port-home.laws.integration.test.ts          | tests  | tests                  | Existing child-adapter coverage                                           |
+| next/apps/fabrika/src/instance-one-file.integration.test.ts       | tests  | tests                  | Shared identity and loopback-address assertion                            |
+| next/apps/fabrika/src/instance-records.integration.test.ts        | tests  | tests                  | Shared identity and loopback-address assertion                            |
+| next/apps/fabrika/src/instance-wire.integration.test.ts           | tests  | tests                  | Shared identity and existing crash laws                                   |
+| next/apps/fabrika/src/worker-supervision.integration.test.ts      | tests  | tests                  | Shared identity and existing crash laws                                   |
+| next/apps/fabrika/src/*.test.ts                                   | tests  | tests                  | Only E88 identity callers; run changed laws                               |
+| next/apps/fabrika/src/*.test-support.ts                           | tests  | tests                  | Only E88 identity callers                                                 |
+| next/apps/fabrika/e2e/ next/apps/fabrika/e2e/**                   | tests  | tests                  | Run changed browser and chaos laws; only required identity callers change |
+| next/packages/libfabrika/src/cloudflare/ProjectAuditTest.ts       | tests  | tests                  | Reuse PublicKey and repair added imports                                  |
+| next/packages/libfabrika/src/cloudflare/*.test.ts                 | tests  | tests                  | Repair E88 imports and run changed laws                                   |
+| next/packages/libfabrika/src/runtime/*.test.ts                    | tests  | tests                  | Repair E88 imports and run changed laws                                   |
+| next/packages/libfabrika/src/node/**/*.integration.test.ts        | tests  | tests                  | Run files already changed by E88                                          |
+| next/packages/libfabrika/src/settings/StartsTest.ts               | tests  | tests                  | Review and run E88 caller coverage                                        |
+| patches/ patches/@effect__platform-node@4.1.3.patch               | tests  | tests                  | Only layerTest's host in source and shipped JavaScript                    |
+| pnpm-workspace.yaml                                               | tests  | tests                  | Exact-version patch and upstream link                                     |
+| pnpm-lock.yaml                                                    | tests  | tests                  | Patch hash; no version bump                                               |
+| next/apps/fabrika/src/zz-probe-scratch.ts                         | tests  | 0                      | Preserve untracked, read-only                                             |
+| next/apps/fabrika/tsconfig.zz-scratch.json                        | tests  | 0                      | Preserve untracked, read-only                                             |
+| field/runs/2026-11-16-effect-e88-tests.json                       | lead   | docs                   | Immutable evidence, read-only                                             |
+| field/runs/2026-11-16-effect-e88-review.json                      | lead   | docs                   | Immutable review, read-only                                               |
+| field/runs/2026-11-16-effect-e88-fix1.json                        | tests  | docs                   | New fix run; use execution date if later                                  |
+| field/runs/2026-11-16-effect-e88-review2.json                     | review | docs                   | Fresh whole-diff review; use execution date if later                      |
+| field/findings/                                                   | lead   | docs                   | Only recovered or newly proved observations                               |
+| docs/plan/quests/e88-recovery-PLAN.md                             | lead   | docs                   | Save and approve this plan                                                |
 
 ## Validation and handoff
 
@@ -454,4 +455,3 @@ plancheck and leak check must run after runplan.sh saves this output.
 No additional outside-task finding was proved during this read-only pass.
 The five historical payloads remain unavailable unless their actual evidence
 is recovered.
-

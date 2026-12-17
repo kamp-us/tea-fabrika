@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { cannotOf, firstOf, readRun, shows, testsOf } from "./checked.ts";
 import { isTestWriterName, TEST_WRITER_NAMES } from "./outcome.ts";
 import { GOOD, P1, P2, pid } from "./scripted.ts";
@@ -30,7 +31,9 @@ describe("the run on the base, read with Controls", () => {
   });
 
   it("a new Property green on the base is `already_passes`; an existing one red is `fails_on_base`", () => {
-    expect(run("green", "green")).toMatchObject({ found: [{ property: "p1", for: "already_passes" }] });
+    expect(run("green", "green")).toMatchObject({
+      found: [{ property: "p1", for: "already_passes" }],
+    });
     expect(run("red", "red")).toMatchObject({ found: [{ property: "p2", for: "fails_on_base" }] });
     expect(run("green", "red")).toMatchObject({
       found: [

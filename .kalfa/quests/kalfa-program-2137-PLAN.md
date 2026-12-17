@@ -12,9 +12,9 @@ stays in memory; https://github.com/kamp-us/tea-fabrika/issues/2143 appends to t
 pull request, after 2136.
 
 ```ts
+import { Journal, Process, Program } from "@kalfa/program";
 // The whole idea, as a sketch. Read against Effect 4.1.3 and tea 0.31.0 as installed; nothing was run.
 import { Effect, Layer, Schema } from "effect";
-import { Journal, Process, Program } from "@kalfa/program";
 
 const Spawn = Schema.TaggedStruct("spawn", { n: Schema.Int });
 const Ping = Schema.TaggedStruct("ping", { n: Schema.Int });
@@ -165,10 +165,10 @@ export class Process extends Context.Service<Process, {
 ```ts
 // internal/registry.ts (sketch): the life of a name gains one case.
 type Life =
-  | { readonly _tag: "starting" }                                           // until the first ready life, whatever dies before it
+  | { readonly _tag: "starting" } // until the first ready life, whatever dies before it
   | { readonly _tag: "live"; readonly pid: Pid }
   | { readonly _tag: "down"; readonly last: Pid; readonly answered: Deferred.Deferred<void> } // died; the policy has not answered
-  | { readonly _tag: "restarting"; readonly last: Pid }                     // restart owed
+  | { readonly _tag: "restarting"; readonly last: Pid } // restart owed
   | { readonly _tag: "ended" };
 // One helper changes `entry.life`, and it completes a `down` life's `answered` whenever the life leaves `down`
 // (a yes, a no, a kill, the layer closing), so no send waits forever.
@@ -176,8 +176,8 @@ type Life =
 // internal/self.ts: the hooks a supervised run calls.
 interface Hooks {
   // ...name, journal, link, ready
-  readonly down: (pid: Pid) => Effect.Effect<void>;                         // was `restarting`: a life died on a defect
-  readonly decided: (pid: Pid, owed: boolean) => Effect.Effect<void>;      // the policy answered: restarting, or ended
+  readonly down: (pid: Pid) => Effect.Effect<void>; // was `restarting`: a life died on a defect
+  readonly decided: (pid: Pid, owed: boolean) => Effect.Effect<void>; // the policy answered: restarting, or ended
 }
 // Before the first ready life, both leave the name `starting`.
 
@@ -245,40 +245,40 @@ interface Hooks {
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (product code made wrong, and what turns red) | File |
-| --- | --- | --- | --- | --- |
-| D1, a sent message arrives, in order, once: for every (a) run, each target reads exactly the model's list, each sender's messages in the order sent | test, 100 runs | (a) | key the id table by id alone, so two senders' equal ids meet: red, a message is missing; drop the id check: red, a repeat arrives twice | kalfa/program/src/Send.test.ts |
-| D2, a step run again after a stop sends nothing twice: for every (c) cut, a supervised sender's step that dies there and runs again leaves the target with one message | test, 50 runs | (c) | forget the id table's answer: red at "after `execute`"; let the tool take a fresh key each run: red at the same cut | kalfa/program/src/Send.test.ts |
-| D3, a message is kept while a restart is owed: for the (b) fates `restarting` and `down` then yes, the send succeeds and the next life reads it after the step it ran again; for `down` then no, the send fails `NoProcess` and nothing is read | test, `TestClock` | (b) | answer `NoProcess` for `restarting`: red; mark `restarting` before the policy answers, as today: red at `down` then no (the send succeeds, nothing reads it); offer to a `down` name without waiting: red at the same case | kalfa/program/src/Send.test.ts |
-| D4, every other fate fails `NoProcess` and keeps nothing: for each (b) fate not in D3 and not `live`, the send fails `NoProcess { process }` with the name, and no later process under the name reads it | test | (b) | offer to an `ended` name's mailbox: red; accept a `starting` name: red; ignore `Queue.offer`'s `false`: red at `terminating`; let a supervised init's death move a never-ready name to `restarting`: red at `starting` after a death | kalfa/program/src/Send.test.ts |
-| D5, a new process under an ended name reads none of the old one's messages: for every (d) case, the new process reads exactly its own messages | test, 50 runs | (d) | give a new start the old entry's mailbox: red | kalfa/program/src/Send.test.ts |
-| D6, start order matters: a step that sends to a name not started yet fails `NoProcess`, and a step after the start sends; a send in an init dies with `tool program.send was used outside a step` and the start answers `not_started { defect }` | test | none: two fixed programs | create an entry on a send to a free name: red; give init a step's tool uses: red at the init case | kalfa/program/src/Send.test.ts |
-| D7, the message is not checked at the call: for every (e) misfit, the send succeeds, and the target's life dies on the encode at its save; a supervised target restarts and reads the next message | test | (e) | decode the message against the target's inputs in `send`: red, the send fails | kalfa/program/src/Send.test.ts |
-| D8, a delivery cannot be forged: a message that is itself a `Program.deliver(...)` value with an id arrives as a message, and the target's step reads a new delivery id, not the forged one | test | none: one value | offer the message bare, unwrapped: red | kalfa/program/src/Send.test.ts |
-| D9, a guard pipes on: a stand-in guard on `Process.send` and on the plain `send` refuses with its own error, and nothing arrives; its error shows on the call's type | test and type | none: one guard | send when the call is built, not run: red | kalfa/program/src/Send.test.ts, kalfa/program/src/Process.types.test.ts |
-| D10, a sender's answers are forgotten when its name starts again: a new `p:1` that sends with an id the old `p:1` used delivers its message | test | (d) | do not forget `sends` on a start: red, the new message is swallowed as a repeat | kalfa/program/src/Send.test.ts |
-| T4, types: `Process.send` is `Effect<void, NoProcess, Process>`; the plain service's `send` needs an `id` and fails only `NoProcess`; `Process.NoProcess` is a schema | type | none: types | widen the error to `unknown`: red; make `id` optional: red | kalfa/program/src/Process.types.test.ts |
-| S4, spans: each send, in a step or not, makes exactly one span named `program.send`, with the target's name, and the caller's when a process called | test | (a) | span in both the tool and the service: red, two spans | kalfa/program/src/Spans.test.ts |
-| P2 and P4, amended: `Process` carries `NoProcess` and `send` | test | none: the package's own files | leave `send` off `Process`: red | kalfa/program/src/Package.test.ts |
-| Every law of 2126 to 2136, unchanged in meaning: the laws' stand-in `send` is the real plain service with a fresh id, and 2135's restart records still come after the wait | test | as before | as before | kalfa/program/src/*.test.ts |
+| Law                                                                                                                                                                                                                                              | Kind              | Inputs                        | Plant (product code made wrong, and what turns red)                                                                                                                                                                                  | File                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| D1, a sent message arrives, in order, once: for every (a) run, each target reads exactly the model's list, each sender's messages in the order sent                                                                                              | test, 100 runs    | (a)                           | key the id table by id alone, so two senders' equal ids meet: red, a message is missing; drop the id check: red, a repeat arrives twice                                                                                              | kalfa/program/src/Send.test.ts                                          |
+| D2, a step run again after a stop sends nothing twice: for every (c) cut, a supervised sender's step that dies there and runs again leaves the target with one message                                                                           | test, 50 runs     | (c)                           | forget the id table's answer: red at "after `execute`"; let the tool take a fresh key each run: red at the same cut                                                                                                                  | kalfa/program/src/Send.test.ts                                          |
+| D3, a message is kept while a restart is owed: for the (b) fates `restarting` and `down` then yes, the send succeeds and the next life reads it after the step it ran again; for `down` then no, the send fails `NoProcess` and nothing is read  | test, `TestClock` | (b)                           | answer `NoProcess` for `restarting`: red; mark `restarting` before the policy answers, as today: red at `down` then no (the send succeeds, nothing reads it); offer to a `down` name without waiting: red at the same case           | kalfa/program/src/Send.test.ts                                          |
+| D4, every other fate fails `NoProcess` and keeps nothing: for each (b) fate not in D3 and not `live`, the send fails `NoProcess { process }` with the name, and no later process under the name reads it                                         | test              | (b)                           | offer to an `ended` name's mailbox: red; accept a `starting` name: red; ignore `Queue.offer`'s `false`: red at `terminating`; let a supervised init's death move a never-ready name to `restarting`: red at `starting` after a death | kalfa/program/src/Send.test.ts                                          |
+| D5, a new process under an ended name reads none of the old one's messages: for every (d) case, the new process reads exactly its own messages                                                                                                   | test, 50 runs     | (d)                           | give a new start the old entry's mailbox: red                                                                                                                                                                                        | kalfa/program/src/Send.test.ts                                          |
+| D6, start order matters: a step that sends to a name not started yet fails `NoProcess`, and a step after the start sends; a send in an init dies with `tool program.send was used outside a step` and the start answers `not_started { defect }` | test              | none: two fixed programs      | create an entry on a send to a free name: red; give init a step's tool uses: red at the init case                                                                                                                                    | kalfa/program/src/Send.test.ts                                          |
+| D7, the message is not checked at the call: for every (e) misfit, the send succeeds, and the target's life dies on the encode at its save; a supervised target restarts and reads the next message                                               | test              | (e)                           | decode the message against the target's inputs in `send`: red, the send fails                                                                                                                                                        | kalfa/program/src/Send.test.ts                                          |
+| D8, a delivery cannot be forged: a message that is itself a `Program.deliver(...)` value with an id arrives as a message, and the target's step reads a new delivery id, not the forged one                                                      | test              | none: one value               | offer the message bare, unwrapped: red                                                                                                                                                                                               | kalfa/program/src/Send.test.ts                                          |
+| D9, a guard pipes on: a stand-in guard on `Process.send` and on the plain `send` refuses with its own error, and nothing arrives; its error shows on the call's type                                                                             | test and type     | none: one guard               | send when the call is built, not run: red                                                                                                                                                                                            | kalfa/program/src/Send.test.ts, kalfa/program/src/Process.types.test.ts |
+| D10, a sender's answers are forgotten when its name starts again: a new `p:1` that sends with an id the old `p:1` used delivers its message                                                                                                      | test              | (d)                           | do not forget `sends` on a start: red, the new message is swallowed as a repeat                                                                                                                                                      | kalfa/program/src/Send.test.ts                                          |
+| T4, types: `Process.send` is `Effect<void, NoProcess, Process>`; the plain service's `send` needs an `id` and fails only `NoProcess`; `Process.NoProcess` is a schema                                                                            | type              | none: types                   | widen the error to `unknown`: red; make `id` optional: red                                                                                                                                                                           | kalfa/program/src/Process.types.test.ts                                 |
+| S4, spans: each send, in a step or not, makes exactly one span named `program.send`, with the target's name, and the caller's when a process called                                                                                              | test              | (a)                           | span in both the tool and the service: red, two spans                                                                                                                                                                                | kalfa/program/src/Spans.test.ts                                         |
+| P2 and P4, amended: `Process` carries `NoProcess` and `send`                                                                                                                                                                                     | test              | none: the package's own files | leave `send` off `Process`: red                                                                                                                                                                                                      | kalfa/program/src/Package.test.ts                                       |
+| Every law of 2126 to 2136, unchanged in meaning: the laws' stand-in `send` is the real plain service with a fresh id, and 2135's restart records still come after the wait                                                                       | test              | as before                     | as before                                                                                                                                                                                                                            | kalfa/program/src/*.test.ts                                             |
 
 D3, D4 and D7 drive the policy with Effect's `TestClock` and a latch, as 2135's laws do. No host-only law: everything
 runs on the memory journal and the memory registry.
 
 ## Acceptance criteria and their laws
 
-| Criterion | Laws |
-| --- | --- |
-| A sent message arrives as a message of the named process, after every earlier message from the same sender | D1 |
-| A step that runs again after a stop sends nothing twice | D2, D10 |
-| A message to a name whose process stopped on a defect, with a restart still owed, is kept, and the restarted process reads it | D3 |
-| A send to a name that never started, ended on purpose or ran out of restarts fails `NoProcess`, and nothing is kept | D4 |
-| A new process under a name an ended process held reads none of the old one's messages | D5 |
-| Start order matters: a send made in `init` to a process not started yet fails `NoProcess` | D6, with the init half changed (doubt 1) |
-| The send can tell whether a restart is owed (field on `exited`, or read the Supervisor's records) | the registry's life (call above), D3 |
-| Nothing in the core checks who may send: a stand-in guard pipes on `send` | D9 |
-| The message is not checked against the target program's inputs at the call | D7 |
-| The call's span is named `program.send` | S4 |
+| Criterion                                                                                                                     | Laws                                     |
+| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| A sent message arrives as a message of the named process, after every earlier message from the same sender                    | D1                                       |
+| A step that runs again after a stop sends nothing twice                                                                       | D2, D10                                  |
+| A message to a name whose process stopped on a defect, with a restart still owed, is kept, and the restarted process reads it | D3                                       |
+| A send to a name that never started, ended on purpose or ran out of restarts fails `NoProcess`, and nothing is kept           | D4                                       |
+| A new process under a name an ended process held reads none of the old one's messages                                         | D5                                       |
+| Start order matters: a send made in `init` to a process not started yet fails `NoProcess`                                     | D6, with the init half changed (doubt 1) |
+| The send can tell whether a restart is owed (field on `exited`, or read the Supervisor's records)                             | the registry's life (call above), D3     |
+| Nothing in the core checks who may send: a stand-in guard pipes on `send`                                                     | D9                                       |
+| The message is not checked against the target program's inputs at the call                                                    | D7                                       |
+| The call's span is named `program.send`                                                                                       | S4                                       |
 
 ## What later tickets need from this
 
@@ -296,21 +296,21 @@ runs on the memory journal and the memory registry.
 
 ## Files
 
-| File | Change | Product lines expected | What |
-| --- | --- | --- | --- |
-| kalfa/program/src/internal/registry.ts | build | 70 | the `down` life and its helper, `starting` until first ready, `send` with its id table, forget on start, drop `mailbox` |
-| kalfa/program/src/internal/supervise.ts | build | 20 | `toStep` and an explicit sleep; `down` at death, `decided` after the policy answers |
-| kalfa/program/src/internal/self.ts | build | 8 | `down` and `decided` in `Hooks`, in `rawHooks` |
-| kalfa/program/src/internal/schemas.ts | build | 6 | `NoProcess` |
-| kalfa/program/src/Process.ts | build | 40 | the service's `send`, `Process.NoProcess`, the in-step `Process.send` tool, its span |
-| kalfa/program/src/index.ts | build | 1 | the `Process` doc names `send` |
-| unreachable-ledger.json | build | 1 | `registryOf`'s reason: the laws' peek at the table |
-| kalfa/program/src/Send.test.ts | laws, new | none | D1 to D10 |
-| kalfa/program/src/Process.test-support.ts | laws | none | the stand-in `send` becomes the plain service; send helpers and the (a), (b), (d), (e) generators |
-| kalfa/program/src/Process.types.test.ts, Spans.test.ts, Package.test.ts | laws | none | T4, D9's type, S4, P2 and P4 |
-| kalfa/program/README.md | docs | none | "Sending a message" under "Processes"; the `restarting` line names `down` |
-| kalfa/program/GLOSSARY.md | docs | none | the words below |
-| .changeset/kalfa-program-send.md | docs | none | one line |
+| File                                                                    | Change    | Product lines expected | What                                                                                                                    |
+| ----------------------------------------------------------------------- | --------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| kalfa/program/src/internal/registry.ts                                  | build     | 70                     | the `down` life and its helper, `starting` until first ready, `send` with its id table, forget on start, drop `mailbox` |
+| kalfa/program/src/internal/supervise.ts                                 | build     | 20                     | `toStep` and an explicit sleep; `down` at death, `decided` after the policy answers                                     |
+| kalfa/program/src/internal/self.ts                                      | build     | 8                      | `down` and `decided` in `Hooks`, in `rawHooks`                                                                          |
+| kalfa/program/src/internal/schemas.ts                                   | build     | 6                      | `NoProcess`                                                                                                             |
+| kalfa/program/src/Process.ts                                            | build     | 40                     | the service's `send`, `Process.NoProcess`, the in-step `Process.send` tool, its span                                    |
+| kalfa/program/src/index.ts                                              | build     | 1                      | the `Process` doc names `send`                                                                                          |
+| unreachable-ledger.json                                                 | build     | 1                      | `registryOf`'s reason: the laws' peek at the table                                                                      |
+| kalfa/program/src/Send.test.ts                                          | laws, new | none                   | D1 to D10                                                                                                               |
+| kalfa/program/src/Process.test-support.ts                               | laws      | none                   | the stand-in `send` becomes the plain service; send helpers and the (a), (b), (d), (e) generators                       |
+| kalfa/program/src/Process.types.test.ts, Spans.test.ts, Package.test.ts | laws      | none                   | T4, D9's type, S4, P2 and P4                                                                                            |
+| kalfa/program/README.md                                                 | docs      | none                   | "Sending a message" under "Processes"; the `restarting` line names `down`                                               |
+| kalfa/program/GLOSSARY.md                                               | docs      | none                   | the words below                                                                                                         |
+| .changeset/kalfa-program-send.md                                        | docs      | none                   | one line                                                                                                                |
 
 About 146 product lines.
 

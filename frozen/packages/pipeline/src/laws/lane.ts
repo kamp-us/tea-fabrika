@@ -1,4 +1,5 @@
 import { structuralHash } from "@demlik/tea";
+
 import type { Entry } from "../asks/ledger.ts";
 import { asksOnStall, foldLedger, openAsks, planAskId } from "../asks/rules.ts";
 import { criterionId, type Owner, PLAN, planOf, storyId, taskId, ticketId } from "../ids.ts";
@@ -137,7 +138,9 @@ export function laneWorld(
         { type: "start", lane: LANE, job: JOB },
         { type: "resume" },
         { type: "owner_moved" },
-        ...children.flatMap((child) => Object.values(ENDS).map((end): Msg => ({ type: "child_over", child, end }))),
+        ...children.flatMap((child) =>
+          Object.values(ENDS).map((end): Msg => ({ type: "child_over", child, end })),
+        ),
       ];
     },
     answers: (cmd): readonly Msg[] => {
@@ -151,14 +154,19 @@ export function laneWorld(
         case "lane_open":
           return [openPr.ok(cmd, { url: "P" }, 0), openPr.err(cmd, UNKNOWN, 0)];
         case "lane_planned":
-          return [notePlan.ok(cmd, {}, 0), notePlan.err(cmd, { _tag: "no_plan" }, 0), notePlan.err(cmd, UNKNOWN, 0)];
+          return [
+            notePlan.ok(cmd, {}, 0),
+            notePlan.err(cmd, { _tag: "no_plan" }, 0),
+            notePlan.err(cmd, UNKNOWN, 0),
+          ];
       }
     },
     restart: (msg) => msg.type === "resume",
   };
 }
 
-const numbers = (tickets: readonly string[]) => tickets.map((t) => `#${t.slice(t.indexOf("#") + 1)}`).sort();
+const numbers = (tickets: readonly string[]) =>
+  tickets.map((t) => `#${t.slice(t.indexOf("#") + 1)}`).sort();
 
 /** The last view read along a path, and every child started: its name, and its job's hash. */
 type Seen = {
@@ -212,7 +220,10 @@ const endTaken = (
 
 /** A read the lane may end on: the pull request merged, the plan closed or emptied, or unreadable. */
 const endsOn = (v: LaneView): boolean =>
-  v.pr?.state === "merged" || v.closed || (v.approved && v.tasks.length === 0) || (!v.approved && v.version > 0);
+  v.pr?.state === "merged" ||
+  v.closed ||
+  (v.approved && v.tasks.length === 0) ||
+  (!v.approved && v.version > 0);
 
 export function laneLaws<S extends Lane>(): readonly Law<S, Msg, LaneCmd>[] {
   return [
@@ -278,7 +289,9 @@ export function laneLaws<S extends Lane>(): readonly Law<S, Msg, LaneCmd>[] {
           const named = closes(c.body);
 
           if (structuralHash(named) !== structuralHash(numbers(v.tickets))) {
-            return broke(`the text closes ${named.join(", ")}, the plan covers ${numbers(v.tickets).join(", ")}`);
+            return broke(
+              `the text closes ${named.join(", ")}, the plan covers ${numbers(v.tickets).join(", ")}`,
+            );
           }
         }
 
@@ -317,7 +330,9 @@ export function laneLaws<S extends Lane>(): readonly Law<S, Msg, LaneCmd>[] {
         }
 
         const want = countOf(taken.flow, taken.end);
-        const notes = cmds.flatMap((c) => (c.type === "lane_note" ? [{ task: c.task, open: c.open }] : []));
+        const notes = cmds.flatMap((c) =>
+          c.type === "lane_note" ? [{ task: c.task, open: c.open }] : [],
+        );
         const said = notes.map((n) => `${n.open} in ${n.task}`).join(", ") || "nothing";
 
         if (want === null) {
@@ -352,7 +367,9 @@ export function laneLaws<S extends Lane>(): readonly Law<S, Msg, LaneCmd>[] {
       },
     ),
     law<S, Msg, LaneCmd>("an ended lane sends nothing", ({ prev, cmds }) =>
-      prev.phase === "over" && cmds.length > 0 ? `${cmds.map((c) => c.type).join(", ")} after the lane ended` : null,
+      prev.phase === "over" && cmds.length > 0
+        ? `${cmds.map((c) => c.type).join(", ")} after the lane ended`
+        : null,
     ),
   ];
 }
@@ -449,7 +466,9 @@ export function deskLaws<S extends Lane>(): readonly Law<S, Msg, LaneCmd>[] {
           (next.phase === "over" && prev.phase !== "over" && next.outcome.kind !== "done");
 
         if (stops && lists.asked === null) {
-          return broke(`the lane stopped (${next.phase}) with every list still shrinking: ${shownLists(lists)}`);
+          return broke(
+            `the lane stopped (${next.phase}) with every list still shrinking: ${shownLists(lists)}`,
+          );
         }
 
         return lists;
@@ -482,7 +501,13 @@ const DESK_PLAN: Revision = {
 
 /** What a child started counts as in a desk run: a task's round or a last review (by its review), or a ship run. */
 const startedOf = (child: string): "round" | "final" | "ship" | null =>
-  child.endsWith(":ship") ? "ship" : !child.endsWith(":review") ? null : child.includes(":final:") ? "final" : "round";
+  child.endsWith(":ship")
+    ? "ship"
+    : !child.endsWith(":review")
+      ? null
+      : child.includes(":final:")
+        ? "final"
+        : "round";
 
 /** How a desk run ended: the lane's last state, the laws it broke, what the lane counted, and the asks it waits on. */
 export interface DeskRun {
@@ -503,7 +528,11 @@ export interface DeskRun {
  * run stops when the lane waits on the owner, ends, or takes `most` steps. Every law of the lane and
  * of the desk is walked along it.
  */
-export function withTheDesk(update: Update<Lane, Msg, LaneCmd>, script: Script, most = 5_000): DeskRun {
+export function withTheDesk(
+  update: Update<Lane, Msg, LaneCmd>,
+  script: Script,
+  most = 5_000,
+): DeskRun {
   const { task = [], finals = [], ships = 0 } = script;
   const entries: Entry[] = [
     {
@@ -592,7 +621,9 @@ export function withTheDesk(update: Update<Lane, Msg, LaneCmd>, script: Script, 
   for (let n = 0; n < most; n++) {
     const msg =
       queue.shift() ??
-      (state.phase === "running" ? { type: "child_over", child: state.child, end: endOf(state.flow) } : null);
+      (state.phase === "running"
+        ? { type: "child_over", child: state.child, end: endOf(state.flow) }
+        : null);
 
     if (msg === null) {
       break;
@@ -666,7 +697,8 @@ export const aCapPutBack =
     }
 
     const f = next.flow;
-    const count = f.flow === "round" || f.flow === "final" ? f.round : f.flow === "ship" ? f.run : 0;
+    const count =
+      f.flow === "round" || f.flow === "final" ? f.round : f.flow === "ship" ? f.run : 0;
 
     if (count <= most) {
       return [next, cmds];

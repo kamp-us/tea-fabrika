@@ -1,8 +1,8 @@
 {
   "name": "tea-fabrika",
   "private": true,
-  "type": "module",
   "description": "Fabrika as a tea machine: a minimal repro",
+  "type": "module",
   "scripts": {
     "prepare": "effect-tsgo patch --typescript",
     "typecheck": "node scripts/typecheck.ts",
@@ -50,10 +50,6 @@
     "vitest": "catalog:",
     "yaml": "catalog:"
   },
-  "packageManager": "pnpm@12.26.0",
-  "engines": {
-    "node": "26.13.0"
-  },
   "devEngines": {
     "runtime": {
       "name": "node",
@@ -61,7 +57,11 @@
       "onFail": "warn"
     }
   },
+  "engines": {
+    "node": "26.13.0"
+  },
   "volta": {
     "node": "26.13.0"
-  }
+  },
+  "packageManager": "pnpm@12.26.0"
 }

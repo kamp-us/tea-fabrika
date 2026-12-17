@@ -11,6 +11,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import {
   CLAIM_CLASSES,
@@ -149,7 +150,11 @@ it.effect.prop(
   { draw: RuleDraw },
   ({ draw }) =>
     Effect.gen(function* () {
-      const reach = new Reach<EffectCheckClass | Grouping>([...EFFECT_CHECK_CLASSES, "alone", "grouped"]);
+      const reach = new Reach<EffectCheckClass | Grouping>([
+        ...EFFECT_CHECK_CLASSES,
+        "alone",
+        "grouped",
+      ]);
 
       for (const grouping of ["alone", "grouped"] as const) {
         for (const each of effectChecks(draw, grouping === "grouped")) {
@@ -201,7 +206,10 @@ it.prop(
       const group = groupOf(draw, each.schema);
 
       for (const file of FILES) {
-        expect(() => SettingGroup.jsonSchema(group, file), `${each.id} in the ${file} file`).toThrow(LOOSENED);
+        expect(
+          () => SettingGroup.jsonSchema(group, file),
+          `${each.id} in the ${file} file`,
+        ).toThrow(LOOSENED);
       }
 
       reach.mark(each.id);
@@ -286,14 +294,19 @@ it.prop(
     const tree = ruledTree(draw);
     const settings = [
       Setting.make(name, tree).pipe(Setting.withDescription("A tree.")),
-      Setting.make(name, Schema.Struct({ inner: tree })).pipe(Setting.withDescription("A tree in a struct.")),
+      Setting.make(name, Schema.Struct({ inner: tree })).pipe(
+        Setting.withDescription("A tree in a struct."),
+      ),
     ];
 
     for (const setting of settings) {
       const group = SettingGroup.make(draw.app, setting);
 
       for (const file of FILES) {
-        expect(() => SettingGroup.jsonSchema(group, file), `${setting.description} in the ${file} file`).not.toThrow();
+        expect(
+          () => SettingGroup.jsonSchema(group, file),
+          `${setting.description} in the ${file} file`,
+        ).not.toThrow();
       }
     }
   },

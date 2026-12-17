@@ -5,6 +5,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
+
 import * as Commit from "./Commit.ts";
 import * as CommitId from "./CommitId.ts";
 import mergeTreeRows from "./fixtures/merge-tree-2.40.1.json" with { type: "json" };
@@ -33,7 +34,13 @@ import * as Ref from "./Ref.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import { settings } from "./RepositoryTest.test-support.ts";
-import { gitTable, mergeTreeOutput, type Call, type Reply, type Table } from "./StandIn.test-support.ts";
+import {
+  gitTable,
+  mergeTreeOutput,
+  type Call,
+  type Reply,
+  type Table,
+} from "./StandIn.test-support.ts";
 
 /** The failure of a call that must fail: an answer is a defect that says so. */
 const mustFail = <A, E>(effect: Effect.Effect<A, E>, place: string): Effect.Effect<E> =>
@@ -60,7 +67,11 @@ it.effect.prop(
       const [to, x, y] = [id("b"), id("c"), id("d")];
       const ref = `refs/kalfa/candidates/c${part}`;
       const inside = `refs/heads/${part}/x`;
-      const table = (refs: Table["refs"]): Table => ({ commits: [to, x, y], trees: [id("e")], refs });
+      const table = (refs: Table["refs"]): Table => ({
+        commits: [to, x, y],
+        trees: [id("e")],
+        refs,
+      });
 
       const moved = { label: "RefMoved" } as const;
       const way = (other: string) => ({ label: "RefInTheWay", other }) as const;
@@ -73,7 +84,13 @@ it.effect.prop(
         readonly refs: Table["refs"];
         readonly expected: typeof moved | ReturnType<typeof way> | typeof exited;
       }> = [
-        { label: "from none while the ref exists", ref, from: Option.none(), refs: [[ref, x]], expected: moved },
+        {
+          label: "from none while the ref exists",
+          ref,
+          from: Option.none(),
+          refs: [[ref, x]],
+          expected: moved,
+        },
         {
           label: "from a commit while the ref is at another",
           ref,
@@ -81,7 +98,13 @@ it.effect.prop(
           refs: [[ref, y]],
           expected: moved,
         },
-        { label: "from a commit while the ref is gone", ref, from: Option.some(x), refs: [], expected: moved },
+        {
+          label: "from a commit while the ref is gone",
+          ref,
+          from: Option.some(x),
+          refs: [],
+          expected: moved,
+        },
         {
           label: "from a commit while the ref is at another, and a ref is below it",
           ref,
@@ -106,7 +129,13 @@ it.effect.prop(
           refs: [[`refs/heads/${part}`, x]],
           expected: way(`refs/heads/${part}`),
         },
-        { label: "from none, the ref gone, nothing in the way", ref, from: Option.none(), refs: [], expected: exited },
+        {
+          label: "from none, the ref gone, nothing in the way",
+          ref,
+          from: Option.none(),
+          refs: [],
+          expected: exited,
+        },
         {
           label: "from a commit, the ref at it, nothing in the way",
           ref,
@@ -116,11 +145,14 @@ it.effect.prop(
         },
       ];
 
-      const updates = (calls: ReadonlyArray<Call>) => calls.filter((call) => call.verb === "update-ref");
+      const updates = (calls: ReadonlyArray<Call>) =>
+        calls.filter((call) => call.verb === "update-ref");
 
       for (const { label, ref: name, from, refs, expected } of cases) {
         const { repo, stand } = yield* open(
-          gitTable(table(refs), (call) => (call.verb === "update-ref" ? { code, stderr: junk } : { code: 0 })),
+          gitTable(table(refs), (call) =>
+            call.verb === "update-ref" ? { code, stderr: junk } : { code: 0 },
+          ),
         );
 
         const error = yield* mustFail(repo.moveRef({ ref: refNameFrom(name), from, to }), label);
@@ -130,7 +162,12 @@ it.effect.prop(
             expectFailure(error, Repository.RefMoved, { ref: name }, label);
             break;
           case "RefInTheWay":
-            expectFailure(error, Repository.RefInTheWay, { ref: name, other: expected.other }, label);
+            expectFailure(
+              error,
+              Repository.RefInTheWay,
+              { ref: name, other: expected.other },
+              label,
+            );
             break;
           case "Exited":
             unavailable(error, Repository.Exited, { code }, label);
@@ -161,7 +198,10 @@ it.effect.prop(
         const { repo, stand } = yield* open(gitTable(table([]), () => ({ code: 0 })));
 
         expectFailure(
-          yield* mustFail(repo.moveRef({ ref: refNameFrom(ref), from: Option.none(), to: absent }), label),
+          yield* mustFail(
+            repo.moveRef({ ref: refNameFrom(ref), from: Option.none(), to: absent }),
+            label,
+          ),
           Repository.NoSuchCommit,
           { id: absent },
           label,
@@ -194,10 +234,13 @@ it.effect.prop(
       const committer = committerFrom(person);
       const table: Table = { commits: [...parents, id("a")], trees: [tree], refs: [] };
 
-      const hashes = (calls: ReadonlyArray<Call>) => calls.filter((call) => call.verb === "hash-object");
+      const hashes = (calls: ReadonlyArray<Call>) =>
+        calls.filter((call) => call.verb === "hash-object");
 
       const hashing = (stdout: string) =>
-        gitTable(table, (call) => (call.verb === "hash-object" ? { code: 0, stdout } : { code: 0 }));
+        gitTable(table, (call) =>
+          call.verb === "hash-object" ? { code: 0, stdout } : { code: 0 },
+        );
 
       const signed = new Commit.Signature({
         name: author.name,
@@ -207,7 +250,12 @@ it.effect.prop(
 
       yield* TestClock.setTime(seconds * 1000 + 999);
 
-      const { repo, stand } = yield* open(hashing(`${answer}\n`), {}, undefined, settings({}, committer));
+      const { repo, stand } = yield* open(
+        hashing(`${answer}\n`),
+        {},
+        undefined,
+        settings({}, committer),
+      );
 
       for (const [label, message] of messageVariants(word)) {
         if (label === "a NUL") {
@@ -240,7 +288,10 @@ it.effect.prop(
         const { repo: odd } = yield* open(hashing(stdout), {}, undefined, settings({}, committer));
 
         unavailable(
-          yield* mustFail(odd.writeCommit({ tree, parents, author: signed, message: "m\n" }), label),
+          yield* mustFail(
+            odd.writeCommit({ tree, parents, author: signed, message: "m\n" }),
+            label,
+          ),
           Repository.Unreadable,
           {},
           label,
@@ -251,9 +302,24 @@ it.effect.prop(
       const gone = id("9");
 
       for (const [label, fields, kind, held] of [
-        ["a tree the repository lacks", { tree: treeIdFrom(gone), parents }, Repository.NoSuchTree, { id: gone }],
-        ["a commit's id as the tree", { tree: treeIdFrom(id("a")), parents }, Repository.NoSuchTree, { id: id("a") }],
-        ["a parent the repository lacks", { tree, parents: [id("a"), gone] }, Repository.NoSuchCommit, { id: gone }],
+        [
+          "a tree the repository lacks",
+          { tree: treeIdFrom(gone), parents },
+          Repository.NoSuchTree,
+          { id: gone },
+        ],
+        [
+          "a commit's id as the tree",
+          { tree: treeIdFrom(id("a")), parents },
+          Repository.NoSuchTree,
+          { id: id("a") },
+        ],
+        [
+          "a parent the repository lacks",
+          { tree, parents: [id("a"), gone] },
+          Repository.NoSuchCommit,
+          { id: gone },
+        ],
         [
           "a tree's id as a parent",
           { tree, parents: [id("a"), commitIdFrom(tree)] },
@@ -263,7 +329,10 @@ it.effect.prop(
       ] as const) {
         const refused = yield* open(hashing(`${answer}\n`), {}, undefined, settings({}, committer));
         expectFailure(
-          yield* mustFail(refused.repo.writeCommit({ ...fields, author: signed, message: "m\n" }), label),
+          yield* mustFail(
+            refused.repo.writeCommit({ ...fields, author: signed, message: "m\n" }),
+            label,
+          ),
           kind,
           held,
           label,
@@ -341,9 +410,10 @@ it.effect(
         [...verbs].filter((verb) => !ALLOWED.includes(verb)),
         "no command outside the plumbing list",
       ).toEqual([]);
-      expect(verbs.has("hash-object") && verbs.has("update-ref"), "the scenario reaches both write commands").toBe(
-        true,
-      );
+      expect(
+        verbs.has("hash-object") && verbs.has("update-ref"),
+        "the scenario reaches both write commands",
+      ).toBe(true);
       expect(verbs.has("merge-tree"), "the scenario reaches the merge command").toBe(true);
     }),
 );
@@ -362,7 +432,8 @@ const RecordedMerges = Schema.Struct({
 });
 
 /** The paths a conflict names: each once, sorted by their UTF-8 bytes. */
-const onceByBytes = (paths: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(paths)].sort(byBytes);
+const onceByBytes = (paths: ReadonlyArray<string>): ReadonlyArray<string> =>
+  [...new Set(paths)].sort(byBytes);
 
 // vector: git 2.40.1's `merge-tree -z` printed the exit code and the bytes of each row below, and the reader gives the tree
 // of a clean merge and the paths of a conflict, each once, sorted by bytes, from the recorded bytes and from the same paths
@@ -387,21 +458,32 @@ it.effect.prop(
             gitTable(held, (call) => (call.verb === "merge-tree" ? reply : { code: 0 })),
           );
 
-          return { answer: yield* Effect.result(repo.mergeTrees({ mergeBase: base, ours, theirs })), stand };
+          return {
+            answer: yield* Effect.result(repo.mergeTrees({ mergeBase: base, ours, theirs })),
+            stand,
+          };
         });
 
       const recorded = Schema.decodeUnknownSync(RecordedMerges)(mergeTreeRows);
       expect(recorded.git).toContain("git version");
       expect(recorded.rows.length, "the list is not empty").toBeGreaterThan(6);
-      expect(recorded.rows.filter((row) => row.code === 0).length, "the list holds clean merges").toBeGreaterThan(1);
-      expect(recorded.rows.filter((row) => row.code === 1).length, "the list holds conflicts").toBeGreaterThan(4);
+      expect(
+        recorded.rows.filter((row) => row.code === 0).length,
+        "the list holds clean merges",
+      ).toBeGreaterThan(1);
+      expect(
+        recorded.rows.filter((row) => row.code === 1).length,
+        "the list holds conflicts",
+      ).toBeGreaterThan(4);
 
       for (const row of recorded.rows) {
         const text = Buffer.from(row.output, "base64").toString("utf8");
         const { answer } = yield* ask({ code: row.code, stdout: text });
 
         if (row.code === 0) {
-          expect(Result.isSuccess(answer) ? answer.success : answer, row.note).toBe(row.expect.tree);
+          expect(Result.isSuccess(answer) ? answer.success : answer, row.note).toBe(
+            row.expect.tree,
+          );
 
           continue;
         }
@@ -415,8 +497,14 @@ it.effect.prop(
 
         // The same paths, in another order and one of them twice: still each once, sorted.
         const paths = row.expect.paths;
-        const turned = [...paths.slice(turn % paths.length), ...paths.slice(0, turn % paths.length)];
-        const again = mergeTreeOutput(row.expect.tree, [...turned, turned[repeat % turned.length] ?? ""]);
+        const turned = [
+          ...paths.slice(turn % paths.length),
+          ...paths.slice(0, turn % paths.length),
+        ];
+        const again = mergeTreeOutput(row.expect.tree, [
+          ...turned,
+          turned[repeat % turned.length] ?? "",
+        ]);
         const scrambled = yield* ask({ code: 1, stdout: again });
 
         expectFailure(
@@ -431,7 +519,12 @@ it.effect.prop(
       for (const code of [other, 2, 128, 255]) {
         const { answer } = yield* ask({ code, stdout: mergeTreeOutput(tree, ["x"]), stderr: junk });
 
-        unavailable(answerFailure(answer, `exit ${code}`), Repository.Exited, { code }, `exit ${code}`);
+        unavailable(
+          answerFailure(answer, `exit ${code}`),
+          Repository.Exited,
+          { code },
+          `exit ${code}`,
+        );
       }
 
       // Output with no tree is unreadable, with either code; so is a conflict that names no path.
@@ -467,7 +560,14 @@ it.effect.prop(
       ] as const) {
         for (const [kind, held] of [
           ["missing", { ...table, commits: table.commits.filter((commit) => commit !== lacking) }],
-          ["a tree", { ...table, commits: table.commits.filter((commit) => commit !== lacking), trees: [lacking] }],
+          [
+            "a tree",
+            {
+              ...table,
+              commits: table.commits.filter((commit) => commit !== lacking),
+              trees: [lacking],
+            },
+          ],
         ] as const) {
           const { answer, stand } = yield* ask({ code: 0, stdout: mergeTreeOutput(tree) }, held);
 
@@ -518,7 +618,9 @@ it.effect.prop(
             call.verb === "version"
               ? { code: 0, stdout: text }
               : script([base, ours, theirs], 200, (inner) =>
-                  inner.verb === "merge-tree" ? { code: 0, stdout: mergeTreeOutput(tree) } : { code: 0 },
+                  inner.verb === "merge-tree"
+                    ? { code: 0, stdout: mergeTreeOutput(tree) }
+                    : { code: 0 },
                 )(call),
           );
 
@@ -527,18 +629,30 @@ it.effect.prop(
           const ran = (yield* stand.calls).slice(opened);
 
           const merges = ma > 2 || mi >= 40;
-          expect(Result.isSuccess(answer), `${found}: merges exactly when it is 2.40 or newer`).toBe(merges);
+          expect(
+            Result.isSuccess(answer),
+            `${found}: merges exactly when it is 2.40 or newer`,
+          ).toBe(merges);
 
           if (merges) {
-            expect(Result.isSuccess(answer) ? answer.success : answer, `${found}: merges`).toBe(tree);
+            expect(Result.isSuccess(answer) ? answer.success : answer, `${found}: merges`).toBe(
+              tree,
+            );
             expect(
               ran.map((call) => call.verb),
               `${found}: ran merge-tree`,
             ).toContain("merge-tree");
           } else {
             const error = answerFailure(answer, `${found} is too old to merge`);
-            unavailable(error, Repository.GitTooOld, { needs: "2.40" }, `${found} is too old to merge`);
-            expect(JSON.stringify(error), `${found}: names what it found`).toContain(`${ma}.${mi}.${pa}`);
+            unavailable(
+              error,
+              Repository.GitTooOld,
+              { needs: "2.40" },
+              `${found} is too old to merge`,
+            );
+            expect(JSON.stringify(error), `${found}: names what it found`).toContain(
+              `${ma}.${mi}.${pa}`,
+            );
             expect(ran, `${found}: no command ran`).toEqual([]);
           }
         }

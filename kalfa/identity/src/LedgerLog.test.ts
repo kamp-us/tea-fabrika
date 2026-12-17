@@ -1,6 +1,7 @@
 // LG2: the membership log on the Ledger passes every law a membership log passes (G1 to G5, and M1 to M9 through Membership over it), over a memory ledger
 // with Identity's admission in its list. It runs in memory on every pull request.
 import { Layer } from "effect";
+
 import { identityLedger } from "./Ledger.test-support.ts";
 import * as MembershipLedger from "./MembershipLedger.ts";
 import * as MembershipTest from "./MembershipTest.ts";

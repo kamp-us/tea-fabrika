@@ -3,10 +3,12 @@
 import { spawnSync } from "node:child_process";
 import { globSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { createVitest } from "vitest/node";
 import { parse } from "yaml";
+
 import { check, type Inputs } from "./LowEnd.ts";
 import { listed, tasks, tools } from "./Run.ts";
 
@@ -32,7 +34,9 @@ const read = (): Inputs => {
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
   const folder = join(peers, folders[0] ?? "");
-  const declared = readJson(join(folder, "node_modules/@effect/vitest/package.json")).peerDependencies?.vitest ?? "";
+  const declared =
+    readJson(join(folder, "node_modules/@effect/vitest/package.json")).peerDependencies?.vitest ??
+    "";
 
   const files = [
     join(repo, "package.json"),
@@ -56,7 +60,11 @@ const read = (): Inputs => {
         name: manifest.name ?? relative(repo, dirname(file)),
         folder: relative(repo, dirname(file)),
         specs: LISTS.flatMap((list) =>
-          Object.entries(manifest[list] ?? {}).map(([dependency, spec]) => ({ list, dependency, spec })),
+          Object.entries(manifest[list] ?? {}).map(([dependency, spec]) => ({
+            list,
+            dependency,
+            spec,
+          })),
         ),
       };
     }),
@@ -80,7 +88,9 @@ describe("the root run reaches the low-end run", () => {
     });
 
     try {
-      const found = await vitest.globTestSpecifications([join(import.meta.dirname, "LowEnd.test.ts")]);
+      const found = await vitest.globTestSpecifications([
+        join(import.meta.dirname, "LowEnd.test.ts"),
+      ]);
 
       expect(found.map((spec) => spec.project.name)).toEqual([
         expect.stringContaining(`@kalfa/effect-peers-${basename(join(import.meta.dirname, ".."))}`),
@@ -98,8 +108,15 @@ describe("the root run reaches the low-end run", () => {
 
 /** A workspace package's name, its folder and its workspace dependencies of every kind. */
 const workspace = (): ReadonlyMap<string, ReadonlyArray<string>> => {
-  const patterns: ReadonlyArray<string> = parse(readFileSync(join(repo, "pnpm-workspace.yaml"), "utf8")).packages;
-  const kinds = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
+  const patterns: ReadonlyArray<string> = parse(
+    readFileSync(join(repo, "pnpm-workspace.yaml"), "utf8"),
+  ).packages;
+  const kinds = [
+    "dependencies",
+    "devDependencies",
+    "peerDependencies",
+    "optionalDependencies",
+  ] as const;
 
   return new Map(
     patterns
@@ -117,7 +134,10 @@ const workspace = (): ReadonlyMap<string, ReadonlyArray<string>> => {
 };
 
 /** `start` and every workspace package it depends on, at any depth. */
-const closure = (graph: ReadonlyMap<string, ReadonlyArray<string>>, start: string): ReadonlySet<string> => {
+const closure = (
+  graph: ReadonlyMap<string, ReadonlyArray<string>>,
+  start: string,
+): ReadonlySet<string> => {
   const seen = new Set<string>();
   const visit = (name: string) => {
     if (!seen.has(name)) {
@@ -156,7 +176,10 @@ describe("turbo runs the low end as one task per listed package", () => {
     expect(dry.status, dry.stderr).toBe(0);
 
     const byId = new Map(
-      Schema.decodeUnknownSync(Schema.fromJsonString(DryRun))(dry.stdout).tasks.map((task) => [task.taskId, task]),
+      Schema.decodeUnknownSync(Schema.fromJsonString(DryRun))(dry.stdout).tasks.map((task) => [
+        task.taskId,
+        task,
+      ]),
     );
     const graph = workspace();
     const expected = tasks(listed(manifest), tools(manifest), basename(folder), () => []);
@@ -183,9 +206,13 @@ describe("turbo runs the low end as one task per listed package", () => {
 
       walk(id);
 
-      const own = new Set([task.name, ...tools(manifest)].flatMap((start) => [...closure(graph, start)]));
+      const own = new Set(
+        [task.name, ...tools(manifest)].flatMap((start) => [...closure(graph, start)]),
+      );
 
-      expect([...reached].toSorted(), `the packages whose transit ${id} reaches`).toEqual([...own].toSorted());
+      expect([...reached].toSorted(), `the packages whose transit ${id} reaches`).toEqual(
+        [...own].toSorted(),
+      );
     }
   });
 });

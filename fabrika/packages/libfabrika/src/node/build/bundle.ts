@@ -9,13 +9,11 @@ import * as Exit from "effect/Exit";
 import * as Formatter from "effect/Formatter";
 import * as Function from "effect/Function";
 import * as Match from "effect/Match";
+import effectPackage from "effect/package.json" with { type: "json" };
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
-
-import effectPackage from "effect/package.json" with { type: "json" };
-
 import {
   rolldown,
   VERSION,
@@ -25,6 +23,7 @@ import {
   type RolldownLog,
   type RolldownOutput,
 } from "rolldown";
+
 import { BuildError, hash } from "../../runtime/Built.ts";
 import type { ProgramSource } from "../../runtime/Execution.ts";
 
@@ -106,7 +105,9 @@ export const bundle = Effect.fn("build.bundle")(function* (
     let local = file;
 
     if (url?.protocol === "file:") {
-      local = Effect.runSyncWith(context)(path.fromFileUrl(url).pipe(Effect.orElseSucceed(() => url.pathname)));
+      local = Effect.runSyncWith(context)(
+        path.fromFileUrl(url).pipe(Effect.orElseSucceed(() => url.pathname)),
+      );
     }
 
     return path.isAbsolute(local) ? path.relative(root, local) : local;
@@ -118,7 +119,8 @@ export const bundle = Effect.fn("build.bundle")(function* (
     "rolldown.version": VERSION,
     "effect.version": effectPackage.version,
   });
-  const fail = (cause: unknown) => BuildError.make({ reason: "bundle", message: String(cause), cause });
+  const fail = (cause: unknown) =>
+    BuildError.make({ reason: "bundle", message: String(cause), cause });
 
   // The console a person sees, or a law's TestConsole. Its members are plain functions, so the
   // synchronous onLog calls them with no run of an Effect.
@@ -144,14 +146,23 @@ export const bundle = Effect.fn("build.bundle")(function* (
       let message = log.message;
 
       // Rolldown has already embedded file names in the message before calling onLog.
-      for (const file of [log.id, log.loc?.file, log.exporter, log.reexporter, ...(log.ids ?? [])]) {
+      for (const file of [
+        log.id,
+        log.loc?.file,
+        log.exporter,
+        log.reexporter,
+        ...(log.ids ?? []),
+      ]) {
         if (file !== undefined) {
           message = Function.pipe(message, Str.replaceAll(file, relative(file)));
         }
       }
 
       const plugin = log.plugin === undefined ? "" : `(${log.plugin} plugin) `;
-      const place = log.loc?.file === undefined ? "" : `${relative(log.loc.file)} (${log.loc.line}:${log.loc.column}) `;
+      const place =
+        log.loc?.file === undefined
+          ? ""
+          : `${relative(log.loc.file)} (${log.loc.line}:${log.loc.column}) `;
       print[level](plugin + place + message);
     },
     platform: "browser" as const,
@@ -165,7 +176,11 @@ export const bundle = Effect.fn("build.bundle")(function* (
     ...(options.define === undefined ? {} : { transform: { define: { ...options.define } } }),
   };
 
-  const output = { format: "esm" as const, codeSplitting: options.split === true, minify: options.minify === true };
+  const output = {
+    format: "esm" as const,
+    codeSplitting: options.split === true,
+    minify: options.minify === true,
+  };
 
   const generate = Effect.acquireUseRelease(
     Effect.tryPromise({ try: () => rolldown(config), catch: fail }),

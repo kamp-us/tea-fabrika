@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Duration, Effect, Fiber, Result } from "effect";
 import { TestClock } from "effect/testing";
+
 import * as Commit from "./Commit.ts";
 import {
   commitIdArb,
@@ -48,7 +49,11 @@ const decoder = new TextDecoder();
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 const asSignature = (flat: FlatSignature): Commit.Signature =>
-  new Commit.Signature({ name: flat.name, email: flat.email, at: { seconds: flat.seconds, offset: flat.offset } });
+  new Commit.Signature({
+    name: flat.name,
+    email: flat.email,
+    at: { seconds: flat.seconds, offset: flat.offset },
+  });
 
 /** What one rebase is drawn from. `first` is the message of the first own commit, when a law wants one that is not among the drawn ones. */
 interface SceneInput {
@@ -173,7 +178,16 @@ const WRITING = [CHECK, ["hash-object", "-t", "commit", "-w", "--stdin"]];
 const walkCommands = (scene: Scene) => [
   CHECK,
   SHALLOW,
-  ["rev-list", "--topo-order", "--reverse", "--max-count=1001", scene.tip, "--not", scene.id(1), scene.id(2)],
+  [
+    "rev-list",
+    "--topo-order",
+    "--reverse",
+    "--max-count=1001",
+    scene.tip,
+    "--not",
+    scene.id(1),
+    scene.id(2),
+  ],
   CHECK,
   ["cat-file", "--batch"],
 ];
@@ -268,15 +282,23 @@ const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>
         case "version":
           return { code: 0, stdout: `git version 2.${drive.minor}.0\n` };
         case "rev-parse":
-          return { code: 0, stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n" };
+          return {
+            code: 0,
+            stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n",
+          };
         case "update-ref":
-          return call.rest.includes("-d") ? (drive.release ?? { code: 0 }) : (drive.create ?? { code: 0 });
+          return call.rest.includes("-d")
+            ? (drive.release ?? { code: 0 })
+            : (drive.create ?? { code: 0 });
         case "replay":
           return drive.hang === "replay"
             ? "hang"
             : (
                 drive.replay ??
-                ((ref: string): Reply => ({ code: 0, stdout: `update ${ref} ${newest} ${scene.id(2)}\n` }))
+                ((ref: string): Reply => ({
+                  code: 0,
+                  stdout: `update ${ref} ${newest} ${scene.id(2)}\n`,
+                }))
               )(call.rest[1] ?? "");
         case "rev-list":
           return call.rest.includes(newest)
@@ -364,7 +386,11 @@ const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>
 
     yield* TestClock.setTime(seconds * 1000 + 999);
     const opened = (yield* stand.calls).length;
-    const asking = repo.rebase({ upstream: scene.upstream, commit: commitIdFrom(scene.tip), onto: scene.onto });
+    const asking = repo.rebase({
+      upstream: scene.upstream,
+      commit: commitIdFrom(scene.tip),
+      onto: scene.onto,
+    });
 
     // A delete that never answers is cut at `limits.kill`, 5 seconds, which is before the call's own limit of 10.
     if (drive.hang !== undefined || drive.release === "hang") {
@@ -397,12 +423,24 @@ const carried = (call: Call) => ({
   verb: call.verb,
   renameLimit: startConfigs(call.args).includes("merge.renameLimit=7000"),
   attributes: call.env["GIT_ATTR_SOURCE"],
-  committer: [call.env["GIT_COMMITTER_NAME"], call.env["GIT_COMMITTER_EMAIL"], call.env["GIT_COMMITTER_DATE"]],
+  committer: [
+    call.env["GIT_COMMITTER_NAME"],
+    call.env["GIT_COMMITTER_EMAIL"],
+    call.env["GIT_COMMITTER_DATE"],
+  ],
 });
 
 /** Every command of a rebase carries the pinned merge settings and the empty tree as the attributes' source, and only `replay` carries a committer, in its environment. */
-const expectPinned = (seen: ReadonlyArray<Call>, committer: Committer, seconds: number, place: string): void => {
-  expect(seen.map(carried), `${place}: every command's pins, and a committer on replay alone`).toEqual(
+const expectPinned = (
+  seen: ReadonlyArray<Call>,
+  committer: Committer,
+  seconds: number,
+  place: string,
+): void => {
+  expect(
+    seen.map(carried),
+    `${place}: every command's pins, and a committer on replay alone`,
+  ).toEqual(
     seen.map((call) => ({
       verb: call.verb,
       renameLimit: true,
@@ -469,7 +507,9 @@ it.effect.prop(
           ).toEqual(scene.line.map((_, i) => scene.written(i)));
 
           // Each commit is written from the bytes of the old one's author and message, the new tip, and the settings' committer at the clock's second.
-          const hashed = seen.filter((call) => call.verb === "hash-object").map((call) => call.input);
+          const hashed = seen
+            .filter((call) => call.verb === "hash-object")
+            .map((call) => call.input);
 
           expect(hashed, `${place}: the bytes written`).toEqual(
             scene.line.map((_, i) =>
@@ -485,7 +525,11 @@ it.effect.prop(
         }
       };
 
-      expectMerged(yield* ranRebase(scene, seconds, { minor, conflict: conflictAt }), [], `git 2.${minor}`);
+      expectMerged(
+        yield* ranRebase(scene, seconds, { minor, conflict: conflictAt }),
+        [],
+        `git 2.${minor}`,
+      );
 
       // On git 2.44 and newer, a replay that exits 1 answers none, and the merge path follows, with the scratch ref made and released.
       const after = yield* ranRebase(scene, seconds, {
@@ -496,7 +540,11 @@ it.effect.prop(
 
       const ref = after.seen.find((call) => call.verb === "update-ref")?.rest[1] ?? "";
       const steps = replayCommands(scene, ref);
-      expectMerged(after, [steps.create, steps.replay, steps.release], `git 2.${modern}, replay answers none`);
+      expectMerged(
+        after,
+        [steps.create, steps.replay, steps.release],
+        `git 2.${modern}, replay answers none`,
+      );
 
       // Git older than 2.40 cannot merge: the call fails after the walk, with no merge-tree and no command after it.
       const tooOld = yield* ranRebase(scene, seconds, { minor: older, conflict: 99 });
@@ -556,7 +604,9 @@ it.effect.prop(
       const tail = (ref: string): string => `${ref.slice(0, -1)}${ref.endsWith("0") ? "1" : "0"}`;
 
       // The longest commit replay makes: the limit that lets each of them through and not one byte less.
-      const longest = Math.max(...scene.line.map((_, i) => scene.exact(i, seconds, scene.bot).length));
+      const longest = Math.max(
+        ...scene.line.map((_, i) => scene.exact(i, seconds, scene.bot).length),
+      );
 
       // A header inserted before the blank line of the commit's bytes.
       const withHeader =
@@ -580,11 +630,26 @@ it.effect.prop(
       const lines: ReadonlyArray<readonly [string, (ref: string) => Reply]> = [
         ["no line", () => ({ code: 0 })],
         ["two lines", (ref) => ({ code: 0, stdout: `${cleanLine(ref)}${cleanLine(ref)}` })],
-        ["another ref's name", (ref) => ({ code: 0, stdout: `update ${tail(ref)} ${newest} ${scene.id(2)}\n` })],
-        ["an old id that is not onto", (ref) => ({ code: 0, stdout: `update ${ref} ${newest} ${scene.id(99)}\n` })],
-        ["a short id", (ref) => ({ code: 0, stdout: `update ${ref} ${newest.slice(1)} ${scene.id(2)}\n` })],
-        ["a tab for a space", (ref) => ({ code: 0, stdout: `update ${ref}\t${newest} ${scene.id(2)}\n` })],
-        ["no final line end", (ref) => ({ code: 0, stdout: `update ${ref} ${newest} ${scene.id(2)}` })],
+        [
+          "another ref's name",
+          (ref) => ({ code: 0, stdout: `update ${tail(ref)} ${newest} ${scene.id(2)}\n` }),
+        ],
+        [
+          "an old id that is not onto",
+          (ref) => ({ code: 0, stdout: `update ${ref} ${newest} ${scene.id(99)}\n` }),
+        ],
+        [
+          "a short id",
+          (ref) => ({ code: 0, stdout: `update ${ref} ${newest.slice(1)} ${scene.id(2)}\n` }),
+        ],
+        [
+          "a tab for a space",
+          (ref) => ({ code: 0, stdout: `update ${ref}\t${newest} ${scene.id(2)}\n` }),
+        ],
+        [
+          "no final line end",
+          (ref) => ({ code: 0, stdout: `update ${ref} ${newest} ${scene.id(2)}` }),
+        ],
         ["not UTF-8 text", () => ({ code: 0, stdout: Uint8Array.of(0xff, 0xfe, 0x0a) })],
       ];
 
@@ -601,8 +666,18 @@ it.effect.prop(
         { label: "(a) git 2.44", drive: { minor: 44 }, ran: EVERY_STEP, answers: "replayed" },
         { label: "(a) git 2.52", drive: { minor: 52 }, ran: EVERY_STEP, answers: "replayed" },
         { label: "(a) git 2.53", drive: { minor: 53 }, ran: EVERY_STEP, answers: "replayed" },
-        { label: `(a) git 2.${later}`, drive: { minor: later }, ran: EVERY_STEP, answers: "replayed" },
-        { label: "(a) a drawn git from 2.44", drive: { minor: modern }, ran: EVERY_STEP, answers: "replayed" },
+        {
+          label: `(a) git 2.${later}`,
+          drive: { minor: later },
+          ran: EVERY_STEP,
+          answers: "replayed",
+        },
+        {
+          label: "(a) a drawn git from 2.44",
+          drive: { minor: modern },
+          ran: EVERY_STEP,
+          answers: "replayed",
+        },
         ...[1, 128].map((code): Class => ({
           label: `(b) the scratch ref's create exits ${code}`,
           drive: { minor: modern, create: { code } },
@@ -622,7 +697,12 @@ it.effect.prop(
           ran: ["create", "replay", "release"],
           answers: "merged",
         })),
-        { label: "(d) a clean line", drive: { minor: modern, replay: clean }, ran: EVERY_STEP, answers: "replayed" },
+        {
+          label: "(d) a clean line",
+          drive: { minor: modern, replay: clean },
+          ran: EVERY_STEP,
+          answers: "replayed",
+        },
         ...listings.map(([label, listed]): Class => ({
           label: `(e) the count: ${label}`,
           drive: { minor: modern, listed },
@@ -641,7 +721,11 @@ it.effect.prop(
             minor: modern,
             most: longest,
             body: (i, exact) =>
-              i === at ? encoder.encode(`${decoder.decode(exact)}${"x".repeat(longest + 1 - exact.length)}`) : exact,
+              i === at
+                ? encoder.encode(
+                    `${decoder.decode(exact)}${"x".repeat(longest + 1 - exact.length)}`,
+                  )
+                : exact,
           },
           ran: ["create", "replay", "list", "check", "release"],
           answers: "merged",
@@ -660,7 +744,10 @@ it.effect.prop(
         },
         {
           label: "(g) a commit that is not UTF-8 text",
-          drive: { minor: modern, body: (i, exact) => (i === at ? joined([exact, Uint8Array.of(0xff)]) : exact) },
+          drive: {
+            minor: modern,
+            body: (i, exact) => (i === at ? joined([exact, Uint8Array.of(0xff)]) : exact),
+          },
           ran: EVERY_STEP,
           answers: "merged",
         },
@@ -688,7 +775,12 @@ it.effect.prop(
             minor: modern,
             committer: trimmedName,
             body: (i, exact) =>
-              i === at ? scene.exact(i, seconds, { name: trimmedName.name.trim(), email: trimmedName.email }) : exact,
+              i === at
+                ? scene.exact(i, seconds, {
+                    name: trimmedName.name.trim(),
+                    email: trimmedName.email,
+                  })
+                : exact,
           },
           ran: EVERY_STEP,
           answers: "merged",
@@ -712,7 +804,9 @@ it.effect.prop(
             minor: modern,
             body: (i, exact) =>
               i === 0
-                ? leading.exact(0, seconds, leading.bot, { message: leading.messageFor(0).replace(/^\n+/, "") })
+                ? leading.exact(0, seconds, leading.bot, {
+                    message: leading.messageFor(0).replace(/^\n+/, ""),
+                  })
                 : exact,
           },
           ran: EVERY_STEP,
@@ -735,7 +829,9 @@ it.effect.prop(
           drive: {
             minor: modern,
             body: (i, exact) =>
-              i === at ? scene.exact(i, seconds, scene.bot, { parents: [commitIdFrom(scene.id(3))] }) : exact,
+              i === at
+                ? scene.exact(i, seconds, scene.bot, { parents: [commitIdFrom(scene.id(3))] })
+                : exact,
           },
           ran: EVERY_STEP,
           answers: "merged",
@@ -776,12 +872,14 @@ it.effect.prop(
         const subject = each.scene ?? scene;
         const ran = yield* ranRebase(subject, seconds, each.drive);
         const committer = each.drive.committer ?? subject.bot;
-        const ref = ran.seen.find((call) => call.verb === "update-ref" && !call.rest.includes("-d"))?.rest[1];
+        const ref = ran.seen.find((call) => call.verb === "update-ref" && !call.rest.includes("-d"))
+          ?.rest[1];
 
         if (each.ran.length > 0) {
-          expect(REBASE_REF.test(ref ?? ""), `${place}: the scratch ref is refs/kalfa/rebase/ and 16 hex digits`).toBe(
-            true,
-          );
+          expect(
+            REBASE_REF.test(ref ?? ""),
+            `${place}: the scratch ref is refs/kalfa/rebase/ and 16 hex digits`,
+          ).toBe(true);
           names.push(ref ?? "");
         } else {
           expect(ref, `${place}: no scratch ref is made`).toBeUndefined();
@@ -794,26 +892,30 @@ it.effect.prop(
           ran.seen.map((call) => call.args),
           `${place}: the commands, in order`,
         ).toEqual(
-          [...walkCommands(subject), ...each.ran.map((step) => steps[step]), ...merging].map((rest) => [
-            ...START,
-            ...rest,
-          ]),
+          [...walkCommands(subject), ...each.ran.map((step) => steps[step]), ...merging].map(
+            (rest) => [...START, ...rest],
+          ),
         );
 
         expectPinned(ran.seen, committer, seconds, place);
 
         // The ids asked of the object commands are the ones rev-list printed, oldest first.
-        for (const call of ran.seen.filter((one) => one.verb === "cat-file" && one.input.length > 0)) {
+        for (const call of ran.seen.filter(
+          (one) => one.verb === "cat-file" && one.input.length > 0,
+        )) {
           const asked = decoder.decode(call.input);
 
           if (asked.includes(subject.fresh(0))) {
-            expect(asked, `${place}: ${call.rest.join(" ")} asks for the commits replay made, oldest first`).toBe(
-              lineEnded(madeIds),
-            );
+            expect(
+              asked,
+              `${place}: ${call.rest.join(" ")} asks for the commits replay made, oldest first`,
+            ).toBe(lineEnded(madeIds));
           }
         }
 
-        expect(ran.ended, `${place}: the call has ended once the clock passed its limit`).toBe(true);
+        expect(ran.ended, `${place}: the call has ended once the clock passed its limit`).toBe(
+          true,
+        );
 
         if (each.answers === "timed out") {
           expect(
@@ -856,7 +958,9 @@ it.effect.prop(
         }
       }
 
-      expect(new Set(names).size, "no two calls of the run share a scratch ref's name").toBe(names.length);
+      expect(new Set(names).size, "no two calls of the run share a scratch ref's name").toBe(
+        names.length,
+      );
     }),
   { arbitrary: { runs: 100, seed: 119120 } },
 );

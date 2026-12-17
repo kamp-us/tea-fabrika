@@ -5,8 +5,8 @@ Ticket: https://github.com/kamp-us/tea-fabrika/issues/3011. `next/` only. Main a
 ```ts
 // Sketch, test only. One seed per L10 Git leg, one new clone per tape.
 // A normal committed directory reaches the existing guard; keep production code as is.
-const pinned = yield* repositories.open(selected);
-yield* pinned.read("docs"); // ReadFailed; no cat-file for this read
+const pinned = yield * repositories.open(selected);
+yield * pinned.read("docs"); // ReadFailed; no cat-file for this read
 ```
 
 - Keep L10's success, refusal and interruption, both Git legs, seed `119120`, tapes of 1 to 4 naturals, and 10 fast / 100 full tapes per selected leg. Do less setup, not less checking. Do not raise the 60 s timeout.
@@ -37,13 +37,13 @@ On 12-logical-core Darwin arm64, Git 2.40.1, the lead measured 100 serial isolat
 
 `fc.sample(fc.array(fc.nat(), { minLength: 1, maxLength: 4 }), { seed: 119120, numRuns: 100 })` gave 100 tapes / 252 cells: 82 success, 83 refusal, 87 interruption. Thus one successful full-depth real-leg traversal has this top-level Git command budget by source (excludes Git's own children, shrinking, and the 87 Node replacements):
 
-| Cost | Main | Planned |
-| --- | ---: | ---: |
-| Seed and clone setup | 600 | 106 |
-| Successful opens, 8 each (advertised commit already present) | 656 | 656 |
-| Refused opens, 5 each (fails at local `ls-remote --symref`) | 415 | 415 |
-| Origin changes (83 set, then 252 or 83 restores) | 335 | 166 |
-| Total | 2,006 | 1,343 |
+| Cost                                                         |  Main | Planned |
+| ------------------------------------------------------------ | ----: | ------: |
+| Seed and clone setup                                         |   600 |     106 |
+| Successful opens, 8 each (advertised commit already present) |   656 |     656 |
+| Refused opens, 5 each (fails at local `ls-remote --symref`)  |   415 |     415 |
+| Origin changes (83 set, then 252 or 83 restores)             |   335 |     166 |
+| Total                                                        | 2,006 |   1,343 |
 
 That removes 663 Git calls per successful full leg, about a third, without skipping an open or interruption. Verify actual counts through the existing spawner seam or a scratch trace on a safe leg; do not add a hard timing or command-count gate to the product law. Record fixture-only cost separately from whole-property duration and report the tool versions, machine and test depth.
 
@@ -60,11 +60,11 @@ Proof commands, run on scratch paths with no network, hooks, signals, launchd or
 
 ## Laws
 
-| Law | Kind and inputs | Plant (turns it red) |
-| --- | --- | --- |
-| T878 L10: success, refusal and interruption release each acquired Git child and scoped directory | Test, `RepositoriesGit.integration.test.ts`; unchanged generated tape and counts on both Git legs. (a)–(c) below. | (a) Pin the wrong object or drop the settings read: snapshot check fails. (b) Fall back to the local commit when the origin will not answer: the refusal check fails. (a), (b) or (c) Detach an acquired child or directory from the scopes that close with the open: release checks fail; (c) skip joining interruption or release the stand-in only on normal exit: retained handle/counter or interruption check fails. Memory is the stand-in for scope behavior; the real leg also detects a still-running OS child. |
-| T878 L17: a pinned directory entry is refused before a blob read | Test, `RepositoriesGit.integration.test.ts`, both `GitLaws.gits` legs. Fixed (d)–(f) rather than generated: one normal mode/type pair suffices, the neighboring controls distinguish absence and success, and no random path text is needed. | (d) Delete `found.type !== "blob"`: the observed read sends `cat-file blob`, even though it still refuses. Return `null` for the directory: `ReadFailed` assertion fails. (e) Reject all entries: committed bytes check fails. (f) Treat a missing entry as an error: `null` check fails. |
-| T878 L2: settings refusal stays separate | Test, existing fixed 200-run fault and legacy tapes; no changes. | Existing regression plant: drop the root `fabrika.toml` refusal and legacy world 0 wrongly succeeds. The injected tree, commit and symlink settings cases still assert refusal; they do not by themselves isolate which guard refused. |
+| Law                                                                                              | Kind and inputs                                                                                                                                                                                                                              | Plant (turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T878 L10: success, refusal and interruption release each acquired Git child and scoped directory | Test, `RepositoriesGit.integration.test.ts`; unchanged generated tape and counts on both Git legs. (a)–(c) below.                                                                                                                            | (a) Pin the wrong object or drop the settings read: snapshot check fails. (b) Fall back to the local commit when the origin will not answer: the refusal check fails. (a), (b) or (c) Detach an acquired child or directory from the scopes that close with the open: release checks fail; (c) skip joining interruption or release the stand-in only on normal exit: retained handle/counter or interruption check fails. Memory is the stand-in for scope behavior; the real leg also detects a still-running OS child. |
+| T878 L17: a pinned directory entry is refused before a blob read                                 | Test, `RepositoriesGit.integration.test.ts`, both `GitLaws.gits` legs. Fixed (d)–(f) rather than generated: one normal mode/type pair suffices, the neighboring controls distinguish absence and success, and no random path text is needed. | (d) Delete `found.type !== "blob"`: the observed read sends `cat-file blob`, even though it still refuses. Return `null` for the directory: `ReadFailed` assertion fails. (e) Reject all entries: committed bytes check fails. (f) Treat a missing entry as an error: `null` check fails.                                                                                                                                                                                                                                 |
+| T878 L2: settings refusal stays separate                                                         | Test, existing fixed 200-run fault and legacy tapes; no changes.                                                                                                                                                                             | Existing regression plant: drop the root `fabrika.toml` refusal and legacy world 0 wrongly succeeds. The injected tree, commit and symlink settings cases still assert refusal; they do not by themselves isolate which guard refused.                                                                                                                                                                                                                                                                                    |
 
 Use a pass-through spawner recorder for L17. For (d) assert that the read's `ls-tree` was for the requested path at the pinned commit, that it refused with the typed reason, and that it issued no `cat-file`. Read the two controls independently so the file's allowed `cat-file` cannot hide a forbidden one. Do not stub a Git failure to manufacture reachability. For review, temporarily remove only the blob-type guard, run L17 on safe legs, and restore the guard. A wrong call to `cat-file` must be the observed break. These are runtime laws about Git results and scope release, not lint or type checks.
 
@@ -79,10 +79,10 @@ Use a pass-through spawner recorder for L17. For (d) assert that the read's `ls-
 
 ## Files
 
-| File (under `next/packages/libfabrika/src/node/repositories/`) | Change | Product lines expected |
-| --- | --- | ---: |
-| `RepositoriesGit.integration.test.ts` | L10 fixture lifetime and safe memory interruption; L17 using the ordinary directory and its controls | 0 (about 100–140 test lines changed) |
-| `RepositoriesGit.test-support.ts` | Reuse the existing SHA-1 creation for the seed; factor only the small L10 scoped clone helper if needed | 0 (up to 20 test-support lines) |
+| File (under `next/packages/libfabrika/src/node/repositories/`) | Change                                                                                                  |               Product lines expected |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -----------------------------------: |
+| `RepositoriesGit.integration.test.ts`                          | L10 fixture lifetime and safe memory interruption; L17 using the ordinary directory and its controls    | 0 (about 100–140 test lines changed) |
+| `RepositoriesGit.test-support.ts`                              | Reuse the existing SHA-1 creation for the seed; factor only the small L10 scoped clone helper if needed |      0 (up to 20 test-support lines) |
 
 ## Size
 

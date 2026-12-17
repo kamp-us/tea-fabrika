@@ -1,4 +1,5 @@
 import { structuralHash } from "@demlik/tea";
+
 import { Broke, type Law, type Step, type Update, type Watch, type World } from "./explore.ts";
 import type { Safety, System } from "./world/search.ts";
 
@@ -182,7 +183,8 @@ export function walk<S, M extends { readonly type: string }, C>(
       return { broke, path };
     }
 
-    const echoes = machine.world.echoes === true && move.echo ? [...move.echoes, move.msg] : move.echoes;
+    const echoes =
+      machine.world.echoes === true && move.echo ? [...move.echoes, move.msg] : move.echoes;
     at = { state, flight: fly(move.flight, cmds), echoes };
   }
 
@@ -239,7 +241,11 @@ export const ENDS = "every lane ends";
  * A lane's end need not last (`System.ended` may say "not waiting on a
  * child"), so the walk goes on past it.
  */
-export function walkEnds<W, N>(sys: System<W, N>, choices: readonly number[], limit: number): Walked {
+export function walkEnds<W, N>(
+  sys: System<W, N>,
+  choices: readonly number[],
+  limit: number,
+): Walked {
   if (choices.length === 0) {
     return { broke: null, path: [] };
   }

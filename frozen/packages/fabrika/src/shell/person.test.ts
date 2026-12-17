@@ -1,5 +1,6 @@
 import { Effect, Layer, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, openJobs } from "../host/host-jobs.ts";
 import { EMPTY } from "../host/jobs.ts";
 import { ear } from "../program/ear.ts";
@@ -42,7 +43,10 @@ const list = defineProgram({
   },
   main: ({ flags, send }) =>
     Effect.gen(function* () {
-      const rows = Array.from({ length: flags.to }, (_, i) => ({ n: flags.to - i, title: `row ${i}` }));
+      const rows = Array.from({ length: flags.to }, (_, i) => ({
+        n: flags.to - i,
+        title: `row ${i}`,
+      }));
 
       for (const row of rows) {
         yield* send("row", row);
@@ -86,7 +90,10 @@ const session = (show: "short" | "json") =>
       { show },
       { printed: printed.hear, table: tables.hear, ready: ready.hear },
       { id: `tsh:person-${show}`, storage },
-    ).pipe(Effect.provideService(Programs, PROGRAMS), Effect.provideService(HostJobs, yield* openJobs(storage)));
+    ).pipe(
+      Effect.provideService(Programs, PROGRAMS),
+      Effect.provideService(HostJobs, yield* openJobs(storage)),
+    );
 
     if (started.kind !== "running") {
       return yield* Effect.die("tsh did not start");
@@ -152,12 +159,16 @@ describe("tsh prints for a person", () => {
     );
     expect(seen.map((s) => s.tables[0]?.n)).toEqual([1, 2]);
     expect(seen.map((s) => s.tables[0]?.table.rows.length)).toEqual([20, 25]);
-    expect(seen[0]?.tables[0]?.table.hints).toEqual([{ line: "list --to 25 --all", for: "for every row" }]);
+    expect(seen[0]?.tables[0]?.table.hints).toEqual([
+      { line: "list --to 25 --all", for: "for every row" },
+    ]);
   });
 
   it("refuses `--all` on a program with no table", async () => {
     const seen = await run("short", (line) => line("one --all"));
-    expect(seen.err.join("\n")).toContain("--all shows every row of a table, and one prints no table");
+    expect(seen.err.join("\n")).toContain(
+      "--all shows every row of a table, and one prints no table",
+    );
   });
 
   it("a line with no output's name, and an output with no person form as before", async () => {
@@ -180,9 +191,15 @@ describe("tsh prints for a person", () => {
 
 describe("tsh --json", () => {
   it("prints every value whole, by its output's name, as it did before any person form", async () => {
-    const seen = await run("json", (line) => Effect.all([line("list --to 2"), line("one")], { concurrency: 1 }));
+    const seen = await run("json", (line) =>
+      Effect.all([line("list --to 2"), line("one")], { concurrency: 1 }),
+    );
     expect(seen[0]?.tables).toEqual([]);
-    expect(seen[0]?.out).toEqual(['row {"n":2,"title":"row 0"}', 'row {"n":1,"title":"row 1"}', "text row 0, row 1"]);
+    expect(seen[0]?.out).toEqual([
+      'row {"n":2,"title":"row 0"}',
+      'row {"n":1,"title":"row 1"}',
+      "text row 0, row 1",
+    ]);
     expect(seen[1]?.out).toEqual(['pair {"n":7,"title":"seven"}', "count 1"]);
   });
 });

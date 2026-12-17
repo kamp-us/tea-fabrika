@@ -5,6 +5,7 @@
  * Ledger object's spans are children of the stub's: the platform's own call carries no trace context.
  */
 import { Schema } from "effect";
+
 import { Entry, Placed } from "../../Entry.ts";
 import { EmptyTypes, Failure, Refusal } from "../../Errors.ts";
 import * as Checks from "../../internal/checks.ts";
@@ -36,7 +37,12 @@ export const ReadCall = Schema.Struct({
 const Named = Schema.String.check(Schema.makeFilter((value: string) => Checks.isName(value)));
 
 /** A wait, from the reader a parked wait's wake goes to. */
-export const WaitCall = Schema.Struct({ stream: Schema.String, after: Schema.Int, reader: Named, traceparent });
+export const WaitCall = Schema.Struct({
+  stream: Schema.String,
+  after: Schema.Int,
+  reader: Named,
+  traceparent,
+});
 
 /** A list of the streams that start with `prefix`. */
 export const StreamsCall = Schema.Struct({ prefix: Schema.String, traceparent });
@@ -52,7 +58,9 @@ export const Appended = Schema.toCodecJson(
 export const Waited = Schema.toCodecJson(Schema.Exit(Parked.Waited, Failure, defect));
 
 /** One line of a read: an entry, or the end of the read as a failure or a defect. */
-export const Line = Schema.toCodecJson(Schema.Exit(Entry, Schema.Union([EmptyTypes, ...Failure.members]), defect));
+export const Line = Schema.toCodecJson(
+  Schema.Exit(Entry, Schema.Union([EmptyTypes, ...Failure.members]), defect),
+);
 
 /** One line of a list: a stream's name, or the end of the list as a failure or a defect. */
 export const Name = Schema.toCodecJson(Schema.Exit(Schema.NonEmptyString, Failure, defect));

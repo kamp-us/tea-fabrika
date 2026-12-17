@@ -43,7 +43,10 @@ const loop = (repository: RepositoryPath, from: Comment.Since, issue?: Issue.Iss
     let since = Option.some(from);
     while (Option.isSome(since)) {
       const page = yield* host.get(
-        Read.issueComments(repository, new Comment.Filter({ ...(issue ? { issue } : {}), updatedSince: since.value })),
+        Read.issueComments(
+          repository,
+          new Comment.Filter({ ...(issue ? { issue } : {}), updatedSince: since.value }),
+        ),
       );
       for (const each of page.comments) seen.set(each.id, each); // a later one replaces an earlier: keep one by id
       since = page.next;
@@ -96,17 +99,22 @@ const loop = (repository: RepositoryPath, from: Comment.Since, issue?: Issue.Iss
 
 ```ts
 import { DateTime, Schema } from "effect";
+
 import * as Author from "./Author.ts";
 // Text, CommentId, Link, OnChangeRequest, OnIssue, Target stay as they are.
 
 /** What a comment write gets back: the posted comment's id and link. Two are equal when their fields are. */
-export class Posted extends Schema.Class<Posted, { readonly brand: unique symbol }>("@kalfa/codehost/CommentPosted")({
+export class Posted extends Schema.Class<Posted, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/CommentPosted",
+)({
   id: CommentId,
   link: Link,
 }) {}
 
 /** A comment as the host shows it: on what, by whom, its text, when it was posted and last edited. Two are equal when their fields are. */
-export class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>("@kalfa/codehost/Comment")({
+export class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/Comment",
+)({
   id: CommentId,
   on: Target,
   link: Link,
@@ -117,15 +125,19 @@ export class Comment extends Schema.Class<Comment, { readonly brand: unique symb
 }) {}
 
 /** Where a comment read starts: comments updated after `at`, and those updated exactly at `at` whose ids are not in `given`. */
-export class Since extends Schema.Class<Since, { readonly brand: unique symbol }>("@kalfa/codehost/CommentSince")({
+export class Since extends Schema.Class<Since, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/CommentSince",
+)({
   at: Schema.DateTimeUtc,
   given: Schema.UniqueArray(CommentId), // ascending
 }) {
   static from(at: DateTime.Utc): Since; // given: []
-  admits(comment: Comment): boolean;   // keyset.admits(this, comment.updatedAt, comment.id)
+  admits(comment: Comment): boolean; // keyset.admits(this, comment.updatedAt, comment.id)
 }
 
-export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>("@kalfa/codehost/CommentFilter")({
+export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/CommentFilter",
+)({
   issue: Schema.optionalKey(Issue.IssueNumber), // a number: the repository is the read's own, so they cannot disagree
   updatedSince: Since,
 }) {
@@ -134,7 +146,9 @@ export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol
 }
 
 /** One page of a comment read, oldest update first, and where to read from next: none when the read reached the end. */
-export class Page extends Schema.Class<Page, { readonly brand: unique symbol }>("@kalfa/codehost/CommentPage")({
+export class Page extends Schema.Class<Page, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/CommentPage",
+)({
   comments: Schema.Array(Comment),
   next: Schema.OptionFromNullOr(Since),
 }) {
@@ -232,12 +246,15 @@ comment does not change its issue's `updatedAt` here, as the parent says.
 
 ```ts
 export interface IssueCommentHeld {
-  readonly issues: ReadonlyArray<Issue.Issue>;                       // the parent's classes
+  readonly issues: ReadonlyArray<Issue.Issue>; // the parent's classes
   readonly changeRequests: ReadonlyArray<ChangeRequest.ChangeRequest>; // numbers never shared with an issue: one list, as on GitHub
-  readonly comments: ReadonlyArray<Comment.Comment>;                 // on both kinds
+  readonly comments: ReadonlyArray<Comment.Comment>; // on both kinds
 }
 export interface IssueCommentSubject<R> {
-  readonly host: (held: IssueCommentHeld, settings: Settings.Values) => Layer.Layer<CodeHost.CodeHost | R>;
+  readonly host: (
+    held: IssueCommentHeld,
+    settings: Settings.Values,
+  ) => Layer.Layer<CodeHost.CodeHost | R>;
   /** A person posts a comment (a new id) or edits one (a held id, a later updatedAt). */
   readonly change: (comment: Comment.Comment) => Effect.Effect<void, never, R>;
   readonly fail: (error: Option.Option<Errors.ReadError>) => Effect.Effect<void, never, R>;
@@ -257,8 +274,8 @@ as it does for `reviewChecks` (4 lines), and loses W1 to W7 to `CommentTest.ts` 
 /** A comment row, only the fields read. `user` is null for a deleted account; `body` is absent under other media types. */
 const CommentRow = Schema.Struct({
   id: Schema.Int,
-  html_url: Schema.String,   // .../issues/{n}#issuecomment-{id} on an issue, .../pull/{n}#issuecomment-{id} on a pull request
-  issue_url: Schema.String,  // https://api.github.com/repos/{owner}/{repo}/issues/{n} for both kinds
+  html_url: Schema.String, // .../issues/{n}#issuecomment-{id} on an issue, .../pull/{n}#issuecomment-{id} on a pull request
+  issue_url: Schema.String, // https://api.github.com/repos/{owner}/{repo}/issues/{n} for both kinds
   body: Schema.optionalKey(Schema.String),
   user: Schema.NullOr(Account),
   created_at: Schema.String,
@@ -267,16 +284,26 @@ const CommentRow = Schema.Struct({
 export const ListRepoComments = GitHub.route("GET /repos/{owner}/{repo}/issues/comments", {
   successStatus: 200,
   query: {
-    sort: Schema.Literal("updated"), direction: Schema.Literal("asc"), per_page: Schema.Int,
-    page: Schema.optionalKey(Schema.Int), since: Schema.optionalKey(Schema.String),
+    sort: Schema.Literal("updated"),
+    direction: Schema.Literal("asc"),
+    per_page: Schema.Int,
+    page: Schema.optionalKey(Schema.Int),
+    since: Schema.optionalKey(Schema.String),
   },
   success: Schema.Array(CommentRow),
 });
-export const ListIssueComments = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}/comments", {
-  successStatus: 200,
-  query: { per_page: Schema.Int, page: Schema.optionalKey(Schema.Int), since: Schema.optionalKey(Schema.String) },
-  success: Schema.Array(CommentRow),
-});
+export const ListIssueComments = GitHub.route(
+  "GET /repos/{owner}/{repo}/issues/{issue_number}/comments",
+  {
+    successStatus: 200,
+    query: {
+      per_page: Schema.Int,
+      page: Schema.optionalKey(Schema.Int),
+      since: Schema.optionalKey(Schema.String),
+    },
+    success: Schema.Array(CommentRow),
+  },
+);
 ```
 
 `github/IssueComments.ts` (new, about 130 lines):
@@ -320,27 +347,27 @@ read` and `pull_requests: read` (`Permissions.ts`), which either list needs.
 Every law runs in CI and on the laptop: no signal, no `launchctl`, no Electron, no real GitHub. Seed 119120, 100 runs, as
 the other codehost suites.
 
-| Law | Kind | File | Holds | Inputs | Plant (product code that turns it red) |
-| --- | --- | --- | --- | --- | --- |
-| CV1 | test | `Comment.test.ts` | `Comment.Since.admits` gives a comment iff `updatedAt > at`, or `= at` and its id is not in `given`. | (c), (g) | `admits` as `updatedAt >= at` (g); `keyset.admits` compares `given` to the wrong key, the issue number (c) |
-| CV2 | test | `Comment.test.ts` | `Comment.Page.cut`: the first `most`; `next` none iff at most `most`; reading the admitted list again from `next` gives exactly those after the page. | (c), (h) | `given` not joined when the time did not move (c); `next` from the `most + 1`th (h) |
-| CV3 | test | `Comment.test.ts` | `Comment.Filter.matches`: `OnIssue` only; that issue's number when one is named; `updatedSince` admits. | (d), (e), (g) | `matches` lets `OnChangeRequest` through (d); `issue` ignored (e) |
-| CV4 | type | `Read.types.test.ts` | `Read.issueComments` is `Read<Comment.Page>`; `Write.comment`'s answer is `Comment.Posted`, which is not assignable to `Comment.Comment`; a `Filter` with no `updatedSince` does not compile. | n/a | the comment write answers the full `Comment`; `updatedSince` made optional |
-| IC1 | test, shared | `IssueCommentTest.ts` | Each page: at most `most`, sorted by `updatedAt`, every comment `OnIssue` in the asked repository, passing the filter. No comment on a change request ever comes back, the repository-wide read included. | (b), (c), (d) | memory `issueComments` ignores the repository (b); the GitHub drop of `/pull/` rows removed (d); the core skips its `OnIssue` check (d, with a stand-in adapter answer in `Read.test.ts`) |
-| IC2 | test, shared | `IssueCommentTest.ts` | The loop from before all, until `next` is none, keeping the last per id, gives exactly the held issue comments (all, or one issue's when named), each field equal, within `ceil(n / most) + 2` reads. | (a), (c), (e), (h) | `next` from the `most + 1`th (h: one missed); a ghost read as an account (a); the per-issue read sends no `since` and the core's admit dropped (e) |
-| IC3 | test, shared | `IssueCommentTest.ts` | Catch-up: after a full loop, `change` edits some and adds some; a loop from `Since.from(t)`, `t` the earliest new time, gives exactly those, in their new form, plus any held at or after `t`. | (f), (g) | memory `changeComment` keeps the old `updatedAt` (f); `admits` with `>` (g: a comment at exactly `t` missed) |
-| IC4 | test, shared | `IssueCommentTest.ts` | Edits between pages: a comment already given edited later, one not yet given edited past the page, one posted mid-read; the loop still ends with each once, in its newest form. | (f) | `next` taken as the newest time held rather than the page's last (f: an unread comment skipped) |
-| IC5 | test, shared | `IssueCommentTest.ts` | More held than `most` never fails `TooMany`, `most` from 1 to 4. | (c), (h) | `Read.issueComments` reuses `changeRequests`'s `TooMany` check |
-| IC6 | test, shared | `IssueCommentTest.ts` | Each of `HostUnavailable`, `HostRefused`, `HostUnreadable` fails the read with it, never an empty page; after none, it answers. | `hostErrors` | memory `issueComments` ignores `failing`; GitHub's 503 on the per-issue route mapped to an empty page |
-| IC7 | test, shared | `IssueCommentTest.ts` | One `codehost.get` span per read with the read's name, repository, the issue number only when named, count and `more`; no span, attribute or event holds a text, author name or link. | (a), (e) | the core annotates the author's name or the link |
-| MC1 | test | `MemoryIssueComment.test.ts` | A comment write's `Posted` comes back from the read: same id and link, the text, `OnIssue`, the host's account, `createdAt = updatedAt =` the clock's time. Ids stay unique after `addComment` seeds high ids. | (a) | the write stamps no author; the next id is one past the count (collides with a seeded id) |
-| MC2 | test | `MemoryIssueComment.test.ts` | `addComment` refuses a held id ("held") and an unheld target ("not held"); `changeComment` refuses an unknown id or a moved target ("not held"); the runner ran every `ISSUE_COMMENT_LAWS` id (`lawsRun`). | (d), (e) | `addComment` overwrites a held id |
-| GC1 | test | `github/IssueComments.test.ts` | Pull request comments never come back on either route, a GitHub page of only pull request comments included; `issue` naming a pull request's number gives an empty page. | (d), (i) | a page of only dropped rows read as the end of the list, the start not advanced past dropped rows (i) |
-| GC2 | test | `github/IssueComments.test.ts` | Each wire row reads as listed under `comment(asked, row)` or fails `HostUnreadable`. | (m) | `user: null` read as unreadable (m); `issue_url` not checked against `html_url` (m); an absent `body` read as empty text (m) |
-| GC3 | test | `github/IssueComments.test.ts` | The query sent: repository-wide `sort=updated`, `direction=asc`, `per_page=100`, `since` one second early; per-issue `per_page=100`, `since` one second early, no `sort`. Under both `since` modes the shared IC2 passes. | (j) | `since` sent as `Since.at` (with (j) strict: the rest of a second missed) |
-| GC4 | test | `github/IssueComments.test.ts` | The repository-wide read over several GitHub pages, with an edit to a served comment between two requests, still gives every comment. The per-issue read under the same edit does too. | (k), (l) | the repository-wide read built on `GitHub.pages`, link pages over an `updated` order (l, with (k) reordering ties) |
-| GC5 | test | `github/IssueComments.test.ts` | The per-issue route: 404 and 410 give an empty page; 5xx is `HostUnavailable`. | (n) | 410 left as `HostRefused` (n) |
-| GC6 | test | `github/IssueComments.test.ts` | Under `granted`, a grant without `read`, or an expired one, fails the read `HostRefused` and sends nothing. | (o) | `issueComments` not behind `guard` (o) |
+| Law | Kind         | File                           | Holds                                                                                                                                                                                                                     | Inputs             | Plant (product code that turns it red)                                                                                                                                                    |
+| --- | ------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CV1 | test         | `Comment.test.ts`              | `Comment.Since.admits` gives a comment iff `updatedAt > at`, or `= at` and its id is not in `given`.                                                                                                                      | (c), (g)           | `admits` as `updatedAt >= at` (g); `keyset.admits` compares `given` to the wrong key, the issue number (c)                                                                                |
+| CV2 | test         | `Comment.test.ts`              | `Comment.Page.cut`: the first `most`; `next` none iff at most `most`; reading the admitted list again from `next` gives exactly those after the page.                                                                     | (c), (h)           | `given` not joined when the time did not move (c); `next` from the `most + 1`th (h)                                                                                                       |
+| CV3 | test         | `Comment.test.ts`              | `Comment.Filter.matches`: `OnIssue` only; that issue's number when one is named; `updatedSince` admits.                                                                                                                   | (d), (e), (g)      | `matches` lets `OnChangeRequest` through (d); `issue` ignored (e)                                                                                                                         |
+| CV4 | type         | `Read.types.test.ts`           | `Read.issueComments` is `Read<Comment.Page>`; `Write.comment`'s answer is `Comment.Posted`, which is not assignable to `Comment.Comment`; a `Filter` with no `updatedSince` does not compile.                             | n/a                | the comment write answers the full `Comment`; `updatedSince` made optional                                                                                                                |
+| IC1 | test, shared | `IssueCommentTest.ts`          | Each page: at most `most`, sorted by `updatedAt`, every comment `OnIssue` in the asked repository, passing the filter. No comment on a change request ever comes back, the repository-wide read included.                 | (b), (c), (d)      | memory `issueComments` ignores the repository (b); the GitHub drop of `/pull/` rows removed (d); the core skips its `OnIssue` check (d, with a stand-in adapter answer in `Read.test.ts`) |
+| IC2 | test, shared | `IssueCommentTest.ts`          | The loop from before all, until `next` is none, keeping the last per id, gives exactly the held issue comments (all, or one issue's when named), each field equal, within `ceil(n / most) + 2` reads.                     | (a), (c), (e), (h) | `next` from the `most + 1`th (h: one missed); a ghost read as an account (a); the per-issue read sends no `since` and the core's admit dropped (e)                                        |
+| IC3 | test, shared | `IssueCommentTest.ts`          | Catch-up: after a full loop, `change` edits some and adds some; a loop from `Since.from(t)`, `t` the earliest new time, gives exactly those, in their new form, plus any held at or after `t`.                            | (f), (g)           | memory `changeComment` keeps the old `updatedAt` (f); `admits` with `>` (g: a comment at exactly `t` missed)                                                                              |
+| IC4 | test, shared | `IssueCommentTest.ts`          | Edits between pages: a comment already given edited later, one not yet given edited past the page, one posted mid-read; the loop still ends with each once, in its newest form.                                           | (f)                | `next` taken as the newest time held rather than the page's last (f: an unread comment skipped)                                                                                           |
+| IC5 | test, shared | `IssueCommentTest.ts`          | More held than `most` never fails `TooMany`, `most` from 1 to 4.                                                                                                                                                          | (c), (h)           | `Read.issueComments` reuses `changeRequests`'s `TooMany` check                                                                                                                            |
+| IC6 | test, shared | `IssueCommentTest.ts`          | Each of `HostUnavailable`, `HostRefused`, `HostUnreadable` fails the read with it, never an empty page; after none, it answers.                                                                                           | `hostErrors`       | memory `issueComments` ignores `failing`; GitHub's 503 on the per-issue route mapped to an empty page                                                                                     |
+| IC7 | test, shared | `IssueCommentTest.ts`          | One `codehost.get` span per read with the read's name, repository, the issue number only when named, count and `more`; no span, attribute or event holds a text, author name or link.                                     | (a), (e)           | the core annotates the author's name or the link                                                                                                                                          |
+| MC1 | test         | `MemoryIssueComment.test.ts`   | A comment write's `Posted` comes back from the read: same id and link, the text, `OnIssue`, the host's account, `createdAt = updatedAt =` the clock's time. Ids stay unique after `addComment` seeds high ids.            | (a)                | the write stamps no author; the next id is one past the count (collides with a seeded id)                                                                                                 |
+| MC2 | test         | `MemoryIssueComment.test.ts`   | `addComment` refuses a held id ("held") and an unheld target ("not held"); `changeComment` refuses an unknown id or a moved target ("not held"); the runner ran every `ISSUE_COMMENT_LAWS` id (`lawsRun`).                | (d), (e)           | `addComment` overwrites a held id                                                                                                                                                         |
+| GC1 | test         | `github/IssueComments.test.ts` | Pull request comments never come back on either route, a GitHub page of only pull request comments included; `issue` naming a pull request's number gives an empty page.                                                  | (d), (i)           | a page of only dropped rows read as the end of the list, the start not advanced past dropped rows (i)                                                                                     |
+| GC2 | test         | `github/IssueComments.test.ts` | Each wire row reads as listed under `comment(asked, row)` or fails `HostUnreadable`.                                                                                                                                      | (m)                | `user: null` read as unreadable (m); `issue_url` not checked against `html_url` (m); an absent `body` read as empty text (m)                                                              |
+| GC3 | test         | `github/IssueComments.test.ts` | The query sent: repository-wide `sort=updated`, `direction=asc`, `per_page=100`, `since` one second early; per-issue `per_page=100`, `since` one second early, no `sort`. Under both `since` modes the shared IC2 passes. | (j)                | `since` sent as `Since.at` (with (j) strict: the rest of a second missed)                                                                                                                 |
+| GC4 | test         | `github/IssueComments.test.ts` | The repository-wide read over several GitHub pages, with an edit to a served comment between two requests, still gives every comment. The per-issue read under the same edit does too.                                    | (k), (l)           | the repository-wide read built on `GitHub.pages`, link pages over an `updated` order (l, with (k) reordering ties)                                                                        |
+| GC5 | test         | `github/IssueComments.test.ts` | The per-issue route: 404 and 410 give an empty page; 5xx is `HostUnavailable`.                                                                                                                                            | (n)                | 410 left as `HostRefused` (n)                                                                                                                                                             |
+| GC6 | test         | `github/IssueComments.test.ts` | Under `granted`, a grant without `read`, or an expired one, fails the read `HostRefused` and sends nothing.                                                                                                               | (o)                | `issueComments` not behind `guard` (o)                                                                                                                                                    |
 
 The GitHub runner runs the shared suite twice, once per mode of (j), each with (i), (k) and (l) on. A builder checks every
 `ISSUE_COMMENT_LAWS` id ran on both runners, as `MemoryReviewCheck.test.ts` does with `lawsRun`. The rename itself
@@ -377,35 +404,35 @@ issues and `Comment.test-support.ts` for texts. Times are whole seconds, from a 
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/codehost/src/Comment.ts` (80) | `Posted`, the full `Comment`, `Since`, `Filter`, `Page`, header | +110 |
-| `kalfa/codehost/src/internal/keyset.ts` (new) | `admits`, `cut`, moved from the parent's `Issue.ts` | +45 |
-| `kalfa/codehost/src/Issue.ts` (parent's) | `Since.admits`, `Page.cut` call `keyset` | −25 |
-| `kalfa/codehost/src/Read.ts` | `Name`, `Reads.issueComments`, `Read.issueComments` | +45 |
-| `kalfa/codehost/src/internal/write.ts` (385) | `Comment.Posted` in the `comment` kind | 0 |
-| `kalfa/codehost/src/internal/memoryComments.ts` (new) | `comment`, `addComment`, `changeComment`, `issueComments`, `refusal`, `linkOf` | +100 |
-| `kalfa/codehost/src/MemoryHost.ts` (998, parent ±0) | `HeldComment` gone, comment code moved out, re-exports, `at` into the two writers, the read wired | −50 |
-| `kalfa/codehost/src/github/Routes.ts` | `CommentRow`, `ListRepoComments`, `ListIssueComments` | +35 |
-| `kalfa/codehost/src/github/IssueComments.ts` (new) | `comment`, the two reads | +130 |
-| `kalfa/codehost/src/github/Keyset.ts` (new) | generic `scan`, moved from the parent's `github/Issues.ts` | +60 |
-| `kalfa/codehost/src/github/Issues.ts` (parent's) | `scan` calls `Keyset.scan` | −50 |
-| `kalfa/codehost/src/github/Pull.ts` (68) | export `authorOf` | 0 |
-| `kalfa/codehost/src/github/CodeHostGitHub.ts` | `issueComments`, `Comment.Posted` | +15 |
-| `kalfa/codehost/src/index.ts` | `Comment`'s one-line doc | +1 |
-| `kalfa/codehost/src/IssueCommentTest.ts` (new) | IC1 to IC7 | 0 (about +330) |
-| `kalfa/codehost/src/CommentTest.ts` (new) | W1 to W7, moved from `CodeHostTest.ts`, renamed | 0 (about +420 moved) |
-| `kalfa/codehost/src/CodeHostTest.ts` (992) | W suite out, re-exports in | 0 (about −405) |
-| `kalfa/codehost/src/IssueComment.test-support.ts` (new) | (a) to (h) | 0 (about +200) |
-| `kalfa/codehost/src/Comment.test.ts` (new) | CV1 to CV3 | 0 (about +130) |
-| `kalfa/codehost/src/Read.types.test.ts`, `Read.test.ts` | CV4; IC1's stand-in adapter answer | 0 (about +35) |
-| `kalfa/codehost/src/MemoryIssueComment.test.ts` (new) | runs IC1 to IC7, MC1, MC2 | 0 (about +110) |
-| `kalfa/codehost/src/github/IssueComments.test-support.ts` (new) | the fake's comment rows and two routes, (i) to (n) | 0 (about +220) |
-| `kalfa/codehost/src/github/IssueComments.test.ts` (new) | runs IC1 to IC7 twice, GC1 to GC6 | 0 (about +330) |
-| The rename's test files: `Comment.test-support.ts`, `CodeHost.test.ts`, `CodeHost.types.test.ts`, `Values.test.ts`, `Write.test.ts`, `github/CodeHostGitHub.types.test.ts`, `github/Frozen.test.ts` | `Comment.Posted` | 0 (about ±0) |
-| `kalfa/codehost/README.md` | Read (issue comments, the loop), the comment write's `Comment.Posted` and "read a comment back" line, memory host (`addComment`, `changeComment`, author and time), laws (`IssueCommentSubject`), On GitHub (two routes, `/pull/` dropped, per-issue in id order) | 0 (about +55) |
-| `kalfa/codehost/GLOSSARY.md` | the words below | 0 (about +14) |
-| `.changeset/codehost-issue-comments.md` (new) | `"@kalfa/codehost": minor`, one paragraph naming the rename | 0 (+6) |
+| File                                                                                                                                                                                                | Change                                                                                                                                                                                                                                                            | Product lines expected |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/codehost/src/Comment.ts` (80)                                                                                                                                                                | `Posted`, the full `Comment`, `Since`, `Filter`, `Page`, header                                                                                                                                                                                                   | +110                   |
+| `kalfa/codehost/src/internal/keyset.ts` (new)                                                                                                                                                       | `admits`, `cut`, moved from the parent's `Issue.ts`                                                                                                                                                                                                               | +45                    |
+| `kalfa/codehost/src/Issue.ts` (parent's)                                                                                                                                                            | `Since.admits`, `Page.cut` call `keyset`                                                                                                                                                                                                                          | −25                    |
+| `kalfa/codehost/src/Read.ts`                                                                                                                                                                        | `Name`, `Reads.issueComments`, `Read.issueComments`                                                                                                                                                                                                               | +45                    |
+| `kalfa/codehost/src/internal/write.ts` (385)                                                                                                                                                        | `Comment.Posted` in the `comment` kind                                                                                                                                                                                                                            | 0                      |
+| `kalfa/codehost/src/internal/memoryComments.ts` (new)                                                                                                                                               | `comment`, `addComment`, `changeComment`, `issueComments`, `refusal`, `linkOf`                                                                                                                                                                                    | +100                   |
+| `kalfa/codehost/src/MemoryHost.ts` (998, parent ±0)                                                                                                                                                 | `HeldComment` gone, comment code moved out, re-exports, `at` into the two writers, the read wired                                                                                                                                                                 | −50                    |
+| `kalfa/codehost/src/github/Routes.ts`                                                                                                                                                               | `CommentRow`, `ListRepoComments`, `ListIssueComments`                                                                                                                                                                                                             | +35                    |
+| `kalfa/codehost/src/github/IssueComments.ts` (new)                                                                                                                                                  | `comment`, the two reads                                                                                                                                                                                                                                          | +130                   |
+| `kalfa/codehost/src/github/Keyset.ts` (new)                                                                                                                                                         | generic `scan`, moved from the parent's `github/Issues.ts`                                                                                                                                                                                                        | +60                    |
+| `kalfa/codehost/src/github/Issues.ts` (parent's)                                                                                                                                                    | `scan` calls `Keyset.scan`                                                                                                                                                                                                                                        | −50                    |
+| `kalfa/codehost/src/github/Pull.ts` (68)                                                                                                                                                            | export `authorOf`                                                                                                                                                                                                                                                 | 0                      |
+| `kalfa/codehost/src/github/CodeHostGitHub.ts`                                                                                                                                                       | `issueComments`, `Comment.Posted`                                                                                                                                                                                                                                 | +15                    |
+| `kalfa/codehost/src/index.ts`                                                                                                                                                                       | `Comment`'s one-line doc                                                                                                                                                                                                                                          | +1                     |
+| `kalfa/codehost/src/IssueCommentTest.ts` (new)                                                                                                                                                      | IC1 to IC7                                                                                                                                                                                                                                                        | 0 (about +330)         |
+| `kalfa/codehost/src/CommentTest.ts` (new)                                                                                                                                                           | W1 to W7, moved from `CodeHostTest.ts`, renamed                                                                                                                                                                                                                   | 0 (about +420 moved)   |
+| `kalfa/codehost/src/CodeHostTest.ts` (992)                                                                                                                                                          | W suite out, re-exports in                                                                                                                                                                                                                                        | 0 (about −405)         |
+| `kalfa/codehost/src/IssueComment.test-support.ts` (new)                                                                                                                                             | (a) to (h)                                                                                                                                                                                                                                                        | 0 (about +200)         |
+| `kalfa/codehost/src/Comment.test.ts` (new)                                                                                                                                                          | CV1 to CV3                                                                                                                                                                                                                                                        | 0 (about +130)         |
+| `kalfa/codehost/src/Read.types.test.ts`, `Read.test.ts`                                                                                                                                             | CV4; IC1's stand-in adapter answer                                                                                                                                                                                                                                | 0 (about +35)          |
+| `kalfa/codehost/src/MemoryIssueComment.test.ts` (new)                                                                                                                                               | runs IC1 to IC7, MC1, MC2                                                                                                                                                                                                                                         | 0 (about +110)         |
+| `kalfa/codehost/src/github/IssueComments.test-support.ts` (new)                                                                                                                                     | the fake's comment rows and two routes, (i) to (n)                                                                                                                                                                                                                | 0 (about +220)         |
+| `kalfa/codehost/src/github/IssueComments.test.ts` (new)                                                                                                                                             | runs IC1 to IC7 twice, GC1 to GC6                                                                                                                                                                                                                                 | 0 (about +330)         |
+| The rename's test files: `Comment.test-support.ts`, `CodeHost.test.ts`, `CodeHost.types.test.ts`, `Values.test.ts`, `Write.test.ts`, `github/CodeHostGitHub.types.test.ts`, `github/Frozen.test.ts` | `Comment.Posted`                                                                                                                                                                                                                                                  | 0 (about ±0)           |
+| `kalfa/codehost/README.md`                                                                                                                                                                          | Read (issue comments, the loop), the comment write's `Comment.Posted` and "read a comment back" line, memory host (`addComment`, `changeComment`, author and time), laws (`IssueCommentSubject`), On GitHub (two routes, `/pull/` dropped, per-issue in id order) | 0 (about +55)          |
+| `kalfa/codehost/GLOSSARY.md`                                                                                                                                                                        | the words below                                                                                                                                                                                                                                                   | 0 (about +14)          |
+| `.changeset/codehost-issue-comments.md` (new)                                                                                                                                                       | `"@kalfa/codehost": minor`, one paragraph naming the rename                                                                                                                                                                                                       | 0 (+6)                 |
 
 About 360 product lines net, 470 written. No file goes past 1,000: `MemoryHost.ts` ends near 950, `CodeHostTest.ts` near
 590, `CodeHostGitHub.test.ts` (999) is not touched. `fabrikalfa/` changes nothing.

@@ -1,6 +1,7 @@
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as GitHub from "@kalfa/github";
 import { DateTime, Effect, Redacted, Schema, Stream } from "effect";
+
 import type { ChangeRequestId } from "../ChangeRequest.ts";
 import { Check, CheckName, type CheckState } from "../Check.ts";
 import { HostUnreadable } from "../Errors.ts";
@@ -12,19 +13,25 @@ import { CombinedStatus, ListCheckRuns, ListReviews, UnfinishedRunStatus } from 
 
 const PAGE = { per_page: 100 } as const;
 
-const unreadable = (cause: Schema.SchemaError) => new HostUnreadable({ cause: Redacted.make(cause) });
+const unreadable = (cause: Schema.SchemaError) =>
+  new HostUnreadable({ cause: Redacted.make(cause) });
 
 const ReviewUser = Schema.Struct({ id: Schema.Unknown, login: Schema.Unknown });
 
 /** Surviving answers in the route's chronological order, bounded before the core projects by reviewer. */
 export const reviews = (id: ChangeRequestId, most: Most) =>
-  GitHub.pages(ListReviews, { params: { ...split(id.repository), pull_number: id.number }, query: PAGE }).pipe(
+  GitHub.pages(ListReviews, {
+    params: { ...split(id.repository), pull_number: id.number },
+    query: PAGE,
+  }).pipe(
     Stream.mapError(readError),
     Stream.flattenIterable,
     Stream.filter((row) => row.state === "APPROVED" || row.state === "CHANGES_REQUESTED"),
     Stream.mapEffect(
       Effect.fnUntraced(function* (row) {
-        const user = yield* Schema.decodeUnknownEffect(ReviewUser)(row.user).pipe(Effect.mapError(unreadable));
+        const user = yield* Schema.decodeUnknownEffect(ReviewUser)(row.user).pipe(
+          Effect.mapError(unreadable),
+        );
         if (user.login === "ghost") return yield* new HostUnreadable({});
         return yield* Schema.decodeUnknownEffect(Review)({
           _tag: row.state === "APPROVED" ? "Approve" : "AskForChanges",
@@ -57,7 +64,9 @@ const Verdict = Schema.Union([
   }),
 ]);
 
-const conclusionState: Readonly<Record<NonNullable<(typeof Verdict.Type)["conclusion"]>, CheckState>> = {
+const conclusionState: Readonly<
+  Record<NonNullable<(typeof Verdict.Type)["conclusion"]>, CheckState>
+> = {
   action_required: "Pending",
   success: "Passed",
   failure: "Failed",
@@ -69,7 +78,11 @@ const conclusionState: Readonly<Record<NonNullable<(typeof Verdict.Type)["conclu
 };
 
 /** A single run's current answer, without the timestamps used only to compare rows. */
-export const checkFromRun = (row: { readonly name: string; readonly status: string; readonly conclusion: unknown }) =>
+export const checkFromRun = (row: {
+  readonly name: string;
+  readonly status: string;
+  readonly conclusion: unknown;
+}) =>
   Schema.decodeUnknownEffect(Verdict)(row).pipe(
     Effect.mapError(unreadable),
     Effect.map(
@@ -81,7 +94,12 @@ export const checkFromRun = (row: { readonly name: string; readonly status: stri
     ),
   );
 
-const statusState = { pending: "Pending", success: "Passed", failure: "Failed", error: "Failed" } as const;
+const statusState = {
+  pending: "Pending",
+  success: "Passed",
+  failure: "Failed",
+  error: "Failed",
+} as const;
 
 type CheckCandidate = { readonly check: Check; readonly at: DateTime.Utc | null };
 
@@ -91,7 +109,13 @@ const candidate = (name: string, state: CheckState, at: DateTime.Utc | null): Ch
 });
 
 const byTime = (left: CheckCandidate, right: CheckCandidate) =>
-  left.at === null ? (right.at === null ? 0 : -1) : right.at === null ? 1 : DateTime.Order(left.at, right.at);
+  left.at === null
+    ? right.at === null
+      ? 0
+      : -1
+    : right.at === null
+      ? 1
+      : DateTime.Order(left.at, right.at);
 
 // Untimed candidates are provisionally placed first, but may be newest. Only those and the greatest
 // known instant can win. A different state among them means the host did not give a trustworthy answer.

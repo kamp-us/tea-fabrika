@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { Inputs, keyOf } from "./key.ts";
 import {
   YES,
@@ -95,9 +96,18 @@ describe("a stopped lane, typed again", () => {
     ]);
 
     // No step that ended done runs again: each agent once, the plan's yes once.
-    expect(codexRuns(ran.dir).map((r) => r.step)).toEqual(["triage", "plan", "tests", "build", "mutants", "review"]);
+    expect(codexRuns(ran.dir).map((r) => r.step)).toEqual([
+      "triage",
+      "plan",
+      "tests",
+      "build",
+      "mutants",
+      "review",
+    ]);
     expect(askedFor(ran, "approve")).toHaveLength(1);
-    expect(ran.stages.filter((s) => s !== "mutation")).toEqual(WHOLE.filter((s) => s !== "mutation"));
+    expect(ran.stages.filter((s) => s !== "mutation")).toEqual(
+      WHOLE.filter((s) => s !== "mutation"),
+    );
     expect(ran.stages.slice(ran.stages.lastIndexOf("mutation"))).toEqual([
       "mutation",
       "mutants",
@@ -124,7 +134,9 @@ describe("a stopped lane, typed again", () => {
     expect(onMain(ran.remote, "src/lower.ts")).toContain("toLowerCase");
 
     // Every `done` keeps its input key (P7).
-    const done = ran.facts.filter((f) => f.type === "ended" && JSON.stringify(f.outcome).includes('"kind":"done"'));
+    const done = ran.facts.filter(
+      (f) => f.type === "ended" && JSON.stringify(f.outcome).includes('"kind":"done"'),
+    );
     expect(done.length).toBeGreaterThan(0);
 
     for (const end of done) {
@@ -142,8 +154,17 @@ describe("a stopped lane, typed again", () => {
     const said = ran.lines.join("\n");
     expect(ran.lines, said).not.toContain(TIMED_OUT);
     expect(secondLine(ran)).toMatch(/restart: #1 from mutation\b/);
-    expect(ran.facts.filter((f) => f.type === "restarted")).toMatchObject([{ type: "restarted", from: "mutation" }]);
-    expect(codexRuns(ran.dir).map((r) => r.step)).toEqual(["triage", "plan", "tests", "build", "mutants", "review"]);
+    expect(ran.facts.filter((f) => f.type === "restarted")).toMatchObject([
+      { type: "restarted", from: "mutation" },
+    ]);
+    expect(codexRuns(ran.dir).map((r) => r.step)).toEqual([
+      "triage",
+      "plan",
+      "tests",
+      "build",
+      "mutants",
+      "review",
+    ]);
     expect(askedFor(ran, "approve")).toHaveLength(1);
     expect(ran.lines.at(-1)).toContain("ended: done");
   });
@@ -158,7 +179,8 @@ describe("a stopped lane, typed again", () => {
       failMutation: true,
       again: [
         {
-          between: (where) => Effect.sync(() => pushToMain(where, [{ path: "src/lower.test.ts", text: ON_MAIN }])),
+          between: (where) =>
+            Effect.sync(() => pushToMain(where, [{ path: "src/lower.test.ts", text: ON_MAIN }])),
         },
       ],
     });
@@ -168,7 +190,9 @@ describe("a stopped lane, typed again", () => {
     // Asked once, with the file, and the picks its definition gives.
     const asked = askedFor(ran, "exam_conflict");
     expect(asked, said).toHaveLength(1);
-    expect(asked[0]).toMatchObject({ shows: { picks: PICKS.exam_conflict.map((pick) => ({ pick })) } });
+    expect(asked[0]).toMatchObject({
+      shows: { picks: PICKS.exam_conflict.map((pick) => ({ pick })) },
+    });
     const told = [
       String((asked[0]?.shows as { what: string } | undefined)?.what),
       ...ran.facts.filter((f) => f.type === "commented").map((f) => String(f.body)),
@@ -184,7 +208,9 @@ describe("a stopped lane, typed again", () => {
       .map((f) => String(f.stage));
     expect(after.slice(0, 2)).toEqual(["test_writer", "build"]);
     const runs = codexRuns(ran.dir);
-    expect(runs.filter((r) => r.step === "triage" || r.step === "plan").map((r) => r.step)).toEqual(["triage", "plan"]);
+    expect(runs.filter((r) => r.step === "triage" || r.step === "plan").map((r) => r.step)).toEqual(
+      ["triage", "plan"],
+    );
     const writers = runs.filter((r) => r.step === "tests");
     expect(writers).toHaveLength(2);
     expect(writers[1]?.prompt).toContain("src/lower.test.ts");
@@ -214,7 +240,11 @@ describe("a stopped lane, typed again", () => {
     expect(askedFor(ran, "rounds_spent")).toHaveLength(1);
     const runs = codexRuns(ran.dir).map((r) => r.step);
     expect(runs.filter((step) => step === "build")).toHaveLength(4);
-    expect(runs.filter((step) => step !== "build").slice(0, 3)).toEqual(["triage", "plan", "tests"]);
+    expect(runs.filter((step) => step !== "build").slice(0, 3)).toEqual([
+      "triage",
+      "plan",
+      "tests",
+    ]);
     expect(runs.filter((step) => step === "tests")).toHaveLength(1);
     expect(ran.lines.at(-1)).toContain("ended: done");
   });
@@ -317,7 +347,10 @@ describe("a stopped lane, typed again", () => {
       // Answered once: a second exam_touched fails the test at once, out loud.
       picks: YES,
       queues: { exam_touched: ["builder_wrong"] },
-      fake: { writesAt: { build: { 0: [{ path: "src/lower.test.ts", text: TOUCHED }] } }, see: SEE },
+      fake: {
+        writesAt: { build: { 0: [{ path: "src/lower.test.ts", text: TOUCHED }] } },
+        see: SEE,
+      },
     });
     const said = ran.lines.join("\n");
     expect(ran.lines, said).not.toContain(TIMED_OUT);
@@ -333,7 +366,9 @@ describe("a stopped lane, typed again", () => {
     expect(ran.lines.at(-1)).toContain("ended: done");
     expect(onMain(ran.remote, "src/lower.test.ts")).toContain(WRITTEN);
     // Each build keeps the key of what it read (P7). The second read another head, so its key is another.
-    const keys = ran.facts.filter((f) => f.type === "ended" && f.stage === "build").map((f) => String(f.key));
+    const keys = ran.facts
+      .filter((f) => f.type === "ended" && f.stage === "build")
+      .map((f) => String(f.key));
     expect(keys, said).toHaveLength(2);
     expect(keys[1]).not.toBe(keys[0]);
   });
@@ -380,7 +415,9 @@ describe("a stopped lane, typed again", () => {
     const { written } = Schema.decodeUnknownSync(
       Schema.Struct({ written: Schema.Struct({ tests: Schema.Array(Schema.Unknown) }) }),
     )(redone?.carry);
-    expect(written.tests).toEqual([{ property: "p1", file: "src/lower.test.ts", name: "lowers capitals" }]);
+    expect(written.tests).toEqual([
+      { property: "p1", file: "src/lower.test.ts", name: "lowers capitals" },
+    ]);
   });
 
   // Record wide (AGENTS.md): a key alone never says which input changed, and an end written without
@@ -398,7 +435,9 @@ describe("a stopped lane, typed again", () => {
     const said = ran.lines.join("\n");
     expect(ran.lines, said).not.toContain(TIMED_OUT);
     // Every end that keeps a key: a step that broke before it read anything keeps neither.
-    const ends = ran.facts.flatMap((f, at) => (f.type === "ended" && f.key !== undefined ? [{ f, at }] : []));
+    const ends = ran.facts.flatMap((f, at) =>
+      f.type === "ended" && f.key !== undefined ? [{ f, at }] : [],
+    );
 
     for (const { f } of ends) {
       expect(f.inputs, `${String(f.stage)}'s end keeps no inputs`).toBeDefined();
@@ -414,7 +453,9 @@ describe("a stopped lane, typed again", () => {
     expect(builds, said).toHaveLength(2);
     const exams = builds.map(({ f, at }) => {
       const writer = ends.filter((e) => e.at < at && e.f.stage === "test_writer").at(-1);
-      const { head } = Schema.decodeUnknownSync(Schema.Struct({ head: Schema.String }))(writer?.f.carry);
+      const { head } = Schema.decodeUnknownSync(Schema.Struct({ head: Schema.String }))(
+        writer?.f.carry,
+      );
       const { exam } = Schema.decodeUnknownSync(Inputs)(f.inputs);
       expect(exam).toBe(head);
       return exam;

@@ -113,7 +113,8 @@ export function createPoll<const N extends string, I, R extends Keyed, V>(config
   });
 
   /** The read this answer belongs to is the one out now. */
-  const current = (s: State, read: R): boolean => s.phase === "reading" && read.key === s.key && read.tick === s.tick;
+  const current = (s: State, read: R): boolean =>
+    s.phase === "reading" && read.key === s.key && read.tick === s.tick;
 
   /**
    * The clock woke the child. Set while waiting: read. Set while reading: the

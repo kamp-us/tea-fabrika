@@ -3,12 +3,21 @@ import { expect, it } from "@effect/vitest";
 import { child, Entry, EntryId, EntryName } from "@kalfa/ledger";
 import * as Errors from "@kalfa/ledger";
 import { Cause, Effect, Redacted, Result, Schema } from "effect";
+
 import { buildFor } from "./Build.ts";
 import { buildText, toCommit, toJob } from "./BuildHost.test-support.ts";
 import { CiRefused, CiUnavailable, HostError } from "./Errors.ts";
 import { Requested } from "./Fact.ts";
 import { fromEntry, toEntry } from "./Fact.ts";
-import { asks, askTexture, cancelFact, requestFact, toClass, toRequest, uncounted } from "./Slots.test-support.ts";
+import {
+  asks,
+  askTexture,
+  cancelFact,
+  requestFact,
+  toClass,
+  toRequest,
+  uncounted,
+} from "./Slots.test-support.ts";
 
 const name = Schema.decodeUnknownSync(EntryName);
 
@@ -45,12 +54,14 @@ it.effect.prop(
         const [requested, seated, ended] = ask.facts;
         const plain = ask.id.length <= 249;
 
-        expect(buildFor(decodeId(ask.id)), `${ask.label}: the build id is child build of the request id`).toBe(
-          child(name("build"), decodeId(ask.id)),
-        );
-        expect(buildFor(decodeId(ask.id)), `${ask.label}: the build id is plain while it fits, and hashed after`).toBe(
-          plain ? `build:${ask.id}` : buildFor(decodeId(ask.id)),
-        );
+        expect(
+          buildFor(decodeId(ask.id)),
+          `${ask.label}: the build id is child build of the request id`,
+        ).toBe(child(name("build"), decodeId(ask.id)));
+        expect(
+          buildFor(decodeId(ask.id)),
+          `${ask.label}: the build id is plain while it fits, and hashed after`,
+        ).toBe(plain ? `build:${ask.id}` : buildFor(decodeId(ask.id)));
 
         if (!plain) {
           expect(
@@ -76,7 +87,9 @@ it.effect.prop(
           ids.add(made.id);
 
           expect(made.id, `${ask.label}: the id of ${fact._tag}`).toBe(id);
-          expect(made.id.length, `${ask.label}: the id of ${fact._tag} fits`).toBeLessThanOrEqual(255);
+          expect(made.id.length, `${ask.label}: the id of ${fact._tag} fits`).toBeLessThanOrEqual(
+            255,
+          );
           expect(made.entry.type, `${ask.label}: the type is the tag`).toBe(fact._tag);
           expect(
             Object.keys(fields(made.entry.body)).toSorted(),
@@ -89,11 +102,16 @@ it.effect.prop(
 
           const back = fromEntry(kept(made.id, made.entry.type, made.entry.body));
 
-          expect(Result.isSuccess(back) ? back.success : back, `${ask.label}: ${fact._tag} read back`).toEqual(fact);
+          expect(
+            Result.isSuccess(back) ? back.success : back,
+            `${ask.label}: ${fact._tag} read back`,
+          ).toEqual(fact);
 
           // An entry of this type with a field of its body left out is no fact, whatever else it holds.
           const field = Object.keys(fact).find((key) => key !== "_tag");
-          const cut = Object.fromEntries(Object.entries(fields(made.entry.body)).filter(([key]) => key !== field));
+          const cut = Object.fromEntries(
+            Object.entries(fields(made.entry.body)).filter(([key]) => key !== field),
+          );
 
           expect(
             Result.isFailure(fromEntry(kept(made.id, made.entry.type, cut))),
@@ -108,7 +126,13 @@ it.effect.prop(
 
             expect(
               Result.isFailure(
-                fromEntry(kept(child(name("elsewhere"), decodeId(ask.id)), made.entry.type, made.entry.body)),
+                fromEntry(
+                  kept(
+                    child(name("elsewhere"), decodeId(ask.id)),
+                    made.entry.type,
+                    made.entry.body,
+                  ),
+                ),
               ),
               `${ask.label}: a ${fact._tag} kept under an id that is not its own is no fact`,
             ).toBe(true);
@@ -162,10 +186,9 @@ it.effect.prop(
           child(name("ended"), decodeId(build)),
         );
         expect(cancel.entry.type, `${ask.label}: its type is Canceled`).toBe("Canceled");
-        expect(Object.keys(fields(cancel.entry.body)).toSorted(), `${ask.label}: its body`).toEqual([
-          "build",
-          "canceler",
-        ]);
+        expect(Object.keys(fields(cancel.entry.body)).toSorted(), `${ask.label}: its body`).toEqual(
+          ["build", "canceler"],
+        );
 
         const canceledBack = fromEntry(kept(cancel.id, cancel.entry.type, cancel.entry.body));
 
@@ -175,12 +198,16 @@ it.effect.prop(
         ).toEqual(cancelFact(build));
         expect(
           Result.isFailure(
-            fromEntry(kept(child(name("canceled"), decodeId(build)), cancel.entry.type, cancel.entry.body)),
+            fromEntry(
+              kept(child(name("canceled"), decodeId(build)), cancel.entry.type, cancel.entry.body),
+            ),
           ),
           `${ask.label}: a Canceled under another id is no fact`,
         ).toBe(true);
         expect(
-          Result.isFailure(fromEntry(kept(cancel.id, cancel.entry.type, { build, canceler: "robot" }))),
+          Result.isFailure(
+            fromEntry(kept(cancel.id, cancel.entry.type, { build, canceler: "robot" })),
+          ),
           `${ask.label}: a Canceled by a canceler CI does not know is no fact`,
         ).toBe(true);
         expect(
@@ -219,13 +246,17 @@ it("E1 scenario: a CiUnavailable and a CiRefused made with each of their reasons
     const error = new CiUnavailable({ reason });
 
     expect(error.cause, `${reason._tag}: the cause is the reason`).toBe(reason);
-    expect(Cause.pretty(Cause.fail(error)), `${reason._tag}: a print names it`).toContain(`[cause]: ${reason._tag}`);
+    expect(Cause.pretty(Cause.fail(error)), `${reason._tag}: a print names it`).toContain(
+      `[cause]: ${reason._tag}`,
+    );
   }
 
   for (const reason of refused) {
     const error = new CiRefused({ reason });
 
     expect(error.cause, `${reason._tag}: the cause is the reason`).toBe(reason);
-    expect(Cause.pretty(Cause.fail(error)), `${reason._tag}: a print names it`).toContain(`[cause]: ${reason._tag}`);
+    expect(Cause.pretty(Cause.fail(error)), `${reason._tag}: a print names it`).toContain(
+      `[cause]: ${reason._tag}`,
+    );
   }
 });

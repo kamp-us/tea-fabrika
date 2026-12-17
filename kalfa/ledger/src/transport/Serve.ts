@@ -4,6 +4,7 @@
 import { Format, Transport, type Traced } from "@kalfa/transport";
 import { Context, Effect, FiberMap, Layer, Option, Queue, Schema, Stream } from "effect";
 import type { Socket } from "effect/socket";
+
 import { RemoteLedger } from "../Ledger.ts";
 import { answer } from "./internal/answer.ts";
 import { decide, event } from "./internal/step.ts";
@@ -45,7 +46,10 @@ const under =
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     log === "spans"
       ? Effect.withTracerEnabled(effect, false)
-      : Option.match(trace, { onNone: () => effect, onSome: (parent) => Effect.withParentSpan(effect, parent) });
+      : Option.match(trace, {
+          onNone: () => effect,
+          onSome: (parent) => Effect.withParentSpan(effect, parent),
+        });
 
 /**
  * The app's half: answers every call on the connection the gateway hands it (the `Socket`), against the log its opening named, until the connection ends. A
@@ -71,7 +75,11 @@ export const serve: Effect.Effect<void, never, Socket.Socket | Format | Logs> = 
     let opened = Option.none<Log>();
 
     const run = (log: Log, call: Call, trace: Traced<unknown>["trace"]) =>
-      FiberMap.run(calls, call.ref, Stream.runForEach(answer(logs[log], call), offer).pipe(under(log, trace)));
+      FiberMap.run(
+        calls,
+        call.ref,
+        Stream.runForEach(answer(logs[log], call), offer).pipe(under(log, trace)),
+      );
 
     /** One frame's value, as the shared step says: `false` ends the connection. */
     const step = ({ value, trace }: Traced<Schema.Json>): Effect.Effect<boolean> => {
@@ -94,7 +102,10 @@ export const serve: Effect.Effect<void, never, Socket.Socket | Format | Logs> = 
           return Effect.as(offer(decided.answer), true);
         case "Drop":
           // The span log keeps no record of its own connection (decision 0079).
-          return Effect.as(Option.contains(opened, "spans") ? Effect.void : event("ledger.serve.dropped"), true);
+          return Effect.as(
+            Option.contains(opened, "spans") ? Effect.void : event("ledger.serve.dropped"),
+            true,
+          );
         case "Nothing":
           return Effect.succeed(true);
       }

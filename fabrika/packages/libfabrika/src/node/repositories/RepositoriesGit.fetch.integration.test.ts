@@ -15,9 +15,16 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as fc from "fast-check";
+
 import { Repositories } from "../../repositories/Repositories.ts";
 import * as GitLaws from "./GitLaws.test-support.ts";
-import { fixture, git, gitCommandBudget, runs, withReader } from "./RepositoriesGit.test-support.ts";
+import {
+  fixture,
+  git,
+  gitCommandBudget,
+  runs,
+  withReader,
+} from "./RepositoriesGit.test-support.ts";
 
 const fetchRuns = { ...runs, numRuns: runsFor({ fast: 20, full: 200 }) };
 
@@ -45,7 +52,10 @@ const verb = (args: ReadonlyArray<string>) => {
 };
 
 /** Passes every command to `below`, and records the verb of each git command it starts. */
-const recording = (below: ChildProcessSpawner.ChildProcessSpawner["Service"], verbs: Array<string>) =>
+const recording = (
+  below: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  verbs: Array<string>,
+) =>
   ChildProcessSpawner.make((command) => {
     if (command._tag === "StandardCommand" && command.command === "git") {
       verbs.push(verb(Arr.filter(command.args, Predicate.isString)));
@@ -104,7 +114,9 @@ describe.each(GitLaws.gits)("T878 fetch on a miss, $name git", (layer) => {
                     if (body === null) {
                       yield* f.fs.remove(f.path.join(other, settings), { force: true });
                     } else {
-                      yield* f.fs.makeDirectory(f.path.join(other, ".fabrika"), { recursive: true });
+                      yield* f.fs.makeDirectory(f.path.join(other, ".fabrika"), {
+                        recursive: true,
+                      });
                       yield* f.fs.writeFileString(f.path.join(other, settings), body);
                     }
 
@@ -122,7 +134,9 @@ describe.each(GitLaws.gits)("T878 fetch on a miss, $name git", (layer) => {
                       yield* elsewhere(n, text);
                     } else if (move === "pushedHere") {
                       text = `here = ${n}\n`;
-                      yield* f.fs.makeDirectory(f.path.join(f.repo, ".fabrika"), { recursive: true });
+                      yield* f.fs.makeDirectory(f.path.join(f.repo, ".fabrika"), {
+                        recursive: true,
+                      });
                       yield* f.fs.writeFileString(f.path.join(f.repo, settings), text);
                       yield* git(f.repo, ["add", "-A"]);
                       yield* git(f.repo, ["commit", "-q", "--allow-empty", "-m", `here ${n}`]);
@@ -155,7 +169,10 @@ describe.each(GitLaws.gits)("T878 fetch on a miss, $name git", (layer) => {
                       f.person,
                       Repositories.use((service) => service.open(f.repo)),
                     ).pipe(
-                      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recording(below, verbs)),
+                      Effect.provideService(
+                        ChildProcessSpawner.ChildProcessSpawner,
+                        recording(below, verbs),
+                      ),
                       Effect.withTracer(tracer),
                     );
 
@@ -220,13 +237,18 @@ describe.each(GitLaws.gits)("T878 fetch on a miss, $name git", (layer) => {
                       return below.spawn(command);
                     }
 
-                    const errors = new TextEncoder().encode(`fatal: git cat-file ${blob}: bad file\n`);
+                    const errors = new TextEncoder().encode(
+                      `fatal: git cat-file ${blob}: bad file\n`,
+                    );
 
                     return Effect.succeed(
                       ChildProcessSpawner.makeHandle({
                         pid: ChildProcessSpawner.ProcessId(1),
                         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(128)),
-                        exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(128) }),
+                        exitStatus: Effect.succeed({
+                          _tag: "Exited",
+                          code: ChildProcessSpawner.ExitCode(128),
+                        }),
                         isRunning: Effect.succeed(false),
                         kill: () => Effect.void,
                         stdin: Sink.drain,
@@ -243,15 +265,22 @@ describe.each(GitLaws.gits)("T878 fetch on a miss, $name git", (layer) => {
                   const exit = yield* withReader(
                     f.person,
                     Repositories.use((service) => service.open(f.repo)),
-                  ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, missing), Effect.exit);
+                  ).pipe(
+                    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, missing),
+                    Effect.exit,
+                  );
 
                   expect(Exit.isFailure(exit)).toBe(true);
 
                   if (Exit.isFailure(exit)) {
-                    const fail = Option.getOrUndefined(Arr.findFirst(exit.cause.reasons, (r) => r._tag === "Fail"));
+                    const fail = Option.getOrUndefined(
+                      Arr.findFirst(exit.cause.reasons, (r) => r._tag === "Fail"),
+                    );
                     const reason = fail?._tag === "Fail" ? fail.error.reason : undefined;
                     expect(reason?._tag).toBe("ReadFailed");
-                    expect(reason === undefined ? undefined : unredacted(reason.cause)).toMatchObject({
+                    expect(
+                      reason === undefined ? undefined : unredacted(reason.cause),
+                    ).toMatchObject({
                       object: blob,
                     });
                   }
@@ -275,7 +304,13 @@ describe("T878 a blob-less partial clone, real git", () => {
             const f = yield* fixture("sha1", "release");
             const partial = f.path.join(f.root, "partial");
             yield* git(f.origin, ["config", "uploadpack.allowFilter", "true"]);
-            yield* git(f.root, ["clone", "--filter=blob:none", "--no-checkout", `file://${f.origin}`, partial]);
+            yield* git(f.root, [
+              "clone",
+              "--filter=blob:none",
+              "--no-checkout",
+              `file://${f.origin}`,
+              partial,
+            ]);
             const blob = yield* settingsBlob(f.repo);
             expect(blob).not.toBe("");
 
@@ -287,7 +322,9 @@ describe("T878 a blob-less partial clone, real git", () => {
             expect(Exit.isFailure(exit)).toBe(true);
 
             if (Exit.isFailure(exit)) {
-              const fail = Option.getOrUndefined(Arr.findFirst(exit.cause.reasons, (r) => r._tag === "Fail"));
+              const fail = Option.getOrUndefined(
+                Arr.findFirst(exit.cause.reasons, (r) => r._tag === "Fail"),
+              );
               const reason = fail?._tag === "Fail" ? fail.error.reason : undefined;
               expect(reason?._tag).toBe("ReadFailed");
               expect(reason === undefined ? undefined : unredacted(reason.cause)).toMatchObject({
@@ -327,13 +364,21 @@ describe("T878 a blob-less partial clone, real git", () => {
             extendEnv: true,
             env: { GIT_ALLOW_PROTOCOL: "" },
           });
-        expect(yield* spawner.exitCode(probe(["rev-parse", "--verify", `${advertised}^{commit}`]))).not.toBe(0);
-        const objects = yield* spawner.string(probe(["rev-list", "--objects", "--missing=print", "HEAD"]));
+        expect(
+          yield* spawner.exitCode(probe(["rev-parse", "--verify", `${advertised}^{commit}`])),
+        ).not.toBe(0);
+        const objects = yield* spawner.string(
+          probe(["rev-list", "--objects", "--missing=print", "HEAD"]),
+        );
         expect(objects.split("\n")).toContain(`?${blob}`);
 
         const symbolicHead = ["symbolic-ref", "HEAD"];
         const resolvedHead = ["rev-parse", "HEAD"];
-        const trackingRefs = ["for-each-ref", "--format=%(refname) %(objectname) %(symref)", "refs/remotes/origin/"];
+        const trackingRefs = [
+          "for-each-ref",
+          "--format=%(refname) %(objectname) %(symref)",
+          "refs/remotes/origin/",
+        ];
         const beforeSymbolic = yield* git(partial, symbolicHead);
         const beforeResolved = yield* git(partial, resolvedHead);
         const beforeTracking = yield* git(partial, trackingRefs);

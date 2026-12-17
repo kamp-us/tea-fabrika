@@ -1,6 +1,8 @@
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import * as fc from "fast-check";
+
 import { ArbHost, BrowsersEnv } from "./Home.test-support.ts";
 import { browsersPath } from "./Home.ts";
 import { SEED } from "./Seed.ts";
@@ -46,11 +48,17 @@ it("FH3: browsersPath follows Playwright's rule on every platform, and answers n
         ],
         // pinned: an empty first name hides a later one, so the platform rule applies.
         [
-          { npm_config_playwright_browsers_path: "", npm_package_config_playwright_browsers_path: "/p" },
+          {
+            npm_config_playwright_browsers_path: "",
+            npm_package_config_playwright_browsers_path: "/p",
+          },
           { platform: "linux", homedir: "/h" },
         ],
         // pinned: only the third name is set, and Playwright uses it.
-        [{ npm_package_config_playwright_browsers_path: "/p" }, { platform: "linux", homedir: "/h" }],
+        [
+          { npm_package_config_playwright_browsers_path: "/p" },
+          { platform: "linux", homedir: "/h" },
+        ],
       ],
     },
   );

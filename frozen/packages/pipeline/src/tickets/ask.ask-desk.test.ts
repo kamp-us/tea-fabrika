@@ -1,9 +1,20 @@
 import { readFileSync } from "node:fs";
+
 import { Effect, Schema } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { property, unicode } from "../ask-desk.test-support.ts";
-import { Answer, Asked, Rec, answerOf, blindDraw, questionLine, sealAsk, type Asked as Sealed } from "./ask.ts";
+import {
+  Answer,
+  Asked,
+  Rec,
+  answerOf,
+  blindDraw,
+  questionLine,
+  sealAsk,
+  type Asked as Sealed,
+} from "./ask.ts";
 import { Fact } from "./ticket.ts";
 
 const { DRAFT, NONE, NOW, REC, TOOK } = JSON.parse(
@@ -27,7 +38,8 @@ const policyFor = (
 // These call signatures specify the new public contract; they implement no product behavior.
 const seal: (draft: unknown, policy?: { seed: number }) => Effect.Effect<Sealed, unknown> = sealAsk;
 const resolve: (asked: Sealed, answer: unknown) => { pick: string; note: string } | null = answerOf;
-const draw: (ask: string, seed: number, policy: number) => { policy: number; hidden: boolean } = blindDraw;
+const draw: (ask: string, seed: number, policy: number) => { policy: number; hidden: boolean } =
+  blindDraw;
 const sealed = (draft = DRAFT) => Effect.runPromise(seal(draft, policyFor(draft.ask, false, draw)));
 const idInput = { id: Asked.fields.ask };
 const recInput = { sure: Rec.cases.pick.fields.sure };
@@ -140,7 +152,9 @@ describe("ask desk P7: what an answer means", () => {
     for (const note of [undefined, value.note]) {
       const answer = { _tag: "chose", pick: "no", ...(note === undefined ? {} : { note }) };
       expect(Schema.is(Answer)(answer)).toBe(true);
-      expect(Schema.decodeUnknownSync(Answer)(JSON.parse(JSON.stringify(answer)))).toStrictEqual(answer);
+      expect(Schema.decodeUnknownSync(Answer)(JSON.parse(JSON.stringify(answer)))).toStrictEqual(
+        answer,
+      );
     }
   });
   it("chose rejects every blank, multiline or overlong note", () => {
@@ -206,7 +220,9 @@ describe("ask desk P8/P9: blind asks", () => {
     idInput,
     async ({ id }) => {
       // A step's ask: an approve ask is never drawn blind (review 2, medium 2, below).
-      const ask = await Effect.runPromise(seal({ ...DRAFT, ask: id, for: "step" }, policyFor(id, true, draw)));
+      const ask = await Effect.runPromise(
+        seal({ ...DRAFT, ask: id, for: "step" }, policyFor(id, true, draw)),
+      );
       expect(ask.rec).toEqual(REC);
       expect(ask.shows.rec).toEqual({ _tag: "hidden" });
       expect(JSON.stringify(ask.shows)).not.toContain(REC.why);
@@ -237,7 +253,9 @@ describe("ask desk P8/P9: blind asks", () => {
     expect(draws.filter((d) => d.hidden).length).toBeGreaterThan(150);
     expect(draws.filter((d) => d.hidden).length).toBeLessThan(250);
     const first = await Effect.runPromise(seal(DRAFT, { seed: 119120 }));
-    const restarted = await Effect.runPromise(seal(JSON.parse(JSON.stringify(DRAFT)), { seed: 119120 }));
+    const restarted = await Effect.runPromise(
+      seal(JSON.parse(JSON.stringify(DRAFT)), { seed: 119120 }),
+    );
     expect(restarted).toEqual(first);
     expect(first.blind).toEqual(draw(DRAFT.ask, 119120, 1));
   });
@@ -266,7 +284,9 @@ describe("ask desk review 2, medium 2: a rec that can only be one pick is never 
     }
   });
   property("another kind with the same draw stays blind", idInput, async ({ id }) => {
-    const ask = await Effect.runPromise(seal({ ...DRAFT, ask: id, for: "step" }, policyFor(id, true, draw)));
+    const ask = await Effect.runPromise(
+      seal({ ...DRAFT, ask: id, for: "step" }, policyFor(id, true, draw)),
+    );
     expect(ask.blind.hidden).toBe(true);
     expect(ask.shows.rec).toEqual({ _tag: "hidden" });
   });
@@ -290,14 +310,26 @@ describe("ask desk P17: needed is optional data", () => {
       expect(Object.hasOwn(read, "needed")).toBe(needed !== undefined);
     }
   });
-  property("accepts chat without made-up timing, but requires timing for a window answer", idInput, async ({ id }) => {
-    const ask = await sealed({ ...DRAFT, ask: id });
-    const fact = { type: "answered", format: 1, ask: ask.ask, answer: { _tag: "rec" }, saw: ask.saw };
-    expect(Schema.is(Fact)({ ...fact, via: { _tag: "chat", session: "session-1" } })).toBe(true);
-    expect(Schema.is(Fact)({ ...fact, via: { _tag: "window" } })).toBe(false);
-    expect(Schema.is(Fact)({ ...fact, via: { _tag: "window", took: { ...TOOK, ms: -1 } } })).toBe(false);
-    expect(NOW).toBe(TOOK.said);
-  });
+  property(
+    "accepts chat without made-up timing, but requires timing for a window answer",
+    idInput,
+    async ({ id }) => {
+      const ask = await sealed({ ...DRAFT, ask: id });
+      const fact = {
+        type: "answered",
+        format: 1,
+        ask: ask.ask,
+        answer: { _tag: "rec" },
+        saw: ask.saw,
+      };
+      expect(Schema.is(Fact)({ ...fact, via: { _tag: "chat", session: "session-1" } })).toBe(true);
+      expect(Schema.is(Fact)({ ...fact, via: { _tag: "window" } })).toBe(false);
+      expect(Schema.is(Fact)({ ...fact, via: { _tag: "window", took: { ...TOOK, ms: -1 } } })).toBe(
+        false,
+      );
+      expect(NOW).toBe(TOOK.said);
+    },
+  );
 });
 
 describe("ask desk P1: an ask id is one word, whole", () => {
@@ -319,11 +351,15 @@ describe("ask desk P1: an ask id is one word, whole", () => {
 });
 
 describe("ask desk P21: a replacement names the ask it replaces", () => {
-  property("keeps replaces on the sealed fact, and leaves it out when the draft has none", idInput, async ({ id }) => {
-    const replacing = await Effect.runPromise(seal({ ...DRAFT, replaces: id }));
-    expect(replacing.replaces).toBe(id);
-    expect(Object.hasOwn(await sealed(), "replaces")).toBe(false);
-  });
+  property(
+    "keeps replaces on the sealed fact, and leaves it out when the draft has none",
+    idInput,
+    async ({ id }) => {
+      const replacing = await Effect.runPromise(seal({ ...DRAFT, replaces: id }));
+      expect(replacing.replaces).toBe(id);
+      expect(Object.hasOwn(await sealed(), "replaces")).toBe(false);
+    },
+  );
 });
 
 describe("ask desk P1: any question as one line", () => {

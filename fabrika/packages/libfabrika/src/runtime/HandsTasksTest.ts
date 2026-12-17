@@ -29,12 +29,19 @@ import * as Layer from "effect/Layer";
 import * as Rec from "effect/Record";
 import * as R from "effect/Result";
 import type * as Scope from "effect/Scope";
-
 import * as fc from "fast-check";
+
 import type { From } from "../processes/Mailbox.ts";
 import { Command, type Task, type Result, State } from "../tasks/Task.ts";
 import { Tasks } from "../tasks/Tasks.ts";
-import { choose, copied, fcFingerprint, fcRecorded, fcRequest, fcResult } from "../tasks/TasksTest.ts";
+import {
+  choose,
+  copied,
+  fcFingerprint,
+  fcRecorded,
+  fcRequest,
+  fcResult,
+} from "../tasks/TasksTest.ts";
 import { type Ask, HandsTasks, Reply } from "./HandsTasks.ts";
 import * as HandsTasksLive from "./HandsTasksLive.ts";
 
@@ -66,7 +73,10 @@ type Cell = typeof Cell extends fc.Arbitrary<infer A> ? A : never;
  */
 const Tape = fc.uniqueArray(fcFingerprint, { minLength: 2, maxLength: 2 }).chain((keys) =>
   fc.record({
-    targets: fc.array(fc.option(fc.constantFrom(...keys), { nil: null, freq: 3 }), { minLength: 2, maxLength: 4 }),
+    targets: fc.array(fc.option(fc.constantFrom(...keys), { nil: null, freq: 3 }), {
+      minLength: 2,
+      maxLength: 4,
+    }),
     hashes: fc.array(fcHash, { minLength: 4, maxLength: 4 }),
     asks: fc.uniqueArray(fcAsk(keys), { minLength: 2, maxLength: 4, selector: (a) => a.id }),
     cells: fc.array(Cell, { minLength: 8, maxLength: 30, size: "max" }),
@@ -147,9 +157,10 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, done: Set<string>)
             Reply.cases.refused.make({ reason: "no_hands" }),
           );
           const task = yield* read(a.id);
-          expect(R.isFailure(task) && task.failure.reason, "S1: an unset hands.target writes no task").toBe(
-            "not_found",
-          );
+          expect(
+            R.isFailure(task) && task.failure.reason,
+            "S1: an unset hands.target writes no task",
+          ).toBe("not_found");
           done.add("refused");
         } else if (kept === undefined) {
           const task = answered(yield* read(a.id), "a waiting ask saved its task");
@@ -186,13 +197,22 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, done: Set<string>)
           expect(reply, "S1: a retry of a waiting task answers its first receipt").toEqual(
             Reply.cases.waiting.make(kept.requested),
           );
-          done.add(target() === kept.target ? "waiting:again" : target() === null ? "waiting:unset" : "waiting:moved");
+          done.add(
+            target() === kept.target
+              ? "waiting:again"
+              : target() === null
+                ? "waiting:unset"
+                : "waiting:moved",
+          );
         } else {
           const result = kept.result ?? expect.fail("a finished task has its result");
           const task = answered(yield* read(a.id), "a finished task reads back");
           const collected = Arr.filter(task.events, (e) => e.event === "collected");
           expect(collected, "one collect is saved, however often the Cmd asks").toHaveLength(1);
-          const receipt = { rev: collected[0]?.rev ?? -1, arrivedAt: collected[0]?.arrivedAt ?? -1 };
+          const receipt = {
+            rev: collected[0]?.rev ?? -1,
+            arrivedAt: collected[0]?.arrivedAt ?? -1,
+          };
           expect(reply, "a finished task answers its result and the collect's receipt").toEqual(
             Reply.cases.finished.make({ result, ...receipt }),
           );
@@ -215,10 +235,14 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, done: Set<string>)
 
         if (R.isSuccess(after) && after.success.state._tag !== "absent") {
           const first = saved.get(a.id);
-          expect(after.success.state.request.target, "S1: the request's target is the first one").toBe(first?.target);
-          expect(after.success.state.request.settings, "S1: the request's settings hash is the first one").toBe(
-            first?.settings,
-          );
+          expect(
+            after.success.state.request.target,
+            "S1: the request's target is the first one",
+          ).toBe(first?.target);
+          expect(
+            after.success.state.request.settings,
+            "S1: the request's settings hash is the first one",
+          ).toBe(first?.settings);
         }
       } else if (move === "change") {
         life++;
@@ -226,11 +250,25 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, done: Set<string>)
       } else if (move === "finish") {
         // The hands the person chose take, start and finish the task, as slice 2's methods do.
         const [id, kept] = choose(waiting, cell.pick);
-        const executor = { key: kept.target, connection: "hands-law", has: ["git"], build: "hands-build" };
+        const executor = {
+          key: kept.target,
+          connection: "hands-law",
+          has: ["git"],
+          build: "hands-build",
+        };
         const by = { ...from, by: kept.target };
-        const taken = answered(yield* tasks((j) => j.take(id, executor, by)), "the target takes its task");
-        answered(yield* tasks((j) => j.started(id, taken.execution, by)), "the target starts its task");
-        answered(yield* tasks((j) => j.finish(id, taken.execution, cell.result, by)), "the target finishes its task");
+        const taken = answered(
+          yield* tasks((j) => j.take(id, executor, by)),
+          "the target takes its task",
+        );
+        answered(
+          yield* tasks((j) => j.started(id, taken.execution, by)),
+          "the target starts its task",
+        );
+        answered(
+          yield* tasks((j) => j.finish(id, taken.execution, cell.result, by)),
+          "the target finishes its task",
+        );
         kept.phase = "finished";
         kept.result = cell.result;
         done.add("finish");
@@ -244,7 +282,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, done: Set<string>)
       for (const a of tape.asks) {
         if (!saved.has(a.id)) {
           const task: R.Result<Task, unknown> = yield* read(a.id);
-          expect(R.isFailure(task), "an ask that was refused or never made saves no task").toBe(true);
+          expect(R.isFailure(task), "an ask that was refused or never made saves no task").toBe(
+            true,
+          );
         }
       }
     }
@@ -302,16 +342,30 @@ const foreign = (open: Effect.Effect<Store, never, Scope.Scope>, done: Set<strin
     answered(yield* ask(tape.mine, from), "the asking process saves its task");
 
     if (reached >= 1) {
-      const executor = { key: tape.key, connection: "hands-law", has: ["git"], build: "hands-build" };
+      const executor = {
+        key: tape.key,
+        connection: "hands-law",
+        has: ["git"],
+        build: "hands-build",
+      };
       const by = { ...from, by: tape.key };
-      const taken = answered(yield* tasks((j) => j.take(id, executor, by)), "the target takes the task");
+      const taken = answered(
+        yield* tasks((j) => j.take(id, executor, by)),
+        "the target takes the task",
+      );
 
       if (reached >= 2) {
-        answered(yield* tasks((j) => j.started(id, taken.execution, by)), "the target starts the task");
+        answered(
+          yield* tasks((j) => j.started(id, taken.execution, by)),
+          "the target starts the task",
+        );
       }
 
       if (reached >= 3) {
-        answered(yield* tasks((j) => j.finish(id, taken.execution, tape.result, by)), "the target finishes the task");
+        answered(
+          yield* tasks((j) => j.finish(id, taken.execution, tape.result, by)),
+          "the target finishes the task",
+        );
       }
 
       if (reached >= 4) {
@@ -329,13 +383,14 @@ const foreign = (open: Effect.Effect<Store, never, Scope.Scope>, done: Set<strin
     );
 
     // The answer is the bare refusal, for good: no receipt and no result, the asker's to read.
-    expect(reply, `S2: another process's ask is refused id_reused and nothing else (${tape.state})`).toEqual(
-      Reply.cases.refused.make({ reason: "id_reused" }),
-    );
-    expect(Rec.keys<string, unknown>(reply).sort(), "S2: the refusal carries no receipt or result").toEqual([
-      "_tag",
-      "reason",
-    ]);
+    expect(
+      reply,
+      `S2: another process's ask is refused id_reused and nothing else (${tape.state})`,
+    ).toEqual(Reply.cases.refused.make({ reason: "id_reused" }));
+    expect(
+      Rec.keys<string, unknown>(reply).sort(),
+      "S2: the refusal carries no receipt or result",
+    ).toEqual(["_tag", "reason"]);
 
     const after = answered(yield* tasks((j) => j.read(id)), "the saved task still reads back");
     expect(after, `S2: another process's ask writes nothing (${tape.state})`).toEqual(before);
@@ -351,8 +406,14 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           const context = yield* Effect.context<never>();
           const done = new Set<string>();
           const law = walk(open, done);
-          const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
-          const options = { seed: 119120, numRuns: runsFor({ fast: 20, full: 100 }), includeErrorInReport: true };
+          const property = fc.asyncProperty(Tape, (tape) =>
+            Effect.runPromiseWith(context)(Effect.scoped(law(tape))),
+          );
+          const options = {
+            seed: 119120,
+            numRuns: runsFor({ fast: 20, full: 100 }),
+            includeErrorInReport: true,
+          };
           yield* Effect.promise(() => fc.assert(property, options));
           // An empty walk cannot pass: every case the law is about ran at least once.
           expect([...done].sort()).toEqual(
@@ -381,8 +442,14 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
           const done = new Set<string>();
           const law = foreign(open, done);
-          const property = fc.asyncProperty(Foreign, (tape) => runPromise(Effect.scoped(law(tape))));
-          const options = { seed: 119120, numRuns: runsFor({ fast: 20, full: 60 }), includeErrorInReport: true };
+          const property = fc.asyncProperty(Foreign, (tape) =>
+            runPromise(Effect.scoped(law(tape))),
+          );
+          const options = {
+            seed: 119120,
+            numRuns: runsFor({ fast: 20, full: 60 }),
+            includeErrorInReport: true,
+          };
           yield* Effect.promise(() => fc.assert(property, options));
           // An empty walk cannot pass: every state a task can be in when another process asks ran.
           expect([...done].sort()).toEqual([...STATES].sort());

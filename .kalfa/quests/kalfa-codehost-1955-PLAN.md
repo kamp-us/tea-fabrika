@@ -2,9 +2,9 @@
 
 ```ts
 // Caller sketch. The same CodeHost.get serves both reads.
-const reviews = yield* host.get(Read.Read.reviews(id));
+const reviews = yield * host.get(Read.Read.reviews(id));
 const byReviewer = reviews.newestPerReviewer();
-const checks = yield* host.get(Read.Read.checks(repository, commit));
+const checks = yield * host.get(Read.Read.checks(repository, commit));
 const tally = checks.tally([Check.CheckName.make("build"), Check.CheckName.make("lint")]);
 ```
 
@@ -40,7 +40,9 @@ type Review = typeof Review.Type;
 class ReviewList extends Schema.Class<ReviewList>("@kalfa/codehost/ReviewList")({
   reviews: Schema.Array(Review),
 }) {
-  newestPerReviewer(): ReadonlyArray<Review> { /* oldest to newest in; newest per id out */ }
+  newestPerReviewer(): ReadonlyArray<Review> {
+    /* oldest to newest in; newest per id out */
+  }
 }
 
 // Check.ts
@@ -60,9 +62,15 @@ interface Tally {
   readonly missing: ReadonlyArray<CheckName>;
 }
 // UniqueChecks: Schema.Array(Check), checked for exact-name uniqueness.
-class CheckSet extends Schema.Class<CheckSet>("@kalfa/codehost/CheckSet")({ checks: UniqueChecks }) {
-  static from(checks: ReadonlyArray<Check>): CheckSet { /* oldest to newest in; last per name out */ }
-  tally(names: ReadonlyArray<CheckName>): Tally { /* partition the input names */ }
+class CheckSet extends Schema.Class<CheckSet>("@kalfa/codehost/CheckSet")({
+  checks: UniqueChecks,
+}) {
+  static from(checks: ReadonlyArray<Check>): CheckSet {
+    /* oldest to newest in; last per name out */
+  }
+  tally(names: ReadonlyArray<CheckName>): Tally {
+    /* partition the input names */
+  }
 }
 ```
 
@@ -100,21 +108,21 @@ Use existing `@effect/vitest` property style, seeded Effect `Arbitrary` and reac
 
 ## Laws
 
-| Law | Kind and input | Plant that turns it red |
-|---|---|---|
-| RC1, shared: reviews are for exactly this request; preserve whole, ordered answers, even for earlier or fork commits; held empty is empty | Test, (a), (b), (d) | Index by number only or repository only (d); substitute the current head for the reviewed commit (a); reject a review at an unheld fork commit (d); return one row per reviewer instead of the history (b). |
-| RC2, shared: newest per numeric reviewer, with only a surviving answer counted | Test, (a), (b), (c) | Key by login or first row (b); clear a request on someone else's approval or on head change (a), (b); delete all rows for the reviewer or revive the dismissed row (c). |
-| RC3, shared: checks scoped to repository and commit; set replaces only its exact name; held empty is empty | Test, (d), (e) | Key checks only by commit, repository or current branch head (d); accumulate same-name entries or clear other names; keep the old pass when a new pending arrives (e). |
-| RC4, shared: tally is an exact, stable five-way partition of the asked names | Test, (e) | Merge none into missing or pending; include a name not asked for; case-fold, trim, drop repeats or reorder input within a bucket (e). |
-| RC5, shared: the same setting bounds both returned lists; at the limit succeeds, over it fails `TooMany` with the supplied limit | Test, (f), staged check updates from (e) | Use `>=` or hard-code 500; truncate, count unique reviewers or count memory replacements as extra checks (e), (f). |
-| RC6, shared: typed failure stays a failure and the other read is unaffected; clearing restores the answer | Test, (g), compare the error tag as in C5 so a backend can supply its own cause | Swallow `HostUnavailable` as empty, share one fault across both reads or ignore fault controls (g). |
-| Core read boundary: pass exact args and `most` once, propagate failures unchanged, fold after the bound and return canonical winners | Test, stand-in `Reads`, (d), (f), (g) | Substitute repo/commit/read slot or default most (d), (f); deduplicate before counting, pick first duplicate or keep input name order (f); discard a hidden cause (g). |
-| Core value schemas: review only has an answer and a real account; check state is closed; decoded set is unique | Test, (c), (e), (f), with raw counterexamples derived from valid shapes | Accept `Dismissed` or a review with no numeric account (c); accept an arbitrary fifth state (e); decode two checks of one exact name (f). |
-| Core span: one `codehost.get`, the ask's safe attributes, count only on success | Test, (d), (f), (g) | Omit the read name, use the wrong commit or change id, add a second span, omit tracing on failure, or leak a login/name in an attribute (d), (f), (g). |
-| Memory controls: missing reads fail `missing`; bad control steps change nothing; layer cells are distinct | Test, (d), (h) | Treat absent target as a successful empty list (d); accept a same-named target in another store, use invalid removal index, or share a global cell (h). |
-| Typed read dispatch and public surface | Type tests, fixed calls because signatures are not generated; extend K2/K3's fixed module export scenarios | Swap result types or accept a wrong id, missing commit, bare unbranded commit or wrong adapter result. Omit the new value modules or leak controls on the core. Existing type and package tests continue to pass. |
-| Unwired GitHub compatibility | Test, fixed scoped and unscoped fake adapter calls because route refusal is a fixed seam | Return empty instead of refused, skip an unauthorized grant refusal or send a request before #1970. Existing GitHub read laws remain green. |
-| Existing import boundaries | Lint, static graph, no generated data | Import GitHub or Telemetry from core, or `/memory` from product. Keep existing package rules; add no lint rule. |
+| Law                                                                                                                                       | Kind and input                                                                                             | Plant that turns it red                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RC1, shared: reviews are for exactly this request; preserve whole, ordered answers, even for earlier or fork commits; held empty is empty | Test, (a), (b), (d)                                                                                        | Index by number only or repository only (d); substitute the current head for the reviewed commit (a); reject a review at an unheld fork commit (d); return one row per reviewer instead of the history (b).       |
+| RC2, shared: newest per numeric reviewer, with only a surviving answer counted                                                            | Test, (a), (b), (c)                                                                                        | Key by login or first row (b); clear a request on someone else's approval or on head change (a), (b); delete all rows for the reviewer or revive the dismissed row (c).                                           |
+| RC3, shared: checks scoped to repository and commit; set replaces only its exact name; held empty is empty                                | Test, (d), (e)                                                                                             | Key checks only by commit, repository or current branch head (d); accumulate same-name entries or clear other names; keep the old pass when a new pending arrives (e).                                            |
+| RC4, shared: tally is an exact, stable five-way partition of the asked names                                                              | Test, (e)                                                                                                  | Merge none into missing or pending; include a name not asked for; case-fold, trim, drop repeats or reorder input within a bucket (e).                                                                             |
+| RC5, shared: the same setting bounds both returned lists; at the limit succeeds, over it fails `TooMany` with the supplied limit          | Test, (f), staged check updates from (e)                                                                   | Use `>=` or hard-code 500; truncate, count unique reviewers or count memory replacements as extra checks (e), (f).                                                                                                |
+| RC6, shared: typed failure stays a failure and the other read is unaffected; clearing restores the answer                                 | Test, (g), compare the error tag as in C5 so a backend can supply its own cause                            | Swallow `HostUnavailable` as empty, share one fault across both reads or ignore fault controls (g).                                                                                                               |
+| Core read boundary: pass exact args and `most` once, propagate failures unchanged, fold after the bound and return canonical winners      | Test, stand-in `Reads`, (d), (f), (g)                                                                      | Substitute repo/commit/read slot or default most (d), (f); deduplicate before counting, pick first duplicate or keep input name order (f); discard a hidden cause (g).                                            |
+| Core value schemas: review only has an answer and a real account; check state is closed; decoded set is unique                            | Test, (c), (e), (f), with raw counterexamples derived from valid shapes                                    | Accept `Dismissed` or a review with no numeric account (c); accept an arbitrary fifth state (e); decode two checks of one exact name (f).                                                                         |
+| Core span: one `codehost.get`, the ask's safe attributes, count only on success                                                           | Test, (d), (f), (g)                                                                                        | Omit the read name, use the wrong commit or change id, add a second span, omit tracing on failure, or leak a login/name in an attribute (d), (f), (g).                                                            |
+| Memory controls: missing reads fail `missing`; bad control steps change nothing; layer cells are distinct                                 | Test, (d), (h)                                                                                             | Treat absent target as a successful empty list (d); accept a same-named target in another store, use invalid removal index, or share a global cell (h).                                                           |
+| Typed read dispatch and public surface                                                                                                    | Type tests, fixed calls because signatures are not generated; extend K2/K3's fixed module export scenarios | Swap result types or accept a wrong id, missing commit, bare unbranded commit or wrong adapter result. Omit the new value modules or leak controls on the core. Existing type and package tests continue to pass. |
+| Unwired GitHub compatibility                                                                                                              | Test, fixed scoped and unscoped fake adapter calls because route refusal is a fixed seam                   | Return empty instead of refused, skip an unauthorized grant refusal or send a request before #1970. Existing GitHub read laws remain green.                                                                       |
+| Existing import boundaries                                                                                                                | Lint, static graph, no generated data                                                                      | Import GitHub or Telemetry from core, or `/memory` from product. Keep existing package rules; add no lint rule.                                                                                                   |
 
 Assert `lawsRun("memory review and check reads")` equals the new RC id list, using the existing suite-tally convention. Keep local tests separate from the adapter-neutral laws. All laws run in process with memory or an injected fake. No host-only law or integration test is needed.
 
@@ -122,15 +130,15 @@ Assert `lawsRun("memory review and check reads")` equals the new RC id list, usi
 
 Paths relative to `kalfa/codehost` unless shown otherwise. Estimates are for the later build, not this plan step.
 
-| Files | Job | Product lines expected |
-|---|---|---:|
-| `src/Review.ts`, `src/Check.ts`, `src/index.ts` | Value schemas, projections and public namespaces | 90–145 |
-| `src/Read.ts`, `src/Settings.ts` | Typed dispatch, list guard and safe span attributes; same limit, updated description | 43–65 |
-| `src/MemoryHost.ts` | Test-host state, pure controls, reads off its cell | 65–100 |
-| `src/github/CodeHostGitHub.ts` | Fill required slots with refusals and keep the existing grant guard; no new routes | 6–14 |
-| `src/ReviewCheckTest.ts`, `src/ReviewCheck.test-support.ts`, `src/CodeHostTest.ts`, `src/MemoryReviewCheck.test.ts`, `src/Read.test.ts`, `src/Review.test.ts`, `src/Check.test.ts` | Reusable suite, generated scenes, memory runner and source-named core tests | 0 |
-| `src/CodeHost.test-support.ts`, `src/CodeHost.types.test.ts`, `src/ContextMap.test.ts`, `src/ChangeRequests.test.ts`, `src/Package.test.ts`, `src/github/CodeHostGitHub.test.ts` | Keep typed stand-ins and public export checks honest; test temporary GitHub refusal | 0 |
-| `README.md`, `GLOSSARY.md` | Document the new reads and name the following terms | 0 |
+| Files                                                                                                                                                                              | Job                                                                                  | Product lines expected |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------: |
+| `src/Review.ts`, `src/Check.ts`, `src/index.ts`                                                                                                                                    | Value schemas, projections and public namespaces                                     |                 90–145 |
+| `src/Read.ts`, `src/Settings.ts`                                                                                                                                                   | Typed dispatch, list guard and safe span attributes; same limit, updated description |                  43–65 |
+| `src/MemoryHost.ts`                                                                                                                                                                | Test-host state, pure controls, reads off its cell                                   |                 65–100 |
+| `src/github/CodeHostGitHub.ts`                                                                                                                                                     | Fill required slots with refusals and keep the existing grant guard; no new routes   |                   6–14 |
+| `src/ReviewCheckTest.ts`, `src/ReviewCheck.test-support.ts`, `src/CodeHostTest.ts`, `src/MemoryReviewCheck.test.ts`, `src/Read.test.ts`, `src/Review.test.ts`, `src/Check.test.ts` | Reusable suite, generated scenes, memory runner and source-named core tests          |                      0 |
+| `src/CodeHost.test-support.ts`, `src/CodeHost.types.test.ts`, `src/ContextMap.test.ts`, `src/ChangeRequests.test.ts`, `src/Package.test.ts`, `src/github/CodeHostGitHub.test.ts`   | Keep typed stand-ins and public export checks honest; test temporary GitHub refusal  |                      0 |
+| `README.md`, `GLOSSARY.md`                                                                                                                                                         | Document the new reads and name the following terms                                  |                      0 |
 
 Run `pnpm format` before `pnpm lint` at build time, then the new and updated test files together with `nice -n 15 pnpm exec vitest run` by path. Run `nice -n 15 pnpm exec turbo run test typecheck --filter=@kalfa/codehost` and the lead's affected checks before handoff. Show each named plant failing its own law, restore it, and show the package green. No install, test/law edits, commit or push in the plan step.
 

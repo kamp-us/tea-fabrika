@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
+
 import { TINTS } from "./desk/layout/index.ts";
 import { PIPES } from "./pipes.ts";
 
@@ -18,7 +20,10 @@ import { PIPES } from "./pipes.ts";
 const CSS = readFileSync(join(import.meta.dirname, "window", "window.css"), "utf8");
 
 /** The design package's tokens, found by its name as the build finds them (P31). */
-const TOKENS = readFileSync(fileURLToPath(import.meta.resolve("@kampus/fabrika-design/tokens.css")), "utf8");
+const TOKENS = readFileSync(
+  fileURLToPath(import.meta.resolve("@kampus/fabrika-design/tokens.css")),
+  "utf8",
+);
 
 const RADIX: unknown = JSON.parse(
   readFileSync(join(import.meta.dirname, "fixtures", "radix-colors-3.0.0.json"), "utf8"),
@@ -35,13 +40,16 @@ const SCOPES: readonly Scope[] = ["slate", ...PIPES];
 /** One Radix scale in one look: twelve hex colors, step 1 first. */
 const scaleOf = (color: string, kind: "solid" | "alpha", look: Look): readonly string[] => {
   const key = kind === "alpha" ? `${look}A` : look;
-  const scales = typeof RADIX === "object" && RADIX !== null && "scales" in RADIX ? RADIX.scales : undefined;
+  const scales =
+    typeof RADIX === "object" && RADIX !== null && "scales" in RADIX ? RADIX.scales : undefined;
   const scale =
     typeof scales === "object" && scales !== null && color in scales
       ? Object.entries(scales).find(([name]) => name === color)?.[1]
       : undefined;
   const steps =
-    typeof scale === "object" && scale !== null ? Object.entries(scale).find(([name]) => name === key)?.[1] : undefined;
+    typeof scale === "object" && scale !== null
+      ? Object.entries(scale).find(([name]) => name === key)?.[1]
+      : undefined;
 
   if (!Array.isArray(steps) || steps.length !== 12) {
     throw new Error(`no ${color} ${key} in Radix`);
@@ -162,7 +170,8 @@ const pipeTokens = (pipe: string) =>
   );
 
 /** What a tile in this scope sees: its pipe's tokens over :root's. */
-const tokensOf = (scope: Scope) => (scope === "slate" ? ROOT : new Map([...ROOT, ...pipeTokens(scope)]));
+const tokensOf = (scope: Scope) =>
+  scope === "slate" ? ROOT : new Map([...ROOT, ...pipeTokens(scope)]);
 
 /** A value's parts split at its top-level commas: `light-dark(a, b)` gives a and b. */
 const argsOf = (inner: string) => {
@@ -192,11 +201,18 @@ const argsOf = (inner: string) => {
 /** `#abc` and `#ABCDEF80` as Radix writes them: lowercase, two digits a channel. */
 const hexOf = (value: string) => {
   const digits = value.slice(1).toLowerCase();
-  return digits.length === 3 || digits.length === 4 ? `#${[...digits].map((d) => d + d).join("")}` : `#${digits}`;
+  return digits.length === 3 || digits.length === 4
+    ? `#${[...digits].map((d) => d + d).join("")}`
+    : `#${digits}`;
 };
 
 /** A token's value for a tile in `scope`, in `look`: var() followed, light-dark() picked. */
-const tokenIn = (name: string, look: Look, scope: Scope, seen: readonly string[] = []): string | undefined => {
+const tokenIn = (
+  name: string,
+  look: Look,
+  scope: Scope,
+  seen: readonly string[] = [],
+): string | undefined => {
   if (seen.includes(name)) {
     throw new Error(`var() loop: ${[...seen, name].join(" -> ")}`);
   }
@@ -205,7 +221,12 @@ const tokenIn = (name: string, look: Look, scope: Scope, seen: readonly string[]
   return value === undefined ? undefined : valueIn(value, look, scope, [...seen, name]);
 };
 
-const valueIn = (value: string, look: Look, scope: Scope, seen: readonly string[]): string | undefined => {
+const valueIn = (
+  value: string,
+  look: Look,
+  scope: Scope,
+  seen: readonly string[],
+): string | undefined => {
   const v = value.trim();
   const named = /^var\((--[\w-]+)\)$/.exec(v);
 
@@ -284,50 +305,56 @@ describe("the six pipe colors", () => {
 });
 
 describe("a tile's colors are Radix steps, in both looks", () => {
-  it.each(LOOKS)("a plain tile is slate: a2 at rest, a3 focused, edge a4, text a11 and 12, %s", (look) => {
-    const got = {
-      wash: tokenIn("--tile-wash", look, "slate"),
-      washOn: tokenIn("--tile-wash-on", look, "slate"),
-      edge: tokenIn("--tile-edge", look, "slate"),
-      hover: tokenIn("--tile-edge-hover", look, "slate"),
-      edgeOn: tokenIn("--tile-edge-on", look, "slate"),
-      text: tokenIn("--tile-text", look, "slate"),
-      textOn: tokenIn("--tile-text-on", look, "slate"),
-    };
-    expect(got).toEqual({
-      wash: alpha("slate", 2, look),
-      washOn: alpha("slate", 3, look),
-      edge: alpha("slate", 4, look),
-      hover: alpha("slate", 7, look),
-      // The one focus token, slate a9 in both looks (design language call 4, 2026-11-07): a8
-      // reads 1.90 on the desk in light and 2.82 on a selected row in dark.
-      edgeOn: alpha("slate", 9, look),
-      text: alpha("slate", 11, look),
-      textOn: scaleOf("slate", "solid", look)[11],
-    });
-  });
+  it.each(LOOKS)(
+    "a plain tile is slate: a2 at rest, a3 focused, edge a4, text a11 and 12, %s",
+    (look) => {
+      const got = {
+        wash: tokenIn("--tile-wash", look, "slate"),
+        washOn: tokenIn("--tile-wash-on", look, "slate"),
+        edge: tokenIn("--tile-edge", look, "slate"),
+        hover: tokenIn("--tile-edge-hover", look, "slate"),
+        edgeOn: tokenIn("--tile-edge-on", look, "slate"),
+        text: tokenIn("--tile-text", look, "slate"),
+        textOn: tokenIn("--tile-text-on", look, "slate"),
+      };
+      expect(got).toEqual({
+        wash: alpha("slate", 2, look),
+        washOn: alpha("slate", 3, look),
+        edge: alpha("slate", 4, look),
+        hover: alpha("slate", 7, look),
+        // The one focus token, slate a9 in both looks (design language call 4, 2026-11-07): a8
+        // reads 1.90 on the desk in light and 2.82 on a selected row in dark.
+        edgeOn: alpha("slate", 9, look),
+        text: alpha("slate", 11, look),
+        textOn: scaleOf("slate", "solid", look)[11],
+      });
+    },
+  );
 
-  it.each(LOOKS)("a pipe takes its own a2, a3 and a7, and keeps slate's edge and text, %s", (look) => {
-    const got = PIPES.map((pipe) => ({
-      pipe,
-      wash: tokenIn("--tile-wash", look, pipe),
-      washOn: tokenIn("--tile-wash-on", look, pipe),
-      hover: tokenIn("--tile-edge-hover", look, pipe),
-      edge: tokenIn("--tile-edge", look, pipe),
-      text: tokenIn("--tile-text", look, pipe),
-      textOn: tokenIn("--tile-text-on", look, pipe),
-    }));
-    const want = PIPES.map((pipe) => ({
-      pipe,
-      wash: alpha(pipe, 2, look),
-      washOn: alpha(pipe, 3, look),
-      hover: alpha(pipe, 7, look),
-      edge: alpha("slate", 4, look),
-      text: alpha("slate", 11, look),
-      textOn: scaleOf("slate", "solid", look)[11],
-    }));
-    expect(got).toEqual(want);
-  });
+  it.each(LOOKS)(
+    "a pipe takes its own a2, a3 and a7, and keeps slate's edge and text, %s",
+    (look) => {
+      const got = PIPES.map((pipe) => ({
+        pipe,
+        wash: tokenIn("--tile-wash", look, pipe),
+        washOn: tokenIn("--tile-wash-on", look, pipe),
+        hover: tokenIn("--tile-edge-hover", look, pipe),
+        edge: tokenIn("--tile-edge", look, pipe),
+        text: tokenIn("--tile-text", look, pipe),
+        textOn: tokenIn("--tile-text-on", look, pipe),
+      }));
+      const want = PIPES.map((pipe) => ({
+        pipe,
+        wash: alpha(pipe, 2, look),
+        washOn: alpha(pipe, 3, look),
+        hover: alpha(pipe, 7, look),
+        edge: alpha("slate", 4, look),
+        text: alpha("slate", 11, look),
+        textOn: scaleOf("slate", "solid", look)[11],
+      }));
+      expect(got).toEqual(want);
+    },
+  );
 
   // The note's dark values are a8. Light has no picked step: the laws below pick it, since light
   // sky's and lime's a8 to a10 are pale fills that read under 3:1 on the ground.
@@ -353,7 +380,9 @@ describe("a tile's colors are Radix steps, in both looks", () => {
         return [];
       }
 
-      return loud !== undefined && scaleOf(pipe, "alpha", look).includes(loud) ? [] : [`${pipe} ${loud}`];
+      return loud !== undefined && scaleOf(pipe, "alpha", look).includes(loud)
+        ? []
+        : [`${pipe} ${loud}`];
     });
     expect(off).toEqual([]);
   });
@@ -437,7 +466,13 @@ describe("a tile's tokens point at the theme", () => {
   });
 
   it("lets a pipe set only its washes and its own edges, as hex", () => {
-    const OWN = ["--tile-wash", "--tile-wash-on", "--tile-edge-hover", "--tile-edge-on", "--tile-edge-loud"];
+    const OWN = [
+      "--tile-wash",
+      "--tile-wash-on",
+      "--tile-edge-hover",
+      "--tile-edge-on",
+      "--tile-edge-loud",
+    ];
     const COLOR = /^(#[0-9a-f]{6,8}|light-dark\(\s*#[0-9a-f]{6,8}\s*,\s*#[0-9a-f]{6,8}\s*\))$/i;
     const off = PIPES.flatMap((pipe) =>
       [...pipeTokens(pipe)]

@@ -23,7 +23,9 @@ export const BrowsersEnv = fc
   .record({
     HOME: maybe(Absolute),
     XDG_CACHE_HOME: maybe(fc.oneof(fc.constant(""), Absolute, Relative)),
-    PLAYWRIGHT_BROWSERS_PATH: maybe(fc.oneof(fc.constant(""), fc.constant("0"), Absolute, Relative)),
+    PLAYWRIGHT_BROWSERS_PATH: maybe(
+      fc.oneof(fc.constant(""), fc.constant("0"), Absolute, Relative),
+    ),
     npm_config_playwright_browsers_path: maybe(fc.oneof(fc.constant(""), Absolute)),
     npm_package_config_playwright_browsers_path: maybe(fc.oneof(fc.constant(""), Absolute)),
   })

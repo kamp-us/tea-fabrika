@@ -27,6 +27,7 @@ import * as Match from "effect/Match";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import { MemberEvent } from "../access/Access.ts";
 import { appendAdmitted } from "../access/Authorization.ts";
 import { ClientManager } from "../access/ClientManager.ts";
@@ -66,7 +67,11 @@ const failures: fc.Arbitrary<object> = fc.oneof(
 const reasons = fc.constantFrom("unreachable", "bad_row", "storage", "refused", "crypto");
 
 /** Runs one property: generated input, each case an Effect on the real code. The runner gives it. */
-export type Law = <T>(name: string, input: fc.Arbitrary<T>, check: (input: T) => Effect.Effect<void, unknown>) => void;
+export type Law = <T>(
+  name: string,
+  input: fc.Arbitrary<T>,
+  check: (input: T) => Effect.Effect<void, unknown>,
+) => void;
 
 /** The same `Sql`, but each query throws `failure` once armed. */
 const throwing = (sql: Sql, failure: unknown): { readonly sql: Sql; readonly arm: () => void } => {
@@ -132,7 +137,9 @@ const callRecovery = (call: RecoveryCall) =>
 type SessionFault = Effect.Error<ReturnType<(typeof SessionManager)["Service"]["end"]>>;
 
 /** The manager's own error out of a call that fails; a refusal there is a broken law, a defect. */
-const sessionFault = <A, R>(call: Effect.Effect<A, SessionFault | SigningRefused | NotGranted, R>) =>
+const sessionFault = <A, R>(
+  call: Effect.Effect<A, SessionFault | SigningRefused | NotGranted, R>,
+) =>
   call.pipe(
     Effect.catchTags({
       SigningRefused: (refusal) => Effect.die(refusal),
@@ -162,7 +169,13 @@ const recorded = {
 /** The session manager's calls, by name. */
 type SessionCall = "record" | "delivered" | "end" | "signer" | "receipt";
 
-const sessionCalls = fc.constantFrom<SessionCall>("record", "delivered", "end", "signer", "receipt");
+const sessionCalls = fc.constantFrom<SessionCall>(
+  "record",
+  "delivered",
+  "end",
+  "signer",
+  "receipt",
+);
 
 const callSession = (call: SessionCall) =>
   SessionManager.use((sessions) => {
@@ -179,7 +192,11 @@ const callSession = (call: SessionCall) =>
     }
 
     return call === "signer"
-      ? sessionFault(sessions.signer(PARENT, PROCESS, "saved").pipe(Effect.provideService(SignRequest, { id: "w-1" })))
+      ? sessionFault(
+          sessions
+            .signer(PARENT, PROCESS, "saved")
+            .pipe(Effect.provideService(SignRequest, { id: "w-1" })),
+        )
       : sessionFault(sessions.receipt("w-1", PARENT, PROCESS, "saved"));
   });
 
@@ -209,18 +226,29 @@ export type Harness = {
   /** The ledger's line for `event`, written by `from`. */
   readonly lineFor: (from: Omit<WriteLine, "_tag" | "body">, event: MemberEvent) => WriteLine;
   /** Appends `line` to `stream` under `id`, unchecked, as a row no reader wrote. */
-  readonly append: (stream: string, id: string, line: WriteLine) => Effect.Effect<unknown, unknown, LedgerNeeds>;
+  readonly append: (
+    stream: string,
+    id: string,
+    line: WriteLine,
+  ) => Effect.Effect<unknown, unknown, LedgerNeeds>;
   /** The ledger's own error class, as a store two layers up meets it in a throw from below. */
-  readonly LedgerError: new (fields: { readonly reason: StoreError["reason"]; readonly cause?: unknown }) => StoreError;
+  readonly LedgerError: new (fields: {
+    readonly reason: StoreError["reason"];
+    readonly cause?: unknown;
+  }) => StoreError;
 };
 
-export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, LedgerError }: Harness) => {
+export const suite = (
+  law: Law,
+  { fresh, ledger, transactions, lineFor, append, LedgerError }: Harness,
+) => {
   const ledgerOn = (sql: Sql) => ledger(sql, PROCESS);
 
   const processStore = (sql: Sql, storage?: Parameters<typeof ProcessStore.layer>[1]["storage"]) =>
-    ProcessStore.layer(sql, { process: PROCESS, ...(storage === undefined ? {} : { storage }) }).pipe(
-      Layer.provide(ledgerOn(sql)),
-    );
+    ProcessStore.layer(sql, {
+      process: PROCESS,
+      ...(storage === undefined ? {} : { storage }),
+    }).pipe(Layer.provide(ledgerOn(sql)));
 
   describe("T695, ProcessStore keeps what its storage threw", () => {
     // C1, ProcessStore.ts:120. Plant: `catch: () => new LedgerError({ reason: "storage" })`.
@@ -252,22 +280,35 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
           const layer = processStore(sql);
           yield* Effect.provide(
             ProcessStore.use((store) =>
-              store.save({ saved: { v: 1, build: "b", model: model ?? null, after }, turn: null, cmds: [] }),
+              store.save({
+                saved: { v: 1, build: "b", model: model ?? null, after },
+                turn: null,
+                cmds: [],
+              }),
             ),
             layer,
           );
           // The required `after` is now text, as a row this store never wrote.
-          sql.exec("UPDATE process_state SET checkpoint = json_set(checkpoint, '$.saved.after', ?)", bad);
+          sql.exec(
+            "UPDATE process_state SET checkpoint = json_set(checkpoint, '$.saved.after', ?)",
+            bad,
+          );
           const error = yield* Effect.flip(Effect.provide(callStore("load"), layer));
           expect(error.reason).toBe("bad_row");
-          expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+          expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+            true,
+          );
         }),
     );
 
     // C3, ProcessStore.ts:141. Plant: `catch: () => new LedgerError({ reason: "bad_row" })`.
     law(
       "C3: an activity from the object's storage with a damaged field is `bad_row` with its SchemaError",
-      fc.record({ tag: fc.constantFrom("idle", "stepping"), letter: fc.string({ minLength: 1 }), bad: fc.integer() }),
+      fc.record({
+        tag: fc.constantFrom("idle", "stepping"),
+        letter: fc.string({ minLength: 1 }),
+        bad: fc.integer(),
+      }),
       ({ tag, letter, bad }) =>
         Effect.gen(function* () {
           const valid =
@@ -285,7 +326,9 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
 
           const error = yield* Effect.flip(Effect.provide(callStore("readActivity"), layer));
           expect(error.reason).toBe("bad_row");
-          expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+          expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+            true,
+          );
         }),
     );
   });
@@ -294,14 +337,19 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
     // C1, RecoveryStore.ts:53. Plant: build the `Storage` reason without the caught value.
     law(
       "C1: a generated throw on any recovery call is the store's own `Storage` with that value as its cause",
-      fc.record({ calls: fc.array(recoveryCalls, { minLength: 1, maxLength: 4 }), failure: failures }),
+      fc.record({
+        calls: fc.array(recoveryCalls, { minLength: 1, maxLength: 4 }),
+        failure: failures,
+      }),
       ({ calls, failure }) =>
         Effect.gen(function* () {
           const planted = throwing(fresh(), failure);
           planted.arm();
 
           for (const call of calls) {
-            const error = yield* Effect.flip(Effect.provide(callRecovery(call), recoveryStore(planted.sql)));
+            const error = yield* Effect.flip(
+              Effect.provide(callRecovery(call), recoveryStore(planted.sql)),
+            );
             expect(error._tag).toBe("RecoveryStoreError");
             expect(error.reason._tag).toBe("Storage");
             expect(error.reason.cause).toBe(failure);
@@ -323,10 +371,15 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
             "counter:1",
             Formatter.formatJson({ v: 1, name, policy: bad }),
           );
-          const error = yield* Effect.flip(Effect.provide(callRecovery("load"), recoveryStore(sql)));
+          const error = yield* Effect.flip(
+            Effect.provide(callRecovery("load"), recoveryStore(sql)),
+          );
           expect(error._tag).toBe("RecoveryStoreError");
           expect(error.reason._tag).toBe("BadRow");
-          expect(Schema.isSchemaError(error.reason.cause), "the cause is the decoder's own failure").toBe(true);
+          expect(
+            Schema.isSchemaError(error.reason.cause),
+            "the cause is the decoder's own failure",
+          ).toBe(true);
         }),
     );
 
@@ -340,7 +393,9 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
           const thrown = new LedgerError({ reason, cause: failure });
           const planted = throwing(fresh(), thrown);
           planted.arm();
-          const error = yield* Effect.flip(Effect.provide(callRecovery(call), recoveryStore(planted.sql)));
+          const error = yield* Effect.flip(
+            Effect.provide(callRecovery(call), recoveryStore(planted.sql)),
+          );
           expect(error._tag).toBe("RecoveryStoreError");
           expect(error.reason._tag).toBe("Storage");
           expect(error.reason.cause).toBe(thrown);
@@ -351,15 +406,20 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
 
   describe("T921, SessionManager keeps the fault from below", () => {
     /** The manager on `sql`. `membership` may fail with any error of the layer below (0043 rule 12). */
-    const sessions = <E>(sql: Sql, membership: (key: string) => Effect.Effect<typeof Writer.Type, E>) =>
-      SessionManager.layer(sql, membership, sessionPolicy);
+    const sessions = <E>(
+      sql: Sql,
+      membership: (key: string) => Effect.Effect<typeof Writer.Type, E>,
+    ) => SessionManager.layer(sql, membership, sessionPolicy);
 
     const member = () => Effect.succeed(recorded.by);
 
     // Law 8, SessionManager.ts:242. Plant: build the `Storage` reason without the caught value.
     law(
       "law 8: a generated throw on any session call is the manager's own `Storage` with that value as its cause",
-      fc.record({ calls: fc.array(sessionCalls, { minLength: 1, maxLength: 5 }), failure: failures }),
+      fc.record({
+        calls: fc.array(sessionCalls, { minLength: 1, maxLength: 5 }),
+        failure: failures,
+      }),
       ({ calls, failure }) =>
         Effect.gen(function* () {
           const planted = throwing(fresh(), failure);
@@ -377,21 +437,32 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
     // Law 8, SessionManager.ts:248. Plant: build the `BadRow` reason without the decoder's failure.
     law(
       "law 8: a saved input that does not decode is the manager's own `BadRow` with the decoder's SchemaError",
-      fc.record({ call: fc.constantFrom<SessionCall>("record", "delivered", "signer"), bad: fc.string() }),
+      fc.record({
+        call: fc.constantFrom<SessionCall>("record", "delivered", "signer"),
+        bad: fc.string(),
+      }),
       ({ call, bad }) =>
         Effect.gen(function* () {
           const sql = fresh();
           const layer = sessions(sql, member);
           yield* Effect.provide(
-            SessionManager.use((s) => Effect.andThen(s.record(recorded), s.delivered(PARENT, PROCESS))),
+            SessionManager.use((s) =>
+              Effect.andThen(s.record(recorded), s.delivered(PARENT, PROCESS)),
+            ),
             layer,
           );
           // The required `arrivedAt` is now text, as a row this store never wrote.
-          sql.exec("UPDATE gateway_sessions SET saved = json_set(saved, '$.input.arrivedAt', ?)", bad);
+          sql.exec(
+            "UPDATE gateway_sessions SET saved = json_set(saved, '$.input.arrivedAt', ?)",
+            bad,
+          );
           const error = yield* Effect.provide(callSession(call), layer);
           expect(error._tag).toBe("SessionManagerError");
           expect(error.reason._tag).toBe("BadRow");
-          expect(Schema.isSchemaError(error.reason.cause), "the cause is the decoder's own failure").toBe(true);
+          expect(
+            Schema.isSchemaError(error.reason.cause),
+            "the cause is the decoder's own failure",
+          ).toBe(true);
         }),
     );
 
@@ -410,7 +481,9 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
               Effect.gen(function* () {
                 yield* s.record(recorded);
                 yield* s.delivered(PARENT, PROCESS);
-                yield* s.signer(PARENT, PROCESS, "saved").pipe(Effect.provideService(SignRequest, { id: "w-1" }));
+                yield* s
+                  .signer(PARENT, PROCESS, "saved")
+                  .pipe(Effect.provideService(SignRequest, { id: "w-1" }));
               }),
             ),
             layer,
@@ -439,11 +512,21 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
 
     /** A valid `founded` line, then its body replaced by `body`. */
     const memberLine = (body: WriteLine["body"]): WriteLine => ({
-      ...lineFor(writer, MemberEvent.cases.founded.make({ id: "person-1", name: "p", keys: [], window: null })),
+      ...lineFor(
+        writer,
+        MemberEvent.cases.founded.make({ id: "person-1", name: "p", keys: [], window: null }),
+      ),
       body,
     });
 
-    const founder = { name: "p", keys: [], window: null, person: "person-1", by: "SHA256:founder", build: "b-1" };
+    const founder = {
+      name: "p",
+      keys: [],
+      window: null,
+      person: "person-1",
+      by: "SHA256:founder",
+      build: "b-1",
+    };
 
     // C3, Authorization.ts:30 and ClientManagerLedger.ts:40. Plant: `new LedgerError({ reason: "bad_row" })`.
     law(
@@ -463,7 +546,11 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
           const error = yield* Effect.flip<unknown, StoreError | NotGranted, never>(
             reader === "authorization"
               ? Effect.provide(
-                  appendAdmitted("SHA256:anyone", { stream: "notes:1", id: "w-1", line: memberLine({ note: 1 }) }),
+                  appendAdmitted("SHA256:anyone", {
+                    stream: "notes:1",
+                    id: "w-1",
+                    line: memberLine({ note: 1 }),
+                  }),
                   transactions(sql),
                 )
               : Effect.provide(
@@ -506,7 +593,10 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
     // C3, Process.ts:131. Plant: `Result.fail(new LedgerError({ reason: "bad_row" }))`.
     law(
       "C3: a saved activity with a damaged field fails `bad_row` with the decoder's SchemaError",
-      fc.record({ tag: fc.constantFrom("idle", "stepping"), bad: fc.oneof(fc.integer(), fc.boolean()) }),
+      fc.record({
+        tag: fc.constantFrom("idle", "stepping"),
+        bad: fc.oneof(fc.integer(), fc.boolean()),
+      }),
       ({ tag, bad }) =>
         Effect.sync(() => {
           const valid =
@@ -533,11 +623,19 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
         Effect.gen(function* () {
           const sql = fresh();
 
-          const manager = ProcessManager.layer({ ...brain(), by: BRAIN }, Effect.succeed(PROCESS)).pipe(
-            Layer.provide(transactions(sql)),
-          );
+          const manager = ProcessManager.layer(
+            { ...brain(), by: BRAIN },
+            Effect.succeed(PROCESS),
+          ).pipe(Layer.provide(transactions(sql)));
 
-          const dead = { tries: 3, limit: 3, m: "m-1", build: "b-1", errors: ["E", "E", "E"], [field]: bad };
+          const dead = {
+            tries: 3,
+            limit: 3,
+            m: "m-1",
+            build: "b-1",
+            errors: ["E", "E", "E"],
+            [field]: bad,
+          };
 
           const error = yield* Effect.flip(
             Effect.provide(
@@ -573,7 +671,9 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
       msg: Msg,
       view: { data: Model, select: (s: typeof Model.Type) => s },
       refuse: () => null,
-      inputs: { inc: Input.cases.write.make({ schema: Msg, description: "Inc", personOnly: false }) },
+      inputs: {
+        inc: Input.cases.write.make({ schema: Msg, description: "Inc", personOnly: false }),
+      },
       outputs: {},
       writes: {},
       wake: () => null,
@@ -590,7 +690,11 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
     };
 
     /** A real runner on fresh storage, supervised by the real process manager, as in production. */
-    const runner = (policy?: RunnerOptions["policy"], declared: unknown = program, sql = fresh()) => {
+    const runner = (
+      policy?: RunnerOptions["policy"],
+      declared: unknown = program,
+      sql = fresh(),
+    ) => {
       const mail = Mailbox.layer.pipe(Layer.provideMerge(ledgerOn(sql)));
 
       const dependencies = Layer.mergeAll(
@@ -608,7 +712,11 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
       const manager = Layer.effectDiscard(
         ProcessManager.use((m) =>
           m.start(
-            Start.cases.first.make({ id: `boot:${NAME}`, name: NAME, code: { program: "cause", hash: "test" } }),
+            Start.cases.first.make({
+              id: `boot:${NAME}`,
+              name: NAME,
+              code: { program: "cause", hash: "test" },
+            }),
             writer,
           ),
         ).pipe(Effect.orDie),
@@ -740,11 +848,17 @@ export const suite = (law: Law, { fresh, ledger, transactions, lineFor, append, 
           );
 
           expect(sent).toBeInstanceOf(ProgramDown);
-          const saved = yield* openRecovery(sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision }).load;
+          const saved = yield* openRecovery(sql, {
+            name: NAME,
+            capacity: 1024 ** 3,
+            schema: Supervision,
+          }).load;
 
           const stored = [
             ...Arr.flatMap(saved?.receipts ?? [], (receipt) => receipt.errors),
-            ...Arr.flatMap(saved?.observations ?? [], (o) => ("error" in o && o.error !== undefined ? [o.error] : [])),
+            ...Arr.flatMap(saved?.observations ?? [], (o) =>
+              "error" in o && o.error !== undefined ? [o.error] : [],
+            ),
           ];
 
           expect(stored.length, "the failed step is stored").toBeGreaterThan(0);

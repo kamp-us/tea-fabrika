@@ -27,7 +27,10 @@ sequenceDiagram
 const stored = <A>(f: () => A) =>
   Effect.try({
     try: f,
-    catch: (cause) => (Schema.is(WatchersError)(cause) ? cause : new WatchersError({ reason: new Storage({ cause }) })),
+    catch: (cause) =>
+      Schema.is(WatchersError)(cause)
+        ? cause
+        : new WatchersError({ reason: new Storage({ cause }) }),
   });
 ```
 

@@ -2,6 +2,7 @@ import { applyCell } from "@demlik/tea";
 import { arbMsgSequence } from "@demlik/tea/pbt";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { CREDENTIALS, RECORD_FIELDS, SECRET_OUTPUTS, secretsCheck } from "../projects-e2e.ts";
 import { go, home, options, plant, repo, source } from "./project.test-support.ts";
 import { type ProjectsCmd, projectsMachine, restored, start_host } from "./projects.ts";
@@ -34,7 +35,9 @@ const operations = fc.array(
 const unique = (keys: readonly string[]) => expect(new Set(keys).size).toBe(keys.length);
 
 const noStart = (cmds: readonly { type: string }[]) => {
-  expect(cmds.filter((cmd) => /start_host|start_tsh|stop_host|stop_job/.test(cmd.type))).toEqual([]);
+  expect(cmds.filter((cmd) => /start_host|start_tsh|stop_host|stop_job/.test(cmd.type))).toEqual(
+    [],
+  );
 };
 
 const fixture = async () => {
@@ -42,7 +45,9 @@ const fixture = async () => {
   const app = home();
   return {
     app,
-    projects: await Promise.all(["left/repo", "right/repo"].map((name) => go(Project.check(repo(app, name))))),
+    projects: await Promise.all(
+      ["left/repo", "right/repo"].map((name) => go(Project.check(repo(app, name)))),
+    ),
   };
 };
 
@@ -114,10 +119,15 @@ plant("P3 reserve after starting", openRequests, async (requests) =>
   ),
 );
 
-const launchFlows = fc.array(fc.constantFrom("launch", "choose_folder", "cancel"), { maxLength: 30 });
+const launchFlows = fc.array(fc.constantFrom("launch", "choose_folder", "cancel"), {
+  maxLength: 30,
+});
 
 /** P5's check: launch shows welcome and starts nothing; cancel keeps the recents. */
-const welcomeFirst = (projectsMachine: Machine, flow: typeof launchFlows extends fc.Arbitrary<infer A> ? A : never) => {
+const welcomeFirst = (
+  projectsMachine: Machine,
+  flow: typeof launchFlows extends fc.Arbitrary<infer A> ? A : never,
+) => {
   let [model, cmds] = projectsMachine.init(null, undefined);
   noStart(cmds);
   expect(model.look._tag).toBe("welcome");
@@ -165,7 +175,10 @@ plant("P5 start the legacy host at launch", launchFlows, (flow) =>
   welcomeFirst(
     planted({}, (loaded, ctx) => {
       const [model, cmds] = projectsMachine.init(loaded, ctx);
-      return [model, [...cmds, start_host({ project: { root: "/fixture/app-home", key: "legacy" } })]];
+      return [
+        model,
+        [...cmds, start_host({ project: { root: "/fixture/app-home", key: "legacy" } })],
+      ];
     }),
     flow,
   ),
@@ -224,7 +237,9 @@ const closesOnlyWindows = (
       key,
       source: op.source,
     });
-    expect([...cmds, ...finalize(key)].filter((cmd) => /stop_host|stop_job|kill/.test(cmd.type))).toEqual([]);
+    expect(
+      [...cmds, ...finalize(key)].filter((cmd) => /stop_host|stop_job|kill/.test(cmd.type)),
+    ).toEqual([]);
 
     if (op.action === "close") {
       const other = projects[1 - op.project]!.key;
@@ -247,9 +262,12 @@ it("P6: close and quit close only their windows and never stop hosts or jobs", a
 const p6 = once();
 
 plant("P6 stop a host in a window finalizer", operations, async (flow) =>
-  closesOnlyWindows(projectsMachine, await p6(), [...flow, { project: 0, action: "close", source: "box" }], (key) => [
-    { type: "stop_host", key },
-  ]),
+  closesOnlyWindows(
+    projectsMachine,
+    await p6(),
+    [...flow, { project: 0, action: "close", source: "box" }],
+    (key) => [{ type: "stop_host", key }],
+  ),
 );
 
 const sessionMessages = arbMsgSequence(
@@ -315,7 +333,9 @@ const quitKeepsRestore = (
 it("P7: quit saves the pre-close restore list once; quit close events cannot erase it", async () => {
   const { projects } = await fixture();
   fc.assert(
-    fc.property(sessionMessages, (messages) => quitKeepsRestore(projectsMachine, projects, messages)),
+    fc.property(sessionMessages, (messages) =>
+      quitKeepsRestore(projectsMachine, projects, messages),
+    ),
     options,
   );
 });
@@ -391,10 +411,14 @@ const staysLocal = (
     }
 
     if (op.action === "notification") {
-      expect(cmds.filter(isCmd("focus_window", "open_window")).every((c) => c.key === key)).toBe(true);
+      expect(cmds.filter(isCmd("focus_window", "open_window")).every((c) => c.key === key)).toBe(
+        true,
+      );
     }
 
-    expect(next.projects[projects[1 - op.index]!.key]).toEqual(before.projects[projects[1 - op.index]!.key]);
+    expect(next.projects[projects[1 - op.index]!.key]).toEqual(
+      before.projects[projects[1 - op.index]!.key],
+    );
     model = next;
   }
 
@@ -445,10 +469,13 @@ const checkRecord = (kind: keyof typeof RECORD_FIELDS, row: Record<string, unkno
 
 const picked = fc.constantFrom("recent", "folder");
 
-const openFlows = fc.array(fc.record({ source, picked, success: fc.boolean(), said: fc.integer() }), {
-  minLength: 1,
-  maxLength: 20,
-});
+const openFlows = fc.array(
+  fc.record({ source, picked, success: fc.boolean(), said: fc.integer() }),
+  {
+    minLength: 1,
+    maxLength: 20,
+  },
+);
 
 /** P17's machine check: every opening record keeps its own fields, the source and picked pair it was sent included. */
 const keepsOpenings = (
@@ -524,7 +551,9 @@ const sayBox =
     const [next, cmds] = handler(s, m);
     return [
       next,
-      cmds.map((cmd) => (cmd.type === "record" ? { ...cmd, record: { ...cmd.record, source: "box" as const } } : cmd)),
+      cmds.map((cmd) =>
+        cmd.type === "record" ? { ...cmd, record: { ...cmd.record, source: "box" as const } } : cmd,
+      ),
     ] as const;
   };
 
@@ -560,7 +589,9 @@ for (const output of SECRET_OUTPUTS) {
       ({ credential }) =>
         secretsCheck(
           credential,
-          Object.fromEntries(SECRET_OUTPUTS.map((name) => [name, name === output ? encode(credential) : "clean"])),
+          Object.fromEntries(
+            SECRET_OUTPUTS.map((name) => [name, name === output ? encode(credential) : "clean"]),
+          ),
         ),
       secretsCheck,
     );

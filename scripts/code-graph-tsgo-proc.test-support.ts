@@ -72,10 +72,14 @@ const fdsNow = (): ReadonlyArray<HeldFd> =>
  * in this process: for a spawned child with piped stdin and stdout, our end of each. Node on Linux makes these with
  * socketpair, whose two ends have different inodes, so they cannot be found from the child's side.
  */
-export const pipesOpenedBy = <A>(run: () => A): { readonly value: A; readonly fds: ReadonlyArray<HeldFd> } => {
+export const pipesOpenedBy = <A>(
+  run: () => A,
+): { readonly value: A; readonly fds: ReadonlyArray<HeldFd> } => {
   const before = new Set(fdsNow().map(({ fd, link }) => `${fd} ${link}`));
   const value = run();
-  const fds = fdsNow().filter(({ fd, link }) => !before.has(`${fd} ${link}`) && /^(pipe|socket):/.test(link) && fd > 2);
+  const fds = fdsNow().filter(
+    ({ fd, link }) => !before.has(`${fd} ${link}`) && /^(pipe|socket):/.test(link) && fd > 2,
+  );
 
   return { value, fds };
 };
@@ -114,7 +118,9 @@ export const takeFds = (fds: ReadonlyArray<HeldFd>, root: string): void => {
       } else if (fd > highest) {
         closeSync(fd);
         const missing = [...wanted].filter((n) => !held.has(n));
-        throw new Error(`fd ${missing.map((n) => `${n} is held by ${linkOf("self", n) ?? "nothing"}`).join(", ")}`);
+        throw new Error(
+          `fd ${missing.map((n) => `${n} is held by ${linkOf("self", n) ?? "nothing"}`).join(", ")}`,
+        );
       } else {
         spare.push(fd);
       }

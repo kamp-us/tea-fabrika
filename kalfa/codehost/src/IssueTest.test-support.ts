@@ -4,7 +4,16 @@
 // passes reads issues as every other one does.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, type Layer, Option, type Tracer } from "effect";
-import { failureWord, forms, hostErrors, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
+
+import {
+  failureWord,
+  forms,
+  hostErrors,
+  SEED,
+  shown,
+  traced,
+  withMost,
+} from "./CodeHost.test-support.ts";
 import type { SuiteOptions } from "./CodeHostTest.test-support.ts";
 import { CodeHost, type Errors, Issue, Read, type RepositoryPath, type Settings } from "./index.ts";
 import {
@@ -30,11 +39,17 @@ import {
 /** A kind of code host adapter, as the issue laws reach it. */
 export interface IssueSubject<R> {
   /** A new host holding these issues, with these settings: one for each run of each law. */
-  readonly host: (held: ReadonlyArray<Issue.Issue>, settings: Settings.Values) => Layer.Layer<CodeHost.CodeHost | R>;
+  readonly host: (
+    held: ReadonlyArray<Issue.Issue>,
+    settings: Settings.Values,
+  ) => Layer.Layer<CodeHost.CodeHost | R>;
   /** A person edits a held issue: the new one, with a later update time, replaces it. */
   readonly change: (issue: Issue.Issue) => Effect.Effect<void, never, R>;
   /** One of the two issue reads fails from now on with this error, or answers again with none. */
-  readonly fail: (name: "issue" | "issues", error: Option.Option<Errors.ReadError>) => Effect.Effect<void, never, R>;
+  readonly fail: (
+    name: "issue" | "issues",
+    error: Option.Option<Errors.ReadError>,
+  ) => Effect.Effect<void, never, R>;
 }
 
 export const ISSUE_LAWS = ["I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8"] as const;
@@ -105,9 +120,10 @@ export const issueSuite = <R>(
 
           for (const each of world.held) {
             const found = yield* readOne(each.id.repository, each.id.number);
-            expect(Option.map(found, plainIssue), `${each.id.repository}#${each.id.number}`).toEqual(
-              Option.some(plainIssue(each)),
-            );
+            expect(
+              Option.map(found, plainIssue),
+              `${each.id.repository}#${each.id.number}`,
+            ).toEqual(Option.some(plainIssue(each)));
           }
 
           for (const [repository, number] of [
@@ -115,16 +131,19 @@ export const issueSuite = <R>(
             [world.other, world.onlyHere],
             [world.empty, world.onlyHere],
           ] as const) {
-            expect(Option.isNone(yield* readOne(repository, number)), `${repository}#${number}: none`).toBe(true);
+            expect(
+              Option.isNone(yield* readOne(repository, number)),
+              `${repository}#${number}: none`,
+            ).toBe(true);
           }
 
           const [first] = hereOf(world);
           if (first === undefined) return yield* Effect.die("the world holds issues");
           const after = edited(first, latest(world.held) + 1);
           yield* subject.change(after);
-          expect(Option.map(yield* readOne(first.id.repository, first.id.number), plainIssue)).toEqual(
-            Option.some(plainIssue(after)),
-          );
+          expect(
+            Option.map(yield* readOne(first.id.repository, first.id.number), plainIssue),
+          ).toEqual(Option.some(plainIssue(after)));
           yield* done("I1");
         }).pipe(Effect.provide(hostOf(world))),
       run,
@@ -142,9 +161,13 @@ export const issueSuite = <R>(
               const read = yield* whole(repository, filter, before(world), world.held.length + 2);
 
               for (const page of read.pages) {
-                expect(page.issues.length, `${label}: at most the limit`).toBeLessThanOrEqual(world.most);
+                expect(page.issues.length, `${label}: at most the limit`).toBeLessThanOrEqual(
+                  world.most,
+                );
                 const times = page.issues.map((each) => secondsOf(each.updatedAt));
-                expect(times, `${label}: oldest update first`).toEqual(times.toSorted((a, b) => a - b));
+                expect(times, `${label}: oldest update first`).toEqual(
+                  times.toSorted((a, b) => a - b),
+                );
 
                 for (const each of page.issues) {
                   expect(each.id.repository, `${label}: the asked repository`).toBe(repository);
@@ -167,7 +190,9 @@ export const issueSuite = <R>(
         Effect.gen(function* () {
           const reads = [
             ...world.filters.map(([label, filter]) => [label, filter, before(world)] as const),
-            ...startsOf(world).map(([label, since]) => [label, new Issue.Filter({}), since] as const),
+            ...startsOf(world).map(
+              ([label, since]) => [label, new Issue.Filter({}), since] as const,
+            ),
           ];
 
           for (const [label, filter, from] of reads) {
@@ -177,7 +202,9 @@ export const issueSuite = <R>(
 
             expect(read.ended, `${label}: the read ends`).toBe(true);
             expect(read.pages.length, `${label}: within ${bound} reads`).toBeLessThanOrEqual(bound);
-            expect(plainSet(read.last.values()), `${label}: every issue the filter passes`).toEqual(plainSet(expected));
+            expect(plainSet(read.last.values()), `${label}: every issue the filter passes`).toEqual(
+              plainSet(expected),
+            );
             expect(
               read.pages.reduce((sum, page) => sum + page.issues.length, 0),
               `${label}: no issue twice`,
@@ -206,18 +233,24 @@ export const issueSuite = <R>(
 
           const now = world.held.map(
             (each) =>
-              changed.find((one) => one.id.number === each.id.number && one.id.repository === each.id.repository) ??
-              each,
+              changed.find(
+                (one) =>
+                  one.id.number === each.id.number && one.id.repository === each.id.repository,
+              ) ?? each,
           );
           const from = Issue.Since.from(second(at));
           const read = yield* whole(world.repository, everything, from, world.held.length + 2);
-          const expected = now.filter((each) => each.id.repository === world.repository && admitted(from, each));
+          const expected = now.filter(
+            (each) => each.id.repository === world.repository && admitted(from, each),
+          );
 
           expect(read.ended, "the read ends").toBe(true);
-          expect(plainSet(read.last.values()), "the edited ones and those held at or after the time").toEqual(
-            plainSet(expected),
-          );
-          for (const each of changed) expect(read.last.has(each.id.number), `#${each.id.number} edited`).toBe(true);
+          expect(
+            plainSet(read.last.values()),
+            "the edited ones and those held at or after the time",
+          ).toEqual(plainSet(expected));
+          for (const each of changed)
+            expect(read.last.has(each.id.number), `#${each.id.number} edited`).toBe(true);
           yield* done("I4");
         }).pipe(Effect.provide(hostOf(world))),
       run,
@@ -237,7 +270,9 @@ export const issueSuite = <R>(
             Effect.gen(function* () {
               if (count !== 1 || Option.isNone(page.next)) return;
               const givenOne = page.issues[0];
-              const notYet = here.find((each) => !page.issues.some((one) => one.id.number === each.id.number));
+              const notYet = here.find(
+                (each) => !page.issues.some((one) => one.id.number === each.id.number),
+              );
               for (const each of [givenOne, notYet]) {
                 if (each === undefined) continue;
                 const after = edited(each, at);
@@ -246,8 +281,16 @@ export const issueSuite = <R>(
               }
             });
 
-          const read = yield* whole(world.repository, everything, before(world), world.held.length + 4, editOnce);
-          const now = here.map((each) => edits.find((one) => one.id.number === each.id.number) ?? each);
+          const read = yield* whole(
+            world.repository,
+            everything,
+            before(world),
+            world.held.length + 4,
+            editOnce,
+          );
+          const now = here.map(
+            (each) => edits.find((one) => one.id.number === each.id.number) ?? each,
+          );
 
           expect(edits.length, "two edits landed in one second").toBe(2);
           expect(read.ended, "the read ends").toBe(true);
@@ -273,9 +316,13 @@ export const issueSuite = <R>(
                 Effect.provide(hostOf(world, most)),
               ),
             );
-            expect(read._tag === "Success" ? "answered" : failureWord(read.failure), `limit ${most}`).toBe("answered");
+            expect(
+              read._tag === "Success" ? "answered" : failureWord(read.failure),
+              `limit ${most}`,
+            ).toBe("answered");
             if (read._tag === "Success") {
-              for (const page of read.success.pages) expect(page.issues.length).toBeLessThanOrEqual(most);
+              for (const page of read.success.pages)
+                expect(page.issues.length).toBeLessThanOrEqual(most);
               expect(read.success.last.size, `limit ${most}: every issue`).toBe(count);
             }
           }
@@ -293,9 +340,12 @@ export const issueSuite = <R>(
           const [first] = hereOf(world);
           if (first === undefined) return yield* Effect.die("the world holds issues");
           const one = readOne(world.repository, first.id.number);
-          const page = ask(Read.Read.issues(world.repository, new Issue.Filter({ updatedSince: before(world) })));
-          const word = <A, E extends { readonly _tag: string }>(effect: Effect.Effect<A, E, CodeHost.CodeHost>) =>
-            effect.pipe(Effect.match({ onFailure: failureWord, onSuccess: () => "answered" }));
+          const page = ask(
+            Read.Read.issues(world.repository, new Issue.Filter({ updatedSince: before(world) })),
+          );
+          const word = <A, E extends { readonly _tag: string }>(
+            effect: Effect.Effect<A, E, CodeHost.CodeHost>,
+          ) => effect.pipe(Effect.match({ onFailure: failureWord, onSuccess: () => "answered" }));
 
           for (const error of hostErrors) {
             yield* subject.fail("issue", Option.some(error));
@@ -328,7 +378,11 @@ export const issueSuite = <R>(
               issue: Option.some(first),
               ...(yield* traced(readOne(world.repository, first.id.number))),
             },
-            { number: world.unheld, issue: Option.none(), ...(yield* traced(readOne(world.repository, world.unheld))) },
+            {
+              number: world.unheld,
+              issue: Option.none(),
+              ...(yield* traced(readOne(world.repository, world.unheld))),
+            },
           ];
           const pages = [];
           for (const [label, filter] of world.filters) {
@@ -342,7 +396,9 @@ export const issueSuite = <R>(
             const named = spans.filter((span) => span.name === "codehost.get");
             expect(named.length, "one span codehost.get").toBe(1);
             expect(named[0]?.status._tag, "the span ended").toBe("Ended");
-            return Object.fromEntries([...(named[0]?.attributes ?? [])].map(([key, value]) => [key, String(value)]));
+            return Object.fromEntries(
+              [...(named[0]?.attributes ?? [])].map(([key, value]) => [key, String(value)]),
+            );
           };
 
           for (const each of ones) {
@@ -352,7 +408,10 @@ export const issueSuite = <R>(
             expect(attributes["kalfa.codehost.issue.id"]).toBe(String(each.number));
             expect(attributes["kalfa.codehost.found"]).toBe(String(Option.isSome(each.answer)));
             expect(attributes["kalfa.codehost.issue.state"]).toBe(
-              Option.match(each.issue, { onNone: () => undefined, onSome: (issue) => issue._tag.toLowerCase() }),
+              Option.match(each.issue, {
+                onNone: () => undefined,
+                onSome: (issue) => issue._tag.toLowerCase(),
+              }),
             );
           }
 
@@ -360,8 +419,12 @@ export const issueSuite = <R>(
             const attributes = attributesFrom(each.spans);
             expect(attributes["kalfa.codehost.read"], each.label).toBe("issues");
             expect(attributes["kalfa.codehost.repository"], each.label).toBe(world.repository);
-            expect(attributes["kalfa.codehost.count"], each.label).toBe(String(each.answer.issues.length));
-            expect(attributes["kalfa.codehost.more"], each.label).toBe(String(Option.isSome(each.answer.next)));
+            expect(attributes["kalfa.codehost.count"], each.label).toBe(
+              String(each.answer.issues.length),
+            );
+            expect(attributes["kalfa.codehost.more"], each.label).toBe(
+              String(Option.isSome(each.answer.next)),
+            );
           }
 
           const needles = [
@@ -369,7 +432,10 @@ export const issueSuite = <R>(
             ...world.held.flatMap((each) => [
               ...forms(each.title),
               ...each.labels.flatMap(forms),
-              ...Option.match(each.milestone, { onNone: () => [], onSome: (one) => forms(one.title) }),
+              ...Option.match(each.milestone, {
+                onNone: () => [],
+                onSome: (one) => forms(one.title),
+              }),
               ...each.assignees.flatMap((one) => forms(one.name)),
             ]),
           ];

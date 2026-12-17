@@ -1,10 +1,18 @@
 import { Schema } from "effect";
+
 import { markOf } from "../../criteria/mark.ts";
 import type { CriterionId } from "../../ids.ts";
 import { inert } from "../build/body.ts";
 import type { Brief } from "./gate.ts";
 import { type Criterion, TextKind } from "./pack.ts";
-import { type Finding, type From, type Graded, isAgainstDecision, type Place, type Sheet } from "./sheet.ts";
+import {
+  type Finding,
+  type From,
+  type Graded,
+  isAgainstDecision,
+  type Place,
+  type Sheet,
+} from "./sheet.ts";
 import type { KindVerdict } from "./verdict.ts";
 
 // The printout: the sheet as a comment a person can read, one per kind of
@@ -69,14 +77,20 @@ function rowLines(row: Graded, criterion: Criterion | undefined): string[] {
 
 /** One kind's comment. */
 export function renderKind(brief: Brief, sheet: Sheet, { kind, verdict }: KindVerdict): string {
-  const found = sheet.findings.filter((finding) => finding.kind === kind && finding.state === "open");
+  const found = sheet.findings.filter(
+    (finding) => finding.kind === kind && finding.state === "open",
+  );
   const open = found.filter((finding) => !isAgainstDecision(finding));
   const against = found.filter(isAgainstDecision);
   const criterionOf = (id: CriterionId) => brief.criteria.find((criterion) => criterion.id === id);
   const notLooked = [
-    ...sheet.rows.flatMap((row) => (row.grade === "unseen" ? [`- Criterion ${row.id}: ${flat(row.says)}`] : [])),
+    ...sheet.rows.flatMap((row) =>
+      row.grade === "unseen" ? [`- Criterion ${row.id}: ${flat(row.says)}`] : [],
+    ),
     ...sheet.skipped.map((skipped) => `- ${flat(skipped.what)}: ${flat(skipped.why)}`),
-    ...brief.left.map((left) => `- ${left}: the change owes this review too. This stage does not do it.`),
+    ...brief.left.map(
+      (left) => `- ${left}: the change owes this review too. This stage does not do it.`,
+    ),
     `- The required checks were read at this commit (${brief.checks.state}). They were not run again.`,
   ];
   return [
@@ -111,5 +125,9 @@ export const Comment = Schema.Struct({ kind: TextKind, text: Schema.String });
 export type Comment = typeof Comment.Type;
 
 /** One comment per kind, in the order of the verdicts. */
-export const render = (brief: Brief, sheet: Sheet, verdicts: readonly KindVerdict[]): readonly Comment[] =>
+export const render = (
+  brief: Brief,
+  sheet: Sheet,
+  verdicts: readonly KindVerdict[],
+): readonly Comment[] =>
   verdicts.map((verdict) => ({ kind: verdict.kind, text: renderKind(brief, sheet, verdict) }));

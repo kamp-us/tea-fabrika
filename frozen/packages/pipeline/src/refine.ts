@@ -1,5 +1,6 @@
 import { Cmd, defineMachine, structuralHash } from "@demlik/tea";
 import { z } from "zod";
+
 import { checkRun } from "./primitives.ts";
 
 // Draft and vet, as a child machine a parent holds and steps with `applyCell`,
@@ -116,7 +117,9 @@ export interface RefineConfig<N extends string, B, D, V, R> {
 }
 
 /** Make one writer-and-checker loop: its two Cmds and the machine that runs them. */
-export function createRefine<const N extends string, B, D, V, R = never>(config: RefineConfig<N, B, D, V, R>) {
+export function createRefine<const N extends string, B, D, V, R = never>(
+  config: RefineConfig<N, B, D, V, R>,
+) {
   const feedback = config.feedback ?? sentBack;
   const stopOf = config.stopOf ?? (() => null);
 
@@ -209,7 +212,10 @@ export function createRefine<const N extends string, B, D, V, R = never>(config:
         }
 
         return a.kind === "more" && a.tries >= 1
-          ? writing({ ...run(s), tries: s.tries + 1, limit: s.limit + a.tries }, feedback(s.problems))
+          ? writing(
+              { ...run(s), tries: s.tries + 1, limit: s.limit + a.tries },
+              feedback(s.problems),
+            )
           : stay(s);
       default:
         return stay(s);
@@ -243,7 +249,8 @@ export function createRefine<const N extends string, B, D, V, R = never>(config:
    * write's answer that comes a second time, late, or a check of an older
    * draft) changes nothing.
    */
-  const answers = (s: State, m: Answer): boolean => structuralHash(m.cmd) === structuralHash(inFlight(s));
+  const answers = (s: State, m: Answer): boolean =>
+    structuralHash(m.cmd) === structuralHash(inFlight(s));
   type Start = Extract<RefineMsg<B>, { type: "start" }>;
 
   const update = {
@@ -253,7 +260,10 @@ export function createRefine<const N extends string, B, D, V, R = never>(config:
       }
 
       const tries = Math.max(1, m.tries ?? 1);
-      return writing({ brief: m.brief, session: m.session, tries, limit: Math.max(tries, m.limit) }, m.note);
+      return writing(
+        { brief: m.brief, session: m.session, tries, limit: Math.max(tries, m.limit) },
+        m.note,
+      );
     },
     resume: (s: State): Step => resume(s),
     answer: (s: State, m: Extract<RefineMsg<B>, { type: "answer" }>): Step => answer(s, m.answer),

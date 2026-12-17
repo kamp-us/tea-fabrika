@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { CONTENT, cutTag } from "./otlp.ts";
 
 // How a record cuts a tag's text (./otlp.ts): any tag at 1,024 characters (`MAX_TAG`), and the two

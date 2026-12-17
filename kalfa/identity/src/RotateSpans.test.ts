@@ -2,9 +2,11 @@
 // signature over a `rotated`, in any form, its body and the stamp's JSON are in no span and no refusal, whether a rotate is signed, applied and submitted with
 // its stamp, or a rotate of each refused class is applied. They run in memory on every pull request.
 import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Predicate, Result, type Tracer } from "effect";
 import { Base64, Base64Url } from "effect/encoding";
+
 import * as Change from "./Change.ts";
 import { sceneTexture } from "./History.test-support.ts";
 import { Kept } from "./Kept.ts";
@@ -26,7 +28,12 @@ import * as Signed from "./Signed.ts";
 
 const texture = Arbitrary.all({ scene: sceneTexture, t0: between(0, 1_000_000_000) });
 
-const WHOLE = { depth: null, showHidden: true, breakLength: Infinity, maxArrayLength: null } as const;
+const WHOLE = {
+  depth: null,
+  showHidden: true,
+  breakLength: Infinity,
+  maxArrayLength: null,
+} as const;
 
 /** The forms of a signature: as JSON writes its bytes, base64, base64url, hex, and its numbers as an array prints them. */
 const byteForms = (found: Uint8Array): ReadonlyArray<string> => [
@@ -56,7 +63,9 @@ const ending = (span: Tracer.Span): string => {
 
   const exit = status.exit;
 
-  return Exit.isFailure(exit) ? `${Cause.pretty(exit.cause)}\n${inspect(exit.cause, WHOLE)}` : "ended";
+  return Exit.isFailure(exit)
+    ? `${Cause.pretty(exit.cause)}\n${inspect(exit.cause, WHOLE)}`
+    : "ended";
 };
 
 /** The text a span holds: its name, its attributes, its events and how it ended. */
@@ -71,7 +80,10 @@ const spanText = (span: Tracer.Span): string =>
   ].join("\n");
 
 /** The needles that some text holds, cut short so a report never prints one in full. */
-const showsAny = (texts: ReadonlyArray<string>, needles: ReadonlyArray<string>): ReadonlyArray<string> => {
+const showsAny = (
+  texts: ReadonlyArray<string>,
+  needles: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
   const squeeze = (text: string): string => text.replaceAll(/\s+/gu, "");
   const all = squeeze(texts.join("\u0000"));
 
@@ -99,8 +111,10 @@ it.effect.prop(
       const { ctx } = s;
       const printed: Array<string> = [];
       const needles: Array<string> = [];
-      const record = (run: { readonly spans: ReadonlyArray<Tracer.Span>; readonly logs: ReadonlyArray<string> }) =>
-        printed.push(...run.spans.map(spanText), ...run.logs);
+      const record = (run: {
+        readonly spans: ReadonlyArray<Tracer.Span>;
+        readonly logs: ReadonlyArray<string>;
+      }) => printed.push(...run.spans.map(spanText), ...run.logs);
       const [valid] = validRotates(s);
       const move = valid?.move ?? expect.fail("a rotate");
       const stamp = senderOf(ctx, move.stamp ?? expect.fail("a stamp"));
@@ -108,7 +122,14 @@ it.effect.prop(
 
       // A rotate signed by the next key through `Signed.make`, applied, then submitted with its stamp through a service.
       const signing = yield* watched(
-        Signed.make(Change.Rotated.make({ project: ctx.project, key: ctx.world(move.key).key, next: next.key }), next),
+        Signed.make(
+          Change.Rotated.make({
+            project: ctx.project,
+            key: ctx.world(move.key).key,
+            next: next.key,
+          }),
+          next,
+        ),
       );
       record(signing);
 
@@ -123,7 +144,10 @@ it.effect.prop(
       const applied = yield* watched(Effect.sync(() => s.project.apply(kept)));
       record(applied);
 
-      expect(Exit.isSuccess(applied.exit) && Result.isSuccess(applied.exit.value), "the rotate is applied").toBe(true);
+      expect(
+        Exit.isSuccess(applied.exit) && Result.isSuccess(applied.exit.value),
+        "the rotate is applied",
+      ).toBe(true);
 
       const submitted = yield* watched(
         Effect.gen(function* () {
@@ -142,7 +166,9 @@ it.effect.prop(
       const last = submitted.spans.filter((span) => span.name === "identity.submit").at(-1);
 
       expect(
-        ["answer", "change", "key", "replaces"].map((name) => last?.attributes.get(`kalfa.identity.${name}`)),
+        ["answer", "change", "key", "replaces"].map((name) =>
+          last?.attributes.get(`kalfa.identity.${name}`),
+        ),
         "T7: the submit span of a kept rotate",
       ).toEqual(["kept", "rotated", next.key, ctx.world(T.W).key]);
 
@@ -152,7 +178,9 @@ it.effect.prop(
       for (const probe of probes) {
         needles.push(...needlesOf(keptX(ctx, probe.move, s.at)));
 
-        const { exit, spans, logs } = yield* watched(Effect.sync(() => tryX(probe.base, probe.move)));
+        const { exit, spans, logs } = yield* watched(
+          Effect.sync(() => tryX(probe.base, probe.move)),
+        );
         record({ spans, logs });
 
         if (Exit.isSuccess(exit) && Result.isFailure(exit.value)) {
@@ -163,7 +191,9 @@ it.effect.prop(
         }
       }
 
-      expect(printed.length > probes.length, "the flows printed what the law looks through").toBe(true);
+      expect(printed.length > probes.length, "the flows printed what the law looks through").toBe(
+        true,
+      );
       expect(showsAny(printed, needles), "no signature, body or stamp, anywhere").toEqual([]);
     }),
   { arbitrary: { runs: 10, seed: SEED } },

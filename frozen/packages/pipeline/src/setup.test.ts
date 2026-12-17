@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { DEFAULT_SETTINGS, type Settings } from "./settings.ts";
 import { HOLDS_NOTHING, type Holds, type Local, setupLines, setupOf } from "./setup.ts";
 
@@ -15,7 +16,8 @@ const NPM: Holds = { files: new Set(["package-lock.json"]), rubrics: {} };
 const linesOf = (settings: Settings, holds: Holds, local: Local = NOTHING_SAID) =>
   setupLines(setupOf(settings, holds, local, PLACES), holds, settings);
 
-const lineOf = (lines: readonly string[], key: string) => lines.filter((line) => line.startsWith(key)).join("\n");
+const lineOf = (lines: readonly string[], key: string) =>
+  lines.filter((line) => line.startsWith(key)).join("\n");
 
 describe("a repository that writes nothing", () => {
   const setup = setupOf(DEFAULT_SETTINGS, NPM, NOTHING_SAID, PLACES);
@@ -34,7 +36,9 @@ describe("a repository that writes nothing", () => {
       effort: { value: "medium", from: "default" },
       budget: { value: 2, from: "default" },
     });
-    expect(lineOf(lines, "build.install")).toBe("build.install: npm ci (default: package-lock.json at main)");
+    expect(lineOf(lines, "build.install")).toBe(
+      "build.install: npm ci (default: package-lock.json at main)",
+    );
     expect(lineOf(lines, "review.rubrics")).toContain("the rubrics fabrika ships");
     expect(lineOf(lines, "rules")).toContain("CLAUDE.md none at main");
   });
@@ -47,11 +51,15 @@ describe("a repository that writes nothing", () => {
 
   it("a CODEOWNERS file GitHub would read elsewhere is named as not read", () => {
     const holds: Holds = { files: new Set(["CODEOWNERS"]), rubrics: {} };
-    expect(lineOf(linesOf(DEFAULT_SETTINGS, holds), "ship.approval")).toContain("(CODEOWNERS is not read)");
+    expect(lineOf(linesOf(DEFAULT_SETTINGS, holds), "ship.approval")).toContain(
+      "(CODEOWNERS is not read)",
+    );
   });
 
   it("no lockfile: nothing is installed, and the line says why", () => {
-    expect(setupOf(DEFAULT_SETTINGS, HOLDS_NOTHING, NOTHING_SAID, PLACES).install.value).toEqual([]);
+    expect(setupOf(DEFAULT_SETTINGS, HOLDS_NOTHING, NOTHING_SAID, PLACES).install.value).toEqual(
+      [],
+    );
     expect(lineOf(linesOf(DEFAULT_SETTINGS, HOLDS_NOTHING), "build.install")).toBe(
       "build.install: none (default: no lockfile at main)",
     );
@@ -96,12 +104,16 @@ describe("the line a run prints about review kinds", () => {
   });
 
   it("no .fabrika.jsonc at main: nothing is said about one", () => {
-    expect(linesOf(DEFAULT_SETTINGS, NPM).filter((line) => line.includes(".fabrika.jsonc"))).toEqual([]);
+    expect(
+      linesOf(DEFAULT_SETTINGS, NPM).filter((line) => line.includes(".fabrika.jsonc")),
+    ).toEqual([]);
   });
 
   it(".fabrika.jsonc at main: the run says it is not read, and where the rules are", () => {
     expect(kindsLines(DEFAULT_SETTINGS, JSONC)).toEqual([NOTHING_NAMED, NOT_READ]);
-    expect(linesOf(DEFAULT_SETTINGS, JSONC).filter((line) => line.includes(".fabrika.jsonc"))).toEqual([NOT_READ]);
+    expect(
+      linesOf(DEFAULT_SETTINGS, JSONC).filter((line) => line.includes(".fabrika.jsonc")),
+    ).toEqual([NOT_READ]);
   });
 
   it(".fabrika.jsonc at main beside rules in the file: still said, since a person may think it counts", () => {
@@ -113,7 +125,10 @@ describe("the line a run prints about review kinds", () => {
 });
 
 describe("where each agent setting comes from", () => {
-  const settings: Settings = { ...DEFAULT_SETTINGS, agents: { build: { model: "haiku", usd: 0.4 } } };
+  const settings: Settings = {
+    ...DEFAULT_SETTINGS,
+    agents: { build: { model: "haiku", usd: 0.4 } },
+  };
   const local: Local = { model: "sonnet", effort: "high", budget: null, rubrics: null };
 
   it("fabrika.toml's step table first, then tsh.toml, then the code's own", () => {
@@ -143,7 +158,10 @@ describe("a repository that names its own", () => {
     ledger: { at: "sqlite" },
   };
   const holds: Holds = { files: new Set(["package-lock.json"]), rubrics: { "code.md": "# ours" } };
-  const setup = setupOf(settings, holds, NOTHING_SAID, { shipped: "/fabrika/rubrics", repo: "/w/r" });
+  const setup = setupOf(settings, holds, NOTHING_SAID, {
+    shipped: "/fabrika/rubrics",
+    repo: "/w/r",
+  });
   const lines = setupLines(setup, holds, settings);
 
   it("[review] is what the start of a run prints as the kinds", () => {
@@ -159,7 +177,9 @@ describe("a repository that names its own", () => {
     expect(setup.rubrics).toEqual({ value: "/w/r", from: "fabrika.toml" });
     expect(setup.approval).toEqual({ value: "none", from: "fabrika.toml" });
     expect(setup.ledger).toEqual({ value: "sqlite", from: "fabrika.toml" });
-    expect(lineOf(lines, "build.checks")).toBe("build.checks: npm test (default: the [[checks.run]] commands)");
+    expect(lineOf(lines, "build.checks")).toBe(
+      "build.checks: npm test (default: the [[checks.run]] commands)",
+    );
   });
 
   it("a rubric its folder lacks is named, with the stop it leads to", () => {

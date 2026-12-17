@@ -9,6 +9,7 @@
 import { Effect, Equal, Exit, Option, Result, Schema } from "effect";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
+
 import { ParentText, Rev } from "../../Rev.ts";
 import type { Sql, SqlValue } from "../../Sql.ts";
 import { causeClass, errorClass, short } from "../../telemetry/Trace.ts";
@@ -83,7 +84,9 @@ const isParent = Schema.is(Schema.NullOr(ParentText));
 
 const decodeLine = Schema.decodeUnknownResult(Line, strict);
 
-const decodeId = Schema.decodeUnknownResult(Schema.Struct({ stream: Entry.fields.stream, id: Entry.fields.id }));
+const decodeId = Schema.decodeUnknownResult(
+  Schema.Struct({ stream: Entry.fields.stream, id: Entry.fields.id }),
+);
 
 const decodeRow = Schema.decodeUnknownSync(Row);
 
@@ -133,7 +136,17 @@ const check = (stream: string, id: string, input: unknown): Result.Result<Line, 
   }
 
   const { by, sentAt, parent, traceId, build, body } = line.success;
-  const texts = [stream, id, by, line.success.for, sentAt, parent, traceId, build, line.success._tag];
+  const texts = [
+    stream,
+    id,
+    by,
+    line.success.for,
+    sentAt,
+    parent,
+    traceId,
+    build,
+    line.success._tag,
+  ];
   const size = bytes([...texts, JSON.stringify(body)]);
 
   // node:sqlite answers what workerd would (flag 13).
@@ -165,7 +178,9 @@ const decide = (
           : Placing.cases.refused.make({ reason: "id_reused" }),
       ),
     onNone: () =>
-      line.seen > head ? Option.some(Placing.cases.refused.make({ reason: "seen_ahead" })) : Option.none(),
+      line.seen > head
+        ? Option.some(Placing.cases.refused.make({ reason: "seen_ahead" }))
+        : Option.none(),
   });
 
 /** What an atomic step threw: a SQL error, or a row that did not decode. Typed at once below. */
@@ -189,7 +204,10 @@ export const ledgerStore = (
   policy?: WritePolicy["Service"],
 ): (typeof Referee)["Service"] & {
   readonly transact: <A>(step: (turn: LedgerTurn) => A) => Effect.Effect<A, LedgerError>;
-  readonly streams: (prefix: string, after: string | null) => Effect.Effect<ReadonlyArray<string>, LedgerError>;
+  readonly streams: (
+    prefix: string,
+    after: string | null,
+  ) => Effect.Effect<ReadonlyArray<string>, LedgerError>;
 } => {
   let ready = false;
 
@@ -255,13 +273,16 @@ export const ledgerStore = (
 
   /** The stream's entry under `id`, by the UNIQUE (stream, id) index. */
   const byId = (stream: string, id: string): Option.Option<Entry> =>
-    Option.map(one(`SELECT * FROM entries WHERE stream = ? AND id = ?`, stream, id), (row) => decodeRow(row));
+    Option.map(one(`SELECT * FROM entries WHERE stream = ? AND id = ?`, stream, id), (row) =>
+      decodeRow(row),
+    );
 
   const place = (stream: string, id: string, line: Line, now: () => number): Placing => {
     const first = byId(stream, id);
 
-    const last = Option.map(one(`SELECT rev, "arrivedAt" FROM entries ORDER BY rev DESC LIMIT 1`), (row) =>
-      decodeHead(row),
+    const last = Option.map(
+      one(`SELECT rev, "arrivedAt" FROM entries ORDER BY rev DESC LIMIT 1`),
+      (row) => decodeHead(row),
     );
 
     const head = Option.match(last, { onNone: () => 0, onSome: (row) => row.rev });
@@ -274,10 +295,16 @@ export const ledgerStore = (
     const rev = head + 1;
 
     const pos =
-      decodeLast(Option.getOrThrow(one(`SELECT coalesce(max(pos), 0) AS pos FROM entries WHERE stream = ?`, stream)))
-        .pos + 1;
+      decodeLast(
+        Option.getOrThrow(
+          one(`SELECT coalesce(max(pos), 0) AS pos FROM entries WHERE stream = ?`, stream),
+        ),
+      ).pos + 1;
 
-    const arrivedAt = Math.max(now(), Option.match(last, { onNone: () => 0, onSome: (row) => row.arrivedAt }));
+    const arrivedAt = Math.max(
+      now(),
+      Option.match(last, { onNone: () => 0, onSome: (row) => row.arrivedAt }),
+    );
     const admitted = policy?.admit(Entry.make({ id, stream, rev, pos, arrivedAt, ...line }));
 
     if (admitted !== undefined && Result.isFailure(admitted)) {
@@ -304,7 +331,11 @@ export const ledgerStore = (
     );
 
     const rings = Arr.map(
-      sql.exec(`DELETE FROM rings WHERE stream = ? AND after < ? RETURNING "to", after`, stream, rev),
+      sql.exec(
+        `DELETE FROM rings WHERE stream = ? AND after < ? RETURNING "to", after`,
+        stream,
+        rev,
+      ),
       (row) => decodeRing(row),
     );
 
@@ -366,10 +397,14 @@ export const ledgerStore = (
           Appended.cases.placed.make({ rev, pos }),
         ),
       placed: ({ rev, pos, rings }) =>
-        Effect.forEach(rings, (waiter) => ring(stream, rev, waiter).pipe(Effect.catchCause(() => Effect.void)), {
-          concurrency: "unbounded",
-          discard: true,
-        }).pipe(
+        Effect.forEach(
+          rings,
+          (waiter) => ring(stream, rev, waiter).pipe(Effect.catchCause(() => Effect.void)),
+          {
+            concurrency: "unbounded",
+            discard: true,
+          },
+        ).pipe(
           Effect.andThen(
             Effect.annotateCurrentSpan({
               [tag("answer")]: "placed",
@@ -398,7 +433,12 @@ export const ledgerStore = (
         ),
       );
       const entries = Arr.map(
-        sql.exec(`SELECT * FROM entries WHERE stream = ? AND rev > ? ORDER BY rev LIMIT ?`, stream, after, PAGE),
+        sql.exec(
+          `SELECT * FROM entries WHERE stream = ? AND rev > ? ORDER BY rev LIMIT ?`,
+          stream,
+          after,
+          PAGE,
+        ),
         (row) => decodeRow(row),
       );
 
@@ -469,7 +509,11 @@ export const ledgerStore = (
         ensureOpen();
 
         return Arr.map(
-          sql.exec(`SELECT * FROM entries WHERE stream = ? AND rev > ? ORDER BY rev`, stream, after),
+          sql.exec(
+            `SELECT * FROM entries WHERE stream = ? AND rev > ? ORDER BY rev`,
+            stream,
+            after,
+          ),
           (row) => decodeRow(row),
         );
       },
@@ -482,7 +526,9 @@ export const ledgerStore = (
         ensureOpen();
 
         return decodeTop(
-          Option.getOrThrow(one(`SELECT coalesce(max(rev), 0) AS rev FROM entries WHERE stream = ?`, stream)),
+          Option.getOrThrow(
+            one(`SELECT coalesce(max(rev), 0) AS rev FROM entries WHERE stream = ?`, stream),
+          ),
         ).rev;
       },
       end: (stream) => {
@@ -491,7 +537,9 @@ export const ledgerStore = (
         // A stream's pos only grows, so its newest entry's pos is its largest, which the
         // UNIQUE (stream, pos) index answers. One row always, empty stream included.
         return Option.fromNullishOr(
-          decodeEnd(Option.getOrThrow(one(`SELECT max(pos) AS pos FROM entries WHERE stream = ?`, stream))).pos,
+          decodeEnd(
+            Option.getOrThrow(one(`SELECT max(pos) AS pos FROM entries WHERE stream = ?`, stream)),
+          ).pos,
         );
       },
       append: (stream, id, input) => {
@@ -532,7 +580,8 @@ export const ledgerStore = (
     const committed = yield* atomic((now) => inTurn(step, now));
     yield* Effect.forEach(
       committed.rings,
-      ({ stream, rev, waiter }) => ring(stream, rev, waiter).pipe(Effect.catchCause(() => Effect.void)),
+      ({ stream, rev, waiter }) =>
+        ring(stream, rev, waiter).pipe(Effect.catchCause(() => Effect.void)),
       {
         discard: true,
         concurrency: 1,
@@ -577,7 +626,8 @@ export const policyFor = Effect.fnUntraced(function* (policy: WritePolicy["Servi
     : { admit: (entry: Entry) => policy.admit(entry, writer.value) };
 });
 
-const hasEntries = (sql: Sql) => sql.exec("SELECT name FROM sqlite_master WHERE name='entries'").length !== 0;
+const hasEntries = (sql: Sql) =>
+  sql.exec("SELECT name FROM sqlite_master WHERE name='entries'").length !== 0;
 
 /**
  * The committed entries a selection names, oldest first. None before the ledger's table exists.
@@ -593,7 +643,8 @@ export const committedEntries = (sql: Sql, selection: Selection): ReadonlyArray<
     all: ({ after }) => sql.exec("SELECT * FROM entries WHERE rev > ? ORDER BY rev", after),
     stream: ({ stream, after }) =>
       sql.exec("SELECT * FROM entries WHERE stream = ? AND rev > ? ORDER BY rev", stream, after),
-    entry: ({ stream, pos }) => sql.exec("SELECT * FROM entries WHERE stream = ? AND pos = ?", stream, pos),
+    entry: ({ stream, pos }) =>
+      sql.exec("SELECT * FROM entries WHERE stream = ? AND pos = ?", stream, pos),
   });
 
   return Arr.map(rows, (row) => decodeRow(row));

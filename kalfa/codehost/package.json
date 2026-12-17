@@ -1,20 +1,13 @@
 {
   "name": "@kalfa/codehost",
   "version": "0.1.2",
-  "type": "module",
   "description": "Read a change request from a code host, write to it, and ask it for an access grant: three services, a host held in memory for tests, and a host over GitHub.",
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/codehost#readme",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/codehost"
-  },
-  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/codehost#readme",
-  "scripts": {
-    "build": "tsdown",
-    "prepack": "tsdown",
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "typecheck": "tsc --noEmit -p ."
   },
   "files": [
     "dist",
@@ -24,6 +17,7 @@
     "!src/**/*.test.ts",
     "!src/**/*.test-support.ts"
   ],
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./github": "./src/github/CodeHostGitHub.ts",
@@ -31,27 +25,24 @@
     "./package.json": "./package.json"
   },
   "publishConfig": {
-    "access": "public",
     "exports": {
       ".": "./dist/index.js",
       "./github": "./dist/github.js",
       "./memory": "./dist/memory.js",
       "./package.json": "./package.json"
-    }
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "tsdown",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@kalfa/config": "workspace:^",
     "@kalfa/diagnostics": "workspace:^",
     "@kalfa/git": "workspace:^"
-  },
-  "peerDependencies": {
-    "@kalfa/github": "workspace:^",
-    "effect": "catalog:peers"
-  },
-  "peerDependenciesMeta": {
-    "@kalfa/github": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:",
@@ -65,5 +56,14 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "@kalfa/github": "workspace:^",
+    "effect": "catalog:peers"
+  },
+  "peerDependenciesMeta": {
+    "@kalfa/github": {
+      "optional": true
+    }
   }
 }

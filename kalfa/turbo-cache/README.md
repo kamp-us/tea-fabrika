@@ -25,14 +25,14 @@ export default Cloudflare.Worker(
 
 This repo's Worker and stack are `fabrika/apps/turbo-cache`.
 
-| Route | What it does |
-|---|---|
-| `GET /v8/artifacts/:hash?slug=<team>` | the artifact's bytes and its `x-artifact-*` headers; 404 when not kept |
-| `HEAD /v8/artifacts/:hash?slug=<team>` | the same headers, no body |
-| `PUT /v8/artifacts/:hash?slug=<team>` | keeps the body and the four `x-artifact-*` headers, 202 |
-| `POST /v8/artifacts?slug=<team>` | `{ "hashes": [...] }` in, each hash to `{ taskDurationMs, sha?, dirtyHash? }` or `null` out |
-| `POST /v8/artifacts/events` | taken and dropped |
-| `GET /v8/artifacts/status` | `{ "status": "enabled" }` |
+| Route                                  | What it does                                                                                |
+| -------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `GET /v8/artifacts/:hash?slug=<team>`  | the artifact's bytes and its `x-artifact-*` headers; 404 when not kept                      |
+| `HEAD /v8/artifacts/:hash?slug=<team>` | the same headers, no body                                                                   |
+| `PUT /v8/artifacts/:hash?slug=<team>`  | keeps the body and the four `x-artifact-*` headers, 202                                     |
+| `POST /v8/artifacts?slug=<team>`       | `{ "hashes": [...] }` in, each hash to `{ taskDurationMs, sha?, dirtyHash? }` or `null` out |
+| `POST /v8/artifacts/events`            | taken and dropped                                                                           |
+| `GET /v8/artifacts/status`             | `{ "status": "enabled" }`                                                                   |
 
 turbo sends the team as `teamId` when it starts with `team_`, else as `slug`; either works. Every route needs `Authorization: Bearer <token>`. The
 Worker holds only the token's SHA-256 (the secret `TURBO_TOKEN_SHA256`), so whoever deploys never needs the token itself. A wrong token is 401, a

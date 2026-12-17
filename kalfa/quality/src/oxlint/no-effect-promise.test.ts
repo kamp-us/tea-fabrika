@@ -6,6 +6,7 @@
 // - drop the `grouped` check: `Effect.tryPromise(({ try: p, catch: c }))` stops firing;
 // - take two arguments when the first is an object: `Effect.tryPromise({ try: p, catch: c }, 1)` stops firing.
 import { it } from "@effect/vitest";
+
 import { noEffectPromise } from "./no-effect-promise.ts";
 import { check } from "./Tester.test-support.ts";
 

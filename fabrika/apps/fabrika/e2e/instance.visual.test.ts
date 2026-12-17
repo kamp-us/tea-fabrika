@@ -4,11 +4,13 @@ import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import { it } from "@effect/vitest";
 import { String as Str, Array as Arr, Effect, Option, Schema } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterEach, describe, expect } from "vitest";
+
 import { heldPort } from "../src/port.test-support.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -194,17 +196,22 @@ const driver = async (page: Page, url: string, tab: string) => {
       const publicBytes = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
       const raw = b64(publicBytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 
-      const fingerprint = `SHA256:${b64(new Uint8Array(await crypto.subtle.digest("SHA-256", publicBytes))).replace(
-        /=+$/,
-        "",
-      )}`;
+      const fingerprint = `SHA256:${b64(
+        new Uint8Array(await crypto.subtle.digest("SHA-256", publicBytes)),
+      ).replace(/=+$/, "")}`;
 
       const key = pair.privateKey;
 
       const proof = async (text: string) => {
         const blob = concat(field("ssh-ed25519"), field(publicBytes));
         const digest = new Uint8Array(await crypto.subtle.digest("SHA-512", bytes(text)));
-        const payload = concat(bytes("SSHSIG"), field("fabrika-client"), field(""), field("sha512"), field(digest));
+        const payload = concat(
+          bytes("SSHSIG"),
+          field("fabrika-client"),
+          field(""),
+          field("sha512"),
+          field(digest),
+        );
         const signed = new Uint8Array(await crypto.subtle.sign("Ed25519", key, payload));
         const version = new Uint8Array(4);
         new DataView(version.buffer).setUint32(0, 1);
@@ -254,7 +261,9 @@ const driver = async (page: Page, url: string, tab: string) => {
 
       const connect = () =>
         new Promise<any>((done, fail) => {
-          socket = new WebSocket(`${url.replace("http", "ws")}/client/${encodeURIComponent(fingerprint)}/${tab}`);
+          socket = new WebSocket(
+            `${url.replace("http", "ws")}/client/${encodeURIComponent(fingerprint)}/${tab}`,
+          );
           connections++;
           socket.onerror = () => fail(new Error("WebSocket failed"));
           socket.onclose = () => {
@@ -333,8 +342,12 @@ describe("P12 real browser protocol", () => {
         expect(first.fingerprint).toBe(second.fingerprint);
         expect(first.first.error.data.reason).toBe("not_granted");
         expect(second.first.error.data.reason).toBe("not_granted");
-        const firstKnock = yield* Effect.promise(() => rpc(a, "gateway.knock", { label: "Chromium" }));
-        const secondKnock = yield* Effect.promise(() => rpc(b, "gateway.knock", { label: "Chromium" }));
+        const firstKnock = yield* Effect.promise(() =>
+          rpc(a, "gateway.knock", { label: "Chromium" }),
+        );
+        const secondKnock = yield* Effect.promise(() =>
+          rpc(b, "gateway.knock", { label: "Chromium" }),
+        );
         const code = firstKnock.result.code;
         expect(secondKnock.result.code).toBe(code);
 
@@ -356,22 +369,31 @@ describe("P12 real browser protocol", () => {
 
         for (const page of [a, b]) {
           yield* Effect.promise(() =>
-            page.waitForFunction(() => window.p12.frames.some((f: any) => f.method === "reinitialized")),
+            page.waitForFunction(() =>
+              window.p12.frames.some((f: any) => f.method === "reinitialized"),
+            ),
           );
 
           const reinitialized = Option.getOrUndefined(
-            Arr.findFirst(yield* Effect.promise(() => state(page)), (f: any) => f.method === "reinitialized"),
+            Arr.findFirst(
+              yield* Effect.promise(() => state(page)),
+              (f: any) => f.method === "reinitialized",
+            ),
           );
 
           expect(reinitialized.result.error).toBeUndefined();
-          expect(yield* Effect.promise(() => page.evaluate(() => window.p12.connections()))).toBe(1);
+          expect(yield* Effect.promise(() => page.evaluate(() => window.p12.connections()))).toBe(
+            1,
+          );
         }
 
         const processes = yield* Effect.promise(() =>
           rpc(a, "ledger.read", { stream: "processes/counter:1", after: 0 }),
         );
 
-        const started = processes.result.entries.find((r: any) => r._tag === "started" && r.body.name === "counter:1");
+        const started = processes.result.entries.find(
+          (r: any) => r._tag === "started" && r.body.name === "counter:1",
+        );
         // P40: the registered name stays `counter:1`; the code it runs is the core pack's `fabrika/counter`.
         expect(started.body.program).toBe("fabrika/counter");
         const pid = started.body.process;
@@ -394,14 +416,19 @@ describe("P12 real browser protocol", () => {
         );
 
         expect(accepted.result).toMatchObject({ _tag: "accepted", pos: 1 });
-        expect((yield* Effect.promise(() => waiting)).result).toMatchObject({ rev: accepted.result.rev });
+        expect((yield* Effect.promise(() => waiting)).result).toMatchObject({
+          rev: accepted.result.rev,
+        });
         // The original connection must receive the patch before a reload or another view.open.
         yield* Effect.promise(() =>
           a.waitForFunction(() => window.p12.frames.some((f: any) => f.method === "view.patch")),
         );
 
         const idlePatch = Option.getOrUndefined(
-          Arr.findFirst(yield* Effect.promise(() => state(a)), (f: any) => f.method === "view.patch"),
+          Arr.findFirst(
+            yield* Effect.promise(() => state(a)),
+            (f: any) => f.method === "view.patch",
+          ),
         );
 
         expect(idlePatch.params).toMatchObject({ base: 0, rev: accepted.result.pos });
@@ -421,7 +448,9 @@ describe("P12 real browser protocol", () => {
         );
 
         expect(retry.result).toEqual(accepted.result);
-        expect((yield* Effect.promise(() => rpc(a, "view.open", { pid }))).result.view).toEqual({ count: 1 });
+        expect((yield* Effect.promise(() => rpc(a, "view.open", { pid }))).result.view).toEqual({
+          count: 1,
+        });
         expect(s.output()).not.toContain("PRIVATE KEY");
       }),
   );

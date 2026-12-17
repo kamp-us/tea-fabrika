@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as ScopedRef from "effect/ScopedRef";
+
 import { Doorbell } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
@@ -44,7 +45,10 @@ const coordination: ReloadTest.Rig["coordination"] = (ledger, manager, next) =>
     {
       by: "SHA256:brain",
       owner: Owner.cases.brain.make({}),
-      recipient: Recipient.cases.client.make({ client: "brain", session: "process_0000000000e008000000000003" }),
+      recipient: Recipient.cases.client.make({
+        client: "brain",
+        session: "process_0000000000e008000000000003",
+      }),
     },
     next,
   ).pipe(
@@ -64,7 +68,13 @@ const rows: ReloadTest.Rig["rows"] = (sql) =>
     : Arr.map(sql.exec("SELECT * FROM entries ORDER BY rev"), (raw) => {
         const row = decode(raw);
 
-        return { stream: row.stream, id: row.id, event: row._tag, body: row.body, build: row.build };
+        return {
+          stream: row.stream,
+          id: row.id,
+          event: row._tag,
+          body: row.body,
+          build: row.build,
+        };
       });
 
 ReloadTest.suite({ open, coordination, rows });

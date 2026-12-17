@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { keyOf, keysIn } from "./keys.ts";
 import { columns, shown } from "./screen.ts";
 

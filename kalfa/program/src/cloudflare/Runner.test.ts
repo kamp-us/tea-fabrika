@@ -7,6 +7,7 @@ import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
 import { Arbitrary, Clock, DateTime, Effect, type Schema } from "effect";
 import { TestClock } from "effect/testing";
+
 import { tracing } from "../laws/support.test-support.ts";
 import {
   Add,
@@ -66,7 +67,10 @@ const scripts = Arbitrary.all({
         }),
         (drawn): Move => ({ _tag: "append", ...drawn }),
       ),
-      Arbitrary.map(pick(["alarm", "stream", "start"] as const), (cause): Move => ({ _tag: "wake", cause })),
+      Arbitrary.map(pick(["alarm", "stream", "start"] as const), (cause): Move => ({
+        _tag: "wake",
+        cause,
+      })),
       Arbitrary.map(between(0, 2 * RECHECK), (millis): Move => ({ _tag: "advance", millis })),
       Arbitrary.map(pick([0]), (): Move => ({ _tag: "reset" })),
       Arbitrary.map(between(0, 2), (to): Move => ({ _tag: "cut", to })),
@@ -103,7 +107,10 @@ const startAll = (w: World, script: Script) =>
 const play = (w: World, script: Script) =>
   Effect.gen(function* () {
     const folds = new Map<string, Fold>(
-      NAMES.slice(0, script.hosted).map((name) => [name, { total: 0, fired: name.startsWith("k") ? 1 : 0, ids: [] }]),
+      NAMES.slice(0, script.hosted).map((name) => [
+        name,
+        { total: 0, fired: name.startsWith("k") ? 1 : 0, ids: [] },
+      ]),
     );
     let others = 0;
 
@@ -113,7 +120,8 @@ const play = (w: World, script: Script) =>
           const name = NAMES[move.to % script.hosted] ?? "c:0";
           const fold = folds.get(name);
           const id = `${name.replace(":", "-")}-${index}`;
-          const message = move.message === "add" ? Add.make({ n: move.value }) : Arm.make({ after: move.value });
+          const message =
+            move.message === "add" ? Add.make({ n: move.value }) : Arm.make({ after: move.value });
 
           yield* Effect.orDie(w.append(name, message, id));
           fold?.ids.push(id);
@@ -190,12 +198,15 @@ it.effect.prop(
         expect(runsOf(w.lab, id), `the cut body of ${id} ran once more`).toBe(2);
       }
 
-      expect(w.lab.runs.filter((id) => !w.lab.held.includes(id)).length, "no other body ran twice").toBe(
-        new Set(w.lab.runs.filter((id) => !w.lab.held.includes(id))).size,
-      );
+      expect(
+        w.lab.runs.filter((id) => !w.lab.held.includes(id)).length,
+        "no other body ran twice",
+      ).toBe(new Set(w.lab.runs.filter((id) => !w.lab.held.includes(id))).size);
 
       for (const row of yield* w.rows(PLACE)) {
-        const opens = (yield* w.entries(`journal/${row.journal}`)).filter((entry) => entry.type === "opened");
+        const opens = (yield* w.entries(`journal/${row.journal}`)).filter(
+          (entry) => entry.type === "opened",
+        );
 
         expect(opens.length, `${row.process}: one open, as one instance writes`).toBe(1);
       }
@@ -207,7 +218,11 @@ it.effect.prop(
 // hint, written only after a whole life, so the next wake finds it as new mail with no mark of its own.
 it.effect.prop(
   "R2 property: a wake cut inside a step: the guard alarm was set at most `retry` ahead before the journal was opened, and the next wake of any cause, an alarm with no new entry among them, after a reset or not, runs that step's body exactly once more and no earlier body",
-  { before: between(0, 3), reset: pick([false, true]), cause: pick(["alarm", "stream", "start"] as const) },
+  {
+    before: between(0, 3),
+    reset: pick([false, true]),
+    cause: pick(["alarm", "stream", "start"] as const),
+  },
   ({ before, reset, cause }) =>
     Effect.gen(function* () {
       const w = yield* world({ settings: SETTINGS });
@@ -316,8 +331,12 @@ it.effect.prop(
           timers.get(name)?.push(now + step.after);
         }
 
-        const left = [...appended.values()].some((ids) => ids.some((one) => !w.lab.runs.includes(one)));
-        const earliest = Math.min(...[...timers.values()].flatMap((points) => unfired(points, after)));
+        const left = [...appended.values()].some((ids) =>
+          ids.some((one) => !w.lab.runs.includes(one)),
+        );
+        const earliest = Math.min(
+          ...[...timers.values()].flatMap((points) => unfired(points, after)),
+        );
         const expected = left ? after : Math.min(earliest, after + RECHECK);
 
         expect((yield* w.at(PLACE)).alarm, `after step ${index}`).toBe(expected);
@@ -326,9 +345,13 @@ it.effect.prop(
         yield* w.ring(PLACE, 3 * steps.length + 6);
 
         for (const [owner, ids] of appended) {
-          const fired = ids.filter((one) => one.startsWith("arm-") && w.lab.runs.includes(one)).length;
+          const fired = ids.filter(
+            (one) => one.startsWith("arm-") && w.lab.runs.includes(one),
+          ).length;
 
-          expect(fired, `${owner}: every arm taken`).toBe(ids.filter((one) => one.startsWith("arm-")).length);
+          expect(fired, `${owner}: every arm taken`).toBe(
+            ids.filter((one) => one.startsWith("arm-")).length,
+          );
         }
 
         yield* TestClock.adjust(step.wait);
@@ -353,7 +376,10 @@ it.effect.prop(
       const w = yield* world({ settings: SETTINGS });
       const start = yield* Clock.currentTimeMillis;
 
-      yield* w.start(PLACE, keeperCall("k:0", { label: "k", since: DateTime.makeUnsafe(start + since) }));
+      yield* w.start(
+        PLACE,
+        keeperCall("k:0", { label: "k", since: DateTime.makeUnsafe(start + since) }),
+      );
       yield* w.start(PLACE, counterCall("c:1"));
       yield* Effect.orDie(w.append("c:1", Arm.make({ after }), "arm"));
       yield* w.deliver();
@@ -531,10 +557,16 @@ it.effect.prop(
         yield* Effect.orDie(w.append("c:0", Add.make({ n: 100 }), `old-${index}`));
       }
 
-      yield* write("exited:old", "exited", { _tag: "exited", pid: "old", reason: { _tag: "normal" } });
+      yield* write("exited:old", "exited", {
+        _tag: "exited",
+        pid: "old",
+        reason: { _tag: "normal" },
+      });
       w.pending.length = 0;
 
-      expect((yield* w.start(PLACE, counterCall("c:0")))._tag, "the name starts again").toBe("started");
+      expect((yield* w.start(PLACE, counterCall("c:0")))._tag, "the name starts again").toBe(
+        "started",
+      );
 
       for (let index = 0; index < fresh; index += 1) {
         yield* Effect.orDie(w.append("c:0", Add.make({ n: 1 }), `new-${index}`));
@@ -543,7 +575,9 @@ it.effect.prop(
 
       yield* w.ring(PLACE, 2);
 
-      expect(w.lab.runs, "only this start's mail").toEqual(Array.from({ length: fresh }, (_, index) => `new-${index}`));
+      expect(w.lab.runs, "only this start's mail").toEqual(
+        Array.from({ length: fresh }, (_, index) => `new-${index}`),
+      );
     }).pipe(Effect.scoped),
   check(20),
 );
@@ -585,7 +619,10 @@ it.effect.prop(
       };
 
       expect(wakes.length, "one span per wake").toBe(w.doors.count);
-      expect(wakes[0]?.attributes.get("kalfa.program.cloudflare.hosted"), "the first wake, with nothing to do").toBe(0);
+      expect(
+        wakes[0]?.attributes.get("kalfa.program.cloudflare.hosted"),
+        "the first wake, with nothing to do",
+      ).toBe(0);
 
       for (const wake of wakes) {
         expect(["start", "ledger", "alarm"], "its cause").toContain(
@@ -598,17 +635,23 @@ it.effect.prop(
         expect(wakeOf(step.spanId), "a step is under a wake").toBeDefined();
       }
 
-      const taken = wakes.reduce((sum, wake) => sum + Number(wake.attributes.get("kalfa.program.cloudflare.taken")), 0);
+      const taken = wakes.reduce(
+        (sum, wake) => sum + Number(wake.attributes.get("kalfa.program.cloudflare.taken")),
+        0,
+      );
       const inbox = w.lab.runs.filter((id) => !id.startsWith("timer:")).length;
 
       expect(taken, "the entries handled, counted once").toBe(inbox);
 
-      const alarms = wakes.filter((wake) => wake.attributes.get("kalfa.program.cloudflare.cause") === "alarm");
+      const alarms = wakes.filter(
+        (wake) => wake.attributes.get("kalfa.program.cloudflare.cause") === "alarm",
+      );
 
       for (const wake of alarms) {
-        expect(wake.attributes.get("kalfa.program.cloudflare.hosted"), "an alarm wake read every row").toBe(
-          (yield* w.rows(PLACE)).length,
-        );
+        expect(
+          wake.attributes.get("kalfa.program.cloudflare.hosted"),
+          "an alarm wake read every row",
+        ).toBe((yield* w.rows(PLACE)).length);
       }
     }).pipe(Effect.scoped),
   check(20),

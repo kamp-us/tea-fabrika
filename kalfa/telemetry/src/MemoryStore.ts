@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+
 import type { FinishedSpan, Store } from "./index.ts";
 
 export interface Memory {

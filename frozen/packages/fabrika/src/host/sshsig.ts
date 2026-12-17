@@ -82,7 +82,8 @@ const toBase64 = (b: Uint8Array): string => {
   return btoa(bin);
 };
 
-const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+const same = (a: Uint8Array, b: Uint8Array): boolean =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** Reads RFC 4251's fields in order; any read past the end gives null. */
 const reader = (b: Bytes) => {
@@ -136,7 +137,8 @@ export const keyBlobOf = (line: string): Bytes | null => {
 };
 
 /** An Ed25519 public key (32 bytes) as a key line, `ssh-ed25519 AAAA...`. */
-export const keyLineOf = (raw: Uint8Array): string => `${ED25519} ${toBase64(concat([str(ED25519), str(raw)]))}`;
+export const keyLineOf = (raw: Uint8Array): string =>
+  `${ED25519} ${toBase64(concat([str(ED25519), str(raw)]))}`;
 
 /** A key line with no comment, so two lines of one key compare equal. */
 export const keyOnly = (line: string): string | null => {
@@ -367,7 +369,9 @@ export const keyFileOf = async (text: string): Promise<KeyFile> => {
     false,
     ["sign"],
   );
-  const publicKey = await crypto.subtle.importKey("raw", pub, { name: "Ed25519" }, true, ["verify"]);
+  const publicKey = await crypto.subtle.importKey("raw", pub, { name: "Ed25519" }, true, [
+    "verify",
+  ]);
   return { ok: true, pair: { privateKey, publicKey } };
 };
 
@@ -380,7 +384,14 @@ export const keyFileText = async (pair: CryptoKeyPair, comment = ""): Promise<st
   const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
   const seed = pkcs8.slice(pkcs8.length - 32);
   const check = u32(crypto.getRandomValues(new Uint32Array(1))[0] ?? 0);
-  const body = concat([check, check, str(ED25519), str(pub), str(concat([seed, pub])), str(comment)]);
+  const body = concat([
+    check,
+    check,
+    str(ED25519),
+    str(pub),
+    str(concat([seed, pub])),
+    str(comment),
+  ]);
   const pad = (8 - (body.length % 8)) % 8;
   const padding = Uint8Array.from({ length: pad }, (_, i) => i + 1);
   const blob = concat([

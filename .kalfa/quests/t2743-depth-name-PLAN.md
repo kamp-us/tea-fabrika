@@ -8,8 +8,8 @@ The answer in one block:
 ```yaml
 # .github/workflows/scheduled.yaml, the tests job (the one full run)
 env:
-  FABRIKA_TEST_DEPTH: full          # @kampus/vitest reads it (next/), unchanged
-  KALFA_QUALITY_VITEST_DEPTH: full  # @kalfa/quality reads it: new
+  FABRIKA_TEST_DEPTH: full # @kampus/vitest reads it (next/), unchanged
+  KALFA_QUALITY_VITEST_DEPTH: full # @kalfa/quality reads it: new
 ```
 
 ```jsonc
@@ -118,11 +118,24 @@ type Level = "workflow" | "job" | "step";
 /** What one step runs with, as GitHub merges env: workflow, then job, then step. */
 type StepRead =
   | { readonly _tag: "agree"; readonly job: string; readonly step: string; readonly depth: Setting }
-  | { readonly _tag: "differ"; readonly job: string; readonly step: string; readonly old: Setting; readonly kalfa: Setting }
-  | { readonly _tag: "unreadable"; readonly job: string; readonly step: string; readonly level: Level };
+  | {
+      readonly _tag: "differ";
+      readonly job: string;
+      readonly step: string;
+      readonly old: Setting;
+      readonly kalfa: Setting;
+    }
+  | {
+      readonly _tag: "unreadable";
+      readonly job: string;
+      readonly step: string;
+      readonly level: Level;
+    };
 
 /** Each step of one parsed workflow (or composite action), read. */
-const readSteps = (workflow: unknown): readonly StepRead[] => { /* ... */ };
+const readSteps = (workflow: unknown): readonly StepRead[] => {
+  /* ... */
+};
 ```
 
 - `env` at any level that is not a plain map (an expression such as `${{ fromJSON(...) }}`) is `unreadable`: the law
@@ -133,11 +146,21 @@ const readSteps = (workflow: unknown): readonly StepRead[] => { /* ... */ };
 ### The turbo reader (sketch)
 
 ```ts
-const dry = spawnSync(process.execPath, [join(repo, "node_modules/turbo/bin/turbo"), "run", "test",
-  `--filter=${quality.name}`, "--dry=json"], {
-  cwd: repo, encoding: "utf8",
-  env: { ...process.env, [OLD]: "full", [DEPTH_VARIABLE]: "full", TURBO_TELEMETRY_DISABLED: "1" },
-});
+const dry = spawnSync(
+  process.execPath,
+  [
+    join(repo, "node_modules/turbo/bin/turbo"),
+    "run",
+    "test",
+    `--filter=${quality.name}`,
+    "--dry=json",
+  ],
+  {
+    cwd: repo,
+    encoding: "utf8",
+    env: { ...process.env, [OLD]: "full", [DEPTH_VARIABLE]: "full", TURBO_TELEMETRY_DISABLED: "1" },
+  },
+);
 // stdout decoded with Effect Schema: { globalCacheInputs: { environmentVariables: { configured: string[] } } }
 // each entry is `NAME=<sha256 of value>`
 ```
@@ -184,12 +207,12 @@ from a class whose answer is known. Values are drawn from `fast`, `full`, a `${{
 
 ## Laws
 
-| id | law | kind | inputs | plant (the wrong rule that turns it red) |
-| -- | --- | ---- | ------ | ---------------------------------------- |
-| D1 | Property: `readSteps` answers each drawn workflow as its class says, and every class (a) to (i) is drawn in the run (counted, as LS4 does). | test, `.github/ci/depth.repo.test.ts` | (a) to (i), `fc.assert`, `runsFor({ fast: 50, full: 500 })`, a fixed seed, one pinned example per class | (b): read only the step's own env. (c): call a missing kalfa name `agree`. (d): check presence only. (e): merge with the job winning over the step. (f): check one way only (old set means kalfa set). (g): skip a non-map env. (i): compare raw parsed values, so `true` and `"true"` differ. |
-| D2 | Over the real `.github/workflows/*.{yaml,yml}` and `.github/actions/*/action.yml`: every step reads `agree`, and at least one step of `scheduled.yaml`'s `tests` job reads `agree` with depth `full`. Each failure names the file, job and step. | test, same file | the real files (pinned: one input set, so no draw; each plant is an edit to a real file) | Leave the kalfa name out of `scheduled.yaml`'s `tests` env (today's main: red). Set it to `fast` in `host.yaml`'s `R3 law` step. Add it to `check.yaml`'s turbo job alone. Drop both names from `scheduled.yaml`: the full-run guard is red. |
-| D3 | Turbo's dry run of `@kalfa/quality#test`, with both names set to `full`, lists `DEPTH_VARIABLE=<hash>` in `globalCacheInputs.environmentVariables.configured`, with the same hash as `FABRIKA_TEST_DEPTH`'s entry; the run exits 0 and its JSON decodes. | test, same file | pinned: one dry run; turbo is the oracle, and the input is the one real config | Drop the kalfa name from `turbo.json`'s `globalEnv` (today's main: red). Move it to `globalPassThroughEnv` (it reaches the task but is not hashed: red). Misspell it in `globalEnv`. |
-| D4 | `DEPTH_VARIABLE` is exactly `"KALFA_QUALITY_VITEST_DEPTH"`, the protocol's name, and `depth` is what that variable decodes to. | test, `kalfa/quality/src/vitest/Depth.test.ts`, the existing `pinned:` test | pinned: added to the test that already reads the variable | Rename the constant's value: D4 red, and V1 red (it stubs the literal name). Read `process.env.FABRIKA_TEST_DEPTH` in `Depth.ts`: V1 red, as today. |
+| id  | law                                                                                                                                                                                                                                                      | kind                                                                        | inputs                                                                                                  | plant (the wrong rule that turns it red)                                                                                                                                                                                                                                                       |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Property: `readSteps` answers each drawn workflow as its class says, and every class (a) to (i) is drawn in the run (counted, as LS4 does).                                                                                                              | test, `.github/ci/depth.repo.test.ts`                                       | (a) to (i), `fc.assert`, `runsFor({ fast: 50, full: 500 })`, a fixed seed, one pinned example per class | (b): read only the step's own env. (c): call a missing kalfa name `agree`. (d): check presence only. (e): merge with the job winning over the step. (f): check one way only (old set means kalfa set). (g): skip a non-map env. (i): compare raw parsed values, so `true` and `"true"` differ. |
+| D2  | Over the real `.github/workflows/*.{yaml,yml}` and `.github/actions/*/action.yml`: every step reads `agree`, and at least one step of `scheduled.yaml`'s `tests` job reads `agree` with depth `full`. Each failure names the file, job and step.         | test, same file                                                             | the real files (pinned: one input set, so no draw; each plant is an edit to a real file)                | Leave the kalfa name out of `scheduled.yaml`'s `tests` env (today's main: red). Set it to `fast` in `host.yaml`'s `R3 law` step. Add it to `check.yaml`'s turbo job alone. Drop both names from `scheduled.yaml`: the full-run guard is red.                                                   |
+| D3  | Turbo's dry run of `@kalfa/quality#test`, with both names set to `full`, lists `DEPTH_VARIABLE=<hash>` in `globalCacheInputs.environmentVariables.configured`, with the same hash as `FABRIKA_TEST_DEPTH`'s entry; the run exits 0 and its JSON decodes. | test, same file                                                             | pinned: one dry run; turbo is the oracle, and the input is the one real config                          | Drop the kalfa name from `turbo.json`'s `globalEnv` (today's main: red). Move it to `globalPassThroughEnv` (it reaches the task but is not hashed: red). Misspell it in `globalEnv`.                                                                                                           |
+| D4  | `DEPTH_VARIABLE` is exactly `"KALFA_QUALITY_VITEST_DEPTH"`, the protocol's name, and `depth` is what that variable decodes to.                                                                                                                           | test, `kalfa/quality/src/vitest/Depth.test.ts`, the existing `pinned:` test | pinned: added to the test that already reads the variable                                               | Rename the constant's value: D4 red, and V1 red (it stubs the literal name). Read `process.env.FABRIKA_TEST_DEPTH` in `Depth.ts`: V1 red, as today.                                                                                                                                            |
 
 D2 and D3 read `DEPTH_VARIABLE` from `@kalfa/quality/vitest`; the only literal of the kalfa name in a law is D4's pin
 and V1's `NEW`, which pin the protocol on purpose.
@@ -204,17 +227,17 @@ What the laws cannot tell us:
 
 ## Files
 
-| file | change | Product lines expected |
-| ---- | ------ | ---------------------- |
-| `kalfa/quality/src/vitest/Depth.ts` | `DEPTH_VARIABLE`, and `depth` reads through it | 6 |
-| `kalfa/quality/src/vitest/Depth.test.ts` | D4 in the `pinned:` test | 0 (about 3 test) |
-| `turbo.json` | `KALFA_QUALITY_VITEST_DEPTH` in `globalEnv` | 1 |
-| `.github/workflows/scheduled.yaml` | the `tests` job env sets both names; one comment line: `next/` reads the old one | 2 |
-| `.github/workflows/host.yaml` | steps `E88 R6` and `R3 law` set both names | 2 |
-| `.github/workflows/check.yaml` | line 88's comment: fast depth, both depth names unset | 1 |
-| `.github/ci/depth.repo.test.ts` | new: D1 to D3, the readers, the generators | 0 (about 170 test) |
-| `kalfa/quality/README.md` | the depth bullet names `DEPTH_VARIABLE`, and says a turbo repo lists the name in `globalEnv` (strict env mode strips it otherwise, and the hash keeps fast and full apart); the file table row adds `DEPTH_VARIABLE` | 4 (prose) |
-| `.agents/skills/laws-and-build/SKILL.md` | line 61: CI runs laws at full depth; run a new law file once with the variable its helpers read set to `full` (`KALFA_QUALITY_VITEST_DEPTH` for `@kalfa/quality/vitest`, `FABRIKA_TEST_DEPTH` for `@kampus/vitest`) | 2 (prose) |
+| file                                     | change                                                                                                                                                                                                               | Product lines expected |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/quality/src/vitest/Depth.ts`      | `DEPTH_VARIABLE`, and `depth` reads through it                                                                                                                                                                       | 6                      |
+| `kalfa/quality/src/vitest/Depth.test.ts` | D4 in the `pinned:` test                                                                                                                                                                                             | 0 (about 3 test)       |
+| `turbo.json`                             | `KALFA_QUALITY_VITEST_DEPTH` in `globalEnv`                                                                                                                                                                          | 1                      |
+| `.github/workflows/scheduled.yaml`       | the `tests` job env sets both names; one comment line: `next/` reads the old one                                                                                                                                     | 2                      |
+| `.github/workflows/host.yaml`            | steps `E88 R6` and `R3 law` set both names                                                                                                                                                                           | 2                      |
+| `.github/workflows/check.yaml`           | line 88's comment: fast depth, both depth names unset                                                                                                                                                                | 1                      |
+| `.github/ci/depth.repo.test.ts`          | new: D1 to D3, the readers, the generators                                                                                                                                                                           | 0 (about 170 test)     |
+| `kalfa/quality/README.md`                | the depth bullet names `DEPTH_VARIABLE`, and says a turbo repo lists the name in `globalEnv` (strict env mode strips it otherwise, and the hash keeps fast and full apart); the file table row adds `DEPTH_VARIABLE` | 4 (prose)              |
+| `.agents/skills/laws-and-build/SKILL.md` | line 61: CI runs laws at full depth; run a new law file once with the variable its helpers read set to `full` (`KALFA_QUALITY_VITEST_DEPTH` for `@kalfa/quality/vitest`, `FABRIKA_TEST_DEPTH` for `@kampus/vitest`)  | 2 (prose)              |
 
 No new script, no new `CI_CONFIG` key, nothing in `.github/ci/config.mjs` or `next/`.
 

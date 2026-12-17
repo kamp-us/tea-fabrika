@@ -1,21 +1,22 @@
 {
   "name": "@kalfa/records",
   "version": "0.1.1",
-  "type": "module",
+  "description": "The repo's records: the Records service lists each record kind and its records with their summaries, `kalfa records` prints those lists, and the checks on the map of instruction files and the runbooks.",
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/records#readme",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/records"
   },
-  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/records#readme",
-  "description": "The repo's records: the Records service lists each record kind and its records with their summaries, `kalfa records` prints those lists, and the checks on the map of instruction files and the runbooks.",
-  "scripts": {
-    "build": "tsdown",
-    "prepack": "tsdown",
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "typecheck": "tsc --noEmit -p ."
-  },
+  "files": [
+    "dist",
+    "docs",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts"
+  ],
+  "type": "module",
   "exports": {
     "./cli": "./src/cli.ts",
     "./Finding": "./src/Finding.ts",
@@ -23,6 +24,23 @@
     "./Records": "./src/Records.ts",
     "./Settings": "./src/Settings.ts",
     "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      "./cli": "./dist/cli.js",
+      "./Finding": "./dist/Finding.js",
+      "./RecordKind": "./dist/RecordKind.js",
+      "./Records": "./dist/Records.js",
+      "./Settings": "./dist/Settings.js",
+      "./package.json": "./package.json"
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "tsdown",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@kalfa/config": "workspace:^",
@@ -33,10 +51,6 @@
     "mdast-util-to-string": "catalog:",
     "micromark-extension-gfm": "catalog:",
     "yaml": "catalog:"
-  },
-  "peerDependencies": {
-    "@kalfa/cli": "workspace:^",
-    "effect": "catalog:peers"
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:",
@@ -54,25 +68,11 @@
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
+  "peerDependencies": {
+    "@kalfa/cli": "workspace:^",
+    "effect": "catalog:peers"
+  },
   "kalfa": {
     "cli": "./cli"
-  },
-  "files": [
-    "dist",
-    "docs",
-    "src",
-    "!src/**/*.test.ts",
-    "!src/**/*.test-support.ts"
-  ],
-  "publishConfig": {
-    "access": "public",
-    "exports": {
-      "./cli": "./dist/cli.js",
-      "./Finding": "./dist/Finding.js",
-      "./RecordKind": "./dist/RecordKind.js",
-      "./Records": "./dist/Records.js",
-      "./Settings": "./dist/Settings.js",
-      "./package.json": "./package.json"
-    }
   }
 }

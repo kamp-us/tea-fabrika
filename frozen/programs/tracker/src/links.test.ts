@@ -1,11 +1,13 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { type Piece, piecesOf } from "./links.ts";
 
 // Which part of a body is a link: GitHub's autolink rule, for http and https only.
 
 /** The URLs a body links, in order. */
-const links = (body: string): readonly string[] => piecesOf(body).flatMap((p) => (p.kind === "link" ? [p.url] : []));
+const links = (body: string): readonly string[] =>
+  piecesOf(body).flatMap((p) => (p.kind === "link" ? [p.url] : []));
 
 describe("a URL in a body", () => {
   it("is cut out of the text around it, which stays as written", () => {
@@ -33,7 +35,10 @@ describe("a URL in a body", () => {
 
   it("starts with no letter just before it", () => {
     expect(links("xhttps://example.com")).toEqual([]);
-    expect(links("1https://example.com (https://example.org)")).toEqual(["https://example.com", "https://example.org"]);
+    expect(links("1https://example.com (https://example.org)")).toEqual([
+      "https://example.com",
+      "https://example.org",
+    ]);
   });
 
   it("leaves out GitHub's trailing punctuation, and keeps it inside", () => {
@@ -52,7 +57,9 @@ describe("a URL in a body", () => {
       "https://example.com/a",
       "https://example.com/b",
     ]);
-    expect(links("https://example.com/~a/b.c?d=e,f!")).toEqual(["https://example.com/~a/b.c?d=e,f"]);
+    expect(links("https://example.com/~a/b.c?d=e,f!")).toEqual([
+      "https://example.com/~a/b.c?d=e,f",
+    ]);
   });
 
   it("keeps a ) that closes a ( in it, and leaves out one that does not", () => {
@@ -68,7 +75,9 @@ describe("a URL in a body", () => {
     expect(links("https://www.google.com/search?q=Markup+(business)))")).toEqual([
       "https://www.google.com/search?q=Markup+(business)",
     ]);
-    expect(links("[the spec](https://github.github.com/gfm/)")).toEqual(["https://github.github.com/gfm/"]);
+    expect(links("[the spec](https://github.github.com/gfm/)")).toEqual([
+      "https://github.github.com/gfm/",
+    ]);
   });
 
   it("leaves out a trailing ;, and an &name; at its end", () => {
@@ -88,7 +97,10 @@ describe("a URL in a body", () => {
       { kind: "text", text: "<lp" },
     ]);
     expect(links("<https://example.com/a>")).toEqual(["https://example.com/a"]);
-    expect(links("one https://a.com\ttwo\nhttps://b.com/x three")).toEqual(["https://a.com", "https://b.com/x"]);
+    expect(links("one https://a.com\ttwo\nhttps://b.com/x three")).toEqual([
+      "https://a.com",
+      "https://b.com/x",
+    ]);
   });
 
   it("leaves out a backtick at its end, so a URL in Markdown's backticks links", () => {
@@ -96,9 +108,9 @@ describe("a URL in a body", () => {
   });
 
   it("has a host with a letter or digit, and no _ in the host's last two parts", () => {
-    expect(links("https://www._xxx.yyy.zzz https://www.xxx.yyy._zzz https://www.xxx._yyy.zzz")).toEqual([
-      "https://www._xxx.yyy.zzz",
-    ]);
+    expect(
+      links("https://www._xxx.yyy.zzz https://www.xxx.yyy._zzz https://www.xxx._yyy.zzz"),
+    ).toEqual(["https://www._xxx.yyy.zzz"]);
     expect(links("http://localhost:3000/a http://127.0.0.1:8080/ https://münchen.de/")).toEqual([
       "http://localhost:3000/a",
       "http://127.0.0.1:8080/",
@@ -108,7 +120,9 @@ describe("a URL in a body", () => {
   });
 
   it("is one link when a URL holds another, as a redirect's", () => {
-    expect(links("https://a.com/go?to=https://b.com/x")).toEqual(["https://a.com/go?to=https://b.com/x"]);
+    expect(links("https://a.com/go?to=https://b.com/x")).toEqual([
+      "https://a.com/go?to=https://b.com/x",
+    ]);
   });
 });
 
@@ -143,7 +157,8 @@ const bits = fc.constantFrom(
 
 const bodies = fc.array(bits, { maxLength: 40 }).map((b) => b.join(""));
 
-const join = (pieces: readonly Piece[]) => pieces.map((p) => (p.kind === "text" ? p.text : p.url)).join("");
+const join = (pieces: readonly Piece[]) =>
+  pieces.map((p) => (p.kind === "text" ? p.text : p.url)).join("");
 
 describe("a body cut into pieces", () => {
   it("is the body again when the pieces are joined", () => {
@@ -153,7 +168,9 @@ describe("a body cut into pieces", () => {
   it("has no empty text and no two texts in a row", () => {
     fc.assert(
       fc.property(bodies, (body) =>
-        piecesOf(body).every((p, i, all) => p.kind === "link" || (p.text !== "" && all[i + 1]?.kind !== "text")),
+        piecesOf(body).every(
+          (p, i, all) => p.kind === "link" || (p.text !== "" && all[i + 1]?.kind !== "text"),
+        ),
       ),
     );
   });

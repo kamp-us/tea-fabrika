@@ -2,6 +2,7 @@ import { it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Record as Rec, Schema } from "effect";
 import { afterAll, expect } from "vitest";
+
 import { judge } from "./required.mjs";
 
 // Today's CI for both versions. Covers required.mjs, the `ci-required` job's verdict, since monorepo M8 the judge of
@@ -35,7 +36,9 @@ it.prop(
   {
     alone: Schema.NullOr(Schema.Literals(REQUIRED)),
     aloneResult: Failing,
-    many: Schema.Array(Schema.Struct({ name: Schema.Literals(REQUIRED), result: Result })).check(Schema.isMaxLength(5)),
+    many: Schema.Array(Schema.Struct({ name: Schema.Literals(REQUIRED), result: Result })).check(
+      Schema.isMaxLength(5),
+    ),
     extra: Extra,
     extraResult: Schema.NullOr(Result),
   },
@@ -66,7 +69,9 @@ it.prop(
     const verdict = judge(needs);
     // Plant: pass a `skipped` tests job, as the old gate did when changes said it need not run; or wave one required job
     // through (`ok = result === "success" || name === "<job>"`, once for each of config, plan, tests, checks and times).
-    expect(verdict.pass, JSON.stringify(needs)).toBe(Rec.values(needs).every((job) => job.result === "success"));
+    expect(verdict.pass, JSON.stringify(needs)).toBe(
+      Rec.values(needs).every((job) => job.result === "success"),
+    );
     expect(verdict.lines).toHaveLength(Rec.keys(needs).length);
   },
   { arbitrary: { seed: 119120, runs: RUNS } },
@@ -76,14 +81,19 @@ const rq2 = { cases: 0 };
 
 it.prop(
   "RQ2: ci-required fails when a required job is missing from needs, or needs is not a map, whatever the other jobs say",
-  { name: Schema.Literals(REQUIRED), shape: Schema.Literals(["absent", "null", "list", "text", "empty"]) },
+  {
+    name: Schema.Literals(REQUIRED),
+    shape: Schema.Literals(["absent", "null", "list", "text", "empty"]),
+  },
   ({ name, shape }) => {
     rq2.cases++;
 
     // Every other required job green, so only `name`'s absence can fail the verdict.
     const others = {
       lint: { result: "success" },
-      ...Object.fromEntries(REQUIRED.filter((other) => other !== name).map((other) => [other, { result: "success" }])),
+      ...Object.fromEntries(
+        REQUIRED.filter((other) => other !== name).map((other) => [other, { result: "success" }]),
+      ),
     };
 
     const shapes: Record<typeof shape, unknown> = {

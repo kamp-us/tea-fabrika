@@ -2,8 +2,21 @@
 // request and get as Effects, what an exit said, the play loop that checks CI against the model after each call, and the readers of watch and endings. A
 // law that waits for CI's fiber reads again after `Effect.yieldNow`, at most 100 times; the clock is the test's own. Moved from `CI.test.ts` (ticket 2810).
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Cause, DateTime, Effect, Equal, Exit, Layer, Option, Predicate, Scheduler, Schema, Stream } from "effect";
+import {
+  Cause,
+  DateTime,
+  Effect,
+  Equal,
+  Exit,
+  Layer,
+  Option,
+  Predicate,
+  Scheduler,
+  Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
+
 import { type Build, BuildRequest, EndingNumber, JobName } from "./Build.ts";
 import { asBuildId, buildText, toCommit } from "./BuildHost.test-support.ts";
 import { BuildHost, HostRunning } from "./BuildHost.ts";
@@ -66,7 +79,8 @@ export const world = (
     Layer.provideMerge(MemoryBuildHost.layer(held)),
   );
 
-export const request = (ask: BuildRequest, id: string) => CI.CI.use((ci) => ci.request(ask, toRequest(id)));
+export const request = (ask: BuildRequest, id: string) =>
+  CI.CI.use((ci) => ci.request(ask, toRequest(id)));
 
 export const get = (build: string) => CI.CI.use((ci) => ci.get(Read.build(asBuildId(build))));
 
@@ -80,7 +94,9 @@ export const ask = (commit: CommitId, klass: string, jobs?: ReadonlyArray<string
   new BuildRequest({
     commit,
     class: toClass(klass),
-    ...(jobs === undefined ? {} : { jobs: Schema.decodeUnknownSync(Schema.NonEmptyArray(JobName))(jobs) }),
+    ...(jobs === undefined
+      ? {}
+      : { jobs: Schema.decodeUnknownSync(Schema.NonEmptyArray(JobName))(jobs) }),
   });
 
 /** The error an exit failed with, or a word for how else it ended. */
@@ -112,13 +128,19 @@ export const tagSaid = (exit: Exit.Exit<Build, unknown>): string =>
 export const play = <R = never>(
   played: Played,
   problems: Array<string>,
-  asking?: (each: Extract<Played["calls"][number]["play"], { kind: "request" }>) => Effect.Effect<unknown, never, R>,
+  asking?: (
+    each: Extract<Played["calls"][number]["play"], { kind: "request" }>,
+  ) => Effect.Effect<unknown, never, R>,
 ) =>
   Effect.gen(function* () {
     for (const [index, { play: each, after }] of played.calls.entries()) {
-      const observe = Effect.forEach(after, (row) => Effect.map(Effect.exit(get(row.build)), tagSaid), {
-        concurrency: 1,
-      });
+      const observe = Effect.forEach(
+        after,
+        (row) => Effect.map(Effect.exit(get(row.build)), tagSaid),
+        {
+          concurrency: 1,
+        },
+      );
 
       const want = after.map(expectedTag);
 
@@ -128,20 +150,28 @@ export const play = <R = never>(
         const answer = yield* Effect.exit(request(toAsk(each), each.id));
 
         if (!Exit.isSuccess(answer) || answer.value !== buildText(each.id)) {
-          problems.push(`${played.name} ${index}: a request answers ${said(answer)}, not its build`);
+          problems.push(
+            `${played.name} ${index}: a request answers ${said(answer)}, not its build`,
+          );
         }
       } else {
         // The host ends only a build it runs: one CI did not seat is a problem of the law, and the play goes on without the ending.
         const now = tagSaid(yield* Effect.exit(get(each.build)));
 
         if (now !== "Running") {
-          problems.push(`${played.name} ${index}: the model ends a running build that CI answers as ${now}`);
+          problems.push(
+            `${played.name} ${index}: the model ends a running build that CI answers as ${now}`,
+          );
         } else if (each.kind === "end") {
-          yield* MemoryBuildHost.MemoryBuildHost.use((controls) => controls.end(asBuildId(each.build), each.report));
+          yield* MemoryBuildHost.MemoryBuildHost.use((controls) =>
+            controls.end(asBuildId(each.build), each.report),
+          );
         } else {
           // A person cancels it on the host.
           const at = yield* DateTime.now;
-          yield* BuildHost.use((host) => host.cancel(new HostRunning({ build: asBuildId(each.build), at })));
+          yield* BuildHost.use((host) =>
+            host.cancel(new HostRunning({ build: asBuildId(each.build), at })),
+          );
         }
       }
 
@@ -167,11 +197,16 @@ export const play = <R = never>(
 // ---- watching, endings and verdicts
 
 /** A watch of a read, from CI in the context. */
-export const watchOf = <A, E>(read: Read<A, E>) => Stream.unwrap(CI.CI.useSync((ci) => ci.watch(read)));
+export const watchOf = <A, E>(read: Read<A, E>) =>
+  Stream.unwrap(CI.CI.useSync((ci) => ci.watch(read)));
 
 /** The endings after a number, from CI in the context. */
 export const endingsOf = (after: number) =>
-  Stream.unwrap(CI.CI.useSync((ci) => ci.endings(after === 0 ? Option.none() : Option.some(EndingNumber.make(after)))));
+  Stream.unwrap(
+    CI.CI.useSync((ci) =>
+      ci.endings(after === 0 ? Option.none() : Option.some(EndingNumber.make(after))),
+    ),
+  );
 
 /** The calls of a play from one index to another. */
 export const part = (played: Played, from: number, to?: number): Played => ({
@@ -181,7 +216,9 @@ export const part = (played: Played, from: number, to?: number): Played => ({
 
 /** The revision each wait on the Ledger waited past, in order: the head of each fold a reader made before it waited. */
 export const waitHeads = Watched.use((watched) =>
-  Effect.map(watched.log, (log) => log.flatMap((each) => (each.kind === "wait" ? [each.head] : []))),
+  Effect.map(watched.log, (log) =>
+    log.flatMap((each) => (each.kind === "wait" ? [each.head] : [])),
+  ),
 );
 
 /** Yields until the one reader on the Ledger waits past the stream's head, so it has folded everything kept; answers whether it did. */
@@ -203,4 +240,6 @@ export const allEqual = (a: ReadonlyArray<unknown>, b: ReadonlyArray<unknown>): 
   a.length === b.length && a.every((item, index) => Equal.equals(item, b[index]));
 
 export const heldOf = (played: Played) =>
-  played.calls.flatMap((call) => (call.play.kind === "request" ? [toCommit(call.play.commit)] : []));
+  played.calls.flatMap((call) =>
+    call.play.kind === "request" ? [toCommit(call.play.commit)] : [],
+  );

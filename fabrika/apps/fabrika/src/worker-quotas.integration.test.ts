@@ -8,10 +8,19 @@ import * as QuotasSql from "@kampus/libfabrika/processes/QuotasSql";
 import { nodeSql } from "@kampus/libfabrika/sqlite";
 import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
-import { String as Str, ByteSize, Effect, FileSystem, Formatter, Path, Schema, Layer } from "effect";
+import {
+  String as Str,
+  ByteSize,
+  Effect,
+  FileSystem,
+  Formatter,
+  Path,
+  Schema,
+  Layer,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
-
 import { expect } from "vitest";
+
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { noTracking, scopedEnv } from "./env.test-support.ts";
@@ -41,8 +50,16 @@ const recovery = {
 
 // The recovery setting's value, as the settings snapshot holds it once decoded.
 const declaredRecovery = {
-  project: { writes: 160, bytes: ByteSize.bytes(74_080), message: { writes: 10, bytes: ByteSize.bytes(5_469) } },
-  process: { writes: 290, bytes: ByteSize.bytes(207_410), message: { writes: 50, bytes: ByteSize.bytes(18_790) } },
+  project: {
+    writes: 160,
+    bytes: ByteSize.bytes(74_080),
+    message: { writes: 10, bytes: ByteSize.bytes(5_469) },
+  },
+  process: {
+    writes: 290,
+    bytes: ByteSize.bytes(207_410),
+    message: { writes: 50, bytes: ByteSize.bytes(18_790) },
+  },
 };
 
 const Frame = Schema.Struct({
@@ -53,7 +70,11 @@ const Frame = Schema.Struct({
   error: Schema.optionalKey(Schema.Unknown),
 });
 
-const until = <A, E, R>(look: Effect.Effect<A, E, R>, done: (value: A) => boolean, reason: string) =>
+const until = <A, E, R>(
+  look: Effect.Effect<A, E, R>,
+  done: (value: A) => boolean,
+  reason: string,
+) =>
   Effect.gen(function* () {
     for (let n = 0; n < 100; n++) {
       const value = yield* look;
@@ -116,7 +137,9 @@ const wire = Effect.fnUntraced(function* (url: string, key: SshsigTest.Identity)
   });
 
   const challenge = yield* next((frame) => frame.method === "challenge");
-  const { nonce } = yield* Schema.decodeUnknownEffect(Schema.Struct({ nonce: Schema.String }))(challenge.params);
+  const { nonce } = yield* Schema.decodeUnknownEffect(Schema.Struct({ nonce: Schema.String }))(
+    challenge.params,
+  );
 
   const hello = yield* call("initialize", {
     versions: [1],
@@ -131,11 +154,20 @@ const wire = Effect.fnUntraced(function* (url: string, key: SshsigTest.Identity)
     signed: yield* key.proof(`fabrika-hello\n${url}\n${tab}\n${nonce}`),
   });
 
-  expect(hello.error, "the signed client must be admitted before any program input").toBeUndefined();
+  expect(
+    hello.error,
+    "the signed client must be admitted before any program input",
+  ).toBeUndefined();
 
   // `letter` is the door's own key for the message id (0547 keeps wire names).
   return Effect.fnUntraced(function* (process: string, id: string, input: Schema.Json) {
-    const reply = yield* call("process.send", { pid: process, letter: id, m: input, sentAt: FROM.sentAt, seen: 0 });
+    const reply = yield* call("process.send", {
+      pid: process,
+      letter: id,
+      m: input,
+      sentAt: FROM.sentAt,
+      seen: 0,
+    });
 
     return reply;
   });
@@ -172,7 +204,10 @@ const world = Effect.fnUntraced(function* (mode: "writes" | "storage" | "reserve
   // localInstance sets ALCHEMY_HOME, so it goes back as it was too.
   yield* scopedEnv({ FABRIKA_HOME: home }, ["ALCHEMY_HOME"]);
   yield* Effect.sync(noTracking);
-  yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+  yield* fs.symlink(
+    path.resolve(import.meta.dirname, "../node_modules"),
+    path.join(home, "node_modules"),
+  );
   const files: Record<string, string> = {};
 
   for (const name of ["alpha", "beta"]) {
@@ -220,13 +255,18 @@ const world = Effect.fnUntraced(function* (mode: "writes" | "storage" | "reserve
 
     return (yield* Schema.decodeUnknownEffect(started)(
       yield* rpc(() =>
-        project.start({ _tag: "first", id: `start:${name}`, name, code: { program, hash: code.hash } }, from),
+        project.start(
+          { _tag: "first", id: `start:${name}`, name, code: { program, hash: code.hash } },
+          from,
+        ),
       ),
     )).process;
   });
 
   const facts = Effect.fnUntraced(function* (stream: string) {
-    return yield* Schema.decodeUnknownEffect(Rows)(yield* rpc(() => project.read(stream, 0, "audit")));
+    return yield* Schema.decodeUnknownEffect(Rows)(
+      yield* rpc(() => project.read(stream, 0, "audit")),
+    );
   });
 
   // A restart names the build of the program it reloads: that program's code hash, never the brain file's.
@@ -268,7 +308,9 @@ const accounting = Effect.fnUntraced(function* (home: string, name: string, proc
 
               if (
                 exists("entries") &&
-                db.prepare("SELECT 1 FROM entries WHERE stream=? LIMIT 1").get(`processes/${name}`) !== undefined
+                db
+                  .prepare("SELECT 1 FROM entries WHERE stream=? LIMIT 1")
+                  .get(`processes/${name}`) !== undefined
               ) {
                 projectUse = yield* Quotas.use((q) => q.recovery(name)).pipe(
                   Effect.provide(
@@ -284,7 +326,8 @@ const accounting = Effect.fnUntraced(function* (home: string, name: string, proc
                 exists("process_state") &&
                 db.prepare("SELECT 1 FROM process_state WHERE process=?").get(process) !== undefined
               ) {
-                processUse = yield* QuotasSql.accounting(sql, { name, limits: recovery.process }).status;
+                processUse = yield* QuotasSql.accounting(sql, { name, limits: recovery.process })
+                  .status;
               }
             }),
           ),
@@ -313,7 +356,9 @@ for (const mode of ["writes", "storage", "reserve"] as const) {
           const ordinary = mode === "writes" ? 21 : 3;
 
           for (let n = 0; n < ordinary; n++) {
-            expect(yield* w.send(alpha, `healthy:${n}`, Msg.cases.inc.make({ text: "é😀" }))).toMatchObject({
+            expect(
+              yield* w.send(alpha, `healthy:${n}`, Msg.cases.inc.make({ text: "é😀" })),
+            ).toMatchObject({
               result: { _tag: "accepted" },
             });
           }
@@ -324,7 +369,11 @@ for (const mode of ["writes", "storage", "reserve"] as const) {
 
           if (mode === "storage") {
             expect(
-              yield* w.send(alpha, "too-large", Msg.cases.inc.make({ text: Str.repeat(6000)("😀") })),
+              yield* w.send(
+                alpha,
+                "too-large",
+                Msg.cases.inc.make({ text: Str.repeat(6000)("😀") }),
+              ),
             ).toMatchObject({
               error: { data: { reason: "quota" } },
             });
@@ -365,7 +414,9 @@ for (const mode of ["writes", "storage", "reserve"] as const) {
               )(yield* rpc(() => w.project.info()));
 
               const successor = info.find((r) => r.name === "alpha:1")!.process;
-              expect(yield* w.send(successor, "fill-cap", Msg.cases.inc.make({ text: "" }))).toMatchObject({
+              expect(
+                yield* w.send(successor, "fill-cap", Msg.cases.inc.make({ text: "" })),
+              ).toMatchObject({
                 result: { _tag: "accepted" },
               });
               yield* rpc(() =>
@@ -388,7 +439,9 @@ for (const mode of ["writes", "storage", "reserve"] as const) {
               )(yield* rpc(() => w.project.info()))).find((r) => r.name === "alpha:1")!.process;
 
               // Plant: a restart that loses the program's quota state answers this input accepted.
-              expect(yield* w.send(current, "excess", Msg.cases.inc.make({ text: "" }))).toMatchObject({
+              expect(
+                yield* w.send(current, "excess", Msg.cases.inc.make({ text: "" })),
+              ).toMatchObject({
                 error: { data: { reason: "quota" } },
               });
             }
@@ -398,7 +451,9 @@ for (const mode of ["writes", "storage", "reserve"] as const) {
             result: { _tag: "accepted" },
           });
         }),
-      ).pipe(Effect.provide(NodeServices.layer.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto)))),
+      ).pipe(
+        Effect.provide(NodeServices.layer.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))),
+      ),
     240_000,
   );
 }

@@ -10,6 +10,7 @@
  */
 import { Result, Schema } from "effect";
 import { Base64Url } from "effect/encoding";
+
 import { isKey } from "./internal/ed25519.ts";
 
 const NAME = /^[A-Za-z0-9_-]{1,64}$/u;
@@ -27,7 +28,9 @@ const SITE = /^[a-z][a-z0-9-]{0,31}$/u;
  *
  * @category models
  */
-export const ProjectId = Schema.String.check(Schema.isPattern(NAME)).pipe(Schema.brand("@kalfa/identity/ProjectId"));
+export const ProjectId = Schema.String.check(Schema.isPattern(NAME)).pipe(
+  Schema.brand("@kalfa/identity/ProjectId"),
+);
 
 export type ProjectId = typeof ProjectId.Type;
 
@@ -36,7 +39,9 @@ export type ProjectId = typeof ProjectId.Type;
  *
  * @category models
  */
-export const HumanId = Schema.String.check(Schema.isPattern(NAME)).pipe(Schema.brand("@kalfa/identity/HumanId"));
+export const HumanId = Schema.String.check(Schema.isPattern(NAME)).pipe(
+  Schema.brand("@kalfa/identity/HumanId"),
+);
 
 export type HumanId = typeof HumanId.Type;
 
@@ -72,7 +77,8 @@ const decodeKeyId = Schema.decodeUnknownSync(KeyId);
  *
  * @category constructors
  */
-export const fromPublicKey = (bytes: Uint8Array): KeyId => decodeKeyId(`${PREFIX}${Base64Url.encode(bytes)}`);
+export const fromPublicKey = (bytes: Uint8Array): KeyId =>
+  decodeKeyId(`${PREFIX}${Base64Url.encode(bytes)}`);
 
 /**
  * The 32 bytes of a key's public key.
@@ -102,7 +108,9 @@ export type Revision = typeof Revision.Type;
  *
  * @category models
  */
-export const AgentId = Schema.String.check(Schema.isPattern(AGENT_ID)).pipe(Schema.brand("@kalfa/identity/AgentId"));
+export const AgentId = Schema.String.check(Schema.isPattern(AGENT_ID)).pipe(
+  Schema.brand("@kalfa/identity/AgentId"),
+);
 
 export type AgentId = typeof AgentId.Type;
 
@@ -111,7 +119,9 @@ export type AgentId = typeof AgentId.Type;
  *
  * @category models
  */
-export const AgentName = Schema.String.check(Schema.isPattern(NAME)).pipe(Schema.brand("@kalfa/identity/AgentName"));
+export const AgentName = Schema.String.check(Schema.isPattern(NAME)).pipe(
+  Schema.brand("@kalfa/identity/AgentName"),
+);
 
 export type AgentName = typeof AgentName.Type;
 
@@ -121,7 +131,9 @@ export type AgentName = typeof AgentName.Type;
  *
  * @category models
  */
-export const Site = Schema.String.check(Schema.isPattern(SITE)).pipe(Schema.brand("@kalfa/identity/Site"));
+export const Site = Schema.String.check(Schema.isPattern(SITE)).pipe(
+  Schema.brand("@kalfa/identity/Site"),
+);
 
 export type Site = typeof Site.Type;
 

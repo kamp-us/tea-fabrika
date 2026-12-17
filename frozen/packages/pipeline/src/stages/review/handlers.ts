@@ -1,4 +1,5 @@
 import { Effect, Option, Schema, Stream } from "effect";
+
 import { CodeHost } from "../../services.ts";
 import type { ChecksSub, gatherPack, ReviewMsg, RunSub } from "./machine.ts";
 import { readPack } from "./pack.ts";
@@ -70,5 +71,11 @@ export const reviewSubscribe = {
       Effect.gen(function* () {
         return (yield* CodeHost).checksSettled(sub.deps.pr, sub.deps.head, []);
       }),
-    ).pipe(Stream.map((): ReviewMsg => ({ type: "review_checks", pr: sub.deps.pr, head: sub.deps.head }))),
+    ).pipe(
+      Stream.map((): ReviewMsg => ({
+        type: "review_checks",
+        pr: sub.deps.pr,
+        head: sub.deps.head,
+      })),
+    ),
 };

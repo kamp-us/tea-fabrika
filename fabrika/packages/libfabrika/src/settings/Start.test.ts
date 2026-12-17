@@ -5,6 +5,7 @@ import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import * as fc from "fast-check";
+
 import * as Declarations from "./Declarations.ts";
 import * as Start from "./Start.ts";
 import * as Starts from "./Starts.ts";
@@ -13,7 +14,10 @@ import * as StartsTest from "./StartsTest.ts";
 describe("instance start envelope, fabrika/", () => {
   StartsTest.law(
     "L19 the envelope carries the legacy cap without declaring a record setting",
-    fc.tuple(StartsTest.recipe, fc.option(fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }), { nil: undefined })),
+    fc.tuple(
+      StartsTest.recipe,
+      fc.option(fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }), { nil: undefined }),
+    ),
     ([recipe, cap]) =>
       Effect.gen(function* () {
         expect(Declarations.all.declarations.map((setting) => setting.path).sort()).toEqual([
@@ -39,7 +43,9 @@ describe("instance start envelope, fabrika/", () => {
         ]);
         const base = yield* StartsTest.input(recipe);
         const wire = { ...base, ...(cap === undefined ? {} : { limits: { recordBytes: cap } }) };
-        const decoded = yield* Schema.decodeUnknownEffect(Start.Input)(wire, { onExcessProperty: "error" });
+        const decoded = yield* Schema.decodeUnknownEffect(Start.Input)(wire, {
+          onExcessProperty: "error",
+        });
         expect(decoded.settings).toEqual(base.settings);
         expect(decoded.limits?.recordBytes).toBe(cap);
       }).pipe(Effect.provide(Digest.layerWebCrypto)),
@@ -76,7 +82,9 @@ describe("instance start envelope, fabrika/", () => {
     expectTypeOf<typeof Start.Input.Type.settings>().toEqualTypeOf<
       typeof import("@kalfa/config/Snapshot").Snapshot.Type
     >();
-    expectTypeOf<typeof Start.Input.Type.repo>().toEqualTypeOf<{ readonly revision: string } | null>();
+    expectTypeOf<typeof Start.Input.Type.repo>().toEqualTypeOf<{
+      readonly revision: string;
+    } | null>();
   });
 
   it.prop(

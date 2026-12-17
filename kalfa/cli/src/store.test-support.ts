@@ -19,6 +19,7 @@ import {
 } from "effect";
 import { Command } from "effect/cli";
 import { TestClock, TestConsole } from "effect/testing";
+
 import { main } from "./internal/run.ts";
 import { buildWorld, endings, refusals } from "./run.cases.test-support.ts";
 import {
@@ -62,7 +63,9 @@ export interface Throws {
 
 /** Whether a store with `throws` throws from `method` on a span named `name`. */
 export const throwsOn = (throws: Throws | undefined, method: Method, name: string): boolean =>
-  throws !== undefined && throws.method === method && (throws.on === "every" || throws.on.includes(name));
+  throws !== undefined &&
+  throws.method === method &&
+  (throws.on === "every" || throws.on.includes(name));
 
 /** A call a span of a store was given. */
 type Received = "end" | "attribute" | "event" | "addLinks";
@@ -162,7 +165,9 @@ export const storeTracer = (throws?: Throws, unsampled: ReadonlyArray<string> = 
       name: span.name,
       spanId: span.ownSpanId(),
       parent: Option.getOrUndefined(
-        Option.map(span.parent, (found) => (found instanceof StoreSpan ? found.ownSpanId() : found.spanId)),
+        Option.map(span.parent, (found) =>
+          found instanceof StoreSpan ? found.ownSpanId() : found.spanId,
+        ),
       ),
       attributes: span.attributes,
       events: span.events.map(([name, , attributes]) => ({ name, attributes })),
@@ -186,7 +191,9 @@ interface StoreSpec {
 }
 
 /** A service that Node's platform does not give: a Layer that needs it dies as it builds. */
-class Missing extends Context.Service<Missing, { readonly value: string }>()("@kalfa/cli/store.test/Missing") {}
+class Missing extends Context.Service<Missing, { readonly value: string }>()(
+  "@kalfa/cli/store.test/Missing",
+) {}
 
 /** What a store saw of a run. Read after the run, since the run is what fills it. */
 interface Journal {
@@ -207,7 +214,13 @@ type StoreLayer = Layer.Layer<never, unknown, unknown>;
 type Exported = StoreLayer | Tracer.Tracer | Effect.Effect<number> | (() => StoreLayer) | null;
 
 /** What a `kalfa.spans` field may hold in a manifest: a path, or one of the values that are none. */
-type Field = string | number | boolean | null | ReadonlyArray<string> | Readonly<Record<string, never>>;
+type Field =
+  | string
+  | number
+  | boolean
+  | null
+  | ReadonlyArray<string>
+  | Readonly<Record<string, never>>;
 
 /** A store's Layer, the value its entry exports as `layer`, with the journal of what it was given. */
 interface Recorded {
@@ -217,7 +230,14 @@ interface Recorded {
 
 /** A store whose Layer gives a tracer that keeps every span, and whose closing step keeps what the tracer held. */
 export const makeStore = (spec: Partial<StoreSpec> = {}): Recorded => {
-  const { build = "ok", close = "ok", beside = false, onBuild = Effect.void, onClose = Effect.void, throws } = spec;
+  const {
+    build = "ok",
+    close = "ok",
+    beside = false,
+    onBuild = Effect.void,
+    onClose = Effect.void,
+    throws,
+  } = spec;
   const held = storeTracer(throws);
   const closed: Array<ReadonlyArray<SpanRecord>> = [];
   const written: Array<string> = [];
@@ -282,7 +302,9 @@ export const makeStore = (spec: Partial<StoreSpec> = {}): Recorded => {
   );
 
   return {
-    layer: beside ? Layer.mergeAll(tracer, Layer.succeed(Console.Console, keeping), elsewhere) : tracer,
+    layer: beside
+      ? Layer.mergeAll(tracer, Layer.succeed(Console.Console, keeping), elsewhere)
+      : tracer,
     journal: {
       spans: held.spans,
       built: () => starts.length,
@@ -299,7 +321,8 @@ export const spansEntry = (layer: Exported): Entry => Entry.Module({ exports: { 
 
 const Json = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
 
-const parsed = (text: string | undefined): Record<string, unknown> => Schema.decodeUnknownSync(Json)(text ?? "{}");
+const parsed = (text: string | undefined): Record<string, unknown> =>
+  Schema.decodeUnknownSync(Json)(text ?? "{}");
 
 /** The subpath a `kalfa.spans` value names, for the specifier its entry is found under: any value that is no path names `SPANS`. */
 const entrySubpath = (field: Field): string => (Predicate.isString(field) ? field : SPANS);
@@ -327,7 +350,11 @@ const withStore = (repo: Repo, store: StorePackage): Repo => {
     }),
     installed: {
       ...repo.installed,
-      [store.name]: JSON.stringify({ name: store.name, version: "1.0.0", kalfa: { spans: store.field } }),
+      [store.name]: JSON.stringify({
+        name: store.name,
+        version: "1.0.0",
+        kalfa: { spans: store.field },
+      }),
     },
     entries:
       store.entry === undefined
@@ -349,9 +376,15 @@ const withStoreIn = (repo: Repo, name: string, field: Field, entry: Entry | unde
     ...repo,
     installed: {
       ...repo.installed,
-      [name]: JSON.stringify({ ...manifest, kalfa: { ...(Predicate.isObject(kalfa) ? kalfa : {}), spans: field } }),
+      [name]: JSON.stringify({
+        ...manifest,
+        kalfa: { ...(Predicate.isObject(kalfa) ? kalfa : {}), spans: field },
+      }),
     },
-    entries: entry === undefined ? repo.entries : { ...repo.entries, [toSpecifier(name, entrySubpath(field))]: entry },
+    entries:
+      entry === undefined
+        ? repo.entries
+        : { ...repo.entries, [toSpecifier(name, entrySubpath(field))]: entry },
   };
 };
 
@@ -364,14 +397,18 @@ const withoutSpans = (text: string): string => {
 
   return JSON.stringify({
     ...manifest.value,
-    kalfa: Object.fromEntries(Object.entries(manifest.value.kalfa).filter(([key]) => key !== "spans")),
+    kalfa: Object.fromEntries(
+      Object.entries(manifest.value.kalfa).filter(([key]) => key !== "spans"),
+    ),
   });
 };
 
 /** The same repo with `kalfa.spans` taken off every package: what a run does when no store is named. */
 export const withoutStores = (repo: Repo): Repo => ({
   ...repo,
-  installed: Object.fromEntries(Object.entries(repo.installed).map(([name, text]) => [name, withoutSpans(text)])),
+  installed: Object.fromEntries(
+    Object.entries(repo.installed).map(([name, text]) => [name, withoutSpans(text)]),
+  ),
 });
 
 // ---- what a case is
@@ -450,7 +487,12 @@ export type Kind = "own" | "shared";
 /** The repo with a store named in it. A store of its own sits in a list the seed picks, so each list is met. */
 export const storeIn = (kind: Kind, seed: Seed, repo: Repo, entry: Entry): Repo =>
   kind === "own"
-    ? withStore(repo, { name: packageName(seed, 8), list: at(LISTS, seed.nums[0] ?? 0), field: SPANS, entry })
+    ? withStore(repo, {
+        name: packageName(seed, 8),
+        list: at(LISTS, seed.nums[0] ?? 0),
+        field: SPANS,
+        entry,
+      })
     : withStoreIn(repo, packageName(seed, 0), SPANS, entry);
 
 /** The names of the spans a run made, sorted. */
@@ -462,7 +504,8 @@ export const names = (spans: ReadonlyArray<SpanRecord>): ReadonlyArray<string> =
 const MISSING_DEFAULT = (name: string, subpath: string) =>
   `${name} names ${subpath} in its kalfa.spans field, but its exports give that path no "default" condition, so kalfa cannot load it.`;
 
-const BAD_FIELD = (name: string) => `${name}'s kalfa.spans field must be "." or a "./" path inside the package.`;
+const BAD_FIELD = (name: string) =>
+  `${name}'s kalfa.spans field must be "." or a "./" path inside the package.`;
 
 const TWO = (names: ReadonlyArray<string>) =>
   `More than one package names a store in its kalfa.spans field: ${names.toSorted().join(", ")}. Keep one.`;
@@ -516,7 +559,10 @@ export const refusingStores = (seed: Seed): Effect.Effect<ReadonlyArray<Refusing
   Effect.gen(function* () {
     const world = yield* buildWorld(seed, [Step.Log({ text: "must not run" })]);
     const carrier = packageName(seed, 0);
-    const stores = [8, 9, 10].map((index) => ({ name: packageName(seed, index), list: at(LISTS, index) }));
+    const stores = [8, 9, 10].map((index) => ({
+      name: packageName(seed, index),
+      list: at(LISTS, index),
+    }));
     const a = at(stores, 0);
     const b = at(stores, 1);
     const c = at(stores, 2);
@@ -576,13 +622,19 @@ export const refusingStores = (seed: Seed): Effect.Effect<ReadonlyArray<Refusing
     }
 
     for (const field of badFields(seed)) {
-      add("bad-field/own", withStore(world.repo, { ...a, field, entry: entry() }), BAD_FIELD(a.name), [
-        specifier(a.name),
-      ]);
+      add(
+        "bad-field/own",
+        withStore(world.repo, { ...a, field, entry: entry() }),
+        BAD_FIELD(a.name),
+        [specifier(a.name)],
+      );
 
-      add("bad-field/shared", withStoreIn(world.repo, carrier, field, entry()), BAD_FIELD(carrier), [
-        specifier(carrier),
-      ]);
+      add(
+        "bad-field/shared",
+        withStoreIn(world.repo, carrier, field, entry()),
+        BAD_FIELD(carrier),
+        [specifier(carrier)],
+      );
     }
 
     return found;
@@ -701,9 +753,15 @@ export const brokenStores = (seed: Seed, base: Base): ReadonlyArray<Broken> => {
 
   // (k) a tracer whose `span()` throws, (m) a span whose `end()` throws, (r) a span whose `attribute()` throws: for every
   // span, or for one. `cli.find` is left out of (r), since no code annotates it.
-  const throwing = (letter: string, method: Method, only: ReadonlyArray<string>): ReadonlyArray<Broken> => [
+  const throwing = (
+    letter: string,
+    method: Method,
+    only: ReadonlyArray<string>,
+  ): ReadonlyArray<Broken> => [
     silent(`${letter}/every`, { throws: { method, on: "every" } }, 1),
-    ...only.map((span) => silent(`${letter}/${span.slice("cli.".length)}`, { throws: { method, on: [span] } }, 1)),
+    ...only.map((span) =>
+      silent(`${letter}/${span.slice("cli.".length)}`, { throws: { method, on: [span] } }, 1),
+    ),
   ];
 
   return [
@@ -766,7 +824,9 @@ export const holding = (root: string, started: Deferred.Deferred<void>) =>
   Subcommand.make(
     Command.make(root).pipe(
       Command.withSubcommands([
-        Command.make("act", {}, () => Effect.andThen(Deferred.succeed(started, undefined), Effect.never)),
+        Command.make("act", {}, () =>
+          Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
+        ),
       ]),
     ),
     { layer: Layer.empty, diagnostics: [] },
@@ -784,7 +844,11 @@ interface Stopped {
  * Runs `main` on a repo in a fiber of its own, waits until `started` says it is where it is to be stopped (or until the
  * run ends, which means it never got there), then interrupts it from outside, as Ctrl-C does.
  */
-export const runStopped = (repo: Repo, args: ReadonlyArray<string>, started: Deferred.Deferred<void>) =>
+export const runStopped = (
+  repo: Repo,
+  args: ReadonlyArray<string>,
+  started: Deferred.Deferred<void>,
+) =>
   Effect.gen(function* () {
     const world = standIn(repo);
     const before = (yield* TestConsole.errorLines).length;
@@ -880,7 +944,10 @@ export const traced = <A>(
   external: Tracer.ExternalSpan,
   root: Option.Option<Tracer.AnySpan>,
   value: A,
-): { readonly program: Effect.Effect<A>; readonly held: () => ReadonlyMap<number, Tracer.Span> } => {
+): {
+  readonly program: Effect.Effect<A>;
+  readonly held: () => ReadonlyMap<number, Tracer.Span>;
+} => {
   const opened: Array<Tracer.AnySpan> = [];
   const held = new Map<number, Tracer.Span>();
 
@@ -902,7 +969,9 @@ export const traced = <A>(
         yield* Effect.annotateCurrentSpan(`b${index}`, index);
         yield* Effect.sync(() => span.event(`e${index}`, 0n));
         yield* Effect.sync(() =>
-          span.addLinks([...earlier, external].map((each) => ({ span: each, attributes: { kind: "added" } }))),
+          span.addLinks(
+            [...earlier, external].map((each) => ({ span: each, attributes: { kind: "added" } })),
+          ),
         );
 
         for (const child of at(shape.nodes, index).children) {

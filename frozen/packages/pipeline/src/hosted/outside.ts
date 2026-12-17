@@ -16,6 +16,7 @@ import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { hostEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Context, Effect, Layer, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import { type Exited, runChild, runLow } from "../child.ts";
 import { codeHostWritesOn } from "../code-host-github-writes.ts";
 import { answerOf, type Gh, prOf } from "../code-host-github.ts";
@@ -81,10 +82,21 @@ export class Outside extends Context.Service<
       },
     ) => Effect.Effect<string, Failed | KeyRefused>;
     /** One comment on `pr`. Its body carries the key's marker. */
-    readonly comment: (key: Key, pr: string, body: string) => Effect.Effect<void, Failed | KeyRefused>;
-    readonly enqueue: (key: Key, ready: ReadyToMerge) => Effect.Effect<EnqueueAnswer, Failed | KeyRefused>;
+    readonly comment: (
+      key: Key,
+      pr: string,
+      body: string,
+    ) => Effect.Effect<void, Failed | KeyRefused>;
+    readonly enqueue: (
+      key: Key,
+      ready: ReadyToMerge,
+    ) => Effect.Effect<EnqueueAnswer, Failed | KeyRefused>;
     readonly merge: (key: Key, ready: OnMain) => Effect.Effect<Merged, Failed | KeyRefused>;
-    readonly rerunChecks: (key: Key, pr: string, head: string) => Effect.Effect<readonly Rerun[], Failed | KeyRefused>;
+    readonly rerunChecks: (
+      key: Key,
+      pr: string,
+      head: string,
+    ) => Effect.Effect<readonly Rerun[], Failed | KeyRefused>;
   }
 >()("@kampus/fabrika-old/pipeline/Outside") {}
 
@@ -96,7 +108,8 @@ export const marked = (text: string, key: string) => `${text}\n\n${markerOf(key)
 /** Every git call: no prompt, no hook of the repo's, no pager. */
 export const GIT_FIRST = ["-c", "core.hooksPath=/dev/null", "-c", "core.pager=cat"];
 
-const ok = (exited: Exited): Effect.Effect<string, Failed> => (exited.code === 0 ? Effect.succeed(exited.out) : failed);
+const ok = (exited: Exited): Effect.Effect<string, Failed> =>
+  exited.code === 0 ? Effect.succeed(exited.out) : failed;
 
 /** git on Effect's `ChildProcess`, under `env`. `low`: at `nice -n 19`, for the heavy calls. */
 export const gitOn = (env: Readonly<Record<string, string>>) =>
@@ -105,9 +118,13 @@ export const gitOn = (env: Readonly<Record<string, string>>) =>
     const on = <A, E>(effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner>) =>
       Effect.provideService(effect, ChildProcessSpawner.ChildProcessSpawner, spawner);
     const git = (args: readonly string[]) =>
-      on(runChild("git", [...GIT_FIRST, ...args], { env })).pipe(Effect.mapError((): Failed => ({ _tag: "unknown" })));
+      on(runChild("git", [...GIT_FIRST, ...args], { env })).pipe(
+        Effect.mapError((): Failed => ({ _tag: "unknown" })),
+      );
     const gitLow = (args: readonly string[]) =>
-      on(runLow("git", [...GIT_FIRST, ...args], { env })).pipe(Effect.mapError((): Failed => ({ _tag: "unknown" })));
+      on(runLow("git", [...GIT_FIRST, ...args], { env })).pipe(
+        Effect.mapError((): Failed => ({ _tag: "unknown" })),
+      );
     return {
       git,
       gitLow,
@@ -130,10 +147,25 @@ export const branchHeadAt = (git: Git, remote: string, branch: string) =>
  */
 export const pushWith =
   (git: Git, remote: (repo: Repo) => string) =>
-  (key: Key, at: { readonly repo: Repo; readonly tree: string; readonly branch: string; readonly sha: string }) =>
+  (
+    key: Key,
+    at: {
+      readonly repo: Repo;
+      readonly tree: string;
+      readonly branch: string;
+      readonly sha: string;
+    },
+  ) =>
     Effect.gen(function* () {
       yield* useKey(key);
-      yield* git.okLow(["-C", at.tree, "push", "--no-verify", remote(at.repo), `${at.sha}:refs/heads/${at.branch}`]);
+      yield* git.okLow([
+        "-C",
+        at.tree,
+        "push",
+        "--no-verify",
+        remote(at.repo),
+        `${at.sha}:refs/heads/${at.branch}`,
+      ]);
     });
 
 // ---------------------------------------------------------------- GitHub
@@ -285,11 +317,17 @@ export const gitHubOutside = (repos: readonly string[]): Layer.Layer<Outside> =>
             ]);
           }),
         enqueue: (key, ready) =>
-          useKey(key).pipe(Effect.andThen(prRepo(ready.pr) === null ? failed : writes.enqueue(ready))),
+          useKey(key).pipe(
+            Effect.andThen(prRepo(ready.pr) === null ? failed : writes.enqueue(ready)),
+          ),
         merge: (key, ready) =>
-          useKey(key).pipe(Effect.andThen(prRepo(ready.pr) === null ? failed : writes.merge(ready))),
+          useKey(key).pipe(
+            Effect.andThen(prRepo(ready.pr) === null ? failed : writes.merge(ready)),
+          ),
         rerunChecks: (key, pr, head) =>
-          useKey(key).pipe(Effect.andThen(prRepo(pr) === null ? failed : writes.rerunChecks(pr, head))),
+          useKey(key).pipe(
+            Effect.andThen(prRepo(pr) === null ? failed : writes.rerunChecks(pr, head)),
+          ),
       });
     }),
   ).pipe(Layer.provide(nodeServices));

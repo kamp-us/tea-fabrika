@@ -2,6 +2,7 @@
 // GitHub sends them and decoded with the routes' own Schemas, so the laws read what the host reads. Pure, in memory, on every pull request.
 import { expect, it } from "@effect/vitest";
 import { DateTime, Effect, Option, Predicate, Schema } from "effect";
+
 import { asBuildId, buildText, toJob } from "../BuildHost.test-support.ts";
 import type { HostBuild } from "../BuildHost.ts";
 import * as Routes from "./Routes.ts";
@@ -30,7 +31,11 @@ const plain = (answer: Option.Option<HostBuild>): Expected =>
     onNone: () => ({ kind: "none" }),
     onSome: (each) =>
       Predicate.isTagged(each, "HostEnded")
-        ? { kind: "HostEnded", at: DateTime.formatIso(each.at).replace(".000Z", "Z"), jobs: { ...each.jobs } }
+        ? {
+            kind: "HostEnded",
+            at: DateTime.formatIso(each.at).replace(".000Z", "Z"),
+            jobs: { ...each.jobs },
+          }
         : { kind: each._tag, at: DateTime.formatIso(each.at).replace(".000Z", "Z") },
   });
 
@@ -41,12 +46,22 @@ const translate = (each: RunCase): Expected => {
   const timedOut = new Set(
     jobs
       .filter(
-        (job) => job.conclusion === "cancelled" && Translate.timedOut(decodeNotes(each.annotations[job.id] ?? [])),
+        (job) =>
+          job.conclusion === "cancelled" &&
+          Translate.timedOut(decodeNotes(each.annotations[job.id] ?? [])),
       )
       .map((job) => job.id),
   );
 
-  return plain(Translate.hostBuild({ build, run: decodeRun(each.run), jobs, timedOut, asked: each.asked.map(toJob) }));
+  return plain(
+    Translate.hostBuild({
+      build,
+      run: decodeRun(each.run),
+      jobs,
+      timedOut,
+      asked: each.asked.map(toJob),
+    }),
+  );
 };
 
 // R1. Plant: report every job GitHub listed: (e) red; read `skipped` as failed: (e) red; report HostRunning for a queued run: (e) red; date a running run
@@ -115,7 +130,10 @@ it.effect.prop(
 // R2, the vectors. Plant: as R2 above; and match the time-limit note in any note of a job, so the freeze's "canceled by" note is a time limit: red.
 it("R2 vector: a cancel or an ending: three real runs of this repository answer as the rule says: the freeze cancel is a cancel, the run its red job stopped is an ending, and the time limit's job is the one timed out", () => {
   // vector: runs 46215864934, 46217106786 and 46212474889 as GitHub answered (logins and runner paths redacted); no generator makes GitHub's own words.
-  const read = (name: "run-freeze-cancel" | "run-stop-the-run" | "run-time-limit", asked: ReadonlyArray<string>) => {
+  const read = (
+    name: "run-freeze-cancel" | "run-stop-the-run" | "run-time-limit",
+    asked: ReadonlyArray<string>,
+  ) => {
     const each = vector(name);
     const jobs = decodeJobs(each.jobs);
 
@@ -123,34 +141,66 @@ it("R2 vector: a cancel or an ending: three real runs of this repository answer 
       jobs
         .filter(
           (job) =>
-            job.conclusion === "cancelled" && Translate.timedOut(decodeNotes(each.annotations[String(job.id)] ?? [])),
+            job.conclusion === "cancelled" &&
+            Translate.timedOut(decodeNotes(each.annotations[String(job.id)] ?? [])),
         )
         .map((job) => job.id),
     );
 
     return {
       timedOut,
-      answer: plain(Translate.hostBuild({ build, run: decodeRun(each.run), jobs, timedOut, asked: asked.map(toJob) })),
+      answer: plain(
+        Translate.hostBuild({
+          build,
+          run: decodeRun(each.run),
+          jobs,
+          timedOut,
+          asked: asked.map(toJob),
+        }),
+      ),
     };
   };
 
   const freeze = read("run-freeze-cancel", ["changes", "next", "typecheck", "select"]);
-  expect(freeze.answer, "a freeze cancel is a cancel, though ci-required ended failure after it").toEqual({
+  expect(
+    freeze.answer,
+    "a freeze cancel is a cancel, though ci-required ended failure after it",
+  ).toEqual({
     kind: "HostCanceled",
     at: "2026-11-29T02:27:50Z",
   });
   expect([...freeze.timedOut], "and no job of it hit a time limit").toEqual([]);
 
-  const stopped = read("run-stop-the-run", ["changes", "check", "select", "typecheck", "ci-required"]);
+  const stopped = read("run-stop-the-run", [
+    "changes",
+    "check",
+    "select",
+    "typecheck",
+    "ci-required",
+  ]);
   expect(stopped.answer, "the run its red job canceled is an ending, the red job failed").toEqual({
     kind: "HostEnded",
     at: "2026-11-29T02:45:27Z",
-    jobs: { changes: "passed", check: "failed", select: "passed", typecheck: "failed", "ci-required": "failed" },
+    jobs: {
+      changes: "passed",
+      check: "failed",
+      select: "passed",
+      typecheck: "failed",
+      "ci-required": "failed",
+    },
   });
   expect([...stopped.timedOut], "and no job of it hit a time limit").toEqual([]);
 
-  const limited = read("run-time-limit", ["changes", "check", "typecheck", "related", "ci-required"]);
-  expect([...limited.timedOut], "the job past its 17 minutes is the one timed out").toEqual([141190897491]);
+  const limited = read("run-time-limit", [
+    "changes",
+    "check",
+    "typecheck",
+    "related",
+    "ci-required",
+  ]);
+  expect([...limited.timedOut], "the job past its 17 minutes is the one timed out").toEqual([
+    141190897491,
+  ]);
   expect(limited.answer, "a run that failed is an ending, a skipped job left out").toEqual({
     kind: "HostEnded",
     at: "2026-11-29T02:23:10Z",

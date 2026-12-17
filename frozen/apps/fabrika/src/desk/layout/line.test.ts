@@ -1,7 +1,17 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { checkTree } from "./invariants.ts";
-import { extents, freeLetter, freeTint, linesIn, type Opening, openLine, quiet, withLetters } from "./line.ts";
+import {
+  extents,
+  freeLetter,
+  freeTint,
+  linesIn,
+  type Opening,
+  openLine,
+  quiet,
+  withLetters,
+} from "./line.ts";
 import {
   type ContainerNode,
   createContainer,
@@ -26,7 +36,8 @@ const ticket = { id: "ticket:1", program: "ticket" };
 const trace = { id: "trace:1", program: "trace" };
 
 /** a beside b, in a row. */
-const row = (): LayoutTree => createTree(createContainer("c1", "horizontal", [createTile("a"), createTile("b")]));
+const row = (): LayoutTree =>
+  createTree(createContainer("c1", "horizontal", [createTile("a"), createTile("b")]));
 
 const opening = (over: Partial<Opening> = {}): Opening => ({
   runs: [tracker, ticket, trace],
@@ -65,12 +76,16 @@ describe("openLine", () => {
 
   it("refuses a window tile, an unknown tile, too few ids and taken ones", () => {
     const opened = openLine(row(), "b", opening());
-    expect(openLine(opened, "t4", opening({ ids: { tiles: ["t8", "t9"], container: "c8" } }))).toBe(opened);
+    expect(openLine(opened, "t4", opening({ ids: { tiles: ["t8", "t9"], container: "c8" } }))).toBe(
+      opened,
+    );
     expect(openLine(row(), "nope", opening())).toEqual(row());
     const short = row();
     expect(openLine(short, "b", opening({ ids: { tiles: ["t4"], container: "c4" } }))).toBe(short);
     const taken = row();
-    expect(openLine(taken, "b", opening({ ids: { tiles: ["a", "t5"], container: "c4" } }))).toBe(taken);
+    expect(openLine(taken, "b", opening({ ids: { tiles: ["a", "t5"], container: "c4" } }))).toBe(
+      taken,
+    );
   });
 
   it("opens the first window open even on a folded tile, and the rest folded when tight", () => {
@@ -172,7 +187,9 @@ const closePipe = (tree: LayoutTree, at: string): LayoutTree => {
     return tree;
   }
 
-  const windows = [...tiles(tree.root)].filter((t) => t.shows.kind === "window" && t.shows.line.id === line.line.id);
+  const windows = [...tiles(tree.root)].filter(
+    (t) => t.shows.kind === "window" && t.shows.line.id === line.line.id,
+  );
   return setShows(
     windows.reduce((layout, t) => remove(layout, t.id), tree),
     at,

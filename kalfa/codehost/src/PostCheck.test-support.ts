@@ -1,9 +1,15 @@
 import { CommitId } from "@kalfa/git/CommitId";
 import { Arbitrary } from "effect";
+
 import * as Check from "./Check.ts";
 import { scene, worldFrom } from "./CodeHost.test-support.ts";
 
-export const states = ["Pending", "Passed", "Failed", "None"] as const satisfies ReadonlyArray<Check.CheckState>;
+export const states = [
+  "Pending",
+  "Passed",
+  "Failed",
+  "None",
+] as const satisfies ReadonlyArray<Check.CheckState>;
 
 export const postCheckScene = scene.pipe(
   Arbitrary.map((drawn) => {
@@ -32,4 +38,7 @@ export const postCheckScene = scene.pipe(
   }),
 );
 
-export const row = (name: Check.CheckName, state: Check.CheckState): Check.CheckPost => ({ name, state });
+export const row = (name: Check.CheckName, state: Check.CheckState): Check.CheckPost => ({
+  name,
+  state,
+});

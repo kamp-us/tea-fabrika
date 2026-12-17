@@ -87,6 +87,7 @@ documents. `@kalfa/codehost/github` deletes `isRateLimit` (`kalfa/codehost/src/g
 ```ts
 import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import { Headers } from "effect/http";
+
 import * as GitHub from "../GitHub.ts";
 import * as wire from "./wire.ts";
 
@@ -108,15 +109,22 @@ const FALLBACK = Duration.minutes(1);
 const Reset = Schema.FiniteFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
 
 /** Whether a reply is a rate limit, read from its status, headers and message. Pure: `now` is handed in. */
-export const read = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<Limit> => { /* the rule below */ };
+export const read = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<Limit> => {
+  /* the rule below */
+};
 
 /** The reply as it is, or RateLimited when `read` says so, at the Clock's time. */
-export const pass = (operation: string, reply: GitHub.Reply): Effect.Effect<GitHub.Reply, GitHub.RateLimited> =>
+export const pass = (
+  operation: string,
+  reply: GitHub.Reply,
+): Effect.Effect<GitHub.Reply, GitHub.RateLimited> =>
   Effect.map(DateTime.now, (now) => read(reply, now)).pipe(
-    Effect.flatMap(Option.match({
-      onNone: () => Effect.succeed(reply),
-      onSome: (held) => Effect.fail(new GitHub.RateLimited({ operation, ...held })),
-    })),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(reply),
+        onSome: (held) => Effect.fail(new GitHub.RateLimited({ operation, ...held })),
+      }),
+    ),
   );
 ```
 
@@ -125,14 +133,14 @@ export const pass = (operation: string, reply: GitHub.Reply): Effect.Effect<GitH
 Each name is a fact read from the reply. A time that cannot be made (a value past what `DateTime.make` holds) is no
 time, never a throw: build each with `DateTime.make` (an `Option`), never `DateTime.makeUnsafe`.
 
-| Fact | Read as |
-|---|---|
-| `status` | the reply's status |
-| `secondaryText` | `wire.errorBody(body).message` matches `SECONDARY` |
-| `spent` | header `x-ratelimit-remaining` is exactly `"0"` (Octokit's test) |
-| `reset` | header `x-ratelimit-reset` decoded by `Reset`, times 1000, made a `DateTime`; the later of it and `now` |
-| `retryAfter` | header `retry-after` read by `Headers.parseRetryAfter`; `now` plus `Headers.retryAfterDelay(value, now in ms)` |
-| `resource` | header `x-ratelimit-resource` when it is not empty |
+| Fact            | Read as                                                                                                        |
+| --------------- | -------------------------------------------------------------------------------------------------------------- |
+| `status`        | the reply's status                                                                                             |
+| `secondaryText` | `wire.errorBody(body).message` matches `SECONDARY`                                                             |
+| `spent`         | header `x-ratelimit-remaining` is exactly `"0"` (Octokit's test)                                               |
+| `reset`         | header `x-ratelimit-reset` decoded by `Reset`, times 1000, made a `DateTime`; the later of it and `now`        |
+| `retryAfter`    | header `retry-after` read by `Headers.parseRetryAfter`; `now` plus `Headers.retryAfterDelay(value, now in ms)` |
+| `resource`      | header `x-ratelimit-resource` when it is not empty                                                             |
 
 1. `status` is not 403 and not 429: none.
 2. The limit, the first that holds: `secondaryText` gives `secondary`; `spent` gives `primary`; `retryAfter` is some
@@ -155,9 +163,11 @@ Calls this rule makes, each one line:
 ### `GitHubLive.ts` (changes lines 108-110)
 
 ```ts
-const body = yield* response.text.pipe(Effect.mapError(unavailable));
+const body = yield * response.text.pipe(Effect.mapError(unavailable));
 
-return yield* limit.pass(request.route, { status: response.status, headers: response.headers, body });
+return (
+  yield * limit.pass(request.route, { status: response.status, headers: response.headers, body })
+);
 ```
 
 The header doc gains one sentence: a 403 or 429 that GitHub marks as a rate limit fails as `RateLimited`, read from
@@ -250,15 +260,15 @@ at `s` and skip `u` and `v`.
 
 ## Laws
 
-| Law | Kind | Inputs | Plant: the wrong rule that turns it red | File |
-|---|---|---|---|---|
-| H12, a limit is RateLimited: over `GitHubLive.layer` on the stand-in `fetch`, `send` and `call` with each (s) and (y) case fail with `RateLimited` whose `operation` is the request's route text, `limit` is the class's, and `resource` is the header's exactly when one was sent and not empty; never a `ClientError`, never a defect; the stand-in saw one request. 40 runs | test | Effect Arbitrary: (s), (y), `now`, `wait`, `marker` | Octokit's rule alone, no `retry-after` step and no bare 429: (s)'s `retry-after`-alone and bare-429 cases give `ClientError`, red; `operation: request.path`: red; read `x-ratelimit-used` as the resource: (y) red; always set `resource` (`""` when absent): (y)'s absent case red | kalfa/github/src/GitHubLive.test.ts |
-| H13, the wait: for each (t) and (w) case, `until` is the time the rule's order gives, from the drawn `now` on `TestClock`; no case dies. 40 runs | test | Effect Arbitrary: (t), (w), `now`, `wait` | fallback of 0 seconds: (t)'s fallback red; read the reset as milliseconds: red; primary takes `retry-after` first: (t)'s both-headers primary red; secondary skips the reset step: (t)'s spent secondary red; `Number(retry-after) \|\| 60` as Octokit writes it: (t)'s date forms give 60 s, red; `DateTime.makeUnsafe` for the reset: (w)'s huge reset dies, red; `Date.now()` in place of `DateTime.now`: every `until` is off the drawn `now`, red; no clamp to `now`: (t)'s past cases red | kalfa/github/src/GitHubLive.test.ts |
-| H14, not a limit: each (x) and (z) near-miss case gives, through `send`, the reply as the stand-in made it (status, headers, body, as H6 reads them) and, through `call` on a 4xx, the `ClientError` it gave before this ticket; each (z) hit is `secondary` | test | Effect Arbitrary: (x), (z), `marker` | check the headers before the status: (x)'s 200 with `spent` fails, red; read "API rate limit exceeded" in the message: (x)'s text-only 403 is `RateLimited`, red; `SECONDARY = /secondary/i`: (z)'s near misses are limits, red; read the whole body for the text: (z)'s `documentation_url` case red; drop the `i` flag: (z)'s odd case red | kalfa/github/src/GitHubLive.test.ts |
-| H15, a limit at the login check: an App or installation `GitHubLive.layer` whose check is answered with each (s) case fails to build with `RateLimited` (operation `GET /app` or the token route), never `LoginFailed` | test | Effect Arbitrary: (lim-login), the drawn App id and installation id of `Login.test-support.ts` | in `login.ts`'s `asLoginFailure`, wrap `RateLimited` as `LoginFailed`: red. Seen red once by hand and undone, so `login.ts` ends unchanged (2700's lane) | kalfa/github/src/GitHubLive.test.ts |
-| F3, the fake and the live client agree: the three cases of today, plus a primary 403, a secondary 403 by `retry-after`, and a bare `GitHubTest.refuse(GetRepo, { status: 429 })`, each through the fake and through the live Layer at the same `TestClock` time, give equal outcomes (a `RateLimited` compared encoded) | test | Effect Arbitrary: `drawn10` as today, plus `now` and `wait` | keep the fake's plain `Effect.succeed(found.reply(request))`: the three new cases disagree, red | kalfa/github/src/GitHubLive.test.ts |
-| H5 (codehost), the errors: the 23 classes of today become 24. The primary 403 class carries `x-ratelimit-remaining: 0` and a reset; the secondary 403 and the 429 stay as they are; all three come through the fake as `RateLimited` and give `HostUnavailable`. New class: "ClientError 403 with the primary limit's text and no headers", `HostRefused` on both reads | test | Effect Arbitrary: `failures`, as today | keep `isRateLimit`: the new class gives `HostUnavailable`, red; map `RateLimited` to `HostRefused`: the three classes red, as today | kalfa/codehost/src/github/CodeHostGitHub.test.ts, CodeHostGitHub.test-support.ts |
-| I1, I2, the real GitHub: the skip helper `limited` becomes `Predicate.isTagged(error, "RateLimited")`; the laws skip when GitHub's anonymous limit is spent, as before. Their plants stay as written in the file | test, integration | vector, as today | no plant is new: a spent limit cannot be made on demand from CI. The no-`user-agent` 403 has no limit header, so I1's "skip on every 403" plant still goes red | kalfa/github/src/GitHubLive.integration.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                            | Kind              | Inputs                                                                                         | Plant: the wrong rule that turns it red                                                                                                                                                                                                                                                                                                                                                                                                                                                         | File                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| H12, a limit is RateLimited: over `GitHubLive.layer` on the stand-in `fetch`, `send` and `call` with each (s) and (y) case fail with `RateLimited` whose `operation` is the request's route text, `limit` is the class's, and `resource` is the header's exactly when one was sent and not empty; never a `ClientError`, never a defect; the stand-in saw one request. 40 runs | test              | Effect Arbitrary: (s), (y), `now`, `wait`, `marker`                                            | Octokit's rule alone, no `retry-after` step and no bare 429: (s)'s `retry-after`-alone and bare-429 cases give `ClientError`, red; `operation: request.path`: red; read `x-ratelimit-used` as the resource: (y) red; always set `resource` (`""` when absent): (y)'s absent case red                                                                                                                                                                                                            | kalfa/github/src/GitHubLive.test.ts                                              |
+| H13, the wait: for each (t) and (w) case, `until` is the time the rule's order gives, from the drawn `now` on `TestClock`; no case dies. 40 runs                                                                                                                                                                                                                               | test              | Effect Arbitrary: (t), (w), `now`, `wait`                                                      | fallback of 0 seconds: (t)'s fallback red; read the reset as milliseconds: red; primary takes `retry-after` first: (t)'s both-headers primary red; secondary skips the reset step: (t)'s spent secondary red; `Number(retry-after) \|\| 60` as Octokit writes it: (t)'s date forms give 60 s, red; `DateTime.makeUnsafe` for the reset: (w)'s huge reset dies, red; `Date.now()` in place of `DateTime.now`: every `until` is off the drawn `now`, red; no clamp to `now`: (t)'s past cases red | kalfa/github/src/GitHubLive.test.ts                                              |
+| H14, not a limit: each (x) and (z) near-miss case gives, through `send`, the reply as the stand-in made it (status, headers, body, as H6 reads them) and, through `call` on a 4xx, the `ClientError` it gave before this ticket; each (z) hit is `secondary`                                                                                                                   | test              | Effect Arbitrary: (x), (z), `marker`                                                           | check the headers before the status: (x)'s 200 with `spent` fails, red; read "API rate limit exceeded" in the message: (x)'s text-only 403 is `RateLimited`, red; `SECONDARY = /secondary/i`: (z)'s near misses are limits, red; read the whole body for the text: (z)'s `documentation_url` case red; drop the `i` flag: (z)'s odd case red                                                                                                                                                    | kalfa/github/src/GitHubLive.test.ts                                              |
+| H15, a limit at the login check: an App or installation `GitHubLive.layer` whose check is answered with each (s) case fails to build with `RateLimited` (operation `GET /app` or the token route), never `LoginFailed`                                                                                                                                                         | test              | Effect Arbitrary: (lim-login), the drawn App id and installation id of `Login.test-support.ts` | in `login.ts`'s `asLoginFailure`, wrap `RateLimited` as `LoginFailed`: red. Seen red once by hand and undone, so `login.ts` ends unchanged (2700's lane)                                                                                                                                                                                                                                                                                                                                        | kalfa/github/src/GitHubLive.test.ts                                              |
+| F3, the fake and the live client agree: the three cases of today, plus a primary 403, a secondary 403 by `retry-after`, and a bare `GitHubTest.refuse(GetRepo, { status: 429 })`, each through the fake and through the live Layer at the same `TestClock` time, give equal outcomes (a `RateLimited` compared encoded)                                                        | test              | Effect Arbitrary: `drawn10` as today, plus `now` and `wait`                                    | keep the fake's plain `Effect.succeed(found.reply(request))`: the three new cases disagree, red                                                                                                                                                                                                                                                                                                                                                                                                 | kalfa/github/src/GitHubLive.test.ts                                              |
+| H5 (codehost), the errors: the 23 classes of today become 24. The primary 403 class carries `x-ratelimit-remaining: 0` and a reset; the secondary 403 and the 429 stay as they are; all three come through the fake as `RateLimited` and give `HostUnavailable`. New class: "ClientError 403 with the primary limit's text and no headers", `HostRefused` on both reads        | test              | Effect Arbitrary: `failures`, as today                                                         | keep `isRateLimit`: the new class gives `HostUnavailable`, red; map `RateLimited` to `HostRefused`: the three classes red, as today                                                                                                                                                                                                                                                                                                                                                             | kalfa/codehost/src/github/CodeHostGitHub.test.ts, CodeHostGitHub.test-support.ts |
+| I1, I2, the real GitHub: the skip helper `limited` becomes `Predicate.isTagged(error, "RateLimited")`; the laws skip when GitHub's anonymous limit is spent, as before. Their plants stay as written in the file                                                                                                                                                               | test, integration | vector, as today                                                                               | no plant is new: a spent limit cannot be made on demand from CI. The no-`user-agent` 403 has no limit header, so I1's "skip on every 403" plant still goes red                                                                                                                                                                                                                                                                                                                                  | kalfa/github/src/GitHubLive.integration.test.ts                                  |
 
 **Lint, type or test?** Every law is a test: the rule reads values at run time. No type changes (`RateLimited` keeps its
 fields), and no shape of code needs a lint rule. README and doc edits need only `pnpm lint`.
@@ -275,20 +285,20 @@ refusal has no limit header and a `word` message. `Pages.test.ts`'s RateLimited 
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/github/src/internal/limit.ts | build | 60 | new: `Limit`, `read`, `pass` |
-| kalfa/github/src/GitHubLive.ts | build | 4 | `send` ends in `limit.pass`; one doc sentence |
-| kalfa/github/src/TestGitHub.ts | build | 4 | `layer`'s `send` ends in `limit.pass`; `refuse`'s doc |
-| kalfa/github/src/GitHub.ts | build | 0 (12 doc) | `RateLimited`'s doc block |
-| kalfa/github/README.md | build | 0 (10 prose) | "Errors": the `ClientError` bullet loses "a rate limit answer is a `ClientError` too"; a `RateLimited` bullet with the rule; "Test a caller": `refuse` with 429 fails `RateLimited` |
-| kalfa/github/src/GitHubLive.test-support.ts | laws | 0 (130 test) | classes (s), (t), (w), (x), (y), (z), (lim-login) |
-| kalfa/github/src/GitHubLive.test.ts | laws | 0 (220 test) | H12 to H15; F3's three new cases |
-| kalfa/github/src/GitHubLive.integration.test.ts | laws | 0 (6 test) | `limited` reads the tag; the header comment says so |
-| kalfa/codehost/src/github/CodeHostGitHub.ts | build | -7 | `isRateLimit` gone; `ClientError` is `HostRefused` |
-| kalfa/codehost/src/github/CodeHostGitHub.test-support.ts | laws | 0 (15 test) | a raw reply with headers; the primary class gets them; one new class; `CLIENT_FAILURE_CLASSES = 24` |
-| kalfa/codehost/src/github/CodeHostGitHub.test.ts | laws | 0 (3 test) | H5's plant comment |
-| kalfa/codehost/README.md | build | 0 (2 prose) | the error table loses the message-text row; `RateLimited` keeps its row |
+| File                                                     | Owner | Product lines expected | Change                                                                                                                                                                              |
+| -------------------------------------------------------- | ----- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/github/src/internal/limit.ts                       | build | 60                     | new: `Limit`, `read`, `pass`                                                                                                                                                        |
+| kalfa/github/src/GitHubLive.ts                           | build | 4                      | `send` ends in `limit.pass`; one doc sentence                                                                                                                                       |
+| kalfa/github/src/TestGitHub.ts                           | build | 4                      | `layer`'s `send` ends in `limit.pass`; `refuse`'s doc                                                                                                                               |
+| kalfa/github/src/GitHub.ts                               | build | 0 (12 doc)             | `RateLimited`'s doc block                                                                                                                                                           |
+| kalfa/github/README.md                                   | build | 0 (10 prose)           | "Errors": the `ClientError` bullet loses "a rate limit answer is a `ClientError` too"; a `RateLimited` bullet with the rule; "Test a caller": `refuse` with 429 fails `RateLimited` |
+| kalfa/github/src/GitHubLive.test-support.ts              | laws  | 0 (130 test)           | classes (s), (t), (w), (x), (y), (z), (lim-login)                                                                                                                                   |
+| kalfa/github/src/GitHubLive.test.ts                      | laws  | 0 (220 test)           | H12 to H15; F3's three new cases                                                                                                                                                    |
+| kalfa/github/src/GitHubLive.integration.test.ts          | laws  | 0 (6 test)             | `limited` reads the tag; the header comment says so                                                                                                                                 |
+| kalfa/codehost/src/github/CodeHostGitHub.ts              | build | -7                     | `isRateLimit` gone; `ClientError` is `HostRefused`                                                                                                                                  |
+| kalfa/codehost/src/github/CodeHostGitHub.test-support.ts | laws  | 0 (15 test)            | a raw reply with headers; the primary class gets them; one new class; `CLIENT_FAILURE_CLASSES = 24`                                                                                 |
+| kalfa/codehost/src/github/CodeHostGitHub.test.ts         | laws  | 0 (3 test)             | H5's plant comment                                                                                                                                                                  |
+| kalfa/codehost/README.md                                 | build | 0 (2 prose)            | the error table loses the message-text row; `RateLimited` keeps its row                                                                                                             |
 
 `kalfa/github/src/internal/login.ts` is not in the diff. In `kalfa/codehost` only the rate-limit lines move, so the
 1967 and 2663 lanes meet no conflict outside `readError` and the classes at test-support lines 530-603.

@@ -1,6 +1,7 @@
 import type { CodeHost } from "@kalfa/codehost";
 import type { RemoteLedger } from "@kalfa/ledger";
 import { DateTime, Effect } from "effect";
+
 import * as HostCommit from "./HostCommit.ts";
 import { CommitWritten, keep, type Record } from "./Record.ts";
 
@@ -23,7 +24,11 @@ export const run = (
     });
     const append = keep(written, 0);
     return yield* append.pipe(
-      Effect.catchTags({ Unreachable: () => append, BadRow: () => append, StorageFailed: () => append }),
+      Effect.catchTags({
+        Unreachable: () => append,
+        BadRow: () => append,
+        StorageFailed: () => append,
+      }),
       Effect.as(written),
     );
   });

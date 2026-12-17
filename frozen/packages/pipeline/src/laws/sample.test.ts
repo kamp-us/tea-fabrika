@@ -1,5 +1,6 @@
 import { Arbitrary, Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
 import * as queue from "./queue.ts";
 import { CHOICE, sample } from "./sample.ts";
 import { walk, walkEnds, walkWorld } from "./walk.ts";
@@ -18,7 +19,8 @@ const parts = {
   show: queue.showQueueMsg,
 };
 
-const choices = (length: number) => Arbitrary.array(Arbitrary.schema(CHOICE), { maxLength: length });
+const choices = (length: number) =>
+  Arbitrary.array(Arbitrary.schema(CHOICE), { maxLength: length });
 
 const holds = (run: (cs: readonly number[]) => boolean, length: number) =>
   Effect.runSync(Arbitrary.checkEffect(choices(length), run, { runs: 200, seed: 118 }));
@@ -70,7 +72,9 @@ describe("a world of machines", () => {
 
   it("every lane ends: today's hosted lane goes round a fair loop; the fixed Sub does not", () => {
     const today = hostedWorld({ sub: "today" });
-    const found = Effect.runSync(sample((cs) => walkEnds(today, cs, 400), { ms: 5_000, seed: 1, length: 60 }));
+    const found = Effect.runSync(
+      sample((cs) => walkEnds(today, cs, 400), { ms: 5_000, seed: 1, length: 60 }),
+    );
     expect(found.caught).toBe(true);
     expect(found.why).toMatch(/fair loop/);
     expect(found.path?.at(-1)).toMatch(/no row yet/);

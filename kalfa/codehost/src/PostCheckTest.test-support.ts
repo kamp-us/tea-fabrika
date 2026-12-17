@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { NoSuchCommit } from "@kalfa/git/Repository";
 import { Deferred, Effect, Fiber, type Layer, Option, Redacted, Result, type Tracer } from "effect";
+
 import * as Check from "./Check.ts";
 import { SEED, shown, traced, withMost, wordPart } from "./CodeHost.test-support.ts";
 import type * as CodeHost from "./CodeHost.ts";
@@ -29,8 +30,14 @@ type ChildSpan = {
 };
 
 /** Check the whole trace, including the route and ancestry of each declared adapter operation. */
-export const checkPostTrace = (spans: ReadonlyArray<Tracer.NativeSpan>, children: ReadonlyArray<ChildSpan>) => {
-  expect(spans.map(({ name }) => name)).toEqual(["codehost.postCheck", ...children.map(({ name }) => name)]);
+export const checkPostTrace = (
+  spans: ReadonlyArray<Tracer.NativeSpan>,
+  children: ReadonlyArray<ChildSpan>,
+) => {
+  expect(spans.map(({ name }) => name)).toEqual([
+    "codehost.postCheck",
+    ...children.map(({ name }) => name),
+  ]);
   expect(spans.filter(({ name }) => name === "codehost.postCheck")).toHaveLength(1);
   const [post, ...rest] = spans;
   if (post === undefined) return expect.fail("the write ended a span");
@@ -79,10 +86,18 @@ export const postCheckSuite = <R>(
 ): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
   const draws = { world: postCheckScene };
-  const held = (repository: RepositoryPath, commit: CommitId, expected: ReadonlyArray<Check.CheckPost>) =>
+  const held = (
+    repository: RepositoryPath,
+    commit: CommitId,
+    expected: ReadonlyArray<Check.CheckPost>,
+  ) =>
     Effect.gen(function* () {
-      expect(byName(plainChecks(yield* subject.stored(repository, commit)))).toEqual(byName(expected));
-      expect(byName(plainChecks((yield* checksOf(repository, commit)).checks))).toEqual(byName(expected));
+      expect(byName(plainChecks(yield* subject.stored(repository, commit)))).toEqual(
+        byName(expected),
+      );
+      expect(byName(plainChecks((yield* checksOf(repository, commit)).checks))).toEqual(
+        byName(expected),
+      );
     });
 
   describe(`${name}: post check laws`, () => {
@@ -100,11 +115,17 @@ export const postCheckSuite = <R>(
                 const missing = Check.CheckName.make(`${key}/unwritten`);
                 for (const state of [from, to]) {
                   const posted = row(key, state);
-                  expect(yield* Check.postCheck(repository, head, posted)).toEqual(new Check.Check(posted));
+                  expect(yield* Check.postCheck(repository, head, posted)).toEqual(
+                    new Check.Check(posted),
+                  );
                   const read = yield* checksOf(repository, head);
-                  expect(read.checks.filter((each) => each.name === key)).toEqual([new Check.Check(posted)]);
+                  expect(read.checks.filter((each) => each.name === key)).toEqual([
+                    new Check.Check(posted),
+                  ]);
                   expect(
-                    plainChecks((yield* subject.stored(repository, head)).filter((each) => each.name === key)),
+                    plainChecks(
+                      (yield* subject.stored(repository, head)).filter((each) => each.name === key),
+                    ),
                   ).toEqual([posted]);
                   if (state === "None")
                     expect(read.tally([key, missing])).toEqual({
@@ -122,9 +143,15 @@ export const postCheckSuite = <R>(
             const first = row(name, "Pending");
             const second = row(Check.CheckName.make(`${name}/second`), "Passed");
             yield* Check.postCheck(repository, head, first);
-            expect(yield* Check.postCheck(repository, head, second)).toEqual(new Check.Check(second));
-            expect(yield* Effect.flip(checksOf(repository, head))).toEqual(new Errors.TooMany({ most: 1 }));
-            expect(byName(plainChecks(yield* subject.stored(repository, head)))).toEqual(byName([first, second]));
+            expect(yield* Check.postCheck(repository, head, second)).toEqual(
+              new Check.Check(second),
+            );
+            expect(yield* Effect.flip(checksOf(repository, head))).toEqual(
+              new Errors.TooMany({ most: 1 }),
+            );
+            expect(byName(plainChecks(yield* subject.stored(repository, head)))).toEqual(
+              byName([first, second]),
+            );
           }).pipe(Effect.provide(subject.host(seed, withMost(1))));
           yield* done("PC1");
         }),
@@ -140,7 +167,8 @@ export const postCheckSuite = <R>(
           const prior = row(name, "Pending");
           const neighbor = row(Check.CheckName.make(`${name}/more`), "Passed");
           const variant = row(Check.CheckName.make(name.toUpperCase()), "Failed");
-          for (const posted of [prior, neighbor, variant]) yield* Check.postCheck(repository, head, posted);
+          for (const posted of [prior, neighbor, variant])
+            yield* Check.postCheck(repository, head, posted);
           yield* Check.postCheck(repository, earlier, prior);
           yield* Check.postCheck(other, head, prior);
           yield* held(repository, head, [prior, neighbor, variant]);
@@ -164,12 +192,16 @@ export const postCheckSuite = <R>(
           yield* Check.postCheck(repository, head, prior);
           yield* Check.postCheck(other, elsewhere, prior);
           yield* held(other, elsewhere, [prior]);
-          for (const trouble of [Option.none(), Option.some(unclear(false)), Option.some(unclear(true))]) {
+          for (const trouble of [
+            Option.none(),
+            Option.some(unclear(false)),
+            Option.some(unclear(true)),
+          ]) {
             yield* subject.trouble(trouble);
             for (const commit of [elsewhere, absent]) {
-              expect(yield* Effect.flip(Check.postCheck(repository, commit, row(name, "Failed")))).toEqual(
-                new NoSuchCommit({ id: commit }),
-              );
+              expect(
+                yield* Effect.flip(Check.postCheck(repository, commit, row(name, "Failed"))),
+              ).toEqual(new NoSuchCommit({ id: commit }));
               expect(yield* subject.stored(repository, commit)).toEqual([]);
               yield* held(repository, head, [prior]);
               yield* held(repository, earlier, []);
@@ -241,7 +273,10 @@ export const postCheckSuite = <R>(
         Effect.gen(function* () {
           expect(Check.postCheck).toBeTypeOf("function");
           const causeMarker = `«hidden cause/${causePart}»`;
-          const refusalWithCause = new Errors.HostRefused({ reason: "denied", cause: Redacted.make(causeMarker) });
+          const refusalWithCause = new Errors.HostRefused({
+            reason: "denied",
+            cause: Redacted.make(causeMarker),
+          });
           const record = (
             path: PostCheckPath,
             commit: CommitId,
@@ -249,8 +284,11 @@ export const postCheckSuite = <R>(
             failure?: Errors.PostCheckError,
           ) =>
             Effect.gen(function* () {
-              const { answer, spans } = yield* traced(Effect.result(Check.postCheck(repository, commit, post)));
-              if (failure === undefined) expect(Result.getOrThrow(answer)).toEqual(new Check.Check(post));
+              const { answer, spans } = yield* traced(
+                Effect.result(Check.postCheck(repository, commit, post)),
+              );
+              if (failure === undefined)
+                expect(Result.getOrThrow(answer)).toEqual(new Check.Check(post));
               else expect(Option.getOrUndefined(Result.getFailure(answer))).toEqual(failure);
               const span = checkPostTrace(spans, subject.childSpans?.(path) ?? []);
               expect(Object.fromEntries(span.attributes)).toEqual({
@@ -260,7 +298,9 @@ export const postCheckSuite = <R>(
               });
               for (const captured of spans) {
                 const visible = shown(captured).join("\n");
-                const events = JSON.stringify(captured.events.map(([name, , attributes]) => [name, attributes]));
+                const events = JSON.stringify(
+                  captured.events.map(([name, , attributes]) => [name, attributes]),
+                );
                 for (const text of [marker, causeMarker]) {
                   expect(visible).not.toContain(text);
                   expect(visible).not.toContain(encodeURIComponent(text));
@@ -315,10 +355,13 @@ export const postCheckSuite = <R>(
             expect(yield* Fiber.join(a)).toEqual(new Check.Check(row(key, first)));
             expect(yield* Fiber.join(b)).toEqual(new Check.Check(row(key, second)));
             const stored = plainChecks(yield* subject.stored(repository, head));
-            expect([byName([...previous, row(key, first)]), byName([...previous, row(key, second)])]).toContainEqual(
+            expect([
+              byName([...previous, row(key, first)]),
+              byName([...previous, row(key, second)]),
+            ]).toContainEqual(byName(stored));
+            expect(byName(plainChecks((yield* checksOf(repository, head)).checks))).toEqual(
               byName(stored),
             );
-            expect(byName(plainChecks((yield* checksOf(repository, head)).checks))).toEqual(byName(stored));
             previous.push(...stored.filter((each) => each.name === key));
           }
           yield* done("PC7");

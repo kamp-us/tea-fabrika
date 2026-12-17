@@ -61,6 +61,7 @@ export const hash = (value: unknown): Effect.Effect<string, Error> =>
       }),
     ),
     Effect.map(
-      (bytes) => `sha256:${Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("")}`,
+      (bytes) =>
+        `sha256:${Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("")}`,
     ),
   );

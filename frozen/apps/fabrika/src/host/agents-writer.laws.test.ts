@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -12,6 +13,7 @@ import { pullRequestsOf } from "@tea-fabrika/tracker";
 import { Context, Effect, Exit, Layer, Logger, Path, Schedule, Scope } from "effect";
 import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { connect, hostLedger } from "./connection.ts";
 import { runHost } from "./run.ts";
 import { pathsOf, reach } from "./socket.ts";
@@ -73,7 +75,10 @@ const twinScope = Effect.runSync(Scope.make());
 beforeAll(async () => {
   // Short, so the host's socket path stays under its 103 bytes.
   root = mkdtempSync(join(tmpdir(), "aw-"));
-  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
   writeFileSync(join(root, "key"), await keyFileText(pair, "alice@laptop"), { mode: 0o600 });
   const line = keyLineOf(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
   users.set("alice", { id: 7, keys: [line] });
@@ -177,7 +182,10 @@ describe("law: no write from the agents' socket is the person's", () => {
           Effect.repeat({ until: (r) => r === "live", schedule: Schedule.spaced("10 millis") }),
           Effect.timeoutOrElse({ duration: "15 seconds", orElse: () => Effect.die("no host") }),
         );
-        const calls = { claude: yield* agentOn(home, "claude"), lead: yield* agentOn(home, "lead") };
+        const calls = {
+          claude: yield* agentOn(home, "claude"),
+          lead: yield* agentOn(home, "lead"),
+        };
         const services = yield* Layer.build(hostLedger(home));
         const person = Context.get(services, Ledger);
         /** Every row now, read through alice's own session. */
@@ -253,7 +261,9 @@ describe("law: no write from the agents' socket is the person's", () => {
 
         // Across every run: no row that holds an agent's mark is alice's own, or nobody's.
         const all = yield* Effect.promise(rows);
-        const marked = all.filter((r) => r.data.includes("mark-") || r.data.includes("base-ticket"));
+        const marked = all.filter(
+          (r) => r.data.includes("mark-") || r.data.includes("base-ticket"),
+        );
         const writers = [...new Set(marked.map((r) => r.writer))].sort();
         // A line in an agent's tile is a job, and the job is the agent's as its rows are.
         return { failures, writers, count, jobs: jobWriters(lines) };

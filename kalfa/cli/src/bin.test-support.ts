@@ -171,7 +171,12 @@ const PACKAGES = {
   },
   // Exports no `./package.json`, and has no `kalfa` field: it is found and skipped.
   leftPad: {
-    manifest: { name: "left-pad", version: "1.3.0", type: "module", exports: { ".": "./index.js" } },
+    manifest: {
+      name: "left-pad",
+      version: "1.3.0",
+      type: "module",
+      exports: { ".": "./index.js" },
+    },
     files: { "index.js": "export default (text) => text;\n" },
   },
   // Its `./cli` is exported under an `import` condition only, so Node's resolve refuses it.
@@ -205,7 +210,12 @@ const workspace = Effect.gen(function* () {
   const cli = path.resolve(import.meta.dirname, "..");
   const effect = yield* fs.realPath(path.join(cli, "node_modules", "effect"));
 
-  return { cli, diagnostics: path.resolve(cli, "..", "diagnostics"), effect, bin: path.join(cli, "src", "bin.ts") };
+  return {
+    cli,
+    diagnostics: path.resolve(cli, "..", "diagnostics"),
+    effect,
+    bin: path.join(cli, "src", "bin.ts"),
+  };
 });
 
 /** The packages the fixture can install. */
@@ -264,11 +274,17 @@ export const makeRepo = (installed: ReadonlyArray<Installable>, options: RepoOpt
       JSON.stringify({
         name: "demo-repo",
         devDependencies: Object.fromEntries(
-          keys.map((key) => [String(PACKAGES[key].manifest.name), String(PACKAGES[key].manifest.version)]),
+          keys.map((key) => [
+            String(PACKAGES[key].manifest.name),
+            String(PACKAGES[key].manifest.version),
+          ]),
         ),
       });
 
-    yield* fs.writeFileString(path.join(folder, "package.json"), listing(options.listed ?? installed));
+    yield* fs.writeFileString(
+      path.join(folder, "package.json"),
+      listing(options.listed ?? installed),
+    );
     yield* fs.writeFileString(path.join(folder, "marker.txt"), "root marker");
 
     if (options.git === true) {
@@ -340,7 +356,12 @@ const node = (folder: string, args: ReadonlyArray<string>, bin: string, start: S
   });
 
 /** Runs `node bin.ts <args>` in a folder and reads every byte of both streams and the exit code; a slow reader starts `delay` late. */
-export const kalfa = (folder: string, args: ReadonlyArray<string>, delay?: Duration.Input, start: Start = {}) =>
+export const kalfa = (
+  folder: string,
+  args: ReadonlyArray<string>,
+  delay?: Duration.Input,
+  start: Start = {},
+) =>
   Effect.gen(function* () {
     const located = yield* workspace;
 
@@ -365,7 +386,11 @@ const CLOSED = {
 } as const;
 
 /** Runs `node bin.ts <args>` where the reader of `closed` goes after one line: the way `kalfa --help | head -n 1` runs it. */
-export const closedPipe = (folder: string, args: ReadonlyArray<string>, closed: keyof typeof CLOSED) =>
+export const closedPipe = (
+  folder: string,
+  args: ReadonlyArray<string>,
+  closed: keyof typeof CLOSED,
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -375,11 +400,15 @@ export const closedPipe = (folder: string, args: ReadonlyArray<string>, closed: 
     const kept = path.join(notes, "kept");
 
     yield* spawnRead(
-      ChildProcess.make("sh", ["-c", CLOSED[closed], "sh", process.execPath, located.bin, ...args], {
-        cwd: folder,
-        extendEnv: true,
-        env: { CODE: code, KEPT: kept, NODE_PATH: undefined, NODE_OPTIONS: undefined },
-      }),
+      ChildProcess.make(
+        "sh",
+        ["-c", CLOSED[closed], "sh", process.execPath, located.bin, ...args],
+        {
+          cwd: folder,
+          extendEnv: true,
+          env: { CODE: code, KEPT: kept, NODE_PATH: undefined, NODE_OPTIONS: undefined },
+        },
+      ),
     );
 
     return {
@@ -407,7 +436,12 @@ export const stopped = (
     const located = yield* workspace;
     const handle = yield* spawner.spawn(node(folder, args, located.bin, start));
 
-    const first = yield* handle.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.take(1), Stream.runCollect);
+    const first = yield* handle.stdout.pipe(
+      Stream.decodeText(),
+      Stream.splitLines,
+      Stream.take(1),
+      Stream.runCollect,
+    );
 
     yield* handle.kill({ killSignal: signal });
 
@@ -448,7 +482,11 @@ interface Killed {
 }
 
 /** Starts `kalfa` as the leader of its own process group, waits until it says it is ready, and ends the whole group at once with SIGKILL: the way a closed terminal ends every process of a run, with no finalizer left to run. */
-export const killedAsGroup = (folder: string, args: ReadonlyArray<string> = ["leak", "hold"], start: Start = {}) =>
+export const killedAsGroup = (
+  folder: string,
+  args: ReadonlyArray<string> = ["leak", "hold"],
+  start: Start = {},
+) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const located = yield* workspace;
@@ -457,12 +495,22 @@ export const killedAsGroup = (folder: string, args: ReadonlyArray<string> = ["le
       ChildProcess.make(process.execPath, [located.bin, ...args], {
         cwd: start.cwd ?? folder,
         extendEnv: true,
-        env: { NODE_PATH: undefined, NODE_OPTIONS: undefined, KALFA_HERE: undefined, KALFA_SKIP_INFER: undefined },
+        env: {
+          NODE_PATH: undefined,
+          NODE_OPTIONS: undefined,
+          KALFA_HERE: undefined,
+          KALFA_SKIP_INFER: undefined,
+        },
         detached: true,
       }),
     );
 
-    const first = yield* handle.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.take(1), Stream.runCollect);
+    const first = yield* handle.stdout.pipe(
+      Stream.decodeText(),
+      Stream.splitLines,
+      Stream.take(1),
+      Stream.runCollect,
+    );
 
     yield* Effect.sync(() => process.kill(-Number(handle.pid), "SIGKILL"));
     yield* Effect.ignore(handle.exitCode);

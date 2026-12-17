@@ -11,9 +11,19 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { vi } from "vitest";
+
 import { Start } from "../processes/Process.ts";
 import { hash } from "../runtime/Built.ts";
-import { baseFixture, code, install, instance, law, origin, PROGRAM, sourceFor } from "./reload.test-support.ts";
+import {
+  baseFixture,
+  code,
+  install,
+  instance,
+  law,
+  origin,
+  PROGRAM,
+  sourceFor,
+} from "./reload.test-support.ts";
 
 vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class {}, DurableObject: class {} }));
 
@@ -33,11 +43,17 @@ describe("P15 slice 1: the brain installs and selects code", () => {
               // Keep the process behind the selection so boot has a real swap to push.
               k += g(fc.integer, { min: 1, max: 9 });
               i.refusing.add("counter:1");
-              const { digest: was } = yield* install(i, `before_boot_order_${n}`, { ...baseFixture(), k });
+              const { digest: was } = yield* install(i, `before_boot_order_${n}`, {
+                ...baseFixture(),
+                k,
+              });
               i.refusing.delete("counter:1");
               const entered = yield* Deferred.make<void>();
               const release = yield* Deferred.make<void>();
-              i.swapGates.set(was, Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))));
+              i.swapGates.set(
+                was,
+                Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))),
+              );
               yield* i.restart;
               yield* Deferred.await(entered).pipe(Effect.timeout("1 second"));
               const before = i.completed.length;
@@ -48,18 +64,24 @@ describe("P15 slice 1: the brain installs and selects code", () => {
               i.swapGates.set(digest, Deferred.succeed(arrived, undefined).pipe(Effect.asVoid));
               const installing = yield* Effect.forkScoped(install(i, `boot_order_${n}`, current));
               const early = yield* Deferred.await(arrived).pipe(Effect.timeoutOption("30 millis"));
-              expect(Option.isNone(early), "a later install cannot push while the boot push is held").toBe(true);
+              expect(
+                Option.isNone(early),
+                "a later install cannot push while the boot push is held",
+              ).toBe(true);
               yield* Deferred.succeed(release, undefined);
               const answer = yield* Fiber.join(installing);
-              yield* Effect.suspend(() => Effect.succeed(i.completed.slice(before).some((p) => p.hash === was))).pipe(
+              yield* Effect.suspend(() =>
+                Effect.succeed(i.completed.slice(before).some((p) => p.hash === was)),
+              ).pipe(
                 Effect.repeat({ until: Boolean, schedule: Schedule.spaced("1 millis") }),
                 Effect.timeout("1 second"),
               );
               expect(answer.answer._tag).toBe("loaded");
               expect(i.completed.slice(before).map((p) => p.hash)).toEqual([was, digest]);
-              expect(i.running.get(pid), "the last installed build keeps running after boot's delayed push").toBe(
-                digest,
-              );
+              expect(
+                i.running.get(pid),
+                "the last installed build keeps running after boot's delayed push",
+              ).toBe(digest);
               expect(code(i).at(-1)?.body.hash).toBe(digest);
               i.swapGates.delete(was);
               i.swapGates.delete(digest);
@@ -83,17 +105,27 @@ describe("P15 slice 1: the brain installs and selects code", () => {
             const start = (name: string) =>
               i.run(
                 i.p.start(
-                  Start.cases.first.make({ id: `start:${name}`, name, code: { program: PROGRAM, hash: i.builtHash } }),
+                  Start.cases.first.make({
+                    id: `start:${name}`,
+                    name,
+                    code: { program: PROGRAM, hash: i.builtHash },
+                  }),
                   origin,
                 ),
               );
 
             // Starts the Project saved while their objects could not be reached: each stays pending.
-            const late = Array.from({ length: g(fc.integer, { min: 1, max: 3 }) }, (_, n) => `late:${n}`);
+            const late = Array.from(
+              { length: g(fc.integer, { min: 1, max: 3 }) },
+              (_, n) => `late:${n}`,
+            );
 
             for (const name of late) {
               i.unreachable.add(name);
-              expect(Exit.isFailure(yield* Effect.exit(start(name))), `${name}'s start is not delivered`).toBe(true);
+              expect(
+                Exit.isFailure(yield* Effect.exit(start(name))),
+                `${name}'s start is not delivered`,
+              ).toBe(true);
             }
 
             for (let n = g(fc.integer, { min: 0, max: 2 }); n > 0; n--) {
@@ -121,9 +153,9 @@ describe("P15 slice 1: the brain installs and selects code", () => {
                 .all()
                 .map((row) => ({
                   pid: String(row["process"]),
-                  name: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ name: Schema.String })))(
-                    row["value"],
-                  ).name,
+                  name: Schema.decodeUnknownSync(
+                    Schema.fromJsonString(Schema.Struct({ name: Schema.String })),
+                  )(row["value"]).name,
                 }));
 
             const behind = () => held().filter(({ pid }) => i.running.get(pid) !== selected);
@@ -131,7 +163,10 @@ describe("P15 slice 1: the brain installs and selects code", () => {
             const settled = (done: () => boolean, label: string) =>
               Effect.suspend(() => (done() ? Effect.void : Effect.fail(label))).pipe(
                 Effect.retry(Schedule.spaced("5 millis")),
-                Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.die(new Error(label)) }),
+                Effect.timeoutOrElse({
+                  duration: "5 seconds",
+                  orElse: () => Effect.die(new Error(label)),
+                }),
               );
 
             const lines: Array<string> = [];
@@ -172,7 +207,8 @@ describe("P15 slice 1: the brain installs and selects code", () => {
             yield* Deferred.await(entered).pipe(
               Effect.timeoutOrElse({
                 duration: "5 seconds",
-                orElse: () => Effect.die(new Error("the boot never sent a pending start to its object")),
+                orElse: () =>
+                  Effect.die(new Error("the boot never sent a pending start to its object")),
               }),
             );
             yield* Effect.sleep("30 millis");
@@ -197,7 +233,10 @@ describe("P15 slice 1: the brain installs and selects code", () => {
               yield* i.restart;
             }
 
-            yield* settled(() => behind().length === 0, "a process stayed on its old code after the boot");
+            yield* settled(
+              () => behind().length === 0,
+              "a process stayed on its old code after the boot",
+            );
             expect(
               i.completed
                 .slice(before)

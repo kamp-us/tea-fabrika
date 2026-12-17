@@ -6,7 +6,10 @@ A call fails with `GitHubError`, or with `RateLimited`. All of them are exported
 ## `GitHubError`
 
 ```ts
-class GitHubError { operation: string; reason: ClientError | ServerError | Unavailable | Undecodable | LoginFailed | GraphQLErrors }
+class GitHubError {
+  operation: string;
+  reason: ClientError | ServerError | Unavailable | Undecodable | LoginFailed | GraphQLErrors;
+}
 ```
 
 `operation` is the route text, or the GraphQL operation's name. `reason` says why the call failed.
@@ -20,12 +23,12 @@ class GitHubError { operation: string; reason: ClientError | ServerError | Unava
 
 GitHub answered 4xx.
 
-| Field              | Type                                  | There when                    |
-| ------------------ | ------------------------------------- | ----------------------------- |
-| `status`           | `number`                              | Always.                       |
-| `message`          | `string`                              | GitHub's body had it.         |
-| `documentationUrl` | `string`                              | GitHub's body had it.         |
-| `errors`           | a list of objects or texts, or a text | GitHub's body had it.         |
+| Field              | Type                                  | There when            |
+| ------------------ | ------------------------------------- | --------------------- |
+| `status`           | `number`                              | Always.               |
+| `message`          | `string`                              | GitHub's body had it. |
+| `documentationUrl` | `string`                              | GitHub's body had it. |
+| `errors`           | a list of objects or texts, or a text | GitHub's body had it. |
 
 Each field is read on its own, so a field of another kind never hides the others. A 403 or 429 that GitHub marks as a
 rate limit is not a `ClientError`: it is `RateLimited`.
@@ -44,10 +47,10 @@ headers.
 
 ### `Undecodable`
 
-| Field     | Meaning                                                                                                    |
-| --------- | ---------------------------------------------------------------------------------------------------------- |
-| `side`    | `input`: the input could not be encoded, and nothing was sent. `answer`: the answer could not be read.      |
-| `message` | The path and what was expected. It holds no value.                                                         |
+| Field     | Meaning                                                                                                          |
+| --------- | ---------------------------------------------------------------------------------------------------------------- |
+| `side`    | `input`: the input could not be encoded, and nothing was sent. `answer`: the answer could not be read.           |
+| `message` | The path and what was expected. It holds no value.                                                               |
 | `cause`   | The `SchemaError` that said so. Absent when nothing failed to decode, such as a status the client does not read. |
 
 A query value a URL cannot carry, such as a `null` or an object, is an `input` refusal. So is a token a header cannot
@@ -77,13 +80,13 @@ order, of `{ message, type?, path? }`.
 
 GitHub said to wait, on a 403 or 429. The live client and the fake read it from the reply.
 
-| Field       | Meaning                                                                                                    |
-| ----------- | ---------------------------------------------------------------------------------------------------------- |
-| `operation` | The route text, or the GraphQL operation's name.                                                           |
-| `limit`     | `secondary` when the message names a "secondary rate"; `primary` when `x-ratelimit-remaining` is `0`; `secondary` again for a `retry-after` alone or any 429. |
-| `until`     | A diagnostic time, not a deadline on your host. For a primary limit: `x-ratelimit-reset`, else `retry-after`, else one minute from now. For a secondary one: `retry-after`, else the reset when the limit is spent, else one minute. Never before the reply. |
+| Field       | Meaning                                                                                                                                                                                                                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `operation` | The route text, or the GraphQL operation's name.                                                                                                                                                                                                                                                                    |
+| `limit`     | `secondary` when the message names a "secondary rate"; `primary` when `x-ratelimit-remaining` is `0`; `secondary` again for a `retry-after` alone or any 429.                                                                                                                                                       |
+| `until`     | A diagnostic time, not a deadline on your host. For a primary limit: `x-ratelimit-reset`, else `retry-after`, else one minute from now. For a secondary one: `retry-after`, else the reset when the limit is spent, else one minute. Never before the reply.                                                        |
 | `wait`      | Optional. How long to wait from the reply, with a one-second margin, from the later of the reply's advice, measured against the reply's own `Date`. Absent only when the reply names a time to wait until, with no number of seconds and no `Date` to measure against. A reply with no time at all gets one minute. |
-| `resource`  | `x-ratelimit-resource`, there only when GitHub sent one.                                                   |
+| `resource`  | `x-ratelimit-resource`, there only when GitHub sent one.                                                                                                                                                                                                                                                            |
 
 A 403 that only says "API rate limit exceeded" in its message, with no header, stays a `ClientError`.
 

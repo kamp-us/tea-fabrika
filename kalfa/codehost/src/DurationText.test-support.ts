@@ -4,6 +4,7 @@
 // A generator's reach is part of its law: `cases` builds one case for each class from the drawn numbers, never the cross product, and `CLASSES` names the
 // classes, so a class dropped from `cases` fails the law that reads it, loudly.
 import { Arbitrary, Schema } from "effect";
+
 import { between } from "./CodeHost.test-support.ts";
 
 /**
@@ -12,7 +13,17 @@ import { between } from "./CodeHost.test-support.ts";
  */
 export type DurationTextClass = "u" | "d" | "z" | "n" | "r" | "p" | "o" | "e" | "t";
 
-export const CLASSES: ReadonlyArray<DurationTextClass> = ["u", "d", "z", "n", "r", "p", "o", "e", "t"];
+export const CLASSES: ReadonlyArray<DurationTextClass> = [
+  "u",
+  "d",
+  "z",
+  "n",
+  "r",
+  "p",
+  "o",
+  "e",
+  "t",
+];
 
 /** One case: its class, the value, and whether config's rule takes it. */
 interface Case {

@@ -6,7 +6,9 @@ Keep the existing `Warn` in `@kalfa/config`. Tighten CU1 so it checks exactly on
 // Sketch: in holdsCleanup, with structured entries from the existing test logger.
 const message = `${scene.name}'s folder was not removed.`;
 const levels = found.logs.filter((entry) => entry.message === message).map((entry) => entry.level);
-expect(levels, `${label}: the folder clean-up log levels`).toEqual(arrival === "refused" ? ["WARN"] : []);
+expect(levels, `${label}: the folder clean-up log levels`).toEqual(
+  arrival === "refused" ? ["WARN"] : [],
+);
 ```
 
 ## What is on main
@@ -41,18 +43,18 @@ No live settings or `CI_CONFIG`, secrets, network service, real signals, OS perm
 
 ## Laws
 
-| Law | Kind | Generator | Plant | Where |
-|---|---|---|---|---|
+| Law                                                                                                                                                                   | Kind                      | Generator                               | Plant                                                                                                                                                               | Where                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | CU1 (r): the refusal emits exactly one matching event at `Warn`, leaves the folder and keeps the first failure. Other arrivals still emit no event with that message. | Test, observable behavior | Existing `CleanupDraw` and `Reach`, (r) | In `unmake` only, `log: "Warn"` to `log: "Debug"`; same message, no other edit. CU1 fails on the matching event's level, expected `["WARN"]`, received `["DEBUG"]`. | `kalfa/config/src/SettingGroup.cleanup.test.ts` via `holdsCleanup` |
 
 ## Files
 
-| File | Product lines expected | Change |
-|---|---:|---|
-| `kalfa/config/src/SettingGroup.cleanup.test-support.ts` | 0 | Capture typed message and level; compare levels of exact matches in `holdsCleanup`. |
-| `kalfa/config/src/SettingGroup.cleanup.test.ts` | 0 | State the Warn expectation and the one-line plant in CU1. |
-| `kalfa/config/src/internal/disk.ts` | 0 | Plant target only; no diff lands. |
-| This plan and the follow-up PR body | 0 | Record the correct name source and the green, red, green proof. The lead writes the PR body. |
+| File                                                    | Product lines expected | Change                                                                                       |
+| ------------------------------------------------------- | ---------------------: | -------------------------------------------------------------------------------------------- |
+| `kalfa/config/src/SettingGroup.cleanup.test-support.ts` |                      0 | Capture typed message and level; compare levels of exact matches in `holdsCleanup`.          |
+| `kalfa/config/src/SettingGroup.cleanup.test.ts`         |                      0 | State the Warn expectation and the one-line plant in CU1.                                    |
+| `kalfa/config/src/internal/disk.ts`                     |                      0 | Plant target only; no diff lands.                                                            |
+| This plan and the follow-up PR body                     |                      0 | Record the correct name source and the green, red, green proof. The lead writes the PR body. |
 
 ## New names and provenance
 

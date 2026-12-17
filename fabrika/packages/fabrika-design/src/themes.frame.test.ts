@@ -1,6 +1,8 @@
 import { EventEmitter } from "node:events";
+
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { fabrika, fabrikaLight, followLook, frameColor } from "./themes.ts";
 
 // The window's frame, what shows before the page draws and behind it as it resizes, is the desk's
@@ -90,7 +92,9 @@ describe("the window's frame takes the desk's color in the system's look", () =>
           }
 
           expect({ painted: window.painted, listeners: look.listeners }).toEqual({
-            painted: changes.slice(0, cut).map((dark) => (dark ? fabrika : fabrikaLight).colors.desk),
+            painted: changes
+              .slice(0, cut)
+              .map((dark) => (dark ? fabrika : fabrikaLight).colors.desk),
             listeners: 0,
           });
         },

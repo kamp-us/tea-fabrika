@@ -57,9 +57,12 @@ the page's work can run under it, as in [How to carry a trace](./carry-a-trace.m
 frame is sent:
 
 ```ts
-yield* gateway.push(to, Shown, entry).pipe(
-  Effect.catchTag("FormatError", () => Effect.logWarning("an entry did not fit its schema")),
-);
+yield *
+  gateway
+    .push(to, Shown, entry)
+    .pipe(
+      Effect.catchTag("FormatError", () => Effect.logWarning("an entry did not fit its schema")),
+    );
 ```
 
 Nothing else fails a push. It skips a socket the gateway did not accept, a connection that is closing, and a socket

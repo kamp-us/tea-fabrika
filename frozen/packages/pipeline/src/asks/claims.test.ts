@@ -1,6 +1,7 @@
 import { LedgerUnreachable } from "@kampus/fabrika-old";
 import { Duration, Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { type LaneId, laneId, planOf, taskId, ticketId } from "../ids.ts";
 import { claim, holderOf, holding, Lanes, layerLanes, newLane, release } from "./claims.ts";
 import { factsOf, Ledger, memoryLedger, sendFact, ticketName } from "./ledger.ts";
@@ -17,10 +18,17 @@ const [L1, L2, L3, L4] = ["L1", "L2", "L3", "L4"].map(laneId) as [LaneId, LaneId
 type Memory = ReturnType<typeof memoryLedger>;
 
 /** One process on `ledger`: its own leases, renewed while `effect` runs. */
-const proc = <A, E>(ledger: Layer.Layer<Ledger>, effect: Effect.Effect<A, E, Lanes | Ledger>, ttlMs = 30_000) =>
-  Effect.runPromise(effect.pipe(Effect.provide(layerLanes({ ttlMs }).pipe(Layer.provideMerge(ledger)))));
+const proc = <A, E>(
+  ledger: Layer.Layer<Ledger>,
+  effect: Effect.Effect<A, E, Lanes | Ledger>,
+  ttlMs = 30_000,
+) =>
+  Effect.runPromise(
+    effect.pipe(Effect.provide(layerLanes({ ttlMs }).pipe(Layer.provideMerge(ledger)))),
+  );
 
-const holderNow = (memory: Memory, ticket = T) => Effect.runSync(holderOf(ticket).pipe(Effect.provide(memory.layer)));
+const holderNow = (memory: Memory, ticket = T) =>
+  Effect.runSync(holderOf(ticket).pipe(Effect.provide(memory.layer)));
 
 /** The `claimed` events on a ticket's name: one per claim the ledger took. */
 const claimsOn = (memory: Memory, ticket = T) =>
@@ -38,7 +46,9 @@ const crowded = (memory: Memory) => {
       key === "watch"
         ? call
         : (...args: unknown[]) =>
-            Effect.yieldNow.pipe(Effect.andThen((call as (...a: unknown[]) => Effect.Effect<unknown>)(...args)));
+            Effect.yieldNow.pipe(
+              Effect.andThen((call as (...a: unknown[]) => Effect.Effect<unknown>)(...args)),
+            );
   }
 
   return Layer.succeed(Ledger, wrapped as Ledger["Service"]);
@@ -55,7 +65,8 @@ const ORDERS = [
 ];
 
 /** A planted claim: it reads who holds the lease, and with nobody, takes the ticket with no claim. */
-const readThenTake = (ticket: typeof T, lane: LaneId) => Effect.map(holderOf(ticket), (holder) => holder ?? lane);
+const readThenTake = (ticket: typeof T, lane: LaneId) =>
+  Effect.map(holderOf(ticket), (holder) => holder ?? lane);
 
 describe("a claim on a ticket: the ledger's lease on its name", () => {
   it("three lanes, three processes, claim one ticket in every order: the first holds it, each claim is told so, and the ledger took one claim", async () => {
@@ -76,7 +87,9 @@ describe("a claim on a ticket: the ledger's lease on its name", () => {
   it("three processes claim at once, twenty times over: one holds it, all three are told the same lane", async () => {
     for (let run = 0; run < 20; run++) {
       const memory = memoryLedger();
-      const told = await Promise.all([L1, L2, L3].map((lane) => proc(crowded(memory), claim(T, lane))));
+      const told = await Promise.all(
+        [L1, L2, L3].map((lane) => proc(crowded(memory), claim(T, lane))),
+      );
       expect(new Set(told).size).toBe(1);
       expect(holderNow(memory)).toBe(told[0]);
       expect(claimsOn(memory)).toHaveLength(1);
@@ -86,7 +99,9 @@ describe("a claim on a ticket: the ledger's lease on its name", () => {
   it("planted: the lease read, then the ticket taken with no claim, lets two lanes both think they hold it; neither can write under the ticket", async () => {
     const memory = memoryLedger();
     const told = await Promise.all(
-      [L1, L2, L3].map((lane) => Effect.runPromise(readThenTake(T, lane).pipe(Effect.provide(crowded(memory))))),
+      [L1, L2, L3].map((lane) =>
+        Effect.runPromise(readThenTake(T, lane).pipe(Effect.provide(crowded(memory)))),
+      ),
     );
     expect(new Set(told).size).toBeGreaterThan(1);
     // Once a lane claims for real, the ones that only read have no fence: the ledger refuses them.
@@ -190,7 +205,9 @@ describe("a claim on a ticket: the ledger's lease on its name", () => {
     expect(lanes.slice(0, 2).sort()).toEqual([L1, L2]);
     expect(lanes[2]).toBe(L1);
     const again = await Effect.runPromise(
-      Effect.all([newLane(T, "lane-a"), newLane(T, "lane-a")], { concurrency: 1 }).pipe(Effect.provide(memory.layer)),
+      Effect.all([newLane(T, "lane-a"), newLane(T, "lane-a")], { concurrency: 1 }).pipe(
+        Effect.provide(memory.layer),
+      ),
     );
     expect(again).toEqual([L3, L3]);
   });
@@ -221,7 +238,12 @@ describe("a lease that is lost", () => {
       Effect.all(
         [
           Effect.flip(sendFact({ type: "released", ticket: T, lane: L1 }, { hold: old })),
-          Effect.flip(sendFact({ type: "reviewed", plan: planOf(T), task: taskId("t1"), open: 0 }, { hold: old })),
+          Effect.flip(
+            sendFact(
+              { type: "reviewed", plan: planOf(T), task: taskId("t1"), open: 0 },
+              { hold: old },
+            ),
+          ),
         ],
         { concurrency: 1 },
       ).pipe(Effect.provide(memory.layer)),
@@ -281,7 +303,11 @@ const cutOff = <A, E>(
   effect: Effect.Effect<A, E, Lanes | Ledger>,
 ) =>
   Effect.runPromise(
-    effect.pipe(Effect.provide(layerLanes({ ttlMs: 300, graceMs }).pipe(Layer.provideMerge(behind(memory, link))))),
+    effect.pipe(
+      Effect.provide(
+        layerLanes({ ttlMs: 300, graceMs }).pipe(Layer.provideMerge(behind(memory, link))),
+      ),
+    ),
   );
 
 /** The lease's own events on a ticket's name, in order. */

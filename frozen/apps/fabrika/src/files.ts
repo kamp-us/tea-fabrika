@@ -92,6 +92,8 @@ export const answer = (dir: string, url: string) =>
     return new Response(text, { headers: headers(file) });
   }).pipe(
     Effect.catchTag("PlatformError", (e) =>
-      Effect.succeed(new Response(`cannot read: ${e.message}`, { status: 500, headers: headers(null) })),
+      Effect.succeed(
+        new Response(`cannot read: ${e.message}`, { status: 500, headers: headers(null) }),
+      ),
     ),
   );

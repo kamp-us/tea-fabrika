@@ -3,10 +3,12 @@
 // algorithm. It runs on the real `Signer` over Node's own WebCrypto, so it runs on every pull request; RSA keys take long to make, so it runs a few times.
 import { createPublicKey } from "node:crypto";
 import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { WebCrypto } from "effect/crypto";
 import { Hex } from "effect/encoding";
+
 import { SEED } from "./Secrets.test-support.ts";
 import * as Signature from "./Signature.ts";
 import { bytesClasses, bytesTexture, keptKey, watchedCrypto } from "./Signer.test-support.ts";
@@ -42,7 +44,11 @@ it.effect.prop(
           const first = yield* signer.generate(algorithm);
           const second = yield* signer.generate(algorithm);
           const publicKey = keptKey(first, yield* signer.fingerprint(first.spki));
-          const checks: Array<{ readonly id: string; readonly checks: boolean; readonly other: boolean }> = [];
+          const checks: Array<{
+            readonly id: string;
+            readonly checks: boolean;
+            readonly other: boolean;
+          }> = [];
 
           for (const each of classes) {
             const signature = yield* first.sign(each.bytes);
@@ -59,13 +65,19 @@ it.effect.prop(
         }).pipe(Effect.provide(Layer.provideMerge(Signer.layer, WebCrypto.layer(crypto))));
 
         expect(first.algorithm, `${label}: a key of the algorithm asked`).toBe(algorithm);
-        expect(Object.keys(first).toSorted(), `${label}: its fields`).toEqual(["algorithm", "sign", "spki"]);
+        expect(Object.keys(first).toSorted(), `${label}: its fields`).toEqual([
+          "algorithm",
+          "sign",
+          "spki",
+        ]);
         expect(Object.isFrozen(first), `${label}: frozen`).toBe(true);
         expect(
           checks,
           `${label}: its signature over every class of bytes checks with its public key and not with the other's`,
         ).toEqual(classes.map((each) => ({ id: each.id, checks: true, other: false })));
-        expect(Hex.encode(second.spki), `${label}: a second call makes another key`).not.toBe(Hex.encode(first.spki));
+        expect(Hex.encode(second.spki), `${label}: a second call makes another key`).not.toBe(
+          Hex.encode(first.spki),
+        );
 
         expect(
           kept.generated,

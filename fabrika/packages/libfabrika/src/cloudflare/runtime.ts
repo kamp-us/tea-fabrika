@@ -27,6 +27,7 @@ import * as Formatter from "effect/Formatter";
 import * as Rec from "effect/Record";
 import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
+
 import { admitted } from "../access/Access.ts";
 import { ClientManager } from "../access/ClientManager.ts";
 import * as ClientManagerLedger from "../access/ClientManagerLedger.ts";
@@ -46,7 +47,15 @@ import { LedgerStreams } from "../ledger/LedgerStreams.ts";
 import * as LedgerStreamsSql from "../ledger/LedgerStreamsSql.ts";
 import { LedgerTransaction } from "../ledger/LedgerTransaction.ts";
 import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
-import { type Appended, type Entry, fromHere, Line, lineFor, valueFor, type Waited } from "../ledger/Log.ts";
+import {
+  type Appended,
+  type Entry,
+  fromHere,
+  Line,
+  lineFor,
+  valueFor,
+  type Waited,
+} from "../ledger/Log.ts";
 import { Referee } from "../ledger/Referee.ts";
 import * as RefereeSql from "../ledger/RefereeSql.ts";
 import { WritePolicy } from "../ledger/WritePolicy.ts";
@@ -67,7 +76,13 @@ import {
 import * as ChildrenLedger from "../processes/ChildrenLedger.ts";
 import { decodeExitReason, type ExitReason } from "../processes/ExitReason.ts";
 import { Mailbox, type From, type Letter } from "../processes/Mailbox.ts";
-import { Monitors, MonitorsError, type Unwatch, type Watch, type Watched } from "../processes/Monitors.ts";
+import {
+  Monitors,
+  MonitorsError,
+  type Unwatch,
+  type Watch,
+  type Watched,
+} from "../processes/Monitors.ts";
 import * as MonitorsLedger from "../processes/MonitorsLedger.ts";
 import {
   type Activity,
@@ -83,8 +98,17 @@ import {
   type State,
 } from "../processes/Process.ts";
 import { ProcessIdGenerator } from "../processes/ProcessIdGenerator.ts";
-import { ProcessManager, remoteProcessManager, type ProcessCalls } from "../processes/ProcessManager.ts";
-import { ProgramMail, type ProgramMailError, type Delivery, type Grants } from "../processes/ProgramMail.ts";
+import {
+  ProcessManager,
+  remoteProcessManager,
+  type ProcessCalls,
+} from "../processes/ProcessManager.ts";
+import {
+  ProgramMail,
+  type ProgramMailError,
+  type Delivery,
+  type Grants,
+} from "../processes/ProgramMail.ts";
 import * as ProgramMailLedger from "../processes/ProgramMailLedger.ts";
 import { Quotas, type QuotasError } from "../processes/Quotas.ts";
 import * as Audit from "../runtime/Audit.ts";
@@ -96,7 +120,12 @@ import { CodeStore, type CodeStoreError } from "../runtime/CodeStore.ts";
 import * as CodeStoreSql from "../runtime/CodeStoreSql.ts";
 import { Alarm, CheckedWriter, Recording, type Incoming } from "../runtime/Entry.ts";
 import type { Declaration } from "../runtime/Execution.ts";
-import { type Ask, HandsTasks, type HandsTasksError, type Reply as HandsReply } from "../runtime/HandsTasks.ts";
+import {
+  type Ask,
+  HandsTasks,
+  type HandsTasksError,
+  type Reply as HandsReply,
+} from "../runtime/HandsTasks.ts";
 import * as HandsTasksLive from "../runtime/HandsTasksLive.ts";
 import * as IsolateUsage from "../runtime/IsolateUsage.ts";
 import { MailWakeups } from "../runtime/MailWakeups.ts";
@@ -144,7 +173,13 @@ import { handsLayer } from "./hands.ts";
 import { workerLoader, type ProgramSource } from "./index.ts";
 import { mailLayer, wakeups } from "./mail.ts";
 import type { RecordShape } from "./objects.ts";
-import { BucketClient, GatewayClient, ProcessClient, ProjectClient, StorageClient } from "./platform.ts";
+import {
+  BucketClient,
+  GatewayClient,
+  ProcessClient,
+  ProjectClient,
+  StorageClient,
+} from "./platform.ts";
 import * as Publish from "./Publish.ts";
 import * as ProjectQuotas from "./quotas.ts";
 import * as SettingsInput from "./SettingsInput.ts";
@@ -200,7 +235,9 @@ export type BrainOptions = SettingsStart.Input;
 export const settings = (env: Pick<Env, "INSTANCE">) => SettingsInput.decode(env.INSTANCE);
 
 const checkedSettings = (env: Env) =>
-  settings(env).pipe(Effect.mapError((cause) => new Starts.StartsError({ reason: new Starts.Decode({ cause }) })));
+  settings(env).pipe(
+    Effect.mapError((cause) => new Starts.StartsError({ reason: new Starts.Decode({ cause }) })),
+  );
 
 type CheckedSettings = Effect.Success<ReturnType<typeof settings>>;
 
@@ -228,7 +265,9 @@ export function recordedLayer(
   return Layer.unwrap(
     input.pipe(
       Effect.map(({ input }) =>
-        SettingsRecorded.layer(input).pipe(Layer.provide(SettingsStartsRemote.layer(projectStub(env, input.name)))),
+        SettingsRecorded.layer(input).pipe(
+          Layer.provide(SettingsStartsRemote.layer(projectStub(env, input.name))),
+        ),
       ),
     ),
   );
@@ -249,7 +288,9 @@ export {
  *
  * @category error handling
  */
-export const settingsReply = <R>(work: Effect.Effect<SettingsStart.Receipt, Starts.StartsError, R>) =>
+export const settingsReply = <R>(
+  work: Effect.Effect<SettingsStart.Receipt, Starts.StartsError, R>,
+) =>
   work.pipe(
     Effect.map((value) => SettingsStart.Reply.cases.ok.make({ value })),
     Effect.catchReasons("StartsError", {
@@ -281,23 +322,33 @@ export const settingsFailure = <A, E, R>(work: Effect.Effect<A, E | Starts.Start
           Effect.catchReasons("StartsError", {
             Decode: () =>
               Effect.fail(
-                SettingsStart.Failure.make({ reason: SettingsStart.Failure.fields.reason.cases.Decode.make({}) }),
+                SettingsStart.Failure.make({
+                  reason: SettingsStart.Failure.fields.reason.cases.Decode.make({}),
+                }),
               ),
             Missing: () =>
               Effect.fail(
-                SettingsStart.Failure.make({ reason: SettingsStart.Failure.fields.reason.cases.Missing.make({}) }),
+                SettingsStart.Failure.make({
+                  reason: SettingsStart.Failure.fields.reason.cases.Missing.make({}),
+                }),
               ),
             Refused: () =>
               Effect.fail(
-                SettingsStart.Failure.make({ reason: SettingsStart.Failure.fields.reason.cases.Refused.make({}) }),
+                SettingsStart.Failure.make({
+                  reason: SettingsStart.Failure.fields.reason.cases.Refused.make({}),
+                }),
               ),
             Storage: () =>
               Effect.fail(
-                SettingsStart.Failure.make({ reason: SettingsStart.Failure.fields.reason.cases.Storage.make({}) }),
+                SettingsStart.Failure.make({
+                  reason: SettingsStart.Failure.fields.reason.cases.Storage.make({}),
+                }),
               ),
             Unreachable: () =>
               Effect.fail(
-                SettingsStart.Failure.make({ reason: SettingsStart.Failure.fields.reason.cases.Unreachable.make({}) }),
+                SettingsStart.Failure.make({
+                  reason: SettingsStart.Failure.fields.reason.cases.Unreachable.make({}),
+                }),
               ),
           }),
         ),
@@ -316,13 +367,17 @@ export const settingsFailure = <A, E, R>(work: Effect.Effect<A, E | Starts.Start
  */
 export const settingsWire = <R, E>(context: Effect.Effect<Context.Context<R>, E>) => {
   const contextEffect = settingsFailure(context).pipe(
-    Effect.mapError((error) => (error instanceof LedgerError ? new LedgerError({ reason: error.reason }) : error)),
+    Effect.mapError((error) =>
+      error instanceof LedgerError ? new LedgerError({ reason: error.reason }) : error,
+    ),
   );
 
   return {
     contextEffect,
     runPromise: <A, E2>(work: Effect.Effect<A, E2, R>) =>
-      Effect.runPromise(contextEffect.pipe(Effect.flatMap((services) => Effect.provideContext(work, services)))),
+      Effect.runPromise(
+        contextEffect.pipe(Effect.flatMap((services) => Effect.provideContext(work, services))),
+      ),
   };
 };
 
@@ -337,9 +392,14 @@ export interface ProjectDoorOptions {
   readonly founder: Parameters<typeof ClientManagerLedger.layer>[0];
   readonly turn: Semaphore.Semaphore;
   readonly write: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-  readonly policy: (process: string) => Effect.Effect<{ inputs: Array<string>; events: Array<string> }, LedgerError>;
+  readonly policy: (
+    process: string,
+  ) => Effect.Effect<{ inputs: Array<string>; events: Array<string> }, LedgerError>;
   readonly isLive: (process: string) => Effect.Effect<boolean, LedgerError>;
-  readonly audit: (process: string, message: unknown) => Effect.Effect<Schema.Json, Audit.AuditError>;
+  readonly audit: (
+    process: string,
+    message: unknown,
+  ) => Effect.Effect<Schema.Json, Audit.AuditError>;
   readonly nextProcess: () => Effect.Effect<string>;
   readonly notify: (client: string, news: News) => Effect.Effect<void, LedgerError>;
   readonly deliver: (process: string, input: Incoming) => Effect.Effect<Sent, LedgerError>;
@@ -348,7 +408,11 @@ export interface ProjectDoorOptions {
    * `before` counts the entries the door writes ahead of the message, so the trial measures the
    * message at the place it will land.
    */
-  readonly admit: (process: string, input: Incoming, before: number) => Effect.Effect<boolean, LedgerError>;
+  readonly admit: (
+    process: string,
+    input: Incoming,
+    before: number,
+  ) => Effect.Effect<boolean, LedgerError>;
   readonly open: (process: string, client: string) => Effect.Effect<Schema.Json, LedgerError>;
   /** Watches `pid` for one window session, `to`, in the Project's turn. */
   readonly monitor: (
@@ -357,7 +421,11 @@ export interface ProjectDoorOptions {
     to: typeof Recipient.cases.client.Type,
     from: From,
   ) => Effect.Effect<void, ProcessError | LedgerError>;
-  readonly wait: (stream: string, after: number, reader: string) => Effect.Effect<unknown, LedgerError>;
+  readonly wait: (
+    stream: string,
+    after: number,
+    reader: string,
+  ) => Effect.Effect<unknown, LedgerError>;
 }
 
 type Boot = { readonly name: string; readonly id: string; readonly program: string };
@@ -420,7 +488,9 @@ export const processStub = (env: Pick<Env, "PROCESS">, project: string, name: st
  * @category constructors
  */
 export const recordStub = (env: Env, project: string, name: string) =>
-  makeRpcStub<RecordShape>(env.RECORD.getByName(JSON.stringify([project, name])), { errors: [SinkError] });
+  makeRpcStub<RecordShape>(env.RECORD.getByName(JSON.stringify([project, name])), {
+    errors: [SinkError],
+  });
 
 // Bindings have already entered Effect before the caller adds its RPC span.
 /**
@@ -433,7 +503,10 @@ export const rpc = Effect.fn("runtime.rpc")(function* <A, E>(work: Effect.Effect
 });
 
 // Only checked refusals become RPC data. Storage and transport failures still fail the call.
-const checkedReply = Effect.fnUntraced(function* <A, B>(work: Effect.Effect<A, unknown>, ok: (value: A) => B) {
+const checkedReply = Effect.fnUntraced(function* <A, B>(
+  work: Effect.Effect<A, unknown>,
+  ok: (value: A) => B,
+) {
   return yield* work.pipe(
     Effect.map(ok),
     Effect.catchIf(
@@ -453,7 +526,9 @@ const checkedReply = Effect.fnUntraced(function* <A, B>(work: Effect.Effect<A, u
  *
  * @category error handling
  */
-export const signingReply = Effect.fn("project.signingReply")(function* (work: Effect.Effect<Session, unknown>) {
+export const signingReply = Effect.fn("project.signingReply")(function* (
+  work: Effect.Effect<Session, unknown>,
+) {
   return yield* checkedReply(work, (value) => SigningReply.cases.ok.make({ value }));
 });
 
@@ -463,7 +538,9 @@ export const signingReply = Effect.fn("project.signingReply")(function* (work: E
  *
  * @category error handling
  */
-export const commitReply = Effect.fn("project.commitReply")(function* (work: Effect.Effect<Appended, unknown>) {
+export const commitReply = Effect.fn("project.commitReply")(function* (
+  work: Effect.Effect<Appended, unknown>,
+) {
   return yield* checkedReply(work, (value) => CommitReply.cases.ok.make({ value }));
 });
 
@@ -473,7 +550,9 @@ export const commitReply = Effect.fn("project.commitReply")(function* (work: Eff
  *
  * @category error handling
  */
-export const processReply = <A, E>(work: Effect.Effect<A, E | ProcessError>): Effect.Effect<ProcessReply<A>, E> =>
+export const processReply = <A, E>(
+  work: Effect.Effect<A, E | ProcessError>,
+): Effect.Effect<ProcessReply<A>, E> =>
   work.pipe(
     Effect.map((value): ProcessReply<A> => ({ ...ProcessReplies.cases.ok.make({ value }), value })),
     Effect.catch((error): Effect.Effect<ProcessReply<A>, E> =>
@@ -524,7 +603,9 @@ const projectStorage = Effect.fnUntraced(function* <A, E, R>(
 });
 
 /** Checked refusals are replies; storage and descriptor failures remain retryable rejections. */
-const childReply = (work: Effect.Effect<Started, unknown>): Effect.Effect<typeof ChildReplies.Type, LedgerError> =>
+const childReply = (
+  work: Effect.Effect<Started, unknown>,
+): Effect.Effect<typeof ChildReplies.Type, LedgerError> =>
   work.pipe(
     Effect.map((value) => ChildReplies.cases.ok.make({ value })),
     Effect.catch((error): Effect.Effect<typeof ChildReplies.Type, LedgerError> =>
@@ -535,7 +616,9 @@ const childReply = (work: Effect.Effect<Started, unknown>): Effect.Effect<typeof
   );
 
 /** A stop's checked refusals are replies, as a start's are; storage remains a retryable rejection. */
-const stopReply = (work: Effect.Effect<void, unknown>): Effect.Effect<typeof StopReplies.Type, LedgerError> =>
+const stopReply = (
+  work: Effect.Effect<void, unknown>,
+): Effect.Effect<typeof StopReplies.Type, LedgerError> =>
   work.pipe(
     Effect.as(StopReplies.cases.ok.make({})),
     Effect.catch((error): Effect.Effect<typeof StopReplies.Type, LedgerError> =>
@@ -646,7 +729,10 @@ export const savedAlarm = Effect.fn("process.savedAlarm")(function* (ctx: Durabl
  *
  * @category getters
  */
-export const processDescriptor = Effect.fn("process.descriptor")(function* (ctx: DurableObjectState, pid?: string) {
+export const processDescriptor = Effect.fn("process.descriptor")(function* (
+  ctx: DurableObjectState,
+  pid?: string,
+) {
   const raw = yield* rpc(StorageClient.make(ctx.storage).get("descriptor"));
 
   const descriptor = yield* Schema.decodeUnknownEffect(SavedDescriptor)(raw).pipe(
@@ -667,9 +753,9 @@ export const processDescriptor = Effect.fn("process.descriptor")(function* (ctx:
     return { ...descriptor, id: pid ?? descriptor.id };
   }
 
-  const checkpoint = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Checkpoint))(saved.checkpoint).pipe(
-    Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
-  );
+  const checkpoint = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Checkpoint))(
+    saved.checkpoint,
+  ).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
 
   return { ...descriptor, id: pid ?? descriptor.id, build: checkpoint.saved.build };
 });
@@ -725,7 +811,8 @@ export const bucketCalls = (bucket: R2Bucket): BucketCalls => ({
   head: (key) => Effect.runPromise(bucketHead(bucket, key)),
 });
 
-const recordLayer = (env: Env, project: string) => RecordManager.remote((name) => recordStub(env, project, name));
+const recordLayer = (env: Env, project: string) =>
+  RecordManager.remote((name) => recordStub(env, project, name));
 
 const archiveLayer = (env: Env) => Archive.bucket(bucketCalls(env.MEASUREMENTS));
 
@@ -781,9 +868,12 @@ export const complete = Effect.fn(function* <A, E, R>(
  *
  * @category references
  */
-export const SinkLayer = Context.Reference<typeof SpanSink.layer>("@kampus/libfabrika/cloudflare/runtime.SinkLayer", {
-  defaultValue: () => SpanSink.layer,
-});
+export const SinkLayer = Context.Reference<typeof SpanSink.layer>(
+  "@kampus/libfabrika/cloudflare/runtime.SinkLayer",
+  {
+    defaultValue: () => SpanSink.layer,
+  },
+);
 
 /**
  * How a Process object builds its program runner: the live `ProgramRunner.withLoader` unless a law
@@ -838,7 +928,9 @@ export const recordingLayer = (sql: Sql, env: Env, project: string, object: stri
 
 const fingerprint = Effect.fnUntraced(function* (value: string) {
   const ssh = Str.startsWith("ssh-")(value);
-  const blob = ssh ? Base64.decode(Str.split(Str.trim(value), /\s+/)[1] ?? "") : Base64Url.decode(value);
+  const blob = ssh
+    ? Base64.decode(Str.split(Str.trim(value), /\s+/)[1] ?? "")
+    : Base64Url.decode(value);
 
   if (Result.isFailure(blob)) {
     return yield* new LedgerError({ reason: "bad_row", cause: blob.failure });
@@ -848,7 +940,10 @@ const fingerprint = Effect.fnUntraced(function* (value: string) {
   const crypto = yield* WebCrypto.WebCrypto;
   const fail = (cause: unknown) => new LedgerError({ reason: "crypto", cause });
   // SSH Ed25519 blobs end with the 32 public bytes. P10 uses this same key fingerprint.
-  const work = Effect.tryPromise({ try: () => crypto.subtle.digest("SHA-256", bytes), catch: fail });
+  const work = Effect.tryPromise({
+    try: () => crypto.subtle.digest("SHA-256", bytes),
+    catch: fail,
+  });
   const hash = yield* work;
 
   return `SHA256:${Str.replace(/=+$/, "")(Base64.encode(new Uint8Array(hash)))}`;
@@ -906,7 +1001,10 @@ const projectLedger = (
     LedgerTransactionSql.layer(sql),
     RefereeSql.layer(sql),
     LedgerStreamsSql.layer(sql),
-  ).pipe(Layer.provideMerge(ProjectQuotas.project(sql, `brain:${name}`, input)), Layer.provide(bell));
+  ).pipe(
+    Layer.provideMerge(ProjectQuotas.project(sql, `brain:${name}`, input)),
+    Layer.provide(bell),
+  );
 
   const starts = SettingsStartsLedger.fromLedger.pipe(Layer.provide(ledgerLayer));
 
@@ -922,7 +1020,9 @@ const projectLogic = Effect.fn("project.init")(function* (
   const checked = yield* RecordedStart;
   const config = { ...checked.input, ...checked.input.founding, port: checked.values.port };
   const { programs } = options;
-  const bootstrap = Predicate.isFunction(options.bootstrap) ? options.bootstrap(config.person) : options.bootstrap;
+  const bootstrap = Predicate.isFunction(options.bootstrap)
+    ? options.bootstrap(config.person)
+    : options.bootstrap;
   const name = ctx.id.name ?? config.name;
   const { sql, turn, write, ledgerLayer } = local;
   // Installs stay ordered while a Process finishes a turn that may write back to the Project.
@@ -972,9 +1072,10 @@ const projectLogic = Effect.fn("project.init")(function* (
   // A program's hands Cmd targets the person's hands key, and its request records this start's settings.
   const hands = yield* HandsTasks.pipe(
     Effect.provide(
-      HandsTasksLive.layer({ target: checked.values.handsTarget, settings: checked.snapshot.hash }).pipe(
-        Layer.provide(Layer.succeedContext(services)),
-      ),
+      HandsTasksLive.layer({
+        target: checked.values.handsTarget,
+        settings: checked.snapshot.hash,
+      }).pipe(Layer.provide(Layer.succeedContext(services))),
     ),
   );
 
@@ -983,9 +1084,10 @@ const projectLogic = Effect.fn("project.init")(function* (
 
   const mail = yield* ProgramMail.pipe(
     Effect.provide(
-      ProgramMailLedger.layer({ grants: options.mail?.grants ?? checked.input.mail?.grants ?? {}, cap }).pipe(
-        Layer.provide(Layer.succeedContext(services)),
-      ),
+      ProgramMailLedger.layer({
+        grants: options.mail?.grants ?? checked.input.mail?.grants ?? {},
+        cap,
+      }).pipe(Layer.provide(Layer.succeedContext(services))),
     ),
   );
 
@@ -998,7 +1100,10 @@ const projectLogic = Effect.fn("project.init")(function* (
   // owner is the session's own pid, which registered no name, so an owner-gated call through it is
   // `not_parent`. Built at the session's first monitor and kept until its leave, so its folded
   // table lives as long as the session, never folded again from rev 0 for each call.
-  const windows = new Map<string, { readonly session: string; readonly manager: typeof ProcessManager.Service }>();
+  const windows = new Map<
+    string,
+    { readonly session: string; readonly manager: typeof ProcessManager.Service }
+  >();
 
   const windowManager = Effect.fnUntraced(function* (to: typeof Recipient.cases.client.Type) {
     const key = Formatter.formatJson([to.client, to.session]);
@@ -1037,11 +1142,14 @@ const projectLogic = Effect.fn("project.init")(function* (
 
   // A build a home ran but never kept, mapped to this build's code that took its place at an open.
   const moved = new Map<string, string>();
-  const code = (hash: string) => codes.get(moved.get(hash) ?? hash).pipe(Effect.map(Option.getOrNull));
+  const code = (hash: string) =>
+    codes.get(moved.get(hash) ?? hash).pipe(Effect.map(Option.getOrNull));
   const loader = workerLoader(env.LOADER, programs, code);
 
   const from = Effect.fn(function* (parent: string | null = null) {
-    return yield* fromHere({ by, for: config.person, seen: 0, parent, build: config.build }).pipe(Effect.orDie);
+    return yield* fromHere({ by, for: config.person, seen: 0, parent, build: config.build }).pipe(
+      Effect.orDie,
+    );
   });
 
   let selected: typeof Selected.Type = codeMachine.init(null, {})[0];
@@ -1086,9 +1194,10 @@ const projectLogic = Effect.fn("project.init")(function* (
       const recorded =
         row === undefined
           ? undefined
-          : (yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SavedDescriptor))(row.value).pipe(
-              Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
-            )).build;
+          : (yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SavedDescriptor))(
+              row.value,
+            ).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause }))))
+              .build;
 
       const target = Rec.has(programs, process.program) ? programs[process.program] : undefined;
 
@@ -1121,7 +1230,12 @@ const projectLogic = Effect.fn("project.init")(function* (
   const loaded = yield* Effect.forEach(
     bootstrap,
     Effect.fnUntraced(function* (entry) {
-      const program = yield* loader.load(entry.program, `project:${name}`, undefined, selected[entry.program]?.hash);
+      const program = yield* loader.load(
+        entry.program,
+        `project:${name}`,
+        undefined,
+        selected[entry.program]?.hash,
+      );
 
       return { entry, program };
     }),
@@ -1139,15 +1253,18 @@ const projectLogic = Effect.fn("project.init")(function* (
   /** A start not yet delivered to its object: its saved descriptor, or undefined once delivered. */
   const decodePending = Effect.fnUntraced(function* (pid: string) {
     // Pending 2 is a child's: its configure also wakes it to drain its first letter.
-    const [saved] = sql.exec("SELECT value, pending FROM dev_descriptors WHERE process=? AND pending>0", pid);
+    const [saved] = sql.exec(
+      "SELECT value, pending FROM dev_descriptors WHERE process=? AND pending>0",
+      pid,
+    );
 
     if (saved === undefined) {
       return undefined;
     }
 
-    const descriptor = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SavedDescriptor))(saved.value).pipe(
-      Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
-    );
+    const descriptor = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SavedDescriptor))(
+      saved.value,
+    ).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
 
     return { descriptor, drain: saved.pending === 2 };
   });
@@ -1155,9 +1272,14 @@ const projectLogic = Effect.fn("project.init")(function* (
   // The object's init may call back into this Project, so the build never waits on a delivery.
   const deliver = Effect.fnUntraced(function* (
     pid: string,
-    { descriptor, drain }: { readonly descriptor: typeof SavedDescriptor.Type; readonly drain: boolean },
+    {
+      descriptor,
+      drain,
+    }: { readonly descriptor: typeof SavedDescriptor.Type; readonly drain: boolean },
   ) {
-    yield* rpc(ProcessClient.make(processStub(env, name, descriptor.name)).configure(descriptor, drain));
+    yield* rpc(
+      ProcessClient.make(processStub(env, name, descriptor.name)).configure(descriptor, drain),
+    );
     sql.exec("UPDATE dev_descriptors SET pending=0 WHERE process=?", pid);
   });
 
@@ -1173,7 +1295,11 @@ const projectLogic = Effect.fn("project.init")(function* (
   const resolved = (pid: string) =>
     processes
       .resolve(pid)
-      .pipe(Effect.catchTag("ProcessError", (cause) => Effect.fail(new LedgerError({ reason: "refused", cause }))));
+      .pipe(
+        Effect.catchTag("ProcessError", (cause) =>
+          Effect.fail(new LedgerError({ reason: "refused", cause })),
+        ),
+      );
 
   /** The registered name whose object stores this process ID. */
   const processObject = (pid: string) => Effect.map(resolved(pid), (life) => life.name);
@@ -1201,23 +1327,30 @@ const projectLogic = Effect.fn("project.init")(function* (
   const bootProcesses: Array<Descriptor> = [];
 
   for (const process of yield* processes.info) {
-    if (sql.exec("SELECT process FROM dev_descriptors WHERE process=?", process.process).length === 0) {
+    if (
+      sql.exec("SELECT process FROM dev_descriptors WHERE process=?", process.process).length === 0
+    ) {
       const life = yield* Context.get(services, LedgerTransaction).transact((turn) =>
         processes.table(turn).life(process.process),
       );
 
       const requester =
-        Option.isSome(life) && life.value.request._tag === "first" ? life.value.request.requester : undefined;
+        Option.isSome(life) && life.value.request._tag === "first"
+          ? life.value.request.requester
+          : undefined;
 
       // A child's start may have committed before its descriptor. Its object has never been
       // configured, so rebuild from the saved life and its requester's recorded owner.
       const descriptor = yield* requester?._tag === "process"
         ? Effect.gen(function* () {
-            const [saved] = sql.exec("SELECT value FROM dev_descriptors WHERE process=?", requester.process);
+            const [saved] = sql.exec(
+              "SELECT value FROM dev_descriptors WHERE process=?",
+              requester.process,
+            );
 
-            const { owner } = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SavedDescriptor))(
-              saved?.value,
-            ).pipe(Effect.mapError(() => new LedgerError({ reason: "bad_row" })));
+            const { owner } = yield* Schema.decodeUnknownEffect(
+              Schema.fromJsonString(SavedDescriptor),
+            )(saved?.value).pipe(Effect.mapError(() => new LedgerError({ reason: "bad_row" })));
 
             return {
               id: process.process,
@@ -1244,7 +1377,9 @@ const projectLogic = Effect.fn("project.init")(function* (
 
     const recorded =
       undelivered?.descriptor ??
-      (yield* rpc(ProcessClient.make(processStub(env, name, process.name)).descriptor(process.process)));
+      (yield* rpc(
+        ProcessClient.make(processStub(env, name, process.name)).descriptor(process.process),
+      ));
 
     // A process moved at an open runs the code that took its build's place.
     const descriptor = { ...recorded, build: moved.get(recorded.build) ?? recorded.build };
@@ -1253,7 +1388,11 @@ const projectLogic = Effect.fn("project.init")(function* (
       bootProcesses.push(descriptor);
     }
 
-    const tail = yield* bindTail(ctx, { project: name, name: process.name, process: process.process }).pipe(
+    const tail = yield* bindTail(ctx, {
+      project: name,
+      name: process.name,
+      process: process.process,
+    }).pipe(
       Effect.mapError((cause) => new ProgramDown({ reason: "load", error: "ProgramDown", cause })),
     );
 
@@ -1276,11 +1415,15 @@ const projectLogic = Effect.fn("project.init")(function* (
       return known;
     }
 
-    const descriptor = yield* rpc(ProcessClient.make(processStub(env, name, life.name)).descriptor(life.state.process));
-
-    const tail = yield* bindTail(ctx, { project: name, name: life.name, process: life.state.process }).pipe(
-      Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
+    const descriptor = yield* rpc(
+      ProcessClient.make(processStub(env, name, life.name)).descriptor(life.state.process),
     );
+
+    const tail = yield* bindTail(ctx, {
+      project: name,
+      name: life.name,
+      process: life.state.process,
+    }).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
 
     const program = yield* loader
       .load(life.state.code.program, life.state.process, tail, descriptor.build)
@@ -1309,19 +1452,31 @@ const projectLogic = Effect.fn("project.init")(function* (
         // Like processLogic, load the build this target runs; its start record may name an older build.
         const program = yield* Effect.gen(function* () {
           const life = yield* resolved(pid);
-          const tail = yield* bindTail(ctx, { project: name, name: life.name, process: life.state.process });
+          const tail = yield* bindTail(ctx, {
+            project: name,
+            name: life.name,
+            process: life.state.process,
+          });
           // A swap moves the saved descriptor's build, so a message is checked by the code that will step it.
-          const [saved] = sql.exec("SELECT value FROM dev_descriptors WHERE process=?", life.state.process);
+          const [saved] = sql.exec(
+            "SELECT value FROM dev_descriptors WHERE process=?",
+            life.state.process,
+          );
 
           const running =
             saved === undefined
               ? undefined
-              : (yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SavedDescriptor))(saved.value)).build;
+              : (yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SavedDescriptor))(
+                  saved.value,
+                )).build;
 
           return yield* loader.load(life.state.code.program, life.state.process, tail, running);
         }).pipe(
           Effect.mapError(
-            (cause) => new Audit.AuditError({ reason: new Audit.Transport({ cause: Redacted.make(cause) }) }),
+            (cause) =>
+              new Audit.AuditError({
+                reason: new Audit.Transport({ cause: Redacted.make(cause) }),
+              }),
           ),
         );
 
@@ -1330,14 +1485,25 @@ const projectLogic = Effect.fn("project.init")(function* (
       nextProcess: () => ids.next,
       notify: clients.notify,
       admit: (pid, incoming, before) =>
-        ProjectQuotas.admitsInput(Context.get(services, Quotas), processes, pid, incoming, config.build, before),
+        ProjectQuotas.admitsInput(
+          Context.get(services, Quotas),
+          processes,
+          pid,
+          incoming,
+          config.build,
+          before,
+        ),
       deliver: (pid, incoming) =>
         processObject(pid).pipe(
-          Effect.flatMap((owner) => rpc(ProcessClient.make(processStub(env, name, owner)).msg(incoming))),
+          Effect.flatMap((owner) =>
+            rpc(ProcessClient.make(processStub(env, name, owner)).msg(incoming)),
+          ),
         ),
       open: (pid, client) =>
         processObject(pid).pipe(
-          Effect.flatMap((owner) => rpc(ProcessClient.make(processStub(env, name, owner)).open(client))),
+          Effect.flatMap((owner) =>
+            rpc(ProcessClient.make(processStub(env, name, owner)).open(client)),
+          ),
           Effect.flatMap((value) =>
             Schema.decodeUnknownEffect(Schema.Json)(value).pipe(
               Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
@@ -1389,7 +1555,8 @@ const projectLogic = Effect.fn("project.init")(function* (
   const gateways = yield* Connections.pipe(
     Effect.provide(
       Connections.layer(sql, {
-        probe: (gateway, session) => rpc(GatewayClient.make(env.CONNECTION.getByName(gateway)).probe(session)),
+        probe: (gateway, session) =>
+          rpc(GatewayClient.make(env.CONNECTION.getByName(gateway)).probe(session)),
         admitted: (key) =>
           members.members.pipe(
             Effect.flatMap((m) =>
@@ -1413,7 +1580,9 @@ const projectLogic = Effect.fn("project.init")(function* (
     Effect.provideContext(services),
   );
 
-  sql.exec("CREATE TABLE IF NOT EXISTS dev_starts (id TEXT PRIMARY KEY, request TEXT NOT NULL, hash TEXT NOT NULL)");
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS dev_starts (id TEXT PRIMARY KEY, request TEXT NOT NULL, hash TEXT NOT NULL)",
+  );
   // The founding person owns this fabrika (0290). Every boot writes the same row under one id, so
   // the referee keeps it once, and a ledger founded before the row existed gets it at its next boot.
   yield* write(
@@ -1430,7 +1599,11 @@ const projectLogic = Effect.fn("project.init")(function* (
       ],
       yield* from(),
     ),
-  ).pipe(Effect.mapError((cause) => new LedgerError({ reason: "refused", message: "the owner row", cause })));
+  ).pipe(
+    Effect.mapError(
+      (cause) => new LedgerError({ reason: "refused", message: "the owner row", cause }),
+    ),
+  );
 
   /** Places the process and records its descriptor; a first start's row stays pending until delivered. */
   const place = Effect.fnUntraced(function* (raw: Start, origin: From) {
@@ -1453,9 +1626,9 @@ const projectLogic = Effect.fn("project.init")(function* (
 
         if (request._tag === "first") {
           if (row !== undefined) {
-            const prior = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Start))(row.request).pipe(
-              Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
-            );
+            const prior = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Start))(
+              row.request,
+            ).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
 
             if (!Equal.equals(prior, request)) {
               return yield* new ProcessError({ reason: "id_reused" });
@@ -1466,7 +1639,10 @@ const projectLogic = Effect.fn("project.init")(function* (
             ...request,
             code: {
               ...request.code,
-              hash: row === undefined ? (selected[request.code.program]?.hash ?? request.code.hash) : String(row.hash),
+              hash:
+                row === undefined
+                  ? (selected[request.code.program]?.hash ?? request.code.hash)
+                  : String(row.hash),
             },
           });
         }
@@ -1499,7 +1675,10 @@ const projectLogic = Effect.fn("project.init")(function* (
         );
 
         // A retry must not put its original policy back over a process that has since swapped.
-        if (sql.exec("SELECT process FROM dev_descriptors WHERE process=?", result.process).length === 0) {
+        if (
+          sql.exec("SELECT process FROM dev_descriptors WHERE process=?", result.process).length ===
+          0
+        ) {
           remember(request.name, program.declaration);
         }
 
@@ -1542,9 +1721,9 @@ const projectLogic = Effect.fn("project.init")(function* (
       return;
     }
 
-    const descriptor = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SavedDescriptor))(row.value).pipe(
-      Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
-    );
+    const descriptor = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SavedDescriptor))(
+      row.value,
+    ).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
 
     if (descriptor.program !== program) {
       return yield* new LedgerError({ reason: "refused" });
@@ -1575,9 +1754,9 @@ const projectLogic = Effect.fn("project.init")(function* (
     );
 
     if (Option.isSome(latest)) {
-      const fact = yield* Schema.decodeUnknownEffect(RuntimeRecord.cases["code.swapped"])(valueFor(latest.value)).pipe(
-        Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
-      );
+      const fact = yield* Schema.decodeUnknownEffect(RuntimeRecord.cases["code.swapped"])(
+        valueFor(latest.value),
+      ).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
 
       yield* running(stream, fact.program, fact.hash);
     }
@@ -1594,11 +1773,14 @@ const projectLogic = Effect.fn("project.init")(function* (
 
         if (answer._tag === "started") {
           // The child acts for the person its requester acts for, as the boot's child does.
-          const [requester] = sql.exec("SELECT value FROM dev_descriptors WHERE process=?", input.requester.process);
+          const [requester] = sql.exec(
+            "SELECT value FROM dev_descriptors WHERE process=?",
+            input.requester.process,
+          );
 
-          const { owner } = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ owner: Writer })))(
-            requester?.value,
-          ).pipe(Effect.mapError(() => new LedgerError({ reason: "bad_row" })));
+          const { owner } = yield* Schema.decodeUnknownEffect(
+            Schema.fromJsonString(Schema.Struct({ owner: Writer })),
+          )(requester?.value).pipe(Effect.mapError(() => new LedgerError({ reason: "bad_row" })));
 
           const descriptor = {
             id: answer.process,
@@ -1642,9 +1824,10 @@ const projectLogic = Effect.fn("project.init")(function* (
     });
 
     const wakeups = Context.get(services, MailWakeups);
-    yield* Effect.forEach(new Set(names), (name) => wakeups.wake(name), { concurrency: 1, discard: true }).pipe(
-      Effect.mapError((cause) => new LedgerError({ reason: "unreachable", cause })),
-    );
+    yield* Effect.forEach(new Set(names), (name) => wakeups.wake(name), {
+      concurrency: 1,
+      discard: true,
+    }).pipe(Effect.mapError((cause) => new LedgerError({ reason: "unreachable", cause })));
   });
 
   // Project RPC input is untrusted: the reason is decoded before the turn or the retirement.
@@ -1704,11 +1887,19 @@ const projectLogic = Effect.fn("project.init")(function* (
     yield* ledger.append(
       "gateway/code",
       id ?? `code.failed:${yield* ids.next}`,
-      lineFor(yield* from(), { ...body, ...(safe ? { path, ...(line === undefined ? {} : { line }) } : {}) }),
+      lineFor(yield* from(), {
+        ...body,
+        ...(safe ? { path, ...(line === undefined ? {} : { line }) } : {}),
+      }),
     );
   });
 
-  const push = Effect.fn("code.swap")(function* (load: string, program: string, hash: string, only?: string) {
+  const push = Effect.fn("code.swap")(function* (
+    load: string,
+    program: string,
+    hash: string,
+    only?: string,
+  ) {
     const answers: Array<{ name: string; outcome: Swapped }> = [];
 
     for (const process of yield* processes.info) {
@@ -1719,7 +1910,10 @@ const projectLogic = Effect.fn("project.init")(function* (
       const outcome = yield* rpc(
         ProcessClient.make(processStub(env, name, process.name)).swap({ load, program, hash }),
       ).pipe(
-        Effect.retry({ times: 2, while: (error) => error instanceof LedgerError && error.reason === "unreachable" }),
+        Effect.retry({
+          times: 2,
+          while: (error) => error instanceof LedgerError && error.reason === "unreachable",
+        }),
       );
 
       if (outcome._tag === "swapped" || outcome._tag === "same") {
@@ -1750,7 +1944,11 @@ const projectLogic = Effect.fn("project.init")(function* (
 
     for (const cmd of cmds) {
       if (cmd._tag === "append") {
-        const placed = yield* ledger.append("gateway/code", cmd.id, lineFor(yield* from(), cmd.event));
+        const placed = yield* ledger.append(
+          "gateway/code",
+          cmd.id,
+          lineFor(yield* from(), cmd.event),
+        );
 
         if (placed._tag === "refused") {
           return yield* new LedgerError({ reason: "refused" });
@@ -1765,9 +1963,9 @@ const projectLogic = Effect.fn("project.init")(function* (
           return yield* new LedgerError({ reason: "bad_row" });
         }
 
-        const fact = yield* Schema.decodeUnknownEffect(CodeEvent.cases["code.loaded"])(valueFor(entry.value)).pipe(
-          Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
-        );
+        const fact = yield* Schema.decodeUnknownEffect(CodeEvent.cases["code.loaded"])(
+          valueFor(entry.value),
+        ).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
 
         const [next, commands] = applyCell<
           typeof selected,
@@ -1821,7 +2019,9 @@ const projectLogic = Effect.fn("project.init")(function* (
     }
 
     yield* codes.put(built);
-    const candidate = yield* Effect.result(loader.load(input.program, "check", undefined, input.hash));
+    const candidate = yield* Effect.result(
+      loader.load(input.program, "check", undefined, input.hash),
+    );
 
     if (Result.isFailure(candidate)) {
       return yield* refuse("load");
@@ -1913,7 +2113,9 @@ const projectLogic = Effect.fn("project.init")(function* (
 
   /** Brings one process to the selected code when it runs another. A failure is logged with its
    *  process, never dropped: that process keeps its old code until the next install or load. */
-  const catchUp = Effect.fnUntraced(function* (process: Pick<Descriptor, "id" | "name" | "program" | "build">) {
+  const catchUp = Effect.fnUntraced(function* (
+    process: Pick<Descriptor, "id" | "name" | "program" | "build">,
+  ) {
     const chosen = selected[process.program];
 
     if (chosen !== undefined && process.build !== chosen.hash) {
@@ -1926,7 +2128,11 @@ const projectLogic = Effect.fn("project.init")(function* (
   // A malformed pending row still fails the build; only the deliveries run after it, as handle_continue.
   const pending = yield* Effect.forEach(
     sql.exec("SELECT process FROM dev_descriptors WHERE pending>0"),
-    (row) => Effect.map(decodePending(String(row.process)), (saved) => [String(row.process), saved] as const),
+    (row) =>
+      Effect.map(
+        decodePending(String(row.process)),
+        (saved) => [String(row.process), saved] as const,
+      ),
     { concurrency: 1 },
   );
 
@@ -1941,19 +2147,29 @@ const projectLogic = Effect.fn("project.init")(function* (
               // start keeps the code it chose, and a save since then reaches it here, as a swap.
               Effect.andThen(installs.withPermit(catchUp(saved.descriptor))),
               // The row stays pending, so the next load sends it again; the failure is still seen.
-              Effect.catch((error) => Effect.logWarning(`start of ${pid} not delivered: ${error._tag}`)),
-              Effect.onInterrupt(() => Effect.logWarning(`start of ${pid} not delivered: interrupted`)),
+              Effect.catch((error) =>
+                Effect.logWarning(`start of ${pid} not delivered: ${error._tag}`),
+              ),
+              Effect.onInterrupt(() =>
+                Effect.logWarning(`start of ${pid} not delivered: interrupted`),
+              ),
             ),
       { concurrency: 1, discard: true },
     ),
   );
   // The call's spans land in one commit before the call answers (0122); `complete` then flushes them.
-  const batched = <A, E, R>(effect: Effect.Effect<A, E, R>) => SpanSink.use((sink) => sink.batch(effect));
+  const batched = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    SpanSink.use((sink) => sink.batch(effect));
 
   const wrapped = <A, E>(effect: Effect.Effect<A, E>) =>
     complete(batched(effect)).pipe(projectStorage, Effect.provideContext(services));
 
-  const own = Effect.fn("project.own")(function* (pid: string, id: string, stream: string, event: unknown) {
+  const own = Effect.fn("project.own")(function* (
+    pid: string,
+    id: string,
+    stream: string,
+    event: unknown,
+  ) {
     if (!(yield* processes.isLive(pid))) {
       return yield* new LedgerError({ reason: "refused" });
     }
@@ -2031,14 +2247,18 @@ const projectLogic = Effect.fn("project.init")(function* (
         }),
       );
 
-      return wrapped(trace === undefined ? work : work.pipe(Effect.withParentSpan(Tracer.externalSpan(trace))));
+      return wrapped(
+        trace === undefined ? work : work.pipe(Effect.withParentSpan(Tracer.externalSpan(trace))),
+      );
     },
     hands: (ask: typeof Ask.Type, origin: From, trace?: { traceId: string; spanId: string }) => {
       // Under the shared write turn, as every task call is: a read and its request or collect are one step.
       // The request, its pointer and the collect are the asking program's own writes, charged to it.
       const work = write(ProjectQuotas.own(ask.process, hands.ask(ask, origin)));
 
-      return wrapped(trace === undefined ? work : work.pipe(Effect.withParentSpan(Tracer.externalSpan(trace))));
+      return wrapped(
+        trace === undefined ? work : work.pipe(Effect.withParentSpan(Tracer.externalSpan(trace))),
+      );
     },
     target: door.target,
     register: (client: string, gateway: string, session: string) =>
@@ -2063,13 +2283,20 @@ const projectLogic = Effect.fn("project.init")(function* (
       input: Schema.Json | undefined,
       trusted: { url: string; tab: string; name: string; session?: string },
     ) => wrapped(door.initialize(client, input, trusted)),
-    route: (client: ConnectionId, method: string, params: Schema.Json | undefined, reader?: string) =>
+    route: (
+      client: ConnectionId,
+      method: string,
+      params: Schema.Json | undefined,
+      reader?: string,
+    ) =>
       wrapped(
         door.route(client, method, params, reader).pipe(
           // Invalid target messages answer as checked refusals so the connection stays open.
           Effect.catch((error) =>
             Schema.is(Audit.AuditError)(error) && error.reason._tag === "Input"
-              ? Effect.succeed(Answer.cases.ok.make({ result: Sent.cases.refused.make({ reason: "bad_msg" }) }))
+              ? Effect.succeed(
+                  Answer.cases.ok.make({ result: Sent.cases.refused.make({ reason: "bad_msg" }) }),
+                )
               : Effect.fail(error),
           ),
         ),
@@ -2099,11 +2326,17 @@ const projectLogic = Effect.fn("project.init")(function* (
     info: wrapped(processes.info),
     start: (request: Start, origin: From) => wrapped(start(request, origin)),
     exit: (pid: string, reason: ExitReason, origin: From) => wrapped(exit(pid, reason, origin)),
-    read: (stream: string, after: number, reader: string) => wrapped(referee.read(stream, after, reader)),
+    read: (stream: string, after: number, reader: string) =>
+      wrapped(referee.read(stream, after, reader)),
     wait: referee.wait,
     append: (stream: string, id: string, input: unknown) =>
-      wrapped(write(ProjectQuotas.runtimeAppend(stream, processes.resolve(stream), append(stream, id, input)))),
-    sign: (pid: string, id: string, parent: string, kind: string) => wrapped(door.sign(pid, id, parent, kind)),
+      wrapped(
+        write(
+          ProjectQuotas.runtimeAppend(stream, processes.resolve(stream), append(stream, id, input)),
+        ),
+      ),
+    sign: (pid: string, id: string, parent: string, kind: string) =>
+      wrapped(door.sign(pid, id, parent, kind)),
     commit: (pid: string, input: Omit<Parameters<typeof door.append>[0], "process">) =>
       wrapped(ProjectQuotas.ownWrite(pid, door.append({ ...input, process: pid }))),
     inbox: (pid: string, input: Incoming) =>
@@ -2127,16 +2360,27 @@ const projectLogic = Effect.fn("project.init")(function* (
           );
         }).pipe(write),
       ),
-    own: (pid: string, id: string, stream: string, event: unknown, trace?: { traceId: string; spanId: string }) => {
+    own: (
+      pid: string,
+      id: string,
+      stream: string,
+      event: unknown,
+      trace?: { traceId: string; spanId: string },
+    ) => {
       const work = ProjectQuotas.ownWrite(pid, own(pid, id, stream, event));
 
-      return wrapped(write(trace === undefined ? work : work.pipe(Effect.withParentSpan(Tracer.externalSpan(trace)))));
+      return wrapped(
+        write(
+          trace === undefined ? work : work.pipe(Effect.withParentSpan(Tracer.externalSpan(trace))),
+        ),
+      );
     },
     brain: (event: typeof BrainEvent.Type) => wrapped(brain(event)),
     // ProcessManager over trusted Project RPC: refusals are reply data, mutations take the turn.
     processObject: (pid: string) => wrapped(processObject(pid)),
     processStart: (request: Start, origin: From) => wrapped(processReply(start(request, origin))),
-    processExit: (pid: string, reason: ExitReason, origin: From) => wrapped(processReply(exit(pid, reason, origin))),
+    processExit: (pid: string, reason: ExitReason, origin: From) =>
+      wrapped(processReply(exit(pid, reason, origin))),
     processStatus: (owner: string) => wrapped(processReply(processes.status(owner))),
     processResolve: (pid: string) => wrapped(processReply(processes.resolve(pid))),
     processDead: (pid: string, dead: Parameters<typeof processes.dead>[1], origin: From) =>
@@ -2147,7 +2391,8 @@ const projectLogic = Effect.fn("project.init")(function* (
       wrapped(processReply(write(processes.ack(pid, pos, origin)))),
     processMonitor: (ref: string, pid: string, origin: From) =>
       wrapped(processReply(write(processes.monitor(ref, pid, origin)))),
-    processDemonitor: (ref: string, origin: From) => wrapped(processReply(write(processes.demonitor(ref, origin)))),
+    processDemonitor: (ref: string, origin: From) =>
+      wrapped(processReply(write(processes.demonitor(ref, origin)))),
     processDown: (pid: string, policy: Parameters<typeof processes.down>[1], origin: From) =>
       wrapped(processReply(write(processes.down(pid, policy, origin)))),
     processReceive: (pid: string, after: number) =>
@@ -2156,10 +2401,13 @@ const projectLogic = Effect.fn("project.init")(function* (
     processStop: (input: ChildStop, origin: From) => wrapped(stopReply(stopChild(input, origin))),
     // A program's watch, as the Process object's runner asks it: the turn holds the call, and its
     // rings go after it, so a noproc DOWN wakes a parked wait.
-    programMonitor: (watch: Watch, origin: From) => wrapped(monitorReply(write(monitors.monitor(watch, origin)))),
+    programMonitor: (watch: Watch, origin: From) =>
+      wrapped(monitorReply(write(monitors.monitor(watch, origin)))),
     programDemonitor: (unwatch: Unwatch, origin: From) =>
       wrapped(
-        write(monitors.demonitor(unwatch, origin)).pipe(Effect.mapError(() => new LedgerError({ reason: "storage" }))),
+        write(monitors.demonitor(unwatch, origin)).pipe(
+          Effect.mapError(() => new LedgerError({ reason: "storage" })),
+        ),
       ),
     boot,
   };
@@ -2179,7 +2427,9 @@ export class ProjectService extends Context.Service<
   {
     // Code install (P15): the store's built programs, a saved program's install and a failed build.
     readonly code: (hash: string) => Effect.Effect<BuiltProgram | null, CodeStoreError>;
-    readonly codeInstall: (raw: unknown) => Effect.Effect<Installed, CodeStoreError | ProgramDown | ProjectFailure>;
+    readonly codeInstall: (
+      raw: unknown,
+    ) => Effect.Effect<Installed, CodeStoreError | ProgramDown | ProjectFailure>;
     readonly codeFailed: (raw: unknown) => Effect.Effect<void, ProjectFailure>;
     readonly mail: (
       delivery: Delivery,
@@ -2193,13 +2443,19 @@ export class ProjectService extends Context.Service<
     ) => Effect.Effect<typeof HandsReply.Type, HandsTasksError | ProjectFailure>;
     readonly target: GatewayCalls["target"];
     readonly register: (client: string, gateway: string, session: string) => Effect.Effect<void>;
-    readonly publish: (client: string, update: Published) => Effect.Effect<typeof Publication.Type, LedgerError>;
+    readonly publish: (
+      client: string,
+      update: Published,
+    ) => Effect.Effect<typeof Publication.Type, LedgerError>;
     // The door's calls. A door fails with `unknown`, which takes in every other failure.
     readonly connect: () => Effect.Effect<ConnectionId, ProjectFailure>;
     readonly challenge: (client: ConnectionId) => Effect.Effect<string, unknown>;
     readonly initialize: GatewayCalls["initialize"];
     readonly route: GatewayCalls["route"];
-    readonly knock: (client: ConnectionId, input: { label: string }) => Effect.Effect<typeof Answer.Type, unknown>;
+    readonly knock: (
+      client: ConnectionId,
+      input: { label: string },
+    ) => Effect.Effect<typeof Answer.Type, unknown>;
     readonly grant: GatewayCalls["grant"];
     readonly disconnect: (client: ConnectionId) => Effect.Effect<void, unknown>;
     // Presence.
@@ -2234,7 +2490,11 @@ export class ProjectService extends Context.Service<
       after: number,
       reader: string,
     ) => Effect.Effect<ReadonlyArray<Entry>, ProjectFailure>;
-    readonly wait: (stream: string, after: number, reader: string) => Effect.Effect<Waited, LedgerError>;
+    readonly wait: (
+      stream: string,
+      after: number,
+      reader: string,
+    ) => Effect.Effect<Waited, LedgerError>;
     // A `code.swapped` line loads the build it names, so a program that does not load fails it.
     readonly append: (
       stream: string,
@@ -2242,7 +2502,12 @@ export class ProjectService extends Context.Service<
       input: unknown,
     ) => Effect.Effect<Appended, ProgramDown | ProjectFailure>;
     // A process's own writes.
-    readonly sign: (pid: string, id: string, parent: string, kind: string) => Effect.Effect<Session, unknown>;
+    readonly sign: (
+      pid: string,
+      id: string,
+      parent: string,
+      kind: string,
+    ) => Effect.Effect<Session, unknown>;
     readonly commit: (
       pid: string,
       input: {
@@ -2268,7 +2533,11 @@ export class ProjectService extends Context.Service<
       request: Start,
       origin: From,
     ) => Effect.Effect<ProcessReply<StartAnswer>, ProgramDown | ProjectFailure>;
-    readonly processExit: (pid: string, reason: ExitReason, origin: From) => Effect.Effect<ProcessReply<void>, unknown>;
+    readonly processExit: (
+      pid: string,
+      reason: ExitReason,
+      origin: From,
+    ) => Effect.Effect<ProcessReply<void>, unknown>;
     readonly processStatus: (owner: string) => Effect.Effect<
       ProcessReply<{
         readonly name: string;
@@ -2280,7 +2549,10 @@ export class ProjectService extends Context.Service<
     >;
     readonly processResolve: (
       pid: string,
-    ) => Effect.Effect<ProcessReply<{ readonly name: string; readonly state: typeof State.Type }>, ProjectFailure>;
+    ) => Effect.Effect<
+      ProcessReply<{ readonly name: string; readonly state: typeof State.Type }>,
+      ProjectFailure
+    >;
     readonly processDead: (
       pid: string,
       dead: typeof DeadInput.Type,
@@ -2288,25 +2560,47 @@ export class ProjectService extends Context.Service<
     ) => Effect.Effect<ProcessReply<void>, ProjectFailure>;
     readonly processIsLive: (pid: string) => Effect.Effect<boolean, ProjectFailure>;
     /** Records how far `pid` has read its name's inbox; the name is bound from the live process. */
-    readonly processAck: (pid: string, pos: number, origin: From) => Effect.Effect<ProcessReply<void>, ProjectFailure>;
+    readonly processAck: (
+      pid: string,
+      pos: number,
+      origin: From,
+    ) => Effect.Effect<ProcessReply<void>, ProjectFailure>;
     readonly processMonitor: (
       ref: string,
       pid: string,
       origin: From,
     ) => Effect.Effect<ProcessReply<void>, ProjectFailure>;
-    readonly processDemonitor: (ref: string, origin: From) => Effect.Effect<ProcessReply<void>, ProjectFailure>;
+    readonly processDemonitor: (
+      ref: string,
+      origin: From,
+    ) => Effect.Effect<ProcessReply<void>, ProjectFailure>;
     readonly processDown: (
       pid: string,
       policy: { readonly reason: string; readonly crashes: number; readonly until: number },
       origin: From,
     ) => Effect.Effect<ProcessReply<void>, ProjectFailure>;
-    readonly processReceive: (pid: string, after: number) => Effect.Effect<ProcessReply<Array<Letter>>, ProjectFailure>;
-    readonly processChild: (input: Child, origin: From) => Effect.Effect<typeof ChildReplies.Type, ProjectFailure>;
-    readonly processStop: (input: ChildStop, origin: From) => Effect.Effect<typeof StopReplies.Type, ProjectFailure>;
+    readonly processReceive: (
+      pid: string,
+      after: number,
+    ) => Effect.Effect<ProcessReply<Array<Letter>>, ProjectFailure>;
+    readonly processChild: (
+      input: Child,
+      origin: From,
+    ) => Effect.Effect<typeof ChildReplies.Type, ProjectFailure>;
+    readonly processStop: (
+      input: ChildStop,
+      origin: From,
+    ) => Effect.Effect<typeof StopReplies.Type, ProjectFailure>;
     /** A program's watch by name, in the Project's write turn; a refusal is reply data. */
-    readonly programMonitor: (watch: Watch, origin: From) => Effect.Effect<typeof MonitorReplies.Type, ProjectFailure>;
+    readonly programMonitor: (
+      watch: Watch,
+      origin: From,
+    ) => Effect.Effect<typeof MonitorReplies.Type, ProjectFailure>;
     /** Ends a program's own watch under its ref, in the Project's write turn. */
-    readonly programDemonitor: (unwatch: Unwatch, origin: From) => Effect.Effect<void, ProjectFailure>;
+    readonly programDemonitor: (
+      unwatch: Unwatch,
+      origin: From,
+    ) => Effect.Effect<void, ProjectFailure>;
     /** The bootstrap process and the rev of its start. */
     readonly boot: StartAnswer;
   }
@@ -2329,7 +2623,8 @@ export const projectLayer = (
     options.input ?? checkedSettings(env),
   ),
 ) => {
-  const input: Effect.Effect<CheckedSettings, LedgerError | Starts.StartsError> = options.input ?? checkedSettings(env);
+  const input: Effect.Effect<CheckedSettings, LedgerError | Starts.StartsError> =
+    options.input ?? checkedSettings(env);
 
   return Layer.unwrap(
     input.pipe(
@@ -2392,14 +2687,20 @@ export const projectRuntime = (ctx: DurableObjectState, env: Env, options: Proje
   );
 
   const runtime = SettingsRuntime.runtime(ready);
-  const dispose = Effect.all([runtime.disposeEffect, minimal.disposeEffect], { discard: true, concurrency: 1 });
+  const dispose = Effect.all([runtime.disposeEffect, minimal.disposeEffect], {
+    discard: true,
+    concurrency: 1,
+  });
 
   return {
     ...runtime,
     disposeEffect: dispose,
     settingsStart: (input: SettingsStart.Input) =>
-      minimal.provide(settingsReply(Starts.Starts.use((starts) => local.write(starts.record(input))))),
-    settingsRead: (start: string) => minimal.provide(settingsReply(Starts.Starts.use((starts) => starts.read(start)))),
+      minimal.provide(
+        settingsReply(Starts.Starts.use((starts) => local.write(starts.record(input)))),
+      ),
+    settingsRead: (start: string) =>
+      minimal.provide(settingsReply(Starts.Starts.use((starts) => starts.read(start)))),
     dispose: () => Effect.runPromise(dispose),
   };
 };
@@ -2420,7 +2721,8 @@ export const projectTasksLayer = (ctx: DurableObjectState, env: Env) =>
     ),
     Layer.provide(
       Layer.succeed(Doorbell, {
-        ring: (to, stream, rev) => rpc(GatewayClient.make(env.CONNECTION.getByName(to)).ring(stream, rev)),
+        ring: (to, stream, rev) =>
+          rpc(GatewayClient.make(env.CONNECTION.getByName(to)).ring(stream, rev)),
       }),
     ),
     Layer.provide(Id.Generator.layer),
@@ -2485,7 +2787,8 @@ const processLogic = Effect.fnUntraced(function* (
     );
 
   const manager: ProcessCalls = {
-    start: (request, from) => asked(rpc(p.processStart(request, from))).pipe(Effect.flatMap(processValue)),
+    start: (request, from) =>
+      asked(rpc(p.processStart(request, from))).pipe(Effect.flatMap(processValue)),
     exit: (process, reason, from) =>
       asked(rpc(p.processExit(process, reason, from))).pipe(Effect.flatMap(processValue)),
     info: Effect.suspend(() => asked(rpc(p.info()))),
@@ -2501,13 +2804,17 @@ const processLogic = Effect.fnUntraced(function* (
         ),
       ),
     resolve: (process) => asked(rpc(p.processResolve(process))).pipe(Effect.flatMap(processValue)),
-    dead: (process, dead, from) => asked(rpc(p.processDead(process, dead, from))).pipe(Effect.flatMap(processValue)),
+    dead: (process, dead, from) =>
+      asked(rpc(p.processDead(process, dead, from))).pipe(Effect.flatMap(processValue)),
     isLive: (process) => asked(rpc(p.processIsLive(process))),
-    ack: (process, pos, from) => asked(rpc(p.processAck(process, pos, from))).pipe(Effect.flatMap(processValue)),
+    ack: (process, pos, from) =>
+      asked(rpc(p.processAck(process, pos, from))).pipe(Effect.flatMap(processValue)),
     monitor: (ref, process, from) =>
       asked(rpc(p.processMonitor(ref, process, from))).pipe(Effect.flatMap(processValue)),
-    demonitor: (ref, from) => asked(rpc(p.processDemonitor(ref, from))).pipe(Effect.flatMap(processValue)),
-    receive: (process, after) => asked(rpc(p.processReceive(process, after))).pipe(Effect.flatMap(processValue)),
+    demonitor: (ref, from) =>
+      asked(rpc(p.processDemonitor(ref, from))).pipe(Effect.flatMap(processValue)),
+    receive: (process, after) =>
+      asked(rpc(p.processReceive(process, after))).pipe(Effect.flatMap(processValue)),
     down: (process, policy, from) =>
       asked(rpc(p.processDown(process, policy, from))).pipe(Effect.flatMap(processValue)),
   };
@@ -2519,7 +2826,9 @@ const processLogic = Effect.fnUntraced(function* (
         Effect.flatMap(Schema.decodeUnknownEffect(ChildReplies)),
         Effect.mapError((cause) => new ChildrenError({ reason: "storage", cause })),
         Effect.flatMap((reply) =>
-          reply._tag === "ok" ? Effect.succeed(reply.value) : Effect.fail(new ChildrenError({ reason: reply.reason })),
+          reply._tag === "ok"
+            ? Effect.succeed(reply.value)
+            : Effect.fail(new ChildrenError({ reason: reply.reason })),
         ),
       ),
     // A stop is decided in the project too, so the stopped child's object learns it from the table.
@@ -2528,7 +2837,9 @@ const processLogic = Effect.fnUntraced(function* (
         Effect.flatMap(Schema.decodeUnknownEffect(StopReplies)),
         Effect.mapError((cause) => new ChildrenError({ reason: "storage", cause })),
         Effect.flatMap((reply) =>
-          reply._tag === "ok" ? Effect.void : Effect.fail(new ChildrenError({ reason: reply.reason })),
+          reply._tag === "ok"
+            ? Effect.void
+            : Effect.fail(new ChildrenError({ reason: reply.reason })),
         ),
       ),
   });
@@ -2540,7 +2851,9 @@ const processLogic = Effect.fnUntraced(function* (
         Effect.flatMap(Schema.decodeUnknownEffect(MonitorReplies)),
         Effect.mapError((cause) => new MonitorsError({ reason: "storage", cause })),
         Effect.flatMap((reply) =>
-          reply._tag === "ok" ? Effect.succeed(reply.value) : Effect.fail(new MonitorsError({ reason: reply.reason })),
+          reply._tag === "ok"
+            ? Effect.succeed(reply.value)
+            : Effect.fail(new MonitorsError({ reason: reply.reason })),
         ),
       ),
     demonitor: (unwatch, from) =>
@@ -2571,16 +2884,22 @@ const processLogic = Effect.fnUntraced(function* (
       own: Effect.fn("process.own")(function* (id: string, stream: string, event: unknown) {
         const span = yield* Effect.currentSpan.pipe(Effect.orDie);
 
-        return yield* rpc(p.own(active, id, stream, event, { traceId: span.traceId, spanId: span.spanId }));
+        return yield* rpc(
+          p.own(active, id, stream, event, { traceId: span.traceId, spanId: span.spanId }),
+        );
       }),
     }),
-    WatcherManagerRemote.layer((client, update) => rpc(p.publish(client, { ...update, pid: active }))),
+    WatcherManagerRemote.layer((client, update) =>
+      rpc(p.publish(client, { ...update, pid: active })),
+    ),
     Layer.succeed(Alarm, {
       // Keep the program's wake; the platform requires a positive alarm time.
       set: (at) =>
         (at === null
           ? rpc(storage.delete("wake")).pipe(Effect.andThen(rpc(storage.deleteAlarm)))
-          : rpc(storage.put("wake", at)).pipe(Effect.andThen(rpc(storage.setAlarm(Math.max(1, at)))))
+          : rpc(storage.put("wake", at)).pipe(
+              Effect.andThen(rpc(storage.setAlarm(Math.max(1, at)))),
+            )
         ).pipe(Effect.orDie),
     }),
     // Recording captures its sink's services itself (main's P11); the runner no longer provides them.
@@ -2601,7 +2920,9 @@ const processLogic = Effect.fnUntraced(function* (
           const process = active;
 
           const tail = yield* bindTail(ctx, { project, name: saved.name, process }).pipe(
-            Effect.mapError((cause) => new ProgramDown({ reason: "load", error: "ProgramDown", cause })),
+            Effect.mapError(
+              (cause) => new ProgramDown({ reason: "load", error: "ProgramDown", cause }),
+            ),
           );
 
           return yield* loader.load(name, process, tail, hash);
@@ -2616,13 +2937,18 @@ const processLogic = Effect.fnUntraced(function* (
   ).pipe(Layer.provide(dependencies), Layer.provide(Layer.succeedContext(services)));
 
   // A name stopped under its reserve does no work until a person restarts it.
-  const runner = QuotaRunner.guard(yield* ProgramRunner.pipe(Effect.provide(runnerLayer)), accounting);
+  const runner = QuotaRunner.guard(
+    yield* ProgramRunner.pipe(Effect.provide(runnerLayer)),
+    accounting,
+  );
   yield* sink.flush.pipe(Effect.provideContext(services));
 
   const attributed = <A, E, R>(work: Effect.Effect<A, E, R>) =>
     Effect.suspend(() =>
       // One batch for the whole call, inside the runner's own flush, which commits it first (0122).
-      sink.batch(work).pipe(Effect.annotateSpans({ "fab.process": active }), Effect.provideContext(services)),
+      sink
+        .batch(work)
+        .pipe(Effect.annotateSpans({ "fab.process": active }), Effect.provideContext(services)),
     );
 
   return {
@@ -2640,13 +2966,17 @@ const processLogic = Effect.fnUntraced(function* (
       // The door's input span is in another object, so its trace crosses the call as data.
       const sent = Schema.decodeUnknownOption(Delivered)(input);
 
-      return Option.isSome(sent) ? work.pipe(Effect.withParentSpan(Tracer.externalSpan(sent.value.span))) : work;
+      return Option.isSome(sent)
+        ? work.pipe(Effect.withParentSpan(Tracer.externalSpan(sent.value.span)))
+        : work;
     },
     swap: (request: Parameters<typeof runner.swap>[0]) => attributed(runner.swap(request)),
     mailed: (trace?: { traceId: string; spanId: string }) => {
       const work = attributed(complete(runner.mailed));
 
-      return trace === undefined ? work : work.pipe(Effect.withParentSpan(Tracer.externalSpan(trace)));
+      return trace === undefined
+        ? work
+        : work.pipe(Effect.withParentSpan(Tracer.externalSpan(trace)));
     },
     open: (client: string) => attributed(runner.open(client)),
     due: (at: number) => attributed(runner.due(at)),
@@ -2657,7 +2987,9 @@ const processLogic = Effect.fnUntraced(function* (
         // The control door is the person's gate: only the instance's own token reaches this call,
         // and it carries no checked requester. So a restart here is the person's, and it may clear
         // the name's saved reserve fault.
-        Effect.flatMap((checked) => attributed(QuotaRunner.personRestart(runner, accounting, checked))),
+        Effect.flatMap((checked) =>
+          attributed(QuotaRunner.personRestart(runner, accounting, checked)),
+        ),
       ),
     // A platform alarm delivers the saved due time, so a repeated alarm is the same letter.
     alarm: () =>
@@ -2666,7 +2998,8 @@ const processLogic = Effect.fnUntraced(function* (
       ),
     activity: store.activity,
     // The marker the store keeps in this object's own storage, where the wake rule reads it.
-    recover: () => store.readActivity.pipe(Effect.flatMap((value) => Effect.fromResult(recoverActivity(value)))),
+    recover: () =>
+      store.readActivity.pipe(Effect.flatMap((value) => Effect.fromResult(recoverActivity(value)))),
   };
 });
 
@@ -2695,7 +3028,10 @@ export class ProcessService extends Context.Service<
   {
     readonly usage: (rows: unknown) => Effect.Effect<void, Schema.SchemaError | SinkError>;
     readonly msg: (input: unknown) => Effect.Effect<Sent, RunnerFailure>;
-    readonly mailed: (trace?: { traceId: string; spanId: string }) => Effect.Effect<void, RunnerFailure>;
+    readonly mailed: (trace?: {
+      traceId: string;
+      spanId: string;
+    }) => Effect.Effect<void, RunnerFailure>;
     readonly open: (client: string) => Effect.Effect<Opened, RunnerFailure>;
     readonly due: (at: number) => Effect.Effect<void, RunnerFailure>;
     readonly swap: (request: {
@@ -2706,7 +3042,9 @@ export class ProcessService extends Context.Service<
     readonly init: () => Effect.Effect<void, RunnerFailure>;
     readonly restart: (request: unknown) => Effect.Effect<void, RunnerFailure>;
     readonly alarm: () => Effect.Effect<void, RunnerFailure>;
-    readonly activity: (value: typeof Activity.Type) => Effect.Effect<void, LedgerError | QuotasError>;
+    readonly activity: (
+      value: typeof Activity.Type,
+    ) => Effect.Effect<void, LedgerError | QuotasError>;
     /** The saved activity marker after a wake: `idle`, or `interrupted` with the step that was cut short. */
     readonly recover: () => Effect.Effect<typeof Recovered.Type, LedgerError>;
   }
@@ -2738,5 +3076,8 @@ export const processLayer = (
  *
  * @category constructors
  */
-export const processRuntime = (ctx: DurableObjectState, env: Env, programs: Readonly<Record<string, ProgramSource>>) =>
-  SettingsRuntime.runtime(processLayer(ctx, env, programs));
+export const processRuntime = (
+  ctx: DurableObjectState,
+  env: Env,
+  programs: Readonly<Record<string, ProgramSource>>,
+) => SettingsRuntime.runtime(processLayer(ctx, env, programs));

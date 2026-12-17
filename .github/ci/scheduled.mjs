@@ -103,7 +103,10 @@ export const LIMIT = "TURBO_RUN_TIMEOUT_MINUTES";
  */
 export const ending = (job, limit) => {
   const ranOut = (/** @type {string | null} */ start, /** @type {string | null} */ end) =>
-    limit !== null && start !== null && end !== null && Date.parse(end) - Date.parse(start) >= limit * 60_000;
+    limit !== null &&
+    start !== null &&
+    end !== null &&
+    Date.parse(end) - Date.parse(start) >= limit * 60_000;
 
   const failed = job.steps.filter((step) => step.conclusion === "failure");
 
@@ -159,8 +162,12 @@ export const causes = (jobs, limit) => {
     ...of("failed")
       .toSorted((a, b) => failedAt(a).localeCompare(failedAt(b)))
       .map((job) => /** @type {Cause} */ ({ _tag: "failed", leg: job.name })),
-    ...of("timed out").map((job) => /** @type {Cause} */ ({ _tag: "timed out", leg: job.name, minutes: limit })),
-    ...of("odd").map((job) => /** @type {Cause} */ ({ _tag: "odd", leg: job.name, conclusion: job.conclusion })),
+    ...of("timed out").map(
+      (job) => /** @type {Cause} */ ({ _tag: "timed out", leg: job.name, minutes: limit }),
+    ),
+    ...of("odd").map(
+      (job) => /** @type {Cause} */ ({ _tag: "odd", leg: job.name, conclusion: job.conclusion }),
+    ),
   ];
 };
 
@@ -201,7 +208,9 @@ export const verdict = ({ needs, jobs, failed, limit }) => {
 
   const passed = entries.every(([, job]) => isMap(job) && job["result"] === "success");
 
-  const canceled = jobs.some((job) => job.status === "completed" && ending(job, limit) === "canceled");
+  const canceled = jobs.some(
+    (job) => job.status === "completed" && ending(job, limit) === "canceled",
+  );
 
   return !canceled && entries.length > 0 && passed ? "green" : "stopped";
 };
@@ -255,16 +264,21 @@ export const failures = (reports, root) => {
   const found = [];
 
   for (const report of reports) {
-    const files = isMap(report) && Array.isArray(report["testResults"]) ? report["testResults"] : [];
+    const files =
+      isMap(report) && Array.isArray(report["testResults"]) ? report["testResults"] : [];
 
     for (const file of files.filter(isMap)) {
       const name = typeof file["name"] === "string" ? file["name"] : "";
       const path = name.startsWith(`${root}/`) ? relative(root, name) : name;
-      const tests = Array.isArray(file["assertionResults"]) ? file["assertionResults"].filter(isMap) : [];
+      const tests = Array.isArray(file["assertionResults"])
+        ? file["assertionResults"].filter(isMap)
+        : [];
       const failed = tests.filter((test) => test["status"] === "failed");
 
       for (const test of failed) {
-        found.push(`${path} > ${typeof test["fullName"] === "string" ? test["fullName"] : "(a test with no name)"}`);
+        found.push(
+          `${path} > ${typeof test["fullName"] === "string" ? test["fullName"] : "(a test with no name)"}`,
+        );
       }
 
       if (failed.length === 0 && file["status"] === "failed") {
@@ -476,15 +490,31 @@ export const github = (env, send = globalThis.fetch) => {
 
   return {
     // The latest attempt's jobs, every leg its own; the run has 10, well under one page of 100.
-    jobs: async () => jobsOf(await call("GET", `actions/runs/${id}/jobs?filter=latest&per_page=100`)),
+    jobs: async () =>
+      jobsOf(await call("GET", `actions/runs/${id}/jobs?filter=latest&per_page=100`)),
     // Main's newest green run whose test legs ran: a run whose gate said `false` ends `success`
     // too, and names no tested commit (main's full run starts on a push to main and an hourly catch-up). One jobs call per green run stepped over.
     lastGreen: async () => {
-      const answer = await call("GET", `actions/workflows/${workflow}/runs?branch=main&status=success&per_page=100`);
-      const runs = isMap(answer) && Array.isArray(answer["workflow_runs"]) ? answer["workflow_runs"].filter(isMap) : [];
+      const answer = await call(
+        "GET",
+        `actions/workflows/${workflow}/runs?branch=main&status=success&per_page=100`,
+      );
+      const runs =
+        isMap(answer) && Array.isArray(answer["workflow_runs"])
+          ? answer["workflow_runs"].filter(isMap)
+          : [];
 
       for (const run of runs) {
-        if (isFull(jobsOf(await call("GET", `actions/runs/${String(run["id"])}/jobs?filter=latest&per_page=100`)))) {
+        if (
+          isFull(
+            jobsOf(
+              await call(
+                "GET",
+                `actions/runs/${String(run["id"])}/jobs?filter=latest&per_page=100`,
+              ),
+            ),
+          )
+        ) {
           return typeof run["head_sha"] === "string" ? run["head_sha"] : null;
         }
       }
@@ -492,7 +522,10 @@ export const github = (env, send = globalThis.fetch) => {
       return null;
     },
     open: async () => {
-      const issues = await call("GET", `issues?labels=${LABEL}&state=open&sort=created&direction=asc&per_page=20`);
+      const issues = await call(
+        "GET",
+        `issues?labels=${LABEL}&state=open&sort=created&direction=asc&per_page=20`,
+      );
 
       // The issues list holds pull requests too; one with the label is not this report's. The daily
       // speed check keeps an issue with the same label (CI speed has a goal, and a daily job measures it), so the report's own is the one with
@@ -630,7 +663,10 @@ export const main = async (env, reports, send) => {
   const api = github(env, send);
 
   if (api === null) {
-    return { line: "scheduled: no token, repository, workflow file or run id, so nothing can be reported", code: 1 };
+    return {
+      line: "scheduled: no token, repository, workflow file or run id, so nothing can be reported",
+      code: 1,
+    };
   }
 
   /** @type {unknown} */

@@ -2,21 +2,30 @@
   "name": "@kalfa/telemetry",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "Keep finished Effect spans, with an in-memory store and shared laws for stores.",
-  "scripts": {
-    "lint": "oxlint --deny-warnings -c .oxlintrc.json src",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit -p ."
-  },
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./ledger": "./src/Ledger.ts",
     "./memory": "./src/MemoryStore.ts",
     "./test": "./src/StoreTest.ts"
   },
+  "scripts": {
+    "lint": "oxlint --deny-warnings -c .oxlintrc.json src",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
   "dependencies": {
     "@kalfa/ledger": "workspace:*"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "oxlint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "peerDependencies": {
     "@effect/vitest": "catalog:",
@@ -30,15 +39,6 @@
     "vitest": {
       "optional": true
     }
-  },
-  "devDependencies": {
-    "@effect/vitest": "catalog:",
-    "@kalfa/quality": "workspace:*",
-    "@types/node": "catalog:",
-    "effect": "catalog:",
-    "oxlint": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
   },
   "engines": {
     "node": ">=26"

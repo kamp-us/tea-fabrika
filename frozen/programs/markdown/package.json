@@ -2,8 +2,8 @@
   "name": "@tea-fabrika/markdown",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "A program with a window: any markdown it is told, drawn, as glow or less draws it. Each text told replaces the one shown; it ends on quit.",
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./root": "./src/root.ts",
@@ -19,9 +19,6 @@
     "mdast-util-gfm": "catalog:",
     "micromark-extension-gfm": "catalog:"
   },
-  "peerDependencies": {
-    "react": "catalog:"
-  },
   "devDependencies": {
     "@kampus/pipeline": "workspace:*",
     "@tea-fabrika/compare": "workspace:*",
@@ -36,6 +33,9 @@
     "react-dom": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
   },
   "volta": {
     "extends": "../../package.json"

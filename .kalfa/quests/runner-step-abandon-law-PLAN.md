@@ -25,12 +25,12 @@ effect 4.1.3 (patched), `@demlik/tea` from the catalog. A law-only ticket: no pr
 Scratch only: a throwaway test file next to the runner and one-line plants in `Runner.ts`, each restored with
 `git checkout`; `git status` was clean after. The scratch test is the four cases below.
 
-| Product code                                                    | stepping, 2nd throws | stepping, 2nd returns | checking, 2nd throws | checking, 2nd returns |
-| --------------------------------------------------------------- | -------------------- | --------------------- | -------------------- | --------------------- |
-| main                                                            | green                | green                 | green                | green                 |
-| P1: `step` without `yield* abandon` (`:1318`)                   | red: `bad_row`       | red: `bad_row`        | red: `bad_row`       | red: `bad_row`        |
-| P2: `abandon` clears only `stepping`, not `checking` (`:1302`)  | green                | green                 | red: `bad_row`       | red: `bad_row`        |
-| P3: `abandon` sends `abandoned` but skips `continueRecovery()`  | red: `bad_row`       | red: `bad_row`        | red: `bad_row`       | red: `bad_row`        |
+| Product code                                                   | stepping, 2nd throws | stepping, 2nd returns | checking, 2nd throws | checking, 2nd returns |
+| -------------------------------------------------------------- | -------------------- | --------------------- | -------------------- | --------------------- |
+| main                                                           | green                | green                 | green                | green                 |
+| P1: `step` without `yield* abandon` (`:1318`)                  | red: `bad_row`       | red: `bad_row`        | red: `bad_row`       | red: `bad_row`        |
+| P2: `abandon` clears only `stepping`, not `checking` (`:1302`) | green                | green                 | red: `bad_row`       | red: `bad_row`        |
+| P3: `abandon` sends `abandoned` but skips `continueRecovery()` | red: `bad_row`       | red: `bad_row`        | red: `bad_row`       | red: `bad_row`        |
 
 Journal saves seen on main, stepping case, second update returns:
 `idle, checking, stepping, writing_exit (failed), clearing_attempt, idle, checking, stepping, idle, stepping, idle`.
@@ -122,11 +122,11 @@ past `live.pos` by another writer, which this stand-in has no way to send.
 
 ## Laws
 
-| Law      | Kind                                                     | Inputs                     | Plant (product code that turns it red)                       | Red on                     |
-| -------- | -------------------------------------------------------- | -------------------------- | ------------------------------------------------------------ | -------------------------- |
-| T2993 L1 | test, `runtime/RunnerStepStuck.laws.test.ts`             | enumerated, `(a)` to `(d)` | P1: `step` without `yield* abandon` (`Runner.ts:1318`)       | `(a)`, `(b)`, `(c)`, `(d)` |
-| T2993 L1 |                                                          |                            | P2: `abandon` clears `stepping` only, not `checking`         | `(c)`, `(d)`               |
-| T2993 L1 |                                                          |                            | P3: `abandon` without `continueRecovery()`                   | `(a)`, `(b)`, `(c)`, `(d)` |
+| Law      | Kind                                                     | Inputs                     | Plant (product code that turns it red)                                                                                        | Red on                     |
+| -------- | -------------------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| T2993 L1 | test, `runtime/RunnerStepStuck.laws.test.ts`             | enumerated, `(a)` to `(d)` | P1: `step` without `yield* abandon` (`Runner.ts:1318`)                                                                        | `(a)`, `(b)`, `(c)`, `(d)` |
+| T2993 L1 |                                                          |                            | P2: `abandon` clears `stepping` only, not `checking`                                                                          | `(c)`, `(d)`               |
+| T2993 L1 |                                                          |                            | P3: `abandon` without `continueRecovery()`                                                                                    | `(a)`, `(b)`, `(c)`, `(d)` |
 | T2952 L1 | test, `runtime/RunnerBootedStuck.laws.test.ts`, as it is | enumerated, its four cases | none new: its stand-in moves to the shared file; it stays green on main and red under its own P1 (`booted` without `abandon`) |                            |
 
 L1 is green on main, so there is no red laws commit. The laws-and-build step proves each plant red on a scratch
@@ -134,11 +134,11 @@ copy, never on the branch, and says so in the pull request.
 
 ## Files
 
-| File                                                                    | Change                                                                                   | Product lines expected |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------- |
-| `next/packages/libfabrika/src/runtime/RunnerStuck.test-support.ts`      | new: the shared stand-in `world(where)`, moved from the 2952 law file and widened        | 0 (test, about +170)   |
-| `next/packages/libfabrika/src/runtime/RunnerBootedStuck.laws.test.ts`   | imports `world("init")`; its assertions unchanged                                        | 0 (test, about -150)   |
-| `next/packages/libfabrika/src/runtime/RunnerStepStuck.laws.test.ts`     | new: T2993 L1, four cases                                                                | 0 (test, about +70)    |
+| File                                                                  | Change                                                                            | Product lines expected |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------- |
+| `next/packages/libfabrika/src/runtime/RunnerStuck.test-support.ts`    | new: the shared stand-in `world(where)`, moved from the 2952 law file and widened | 0 (test, about +170)   |
+| `next/packages/libfabrika/src/runtime/RunnerBootedStuck.laws.test.ts` | imports `world("init")`; its assertions unchanged                                 | 0 (test, about -150)   |
+| `next/packages/libfabrika/src/runtime/RunnerStepStuck.laws.test.ts`   | new: T2993 L1, four cases                                                         | 0 (test, about +70)    |
 
 `layer-rules.json` may need no row: `processes/Process.test-support.ts` is the model, and `pnpm lint:layers` says if
 one is missing. None of these files belong to the open lanes (2907 tasks ledger, 2908 node/repositories, 2965

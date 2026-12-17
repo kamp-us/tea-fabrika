@@ -4,6 +4,7 @@
 // the schedule (0536). OpenRepository.composed.integration.test.ts keeps L3, L9 and the injected L8,
 // which hold the repository-code tripwires. The arbitraries below are that file's own.
 import { DatabaseSync } from "node:sqlite"; // edge: synchronous transactions are the ledger's driver contract
+
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
@@ -20,6 +21,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import * as Id from "../../Id.ts";
 import { Doorbell } from "../../ledger/Ledger.ts";
 import * as LedgerSql from "../../ledger/LedgerSql.ts";
@@ -32,7 +34,12 @@ import * as RepositoriesGit from "./RepositoriesGit.ts";
 const services = Layer.mergeAll(NodeServices.layer, RepositoryOpenTest.toml, Digest.layerWebCrypto);
 
 const generated = <S extends Schema.Top>(schema: S): fc.Arbitrary<S["Type"]> =>
-  fc.nat().map((seed) => Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }))[0]!);
+  fc
+    .nat()
+    .map(
+      (seed) =>
+        Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }))[0]!,
+    );
 
 const ids = generated(Id.InputId);
 
@@ -94,7 +101,11 @@ it(
               yield* fs.writeFileString(path.join(repo, document), 'fabrika-version = "0.0.0"\n');
               const tripwire = `import { writeFileSync } from 'node:fs'; writeFileSync(${Formatter.formatJson(marker)}, 'executed'); throw new Error('outside code ran');`;
 
-              for (const file of ["settings.mjs", ".fabrika/packs/trap/index.mjs", ".fabrika/packs/trap/program.mjs"]) {
+              for (const file of [
+                "settings.mjs",
+                ".fabrika/packs/trap/index.mjs",
+                ".fabrika/packs/trap/program.mjs",
+              ]) {
                 yield* fs.writeFileString(path.join(repo, file), tripwire);
               }
 

@@ -76,13 +76,17 @@ type Node = string | { readonly parts: ReadonlyArray<{ readonly inner: Node }> }
 
 const Node: Schema.Codec<Node> = Schema.Union([
   Schema.String,
-  Schema.Struct({ parts: Schema.Array(Schema.Struct({ inner: Schema.suspend((): Schema.Codec<Node> => Node) })) }),
+  Schema.Struct({
+    parts: Schema.Array(Schema.Struct({ inner: Schema.suspend((): Schema.Codec<Node> => Node) })),
+  }),
 ]);
 
 /** What the law reads of tezgah's view: each workspace's tiles in reading order, and each tile. */
 const View = Schema.Struct({
   workspaces: Schema.Array(Schema.Struct({ n: Schema.Int, layout: Node })),
-  tiles: Schema.Array(Schema.Struct({ id: Schema.String, shows: Schema.String, child: Schema.Boolean })),
+  tiles: Schema.Array(
+    Schema.Struct({ id: Schema.String, shows: Schema.String, child: Schema.Boolean }),
+  ),
 });
 
 type View = typeof View.Type;
@@ -95,7 +99,8 @@ const tilesOn = (v: View, n: number) =>
     Arr.findFirst(v.workspaces, (w) => w.n === n),
     {
       onNone: () => [],
-      onSome: (space) => Arr.flatMap(order(space.layout), (id) => Arr.filter(v.tiles, (t) => t.id === id)),
+      onSome: (space) =>
+        Arr.flatMap(order(space.layout), (id) => Arr.filter(v.tiles, (t) => t.id === id)),
     },
   );
 
@@ -122,7 +127,9 @@ const until = <A>(label: string, look: Effect.Effect<A>, done: (a: A) => boolean
       yield* Effect.sleep("1 second");
     }
 
-    return yield* Effect.die(new Error(`${label}: no answer in ${WAIT} s; last saw ${Formatter.format(last)}`));
+    return yield* Effect.die(
+      new Error(`${label}: no answer in ${WAIT} s; last saw ${Formatter.format(last)}`),
+    );
   });
 
 const readView = (live: Live) => Effect.map(live.view, (v) => Schema.decodeUnknownSync(View)(v));
@@ -145,9 +152,10 @@ const step = Effect.fnUntraced(function* (live: Live, n: number, m: Move, seen: 
   if (m.kind !== "close") {
     const tile = fresh();
     const does = m.kind === "split_right" ? "tezgah.split_right" : "tezgah.split_down";
-    expect(answered(yield* live.send({ ...Tag.cases.did.make({}), does, from: from.id, via, tile }))._tag).toBe(
-      "accepted",
-    );
+    expect(
+      answered(yield* live.send({ ...Tag.cases.did.make({}), does, from: from.id, via, tile }))
+        ._tag,
+    ).toBe("accepted");
     yield* until(`the split's ${tile} on workspace ${n}`, readView(live), (v) =>
       Arr.some(tilesOn(v, n), (t) => t.id === tile),
     );
@@ -156,7 +164,9 @@ const step = Effect.fnUntraced(function* (live: Live, n: number, m: Move, seen: 
   }
 
   const was = yield* live.process(from.shows);
-  const answer = answered(yield* live.send({ ...Tag.cases.did.make({}), does: "tezgah.close", from: from.id, via }));
+  const answer = answered(
+    yield* live.send({ ...Tag.cases.did.make({}), does: "tezgah.close", from: from.id, via }),
+  );
 
   if (tiles.length === 1) {
     expect(answer, "the last tile of a workspace never closes").toEqual(
@@ -167,7 +177,11 @@ const step = Effect.fnUntraced(function* (live: Live, n: number, m: Move, seen: 
   }
 
   expect(answer._tag).toBe("accepted");
-  yield* until(`the close of ${from.id}`, readView(live), (v) => !Arr.some(tilesOn(v, n), (t) => t.id === from.id));
+  yield* until(
+    `the close of ${from.id}`,
+    readView(live),
+    (v) => !Arr.some(tilesOn(v, n), (t) => t.id === from.id),
+  );
   const others = Arr.filter(before.tiles, (t) => t.id !== from.id);
 
   seen[from.child ? "child" : "other"]++;
@@ -188,12 +202,18 @@ const step = Effect.fnUntraced(function* (live: Live, n: number, m: Move, seen: 
   }
 
   for (const other of others) {
-    expect((yield* live.process(other.shows)).live, `L8: closing ${from.id} leaves ${other.shows} running`).toBe(true);
+    expect(
+      (yield* live.process(other.shows)).live,
+      `L8: closing ${from.id} leaves ${other.shows} running`,
+    ).toBe(true);
   }
 });
 
 const Moves = fc.array(
-  fc.record({ kind: fc.constantFrom<Move["kind"]>("split_right", "split_down", "close", "close"), pick: fc.nat() }),
+  fc.record({
+    kind: fc.constantFrom<Move["kind"]>("split_right", "split_down", "close", "close"),
+    pick: fc.nat(),
+  }),
   { minLength: 3, maxLength: 7 },
 );
 
@@ -215,14 +235,21 @@ export const suite = (open: Open) =>
             for (const [i, moves] of fc.sample(Moves, { seed: SEED, numRuns: RUNS }).entries()) {
               const n = i + 1;
               expect(
-                answered(yield* live.send({ ...Tag.cases.attach.make({}), workspace: n, tile: fresh() }))._tag,
+                answered(
+                  yield* live.send({ ...Tag.cases.attach.make({}), workspace: n, tile: fresh() }),
+                )._tag,
               ).toBe("accepted");
-              const first = yield* until(`workspace ${n}`, readView(live), (v) => tilesOn(v, n).length === 1);
+              const first = yield* until(
+                `workspace ${n}`,
+                readView(live),
+                (v) => tilesOn(v, n).length === 1,
+              );
 
               if (n === 1) {
-                expect(tilesOn(first, 1), "workspace 1's first tile is the boot list's checklist:1").toMatchObject([
-                  { shows: "checklist:1", child: false },
-                ]);
+                expect(
+                  tilesOn(first, 1),
+                  "workspace 1's first tile is the boot list's checklist:1",
+                ).toMatchObject([{ shows: "checklist:1", child: false }]);
               }
 
               // Each walk splits once first, so a close has a tile to take; the first walk then closes

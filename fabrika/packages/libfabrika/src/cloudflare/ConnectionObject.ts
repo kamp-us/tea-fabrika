@@ -5,6 +5,7 @@ import type * as Cloudflare from "@alchemy.run/cloudflare";
 import { DurableObjectState as ObjectState } from "@alchemy.run/cloudflare/Workers/DurableObjectState";
 import { WorkerEnvironment } from "@alchemy.run/cloudflare/Workers/WorkerRuntime";
 import { Effect, Layer } from "effect";
+
 import { LedgerError } from "../ledger/Ledger.ts";
 import { connectionLayer, ConnectionService } from "./connection.ts";
 import { Connection, type ConnectionShape } from "./objects.ts";
@@ -69,7 +70,9 @@ export const layer = (options: {
 
       const service = ObjectService.make(
         ConnectionService,
-        connectionLayer(raw, bindings, undefined, options.input(bindings)).pipe(Layer.provide(WaitsLive.layer)),
+        connectionLayer(raw, bindings, undefined, options.input(bindings)).pipe(
+          Layer.provide(WaitsLive.layer),
+        ),
       );
 
       const event = (
@@ -77,7 +80,9 @@ export const layer = (options: {
         slot: (gateway: Service, ws: WebSocket) => Effect.Effect<void, unknown>,
       ) =>
         service.pipe(
-          Effect.flatMap((gateway) => platformSocket(socket).pipe(Effect.flatMap((ws) => slot(gateway, ws)))),
+          Effect.flatMap((gateway) =>
+            platformSocket(socket).pipe(Effect.flatMap((ws) => slot(gateway, ws))),
+          ),
           Effect.orDie,
         );
 
@@ -85,12 +90,16 @@ export const layer = (options: {
         fetch: ObjectService.fromWebHandler((request) =>
           service.pipe(Effect.flatMap((gateway) => gateway.fetch(request))),
         ),
-        webSocketMessage: (socket, text) => event(socket, (gateway, ws) => gateway.message(ws, text)),
+        webSocketMessage: (socket, text) =>
+          event(socket, (gateway, ws) => gateway.message(ws, text)),
         webSocketClose: (socket, code) => event(socket, (gateway, ws) => gateway.close(ws, code)),
         webSocketError: (socket) => event(socket, (gateway, ws) => gateway.close(ws)),
-        ring: (stream, rev) => called(service.pipe(Effect.flatMap((gateway) => gateway.ring(stream, rev)))),
-        notify: (client, news) => called(service.pipe(Effect.flatMap((gateway) => gateway.notify(client, news)))),
-        probe: (session) => called(service.pipe(Effect.flatMap((gateway) => gateway.probe(session)))),
+        ring: (stream, rev) =>
+          called(service.pipe(Effect.flatMap((gateway) => gateway.ring(stream, rev)))),
+        notify: (client, news) =>
+          called(service.pipe(Effect.flatMap((gateway) => gateway.notify(client, news)))),
+        probe: (session) =>
+          called(service.pipe(Effect.flatMap((gateway) => gateway.probe(session)))),
       } satisfies ConnectionShape;
     }).pipe(Effect.map((shape) => Effect.succeed(shape))),
   );

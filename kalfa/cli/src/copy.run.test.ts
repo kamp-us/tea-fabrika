@@ -5,6 +5,7 @@
 // that is not there, or a copy Node will not start, is one clean `kalfa:` line with no path and no stack, and ends 2.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import { binOf, foundOf, Handoff, run } from "./copy.run.test-support.ts";
 import { defer } from "./internal/copy.ts";
 
@@ -18,7 +19,10 @@ it.effect.prop(
   { draw: Handoff },
   ({ draw }) =>
     Effect.gen(function* () {
-      const ran = yield* run(defer(binOf(draw), draw.args, foundOf(draw)), { ...draw, there: true });
+      const ran = yield* run(defer(binOf(draw), draw.args, foundOf(draw)), {
+        ...draw,
+        there: true,
+      });
       const found = foundOf(draw);
 
       if (draw.ending === "refused") {

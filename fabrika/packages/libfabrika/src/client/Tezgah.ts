@@ -21,6 +21,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import { apply } from "../runtime/Patch.ts";
 import { focus } from "../tezgah/Layout.ts";
 import { CursorKey, TezgahView, TileId } from "../tezgah/Workspace.ts";
@@ -111,7 +112,11 @@ const ask = Cmd.make("ask", { input: Schema.Struct({}), ok: Schema.Null, err: []
 
 /** A pending move dropped: the window records it as its `focus` row and never runs it. */
 const settled = Cmd.make("settled", {
-  input: Schema.Struct({ letter: Schema.String, result: Schema.Literals(["kept", "overridden"]), ms: Ms }),
+  input: Schema.Struct({
+    letter: Schema.String,
+    result: Schema.Literals(["kept", "overridden"]),
+    ms: Ms,
+  }),
   ok: Schema.Null,
   err: [],
 });
@@ -181,14 +186,22 @@ export const tezgahMachine = Machine.make({
   // this empty value (0561).
   types: { ctx: {} as { readonly workspace: number } },
   init: (loaded, ctx) => [
-    loaded ?? TezgahClient.make({ workspace: ctx.workspace, serverState: null, rev: 0, pendingMutations: [] }),
+    loaded ??
+      TezgahClient.make({
+        workspace: ctx.workspace,
+        serverState: null,
+        rev: 0,
+        pendingMutations: [],
+      }),
     [],
   ],
   update: {
     server: (s, m): Step => {
       const view = decodeView(m.view);
 
-      return Result.isSuccess(view) ? confirmed({ ...s, serverState: view.success, rev: m.rev }) : [s, []];
+      return Result.isSuccess(view)
+        ? confirmed({ ...s, serverState: view.success, rev: m.rev })
+        : [s, []];
     },
     patch: (s, m): Step => {
       if (s.serverState === null) {
@@ -209,7 +222,9 @@ export const tezgahMachine = Machine.make({
             )
           : Result.fail("gap");
 
-      return Result.isSuccess(next) ? confirmed({ ...s, serverState: next.success, rev: m.rev }) : [s, [ask({})]];
+      return Result.isSuccess(next)
+        ? confirmed({ ...s, serverState: next.success, rev: m.rev })
+        : [s, [ask({})]];
     },
     move: (s, m): Step => [
       {
@@ -230,7 +245,9 @@ export const tezgahMachine = Machine.make({
       {
         ...s,
         pendingMutations: Arr.map(s.pendingMutations, (p) =>
-          p.state._tag === "waiting" && p.state.n === m.n ? { ...p, state: S.sent.make({ letter: m.letter }) } : p,
+          p.state._tag === "waiting" && p.state.n === m.n
+            ? { ...p, state: S.sent.make({ letter: m.letter }) }
+            : p,
         ),
       },
       [],
@@ -268,7 +285,9 @@ const applyFocus = (view: TezgahView | null, mutation: Mutation): TezgahView | n
     ? null
     : {
         workspaces: Arr.map(view.workspaces, (w) => focus(w, mutation.to)),
-        tiles: Arr.map(view.tiles, (t) => (t.id === mutation.from ? { ...t, cursor: mutation.cursor } : t)),
+        tiles: Arr.map(view.tiles, (t) =>
+          t.id === mutation.from ? { ...t, cursor: mutation.cursor } : t,
+        ),
       };
 
 /**

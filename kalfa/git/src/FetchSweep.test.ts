@@ -3,6 +3,7 @@
 // counts and no path. A stand-in spawner answers git, a recording file system answers the listing, `lstat` and the removals, and `TestClock` is the
 // clock. Real git and the real file system answer the same call in FetchSweep.integration.test.ts.
 import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import {
   Arbitrary,
@@ -25,6 +26,7 @@ import {
 } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
+
 import { byBytes } from "./internal/object.ts";
 import { traced } from "./Laws.test-support.ts";
 import * as ProcessRepository from "./ProcessRepository.ts";
@@ -82,7 +84,8 @@ interface World {
   readonly pick: number;
 }
 
-const isLeftover = (entry: Entry): boolean => entry.cls === "a leftover" || entry.cls === "exactly stale";
+const isLeftover = (entry: Entry): boolean =>
+  entry.cls === "a leftover" || entry.cls === "exactly stale";
 
 const TAIL = ["a", "Z", "0", "7", "-", "_", ".", " ", "é", "日"] as const;
 
@@ -96,7 +99,9 @@ interface Seed {
 
 const seedArb: Arbitrary.Arbitrary<Seed> = Arbitrary.all({
   cls: pick(CLASSES),
-  tail: Arbitrary.array(pick(TAIL), { minLength: 0, maxLength: 5 }).pipe(Arbitrary.map((tail) => tail.join(""))),
+  tail: Arbitrary.array(pick(TAIL), { minLength: 0, maxLength: 5 }).pipe(
+    Arbitrary.map((tail) => tail.join("")),
+  ),
   variant: int(0, 1000),
   delta: int(0, 1_000_000_000),
   near: pick(["near", "far"]),
@@ -122,7 +127,12 @@ const makeEntry = (seed: Seed, at: number, world: Pick<World, "now" | "staleMs">
 
   switch (seed.cls) {
     case "a leftover":
-      return { name: leftoverName, cls: seed.cls, listed: "Directory", lstat: aged(staleMs + 1 + seed.delta) };
+      return {
+        name: leftoverName,
+        cls: seed.cls,
+        listed: "Directory",
+        lstat: aged(staleMs + 1 + seed.delta),
+      };
     case "a young folder": {
       // From one millisecond below the age, down to a folder made at this very millisecond.
       const age = seed.near === "near" ? staleMs - 1 : staleMs - 1 - (seed.delta % staleMs);
@@ -170,12 +180,21 @@ const makeEntry = (seed: Seed, at: number, world: Pick<World, "now" | "staleMs">
         name: leftoverName,
         cls: seed.cls,
         listed: "Directory",
-        lstat: { type: "Directory", mtime: Option.some(now + (seed.near === "near" ? 1 : staleMs + seed.delta)) },
+        lstat: {
+          type: "Directory",
+          mtime: Option.some(now + (seed.near === "near" ? 1 : staleMs + seed.delta)),
+        },
       };
   }
 };
 
-const GIT_DIRS = ["/work/repo.git", "/srv/r.git", "/a b/c d.git", "/t/é日.git", "/x/.git/worktrees/w1"] as const;
+const GIT_DIRS = [
+  "/work/repo.git",
+  "/srv/r.git",
+  "/a b/c d.git",
+  "/t/é日.git",
+  "/x/.git/worktrees/w1",
+] as const;
 
 /** A git directory: one entry of each class, then up to four more of any class, listed in a drawn order. */
 const sweepWorldArb: Arbitrary.Arbitrary<World> = Arbitrary.all({
@@ -189,20 +208,25 @@ const sweepWorldArb: Arbitrary.Arbitrary<World> = Arbitrary.all({
   rotate: int(0, 100),
   pick: int(0, 100),
 }).pipe(
-  Arbitrary.map(({ now, staleMs, killSeconds, gitDir, required, extra, rotate, pick: chosen }): World => {
-    const seeds = [...required.map((seed, at) => ({ ...seed, cls: CLASSES[at] ?? seed.cls })), ...extra];
-    const entries = seeds.map((seed, at) => makeEntry(seed, at, { now, staleMs }));
-    const turn = rotate % entries.length;
+  Arbitrary.map(
+    ({ now, staleMs, killSeconds, gitDir, required, extra, rotate, pick: chosen }): World => {
+      const seeds = [
+        ...required.map((seed, at) => ({ ...seed, cls: CLASSES[at] ?? seed.cls })),
+        ...extra,
+      ];
+      const entries = seeds.map((seed, at) => makeEntry(seed, at, { now, staleMs }));
+      const turn = rotate % entries.length;
 
-    return {
-      now,
-      staleMs,
-      killSeconds,
-      gitDir,
-      entries: [...entries.slice(turn), ...entries.slice(0, turn)],
-      pick: chosen,
-    };
-  }),
+      return {
+        now,
+        staleMs,
+        killSeconds,
+        gitDir,
+        entries: [...entries.slice(turn), ...entries.slice(0, turn)],
+        pick: chosen,
+      };
+    },
+  ),
 );
 
 type RemoveOptions = Parameters<FileSystem.FileSystem["remove"]>[1];
@@ -227,7 +251,11 @@ interface How {
 }
 
 const refused = (method: string, path: string) =>
-  PlatformError.badArgument({ module: "FileSystem", method, description: `the recorder refuses ${path}` });
+  PlatformError.badArgument({
+    module: "FileSystem",
+    method,
+    description: `the recorder refuses ${path}`,
+  });
 
 const info = (type: FileSystem.File.Type, mtime: Option.Option<number>): FileSystem.File.Info => ({
   type,
@@ -264,7 +292,9 @@ const recordingDisk = (world: World, wrong: How, touched: Array<Touch>) => {
         note("readDirectoryEntries", path),
         wrong.listing === "fails"
           ? Effect.fail(refused("readDirectoryEntries", path))
-          : Effect.succeed(world.entries.map((entry) => ({ name: entry.name, type: entry.listed }))),
+          : Effect.succeed(
+              world.entries.map((entry) => ({ name: entry.name, type: entry.listed })),
+            ),
       ),
     lstat: (path) =>
       Effect.andThen(note("lstat", path), () => {
@@ -331,7 +361,10 @@ const play = (world: World, wrong: How = {}) =>
         const context = yield* Layer.build(
           ProcessRepository.layer({
             path: PATH,
-            settings: settings({ stale: `${world.staleMs} millis`, kill: `${world.killSeconds} seconds` }),
+            settings: settings({
+              stale: `${world.staleMs} millis`,
+              kill: `${world.killSeconds} seconds`,
+            }),
           }).pipe(Layer.provide(Layer.mergeAll(stand.layer, recordingDisk(world, wrong, touched)))),
         );
 
@@ -358,7 +391,10 @@ const play = (world: World, wrong: How = {}) =>
           yield* settle;
           yield* TestClock.adjust(Duration.subtract(limit, Duration.millis(1)));
           yield* settle;
-          expect(fiber.pollUnsafe(), "the layer is still building 1 ms before its limit").toBeUndefined();
+          expect(
+            fiber.pollUnsafe(),
+            "the layer is still building 1 ms before its limit",
+          ).toBeUndefined();
           yield* TestClock.adjust(Duration.millis(1));
           yield* settle;
           expect(fiber.pollUnsafe(), "the layer has ended at its limit").toBeDefined();
@@ -369,9 +405,10 @@ const play = (world: World, wrong: How = {}) =>
     const { answer, spans } = yield* Fiber.join(fiber);
 
     // A layer that opened has done its sweep by then: nothing is left for its close.
-    expect(touched.length, "the sweep is done when the layer is open, and never runs in its close").toBe(
-      Result.isSuccess(answer) ? opened.length : touched.length,
-    );
+    expect(
+      touched.length,
+      "the sweep is done when the layer is open, and never runs in its close",
+    ).toBe(Result.isSuccess(answer) ? opened.length : touched.length);
 
     return { result: answer, spans, touched } satisfies Played;
   });
@@ -398,9 +435,10 @@ const reached = (world: World): void => {
     CLASSES.filter((cls) => world.entries.some((entry) => entry.cls === cls)),
     "the generator reaches every class of entry",
   ).toEqual(CLASSES);
-  expect(world.entries.filter(isLeftover).length, "the generator draws two leftovers at least").toBeGreaterThanOrEqual(
-    2,
-  );
+  expect(
+    world.entries.filter(isLeftover).length,
+    "the generator draws two leftovers at least",
+  ).toBeGreaterThanOrEqual(2);
 };
 
 // Plant (W1): make the sweep remove nothing, so (a) is red; compare with `>` in place of `>=`, so (c) is red; drop the prefix check, so (d) is red; check `includes`
@@ -417,9 +455,10 @@ it.effect.prop(
       expect(Result.isSuccess(result), "the layer opens").toBe(true);
 
       const leftovers = world.entries.filter(isLeftover);
-      expect(removes(touched).toSorted(byBytes), "the removals are the leftovers, each once").toEqual(
-        sortedPaths(world, leftovers),
-      );
+      expect(
+        removes(touched).toSorted(byBytes),
+        "the removals are the leftovers, each once",
+      ).toEqual(sortedPaths(world, leftovers));
 
       for (const touch of touched.filter((each) => each.op === "remove")) {
         expect(touch.options, `${touch.path}: removed with recursive`).toEqual({ recursive: true });
@@ -434,13 +473,21 @@ it.effect.prop(
         (entry) => entry.cls === "another name" || entry.cls === "not a folder in the listing",
       );
 
-      const looked = new Set(touched.filter((touch) => touch.op === "lstat").map((touch) => touch.path));
+      const looked = new Set(
+        touched.filter((touch) => touch.op === "lstat").map((touch) => touch.path),
+      );
 
       for (const entry of unasked) {
-        expect(looked.has(entryPath(world, entry)), `${entry.cls}: ${entry.name} is never asked about`).toBe(false);
+        expect(
+          looked.has(entryPath(world, entry)),
+          `${entry.cls}: ${entry.name} is never asked about`,
+        ).toBe(false);
       }
 
-      expect(sweepAttributes(spans, "git.sweep"), "the sweep's span counts and says how it ended").toMatchObject({
+      expect(
+        sweepAttributes(spans, "git.sweep"),
+        "the sweep's span counts and says how it ended",
+      ).toMatchObject({
         "kalfa.git.removed": leftovers.length,
         "kalfa.git.failed": 0,
         "kalfa.git.ended": "swept",
@@ -511,18 +558,26 @@ it.effect.prop(
 
         switch (scenario) {
           case "a removal fails":
-            expect(removes(touched).toSorted(byBytes), `${scenario}: every leftover is tried, once`).toEqual(
-              sortedPaths(world, leftovers),
-            );
-            expect(span, `${scenario}: the span counts the one removed and the rest failed`).toMatchObject({
+            expect(
+              removes(touched).toSorted(byBytes),
+              `${scenario}: every leftover is tried, once`,
+            ).toEqual(sortedPaths(world, leftovers));
+            expect(
+              span,
+              `${scenario}: the span counts the one removed and the rest failed`,
+            ).toMatchObject({
               "kalfa.git.removed": 1,
               "kalfa.git.failed": leftovers.length - 1,
               "kalfa.git.ended": "swept",
             });
             break;
           case "a removal hangs":
-            expect(removes(touched).length, `${scenario}: a removal was started`).toBeGreaterThan(0);
-            expect(span, `${scenario}: the span says the wait cut it`).toMatchObject({ "kalfa.git.ended": "cut" });
+            expect(removes(touched).length, `${scenario}: a removal was started`).toBeGreaterThan(
+              0,
+            );
+            expect(span, `${scenario}: the span says the wait cut it`).toMatchObject({
+              "kalfa.git.ended": "cut",
+            });
             break;
           case "the second removal hangs": {
             const [first] = leftovers.toSorted((a, b) => byBytes(a.name, b.name));
@@ -530,10 +585,14 @@ it.effect.prop(
               removes(touched),
               `${scenario}: the smallest name in byte order is tried first, then the one that hangs`,
             ).toHaveLength(2);
-            expect(removes(touched)[0], `${scenario}: the first removal tried is the smallest name`).toBe(
-              first === undefined ? "" : entryPath(world, first),
-            );
-            expect(span, `${scenario}: the first one is counted, and the wait cut the rest`).toMatchObject({
+            expect(
+              removes(touched)[0],
+              `${scenario}: the first removal tried is the smallest name`,
+            ).toBe(first === undefined ? "" : entryPath(world, first));
+            expect(
+              span,
+              `${scenario}: the first one is counted, and the wait cut the rest`,
+            ).toMatchObject({
               "kalfa.git.removed": 1,
               "kalfa.git.ended": "cut",
             });
@@ -550,7 +609,10 @@ it.effect.prop(
             });
             break;
           case "an lstat fails":
-            expect(removes(touched).toSorted(byBytes), `${scenario}: the rest are removed, that one kept`).toEqual(
+            expect(
+              removes(touched).toSorted(byBytes),
+              `${scenario}: the rest are removed, that one kept`,
+            ).toEqual(
               sortedPaths(
                 world,
                 leftovers.filter((entry) => entry !== one),
@@ -619,10 +681,16 @@ it.effect.prop(
               expectFailure(result.failure, Repository.GitTooOld, { found: "2.30.1" }, open);
               break;
             case "TimedOut":
-              expect(Schema.is(Repository.TimedOut)(result.failure), `${open}: it is TimedOut`).toBe(true);
+              expect(
+                Schema.is(Repository.TimedOut)(result.failure),
+                `${open}: it is TimedOut`,
+              ).toBe(true);
 
               if (Schema.is(Repository.TimedOut)(result.failure)) {
-                expect(Duration.equals(result.failure.after, TIME), `${open}: after is limits.time`).toBe(true);
+                expect(
+                  Duration.equals(result.failure.after, TIME),
+                  `${open}: after is limits.time`,
+                ).toBe(true);
               }
 
               break;
@@ -635,12 +703,17 @@ it.effect.prop(
         seen.push(label);
         expect(Result.isSuccess(result), `${label}: the layer opens`).toBe(true);
         expect(touched, `${label}: the file system saw no call`).toEqual([]);
-        expect(sweepAttributes(spans, "git.sweep"), `${label}: the span says it was skipped`).toMatchObject({
+        expect(
+          sweepAttributes(spans, "git.sweep"),
+          `${label}: the span says it was skipped`,
+        ).toMatchObject({
           "kalfa.git.ended": "skipped",
         });
       }
 
-      const listed = (yield* play(world)).touched.filter((touch) => touch.op === "readDirectoryEntries");
+      const listed = (yield* play(world)).touched.filter(
+        (touch) => touch.op === "readDirectoryEntries",
+      );
       expect(
         listed.map((touch) => touch.path),
         "the listing is of the directory git printed",
@@ -696,9 +769,10 @@ it.effect.prop(
         const text = spans.map(spanText).join("\n");
 
         for (const secret of [world.gitDir, ...world.entries.map((entry) => entry.name)]) {
-          expect(text.includes(secret), `${scenario}: no span, event or failure holds ${JSON.stringify(secret)}`).toBe(
-            false,
-          );
+          expect(
+            text.includes(secret),
+            `${scenario}: no span, event or failure holds ${JSON.stringify(secret)}`,
+          ).toBe(false);
         }
       }
 

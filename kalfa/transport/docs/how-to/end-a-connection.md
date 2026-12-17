@@ -5,7 +5,7 @@
 Call `close` on the connection, with a code and a reason:
 
 ```ts
-yield* connection.close(CloseCode.make(4001), CloseReason.make("signed out"));
+yield * connection.close(CloseCode.make(4001), CloseReason.make("signed out"));
 ```
 
 - The code is 1000, or 3000 to 4999. `CloseCode.make` refuses any other. With no code, `close` uses 1000.
@@ -17,7 +17,7 @@ yield* connection.close(CloseCode.make(4001), CloseReason.make("signed out"));
 To read text that came from outside, decode it rather than calling `make`, so a bad value is an error and not a defect:
 
 ```ts
-const code = yield* Schema.decodeUnknownEffect(CloseCode)(asked);
+const code = yield * Schema.decodeUnknownEffect(CloseCode)(asked);
 ```
 
 ## Know what a failing handler does

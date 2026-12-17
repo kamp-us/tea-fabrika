@@ -8,8 +8,16 @@ import { expect } from "@effect/vitest";
 import type { Vitest } from "@effect/vitest";
 import { Arbitrary, Cause, Deferred, Effect, Exit, Fiber, Option, Predicate, Stream } from "effect";
 import type { Scope, Tracer } from "effect";
+
 import { Format, Transport } from "../index.ts";
-import { between, SEED, secretForms, spanText, wellFormedText, word } from "../Transport.test-support.ts";
+import {
+  between,
+  SEED,
+  secretForms,
+  spanText,
+  wellFormedText,
+  word,
+} from "../Transport.test-support.ts";
 import { REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { Command } from "./gateway-wire.test-support.ts";
 import type { Script } from "./gateway-wire.test-support.ts";
@@ -79,7 +87,9 @@ export const tagSeeds: Arbitrary.Arbitrary<TagSeed> = Arbitrary.all({
 });
 
 /** The tags of (t) a gateway takes: a word, 254 bytes of mixed widths, 127 characters of two bytes (254 bytes), and a drawn length. */
-export const takenTags = (seed: TagSeed): ReadonlyArray<{ readonly id: string; readonly tag: string }> => [
+export const takenTags = (
+  seed: TagSeed,
+): ReadonlyArray<{ readonly id: string; readonly tag: string }> => [
   { id: "a word", tag: seed.word },
   { id: "254 bytes of characters of one to four bytes", tag: ofBytes(254, seed.start) },
   { id: "127 characters of two bytes (254 bytes)", tag: "é".repeat(127) },
@@ -87,7 +97,9 @@ export const takenTags = (seed: TagSeed): ReadonlyArray<{ readonly id: string; r
 ];
 
 /** The tags of (t) a gateway refuses: 255 bytes, 128 characters of two bytes (256 bytes), the empty text, and a drawn length past 254. */
-export const refusedTags = (seed: TagSeed): ReadonlyArray<{ readonly id: string; readonly tag: string }> => [
+export const refusedTags = (
+  seed: TagSeed,
+): ReadonlyArray<{ readonly id: string; readonly tag: string }> => [
   { id: "255 bytes of characters of one to four bytes", tag: ofBytes(255, seed.start) },
   { id: "128 characters of two bytes (256 bytes)", tag: "é".repeat(128) },
   { id: "the empty text", tag: "" },
@@ -95,7 +107,10 @@ export const refusedTags = (seed: TagSeed): ReadonlyArray<{ readonly id: string;
 ];
 
 /** The generator (a): a value to push, a whole number and a text with marks, letters past ASCII and an emoji in it. */
-const values: Arbitrary.Arbitrary<Value> = Arbitrary.all({ n: between(-1_000_000, 1_000_000), text: wellFormedText });
+const values: Arbitrary.Arbitrary<Value> = Arbitrary.all({
+  n: between(-1_000_000, 1_000_000),
+  text: wellFormedText,
+});
 
 /** What one draw of (p1) to (p4) holds: the target tag's word, how many connections carry it and which lists it twice, the others, the value. */
 interface CrowdSeed {
@@ -117,8 +132,11 @@ const crowds: Arbitrary.Arbitrary<CrowdSeed> = Arbitrary.all({
 });
 
 /** What one draw of (c) holds: a value, and the last 12 hex digits of an id no connection has. */
-const ids: Arbitrary.Arbitrary<{ readonly value: Value; readonly fresh: number; readonly third: number }> =
-  Arbitrary.all({ value: values, fresh: between(0, 2 ** 40), third: between(0, 2 ** 40) });
+const ids: Arbitrary.Arbitrary<{
+  readonly value: Value;
+  readonly fresh: number;
+  readonly third: number;
+}> = Arbitrary.all({ value: values, fresh: between(0, 2 ** 40), third: between(0, 2 ** 40) });
 
 /** What one draw of U6 holds: the tag parts, how many distinct tags, how many repeats, and the value. */
 const tagLists = Arbitrary.all({
@@ -155,7 +173,9 @@ const readPushed = (frame: string) =>
 
 /** The next frame a session gets, read as a pushed value. */
 const nextPushed = (world: World, session: Session) =>
-  Effect.flatMap(nextFrame(world, session.client), (frame) => Effect.map(readPushed(frame), ({ value }) => value));
+  Effect.flatMap(nextFrame(world, session.client), (frame) =>
+    Effect.map(readPushed(frame), ({ value }) => value),
+  );
 
 /** Every frame waiting for each session after every event has come, taken. */
 const leftOver = (world: World, sessions: ReadonlyArray<Session>) =>
@@ -190,7 +210,8 @@ const closedRan = (world: World, session: Session, id: string) =>
   });
 
 /** The connection a fixture session is, from its reply to a frame. */
-const idOf = (world: World, session: Session) => Effect.map(echo(world, session, "id"), ({ id }) => id);
+const idOf = (world: World, session: Session) =>
+  Effect.map(echo(world, session, "id"), ({ id }) => id);
 
 // ---- the suite
 
@@ -207,7 +228,9 @@ export const pushLaws = <R>(
   make: (script: typeof Script.Type) => Effect.Effect<World, never, Scope.Scope | R>,
   options: SuiteOptions,
 ): void => {
-  const upTo = (runs: number) => ({ arbitrary: { seed: SEED, runs: Math.min(options.runs, runs) } });
+  const upTo = (runs: number) => ({
+    arbitrary: { seed: SEED, runs: Math.min(options.runs, runs) },
+  });
 
   const draws = <A>(arbitrary: Arbitrary.Arbitrary<A>) =>
     Arbitrary.array(arbitrary, { minLength: options.draws, maxLength: options.draws });
@@ -217,10 +240,14 @@ export const pushLaws = <R>(
     drawn: ReadonlyArray<A>,
     body: (world: World, seed: A) => Effect.Effect<void, never, Scope.Scope | R>,
   ) =>
-    Effect.forEach(drawn, (seed) => Effect.flatMap(make(REAL_SCRIPT), (world) => world.watch(body(world, seed))), {
-      concurrency: options.concurrency,
-      discard: true,
-    });
+    Effect.forEach(
+      drawn,
+      (seed) => Effect.flatMap(make(REAL_SCRIPT), (world) => world.watch(body(world, seed))),
+      {
+        concurrency: options.concurrency,
+        discard: true,
+      },
+    );
 
   /**
    * (p1) to (p4): connections that carry the target tag (one lists it twice, each has other tags too), connections without it, and a socket the
@@ -234,14 +261,18 @@ export const pushLaws = <R>(
 
       for (let index = 0; index < seed.on; index++) {
         const others = otherTags(seed.word, index, seed.others);
-        const tags = index === seed.twice % seed.on ? [target, ...others, target] : [target, ...others];
+        const tags =
+          index === seed.twice % seed.on ? [target, ...others, target] : [target, ...others];
 
         on.push(yield* connected(world, { tags }));
       }
 
       for (let index = 0; index < seed.off; index++) {
         off.push(
-          yield* connected(world, index % 2 === 0 ? undefined : { tags: otherTags(`off-${seed.word}`, index, 2) }),
+          yield* connected(
+            world,
+            index % 2 === 0 ? undefined : { tags: otherTags(`off-${seed.word}`, index, 2) },
+          ),
         );
       }
 
@@ -253,7 +284,8 @@ export const pushLaws = <R>(
         yield* world.sleep;
       }
 
-      const closesBefore = world.standIn === undefined ? undefined : yield* world.standIn.closeCalls;
+      const closesBefore =
+        world.standIn === undefined ? undefined : yield* world.standIn.closeCalls;
 
       expect(yield* world.push(toTag(target), seed.value), "the push succeeds").toBe("ok");
 
@@ -270,11 +302,15 @@ export const pushLaws = <R>(
         yield* leftOver(world, [stranger]),
       ];
 
-      expect(onLeft.flat(), "each connection with the tag gets it exactly once, as one frame").toEqual([]);
+      expect(
+        onLeft.flat(),
+        "each connection with the tag gets it exactly once, as one frame",
+      ).toEqual([]);
       expect(offLeft.flat(), "a connection without the tag gets nothing").toEqual([]);
-      expect(strangerLeft.flat(), "a socket the class accepted itself with the same platform tag gets nothing").toEqual(
-        [],
-      );
+      expect(
+        strangerLeft.flat(),
+        "a socket the class accepted itself with the same platform tag gets nothing",
+      ).toEqual([]);
       expect([...on, ...off, stranger].filter(isEnded).length, "no socket is closed").toBe(0);
 
       if (closesBefore !== undefined && world.standIn !== undefined) {
@@ -327,7 +363,9 @@ export const pushLaws = <R>(
 
           yield* tell(releaser, Command.cases.release.make({}));
 
-          expect((yield* reply(world, held)).outcome, "the held handler then replies").toEqual({ held: true });
+          expect((yield* reply(world, held)).outcome, "the held handler then replies").toEqual({
+            held: true,
+          });
           expect(yield* Fiber.join(pushing), "the push succeeds").toBe("ok");
 
           const reports = yield* afterwards(world, held);
@@ -335,7 +373,10 @@ export const pushLaws = <R>(
           expect(
             reports.filter(
               (report) =>
-                Predicate.isTagged(report, "Returned") && report.id === heldId && report.event === "frame" && report.ok,
+                Predicate.isTagged(report, "Returned") &&
+                report.id === heldId &&
+                report.event === "frame" &&
+                report.ok,
             ).length,
             "and the held handler runs to its end",
           ).toBe(1);
@@ -357,7 +398,8 @@ export const pushLaws = <R>(
           const stand = world.standIn;
 
           // (p8) is accepted first, so the platform lists it before the connections that must still get the frame.
-          const throwing = stand === undefined ? undefined : yield* connected(world, { tags: [target] });
+          const throwing =
+            stand === undefined ? undefined : yield* connected(world, { tags: [target] });
           const throwingId = throwing === undefined ? undefined : yield* idOf(world, throwing);
 
           // (p6): its handler closes it. On the stand-in its close event is held, so it stays listed, as a busy object keeps it.
@@ -371,7 +413,8 @@ export const pushLaws = <R>(
           yield* endedWith(world, closedByApp);
 
           // (p7): the same, with the closing mark unwritable, so only the gateway's memory says it is closing.
-          const unmarked = stand === undefined ? undefined : yield* connected(world, { tags: [target] });
+          const unmarked =
+            stand === undefined ? undefined : yield* connected(world, { tags: [target] });
 
           if (stand !== undefined && unmarked !== undefined) {
             yield* stand.fault("closing mark");
@@ -395,13 +438,19 @@ export const pushLaws = <R>(
           expect(yield* world.push(toTag(target), seed.value), "the push succeeds").toBe("ok");
 
           for (const [index, session] of on.entries()) {
-            expect(yield* nextPushed(world, session), `connection ${index} still gets the value`).toEqual(seed.value);
+            expect(
+              yield* nextPushed(world, session),
+              `connection ${index} still gets the value`,
+            ).toEqual(seed.value);
           }
 
           expect((yield* leftOver(world, on)).flat(), "and gets it once").toEqual([]);
 
           if (stand !== undefined && throwing !== undefined) {
-            expect((yield* leftOver(world, [throwing])).flat(), "the socket whose send threw got nothing").toEqual([]);
+            expect(
+              (yield* leftOver(world, [throwing])).flat(),
+              "the socket whose send threw got nothing",
+            ).toEqual([]);
             expect(countsOf(pushSpans(world).at(-1)), "the span counts what the push did").toEqual({
               to: "tag",
               found: seed.on + 3,
@@ -454,7 +503,9 @@ export const pushLaws = <R>(
           ] as const) {
             const exit = yield* stand.pushUnchecked(to, seed.value);
 
-            expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${id}: push dies`).toBe(true);
+            expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${id}: push dies`).toBe(
+              true,
+            );
           }
 
           expect((yield* leftOver(world, on)).flat(), "and no client gets a frame").toEqual([]);
@@ -478,11 +529,16 @@ export const pushLaws = <R>(
             candidates.push(`k${index}:${seed.tags.word}`);
           }
 
-          const distinct = [...new Set(candidates)].slice(0, seed.distinct).map((tag) => Tag.make(tag));
+          const distinct = [...new Set(candidates)]
+            .slice(0, seed.distinct)
+            .map((tag) => Tag.make(tag));
           const repeated =
             distinct.length === 0
               ? []
-              : Array.from({ length: seed.repeats }, (_, index) => distinct[index % distinct.length]);
+              : Array.from(
+                  { length: seed.repeats },
+                  (_, index) => distinct[index % distinct.length],
+                );
           const tags = [...distinct, ...repeated.filter(Predicate.isNotUndefined)];
 
           const tagged = yield* connected(world, { tags });
@@ -493,7 +549,9 @@ export const pushLaws = <R>(
           for (const [index, tag] of distinct.entries()) {
             const value = { n: index, text: seed.value.text };
 
-            expect(yield* world.push(toTag(tag), value), `tag ${index}: the push succeeds`).toBe("ok");
+            expect(yield* world.push(toTag(tag), value), `tag ${index}: the push succeeds`).toBe(
+              "ok",
+            );
             expect(
               yield* nextPushed(world, tagged),
               `tag ${index} of ${bytesOf(tag)} bytes reaches the connection`,
@@ -512,7 +570,10 @@ export const pushLaws = <R>(
           }
 
           const ten = Array.from({ length: 10 }, (_, index) => `k${index}:${seed.tags.word}`);
-          const cast: ReadonlyArray<{ readonly id: string; readonly tags: ReadonlyArray<string | number> }> = [
+          const cast: ReadonlyArray<{
+            readonly id: string;
+            readonly tags: ReadonlyArray<string | number>;
+          }> = [
             { id: "10 distinct tags", tags: ten },
             ...refusedTags(seed.tags).map(({ id, tag }) => ({ id, tags: [tag] })),
             { id: "a number", tags: [seed.distinct] },
@@ -524,7 +585,9 @@ export const pushLaws = <R>(
 
             yield* world.settle;
 
-            expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${id}: upgrade dies`).toBe(true);
+            expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${id}: upgrade dies`).toBe(
+              true,
+            );
             expect(yield* stand.upgradeCalls, `${id}: before the platform is called`).toBe(calls);
             expect(yield* stand.accepted, `${id}: and no socket is accepted`).toBe(accepted);
           }
@@ -586,7 +649,10 @@ export const pushLaws = <R>(
 
           expect(pushed[1], "the push succeeds").toBe("ok");
 
-          const traced = yield* Effect.flatMap(nextFrame(world, (on[0] ?? throwing).client), readPushed);
+          const traced = yield* Effect.flatMap(
+            nextFrame(world, (on[0] ?? throwing).client),
+            readPushed,
+          );
           const [span] = pushSpans(world);
 
           expect(pushSpans(world).length, "one span for the push").toBe(1);
@@ -609,21 +675,32 @@ export const pushLaws = <R>(
             "the frame carries the push span's trace",
           ).toEqual(Option.some({ traceId: span?.traceId, spanId: span?.spanId }));
 
-          const refused = yield* world.push(toTag(target), { n: seed.value.n + 0.5, text: seed.value.text });
+          const refused = yield* world.push(toTag(target), {
+            n: seed.value.n + 0.5,
+            text: seed.value.text,
+          });
 
           expect(refused, "a refused value fails the push").toBe("value");
 
           const failed = pushSpans(world)
             .slice(1, 2)
-            .some(({ status }) => Predicate.isTagged(status, "Ended") && Exit.isFailure(status.exit));
+            .some(
+              ({ status }) => Predicate.isTagged(status, "Ended") && Exit.isFailure(status.exit),
+            );
 
           expect(failed, "its span ends with a failure").toBe(true);
 
           expect(
-            yield* world.push(Target.cases.connection.make({ id: ConnectionId.make(firstId) }), seed.value),
+            yield* world.push(
+              Target.cases.connection.make({ id: ConnectionId.make(firstId) }),
+              seed.value,
+            ),
             "a push to an id succeeds",
           ).toBe("ok");
-          expect(countsOf(pushSpans(world)[2]), "a push to an id says so, and counts the one it found").toEqual({
+          expect(
+            countsOf(pushSpans(world)[2]),
+            "a push to an id says so, and counts the one it found",
+          ).toEqual({
             to: "connection",
             found: 1,
             sent: 1,
@@ -669,7 +746,8 @@ export const pushLaws = <R>(
           yield* closedRan(world, closed, closedId);
 
           const bare = yield* world.accept([`c:${bId}`]);
-          const forged = world.standIn === undefined ? undefined : yield* world.accept([`c:${bId}`]);
+          const forged =
+            world.standIn === undefined ? undefined : yield* world.accept([`c:${bId}`]);
 
           if (world.standIn !== undefined && forged !== undefined) {
             yield* world.standIn.tamper(forged, {
@@ -687,15 +765,20 @@ export const pushLaws = <R>(
           const toB = { n: 1, text: seed.value.text };
           const toTagged = { n: 2, text: seed.value.text };
 
-          expect(yield* world.push(Target.cases.connection.make({ id: bId }), toB), "a push to B's id succeeds").toBe(
-            "ok",
-          );
+          expect(
+            yield* world.push(Target.cases.connection.make({ id: bId }), toB),
+            "a push to B's id succeeds",
+          ).toBe("ok");
           expect(yield* nextPushed(world, b), "and reaches B").toEqual(toB);
 
-          expect(yield* world.push(toTag(Tag.make(bId)), toTagged), "a push to the tag equal to B's id succeeds").toBe(
-            "ok",
-          );
-          expect(yield* nextPushed(world, a), "and reaches the connection carrying that tag").toEqual(toTagged);
+          expect(
+            yield* world.push(toTag(Tag.make(bId)), toTagged),
+            "a push to the tag equal to B's id succeeds",
+          ).toBe("ok");
+          expect(
+            yield* nextPushed(world, a),
+            "and reaches the connection carrying that tag",
+          ).toEqual(toTagged);
 
           for (const [id, gone] of [
             ["closed", closedId],
@@ -709,9 +792,14 @@ export const pushLaws = <R>(
 
           const left = yield* leftOver(world, watched);
 
-          expect(left[0], "the connection carrying the tag gets nothing pushed to B's id").toEqual([]);
+          expect(left[0], "the connection carrying the tag gets nothing pushed to B's id").toEqual(
+            [],
+          );
           expect(left[1], "B gets nothing pushed to the tag equal to its id").toEqual([]);
-          expect(left[2], "a socket the class accepted with B's platform id tag gets nothing").toEqual([]);
+          expect(
+            left[2],
+            "a socket the class accepted with B's platform id tag gets nothing",
+          ).toEqual([]);
           expect(left[3] ?? [], "nor one holding a state with another id").toEqual([]);
         }),
       ),

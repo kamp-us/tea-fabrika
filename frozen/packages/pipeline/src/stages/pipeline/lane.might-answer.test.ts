@@ -1,6 +1,18 @@
 import { rmSync } from "node:fs";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { YES, type Ran, TIMED_OUT, made, lane, onMain, codexRuns, WHOLE, answeredWith } from "./lane-harness.ts";
+
+import {
+  YES,
+  type Ran,
+  TIMED_OUT,
+  made,
+  lane,
+  onMain,
+  codexRuns,
+  WHOLE,
+  answeredWith,
+} from "./lane-harness.ts";
 
 // A lane, on what a real agent might answer: errors in mid-stream, a last message that does not fit,
 // and odd files. The shared setup is in ./lane-harness.ts. Today's version.
@@ -60,9 +72,16 @@ describe("a lane, on what a real agent might answer", () => {
         return [`started ${String(f.stage)}`];
       }
 
-      return f.type === "session" ? [`session ${String(f.id)}${f.run === run ? "" : " of another run"}`] : [];
+      return f.type === "session"
+        ? [`session ${String(f.id)}${f.run === run ? "" : " of another run"}`]
+        : [];
     });
-    expect(runs).toEqual(["started triage", "session fake-triage", "started plan", "session fake-plan"]);
+    expect(runs).toEqual([
+      "started triage",
+      "session fake-triage",
+      "started plan",
+      "session fake-plan",
+    ]);
   });
 
   // P3
@@ -228,7 +247,9 @@ describe("a lane, on what a real agent might answer", () => {
     expect(asked[0]).toMatchObject({ shows: { picks: [{ pick: "again" }, { pick: "stop" }] } });
     const said = ran.facts.filter((f) => f.type === "commented").map((f) => String(f.body));
     expect(
-      [String((asked[0]?.shows as { what: string } | undefined)?.what), ...said].some((text) => text.includes(REASON)),
+      [String((asked[0]?.shows as { what: string } | undefined)?.what), ...said].some((text) =>
+        text.includes(REASON),
+      ),
     ).toBe(true);
     expect(onMain(ran.remote, "src/lower.ts")).toBeNull();
   });

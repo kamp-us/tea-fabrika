@@ -25,14 +25,20 @@ import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { diff } from "../runtime/Patch.ts";
 import type { Binding } from "../runtime/Program.ts";
 import * as Layout from "../tezgah/Layout.ts";
 import { type Tile, type TileId, TezgahView, Workspace } from "../tezgah/Workspace.ts";
 import * as Keys from "./Keys.ts";
-import { optimisticState, type PendingMutation, type TezgahClient, TezgahMsg, tezgahMachine } from "./Tezgah.ts";
+import {
+  optimisticState,
+  type PendingMutation,
+  type TezgahClient,
+  TezgahMsg,
+  tezgahMachine,
+} from "./Tezgah.ts";
 import {
   type Handling,
   handle,
@@ -87,12 +93,15 @@ describe("Desk S2a L11: tezgah's view in the window", () => {
       rev: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))),
     },
     ({ view, rev }) => {
-      const wire: unknown = Schema.decodeSync(Json)(Schema.encodeSync(Json)(Schema.encodeSync(TezgahView)(view)));
+      const wire: unknown = Schema.decodeSync(Json)(
+        Schema.encodeSync(Json)(Schema.encodeSync(TezgahView)(view)),
+      );
       // The view as JSON carries it: JSON has no `-0`, which a schema's Arbitrary may make.
       const same = Schema.decodeUnknownSync(TezgahView)(wire);
-      expect(JSON.stringify(Schema.encodeSync(TezgahView)(same)), "L11: the wire view decodes to the view it was").toBe(
-        JSON.stringify(wire),
-      );
+      expect(
+        JSON.stringify(Schema.encodeSync(TezgahView)(same)),
+        "L11: the wire view decodes to the view it was",
+      ).toBe(JSON.stringify(wire));
       // SAFETY: `wire` is the JSON of an encoded TezgahView, an object whose `tiles` is an array of tile objects.
       const tiles = (wire as { readonly tiles: ReadonlyArray<Record<string, unknown>> }).tiles;
       expect(tiles, "L11: one wire tile per tile").toHaveLength(view.tiles.length);
@@ -101,8 +110,12 @@ describe("Desk S2a L11: tezgah's view in the window", () => {
         expect(Rec.keys(tile).sort(), "L11: the wire tile keeps every field").toEqual(
           expect.arrayContaining([...FIELDS].sort()),
         );
-        expect(tile["child"], "L11: the wire says whether tezgah started the tile").toBe(view.tiles[i]?.child);
-        expect(Predicate.isBoolean(tile["child"]), "L11: child is a boolean on the wire").toBe(true);
+        expect(tile["child"], "L11: the wire says whether tezgah started the tile").toBe(
+          view.tiles[i]?.child,
+        );
+        expect(Predicate.isBoolean(tile["child"]), "L11: child is a boolean on the wire").toBe(
+          true,
+        );
       }
 
       const [fresh] = tezgahMachine.init(null, { workspace: 1 });
@@ -114,12 +127,18 @@ describe("Desk S2a L11: tezgah's view in the window", () => {
       });
       const after = step(fresh, { ...Tag.cases.server.make({}), rev, view: wire });
       expect(after.serverState, "L11: the window's server state is tezgah's view").toEqual(same);
-      expect(optimisticState(after), "L11: with nothing pending, the drawn state is the server's").toEqual(same);
+      expect(
+        optimisticState(after),
+        "L11: with nothing pending, the drawn state is the server's",
+      ).toEqual(same);
 
       // A wire view that drops `child` from a tile is not tezgah's view: the window keeps what it had.
       if (tiles.length > 0) {
         // SAFETY: `wire` is the JSON of an encoded TezgahView, so it is an object.
-        const dropped = { ...(wire as object), tiles: Arr.map(tiles, ({ child: _child, ...rest }) => rest) };
+        const dropped = {
+          ...(wire as object),
+          tiles: Arr.map(tiles, ({ child: _child, ...rest }) => rest),
+        };
 
         const kept = step(after, {
           ...Tag.cases.server.make({}),
@@ -156,7 +175,9 @@ type ViewMsg = Extract<TezgahMsg, { readonly _tag: "server" | "patch" }>;
 
 /** A view as the wire carries it, JSON. */
 const onWire = (view: TezgahView): Schema.Json =>
-  Schema.decodeSync(Schema.fromJsonString(Schema.Json))(Schema.encodeSync(Json)(Schema.encodeSync(TezgahView)(view)));
+  Schema.decodeSync(Schema.fromJsonString(Schema.Json))(
+    Schema.encodeSync(Json)(Schema.encodeSync(TezgahView)(view)),
+  );
 
 /** A value the walk built, checked as the JSON the diff takes: the check hands back the same value. */
 const json = Schema.decodeUnknownSync(Schema.Json);
@@ -172,7 +193,9 @@ describe("Desk S2a L11: a tezgah view patch in the window", () => {
       // reordered, or none), since two independent draws of tezgah's view exhaust fast-check's discards.
       first: Arbitrary.schema(TezgahView),
       steps: Arbitrary.array(Arbitrary.schema(PatchStep), { minLength: 4, maxLength: 16 }),
-      start: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 6, maximum: 1_000_000 }))),
+      start: Arbitrary.schema(
+        Schema.Int.check(Schema.isBetween({ minimum: 6, maximum: 1_000_000 })),
+      ),
     },
     ({ first, steps, start }) => {
       const wires = Arr.map(
@@ -207,15 +230,31 @@ describe("Desk S2a L11: a tezgah view patch in the window", () => {
         const rev = m.rev;
 
         const msg = Match.value(kind).pipe(
-          Match.when("whole", (): ViewMsg => ({ ...Tag.cases.server.make({}), rev: rev + skew, view: target })),
+          Match.when("whole", (): ViewMsg => ({
+            ...Tag.cases.server.make({}),
+            rev: rev + skew,
+            view: target,
+          })),
           Match.when("next", (): ViewMsg =>
-            TezgahMsg.cases.patch.make({ base: rev, rev: rev + 1, patch: diff(json(shown), json(target)) }),
+            TezgahMsg.cases.patch.make({
+              base: rev,
+              rev: rev + 1,
+              patch: diff(json(shown), json(target)),
+            }),
           ),
           Match.when("gap_base", (): ViewMsg =>
-            TezgahMsg.cases.patch.make({ base: rev - skew, rev: rev + 1, patch: diff(json(shown), json(target)) }),
+            TezgahMsg.cases.patch.make({
+              base: rev - skew,
+              rev: rev + 1,
+              patch: diff(json(shown), json(target)),
+            }),
           ),
           Match.when("gap_rev", (): ViewMsg =>
-            TezgahMsg.cases.patch.make({ base: rev, rev: rev + 1 + skew, patch: diff(json(shown), json(target)) }),
+            TezgahMsg.cases.patch.make({
+              base: rev,
+              rev: rev + 1 + skew,
+              patch: diff(json(shown), json(target)),
+            }),
           ),
           Match.orElse((): ViewMsg =>
             TezgahMsg.cases.patch.make({
@@ -239,21 +278,28 @@ describe("Desk S2a L11: a tezgah view patch in the window", () => {
           shown = target;
         } else {
           seen[kind === "old" ? "old" : "asked"]++;
-          expect(text(next.serverState), `L11: ${kind} keeps the shown view`).toBe(text(m.serverState));
+          expect(text(next.serverState), `L11: ${kind} keeps the shown view`).toBe(
+            text(m.serverState),
+          );
           expect(next.rev, `L11: ${kind} keeps the shown rev`).toBe(rev);
           expect(
             asks,
-            kind === "old" ? "L11: an old patch asks for nothing" : `L11: ${kind} asks for a whole view`,
+            kind === "old"
+              ? "L11: an old patch asks for nothing"
+              : `L11: ${kind} asks for a whole view`,
           ).toBe(kind === "old" ? 0 : 1);
         }
 
         m = next;
       }
 
-      expect(seen.applied + seen.asked + seen.old, "L11: every step was one of the three").toBe(walk.length);
-      expect(Math.min(seen.applied, seen.asked, seen.old), "L11: the walk applied, asked and ignored").toBeGreaterThan(
-        0,
+      expect(seen.applied + seen.asked + seen.old, "L11: every step was one of the three").toBe(
+        walk.length,
       );
+      expect(
+        Math.min(seen.applied, seen.asked, seen.old),
+        "L11: the walk applied, asked and ignored",
+      ).toBeGreaterThan(0);
     },
     { arbitrary: { seed: SEED, runs: 200 } },
   );
@@ -301,7 +347,11 @@ const PERSON = "person_01m6v5270hf3c8x2q7w9z4k5mn";
 
 const TEZGAH_PID = "process_of_tezgah";
 
-const ADMITTED = { version: 1, ping: 5_000, identity: { key: "SHA256:k", person: PERSON, as: "window" } };
+const ADMITTED = {
+  version: 1,
+  ping: 5_000,
+  identity: { key: "SHA256:k", person: PERSON, as: "window" },
+};
 
 const rpc = (body: object) => JSON.stringify({ jsonrpc: "2.0", ...body });
 
@@ -324,16 +374,56 @@ const typeId = (prefix: string, n: number): string => {
 
 /** tezgah's default rows as `fabrika/programs/tezgah/src/commands.ts` ships them after S3. */
 const ROWS: ReadonlyArray<Binding> = [
-  { does: "tezgah.split_right", keys: ["<prefix>%", "<prefix>|"], word: "split right", label: "Split right" },
-  { does: "tezgah.split_down", keys: ['<prefix>"', "<prefix>-"], word: "split down", label: "Split down" },
+  {
+    does: "tezgah.split_right",
+    keys: ["<prefix>%", "<prefix>|"],
+    word: "split right",
+    label: "Split right",
+  },
+  {
+    does: "tezgah.split_down",
+    keys: ['<prefix>"', "<prefix>-"],
+    word: "split down",
+    label: "Split down",
+  },
   { does: "tezgah.close", keys: ["<prefix>x"], word: "close", label: "Close tile" },
-  { does: "tezgah.focus_next", keys: ["<prefix>o", "f6"], word: "focus next", label: "Focus next tile" },
-  { does: "tezgah.focus_previous", keys: ["shift+f6"], word: "focus previous", label: "Focus previous tile" },
+  {
+    does: "tezgah.focus_next",
+    keys: ["<prefix>o", "f6"],
+    word: "focus next",
+    label: "Focus next tile",
+  },
+  {
+    does: "tezgah.focus_previous",
+    keys: ["shift+f6"],
+    word: "focus previous",
+    label: "Focus previous tile",
+  },
   { does: "tezgah.focus_last", keys: ["<prefix>;"], word: "focus last", label: "Focus last tile" },
-  { does: "tezgah.focus_left", keys: ["<prefix>h", "<prefix>arrowleft"], word: "focus left", label: "Focus left" },
-  { does: "tezgah.focus_right", keys: ["<prefix>l", "<prefix>arrowright"], word: "focus right", label: "Focus right" },
-  { does: "tezgah.focus_up", keys: ["<prefix>k", "<prefix>arrowup"], word: "focus up", label: "Focus up" },
-  { does: "tezgah.focus_down", keys: ["<prefix>j", "<prefix>arrowdown"], word: "focus down", label: "Focus down" },
+  {
+    does: "tezgah.focus_left",
+    keys: ["<prefix>h", "<prefix>arrowleft"],
+    word: "focus left",
+    label: "Focus left",
+  },
+  {
+    does: "tezgah.focus_right",
+    keys: ["<prefix>l", "<prefix>arrowright"],
+    word: "focus right",
+    label: "Focus right",
+  },
+  {
+    does: "tezgah.focus_up",
+    keys: ["<prefix>k", "<prefix>arrowup"],
+    word: "focus up",
+    label: "Focus up",
+  },
+  {
+    does: "tezgah.focus_down",
+    keys: ["<prefix>j", "<prefix>arrowdown"],
+    word: "focus down",
+    label: "Focus down",
+  },
 ];
 
 // A Mac's browser keeps F6 for the page, so F6 and Shift-F6 are walked too (Chrome keeps F6 only on
@@ -386,7 +476,12 @@ type Move = {
   letter: string | null;
 };
 
-type Did = { readonly _tag: string; readonly does: string; readonly from: string; readonly to?: string };
+type Did = {
+  readonly _tag: string;
+  readonly does: string;
+  readonly from: string;
+  readonly to?: string;
+};
 
 /** One window: its model, the Cmds it handed out not answered yet, and what reached it or left it. */
 type Win = {
@@ -395,7 +490,12 @@ type Win = {
   answered: Set<string>;
   subscribed: boolean;
   /** Letters it wrote to tezgah that have not arrived yet, in order. */
-  outbox: Array<{ readonly id: number; readonly dial: number; readonly letter: string; readonly m: unknown }>;
+  outbox: Array<{
+    readonly id: number;
+    readonly dial: number;
+    readonly letter: string;
+    readonly m: unknown;
+  }>;
   replies: Array<{ readonly id: number; readonly dial: number; readonly pos: number }>;
   notices: Array<{ readonly rev: number; readonly view: TezgahView }>;
   /** The highest view revision it took, and each letter's reply position once the reply reached it. */
@@ -426,7 +526,10 @@ const tileRow = (id: string, n: number): Tile =>
   }) as Tile;
 
 /** A workspace of 1 + cuts tiles, split by `cuts`, focus on the tile `focus` picks. */
-const makeDesk = (cuts: ReadonlyArray<{ readonly at: number; readonly down: boolean }>, focus: number): TezgahView => {
+const makeDesk = (
+  cuts: ReadonlyArray<{ readonly at: number; readonly down: boolean }>,
+  focus: number,
+): TezgahView => {
   // SAFETY: `typeId` spells a canonical TypeID with the `tile` prefix, which is what TileId decodes.
   const first = typeId("tile", 1) as TileId;
 
@@ -450,7 +553,10 @@ const makeDesk = (cuts: ReadonlyArray<{ readonly at: number; readonly down: bool
 
   const on = Layout.order(w.layout)[focus % Layout.order(w.layout).length]!;
 
-  return { workspaces: [{ ...w, focus: on, recent: [on, ...Arr.filter(w.recent, (t) => t !== on)] }], tiles };
+  return {
+    workspaces: [{ ...w, focus: on, recent: [on, ...Arr.filter(w.recent, (t) => t !== on)] }],
+    tiles,
+  };
 };
 
 /** The workspace a window draws: workspace 1 of its tezgah child's `optimisticState`. */
@@ -459,7 +565,9 @@ const drawnSpace = (s: WindowModel) => {
   const view = client === undefined ? null : optimisticState(client);
 
   return Option.getOrNull(
-    Option.flatMap(Option.fromNullishOr(view), (v) => Arr.findFirst(v.workspaces, (w) => w.n === client?.workspace)),
+    Option.flatMap(Option.fromNullishOr(view), (v) =>
+      Arr.findFirst(v.workspaces, (w) => w.n === client?.workspace),
+    ),
   );
 };
 
@@ -482,7 +590,8 @@ const letterIn = (p: Readonly<Record<string, unknown>>): string | null => {
   }
 
   for (const v of Rec.values(p)) {
-    const inner = Predicate.isObjectOrArray(v) && Predicate.hasProperty(v, "letter") ? v.letter : undefined;
+    const inner =
+      Predicate.isObjectOrArray(v) && Predicate.hasProperty(v, "letter") ? v.letter : undefined;
 
     if (Predicate.isString(inner)) {
       return inner;
@@ -530,7 +639,10 @@ const stepWin = (world: World, i: number, m: WindowMsg, each: (e: Event) => void
   const w = world.wins[i]!;
   const prev = w.s;
   // SAFETY: `focusWindow` is a window machine, whose model is WindowModel and whose Cmds each have a `type`.
-  const [next, cmds] = applyCell(focusWindow, prev, m) as readonly [WindowModel, ReadonlyArray<Cmd>];
+  const [next, cmds] = applyCell(focusWindow, prev, m) as readonly [
+    WindowModel,
+    ReadonlyArray<Cmd>,
+  ];
   w.waiting = [...Arr.filter(w.waiting, (c) => !("cmd" in m) || m.cmd !== c), ...cmds];
   w.s = next;
 
@@ -625,7 +737,9 @@ const arrive = (world: World, i: number) => {
   // SAFETY: the check above found `did.to` in the layout's tile order, so it is one of its TileIds.
   const to = did.to as TileId;
   world.view = {
-    workspaces: [{ ...space, focus: to, recent: [to, ...Arr.filter(space.recent, (t) => t !== to)] }],
+    workspaces: [
+      { ...space, focus: to, recent: [to, ...Arr.filter(space.recent, (t) => t !== to)] },
+    ],
     tiles: Arr.map(world.view.tiles, (t) =>
       t.id === did.from && did.cursor !== undefined ? { ...t, cursor: did.cursor } : t,
     ),
@@ -681,7 +795,10 @@ const reply = (world: World, i: number, each: (e: Event) => void) => {
       ...Tag.cases.send_ok.make({}),
       id: r.id,
       dial: r.dial,
-      value: r.pos < 0 ? { _tag: "refused", reason: "missing" } : { _tag: "accepted", rev: r.pos + LEDGER, pos: r.pos },
+      value:
+        r.pos < 0
+          ? { _tag: "refused", reason: "missing" }
+          : { _tag: "accepted", rev: r.pos + LEDGER, pos: r.pos },
       ms: 3,
     } as WindowMsg,
     each,
@@ -737,7 +854,12 @@ const date = (world: World, i: number, each: (e: Event) => void) => {
 let clock = 10;
 
 /** A focus key in window `i`, one step per key, with the move it should draw noted first. */
-const pressFocus = (world: World, i: number, k: (typeof FOCUS_KEYS)[number], each: (e: Event) => void) => {
+const pressFocus = (
+  world: World,
+  i: number,
+  k: (typeof FOCUS_KEYS)[number],
+  each: (e: Event) => void,
+) => {
   const w = world.wins[i]!;
 
   for (const [n, key] of k.keys.entries()) {
@@ -757,13 +879,29 @@ const pressFocus = (world: World, i: number, k: (typeof FOCUS_KEYS)[number], eac
 };
 
 /** The page says DOM focus is in tile `tile` of window `i`, on an element with cursor `cursor`. */
-const focusIn = (world: World, i: number, tile: string, cursor: string | null, each: (e: Event) => void) => {
+const focusIn = (
+  world: World,
+  i: number,
+  tile: string,
+  cursor: string | null,
+  each: (e: Event) => void,
+) => {
   const w = world.wins[i]!;
   const from = drawnFocus(w.s);
 
   // SAFETY: `includes` only looks the value up: a string that is not a tile of the layout is not found.
-  if (from !== null && tile !== from && Layout.order(drawnSpace(w.s)!.layout).includes(tile as TileId)) {
-    w.moves.push({ from, to: tile, does: "tezgah.focus", cursor: w.cursors.get(from) ?? null, letter: null });
+  if (
+    from !== null &&
+    tile !== from &&
+    Layout.order(drawnSpace(w.s)!.layout).includes(tile as TileId)
+  ) {
+    w.moves.push({
+      from,
+      to: tile,
+      does: "tezgah.focus",
+      cursor: w.cursors.get(from) ?? null,
+      letter: null,
+    });
   }
 
   // SAFETY: the focus case is `{type, tile, cursor}`, and each cursor here is null or a short CURSORS key.
@@ -783,7 +921,11 @@ const online = (world: World, i: number, each: (e: Event) => void) => {
       world,
       i,
       // SAFETY: `key` is the key Cmd the window handed out, and `{found, fingerprint}` is the key Cmd's ok value.
-      { ...Tag.cases.key_ok.make({}), cmd: key, value: { found: "created", fingerprint: "SHA256:k" } } as WindowMsg,
+      {
+        ...Tag.cases.key_ok.make({}),
+        cmd: key,
+        value: { found: "created", fingerprint: "SHA256:k" },
+      } as WindowMsg,
       each,
     );
   }
@@ -806,12 +948,22 @@ const online = (world: World, i: number, each: (e: Event) => void) => {
 
   if (hello !== undefined) {
     // SAFETY: `hello` is the hello Cmd the window handed out, whose ok value is null.
-    stepWin(world, i, { ...Tag.cases.hello_ok.make({}), cmd: hello, value: null } as WindowMsg, each);
+    stepWin(
+      world,
+      i,
+      { ...Tag.cases.hello_ok.make({}), cmd: hello, value: null } as WindowMsg,
+      each,
+    );
     stepWin(
       world,
       i,
       // SAFETY: the frame case is `{type, dial, text, at, ms?}`, and this builds it without `ms`.
-      { ...Tag.cases.frame.make({}), dial: 1, text: rpc({ id: hello["id"], result: ADMITTED }), at: 2 } as WindowMsg,
+      {
+        ...Tag.cases.frame.make({}),
+        dial: 1,
+        text: rpc({ id: hello["id"], result: ADMITTED }),
+        at: 2,
+      } as WindowMsg,
       each,
     );
   }
@@ -820,7 +972,10 @@ const online = (world: World, i: number, each: (e: Event) => void) => {
     housekeep(world, i, each);
 
     const flight = Option.getOrUndefined(
-      Arr.findFirst(w.s.flight, (f) => f.call._tag !== "send" && !w.answered.has(`${f.dial} ${f.id}`)),
+      Arr.findFirst(
+        w.s.flight,
+        (f) => f.call._tag !== "send" && !w.answered.has(`${f.dial} ${f.id}`),
+      ),
     );
 
     if (flight === undefined) {
@@ -832,7 +987,9 @@ const online = (world: World, i: number, each: (e: Event) => void) => {
 
     if (flight.call._tag === "read") {
       const name = Function.pipe(flight.call.stream, Str.replace(/^processes\//, ""));
-      const process = Function.pipe(name, Str.startsWith("tezgah:")) ? TEZGAH_PID : `process_of_${name}`;
+      const process = Function.pipe(name, Str.startsWith("tezgah:"))
+        ? TEZGAH_PID
+        : `process_of_${name}`;
       stepWin(
         world,
         i,
@@ -852,7 +1009,12 @@ const online = (world: World, i: number, each: (e: Event) => void) => {
         world,
         i,
         // SAFETY: this flight is an open of tezgah's pid, and open_ok's value is `{rev, view}` with a JSON view.
-        { ...Tag.cases.open_ok.make({}), ...on, value: { rev: world.pos, view: world.view }, ms: 1 } as WindowMsg,
+        {
+          ...Tag.cases.open_ok.make({}),
+          ...on,
+          value: { rev: world.pos, view: world.view },
+          ms: 1,
+        } as WindowMsg,
         each,
       );
     } else if (flight.call._tag === "open") {
@@ -866,7 +1028,12 @@ const online = (world: World, i: number, each: (e: Event) => void) => {
     } else {
       // SAFETY: sends are left out above, and the window's other calls here are
       // knocks: knock_ok is its id, dial, a null value and ms.
-      stepWin(world, i, { ...Tag.cases.knock_ok.make({}), ...on, value: null, ms: 1 } as WindowMsg, each);
+      stepWin(
+        world,
+        i,
+        { ...Tag.cases.knock_ok.make({}), ...on, value: null, ms: 1 } as WindowMsg,
+        each,
+      );
     }
   }
 };
@@ -904,7 +1071,9 @@ const makeWorld = (view: TezgahView, count: number, each: (e: Event) => void): W
   }
 
   for (const [i, w] of world.wins.entries()) {
-    expect(drawnFocus(w.s), `window ${i} draws tezgah's focus before the first key`).toBe(view.workspaces[0]!.focus);
+    expect(drawnFocus(w.s), `window ${i} draws tezgah's focus before the first key`).toBe(
+      view.workspaces[0]!.focus,
+    );
     expect(
       Arr.map(w.s.tiles, (t) => t.reach._tag),
       `window ${i}: every tile is open before the first key`,
@@ -966,7 +1135,9 @@ const play = (world: World, c: Pick, each: (e: Event) => void) => {
     () => focusIn(world, i, tiles[c.pick % Math.max(tiles.length, 1)] ?? "", c.cursor, each),
     () => focusIn(world, i, drawnFocus(w.s) ?? "", c.cursor, each),
     ...(Arr.some(w.waiting, (x) => x._tag === "now") ? [() => date(world, i, each)] : []),
-    ...(w.outbox.length > 0 ? [() => arrive(world, i), () => arrive(world, i), () => reject(world, i)] : []),
+    ...(w.outbox.length > 0
+      ? [() => arrive(world, i), () => arrive(world, i), () => reject(world, i)]
+      : []),
     ...(w.replies.length > 0 ? [() => reply(world, i, each)] : []),
     ...(w.notices.length > 0 ? [() => notice(world, i, each)] : []),
   ];
@@ -981,7 +1152,8 @@ const settle = (world: World, each: (e: Event) => void, batched = false) => {
   for (let guard = 0; batched && guard < 2_000; guard++) {
     const found = Arr.findFirstIndex(
       world.wins,
-      (w) => Arr.some(w.waiting, (x) => x._tag === "now") || w.outbox.length > 0 || w.replies.length > 0,
+      (w) =>
+        Arr.some(w.waiting, (x) => x._tag === "now") || w.outbox.length > 0 || w.replies.length > 0,
     );
 
     if (Option.isNone(found)) {
@@ -1027,7 +1199,12 @@ const settle = (world: World, each: (e: Event) => void, batched = false) => {
 };
 
 /** Runs one walk: two windows on `desk`, then `picks`, then everything delivered. */
-const walk = (desk: TezgahView, picks: ReadonlyArray<Pick>, each: (e: Event) => void, count = 2) => {
+const walk = (
+  desk: TezgahView,
+  picks: ReadonlyArray<Pick>,
+  each: (e: Event) => void,
+  count = 2,
+) => {
   const world = makeWorld(desk, count, () => {});
 
   for (const c of picks) {
@@ -1055,7 +1232,9 @@ describe("Desk S3 L23: the window stores no optimistic focus", () => {
     expectTypeOf<typeof PendingMutation.Type>().toHaveProperty("cursor");
     expectTypeOf<Extract<keyof TezgahClient, Stored>>().toEqualTypeOf<never>();
     expectTypeOf<Extract<keyof WindowModel, Stored>>().toEqualTypeOf<never>();
-    expectTypeOf<Extract<keyof NonNullable<WindowModel["tezgah"]>, Stored>>().toEqualTypeOf<never>();
+    expectTypeOf<
+      Extract<keyof NonNullable<WindowModel["tezgah"]>, Stored>
+    >().toEqualTypeOf<never>();
     const fresh = tezgahMachine.init(null, { workspace: 1 })[0];
     expect(
       Arr.filter(Rec.keys(fresh), (k) => STORED.test(k)),
@@ -1064,27 +1243,34 @@ describe("Desk S3 L23: the window stores no optimistic focus", () => {
     expect(TABLE, "the laws' key table loads").not.toBeNull();
     const seen = { pending: 0, none: 0 };
     fc.assert(
-      fc.property(Desk, arbMsgSequence(Pick, { minLength: 4, maxLength: 40, size: "max" }), (d, picks) => {
-        walk(makeDesk(d.cuts, d.focus), picks, ({ win, next, world }) => {
-          const w = world.wins[win]!;
-          const open = Arr.filter(w.moves, (m) => !answered(w, m));
-          const pending = waitingMoves(next);
-          seen[pending.length > 0 ? "pending" : "none"]++;
-          expect(
-            Arr.filter(
-              Arr.flatMap([next, next.tezgah ?? {}, next.tezgah?.client ?? {}], (o) => Rec.keys(o)),
-              (k) => STORED.test(k),
-            ),
-            `L23: window ${win} stores no drawn focus`,
-          ).toEqual([]);
-          expect(pending, `L23: window ${win} keeps one pending mutation per move not answered`).toHaveLength(
-            open.length,
-          );
-          expect(drawnFocus(next), `L23: window ${win}'s drawn focus`).toBe(
-            open.length > 0 ? open.at(-1)!.to : serverFocus(next),
-          );
-        });
-      }),
+      fc.property(
+        Desk,
+        arbMsgSequence(Pick, { minLength: 4, maxLength: 40, size: "max" }),
+        (d, picks) => {
+          walk(makeDesk(d.cuts, d.focus), picks, ({ win, next, world }) => {
+            const w = world.wins[win]!;
+            const open = Arr.filter(w.moves, (m) => !answered(w, m));
+            const pending = waitingMoves(next);
+            seen[pending.length > 0 ? "pending" : "none"]++;
+            expect(
+              Arr.filter(
+                Arr.flatMap([next, next.tezgah ?? {}, next.tezgah?.client ?? {}], (o) =>
+                  Rec.keys(o),
+                ),
+                (k) => STORED.test(k),
+              ),
+              `L23: window ${win} stores no drawn focus`,
+            ).toEqual([]);
+            expect(
+              pending,
+              `L23: window ${win} keeps one pending mutation per move not answered`,
+            ).toHaveLength(open.length);
+            expect(drawnFocus(next), `L23: window ${win}'s drawn focus`).toBe(
+              open.length > 0 ? open.at(-1)!.to : serverFocus(next),
+            );
+          });
+        },
+      ),
       { seed: SEED, numRuns: 200 },
     );
     expect(seen.pending, "L23: the walks hold pending moves").toBeGreaterThan(0);
@@ -1096,61 +1282,76 @@ describe("Desk S3 L24: two windows' moves and the server's answers, in any order
   it("L24: each window's drawn focus is the server's once its mutations are answered, a pending mutation goes only once its reply and a view at or past its position came, or its refusal, and a window whose move lost follows the server", () => {
     const seen = { lost: 0, both: 0, early: 0, moves: 0, refused: 0 };
     fc.assert(
-      fc.property(Desk, arbMsgSequence(Pick, { minLength: 8, maxLength: 60, size: "max" }), (d, picks) => {
-        const world = walk(makeDesk(d.cuts, d.focus), picks, ({ win, m, next, world: at }) => {
-          const w = at.wins[win]!;
-          const open = Arr.filter(w.moves, (x) => !answered(w, x));
-          const pending = waitingMoves(next);
+      fc.property(
+        Desk,
+        arbMsgSequence(Pick, { minLength: 8, maxLength: 60, size: "max" }),
+        (d, picks) => {
+          const world = walk(makeDesk(d.cuts, d.focus), picks, ({ win, m, next, world: at }) => {
+            const w = at.wins[win]!;
+            const open = Arr.filter(w.moves, (x) => !answered(w, x));
+            const pending = waitingMoves(next);
 
-          // A mutation is matched by its letter: while it waits, its letter is in the pending list.
-          for (const x of Arr.filter(open, (x) => x.letter !== null)) {
+            // A mutation is matched by its letter: while it waits, its letter is in the pending list.
+            for (const x of Arr.filter(open, (x) => x.letter !== null)) {
+              expect(
+                Arr.map(pending, letterIn),
+                `L24: window ${win}'s move to ${x.to} waits under its letter ${x.letter}`,
+              ).toContain(x.letter);
+            }
+
+            // A view before its reply keeps the mutation: the reply has not come.
+            seen.early +=
+              m._tag === "view" &&
+              Arr.some(w.moves, (x) => x.letter !== null && !w.got.has(x.letter) && w.seen > 0)
+                ? 1
+                : 0;
             expect(
-              Arr.map(pending, letterIn),
-              `L24: window ${win}'s move to ${x.to} waits under its letter ${x.letter}`,
-            ).toContain(x.letter);
+              pending,
+              `L24: window ${win} after ${m._tag}: one pending mutation per move not answered`,
+            ).toHaveLength(open.length);
+
+            if (open.length === 0) {
+              expect(
+                drawnFocus(next),
+                `L24: window ${win} with every move answered draws the server's focus`,
+              ).toBe(serverFocus(next));
+            }
+          });
+
+          const focus = world.view.workspaces[0]!.focus;
+
+          for (const [i, w] of world.wins.entries()) {
+            seen.moves += w.moves.length;
+            seen.refused += Arr.filter(
+              w.moves,
+              (x) => x.letter !== null && w.refused.has(x.letter),
+            ).length;
+            const dids = Arr.map(w.moves, (x) => x.letter);
+            expect(
+              Arr.every(dids, (l) => l !== null),
+              `L24: every move window ${i} drew went out as a letter`,
+            ).toBe(true);
+            expect(
+              waitingMoves(w.s),
+              `L24: window ${i} holds nothing pending once all is answered`,
+            ).toEqual([]);
+            expect(drawnFocus(w.s), `L24: window ${i} follows the server`).toBe(focus);
+            const last = w.moves.at(-1);
+            seen.lost += last !== undefined && last.to !== focus ? 1 : 0;
           }
 
-          // A view before its reply keeps the mutation: the reply has not come.
-          seen.early +=
-            m._tag === "view" && Arr.some(w.moves, (x) => x.letter !== null && !w.got.has(x.letter) && w.seen > 0)
-              ? 1
-              : 0;
-          expect(
-            pending,
-            `L24: window ${win} after ${m._tag}: one pending mutation per move not answered`,
-          ).toHaveLength(open.length);
-
-          if (open.length === 0) {
-            expect(drawnFocus(next), `L24: window ${win} with every move answered draws the server's focus`).toBe(
-              serverFocus(next),
-            );
-          }
-        });
-
-        const focus = world.view.workspaces[0]!.focus;
-
-        for (const [i, w] of world.wins.entries()) {
-          seen.moves += w.moves.length;
-          seen.refused += Arr.filter(w.moves, (x) => x.letter !== null && w.refused.has(x.letter)).length;
-          const dids = Arr.map(w.moves, (x) => x.letter);
-          expect(
-            Arr.every(dids, (l) => l !== null),
-            `L24: every move window ${i} drew went out as a letter`,
-          ).toBe(true);
-          expect(waitingMoves(w.s), `L24: window ${i} holds nothing pending once all is answered`).toEqual([]);
-          expect(drawnFocus(w.s), `L24: window ${i} follows the server`).toBe(focus);
-          const last = w.moves.at(-1);
-          seen.lost += last !== undefined && last.to !== focus ? 1 : 0;
-        }
-
-        seen.both += Arr.every(world.wins, (w) => w.moves.length > 0) ? 1 : 0;
-      }),
+          seen.both += Arr.every(world.wins, (w) => w.moves.length > 0) ? 1 : 0;
+        },
+      ),
       { seed: SEED, numRuns: 200 },
     );
     expect(seen.moves, "L24: the walks move focus").toBeGreaterThan(0);
     expect(seen.both, "L24: both windows move in one walk").toBeGreaterThan(0);
     expect(seen.lost, "L24: a window's last move loses to the other's").toBeGreaterThan(0);
-    expect(seen.refused, "L24: the walks refuse moves, which leave as their refusal arrives").toBeGreaterThan(0);
+    expect(
+      seen.refused,
+      "L24: the walks refuse moves, which leave as their refusal arrives",
+    ).toBeGreaterThan(0);
     expect(seen.early, "L24: the walks deliver a view before a move's reply").toBeGreaterThan(0);
   });
 
@@ -1158,44 +1359,52 @@ describe("Desk S3 L24: two windows' moves and the server's answers, in any order
     let checked = 0;
     let long = 0;
     fc.assert(
-      fc.property(Desk, arbMsgSequence(Pick, { minLength: 8, maxLength: 60, size: "max" }), (d, picks) => {
-        walk(makeDesk(d.cuts, d.focus), picks, ({ win, cmds, world }) => {
-          for (const c of cmds) {
-            // SAFETY: only a write Cmd has a `call`, a tagged Call (WindowMachine.ts), and other Cmds have none.
-            const call = c["call"] as Call | undefined;
+      fc.property(
+        Desk,
+        arbMsgSequence(Pick, { minLength: 8, maxLength: 60, size: "max" }),
+        (d, picks) => {
+          walk(makeDesk(d.cuts, d.focus), picks, ({ win, cmds, world }) => {
+            for (const c of cmds) {
+              // SAFETY: only a write Cmd has a `call`, a tagged Call (WindowMachine.ts), and other Cmds have none.
+              const call = c["call"] as Call | undefined;
 
-            if (c._tag !== "write" || call?._tag !== "send" || call["pid"] !== TEZGAH_PID) {
-              continue;
+              if (c._tag !== "write" || call?._tag !== "send" || call["pid"] !== TEZGAH_PID) {
+                continue;
+              }
+
+              // SAFETY: a send's `m` is the letter's Msg; the expect below checks it is a `did` before the law reads it.
+              const did = call["m"] as Did & {
+                readonly via?: { readonly _tag: string };
+                readonly cursor?: string | null;
+              };
+
+              const move = Option.getOrUndefined(
+                Arr.findFirst(world.wins[win]!.moves, (x) => x.letter === call["letter"]),
+              );
+
+              expect(
+                move,
+                `L24: window ${win}'s letter ${String(call["letter"])} is one of its moves`,
+              ).toBeDefined();
+              checked += move!.cursor === null ? 0 : 1;
+              long += (move!.cursor?.length ?? 0) > 80 ? 1 : 0;
+              expect(did, "L24: the letter is the move").toMatchObject({
+                ...Tag.cases.did.make({}),
+                does: move!.does,
+                from: move!.from,
+                to: move!.to,
+              });
+              expect(did.via?._tag, "L24: a key move says so, a click says so").toBe(
+                move!.does === "tezgah.focus" ? "click" : "key",
+              );
+              expect(
+                did.cursor ?? null,
+                `L24: the move carries the cursor the page last said in ${move!.from}`,
+              ).toBe(move!.cursor);
             }
-
-            // SAFETY: a send's `m` is the letter's Msg; the expect below checks it is a `did` before the law reads it.
-            const did = call["m"] as Did & {
-              readonly via?: { readonly _tag: string };
-              readonly cursor?: string | null;
-            };
-
-            const move = Option.getOrUndefined(
-              Arr.findFirst(world.wins[win]!.moves, (x) => x.letter === call["letter"]),
-            );
-
-            expect(move, `L24: window ${win}'s letter ${String(call["letter"])} is one of its moves`).toBeDefined();
-            checked += move!.cursor === null ? 0 : 1;
-            long += (move!.cursor?.length ?? 0) > 80 ? 1 : 0;
-            expect(did, "L24: the letter is the move").toMatchObject({
-              ...Tag.cases.did.make({}),
-              does: move!.does,
-              from: move!.from,
-              to: move!.to,
-            });
-            expect(did.via?._tag, "L24: a key move says so, a click says so").toBe(
-              move!.does === "tezgah.focus" ? "click" : "key",
-            );
-            expect(did.cursor ?? null, `L24: the move carries the cursor the page last said in ${move!.from}`).toBe(
-              move!.cursor,
-            );
-          }
-        });
-      }),
+          });
+        },
+      ),
       { seed: SEED, numRuns: 200 },
     );
     expect(checked, "L24: the walks send moves that leave a cursor").toBeGreaterThan(0);
@@ -1210,7 +1419,10 @@ describe("Desk S3 L25: a focus key is drawn on the step that reads it", () => {
       fc.property(
         Desk,
         fc.boolean(),
-        fc.array(fc.record({ key: fc.nat(), click: fc.boolean(), pick: fc.nat() }), { minLength: 1, maxLength: 30 }),
+        fc.array(fc.record({ key: fc.nat(), click: fc.boolean(), pick: fc.nat() }), {
+          minLength: 1,
+          maxLength: 30,
+        }),
         (d, down, presses) => {
           const world = makeWorld(makeDesk(d.cuts, d.focus), 1, () => {});
           const w = world.wins[0]!;
@@ -1248,7 +1460,8 @@ describe("Desk S3 L25: a focus key is drawn on the step that reads it", () => {
               const key = Predicate.hasProperty(m, "key") ? m.key : undefined;
 
               const last =
-                m._tag === "focus" || (Arr.some(FOCUS_KEYS, (k) => k.keys.at(-1) === key) && key !== "ctrl+b");
+                m._tag === "focus" ||
+                (Arr.some(FOCUS_KEYS, (k) => k.keys.at(-1) === key) && key !== "ctrl+b");
 
               if (!last) {
                 return;
@@ -1256,9 +1469,10 @@ describe("Desk S3 L25: a focus key is drawn on the step that reads it", () => {
 
               const made = w.moves.length > moves ? w.moves.at(-1)! : null;
               seen[made === null ? "still" : "drawn"]++;
-              expect(drawnFocus(next), `L25: ${String(key ?? "a click")} is drawn on its own step`).toBe(
-                made === null ? before : made.to,
-              );
+              expect(
+                drawnFocus(next),
+                `L25: ${String(key ?? "a click")} is drawn on its own step`,
+              ).toBe(made === null ? before : made.to);
             };
 
             if (p.click) {
@@ -1269,7 +1483,9 @@ describe("Desk S3 L25: a focus key is drawn on the step that reads it", () => {
               pressFocus(world, 0, FOCUS_KEYS[p.key % FOCUS_KEYS.length]!, check);
             }
 
-            expect(waitingMoves(w.s), "L25: every move waits, none answered").toHaveLength(w.moves.length);
+            expect(waitingMoves(w.s), "L25: every move waits, none answered").toHaveLength(
+              w.moves.length,
+            );
           }
         },
       ),
@@ -1286,66 +1502,89 @@ describe("Desk S3 L29: a move the server overrode is recorded", () => {
   it("L29: each answered move writes one focus row with its letter on the step it is dropped: overridden when tezgah refused it or dropping it moves the drawn focus, else kept", () => {
     const seen = { kept: 0, overridden: 0, refused: 0, batch: 0, superseded: 0 };
     fc.assert(
-      fc.property(Desk, arbMsgSequence(Pick, { minLength: 8, maxLength: 60, size: "max" }), (d, picks) => {
-        const rows = [new Map<string, number>(), new Map<string, number>()];
+      fc.property(
+        Desk,
+        arbMsgSequence(Pick, { minLength: 8, maxLength: 60, size: "max" }),
+        (d, picks) => {
+          const rows = [new Map<string, number>(), new Map<string, number>()];
 
-        const world = walk(makeDesk(d.cuts, d.focus), picks, ({ win, m, prev, next, cmds, world: at }) => {
-          const w = at.wins[win]!;
+          const world = walk(
+            makeDesk(d.cuts, d.focus),
+            picks,
+            ({ win, m, prev, next, cmds, world: at }) => {
+              const w = at.wins[win]!;
 
-          const focusRows = Arr.flatMap(cmds, (c) => {
-            const record =
-              // SAFETY: a `record` Cmd's input is `{ record: ClientRecord }`, a tagged union.
-              c._tag === "record" ? (c["record"] as { readonly _tag: string; readonly [k: string]: unknown }) : null;
+              const focusRows = Arr.flatMap(cmds, (c) => {
+                const record =
+                  // SAFETY: a `record` Cmd's input is `{ record: ClientRecord }`, a tagged union.
+                  c._tag === "record"
+                    ? (c["record"] as { readonly _tag: string; readonly [k: string]: unknown })
+                    : null;
 
-            return record?._tag === "focus" ? [record] : [];
-          });
+                return record?._tag === "focus" ? [record] : [];
+              });
 
-          const before = new Set(Arr.map(waitingMoves(prev), letterIn));
-          const after = new Set(Arr.map(waitingMoves(next), letterIn));
-          const dropped = Arr.filter(w.moves, (x) => x.letter !== null && before.has(x.letter) && !after.has(x.letter));
-          expect(
-            Arr.map(focusRows, (r) => r["letter"]).sort(),
-            `L29: window ${win} writes one focus row per move dropped on this step`,
-          ).toEqual(Arr.map(dropped, (x) => x.letter).sort());
+              const before = new Set(Arr.map(waitingMoves(prev), letterIn));
+              const after = new Set(Arr.map(waitingMoves(next), letterIn));
+              const dropped = Arr.filter(
+                w.moves,
+                (x) => x.letter !== null && before.has(x.letter) && !after.has(x.letter),
+              );
+              expect(
+                Arr.map(focusRows, (r) => r["letter"]).sort(),
+                `L29: window ${win} writes one focus row per move dropped on this step`,
+              ).toEqual(Arr.map(dropped, (x) => x.letter).sort());
 
-          seen.batch += dropped.length > 1 ? 1 : 0;
-          // The amendment's rule, written here: drop the moves one by one, oldest first, against the
-          // server state this step left. Each is `overridden` when tezgah refused it or when dropping it
-          // moves the drawn focus (the newest still pending move's `to`, else the server's focus);
-          // otherwise `kept`, so an earlier move its own next move superseded is kept.
-          const drawnWith = (list: ReadonlyArray<Move>) => list.at(-1)?.to ?? serverFocus(next);
-          let current = Arr.filter(w.moves, (x) => x.letter !== null && before.has(x.letter));
+              seen.batch += dropped.length > 1 ? 1 : 0;
+              // The amendment's rule, written here: drop the moves one by one, oldest first, against the
+              // server state this step left. Each is `overridden` when tezgah refused it or when dropping it
+              // moves the drawn focus (the newest still pending move's `to`, else the server's focus);
+              // otherwise `kept`, so an earlier move its own next move superseded is kept.
+              const drawnWith = (list: ReadonlyArray<Move>) => list.at(-1)?.to ?? serverFocus(next);
+              let current = Arr.filter(w.moves, (x) => x.letter !== null && before.has(x.letter));
 
-          for (const move of dropped) {
-            const was = drawnWith(current);
-            current = Arr.filter(current, (x) => x !== move);
-            const jumped = drawnWith(current) !== was;
-            const refused = w.refused.has(move.letter!);
-            const want = refused || jumped ? "overridden" : "kept";
-            const row = Option.getOrUndefined(Arr.findFirst(focusRows, (r) => r["letter"] === move.letter));
-            rows[win]!.set(move.letter!, (rows[win]!.get(move.letter!) ?? 0) + 1);
-            seen[refused ? "refused" : jumped ? "overridden" : "kept"]++;
-            seen.superseded += !refused && !jumped && move !== dropped.at(-1) ? 1 : 0;
-            expect(
-              row?.["result"],
-              `L29: window ${win}'s move to ${move.to}, ${refused ? "refused" : jumped ? "jumped back" : "kept"} on ${m._tag}`,
-            ).toBe(want);
+              for (const move of dropped) {
+                const was = drawnWith(current);
+                current = Arr.filter(current, (x) => x !== move);
+                const jumped = drawnWith(current) !== was;
+                const refused = w.refused.has(move.letter!);
+                const want = refused || jumped ? "overridden" : "kept";
+                const row = Option.getOrUndefined(
+                  Arr.findFirst(focusRows, (r) => r["letter"] === move.letter),
+                );
+                rows[win]!.set(move.letter!, (rows[win]!.get(move.letter!) ?? 0) + 1);
+                seen[refused ? "refused" : jumped ? "overridden" : "kept"]++;
+                seen.superseded += !refused && !jumped && move !== dropped.at(-1) ? 1 : 0;
+                expect(
+                  row?.["result"],
+                  `L29: window ${win}'s move to ${move.to}, ${refused ? "refused" : jumped ? "jumped back" : "kept"} on ${m._tag}`,
+                ).toBe(want);
+              }
+            },
+          );
+
+          for (const [i, w] of world.wins.entries()) {
+            for (const x of w.moves) {
+              expect(
+                rows[i]!.get(x.letter ?? ""),
+                `L29: window ${i}'s move to ${x.to} has one focus row`,
+              ).toBe(1);
+            }
           }
-        });
-
-        for (const [i, w] of world.wins.entries()) {
-          for (const x of w.moves) {
-            expect(rows[i]!.get(x.letter ?? ""), `L29: window ${i}'s move to ${x.to} has one focus row`).toBe(1);
-          }
-        }
-      }),
+        },
+      ),
       { seed: SEED, numRuns: 200 },
     );
     expect(seen.kept, "L29: the walks keep moves").toBeGreaterThan(0);
     expect(seen.overridden, "L29: the walks override moves").toBeGreaterThan(0);
     expect(seen.refused, "L29: the walks refuse moves").toBeGreaterThan(0);
-    expect(seen.batch, "L29: the walks drop two of one window's moves on one step").toBeGreaterThan(0);
-    expect(seen.superseded, "L29: the walks keep a move its own next move superseded").toBeGreaterThan(0);
+    expect(seen.batch, "L29: the walks drop two of one window's moves on one step").toBeGreaterThan(
+      0,
+    );
+    expect(
+      seen.superseded,
+      "L29: the walks keep a move its own next move superseded",
+    ).toBeGreaterThan(0);
   });
 });
 
@@ -1381,9 +1620,10 @@ describe("Desk S3: a split's letter carries the cursor it leaves", () => {
               seen.splits++;
               seen.cursor += want!.cursor === null ? 0 : 1;
               expect(did.from, "S3: the split leaves the drawn focus").toBe(want!.from);
-              expect(did.cursor ?? null, `S3: the split carries the cursor the page last said in ${want!.from}`).toBe(
-                want!.cursor,
-              );
+              expect(
+                did.cursor ?? null,
+                `S3: the split carries the cursor the page last said in ${want!.from}`,
+              ).toBe(want!.cursor);
             }
           };
 
@@ -1396,7 +1636,8 @@ describe("Desk S3: a split's letter carries the cursor it leaves", () => {
 
             const options: Array<() => void> = [
               () => focusIn(world, 0, space.focus, CURSORS[c.pick % 3]!, each),
-              () => focusIn(world, 0, tiles[c.pick % tiles.length]!, CURSORS[(c.pick >> 2) % 3]!, each),
+              () =>
+                focusIn(world, 0, tiles[c.pick % tiles.length]!, CURSORS[(c.pick >> 2) % 3]!, each),
               () => pressFocus(world, 0, FOCUS_KEYS[c.pick % FOCUS_KEYS.length]!, each),
               () => {
                 const from = drawnFocus(w.s)!;
@@ -1404,11 +1645,18 @@ describe("Desk S3: a split's letter carries the cursor it leaves", () => {
 
                 for (const key of ["ctrl+b", c.pick % 2 === 0 ? "%" : '"']) {
                   // SAFETY: the key case is exactly `{type, key, at}`, the fields this builds.
-                  stepWin(world, 0, { ...Tag.cases.key.make({}), key, at: (clock += 10) } as WindowMsg, each);
+                  stepWin(
+                    world,
+                    0,
+                    { ...Tag.cases.key.make({}), key, at: (clock += 10) } as WindowMsg,
+                    each,
+                  );
                   housekeep(world, 0, each);
                 }
 
-                const mint = Option.getOrUndefined(Arr.findFirst(w.waiting, (x) => x._tag === "mint"));
+                const mint = Option.getOrUndefined(
+                  Arr.findFirst(w.waiting, (x) => x._tag === "mint"),
+                );
 
                 if (mint !== undefined) {
                   due.push({ from, cursor });
@@ -1472,22 +1720,35 @@ describe("Desk S3 L28: a tile lands where focus last sat in it", () => {
     };
 
     fc.assert(
-      fc.property(Desk, arbMsgSequence(Pick, { minLength: 8, maxLength: 60, size: "max" }), (d, picks) => {
-        const world = makeWorld(makeDesk(d.cuts, d.focus), 2, () => {});
+      fc.property(
+        Desk,
+        arbMsgSequence(Pick, { minLength: 8, maxLength: 60, size: "max" }),
+        (d, picks) => {
+          const world = makeWorld(makeDesk(d.cuts, d.focus), 2, () => {});
 
-        for (const c of picks) {
-          play(world, c, () => {});
+          for (const c of picks) {
+            play(world, c, () => {});
+            check(world);
+          }
+
+          settle(world, () => {}, picks.length % 2 === 0);
           check(world);
-        }
-
-        settle(world, () => {}, picks.length % 2 === 0);
-        check(world);
-      }),
+        },
+      ),
       { seed: SEED, numRuns: 200 },
     );
-    expect(seen.newer, "L28: the walks note a row newer than the view's cursor for the tile").toBeGreaterThan(0);
-    expect(seen.none, "L28: the walks note focus on no row while the view keeps a row").toBeGreaterThan(0);
-    expect(seen.view, "L28: the walks land a window with no note on the view's cursor").toBeGreaterThan(0);
+    expect(
+      seen.newer,
+      "L28: the walks note a row newer than the view's cursor for the tile",
+    ).toBeGreaterThan(0);
+    expect(
+      seen.none,
+      "L28: the walks note focus on no row while the view keeps a row",
+    ).toBeGreaterThan(0);
+    expect(
+      seen.view,
+      "L28: the walks land a window with no note on the view's cursor",
+    ).toBeGreaterThan(0);
   });
 });
 
@@ -1566,7 +1827,11 @@ const typed = (desk: TezgahView, picks: ReadonlyArray<Typed>, schedule: Schedule
 
   let unread: Unread = { from: w.s.presses, keys: [] };
   let at = 10;
-  const handlings: Array<{ readonly key: string; readonly handling: Handling; readonly waiting: number }> = [];
+  const handlings: Array<{
+    readonly key: string;
+    readonly handling: Handling;
+    readonly waiting: number;
+  }> = [];
 
   for (const pick of picks) {
     for (const key of CHORDS[pick.chord % CHORDS.length]!) {
@@ -1603,7 +1868,11 @@ const typed = (desk: TezgahView, picks: ReadonlyArray<Typed>, schedule: Schedule
       world,
       0,
       // SAFETY: `mint` is the mint Cmd the window handed out, and `{tile}` is the mint Cmd's ok value.
-      { ...Tag.cases.mint_ok.make({}), cmd: mint, value: { tile: typeId("tile", 7_000 + ++minted) } } as WindowMsg,
+      {
+        ...Tag.cases.mint_ok.make({}),
+        cmd: mint,
+        value: { tile: typeId("tile", 7_000 + ++minted) },
+      } as WindowMsg,
       each,
     );
     housekeep(world, 0, each);
@@ -1622,7 +1891,10 @@ describe("Ticket 1043: a burst of presses is judged as the same presses one step
         const desk = makeDesk(d.cuts, d.focus);
         const apart = typed(desk, picks, "apart");
         counts.splits += Arr.filter(apart.letters, (m) =>
-          Function.pipe(String(Predicate.hasProperty(m, "does") ? m.does : undefined), Str.startsWith("tezgah.split")),
+          Function.pipe(
+            String(Predicate.hasProperty(m, "does") ? m.does : undefined),
+            Str.startsWith("tezgah.split"),
+          ),
         ).length;
 
         for (const schedule of SCHEDULES) {
@@ -1648,19 +1920,30 @@ describe("Ticket 1043: a burst of presses is judged as the same presses one step
             Arr.map(run.handlings, (h) => `${h.key} ${h.handling}`),
             `1043 (${schedule}): each press keeps or stops its default as when the window has read every press before it`,
           ).toEqual(Arr.map(apart.handlings, (h) => `${h.key} ${h.handling}`));
-          expect(run.world.view, `1043 (${schedule}): tezgah ends with the same tiles and layout`).toEqual(
-            apart.world.view,
+          expect(
+            run.world.view,
+            `1043 (${schedule}): tezgah ends with the same tiles and layout`,
+          ).toEqual(apart.world.view);
+          expect(drawnFocus(run.s), `1043 (${schedule}): the window draws the same focus`).toBe(
+            drawnFocus(apart.s),
           );
-          expect(drawnFocus(run.s), `1043 (${schedule}): the window draws the same focus`).toBe(drawnFocus(apart.s));
-          expect(run.s.prefix, `1043 (${schedule}): the prefix ends the same`).toEqual(apart.s.prefix);
-          expect(run.letters, `1043 (${schedule}): the window sends tezgah the same letters`).toEqual(apart.letters);
+          expect(run.s.prefix, `1043 (${schedule}): the prefix ends the same`).toEqual(
+            apart.s.prefix,
+          );
+          expect(
+            run.letters,
+            `1043 (${schedule}): the window sends tezgah the same letters`,
+          ).toEqual(apart.letters);
           expect(run.s, `1043 (${schedule}): the window ends in the same state`).toEqual(apart.s);
         }
       }),
       { seed: SEED, numRuns: 200 },
     );
     expect(counts.splits, "1043: the walks send split letters").toBeGreaterThan(0);
-    expect(counts.unread, "1043: the walks judge presses while earlier ones wait unread").toBeGreaterThan(0);
+    expect(
+      counts.unread,
+      "1043: the walks judge presses while earlier ones wait unread",
+    ).toBeGreaterThan(0);
     expect(
       counts.raced,
       "1043: the walks reach a prefix move followed at once by a prefix split, judged while the move waits unread",

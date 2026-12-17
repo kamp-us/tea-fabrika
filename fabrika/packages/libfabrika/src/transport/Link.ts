@@ -106,7 +106,8 @@ const knock = Cmd.make("knock", {
 });
 
 /** The wait before retry number `tries`: doubling from half a second, never past the cap. */
-export const backoff = (tries: number): number => Math.min(CAP, 500 * 2 ** Math.max(-1, Math.min(tries - 1, 16)));
+export const backoff = (tries: number): number =>
+  Math.min(CAP, 500 * 2 ** Math.max(-1, Math.min(tries - 1, 16)));
 
 /** The timer the state waits on, or null when only a person can move it. A stall it fires carries
  *  the wait it ran as its `ms`: the timer starts when the state is entered, so that is how long the
@@ -116,7 +117,10 @@ export const linkTimer = (link: Link): { readonly after: number; readonly msg: L
     case "dialing":
       return { after: DIALING, msg: LinkMsg.cases.stalled.make({ dial: link.dial, ms: DIALING }) };
     case "waiting_grant":
-      return { after: RENEW, msg: LinkMsg.cases.renew.make({ dial: link.dial, knocks: link.knocks ?? 0 }) };
+      return {
+        after: RENEW,
+        msg: LinkMsg.cases.renew.make({ dial: link.dial, knocks: link.knocks ?? 0 }),
+      };
     case "online": {
       const after = Math.max(0, Math.min(link.ping, BEAT));
 
@@ -126,7 +130,10 @@ export const linkTimer = (link: Link): { readonly after: number; readonly msg: L
     }
 
     case "retrying":
-      return { after: backoff(link.tries), msg: LinkMsg.cases.retry.make({ dial: link.dial, tries: link.tries }) };
+      return {
+        after: backoff(link.tries),
+        msg: LinkMsg.cases.retry.make({ dial: link.dial, tries: link.tries }),
+      };
     case "removed":
     case "blocked":
       return null;
@@ -142,10 +149,16 @@ export const timerDeps = (link: Link): { readonly ms: number; readonly msg: Link
 
 /** The dial a live state has a socket for, or null. */
 export const socketDial = (link: Link): number | null =>
-  link._tag === "dialing" || link._tag === "waiting_grant" || link._tag === "online" ? link.dial : null;
+  link._tag === "dialing" || link._tag === "waiting_grant" || link._tag === "online"
+    ? link.dial
+    : null;
 
 const failures = (link: Link): number =>
-  Link.matchOrElse(link, { dialing: (link) => link.tries ?? 0, retrying: (link) => link.tries }, () => 0);
+  Link.matchOrElse(
+    link,
+    { dialing: (link) => link.tries ?? 0, retrying: (link) => link.tries },
+    () => 0,
+  );
 
 const failed = (link: Link & { readonly dial: number }): Link =>
   Link.cases.retrying.make({ dial: link.dial, tries: failures(link) + 1 });
@@ -183,7 +196,9 @@ export const linkMachine = Machine.make({
       ];
     },
     granted: (s, m) =>
-      s._tag === "waiting_grant" && s.dial === m.dial ? [Link.cases.dialing.make({ dial: m.dial }), []] : stay(s),
+      s._tag === "waiting_grant" && s.dial === m.dial
+        ? [Link.cases.dialing.make({ dial: m.dial }), []]
+        : stay(s),
     closed: (s, m) => {
       if (socketDial(s) !== m.dial || s._tag === "removed" || s._tag === "blocked") {
         return stay(s);
@@ -204,15 +219,25 @@ export const linkMachine = Machine.make({
         ? [{ ...s, pings: (s.pings ?? 0) + 1 }, [ping({ dial: s.dial })]]
         : stay(s),
     pong: (s, m) =>
-      s._tag === "online" && s.dial === m.dial && (s.pings ?? 0) > 0 ? [{ ...s, pings: 0 }, []] : stay(s),
-    stalled: (s, m) => ((s._tag === "dialing" || s._tag === "online") && s.dial === m.dial ? [failed(s), []] : stay(s)),
+      s._tag === "online" && s.dial === m.dial && (s.pings ?? 0) > 0
+        ? [{ ...s, pings: 0 }, []]
+        : stay(s),
+    stalled: (s, m) =>
+      (s._tag === "dialing" || s._tag === "online") && s.dial === m.dial
+        ? [failed(s), []]
+        : stay(s),
     renew: (s, m) =>
-      s._tag === "waiting_grant" && s.dial === m.dial && (m.knocks === undefined || m.knocks === (s.knocks ?? 0))
+      s._tag === "waiting_grant" &&
+      s.dial === m.dial &&
+      (m.knocks === undefined || m.knocks === (s.knocks ?? 0))
         ? [{ ...s, knocks: (s.knocks ?? 0) + 1 }, [knock({ dial: s.dial })]]
         : stay(s),
     blocked: (s, m) =>
-      s._tag === "removed" || s._tag === "blocked" ? stay(s) : [Link.cases.blocked.make({ reason: m.reason }), []],
-    ask_again: (s, m) => (s._tag === "removed" ? [Link.cases.dialing.make({ dial: m.dial }), []] : stay(s)),
+      s._tag === "removed" || s._tag === "blocked"
+        ? stay(s)
+        : [Link.cases.blocked.make({ reason: m.reason }), []],
+    ask_again: (s, m) =>
+      s._tag === "removed" ? [Link.cases.dialing.make({ dial: m.dial }), []] : stay(s),
     ping_ok: stay,
     ping_err: stay,
     knock_ok: stay,

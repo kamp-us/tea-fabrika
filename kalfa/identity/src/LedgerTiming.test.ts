@@ -2,9 +2,11 @@
 // admit, inside the ledger's transaction, each take under 1,000 ms, and both numbers are recorded with annotate. It sits alone in its file so noble's one-time
 // setup is part of the number, and its keys and signatures come from Node's own crypto, as T3's do. It runs in memory on every pull request.
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
+
 import { expect, it } from "@effect/vitest";
 import { Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
+
 import * as Change from "./Change.ts";
 import * as Ids from "./Ids.ts";
 import { Kept } from "./Kept.ts";
@@ -25,7 +27,11 @@ const PKCS8 = Buffer.from("302e020100300506032b657004220420", "hex");
 const keyFrom = (n: number) => {
   const seed = Buffer.alloc(32, 7);
   seed.writeUInt16BE(n);
-  const priv = createPrivateKey({ key: Buffer.concat([PKCS8, seed]), format: "der", type: "pkcs8" });
+  const priv = createPrivateKey({
+    key: Buffer.concat([PKCS8, seed]),
+    format: "der",
+    type: "pkcs8",
+  });
   const x = createPublicKey(priv).export({ format: "jwk" }).x ?? "";
 
   return {
@@ -50,7 +56,9 @@ const human = Schema.decodeSync(Ids.HumanId)("h3");
 
 /** One history of 200 entries: a created change, a second human key, then a grant of a fresh client key in turn and, one entry in four, the revoke of the last one. */
 const history = (): ReadonlyArray<Signed.Signed> => {
-  const entries = [signedBy(0, Change.Created.make({ project, human, device: key(0).id, sheet: key(1).id }))];
+  const entries = [
+    signedBy(0, Change.Created.make({ project, human, device: key(0).id, sheet: key(1).id })),
+  ];
   const kinds = ["window", "agent", "hands", "command"] as const;
   const clients: Array<number> = [];
   let fresh = 2;
@@ -103,7 +111,9 @@ it.effect(
       }
 
       const log = Context.get(
-        yield* Layer.build(MembershipLedger.layer.pipe(Layer.provide(Layer.succeedContext(ledger)))),
+        yield* Layer.build(
+          MembershipLedger.layer.pipe(Layer.provide(Layer.succeedContext(ledger))),
+        ),
         MembershipLog,
       );
       const membership = yield* Membership.make.pipe(Effect.provideService(MembershipLog, log));
@@ -112,7 +122,10 @@ it.effect(
       const viewed = yield* membership.view;
       const view = performance.now() - viewStart;
 
-      const identity = Context.get(yield* Layer.build(MembershipLedger.admission), MembershipLedger.Admission);
+      const identity = Context.get(
+        yield* Layer.build(MembershipLedger.admission),
+        MembershipLedger.Admission,
+      );
       const last = entries[100] ?? expect.fail("the 101st entry");
       const incoming = {
         stream: MembershipLedger.STREAM,
@@ -123,7 +136,9 @@ it.effect(
       };
 
       const admitStart = performance.now();
-      const admitted = yield* Context.get(ledger, Ledger).transaction((tx) => identity.admit(incoming, tx));
+      const admitted = yield* Context.get(ledger, Ledger).transaction((tx) =>
+        identity.admit(incoming, tx),
+      );
       const admit = performance.now() - admitStart;
 
       yield* Effect.promise(() =>

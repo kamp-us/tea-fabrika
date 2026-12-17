@@ -159,7 +159,9 @@ export const Block = Schema.Union([
 /** A link's URL, when it is http or https; else null, and the link is its text alone. */
 const webOf = (url: string): string | null => {
   const parsed = URL.parse(url);
-  return parsed !== null && (parsed.protocol === "http:" || parsed.protocol === "https:") ? parsed.href : null;
+  return parsed !== null && (parsed.protocol === "http:" || parsed.protocol === "https:")
+    ? parsed.href
+    : null;
 };
 
 /** mdast's inline nodes, narrowed: what is left out leaves its text, or nothing. */
@@ -239,7 +241,9 @@ const blockOf = (nodes: readonly Mdast.RootContent[]): Block[] =>
   });
 
 /** A markdown text, read: mdast's root, its blocks as its children. */
-export class Root extends Schema.Opaque<Root>()(Schema.Struct({ type: Schema.Literal("root"), children: blocks })) {
+export class Root extends Schema.Opaque<Root>()(
+  Schema.Struct({ type: Schema.Literal("root"), children: blocks }),
+) {
   static fromMarkdown(text: string): Root {
     const tree = fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
     return { type: "root", children: blockOf(tree.children) };

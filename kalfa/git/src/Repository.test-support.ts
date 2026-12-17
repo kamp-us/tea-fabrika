@@ -2,6 +2,7 @@
 // runner's types are in RepositoryTest.test-support.ts, the suite a runner calls; it exports `settings` from here too.
 import { expect } from "@effect/vitest";
 import { Schema } from "effect";
+
 import type { Committer } from "./History.test-support.ts";
 import * as Settings from "./Settings.ts";
 

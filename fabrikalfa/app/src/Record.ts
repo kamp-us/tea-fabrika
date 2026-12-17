@@ -11,10 +11,19 @@
 // oxlint-disable-next-line no-restricted-imports -- edge: the app's ledger reuses Code hosting's schemas; this file asks for no grant (X1)
 import { AccessGrant } from "@kalfa/codehost";
 import { ChangeRequest, Comment, Errors, Issue, RepositoryPath } from "@kalfa/codehost";
-import { child, EntryId, EntryName, type Failure, type Refusal, RemoteLedger, type Revision } from "@kalfa/ledger";
+import {
+  child,
+  EntryId,
+  EntryName,
+  type Failure,
+  type Refusal,
+  RemoteLedger,
+  type Revision,
+} from "@kalfa/ledger";
 import { Effect, Match, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Hex from "effect/encoding/Hex";
+
 import { target } from "./ConfigVariable.ts";
 import * as HostCommit from "./HostCommit.ts";
 import { AskerName } from "./Settings.ts";
@@ -24,7 +33,9 @@ import { AskerName } from "./Settings.ts";
  *
  * @category models
  */
-export const AskId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u)).pipe(Schema.brand("fabrikalfa/AskId"));
+export const AskId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u)).pipe(
+  Schema.brand("fabrikalfa/AskId"),
+);
 
 export type AskId = typeof AskId.Type;
 
@@ -36,29 +47,42 @@ export const drawId = SecureRandom.SecureRandom.use((random) =>
 const fields = { asker: AskerName, ask: AskId, at: Schema.DateTimeUtc };
 
 /** What a grant was asked for: the repository and the asked actions. */
-const Wanted = Schema.Struct({ repository: RepositoryPath.RepositoryPath, actions: AccessGrant.Actions });
+const Wanted = Schema.Struct({
+  repository: RepositoryPath.RepositoryPath,
+  actions: AccessGrant.Actions,
+});
 
 /**
  * One permission decision: who was checked, for which permission on which object, and whether it was allowed.
  *
  * @category records
  */
-export class Decided extends Schema.TaggedClass<Decided, { readonly brand: unique symbol }>()("Decided", {
-  ...fields,
-  for: Schema.Struct({ subject: Schema.String, permission: Schema.String, object: Schema.String }),
-  result: Schema.Literals(["allowed", "refused"]),
-}) {}
+export class Decided extends Schema.TaggedClass<Decided, { readonly brand: unique symbol }>()(
+  "Decided",
+  {
+    ...fields,
+    for: Schema.Struct({
+      subject: Schema.String,
+      permission: Schema.String,
+      object: Schema.String,
+    }),
+    result: Schema.Literals(["allowed", "refused"]),
+  },
+) {}
 
 /**
  * A grant the host gave: what was asked, and what was given, with no secret.
  *
  * @category records
  */
-export class Granted extends Schema.TaggedClass<Granted, { readonly brand: unique symbol }>()("Granted", {
-  ...fields,
-  for: Wanted,
-  given: AccessGrant.Given,
-}) {}
+export class Granted extends Schema.TaggedClass<Granted, { readonly brand: unique symbol }>()(
+  "Granted",
+  {
+    ...fields,
+    for: Wanted,
+    given: AccessGrant.Given,
+  },
+) {}
 
 /**
  * Why a grant that every check allowed did not come. A refusal by the host also says which of codehost's own `HostRefused` reasons it was,
@@ -84,7 +108,10 @@ export const Why = Schema.Union([
       "login",
     ]),
   }),
-  Schema.Struct({ reason: Schema.Literal("host_refused"), refused: Errors.HostRefused.fields.reason }),
+  Schema.Struct({
+    reason: Schema.Literal("host_refused"),
+    refused: Errors.HostRefused.fields.reason,
+  }),
 ]);
 
 export type Why = typeof Why.Type;
@@ -94,15 +121,23 @@ export type Why = typeof Why.Type;
  *
  * @category records
  */
-export class GrantFailed extends Schema.TaggedClass<GrantFailed, { readonly brand: unique symbol }>()("GrantFailed", {
+export class GrantFailed extends Schema.TaggedClass<
+  GrantFailed,
+  { readonly brand: unique symbol }
+>()("GrantFailed", {
   ...fields,
   for: Wanted,
   why: Why,
 }) {}
 
 const CommentFailure = Schema.Union([
-  Schema.Struct({ reason: Schema.Literals(["host_unavailable", "host_unreadable", "write_may_have_applied"]) }),
-  Schema.Struct({ reason: Schema.Literal("host_refused"), refused: Errors.HostRefused.fields.reason }),
+  Schema.Struct({
+    reason: Schema.Literals(["host_unavailable", "host_unreadable", "write_may_have_applied"]),
+  }),
+  Schema.Struct({
+    reason: Schema.Literal("host_refused"),
+    refused: Errors.HostRefused.fields.reason,
+  }),
 ]);
 
 const CommentResult = Schema.TaggedUnion({
@@ -111,14 +146,17 @@ const CommentResult = Schema.TaggedUnion({
 });
 
 /** The result of one attempt to post an issue comment. */
-export class CommentWritten extends Schema.TaggedClass<CommentWritten, { readonly brand: unique symbol }>()(
-  "CommentWritten",
-  { ...fields, for: Issue.IssueId, result: CommentResult },
-) {}
+export class CommentWritten extends Schema.TaggedClass<
+  CommentWritten,
+  { readonly brand: unique symbol }
+>()("CommentWritten", { ...fields, for: Issue.IssueId, result: CommentResult }) {}
 
 const ChangeRequestWriteFailure = Schema.Union([
   Schema.Struct({ reason: Schema.Literals(["host_unavailable", "write_may_have_applied"]) }),
-  Schema.Struct({ reason: Schema.Literal("host_refused"), refused: Errors.HostRefused.fields.reason }),
+  Schema.Struct({
+    reason: Schema.Literal("host_refused"),
+    refused: Errors.HostRefused.fields.reason,
+  }),
 ]);
 
 const OpenResult = Schema.TaggedUnion({
@@ -136,7 +174,9 @@ const CloseResult = Schema.TaggedUnion({
   Failed: {
     why: Schema.Union([
       ChangeRequestWriteFailure,
-      Schema.Struct({ reason: Schema.Literals(["no_such_change_request", "change_request_ended"]) }),
+      Schema.Struct({
+        reason: Schema.Literals(["no_such_change_request", "change_request_ended"]),
+      }),
     ]),
   },
 });
@@ -159,15 +199,21 @@ export class ChangeRequestOpenAttempt extends Schema.TaggedClass<
 export class ChangeRequestCloseAttempt extends Schema.TaggedClass<
   ChangeRequestCloseAttempt,
   { readonly brand: unique symbol }
->()("ChangeRequestCloseAttempt", { ...fields, for: ChangeRequest.ChangeRequestId, result: CloseResult }) {}
+>()("ChangeRequestCloseAttempt", {
+  ...fields,
+  for: ChangeRequest.ChangeRequestId,
+  result: CloseResult,
+}) {}
 
 /** The result of one host commit, without the edit or message. */
-export class CommitWritten extends Schema.TaggedClass<CommitWritten, { readonly brand: unique symbol }>()(
-  "CommitWritten",
-  { ...fields, for: HostCommit.Target, result: HostCommit.Result },
-) {}
+export class CommitWritten extends Schema.TaggedClass<
+  CommitWritten,
+  { readonly brand: unique symbol }
+>()("CommitWritten", { ...fields, for: HostCommit.Target, result: HostCommit.Result }) {}
 
-const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)).pipe(Schema.brand("fabrikalfa/Sha256"));
+const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)).pipe(
+  Schema.brand("fabrikalfa/Sha256"),
+);
 export const hash = Schema.decodeSync(Sha256);
 
 const VariableHash = Schema.Union([
@@ -175,10 +221,10 @@ const VariableHash = Schema.Union([
   Schema.TaggedStruct("Present", { hash: Sha256 }),
 ]);
 
-export class VariableWriteStarted extends Schema.TaggedClass<VariableWriteStarted, { readonly brand: unique symbol }>()(
-  "VariableWriteStarted",
-  { ...fields, ...target, old: VariableHash, next: Sha256 },
-) {}
+export class VariableWriteStarted extends Schema.TaggedClass<
+  VariableWriteStarted,
+  { readonly brand: unique symbol }
+>()("VariableWriteStarted", { ...fields, ...target, old: VariableHash, next: Sha256 }) {}
 
 export class VariableWriteFinished extends Schema.TaggedClass<
   VariableWriteFinished,
@@ -264,15 +310,30 @@ const nameOf = (record: Record, n: number): EntryName =>
  * @category records
  */
 export const keep = (
-  record: GrantRecord | CommentWritten | ChangeRequestOpenAttempt | ChangeRequestCloseAttempt | CommitWritten,
+  record:
+    | GrantRecord
+    | CommentWritten
+    | ChangeRequestOpenAttempt
+    | ChangeRequestCloseAttempt
+    | CommitWritten,
   n: number,
-): Effect.Effect<void, Exclude<Refusal, { readonly _tag: "BadEntry" | "RevisionConflict" }> | Failure, RemoteLedger> =>
+): Effect.Effect<
+  void,
+  Exclude<Refusal, { readonly _tag: "BadEntry" | "RevisionConflict" }> | Failure,
+  RemoteLedger
+> =>
   RemoteLedger.use((ledger) =>
     ledger
-      .append(STREAM, child(nameOf(record, n), EntryId.make(record.ask)), { type: record._tag, body: encode(record) })
+      .append(STREAM, child(nameOf(record, n), EntryId.make(record.ask)), {
+        type: record._tag,
+        body: encode(record),
+      })
       .pipe(
         Effect.asVoid,
-        Effect.catchTags({ BadEntry: (error) => Effect.die(error), RevisionConflict: (error) => Effect.die(error) }),
+        Effect.catchTags({
+          BadEntry: (error) => Effect.die(error),
+          RevisionConflict: (error) => Effect.die(error),
+        }),
       ),
   );
 

@@ -18,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import type * as Scope from "effect/Scope";
 import * as fc from "fast-check";
+
 import { Doorbell } from "../ledger/Ledger.ts";
 import { LedgerTransaction } from "../ledger/LedgerTransaction.ts";
 import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
@@ -50,7 +51,11 @@ const Mirror = Rebac.make("t953-mirror")
     },
   });
 
-class Owns extends Rebac.Permission<Owns>()("t953/Owns", { model: Mirror, on: "fabrika", permission: "owns" }) {}
+class Owns extends Rebac.Permission<Owns>()("t953/Owns", {
+  model: Mirror,
+  on: "fabrika",
+  permission: "owns",
+}) {}
 
 class Admins extends Rebac.Permission<Admins>()("t953/Admins", {
   model: Mirror,
@@ -107,7 +112,10 @@ const Cell = fc.record({
 type Cell = typeof Cell extends fc.Arbitrary<infer A> ? A : never;
 
 /** What the walk wrote: the brain's batches, each change with its id, and the other key's rows. */
-type Batch = { readonly changes: ReadonlyArray<Relation.Change>; readonly foreign: ReadonlyArray<Foreign> };
+type Batch = {
+  readonly changes: ReadonlyArray<Relation.Change>;
+  readonly foreign: ReadonlyArray<Foreign>;
+};
 
 type Foreign = { readonly id: string; readonly row: typeof Relation.Row.Type };
 
@@ -165,7 +173,11 @@ const view = (tuples: Relation.Tuples) =>
       Arr.map(RIGHTS, ({ relation, right }) => {
         const sender = Sender.cases.person.make({ key: `SHA256:window-${person}`, for: person });
         // Each right answers its own proof's type; only whether one was given is read here.
-        const answer: Result.Result<unknown, Rebac.Denied> = right.within(tuples, sender, Mirror.ref("fabrika", id));
+        const answer: Result.Result<unknown, Rebac.Denied> = right.within(
+          tuples,
+          sender,
+          Mirror.ref("fabrika", id),
+        );
         const held = Result.isSuccess(answer);
 
         return `${person}#${relation}@${id}=${held}`;
@@ -193,13 +205,18 @@ const agree = (open: Effect.Effect<Store, never, Scope.Scope>) =>
 
     const onLedger = Context.get(
       yield* Layer.build(
-        RelationsLedger.layer({ by: BRAIN }).pipe(Layer.provide(Layer.succeed(LedgerTransaction, tx))),
+        RelationsLedger.layer({ by: BRAIN }).pipe(
+          Layer.provide(Layer.succeed(LedgerTransaction, tx)),
+        ),
       ),
       Relations,
     );
 
     // The memory layer starts from the first batch; the ledger gets the same batch written.
-    const inMemory = Context.get(yield* Layer.build(RelationsMemory.layer(first?.changes ?? [])), Relations);
+    const inMemory = Context.get(
+      yield* Layer.build(RelationsMemory.layer(first?.changes ?? [])),
+      Relations,
+    );
 
     const apply = Effect.fnUntraced(function* (batch: Batch, memory: boolean) {
       yield* tx.transact((turn) => {
@@ -215,7 +232,9 @@ const agree = (open: Effect.Effect<Store, never, Scope.Scope>) =>
     });
 
     const compare = Effect.fnUntraced(function* (label: string) {
-      const [ledger, memory] = yield* tx.transact((turn) => [onLedger.within(turn), inMemory.within(turn)] as const);
+      const [ledger, memory] = yield* tx.transact(
+        (turn) => [onLedger.within(turn), inMemory.within(turn)] as const,
+      );
       expect(view(ok(ledger, `${label}: the ledger's rows fold`)), `L8: ${label}`).toEqual(
         view(ok(memory, `${label}: the memory layer folds`)),
       );
@@ -237,7 +256,12 @@ const agree = (open: Effect.Effect<Store, never, Scope.Scope>) =>
 export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
   describe("T953 the relation store's two layers", () => {
     // Plant: the memory layer ignores `unrelated` (RelationsMemory.ts).
-    it.effect("L8: the memory and ledger layers agree on every tuple, with resent ids and another writer's rows", () =>
-      property(fc.array(Cell, { minLength: 0, maxLength: 20 }), agree(open), { numRuns: 100, endOnFailure: true }),
+    it.effect(
+      "L8: the memory and ledger layers agree on every tuple, with resent ids and another writer's rows",
+      () =>
+        property(fc.array(Cell, { minLength: 0, maxLength: 20 }), agree(open), {
+          numRuns: 100,
+          endOnFailure: true,
+        }),
     );
   });

@@ -19,8 +19,8 @@ import {
   Option,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
-
 import { expect } from "vitest";
+
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { scopedEnv } from "./env.test-support.ts";
@@ -60,7 +60,11 @@ const Frame = Schema.Struct({
   error: Schema.optionalKey(Schema.Unknown),
 });
 
-const until = <A, E, R>(look: Effect.Effect<A, E, R>, done: (value: A) => boolean, reason: string) =>
+const until = <A, E, R>(
+  look: Effect.Effect<A, E, R>,
+  done: (value: A) => boolean,
+  reason: string,
+) =>
   Effect.gen(function* () {
     for (let n = 0; n < 100; n++) {
       const value = yield* look;
@@ -125,7 +129,9 @@ const wire = Effect.fnUntraced(function* (url: string, key: SshsigTest.Identity)
   });
 
   const challenge = yield* next((frame) => frame.method === "challenge");
-  const { nonce } = yield* Schema.decodeUnknownEffect(Schema.Struct({ nonce: Schema.String }))(challenge.params);
+  const { nonce } = yield* Schema.decodeUnknownEffect(Schema.Struct({ nonce: Schema.String }))(
+    challenge.params,
+  );
 
   const hello = yield* call("initialize", {
     versions: [1],
@@ -140,10 +146,19 @@ const wire = Effect.fnUntraced(function* (url: string, key: SshsigTest.Identity)
     signed: yield* key.proof(`fabrika-hello\n${url}\n${tab}\n${nonce}`),
   });
 
-  expect(hello.error, "the signed client must be admitted before any program input").toBeUndefined();
+  expect(
+    hello.error,
+    "the signed client must be admitted before any program input",
+  ).toBeUndefined();
 
   return Effect.fnUntraced(function* (process: string, letter: string, input: Schema.Json) {
-    const reply = yield* call("process.send", { pid: process, letter, m: input, sentAt: FROM.sentAt, seen: 0 });
+    const reply = yield* call("process.send", {
+      pid: process,
+      letter,
+      m: input,
+      sentAt: FROM.sentAt,
+      seen: 0,
+    });
     expect(reply).toMatchObject({ result: { _tag: "accepted" } });
   });
 });
@@ -166,7 +181,10 @@ const world = Effect.gen(function* () {
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "usage-worker-" });
   // localInstance sets ALCHEMY_HOME, so it goes back as it was too.
   yield* scopedEnv({ FABRIKA_HOME: home }, ["ALCHEMY_HOME"]);
-  yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+  yield* fs.symlink(
+    path.resolve(import.meta.dirname, "../node_modules"),
+    path.join(home, "node_modules"),
+  );
   const file = path.join(home, "spin.ts");
   yield* fs.writeFileString(file, spinSource);
   const checklist = path.join(home, "checklist.ts");
@@ -194,7 +212,13 @@ const world = Effect.gen(function* () {
 
   const send = yield* wire(instance.url, key);
 
-  return { instance, built, home, send, from: { ...FROM, by: key.fingerprint, build: built.build } };
+  return {
+    instance,
+    built,
+    home,
+    send,
+    from: { ...FROM, by: key.fingerprint, build: built.build },
+  };
 });
 
 const healthRows = (home: string) =>
@@ -215,7 +239,8 @@ const healthRows = (home: string) =>
         if (entry.type === "File" && /\.(sqlite|db)$/.test(entry.name)) {
           const rows = yield* instanceDatabase(file, { readOnly: true }).pipe(
             Effect.map((db) =>
-              db.prepare("SELECT name FROM sqlite_master WHERE name='measurements'").get() === undefined
+              db.prepare("SELECT name FROM sqlite_master WHERE name='measurements'").get() ===
+              undefined
                 ? []
                 : db.prepare("SELECT spanId, ms FROM measurements WHERE piece='isolate.cpu'").all(),
             ),
@@ -224,7 +249,9 @@ const healthRows = (home: string) =>
 
           for (const row of rows) {
             found.push(
-              yield* Schema.decodeUnknownEffect(Schema.Struct({ spanId: Schema.String, ms: Schema.Finite }))(row),
+              yield* Schema.decodeUnknownEffect(
+                Schema.Struct({ spanId: Schema.String, ms: Schema.Finite }),
+              )(row),
             );
           }
         }
@@ -254,11 +281,16 @@ const invoke = (
 const lifecycle = Schema.Array(
   Schema.Struct({
     _tag: Schema.String,
-    body: Schema.Struct({ after: Schema.optionalKey(Schema.String), process: Schema.optionalKey(Schema.String) }),
+    body: Schema.Struct({
+      after: Schema.optionalKey(Schema.String),
+      process: Schema.optionalKey(Schema.String),
+    }),
   }),
 );
 
-class World extends Context.Service<World, Effect.Success<typeof world>>()("@kampus/fabrika/worker-usage.test.World") {}
+class World extends Context.Service<World, Effect.Success<typeof world>>()(
+  "@kampus/fabrika/worker-usage.test.World",
+) {}
 
 const start = (world: World["Service"], name: string, program: string) =>
   call(() =>
@@ -271,7 +303,11 @@ const start = (world: World["Service"], name: string, program: string) =>
       },
       world.from,
     ),
-  ).pipe(Effect.map((reply) => Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(reply).process));
+  ).pipe(
+    Effect.map(
+      (reply) => Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(reply).process,
+    ),
+  );
 
 const read = (world: World["Service"], process: string) =>
   Effect.gen(function* () {
@@ -284,18 +320,24 @@ const read = (world: World["Service"], process: string) =>
       { _tag: "job", process },
       0,
       0,
-    ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ spans: Schema.Array(SpanRow) }))));
+    ).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ spans: Schema.Array(SpanRow) }))),
+    );
 
     return page.spans;
   });
 
 const cpu = (rows: ReadonlyArray<SpanRow>, method: string) =>
-  Arr.filter(rows, (row) => row.name === "isolate.cpu" && row.attributes["fab.isolate.method"] === method);
+  Arr.filter(
+    rows,
+    (row) => row.name === "isolate.cpu" && row.attributes["fab.isolate.method"] === method,
+  );
 
 const calls = (rows: ReadonlyArray<SpanRow>, method: string) =>
   Arr.filter(rows, (row) => row.name === `execution.${method}`);
 
-const duration = (row: SpanRow) => Number(BigInt(row.endTimeUnixNano) - BigInt(row.startTimeUnixNano)) / 1_000_000;
+const duration = (row: SpanRow) =>
+  Number(BigInt(row.endTimeUnixNano) - BigInt(row.startTimeUnixNano)) / 1_000_000;
 
 const checkHealth = (home: string, spans: ReadonlyArray<SpanRow>) =>
   Effect.gen(function* () {
@@ -330,7 +372,10 @@ const spinSample = Effect.gen(function* () {
   );
 
   const baseline = Arr.map(cpu(idle, "update"), duration);
-  const later = Arr.filter(cpu(busy, "update"), (row) => !Arr.some(idle, (old) => old.spanId === row.spanId));
+  const later = Arr.filter(
+    cpu(busy, "update"),
+    (row) => !Arr.some(idle, (old) => old.spanId === row.spanId),
+  );
   expect(later).toHaveLength(1);
   const [spinning] = later;
 
@@ -348,7 +393,10 @@ class SpinSample extends Context.Service<SpinSample, Effect.Success<typeof spinS
 ) {}
 
 it.layer(
-  Layer.effect(World, world).pipe(Layer.provide(SecureRandom.layerWebCrypto), Layer.provide(NodeServices.layer)),
+  Layer.effect(World, world).pipe(
+    Layer.provide(SecureRandom.layerWebCrypto),
+    Layer.provide(NodeServices.layer),
+  ),
   { excludeTestServices: true, timeout: "180 seconds" },
 )("U9 real local isolate usage", (it) => {
   it.effect(
@@ -361,7 +409,11 @@ it.layer(
         // next name and measures only the steps it sent.
         const checklist = yield* start(world, "checklist:2", "fabrika/checklist");
         yield* send(checklist, "add", { ...Tag.cases.add.make({}), name: "milk" });
-        yield* send(checklist, "rename", { ...Tag.cases.rename.make({}), name: "milk", to: "bread" });
+        yield* send(checklist, "rename", {
+          ...Tag.cases.rename.make({}),
+          name: "milk",
+          to: "bread",
+        });
         yield* send(checklist, "remove", { ...Tag.cases.remove.make({}), name: "bread" });
 
         const updated = yield* until(
@@ -384,15 +436,16 @@ it.layer(
         );
 
         const started = yield* until(
-          call(() => instance.project(PROJECT).read("processes/checklist:2", 0, "usage-probe")).pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(lifecycle)),
-          ),
+          call(() =>
+            instance.project(PROJECT).read("processes/checklist:2", 0, "usage-probe"),
+          ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(lifecycle))),
           (rows) => Arr.some(rows, (row) => row.body.after === checklist),
           "restart recorded no successor within 10 seconds",
         );
 
-        const successor = Option.getOrUndefined(Arr.findFirst(started, (row) => row.body.after === checklist))?.body
-          .process;
+        const successor = Option.getOrUndefined(
+          Arr.findFirst(started, (row) => row.body.after === checklist),
+        )?.body.process;
 
         if (successor === undefined) {
           return yield* Effect.die("restart recorded no successor");
@@ -427,15 +480,18 @@ it.layer(
   );
 
   // Only workerd provides isolate CPU readings. The host measured 0 even for the spinning step.
-  it.layer(Layer.effect(SpinSample, spinSample), { timeout: "180 seconds" })("spin measurement", (it) => {
-    it.effect.fails("scenario: U9 spin exceeds idle CPU; local workerd reports 0", () =>
-      Effect.gen(function* () {
-        const { baseline, spinning } = yield* SpinSample;
-        expect(
-          duration(spinning),
-          "local cpuTime=0 is a failed measurement, never a reason to loosen U9",
-        ).toBeGreaterThan(Math.max(...baseline));
-      }),
-    );
-  });
+  it.layer(Layer.effect(SpinSample, spinSample), { timeout: "180 seconds" })(
+    "spin measurement",
+    (it) => {
+      it.effect.fails("scenario: U9 spin exceeds idle CPU; local workerd reports 0", () =>
+        Effect.gen(function* () {
+          const { baseline, spinning } = yield* SpinSample;
+          expect(
+            duration(spinning),
+            "local cpuTime=0 is a failed measurement, never a reason to loosen U9",
+          ).toBeGreaterThan(Math.max(...baseline));
+        }),
+      );
+    },
+  );
 });

@@ -131,15 +131,24 @@ together" table's last column becomes "the app must be allowed both".
   const granted = <I>(subject: `asker:${string}`, ask: AccessGrant.Ask<I>) =>
     AccessGrant.AccessGrants.use((grants) => {
       const gives = grants.gives(ask.actions);
-      return Effect.forEach(gives, (action) => checks[action](subject, ask.object).pipe(recordDecision(action))).pipe(
+      return Effect.forEach(gives, (action) =>
+        checks[action](subject, ask.object).pipe(recordDecision(action)),
+      ).pipe(
         Effect.flatMap(() => grants.grant(ask)),
-        Effect.onExit((exit) => recordGrant(subject, { ...ask.attributes, gives }, Exit.map(exit, (grant) => grant.given))),
+        Effect.onExit((exit) =>
+          recordGrant(
+            subject,
+            { ...ask.attributes, gives },
+            Exit.map(exit, (grant) => grant.given),
+          ),
+        ),
         Effect.provideService(ask.proof, { object: ask.object, actions: gives }),
       );
     });
   ```
 
   A record of a grant keeps `given` (now with `gives`); a record of a refusal keeps `GrantRefused` (now with `gives`).
+
 - "An adapter's grants": `AccessGrant.make({ give, gives }, grantValues)`, and one line on what `gives` must be (pure,
   holds the ask, no request).
 - "On GitHub": the action table, and that `gives` is what GitHub's permissions for the ask cover.
@@ -161,18 +170,18 @@ The suite reads `gives` from the `AccessGrants` service the subject's layer give
 row cannot hide behind the suite reading the product's function. The suite's stand-in proof becomes
 `{ object, actions: gives }`. With `g(S)` the service's `gives`:
 
-| Id | Restated |
-|---|---|
-| N0 (new) | For every asked class `(a)` to `(c)` and every subset `S` of `ACTIONS` (256, listed): `g(S)` holds `S`, is in ACTIONS order with no repeat, and `g(g(S))` is `g(S)`; two calls give the same. Plant: a `gives` that drops an asked action; one that sorts by name. |
-| N1 | An answer that opens exactly `g(ask)` gives, under both settings, a grant whose `given.actions` and `given.gives` are `g(ask)`; `opens` is true for each action in `g(ask)` before `expires`, false for every other and for `(r1)`, `(r2)`. Plant: today's, and give `given.gives` as the ask. |
-| N2 | `(w)`: the host opens `g(ask) ∪ g({x})` for one `x` outside `g(ask)`, picked by the drawn index (skipped when `g(ask)` is all eight). Under wider false `GrantRefused` `wider` with `asked`, `gives` and `opened`; under wider true a grant of the opened set, `wider` true on the span. Plant: judge wider against the ask (red on `/github`: `(a)` open); read wider inverted. |
-| N3 | `(n0)`: the host opens nothing; `(n)`: it opens `g(ask minus d)` for an asked `d` with `d` not in `g(ask minus d)`, picked by the drawn index, skipped when none. Both fail `GrantRefused` `narrower` under both settings. Plant: judge narrower against `gives` (red: a host that opens all asked actions but not all of `gives` is refused); skip the narrower check. |
-| N4 | The ask is `(a)`; the host opens `g(a)`; the expiry rule as today, `opens` checked over `g(a)`. Plant: today's. |
-| N4b (new) | The host opens every asked action and less than `g(ask)` (built as `ask ∪ (g(ask) minus one action not asked)`, skipped when `g(ask)` is the ask): a grant of what it opened, `given.gives` still `g(ask)`. Plant: refuse it as narrower. On `/memory` it is always skipped, so the plan's reach check counts it only on `/github`. |
-| N6, N7 | N6 adds `given.gives` to the texts it searches; N7's attribute list gains `kalfa.codehost.grant.gives` on every grant, success and refusal alike. |
-| G5 (core, `src/AccessGrant.test.ts`) | Adds `(p6)`: a proof for the right object whose `actions` leave out one action of `gives` dies naming it, and `give` is never called. Plant: check `proof.actions` against the ask, not `gives`. |
-| G8 (core, new) | A `gives` that drops an asked action or repeats one makes the grant die before the proof check. Plant: trust `gives`. |
-| T7, V9 (updated) | `Proof` without `actions` does not compile as a proof key; `make` without `gives` does not compile; `Given` and `GrantRefused` round trip with `gives`. |
+| Id                                   | Restated                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| N0 (new)                             | For every asked class `(a)` to `(c)` and every subset `S` of `ACTIONS` (256, listed): `g(S)` holds `S`, is in ACTIONS order with no repeat, and `g(g(S))` is `g(S)`; two calls give the same. Plant: a `gives` that drops an asked action; one that sorts by name.                                                                                                               |
+| N1                                   | An answer that opens exactly `g(ask)` gives, under both settings, a grant whose `given.actions` and `given.gives` are `g(ask)`; `opens` is true for each action in `g(ask)` before `expires`, false for every other and for `(r1)`, `(r2)`. Plant: today's, and give `given.gives` as the ask.                                                                                   |
+| N2                                   | `(w)`: the host opens `g(ask) ∪ g({x})` for one `x` outside `g(ask)`, picked by the drawn index (skipped when `g(ask)` is all eight). Under wider false `GrantRefused` `wider` with `asked`, `gives` and `opened`; under wider true a grant of the opened set, `wider` true on the span. Plant: judge wider against the ask (red on `/github`: `(a)` open); read wider inverted. |
+| N3                                   | `(n0)`: the host opens nothing; `(n)`: it opens `g(ask minus d)` for an asked `d` with `d` not in `g(ask minus d)`, picked by the drawn index, skipped when none. Both fail `GrantRefused` `narrower` under both settings. Plant: judge narrower against `gives` (red: a host that opens all asked actions but not all of `gives` is refused); skip the narrower check.          |
+| N4                                   | The ask is `(a)`; the host opens `g(a)`; the expiry rule as today, `opens` checked over `g(a)`. Plant: today's.                                                                                                                                                                                                                                                                  |
+| N4b (new)                            | The host opens every asked action and less than `g(ask)` (built as `ask ∪ (g(ask) minus one action not asked)`, skipped when `g(ask)` is the ask): a grant of what it opened, `given.gives` still `g(ask)`. Plant: refuse it as narrower. On `/memory` it is always skipped, so the plan's reach check counts it only on `/github`.                                              |
+| N6, N7                               | N6 adds `given.gives` to the texts it searches; N7's attribute list gains `kalfa.codehost.grant.gives` on every grant, success and refusal alike.                                                                                                                                                                                                                                |
+| G5 (core, `src/AccessGrant.test.ts`) | Adds `(p6)`: a proof for the right object whose `actions` leave out one action of `gives` dies naming it, and `give` is never called. Plant: check `proof.actions` against the ask, not `gives`.                                                                                                                                                                                 |
+| G8 (core, new)                       | A `gives` that drops an asked action or repeats one makes the grant die before the proof check. Plant: trust `gives`.                                                                                                                                                                                                                                                            |
+| T7, V9 (updated)                     | `Proof` without `actions` does not compile as a proof key; `make` without `gives` does not compile; `Given` and `GrantRefused` round trip with `gives`.                                                                                                                                                                                                                          |
 
 `AccessGrant.test-support.ts` changes: `opened(world, each)` takes `g` and returns `w`, `n`, `n0` and the N4b set as
 above; `reachedGrants` counts N4b's class only when `g` is not the identity; the stand-in proof holds `actions`.
@@ -182,15 +191,15 @@ record gains `gives`, equal to `asked`.
 
 ### Files this adds to the Files table
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/codehost/src/AccessGrant.ts` | `Gives`, `exactly`, `Proof.actions`, `AccessGrants.gives`, `make({ give, gives }, ...)`, `Given.gives`, the new steps 1, 2 and 6, the `gives` span attribute | about 40 |
-| `kalfa/codehost/src/Errors.ts` | `GrantRefused.gives` | about 3 |
-| `kalfa/codehost/src/MemoryHost.ts` | `make({ give, gives: AccessGrant.exactly }, ...)` (the grants lines only, `:703-730`; PR 2714 changes its write lines) | about 2 |
-| `kalfa/codehost/src/github/CodeHostGitHub.ts` | `grants` passes `gives` from `Permissions.ts`; `give` calls `@kalfa/github/AccessToken` | net about 5 fewer than planned |
-| `kalfa/codehost/src/github/Routes.ts` | `RepoInstallation` and `User` only | about 25 |
-| `kalfa/codehost/src/AccessGrantTest.ts`, `AccessGrant.test-support.ts`, `AccessGrant.test.ts`, `AccessGrant.types.test.ts`, `Values.test.ts` | the restated laws above | 0 (test, about 140) |
-| `kalfa/codehost/README.md`, `kalfa/codehost/GLOSSARY.md`, `.kalfa/glossary/GLOSSARY-MAP.md` | as above | prose, about 35 |
+| File                                                                                                                                         | What changes                                                                                                                                                 | Product lines expected         |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| `kalfa/codehost/src/AccessGrant.ts`                                                                                                          | `Gives`, `exactly`, `Proof.actions`, `AccessGrants.gives`, `make({ give, gives }, ...)`, `Given.gives`, the new steps 1, 2 and 6, the `gives` span attribute | about 40                       |
+| `kalfa/codehost/src/Errors.ts`                                                                                                               | `GrantRefused.gives`                                                                                                                                         | about 3                        |
+| `kalfa/codehost/src/MemoryHost.ts`                                                                                                           | `make({ give, gives: AccessGrant.exactly }, ...)` (the grants lines only, `:703-730`; PR 2714 changes its write lines)                                       | about 2                        |
+| `kalfa/codehost/src/github/CodeHostGitHub.ts`                                                                                                | `grants` passes `gives` from `Permissions.ts`; `give` calls `@kalfa/github/AccessToken`                                                                      | net about 5 fewer than planned |
+| `kalfa/codehost/src/github/Routes.ts`                                                                                                        | `RepoInstallation` and `User` only                                                                                                                           | about 25                       |
+| `kalfa/codehost/src/AccessGrantTest.ts`, `AccessGrant.test-support.ts`, `AccessGrant.test.ts`, `AccessGrant.types.test.ts`, `Values.test.ts` | the restated laws above                                                                                                                                      | 0 (test, about 140)            |
+| `kalfa/codehost/README.md`, `kalfa/codehost/GLOSSARY.md`, `.kalfa/glossary/GLOSSARY-MAP.md`                                                  | as above                                                                                                                                                     | prose, about 35                |
 
 Size slice 1 becomes: **`gives` in the core** (the core files above, `/memory`'s one line, the restated laws), about
 45 product and 140 test lines, one agent hour, landing whole with `/memory` green. Slices 2 to 5 stand, with `grants`
@@ -213,7 +222,6 @@ passing `gives`.
 ### Open question
 
 1. Proof gains `actions`, core dies unless they cover `gives`? Lean yes, 75%. Else the check on `gives` lives only in the app's code (ticket 2667).
-
 
 ## Doubts, read first (settled: see the amended section above)
 
@@ -328,12 +336,12 @@ export const opened = (permissions: Readonly<Record<string, string>>): Result.Re
 
 What GitHub gives at the least for an ask (`opened(needs(S))`), worked out from the table:
 
-| Ask holds | GitHub also opens | So, with `codehost.grant.wider` false |
-|---|---|---|
-| `open` or `close`, not both | the other | refused as wider: ask both |
-| `putRefRule` or `putHostSettings`, not both | the other | refused as wider: ask both |
-| `push`, `open` or `close`, `comment` and `postCheck`, without `read` | `read` | refused as wider: ask `read` too |
-| anything else | nothing | given as asked |
+| Ask holds                                                            | GitHub also opens | So, with `codehost.grant.wider` false |
+| -------------------------------------------------------------------- | ----------------- | ------------------------------------- |
+| `open` or `close`, not both                                          | the other         | refused as wider: ask both            |
+| `putRefRule` or `putHostSettings`, not both                          | the other         | refused as wider: ask both            |
+| `push`, `open` or `close`, `comment` and `postCheck`, without `read` | `read`            | refused as wider: ask `read` too      |
+| anything else                                                        | nothing           | given as asked                        |
 
 The ask the app makes first (map 2659, ticket 2668), `["read", "comment"]`, is given as asked.
 
@@ -348,7 +356,10 @@ export const RepoInstallation = GitHub.route("GET /repos/{owner}/{repo}/installa
 
 export const AccessToken = GitHub.route("POST /app/installations/{installation_id}/access_tokens", {
   auth: "app",
-  payload: Schema.Struct({ repositories: Schema.Array(Schema.String), permissions: GitHub.Login.Permissions }),
+  payload: Schema.Struct({
+    repositories: Schema.Array(Schema.String),
+    permissions: GitHub.Login.Permissions,
+  }),
   success: Schema.Struct({
     // Redacted the moment it is read: the plain text never sits in a value of ours.
     token: Schema.Redacted(Schema.String),
@@ -375,50 +386,67 @@ rule below.
 
 ```ts
 // Sketch. One ask, three requests, in this order. Each failure of the client is the core's error, as a read's is.
-const give = (github: GitHub.GitHub["Service"]): AccessGrant.Give => (asked) =>
-  Effect.gen(function* () {
-    const { owner, repo } = split(asked.repository);
-    const installation = yield* GitHub.call(RepoInstallation, { params: { owner, repo } });
-    const answer = yield* GitHub.call(AccessToken, {
-      params: { installation_id: installation.id },
-      payload: { repositories: [repo], permissions: needs(asked.actions) },
-    }).pipe(Effect.mapError(withoutAnswer)); // an Undecodable answer keeps only its message: the failure under it holds the token
-    const actions = yield* openedBy(answer.permissions); // HostUnreadable: absent, not a record of texts, or a permission no action names
-    const repositories = yield* repositoriesOf(asked.repository, answer); // HostRefused when GitHub's only name differs by letter case
-    // The bot's account, read with the new token: a JWT reaches only the App's own routes.
-    const bot = yield* GitHub.call(User, { params: { username: `${installation.app_slug}[bot]` } }, { token: answer.token });
-    const account = yield* decodeAccount(bot); // HostUnreadable: an id that is no AccountId
-    return { account, repositories, actions, expires: answer.expires_at, secret: answer.token } satisfies AccessGrant.Answer;
-  }).pipe(Effect.mapError(readError), Effect.provideService(GitHub.GitHub, github));
+const give =
+  (github: GitHub.GitHub["Service"]): AccessGrant.Give =>
+  (asked) =>
+    Effect.gen(function* () {
+      const { owner, repo } = split(asked.repository);
+      const installation = yield* GitHub.call(RepoInstallation, { params: { owner, repo } });
+      const answer = yield* GitHub.call(AccessToken, {
+        params: { installation_id: installation.id },
+        payload: { repositories: [repo], permissions: needs(asked.actions) },
+      }).pipe(Effect.mapError(withoutAnswer)); // an Undecodable answer keeps only its message: the failure under it holds the token
+      const actions = yield* openedBy(answer.permissions); // HostUnreadable: absent, not a record of texts, or a permission no action names
+      const repositories = yield* repositoriesOf(asked.repository, answer); // HostRefused when GitHub's only name differs by letter case
+      // The bot's account, read with the new token: a JWT reaches only the App's own routes.
+      const bot = yield* GitHub.call(
+        User,
+        { params: { username: `${installation.app_slug}[bot]` } },
+        { token: answer.token },
+      );
+      const account = yield* decodeAccount(bot); // HostUnreadable: an id that is no AccountId
+      return {
+        account,
+        repositories,
+        actions,
+        expires: answer.expires_at,
+        secret: answer.token,
+      } satisfies AccessGrant.Answer;
+    }).pipe(Effect.mapError(readError), Effect.provideService(GitHub.GitHub, github));
 
-export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub> =>
-  Layer.effect(AccessGrant.AccessGrants, GitHub.GitHub.use((github) => Effect.succeed(AccessGrant.make(give(github), settings))));
+export const grants = (
+  settings: Settings.GrantValues,
+): Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub> =>
+  Layer.effect(
+    AccessGrant.AccessGrants,
+    GitHub.GitHub.use((github) => Effect.succeed(AccessGrant.make(give(github), settings))),
+  );
 ```
 
 How the answer becomes the core's words:
 
-| GitHub answers | `Answer` |
-|---|---|
-| `token` | `secret`, Redacted from the first read |
-| `expires_at` | `expires` (the core takes the sooner of it and `codehost.grant.lasts`) |
-| `permissions`, less `metadata: read` | `actions`, by `opened` |
-| `permissions` absent, not a record of texts, a level other than read, write, admin, or a permission no action names | `HostUnreadable`, nothing given |
-| `repositories` | each `full_name`, as GitHub wrote it; the core refuses any list but the asked path alone |
-| one `full_name` equal to the asked path but for letter case | `HostRefused`: Code hosting's paths are exact text, as `/memory`'s are |
-| no `repositories`, `repository_selection: "all"` | `"all"`; the core refuses it |
-| no `repositories`, any other selection | `HostUnreadable` |
-| the bot user's `id`, `login` | `account` |
+| GitHub answers                                                                                                      | `Answer`                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `token`                                                                                                             | `secret`, Redacted from the first read                                                   |
+| `expires_at`                                                                                                        | `expires` (the core takes the sooner of it and `codehost.grant.lasts`)                   |
+| `permissions`, less `metadata: read`                                                                                | `actions`, by `opened`                                                                   |
+| `permissions` absent, not a record of texts, a level other than read, write, admin, or a permission no action names | `HostUnreadable`, nothing given                                                          |
+| `repositories`                                                                                                      | each `full_name`, as GitHub wrote it; the core refuses any list but the asked path alone |
+| one `full_name` equal to the asked path but for letter case                                                         | `HostRefused`: Code hosting's paths are exact text, as `/memory`'s are                   |
+| no `repositories`, `repository_selection: "all"`                                                                    | `"all"`; the core refuses it                                                             |
+| no `repositories`, any other selection                                                                              | `HostUnreadable`                                                                         |
+| the bot user's `id`, `login`                                                                                        | `account`                                                                                |
 
 Failures, all through today's `readError`, so they read the same as a read's:
 
-| Step | Client failure | Code hosting |
-|---|---|---|
-| any | `RateLimited`, `ServerError`, `Unavailable`, a 429 | `HostUnavailable` |
-| installation | 404 (the App is not on that repository) | `HostRefused` |
-| token | 422 (a permission the installation lacks), 403, 401 | `HostRefused` |
-| any | `LoginFailed` (the App's key cannot sign, or its id is refused) | `HostRefused`, or `HostUnavailable` over a 5xx |
-| token | `Undecodable` answer | `HostUnreadable`, its hidden cause an `Undecodable` with only the message |
-| installation, user | `Undecodable` answer | `HostUnreadable` |
+| Step               | Client failure                                                  | Code hosting                                                              |
+| ------------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| any                | `RateLimited`, `ServerError`, `Unavailable`, a 429              | `HostUnavailable`                                                         |
+| installation       | 404 (the App is not on that repository)                         | `HostRefused`                                                             |
+| token              | 422 (a permission the installation lacks), 403, 401             | `HostRefused`                                                             |
+| any                | `LoginFailed` (the App's key cannot sign, or its id is refused) | `HostRefused`, or `HostUnavailable` over a 5xx                            |
+| token              | `Undecodable` answer                                            | `HostUnreadable`, its hidden cause an `Undecodable` with only the message |
+| installation, user | `Undecodable` answer                                            | `HostUnreadable`                                                          |
 
 A 5xx on the token route may have made a token. A grant made but never received opens nothing, so it is
 `HostUnavailable`, never `WriteMayHaveApplied` (the core's `GrantError` has none).
@@ -427,22 +455,41 @@ A 5xx on the token route may have made a token. A grant made but never received 
 
 ```ts
 // Sketch. Today's `layer` body becomes `build(settings, guard)`; `layer` passes a guard that lets everything by.
-type Guard = (repository: RepositoryPath, actions: readonly [Action, ...Array<Action>]) => Effect.Effect<void, HostRefused>;
+type Guard = (
+  repository: RepositoryPath,
+  actions: readonly [Action, ...Array<Action>],
+) => Effect.Effect<void, HostRefused>;
 
 // Each read checks "read" first; a comment checks "read" and "comment" (its target check reads, as the README says).
 // A refusal sends nothing.
-const guarded = (grant: AccessGrant.AccessGrant): Guard => (repository, actions) =>
-  Effect.flatMap(DateTime.now, (at) =>
-    actions.every((action) => grant.opens(repository, action, at)) ? Effect.void : Effect.fail(new HostRefused({})),
-  );
+const guarded =
+  (grant: AccessGrant.AccessGrant): Guard =>
+  (repository, actions) =>
+    Effect.flatMap(DateTime.now, (at) =>
+      actions.every((action) => grant.opens(repository, action, at))
+        ? Effect.void
+        : Effect.fail(new HostRefused({})),
+    );
 
 // Every request of the layer's own routes (all `auth: "login"`) goes with the grant's secret. `pages` takes no token
 // (GitHub.ts:746), so the token is put on at the service, under `call` and `pages` alike.
-const sendWith = (grant: AccessGrant.AccessGrant): Layer.Layer<GitHub.GitHub, never, GitHub.GitHub> =>
-  Layer.effect(GitHub.GitHub, GitHub.GitHub.use((github) => Effect.succeed({
-    poll: github.poll,
-    send: (request) => github.send(request.auth._tag === "Login" ? { ...request, auth: GitHub.Auth.Token({ token: grant.secret }) } : request),
-  })));
+const sendWith = (
+  grant: AccessGrant.AccessGrant,
+): Layer.Layer<GitHub.GitHub, never, GitHub.GitHub> =>
+  Layer.effect(
+    GitHub.GitHub,
+    GitHub.GitHub.use((github) =>
+      Effect.succeed({
+        poll: github.poll,
+        send: (request) =>
+          github.send(
+            request.auth._tag === "Login"
+              ? { ...request, auth: GitHub.Auth.Token({ token: grant.secret }) }
+              : request,
+          ),
+      }),
+    ),
+  );
 
 export const granted = (
   grant: AccessGrant.AccessGrant,
@@ -570,20 +617,20 @@ own table's closure: `opened(needs(S))` written again in the test, so a wrong ro
 All run in memory on every pull request (`@effect/vitest` property runs, `TestClock`), unless said. New ids: N on
 `/github` (the shared suite), P for the GitHub mapping and requests, Q for `granted`. H9 is updated.
 
-| Id | Kind | File | What holds | Inputs | Plant (product code wrong, law red) |
-|---|---|---|---|---|---|
-| N1 to N4 | test, `/test` suite (slice 1 restates them) | `src/AccessGrantTest.ts` | As today, with `gives(S)` wherever the host's opened actions were `S`: N1 an exact ask gives `gives(ask)` under wider true and, under wider false, a grant when `gives(ask)` is the ask and `GrantRefused` wider (asked, opened) when not; N2 `(w)` adds one action not in `gives(ask)`; N3 `(n)` drops one action `d` with `d` not in `gives(ask - d)`, skipped when none; N4 asks `gives(a)` | today's classes | on `/memory` (identity): today's plants. On `/github`: map `comment` to `pull_requests: write` (N1 red: `(a)` comment now opens open and close); compare levels as equal, not at least (N1 red: an `issues: write` answer no longer opens `read`) |
-| N1 to N7 | test, `/test` suite | `src/github/Grants.test.ts` | `CodeHostTest.accessGrants("github grants", grantSubject, ...)` passes over `grants` and the fake | the suite's own | give the asked actions, not `opened`'s (N2 red: a wider answer passes); give a far `expires` in place of `expires_at` (N4 red: the host's shorter time is lost); use the installation id as the account id (N1 red); map a token 503 to `HostRefused` (N5 red) |
-| N8 | scenario | `src/github/Grants.test.ts` | `lawsRun("github grants")` is `GRANT_LAWS`, and the read and comment tallies stay whole | the tally | leave the `accessGrants` call out |
-| P1 | test, exhaustive | `src/github/Grants.test.ts` | For each `(s)`: `needs(S)` is the union of the test's own table rows, the higher level winning; `opened(needs(S) + metadata: read)` is the test's closure of `S`, holds `S`, and differs from `S` exactly in the three rows of the table above | `(s)`, all 256 | drop `statuses` from `postCheck`; map `close` to `issues: write`; let `metadata: read` open `read`; take the lower level on a join |
-| P2 | test, `it.effect.prop` | same | Each answer class gives: `(k1)` a grant of `gives(ask)` under wider true; `(k2)` the wider actions (refused under wider false); `(k3)` `GrantRefused` narrower; `(k4)`, `(k5)`, `(k6)`, `(k7b)` `HostUnreadable`; `(k7)`, `(k8)`, `(k8b)` `GrantRefused` repositories; `(k9)` `HostRefused`; `(k10)` `HostUnreadable`; `(k11)` the same instant as written | `(k1)` to `(k11)` × drawn asks | treat `metadata: read` as unnamed (`(k1)` red); compare keys only, not levels (`(k2)` and `(k3)` red); drop unknown keys before `opened` (`(k4)` red); take any level text as `read` (`(k5)` red); read absent permissions as none (`(k6)` red: narrower, not unreadable); compare `full_name` case-insensitively and pass the asked path (`(k9)` red); give `"all"` when `repositories` is absent and selection is `"selected"` (`(k7b)` red); pass only the first `full_name` (`(k8b)` red); pass the asked path in place of GitHub's `full_name` (`(k7)` and `(k8)` red); read `expires_at` with `Date.parse` and drop the offset (`(k11)` red) |
-| P3 | test, `it.effect.prop` | same | One grant sends exactly three requests, in order: the installation route as the App with the asked owner and repo; the token route as the App with the installation id GitHub gave, `repositories` the repo part alone, `permissions` exactly `needs(ask)`; the user route with `<app_slug>[bot]` and the token GitHub just gave. No request carries the token but the last | drawn asks, read by `recorded` | send `permissions` for all eight actions; send the whole path as the repository name; send the user read with the service's login; hard-code the installation id |
-| P4 | test, `it.effect.prop` | same | `(f1)` to `(f9)` at each step fail with the error the failure table names, holding the client's failure as its hidden cause, and no later step is sent | `(f1)` to `(f9)` × 3 steps | map 422 to `HostUnavailable` (`(f2)` red); map `LoginFailed` over a 5xx to `HostRefused` (`(f8)` red); drop the hidden cause (`(f1)` red); go on to the user read after a failed token ask (`(f4)` red); map 401 as unavailable (`(f3)` red); map `Unavailable` or `RateLimited` as refused (`(f5)`, `(f6)` red); map `KeyRefused` as unavailable (`(f7)` red) |
-| P5 | test, `it.effect.prop` | same | Over `(k10)`, a user-step failure after a token was given, and every N6 case: no secret the fake handed out is in the error's text, JSON, Node's inspect, or the inspect of `Redacted.value` of its hidden cause, at any depth, in any of the core's needle forms (`secretNeedles`) | `(k10)`, `(f1)` to `(f9)` at the user step | keep `Undecodable`'s `cause` on the token route (`(k10)` red); read `token` as a plain `Schema.String` and put the answer in an error (`(f9)` at the user step red) |
-| Q1 | test, `it.effect.prop` | same | Over `granted(g1)`, a read of one, a list read of several pages, and a comment on each target kind send every request with `Token` holding the grant's secret, and the answers are what `layer` gives over the same fake | `(g1)`, the read and comment fakes' worlds | leave `Login` on the list's pages (wrap `call` only; `(g1)` list read red); send the token only on the post |
-| Q2 | test, `it.effect.prop` | same | `granted` refuses with `HostRefused` and sends nothing: `(g2)` a comment; `(g3)` a read, a list read and a comment; `(g4)` every read and comment; `(g1)` at `expires` and after. At `expires - 1 ms` each is sent | `(g1)` to `(g4)` × `(i)` | drop the guard (`(g2)` red: the fake sees a request); check with `<=` (`(i)` at `expires` red); let a comment pass without `read` (`(g3)` red); compare paths case-insensitively (`(g4)` red) |
-| H9 | type (updated) | `src/github/CodeHostGitHub.types.test.ts` | The entry point exports exactly `layer`, `grants`, `granted`; `grants(values)` is `Layer<AccessGrants, never, GitHub>`; `granted(grant, values)` is `Layer<CodeHost \| Writer \| Comments, never, GitHub>`; `@ts-expect-error` `granted` with a `Given` (no secret); `@ts-expect-error` `grants` with `Settings.Values` (no `lasts`); a grant over it fails with `GrantError` and needs the proof's key | none: types | export `Permissions.needs`; let `granted` take `{ given }`; give `grants` the read values |
-| L | lint (existing) | `layer-rules.json:417-420` | `src/github` imports only `kalfa-codehost` and `kalfa-github` | the repo | import `@kalfa/secrets` in `CodeHostGitHub.ts` |
+| Id       | Kind                                        | File                                      | What holds                                                                                                                                                                                                                                                                                                                                                                                              | Inputs                                     | Plant (product code wrong, law red)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------- | ------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| N1 to N4 | test, `/test` suite (slice 1 restates them) | `src/AccessGrantTest.ts`                  | As today, with `gives(S)` wherever the host's opened actions were `S`: N1 an exact ask gives `gives(ask)` under wider true and, under wider false, a grant when `gives(ask)` is the ask and `GrantRefused` wider (asked, opened) when not; N2 `(w)` adds one action not in `gives(ask)`; N3 `(n)` drops one action `d` with `d` not in `gives(ask - d)`, skipped when none; N4 asks `gives(a)`          | today's classes                            | on `/memory` (identity): today's plants. On `/github`: map `comment` to `pull_requests: write` (N1 red: `(a)` comment now opens open and close); compare levels as equal, not at least (N1 red: an `issues: write` answer no longer opens `read`)                                                                                                                                                                                                                                                                                                                                                                                                  |
+| N1 to N7 | test, `/test` suite                         | `src/github/Grants.test.ts`               | `CodeHostTest.accessGrants("github grants", grantSubject, ...)` passes over `grants` and the fake                                                                                                                                                                                                                                                                                                       | the suite's own                            | give the asked actions, not `opened`'s (N2 red: a wider answer passes); give a far `expires` in place of `expires_at` (N4 red: the host's shorter time is lost); use the installation id as the account id (N1 red); map a token 503 to `HostRefused` (N5 red)                                                                                                                                                                                                                                                                                                                                                                                     |
+| N8       | scenario                                    | `src/github/Grants.test.ts`               | `lawsRun("github grants")` is `GRANT_LAWS`, and the read and comment tallies stay whole                                                                                                                                                                                                                                                                                                                 | the tally                                  | leave the `accessGrants` call out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| P1       | test, exhaustive                            | `src/github/Grants.test.ts`               | For each `(s)`: `needs(S)` is the union of the test's own table rows, the higher level winning; `opened(needs(S) + metadata: read)` is the test's closure of `S`, holds `S`, and differs from `S` exactly in the three rows of the table above                                                                                                                                                          | `(s)`, all 256                             | drop `statuses` from `postCheck`; map `close` to `issues: write`; let `metadata: read` open `read`; take the lower level on a join                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| P2       | test, `it.effect.prop`                      | same                                      | Each answer class gives: `(k1)` a grant of `gives(ask)` under wider true; `(k2)` the wider actions (refused under wider false); `(k3)` `GrantRefused` narrower; `(k4)`, `(k5)`, `(k6)`, `(k7b)` `HostUnreadable`; `(k7)`, `(k8)`, `(k8b)` `GrantRefused` repositories; `(k9)` `HostRefused`; `(k10)` `HostUnreadable`; `(k11)` the same instant as written                                              | `(k1)` to `(k11)` × drawn asks             | treat `metadata: read` as unnamed (`(k1)` red); compare keys only, not levels (`(k2)` and `(k3)` red); drop unknown keys before `opened` (`(k4)` red); take any level text as `read` (`(k5)` red); read absent permissions as none (`(k6)` red: narrower, not unreadable); compare `full_name` case-insensitively and pass the asked path (`(k9)` red); give `"all"` when `repositories` is absent and selection is `"selected"` (`(k7b)` red); pass only the first `full_name` (`(k8b)` red); pass the asked path in place of GitHub's `full_name` (`(k7)` and `(k8)` red); read `expires_at` with `Date.parse` and drop the offset (`(k11)` red) |
+| P3       | test, `it.effect.prop`                      | same                                      | One grant sends exactly three requests, in order: the installation route as the App with the asked owner and repo; the token route as the App with the installation id GitHub gave, `repositories` the repo part alone, `permissions` exactly `needs(ask)`; the user route with `<app_slug>[bot]` and the token GitHub just gave. No request carries the token but the last                             | drawn asks, read by `recorded`             | send `permissions` for all eight actions; send the whole path as the repository name; send the user read with the service's login; hard-code the installation id                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| P4       | test, `it.effect.prop`                      | same                                      | `(f1)` to `(f9)` at each step fail with the error the failure table names, holding the client's failure as its hidden cause, and no later step is sent                                                                                                                                                                                                                                                  | `(f1)` to `(f9)` × 3 steps                 | map 422 to `HostUnavailable` (`(f2)` red); map `LoginFailed` over a 5xx to `HostRefused` (`(f8)` red); drop the hidden cause (`(f1)` red); go on to the user read after a failed token ask (`(f4)` red); map 401 as unavailable (`(f3)` red); map `Unavailable` or `RateLimited` as refused (`(f5)`, `(f6)` red); map `KeyRefused` as unavailable (`(f7)` red)                                                                                                                                                                                                                                                                                     |
+| P5       | test, `it.effect.prop`                      | same                                      | Over `(k10)`, a user-step failure after a token was given, and every N6 case: no secret the fake handed out is in the error's text, JSON, Node's inspect, or the inspect of `Redacted.value` of its hidden cause, at any depth, in any of the core's needle forms (`secretNeedles`)                                                                                                                     | `(k10)`, `(f1)` to `(f9)` at the user step | keep `Undecodable`'s `cause` on the token route (`(k10)` red); read `token` as a plain `Schema.String` and put the answer in an error (`(f9)` at the user step red)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Q1       | test, `it.effect.prop`                      | same                                      | Over `granted(g1)`, a read of one, a list read of several pages, and a comment on each target kind send every request with `Token` holding the grant's secret, and the answers are what `layer` gives over the same fake                                                                                                                                                                                | `(g1)`, the read and comment fakes' worlds | leave `Login` on the list's pages (wrap `call` only; `(g1)` list read red); send the token only on the post                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Q2       | test, `it.effect.prop`                      | same                                      | `granted` refuses with `HostRefused` and sends nothing: `(g2)` a comment; `(g3)` a read, a list read and a comment; `(g4)` every read and comment; `(g1)` at `expires` and after. At `expires - 1 ms` each is sent                                                                                                                                                                                      | `(g1)` to `(g4)` × `(i)`                   | drop the guard (`(g2)` red: the fake sees a request); check with `<=` (`(i)` at `expires` red); let a comment pass without `read` (`(g3)` red); compare paths case-insensitively (`(g4)` red)                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| H9       | type (updated)                              | `src/github/CodeHostGitHub.types.test.ts` | The entry point exports exactly `layer`, `grants`, `granted`; `grants(values)` is `Layer<AccessGrants, never, GitHub>`; `granted(grant, values)` is `Layer<CodeHost \| Writer \| Comments, never, GitHub>`; `@ts-expect-error` `granted` with a `Given` (no secret); `@ts-expect-error` `grants` with `Settings.Values` (no `lasts`); a grant over it fails with `GrantError` and needs the proof's key | none: types                                | export `Permissions.needs`; let `granted` take `{ given }`; give `grants` the read values                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| L        | lint (existing)                             | `layer-rules.json:417-420`                | `src/github` imports only `kalfa-codehost` and `kalfa-github`                                                                                                                                                                                                                                                                                                                                           | the repo                                   | import `@kalfa/secrets` in `CodeHostGitHub.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 No law reads the real GitHub. Each grant law runs on the fake, which writes GitHub's own JSON so the real routes'
 Schemas decode it. Why no stand-in will do for the few GitHub facts the table rests on (that `issues: write` posts on a
@@ -593,17 +640,17 @@ already runs one with a real grant). No `*.integration.test.ts` is added: nothin
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/codehost/src/AccessGrantTest.ts` | `GrantSubject.gives`, optional, identity by default; N1 to N4 expect `gives(...)` (slice 1) | 0 (test, about 60) |
-| `kalfa/codehost/src/AccessGrant.test-support.ts` | `opened(world, each)` and the (n) pick take `gives` (slice 1) | 0 (test, about 25) |
-| `kalfa/codehost/src/github/Permissions.ts` | new: `NEEDS`, `needs`, `opened` | about 60 |
-| `kalfa/codehost/src/github/Routes.ts` | `RepoInstallation`, `AccessToken`, `User` | about 40 |
-| `kalfa/codehost/src/github/CodeHostGitHub.ts` | `give`, `grants`, `guarded`, `sendWith`, `granted`; `layer` becomes `build(settings, guard)`; `reads` and the comment wiring take the guard; the module doc names the three exports | about 130 |
-| `kalfa/codehost/src/github/Grants.test-support.ts` | new: the fake, `grantSubject`, the test's own table, `(k1)` to `(k11)`, `(f1)` to `(f9)`, `(g1)` to `(g4)` | 0 (test, about 330) |
-| `kalfa/codehost/src/github/Grants.test.ts` | new: N1 to N8 on GitHub, P1 to P5, Q1, Q2 | 0 (test, about 420) |
-| `kalfa/codehost/src/github/CodeHostGitHub.types.test.ts` | H9 updated | 0 (test, about 25) |
-| `kalfa/codehost/README.md` | "On GitHub": grants and `granted`, the action table, the "ask together" table, the answer and failure tables; the line "It gives no `AccessGrants` yet" goes; the grant suite's `gives` | prose, about 60 |
+| File                                                     | What changes                                                                                                                                                                            | Product lines expected |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/codehost/src/AccessGrantTest.ts`                  | `GrantSubject.gives`, optional, identity by default; N1 to N4 expect `gives(...)` (slice 1)                                                                                             | 0 (test, about 60)     |
+| `kalfa/codehost/src/AccessGrant.test-support.ts`         | `opened(world, each)` and the (n) pick take `gives` (slice 1)                                                                                                                           | 0 (test, about 25)     |
+| `kalfa/codehost/src/github/Permissions.ts`               | new: `NEEDS`, `needs`, `opened`                                                                                                                                                         | about 60               |
+| `kalfa/codehost/src/github/Routes.ts`                    | `RepoInstallation`, `AccessToken`, `User`                                                                                                                                               | about 40               |
+| `kalfa/codehost/src/github/CodeHostGitHub.ts`            | `give`, `grants`, `guarded`, `sendWith`, `granted`; `layer` becomes `build(settings, guard)`; `reads` and the comment wiring take the guard; the module doc names the three exports     | about 130              |
+| `kalfa/codehost/src/github/Grants.test-support.ts`       | new: the fake, `grantSubject`, the test's own table, `(k1)` to `(k11)`, `(f1)` to `(f9)`, `(g1)` to `(g4)`                                                                              | 0 (test, about 330)    |
+| `kalfa/codehost/src/github/Grants.test.ts`               | new: N1 to N8 on GitHub, P1 to P5, Q1, Q2                                                                                                                                               | 0 (test, about 420)    |
+| `kalfa/codehost/src/github/CodeHostGitHub.types.test.ts` | H9 updated                                                                                                                                                                              | 0 (test, about 25)     |
+| `kalfa/codehost/README.md`                               | "On GitHub": grants and `granted`, the action table, the "ask together" table, the answer and failure tables; the line "It gives no `AccessGrants` yet" goes; the grant suite's `gives` | prose, about 60        |
 
 No file of `kalfa/github` changes. No manifest changes: `@kalfa/github` is already a peer and a dev dependency of
 `@kalfa/codehost`, and `@octokit/auth-app` stays inside `@kalfa/github`.

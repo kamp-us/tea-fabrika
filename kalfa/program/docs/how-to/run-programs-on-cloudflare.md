@@ -18,9 +18,9 @@ npm install --save-dev @cloudflare/workers-types
 ## Write the runner class
 
 ```ts
-import { Effect, Schema } from "effect";
 import { Program, State } from "@kalfa/program";
 import { RunnerObject } from "@kalfa/program/cloudflare";
+import { Effect, Schema } from "effect";
 
 const Total = State.make("total", { schema: Schema.Int, defaultValue: () => 0 });
 const Add = Schema.TaggedStruct("add", { n: Schema.Int });
@@ -49,15 +49,17 @@ The Ledger object wakes a reader when its stream grows. A runner's reader name i
 that name. Keep Program's live-name admission in the Ledger, so a send to an ended process keeps nothing:
 
 ```ts
-import { Effect } from "effect";
 import { defaults } from "@kalfa/ledger";
 import { LedgerObject, Waker } from "@kalfa/ledger/cloudflare";
 import { InboxLedger } from "@kalfa/program/ledger";
+import { Effect } from "effect";
 
 export class Ledger extends LedgerObject(defaults, {
   admissions: { list: [InboxLedger.LiveNameAdmission], layer: InboxLedger.admission },
   waker: (env: Env) =>
-    Waker.layer((reader, call) => Effect.tryPromise(() => env.RUNNERS.getByName(reader).woken(call))),
+    Waker.layer((reader, call) =>
+      Effect.tryPromise(() => env.RUNNERS.getByName(reader).woken(call)),
+    ),
 }) {}
 ```
 

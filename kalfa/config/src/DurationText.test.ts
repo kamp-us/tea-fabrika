@@ -13,6 +13,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
+
 import {
   type Case,
   cases,
@@ -41,7 +42,10 @@ it.effect.prop(
       const reach = new Reach<DurationTextClass>(DURATION_TEXT_CLASSES);
       const holds = Schema.is(Setting.DurationText);
 
-      for (const one of [...cases(draw), { id: "e" as const, value: `x1 seconds`, taken: false, narrowing: false }]) {
+      for (const one of [
+        ...cases(draw),
+        { id: "e" as const, value: `x1 seconds`, taken: false, narrowing: false },
+      ]) {
         if (holds(one.value)) {
           expect(readsAboveZero(one.value), label(one)).toBe(true);
         }
@@ -66,7 +70,9 @@ it.effect.prop(
 
       for (const one of cases(draw)) {
         expect(holds(one.value), label(one)).toBe(one.taken);
-        expect(readsAboveZero(one.value), `${label(one)}: Effect reads it above zero`).toBe(one.taken || one.narrowing);
+        expect(readsAboveZero(one.value), `${label(one)}: Effect reads it above zero`).toBe(
+          one.taken || one.narrowing,
+        );
         reach.mark(one.id);
       }
 
@@ -84,7 +90,8 @@ it.effect.prop(
     Effect.sync(() => {
       const reach = new Reach<DurationTextClass>(DURATION_TEXT_CLASSES);
       const holds = Schema.is(Setting.DurationText);
-      const written = () => JsonSchema.format(JsonSchema.make(Schema.toCodecJson(Setting.DurationText)));
+      const written = () =>
+        JsonSchema.format(JsonSchema.make(Schema.toCodecJson(Setting.DurationText)));
 
       expect(written).not.toThrow();
 
@@ -118,10 +125,16 @@ const started = (text: string) =>
     Effect.scoped(
       Layer.build(
         SettingGroup.layer(groupOf(), { version: "1.2.3", repo: "/work" }).pipe(
-          Layer.provide(MemoryFiles.layer({ files: { [REPO]: `[demo]\nwait = ${JSON.stringify(text)}\n` } })),
+          Layer.provide(
+            MemoryFiles.layer({ files: { [REPO]: `[demo]\nwait = ${JSON.stringify(text)}\n` } }),
+          ),
         ),
       ),
-    ).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one" } })))),
+    ).pipe(
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one" } })),
+      ),
+    ),
   );
 
 /** One text of each refused class, not drawn: the message's form does not change with the text. */
@@ -144,8 +157,12 @@ it.effect(
 
         expect(refused.reason, `${id}: ${text}`).toBe("invalid");
         expect(refused.line, `${id}: ${text}: its line`).toBe(2);
-        expect(refused.message, `${id}: ${text}: the rule in words`).toContain("a length of time above zero");
-        expect(refused.printed, `${id}: ${text}: never the pattern`).not.toMatch(/\[1-9\]|\\d|\(\?:/u);
+        expect(refused.message, `${id}: ${text}: the rule in words`).toContain(
+          "a length of time above zero",
+        );
+        expect(refused.printed, `${id}: ${text}: never the pattern`).not.toMatch(
+          /\[1-9\]|\\d|\(\?:/u,
+        );
       }
     }),
 );

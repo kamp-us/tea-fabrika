@@ -12,8 +12,8 @@ type FixtureClock = {
   readonly advanceTo: (at: number) => Effect.Effect<void>;
 };
 
-const clock = yield* fixtureClock;
-const w = yield* world(QuotaRunnerTest.defaults, clock);
+const clock = yield * fixtureClock;
+const w = yield * world(QuotaRunnerTest.defaults, clock);
 // The charge tape uses w as before. Its stand-in platform advances only to saved alarms.
 // The boundary example uses clock.advanceTo explicitly, then calls the same w.view.
 ```
@@ -47,11 +47,11 @@ The issue records one broad-suite failure: `53 → 54` local writes at exactly `
 recovery use. Twelve narrow stock-time attempts passed. The first suspects were an equal-length journal replacement,
 an equal-length checkpoint replacement, and an activity marker. The operation and saved row distinguish them:
 
-| Synthetic replay | Observed result |
-| --- | --- |
-| Existing 10 cells, pinned Date; advance to the reset boundary just before the bystander's open at tape index 9 (`alpha:1 ask`, `alpha:2` bystander) | Twice: the same `53 → 54` writes at `1,929` bytes; fault and recovery unchanged. Both no-jump controls passed. |
-| Minimized: boot, open `alpha:2`, snapshot, advance to supervisor init time + `4,999` ms, open it again | Whole local account and saved journal unchanged. |
-| Same minimized replay at init time + `5,000` ms | One local `journal` charge, `+1` write and `+0` bytes, not recovery. Idle `healthyAt` changed `1794542400000 → 1794542405000`; only that field changed and the journal stayed `393` bytes. The old unchanged-account oracle went red. |
+| Synthetic replay                                                                                                                                    | Observed result                                                                                                                                                                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Existing 10 cells, pinned Date; advance to the reset boundary just before the bystander's open at tape index 9 (`alpha:1 ask`, `alpha:2` bystander) | Twice: the same `53 → 54` writes at `1,929` bytes; fault and recovery unchanged. Both no-jump controls passed.                                                                                                                        |
+| Minimized: boot, open `alpha:2`, snapshot, advance to supervisor init time + `4,999` ms, open it again                                              | Whole local account and saved journal unchanged.                                                                                                                                                                                      |
+| Same minimized replay at init time + `5,000` ms                                                                                                     | One local `journal` charge, `+1` write and `+0` bytes, not recovery. Idle `healthyAt` changed `1794542400000 → 1794542405000`; only that field changed and the journal stayed `393` bytes. The old unchanged-account oracle went red. |
 
 Public evidence: [full tape](https://github.com/kamp-us/tea-fabrika/issues/3111#issuecomment-7313711038) and
 [threshold](https://github.com/kamp-us/tea-fabrika/issues/3111#issuecomment-7313729809). The synthetic probes are
@@ -104,11 +104,11 @@ terms; `healthyAt` and `resetAfterMs` are existing source keys.
 
 ## Laws
 
-| Law | Kind and inputs | Break that turns it red |
-| --- | --- | --- |
-| Q12 charge of committed entries, bystanders, and reopen | Existing `it.effect.prop` parts with `Narrow` and existing pinned `WIDE_TAPE` | Charge an inbox ack to the program (existing product plant), charge a bystander, or charge an unchanged reopen. For the fixture, omit deadline advancement with Date frozen: the real throw cannot settle to a successor. The captured index 9 replay shows the exact red when a legitimate time-driven write enters the tape. |
-| Q12 idle open at the reset boundary | New `it.effect`, fixed adjacent milliseconds with an already initialized idle journal. Generation adds nothing to the two sides of this exact boundary. | Change `>=` to `>` and the exact-boundary write is missing; reset one millisecond too early and the +`4,999` open changes the journal. Skip the journal charge for zero growth and the journal changes without the expected write. If `advanceTo` does not reach the object's clock, the exact-boundary case also fails. These are predicted breaks, not edits to product code. |
-| Q12 exact quota cap and refusal | Existing `it.effect.prop` parts with `Tape` | Admit over the cap, or save a charged row on a refusal. Both parts stay unchanged and must still pass. |
+| Law                                                     | Kind and inputs                                                                                                                                         | Break that turns it red                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Q12 charge of committed entries, bystanders, and reopen | Existing `it.effect.prop` parts with `Narrow` and existing pinned `WIDE_TAPE`                                                                           | Charge an inbox ack to the program (existing product plant), charge a bystander, or charge an unchanged reopen. For the fixture, omit deadline advancement with Date frozen: the real throw cannot settle to a successor. The captured index 9 replay shows the exact red when a legitimate time-driven write enters the tape.                                                  |
+| Q12 idle open at the reset boundary                     | New `it.effect`, fixed adjacent milliseconds with an already initialized idle journal. Generation adds nothing to the two sides of this exact boundary. | Change `>=` to `>` and the exact-boundary write is missing; reset one millisecond too early and the +`4,999` open changes the journal. Skip the journal charge for zero growth and the journal changes without the expected write. If `advanceTo` does not reach the object's clock, the exact-boundary case also fails. These are predicted breaks, not edits to product code. |
+| Q12 exact quota cap and refusal                         | Existing `it.effect.prop` parts with `Tape`                                                                                                             | Admit over the cap, or save a charged row on a refusal. Both parts stay unchanged and must still pass.                                                                                                                                                                                                                                                                          |
 
 ### Generators
 
@@ -138,10 +138,10 @@ The target file runs in memory on synthetic data and platform stand-ins: no netw
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | ---: |
-| [`runtime-quotas.laws.test.ts`](../../next/apps/fabrika/src/runtime-quotas.laws.test.ts) | Scoped clock, existing stand-in alarm progression, and one pinned threshold example with a read-only journal snapshot. | 0 |
-| `.kalfa/quests/3111-q12-write-receipts-PLAN.md` | This plan. | 0 |
+| File                                                                                     | Change                                                                                                                 | Product lines expected |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------: |
+| [`runtime-quotas.laws.test.ts`](../../next/apps/fabrika/src/runtime-quotas.laws.test.ts) | Scoped clock, existing stand-in alarm progression, and one pinned threshold example with a read-only journal snapshot. |                      0 |
+| `.kalfa/quests/3111-q12-write-receipts-PLAN.md`                                          | This plan.                                                                                                             |                      0 |
 
 ## Size
 

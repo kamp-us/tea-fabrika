@@ -12,34 +12,34 @@ import { Supervisor } from "@kalfa/program";
 `Context.Service` keyed `@kalfa/program/Supervisor`. It has no default, so a supervised program run without one does
 not compile. The app picks where the records go.
 
-| Call | Type |
-| --- | --- |
+| Call            | Type                      |
+| --------------- | ------------------------- |
 | `record(entry)` | `(Entry) => Effect<void>` |
 
-| Layer | Where the records go |
-| --- | --- |
-| `SupervisorMemory.layer`, from `@kalfa/program/memory` | In memory. See [The memory entry point](./memory.md). |
+| Layer                                                  | Where the records go                                                                        |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `SupervisorMemory.layer`, from `@kalfa/program/memory` | In memory. See [The memory entry point](./memory.md).                                       |
 | `SupervisorLedger.layer`, from `@kalfa/program/ledger` | On `supervisor/<process name>`. See [The ledger entry point](./ledger.md#supervisorledger). |
 
 ## Records
 
-| Schema | Fields |
-| --- | --- |
-| `Supervisor.Restart` | `restart { program, process, pid, restarts, reason, wait, at }` |
-| `Supervisor.Stop` | `stop { program, process, pid, restarts, reason, at }` |
-| `Supervisor.TakenOver` | `taken_over { program, process, pid, at }` |
-| `Supervisor.Entry` | `Restart \| Stop \| TakenOver` |
-| `Supervisor.Defect` | `defect { class }`: the defect case of the exit reason. |
+| Schema                 | Fields                                                          |
+| ---------------------- | --------------------------------------------------------------- |
+| `Supervisor.Restart`   | `restart { program, process, pid, restarts, reason, wait, at }` |
+| `Supervisor.Stop`      | `stop { program, process, pid, restarts, reason, at }`          |
+| `Supervisor.TakenOver` | `taken_over { program, process, pid, at }`                      |
+| `Supervisor.Entry`     | `Restart \| Stop \| TakenOver`                                  |
+| `Supervisor.Defect`    | `defect { class }`: the defect case of the exit reason.         |
 
-| Field | What it holds |
-| --- | --- |
-| `program` | The program's name. |
-| `process` | The process name, or the program's name for a raw run call. |
-| `pid` | The pid of the life that died, or that was taken over. |
+| Field      | What it holds                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `program`  | The program's name.                                                                                                                               |
+| `process`  | The process name, or the program's name for a raw run call.                                                                                       |
+| `pid`      | The pid of the life that died, or that was taken over.                                                                                            |
 | `restarts` | Not on a takeover. For a restart, its number since the policy last counted from zero: 1, 2, and on. For a stop, how many restarts came before it. |
-| `reason` | The defect, named by its class, never its message. |
-| `wait` | The Schedule's delay before the new life, in milliseconds. |
-| `at` | When the life stopped, by the app's clock. Never used to decide anything. |
+| `reason`   | The defect, named by its class, never its message.                                                                                                |
+| `wait`     | The Schedule's delay before the new life, in milliseconds.                                                                                        |
+| `at`       | When the life stopped, by the app's clock. Never used to decide anything.                                                                         |
 
 The type of one record is `typeof Supervisor.Entry.Type`.
 

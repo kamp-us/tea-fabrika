@@ -8,6 +8,7 @@
  * refuses it as `Project` does.
  */
 import { HashMap, Option, Result, Schema } from "effect";
+
 import type { ChangeRefused } from "../Errors.ts";
 import { Revision } from "../Ids.ts";
 import type { Kept } from "../Kept.ts";
@@ -33,7 +34,10 @@ export class Held {
 
   /** The project's revision, or 0 before a `created`. */
   get revision(): Revision {
-    return Option.match(this.project, { onNone: () => ZERO, onSome: (project) => project.revision });
+    return Option.match(this.project, {
+      onNone: () => ZERO,
+      onSome: (project) => project.revision,
+    });
   }
 
   /** The revision a signed change, byte for byte, was kept at. */

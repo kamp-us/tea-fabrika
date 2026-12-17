@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { BREAK, bodyText, inert, messageText, type PrBody } from "./body.ts";
 
 // The texts a build writes where GitHub reads them. Only code names a ticket
@@ -18,7 +19,9 @@ describe("a builder's words", () => {
   });
 
   it("are left alone where they name no ticket", () => {
-    expect(inert("Opens the windows (#hash, issue 7, PR-2).")).toBe("Opens the windows (#hash, issue 7, PR-2).");
+    expect(inert("Opens the windows (#hash, issue 7, PR-2).")).toBe(
+      "Opens the windows (#hash, issue 7, PR-2).",
+    );
   });
 });
 

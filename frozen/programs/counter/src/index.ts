@@ -46,7 +46,8 @@ export const counter = defineProgram({
     Effect.gen(function* () {
       const counted = yield* machines.count.get("count").start();
       yield* serve({
-        press: (press) => (press === "plus" ? counted.dispatch({ type: "plus" }).pipe(Effect.orDie) : end),
+        press: (press) =>
+          press === "plus" ? counted.dispatch({ type: "plus" }).pipe(Effect.orDie) : end,
       });
       yield* send("n", counted.getState().n);
     }).pipe(Effect.scoped),

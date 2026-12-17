@@ -1,14 +1,30 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, Context, Effect, Exit, Option, Redacted, Schema, Tracer } from "effect";
+
 import { FinishedSpan, tracer } from "./index.ts";
 import type { Store } from "./index.ts";
-import { contains, depth, name, ref, revokedProxy, spanId, traceId, word } from "./Spans.test-support.ts";
+import {
+  contains,
+  depth,
+  name,
+  ref,
+  revokedProxy,
+  spanId,
+  traceId,
+  word,
+} from "./Spans.test-support.ts";
 import type { Subject } from "./StoreTest.ts";
 
-class LeaseBusy extends Schema.TaggedError<LeaseBusy, { readonly brand: unique symbol }>()("LeaseBusy", {
-  message: Schema.String,
-}) {}
-class OtherLeaseBusy extends Schema.TaggedError<OtherLeaseBusy, { readonly brand: unique symbol }>()("LeaseBusy", {}) {}
+class LeaseBusy extends Schema.TaggedError<LeaseBusy, { readonly brand: unique symbol }>()(
+  "LeaseBusy",
+  {
+    message: Schema.String,
+  },
+) {}
+class OtherLeaseBusy extends Schema.TaggedError<
+  OtherLeaseBusy,
+  { readonly brand: unique symbol }
+>()("LeaseBusy", {}) {}
 class Derived extends LeaseBusy {}
 
 const withOffers = ({ store, read }: Effect.Success<Subject["make"]>) => {
@@ -24,11 +40,18 @@ const withOffers = ({ store, read }: Effect.Success<Subject["make"]>) => {
 
 const assertExit = (actual: Exit.Exit<unknown, unknown>, input: Exit.Exit<unknown, unknown>) => {
   expect(actual._tag).toBe(input._tag);
-  if (Exit.isSuccess(input) && Exit.isSuccess(actual)) expect(Object.is(input.value, actual.value)).toBe(true);
+  if (Exit.isSuccess(input) && Exit.isSuccess(actual))
+    expect(Object.is(input.value, actual.value)).toBe(true);
   if (Exit.isFailure(input) && Exit.isFailure(actual)) {
     const payload = (reason: Cause.Reason<unknown>) =>
-      Cause.isFailReason(reason) ? reason.error : Cause.isDieReason(reason) ? reason.defect : reason.fiberId;
-    expect(actual.cause.reasons.map((reason) => reason._tag)).toEqual(input.cause.reasons.map((reason) => reason._tag));
+      Cause.isFailReason(reason)
+        ? reason.error
+        : Cause.isDieReason(reason)
+          ? reason.defect
+          : reason.fiberId;
+    expect(actual.cause.reasons.map((reason) => reason._tag)).toEqual(
+      input.cause.reasons.map((reason) => reason._tag),
+    );
     for (const [index, reason] of input.cause.reasons.entries()) {
       expect(Object.is(payload(actual.cause.reasons[index]!), payload(reason))).toBe(true);
     }
@@ -37,7 +60,10 @@ const assertExit = (actual: Exit.Exit<unknown, unknown>, input: Exit.Exit<unknow
 
 const assertNoRaw = (span: FinishedSpan, marker: string, ...objects: Array<unknown>) => {
   expect(
-    contains(span, (value) => objects.includes(value) || (typeof value === "string" && value.includes(marker))),
+    contains(
+      span,
+      (value) => objects.includes(value) || (typeof value === "string" && value.includes(marker)),
+    ),
   ).toBe(false);
 };
 
@@ -46,7 +72,11 @@ const fullDetail = { ...reasonOnly, explanation: "Another worker holds the lease
 const ruleFor = (
   span: string,
   detail = reasonOnly,
-): { span: string; prototype: object; detail: typeof reasonOnly } => ({ span, prototype: LeaseBusy.prototype, detail });
+): { span: string; prototype: object; detail: typeof reasonOnly } => ({
+  span,
+  prototype: LeaseBusy.prototype,
+  detail,
+});
 
 export const failureSuite = (subject: Subject): void => {
   it.effect.prop(
@@ -62,9 +92,13 @@ export const failureSuite = (subject: Subject): void => {
           getterReads++;
           return marker;
         };
-        const declared = Object.defineProperty(LeaseBusy.make({ message: marker }), "name", { value: marker });
+        const declared = Object.defineProperty(LeaseBusy.make({ message: marker }), "name", {
+          value: marker,
+        });
         const defect = Object.defineProperty(new RangeError(marker), "name", { value: marker });
-        const instanceAccessor = Object.defineProperty(new RangeError(marker), "name", { get: getter });
+        const instanceAccessor = Object.defineProperty(new RangeError(marker), "name", {
+          get: getter,
+        });
         class AccessorName extends RangeError {}
         class NonStringName extends RangeError {}
         Object.defineProperty(AccessorName.prototype, "name", { get: getter });
@@ -86,7 +120,10 @@ export const failureSuite = (subject: Subject): void => {
           },
         );
         const repeat: object = Object.create(loopingPrototype);
-        const compound = Cause.fromReasons([Cause.makeDieReason(defect), Cause.makeFailReason(declared)]);
+        const compound = Cause.fromReasons([
+          Cause.makeDieReason(defect),
+          Cause.makeFailReason(declared),
+        ]);
         const cases = [
           [Exit.fail(declared), "failure", "LeaseBusy"],
           [Exit.die(defect), "failure", "RangeError"],
@@ -117,8 +154,20 @@ export const failureSuite = (subject: Subject): void => {
           for (const span of [offered[index], latest]) {
             expect(span?.name).toBe(`${name}.${index}`);
             expect(span?.outcome).toStrictEqual({ _tag: outcome });
-            expect(span?.attributes).toStrictEqual(errorType === undefined ? {} : { "error.type": errorType });
-            assertNoRaw(span!, marker, declared, defect, instanceAccessor, revoked, uninspectable, repeat, input);
+            expect(span?.attributes).toStrictEqual(
+              errorType === undefined ? {} : { "error.type": errorType },
+            );
+            assertNoRaw(
+              span!,
+              marker,
+              declared,
+              defect,
+              instanceAccessor,
+              revoked,
+              uninspectable,
+              repeat,
+              input,
+            );
           }
         }
         expect(getterReads).toBe(0);
@@ -168,7 +217,10 @@ export const failureSuite = (subject: Subject): void => {
             const exit = yield* Effect.gen(function* () {
               child = yield* Effect.currentSpan;
               return yield* input;
-            }).pipe(Effect.withSpan(childName, { links: [{ span: link, attributes: {} }] }), Effect.exit);
+            }).pipe(
+              Effect.withSpan(childName, { links: [{ span: link, attributes: {} }] }),
+              Effect.exit,
+            );
             const siblingExit = yield* Effect.gen(function* () {
               sibling = yield* Effect.currentSpan;
               return yield* input;
@@ -192,8 +244,14 @@ export const failureSuite = (subject: Subject): void => {
             expect(kept.attributes).toStrictEqual({ "error.type": "LeaseBusy" });
             expect(decode(kept)).toStrictEqual(kept);
             for (const tag of ["success", "interruption"]) {
-              expect(decode({ ...kept, outcome: { _tag: tag } }).outcome).toStrictEqual({ _tag: tag });
-              for (const extra of [detail, { explanation: fullDetail.explanation }, { retryable: false }]) {
+              expect(decode({ ...kept, outcome: { _tag: tag } }).outcome).toStrictEqual({
+                _tag: tag,
+              });
+              for (const extra of [
+                detail,
+                { explanation: fullDetail.explanation },
+                { retryable: false },
+              ]) {
                 expect(() => decode({ ...kept, outcome: { _tag: tag, detail: extra } })).toThrow();
               }
             }
@@ -240,26 +298,50 @@ export const failureSuite = (subject: Subject): void => {
           noDetail("die", Exit.die(failure)),
           noDetail(
             "two fails",
-            Exit.failCause(Cause.fromReasons<LeaseBusy | OtherLeaseBusy>([fail, Cause.makeFailReason(foreign)])),
+            Exit.failCause(
+              Cause.fromReasons<LeaseBusy | OtherLeaseBusy>([fail, Cause.makeFailReason(foreign)]),
+            ),
           ),
-          noDetail("fail and die", Exit.failCause(Cause.fromReasons([fail, Cause.makeDieReason(failure)]))),
-          noDetail("fail and interrupt", Exit.failCause(Cause.fromReasons([fail, Cause.makeInterruptReason(21)]))),
+          noDetail(
+            "fail and die",
+            Exit.failCause(Cause.fromReasons([fail, Cause.makeDieReason(failure)])),
+          ),
+          noDetail(
+            "fail and interrupt",
+            Exit.failCause(Cause.fromReasons([fail, Cause.makeInterruptReason(21)])),
+          ),
         ] as const;
-        for (const [index, [label, tracer, spanName, input, outcome, errorType]] of cases.entries()) {
+        for (const [
+          index,
+          [label, tracer, spanName, input, outcome, errorType],
+        ] of cases.entries()) {
           const operation: Effect.Effect<unknown, unknown> = input;
-          assertExit(yield* operation.pipe(Effect.withSpan(spanName), Effect.exit, Effect.withTracer(tracer)), input);
+          assertExit(
+            yield* operation.pipe(
+              Effect.withSpan(spanName),
+              Effect.exit,
+              Effect.withTracer(tracer),
+            ),
+            input,
+          );
           const offer = offered[index];
           const kept = (yield* read).find((span) => span.spanId === offer?.spanId);
           for (const span of [offer, kept]) {
             expect(span?.name, label).toBe(spanName);
             expect(span?.outcome, label).toStrictEqual({ _tag: outcome });
-            expect(span?.attributes, label).toStrictEqual(errorType === undefined ? {} : { "error.type": errorType });
+            expect(span?.attributes, label).toStrictEqual(
+              errorType === undefined ? {} : { "error.type": errorType },
+            );
             assertNoRaw(span!, marker, failure, foreign, derived, revoked, input);
           }
         }
         expect(offered).toHaveLength(cases.length);
         // Calibrate the negative matrix with the same rule and prototype as a single Fail.
-        const exit = yield* Effect.fail(failure).pipe(Effect.withSpan(name), Effect.exit, Effect.withTracer(active));
+        const exit = yield* Effect.fail(failure).pipe(
+          Effect.withSpan(name),
+          Effect.exit,
+          Effect.withTracer(active),
+        );
         assertExit(exit, Exit.fail(failure));
         expect(offered.at(-1)?.outcome).toStrictEqual({ _tag: "failure", detail: reasonOnly });
       }),
@@ -282,7 +364,11 @@ export const failureSuite = (subject: Subject): void => {
             return marker;
           },
         };
-        const source = Object.defineProperty({ ...fullDetail, extra: { marker } }, "unrelated", accessor);
+        const source = Object.defineProperty(
+          { ...fullDetail, extra: { marker } },
+          "unrelated",
+          accessor,
+        );
         const winner = ruleFor(name, source);
         const rules = [
           revokedProxy(ruleFor(name)),
@@ -291,7 +377,10 @@ export const failureSuite = (subject: Subject): void => {
           Object.defineProperty(ruleFor(name), "prototype", accessor),
           Object.defineProperty(ruleFor(name), "detail", accessor),
           Object.setPrototypeOf({}, ruleFor(name)),
-          ruleFor(name, Object.defineProperty({ ...reasonOnly }, "retryable", { value: undefined })),
+          ruleFor(
+            name,
+            Object.defineProperty({ ...reasonOnly }, "retryable", { value: undefined }),
+          ),
           ruleFor(name, Object.setPrototypeOf({}, { reason: marker })),
           ruleFor(name, Object.defineProperty({ ...reasonOnly }, "reason", accessor)),
           ruleFor(name, Object.defineProperty({ ...reasonOnly }, "explanation", accessor)),
@@ -349,7 +438,11 @@ export const failureSuite = (subject: Subject): void => {
         const partial = start(`${name}.inherited`);
         partial.end(5n, input);
         expect(getterReads).toBe(0);
-        expect(offered.map((span) => span.spanId)).toStrictEqual([first.spanId, second.spanId, partial.spanId]);
+        expect(offered.map((span) => span.spanId)).toStrictEqual([
+          first.spanId,
+          second.spanId,
+          partial.spanId,
+        ]);
         for (const span of [...offered.slice(1), ...(yield* read)]) {
           expect(span.outcome).toStrictEqual({
             _tag: "failure",

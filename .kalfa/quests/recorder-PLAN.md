@@ -7,8 +7,8 @@ This is `next/` and our tooling (`.agents/`, the `oxlint-plugins` folder, the CI
 app is not touched. It builds ("the
 it.prop and Recorder decision", the owner's ruling of 2026-11-15), which answers the open "way to
 spy" of, inside the toolbox rule of
- and the placement rule of
- (test layers stay beside
+and the placement rule of
+(test layers stay beside
 their service).
 
 ```ts
@@ -118,7 +118,9 @@ type Watched =
 export type Method<S> = { [K in keyof S]-?: S[K] extends Watched ? K : never }[keyof S] & string;
 
 /** What one call of a method was handed: its own parameter list, and `[]` for an Effect member. */
-export type Args<S, M extends Method<S>> = S[M] extends (...args: infer A) => unknown ? Readonly<A> : readonly [];
+export type Args<S, M extends Method<S>> = S[M] extends (...args: infer A) => unknown
+  ? Readonly<A>
+  : readonly [];
 
 /** The error a method fails with, read from its own type. `never` for a method that cannot fail. */
 export type Failure<S, M extends Method<S>> =
@@ -131,7 +133,9 @@ export type Failure<S, M extends Method<S>> =
         : never;
 
 /** One recorded call. A union over the methods, so a check on `method` narrows `args`. */
-export type Call<S> = { [M in Method<S>]: { readonly method: M; readonly args: Args<S, M> } }[Method<S>];
+export type Call<S> = {
+  [M in Method<S>]: { readonly method: M; readonly args: Args<S, M> };
+}[Method<S>];
 
 /** The methods that fail, each with an error value of its own error type. */
 export type Fails<S> = { readonly [M in Method<S>]?: Failure<S, M> };
@@ -215,7 +219,7 @@ The shape 0555 bans, as the sweep meets it in other files (a sketch of that styl
 ```ts
 const push = vi.fn((_dir: string, _branch: string, _head: string) => Effect.void);
 const layer = Layer.succeed(Pushes, Pushes.of({ leakGrep, leakChange, leakText, push }));
-yield* Publish.publish(ask(b, head)).pipe(Effect.provide(layer));
+yield * Publish.publish(ask(b, head)).pipe(Effect.provide(layer));
 expect(push).toHaveBeenCalledWith(".", b, head); // args are `any`: a wrong arg still compiles
 ```
 
@@ -223,15 +227,22 @@ What main has, `.agents/skills/lead/scripts/pr/PushesTest.ts`: a hand-written lo
 hand-written switch per failing method.
 
 ```ts
-export type Failing = { readonly leak?: string; readonly leakChange?: string; readonly leakText?: string; readonly push?: string };
+export type Failing = {
+  readonly leak?: string;
+  readonly leakChange?: string;
+  readonly leakText?: string;
+  readonly push?: string;
+};
 
-leakGrep: (_dir, head) =>
+leakGrep: ((_dir, head) =>
   Effect.suspend(() => {
     r.calls.push(`leakgrep ${head}`);
-    return failing.leak === undefined ? Effect.void : Effect.fail(new LeakGrepRefused({ reason: failing.leak }));
+    return failing.leak === undefined
+      ? Effect.void
+      : Effect.fail(new LeakGrepRefused({ reason: failing.leak }));
   }),
-// ... the same block three more times
-expect(m.remote.calls).toEqual([`leakgrep ${head}`, `push ${b} ${head}`]); // Publish.test.ts
+  // ... the same block three more times
+  expect(m.remote.calls).toEqual([`leakgrep ${head}`, `push ${b} ${head}`])); // Publish.test.ts
 ```
 
 After (a sketch, not compiled): the test layer keeps only what is its own, the remote's branches.
@@ -240,7 +251,10 @@ After (a sketch, not compiled): the test layer keeps only what is its own, the r
 // PushesTest.ts
 export type Failing = Recorder.Fails<Pushes["Service"]>;
 
-export const layer = (r: Remote, fails: Failing = {}): Layer.Layer<Pushes | Recorder.Recorded<Pushes>> =>
+export const layer = (
+  r: Remote,
+  fails: Failing = {},
+): Layer.Layer<Pushes | Recorder.Recorded<Pushes>> =>
   Recorder.layer(
     Pushes,
     {
@@ -257,7 +271,11 @@ Effect.gen(function* () {
   const e = yield* Effect.flip(Publish.publish(ask(b, head)));
   expect(e._tag).toBe("LeakGrepRefused");
   expect(yield* Recorder.calls(Pushes)).toEqual([{ method: "leakGrep", args: [".", head] }]);
-}).pipe(Effect.provide(memory([], { pushes: { leakGrep: new LeakGrepRefused({ reason: "private_word" }) } }).layer));
+}).pipe(
+  Effect.provide(
+    memory([], { pushes: { leakGrep: new LeakGrepRefused({ reason: "private_word" }) } }).layer,
+  ),
+);
 ```
 
 `Remote.calls` goes, and every reader of it in `Publish.test.ts` and `Queue.test.ts` reads
@@ -286,9 +304,13 @@ const files = (at: string, person: Person) =>
     }),
   );
 
-const touched = (yield* Recorder.calls(FileSystem.FileSystem)).map((call) => call.args[0]);
-const reads = (yield* Recorder.calls(FileSystem.FileSystem, "readFileString")).filter(([path]) => path === at);
-const writes = (yield* Recorder.calls(FileSystem.FileSystem)).filter((call) => WRITES.has(call.method));
+const touched = (yield * Recorder.calls(FileSystem.FileSystem)).map((call) => call.args[0]);
+const reads = (yield * Recorder.calls(FileSystem.FileSystem, "readFileString")).filter(
+  ([path]) => path === at,
+);
+const writes = (yield * Recorder.calls(FileSystem.FileSystem)).filter((call) =>
+  WRITES.has(call.method),
+);
 expect(reads).toHaveLength(1);
 expect(writes).toEqual([]);
 ```
@@ -325,26 +347,26 @@ service `Shelf` with an Effect method that can fail (`put(name, count)`), one th
 (`count(name)`), an Effect member (`size`), a Stream method (`watch(name)`) and a plain data member.
 Property laws are `it.effect.prop` with Schemas as inputs, and the seed is the package's.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| R1. A method name the service lacks fails to compile in `fails` and in `calls(Service, name)`, and `Method<S>` is exactly the effectful keys: data, `Sink` and symbol members are not methods | type | type | widen `Method<S>` to `string`: an `@ts-expect-error` goes unused, red in a typecheck | next/packages/vitest/src/Recorder.types.test.ts |
-| R2. A wrong arg type fails to compile: `calls(Shelf, "put")` answers `ReadonlyArray<readonly [name: string, count: number]>`, narrowing a `Call` on `method` gives that tuple, and comparing it with `[1, "a"]` is an error | type | type | make `Args` `ReadonlyArray<unknown>`: R2 red in a typecheck | next/packages/vitest/src/Recorder.types.test.ts |
-| R3. `fails` takes only the method's own error type, and a method whose error is `never` cannot be named | type | type | make `Fails`' values `unknown`: R3 red in a typecheck | next/packages/vitest/src/Recorder.types.test.ts |
-| R4. The layer is `Layer<I \| Recorded<I>>`, and `calls` needs `Recorded<I>`, so a law that reads calls with only the plain service provided does not compile | type | type | give `calls` an environment of `never`: R4 red in a typecheck | next/packages/vitest/src/Recorder.types.test.ts |
-| R5. Every run of every watched member is recorded, in run order, with exactly its args; an Effect member records `[]` | test | Effect Arbitrary: Moves | record only a method's first call, or drop its last arg: R5 red. Default runs | next/packages/vitest/src/Recorder.test.ts |
-| R6. A method in `fails` is recorded, fails with exactly the given value, and its impl does not run; a method not in `fails` answers what the impl answers, value or error | test | Effect Arbitrary: Moves | run the impl before failing, or map the impl's answer: R6 red. Default runs | next/packages/vitest/src/Recorder.test.ts |
-| R7. `calls(Service, m)` equals the args of `calls(Service)` whose method is `m`, in the same order | test | Effect Arbitrary: Moves | answer the list reversed: R7 red. Default runs | next/packages/vitest/src/Recorder.test.ts |
-| R8. A call is a run: an Effect built and dropped is not recorded, one retried twice is recorded twice, and one that never ends is recorded at its start | test | scenario: three scripted runs of one `Shelf.put`, built and dropped, retried once, and `Effect.never` interrupted | record when the function is called: R8 red | next/packages/vitest/src/Recorder.test.ts |
-| R9. A Stream method is recorded when its stream runs, and one in `fails` answers a failing stream with the given value | test | scenario: one `Shelf.watch` stream run to its end, and one failing | pass Stream members through unwatched: R9 red | next/packages/vitest/src/Recorder.test.ts |
-| R10. Each build of the layer starts with no calls, and a member left out of `impl` dies with `UnimplementedError` | test | scenario: one layer provided to two runs in turn, then a call of a left-out member | keep the store at module level: R10 red | next/packages/vitest/src/Recorder.test.ts |
-| R11. `Recorder.ts` holds no double cast | lint | lint | add `impl as unknown as S` in `Recorder.ts`: `fabrika/no-type-assertions` red | next/packages/vitest/src/Recorder.ts |
-| R12. Publish and Queue keep their laws: the leak checks run before the push, in the same order, and a refused check or push stops what follows | test | Effect Arbitrary: Branch | swap the leak grep and the push in `Publish.ts`: R12 red. Default runs | .agents/skills/lead/scripts/pr/Publish.test.ts, .agents/skills/lead/scripts/pr/Queue.test.ts |
-| R13. The settings command reads only the person's file, once, and calls no write method of `FileSystem` | test | Effect Arbitrary: Inputs | make the command call `writeFile` once: R13 red. Default runs | next/packages/libfabrika/src/node/settings/Command.test.ts |
-| R14. `calls(Service, m)` with a union of names answers each name's own arg list, so a wrong arg type does not compile; `Args` and `Failure` are each name's own (fix round one) | type | type | read `Args` without splitting it over each name: R14 red in a typecheck | next/packages/vitest/src/Recorder.types.test.ts |
-| R15. An optional effectful member is a method, with its own args and error type, since `watch` records it (fix round one) | type | type | read a member as `S[K]`, `undefined` and all: R15 red in a typecheck | next/packages/vitest/src/Recorder.types.test.ts |
-| R16. A service with an overloaded effectful method does not compile as a Recorder layer, since `infer` reads only the last signature and no one `Args` is true of every call; a generic method, one signature, does compile (fix round one) | type | type | let every service through the overload refusal: R16 red in a typecheck | next/packages/vitest/src/Recorder.types.test.ts |
-| R17. `fails` names only a method `impl` gives, a `Fails<S>` value included, and `impl` names only the service's own members, read through `layer`'s key type argument (fix rounds one and two) | type | type | type `fails` as `Fails<S>` again: R17 red in a typecheck | next/packages/vitest/src/Recorder.types.test.ts |
-| R18. In the inferred call as a law writes it, `impl` inline on `Shelf` with its symbol member, a `fails` entry `impl` leaves out and a misspelled `impl` key do not compile, and a valid `fails` entry does and fails as given (fix round two) | test | scenario: one inferred `Recorder.layer` call on `Shelf` each way | type `fails` as `Fails<S>` again: R18's `@ts-expect-error` goes unused, red in a typecheck | next/packages/vitest/src/Recorder.test.ts |
+| Law                                                                                                                                                                                                                                            | Kind (lint, type or test?) | Generator                                                                                                         | Plant                                                                                      | Where                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| R1. A method name the service lacks fails to compile in `fails` and in `calls(Service, name)`, and `Method<S>` is exactly the effectful keys: data, `Sink` and symbol members are not methods                                                  | type                       | type                                                                                                              | widen `Method<S>` to `string`: an `@ts-expect-error` goes unused, red in a typecheck       | next/packages/vitest/src/Recorder.types.test.ts                                              |
+| R2. A wrong arg type fails to compile: `calls(Shelf, "put")` answers `ReadonlyArray<readonly [name: string, count: number]>`, narrowing a `Call` on `method` gives that tuple, and comparing it with `[1, "a"]` is an error                    | type                       | type                                                                                                              | make `Args` `ReadonlyArray<unknown>`: R2 red in a typecheck                                | next/packages/vitest/src/Recorder.types.test.ts                                              |
+| R3. `fails` takes only the method's own error type, and a method whose error is `never` cannot be named                                                                                                                                        | type                       | type                                                                                                              | make `Fails`' values `unknown`: R3 red in a typecheck                                      | next/packages/vitest/src/Recorder.types.test.ts                                              |
+| R4. The layer is `Layer<I \| Recorded<I>>`, and `calls` needs `Recorded<I>`, so a law that reads calls with only the plain service provided does not compile                                                                                   | type                       | type                                                                                                              | give `calls` an environment of `never`: R4 red in a typecheck                              | next/packages/vitest/src/Recorder.types.test.ts                                              |
+| R5. Every run of every watched member is recorded, in run order, with exactly its args; an Effect member records `[]`                                                                                                                          | test                       | Effect Arbitrary: Moves                                                                                           | record only a method's first call, or drop its last arg: R5 red. Default runs              | next/packages/vitest/src/Recorder.test.ts                                                    |
+| R6. A method in `fails` is recorded, fails with exactly the given value, and its impl does not run; a method not in `fails` answers what the impl answers, value or error                                                                      | test                       | Effect Arbitrary: Moves                                                                                           | run the impl before failing, or map the impl's answer: R6 red. Default runs                | next/packages/vitest/src/Recorder.test.ts                                                    |
+| R7. `calls(Service, m)` equals the args of `calls(Service)` whose method is `m`, in the same order                                                                                                                                             | test                       | Effect Arbitrary: Moves                                                                                           | answer the list reversed: R7 red. Default runs                                             | next/packages/vitest/src/Recorder.test.ts                                                    |
+| R8. A call is a run: an Effect built and dropped is not recorded, one retried twice is recorded twice, and one that never ends is recorded at its start                                                                                        | test                       | scenario: three scripted runs of one `Shelf.put`, built and dropped, retried once, and `Effect.never` interrupted | record when the function is called: R8 red                                                 | next/packages/vitest/src/Recorder.test.ts                                                    |
+| R9. A Stream method is recorded when its stream runs, and one in `fails` answers a failing stream with the given value                                                                                                                         | test                       | scenario: one `Shelf.watch` stream run to its end, and one failing                                                | pass Stream members through unwatched: R9 red                                              | next/packages/vitest/src/Recorder.test.ts                                                    |
+| R10. Each build of the layer starts with no calls, and a member left out of `impl` dies with `UnimplementedError`                                                                                                                              | test                       | scenario: one layer provided to two runs in turn, then a call of a left-out member                                | keep the store at module level: R10 red                                                    | next/packages/vitest/src/Recorder.test.ts                                                    |
+| R11. `Recorder.ts` holds no double cast                                                                                                                                                                                                        | lint                       | lint                                                                                                              | add `impl as unknown as S` in `Recorder.ts`: `fabrika/no-type-assertions` red              | next/packages/vitest/src/Recorder.ts                                                         |
+| R12. Publish and Queue keep their laws: the leak checks run before the push, in the same order, and a refused check or push stops what follows                                                                                                 | test                       | Effect Arbitrary: Branch                                                                                          | swap the leak grep and the push in `Publish.ts`: R12 red. Default runs                     | .agents/skills/lead/scripts/pr/Publish.test.ts, .agents/skills/lead/scripts/pr/Queue.test.ts |
+| R13. The settings command reads only the person's file, once, and calls no write method of `FileSystem`                                                                                                                                        | test                       | Effect Arbitrary: Inputs                                                                                          | make the command call `writeFile` once: R13 red. Default runs                              | next/packages/libfabrika/src/node/settings/Command.test.ts                                   |
+| R14. `calls(Service, m)` with a union of names answers each name's own arg list, so a wrong arg type does not compile; `Args` and `Failure` are each name's own (fix round one)                                                                | type                       | type                                                                                                              | read `Args` without splitting it over each name: R14 red in a typecheck                    | next/packages/vitest/src/Recorder.types.test.ts                                              |
+| R15. An optional effectful member is a method, with its own args and error type, since `watch` records it (fix round one)                                                                                                                      | type                       | type                                                                                                              | read a member as `S[K]`, `undefined` and all: R15 red in a typecheck                       | next/packages/vitest/src/Recorder.types.test.ts                                              |
+| R16. A service with an overloaded effectful method does not compile as a Recorder layer, since `infer` reads only the last signature and no one `Args` is true of every call; a generic method, one signature, does compile (fix round one)    | type                       | type                                                                                                              | let every service through the overload refusal: R16 red in a typecheck                     | next/packages/vitest/src/Recorder.types.test.ts                                              |
+| R17. `fails` names only a method `impl` gives, a `Fails<S>` value included, and `impl` names only the service's own members, read through `layer`'s key type argument (fix rounds one and two)                                                 | type                       | type                                                                                                              | type `fails` as `Fails<S>` again: R17 red in a typecheck                                   | next/packages/vitest/src/Recorder.types.test.ts                                              |
+| R18. In the inferred call as a law writes it, `impl` inline on `Shelf` with its symbol member, a `fails` entry `impl` leaves out and a misspelled `impl` key do not compile, and a valid `fails` entry does and fails as given (fix round two) | test                       | scenario: one inferred `Recorder.layer` call on `Shelf` each way                                                  | type `fails` as `Fails<S>` again: R18's `@ts-expect-error` goes unused, red in a typecheck | next/packages/vitest/src/Recorder.test.ts                                                    |
 
 - R5, R6 and R7 draw `Moves`, a Schema of a list of `Shelf` calls, each a tagged pick with its
   args, so Effect's Arbitrary builds the inputs. `Branch` and `Inputs` are the Schemas those test
@@ -358,19 +380,19 @@ Property laws are `it.effect.prop` with Schemas as inputs, and the seed is the p
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/vitest/src/Recorder.ts | build | 120 | new: the types above, `layer`, `calls`, each with its doc block and `@stability unstable` |
-| next/packages/vitest/src/index.ts | build | 1 | `export * as Recorder from "./Recorder.ts"`; the header comment names the Recorder |
-| next/packages/vitest/package.json | build | 1 | the `description` names the Recorder; no dependency changes, since `effect` is already one |
-| next/packages/vitest/src/Recorder.test.ts | tests | tests | R5 to R10, with the made-up `Shelf` service |
-| next/packages/vitest/src/Recorder.types.test.ts | tests | tests | R1 to R4 |
-| .agents/skills/lead/scripts/pr/PushesTest.ts | tests | tests | built on `Recorder.layer`; `Remote.calls` goes; `Failing` is `Recorder.Fails` |
-| .agents/skills/lead/scripts/pr/Publish.test.ts | tests | tests | R12: each read of `remote.calls` becomes `Recorder.calls(Pushes)` inside the provide |
-| .agents/skills/lead/scripts/pr/Queue.test.ts | tests | tests | R12: the same, and its `leak` keys become method names |
-| next/packages/libfabrika/src/node/settings/Command.test.ts | tests | tests | R13: the hand-written `FileSystem` becomes `Recorder.layer` over `FileSystem.makeNoop`; `Counts` goes |
-| .glossary/TERMS.md | build | docs | a `Recorder` row in "Shared names": the test package's test spy (Fowler, Meszaros), not `Recording`, the runtime service |
-| .patterns/a-law-watches-calls-with-a-recorder.md | build | docs | new, with the write-pattern skill: how a law watches a call, with the Pushes example, and where a test layer builds on the Recorder |
+| File                                                       | Owner | Product lines expected | Change                                                                                                                              |
+| ---------------------------------------------------------- | ----- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/vitest/src/Recorder.ts                       | build | 120                    | new: the types above, `layer`, `calls`, each with its doc block and `@stability unstable`                                           |
+| next/packages/vitest/src/index.ts                          | build | 1                      | `export * as Recorder from "./Recorder.ts"`; the header comment names the Recorder                                                  |
+| next/packages/vitest/package.json                          | build | 1                      | the `description` names the Recorder; no dependency changes, since `effect` is already one                                          |
+| next/packages/vitest/src/Recorder.test.ts                  | tests | tests                  | R5 to R10, with the made-up `Shelf` service                                                                                         |
+| next/packages/vitest/src/Recorder.types.test.ts            | tests | tests                  | R1 to R4                                                                                                                            |
+| .agents/skills/lead/scripts/pr/PushesTest.ts               | tests | tests                  | built on `Recorder.layer`; `Remote.calls` goes; `Failing` is `Recorder.Fails`                                                       |
+| .agents/skills/lead/scripts/pr/Publish.test.ts             | tests | tests                  | R12: each read of `remote.calls` becomes `Recorder.calls(Pushes)` inside the provide                                                |
+| .agents/skills/lead/scripts/pr/Queue.test.ts               | tests | tests                  | R12: the same, and its `leak` keys become method names                                                                              |
+| next/packages/libfabrika/src/node/settings/Command.test.ts | tests | tests                  | R13: the hand-written `FileSystem` becomes `Recorder.layer` over `FileSystem.makeNoop`; `Counts` goes                               |
+| .glossary/TERMS.md                                         | build | docs                   | a `Recorder` row in "Shared names": the test package's test spy (Fowler, Meszaros), not `Recording`, the runtime service            |
+| .patterns/a-law-watches-calls-with-a-recorder.md           | build | docs                   | new, with the write-pattern skill: how a law watches a call, with the Pushes example, and where a test layer builds on the Recorder |
 
 - `next/packages/vitest` is the test primitives' own package, the part `fabrika/package-imports`
   names "test primitives", which may import none of our names, and `Recorder.ts` imports only
@@ -439,20 +461,20 @@ the `oxlint-plugins` folder and the CI scripts, one match per call.
 `toHaveBeenCalled*` matches in 9 files, and 74 `vi.spyOn(` calls in 29 files (0579 counted 73 with
 `rg -c`, which counts lines; one line holds two calls). By folder:
 
-| Folder | `vi.fn` | `toHaveBeenCalled*` | `spyOn` | What it watches, and what it needs first |
-|---|---|---|---|---|
-| `libfabrika/src/transport` | 9 | 11 | 1 | `admit`, `consume` and `route` passed as plain functions to `checkHello` and `answerFrame`; 1 `crypto.subtle` spy. Needs a product change: those arguments become a service the law records. Slice 1 landed in #1526; slice 2 (the hello's admission, `Admissions`) is built in #1638. The folder's lock waits: its lint rule (L1) is not in that round |
-| `libfabrika/src/cloudflare` | 8 | 0 | 15 | WebSocket and object-state doubles, which are platform fakes for this package, not the Recorder; spies on `Effect.result` 3, `ProgramRunner.withLoader` 3, `SpanSink.layer` 3, `ProjectClient.make` 1, `Tracer.NativeSpan.prototype` 1, `console` 1, `process.stdout` and `process.stderr` 2, `crypto.subtle` 1 |
-| `libfabrika/src/node` (the `RunnerAdmission` integration law) | 4 | 0 | 0 | platform namespace doubles; platform fakes, not the Recorder |
-| `libfabrika/src/node/dev` | 0 | 2 | 15 | `fetch` 7, `process.kill` 6, `console` 2; all need a product change first |
-| `libfabrika/src/node/client` | 0 | 0 | 3 | `console` 1, `process.stdout` and `process.stderr` 2; product change first |
-| `libfabrika/src/node/repositories` | 0 | 0 | 1 | `SettingsSnapshot.make`, one of ours |
-| `libfabrika/src` (top: `Id`, `Id.cause`, `check`) | 0 | 0 | 10 | `crypto.getRandomValues` 9, `check.run` 1 |
-| `libfabrika/src/gateway`, `processes`, `telemetry` | 0 | 0 | 5 | `crypto.subtle` 4, `crypto.getRandomValues` 1 |
-| `apps/fabrika/src` (with `exam/`) | 5 | 14 | 22 | `ClientManager.write` wrapped in `door.integration.test.ts` (needs the wrap form), `FileSystem.makeDirectory` in `file-services.laws.integration.test.ts` (the Recorder as built here); `crypto` 9, `fetch` 5, `console` 4, `childProcess.spawn` 2, `process.kill` 1, one stub's `getEntrypoint` 1 |
-| `apps/fabrika/e2e` | 0 | 0 | 1 | `console` 1 |
-| `programs/pipeline` | 0 | 0 | 1 | `console` 1 |
-| the `oxlint-plugins` folder | 1 | 0 | 0 | an oxlint `report` callback, not a service: a plain list the rule test owns |
+| Folder                                                        | `vi.fn` | `toHaveBeenCalled*` | `spyOn` | What it watches, and what it needs first                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------- | ------- | ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `libfabrika/src/transport`                                    | 9       | 11                  | 1       | `admit`, `consume` and `route` passed as plain functions to `checkHello` and `answerFrame`; 1 `crypto.subtle` spy. Needs a product change: those arguments become a service the law records. Slice 1 landed in #1526; slice 2 (the hello's admission, `Admissions`) is built in #1638. The folder's lock waits: its lint rule (L1) is not in that round |
+| `libfabrika/src/cloudflare`                                   | 8       | 0                   | 15      | WebSocket and object-state doubles, which are platform fakes for this package, not the Recorder; spies on `Effect.result` 3, `ProgramRunner.withLoader` 3, `SpanSink.layer` 3, `ProjectClient.make` 1, `Tracer.NativeSpan.prototype` 1, `console` 1, `process.stdout` and `process.stderr` 2, `crypto.subtle` 1                                         |
+| `libfabrika/src/node` (the `RunnerAdmission` integration law) | 4       | 0                   | 0       | platform namespace doubles; platform fakes, not the Recorder                                                                                                                                                                                                                                                                                            |
+| `libfabrika/src/node/dev`                                     | 0       | 2                   | 15      | `fetch` 7, `process.kill` 6, `console` 2; all need a product change first                                                                                                                                                                                                                                                                               |
+| `libfabrika/src/node/client`                                  | 0       | 0                   | 3       | `console` 1, `process.stdout` and `process.stderr` 2; product change first                                                                                                                                                                                                                                                                              |
+| `libfabrika/src/node/repositories`                            | 0       | 0                   | 1       | `SettingsSnapshot.make`, one of ours                                                                                                                                                                                                                                                                                                                    |
+| `libfabrika/src` (top: `Id`, `Id.cause`, `check`)             | 0       | 0                   | 10      | `crypto.getRandomValues` 9, `check.run` 1                                                                                                                                                                                                                                                                                                               |
+| `libfabrika/src/gateway`, `processes`, `telemetry`            | 0       | 0                   | 5       | `crypto.subtle` 4, `crypto.getRandomValues` 1                                                                                                                                                                                                                                                                                                           |
+| `apps/fabrika/src` (with `exam/`)                             | 5       | 14                  | 22      | `ClientManager.write` wrapped in `door.integration.test.ts` (needs the wrap form), `FileSystem.makeDirectory` in `file-services.laws.integration.test.ts` (the Recorder as built here); `crypto` 9, `fetch` 5, `console` 4, `childProcess.spawn` 2, `process.kill` 1, one stub's `getEntrypoint` 1                                                      |
+| `apps/fabrika/e2e`                                            | 0       | 0                   | 1       | `console` 1                                                                                                                                                                                                                                                                                                                                             |
+| `programs/pipeline`                                           | 0       | 0                   | 1       | `console` 1                                                                                                                                                                                                                                                                                                                                             |
+| the `oxlint-plugins` folder                                   | 1       | 0                   | 0       | an oxlint `report` callback, not a service: a plain list the rule test owns                                                                                                                                                                                                                                                                             |
 
 - **The ones that need a product change to a service first,** as 0555 and 0579 say: `fetch` 12
   (Effect's `FetchHttpClient.Fetch` reference exists and is the way), `process.kill` 7 and

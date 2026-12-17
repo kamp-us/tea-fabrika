@@ -12,6 +12,7 @@ import { Cmd, Machine } from "@demlik/tea/effect";
 import { defineWindow, type WindowProps } from "@kampus/libfabrika";
 import { Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
+
 import { checklist, type checklistMachine, checklistView } from "./program.ts";
 import { tile } from "./tile.ts";
 import { checklistWindow } from "./window.tsx";
@@ -61,7 +62,9 @@ describe("L20: the checklist window's contract", () => {
     expectTypeOf<Props["send"]>().parameter(0).toEqualTypeOf<TileMsg>();
     expectTypeOf<unknown>().not.toMatchTypeOf<Parameters<Props["send"]>[0]>();
     expectTypeOf<NonNullable<typeof checklistWindow.refused>>().parameter(0).toEqualTypeOf<Msg>();
-    expectTypeOf<unknown>().not.toMatchTypeOf<Parameters<NonNullable<typeof checklistWindow.refused>>[0]>();
+    expectTypeOf<unknown>().not.toMatchTypeOf<
+      Parameters<NonNullable<typeof checklistWindow.refused>>[0]
+    >();
 
     const use = (props: Props) => {
       props.press({ ...Tag.cases.check.make({}), name: "milk" });

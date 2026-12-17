@@ -3,15 +3,19 @@
 // port of 127.0.0.1, and stops it with the scope (ticket 3221). It starts workerd and binds a port, so only `*.integration.test.ts` files use it, and
 // they run in the lead's proof run, on main's full run and in the scheduled run, never on the laptop.
 import { createServer } from "node:net";
+
 import { NodeServices } from "@effect/platform-node";
 import type { deploy as deployFn } from "alchemy/Deploy";
 import { Context, Effect, FileSystem, Layer, Path, Predicate, Schedule, Schema } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
 /** A module that would not load. It is a fault of the set-up, so the layer dies with it. */
-class LoadFailed extends Schema.TaggedError<LoadFailed, { readonly brand: unique symbol }>()("LoadFailed", {
-  cause: Schema.Defect(),
-}) {}
+class LoadFailed extends Schema.TaggedError<LoadFailed, { readonly brand: unique symbol }>()(
+  "LoadFailed",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /** A module loaded now, after the environment is set. */
 const load = <A>(module: () => Promise<A>) =>
@@ -95,7 +99,11 @@ export const deployed = (stack: string, make: (makers: Makers) => Promise<Made>)
           localState().pipe(
             Layer.provideMerge(
               Layer.mergeAll(
-                Layer.succeed(AlchemyContext, { dotAlchemy: path.join(home, ".alchemy"), dev: true, adopt: false }),
+                Layer.succeed(AlchemyContext, {
+                  dotAlchemy: path.join(home, ".alchemy"),
+                  dev: true,
+                  adopt: false,
+                }),
                 Layer.succeed(ArtifactStore, createArtifactStore()),
                 Interaction.layerNonInteractive(),
                 AuthProvidersLive,

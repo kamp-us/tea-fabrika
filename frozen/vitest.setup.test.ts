@@ -3,6 +3,7 @@
 // who runs it. The setup file (`vitest.setup.ts`) has already run when this file loads.
 import { userInfo } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
+
 import { describe, expect, inject, it } from "vitest";
 
 /** The socket path today's app may use, in bytes: `MAX_SOCKET_PATH` in `apps/fabrika/src/host/socket.ts`. */
@@ -31,9 +32,12 @@ describe("frozen's test home", () => {
     expect(isAbsolute(folder)).toBe(true);
   });
 
-  it.each(["HOME", "FABRIKA_HOME", "TSH_HOME"])("scenario: %s sits inside the run folder", (name) => {
-    expect(inside(folder, env(name))).toBe(true);
-  });
+  it.each(["HOME", "FABRIKA_HOME", "TSH_HOME"])(
+    "scenario: %s sits inside the run folder",
+    (name) => {
+      expect(inside(folder, env(name))).toBe(true);
+    },
+  );
 
   it("scenario: no home is the person's own", () => {
     const own = userInfo().homedir;

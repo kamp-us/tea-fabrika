@@ -52,7 +52,9 @@ const Type = Schema.Literals(["background", "text", "icon", "border"]);
 const Tier = Schema.Literals(["primitive", "global", "shared", "component"]);
 
 /** A backdrop: a token, or a token drawn over another, `surface-hover/surface`. */
-const Backdrop = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]*(-[a-z0-9]+)*(\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$/));
+const Backdrop = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9]*(-[a-z0-9]+)*(\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$/),
+);
 
 /** A pair kept under its floor on purpose, at its printed ratio, with its ticket. */
 const Except = Schema.Struct({
@@ -163,16 +165,21 @@ export const decodeToken = (file: string, input: unknown): Decoded<TokenFile> =>
   const name = file.replace(/\.toml$/, "");
 
   if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) {
-    return { _tag: "bad", errors: [`${file}: name: a token's name is lowercase words and hyphens`] };
+    return {
+      _tag: "bad",
+      errors: [`${file}: name: a token's name is lowercase words and hyphens`],
+    };
   }
 
   const extending = isTable(input) && isTable(input["colors"]) && "extends" in input["colors"];
   return extending ? decodeWith(Extends)(file, input) : decodeWith(Own)(file, input);
 };
 
-export const decodeManti = (input: unknown): Decoded<Manti> => decodeWith(Manti)("manti.toml", input);
+export const decodeManti = (input: unknown): Decoded<Manti> =>
+  decodeWith(Manti)("manti.toml", input);
 
-export const decodeParts = (input: unknown): Decoded<Parts> => decodeWith(Parts)("parts.toml", input);
+export const decodeParts = (input: unknown): Decoded<Parts> =>
+  decodeWith(Parts)("parts.toml", input);
 
 /** A value with alpha under 1 in a look: an `a` step, black or white alpha, an 8-digit hex. */
 export const isTranslucent = (value: Value): boolean => {
@@ -197,7 +204,8 @@ interface Sources {
 /** The checks across files, before any value is resolved. Empty when all hold. */
 export const checkAcross = ({ tokens, manti, parts, hand }: Sources): readonly string[] => {
   const errors: string[] = [];
-  const bad = (token: string, field: string, what: string) => errors.push(`${token}.toml: ${field}: ${what}`);
+  const bad = (token: string, field: string, what: string) =>
+    errors.push(`${token}.toml: ${field}: ${what}`);
 
   for (const [name, token] of tokens) {
     if (!Object.hasOwn(parts, token.owner)) {

@@ -16,6 +16,7 @@ import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Exit, Scope } from "effect";
+
 import { filePlace } from "./SettingGroup.edit.test-support.ts";
 import {
   bootRunning,
@@ -103,19 +104,23 @@ it.effect.prop(
             const env = side === "A" ? NEEDED(draw) : {};
 
             expect(got.started, `${label}, ${side} starts: ${got.message}`).toBe(true);
-            expect(got.values, `${label}, ${side}'s values`).toEqual(expectedValues(specs, built.wrote, env));
+            expect(got.values, `${label}, ${side}'s values`).toEqual(
+              expectedValues(specs, built.wrote, env),
+            );
 
             expect(got.origins, `${label}, ${side}'s origins`).toEqual(
               expectedOrigins(draw, specs, built, file, env, side === "B"),
             );
 
-            expect(twin.values, `${label}, ${side}'s values on the text with the other's lines blank`).toEqual(
-              got.values,
-            );
+            expect(
+              twin.values,
+              `${label}, ${side}'s values on the text with the other's lines blank`,
+            ).toEqual(got.values);
 
-            expect(twin.origins, `${label}, ${side}'s origins on the text with the other's lines blank`).toEqual(
-              got.origins,
-            );
+            expect(
+              twin.origins,
+              `${label}, ${side}'s origins on the text with the other's lines blank`,
+            ).toEqual(got.origins);
 
             expect(got.logs.filter(loud), `${label}, ${side} logs no warning`).toEqual([]);
           };
@@ -153,7 +158,10 @@ const environmentFor = (draw: SharedDraw, one: ReturnType<typeof faulty>) => ({
 });
 
 /** The values a class writes: class (g) is every plain value the draw makes (a number, a string, a boolean, a float, an array, and each form of a TOML date), class (s) is each form of a date, at the key of a text setting, and every other class writes one fault. */
-const written = (draw: SharedDraw, id: (typeof FAULTS)[number]): ReadonlyArray<string | undefined> => {
+const written = (
+  draw: SharedDraw,
+  id: (typeof FAULTS)[number],
+): ReadonlyArray<string | undefined> => {
   if (id === "g") {
     return plains(draw);
   }
@@ -162,8 +170,13 @@ const written = (draw: SharedDraw, id: (typeof FAULTS)[number]): ReadonlyArray<s
 };
 
 /** The text of each file a fault has. */
-const textsFor = (one: ReturnType<typeof faulty>, take: (doc: Doc) => string): Partial<Record<File, string>> =>
-  Object.fromEntries(FILES.flatMap((file) => (one.docs[file] === undefined ? [] : [[file, take(one.docs[file])]])));
+const textsFor = (
+  one: ReturnType<typeof faulty>,
+  take: (doc: Doc) => string,
+): Partial<Record<File, string>> =>
+  Object.fromEntries(
+    FILES.flatMap((file) => (one.docs[file] === undefined ? [] : [[file, take(one.docs[file])]])),
+  );
 
 // Plants, one at a time on the product, each seen red: (f) in `ignore` mode skip the strict decode and pass the kept
 // value on: the hidden bad value starts; (g) `keep` drops a key on the way to a path whose value is not a table: the start
@@ -194,16 +207,25 @@ it.effect.prop(
             const one = faulty(draw, id, file, plain);
             const env = environmentFor(draw, one);
             const got = yield* startOn(a, { texts: textsFor(one, (doc) => doc.text.text), env });
-            const twin = yield* startOn(a, { texts: textsFor(one, (doc) => doc.text.twin("A")), env });
+            const twin = yield* startOn(a, {
+              texts: textsFor(one, (doc) => doc.text.twin("A")),
+              env,
+            });
 
             expect(got.started, `${label}: A does not start`).toBe(false);
             expect(got.reason, `${label}: the reason`).toBe(one.reason);
 
             const place =
               one.at !== undefined
-                ? filePlace(one.at.file, names[one.at.file].name, one.docs[one.at.file]?.text.lineAt(one.at.key))
+                ? filePlace(
+                    one.at.file,
+                    names[one.at.file].name,
+                    one.docs[one.at.file]?.text.lineAt(one.at.key),
+                  )
                 : one.named
-                  ? Diagnostic.Place.cases.environment.make({ name: variable(draw.app, layout(draw).a.fileOnly.name) })
+                  ? Diagnostic.Place.cases.environment.make({
+                      name: variable(draw.app, layout(draw).a.fileOnly.name),
+                    })
                   : filePlace("repo", names.repo.name);
 
             expect(got.place, `${label}: the place`).toEqual(place);
@@ -212,13 +234,19 @@ it.effect.prop(
             expect(twin.message, `${label}: the message with B's lines blank`).toBe(got.message);
 
             if (id === "g") {
-              expect(got.message, `${label}: a table, not a value`).toContain("is a table of settings, not a value.");
+              expect(got.message, `${label}: a table, not a value`).toContain(
+                "is a table of settings, not a value.",
+              );
             }
 
             // A date at a text setting's key is that setting's fault, the setting named and its value never.
             if (id === "s") {
-              expect(got.message, `${label}: the text setting is named`).toContain(layout(draw).a.text.name);
-              expect(got.message, `${label}: not a table of settings`).not.toContain("is a table of settings");
+              expect(got.message, `${label}: the text setting is named`).toContain(
+                layout(draw).a.text.name,
+              );
+              expect(got.message, `${label}: not a table of settings`).not.toContain(
+                "is a table of settings",
+              );
             }
 
             // B reads none of these keys, so it starts on every text that only A's keys are wrong in.
@@ -283,16 +311,22 @@ it.effect.prop(
               expect(without(fresh, word), `${label}: the other lines`).toBe(without(old, word));
             } else {
               // A remove takes the key out and may leave the line it was on empty: nothing else moves.
-              expect([without(old, word), blanked(old, word)], `${label}: the other lines`).toContain(fresh);
+              expect(
+                [without(old, word), blanked(old, word)],
+                `${label}: the other lines`,
+              ).toContain(fresh);
             }
 
-            expect(lineIn(fresh, word) !== undefined, `${label}: the key is there exactly when it was set`).toBe(
-              kind === "set",
-            );
+            expect(
+              lineIn(fresh, word) !== undefined,
+              `${label}: the key is there exactly when it was set`,
+            ).toBe(kind === "set");
 
             // A reads the new value, or its default, and B reads what it read, its keys at the lines they moved to.
             const after = yield* startOn(a, { texts: { [file]: fresh }, env: needed(draw) });
-            expect(after.started, `${label}: A starts on the new text: ${after.message}`).toBe(true);
+            expect(after.started, `${label}: A starts on the new text: ${after.message}`).toBe(
+              true,
+            );
 
             expect(after.values[fieldFor(scene.name)], `${label}: A's value`).toBe(
               move.kind === "set" ? move.value : DEFAULT,
@@ -362,7 +396,9 @@ it.effect.prop(
         const bumped = (text: string, word: string, value: number) =>
           text
             .split("\n")
-            .map((line) => (new RegExp(`^\\s*${word}\\s*=`, "u").test(line) ? `${word} = ${value}` : line))
+            .map((line) =>
+              new RegExp(`^\\s*${word}\\s*=`, "u").test(line) ? `${word} = ${value}` : line,
+            )
             .join("\n");
 
         // Only B's rows move, and none above A's, so no line of A's moves: its origins and values stay as they were.
@@ -377,7 +413,11 @@ it.effect.prop(
           ["remove", moved],
         ] as const;
 
-        const running = yield* bootRunning(a, { texts: { [file]: old }, env: needed(draw) }, fieldFor(an.live.name));
+        const running = yield* bootRunning(
+          a,
+          { texts: { [file]: old }, env: needed(draw) },
+          fieldFor(an.live.name),
+        );
 
         expect(running.changes, `the first value of A's live key`).toEqual([was]);
         expect(running.snapshots, `the first snapshot`).toHaveLength(1);
@@ -392,7 +432,9 @@ it.effect.prop(
 
           const label = `${id} of B's keys in the ${file} file`;
 
-          expect(updates(running).length, `${label}: the follower took the change`).toBeGreaterThan(before);
+          expect(updates(running).length, `${label}: the follower took the change`).toBeGreaterThan(
+            before,
+          );
 
           expect(
             updates(running).map((span) => span.attributes.get("kalfa.config.refused")),
@@ -411,7 +453,10 @@ it.effect.prop(
         yield* until(() => running.snapshots.length >= 2);
         yield* lull;
 
-        expect(running.changes, `A's live key changed: published once`).toEqual([was, number(draw, 12) + 1]);
+        expect(running.changes, `A's live key changed: published once`).toEqual([
+          was,
+          number(draw, 12) + 1,
+        ]);
         expect(running.snapshots, `A's live key changed: one new snapshot`).toHaveLength(2);
         reach.mark("own");
         yield* Scope.close(running.scope, Exit.void);

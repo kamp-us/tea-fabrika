@@ -26,6 +26,8 @@ export class Worktrees extends Context.Service<
   {
     /** Check out the repo's default branch, as it is now, in a new tree. */
     readonly make: (request: { readonly name: string } & Intended) => Effect.Effect<void, Unknown>;
-    readonly remove: (request: { readonly name: string } & Intended) => Effect.Effect<void, Unknown>;
+    readonly remove: (
+      request: { readonly name: string } & Intended,
+    ) => Effect.Effect<void, Unknown>;
   }
 >()("Worktrees") {}

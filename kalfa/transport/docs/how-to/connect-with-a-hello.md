@@ -19,13 +19,18 @@ const SignIn = Schema.Union([
 ```
 
 ```ts
-const connected = yield* Transport.connect({
-  versions: [1, 2],
-  features: ["spans"],
-  challenge: Challenge,
-  hello: { schema: Proof, make: (challenge) => Effect.succeed({ signed: `signed ${challenge.nonce}` }) },
-  answer: SignIn,
-}).pipe(Effect.provideServiceEffect(Socket.Socket, object.connect()));
+const connected =
+  yield *
+  Transport.connect({
+    versions: [1, 2],
+    features: ["spans"],
+    challenge: Challenge,
+    hello: {
+      schema: Proof,
+      make: (challenge) => Effect.succeed({ signed: `signed ${challenge.nonce}` }),
+    },
+    answer: SignIn,
+  }).pipe(Effect.provideServiceEffect(Socket.Socket, object.connect()));
 console.log(connected.version, Duration.format(connected.ping), connected.answer);
 ```
 
@@ -65,15 +70,23 @@ const handlers = serve({
       if (Option.isNone(seen) || seen.value.version !== undefined) return; // after the hello: the app's own frames
       const hello = yield* Transport.accept({ versions: [1, 2], hello: Proof })(frame).pipe(
         Effect.catchTag("NoSharedVersion", (refusal) =>
-          Effect.andThen(Effect.flatMap(Transport.answer(SignIn)(refusal), connection.send), Effect.fail(refusal)),
+          Effect.andThen(
+            Effect.flatMap(Transport.answer(SignIn)(refusal), connection.send),
+            Effect.fail(refusal),
+          ),
         ),
       );
-      const reply = hello.proof.signed === `signed ${seen.value.nonce}`
-        ? SignIn.members[0].make({ name: "ada" })
-        : SignIn.members[1].make({});
+      const reply =
+        hello.proof.signed === `signed ${seen.value.nonce}`
+          ? SignIn.members[0].make({ name: "ada" })
+          : SignIn.members[1].make({});
       yield* connection.save({ nonce: seen.value.nonce, version: hello.version });
       yield* connection.send(
-        yield* Transport.answer(SignIn)({ version: hello.version, ping: Duration.seconds(30), answer: reply }),
+        yield* Transport.answer(SignIn)({
+          version: hello.version,
+          ping: Duration.seconds(30),
+          answer: reply,
+        }),
       );
     }),
 });

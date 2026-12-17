@@ -1,5 +1,16 @@
-import { Context, Duration, Effect, FileSystem, Layer, Path, Redacted, Schema, type Scope } from "effect";
+import {
+  Context,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  Redacted,
+  Schema,
+  type Scope,
+} from "effect";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
+
 import { toolHome } from "../agents/claude/env.ts";
 
 // The sandbox a program runs in (programs-run-in-a-box.md, slice 6 of
@@ -68,7 +79,9 @@ export class Sandbox extends Context.Service<
   {
     readonly kind: "none" | "os";
     /** Start the job's program in a fresh sandbox. The sandbox is gone when the scope ends. */
-    readonly start: (job: Job) => Effect.Effect<ChildProcessSpawner.ChildProcessHandle, SandboxError, Scope.Scope>;
+    readonly start: (
+      job: Job,
+    ) => Effect.Effect<ChildProcessSpawner.ChildProcessHandle, SandboxError, Scope.Scope>;
   }
 >()("@kampus/fabrika-old/Sandbox") {}
 
@@ -76,7 +89,12 @@ export class Sandbox extends Context.Service<
 export type Env = Readonly<Record<string, string | undefined>>;
 
 /** Where the GitHub key is, for gh and git. Never handed into a sandbox. */
-export const GITHUB_KEYS = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"] as const;
+export const GITHUB_KEYS = [
+  "GH_TOKEN",
+  "GITHUB_TOKEN",
+  "GH_ENTERPRISE_TOKEN",
+  "GITHUB_ENTERPRISE_TOKEN",
+] as const;
 
 /** A name a job may not set: one of the above, or anything else gh or GitHub reads. */
 const isGithubName = (name: string) => /^(GH|GITHUB)_/i.test(name);
@@ -164,14 +182,21 @@ export const keysOf = (parent: Env, more: readonly Redacted.Redacted<string>[] =
  * gh reads, or a key's value in any name, argument or lent file. Checked on
  * what is started, after the sandbox tool is put around the program.
  */
-export const refuseKeys = (job: Job, launch: Launch, keys: readonly string[]): Effect.Effect<void, SandboxError> => {
+export const refuseKeys = (
+  job: Job,
+  launch: Launch,
+  keys: readonly string[],
+): Effect.Effect<void, SandboxError> => {
   const named = Object.keys(job.env).find(isGithubName);
 
   if (named !== undefined) {
     return Effect.fail(new SandboxError({ why: "key_in_sandbox", what: named }));
   }
 
-  const lent = job.credential._tag === "codex" ? [["credential", Redacted.value(job.credential.auth)] as const] : [];
+  const lent =
+    job.credential._tag === "codex"
+      ? [["credential", Redacted.value(job.credential.auth)] as const]
+      : [];
   const places: readonly (readonly [string, string])[] = [
     ["command", launch.command],
     ...launch.args.map((arg, n) => [`argument ${n + 1}`, arg] as const),
@@ -179,7 +204,9 @@ export const refuseKeys = (job: Job, launch: Launch, keys: readonly string[]): E
     ...lent,
   ];
   const found = places.find(([, text]) => keys.some((key) => text.includes(key)));
-  return found === undefined ? Effect.void : Effect.fail(new SandboxError({ why: "key_in_sandbox", what: found[0] }));
+  return found === undefined
+    ? Effect.void
+    : Effect.fail(new SandboxError({ why: "key_in_sandbox", what: found[0] }));
 };
 
 const noStart = (what: string) => (e: { readonly message: string }) =>
@@ -213,7 +240,11 @@ const workspaceOf = (job: Job) =>
   }).pipe(Effect.mapError(noStart("workspace")));
 
 /** How a sandbox tool puts its fence around a program. `none` puts none. */
-export type Wrap<R> = (job: Job, workspace: Workspace, launch: Launch) => Effect.Effect<Launch, SandboxError, R>;
+export type Wrap<R> = (
+  job: Job,
+  workspace: Workspace,
+  launch: Launch,
+) => Effect.Effect<Launch, SandboxError, R>;
 
 export interface SandboxOptions {
   /** The host's environment the sandbox's few names are taken from. `process.env` where it starts. */
@@ -223,7 +254,11 @@ export interface SandboxOptions {
 }
 
 /** A Sandbox from a sandbox tool's `wrap`: the workspace, the environment and the key check are the same for every tool. */
-export const makeSandbox = <R>(kind: Sandbox["Service"]["kind"], wrap: Wrap<R>, o: SandboxOptions) =>
+export const makeSandbox = <R>(
+  kind: Sandbox["Service"]["kind"],
+  wrap: Wrap<R>,
+  o: SandboxOptions,
+) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<
       R | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner

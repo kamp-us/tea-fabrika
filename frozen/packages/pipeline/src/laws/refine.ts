@@ -1,5 +1,6 @@
 import { structuralHash } from "@demlik/tea";
 import { z } from "zod";
+
 import { createRefine, type RefineMsg, type RefineState } from "../refine.ts";
 import { type Law, law, stepOf, type Update, type World } from "./explore.ts";
 
@@ -38,7 +39,9 @@ const refineUpdate = stepOf<Refine, Msg, RefineCmd>(drafts.machine);
 
 const DRAFTS = ["good", "bad", "blocked"] as const;
 
-export function refineWorld(options: { readonly echoes?: boolean } = {}): World<Refine, Msg, RefineCmd> {
+export function refineWorld(
+  options: { readonly echoes?: boolean } = {},
+): World<Refine, Msg, RefineCmd> {
   return {
     outside: () => [
       { type: "start", brief: "b", session: null, note: null, limit: 2 },
@@ -53,7 +56,10 @@ export function refineWorld(options: { readonly echoes?: boolean } = {}): World<
             ...DRAFTS.map((draft) => drafts.write.ok(cmd, { draft, session: "s" }, 0)),
             drafts.write.err(cmd, { _tag: "agent_failed" }, 0),
           ]
-        : [drafts.check.ok(cmd, { ok: cmd.draft === "good" }, 0), drafts.check.err(cmd, { _tag: "could_not_run" }, 0)],
+        : [
+            drafts.check.ok(cmd, { ok: cmd.draft === "good" }, 0),
+            drafts.check.err(cmd, { _tag: "could_not_run" }, 0),
+          ],
     restart: (msg) => msg.type === "resume",
     ...(options.echoes === undefined ? {} : { echoes: options.echoes }),
   };
@@ -88,7 +94,9 @@ export function refineLaws<S extends Refine>(): readonly Law<S, Msg, RefineCmd>[
         }
 
         if (next.verdict === null) {
-          return msg.type === "answer" && msg.answer.kind === "accept" ? null : `done unchecked after ${msg.type}`;
+          return msg.type === "answer" && msg.answer.kind === "accept"
+            ? null
+            : `done unchecked after ${msg.type}`;
         }
 
         const problems = drafts.problemsOf(next.draft, next.verdict, "b");
@@ -96,10 +104,14 @@ export function refineLaws<S extends Refine>(): readonly Law<S, Msg, RefineCmd>[
       },
     ),
     law<S, Msg, RefineCmd>("tries never pass the limit", ({ next }) =>
-      "limit" in next && next.tries > next.limit ? `try ${next.tries} of a limit of ${next.limit}` : null,
+      "limit" in next && next.tries > next.limit
+        ? `try ${next.tries} of a limit of ${next.limit}`
+        : null,
     ),
     law<S, Msg, RefineCmd>("a done run sends nothing", ({ prev, cmds }) =>
-      prev.phase === "done" && cmds.length > 0 ? `${cmds.map((c) => c.type).join(", ")} after it was done` : null,
+      prev.phase === "done" && cmds.length > 0
+        ? `${cmds.map((c) => c.type).join(", ")} after it was done`
+        : null,
     ),
   ];
 }
@@ -138,7 +150,9 @@ export const retriesPastTheLimit: Update<Refine, Msg, RefineCmd> = (s, m) =>
 
 /** A restart after the end checks the draft again. */
 export const actsAfterTheEnd: Update<Refine, Msg, RefineCmd> = (s, m) =>
-  m.type === "resume" && s.phase === "done" ? [s, [drafts.check({ brief: "b", draft: s.draft })]] : refineUpdate(s, m);
+  m.type === "resume" && s.phase === "done"
+    ? [s, [drafts.check({ brief: "b", draft: s.draft })]]
+    : refineUpdate(s, m);
 
 export function showRefineMsg(m: Msg): string {
   switch (m.type) {

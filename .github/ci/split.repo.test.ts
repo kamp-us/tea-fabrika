@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { expect, it } from "vitest";
 import { parse } from "yaml";
+
 import { split } from "./split.ts";
 
 // Today's CI, serving both versions. Covers split.ts on the real repo (ticket 3552, laws W1 and W2 of
@@ -12,7 +14,9 @@ import { split } from "./split.ts";
 const repo = join(import.meta.dirname, "..", "..");
 
 /** Turbo's dry run as JSON for these arguments, from the repo root. */
-const dry = (args: readonly string[]): { tasks: { taskId: string; command: string; hash: string }[] } =>
+const dry = (
+  args: readonly string[],
+): { tasks: { taskId: string; command: string; hash: string }[] } =>
   JSON.parse(
     execFileSync("pnpm", ["exec", "turbo", "run", ...args, "--dry=json"], {
       cwd: repo,
@@ -59,11 +63,18 @@ it("W2: the test jobs' turbo command, run as a dry run over two real ids, gives 
 
   for (const line of lines) {
     // Everything after `turbo run $TASKS` is the job's own flags; the numbers a step reads from env are stand-ins.
-    const flags = (line.split("$TASKS")[1] ?? "").replaceAll('"$CONCURRENCY"', "1").trim().split(/\s+/).filter(Boolean);
+    const flags = (line.split("$TASKS")[1] ?? "")
+      .replaceAll('"$CONCURRENCY"', "1")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
     const job = dry([...two, ...flags.filter((flag) => flag !== "--summarize")]);
 
     for (const id of two) {
-      expect(job.tasks.find((task) => task.taskId === id)?.hash, `${id} under: ${line.trim()}`).toBe(hashes.get(id));
+      expect(
+        job.tasks.find((task) => task.taskId === id)?.hash,
+        `${id} under: ${line.trim()}`,
+      ).toBe(hashes.get(id));
     }
   }
 });

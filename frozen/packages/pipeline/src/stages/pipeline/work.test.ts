@@ -13,8 +13,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
 import { Effect, Layer, type Result, Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { DEFAULT_SETTINGS, JSONC_MOVED, SETTINGS_MOVED } from "../../settings.ts";
 import { Title } from "../../tickets/ticket.ts";
 import { checkoutFor, LANE_REPO, makeLaneHome, shWord } from "./lane-fixture.ts";
@@ -33,7 +35,9 @@ const IDENTITY = {
 /** `LaneWork` for a home the fixture made, started from `checkout`: the fixture's seed when left out. */
 const provideLane = (home: string, checkout = checkoutFor(home)) =>
   Effect.provide(
-    laneWork.pipe(Layer.provide(Layer.succeed(LaneHome, { home, checkout, briefs: "", person: "owner" }))),
+    laneWork.pipe(
+      Layer.provide(Layer.succeed(LaneHome, { home, checkout, briefs: "", person: "owner" })),
+    ),
   );
 
 describe("the repository a lane works on", () => {
@@ -74,7 +78,8 @@ describe("the repository a lane works on", () => {
           return yield* (yield* LaneWork).origin;
         }).pipe(provideLane(home, checkout), Effect.result),
       );
-    const git = (cwd: string, ...args: readonly string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+    const git = (cwd: string, ...args: readonly string[]) =>
+      execFileSync("git", args, { cwd, stdio: "pipe" });
 
     it("is its origin: a bare folder on this disk is the local host", async () => {
       const { home, remote } = makeLaneHome({ dir, nodeModules: join(dir, "no-modules") });
@@ -118,7 +123,9 @@ describe("the repository a lane works on", () => {
       const { home, seed } = makeLaneHome({ dir, nodeModules: join(dir, "no-modules") });
       git(seed, "remote", "set-url", "origin", "https://gitlab.com/acme/web.git");
       const got = await originOf(home);
-      expect(got._tag === "Failure" ? got.failure.says : "").toContain("https://gitlab.com/acme/web.git");
+      expect(got._tag === "Failure" ? got.failure.says : "").toContain(
+        "https://gitlab.com/acme/web.git",
+      );
     });
   });
 });
@@ -330,7 +337,10 @@ describe("the settings a lane works by", () => {
       const log = join(dir, "git-calls.log");
       const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
       mkdirSync(bin);
-      writeFileSync(join(bin, "git"), `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shWord(log)}\nexec ${shWord(real)} "$@"\n`);
+      writeFileSync(
+        join(bin, "git"),
+        `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shWord(log)}\nexec ${shWord(real)} "$@"\n`,
+      );
       chmodSync(join(bin, "git"), 0o755);
       vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
       return () =>
@@ -348,7 +358,10 @@ describe("the settings a lane works by", () => {
       calls.filter((call) => / (ls-tree|cat-file) /.test(call) && call.includes(".fabrika"));
 
     /** `body` on one `LaneWork` for `home`, started from the fixture's seed. */
-    const onOneLane = <A>(home: string, body: (work: LaneWork["Service"]) => Effect.Effect<A, unknown>) =>
+    const onOneLane = <A>(
+      home: string,
+      body: (work: LaneWork["Service"]) => Effect.Effect<A, unknown>,
+    ) =>
       Effect.runPromise(
         Effect.gen(function* () {
           return yield* body(yield* LaneWork);
@@ -361,7 +374,11 @@ describe("the settings a lane works by", () => {
       const file = join(seed, ".fabrika", "fabrika.toml");
       writeFileSync(file, readFileSync(file, "utf8").replace('effort = "high"', 'effort = "low"'));
       const git = (...args: readonly string[]) =>
-        execFileSync("git", args, { cwd: seed, env: { ...process.env, ...IDENTITY }, stdio: "pipe" });
+        execFileSync("git", args, {
+          cwd: seed,
+          env: { ...process.env, ...IDENTITY },
+          stdio: "pipe",
+        });
       git("commit", "--quiet", "-am", "Lower the triage agent's effort");
       git("push", "--quiet", "origin", "main");
     };
@@ -509,7 +526,9 @@ describe("the settings a lane works by", () => {
         { path: "src/.CODEX/config.toml", text: PASS },
       ]);
       const folder = await copied(home, sha);
-      expect(readdirSync(join(folder, "src")).filter((name) => /agents|claude|codex/i.test(name))).toEqual([]);
+      expect(
+        readdirSync(join(folder, "src")).filter((name) => /agents|claude|codex/i.test(name)),
+      ).toEqual([]);
     });
 
     it("leaves the copy tests run in as the head has it", async () => {
@@ -553,8 +572,12 @@ describe("the settings a lane works by", () => {
       writeFileSync(join(modules, "some-package/AGENTS.md"), "a package's own\n");
       const home = repository(() => {});
       const folder = await copied(home, await headWith(home, []));
-      expect(readFileSync(join(modules, "some-package/AGENTS.md"), "utf8")).toBe("a package's own\n");
-      expect(readFileSync(join(folder, "node_modules/some-package/AGENTS.md"), "utf8")).toBe("a package's own\n");
+      expect(readFileSync(join(modules, "some-package/AGENTS.md"), "utf8")).toBe(
+        "a package's own\n",
+      );
+      expect(readFileSync(join(folder, "node_modules/some-package/AGENTS.md"), "utf8")).toBe(
+        "a package's own\n",
+      );
     });
 
     it("keeps a link on main out, as every copy does", async () => {
@@ -574,7 +597,9 @@ describe("the settings a lane works by", () => {
       expect(refusal(await judgeCopy(home, sha))).toMatch(/\S/);
       const again = join(home, "work", "judges", sha);
       expect(existsSync(`${again}.done`)).toBe(false);
-      expect(readdirSync(join(home, "work", "judges")).filter((n) => n.endsWith(".tar"))).toEqual([]);
+      expect(readdirSync(join(home, "work", "judges")).filter((n) => n.endsWith(".tar"))).toEqual(
+        [],
+      );
     });
 
     it("takes a name this disk opens as one of them, by the name it really has", async () => {
@@ -613,7 +638,10 @@ describe("the settings a lane works by", () => {
         const inCopies = `case "$PWD" in */trees/*) exit 0;; esac; ${install}`;
         writeFileSync(
           file,
-          readFileSync(file, "utf8").replace(/^install = .*$/m, `install = ["sh", "-c", ${JSON.stringify(inCopies)}]`),
+          readFileSync(file, "utf8").replace(
+            /^install = .*$/m,
+            `install = ["sh", "-c", ${JSON.stringify(inCopies)}]`,
+          ),
         );
       });
 
@@ -626,63 +654,72 @@ describe("the settings a lane works by", () => {
 
     const timesIn = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").length : 0);
 
-    it.each(COPIES)("%s: a head's own .done is a plain file, and the steps still run", async (place, make) => {
-      const runs = join(dir, "runs");
-      const flag = join(dir, "flag");
-      const home = installing(`test -e ${flag} && printf x >> ${runs}`);
-      const sha = await headWith(home, [
-        { path: ".done", text: "a head's own\n" },
-        { path: "AGENTS.md", text: "the head's\n" },
-      ]);
-      // The first try stops halfway, inside its install, and leaves a part of the copy behind.
-      expect((await asked(home, make, sha))._tag).toBe("Failure");
-      const half = join(home, "work", place, sha);
-      expect(existsSync(join(half, ".done"))).toBe(true);
-      writeFileSync(join(half, "left-over"), "from the try that broke\n");
+    it.each(COPIES)(
+      "%s: a head's own .done is a plain file, and the steps still run",
+      async (place, make) => {
+        const runs = join(dir, "runs");
+        const flag = join(dir, "flag");
+        const home = installing(`test -e ${flag} && printf x >> ${runs}`);
+        const sha = await headWith(home, [
+          { path: ".done", text: "a head's own\n" },
+          { path: "AGENTS.md", text: "the head's\n" },
+        ]);
+        // The first try stops halfway, inside its install, and leaves a part of the copy behind.
+        expect((await asked(home, make, sha))._tag).toBe("Failure");
+        const half = join(home, "work", place, sha);
+        expect(existsSync(join(half, ".done"))).toBe(true);
+        writeFileSync(join(half, "left-over"), "from the try that broke\n");
 
-      writeFileSync(flag, "");
-      const got = await asked(home, make, sha);
-
-      if (got._tag === "Failure") {
-        throw new Error(`no copy: ${got.failure.says}`);
-      }
-
-      expect(timesIn(runs)).toBe(1);
-      expect(existsSync(join(got.success, "left-over"))).toBe(false);
-      expect(readFileSync(join(got.success, ".done"), "utf8")).toBe("a head's own\n");
-
-      if (make === "judgeCopy") {
-        expect(existsSync(join(got.success, "AGENTS.md"))).toBe(false);
-      }
-
-      // Made now: the mark is beside it, and nothing runs twice.
-      expect(existsSync(`${half}.done`)).toBe(true);
-      expect(await asked(home, make, sha)).toMatchObject({ _tag: "Success", success: got.success });
-      expect(timesIn(runs)).toBe(1);
-    });
-
-    it.each(COPIES)("%s: a half-made copy holding a read-only folder can be started over", async (place, make) => {
-      const home = repository(() => {});
-      const sha = await headWith(home, []);
-      const shut = join(home, "work", place, sha, "cache");
-      put(shut, "left-over", "from the try that broke\n");
-      chmodSync(shut, 0o555);
-
-      try {
+        writeFileSync(flag, "");
         const got = await asked(home, make, sha);
 
         if (got._tag === "Failure") {
           throw new Error(`no copy: ${got.failure.says}`);
         }
 
-        expect(existsSync(join(got.success, "cache"))).toBe(false);
-        expect(existsSync(join(got.success, "src/slug.ts"))).toBe(true);
-      } finally {
-        if (existsSync(shut)) {
-          chmodSync(shut, 0o755);
+        expect(timesIn(runs)).toBe(1);
+        expect(existsSync(join(got.success, "left-over"))).toBe(false);
+        expect(readFileSync(join(got.success, ".done"), "utf8")).toBe("a head's own\n");
+
+        if (make === "judgeCopy") {
+          expect(existsSync(join(got.success, "AGENTS.md"))).toBe(false);
         }
-      }
-    });
+
+        // Made now: the mark is beside it, and nothing runs twice.
+        expect(existsSync(`${half}.done`)).toBe(true);
+        expect(await asked(home, make, sha)).toMatchObject({
+          _tag: "Success",
+          success: got.success,
+        });
+        expect(timesIn(runs)).toBe(1);
+      },
+    );
+
+    it.each(COPIES)(
+      "%s: a half-made copy holding a read-only folder can be started over",
+      async (place, make) => {
+        const home = repository(() => {});
+        const sha = await headWith(home, []);
+        const shut = join(home, "work", place, sha, "cache");
+        put(shut, "left-over", "from the try that broke\n");
+        chmodSync(shut, 0o555);
+
+        try {
+          const got = await asked(home, make, sha);
+
+          if (got._tag === "Failure") {
+            throw new Error(`no copy: ${got.failure.says}`);
+          }
+
+          expect(existsSync(join(got.success, "cache"))).toBe(false);
+          expect(existsSync(join(got.success, "src/slug.ts"))).toBe(true);
+        } finally {
+          if (existsSync(shut)) {
+            chmodSync(shut, 0o755);
+          }
+        }
+      },
+    );
 
     it("two lanes that ask for one copy at once get it made once", async () => {
       const runs = join(dir, "runs");
@@ -757,7 +794,8 @@ describe("the settings a lane works by", () => {
   });
 
   describe("the rubrics a file names", () => {
-    const left = (home: string) => readdirSync(join(home, "work")).filter((name) => name.startsWith("main-"));
+    const left = (home: string) =>
+      readdirSync(join(home, "work")).filter((name) => name.startsWith("main-"));
 
     it("are main's while the scope holds, and gone once it ends", async () => {
       const home = repository(() => {});
@@ -858,7 +896,10 @@ describe("the settings a lane works by", () => {
       );
       chmodSync(join(bin, "ssh"), 0o755);
       const origin = "git@github.com:example/lane.git";
-      execFileSync("git", ["remote", "set-url", "origin", origin], { cwd: made.seed, stdio: "pipe" });
+      execFileSync("git", ["remote", "set-url", "origin", origin], {
+        cwd: made.seed,
+        stdio: "pipe",
+      });
       const user = join(dir, "user");
       writeFileSync(
         join(user, ".gitconfig"),
@@ -885,7 +926,11 @@ describe("the settings a lane works by", () => {
       );
       expect(found).toBe(head);
       expect(landed).toBe("landed");
-      expect(execFileSync("git", ["--git-dir", remote, "rev-parse", "main"], { encoding: "utf8" }).trim()).toBe(head);
+      expect(
+        execFileSync("git", ["--git-dir", remote, "rev-parse", "main"], {
+          encoding: "utf8",
+        }).trim(),
+      ).toBe(head);
       const calls = readFileSync(seen, "utf8").trim().split("\n");
       expect(calls.length).toBeGreaterThanOrEqual(4);
       expect(new Set(calls)).toEqual(new Set(["the-agents-socket"]));
@@ -1104,7 +1149,11 @@ describe("a push that replaces a branch", () => {
     run(
       home,
       Effect.gen(function* () {
-        return yield* (yield* LaneWork).commit(tree, [{ path: "b.md", text: "b\n" }], "the lane's next");
+        return yield* (yield* LaneWork).commit(
+          tree,
+          [{ path: "b.md", text: "b\n" }],
+          "the lane's next",
+        );
       }),
     );
   /** `head` pushed to the lane's branch: what it kept, or `failed`. */
@@ -1140,7 +1189,9 @@ describe("a push that replaces a branch", () => {
     expect(got).toEqual({ head: again, ref: `refs/kept/${BRANCH}/${again}` });
     expect(onRemote(remote, `refs/heads/${BRANCH}`)).toBe(next);
     expect(onRemote(remote, `refs/kept/${BRANCH}/${again}`), "the push in the window").toBe(again);
-    expect(onRemote(remote, `refs/kept/${BRANCH}/${person}`), "the push before the read").toBe(person);
+    expect(onRemote(remote, `refs/kept/${BRANCH}/${person}`), "the push before the read").toBe(
+      person,
+    );
   });
 
   it("a branch that moves in every window: the lane tries three times, then fails, and the branch keeps the person's last push", async () => {

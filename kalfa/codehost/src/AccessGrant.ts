@@ -18,6 +18,7 @@
  * secret; a grant it gives is not.
  */
 import { Context, DateTime, type Duration, Effect, Option, type Redacted, Schema } from "effect";
+
 import {
   GrantRefused,
   type GrantError,
@@ -49,7 +50,8 @@ export interface Proof {
  *
  * @category constructors
  */
-export const object = <P extends string>(repository: P): `repository:${P}` => `repository:${repository}`;
+export const object = <P extends string>(repository: P): `repository:${P}` =>
+  `repository:${repository}`;
 
 /**
  * The span's attributes of an ask, and what a record keeps of it: the repository and the asked actions, with no proof and no key.
@@ -81,13 +83,20 @@ export class Ask<I> {
   readonly attributes: AskAttributes;
 
   // Takes the list as given: the copy it keeps is read once through `Actions` and frozen, so no caller's list is frozen or kept.
-  private constructor(repository: RepositoryPath, actions: ReadonlyArray<Action>, proof: Context.Key<I, Proof>) {
+  private constructor(
+    repository: RepositoryPath,
+    actions: ReadonlyArray<Action>,
+    proof: Context.Key<I, Proof>,
+  ) {
     const owned = Object.freeze(Schema.decodeSync(Actions)(ordered(actions)));
 
     this.repository = repository;
     this.actions = owned;
     this.object = object(repository);
-    this.attributes = Object.freeze({ "kalfa.codehost.repository": repository, "kalfa.codehost.grant.asked": owned });
+    this.attributes = Object.freeze({
+      "kalfa.codehost.repository": repository,
+      "kalfa.codehost.grant.asked": owned,
+    });
     this.#proof = proof;
     Object.freeze(this);
   }
@@ -125,7 +134,9 @@ export const ask = <I>(
  *
  * @category models
  */
-export class Asked extends Schema.Class<Asked, { readonly brand: unique symbol }>("@kalfa/codehost/AccessGrant/Asked")({
+export class Asked extends Schema.Class<Asked, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/AccessGrant/Asked",
+)({
   repository: RepositoryPath,
   actions: Actions,
 }) {}
@@ -136,7 +147,9 @@ export class Asked extends Schema.Class<Asked, { readonly brand: unique symbol }
  *
  * @category models
  */
-export class Given extends Schema.Class<Given, { readonly brand: unique symbol }>("@kalfa/codehost/AccessGrant/Given")({
+export class Given extends Schema.Class<Given, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/AccessGrant/Given",
+)({
   account: HostAccount.HostAccount,
   repository: RepositoryPath,
   gives: Actions,
@@ -170,7 +183,11 @@ export class AccessGrant {
    * whatever was asked, since a grant out of time opens nothing; before, a repository that is not the grant's (exact text) or an action it
    * does not open is `grant`.
    */
-  refusal(repository: RepositoryPath, action: Action, at: DateTime.Utc): Option.Option<"expired" | "grant"> {
+  refusal(
+    repository: RepositoryPath,
+    action: Action,
+    at: DateTime.Utc,
+  ): Option.Option<"expired" | "grant"> {
     if (!DateTime.isLessThan(at, this.given.expires)) {
       return Option.some("expired");
     }
@@ -256,7 +273,9 @@ interface Bounds {
 
 // The answer must open exactly the asked repository, as exact text, and no other.
 const sameRepository = <I>(ask: Ask<I>, answer: Answer): boolean =>
-  answer.repositories !== "all" && answer.repositories.length === 1 && answer.repositories[0] === ask.repository;
+  answer.repositories !== "all" &&
+  answer.repositories.length === 1 &&
+  answer.repositories[0] === ask.repository;
 
 // The rule, steps 3 to 7: the repository, the actions (narrower, then wider), the expiry, then the grant and its success attributes.
 const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bounds: Bounds) {

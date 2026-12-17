@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+
 import { Effect, Layer } from "effect";
+
 import { codeHostOn, type Gh } from "../../code-host-github.ts";
 import { criterionId } from "../../ids.ts";
 import { CodeHost } from "../../services.ts";
@@ -43,7 +45,9 @@ export const recorded = (name: string): string =>
   readFileSync(new URL(`../../../../../fixtures/review/${name}`, import.meta.url), "utf8");
 
 /** The made-up rubric folder. It has `code.md` and `doc.md`, and no `skill.md`. */
-export const RUBRICS = fileURLToPath(new URL("../../../../../fixtures/review/rubrics/", import.meta.url));
+export const RUBRICS = fileURLToPath(
+  new URL("../../../../../fixtures/review/rubrics/", import.meta.url),
+);
 
 /**
  * `RUBRICS` as one word on a tsh line: quoted, so a checkout whose path has a space, such as one
@@ -106,7 +110,8 @@ export function recordedGh(which: Which, answers: Answers = {}) {
 }
 
 /** `CodeHost` over a recorded `gh`. The accounts are the ship stage's; a review reads none. */
-export const recordedHost = (gh: Gh) => Layer.succeed(CodeHost, codeHostOn(gh, { own: [], reviewers: [] }));
+export const recordedHost = (gh: Gh) =>
+  Layer.succeed(CodeHost, codeHostOn(gh, { own: [], reviewers: [] }));
 
 /** A small pack with nothing missing, written by hand: two criteria, a code file and a doc. */
 export const WHOLE: Pack = {
@@ -117,7 +122,13 @@ export const WHOLE: Pack = {
   ticket: { id: "example/repo#3", link: "closes_it" },
   criteria: [
     { id: criterionId("c1"), version: 1, text: "it works", checked: false, evidence: null },
-    { id: criterionId("c2"), version: 1, text: "it is written down", checked: false, evidence: null },
+    {
+      id: criterionId("c2"),
+      version: 1,
+      text: "it is written down",
+      checked: false,
+      evidence: null,
+    },
   ],
   files: [
     { path: "src/a.ts", kind: "review-code" },

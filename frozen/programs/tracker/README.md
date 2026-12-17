@@ -8,21 +8,21 @@ integration of its own. The fabrika app ([`apps/fabrika`](../../apps/fabrika/REA
 lists it, so `tracker` typed in the app's tsh opens its window. Tickets start in our tracker.
 
 ```ts
-import {start, tell} from "@kampus/fabrika-old";
-import {Author, tracker} from "@tea-fabrika/tracker";
+import { start, tell } from "@kampus/fabrika-old";
+import { Author, tracker } from "@tea-fabrika/tracker";
 
 // What its window sends: one input per command, named by its verb, read in the order told across
 // all of them. Each write is one fact:
-yield* tell(run, "file", {title: "Login fails", body: "On main."});
-yield* tell(run, "comment", {ticket: 1, body: "Seen it too."});
-yield* tell(run, "close", {ticket: 1});
+yield * tell(run, "file", { title: "Login fails", body: "On main." });
+yield * tell(run, "comment", { ticket: 1, body: "Seen it too." });
+yield * tell(run, "close", { ticket: 1 });
 // `reopen {ticket}`, and a person's only: `answer {ticket, ask, pick, note, saw}` and
 // `rate_duplicate {ticket, of, says}`. The project's areas, a person's only too:
 // `make_area {name, suggested?}`, `rename_area {area, name}`, `merge_area {area, into}`.
 // The query writes nothing: the list by status and title, or one ticket.
-yield* tell(run, "query", {status: "all", find: "login"});  // open (the start), closed or all
-yield* tell(run, "query", {ticket: 1});                      // ticket 1's page
-yield* tell(run, "quit", null);
+yield * tell(run, "query", { status: "all", find: "login" }); // open (the start), closed or all
+yield * tell(run, "query", { ticket: 1 }); // ticket 1's page
+yield * tell(run, "quit", null);
 
 // What lands on the ledger, as the user the `Author` service names:
 //   tracker/ticket/1            registered: the number is taken
@@ -33,8 +33,8 @@ yield* tell(run, "quit", null);
 // What it sends on its one output `ticket`: the ticket the person opens, by its number, each
 // time that changes. `tracker | trace` and `tracker | ticket | trace` follow it; `tracker` alone
 // prints each pick.
-yield* tell(run, "query", {ticket: 7});       // sends 7
-yield* tell(run, "query", {ticket: 7});       // sends nothing: the same pick
+yield * tell(run, "query", { ticket: 7 }); // sends 7
+yield * tell(run, "query", { ticket: 7 }); // sends nothing: the same pick
 
 // What its window is shown (`Shown`), once the facts are read back:
 // {ready: true, page: {kind: "list", tickets: [{number: 1, title: "Login fails", state: "closed",
@@ -45,23 +45,23 @@ yield* tell(run, "query", {ticket: 7});       // sends nothing: the same pick
 
 ## What's in it
 
-| Import | File | What it gives |
-|---|---|---|
-| `@tea-fabrika/tracker` | `src/index.ts` | `tracker`, the program: one input per command (`file`, `comment`, `close`, `reopen`, `answer`, `rate_duplicate`, `make_area`, `rename_area`, `merge_area`, `skip_onboarding`, `query`, `quit`), each value that command's own struct, output `ticket` (the pick, `pickOf`), one machine `tickets`, and its `view`. `Author`, the service that says who it writes as. No React. |
-| | `src/ticket.ts` | What a person writes, pure: each command's struct (`File`, `Comment`, `OneTicket`, `Answer`, `RateDuplicate`, `MakeArea`, `RenameArea`, `MergeArea`), `Write`, the machine's tagged union of them (a comment can ask for changes, an answer carries the text it saw), `factOf` and `areaFactOf`, and `Summary`, a ticket on the list. The facts themselves, `WRITTEN_BY`, `Entry`, `Ticket`, `readRow` and `fold`, are the pipeline's, in `@kampus/pipeline/tickets/ticket`, so a lane writes the same facts this window shows. |
-| | `src/head.ts` | A ticket's top line, pure: `headOf(timeline, now)` (done, closed, asks, running, stuck, idle, next, in that order), `openAsksOf`, and `lineOf`, the line in words. |
-| | `src/rows.ts` | One short row per fact, `rowsOf`, made on the host with the pipeline's `endedAs`. |
-| | `src/steps.ts` | The plan's nine steps for one ticket, from its facts alone: `stepsOf`, `currentOf`, `STEPS`. The approval is the ask whose picks hold "approve". |
-| | `src/duplicates.ts` | The duplicate hint's cell, `duplicatesCell` (no `Jev` service: no call), and `hintsOn`, a ticket's hints with each one's newest word. |
-| | `src/one.ts` | `One` and `oneOf`: the open ticket's facts and the clock, the view the map program folds for itself. |
-| `@tea-fabrika/tracker/seven` | `src/seven.ts` | A stand-in: ticket #7 as a lane would leave it (`SEVEN`), and `trackerAtSeven()`, the machine's state with it read. For tests and the app's screenshots; the times, costs and ids are made up. |
-| | `src/machine.ts` | The tea machine: what was read, where the window is, the writes on their way. `shownOf` makes the window's view. |
-| | `src/ledger.ts` | The only code that talks to the ledger, through the `Ledger` service: `load`, `save`, and the poll. |
-| | `src/pull-requests.ts` | `PullRequest`, and the `PullRequests` service the program reads open pull requests through: `pull_requests`, and the wait between reads. `pullRequestsOf(list)` for a test. |
-| | `src/folders.ts` | `RepoTree`, the service the first-areas step reads the connected repositories' top folders through, with `folders`, its cell. Its default is no folders, so a test or a tracker with no GitHub suggests from titles only. |
-| `@tea-fabrika/tracker/github` | `src/github.ts` | The GitHub integration: `gitHubPullRequests(settings)`, `PullRequests` on the pipeline's `CodeHost`; `gitHubRepoTree(settings)`, `RepoTree` on the pipeline's `CodeTree`; and `GITHUB`, the connected repositories and the folders whose folders it suggests. |
-| `@tea-fabrika/tracker/window` | `src/window.tsx` | `TrackerWindow`: the filter and search, the list, the pull requests, the composer, a ticket's timeline. Plain React. |
-| | `src/links.ts` | `piecesOf`: a body cut into text and links, by GitHub's autolink rule, for http and https. Pure. |
+| Import                        | File                   | What it gives                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@tea-fabrika/tracker`        | `src/index.ts`         | `tracker`, the program: one input per command (`file`, `comment`, `close`, `reopen`, `answer`, `rate_duplicate`, `make_area`, `rename_area`, `merge_area`, `skip_onboarding`, `query`, `quit`), each value that command's own struct, output `ticket` (the pick, `pickOf`), one machine `tickets`, and its `view`. `Author`, the service that says who it writes as. No React.                                                                                                                                                  |
+|                               | `src/ticket.ts`        | What a person writes, pure: each command's struct (`File`, `Comment`, `OneTicket`, `Answer`, `RateDuplicate`, `MakeArea`, `RenameArea`, `MergeArea`), `Write`, the machine's tagged union of them (a comment can ask for changes, an answer carries the text it saw), `factOf` and `areaFactOf`, and `Summary`, a ticket on the list. The facts themselves, `WRITTEN_BY`, `Entry`, `Ticket`, `readRow` and `fold`, are the pipeline's, in `@kampus/pipeline/tickets/ticket`, so a lane writes the same facts this window shows. |
+|                               | `src/head.ts`          | A ticket's top line, pure: `headOf(timeline, now)` (done, closed, asks, running, stuck, idle, next, in that order), `openAsksOf`, and `lineOf`, the line in words.                                                                                                                                                                                                                                                                                                                                                              |
+|                               | `src/rows.ts`          | One short row per fact, `rowsOf`, made on the host with the pipeline's `endedAs`.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+|                               | `src/steps.ts`         | The plan's nine steps for one ticket, from its facts alone: `stepsOf`, `currentOf`, `STEPS`. The approval is the ask whose picks hold "approve".                                                                                                                                                                                                                                                                                                                                                                                |
+|                               | `src/duplicates.ts`    | The duplicate hint's cell, `duplicatesCell` (no `Jev` service: no call), and `hintsOn`, a ticket's hints with each one's newest word.                                                                                                                                                                                                                                                                                                                                                                                           |
+|                               | `src/one.ts`           | `One` and `oneOf`: the open ticket's facts and the clock, the view the map program folds for itself.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `@tea-fabrika/tracker/seven`  | `src/seven.ts`         | A stand-in: ticket #7 as a lane would leave it (`SEVEN`), and `trackerAtSeven()`, the machine's state with it read. For tests and the app's screenshots; the times, costs and ids are made up.                                                                                                                                                                                                                                                                                                                                  |
+|                               | `src/machine.ts`       | The tea machine: what was read, where the window is, the writes on their way. `shownOf` makes the window's view.                                                                                                                                                                                                                                                                                                                                                                                                                |
+|                               | `src/ledger.ts`        | The only code that talks to the ledger, through the `Ledger` service: `load`, `save`, and the poll.                                                                                                                                                                                                                                                                                                                                                                                                                             |
+|                               | `src/pull-requests.ts` | `PullRequest`, and the `PullRequests` service the program reads open pull requests through: `pull_requests`, and the wait between reads. `pullRequestsOf(list)` for a test.                                                                                                                                                                                                                                                                                                                                                     |
+|                               | `src/folders.ts`       | `RepoTree`, the service the first-areas step reads the connected repositories' top folders through, with `folders`, its cell. Its default is no folders, so a test or a tracker with no GitHub suggests from titles only.                                                                                                                                                                                                                                                                                                       |
+| `@tea-fabrika/tracker/github` | `src/github.ts`        | The GitHub integration: `gitHubPullRequests(settings)`, `PullRequests` on the pipeline's `CodeHost`; `gitHubRepoTree(settings)`, `RepoTree` on the pipeline's `CodeTree`; and `GITHUB`, the connected repositories and the folders whose folders it suggests.                                                                                                                                                                                                                                                                   |
+| `@tea-fabrika/tracker/window` | `src/window.tsx`       | `TrackerWindow`: the filter and search, the list, the pull requests, the composer, a ticket's timeline. Plain React.                                                                                                                                                                                                                                                                                                                                                                                                            |
+|                               | `src/links.ts`         | `piecesOf`: a body cut into text and links, by GitHub's autolink rule, for http and https. Pure.                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 - **The ledger is the only copy.** The machine is not kept. Started again, it reads the ledger
   from the start. Its state is what it read, plus the writes not yet saved.
@@ -75,7 +75,7 @@ yield* tell(run, "query", {ticket: 7});       // sends nothing: the same pick
 - **A bad row is shown, not hidden.** A row that does not read, or a fact that does not fit (a
   comment before `filed`), is kept out of every ticket and listed under "rows did not read".
 - **A ticket shows one top line,** folded from its facts:
-"done: PR #12 merged",
+  "done: PR #12 merged",
   "closed by owner", "waits on you: approve plan v2", "build running, task t-2", "stuck: read
   failed", "idle since 14:02", "next: review". An open ask always wins on an open ticket. Nobody
   writes "done": it is a merged pull request, or a person's close once the asks are answered.
@@ -103,7 +103,7 @@ yield* tell(run, "query", {ticket: 7});       // sends nothing: the same pick
   `.` `,` `:` `!` `?` `*` `_` `~` `'` `"` is left out, and so is a `)` that closes no `(`.
 
   ```ts
-  piecesOf("Or (https://example.org/x).")
+  piecesOf("Or (https://example.org/x).");
   // [{kind: "text", text: "Or ("}, {kind: "link", url: "https://example.org/x"},
   //  {kind: "text", text: ")."}]
   ```
@@ -111,6 +111,7 @@ yield* tell(run, "query", {ticket: 7});       // sends nothing: the same pick
   A link shows its own URL and is `target="_blank"`: the app hands it to the person's own
   browser, and its window stays where it is
   ([`apps/fabrika`, "Links"](../../apps/fabrika/README.md#links)).
+
 - **Closed tickets are hidden at the start.** What the list shows (`show`: open, closed or all)
   and the search (`find`) are the machine's state, as Elm keeps a filter in the Model: the view
   is a pure function of them (`shownOf`), the laws in `src/filter.laws.test.ts` hold it, and a
@@ -135,7 +136,7 @@ yield* tell(run, "query", {ticket: 7});       // sends nothing: the same pick
   Dismiss. It is advice only: nothing closes, merges or hides a ticket.
 
   ```ts
-  yield* tell(run, "rate_duplicate", {ticket: 9, of: 6, says: "dismiss"});
+  yield * tell(run, "rate_duplicate", { ticket: 9, of: 6, says: "dismiss" });
   //   tracker/ticket/9/inbox   {type: "maybe_duplicate", of: 6, yes: 0.78}   agent:duplicates for:owner
   //                            {type: "duplicate_rated", of: 6, says: "dismiss"}   user:owner
   ```
@@ -148,7 +149,7 @@ yield* tell(run, "query", {ticket: 7});       // sends nothing: the same pick
 
 - **Areas are the project's parts, and a person makes them.** They live on their own stream,
   `tracker/areas`, as `area_made`, `area_renamed` and `area_merged`.
-A new area takes the next number, read and written
+  A new area takes the next number, read and written
   in one step: if another write landed in between, the ledger says `Stale` and the tracker reads
   and tries again, so two people who make an area at once get two numbers. A name a live area has
   already, in any case, is refused in words. All three are `{personOnly: true}`, refused from an
@@ -158,7 +159,7 @@ A new area takes the next number, read and written
   past that save's row, so it ends that pending fact, whether the row read or not.
 
   ```ts
-  yield* tell(run, "make_area", {name: "lane"});
+  yield * tell(run, "make_area", { name: "lane" });
   //   tracker/areas/inbox   {_tag: "area_made", area: 1, name: "lane"}   user:owner
   ```
 
@@ -175,13 +176,13 @@ A new area takes the next number, read and written
 
 The common path needs no mouse. The focus goes where the next step is.
 
-| Where | Keys |
-|---|---|
-| The first areas | ↑ ↓ move between the suggestions and the name box, Space ticks one, Enter makes the ticked ones and the typed name, Esc empties the name box, then skips the step |
-| The list | ↑ ↓ or j k pick a ticket or a pull request, Enter opens it, o x a show open, closed or all tickets, / goes to the search, c goes to the new ticket's title, q quits |
-| The search | typing narrows tickets and pull requests by title; Esc, ↓ or Enter goes back to the list |
-| New ticket | Enter in the title goes to the body, Ctrl+Enter (or ⌘+Enter) files it, Esc goes to the list |
-| A ticket | the comment box has the focus, Ctrl+Enter comments, an open ask's buttons answer it, Esc goes back to the list |
+| Where           | Keys                                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The first areas | ↑ ↓ move between the suggestions and the name box, Space ticks one, Enter makes the ticked ones and the typed name, Esc empties the name box, then skips the step   |
+| The list        | ↑ ↓ or j k pick a ticket or a pull request, Enter opens it, o x a show open, closed or all tickets, / goes to the search, c goes to the new ticket's title, q quits |
+| The search      | typing narrows tickets and pull requests by title; Esc, ↓ or Enter goes back to the list                                                                            |
+| New ticket      | Enter in the title goes to the body, Ctrl+Enter (or ⌘+Enter) files it, Esc goes to the list                                                                         |
+| A ticket        | the comment box has the focus, Ctrl+Enter comments, an open ask's buttons answer it, Esc goes back to the list                                                      |
 
 - While the first areas show, their first row has the focus. Once they are made or skipped, the
   focus goes to the list.

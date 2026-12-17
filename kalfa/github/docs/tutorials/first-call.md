@@ -40,8 +40,13 @@ const GetRepo = GitHub.route("GET /repos/{owner}/{repo}", {
 const Demo = SettingGroup.make("demo", ...GitHubSettings.all);
 
 const GitHubForDemo = Layer.unwrap(
-  Effect.map(Demo, (settings) => GitHubLive.layer({ login: new GitHub.Login.Injected(), settings })),
-).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(SettingGroup.layer(Demo, { version: "1.0.0" })));
+  Effect.map(Demo, (settings) =>
+    GitHubLive.layer({ login: new GitHub.Login.Injected(), settings }),
+  ),
+).pipe(
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(SettingGroup.layer(Demo, { version: "1.0.0" })),
+);
 
 const program = Effect.gen(function* () {
   const repo = yield* GitHub.call(GetRepo, { params: { owner: "octocat", repo: "Hello-World" } });
@@ -51,7 +56,9 @@ const program = Effect.gen(function* () {
 
 await Effect.runPromise(
   program.pipe(
-    Effect.catchTag("GitHubError", (error) => Effect.sync(() => console.error(error.operation, error.reason))),
+    Effect.catchTag("GitHubError", (error) =>
+      Effect.sync(() => console.error(error.operation, error.reason)),
+    ),
     Effect.provide(GitHubForDemo),
     Effect.provide(NodeServices.layer),
   ),

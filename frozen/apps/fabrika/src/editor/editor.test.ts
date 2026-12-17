@@ -3,6 +3,7 @@ import { listed, Shell } from "@kampus/fabrika-old";
 import { counter } from "@tea-fabrika/counter";
 import { Layer } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { type Editor, type EditorMsg, editor } from "./editor.ts";
 import { gridOf } from "./grid.ts";
 import { back, draw, PROMPT, spot } from "./screen.ts";
@@ -15,7 +16,10 @@ const programs = Shell.programList([...Shell.SMALL, listed(counter, Layer.empty)
 const keys = (data: string): EditorMsg => ({ type: "keys", data });
 
 /** Fold the messages, then read the screen the writes leave, and what else was asked for. */
-const run = (msgs: readonly EditorMsg[], opts: { history?: readonly string[]; cols?: number } = {}) => {
+const run = (
+  msgs: readonly EditorMsg[],
+  opts: { history?: readonly string[]; cols?: number } = {},
+) => {
   const cols = opts.cols ?? 80;
   const folded = replay(editor, {
     ctx: { programs, history: opts.history ?? [] },
@@ -41,10 +45,15 @@ const run = (msgs: readonly EditorMsg[], opts: { history?: readonly string[]; co
 };
 
 /** The screen's rows, and a `|` where the cursor is on its row. */
-const seen = (msgs: readonly EditorMsg[], opts: { history?: readonly string[]; cols?: number } = {}) => {
+const seen = (
+  msgs: readonly EditorMsg[],
+  opts: { history?: readonly string[]; cols?: number } = {},
+) => {
   const { rows, cursor } = run(msgs, opts);
   return rows.map((row, i) =>
-    i === cursor.row ? `${row.padEnd(cursor.col).slice(0, cursor.col)}|${row.slice(cursor.col)}` : row,
+    i === cursor.row
+      ? `${row.padEnd(cursor.col).slice(0, cursor.col)}|${row.slice(cursor.col)}`
+      : row,
   );
 };
 
@@ -53,7 +62,9 @@ it.each(["n", "N", "\r"])("refuses a permission ask with %j", (data) => {
     ctx: { programs, history: [] },
     msgs: [keys("turn\r"), { type: "asked", n: 7, text: "Write written.txt" }, keys(data)],
   });
-  expect(folded.cmds.filter((c) => c.type === "answer")).toEqual([{ type: "answer", n: 7, allow: false }]);
+  expect(folded.cmds.filter((c) => c.type === "answer")).toEqual([
+    { type: "answer", n: 7, allow: false },
+  ]);
   expect(folded.state.asking).toBeNull();
 });
 
@@ -142,19 +153,33 @@ describe("Enter", () => {
 
   it("shows what tsh prints under the line, then the prompt when tsh is ready", () => {
     expect(
-      seen([keys("seq --to 2\r"), { type: "printed", text: "1" }, { type: "printed", text: "2" }, { type: "ready" }]),
+      seen([
+        keys("seq --to 2\r"),
+        { type: "printed", text: "1" },
+        { type: "printed", text: "2" },
+        { type: "ready" },
+      ]),
     ).toEqual(["tsh$ seq --to 2", "1", "2", "tsh$ |"]);
   });
 
   it("keeps a line run again once, at the newest end", () => {
-    const { asked } = run([keys("say a\r"), { type: "ready" }, keys("say b\r"), { type: "ready" }, keys("say a\r")]);
+    const { asked } = run([
+      keys("say a\r"),
+      { type: "ready" },
+      keys("say b\r"),
+      { type: "ready" },
+      keys("say a\r"),
+    ]);
     expect(asked.at(-1)).toBe("keep say b,say a");
   });
 });
 
 describe("while tsh runs a line", () => {
   it("holds keys typed ahead and puts them at the next prompt", () => {
-    expect(seen([keys("sleep\r"), keys("say hi"), { type: "ready" }])).toEqual(["tsh$ sleep", "tsh$ say hi|"]);
+    expect(seen([keys("sleep\r"), keys("say hi"), { type: "ready" }])).toEqual([
+      "tsh$ sleep",
+      "tsh$ say hi|",
+    ]);
   });
 
   it("runs a line typed ahead with its Enter, at the next prompt", () => {
@@ -195,7 +220,10 @@ describe("Ctrl-C and Ctrl-D at the prompt", () => {
 
 describe("text from tsh while the prompt is up", () => {
   it("goes above the prompt, and the line and cursor stay as they were", () => {
-    expect(seen([keys("say hi\x02"), { type: "printed", text: "counter 1" }])).toEqual(["counter 1", "tsh$ say h|i"]);
+    expect(seen([keys("say hi\x02"), { type: "printed", text: "counter 1" }])).toEqual([
+      "counter 1",
+      "tsh$ say h|i",
+    ]);
   });
 
   it("cannot move the cursor or clear the screen: control characters are shown as ^ and a letter", () => {
@@ -264,11 +292,16 @@ describe("history", () => {
   });
 
   it("runs a line it went back to, and keeps it as the newest", () => {
-    expect(run([keys("\x1b[A\x1b[A\r")], { history }).asked).toEqual(["line say hi", "keep seq --to 3,counter,say hi"]);
+    expect(run([keys("\x1b[A\x1b[A\r")], { history }).asked).toEqual([
+      "line say hi",
+      "keep seq --to 3,counter,say hi",
+    ]);
   });
 
   it("leaves out a control character in a kept line, and a blank one", () => {
-    expect(seen([keys("\x1b[A")], { history: ["say \x1b[2Jhi", "   "] })).toEqual(["tsh$ say [2Jhi|"]);
+    expect(seen([keys("\x1b[A")], { history: ["say \x1b[2Jhi", "   "] })).toEqual([
+      "tsh$ say [2Jhi|",
+    ]);
   });
 });
 
@@ -306,7 +339,9 @@ describe("Tab", () => {
     expect(once.bytes).toContain("\x07");
     const twice = seen([keys("s\t\t")]);
     expect(twice[0]).toBe("tsh$ s");
-    expect(twice.slice(1, -1).join(" ").split(/\s+/)).toEqual(expect.arrayContaining(["say", "seq", "sleep"]));
+    expect(twice.slice(1, -1).join(" ").split(/\s+/)).toEqual(
+      expect.arrayContaining(["say", "seq", "sleep"]),
+    );
     expect(twice.at(-1)).toBe("tsh$ s|");
   });
 
@@ -345,7 +380,10 @@ describe("a line longer than the terminal is wide", () => {
   it("wraps, and the cursor still lands where it is in the line", () => {
     expect(seen([keys("say abcdefghij")], { cols: 10 })).toEqual(["tsh$ say a", "bcdefghij|"]);
     expect(seen([keys("say abcdefghij\x01")], { cols: 10 })).toEqual(["tsh$ |say a", "bcdefghij"]);
-    expect(seen([keys("say abcdefghij\x01\x05")], { cols: 10 })).toEqual(["tsh$ say a", "bcdefghij|"]);
+    expect(seen([keys("say abcdefghij\x01\x05")], { cols: 10 })).toEqual([
+      "tsh$ say a",
+      "bcdefghij|",
+    ]);
   });
 
   it("draws a line that fills its row exactly with the cursor on the next row", () => {
@@ -363,16 +401,22 @@ describe("a line longer than the terminal is wide", () => {
 
   it("leaves a wrapped line for a fresh row on Enter", () => {
     expect(
-      seen([keys("say abcdefghij\x01\r"), { type: "printed", text: "abcdefghij" }, { type: "ready" }], {
-        cols: 10,
-      }),
+      seen(
+        [keys("say abcdefghij\x01\r"), { type: "printed", text: "abcdefghij" }, { type: "ready" }],
+        {
+          cols: 10,
+        },
+      ),
     ).toEqual(["tsh$ say a", "bcdefghij", "abcdefghij", "tsh$ |"]);
   });
 });
 
 describe("a redraw of a line that fits its row", () => {
   /** The bytes the last message wrote, and the run before and after it. */
-  const last = (msgs: readonly EditorMsg[], opts: { history?: readonly string[]; cols?: number } = {}) => {
+  const last = (
+    msgs: readonly EditorMsg[],
+    opts: { history?: readonly string[]; cols?: number } = {},
+  ) => {
     const before = run(msgs.slice(0, -1), opts);
     const after = run(msgs, opts);
     return { before, after, wrote: after.bytes.slice(before.bytes.length) };
@@ -399,7 +443,10 @@ describe("a redraw of a line that fits its row", () => {
    * The screen after the last message, and the screen the old full redraw would leave in its
    * place: back to the prompt's first cell, clear to the end of the screen, the line again.
    */
-  const both = (msgs: readonly EditorMsg[], opts: { history?: readonly string[]; cols?: number } = {}) => {
+  const both = (
+    msgs: readonly EditorMsg[],
+    opts: { history?: readonly string[]; cols?: number } = {},
+  ) => {
     const cols = opts.cols ?? 80;
     const { before, after, wrote } = last(msgs, opts);
     const was = lineOf(before.state, opts.history ?? [], cols);

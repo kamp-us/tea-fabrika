@@ -28,8 +28,8 @@ import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { A, ExitReason, fcErrorClass, from } from "../../processes/Process.test-support.ts";
 import { Policy, Supervision, supervisor } from "./supervisor.ts";
 
@@ -80,7 +80,8 @@ type Journal = Model["journal"];
 export type Msg = { readonly _tag: string; readonly [key: string]: unknown };
 
 /** @internal */
-export const pid = (n: number): string => `process_0000000000e00800${Str.padStart(10, "0")(String(n))}`;
+export const pid = (n: number): string =>
+  `process_0000000000e00800${Str.padStart(10, "0")(String(n))}`;
 
 /** @internal A process no fold creates. */
 export const FOREIGN = pid(9_999_999_999);
@@ -94,11 +95,18 @@ export const policy = {
 };
 
 /** @internal */
-export const ctx = (p: Policy = policy) => ({ policy: p, process: A, name: NAME, build: BUILD, at: 0 });
+export const ctx = (p: Policy = policy) => ({
+  policy: p,
+  process: A,
+  name: NAME,
+  build: BUILD,
+  at: 0,
+});
 
 /** @internal */
 // SAFETY: the walk builds each msg from a move the supervisor accepts in the folded model, so it is one of the supervisor's own messages.
-export const step = (model: Model, msg: Msg): Model => applyCell(supervisor, model, msg as never)[0];
+export const step = (model: Model, msg: Msg): Model =>
+  applyCell(supervisor, model, msg as never)[0];
 
 /** @internal Accepted policies: every brake reachable (the waits of one window fit inside it). */
 export const policies: fc.Arbitrary<Policy> = fc
@@ -225,7 +233,9 @@ const moves = (w: World, cell: Cell, options: WalkOptions): ReadonlyArray<Move> 
   // (finding 2026-11-11-supervisor-walk-begins-compacted-letter), so this walk does not offer it.
   const base = Arr.filter(
     all,
-    (m) => m.name !== "begin_fresh" || Arr.some(w.model.receipts, (r) => r.letter === m.msg.letter && r.input !== null),
+    (m) =>
+      m.name !== "begin_fresh" ||
+      Arr.some(w.model.receipts, (r) => r.letter === m.msg.letter && r.input !== null),
   );
 
   // A swap names the process the journal holds, or one it does not, with a build the fold makes.
@@ -251,7 +261,9 @@ const moves = (w: World, cell: Cell, options: WalkOptions): ReadonlyArray<Move> 
 const differing = (model: Model, cell: Cell): number | null => {
   const current = model.maxDeliveries ?? null;
 
-  return current !== null && cell.pick % 4 === 0 ? null : 1 + (((current ?? 0) + (cell.gap % 31)) % 32);
+  return current !== null && cell.pick % 4 === 0
+    ? null
+    : 1 + (((current ?? 0) + (cell.gap % 31)) % 32);
 };
 
 /** Ticket 2927: a refused letter (to writing_reply) and an abandoned attempt (to clearing_attempt), so a
@@ -263,7 +275,10 @@ const admissionExits = (w: World, cell: Cell): ReadonlyArray<Move> => {
     return [];
   }
 
-  const abandoned = { name: "abandoned", msg: { ...Tag.cases.abandoned.make({}), seq: j.attempt.seq } };
+  const abandoned = {
+    name: "abandoned",
+    msg: { ...Tag.cases.abandoned.make({}), seq: j.attempt.seq },
+  };
 
   if (j._tag === "stepping") {
     return [abandoned];
@@ -296,13 +311,19 @@ const admissionExits = (w: World, cell: Cell): ReadonlyArray<Move> => {
 const busyLimits = (w: World, cell: Cell): ReadonlyArray<Move> =>
   w.model.journal._tag === "idle"
     ? []
-    : [{ name: "limited_busy", msg: { ...Tag.cases.limited.make({}), maxDeliveries: differing(w.model, cell) } }];
+    : [
+        {
+          name: "limited_busy",
+          msg: { ...Tag.cases.limited.make({}), maxDeliveries: differing(w.model, cell) },
+        },
+      ];
 
 const journalMoves = (w: World, cell: Cell): ReadonlyArray<Move> => {
   const j = w.model.journal;
   const meta = from();
   const old = Arr.filter(w.sent, (m) => COMPLETIONS.has(m._tag) && !sameWork(j, m));
-  const stale = old.length === 0 ? [] : [{ name: "stale", msg: old[cell.pick % old.length]!, stale: true }];
+  const stale =
+    old.length === 0 ? [] : [{ name: "stale", msg: old[cell.pick % old.length]!, stale: true }];
 
   const later = {
     name: "advance",
@@ -313,7 +334,9 @@ const journalMoves = (w: World, cell: Cell): ReadonlyArray<Move> => {
   switch (j._tag) {
     case "idle": {
       const letter = LETTERS[cell.pick % LETTERS.length]!;
-      const receipt = Option.getOrUndefined(Arr.findFirst(w.model.receipts, (r) => r.letter === letter));
+      const receipt = Option.getOrUndefined(
+        Arr.findFirst(w.model.receipts, (r) => r.letter === letter),
+      );
 
       const fresh: Array<Move> =
         receipt === undefined
@@ -402,7 +425,10 @@ const journalMoves = (w: World, cell: Cell): ReadonlyArray<Move> => {
             ]),
         {
           name: "limited",
-          msg: { ...Tag.cases.limited.make({}), maxDeliveries: cell.gap % 3 === 0 ? null : 1 + (cell.gap % 4) },
+          msg: {
+            ...Tag.cases.limited.make({}),
+            maxDeliveries: cell.gap % 3 === 0 ? null : 1 + (cell.gap % 4),
+          },
         },
         ...stale,
       ];
@@ -441,7 +467,13 @@ const journalMoves = (w: World, cell: Cell): ReadonlyArray<Move> => {
     }
 
     case "swapping":
-      return [{ name: "swap_completed", msg: { ...Tag.cases.swap_completed.make({}), load: j.change.load } }, ...stale];
+      return [
+        {
+          name: "swap_completed",
+          msg: { ...Tag.cases.swap_completed.make({}), load: j.change.load },
+        },
+        ...stale,
+      ];
     case "checking":
       return [
         {
@@ -467,14 +499,23 @@ const journalMoves = (w: World, cell: Cell): ReadonlyArray<Move> => {
         ...stale,
       ];
     case "writing_reply":
-      return [{ name: "reply_written", msg: { ...Tag.cases.reply_written.make({}), seq: j.attempt.seq } }, ...stale];
+      return [
+        { name: "reply_written", msg: { ...Tag.cases.reply_written.make({}), seq: j.attempt.seq } },
+        ...stale,
+      ];
     case "clearing_attempt":
       return [
-        { name: "attempt_cleared", msg: { ...Tag.cases.attempt_cleared.make({}), seq: j.attempt.seq } },
+        {
+          name: "attempt_cleared",
+          msg: { ...Tag.cases.attempt_cleared.make({}), seq: j.attempt.seq },
+        },
         ...stale,
       ];
     case "writing_dead":
-      return [{ name: "dead_written", msg: { ...Tag.cases.dead_written.make({}), seq: j.failure.seq } }, ...stale];
+      return [
+        { name: "dead_written", msg: { ...Tag.cases.dead_written.make({}), seq: j.failure.seq } },
+        ...stale,
+      ];
     case "writing_exit": {
       // The exit lands 0 to 50 ms after the throw, so a wait counted from the throw shows.
       const late = cell.gap % 51;
@@ -500,7 +541,10 @@ const journalMoves = (w: World, cell: Cell): ReadonlyArray<Move> => {
 
     case "writing_down":
       return [
-        { name: "down_written", msg: { ...Tag.cases.down_written.make({}), process: j.recovery.process } },
+        {
+          name: "down_written",
+          msg: { ...Tag.cases.down_written.make({}), process: j.recovery.process },
+        },
         ...stale,
       ];
     case "waiting_recovery":
@@ -527,11 +571,21 @@ const journalMoves = (w: World, cell: Cell): ReadonlyArray<Move> => {
         ready
           ? {
               name: "started",
-              msg: { ...Tag.cases.started.make({}), id: j.request.id, process: pid(w.pids + 1), at: w.at },
+              msg: {
+                ...Tag.cases.started.make({}),
+                id: j.request.id,
+                process: pid(w.pids + 1),
+                at: w.at,
+              },
             }
           : {
               name: "started_early",
-              msg: { ...Tag.cases.started.make({}), id: j.request.id, process: pid(w.pids + 1), at: w.at },
+              msg: {
+                ...Tag.cases.started.make({}),
+                id: j.request.id,
+                process: pid(w.pids + 1),
+                at: w.at,
+              },
             },
         ...(j.timing._tag === "scheduled"
           ? [
@@ -570,7 +624,12 @@ const journalMoves = (w: World, cell: Cell): ReadonlyArray<Move> => {
 type Observer = (before: Model, move: Move, after: Model, w: World) => void;
 
 /** @internal Folds one tape through the real machine, calling each observer after every step. */
-export const walk = (p: Policy, tape: ReadonlyArray<Cell>, observe: Observer, options: WalkOptions = {}): World => {
+export const walk = (
+  p: Policy,
+  tape: ReadonlyArray<Cell>,
+  observe: Observer,
+  options: WalkOptions = {},
+): World => {
   const w: World = {
     model: supervisor.init(null, ctx(p))[0],
     at: 0,
@@ -636,7 +695,10 @@ const account = (before: Model, move: Move, after: Model, w: World, p: Policy): 
         w.captured.add(attempt.seq);
 
         if ((move.name === "threw" || move.name === "check_threw") && attempt.phase === "fresh") {
-          w.errors.set(attempt.letter, [...(w.errors.get(attempt.letter) ?? []), String(msg.error)]);
+          w.errors.set(attempt.letter, [
+            ...(w.errors.get(attempt.letter) ?? []),
+            String(msg.error),
+          ]);
         }
       }
 

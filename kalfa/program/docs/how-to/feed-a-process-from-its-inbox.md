@@ -8,18 +8,27 @@ by a page's press. On `ProcessLedger.layer`, each process reads its inbox, `inbo
 ```ts
 import { defaults, LedgerMiddleware } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Effect, Layer } from "effect";
 import { Process } from "@kalfa/program";
 import { InboxLedger, JournalLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { Effect, Layer } from "effect";
 
 // The Ledger runs Program's live-name admission on every append, beside the app's other admissions.
-const ledger = MemoryLedger.layer(defaults, [InboxLedger.LiveNameAdmission]).pipe(Layer.provide(InboxLedger.admission));
+const ledger = MemoryLedger.layer(defaults, [InboxLedger.LiveNameAdmission]).pipe(
+  Layer.provide(InboxLedger.admission),
+);
 
 // Program's stamp fills its own slot on each entry a step writes, beside the app's other stamps.
-const stamped = LedgerMiddleware.wrap(InboxLedger.Stamp).pipe(Layer.provide(InboxLedger.stamp), Layer.provide(ledger));
+const stamped = LedgerMiddleware.wrap(InboxLedger.Stamp).pipe(
+  Layer.provide(InboxLedger.stamp),
+  Layer.provide(ledger),
+);
 
 const place = Layer.mergeAll(
-  ProcessLedger.layer({ place: Process.Place.make("tab-1"), recheck: "10 seconds", answer: "10 seconds" }),
+  ProcessLedger.layer({
+    place: Process.Place.make("tab-1"),
+    recheck: "10 seconds",
+    answer: "10 seconds",
+  }),
   JournalLedger.layer(),
 ).pipe(Layer.provide(stamped));
 ```
@@ -36,7 +45,7 @@ const place = Layer.mergeAll(
 
 ```ts
 // In a step of `boss`: reads processes/tracker:1, finds it live, appends once to inbox/tracker:1.
-yield* Process.send(Process.Name.make("tracker:1"), { _tag: "ping", n: 1 });
+yield * Process.send(Process.Name.make("tracker:1"), { _tag: "ping", n: 1 });
 ```
 
 - `send` reads the name's facts. A name with no live process and no restart owed fails `NoProcess`, with nothing

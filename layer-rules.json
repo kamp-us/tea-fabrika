@@ -24,7 +24,12 @@
     {
       "name": "fabrika-electron",
       "paths": ["fabrika/packages/tuval/src/electron"],
-      "imports": ["fabrika-tuval-shared", "fabrika-desktop", "fabrika-transport", "fabrika-runtime-coordination"]
+      "imports": [
+        "fabrika-tuval-shared",
+        "fabrika-desktop",
+        "fabrika-transport",
+        "fabrika-runtime-coordination"
+      ]
     },
     {
       "name": "fabrika-headless",
@@ -298,7 +303,10 @@
     {
       "name": "fabrika-runtime",
       "layer": 6,
-      "paths": ["fabrika/packages/libfabrika/src/runtime", "fabrika/packages/libfabrika/src/Testing.ts"],
+      "paths": [
+        "fabrika/packages/libfabrika/src/runtime",
+        "fabrika/packages/libfabrika/src/Testing.ts"
+      ],
       "imports": [
         "fabrika-runtime-coordination",
         "fabrika-access",
@@ -531,7 +539,12 @@
       "name": "kalfa-program-cloudflare",
       "layer": 5,
       "paths": ["kalfa/program/src/cloudflare"],
-      "imports": ["kalfa-program", "kalfa-program-ledger", "kalfa-ledger", "kalfa-ledger-cloudflare"]
+      "imports": [
+        "kalfa-program",
+        "kalfa-program-ledger",
+        "kalfa-ledger",
+        "kalfa-ledger-cloudflare"
+      ]
     },
     {
       "name": "kalfa-program-view",

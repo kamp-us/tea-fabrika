@@ -30,6 +30,7 @@ import {
   type Stream,
 } from "effect";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+
 import * as AccessGrant from "./AccessGrant.ts";
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
@@ -53,7 +54,12 @@ import type * as HostCommit from "./HostCommit.ts";
 import { HostSettings } from "./HostSettings.ts";
 import { type Access, give, handOut, revoke } from "./internal/memoryAccess.ts";
 import { closingOf, link } from "./internal/memoryClosing.ts";
-import { added, changed as commentChanged, comment as posted, readComments } from "./internal/memoryComments.ts";
+import {
+  added,
+  changed as commentChanged,
+  comment as posted,
+  readComments,
+} from "./internal/memoryComments.ts";
 import { changed, filed, readIssue, readIssues } from "./internal/memoryIssues.ts";
 import { type HeldHost, readSettings, traceSettings, watchRead } from "./internal/memoryRead.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
@@ -118,7 +124,10 @@ export type Trouble = HostUnavailable | HostRefused | HostUnreadable | Unclear;
 export interface Host {
   /** How the host gives access grants: the repositories it gives them for, as whom, what it opens, for how long, and the failure it gives now. */
   readonly access: Access;
-  readonly changeRequests: HashMap.HashMap<ChangeRequest.ChangeRequestId, ChangeRequest.ChangeRequest>;
+  readonly changeRequests: HashMap.HashMap<
+    ChangeRequest.ChangeRequestId,
+    ChangeRequest.ChangeRequest
+  >;
   readonly reviews: HashMap.HashMap<ChangeRequest.ChangeRequestId, ReadonlyArray<Review.Review>>;
   readonly hostSettings: HashMap.HashMap<RepositoryPath, HostSettings>;
   readonly failing: ReadonlyMap<Read.Name, ReadError>;
@@ -163,12 +172,19 @@ export const empty: Host = {
  *
  * @category errors
  */
-export class BadHost extends Schema.TaggedError<BadHost, { readonly brand: unique symbol }>()("BadHost", {
-  reason: Schema.Literals(["held", "not held", "ended"]),
-}) {}
+export class BadHost extends Schema.TaggedError<BadHost, { readonly brand: unique symbol }>()(
+  "BadHost",
+  {
+    reason: Schema.Literals(["held", "not held", "ended"]),
+  },
+) {}
 
 /** Holds a complete copy of one repository's settings for tests. */
-export const setHostSettings = (host: Host, repository: RepositoryPath, value: HostSettings): Host => ({
+export const setHostSettings = (
+  host: Host,
+  repository: RepositoryPath,
+  value: HostSettings,
+): Host => ({
   ...host,
   hostSettings: HashMap.set(host.hostSettings, repository, Object.freeze(new HostSettings(value))),
 });
@@ -178,7 +194,10 @@ export const setHostSettings = (host: Host, repository: RepositoryPath, value: H
  *
  * @category constructors
  */
-export const add = (host: Host, changeRequest: ChangeRequest.ChangeRequest): Result.Result<Host, BadHost> =>
+export const add = (
+  host: Host,
+  changeRequest: ChangeRequest.ChangeRequest,
+): Result.Result<Host, BadHost> =>
   HashMap.has(host.changeRequests, changeRequest.id)
     ? Result.fail(new BadHost({ reason: "held" }))
     : Result.succeed({
@@ -191,7 +210,10 @@ export const add = (host: Host, changeRequest: ChangeRequest.ChangeRequest): Res
  *
  * @category constructors
  */
-export const change = (host: Host, changeRequest: ChangeRequest.ChangeRequest): Result.Result<Host, BadHost> =>
+export const change = (
+  host: Host,
+  changeRequest: ChangeRequest.ChangeRequest,
+): Result.Result<Host, BadHost> =>
   HashMap.has(host.changeRequests, changeRequest.id)
     ? Result.succeed({
         ...host,
@@ -209,7 +231,10 @@ export const addReview = (
   review: Review.Review,
 ): Result.Result<Host, BadHost> =>
   HashMap.has(host.changeRequests, id)
-    ? Result.succeed({ ...host, reviews: HashMap.set(host.reviews, id, [...reviewsAt(host, id), review]) })
+    ? Result.succeed({
+        ...host,
+        reviews: HashMap.set(host.reviews, id, [...reviewsAt(host, id), review]),
+      })
     : Result.fail(new BadHost({ reason: "not held" }));
 
 /** Dismisses one review by its zero-based position in the current list. */
@@ -219,11 +244,19 @@ export const dismissReview = (
   index: number,
 ): Result.Result<Host, BadHost> => {
   const reviews = reviewsAt(host, id);
-  if (!HashMap.has(host.changeRequests, id) || !Number.isInteger(index) || index < 0 || index >= reviews.length) {
+  if (
+    !HashMap.has(host.changeRequests, id) ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= reviews.length
+  ) {
     return Result.fail(new BadHost({ reason: "not held" }));
   }
 
-  return Result.succeed({ ...host, reviews: HashMap.set(host.reviews, id, reviews.toSpliced(index, 1)) });
+  return Result.succeed({
+    ...host,
+    reviews: HashMap.set(host.reviews, id, reviews.toSpliced(index, 1)),
+  });
 };
 
 /** Holds an issue, as a person files one. It fails `BadHost` with `held` when its id is already held. Issues and change requests are two number lists here, as on some hosts: the same number may be held as both. */
@@ -244,7 +277,8 @@ export const closes = (
   host: Host,
   id: ChangeRequest.ChangeRequestId,
   issues: ReadonlyArray<Issue.IssueId>,
-): Result.Result<Host, BadHost> => Result.fromOption(link(host, id, issues), () => new BadHost({ reason: "not held" }));
+): Result.Result<Host, BadHost> =>
+  Result.fromOption(link(host, id, issues), () => new BadHost({ reason: "not held" }));
 
 /**
  * Makes one kind of read fail with an error from now on.
@@ -268,7 +302,11 @@ export const answer = (host: Host, name: Read.Name): Host => {
   return { ...host, failing };
 };
 
-const NO_STORE: Store = { commits: HashMap.empty(), branches: HashMap.empty(), checks: HashMap.empty() };
+const NO_STORE: Store = {
+  commits: HashMap.empty(),
+  branches: HashMap.empty(),
+  checks: HashMap.empty(),
+};
 
 const storeOf = (host: Host, repository: RepositoryPath): Store =>
   Option.getOrElse(HashMap.get(host.repositories, repository), () => NO_STORE);
@@ -291,7 +329,9 @@ export const setCheck = (
   const checks = new Map(Option.getOrUndefined(HashMap.get(store.checks, commit)));
   checks.delete(check.name);
   checks.set(check.name, check);
-  return Result.succeed(withStore(host, repository, { ...store, checks: HashMap.set(store.checks, commit, checks) }));
+  return Result.succeed(
+    withStore(host, repository, { ...store, checks: HashMap.set(store.checks, commit, checks) }),
+  );
 };
 
 // A copy of each file's bytes, so no caller's array is shared with the host.
@@ -319,9 +359,15 @@ export const hold = (
     return Result.fail(new BadHost({ reason: "not held" }));
   }
 
-  const held: HeldCommit = { parents: [...commit.parents], message: commit.message, files: copied(commit.files) };
+  const held: HeldCommit = {
+    parents: [...commit.parents],
+    message: commit.message,
+    files: copied(commit.files),
+  };
 
-  return Result.succeed(withStore(host, repository, { ...store, commits: HashMap.set(store.commits, id, held) }));
+  return Result.succeed(
+    withStore(host, repository, { ...store, commits: HashMap.set(store.commits, id, held) }),
+  );
 };
 
 /**
@@ -341,14 +387,22 @@ export const point = (
         Option.match(HashMap.get(host.repositories, repository), {
           onNone: () => host,
           onSome: (store) =>
-            withStore(host, repository, { ...store, branches: HashMap.remove(store.branches, branch) }),
+            withStore(host, repository, {
+              ...store,
+              branches: HashMap.remove(store.branches, branch),
+            }),
         }),
       ),
     onSome: (id) => {
       const store = storeOf(host, repository);
 
       return HashMap.has(store.commits, id)
-        ? Result.succeed(withStore(host, repository, { ...store, branches: HashMap.set(store.branches, branch, id) }))
+        ? Result.succeed(
+            withStore(host, repository, {
+              ...store,
+              branches: HashMap.set(store.branches, branch, id),
+            }),
+          )
         : Result.fail(new BadHost({ reason: "not held" }));
     },
   });
@@ -389,7 +443,10 @@ const kindAt =
   };
 
 // The files after an edit: a replaced file keeps its mode, a new file is 100644, and "absent" removes a file, or is nothing on nothing.
-const applied = (files: ReadonlyMap<Tree.Path, File>, changes: HostCommit.HostCommit["changes"]) => {
+const applied = (
+  files: ReadonlyMap<Tree.Path, File>,
+  changes: HostCommit.HostCommit["changes"],
+) => {
   const after = new Map(files);
 
   for (const [path, change] of changes) {
@@ -423,7 +480,8 @@ const lease = (
   const at = Option.getOrUndefined(HashMap.get(store.branches, on.branch));
 
   return Match.valueTags(on, {
-    OnBranch: ({ parent }) => (at === parent ? Result.succeed(undefined) : Result.fail(new RefMoved({ ref }))),
+    OnBranch: ({ parent }) =>
+      at === parent ? Result.succeed(undefined) : Result.fail(new RefMoved({ ref })),
     NewBranch: () => {
       if (at !== undefined) {
         return Result.fail(new RefMoved({ ref }));
@@ -556,10 +614,16 @@ const openRequest = (
     return Result.fail(new HostRefused({ reason: "denied" }));
   }
 
-  const id = new ChangeRequest.ChangeRequestId({ repository, number: ChangeRequest.ChangeNumber.make(largest + 1) });
+  const id = new ChangeRequest.ChangeRequestId({
+    repository,
+    number: ChangeRequest.ChangeNumber.make(largest + 1),
+  });
   const fields = {
     id,
-    source: new ChangeRequest.SourceBranch({ repository: Option.some(source.repository), name: source.name }),
+    source: new ChangeRequest.SourceBranch({
+      repository: Option.some(source.repository),
+      name: source.name,
+    }),
     target,
     newest: newest.value,
     title,
@@ -568,14 +632,20 @@ const openRequest = (
   };
   const opened = draft ? new ChangeRequest.Draft(fields) : new ChangeRequest.Open(fields);
 
-  return Result.succeed([{ ...host, changeRequests: HashMap.set(host.changeRequests, id, opened) }, opened]);
+  return Result.succeed([
+    { ...host, changeRequests: HashMap.set(host.changeRequests, id, opened) },
+    opened,
+  ]);
 };
 
 const closeRequest = (
   host: Host,
   { id, note }: WriteAsk<"close">,
   at: DateTime.Utc,
-): Result.Result<readonly [Host, ChangeRequest.Closed], NoSuchChangeRequest | ChangeRequestEnded | HostRefused> => {
+): Result.Result<
+  readonly [Host, ChangeRequest.Closed],
+  NoSuchChangeRequest | ChangeRequestEnded | HostRefused
+> => {
   const held = HashMap.get(host.changeRequests, id);
 
   if (Option.isNone(held)) {
@@ -587,12 +657,19 @@ const closeRequest = (
     return Result.fail(new ChangeRequestEnded({ id }));
   }
 
-  const closed = each._tag === "Closed" ? each : new ChangeRequest.Closed({ ...each, _tag: "Closed" });
-  const next = each === closed ? host : { ...host, changeRequests: HashMap.set(host.changeRequests, id, closed) };
+  const closed =
+    each._tag === "Closed" ? each : new ChangeRequest.Closed({ ...each, _tag: "Closed" });
+  const next =
+    each === closed
+      ? host
+      : { ...host, changeRequests: HashMap.set(host.changeRequests, id, closed) };
 
   return note === undefined
     ? Result.succeed([next, closed])
-    : Result.map(comment(next, new Comment.OnChangeRequest({ id }), note, at), ([after]) => [after, closed]);
+    : Result.map(comment(next, new Comment.OnChangeRequest({ id }), note, at), ([after]) => [
+        after,
+        closed,
+      ]);
 };
 
 // A write as the rule makes it on the host as it is now: its answer and the host after it, or its own failure.
@@ -622,7 +699,10 @@ const step =
           HostUnreadable: (error) => kept(unreadable(error)),
           Unclear: ({ applies }) =>
             Result.match(rule(now), {
-              onSuccess: ([next]): Step<A, E | U> => [Result.fail(new WriteMayHaveApplied({})), applies ? next : now],
+              onSuccess: ([next]): Step<A, E | U> => [
+                Result.fail(new WriteMayHaveApplied({})),
+                applies ? next : now,
+              ],
               onFailure: kept,
             }),
         }),
@@ -650,7 +730,9 @@ class Controls {
  *
  * @category services
  */
-export class MemoryHost extends Context.Service<MemoryHost, Controls>()("@kalfa/codehost/MemoryHost") {}
+export class MemoryHost extends Context.Service<MemoryHost, Controls>()(
+  "@kalfa/codehost/MemoryHost",
+) {}
 
 /**
  * Reads the host.
@@ -664,7 +746,9 @@ export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((contr
 const requireHeld = Effect.fromOption(() => new HostRefused({ reason: "missing" }));
 
 /** Reads the exact repository's synthetic settings. The span ends without the read's payload. */
-export const hostSettings = (repository: RepositoryPath): Effect.Effect<HostSettings, ReadError, MemoryHost> =>
+export const hostSettings = (
+  repository: RepositoryPath,
+): Effect.Effect<HostSettings, ReadError, MemoryHost> =>
   traceSettings(Effect.flatMap(get, readSettings(repository)), repository);
 
 /**
@@ -672,12 +756,16 @@ export const hostSettings = (repository: RepositoryPath): Effect.Effect<HostSett
  *
  * @category controls
  */
-export const update = (step: (host: Host) => Result.Result<Host, BadHost>): Effect.Effect<void, BadHost, MemoryHost> =>
+export const update = (
+  step: (host: Host) => Result.Result<Host, BadHost>,
+): Effect.Effect<void, BadHost, MemoryHost> =>
   MemoryHost.use((controls) =>
     SubscriptionRef.modify(open(controls).cell, (now): [Result.Result<void, BadHost>, Host] => {
       const next = step(now);
 
-      return Result.isSuccess(next) ? [Result.succeed(undefined), next.success] : [Result.fail(next.failure), now];
+      return Result.isSuccess(next)
+        ? [Result.succeed(undefined), next.success]
+        : [Result.fail(next.failure), now];
     }).pipe(Effect.flatMap(Effect.fromResult)),
   );
 
@@ -729,9 +817,11 @@ const readsFrom = (host: Effect.Effect<Host>): Read.Reads => {
         const checks = Option.getOrUndefined(HashMap.get(store.checks, commit));
         return Option.some([...(checks?.values() ?? [])]);
       }).pipe(Effect.flatMap(requireHeld)),
-    closingIssues: (repository, filter) => answering("closingIssues", (now) => closingOf(now, repository, filter)),
+    closingIssues: (repository, filter) =>
+      answering("closingIssues", (now) => closingOf(now, repository, filter)),
     issue: (id) => answering("issue", (now) => readIssue(now, id)),
-    issues: (repository, filter, most) => answering("issues", (now) => readIssues(now, repository, filter, most)),
+    issues: (repository, filter, most) =>
+      answering("issues", (now) => readIssues(now, repository, filter, most)),
     issueComments: (repository, filter, most) =>
       answering("issueComments", (now) => readComments(now, repository, filter, most)),
   };
@@ -741,7 +831,8 @@ const readsFrom = (host: Effect.Effect<Host>): Read.Reads => {
 export const watch = <A>(read: Read.Read<A>): Stream.Stream<A, ReadError, MemoryHost> =>
   watchRead(read, Effect.map(MemoryHost, open), readsFrom);
 
-const denied = ({ cause }: HostUnreadable): HostRefused => new HostRefused({ reason: "denied", cause });
+const denied = ({ cause }: HostUnreadable): HostRefused =>
+  new HostRefused({ reason: "denied", cause });
 
 /**
  * A memory host that starts as `host`, with the settings the core reads: the reads, a writer for each kind of write, and its controls. Each build starts on its own.
@@ -822,7 +913,10 @@ export const layer = (
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
-      return Context.make(CodeHost.CodeHost, CodeHost.make(readsFrom(SubscriptionRef.get(cell)), settings)).pipe(
+      return Context.make(
+        CodeHost.CodeHost,
+        CodeHost.make(readsFrom(SubscriptionRef.get(cell)), settings),
+      ).pipe(
         Context.add(CodeHost.CommitWriter, commits),
         Context.add(CodeHost.CommentWriter, comments),
         Context.add(CodeHost.OpenWriter, opens),
@@ -852,7 +946,10 @@ export {
 // A secret no other grant has: `memory-access-grant-` and 64 random bits as hex, drawn from Effect's `Random`.
 const newSecret = Effect.map(
   Effect.all([Random.nextIntBetween(0, 0xffffffff), Random.nextIntBetween(0, 0xffffffff)]),
-  (words) => Redacted.make(`memory-access-grant-${words.map((word) => word.toString(16).padStart(8, "0")).join("")}`),
+  (words) =>
+    Redacted.make(
+      `memory-access-grant-${words.map((word) => word.toString(16).padStart(8, "0")).join("")}`,
+    ),
 );
 
 /**
@@ -862,7 +959,9 @@ const newSecret = Effect.map(
  *
  * @category layers
  */
-export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.AccessGrants, never, MemoryHost> =>
+export const grants = (
+  settings: Settings.GrantValues,
+): Layer.Layer<AccessGrant.AccessGrants, never, MemoryHost> =>
   Layer.effect(
     AccessGrant.AccessGrants,
     Effect.gen(function* () {
@@ -877,7 +976,9 @@ export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.
               const at = yield* DateTime.now;
               const secret = yield* newSecret;
               // Appending never fails, so the revoke never does.
-              const ending = Effect.orDie(here(update((now) => Result.succeed(revoke(now, secret)))));
+              const ending = Effect.orDie(
+                here(update((now) => Result.succeed(revoke(now, secret)))),
+              );
               const answer = yield* Effect.fromResult(give(host, asked, at, secret, ending));
 
               // Only an answered grant hands out a secret. A step that only appends never fails and loses no other step's secret.

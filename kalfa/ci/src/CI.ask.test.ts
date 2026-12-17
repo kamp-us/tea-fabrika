@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { Ledger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Array as Arr, Context, Effect, Exit, Layer, Option, Predicate, Result } from "effect";
+
 import { buildText, toCommit, commitsFrom } from "./BuildHost.test-support.ts";
 import {
   entriesIn,
@@ -55,7 +56,9 @@ it.effect.prop(
       for (const played of plays(drawn)) {
         expect(playMissed(played), `the generator reaches ${played.name}`).toBeUndefined();
         const values = yield* startedValues(played.raw);
-        const held = played.calls.flatMap((call) => (call.play.kind === "request" ? [toCommit(call.play.commit)] : []));
+        const held = played.calls.flatMap((call) =>
+          call.play.kind === "request" ? [toCommit(call.play.commit)] : [],
+        );
         const problems: Array<string> = [];
 
         const { kept, asked } = yield* Effect.gen(function* () {
@@ -64,7 +67,10 @@ it.effect.prop(
           return { kept: yield* stored, asked: yield* calls };
         }).pipe(Effect.provide(world(values, held)));
 
-        expect(problems, `${played.name}: CI answers each build as the model does after each call`).toEqual([]);
+        expect(
+          problems,
+          `${played.name}: CI answers each build as the model does after each call`,
+        ).toEqual([]);
 
         // Each request keeps the jobs it runs, with whether each counts: the setting's when it names none, in the setting's order.
         for (const call of played.calls) {
@@ -88,7 +94,9 @@ it.effect.prop(
           const names = resolved(played.raw, call.play.named).map((job) => job.name);
 
           for (const jobs of starts) {
-            expect(jobs, `${played.name}: the start of ${id} runs the jobs it keeps`).toEqual(names);
+            expect(jobs, `${played.name}: the start of ${id} runs the jobs it keeps`).toEqual(
+              names,
+            );
           }
 
           if (starts.length > 0) {
@@ -114,7 +122,9 @@ it.effect.prop(
     Effect.gen(function* () {
       const raw = repeatSettings(drawn);
       const values = yield* startedValues(raw);
-      const [held, other, unheld] = [0, 1, 2].map((index) => Arr.getUnsafe(commitsFrom(drawn.commits, 3), index));
+      const [held, other, unheld] = [0, 1, 2].map((index) =>
+        Arr.getUnsafe(commitsFrom(drawn.commits, 3), index),
+      );
       const names = raw.jobs.map((job) => job.name);
       const [first, second] = [Arr.getUnsafe(raw.classes, 0), Arr.getUnsafe(raw.classes, 1)];
       const mask = Arr.getUnsafe(drawn.rolls, 0);
@@ -134,7 +144,9 @@ it.effect.prop(
         const firstAnswers = [
           yield* Effect.exit(request(ask(held, first), one)),
           // (j): jobs named in another order and with a repeat.
-          yield* Effect.exit(request(ask(held, first, [...subset.toReversed(), Arr.getUnsafe(subset, 0)]), two)),
+          yield* Effect.exit(
+            request(ask(held, first, [...subset.toReversed(), Arr.getUnsafe(subset, 0)]), two),
+          ),
         ];
 
         const entries = (yield* stored).length;
@@ -167,14 +179,18 @@ it.effect.prop(
         };
       }).pipe(Effect.provide(world(values, [held, other])));
 
-      expect(seen.firstAnswers.map(Exit.isSuccess), "the first asks are taken").toEqual([true, true]);
+      expect(seen.firstAnswers.map(Exit.isSuccess), "the first asks are taken").toEqual([
+        true,
+        true,
+      ]);
       expect(
         seen.equal.map((exit) => (Exit.isSuccess(exit) ? exit.value : said(exit))),
         "a repeat of an equal ask answers the same build",
       ).toEqual([buildText(one), buildText(one), buildText(two), buildText(two)]);
-      expect(seen.changed.map(said), "a repeat that changes the commit, the class or the jobs is IdReused").toEqual(
-        seen.changed.map(() => "CiRefused IdReused"),
-      );
+      expect(
+        seen.changed.map(said),
+        "a repeat that changes the commit, the class or the jobs is IdReused",
+      ).toEqual(seen.changed.map(() => "CiRefused IdReused"));
 
       for (const exit of seen.changed) {
         const error = failure(exit);
@@ -205,13 +221,18 @@ it.effect.prop(
 
       const flipped = yield* startedValues({
         ...raw,
-        jobs: raw.jobs.map((job, index) => (index === flip ? { ...job, counts: !job.counts } : job)),
+        jobs: raw.jobs.map((job, index) =>
+          index === flip ? { ...job, counts: !job.counts } : job,
+        ),
       });
 
       const repeat = yield* Effect.scoped(
         Effect.gen(function* () {
           const shared = yield* Layer.build(
-            Layer.provideMerge(watchedLedger(values, STREAM, hostCalls), MemoryBuildHost.layer([held])),
+            Layer.provideMerge(
+              watchedLedger(values, STREAM, hostCalls),
+              MemoryBuildHost.layer([held]),
+            ),
           );
 
           const before = yield* Layer.build(
@@ -226,14 +247,19 @@ it.effect.prop(
           const entries = (yield* Effect.provide(stored, shared)).length;
           const asked = yield* Effect.exit(Effect.provide(request(ask(held, first), one), after));
 
-          return { taken, asked, written: (yield* Effect.provide(stored, shared)).length - entries };
+          return {
+            taken,
+            asked,
+            written: (yield* Effect.provide(stored, shared)).length - entries,
+          };
         }),
       );
 
       expect(Exit.isSuccess(repeat.taken), "(z): the first ask is taken").toBe(true);
-      expect(said(repeat.asked), "(z): a repeat whose settings flip an asked job's counts is IdReused").toBe(
-        "CiRefused IdReused",
-      );
+      expect(
+        said(repeat.asked),
+        "(z): a repeat whose settings flip an asked job's counts is IdReused",
+      ).toBe("CiRefused IdReused");
       expect(repeat.written, "(z): and writes nothing").toBe(0);
     }),
   RUNS,
@@ -265,7 +291,10 @@ it.effect.prop(
         },
         { label: "(l) an unknown class", run: request(ask(held, wrong.class), fresh("class")) },
         { label: "(l) both", run: request(ask(held, wrong.class, [wrong.job]), fresh("both")) },
-        { label: "(m) a commit not held, new id", run: request(ask(unheld, klass), fresh("unheld")) },
+        {
+          label: "(m) a commit not held, new id",
+          run: request(ask(unheld, klass), fresh("unheld")),
+        },
         { label: "(m) a commit not held, known id", run: request(ask(unheld, klass), known) },
       ];
 
@@ -325,16 +354,37 @@ it.effect.prop(
         { label: "(l) an unknown job", said: "UnknownJob", written: 0, holds: [] },
         { label: "(l) an unknown class", said: "UnknownClass", written: 0, holds: [] },
         { label: "(l) both", said: "UnknownJob", written: 0, holds: [] },
-        { label: "(m) a commit not held, new id", said: "NoSuchCommit", written: 0, holds: [unheld] },
-        { label: "(m) a commit not held, known id", said: "CiRefused IdReused", written: 0, holds: [] },
-        { label: "(m) holds failing, new id", said: "CiUnavailable HostError", written: 0, holds: [held] },
-        { label: "(m) holds failing, known id", said: `answered ${buildText(known)}`, written: 0, holds: [] },
+        {
+          label: "(m) a commit not held, new id",
+          said: "NoSuchCommit",
+          written: 0,
+          holds: [unheld],
+        },
+        {
+          label: "(m) a commit not held, known id",
+          said: "CiRefused IdReused",
+          written: 0,
+          holds: [],
+        },
+        {
+          label: "(m) holds failing, new id",
+          said: "CiUnavailable HostError",
+          written: 0,
+          holds: [held],
+        },
+        {
+          label: "(m) holds failing, known id",
+          said: `answered ${buildText(known)}`,
+          written: 0,
+          holds: [],
+        },
       ]);
 
       const named = seen.results.map((each) => failure(each.exit));
-      expect(Predicate.hasProperty(named[0], "job") ? named[0].job : undefined, "UnknownJob names the job").toBe(
-        wrong.job,
-      );
+      expect(
+        Predicate.hasProperty(named[0], "job") ? named[0].job : undefined,
+        "UnknownJob names the job",
+      ).toBe(wrong.job);
       expect(
         Predicate.hasProperty(named[1], "class") ? named[1].class : undefined,
         "UnknownClass names the class",
@@ -366,7 +416,10 @@ it.effect.prop(
       const raw = { ...settingsFrom(drawn.settings), slots: 1 };
       const values = yield* startedValues(raw);
       const [nameA, nameB] = drawn.names.map((name, index) => `${index}${name}`);
-      const repositories = [toRepository(`${drawn.owner}/${nameA}`), toRepository(`${drawn.owner}/${nameB}`)] as const;
+      const repositories = [
+        toRepository(`${drawn.owner}/${nameA}`),
+        toRepository(`${drawn.owner}/${nameB}`),
+      ] as const;
       const commits = commitsFrom(drawn.commits, 2);
       const [commitA, commitB] = [Arr.getUnsafe(commits, 0), Arr.getUnsafe(commits, 1)];
       const klass = Arr.getUnsafe(raw.classes, 0);
@@ -374,7 +427,10 @@ it.effect.prop(
 
       // (x): the same request id in both repositories, and a different one in each.
       for (const [label, ids] of [
-        ["the same request id", [`${drawn.ids.slice(0, 20)}.same`, `${drawn.ids.slice(0, 20)}.same`]],
+        [
+          "the same request id",
+          [`${drawn.ids.slice(0, 20)}.same`, `${drawn.ids.slice(0, 20)}.same`],
+        ],
         ["different request ids", [`${drawn.ids.slice(0, 20)}.a`, `${drawn.ids.slice(20, 40)}.b`]],
       ] as const) {
         const seen = yield* Effect.scoped(
@@ -384,11 +440,15 @@ it.effect.prop(
             const hostB = yield* Layer.build(MemoryBuildHost.layer([commitB]));
 
             const a = yield* Layer.build(
-              CI.layer(values, repositories[0]).pipe(Layer.provide(Layer.succeedContext(Context.merge(ledger, hostA)))),
+              CI.layer(values, repositories[0]).pipe(
+                Layer.provide(Layer.succeedContext(Context.merge(ledger, hostA))),
+              ),
             );
 
             const b = yield* Layer.build(
-              CI.layer(values, repositories[1]).pipe(Layer.provide(Layer.succeedContext(Context.merge(ledger, hostB)))),
+              CI.layer(values, repositories[1]).pipe(
+                Layer.provide(Layer.succeedContext(Context.merge(ledger, hostB))),
+              ),
             );
 
             const inA = <A, E>(effect: Effect.Effect<A, E, CI.CI>) => Effect.provide(effect, a);
@@ -423,7 +483,10 @@ it.effect.prop(
                   repositories,
                   (repository) =>
                     Ledger.use((each) =>
-                      Effect.map(entriesIn(each, streamFor(repository)), (entries) => entries.length),
+                      Effect.map(
+                        entriesIn(each, streamFor(repository)),
+                        (entries) => entries.length,
+                      ),
                     ),
                   { concurrency: 1 },
                 ),
@@ -433,17 +496,28 @@ it.effect.prop(
           }),
         );
 
-        expect(seen.asked.map(Exit.isSuccess), `${label}: each layer takes its own request`).toEqual([true, true]);
-        expect(seen.own, `${label}: each seats its own build into its one slot`).toEqual(["Running", "Running"]);
-        expect(seen.other, `${label}: and neither sees the other's`).toEqual(["NoSuchBuild", "NoSuchBuild"]);
-        expect(seen.next, `${label}: a second build of one repository waits for that repository's slot`).toEqual([
-          "answered",
-          "Waiting",
+        expect(
+          seen.asked.map(Exit.isSuccess),
+          `${label}: each layer takes its own request`,
+        ).toEqual([true, true]);
+        expect(seen.own, `${label}: each seats its own build into its one slot`).toEqual([
+          "Running",
+          "Running",
         ]);
+        expect(seen.other, `${label}: and neither sees the other's`).toEqual([
+          "NoSuchBuild",
+          "NoSuchBuild",
+        ]);
+        expect(
+          seen.next,
+          `${label}: a second build of one repository waits for that repository's slot`,
+        ).toEqual(["answered", "Waiting"]);
         expect(
           // CI's fiber also reads each host's changes; this law is about what each host is asked to hold and start.
           seen.hosts.map((asked) =>
-            asked.filter((each) => each.call !== "changes").map((each) => `${each.call} ${each.about}`),
+            asked
+              .filter((each) => each.call !== "changes")
+              .map((each) => `${each.call} ${each.about}`),
           ),
           `${label}: each host is asked about its own repository's commit and starts only its own build`,
         ).toEqual([

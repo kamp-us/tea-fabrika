@@ -45,16 +45,13 @@ _Avoid_: request id, correlation id, trace id
 A change request ask opens a draft from a branch in the same repository or closes a change request with a note. A host commit ask only moves an existing fabrikalfa throwaway branch. The answer is the ask's records.
 _Avoid_: token endpoint, login route
 
-
 **Variable write record**:
 A ledger fact about an ask that reached the repository variable write step.
 _Avoid_: token log, config dump
 
-
 **Comment write record**:
 A ledger fact about an attempt to post an issue comment. It names the issue and holds the comment link or the reason the attempt failed.
 _Avoid_: comment body, audit event
-
 
 **Commit write record**:
 A ledger fact for an ask that reached the host commit writer. It names the branch and requested old commit, and records the new commit or the reason the write failed.

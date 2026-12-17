@@ -1,5 +1,6 @@
 import { HOST_GRACE_MS, hostOf, Ledger } from "@kampus/fabrika-old";
 import { Context, Duration, Effect, FiberMap, Layer } from "effect";
+
 import { type LaneId, laneId, readLaneId, type TicketId } from "../ids.ts";
 import { appendFact, ensureName, type Hold, sendFact, steady, ticketName } from "./ledger.ts";
 
@@ -92,7 +93,9 @@ export const layerLanes = (o: LanesOptions = {}) =>
       const renewals = yield* FiberMap.make<TicketId>();
 
       const drop = (ticket: TicketId) =>
-        Effect.sync(() => held.delete(ticket)).pipe(Effect.andThen(FiberMap.remove(renewals, ticket)));
+        Effect.sync(() => held.delete(ticket)).pipe(
+          Effect.andThen(FiberMap.remove(renewals, ticket)),
+        );
       /**
        * Renew every third of the time to live, until the lease is lost or cancelled. The lease
        * clock (151): `until`, the lease's end as this process may count on it (the renew's
@@ -152,11 +155,16 @@ export const layerLanes = (o: LanesOptions = {}) =>
 
           for (;;) {
             const sentAt = Date.now();
-            const r = yield* steady("claim", ledger.claim(name, lane, rev, ttlMs)).pipe(Effect.result);
+            const r = yield* steady("claim", ledger.claim(name, lane, rev, ttlMs)).pipe(
+              Effect.result,
+            );
 
             if (r._tag === "Success") {
               held.set(ticket, { lane, fence: r.success.fence });
-              yield* FiberMap.run(renewals, ticket)(renewing(ticket, r.success.fence, sentAt + ttlMs));
+              yield* FiberMap.run(
+                renewals,
+                ticket,
+              )(renewing(ticket, r.success.fence, sentAt + ttlMs));
               return lane;
             }
 
@@ -217,9 +225,10 @@ export const layerLanes = (o: LanesOptions = {}) =>
             return false;
           }
 
-          const renewed = yield* steady("renew", ledger.renew(ticketName(ticket), mine.fence, ttlMs)).pipe(
-            Effect.result,
-          );
+          const renewed = yield* steady(
+            "renew",
+            ledger.renew(ticketName(ticket), mine.fence, ttlMs),
+          ).pipe(Effect.result);
 
           if (renewed._tag === "Success") {
             return true;
@@ -235,7 +244,8 @@ export const layerLanes = (o: LanesOptions = {}) =>
           return mine === undefined ? null : { name: ticketName(ticket), fence: mine.fence };
         });
 
-      const here = <A>(e: Effect.Effect<A, never, Ledger>) => Effect.provideService(e, Ledger, ledger);
+      const here = <A>(e: Effect.Effect<A, never, Ledger>) =>
+        Effect.provideService(e, Ledger, ledger);
       return {
         claim: (ticket, lane) => here(claim(ticket, lane)),
         release: (ticket, lane) => here(release(ticket, lane)),
@@ -247,6 +257,8 @@ export const layerLanes = (o: LanesOptions = {}) =>
 
 export const claim = (ticket: TicketId, lane: LaneId) => Lanes.use((l) => l.claim(ticket, lane));
 
-export const release = (ticket: TicketId, lane: LaneId) => Lanes.use((l) => l.release(ticket, lane));
+export const release = (ticket: TicketId, lane: LaneId) =>
+  Lanes.use((l) => l.release(ticket, lane));
 
-export const holding = (ticket: TicketId, lane: LaneId) => Lanes.use((l) => l.holding(ticket, lane));
+export const holding = (ticket: TicketId, lane: LaneId) =>
+  Lanes.use((l) => l.holding(ticket, lane));

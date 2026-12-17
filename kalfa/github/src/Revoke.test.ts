@@ -8,6 +8,7 @@
 // red: the cause holds the revoke's failure too); the guard around the ask too ((ut) red: a revoke is sent).
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Predicate } from "effect";
+
 import { failure, SEED } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import {
@@ -35,18 +36,19 @@ import {
 } from "./Login.test-support.ts";
 
 /** (rt0) to (rt4): how the login's revoke ends, as the fake answers `DELETE /installation/token`. */
-const revokeEnds: ReadonlyArray<{ readonly name: string; readonly options: Partial<FakeOptions> }> = [
-  { name: "(rt0) 204", options: {} },
-  ...[
-    { name: "(rt1) 401", reply: refusedWith("Bad credentials", 401) },
-    { name: "(rt2) 404", reply: refusedWith("Not Found", 404) },
-    { name: "(rt3) 500", reply: json({ message: "Server Error" }, 500) },
-  ].map(({ name, reply }) => ({
-    name,
-    options: { routeReply: (route: string) => (route === REVOKE_ROUTE ? reply : undefined) },
-  })),
-  { name: "(rt4) no answer", options: { unanswered: (route: string) => route === REVOKE_ROUTE } },
-];
+const revokeEnds: ReadonlyArray<{ readonly name: string; readonly options: Partial<FakeOptions> }> =
+  [
+    { name: "(rt0) 204", options: {} },
+    ...[
+      { name: "(rt1) 401", reply: refusedWith("Bad credentials", 401) },
+      { name: "(rt2) 404", reply: refusedWith("Not Found", 404) },
+      { name: "(rt3) 500", reply: json({ message: "Server Error" }, 500) },
+    ].map(({ name, reply }) => ({
+      name,
+      options: { routeReply: (route: string) => (route === REVOKE_ROUTE ? reply : undefined) },
+    })),
+    { name: "(rt4) no answer", options: { unanswered: (route: string) => route === REVOKE_ROUTE } },
+  ];
 
 describe("L11, an installation login ends a token it cannot hand on", () => {
   it.effect.prop(
@@ -73,10 +75,17 @@ describe("L11, an installation login ends a token it cannot hand on", () => {
           const failed = loginFailed(failure(done.exit));
 
           expect(
-            [failed?.operation, failed?.reason.login, failed === undefined ? undefined : causeOf(failed.reason)],
+            [
+              failed?.operation,
+              failed?.reason.login,
+              failed === undefined ? undefined : causeOf(failed.reason),
+            ],
             `${label}: LoginFailed of the token route, cause Undecodable`,
           ).toEqual([TOKEN_ROUTE, "installation", { tag: "Undecodable", status: undefined }]);
-          expect(Predicate.hasProperty(failed?.reason.cause, "cause"), `${label}: no failure under it`).toBe(false);
+          expect(
+            Predicate.hasProperty(failed?.reason.cause, "cause"),
+            `${label}: no failure under it`,
+          ).toBe(false);
           // The revoke's own outcome is not in the login's cause: one failure, and no defect.
           expect(
             Exit.isFailure(done.exit) ? done.exit.cause.reasons.map((reason) => reason._tag) : [],

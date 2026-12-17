@@ -6,6 +6,7 @@ import { Setting } from "@kalfa/config";
 import * as JsonSchema from "@kalfa/config/JsonSchema";
 import * as GitSettings from "@kalfa/git/Settings";
 import { Effect, Schema } from "effect";
+
 import { SEED } from "./CodeHost.test-support.ts";
 import { CLASSES, cases, Draw, type DurationTextClass } from "./DurationText.test-support.ts";
 
@@ -27,7 +28,9 @@ it.effect.prop(
       const reached = new Set<DurationTextClass>();
 
       for (const one of cases(draw)) {
-        expect(config(one.value), `config: ${one.id}: ${JSON.stringify(one.value)}`).toBe(one.taken);
+        expect(config(one.value), `config: ${one.id}: ${JSON.stringify(one.value)}`).toBe(
+          one.taken,
+        );
         reached.add(one.id);
       }
 
@@ -40,7 +43,9 @@ it.effect.prop(
         const git = Schema.is(field);
 
         for (const one of cases(draw)) {
-          expect(git(one.value), `${name}: ${one.id}: ${JSON.stringify(one.value)}`).toBe(config(one.value));
+          expect(git(one.value), `${name}: ${one.id}: ${JSON.stringify(one.value)}`).toBe(
+            config(one.value),
+          );
         }
       }
     }),

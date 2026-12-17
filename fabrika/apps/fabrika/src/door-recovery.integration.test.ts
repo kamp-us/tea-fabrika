@@ -27,11 +27,22 @@ import { SinkError, SpanSink } from "@kampus/libfabrika/telemetry/Sink";
 import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
-import { Effect, FileSystem, Layer, Path, Predicate, Schema, Scope, Stream, Array as Arr, String as Str } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  Predicate,
+  Schema,
+  Scope,
+  Stream,
+  Array as Arr,
+  String as Str,
+} from "effect";
 import { RateLimiter } from "effect/persistence";
 import { TestClock } from "effect/testing";
-
 import * as fc from "fast-check";
+
 import { Gateway } from "./door.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -59,7 +70,9 @@ const URL = "https://fabrika.test/entry/project-socket";
 // removes the folder (0061).
 const disks = Effect.gen(function* () {
   const scope = yield* Effect.scope;
-  const top = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "p34-door-" }));
+  const top = yield* FileSystem.FileSystem.use((fs) =>
+    fs.makeTempDirectoryScoped({ prefix: "p34-door-" }),
+  );
   const paths = yield* Path.Path;
   let file = 0;
   // `open` is a plain call (a disk reopens its file outside any Effect), so it runs with the
@@ -69,7 +82,8 @@ const disks = Effect.gen(function* () {
   // A test process never loses power, so `TestDatabase.make` skips the sync and keeps the rollback
   // journal in memory. Every byte a law reads stays in the file and survives reopen (ticket 585,
   // decision 0052).
-  const open = (path: string) => Effect.runSyncWith(context)(Scope.provide(scope)(TestDatabase.make(path)));
+  const open = (path: string) =>
+    Effect.runSyncWith(context)(Scope.provide(scope)(TestDatabase.make(path)));
 
   const disk = () => {
     const path = paths.join(top, `${++file}.db`);
@@ -121,7 +135,10 @@ const policy = {
 };
 
 /** The founder's window key and another person's key, fresh for one world. */
-const people = Effect.all({ window: SshsigTest.identity, other: SshsigTest.identity }, { concurrency: "unbounded" });
+const people = Effect.all(
+  { window: SshsigTest.identity, other: SshsigTest.identity },
+  { concurrency: "unbounded" },
+);
 
 const world = ({ disk }: Disks, { window, other }: Effect.Success<typeof people>) => {
   const project = disk(),
@@ -238,7 +255,9 @@ const world = ({ disk }: Disks, { window, other }: Effect.Success<typeof people>
       ClientManagerLedger.layer(founder).pipe(Layer.provide(data())),
       records,
       Archive.memory,
-      Layer.succeed(MailWakeups, { wake: () => Effect.die("unexpected wake in legacy gateway law") }),
+      Layer.succeed(MailWakeups, {
+        wake: () => Effect.die("unexpected wake in legacy gateway law"),
+      }),
       Layer.succeed(Tasks, {
         request: () => Effect.die("unexpected task request in legacy gateway law"),
         take: () => Effect.die("unexpected task take in legacy gateway law"),
@@ -285,7 +304,11 @@ const world = ({ disk }: Disks, { window, other }: Effect.Success<typeof people>
 
     return layer(
       { id: pid, name: NAME, program: "counter", build: "build-a", owner },
-      { policy, recovery: { sql: process.sql, name: NAME, capacity: 1024 ** 3 }, chunk: mailChunk.default },
+      {
+        policy,
+        recovery: { sql: process.sql, name: NAME, capacity: 1024 ** 3 },
+        chunk: mailChunk.default,
+      },
     ).pipe(
       Layer.provideMerge(
         Layer.mergeAll(
@@ -298,7 +321,8 @@ const world = ({ disk }: Disks, { window, other }: Effect.Success<typeof people>
               const m = yield* Mailbox;
 
               return {
-                append: (i: A.Incoming) => m.send(NAME, i.id, i.envelope.input, { ...from(), parent: i.envelope.id }),
+                append: (i: A.Incoming) =>
+                  m.send(NAME, i.id, i.envelope.input, { ...from(), parent: i.envelope.id }),
                 commit: () => Effect.die("no writes"),
                 own: () => Effect.die("no writes"),
               };
@@ -378,7 +402,10 @@ const world = ({ disk }: Disks, { window, other }: Effect.Success<typeof people>
       return A.ProgramRunner.use((r) =>
         r.msg({
           id: meta?.id ?? envelope.id,
-          envelope: { ...envelope, input: { ...Tag.cases.press.make({}), poison: envelope.input.poison } },
+          envelope: {
+            ...envelope,
+            input: { ...Tag.cases.press.make({}), poison: envelope.input.poison },
+          },
           sentAt: meta?.sentAt ?? from().sentAt,
           seen: meta?.seen ?? 0,
           span,
@@ -393,7 +420,9 @@ const world = ({ disk }: Disks, { window, other }: Effect.Success<typeof people>
         Layer.merge(
           env(),
           RateLimiter.layer.pipe(
-            Layer.provide(RateLimiterSql.layer(doorSql, { build: "build-a", policy: settings().rateLimit })),
+            Layer.provide(
+              RateLimiterSql.layer(doorSql, { build: "build-a", policy: settings().rateLimit }),
+            ),
           ),
         ),
       ),
@@ -524,12 +553,16 @@ describe("P34 door recovery", () => {
                       w.controls.cutRetryable = state === "delivered";
                       w.controls.failDelivery = true;
                       expect(
-                        yield* Effect.exit(Gateway.use((d) => d.route(client, "process.send", queued))),
+                        yield* Effect.exit(
+                          Gateway.use((d) => d.route(client, "process.send", queued)),
+                        ),
                       ).toMatchObject({
                         _tag: "Failure",
                       });
                       expect(binding()).toMatchObject({ process: P1, state: { _tag: state } });
-                      expect(w.controls.cuts + w.controls.retryableCuts).toBe(state === "retryable" ? 0 : 1);
+                      expect(w.controls.cuts + w.controls.retryableCuts).toBe(
+                        state === "retryable" ? 0 : 1,
+                      );
                       expect(yield* inbox).toEqual([]);
 
                       return binding().id;
@@ -546,7 +579,10 @@ describe("P34 door recovery", () => {
                           id: letter,
                           envelope: {
                             id: Schema.decodeSync(A.Id.InputId)(old),
-                            by: Writer.cases.person.make({ key: w.window.fingerprint, for: PERSON }),
+                            by: Writer.cases.person.make({
+                              key: w.window.fingerprint,
+                              for: PERSON,
+                            }),
                             arrivedAt: 0,
                             input: { ...Tag.cases.press.make({}), poison: false },
                           },
@@ -557,9 +593,9 @@ describe("P34 door recovery", () => {
                       ).pipe(Effect.provide(w.runner(P1)));
                     }
 
-                    yield* A.ProgramRunner.use((r) => r.restart({ id: `replace-${letter}`, build: "build-a" })).pipe(
-                      Effect.provide(w.runner(P1)),
-                    );
+                    yield* A.ProgramRunner.use((r) =>
+                      r.restart({ id: `replace-${letter}`, build: "build-a" }),
+                    ).pipe(Effect.provide(w.runner(P1)));
 
                     // Retired: the Worker's exit retires the old process's gateway sessions after it records the exit
                     // (cloudflare/runtime.ts, `exit`), so an ended pid refuses a record. Open: a trusted exit by hand that
@@ -576,7 +612,9 @@ describe("P34 door recovery", () => {
                         name: NAME,
                         state: { _tag: "live", process: P2 },
                       });
-                      yield* A.ProgramRunner.use((r) => r.open("successor")).pipe(Effect.provide(w.runner(P2)));
+                      yield* A.ProgramRunner.use((r) => r.open("successor")).pipe(
+                        Effect.provide(w.runner(P2)),
+                      );
                       const before = yield* inbox;
                       expect(before).toHaveLength(holds ? 1 : 0);
                       const delivered = w.deliveries.length;
@@ -592,7 +630,9 @@ describe("P34 door recovery", () => {
                           steps = w.steps();
                         }
 
-                        expect(w.steps(), "resends must not apply an accepted letter again").toBe(steps);
+                        expect(w.steps(), "resends must not apply an accepted letter again").toBe(
+                          steps,
+                        );
                       }
 
                       const rows = yield* inbox;
@@ -602,14 +642,20 @@ describe("P34 door recovery", () => {
                         expect(rows).toEqual(before);
                         // With the old sessions open a second delivery would land: the runner answers a placed
                         // letter's first placing, so only the door's own deliveries show it was sent again.
-                        expect(w.deliveries, "a held letter is never delivered again").toHaveLength(delivered);
+                        expect(w.deliveries, "a held letter is never delivered again").toHaveLength(
+                          delivered,
+                        );
                         // The held letter's answer is its first placing, read from the inbox row, and it settles
                         // the binding on its old pid, though that pid exited, whether its sessions are retired or open.
                         expect(yield* d.route(client, "process.send", queued)).toMatchObject({
                           _tag: "ok",
                           result: { _tag: "accepted", rev: before[0]!.rev, pos: before[0]!.pos },
                         });
-                        expect(binding()).toMatchObject({ id: old, process: P1, state: { _tag: "settled" } });
+                        expect(binding()).toMatchObject({
+                          id: old,
+                          process: P1,
+                          state: { _tag: "settled" },
+                        });
                       } else {
                         const delivery = w.deliveries.at(-1)!;
 
@@ -634,17 +680,27 @@ describe("P34 door recovery", () => {
                             process: P2,
                             kind: "saved",
                             stream: `${NAME}/events`,
-                            event: Schema.TaggedStruct("saved", { count: Schema.Int }).make({ count: 1 }),
+                            event: Schema.TaggedStruct("saved", { count: Schema.Int }).make({
+                              count: 1,
+                            }),
                           }),
                         ).toMatchObject({ _tag: "placed" });
-                        expect(yield* Ledger.use((l) => Stream.runCollect(l.read(`${NAME}/events`, 0)))).toMatchObject([
-                          { id: `write-${letter}`, parent: delivery.parent, by: w.window.fingerprint },
+                        expect(
+                          yield* Ledger.use((l) => Stream.runCollect(l.read(`${NAME}/events`, 0))),
+                        ).toMatchObject([
+                          {
+                            id: `write-${letter}`,
+                            parent: delivery.parent,
+                            by: w.window.fingerprint,
+                          },
                         ]);
                       }
 
                       expect(
                         yield* Effect.result(
-                          d.signer(old, P2, "saved").pipe(Effect.provideService(SignRequest, { id: `old-${letter}` })),
+                          d
+                            .signer(old, P2, "saved")
+                            .pipe(Effect.provideService(SignRequest, { id: `old-${letter}` })),
                         ),
                       ).toMatchObject({ _tag: "Failure", failure: { reason: "not_delivered" } });
                     }).pipe(Effect.provide(w.layer()));
@@ -672,7 +728,9 @@ describe("P34 door recovery", () => {
               const old = yield* Effect.gen(function* () {
                 const client = yield* w.online();
                 const d = yield* Gateway;
-                expect(yield* Effect.exit(d.route(client, "process.send", request()))).toMatchObject({
+                expect(
+                  yield* Effect.exit(d.route(client, "process.send", request())),
+                ).toMatchObject({
                   _tag: "Failure",
                 });
 
@@ -690,19 +748,26 @@ describe("P34 door recovery", () => {
                   name: NAME,
                   state: { _tag: "live", process: P2 },
                 });
-                expect(w.project.sql.exec("SELECT id FROM gateway_bindings WHERE letter=?", `${P1}/${letter}`)).toEqual(
-                  [],
-                );
+                expect(
+                  w.project.sql.exec(
+                    "SELECT id FROM gateway_bindings WHERE letter=?",
+                    `${P1}/${letter}`,
+                  ),
+                ).toEqual([]);
                 expect(yield* d.route(client, "process.send", queued)).toMatchObject({
                   _tag: "ok",
                   result: { _tag: "accepted", pos: 1 },
                 });
-                const view = yield* A.ProgramRunner.use((r) => r.open(client)).pipe(Effect.provide(w.runner(P2)));
+                const view = yield* A.ProgramRunner.use((r) => r.open(client)).pipe(
+                  Effect.provide(w.runner(P2)),
+                );
                 expect(view).toMatchObject({ view: { count: 1 } });
                 const delivery = w.deliveries.at(-1)!;
 
                 const oldWrite = yield* Effect.result(
-                  d.signer(old, P2, "saved").pipe(Effect.provideService(SignRequest, { id: `old-${letter}` })),
+                  d
+                    .signer(old, P2, "saved")
+                    .pipe(Effect.provideService(SignRequest, { id: `old-${letter}` })),
                 );
 
                 const freshWrite = yield* Effect.result(
@@ -766,7 +831,9 @@ describe("P34 door recovery", () => {
               const old = yield* Effect.gen(function* () {
                 const client = yield* w.online();
                 const d = yield* Gateway;
-                expect(yield* Effect.exit(d.route(client, "process.send", request(true, letter)))).toMatchObject({
+                expect(
+                  yield* Effect.exit(d.route(client, "process.send", request(true, letter))),
+                ).toMatchObject({
                   _tag: "Failure",
                 });
                 expect(w.controls.retryableCuts).toBe(1);
@@ -778,7 +845,9 @@ describe("P34 door recovery", () => {
 
                 expect(binding?.state).toBe("delivered");
                 expect(yield* ProcessManager.use((p) => p.isLive(P1))).toBe(false);
-                expect(yield* Ledger.use((l) => Stream.runCollect(l.read(`${NAME}/inbox`, 0)))).toEqual([]);
+                expect(
+                  yield* Ledger.use((l) => Stream.runCollect(l.read(`${NAME}/inbox`, 0))),
+                ).toEqual([]);
 
                 return w.deliveries[0]!.parent;
               }).pipe(Effect.provide(w.layer()));
@@ -791,14 +860,18 @@ describe("P34 door recovery", () => {
                 const client = yield* w.online();
                 const d = yield* Gateway;
                 expect(yield* ProcessManager.use((p) => p.isLive(P2))).toBe(true);
-                expect(yield* d.route(client, "process.send", request(true, letter))).toMatchObject({
-                  _tag: "ok",
-                  result: { _tag: "accepted" },
-                });
+                expect(yield* d.route(client, "process.send", request(true, letter))).toMatchObject(
+                  {
+                    _tag: "ok",
+                    result: { _tag: "accepted" },
+                  },
+                );
                 const delivery = w.deliveries.at(-1)!;
 
                 const oldWrite = yield* Effect.result(
-                  d.signer(old, P2, "saved").pipe(Effect.provideService(SignRequest, { id: `old-${letter}` })),
+                  d
+                    .signer(old, P2, "saved")
+                    .pipe(Effect.provideService(SignRequest, { id: `old-${letter}` })),
                 );
 
                 const freshWrite = yield* Effect.result(
@@ -829,20 +902,22 @@ describe("P34 door recovery", () => {
     );
   });
 
-  it.effect("p80 plant, void delivery hides placing: forward the real runner result and stable outbox ID", () =>
-    Effect.gen(function* () {
-      const w = world(yield* disks, yield* people);
-      yield* w.boot;
-      yield* Effect.gen(function* () {
-        const client = yield* w.online();
-        const d = yield* Gateway;
-        expect(yield* d.route(client, "process.send", request(false, "good"))).toMatchObject({
-          _tag: "ok",
-          result: { _tag: "accepted", rev: expect.any(Number), pos: 1 },
-        });
-        expect(w.deliveries).toMatchObject([{ letter: "good" }]);
-      }).pipe(Effect.provide(w.layer()));
-    }),
+  it.effect(
+    "p80 plant, void delivery hides placing: forward the real runner result and stable outbox ID",
+    () =>
+      Effect.gen(function* () {
+        const w = world(yield* disks, yield* people);
+        yield* w.boot;
+        yield* Effect.gen(function* () {
+          const client = yield* w.online();
+          const d = yield* Gateway;
+          expect(yield* d.route(client, "process.send", request(false, "good"))).toMatchObject({
+            _tag: "ok",
+            result: { _tag: "accepted", rev: expect.any(Number), pos: 1 },
+          });
+          expect(w.deliveries).toMatchObject([{ letter: "good" }]);
+        }).pipe(Effect.provide(w.layer()));
+      }),
   );
 
   it.effect.prop(
@@ -860,8 +935,12 @@ describe("P34 door recovery", () => {
               yield* Effect.gen(function* () {
                 const client = yield* w.online();
                 const d = yield* Gateway;
-                expect(yield* Effect.exit(d.route(client, "process.send", request(true, value)))).toMatchObject(
-                  n < 2 ? { _tag: "Failure" } : { _tag: "Success", value: { _tag: "refused", reason: "dead" } },
+                expect(
+                  yield* Effect.exit(d.route(client, "process.send", request(true, value))),
+                ).toMatchObject(
+                  n < 2
+                    ? { _tag: "Failure" }
+                    : { _tag: "Success", value: { _tag: "refused", reason: "dead" } },
                 );
               }).pipe(Effect.provide(w.layer()));
               w.reopen();
@@ -956,11 +1035,15 @@ describe("P34 door recovery", () => {
               expect(fresh).not.toBe(old);
               expect(
                 yield* Effect.flip(
-                  d.signer(old, P2, "saved").pipe(Effect.provideService(SignRequest, { id: "old-queued" })),
+                  d
+                    .signer(old, P2, "saved")
+                    .pipe(Effect.provideService(SignRequest, { id: "old-queued" })),
                 ),
               ).toMatchObject({ reason: "not_delivered" });
               expect(
-                yield* d.signer(fresh, P2, "saved").pipe(Effect.provideService(SignRequest, { id: "fresh-write" })),
+                yield* d
+                  .signer(fresh, P2, "saved")
+                  .pipe(Effect.provideService(SignRequest, { id: "fresh-write" })),
               ).toMatchObject({ parent: fresh, by: { key: w.window.fingerprint } });
             }).pipe(Effect.provide(w.layer()));
           }),

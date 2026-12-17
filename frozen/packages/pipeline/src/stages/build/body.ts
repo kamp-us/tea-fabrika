@@ -57,7 +57,9 @@ export const messageText = (c: Commit): string =>
   `build: ${inert(c.title)} (round ${c.round})\n\n${inert(c.summary)}\n\nRefs #${c.refs}`;
 
 const listOr = (items: readonly string[], none: string) =>
-  items.length === 0 ? none : items.map((item) => `- ${inert(item).replace(/\s+/g, " ").trim()}`).join("\n");
+  items.length === 0
+    ? none
+    : items.map((item) => `- ${inert(item).replace(/\s+/g, " ").trim()}`).join("\n");
 
 /**
  * The pull request's text. `Closes #n` names the ticket the way the review

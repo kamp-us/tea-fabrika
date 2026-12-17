@@ -3,36 +3,46 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import type { Cmd, Tagged } from "@demlik/tea";
 import type { Machine } from "@demlik/tea/effect";
 import { beforeAll, expect, it, vi } from "@effect/vitest";
 import { Clock, Deferred, Effect, Exit, Logger, Redacted, Schema, Semaphore, Tracer } from "effect";
 import * as Arbitrary from "effect/Arbitrary";
 import { TestClock } from "effect/testing";
+
 import { Add, MemberEvent, Signed } from "../access/Access.ts";
 import { Written } from "../access/ClientManager.ts";
 
 /** A rejected promise in a test helper or law, kept in the error channel with its cause. */
-export class PromiseFailed extends Schema.TaggedError<PromiseFailed, { readonly brand: unique symbol }>()(
-  "PromiseFailed",
-  {
-    cause: Schema.Defect(),
-  },
-) {}
+export class PromiseFailed extends Schema.TaggedError<
+  PromiseFailed,
+  { readonly brand: unique symbol }
+>()("PromiseFailed", {
+  cause: Schema.Defect(),
+}) {}
 
 export const EPOCH = 1_800_000_000_000;
 
 export const TEN_MINUTES = 600_000;
 
 export const PURE = {
-  arbitrary: { seed: 119120, runs: 100, size: 40, maxDiscards: 500, maxShrinks: 200, concurrency: 1 },
+  arbitrary: {
+    seed: 119120,
+    runs: 100,
+    size: 40,
+    maxDiscards: 500,
+    maxShrinks: 200,
+    concurrency: 1,
+  },
 };
 
 export const EFFECT = { arbitrary: { ...PURE.arbitrary, runs: 30 } };
 
 export const INTEGRATION = { arbitrary: { ...PURE.arbitrary, runs: 10 } };
 
-export const integer = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+export const integer = (minimum: number, maximum: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 export const text = (minimum: number, maximum: number) =>
   Schema.String.check(Schema.isMinLength(minimum), Schema.isMaxLength(maximum));
@@ -46,11 +56,27 @@ export const Boundary = Schema.Literals([-1, 0, 1]);
 
 export const Role = Schema.Literals(["person", "window", "agent", "recovery", "email"]);
 
-export const Edge = Schema.Literals(["store.read", "store.write", "store.commit", "send", "hash", "sign", "append"]);
+export const Edge = Schema.Literals([
+  "store.read",
+  "store.write",
+  "store.commit",
+  "send",
+  "hash",
+  "sign",
+  "append",
+]);
 
 export type Edge = typeof Edge.Type;
 
-export const Operation = Schema.Literals(["issue", "wrong", "right", "replace", "reopen", "malformed", "refuse"]);
+export const Operation = Schema.Literals([
+  "issue",
+  "wrong",
+  "right",
+  "replace",
+  "reopen",
+  "malformed",
+  "refuse",
+]);
 
 // Depth is constructed, not filtered. Every array/object has 0..8 items; text is 0..512.
 const Json0 = Schema.Union([Schema.Null, Schema.Boolean, integer(-100, 100), text(0, 512)]);
@@ -197,8 +223,14 @@ export const changedAdditions = (add: EmailAddition): ReadonlyArray<EmailAdditio
   { ...add, id: `${add.id}-changed` },
   { ...add, for: `${add.for}-changed` },
   { ...add, to: `${add.to}-changed` },
-  { ...add, adds: Add.fields.adds.cases.person.make({ key: "another-person", window: "another-window" }) },
-  { ...add, adds: Add.fields.adds.cases.person.make({ key: add.adds.key, window: "another-window" }) },
+  {
+    ...add,
+    adds: Add.fields.adds.cases.person.make({ key: "another-person", window: "another-window" }),
+  },
+  {
+    ...add,
+    adds: Add.fields.adds.cases.person.make({ key: add.adds.key, window: "another-window" }),
+  },
   { ...add, drops: [...add.drops, "another-root"] },
   { ...add, verified: `${add.verified}-changed` },
   { ...add, saw: { ...add.saw, old: add.saw.old === "lost" ? "kept" : "lost" } },
@@ -302,7 +334,11 @@ export interface Store {
 
 export interface Recovery {
   readonly issueSetup: (device: Binding, to: Redacted.Redacted<string>) => IO<Challenge>;
-  readonly verifySetup: (challenge: string, code: Redacted.Redacted<string>, fact: unknown) => IO<Written>;
+  readonly verifySetup: (
+    challenge: string,
+    code: Redacted.Redacted<string>,
+    fact: unknown,
+  ) => IO<Written>;
   readonly issueRecovery: (device: Binding) => IO<Challenge>;
   readonly redeem: (
     challenge: string,
@@ -444,7 +480,9 @@ export interface RecoveryParent {
       msg: unknown,
     ) => readonly [{ readonly email: unknown }, ReadonlyArray<unknown>];
   };
-  readonly recoveryHandlers: (services: ReturnType<typeof parentAnswers>["services"]) => (command: unknown) => IO<void>;
+  readonly recoveryHandlers: (
+    services: ReturnType<typeof parentAnswers>["services"],
+  ) => (command: unknown) => IO<void>;
 }
 
 // P28's parent path is reconciled when its own exam moves to main's modules.
@@ -562,7 +600,11 @@ export const encodings = (secret: string): ReadonlyArray<string> => [
   ]),
 ];
 
-export function assertSecret(out: Observations, secret: string, outputs: ReadonlyArray<Output> = OUTPUTS) {
+export function assertSecret(
+  out: Observations,
+  secret: string,
+  outputs: ReadonlyArray<Output> = OUTPUTS,
+) {
   for (const name of outputs) {
     const raw = JSON.stringify(out[name]);
 
@@ -607,7 +649,10 @@ export function assertPrivate(out: Observations, bytes: ReadonlyArray<number> | 
         expect([...value], `private bytes in ${output}`).not.toEqual(sequence);
       } else if (Array.isArray(value)) {
         for (let n = 0; n + sequence.length <= value.length; n++) {
-          expect(value.slice(n, n + sequence.length), `private byte array in ${output}`).not.toEqual(sequence);
+          expect(
+            value.slice(n, n + sequence.length),
+            `private byte array in ${output}`,
+          ).not.toEqual(sequence);
         }
 
         for (const item of value) {
@@ -633,7 +678,9 @@ export const privateFixture = () => {
       const message = failures.get(edge);
       failures.delete(edge);
 
-      return message === undefined ? Effect.void : Effect.fail(new Fault({ reason: edge, message }));
+      return message === undefined
+        ? Effect.void
+        : Effect.fail(new Fault({ reason: edge, message }));
     });
 
   const storage: PrivateStorage = {
@@ -705,7 +752,10 @@ export const testKey = (seed: ReadonlyArray<number>) =>
     });
 
     const raw = Uint8Array.from(seed);
-    const pkcs8 = join(Uint8Array.from([48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32]), raw);
+    const pkcs8 = join(
+      Uint8Array.from([48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32]),
+      raw,
+    );
 
     const key = yield* Effect.tryPromise({
       try: () => crypto.subtle.importKey("pkcs8", pkcs8, "Ed25519", true, ["sign"]),
@@ -740,7 +790,11 @@ export const testKey = (seed: ReadonlyArray<number>) =>
     };
   }).pipe(Effect.orDie);
 
-export const harness = (flow: Flow, beforeAppend: IO<void> = Effect.void, afterAppend: IO<void> = Effect.void) =>
+export const harness = (
+  flow: Flow,
+  beforeAppend: IO<void> = Effect.void,
+  afterAppend: IO<void> = Effect.void,
+) =>
   Effect.gen(function* () {
     const storeModule = yield* loadStore;
     const serviceModule = yield* loadService;
@@ -864,10 +918,17 @@ export const harness = (flow: Flow, beforeAppend: IO<void> = Effect.void, afterA
     });
 
     const observe = Effect.gen(function* () {
-      const { noticeView } = yield* product<{ readonly noticeView: NoticeView }>("RecoveryEmail.ts");
+      const { noticeView } = yield* product<{ readonly noticeView: NoticeView }>(
+        "RecoveryEmail.ts",
+      );
 
       for (const row of rows) {
-        if (typeof row.fact === "object" && row.fact !== null && "_tag" in row.fact && row.fact._tag === "added") {
+        if (
+          typeof row.fact === "object" &&
+          row.fact !== null &&
+          "_tag" in row.fact &&
+          row.fact._tag === "added"
+        ) {
           const { MemberEvent } = yield* Effect.tryPromise({
             try: () => import("../access/Access.ts"),
             catch: (cause) => new PromiseFailed({ cause }),
@@ -877,7 +938,9 @@ export const harness = (flow: Flow, beforeAppend: IO<void> = Effect.void, afterA
           out.notices.push(
             noticeView({
               added: event.add.id,
-              label: Schema.decodeUnknownSync(Schema.Struct({ label: Schema.String }))(event.add.saw).label,
+              label: Schema.decodeUnknownSync(Schema.Struct({ label: Schema.String }))(
+                event.add.saw,
+              ).label,
               location: event.add.saw.location,
               at: row.arrivedAt,
             }),
@@ -968,7 +1031,11 @@ export const setup = (h: Harness) =>
     const challenge = yield* h.recovery.issueSetup(binding(), Redacted.make(address(h.flow)));
     const fact = verified(h);
 
-    const answer = yield* h.recovery.verifySetup(challenge.id, Redacted.make(Redacted.value(lastMail(h).code)), fact);
+    const answer = yield* h.recovery.verifySetup(
+      challenge.id,
+      Redacted.make(Redacted.value(lastMail(h).code)),
+      fact,
+    );
 
     expect(answer._tag).toBe("applied");
 
@@ -994,7 +1061,11 @@ export const recover = (h: Harness, n = 0) =>
 
 export const tags = (h: Harness, tag: string) =>
   h.rows.filter(
-    (row) => typeof row.fact === "object" && row.fact !== null && "_tag" in row.fact && row.fact._tag === tag,
+    (row) =>
+      typeof row.fact === "object" &&
+      row.fact !== null &&
+      "_tag" in row.fact &&
+      row.fact._tag === tag,
   );
 
 export const expectRefused = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -1021,7 +1092,11 @@ export const fullFlow = (h: Harness) =>
               : h.recovery.redeem(
                   challenge.id,
                   Redacted.make(
-                    operation === "right" ? value : operation === "malformed" ? h.flow.malformed : wrong(value),
+                    operation === "right"
+                      ? value
+                      : operation === "malformed"
+                        ? h.flow.malformed
+                        : wrong(value),
                   ),
                   added(h.flow),
                   signed("unknown"),
@@ -1048,7 +1123,10 @@ export const fullFlow = (h: Harness) =>
 
     for (const [edge, active] of failures) {
       if (active) {
-        h.fixture.fail(edge, `${h.flow.failureText}${address(h.flow)}${code(h.flow)}`.slice(0, 160));
+        h.fixture.fail(
+          edge,
+          `${h.flow.failureText}${address(h.flow)}${code(h.flow)}`.slice(0, 160),
+        );
       }
     }
 

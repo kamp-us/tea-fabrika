@@ -3,8 +3,8 @@
 // its own list of the keys used last, never `Kept`'s map. Plants (run once, never kept): never drop a
 // key; drop the newest key, not the oldest; a use does not move its key to the end.
 import { expect, it } from "@effect/vitest";
-
 import * as fc from "fast-check";
+
 import type { Entry } from "../../ledger/Log.ts";
 import * as Kept from "./kept.ts";
 
@@ -77,13 +77,17 @@ it("L11: Kept answers what a fold from rev 0 answers, and reads past the kept re
           rev: whole.at(-1)?.rev ?? 0,
           value: whole.map((e) => e.rev),
         });
-        expect(asked, "one read, past the kept rev for a kept key and past 0 for any other").toEqual([
-          { stream: name, after: before?.rev ?? 0 },
-        ]);
+        expect(
+          asked,
+          "one read, past the kept rev for a kept key and past 0 for any other",
+        ).toEqual([{ stream: name, after: before?.rev ?? 0 }]);
 
         // An empty stream takes no slot; a use moves its key to the end; past capacity the first goes.
         if (whole.length > 0) {
-          recent = [...recent.filter((r) => r.key !== move.use), { key: move.use, rev: fold.rev }].slice(-capacity);
+          recent = [
+            ...recent.filter((r) => r.key !== move.use),
+            { key: move.use, rev: fold.rev },
+          ].slice(-capacity);
         }
       }
     }),

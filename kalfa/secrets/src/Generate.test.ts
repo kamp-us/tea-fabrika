@@ -4,6 +4,7 @@
 // in memory over the stand-in `Signer`, so it runs on every pull request. Races are A6, in `GenerateRace.test.ts`, and the ledger is L14.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Layer, Option, Predicate, Schema } from "effect";
+
 import * as Errors from "./Errors.ts";
 import { ITEM } from "./Fetch.test-support.ts";
 import {
@@ -44,9 +45,11 @@ type Drawn = typeof drawn extends Arbitrary.Arbitrary<infer A> ? A : never;
 const SECOND = "kalfa-test/second-key";
 
 /** The names of every accepted class, so each law meets the longest name. */
-const namesOf = (texture: Drawn): ReadonlyArray<string> => acceptedNames(texture.names).map((each) => each.text);
+const namesOf = (texture: Drawn): ReadonlyArray<string> =>
+  acceptedNames(texture.names).map((each) => each.text);
 
-const otherOf = (algorithm: Signature.Algorithm) => Signature.all.find((each) => each !== algorithm) ?? algorithm;
+const otherOf = (algorithm: Signature.Algorithm) =>
+  Signature.all.find((each) => each !== algorithm) ?? algorithm;
 
 /** The first typed failure of an exit, or nothing. */
 const failureOf = <A, E>(exit: Exit.Exit<A, E>): Option.Option<E> =>
@@ -56,16 +59,30 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>): Option.Option<E> =>
 const shape = (error: unknown) =>
   Predicate.isObject(error)
     ? Object.fromEntries(
-        Object.entries(error).filter(([field]) => ["_tag", "secret", "store", "item", "reason"].includes(field)),
+        Object.entries(error).filter(([field]) =>
+          ["_tag", "secret", "store", "item", "reason"].includes(field),
+        ),
       )
     : error;
 
 /** The world of one class: a key of `algorithm` under `name`, the second key, both routed to `ITEM` on the memory store, and slots that log. */
-const classWorld = (name: string, algorithm: Signature.Algorithm, seed: string, log: Array<string> = []) => {
+const classWorld = (
+  name: string,
+  algorithm: Signature.Algorithm,
+  seed: string,
+  log: Array<string> = [],
+) => {
   const key = declareGenerated(name, algorithm);
   const second = declareGenerated(SECOND, otherOf(algorithm));
   const world = memoryWorld(log);
-  const context: FillContext = { key, algorithm, other: otherOf(algorithm), stand: world.stand, seed, second };
+  const context: FillContext = {
+    key,
+    algorithm,
+    other: otherOf(algorithm),
+    stand: world.stand,
+    seed,
+    second,
+  };
 
   return {
     key,
@@ -132,7 +149,10 @@ it.effect.prop(
             const signature = yield* signOwn(key, signed);
 
             expect(signature.version, `${label}: the made key signs`).toBe(made.version);
-            expect((yield* facts).map(brief), `${label}: a sign adds Signed, and no Rotated`).toEqual([
+            expect(
+              (yield* facts).map(brief),
+              `${label}: a sign adds Signed, and no Rotated`,
+            ).toEqual([
               { tag: "Generated", name, store: "memory", version: made.version },
               { tag: "Signed", name, store: "memory", version: made.version },
             ]);
@@ -163,12 +183,22 @@ it.effect.prop(
           yield* Effect.gen(function* () {
             yield* each.fill(context);
 
-            const before = { facts: (yield* facts).map(brief), kept: yield* keptFor(name), log: log.length };
+            const before = {
+              facts: (yield* facts).map(brief),
+              kept: yield* keptFor(name),
+              log: log.length,
+            };
             const exit = yield* Effect.exit(rotateAs(key, key.object));
 
             if (each.refused !== undefined) {
               expect(Option.map(failureOf(exit), shape), `${label}: SecretMissing`).toEqual(
-                Option.some({ _tag: "SecretMissing", secret: name, store: "memory", item: ITEM, reason: each.refused }),
+                Option.some({
+                  _tag: "SecretMissing",
+                  secret: name,
+                  store: "memory",
+                  item: ITEM,
+                  reason: each.refused,
+                }),
               );
               expect((yield* facts).map(brief), `${label}: nothing recorded`).toEqual(before.facts);
               expect(yield* keptFor(name), `${label}: nothing kept`).toEqual(before.kept);
@@ -198,14 +228,22 @@ it.effect.prop(
               "record:Rotated",
               `keep:${newer.version}`,
             ]);
-            expect(yield* keptFor(name), `${label}: both keys kept`).toEqual([...before.kept, newer]);
+            expect(yield* keptFor(name), `${label}: both keys kept`).toEqual([
+              ...before.kept,
+              newer,
+            ]);
 
             const after = log.length;
 
             yield* signOwn(key, signed);
 
-            expect(log.slice(after), `${label}: a sign after it only records Signed`).toEqual(["record:Signed"]);
-            expect((yield* facts).map(brief).slice(before.facts.length), `${label}: Rotated, then Signed`).toEqual([
+            expect(log.slice(after), `${label}: a sign after it only records Signed`).toEqual([
+              "record:Signed",
+            ]);
+            expect(
+              (yield* facts).map(brief).slice(before.facts.length),
+              `${label}: Rotated, then Signed`,
+            ).toEqual([
               { tag: "Rotated", name, store: "memory", version: newer.version },
               { tag: "Signed", name, store: "memory", version: newer.version },
             ]);
@@ -240,20 +278,28 @@ it.effect.prop(
             signatures.push(yield* signOwn(key, bytes[round]?.bytes ?? new Uint8Array(0)));
           }
 
-          expect(new Set(keys.map((each) => each.version)).size, `${algorithm.name}: three versions`).toBe(3);
+          expect(
+            new Set(keys.map((each) => each.version)).size,
+            `${algorithm.name}: three versions`,
+          ).toBe(3);
           expect(
             signatures.map((each) => each.version),
             `${algorithm.name}: each sign is made by the newest`,
           ).toEqual(keys.map((each) => each.version));
-          expect(yield* key.publicKeys, `${algorithm.name}: every key, newest first`).toEqual(keys.toReversed());
+          expect(yield* key.publicKeys, `${algorithm.name}: every key, newest first`).toEqual(
+            keys.toReversed(),
+          );
 
           for (const [at, signature] of signatures.entries()) {
             const signedBytes = bytes[at]?.bytes ?? new Uint8Array(0);
-            const checks = yield* Effect.forEach(keys, (each) => signer.verify(each, signature.signature, signedBytes));
-
-            expect(checks.slice(at), `${algorithm.name}: signature ${at} checks with its own key, no newer`).toEqual(
-              keys.slice(at).map((_, offset) => offset === 0),
+            const checks = yield* Effect.forEach(keys, (each) =>
+              signer.verify(each, signature.signature, signedBytes),
             );
+
+            expect(
+              checks.slice(at),
+              `${algorithm.name}: signature ${at} checks with its own key, no newer`,
+            ).toEqual(keys.slice(at).map((_, offset) => offset === 0));
           }
 
           const [v1, v2, v3] = keys.map((each) => each.version);
@@ -291,7 +337,12 @@ it.effect.prop(
         const copy = declareGenerated(name, algorithm);
         const counting = countingMemory();
         const world = memoryWorld();
-        const environment = generateEnvironment([counting.store], [key, other], routesOf([key, other]), world.deps);
+        const environment = generateEnvironment(
+          [counting.store],
+          [key, other],
+          routesOf([key, other]),
+          world.deps,
+        );
 
         yield* Effect.gen(function* () {
           for (const [call, run] of MAKES) {
@@ -310,11 +361,15 @@ it.effect.prop(
               ).toBe(true);
 
               for (const object of objects) {
-                expect(text, `${algorithm.name} ${call}, ${id}: naming ${object}`).toContain(object);
+                expect(text, `${algorithm.name} ${call}, ${id}: naming ${object}`).toContain(
+                  object,
+                );
               }
             }
 
-            expect(counting.asked, `${algorithm.name} ${call}: the store was never asked`).toEqual([]);
+            expect(counting.asked, `${algorithm.name} ${call}: the store was never asked`).toEqual(
+              [],
+            );
           }
         }).pipe(Effect.provide(environment));
 
@@ -326,7 +381,10 @@ it.effect.prop(
             for (const [, run] of MAKES) {
               const exit = yield* Effect.exit(run(key, key.object));
 
-              expect(Option.map(failureOf(exit), shape), `${algorithm.name}, ${fault}: StoreCannot`).toEqual(
+              expect(
+                Option.map(failureOf(exit), shape),
+                `${algorithm.name}, ${fault}: StoreCannot`,
+              ).toEqual(
                 Option.some({
                   _tag: "StoreCannot",
                   secret: name,
@@ -336,13 +394,17 @@ it.effect.prop(
               );
             }
 
-            expect(faulty.asked, `${algorithm.name}, ${fault}: the store was asked once for each`).toEqual([
-              "generate",
-              "rotate",
-            ]);
+            expect(
+              faulty.asked,
+              `${algorithm.name}, ${fault}: the store was asked once for each`,
+            ).toEqual(["generate", "rotate"]);
             expect(yield* facts, `${algorithm.name}, ${fault}: nothing recorded`).toEqual([]);
             expect(yield* keptFor(name), `${algorithm.name}, ${fault}: nothing kept`).toEqual([]);
-          }).pipe(Effect.provide(generateEnvironment([faulty.store], [key], routesOf([key]), faultWorld.deps)));
+          }).pipe(
+            Effect.provide(
+              generateEnvironment([faulty.store], [key], routesOf([key]), faultWorld.deps),
+            ),
+          );
         }
       }
     }),
@@ -379,12 +441,16 @@ it.effect.prop(
               if (fault === "fails") {
                 expect(
                   Option.map(failureOf(exit), (error) =>
-                    Predicate.isTagged(error, "SecretsUnavailable") ? error.reason._tag : error._tag,
+                    Predicate.isTagged(error, "SecretsUnavailable")
+                      ? error.reason._tag
+                      : error._tag,
                   ),
                   `${label}: SecretsUnavailable with StoreFailed`,
                 ).toEqual(Option.some("StoreFailed"));
               } else {
-                const defects = Exit.isFailure(exit) ? exit.cause.reasons.filter(Cause.isDieReason) : [];
+                const defects = Exit.isFailure(exit)
+                  ? exit.cause.reasons.filter(Cause.isDieReason)
+                  : [];
 
                 expect(
                   defects.map((each) => Schema.is(Errors.StoreFailed)(each.defect)),
@@ -393,8 +459,12 @@ it.effect.prop(
               }
             }
 
-            expect(yield* facts, `${algorithm.name}, the store ${fault}: nothing recorded`).toEqual([]);
-          }).pipe(Effect.provide(generateEnvironment([faulty.store], [key], routesOf([key]), world.deps)));
+            expect(yield* facts, `${algorithm.name}, the store ${fault}: nothing recorded`).toEqual(
+              [],
+            );
+          }).pipe(
+            Effect.provide(generateEnvironment([faulty.store], [key], routesOf([key]), world.deps)),
+          );
         }
 
         for (const record of ["fail", "refuse"] as const) {
@@ -415,19 +485,28 @@ it.effect.prop(
 
               expect(
                 Option.map(failureOf(exit), (error) =>
-                  Predicate.isTagged(error, "SecretsUnavailable") || Predicate.isTagged(error, "SecretsRefused")
+                  Predicate.isTagged(error, "SecretsUnavailable") ||
+                  Predicate.isTagged(error, "SecretsRefused")
                     ? `${error._tag} ${error.reason._tag}`
                     : error._tag,
                 ),
                 `${label}: the failure`,
               ).toEqual(
-                Option.some(record === "fail" ? "SecretsUnavailable RecordFailed" : "SecretsRefused AdmissionRefused"),
+                Option.some(
+                  record === "fail"
+                    ? "SecretsUnavailable RecordFailed"
+                    : "SecretsRefused AdmissionRefused",
+                ),
               );
               expect(yield* keptFor(name), `${label}: nothing kept`).toEqual([]);
               expect((yield* key.publicKey).version, `${label}: the store holds the new key`).toBe(
                 call === "generate" ? "1" : "2",
               );
-            }).pipe(Effect.provide(generateEnvironment([MemoryStore.store], [key], routesOf([key]), world.deps)));
+            }).pipe(
+              Effect.provide(
+                generateEnvironment([MemoryStore.store], [key], routesOf([key]), world.deps),
+              ),
+            );
           }
         }
 
@@ -443,7 +522,10 @@ it.effect.prop(
             ),
             `${algorithm.name}, a keep that fails: SecretsUnavailable`,
           ).toEqual(Option.some("RecordFailed"));
-          expect(yield* keptFor(name), `${algorithm.name}, a keep that fails: nothing kept`).toEqual([]);
+          expect(
+            yield* keptFor(name),
+            `${algorithm.name}, a keep that fails: nothing kept`,
+          ).toEqual([]);
 
           const signature = yield* signOwn(key, signed);
 
@@ -454,7 +536,11 @@ it.effect.prop(
             (yield* facts).map((fact) => `${fact._tag} ${fact.version}`),
             `${algorithm.name}: Generated, then the sign's Signed, and no Rotated`,
           ).toEqual([`Generated ${signature.version}`, `Signed ${signature.version}`]);
-        }).pipe(Effect.provide(generateEnvironment([MemoryStore.store], [key], routesOf([key]), world.deps)));
+        }).pipe(
+          Effect.provide(
+            generateEnvironment([MemoryStore.store], [key], routesOf([key]), world.deps),
+          ),
+        );
       }
     }),
   { arbitrary: { runs: 30, seed: SEED } },
@@ -462,7 +548,9 @@ it.effect.prop(
 
 /** The attributes a span holds under `kalfa.`. */
 const kalfaAttributes = (span: { readonly attributes: ReadonlyMap<string, unknown> } | undefined) =>
-  Object.fromEntries([...(span?.attributes ?? [])].filter(([attribute]) => attribute.startsWith("kalfa.")));
+  Object.fromEntries(
+    [...(span?.attributes ?? [])].filter(([attribute]) => attribute.startsWith("kalfa.")),
+  );
 
 // A7. Plant: drop the version; add `kalfa.secrets.algorithm`; name the span `secrets.make`; annotate the version before the store answered (a NameTaken
 // span holds one); run the store outside the span.
@@ -514,7 +602,10 @@ it.effect.prop(
               });
             }
 
-            expect(childrenOf("memory.generates"), `${label}: the store's span is its child`).toEqual([true]);
+            expect(
+              childrenOf("memory.generates"),
+              `${label}: the store's span is its child`,
+            ).toEqual([true]);
           }
         }).pipe(Effect.provide(generateEnvironment([tracedMemory], [key], routesOf([key]), deps)));
       }
@@ -534,7 +625,12 @@ it.effect(
 
       const made = yield* generateAs(ClientKey, ClientKey.object).pipe(
         Effect.provide(
-          generateEnvironment([MemoryStore.store], [ClientKey], routesOf([ClientKey]), memoryWorld().deps),
+          generateEnvironment(
+            [MemoryStore.store],
+            [ClientKey],
+            routesOf([ClientKey]),
+            memoryWorld().deps,
+          ),
         ),
       );
 
@@ -543,13 +639,26 @@ it.effect(
       const refused = yield* Effect.exit(
         Effect.scoped(
           Layer.build(
-            generateEnvironment([MemoryStore.store], [RuntimeKey], routesOf([RuntimeKey]), memoryWorld().deps),
+            generateEnvironment(
+              [MemoryStore.store],
+              [RuntimeKey],
+              routesOf([RuntimeKey]),
+              memoryWorld().deps,
+            ),
           ),
         ),
       );
 
-      expect(Option.map(failureOf(refused), shape), "a key that accepts runtime is refused memory").toEqual(
-        Option.some({ _tag: "RouteRefused", secret: "identity/client", store: "memory", reason: "place" }),
+      expect(
+        Option.map(failureOf(refused), shape),
+        "a key that accepts runtime is refused memory",
+      ).toEqual(
+        Option.some({
+          _tag: "RouteRefused",
+          secret: "identity/client",
+          store: "memory",
+          reason: "place",
+        }),
       );
       expect(
         Option.map(failureOf(refused), (error) =>

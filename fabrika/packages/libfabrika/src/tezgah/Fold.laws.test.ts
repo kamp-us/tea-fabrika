@@ -35,6 +35,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import { drawn, fold, STRIP } from "./Fold.ts";
 import * as Layout from "./Layout.ts";
 import { type TileId, Workspace } from "./Workspace.ts";
@@ -68,13 +69,19 @@ const typeId = (prefix: string, n: number): string => {
   return `${prefix}_${suffix}`;
 };
 
-type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+type Box = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
 
 type Node = Workspace["layout"];
 
 const under = (r: Box) => r.width < SMALLEST.width || r.height < SMALLEST.height;
 
-const near = (r: Box) => Math.abs(r.width - SMALLEST.width) <= EDGE || Math.abs(r.height - SMALLEST.height) <= EDGE;
+const near = (r: Box) =>
+  Math.abs(r.width - SMALLEST.width) <= EDGE || Math.abs(r.height - SMALLEST.height) <= EDGE;
 
 const tilesIn = (node: Node): ReadonlyArray<string> =>
   Predicate.isString(node) ? [node] : Arr.flatMap(node.parts, (p) => tilesIn(p.inner));
@@ -89,7 +96,11 @@ type Rule = {
 };
 
 /** Amendment 13's drawn rule, written here from its words. */
-const rule = (w: Workspace, size: { readonly width: number; readonly height: number }, strips: ReadonlySet<string>) => {
+const rule = (
+  w: Workspace,
+  size: { readonly width: number; readonly height: number },
+  strips: ReadonlySet<string>,
+) => {
   const boxes = new Map<string, Box>();
   const bands: Array<{ box: Box; tiles: ReadonlyArray<string> }> = [];
   const held: Array<{ dir: "row" | "column"; at: number }> = [];
@@ -110,7 +121,9 @@ const rule = (w: Workspace, size: { readonly width: number; readonly height: num
     const open = Arr.flatMap(node.parts, (p, i) => (fixed[i] === true ? [] : [p.percent]));
     const total = Arr.reduce(open, 0, (a, b) => a + b);
     const lead = Arr.findFirstIndex(node.parts, (p) => tilesIn(p.inner).includes(w.focus));
-    let shares = Arr.map(node.parts, (p, i) => (fixed[i] === true ? ACROSS[node.dir] : (has * p.percent) / total));
+    let shares = Arr.map(node.parts, (p, i) =>
+      fixed[i] === true ? ACROSS[node.dir] : (has * p.percent) / total,
+    );
 
     if (Option.isSome(lead)) {
       const least = Math.min(row ? SMALLEST.width : SMALLEST.height, has);
@@ -165,7 +178,10 @@ const replay = (
 
   for (;;) {
     const { boxes } = rule(w, size, folded);
-    const due = Arr.filter([...strips], (t) => !folded.has(t) && boxes.has(t) && under(boxes.get(t)!));
+    const due = Arr.filter(
+      [...strips],
+      (t) => !folded.has(t) && boxes.has(t) && under(boxes.get(t)!),
+    );
     close ||= Arr.some([...boxes], ([t, r]) => !folded.has(t) && t !== w.focus && near(r));
 
     if (due.length === 0) {
@@ -261,7 +277,10 @@ describe("Desk S4 L31: one drawn geometry; a window folds a tile under 220x120 i
           Arr.filter([...strips], (t) => !live.includes(t)),
           "L31: a strip is a tile of this workspace",
         ).toEqual([]);
-        expect(strips.has(w.focus), `L31: the focused tile is never a strip, at ${width}x${height}`).toBe(false);
+        expect(
+          strips.has(w.focus),
+          `L31: the focused tile is never a strip, at ${width}x${height}`,
+        ).toBe(false);
         const { left, close } = replay(w, size, strips);
         const want = rule(w, size, strips);
 
@@ -295,16 +314,20 @@ describe("Desk S4 L31: one drawn geometry; a window folds a tile under 220x120 i
           ).toBe(true);
           expect(
             Arr.every(got, (a, i) =>
-              Arr.every(got, (b, j) => i === j || (a !== undefined && b !== undefined && apart(a, b))),
+              Arr.every(
+                got,
+                (b, j) => i === j || (a !== undefined && b !== undefined && apart(a, b)),
+              ),
             ),
             "L31: the strips of a band lie apart",
           ).toBe(true);
         }
 
         for (const t of Arr.filter(live, (t) => t !== w.focus && !strips.has(t))) {
-          expect(under(boxes.get(t)!), `L31 (a): open ${t} is drawn at least 220x120 at ${width}x${height}`).toBe(
-            false,
-          );
+          expect(
+            under(boxes.get(t)!),
+            `L31 (a): open ${t} is drawn at least 220x120 at ${width}x${height}`,
+          ).toBe(false);
         }
 
         const f = boxes.get(w.focus)!;
@@ -327,18 +350,28 @@ describe("Desk S4 L31: one drawn geometry; a window folds a tile under 220x120 i
           ? 1
           : 0;
         seen.bands += want.bands.length > 0 ? 1 : 0;
-        seen.held += Arr.some(want.held, (h) => h.at < (h.dir === "row" ? SMALLEST.width : SMALLEST.height)) ? 1 : 0;
+        seen.held += Arr.some(
+          want.held,
+          (h) => h.at < (h.dir === "row" ? SMALLEST.width : SMALLEST.height),
+        )
+          ? 1
+          : 0;
       }),
       { seed: SEED, numRuns: 300, examples: [[REVIEW_BUG]] },
     );
     expect(seen.strips, "L31: the walks fold tiles").toBeGreaterThan(0);
-    expect(seen.thin, "L31: the walks fold a tile whose full share is thinner than a strip").toBeGreaterThan(0);
+    expect(
+      seen.thin,
+      "L31: the walks fold a tile whose full share is thinner than a strip",
+    ).toBeGreaterThan(0);
     expect(seen.bands, "L31: the walks fold a whole container into one band").toBeGreaterThan(0);
     expect(
       seen.held,
       "L31: the walks hold a focused part at less than the floor, all its container has",
     ).toBeGreaterThan(0);
-    expect(seen.close + seen.overflow, "L31: most runs are judged exactly").toBeLessThan(seen.runs / 2);
+    expect(seen.close + seen.overflow, "L31: most runs are judged exactly").toBeLessThan(
+      seen.runs / 2,
+    );
   });
 
   it("scenario: a 2x2 at 400x300 with t1 focused folds the bottom row whole: one band 20px tall across the area, its two strips lying along it apart, and t1 holds the rest beside c's 22px strip (amendment 13, point 3)", () => {
@@ -373,7 +406,12 @@ describe("Desk S4 L31: one drawn geometry; a window folds a tile under 220x120 i
     ).toBe(true);
     expect(boxes.get(c!)!.width, "c is a 22px strip beside t1").toBeCloseTo(ACROSS.row);
     expect(
-      same(boxes.get(t1!)!, { x: 0, y: 0, width: 400 - ACROSS.row - 4, height: 300 - ACROSS.column - 4 }),
+      same(boxes.get(t1!)!, {
+        x: 0,
+        y: 0,
+        width: 400 - ACROSS.row - 4,
+        height: 300 - ACROSS.column - 4,
+      }),
       `t1 holds the rest: ${JSON.stringify(boxes.get(t1!))}`,
     ).toBe(true);
   });

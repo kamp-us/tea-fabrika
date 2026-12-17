@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { defaults, EntryId, Ledger, type LedgerAdmission, RemoteLedger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Arbitrary, Cause, Context, Effect, Exit, Layer, Option, Result, Schema } from "effect";
+
 import {
   contextFor,
   createdSigned,
@@ -52,7 +53,11 @@ const outcome = <A, E>(exit: Exit.Exit<A, E>): string => {
 
   if (
     Schema.is(
-      Schema.Struct({ _tag: Schema.Literal("AdmissionRefused"), admission: Schema.String, reason: Schema.String }),
+      Schema.Struct({
+        _tag: Schema.Literal("AdmissionRefused"),
+        admission: Schema.String,
+        reason: Schema.String,
+      }),
     )(failure)
   ) {
     return failure.admission === KEY ? failure.reason : `refused by ${failure.admission}`;
@@ -135,7 +140,9 @@ it.effect.prop(
         const again = walk.values[0];
 
         if (again !== undefined) {
-          const exit = yield* Effect.exit(rawAppend(remote, new Kept({ ...again, keptAt: again.keptAt + 1 })));
+          const exit = yield* Effect.exit(
+            rawAppend(remote, new Kept({ ...again, keptAt: again.keptAt + 1 })),
+          );
 
           expect(outcome(exit), `${walk.name}: the created again`).toBe("IdReused");
           reasons.add("IdReused");
@@ -160,7 +167,9 @@ const sharedPair = Effect.gen(function* () {
   const shared = yield* Layer.build(MembershipLedger.admission);
   const ledgerOf = Effect.map(
     Layer.build(
-      MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(Layer.provide(Layer.succeedContext(shared))),
+      MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(
+        Layer.provide(Layer.succeedContext(shared)),
+      ),
     ),
     (built) => Context.get(built, RemoteLedger),
   );
@@ -205,7 +214,10 @@ it.effect.prop(
           if (mode === "thrown") {
             yield* Effect.exit(
               transact.transaction((tx) => {
-                tx.append(MembershipLedger.STREAM, EntryId.make(id), { type: tagOf(value), body: bodyOf(value) });
+                tx.append(MembershipLedger.STREAM, EntryId.make(id), {
+                  type: tagOf(value),
+                  body: bodyOf(value),
+                });
                 throw new Error("the step throws, so nothing it appended is kept");
               }),
             );
@@ -214,7 +226,10 @@ it.effect.prop(
           const [answer, next] = doorStep(held, value);
           const want = answer !== "kept" && ids.has(id) ? "IdReused" : answer;
 
-          expect(outcome(yield* Effect.exit(rawAppend(remote, value, { id }))), `${label} after ${mode}`).toBe(want);
+          expect(
+            outcome(yield* Effect.exit(rawAppend(remote, value, { id }))),
+            `${label} after ${mode}`,
+          ).toBe(want);
 
           if (answer === "kept") {
             reached.add(mode);
@@ -231,7 +246,9 @@ it.effect.prop(
         ).toEqual([...ids]);
       }
 
-      expect([...reached].toSorted(), "a kept change after each mode").toEqual([...MODES].toSorted());
+      expect([...reached].toSorted(), "a kept change after each mode").toEqual(
+        [...MODES].toSorted(),
+      );
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 5, seed: SEED }, timeout: 180_000 },
 );
@@ -292,7 +309,13 @@ it.effect.prop(
       ];
       const u5 = yield* sharedPair;
       const sides = [
-        { name: "late", remote: u5.first, shift: 3 * 86_400_000, held: Held.empty, ids: new Set<string>() },
+        {
+          name: "late",
+          remote: u5.first,
+          shift: 3 * 86_400_000,
+          held: Held.empty,
+          ids: new Set<string>(),
+        },
         { name: "on time", remote: u5.second, shift: 0, held: Held.empty, ids: new Set<string>() },
       ];
 
@@ -335,9 +358,17 @@ const incomingOf = (kept: Kept): LedgerAdmission.Incoming => ({
 /** A bare memory ledger, with no admission, and a new build of Identity's admission. */
 const bareWithAdmission = Effect.gen(function* () {
   const built = yield* Layer.build(MemoryLedger.layer());
-  const identity = Context.get(yield* Layer.build(MembershipLedger.admission), MembershipLedger.Admission);
+  const identity = Context.get(
+    yield* Layer.build(MembershipLedger.admission),
+    MembershipLedger.Admission,
+  );
 
-  return { remote: Context.get(built, RemoteLedger), ledger: Context.get(built, Ledger), identity, built };
+  return {
+    remote: Context.get(built, RemoteLedger),
+    ledger: Context.get(built, Ledger),
+    identity,
+    built,
+  };
 });
 
 // LG8. Plant: the admission skips a broken row; it stops its catch-up at a broken row and decides on what it read before it.
@@ -369,11 +400,15 @@ it.effect.prop(
         for (const value of [grants[good] ?? created, created]) {
           const answer = yield* ledger.transaction((tx) => identity.admit(incomingOf(value), tx));
 
-          expect(answer, `${row.name}: every new membership entry is refused`).toEqual(Result.fail("StreamBroken"));
+          expect(answer, `${row.name}: every new membership entry is refused`).toEqual(
+            Result.fail("StreamBroken"),
+          );
         }
 
         const log = Context.get(
-          yield* Layer.build(MembershipLedger.layer.pipe(Layer.provide(Layer.succeedContext(built)))),
+          yield* Layer.build(
+            MembershipLedger.layer.pipe(Layer.provide(Layer.succeedContext(built))),
+          ),
           MembershipLog,
         );
         const viewed = yield* Effect.exit(
@@ -383,7 +418,9 @@ it.effect.prop(
           ),
         );
 
-        expect(unavailability(viewed)?.reason._tag, `${row.name}: Membership fails BadRow`).toBe("BadRow");
+        expect(unavailability(viewed)?.reason._tag, `${row.name}: Membership fails BadRow`).toBe(
+          "BadRow",
+        );
       }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
@@ -392,7 +429,11 @@ it.effect.prop(
 // LG9. Plant: the admission decodes every entry as a kept change; it refuses an entry on a stream whose name starts with `identity/membership`.
 it.effect.prop(
   "LG9 other streams: the admission lets in an entry with any body on any other stream, one named like the membership stream with more after it included, and reads nothing of the membership stream for it, even a broken one",
-  { name: Arbitrary.schema(Schema.NonEmptyString), body: Arbitrary.schema(Schema.Json), shape: between(0, 2) },
+  {
+    name: Arbitrary.schema(Schema.NonEmptyString),
+    body: Arbitrary.schema(Schema.Json),
+    shape: between(0, 2),
+  },
   ({ name, body, shape }) =>
     Effect.gen(function* () {
       const { remote, ledger, identity } = yield* bareWithAdmission;
@@ -456,7 +497,9 @@ it.effect.prop(
       const built = yield* Layer.build(MembershipLedger.admission);
       const identity = Context.get(built, MembershipLedger.Admission);
       const ledgerBuilt = yield* Layer.build(
-        MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(Layer.provide(Layer.succeedContext(built))),
+        MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(
+          Layer.provide(Layer.succeedContext(built)),
+        ),
       );
       const remote = Context.get(ledgerBuilt, RemoteLedger);
       const ledger = Context.get(ledgerBuilt, Ledger);
@@ -528,19 +571,26 @@ it.effect.prop(
             rawAppend(remote, bare, { metadata: { identity: encodeSender(value.sentBy) } }),
           );
 
-          expect(doorStep(held, bare)[0], `${index}: the door refuses it with no stamp`).toBe("NoSender");
+          expect(doorStep(held, bare)[0], `${index}: the door refuses it with no stamp`).toBe(
+            "NoSender",
+          );
           expect(outcome(exit), `${index}: the ledger refuses it too`).toBe("NoSender");
           claimed += 1;
 
           // A ledger with no admission keeps it; the log reads it back with no sentBy.
           const { remote: plain, built } = yield* bareWithAdmission;
           const log = Context.get(
-            yield* Layer.build(MembershipLedger.layer.pipe(Layer.provide(Layer.succeedContext(built)))),
+            yield* Layer.build(
+              MembershipLedger.layer.pipe(Layer.provide(Layer.succeedContext(built))),
+            ),
             MembershipLog,
           );
 
           yield* rawAppend(plain, bare, { metadata: { identity: encodeSender(value.sentBy) } });
-          expect((yield* log.read(Revision.make(0)))[0]?.sentBy, `${index}: read with no sentBy`).toBeUndefined();
+          expect(
+            (yield* log.read(Revision.make(0)))[0]?.sentBy,
+            `${index}: read with no sentBy`,
+          ).toBeUndefined();
         }
 
         if (answer !== "kept") {
@@ -584,7 +634,11 @@ it.effect.prop(
       const held = heldOf(values);
       const candidates = [
         { id: "the next valid grant", value: grants[count], kept: true },
-        { id: "the last grant again, kept past the first page", value: grants[count - 1], kept: false },
+        {
+          id: "the last grant again, kept past the first page",
+          value: grants[count - 1],
+          kept: false,
+        },
       ];
 
       for (const { id, value, kept } of candidates) {
@@ -593,14 +647,18 @@ it.effect.prop(
         }
 
         // A new build each time, so each admit starts cold and reads the whole stream.
-        const identity = Context.get(yield* Layer.build(MembershipLedger.admission), MembershipLedger.Admission);
+        const identity = Context.get(
+          yield* Layer.build(MembershipLedger.admission),
+          MembershipLedger.Admission,
+        );
         const answer = yield* ledger.transaction((tx) => identity.admit(incomingOf(value), tx));
         const [door] = doorStep(held, value);
 
         expect(door === "kept", `${id}: the door ${kept ? "takes" : "refuses"} it`).toBe(kept);
-        expect(answer, `${values.length} changes, ${id}: the admission answers as the door`).toEqual(
-          door === "kept" ? Result.void : Result.fail(door),
-        );
+        expect(
+          answer,
+          `${values.length} changes, ${id}: the admission answers as the door`,
+        ).toEqual(door === "kept" ? Result.void : Result.fail(door));
       }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 20, seed: SEED }, timeout: 120_000 },

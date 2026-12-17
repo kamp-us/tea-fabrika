@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { programList } from "../shell/programs.ts";
 import { SMALL } from "../shell/small.ts";
 import { driveFor } from "./drive.ts";
@@ -62,7 +63,10 @@ describe("the restart tool's schema", () => {
       _tag: "restarting",
       detached: [12],
     });
-    expect(decode({ _tag: "restarting", detached: [] })).toEqual({ _tag: "restarting", detached: [] });
+    expect(decode({ _tag: "restarting", detached: [] })).toEqual({
+      _tag: "restarting",
+      detached: [],
+    });
     expect(() => decode({ _tag: "restarting" })).toThrow();
     expect(() => decode({ _tag: "restarting", detached: [1.5] })).toThrow();
     expect(() => decode({ _tag: "stopped", detached: [12] })).toThrow();
@@ -156,7 +160,8 @@ describe("the door's restart, as the host hands it", () => {
         const { drive } = yield* driveFor({
           list: LIST,
           tiles: () => [],
-          restart: () => Effect.fail(new RestartRefused({ why: "no app is attached to start a new host" })),
+          restart: () =>
+            Effect.fail(new RestartRefused({ why: "no app is attached to start a new host" })),
         });
         return yield* drive.call(RESTART, { why: "pick up the new build" });
       }).pipe(Effect.scoped),

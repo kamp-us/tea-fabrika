@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+
 import { beforeEach, describe, expect, it, vi } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
@@ -20,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as fc from "fast-check";
+
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import { LedgerTransaction, type LedgerTurn } from "../ledger/LedgerTransaction.ts";
@@ -35,9 +37,12 @@ import { ClientManager } from "./ClientManager.ts";
 import * as ClientManagerLedger from "./ClientManagerLedger.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
@@ -127,7 +132,10 @@ const grant = () =>
   });
 
 const line = (body: string): Line =>
-  lineFor({ ...from, by: "SHA256:old" }, Schema.TaggedStruct("saved", { text: Schema.String }).make({ text: body }));
+  lineFor(
+    { ...from, by: "SHA256:old" },
+    Schema.TaggedStruct("saved", { text: Schema.String }).make({ text: body }),
+  );
 
 type Observed = {
   turn: number;
@@ -223,7 +231,8 @@ const boot = ClientManager.use((clients) => clients.members).pipe(
   Effect.asVoid,
 );
 
-const remove = (id = "revoked") => ClientManager.use((clients) => clients.write(revoke(old, id), from));
+const remove = (id = "revoked") =>
+  ClientManager.use((clients) => clients.write(revoke(old, id), from));
 
 describe("P17a, appendAdmitted", () => {
   it("reads all current membership and appends in that same real transaction, including duplicates", () =>
@@ -261,16 +270,21 @@ describe("P17a, appendAdmitted", () => {
 
                 for (let n = 0; n < after; n++) {
                   expect(
-                    yield* Effect.flip(appendAdmitted(old, { stream: "notes", id: `after-${n}`, line: line(body) })),
+                    yield* Effect.flip(
+                      appendAdmitted(old, { stream: "notes", id: `after-${n}`, line: line(body) }),
+                    ),
                   ).toMatchObject({ _tag: "NotGranted" });
                 }
 
                 expect(
-                  yield* Effect.flip(appendAdmitted(old, { stream: "notes", id: "before-0", line: line(body) })),
+                  yield* Effect.flip(
+                    appendAdmitted(old, { stream: "notes", id: "before-0", line: line(body) }),
+                  ),
                 ).toMatchObject({ _tag: "NotGranted" });
-                expect((yield* appendAdmitted(other, { stream: "notes", id: "other", line: line(body) }))._tag).toBe(
-                  "placed",
-                );
+                expect(
+                  (yield* appendAdmitted(other, { stream: "notes", id: "other", line: line(body) }))
+                    ._tag,
+                ).toBe("placed");
                 expect(Arr.map(yield* read("notes"), (row) => row.id)).toEqual([
                   ...Array.from({ length: before }, (_, n) => `before-${n}`),
                   "other",
@@ -366,11 +380,17 @@ describe("P17a, appendAdmitted", () => {
               yield* boot.pipe(Effect.provide(w.layer));
 
               if (damage === "json") {
-                w.db.exec("UPDATE entries SET body='not JSON' WHERE stream='gateway/access' AND id='founded'");
+                w.db.exec(
+                  "UPDATE entries SET body='not JSON' WHERE stream='gateway/access' AND id='founded'",
+                );
               } else if (damage === "known_fact") {
-                w.db.exec("UPDATE entries SET body='{}' WHERE stream='gateway/access' AND id='founded'");
+                w.db.exec(
+                  "UPDATE entries SET body='{}' WHERE stream='gateway/access' AND id='founded'",
+                );
               } else {
-                w.db.exec("UPDATE entries SET seen=-1 WHERE stream='gateway/access' AND id='founded'");
+                w.db.exec(
+                  "UPDATE entries SET seen=-1 WHERE stream='gateway/access' AND id='founded'",
+                );
               }
 
               if (reopen) {
@@ -380,7 +400,9 @@ describe("P17a, appendAdmitted", () => {
               const fresh = reopen ? yield* world(w.path) : w;
               yield* Effect.gen(function* () {
                 expect(
-                  yield* Effect.flip(appendAdmitted(old, { stream: "notes", id: "bad-history", line: line(body) })),
+                  yield* Effect.flip(
+                    appendAdmitted(old, { stream: "notes", id: "bad-history", line: line(body) }),
+                  ),
                 ).toMatchObject({ _tag: "LedgerError", reason: "bad_row" });
                 expect(yield* read("notes")).toEqual([]);
               }).pipe(Effect.provide(fresh.layer));
@@ -391,41 +413,49 @@ describe("P17a, appendAdmitted", () => {
     ));
   it("reopened storage keeps revocation and the earlier accepted letter", () =>
     fc.assert(
-      fc.asyncProperty(fc.string({ maxLength: 30 }), fc.integer({ min: 1, max: 5 }), (body, attempts) =>
-        Effect.runPromise(
-          Effect.gen(function* () {
-            const w = yield* world();
-            yield* boot.pipe(
-              Effect.andThen(appendAdmitted(old, { stream: "notes", id: "accepted", line: line(body) })),
-              Effect.andThen(remove()),
-              Effect.provide(w.layer),
-            );
-            w.db.close();
-            const fresh = yield* world(w.path);
-            yield* Effect.gen(function* () {
-              for (let n = 0; n < attempts; n++) {
-                expect(
-                  yield* Effect.flip(
-                    appendAdmitted(old, {
-                      stream: "notes",
-                      id: n === 0 ? "accepted" : `late-${n}`,
-                      line: line(body),
-                    }),
-                  ),
-                ).toMatchObject({ _tag: "NotGranted" });
-              }
+      fc.asyncProperty(
+        fc.string({ maxLength: 30 }),
+        fc.integer({ min: 1, max: 5 }),
+        (body, attempts) =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              const w = yield* world();
+              yield* boot.pipe(
+                Effect.andThen(
+                  appendAdmitted(old, { stream: "notes", id: "accepted", line: line(body) }),
+                ),
+                Effect.andThen(remove()),
+                Effect.provide(w.layer),
+              );
+              w.db.close();
+              const fresh = yield* world(w.path);
+              yield* Effect.gen(function* () {
+                for (let n = 0; n < attempts; n++) {
+                  expect(
+                    yield* Effect.flip(
+                      appendAdmitted(old, {
+                        stream: "notes",
+                        id: n === 0 ? "accepted" : `late-${n}`,
+                        line: line(body),
+                      }),
+                    ),
+                  ).toMatchObject({ _tag: "NotGranted" });
+                }
 
-              expect(
-                (yield* appendAdmitted(other, {
-                  stream: "notes",
-                  id: "still-live",
-                  line: line(body),
-                }))._tag,
-              ).toBe("placed");
-              expect(Arr.map(yield* read("notes"), (row) => row.id)).toEqual(["accepted", "still-live"]);
-            }).pipe(Effect.provide(fresh.layer));
-          }).pipe(Effect.scoped),
-        ),
+                expect(
+                  (yield* appendAdmitted(other, {
+                    stream: "notes",
+                    id: "still-live",
+                    line: line(body),
+                  }))._tag,
+                ).toBe("placed");
+                expect(Arr.map(yield* read("notes"), (row) => row.id)).toEqual([
+                  "accepted",
+                  "still-live",
+                ]);
+              }).pipe(Effect.provide(fresh.layer));
+            }).pipe(Effect.scoped),
+          ),
       ),
       { ...checks, numRuns: runsFor({ fast: 3, full: 20 }) },
     ));
@@ -449,14 +479,20 @@ describe("P17a, appendAdmitted", () => {
                 }
 
                 if (outcome === "bad_row") {
-                  w.db.exec("UPDATE entries SET body='{}' WHERE stream='gateway/access' AND id='founded'");
+                  w.db.exec(
+                    "UPDATE entries SET body='{}' WHERE stream='gateway/access' AND id='founded'",
+                  );
                 }
 
                 // Do not wrap the call in a test span. The operation must end its own span.
-                const result = yield* Effect.result(appendAdmitted(old, { stream: "notes", id, line: line(marker) }));
+                const result = yield* Effect.result(
+                  appendAdmitted(old, { stream: "notes", id, line: line(marker) }),
+                );
                 expect(Result.isSuccess(result)).toBe(outcome === "placed");
                 yield* SpanSink.use((sink) => sink.flush);
-                const rows = yield* RecordManager.use((records) => Stream.runCollect(records.read({ _tag: "spans" })));
+                const rows = yield* RecordManager.use((records) =>
+                  Stream.runCollect(records.read({ _tag: "spans" })),
+                );
 
                 const operations = Arr.filter(
                   rows,
@@ -466,7 +502,10 @@ describe("P17a, appendAdmitted", () => {
                     Rec.values(row.attributes).includes(outcome),
                 );
 
-                expect(operations, "the operation's own ended span records its id, stream and outcome").toHaveLength(1);
+                expect(
+                  operations,
+                  "the operation's own ended span records its id, stream and outcome",
+                ).toHaveLength(1);
 
                 for (const row of operations) {
                   expect(row.attributes).toMatchObject({

@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { type Row, Version } from "../../criteria/book.ts";
 import { CriterionId } from "../../ids.ts";
 import type { Brief } from "./gate.ts";
@@ -26,7 +27,9 @@ export type Verdict = typeof Verdict.Type;
 export function verdictOf(sheet: Sheet, kind: TextKind): Verdict {
   const failed =
     sheet.rows.some((row) => row.grade === "fail") ||
-    sheet.findings.some((finding) => finding.kind === kind && finding.state === "open" && !isAgainstDecision(finding));
+    sheet.findings.some(
+      (finding) => finding.kind === kind && finding.state === "open" && !isAgainstDecision(finding),
+    );
 
   if (failed) {
     return "fail";
@@ -121,10 +124,14 @@ export type Judged = typeof Judged.Type;
  * is no criterion: nothing a builder or a test writer could close.
  */
 export function criteriaOf(brief: Brief, sheet: Sheet): readonly Judged[] {
-  const open = sheet.findings.filter((finding) => finding.state === "open" && !isAgainstDecision(finding));
+  const open = sheet.findings.filter(
+    (finding) => finding.state === "open" && !isAgainstDecision(finding),
+  );
   const ticket = brief.criteria.map((criterion): Judged => {
     const row = sheet.rows.find((r) => r.id === criterion.id);
-    const findings = open.filter((f) => f.from.source === "criterion" && f.from.id === criterion.id);
+    const findings = open.filter(
+      (f) => f.from.source === "criterion" && f.from.id === criterion.id,
+    );
     const base = {
       from: "ticket" as const,
       id: criterion.id,

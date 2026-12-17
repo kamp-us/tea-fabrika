@@ -1,9 +1,17 @@
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import { grantScene, grantWorld, StandInProof } from "../AccessGrant.test-support.ts";
 import * as AccessGrant from "../AccessGrant.ts";
 import { SEED } from "../CodeHost.test-support.ts";
-import { grantWith, seen, STEPS, TOKEN_ROUTE, type TokenJson, without } from "./Grants.test-support.ts";
+import {
+  grantWith,
+  seen,
+  STEPS,
+  TOKEN_ROUTE,
+  type TokenJson,
+  without,
+} from "./Grants.test-support.ts";
 
 const options = { exactComment: false, exactPush: true };
 const RUNS = { arbitrary: { runs: 100, seed: SEED } };
@@ -31,19 +39,42 @@ it.effect.prop(
         }
 
         const rejected = [
-          ["a permission that adds no action", permissions({ contents: "write", issues: "read" }), "HostUnreadable"],
+          [
+            "a permission that adds no action",
+            permissions({ contents: "write", issues: "read" }),
+            "HostUnreadable",
+          ],
           ["less than contents: write", permissions({ contents: "read" }), "HostUnreadable"],
           ["a higher level", permissions({ contents: "admin" }), "HostUnreadable"],
           ["a wider action", permissions({ contents: "write", issues: "write" }), "HostUnreadable"],
-          ["an unnamed permission", permissions({ contents: "write", workflows: "write" }), "HostUnreadable"],
-          ["an elevated metadata level", permissions({ contents: "write", metadata: "write" }), "HostUnreadable"],
+          [
+            "an unnamed permission",
+            permissions({ contents: "write", workflows: "write" }),
+            "HostUnreadable",
+          ],
+          [
+            "an elevated metadata level",
+            permissions({ contents: "write", metadata: "write" }),
+            "HostUnreadable",
+          ],
           ["all scope", change({ repository_selection: "all" }), "HostUnreadable"],
-          ["no scope", (written: TokenJson) => without(written, ["repository_selection"]), "HostUnreadable"],
-          ["no repositories", (written: TokenJson) => without(written, ["repositories"]), "HostUnreadable"],
+          [
+            "no scope",
+            (written: TokenJson) => without(written, ["repository_selection"]),
+            "HostUnreadable",
+          ],
+          [
+            "no repositories",
+            (written: TokenJson) => without(written, ["repositories"]),
+            "HostUnreadable",
+          ],
           ["another repository", change({ repositories: [other] }), "GrantRefused repositories"],
           [
             "an extra repository",
-            (written: TokenJson) => ({ ...written, repositories: [...(written.repositories ?? []), other] }),
+            (written: TokenJson) => ({
+              ...written,
+              repositories: [...(written.repositories ?? []), other],
+            }),
             "GrantRefused repositories",
           ],
           ["a single file restriction", change({ single_file: "proof.txt" }), "HostUnreadable"],

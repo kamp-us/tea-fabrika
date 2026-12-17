@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
+
 import { expect, it } from "@effect/vitest";
 import * as fc from "fast-check";
+
 import { runsFor } from "../vitest/Depth.ts";
 import { assemble } from "./Input.ts";
 

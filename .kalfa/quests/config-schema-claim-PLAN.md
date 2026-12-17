@@ -97,11 +97,11 @@ Every Effect check that has a form carries a `representation.id` starting `effec
 
 ## The options
 
-| Option | What holds | What is lost or open | How it fails |
-| --- | --- | --- | --- |
-| A gotcha note in `JsonSchema.ts` (ticket's first) | nothing new | the lie is still written | silently, at the next hand form |
-| A shared law each package runs with ajv (ticket's second, as 2804's A11) | agreement where a package writes the law and its generators reach the lie | a package that forgets; a generator that misses the case (A11's needed a planned class) | silently, where no law exists |
-| **The form is the check (`JsonSchema.rule`), and the writer refuses any other hand form** (chosen, 80%) | a rule's check and form are one value; a bare claim cannot be written | an override of an Effect check's form (doubt 1); a rule reads as JSON Schema, not TypeScript | loudly: `jsonSchema` throws, naming `JsonSchema.rule` |
+| Option                                                                                                  | What holds                                                                | What is lost or open                                                                         | How it fails                                          |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| A gotcha note in `JsonSchema.ts` (ticket's first)                                                       | nothing new                                                               | the lie is still written                                                                     | silently, at the next hand form                       |
+| A shared law each package runs with ajv (ticket's second, as 2804's A11)                                | agreement where a package writes the law and its generators reach the lie | a package that forgets; a generator that misses the case (A11's needed a planned class)      | silently, where no law exists                         |
+| **The form is the check (`JsonSchema.rule`), and the writer refuses any other hand form** (chosen, 80%) | a rule's check and form are one value; a bare claim cannot be written     | an override of an Effect check's form (doubt 1); a rule reads as JSON Schema, not TypeScript | loudly: `jsonSchema` throws, naming `JsonSchema.rule` |
 
 The chosen way is Fastify's, and it closes the class of bug instead of testing for it one package at a time. It needs
 no new law in ci or secrets: their A11 and V2 keep proving the result end to end.
@@ -141,9 +141,14 @@ const made = new WeakSet<object>();
  *
  * On a node of another type the writer refuses it, since the form would be read against another type.
  */
-export const rule = <T>(type: Type, form: JsonSchema.JsonSchema, annotations: RuleAnnotations): SchemaAST.Filter<T> => {
+export const rule = <T>(
+  type: Type,
+  form: JsonSchema.JsonSchema,
+  annotations: RuleAnnotations,
+): SchemaAST.Filter<T> => {
   const validate = ajv.compile({ type, ...form });
-  const write = (at: { readonly type?: string | undefined }) => (at.type === type ? form : [form, true]);
+  const write = (at: { readonly type?: string | undefined }) =>
+    at.type === type ? form : [form, true];
 
   made.add(write);
 
@@ -221,14 +226,14 @@ All in `kalfa/config`, a new `src/JsonSchema.test.ts` (with `src/JsonSchema.test
 new `src/JsonSchema.types.test.ts`. Each runs in memory on every pull request, with `it.effect.prop` and the package's
 `runsFor`.
 
-| Law | Kind | What it holds | Plant that turns it red |
-| --- | --- | --- | --- |
-| X5 | test, generated (a), (b) | For each rule of (a) in a group, `jsonSchema` is written for both files, and ajv compiled from the written file takes `{ <setting>: v }` exactly when the start's strict check takes it, for each value of (b) | Make `rule`'s check a hand predicate for the string class, `(s) => s.length <= n`: (b)'s astral strings split the two, red. Write `{}` in place of `form`: the editor takes (b)'s refused values, red |
-| X6 | test, generated (c) | Each hand claim of (c), at each place of (d), makes `jsonSchema` throw for both files, with the message's first sentence and `JsonSchema.rule` named | Trust any writer that answers an object, as today: the ticket's lie is written, red. Trust a group's own form: (c)'s hand group form is written, red |
-| X7 | test, generated (e), (b) | Each of Effect's own exact checks of (e), alone and inside a group with no form of its own, is written, and ajv over the written file agrees with the start for (b)'s values | Refuse any form not in `made`: Effect's checks throw, red. Keep refusing a group with no form: `isInt32` throws, red. Write a group's members without recursing into them for `loose`: a group holding a bare filter is written, red (that case is in (c)) |
-| X8 | test, generated (f) | A rule on a node of another type than its own makes `jsonSchema` throw | Let the rule's writer answer `form` for any type: written, red |
-| X9 | test, generated (a) | A value a rule refuses stops a start `invalid`, naming the setting and the rule's `expected`, never "Its schema names no rule." | Drop `annotations` from the filter `rule` makes: "names no rule", red |
-| X10 | type | `JsonSchema.rule`'s annotations take no `toJsonSchema` and no `representation`, need `expected`, and its type is one of the four (`"integer"` does not compile) | Type the annotations as `Schema.Annotations.Filter`: each `@ts-expect-error` goes unused, red |
+| Law | Kind                     | What it holds                                                                                                                                                                                                  | Plant that turns it red                                                                                                                                                                                                                                    |
+| --- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| X5  | test, generated (a), (b) | For each rule of (a) in a group, `jsonSchema` is written for both files, and ajv compiled from the written file takes `{ <setting>: v }` exactly when the start's strict check takes it, for each value of (b) | Make `rule`'s check a hand predicate for the string class, `(s) => s.length <= n`: (b)'s astral strings split the two, red. Write `{}` in place of `form`: the editor takes (b)'s refused values, red                                                      |
+| X6  | test, generated (c)      | Each hand claim of (c), at each place of (d), makes `jsonSchema` throw for both files, with the message's first sentence and `JsonSchema.rule` named                                                           | Trust any writer that answers an object, as today: the ticket's lie is written, red. Trust a group's own form: (c)'s hand group form is written, red                                                                                                       |
+| X7  | test, generated (e), (b) | Each of Effect's own exact checks of (e), alone and inside a group with no form of its own, is written, and ajv over the written file agrees with the start for (b)'s values                                   | Refuse any form not in `made`: Effect's checks throw, red. Keep refusing a group with no form: `isInt32` throws, red. Write a group's members without recursing into them for `loose`: a group holding a bare filter is written, red (that case is in (c)) |
+| X8  | test, generated (f)      | A rule on a node of another type than its own makes `jsonSchema` throw                                                                                                                                         | Let the rule's writer answer `form` for any type: written, red                                                                                                                                                                                             |
+| X9  | test, generated (a)      | A value a rule refuses stops a start `invalid`, naming the setting and the rule's `expected`, never "Its schema names no rule."                                                                                | Drop `annotations` from the filter `rule` makes: "names no rule", red                                                                                                                                                                                      |
+| X10 | type                     | `JsonSchema.rule`'s annotations take no `toJsonSchema` and no `representation`, need `expected`, and its type is one of the four (`"integer"` does not compile)                                                | Type the annotations as `Schema.Annotations.Filter`: each `@ts-expect-error` goes unused, red                                                                                                                                                              |
 
 Two existing laws change only in their generators or plant notes:
 
@@ -262,17 +267,17 @@ A host-only law: none. Everything runs in memory.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/config/src/JsonSchema.ts` | `Type`, `RuleAnnotations`, `rule`, `made`; `loose`'s trust test and group rule; the error's second sentence; module doc and gotcha (the override in doubt 1) | 45 |
-| `kalfa/config/package.json`, `pnpm-lock.yaml` | `ajv: catalog:` in `dependencies` | 1 |
-| `kalfa/config/README.md` | "The schema and the reference": a check's own form is refused, use `JsonSchema.rule` or one of Effect's checks; a text's length is exact through `isMaxCodePoints` | 6 |
-| `kalfa/config/GLOSSARY.md` | the word below | 4 |
-| `kalfa/ci/src/Settings.ts` | `atLeastOneCounts` becomes a rule; one import | 4 |
-| `kalfa/secrets/src/Name.ts` | `Schema.isMaxCodePoints(256)`; its comment | 2 |
-| `kalfa/config/src/JsonSchema.test.ts`, `.test-support.ts`, `.types.test.ts` | X5 to X10 | 0 (about 350 test lines) |
-| `kalfa/config/src/SettingGroup.text.test-support.ts` | `"grouped"` drops its hand form | 0 |
-| `kalfa/ci/src/Settings.test.ts`, `kalfa/secrets/src/Settings.test.ts` | plant comments only | 0 |
+| File                                                                        | Change                                                                                                                                                             | Product lines expected   |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| `kalfa/config/src/JsonSchema.ts`                                            | `Type`, `RuleAnnotations`, `rule`, `made`; `loose`'s trust test and group rule; the error's second sentence; module doc and gotcha (the override in doubt 1)       | 45                       |
+| `kalfa/config/package.json`, `pnpm-lock.yaml`                               | `ajv: catalog:` in `dependencies`                                                                                                                                  | 1                        |
+| `kalfa/config/README.md`                                                    | "The schema and the reference": a check's own form is refused, use `JsonSchema.rule` or one of Effect's checks; a text's length is exact through `isMaxCodePoints` | 6                        |
+| `kalfa/config/GLOSSARY.md`                                                  | the word below                                                                                                                                                     | 4                        |
+| `kalfa/ci/src/Settings.ts`                                                  | `atLeastOneCounts` becomes a rule; one import                                                                                                                      | 4                        |
+| `kalfa/secrets/src/Name.ts`                                                 | `Schema.isMaxCodePoints(256)`; its comment                                                                                                                         | 2                        |
+| `kalfa/config/src/JsonSchema.test.ts`, `.test-support.ts`, `.types.test.ts` | X5 to X10                                                                                                                                                          | 0 (about 350 test lines) |
+| `kalfa/config/src/SettingGroup.text.test-support.ts`                        | `"grouped"` drops its hand form                                                                                                                                    | 0                        |
+| `kalfa/ci/src/Settings.test.ts`, `kalfa/secrets/src/Settings.test.ts`       | plant comments only                                                                                                                                                | 0                        |
 
 ## Size
 

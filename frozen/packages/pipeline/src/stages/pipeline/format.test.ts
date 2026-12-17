@@ -11,9 +11,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Ledger, streams } from "@kampus/fabrika-old";
 import { Effect, Layer } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
 import { memoryLedger } from "../../asks/ledger.ts";
 import { factsOf, nameOf } from "../../tickets/ticket.ts";
 import { Tickets, ticketsOnLedger } from "../../tickets/tickets.ts";
@@ -97,7 +99,10 @@ const gitIn =
 
 /** Main names `run` as its formatter, pushed as a commit of its own. */
 const nameFormatter = (seed: string, run: readonly string[]) => {
-  appendFileSync(join(seed, ".fabrika", "fabrika.toml"), `\n[format]\nrun = ${JSON.stringify(run)}\n`);
+  appendFileSync(
+    join(seed, ".fabrika", "fabrika.toml"),
+    `\n[format]\nrun = ${JSON.stringify(run)}\n`,
+  );
   const git = gitIn(seed);
   git("add", "-A");
   git("commit", "--quiet", "-m", "name the formatter");
@@ -147,8 +152,9 @@ const lane = (run: readonly string[] | null) => {
   const all = Layer.provideMerge(laneBuildWrites, Layer.mergeAll(work, tickets, laneNow)).pipe(
     Layer.provideMerge(Layer.fresh(memoryLedger().layer)),
   );
-  return <A, E>(effect: Effect.Effect<A, E, LaneWork | Tickets | LaneNow | BuildWrites | Ledger>): Promise<A> =>
-    Effect.runPromise(Effect.andThen(fileTicket, effect).pipe(Effect.provide(all)));
+  return <A, E>(
+    effect: Effect.Effect<A, E, LaneWork | Tickets | LaneNow | BuildWrites | Ledger>,
+  ): Promise<A> => Effect.runPromise(Effect.andThen(fileTicket, effect).pipe(Effect.provide(all)));
 };
 
 /** The exam file, committed on the ticket's working copy as its writer wrote it. */
@@ -235,7 +241,10 @@ describe("the exam's format commit before a build round", () => {
       Effect.gen(function* () {
         const work = yield* LaneWork;
         const { tree, head } = yield* examOnTree;
-        const rounds = [yield* formatExam(NUMBER, tree, [EXAM]), yield* formatExam(NUMBER, tree, [EXAM])];
+        const rounds = [
+          yield* formatExam(NUMBER, tree, [EXAM]),
+          yield* formatExam(NUMBER, tree, [EXAM]),
+        ];
         return { head, after: yield* work.head(tree), rounds, said: yield* comments };
       }),
     );
@@ -329,7 +338,9 @@ describe("the builder's files before the build's commit", () => {
 
   it("a file named with a leading ! is that file alone: oxfmt reads a bare one as everything else", async () => {
     const run = lane([...OXFMT, "{files}"]);
-    const { tree, pushed } = await run(round((tree) => writeFileSync(join(tree, "!x.ts"), "export const x  =   1\n")));
+    const { tree, pushed } = await run(
+      round((tree) => writeFileSync(join(tree, "!x.ts"), "export const x  =   1\n")),
+    );
     const git = gitIn(tree);
     expect(git("show", "--format=", "--name-only", pushed.head)).toBe("!x.ts");
     expect(git("show", `${pushed.head}:!x.ts`)).toBe("export const x = 1;");

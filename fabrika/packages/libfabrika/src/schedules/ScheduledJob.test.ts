@@ -5,6 +5,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import fc from "fast-check";
 import { expect, it } from "vitest";
+
 import * as ScheduledJob from "./ScheduledJob.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -44,9 +45,12 @@ const walks = period.chain((ms) => {
       outside: {
         timer: timerAt,
         // A stale answer is an outside input, not the answer to a waiting Cmd.
-        write_ok: fc
-          .nat()
-          .map((at) => ({ ...Tag.cases.write_ok.make({}), cmd: write({ due: 0, period: ms }), value: null, at })),
+        write_ok: fc.nat().map((at) => ({
+          ...Tag.cases.write_ok.make({}),
+          cmd: write({ due: 0, period: ms }),
+          value: null,
+          at,
+        })),
         write_err: fc.nat().map((at) => ({
           ...Tag.cases.write_err.make({}),
           cmd: write({ due: 0, period: ms }),
@@ -60,7 +64,12 @@ const walks = period.chain((ms) => {
           make: (cmd, answer) =>
             answer.ok
               ? { ...Tag.cases.write_ok.make({}), cmd, value: null, at: answer.at }
-              : { ...Tag.cases.write_err.make({}), cmd, error: { _tag: "spent" as const }, at: answer.at },
+              : {
+                  ...Tag.cases.write_err.make({}),
+                  cmd,
+                  error: { _tag: "spent" as const },
+                  at: answer.at,
+                },
         },
       },
     },
@@ -98,11 +107,11 @@ it("L1: only a due idle scheduled job emits work; answers while idle do nothing"
             }
 
             if (prev._tag === "idle") {
-              const [due, jobs] = applyCell<ScheduledJob.Model, typeof Timer.Type, CmdOf<typeof write>>(
-                machine,
-                prev,
-                Timer.make({ at: prev.next }),
-              );
+              const [due, jobs] = applyCell<
+                ScheduledJob.Model,
+                typeof Timer.Type,
+                CmdOf<typeof write>
+              >(machine, prev, Timer.make({ at: prev.next }));
 
               expect(due).toEqual({ _tag: "running", due: prev.next, period: prev.period });
               expect(jobs).toEqual([write({ due: prev.next, period: prev.period })]);
@@ -139,7 +148,11 @@ it("L2: wake is next while idle, null while running, and answers re-arm from the
             expect(next.period).toBe(ms);
 
             if (prev._tag === "running" && msg._tag !== "timer") {
-              expect(next).toEqual({ _tag: "idle", next: msg.at + prev.period, period: prev.period });
+              expect(next).toEqual({
+                _tag: "idle",
+                next: msg.at + prev.period,
+                period: prev.period,
+              });
             }
           }
 
@@ -165,11 +178,11 @@ it("L3: early and repeated timers leave the model and commands unchanged", () =>
             // Choose the refusal from the state reached by this generated walk.
             const at = prev._tag === "idle" ? prev.next - 1 : prev.due;
 
-            const [unchanged, sent] = applyCell<ScheduledJob.Model, typeof Timer.Type, CmdOf<typeof write>>(
-              machine,
-              prev,
-              Timer.make({ at }),
-            );
+            const [unchanged, sent] = applyCell<
+              ScheduledJob.Model,
+              typeof Timer.Type,
+              CmdOf<typeof write>
+            >(machine, prev, Timer.make({ at }));
 
             expect(unchanged).toEqual(prev);
             expect(sent).toEqual([]);

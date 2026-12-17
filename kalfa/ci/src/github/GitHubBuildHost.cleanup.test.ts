@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Fiber, Predicate, Ref } from "effect";
 import { TestClock } from "effect/testing";
+
 import type { BuildId } from "../Build.ts";
 import { toCommit } from "../BuildHost.test-support.ts";
 import { BuildHost } from "../BuildHost.ts";
@@ -31,7 +32,12 @@ it.effect("scenario: a terminal cleanup limit with a typed wait pauses one reade
     const watcher = yield* reader;
     yield* Effect.addFinalizer(() => Fiber.interrupt(watcher.fiber));
 
-    const [a, b, c, d] = [buildAt("cleanup", 0), buildAt("cleanup", 1), buildAt("cleanup", 2), buildAt("cleanup", 3)];
+    const [a, b, c, d] = [
+      buildAt("cleanup", 0),
+      buildAt("cleanup", 1),
+      buildAt("cleanup", 2),
+      buildAt("cleanup", 3),
+    ];
     const ending = { conclusion: "success", jobs: jobsFrom(reportFrom([true, true, true])) };
     const ref = (build: BuildId) => `heads/${ciBranch(build)}`;
 
@@ -45,7 +51,11 @@ it.effect("scenario: a terminal cleanup limit with a typed wait pauses one reade
     yield* tick;
 
     const endings = Ref.get(watcher.seen).pipe(
-      Effect.map((all) => all.filter((change) => !Predicate.isTagged(change, "HostRunning")).map(({ build }) => build)),
+      Effect.map((all) =>
+        all
+          .filter((change) => !Predicate.isTagged(change, "HostRunning"))
+          .map(({ build }) => build),
+      ),
     );
     expect(yield* endings, "the reader reported the setup endings").toEqual([a, b, c]);
 
@@ -81,14 +91,26 @@ it.effect("scenario: a terminal cleanup limit with a typed wait pauses one reade
       [Routes.ListRuns.route, undefined, resumedAt],
       [Routes.ListJobs.route, undefined, resumedAt],
     ];
-    expect(yield* endings, "the same reader reports only the later ending on resume").toEqual([a, b, c, d]);
+    expect(yield* endings, "the same reader reports only the later ending on resume").toEqual([
+      a,
+      b,
+      c,
+      d,
+    ]);
     expect(yield* trace, "the resumed poll keeps B and C, not A, and then reads").toEqual(resumed);
 
     yield* tick;
-    const nextDeletes = (yield* trace).slice(resumed.length).filter(([route]) => route === Routes.DeleteRef.route);
+    const nextDeletes = (yield* trace)
+      .slice(resumed.length)
+      .filter(([route]) => route === Routes.DeleteRef.route);
     expect(nextDeletes, "the next poll deletes D without repeating confirmed deletes").toEqual([
       deleteAt(d, resumedAt + 10_000),
     ]);
-    expect(yield* endings, "the ending is not repeated even though the run stays visible").toEqual([a, b, c, d]);
+    expect(yield* endings, "the ending is not repeated even though the run stays visible").toEqual([
+      a,
+      b,
+      c,
+      d,
+    ]);
   }).pipe(Effect.provide(world({ held: [commit], skew, network: 0, startAs: "in_progress" })));
 });

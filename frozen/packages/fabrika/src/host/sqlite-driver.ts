@@ -6,6 +6,7 @@
 // dispatch table, which now has `register` and the alarm's `runDue`.
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+
 import * as L from "./rules.ts";
 
 /** A ledger file: `connect`, then the ledger's tables made or moved to the newest. */
@@ -31,7 +32,12 @@ export const connect = (path: string): { db: L.Db; close(): void } => {
           const r: L.SqlRow = {};
 
           for (const [k, v] of Object.entries(row)) {
-            r[k] = typeof v === "bigint" ? Number(v) : typeof v === "number" || typeof v === "string" ? v : null;
+            r[k] =
+              typeof v === "bigint"
+                ? Number(v)
+                : typeof v === "number" || typeof v === "string"
+                  ? v
+                  : null;
           }
 
           return r;
@@ -78,7 +84,12 @@ export const readOnlyRows = (path: string, sql: string, ...bind: L.Value[]): L.S
         const r: L.SqlRow = {};
 
         for (const [k, v] of Object.entries(row)) {
-          r[k] = typeof v === "bigint" ? Number(v) : typeof v === "number" || typeof v === "string" ? v : null;
+          r[k] =
+            typeof v === "bigint"
+              ? Number(v)
+              : typeof v === "number" || typeof v === "string"
+                ? v
+                : null;
         }
 
         return r;
@@ -121,9 +132,11 @@ const num = (v: unknown) => Number(v);
 const str = (v: unknown) => String(v);
 const orNull = (v: unknown) => (v === null || v === undefined ? null : v);
 
-const isEvent = (v: unknown): v is L.Event => typeof v === "object" && v !== null && "kind" in v && "writer" in v;
+const isEvent = (v: unknown): v is L.Event =>
+  typeof v === "object" && v !== null && "kind" in v && "writer" in v;
 
-const isReason = (v: unknown): v is L.ExitReason => v === "normal" || v === "shutdown" || v === "crash";
+const isReason = (v: unknown): v is L.ExitReason =>
+  v === "normal" || v === "shutdown" || v === "crash";
 
 /** 102: an object of numbers under these keys only, as limits or a cost are; the rules judge the numbers. */
 const numbersOf = (v: unknown, keys: readonly string[]): Record<string, number> => {
@@ -242,7 +255,16 @@ export const dispatch = (
         throw new Error("exitChild: not a signal");
       }
 
-      return L.exitChildWith(rules)(db, now, num(a[0]), str(a[1]), num(a[2]), signal, str(a[4]), maxDeliveries);
+      return L.exitChildWith(rules)(
+        db,
+        now,
+        num(a[0]),
+        str(a[1]),
+        num(a[2]),
+        signal,
+        str(a[4]),
+        maxDeliveries,
+      );
     }
     case "processInfo":
       return L.processOf(db, str(a[0]));

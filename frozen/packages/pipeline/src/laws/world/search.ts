@@ -162,7 +162,9 @@ function ample<W, N>(sys: System<W, N>, w: W, moves: readonly Move<W, N>[]): rea
     }
 
     const face = sys.face(w, lane);
-    const local = own.every((m) => m.touches.every((part) => sys.mine(lane, part)) && sys.face(m.next, lane) === face);
+    const local = own.every(
+      (m) => m.touches.every((part) => sys.mine(lane, part)) && sys.face(m.next, lane) === face,
+    );
 
     if (local) {
       return own;
@@ -472,7 +474,12 @@ function deadOf(g: Graph, lane: number): number | null {
  * possible everywhere in the part and taken nowhere in it, no loop inside the
  * part is fair, since every loop there keeps it possible and never takes it.
  */
-function lassoOf(g: Graph, lane: number, names: readonly string[], pathTo: (id: number) => string[]): Lasso | null {
+function lassoOf(
+  g: Graph,
+  lane: number,
+  names: readonly string[],
+  pathTo: (id: number) => string[],
+): Lasso | null {
   const inside = (e: number, id: number) =>
     g.rare.at(e) === 0 && open(g, id, lane) && g.to.at(e) < g.expanded && open(g, g.to.at(e), lane);
   // Tarjan, without recursion.
@@ -546,7 +553,9 @@ function lassoOf(g: Graph, lane: number, names: readonly string[], pathTo: (id: 
     const ids = members[p] as number[];
     const looped =
       ids.length > 1 ||
-      [...edgesOf(g, ids[0] as number)].some((e) => inside(e, ids[0] as number) && g.to.at(e) === ids[0]);
+      [...edgesOf(g, ids[0] as number)].some(
+        (e) => inside(e, ids[0] as number) && g.to.at(e) === ids[0],
+      );
 
     if (!looped) {
       continue;
@@ -598,7 +607,13 @@ function classesAt(g: Graph, id: number): Set<number> {
 }
 
 /** A class possible in every state of the part and taken by no move inside it, or `null`: the part is fair. */
-function unfairIn(g: Graph, ids: readonly number[], part: Int32Array, p: number, lane: number): number | null {
+function unfairIn(
+  g: Graph,
+  ids: readonly number[],
+  part: Int32Array,
+  p: number,
+  lane: number,
+): number | null {
   let always: Set<number> | null = null;
   const taken = new Set<number>();
 
@@ -639,7 +654,8 @@ function fairWalk(
   lane: number,
   names: readonly string[],
 ): string[] {
-  const within = (e: number) => g.rare.at(e) === 0 && part[g.to.at(e)] === p && open(g, g.to.at(e), lane);
+  const within = (e: number) =>
+    g.rare.at(e) === 0 && part[g.to.at(e)] === p && open(g, g.to.at(e), lane);
   /**
    * The shortest way inside the part from `a` to a state `goal` says yes to,
    * as edge indexes. `still`: `a` itself counts, with no move.

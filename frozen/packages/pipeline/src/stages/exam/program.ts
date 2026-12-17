@@ -2,6 +2,7 @@ import type { Sub } from "@demlik/tea";
 import { defineProgram, input, kind, output, type RefsOf } from "@kampus/fabrika-old";
 import type { DraftRun } from "@kampus/fabrika-old/agents/claude";
 import { Context, Effect, Schema, Stream } from "effect";
+
 import { nameOf } from "../outcome.ts";
 import {
   Exam,
@@ -44,7 +45,13 @@ const base = {
     interpret: {
       exam_land: (cmd: ReturnType<typeof landExam>) =>
         Effect.gen(function* () {
-          return yield* (yield* ExamWork).land(cmd.ticket, cmd.number, cmd.base, cmd.files, cmd.changes ?? []);
+          return yield* (yield* ExamWork).land(
+            cmd.ticket,
+            cmd.number,
+            cmd.base,
+            cmd.files,
+            cmd.changes ?? [],
+          );
         }),
     },
     subscribe: {
@@ -70,9 +77,15 @@ export const examKind = kind({ ...base, parent: "main" });
 export const examChild = kind({ ...base, parent: "lane" });
 
 /** One exam step run to its end, under `id`. Found mid-way, it goes on. */
-export const examToTheEnd = (refs: RefsOf<typeof examChild> | RefsOf<typeof examKind>, id: string, ask: ExamAsk) =>
+export const examToTheEnd = (
+  refs: RefsOf<typeof examChild> | RefsOf<typeof examKind>,
+  id: string,
+  ask: ExamAsk,
+) =>
   Effect.gen(function* () {
-    const runtime = yield* refs.get(id).start({ type: "start", ask, key: id }, { conflict: "use_existing" });
+    const runtime = yield* refs
+      .get(id)
+      .start({ type: "start", ask, key: id }, { conflict: "use_existing" });
     const end = yield* runtime.done();
 
     if (end.phase !== "over") {

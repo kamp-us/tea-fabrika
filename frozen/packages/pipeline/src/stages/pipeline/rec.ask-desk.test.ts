@@ -1,6 +1,8 @@
 import { rmSync } from "node:fs";
+
 import { Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
 import { Asked } from "../../tickets/ask.ts";
 import { lane, made, RUN3_QUESTION, THE_LEAN } from "./lane-harness.ts";
 
@@ -9,7 +11,8 @@ import { lane, made, RUN3_QUESTION, THE_LEAN } from "./lane-harness.ts";
 // records what the step asked about; 4, an approve ask keeps the step's own words and a reason.
 
 type Ran = Awaited<ReturnType<typeof lane>>;
-const asksOf = (ran: Ran) => ran.facts.flatMap((f) => (f.type === "asked" ? [Schema.decodeUnknownSync(Asked)(f)] : []));
+const asksOf = (ran: Ran) =>
+  ran.facts.flatMap((f) => (f.type === "asked" ? [Schema.decodeUnknownSync(Asked)(f)] : []));
 
 const approveOf = (ran: Ran) => {
   const ask = asksOf(ran).find((a) => a.for === "approve");
@@ -100,7 +103,9 @@ describe("ask desk review 1: a recommendation only from a recorded lean", () => 
 describe("ask desk review 3: a step's ask records what it asked about", () => {
   // scenario: the real test writer process returns already_passes and the lane seals its ask.
   it("scenario: for is the step outcome's own `for`, never unknown", () => {
-    const outcomes = stepped.facts.flatMap((f) => (f.type === "ended" && f.stage === "test_writer" ? [f.outcome] : []));
+    const outcomes = stepped.facts.flatMap((f) =>
+      f.type === "ended" && f.stage === "test_writer" ? [f.outcome] : [],
+    );
     const asked = outcomes.at(-1) as { kind: string; for?: string } | undefined;
     expect(asked).toMatchObject({ kind: "ask", for: "already_passes" });
     expect(stepOf(stepped).for).toBe("already_passes");
@@ -112,7 +117,9 @@ describe("ask desk review 4: an approve ask keeps the step's own words, and a re
   it("scenario: the plan evidence carries the words the plan step wrote, as text", () => {
     const ask = approveOf(plain);
     const run = plain.facts.findLast((f) => f.type === "started" && f.stage === "plan")?.run;
-    const said = plain.facts.flatMap((f) => (f.type === "commented" && f.during === run ? [String(f.body)] : []));
+    const said = plain.facts.flatMap((f) =>
+      f.type === "commented" && f.during === run ? [String(f.body)] : [],
+    );
     expect(said).not.toEqual([]);
     const evidence = ask.shows.evidence as { _tag: string; text?: unknown };
     expect(evidence._tag).toBe("plan");

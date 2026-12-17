@@ -1,8 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  globSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, matchesGlob, relative } from "node:path";
+
 import { Schema } from "effect";
 import { afterAll, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -29,7 +38,12 @@ const emptyConfig = join(temp, "gitconfig");
 
 writeFileSync(emptyConfig, "");
 
-const env = { ...process.env, GIT_CONFIG_GLOBAL: emptyConfig, GIT_CONFIG_NOSYSTEM: "1", NO_COLOR: "1" };
+const env = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: emptyConfig,
+  GIT_CONFIG_NOSYSTEM: "1",
+  NO_COLOR: "1",
+};
 
 /** Files by path in a toy workspace; `null` deletes the file. */
 type Files = Readonly<Record<string, string | null>>;
@@ -56,7 +70,11 @@ const base = (): Files => ({
   ".changeset/config.json": readFileSync(join(repo, ".changeset/config.json"), "utf8"),
   ...pkg("pub", { name: "@toy/pub" }),
   ...pkg("priv", { name: "@toy/priv", private: true }),
-  ...pkg("priv-dep", { name: "@toy/priv-dep", private: true, dependencies: { "@toy/pub": "workspace:*" } }),
+  ...pkg("priv-dep", {
+    name: "@toy/priv-dep",
+    private: true,
+    dependencies: { "@toy/pub": "workspace:*" },
+  }),
 });
 
 const PUBLISHED = new Set(["@toy/pub", "@toy/pub-needs", "@toy/pub-peer"]);
@@ -73,11 +91,15 @@ const write = (root: string, files: Files) => {
 };
 
 const git = (cwd: string, ...args: string[]) => {
-  const done = spawnSync("git", ["-c", "user.name=t3198", "-c", "user.email=t3198@example.invalid", ...args], {
-    cwd,
-    env,
-    encoding: "utf8",
-  });
+  const done = spawnSync(
+    "git",
+    ["-c", "user.name=t3198", "-c", "user.email=t3198@example.invalid", ...args],
+    {
+      cwd,
+      env,
+      encoding: "utf8",
+    },
+  );
 
   expect(done.status, `git ${args.join(" ")}: ${done.stderr}`).toBe(0);
 };
@@ -130,19 +152,30 @@ const released = (root: string): string[] => {
 
 it.each([
   // (p) A note naming a published package: it is released.
-  { label: "p", change: { ".changeset/p.md": note({ "@toy/pub": "minor" }) }, expected: ["@toy/pub"] },
+  {
+    label: "p",
+    change: { ".changeset/p.md": note({ "@toy/pub": "minor" }) },
+    expected: ["@toy/pub"],
+  },
   // (q) A note naming a private package: it passes the workspace check and reaches the skip rule.
   { label: "q", change: { ".changeset/q.md": note({ "@toy/priv": "minor" }) }, expected: [] },
   // (r) A note naming a published package a private package depends on: the dependent is skipped too.
-  { label: "r", change: { ".changeset/r.md": note({ "@toy/pub": "patch" }) }, expected: ["@toy/pub"] },
-])("C1: status releases only published packages, never a private one ($label)", ({ change, expected }) => {
-  // Plant: set `privatePackages` to `{ "version": true }`: (q) releases @toy/priv and (r) bumps @toy/priv-dep.
-  const root = workspace(base(), change);
-  const names = released(root);
+  {
+    label: "r",
+    change: { ".changeset/r.md": note({ "@toy/pub": "patch" }) },
+    expected: ["@toy/pub"],
+  },
+])(
+  "C1: status releases only published packages, never a private one ($label)",
+  ({ change, expected }) => {
+    // Plant: set `privatePackages` to `{ "version": true }`: (q) releases @toy/priv and (r) bumps @toy/priv-dep.
+    const root = workspace(base(), change);
+    const names = released(root);
 
-  expect(names).toEqual(expected);
-  expect(names.every((name) => PUBLISHED.has(name))).toBe(true);
-});
+    expect(names).toEqual(expected);
+    expect(names.every((name) => PUBLISHED.has(name))).toBe(true);
+  },
+);
 
 it.each([
   // (u) A published package's source, no note: needs one.
@@ -164,7 +197,10 @@ it.each([
   {
     label: "x",
     base: {},
-    change: { "kalfa/pub/src/X.ts": "export const x = 1;\n", ".changeset/x.md": note({ "@toy/pub": "patch" }) },
+    change: {
+      "kalfa/pub/src/X.ts": "export const x = 1;\n",
+      ".changeset/x.md": note({ "@toy/pub": "patch" }),
+    },
     exit: 0,
   },
   // (y) A private package's source, no note: a private package is never versioned, so it needs none.
@@ -174,18 +210,31 @@ it.each([
   // (README) A published package's README, no note: it ships, so it needs one.
   { label: "README", base: {}, change: { "kalfa/pub/README.md": "# Pub\n" }, exit: 1 },
   // (tsdown) A published package's build config, no note: it changes what ships, so it needs one.
-  { label: "tsdown", base: {}, change: { "kalfa/pub/tsdown.config.ts": "export default {};\n" }, exit: 1 },
+  {
+    label: "tsdown",
+    base: {},
+    change: { "kalfa/pub/tsdown.config.ts": "export default {};\n" },
+    exit: 1,
+  },
   // (support) A published package's test support file alone, no note: the negated pattern lets it pass.
-  { label: "support", base: {}, change: { "kalfa/pub/src/X.test-support.ts": "export {};\n" }, exit: 0 },
-])("C2: status --since=main asks for a note only when a published package's shipped files change ($label)", (row) => {
-  // Plant: delete `changedFilePatterns` ((v) and (w) exit 1), add "package.json" to it ((w) exits 1), or drop
-  // "docs/**" ((z) exits 0), "README.md" (README exits 0), "tsdown.config.ts" (tsdown exits 0) or
-  // "!**/*.test-support.ts" (support exits 1).
-  const root = workspace({ ...base(), ...row.base }, row.change);
-  const done = changeset(root, "status", "--since=main");
+  {
+    label: "support",
+    base: {},
+    change: { "kalfa/pub/src/X.test-support.ts": "export {};\n" },
+    exit: 0,
+  },
+])(
+  "C2: status --since=main asks for a note only when a published package's shipped files change ($label)",
+  (row) => {
+    // Plant: delete `changedFilePatterns` ((v) and (w) exit 1), add "package.json" to it ((w) exits 1), or drop
+    // "docs/**" ((z) exits 0), "README.md" (README exits 0), "tsdown.config.ts" (tsdown exits 0) or
+    // "!**/*.test-support.ts" (support exits 1).
+    const root = workspace({ ...base(), ...row.base }, row.change);
+    const done = changeset(root, "status", "--since=main");
 
-  expect(done.status, done.output).toBe(row.exit);
-});
+    expect(done.status, done.output).toBe(row.exit);
+  },
+);
 
 it.each([
   // (s) A published package that needs a private package at run time: the config's tree check refuses it.
@@ -201,7 +250,10 @@ it.each([
   {
     label: "s2",
     change: {
-      ...pkg("pub-peer", { name: "@toy/pub-peer", peerDependencies: { "@toy/priv": "workspace:*" } }),
+      ...pkg("pub-peer", {
+        name: "@toy/pub-peer",
+        peerDependencies: { "@toy/priv": "workspace:*" },
+      }),
       ".changeset/s2.md": note({ "@toy/pub-peer": "minor" }),
     },
     names: ["@toy/pub-peer", "@toy/priv"],
@@ -210,41 +262,64 @@ it.each([
   // every pull request, not only one that adds a note or touches the package.
   {
     label: "s3",
-    base: pkg("pub-needs", { name: "@toy/pub-needs", dependencies: { "@toy/priv": "workspace:*" } }),
+    base: pkg("pub-needs", {
+      name: "@toy/pub-needs",
+      dependencies: { "@toy/priv": "workspace:*" },
+    }),
     change: {},
     names: ["@toy/pub-needs", "@toy/priv"],
   },
   // (m) One note naming a published and a private package.
-  { label: "m", change: { ".changeset/m.md": note({ "@toy/pub": "minor", "@toy/priv": "minor" }) }, names: [] },
+  {
+    label: "m",
+    change: { ".changeset/m.md": note({ "@toy/pub": "minor", "@toy/priv": "minor" }) },
+    names: [],
+  },
   // (n) A note naming a package not in the workspace.
-  { label: "n", change: { ".changeset/n.md": note({ "@toy/nowhere": "minor" }) }, names: ["@toy/nowhere"] },
-])("C3: status, status --since=main and version refuse the tree or note and change no version ($label)", (row) => {
-  // Plant: set `privatePackages` to `{ "version": true }`: (s), (s2) and (s3) pass. (m) and (n) are Changesets' own guards with no
-  // plant in our config; they pin that a bump of the tool keeps them.
-  const root = workspace({ ...base(), ...("base" in row ? row.base : {}) }, row.change);
-  const manifests = () =>
-    globSync("kalfa/*/package.json", { cwd: root }).map((path) => readFileSync(join(root, path), "utf8"));
-  const before = manifests();
+  {
+    label: "n",
+    change: { ".changeset/n.md": note({ "@toy/nowhere": "minor" }) },
+    names: ["@toy/nowhere"],
+  },
+])(
+  "C3: status, status --since=main and version refuse the tree or note and change no version ($label)",
+  (row) => {
+    // Plant: set `privatePackages` to `{ "version": true }`: (s), (s2) and (s3) pass. (m) and (n) are Changesets' own guards with no
+    // plant in our config; they pin that a bump of the tool keeps them.
+    const root = workspace({ ...base(), ...("base" in row ? row.base : {}) }, row.change);
+    const manifests = () =>
+      globSync("kalfa/*/package.json", { cwd: root }).map((path) =>
+        readFileSync(join(root, path), "utf8"),
+      );
+    const before = manifests();
 
-  // `status --since=<base>` is how CI's release job runs it.
-  for (const command of [["status"], ["status", "--since=main"], ["version"]]) {
-    const done = changeset(root, ...command);
+    // `status --since=<base>` is how CI's release job runs it.
+    for (const command of [["status"], ["status", "--since=main"], ["version"]]) {
+      const done = changeset(root, ...command);
 
-    expect(done.status, `${command.join(" ")}: ${done.output}`).toBe(1);
-    for (const name of row.names) {
-      expect(done.output, `${command.join(" ")} names ${name}`).toContain(name);
+      expect(done.status, `${command.join(" ")}: ${done.output}`).toBe(1);
+      for (const name of row.names) {
+        expect(done.output, `${command.join(" ")} names ${name}`).toContain(name);
+      }
     }
-  }
-  expect(manifests()).toEqual(before);
-});
+    expect(manifests()).toEqual(before);
+  },
+);
 
 const Listed = Schema.Array(
-  Schema.Struct({ name: Schema.String, path: Schema.String, private: Schema.optional(Schema.Boolean) }),
+  Schema.Struct({
+    name: Schema.String,
+    path: Schema.String,
+    private: Schema.optional(Schema.Boolean),
+  }),
 );
 
 /** Every workspace package, as pnpm reads the workspace. */
 const listed = () => {
-  const done = spawnSync("pnpm", ["-r", "ls", "--depth", "-1", "--json"], { cwd: repo, encoding: "utf8" });
+  const done = spawnSync("pnpm", ["-r", "ls", "--depth", "-1", "--json"], {
+    cwd: repo,
+    encoding: "utf8",
+  });
 
   expect(done.status, done.stderr).toBe(0);
 
@@ -302,8 +377,14 @@ it("C5: every workspace package that is not private is named by publish.yaml's p
   const folders = packedFolders();
 
   expect(published.length).toBeGreaterThan(0);
-  expect(published.filter((folder) => !paths.some((glob) => matchesGlob(`${folder}/package.json`, glob)))).toEqual([]);
-  expect(published.filter((folder) => !folders.some((glob) => matchesGlob(folder, glob)))).toEqual([]);
+  expect(
+    published.filter(
+      (folder) => !paths.some((glob) => matchesGlob(`${folder}/package.json`, glob)),
+    ),
+  ).toEqual([]);
+  expect(published.filter((folder) => !folders.some((glob) => matchesGlob(folder, glob)))).toEqual(
+    [],
+  );
 });
 
 it("L1: every published package's repository.directory is its folder, and its homepage is that folder's readme", () => {
@@ -317,7 +398,9 @@ it("L1: every published package's repository.directory is its folder, and its ho
   });
   const links = published.map((folder) => ({
     folder,
-    ...Schema.decodeUnknownSync(Schema.fromJsonString(Links))(readFileSync(join(repo, folder, "package.json"), "utf8")),
+    ...Schema.decodeUnknownSync(Schema.fromJsonString(Links))(
+      readFileSync(join(repo, folder, "package.json"), "utf8"),
+    ),
   }));
 
   expect(published.length).toBeGreaterThan(0);
@@ -339,7 +422,11 @@ it("L2: every glob of publish.yaml's paths and pkg-pr-new's folders reaches a pu
 
   expect(published.length).toBeGreaterThan(0);
   expect(
-    publishPaths().filter((glob) => !published.some((folder) => matchesGlob(`${folder}/package.json`, glob))),
+    publishPaths().filter(
+      (glob) => !published.some((folder) => matchesGlob(`${folder}/package.json`, glob)),
+    ),
   ).toEqual([]);
-  expect(packedFolders().filter((glob) => !published.some((folder) => matchesGlob(folder, glob)))).toEqual([]);
+  expect(
+    packedFolders().filter((glob) => !published.some((folder) => matchesGlob(folder, glob))),
+  ).toEqual([]);
 });

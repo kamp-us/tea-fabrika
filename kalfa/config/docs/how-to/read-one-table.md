@@ -24,9 +24,15 @@ import { Schema } from "effect";
 const refreshSeconds = Setting.make(
   "dashboard.refresh-seconds",
   Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3600 })),
-).pipe(Setting.withDefault(300), Setting.withDescription("How often a widget asks for new data, in seconds."));
+).pipe(
+  Setting.withDefault(300),
+  Setting.withDescription("How often a widget asks for new data, in seconds."),
+);
 
-const undoShown = Setting.make("dashboard.undo-shown", Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 500 }))).pipe(
+const undoShown = Setting.make(
+  "dashboard.undo-shown",
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 500 })),
+).pipe(
   Setting.withDefault(50),
   Setting.withDescription("How many undo steps the history pane shows."),
 );

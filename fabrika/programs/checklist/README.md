@@ -13,20 +13,20 @@ the model, and sends the view to whoever watches.
 A list of items, each known by its `name` (1 to 80 characters, unique in the list). An item is in
 one of four states:
 
-| State | What it means |
-|---|---|
-| `new` | just added; it has no time yet |
-| `open {since}` | waiting since `since`, in milliseconds since 1970 |
-| `late {since}` | waiting a day or more |
+| State            | What it means                                                        |
+| ---------------- | -------------------------------------------------------------------- |
+| `new`            | just added; it has no time yet                                       |
+| `open {since}`   | waiting since `since`, in milliseconds since 1970                    |
+| `late {since}`   | waiting a day or more                                                |
 | `checked {note}` | done; `note` is the sender's short text, or `null` when it left none |
 
-| Input | Who may send it | What it does |
-|---|---|---|
-| `add {name}` | a person | adds a `new` item |
-| `rename {name, to}` | a person | gives the item a new name, same state |
-| `remove {name}` | a person | takes the item out |
+| Input                 | Who may send it      | What it does                                                             |
+| --------------------- | -------------------- | ------------------------------------------------------------------------ |
+| `add {name}`          | a person             | adds a `new` item                                                        |
+| `rename {name, to}`   | a person             | gives the item a new name, same state                                    |
+| `remove {name}`       | a person             | takes the item out                                                       |
 | `check {name, note?}` | a person or an agent | the item is `checked`, keeping `note` (1 to 256 characters, `NOTE_MOST`) |
-| `uncheck {name}` | a person or an agent | a checked item is `new` again, so it gets a fresh time |
+| `uncheck {name}`      | a person or an agent | a checked item is `new` again, so it gets a fresh time                   |
 
 `check` on a checked item, or `uncheck` on one that is not, changes nothing. It is not refused, so
 an agent that repeats itself is not told no. A second `check` keeps the first note, whatever note

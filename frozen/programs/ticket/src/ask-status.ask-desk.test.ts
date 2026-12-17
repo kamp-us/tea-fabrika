@@ -14,6 +14,7 @@ import {
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, vi } from "vitest";
+
 import { DRAFT, policyFor } from "../../../fixtures/ask-desk/cases.ts";
 import { property, ticketNumber } from "../../../fixtures/ask-desk/property.ts";
 
@@ -146,7 +147,9 @@ class Element {
   }
 
   findStatus(): Element | undefined {
-    return this.attributes.role === "status" ? this : this.childNodes.flatMap((child) => child.findStatus() ?? [])[0];
+    return this.attributes.role === "status"
+      ? this
+      : this.childNodes.flatMap((child) => child.findStatus() ?? [])[0];
   }
 }
 
@@ -243,7 +246,10 @@ property(
     const test = mount(left);
 
     try {
-      expect(useMachine, "AskStatus keeps no announcement state in a tea machine").toHaveBeenCalled();
+      expect(
+        useMachine,
+        "AskStatus keeps no announcement state in a tea machine",
+      ).toHaveBeenCalled();
 
       for (let i = 0; i < repeats; i++) {
         const before = vi.mocked(useMachine).mock.results.at(-1)?.value[0];
@@ -252,7 +258,9 @@ property(
         await new Promise<void>((resolve) => setImmediate(resolve));
         const after = vi.mocked(useMachine).mock.results.at(-1)?.value[0];
         expect(after).not.toEqual(before);
-        expect(JSON.stringify(after), "the tea model must hold the announcement").toContain("Approved.");
+        expect(JSON.stringify(after), "the tea model must hold the announcement").toContain(
+          "Approved.",
+        );
         expect(test.document.body.findStatus()?.textContent).toBe(`Approved. ${left} left.`);
         expect(test.document.writes).toBeGreaterThan(writes);
       }
@@ -274,7 +282,10 @@ property(
         test.announce("Approved.");
         await new Promise<void>((resolve) => setImmediate(resolve));
         expect(test.document.body.findStatus()?.textContent).toContain("Approved.");
-        expect(test.document.writes, `answer ${i + 1} made no live-region DOM change`).toBeGreaterThan(before);
+        expect(
+          test.document.writes,
+          `answer ${i + 1} made no live-region DOM change`,
+        ).toBeGreaterThan(before);
       }
     } finally {
       test.close();
@@ -298,7 +309,10 @@ property("an accepted answer says how many asks are left", { left }, async ({ le
 // is the plant: a captured count minus one misses Later, arrivals and multiple saved answers.
 // Run the real AskView save, tea hooks, AskStatus and React DOM. Only the outside answer reply
 // and ledger poll are controlled, so either can finish first, including after the view unmounts.
-const waiting = Schema.UniqueArray(Asked.fields.ask).check(Schema.isMinLength(1), Schema.isMaxLength(4));
+const waiting = Schema.UniqueArray(Asked.fields.ask).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(4),
+);
 const choice = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }));
 
 const drain = async () => {
@@ -316,12 +330,16 @@ const mountAnswer = (asks: readonly TicketAsk[], selected: TicketAsk, oneTicket 
   vi.stubGlobal("window", document.defaultView);
   // @ts-expect-error The test host supplies only the DOM calls the shared ask view uses.
   const root = createRoot(document.body);
-  const requests = new Map<string, { started: Deferred.Deferred<void>; reply: Deferred.Deferred<null> }>();
+  const requests = new Map<
+    string,
+    { started: Deferred.Deferred<void>; reply: Deferred.Deferred<null> }
+  >();
   let queue = asks;
   let current = selected;
   const aside = new Set<string>();
   // The live asks behind frame.tsx's header count, including each ask's id. Later stays out.
-  const waiting = () => queue.filter((ask) => !aside.has(key(ask)) && (!oneTicket || ask.ticket === current.ticket));
+  const waiting = () =>
+    queue.filter((ask) => !aside.has(key(ask)) && (!oneTicket || ask.ticket === current.ticket));
   const answers: string[] = [];
   const actions: AskActions = {
     openLane: () => {},
@@ -344,10 +362,15 @@ const mountAnswer = (asks: readonly TicketAsk[], selected: TicketAsk, oneTicket 
     const status = {
       asks: live,
       left: live.length,
-      children: ask === undefined ? null : createElement(AskView, { key: key(ask), ticket: ask.ticket, ask }),
+      children:
+        ask === undefined
+          ? null
+          : createElement(AskView, { key: key(ask), ticket: ask.ticket, ask }),
     };
     flushSync(() =>
-      root.render(createElement(AskActions.Provider, { value: actions }, createElement(AskStatus, status))),
+      root.render(
+        createElement(AskActions.Provider, { value: actions }, createElement(AskStatus, status)),
+      ),
     );
   };
   render();
@@ -406,10 +429,12 @@ describe.each(["save-first", "poll-first"] as const)("answer status with %s", (o
     async ({ waiting, choice }) => {
       const asks = await Promise.all(
         waiting.map((ask) =>
-          Effect.runPromise(sealAsk({ ...DRAFT, ask }, policyFor(ask, false, blindDraw))).then((ask) => ({
-            ...ask,
-            ticket: 102,
-          })),
+          Effect.runPromise(sealAsk({ ...DRAFT, ask }, policyFor(ask, false, blindDraw))).then(
+            (ask) => ({
+              ...ask,
+              ticket: 102,
+            }),
+          ),
         ),
       );
       const selected = asks[choice % asks.length]!;
@@ -444,9 +469,10 @@ describe.each(["save-first", "poll-first"] as const)("answer status with %s", (o
         // Another identical poll must not repeat or revise the saved answer's result.
         await test.poll();
         record();
-        expect(announcements, `${order}: one save must announce once, counting only unanswered asks`).toEqual([
-          `Approved. ${asks.length - 1} left.`,
-        ]);
+        expect(
+          announcements,
+          `${order}: one save must announce once, counting only unanswered asks`,
+        ).toEqual([`Approved. ${asks.length - 1} left.`]);
       } finally {
         test.close();
         await drain();
@@ -489,7 +515,9 @@ describe.each(["same ticket", "ticket-local ids"] as const)("ask identity: %s", 
           waiting.map(async (id, i) => {
             const ask = identity === "same ticket" ? `${id}-${i}` : waiting[0]!;
             return {
-              ...(await Effect.runPromise(sealAsk({ ...DRAFT, ask }, policyFor(ask, false, blindDraw)))),
+              ...(await Effect.runPromise(
+                sealAsk({ ...DRAFT, ask }, policyFor(ask, false, blindDraw)),
+              )),
               ticket: identity === "same ticket" ? ticket : ticket + i,
             };
           }),

@@ -12,15 +12,15 @@ used for real on 2026-11-30 ([issue 2643](https://github.com/kamp-us/tea-fabrika
 Only the owner does steps 1 to 3. A session cannot make, see or save the token.
 
 - [ ] **1. Make the new token.** In the Cloudflare dashboard, open My Profile, then API Tokens, then Create Token, then
-  Create Custom Token. Give it a name with the date, such as `cloud-sessions-2026-11`. Add exactly these four
-  permissions, all on the one account, and nothing else:
+      Create Custom Token. Give it a name with the date, such as `cloud-sessions-2026-11`. Add exactly these four
+      permissions, all on the one account, and nothing else:
 
-  | Scope | Permission | Level |
-  |---|---|---|
-  | Account | Workers Scripts | Edit |
-  | Account | Account Settings | Read |
-  | Account | Workers R2 Storage | Edit |
-  | Account | Secrets Store | Edit |
+  | Scope   | Permission         | Level |
+  | ------- | ------------------ | ----- |
+  | Account | Workers Scripts    | Edit  |
+  | Account | Account Settings   | Read  |
+  | Account | Workers R2 Storage | Edit  |
+  | Account | Secrets Store      | Edit  |
 
   The deploy reads Alchemy's state store token from Secrets Store, so a deploy needs the fourth line.
 
@@ -28,16 +28,16 @@ Only the owner does steps 1 to 3. A session cannot make, see or save the token.
   Copy the token value once; Cloudflare will not show it again.
 
 - [ ] **2. Save it on the environment.** In Claude, open the cloud environment's settings, then its network secrets.
-  Edit the secret for host `api.cloudflare.com` and paste the new value (header `Authorization`, prefix `Bearer`). If
-  there is no such secret yet, add one with that host, header and prefix. Never paste the token into a chat, a file or
-  a commit.
+      Edit the secret for host `api.cloudflare.com` and paste the new value (header `Authorization`, prefix `Bearer`). If
+      there is no such secret yet, add one with that host, header and prefix. Never paste the token into a chat, a file or
+      a commit.
 
 - [ ] **3. Delete the old token.** Back in Cloudflare's API Tokens list, delete the old token. Do this only after step
-  2, so no session is left without a working token.
+      2, so no session is left without a working token.
 
 - [ ] **4. Check it, read-only.** In a new cloud session on that environment, run the call below. Any 40-character
-  dummy works as the token: the proxy replaces the header. `CLOUDFLARE_ACCOUNT_ID` is an environment variable on the
-  environment.
+      dummy works as the token: the proxy replaces the header. `CLOUDFLARE_ACCOUNT_ID` is an environment variable on the
+      environment.
 
   ```sh
   curl -sS -H "Authorization: Bearer dummy_dummy_dummy_dummy_dummy_dummy_0000" \

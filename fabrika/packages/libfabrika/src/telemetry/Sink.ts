@@ -108,7 +108,10 @@ const keep = (attributes: Iterable<readonly [string, unknown]>) => {
       tags[key] = "<redacted>";
     } else if (Predicate.isString(value)) {
       Object.assign(tags, short({ [key]: value }));
-    } else if (Predicate.isBoolean(value) || (Predicate.isNumber(value) && Number.isFinite(value))) {
+    } else if (
+      Predicate.isBoolean(value) ||
+      (Predicate.isNumber(value) && Number.isFinite(value))
+    ) {
       tags[key] = value;
     } else {
       dropped += 1;
@@ -212,7 +215,9 @@ const opens = (body: string): number => {
  *  is split at its last "), ": it keeps its name and loses the folder of each location inside it,
  *  however deep the origins nest. */
 const located = (location: string): string => {
-  const origin = Str.startsWith("eval at ")(location) ? Str.lastIndexOf("), ")(location) : Option.none<number>();
+  const origin = Str.startsWith("eval at ")(location)
+    ? Str.lastIndexOf("), ")(location)
+    : Option.none<number>();
 
   if (Option.isNone(origin)) {
     return place(location);
@@ -258,11 +263,18 @@ const cutFolders = (text: string): string =>
     .join("");
 
 const cutContent = (text: string): string =>
-  text.length <= MOST_CONTENT ? text : `${Str.slice(0, MOST_CONTENT)(text)}\n[cut: ${text.length} characters]`;
+  text.length <= MOST_CONTENT
+    ? text
+    : `${Str.slice(0, MOST_CONTENT)(text)}\n[cut: ${text.length} characters]`;
 
 /** Turns an ended span into its rows. Pure: no write, no clock but the span's own times. `object`
  *  is the one that ended it, the row's resource. */
-const ended = (span: Tracer.NativeSpan, endTime: bigint, exit: Exit.Exit<unknown, unknown>, object: string): Ended => {
+const ended = (
+  span: Tracer.NativeSpan,
+  endTime: bigint,
+  exit: Exit.Exit<unknown, unknown>,
+  object: string,
+): Ended => {
   const own = keep(span.attributes);
 
   const kept = span.events.map(([name, time, attributes]) => ({
@@ -332,7 +344,9 @@ const ended = (span: Tracer.NativeSpan, endTime: bigint, exit: Exit.Exit<unknown
     }),
     row,
     content: Option.getOrNull(
-      Option.map(failure, (cause) => cutContent(cutFolders(Cause.pretty(Cause.map(cause, summary))))),
+      Option.map(failure, (cause) =>
+        cutContent(cutFolders(Cause.pretty(Cause.map(cause, summary)))),
+      ),
     ),
   };
 };
@@ -341,7 +355,11 @@ const ended = (span: Tracer.NativeSpan, endTime: bigint, exit: Exit.Exit<unknown
  *  whose tracer made it. */
 class SinkSpan extends Tracer.NativeSpan {
   readonly owner: symbol;
-  private readonly onEnd: (span: SinkSpan, endTime: bigint, exit: Exit.Exit<unknown, unknown>) => void;
+  private readonly onEnd: (
+    span: SinkSpan,
+    endTime: bigint,
+    exit: Exit.Exit<unknown, unknown>,
+  ) => void;
 
   constructor(
     options: ConstructorParameters<typeof Tracer.NativeSpan>[0],
@@ -396,9 +414,16 @@ export class SpanSink extends Context.Service<
     /** Checks the last span commit without flushing records or creating another span. */
     readonly check: Effect.Effect<void, SinkError>;
     /** The summaries whose hour is in `[from, to)`, after rolling up every closed hour. */
-    readonly summaries: (from: number, to: number) => Effect.Effect<ReadonlyArray<MetricPoint>, SinkError>;
+    readonly summaries: (
+      from: number,
+      to: number,
+    ) => Effect.Effect<ReadonlyArray<MetricPoint>, SinkError>;
     /** One piece's refusal counts in closed hours within `[from, to)`. */
-    readonly sums: (piece: string, from: number, to: number) => Effect.Effect<ReadonlyArray<SumPoint>, SinkError>;
+    readonly sums: (
+      piece: string,
+      from: number,
+      to: number,
+    ) => Effect.Effect<ReadonlyArray<SumPoint>, SinkError>;
   }
 >()("@kampus/libfabrika/telemetry/Sink.SpanSink") {
   /** Provides `Tracer.Tracer` and `SpanSink` over this object's `Sql`. Building it touches nothing:
@@ -414,7 +439,11 @@ export class SpanSink extends Context.Service<
 }
 
 /** A span that ended inside a batch, held for the batch's commit. */
-type Done = { readonly span: SinkSpan; readonly time: bigint; readonly exit: Exit.Exit<unknown, unknown> };
+type Done = {
+  readonly span: SinkSpan;
+  readonly time: bigint;
+  readonly exit: Exit.Exit<unknown, unknown>;
+};
 
 /** One open batch: the spans its sink's tracer collected, and whether it ended. A batch belongs to the
  *  sink that opened it, so another sink's span, made in the same fiber, ignores it. */
@@ -465,7 +494,11 @@ const make = (sql: Sql, options: { readonly object: string }) => {
 
   /** Lands the held spans and `more` in one step, then rolls up closed hours before `now`. A span's
    *  `end` also writes this hour's size row. A throw keeps every span held. */
-  const commit = (more: ReadonlyArray<Ended>, now: number, sized: boolean): Result.Result<void, unknown> => {
+  const commit = (
+    more: ReadonlyArray<Ended>,
+    now: number,
+    sized: boolean,
+  ): Result.Result<void, unknown> => {
     const hour = hourStart(now);
     const { checked } = state;
 
@@ -498,7 +531,9 @@ const make = (sql: Sql, options: { readonly object: string }) => {
     state = applyCell(
       machine,
       state,
-      Result.isFailure(done) ? Msg.cases.commit_failed.make({ more }) : Msg.cases.committed.make({ hour, sized }),
+      Result.isFailure(done)
+        ? Msg.cases.commit_failed.make({ more })
+        : Msg.cases.committed.make({ hour, sized }),
     )[0];
 
     return done;
@@ -561,13 +596,14 @@ const make = (sql: Sql, options: { readonly object: string }) => {
 
   /** Where a span ends: into the batch it was made in, if that batch is this sink's and still open, else
    *  at once. */
-  const ending = (open: Open | null) => (span: SinkSpan, endTime: bigint, exit: Exit.Exit<unknown, unknown>) => {
-    if (open !== null && open.sink === self && !open.closed) {
-      open.spans.push({ span, time: endTime, exit });
-    } else {
-      commitOne(span, endTime, exit);
-    }
-  };
+  const ending =
+    (open: Open | null) => (span: SinkSpan, endTime: bigint, exit: Exit.Exit<unknown, unknown>) => {
+      if (open !== null && open.sink === self && !open.closed) {
+        open.spans.push({ span, time: endTime, exit });
+      } else {
+        commitOne(span, endTime, exit);
+      }
+    };
 
   const tracer = Tracer.make({
     span: (init) => new SinkSpan(init, self, ending(Fiber.getCurrent()?.getRef(Batch) ?? null)),
@@ -582,7 +618,9 @@ const make = (sql: Sql, options: { readonly object: string }) => {
       span: (init) => {
         const made = running.span(init);
 
-        return made instanceof SinkSpan && made.owner === self ? made : new SinkSpan(init, self, ending(open));
+        return made instanceof SinkSpan && made.owner === self
+          ? made
+          : new SinkSpan(init, self, ending(open));
       },
     });
 
@@ -615,10 +653,13 @@ const make = (sql: Sql, options: { readonly object: string }) => {
     const name = chainName(chain);
 
     let at = yield* attempt(() =>
-      Option.match(Option.fromUndefinedOr(sql.exec(`SELECT part FROM parts WHERE chain = ?`, name)[0]), {
-        onNone: () => 0,
-        onSome: (row) => decodePart(row).part,
-      }),
+      Option.match(
+        Option.fromUndefinedOr(sql.exec(`SELECT part FROM parts WHERE chain = ?`, name)[0]),
+        {
+          onNone: () => 0,
+          onSome: (row) => decodePart(row).part,
+        },
+      ),
     );
 
     let left = rows;
@@ -684,7 +725,10 @@ const make = (sql: Sql, options: { readonly object: string }) => {
       sql.exec(`SELECT * FROM unsent ORDER BY rowid`).map((row) => decodeUnsent(row)),
     );
 
-    const chains = new Map<string, { chain: Chain; rows: Array<{ span: SpanRow; content: string | null }> }>();
+    const chains = new Map<
+      string,
+      { chain: Chain; rows: Array<{ span: SpanRow; content: string | null }> }
+    >();
 
     for (const { chain, row, content } of unsent) {
       const name = chainName(chain);
@@ -719,7 +763,9 @@ const make = (sql: Sql, options: { readonly object: string }) => {
     const done = commit([], yield* Clock.currentTimeMillis, false);
 
     if (Result.isFailure(done)) {
-      return yield* Effect.fail(new SinkError({ reason: "storage", held: held(state).length, cause: done.failure }));
+      return yield* Effect.fail(
+        new SinkError({ reason: "storage", held: held(state).length, cause: done.failure }),
+      );
     }
 
     return yield* attempt(() => readSummaries(sql, from, to));
@@ -730,7 +776,9 @@ const make = (sql: Sql, options: { readonly object: string }) => {
     const done = commit([], now, false);
 
     if (Result.isFailure(done)) {
-      return yield* Effect.fail(new SinkError({ reason: "storage", held: held(state).length, cause: done.failure }));
+      return yield* Effect.fail(
+        new SinkError({ reason: "storage", held: held(state).length, cause: done.failure }),
+      );
     }
 
     return yield* attempt(() => readSums(sql, piece, from, Math.min(to, hourStart(now))));

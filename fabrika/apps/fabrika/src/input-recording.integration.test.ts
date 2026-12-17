@@ -6,11 +6,21 @@ import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
 import { ConnectionId } from "@kampus/libfabrika/workers/bindings";
 import { runsFor } from "@kampus/vitest";
 import { localState } from "alchemy/State/LocalState";
-import { Array as Arr, String as Str, Effect, FileSystem, Formatter, Path, PathFilter, Schema, Layer } from "effect";
+import {
+  Array as Arr,
+  String as Str,
+  Effect,
+  FileSystem,
+  Formatter,
+  Path,
+  PathFilter,
+  Schema,
+  Layer,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
-
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { scopedEnv } from "./env.test-support.ts";
@@ -43,12 +53,19 @@ const Journal = Schema.Struct({
   journal: Schema.Struct({ _tag: Schema.String, reply: Schema.optionalKey(Schema.Json) }),
 });
 
-const Metadata = Schema.TaggedStruct("save", { note: Schema.String, base: Schema.Int, reason: Schema.String });
+const Metadata = Schema.TaggedStruct("save", {
+  note: Schema.String,
+  base: Schema.Int,
+  reason: Schema.String,
+});
 
-class CallError extends Schema.TaggedError<CallError, { readonly brand: unique symbol }>()("CallError", {
-  message: Schema.String,
-  cause: Schema.Defect(),
-}) {}
+class CallError extends Schema.TaggedError<CallError, { readonly brand: unique symbol }>()(
+  "CallError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {}
 
 /** One typed call on the local instance's client, its rejection kept as the cause. */
 const invoke = <A>(call: () => PromiseLike<A>) =>
@@ -76,9 +93,14 @@ const recovery = Effect.fnUntraced(function* (home: string) {
   )) {
     // It writes this file's triggers while the live instance writes it too, so it waits for the lock.
     const db = yield* instanceDatabase(path.join(home, file), { readOnly: false });
-    const table = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='process_recovery'").get();
+    const table = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='process_recovery'")
+      .get();
 
-    if (table !== undefined && db.prepare("SELECT name FROM process_recovery WHERE name=?").get(NAME) !== undefined) {
+    if (
+      table !== undefined &&
+      db.prepare("SELECT name FROM process_recovery WHERE name=?").get(NAME) !== undefined
+    ) {
       return db;
     }
   }
@@ -115,12 +137,23 @@ const pendingReply = Effect.fnUntraced(function* (
   const pending = read();
   expect(pending.journal._tag).toBe("writing_reply");
   expect(pending.crashes).toBe(before.crashes);
-  expect(db.prepare("SELECT value FROM process_receipts WHERE name=? AND letter=?").get(NAME, letter)).toBeUndefined();
-  const reply = db.prepare("SELECT value FROM process_replies WHERE name=? AND id=?").get(NAME, letter);
+  expect(
+    db.prepare("SELECT value FROM process_receipts WHERE name=? AND letter=?").get(NAME, letter),
+  ).toBeUndefined();
+  const reply = db
+    .prepare("SELECT value FROM process_replies WHERE name=? AND id=?")
+    .get(NAME, letter);
   expect(reply === undefined).toBe(move === "reply_write");
-  const output = Formatter.formatJson([db.prepare("SELECT value FROM process_recovery WHERE name=?").get(NAME), reply]);
+  const output = Formatter.formatJson([
+    db.prepare("SELECT value FROM process_recovery WHERE name=?").get(NAME),
+    reply,
+  ]);
 
-  for (const form of [body, Str.slice(1, -1)(Formatter.formatJson(body)), encodeURIComponent(body)]) {
+  for (const form of [
+    body,
+    Str.slice(1, -1)(Formatter.formatJson(body)),
+    encodeURIComponent(body),
+  ]) {
     expect(output).not.toContain(form);
   }
 });
@@ -140,10 +173,18 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "p13-wire-" });
-  yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+  yield* fs.symlink(
+    path.resolve(import.meta.dirname, "../node_modules"),
+    path.join(home, "node_modules"),
+  );
   const file = path.join(home, "recording.ts");
   yield* fs.writeFileString(file, program);
-  const built = yield* build({ out: path.join(home, "dist"), files: [], ledger: [], programs: { [PROGRAM]: file } });
+  const built = yield* build({
+    out: path.join(home, "dist"),
+    files: [],
+    ledger: [],
+    programs: { [PROGRAM]: file },
+  });
   const held = yield* Effect.acquireRelease(heldPort(), (p) => p.release);
   const key = yield* SshsigTest.identity;
   const line = yield* Schema.decodeEffect(KeyLine)(key.line);
@@ -190,8 +231,12 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
   const pid = (yield* Schema.decodeUnknownEffect(Started)(started)).process;
 
   const connect = Effect.fnUntraced(function* (n: number) {
-    const client = yield* Schema.decodeUnknownEffect(ConnectionId)(yield* invoke(() => project.connect()));
-    const nonce = yield* Schema.decodeUnknownEffect(Schema.String)(yield* invoke(() => project.challenge(client)));
+    const client = yield* Schema.decodeUnknownEffect(ConnectionId)(
+      yield* invoke(() => project.connect()),
+    );
+    const nonce = yield* Schema.decodeUnknownEffect(Schema.String)(
+      yield* invoke(() => project.challenge(client)),
+    );
     const tab = `recording-${n}`;
 
     const signed = yield* writeSshsig({
@@ -228,7 +273,11 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
   let client = yield* connect(0);
   let count = 0;
   let serial = 0;
-  const accepted: Array<{ letter: string; m: typeof Metadata.Type & { body: string }; answer: unknown }> = [];
+  const accepted: Array<{
+    letter: string;
+    m: typeof Metadata.Type & { body: string };
+    answer: unknown;
+  }> = [];
   const refused: typeof accepted = [];
   const received: Array<typeof Metadata.Type> = [];
   const bodies: Array<string> = [];
@@ -240,7 +289,9 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
       "audit_failed",
       "reconnect",
       ...(accepted.length === 0 ? [] : ["lost_answer", "retry"]),
-      ...(refused.length === 0 ? [] : ["refused_retry", "refused_lost_answer", "reply_write", "reply_complete"]),
+      ...(refused.length === 0
+        ? []
+        : ["refused_retry", "refused_lost_answer", "reply_write", "reply_complete"]),
     ];
 
     const move = choices[entropy % choices.length]!;
@@ -251,7 +302,12 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
       continue;
     }
 
-    if (move === "retry" || move === "lost_answer" || move === "refused_retry" || move === "refused_lost_answer") {
+    if (
+      move === "retry" ||
+      move === "lost_answer" ||
+      move === "refused_retry" ||
+      move === "refused_lost_answer"
+    ) {
       const history = Str.startsWith("refused_")(move) ? refused : accepted;
       const prior = history[Math.floor(entropy / choices.length) % history.length]!;
 
@@ -263,7 +319,13 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
       // A previous call has already committed. Its answer may have been lost to the caller.
       expect(
         yield* invoke(() =>
-          project.route(client, "process.send", { pid, letter: prior.letter, m: prior.m, sentAt: SENT, seen: 0 }),
+          project.route(client, "process.send", {
+            pid,
+            letter: prior.letter,
+            m: prior.m,
+            sentAt: SENT,
+            seen: 0,
+          }),
         ),
       ).toEqual(prior.answer);
     } else {
@@ -273,7 +335,10 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
       const m = {
         ...Tag.cases.save.make({}),
         note: move === "audit_failed" ? "fail" : "record",
-        base: move === "refuse" || move === "reply_write" || move === "reply_complete" ? count + 1 : count,
+        base:
+          move === "refuse" || move === "reply_write" || move === "reply_complete"
+            ? count + 1
+            : count,
         reason: "user-save",
         body,
       } as const;
@@ -281,7 +346,9 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
       const letter = `wire-${++serial}`;
 
       const route = () =>
-        invoke(() => project.route(client, "process.send", { pid, letter, m, sentAt: SENT, seen: 0 }));
+        invoke(() =>
+          project.route(client, "process.send", { pid, letter, m, sentAt: SENT, seen: 0 }),
+        );
 
       let result;
 
@@ -307,7 +374,10 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
         } else {
           expect(result).toMatchObject({
             _tag: "Success",
-            success: { _tag: "ok", result: { _tag: "refused", reason: "changed_elsewhere", now: count } },
+            success: {
+              _tag: "ok",
+              result: { _tag: "refused", reason: "changed_elsewhere", now: count },
+            },
           });
           refused.push({ letter, m, answer: result._tag === "Success" ? result.success : null });
         }
@@ -326,7 +396,11 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
     const output = Formatter.formatJson(rows);
 
     for (const body of bodies) {
-      for (const form of [body, Str.slice(1, -1)(Formatter.formatJson(body)), encodeURIComponent(body)]) {
+      for (const form of [
+        body,
+        Str.slice(1, -1)(Formatter.formatJson(body)),
+        encodeURIComponent(body),
+      ]) {
         expect(output).not.toContain(form);
       }
     }
@@ -351,7 +425,13 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
   reached.add("unknown");
 
   // The same client can still submit a valid input after the refusal.
-  const control = { ...Tag.cases.save.make({}), note: "record", base: count, reason: "user-save", body: "control" };
+  const control = {
+    ...Tag.cases.save.make({}),
+    note: "record",
+    base: count,
+    reason: "user-save",
+    body: "control",
+  };
   expect(
     yield* invoke(() =>
       project.route(client, "process.send", {
@@ -381,7 +461,10 @@ it("A13: built boxes and the real instance record selected metadata across refus
       Effect.runPromise(
         Effect.scoped(walk(tape, reached)).pipe(
           Effect.provide(
-            SecureRandom.layerWebCrypto.pipe(Layer.provideMerge(localState()), Layer.provideMerge(NodeServices.layer)),
+            SecureRandom.layerWebCrypto.pipe(
+              Layer.provideMerge(localState()),
+              Layer.provideMerge(NodeServices.layer),
+            ),
           ),
         ),
       ),

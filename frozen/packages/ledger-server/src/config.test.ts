@@ -1,5 +1,6 @@
 import { ledgerBindings } from "@kampus/fabrika-old/local";
 import { describe, expect, it } from "vitest";
+
 import { decodeConfig, serverDoor } from "./config.ts";
 
 describe("a ledger server's config", () => {

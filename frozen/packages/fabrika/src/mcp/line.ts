@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { jsonSchemaOf } from "../program/shape.ts";
 import { isOneLine } from "../shell/one-line.ts";
 import { JobAnswer } from "./job.ts";
@@ -35,7 +36,9 @@ export const LINE = "line";
 const Text = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(4096),
-  Schema.makeFilter((line) => isOneLine(line) || "one line, with no newline, tab or other control character"),
+  Schema.makeFilter(
+    (line) => isOneLine(line) || "one line, with no newline, tab or other control character",
+  ),
 );
 
 /** What the tool takes: the line, and nothing else. */

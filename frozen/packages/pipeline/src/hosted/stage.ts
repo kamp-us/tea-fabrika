@@ -15,6 +15,7 @@
 import type { EffectBootingRuntime } from "@demlik/tea/effect";
 import { defineProgram, envelope, input, Ledger, type Limits, Self } from "@kampus/fabrika-old";
 import { Duration, Effect, Exit, Schema, type Scope } from "effect";
+
 import { steady, steadyCall } from "../asks/ledger.ts";
 import { agentOf } from "./agent.ts";
 import { gate, Idempotency, type WriteNote } from "./idempotency.ts";
@@ -52,7 +53,8 @@ export type StageNote =
 export const outcomeOf = (name: string) => `${name}/outcome`;
 
 /** A JSON journal for a machine that revives its own loaded state in `init`. */
-export const jsonJournal = <S>(): Schema.Codec<S, unknown> => Schema.Unknown as Schema.Codec<S, unknown>;
+export const jsonJournal = <S>(): Schema.Codec<S, unknown> =>
+  Schema.Unknown as Schema.Codec<S, unknown>;
 
 /** The job, cast into a stage's inbox under the id `job`. */
 export const JOB_ID = "job";
@@ -91,7 +93,9 @@ export const hostedStage = <S, M extends { readonly type: string }, J, R>(
         const ledger = yield* Ledger;
         const { name, fence, holder } = self;
         const note = (step: string) => Effect.sync(() => say({ ev: "stage", name, fence, step }));
-        const exitNormal = self.exit("normal", `the ${stage.kind} stage is over`).pipe(Effect.andThen(Effect.never));
+        const exitNormal = self
+          .exit("normal", `the ${stage.kind} stage is over`)
+          .pipe(Effect.andThen(Effect.never));
 
         if ((yield* readOutcome(name).pipe(Effect.orElseSucceed(() => null))) !== null) {
           yield* note("already_over");
@@ -101,7 +105,9 @@ export const hostedStage = <S, M extends { readonly type: string }, J, R>(
         const decodeJob = Schema.decodeUnknownExit(Schema.fromJsonString(stage.job));
         const job = yield* Effect.gen(function* () {
           for (;;) {
-            const rows = yield* self.reads.readStream(self.inbox).pipe(Effect.orElseSucceed(() => []));
+            const rows = yield* self.reads
+              .readStream(self.inbox)
+              .pipe(Effect.orElseSucceed(() => []));
             const row = rows.find((r) => r.id === JOB_ID);
             const decoded = row === undefined ? null : decodeJob(row.data);
 
@@ -115,7 +121,10 @@ export const hostedStage = <S, M extends { readonly type: string }, J, R>(
 
         if (stage.agent !== null) {
           yield* steadyCall("trap exits", self.trapExit(true));
-          const started = yield* steadyCall("start the agent", self.startChild(agentOf(name), null, stage.agent(job)));
+          const started = yield* steadyCall(
+            "start the agent",
+            self.startChild(agentOf(name), null, stage.agent(job)),
+          );
           yield* note(`agent_${started.how}`);
         }
 
@@ -126,7 +135,9 @@ export const hostedStage = <S, M extends { readonly type: string }, J, R>(
           say,
           ...(options.planted === undefined ? {} : { planted: options.planted }),
         });
-        const booting = yield* stage.boot(self).pipe(Effect.provideService(Idempotency, idempotency));
+        const booting = yield* stage
+          .boot(self)
+          .pipe(Effect.provideService(Idempotency, idempotency));
         const runtime = yield* booting.ready.pipe(Effect.orDie);
         yield* serve({ inbox: () => Effect.void }).pipe(Effect.forkScoped);
         const now = runtime.getState();
@@ -138,7 +149,9 @@ export const hostedStage = <S, M extends { readonly type: string }, J, R>(
         }
 
         const end = stage.over(now) ? now : yield* runtime.done();
-        const outcome = yield* stage.finish(end, job, name).pipe(Effect.provideService(Idempotency, idempotency));
+        const outcome = yield* stage
+          .finish(end, job, name)
+          .pipe(Effect.provideService(Idempotency, idempotency));
         // 151: sent again with no limit while the ledger does not answer; its id makes that safe.
         const wrote = yield* steady(
           "write the outcome",
@@ -158,10 +171,17 @@ export const hostedStage = <S, M extends { readonly type: string }, J, R>(
         yield* Effect.sync(() => say({ ev: "outcome", name, fence, outcome }));
 
         if (stage.agent !== null) {
-          const child = yield* self.reads.processInfo(agentOf(name)).pipe(Effect.orElseSucceed(() => null));
+          const child = yield* self.reads
+            .processInfo(agentOf(name))
+            .pipe(Effect.orElseSucceed(() => null));
 
           if (child !== null && child.down === 0) {
-            yield* self.exitChild(agentOf(name), child.incarnation, "shutdown", "its stage is over");
+            yield* self.exitChild(
+              agentOf(name),
+              child.incarnation,
+              "shutdown",
+              "its stage is over",
+            );
           }
         }
 

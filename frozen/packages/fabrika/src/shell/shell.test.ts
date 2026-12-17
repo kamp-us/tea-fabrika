@@ -1,5 +1,6 @@
 import { Effect, Layer, Logger, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, openJobs, TABLE } from "../host/host-jobs.ts";
 import { ear } from "../program/ear.ts";
 import { listed } from "../program/listed.ts";
@@ -31,7 +32,10 @@ describe("tsh: a job table saved by older code", () => {
           { show: "short" },
           { printed: printed.hear, ready: ready.hear },
           { id: "tsh:old-table", storage },
-        ).pipe(Effect.provideService(Programs, programList(SMALL)), Effect.provideService(HostJobs, jobs));
+        ).pipe(
+          Effect.provideService(Programs, programList(SMALL)),
+          Effect.provideService(HostJobs, jobs),
+        );
 
         if (started.kind !== "running") {
           return yield* Effect.die("tsh did not start");
@@ -77,7 +81,10 @@ describe("tsh: a line told beside the foreground", () => {
           { show: "short" },
           { printed: printed.hear, ready: ready.hear, backgrounded: beside.hear },
           { id: "tsh:beside", storage: memoryStorage() },
-        ).pipe(Effect.provideService(Programs, programList(SMALL)), Effect.provideService(HostJobs, jobs));
+        ).pipe(
+          Effect.provideService(Programs, programList(SMALL)),
+          Effect.provideService(HostJobs, jobs),
+        );
 
         if (started.kind !== "running") {
           return yield* Effect.die("tsh did not start");
@@ -136,7 +143,11 @@ describe("tsh: a line told beside the foreground", () => {
     expect(seen.unread.err.length).toBeGreaterThan(0);
     expect(seen.unread.jobs).toBe(1);
     // tsh says the job it began on err, as bash says `[2] 4121`.
-    expect(seen.taken).toEqual({ status: 0, err: [expect.stringMatching(/^\[2\] tally:/)], jobs: 2 });
+    expect(seen.taken).toEqual({
+      status: 0,
+      err: [expect.stringMatching(/^\[2\] tally:/)],
+      jobs: 2,
+    });
     // A job's text is its pipeline's, with no &: `jobs` lists it so.
     expect(seen.both).toEqual([
       ["sleep --ms 60000", false],

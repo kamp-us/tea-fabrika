@@ -1,6 +1,7 @@
 // Effect's lazy shrinks (Effect 10539), which effect 4.2.0 ships: these laws guard upstream's fix on the build pin. Today's
 // version still runs on 4.1.3 with patches/effect@4.1.3.patch, which carries the same fix.
 import { createHash } from "node:crypto";
+
 import { Arbitrary, Effect, Exit, Schema } from "effect";
 import fc from "fast-check";
 import { expect, it } from "vitest";
@@ -92,7 +93,10 @@ it("L2 shrinking reaches the failing length", () =>
     fc.property(seed, fc.integer({ min: 1, max: 64 }), (seed, k) =>
       Effect.runSync(
         Effect.gen(function* () {
-          const result = yield* Arbitrary.checkEffect(strings, (s) => s.length < k, { ...options, seed });
+          const result = yield* Arbitrary.checkEffect(strings, (s) => s.length < k, {
+            ...options,
+            seed,
+          });
           expect(result._tag).toBe("Falsified");
 
           if (result._tag === "Falsified") {
@@ -121,7 +125,9 @@ it("vector: L3 generated cases and shrink paths stay unchanged", () =>
       );
       expect(result._tag).toBe("Passed");
       expect(values).toHaveLength(300);
-      expect(values.reduce((n, c) => n + c.lines.reduce((n, s) => n + s.length, 0) + c.suffix.length, 0)).toBe(955431);
+      expect(
+        values.reduce((n, c) => n + c.lines.reduce((n, s) => n + s.length, 0) + c.suffix.length, 0),
+      ).toBe(955431);
       expect(
         createHash("sha256")
           .update(JSON.stringify(values.map((c) => ({ c }))))

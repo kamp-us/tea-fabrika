@@ -6,6 +6,7 @@
 import { Option, Result, Schema } from "effect";
 import * as Headers from "effect/http/Headers";
 import * as HttpTraceContext from "effect/http/HttpTraceContext";
+
 import type { Frame } from "../Frame.ts";
 
 /**
@@ -42,10 +43,17 @@ const Wire = Schema.Struct({
 });
 
 // Anything else in `_meta` is ignored, and a `_meta` or a `traceparent` of the wrong shape is no trace.
-const Meta = Schema.Struct({ traceparent: Schema.String, tracestate: Schema.optionalKey(Schema.Unknown) });
+const Meta = Schema.Struct({
+  traceparent: Schema.String,
+  tracestate: Schema.optionalKey(Schema.Unknown),
+});
 
 // W3C: a tracestate is 1 to 512 printable ASCII characters. One that is not is dropped, and its trace still crosses.
-const State = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512), Schema.isPattern(/^[ -~]+$/));
+const State = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(512),
+  Schema.isPattern(/^[ -~]+$/),
+);
 
 const isState = Schema.is(State);
 
@@ -56,7 +64,8 @@ const readJson = Schema.decodeUnknownResult(JsonText);
 const readWire = Schema.decodeUnknownResult(Wire);
 const readMeta = Schema.decodeUnknownOption(Meta);
 
-const readTraceparent = (traceparent: string) => HttpTraceContext.w3c(Headers.fromRecordUnsafe({ traceparent }));
+const readTraceparent = (traceparent: string) =>
+  HttpTraceContext.w3c(Headers.fromRecordUnsafe({ traceparent }));
 
 const readTrace = ({ traceparent, tracestate }: typeof Meta.Type): Option.Option<Trace> =>
   Option.map(readTraceparent(traceparent), ({ traceId, spanId, sampled }) => ({
@@ -102,6 +111,9 @@ export const read = (frame: Frame): Result.Result<Notification, "text" | "messag
     Result.map(({ method, params }) => ({
       method,
       value: params.value,
-      trace: Option.fromNullishOr(params._meta).pipe(Option.flatMap(readMeta), Option.flatMap(readTrace)),
+      trace: Option.fromNullishOr(params._meta).pipe(
+        Option.flatMap(readMeta),
+        Option.flatMap(readTrace),
+      ),
     })),
   );

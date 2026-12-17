@@ -1,5 +1,6 @@
 import type { Entry } from "@kampus/pipeline/tickets/ticket";
 import { describe, expect, it } from "vitest";
+
 import { rowOf } from "./rows.ts";
 
 // Self-fix PR 5: a stuck lane restarts, and the ticket shows one row for it, with who, when, from

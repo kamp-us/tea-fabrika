@@ -12,8 +12,8 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { BuildError, build } from "./build.ts";
 import { bundle } from "./bundle.ts";
 import { inlineStylesheet } from "./css.ts";
@@ -23,7 +23,11 @@ const SEED = 119120; // the shared seed (AGENTS.md), so a red run repeats
 const RUNS = 100;
 
 /** A property over generated input, each run an Effect on the real code. */
-const law = <T>(name: string, input: fc.Arbitrary<T>, check: (input: T) => Effect.Effect<void, unknown, never>) =>
+const law = <T>(
+  name: string,
+  input: fc.Arbitrary<T>,
+  check: (input: T) => Effect.Effect<void, unknown, never>,
+) =>
   it(name, () =>
     fc.assert(
       fc.asyncProperty(input, (value) => Effect.runPromise(check(value))),
@@ -38,7 +42,8 @@ const failures: fc.Arbitrary<object> = fc.oneof(
 );
 
 /** Disk with only these calls; every other call fails as missing, as Effect's noop file system does. */
-const disk = (calls: Partial<FileSystem.FileSystem>) => Layer.merge(FileSystem.layerNoop(calls), Path.layer);
+const disk = (calls: Partial<FileSystem.FileSystem>) =>
+  Layer.merge(FileSystem.layerNoop(calls), Path.layer);
 
 const ROOT = "/repo";
 
@@ -54,7 +59,13 @@ const options = (over: Partial<Parameters<typeof build>[0]> = {}): Parameters<ty
 });
 
 /** Each disk step `fail(reason)` serves before any bundle runs, and what goes wrong in it. */
-type Step = "listed" | "ledger_read" | "ledger_decode" | "manifest_exists" | "manifest_read" | "manifest_decode";
+type Step =
+  | "listed"
+  | "ledger_read"
+  | "ledger_decode"
+  | "manifest_exists"
+  | "manifest_read"
+  | "manifest_decode";
 
 const steps = fc.constantFrom<Step>(
   "listed",
@@ -72,7 +83,10 @@ const world = (step: Step, failure: object, bad: string) => {
   const damaged = Effect.succeed(bad);
 
   if (step === "listed") {
-    return { options: options({ files: ["fabrika/a.tsx"] }), disk: disk({ readFileString: () => fails() }) };
+    return {
+      options: options({ files: ["fabrika/a.tsx"] }),
+      disk: disk({ readFileString: () => fails() }),
+    };
   }
 
   if (step === "ledger_read" || step === "ledger_decode") {
@@ -96,7 +110,8 @@ const world = (step: Step, failure: object, bad: string) => {
   };
 };
 
-const stepReason = (step: Step) => (Function.pipe(step, Str.startsWith("manifest")) ? "table" : "read");
+const stepReason = (step: Step) =>
+  Function.pipe(step, Str.startsWith("manifest")) ? "table" : "read";
 
 describe("T695, the build's shared callback keeps what failed", () => {
   // C5, build.ts:51 through :66, :71, :273 and :283. Plant: `const fail = (reason) => () => ...`.
@@ -120,7 +135,9 @@ describe("T695, the build's shared callback keeps what failed", () => {
         expect(error.reason).toBe(stepReason(step));
 
         if (Function.pipe(step, Str.endsWith("_decode"))) {
-          expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+          expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+            true,
+          );
         } else {
           expect(error.cause).toBe(failure);
         }
@@ -147,7 +164,10 @@ describe("T695, a stylesheet refusal keeps what lightningcss or the disk said", 
 
         const error = yield* Effect.flip(
           // SAFETY: the made-up failure stands in for the PlatformError the disk method names; the code under test keeps what that method fails with as its error's cause and reads nothing of it.
-          Effect.provide(inlineStylesheet(`${ROOT}/${file}`), disk({ realPath: () => Effect.fail(failure as never) })),
+          Effect.provide(
+            inlineStylesheet(`${ROOT}/${file}`),
+            disk({ realPath: () => Effect.fail(failure as never) }),
+          ),
         );
 
         expect(error.reason).toBe("bundle");
@@ -167,7 +187,10 @@ describe("T695, a stylesheet refusal keeps what lightningcss or the disk said", 
         const error = yield* Effect.flip(
           Effect.provide(
             inlineStylesheet(`${ROOT}/a.css`),
-            disk({ realPath: (p) => Effect.succeed(p), readFileString: () => Effect.succeed(`${open}${tail}\n`) }),
+            disk({
+              realPath: (p) => Effect.succeed(p),
+              readFileString: () => Effect.succeed(`${open}${tail}\n`),
+            }),
           ),
         );
 
@@ -193,7 +216,9 @@ describe("T695, a Rolldown build keeps what it rejected with", () => {
     ({ failure, hook }) =>
       Effect.gen(function* () {
         const plugin = throwingPlugin(hook, failure);
-        const error = yield* Effect.flip(bundle({ main: "virtual:cause-probe" }, [plugin], { phase: "program" }));
+        const error = yield* Effect.flip(
+          bundle({ main: "virtual:cause-probe" }, [plugin], { phase: "program" }),
+        );
         expect(error.reason).toBe("bundle");
         expect(error.cause, "the cause is what Rolldown rejected with").toBeDefined();
       }),

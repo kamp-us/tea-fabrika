@@ -13,7 +13,10 @@ import * as Rec from "effect/Record";
  *
  * @category constructors
  */
-export const make = <A extends object>(rest: (method: string) => A[keyof A], own: Partial<A> = {}): A => {
+export const make = <A extends object>(
+  rest: (method: string) => A[keyof A],
+  own: Partial<A> = {},
+): A => {
   const members: Readonly<Record<string, unknown>> = own;
   // SAFETY: the one cast. It holds for calls only: reads go through the `get` trap below, but key
   // listing, `in` and spread see this empty null-prototype object, so a stub stands in for calls and

@@ -130,10 +130,15 @@ const HEAD =
   "INSERT INTO process_state (process, checkpoint) VALUES (?, ?) ON CONFLICT (process) DO UPDATE SET checkpoint = excluded.checkpoint WHERE checkpoint IS NOT excluded.checkpoint RETURNING 1 AS written";
 const PART =
   "INSERT INTO process_checkpoint_parts (process, part, checkpoint) VALUES (?, ?, ?) ON CONFLICT (process, part) DO UPDATE SET checkpoint = excluded.checkpoint WHERE checkpoint IS NOT excluded.checkpoint RETURNING 1 AS written";
-const TAIL = "DELETE FROM process_checkpoint_parts WHERE process=? AND part>=? RETURNING 1 AS written";
+const TAIL =
+  "DELETE FROM process_checkpoint_parts WHERE process=? AND part>=? RETURNING 1 AS written";
 
 // Sketch. What the store holds before a save, measured in SQLite; `parts` goes, since only `unchanged` read it.
-const Stored = Schema.TaggedUnion({ none: {}, whole: { size: Schema.Int }, split: { size: Schema.Int } });
+const Stored = Schema.TaggedUnion({
+  none: {},
+  whole: { size: Schema.Int },
+  split: { size: Schema.Int },
+});
 ```
 
 `save`'s transaction becomes (sketch):
@@ -148,13 +153,23 @@ sql.transaction(() => {
 
   const written =
     sql.exec(HEAD, options.process, split ? "" : text).length +
-    (split ? Arr.reduce(parts, 0, (n, checkpoint, part) => n + sql.exec(PART, options.process, part, checkpoint).length) : 0) +
+    (split
+      ? Arr.reduce(
+          parts,
+          0,
+          (n, checkpoint, part) => n + sql.exec(PART, options.process, part, checkpoint).length,
+        )
+      : 0) +
     // A whole checkpoint keeps no parts; a split one keeps exactly its own.
     sql.exec(TAIL, options.process, split ? parts.length : 0).length;
 
   if (account !== undefined && stored !== undefined) {
     const size = bytes(text);
-    const old = Stored.match(stored, { none: () => 0, whole: ({ size }) => size, split: ({ size }) => size });
+    const old = Stored.match(stored, {
+      none: () => 0,
+      whole: ({ size }) => size,
+      split: ({ size }) => size,
+    });
     const key = Stored.isAnyOf(["none"])(stored) ? bytes(options.process) : 0;
     // One checkpoint write when any row changed: the same as "the text differs" at this store's fixed width.
     account.change("checkpoint", written > 0 ? 1 : 0, size - old + key, at, isRecovery);
@@ -212,13 +227,13 @@ else the old text; parts from `partsOf`):
 - part `i` at or past the new count: `delete` when an old part `i` exists.
 - no row of any other process.
 
-| Id | Law | Kind | Inputs | Plant that turns it red |
-| --- | --- | --- | --- | --- |
-| T2997 L1 | A save of the text the process already holds writes no row to `process_state` or `process_checkpoint_parts`, with or without an account | test | generated, (b), (d), copies of both, among (a) to (j), both account values | P1, P2, P3. Red on main today. |
-| T2997 L2 | Every save writes exactly the oracle's rows, and afterwards the process's rows are the split of the new text and no other process's rows changed | test | generated, (a) to (j), with and without `copy` | P3, P4, P5, P9. Red on main today (main deletes and inserts every part). |
-| T2997 L3 | With an account, the head checkpoint charge's `writes` is 1 exactly when the save wrote a checkpoint row, else 0 | test | generated, (a) to (j) | P6, P7, P8. Green on main (same fact as "text differs"); it pins the new source. |
-| W1 | T2852 L8, T2906 L1 to L3 and both pinned scenarios, P11, Q5 and the Q laws, Runner.integration's checkpoint faults, the StartChild laws and IsolateUsage stay green with no edit to their checks | test, existing | their own | none new; a red one means a seam or a charge moved |
-| W2 | Rows and bytes written per save drop as the measure below says | evidence, not a gate | the measure | none; numbers go in the pull request body |
+| Id       | Law                                                                                                                                                                                              | Kind                 | Inputs                                                                     | Plant that turns it red                                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| T2997 L1 | A save of the text the process already holds writes no row to `process_state` or `process_checkpoint_parts`, with or without an account                                                          | test                 | generated, (b), (d), copies of both, among (a) to (j), both account values | P1, P2, P3. Red on main today.                                                   |
+| T2997 L2 | Every save writes exactly the oracle's rows, and afterwards the process's rows are the split of the new text and no other process's rows changed                                                 | test                 | generated, (a) to (j), with and without `copy`                             | P3, P4, P5, P9. Red on main today (main deletes and inserts every part).         |
+| T2997 L3 | With an account, the head checkpoint charge's `writes` is 1 exactly when the save wrote a checkpoint row, else 0                                                                                 | test                 | generated, (a) to (j)                                                      | P6, P7, P8. Green on main (same fact as "text differs"); it pins the new source. |
+| W1       | T2852 L8, T2906 L1 to L3 and both pinned scenarios, P11, Q5 and the Q laws, Runner.integration's checkpoint faults, the StartChild laws and IsolateUsage stay green with no edit to their checks | test, existing       | their own                                                                  | none new; a red one means a seam or a charge moved                               |
+| W2       | Rows and bytes written per save drop as the measure below says                                                                                                                                   | evidence, not a gate | the measure                                                                | none; numbers go in the pull request body                                        |
 
 All three run through the same driver as T2906, `checkSteps(steps, law)`, with `type Law` grown to take the three
 new ids. The T2906 laws keep their own `Steps` generator and their checks untouched.
@@ -274,21 +289,21 @@ Bytes written count inserted and updated text; deleted bytes print on their own.
 
 Expected, from the probe above (the build reports what it measures, not this):
 
-| Save | Before: rows, bytes | After: rows, bytes |
-| --- | --- | --- |
-| unchanged whole, N bytes | 1 update, N | 0, 0 |
-| unchanged split, 2 parts, T bytes | 1 head update + 2 deletes + 2 inserts, T written and T deleted | 0, 0 |
-| split, last part changed | same 5 rows | 1 update, last part's bytes |
-| whole changed | 1 update + an empty parts delete, N | 1 update, N |
+| Save                              | Before: rows, bytes                                            | After: rows, bytes          |
+| --------------------------------- | -------------------------------------------------------------- | --------------------------- |
+| unchanged whole, N bytes          | 1 update, N                                                    | 0, 0                        |
+| unchanged split, 2 parts, T bytes | 1 head update + 2 deletes + 2 inserts, T written and T deleted | 0, 0                        |
+| split, last part changed          | same 5 rows                                                    | 1 update, last part's bytes |
+| whole changed                     | 1 update + an empty parts delete, N                            | 1 update, N                 |
 
 The CI time of `StartChild.integration.test.ts` on the pull request's run goes in too, against main's last run.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/packages/libfabrika/src/runtime/ProcessStore.ts` | three skipping writes; charge `writes` from rows written, after the writes; `unchanged` and `Stored.split.parts` go | about +25, -45 |
-| `next/packages/libfabrika/src/runtime/ProcessStore.laws.test.ts` | T2997 L1 to L3, the trigger log, the row oracle, class (j) | 0 (about +150 test lines) |
+| File                                                             | Change                                                                                                              | Product lines expected    |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `next/packages/libfabrika/src/runtime/ProcessStore.ts`           | three skipping writes; charge `writes` from rows written, after the writes; `unchanged` and `Stored.split.parts` go | about +25, -45            |
+| `next/packages/libfabrika/src/runtime/ProcessStore.laws.test.ts` | T2997 L1 to L3, the trigger log, the row oracle, class (j)                                                          | 0 (about +150 test lines) |
 
 Not touched: `runtime/Runner.ts` (another lane), `processes/QuotasSql.ts`, `processes/Quotas.ts`,
 `cloudflare/runtime.ts`, `ProcessStore.integration.test.ts`, `StartChildTest.ts`, every other law file.

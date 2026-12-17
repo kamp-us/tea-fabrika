@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer, Option, Predicate } from "effect";
 import { Hex } from "effect/encoding";
+
 import type * as Errors from "./Errors.ts";
 import { ITEM, nameAt } from "./Fetch.test-support.ts";
 import * as MemoryStore from "./MemoryStore.ts";
@@ -42,8 +43,9 @@ const said = (
     | Errors.RouteRefused,
 ): string => (Predicate.isTagged(error, "SecretMissing") ? `missing ${error.reason}` : error._tag);
 
-const secretName = (texture: typeof signTexture extends import("effect").Arbitrary.Arbitrary<infer A> ? A : never) =>
-  nameAt(texture.names, 0);
+const secretName = (
+  texture: typeof signTexture extends import("effect").Arbitrary.Arbitrary<infer A> ? A : never,
+) => nameAt(texture.names, 0);
 
 // H1. Plant: take the held store's own version (the same text twice has two versions); hash the PEM text for the version (the fingerprint check fails);
 // let the text in armor that is no key sign; keep the wrapped store's place (the start check no longer refuses a key accepting `store`); read the first
@@ -64,12 +66,14 @@ it.effect.prop(
         const store = Store.signingFromHeld(held.store);
         const first = stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, 0));
         const second = stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, 1));
-        const text = (seed: number) => stand.text(Signature.rsaPkcs1v15Sha256, seedAt(texture, seed), form);
+        const text = (seed: number) =>
+          stand.text(Signature.rsaPkcs1v15Sha256, seedAt(texture, seed), form);
 
         expect(store.id, `${form}: the wrapped store keeps its id`).toBe("held");
-        expect(store.place, `${form}: and sits in memory, since the key is in our process while it signs`).toBe(
-          "memory",
-        );
+        expect(
+          store.place,
+          `${form}: and sits in memory, since the key is in our process while it signs`,
+        ).toBe("memory");
         expect(store.holds, `${form}: and still holds`).toBe(held.store.holds);
 
         const seen = yield* Effect.gen(function* () {
@@ -89,19 +93,27 @@ it.effect.prop(
 
           const changed = yield* signAs(key, objectFor(secret), bytes);
 
-          const kept = yield* PublicKeys.PublicKeys.use((slot) => slot.read(Name.SecretName.make(secret)));
+          const kept = yield* PublicKeys.PublicKeys.use((slot) =>
+            slot.read(Name.SecretName.make(secret)),
+          );
           const facts = yield* MemoryStore.Recorded.use((recorded) => recorded.facts);
 
           return {
             versions: [one.version, again.version, changed.version],
-            expected: [yield* versionFrom(first), yield* versionFrom(first), yield* versionFrom(second)],
+            expected: [
+              yield* versionFrom(first),
+              yield* versionFrom(first),
+              yield* versionFrom(second),
+            ],
             checks: yield* Effect.forEach(
               [one, changed],
               (signed) =>
                 Effect.gen(function* () {
                   const own = kept.find((each) => each.version === signed.version);
 
-                  return own === undefined ? false : yield* signer.verify(own, signed.signature, bytes);
+                  return own === undefined
+                    ? false
+                    : yield* signer.verify(own, signed.signature, bytes);
                 }),
               { concurrency: 1 },
             ),
@@ -109,20 +121,33 @@ it.effect.prop(
             kept: kept.map((each) => each.version),
           };
         }).pipe(
-          Effect.provide(signEnvironment([store], [key], route, signDeps()).pipe(Layer.provideMerge(stand.layer))),
+          Effect.provide(
+            signEnvironment([store], [key], route, signDeps()).pipe(
+              Layer.provideMerge(stand.layer),
+            ),
+          ),
         );
 
-        expect(seen.versions, `${form}: the fingerprint of the key's SPKI, and not the held store's label`).toEqual(
-          seen.expected,
+        expect(
+          seen.versions,
+          `${form}: the fingerprint of the key's SPKI, and not the held store's label`,
+        ).toEqual(seen.expected);
+        expect(seen.versions[0], `${form}: the same text gives the same version`).toBe(
+          seen.versions[1],
         );
-        expect(seen.versions[0], `${form}: the same text gives the same version`).toBe(seen.versions[1]);
         expect(seen.versions[2], `${form}: and another key a new one`).not.toBe(seen.versions[0]);
-        expect(seen.checks, `${form}: each signature checks with the public key kept for its version`).toEqual([
-          true,
-          true,
+        expect(
+          seen.checks,
+          `${form}: each signature checks with the public key kept for its version`,
+        ).toEqual([true, true]);
+        expect(seen.kept, `${form}: two public keys kept`).toEqual([
+          seen.versions[0],
+          seen.versions[2],
         ]);
-        expect(seen.kept, `${form}: two public keys kept`).toEqual([seen.versions[0], seen.versions[2]]);
-        expect(seen.facts, `${form}: a changed text records Rotated once, and the same text again does not`).toEqual([
+        expect(
+          seen.facts,
+          `${form}: a changed text records Rotated once, and the same text again does not`,
+        ).toEqual([
           { tag: "Signed", version: seen.versions[0] },
           { tag: "Signed", version: seen.versions[0] },
           { tag: "Rotated", version: seen.versions[2] },
@@ -133,7 +158,11 @@ it.effect.prop(
         const refused = [
           { id: "e", hold: armoredText(texture.value), says: "missing kind" },
           { id: "plain text", hold: heldValue(texture), says: "missing kind" },
-          { id: "n", hold: stand.text(Signature.ed25519, seedAt(texture, 2), "pkcs8"), says: "missing algorithm" },
+          {
+            id: "n",
+            hold: stand.text(Signature.ed25519, seedAt(texture, 2), "pkcs8"),
+            says: "missing algorithm",
+          },
           { id: "l", hold: "", says: "missing absent" },
         ] as const;
 
@@ -142,11 +171,17 @@ it.effect.prop(
           held.put(ITEM, each.hold);
 
           const exit = yield* signAs(key, objectFor(secret), bytes).pipe(
-            Effect.provide(signEnvironment([store], [key], route, signDeps()).pipe(Layer.provideMerge(stand.layer))),
+            Effect.provide(
+              signEnvironment([store], [key], route, signDeps()).pipe(
+                Layer.provideMerge(stand.layer),
+              ),
+            ),
             Effect.exit,
           );
 
-          expect(Option.map(failure(exit), said), `${form}: ${each.id}`).toEqual(Option.some(each.says));
+          expect(Option.map(failure(exit), said), `${form}: ${each.id}`).toEqual(
+            Option.some(each.says),
+          );
         }
 
         // The place: a key that accepts only a store's own place is refused when the app starts, and one that accepts memory builds.
@@ -159,7 +194,9 @@ it.effect.prop(
 
           expect(
             Option.map(failure(strict), (error) =>
-              Predicate.isTagged(error, "RouteRefused") ? { reason: error.reason, place: error.place } : error._tag,
+              Predicate.isTagged(error, "RouteRefused")
+                ? { reason: error.reason, place: error.place }
+                : error._tag,
             ),
             `${form}: a key accepting ${place} is refused for the place`,
           ).toEqual(Option.some({ reason: "place", place: "memory" }));
@@ -198,14 +235,21 @@ it.effect(
 
         const signed = yield* signAs(key, objectFor(secret), VECTOR.payload).pipe(
           Effect.provide(
-            signEnvironment([store], [key], [{ name: secret, store: "held", item: ITEM }], signDeps()).pipe(
-              Layer.provideMerge(Signer.layer),
-            ),
+            signEnvironment(
+              [store],
+              [key],
+              [{ name: secret, store: "held", item: ITEM }],
+              signDeps(),
+            ).pipe(Layer.provideMerge(Signer.layer)),
           ),
         );
 
-        expect(Hex.encode(signed.signature), `${form}: the known signature`).toBe(Hex.encode(VECTOR.signature));
-        expect(signed.version, `${form}: the known fingerprint of the SPKI`).toBe(VECTOR.fingerprint);
+        expect(Hex.encode(signed.signature), `${form}: the known signature`).toBe(
+          Hex.encode(VECTOR.signature),
+        );
+        expect(signed.version, `${form}: the known fingerprint of the SPKI`).toBe(
+          VECTOR.fingerprint,
+        );
       }
     }),
 );

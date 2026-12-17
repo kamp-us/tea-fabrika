@@ -1,6 +1,5 @@
 // P14 slice 2's laws on the window parent (ticket 828): L8 connection, L9 records. The harness is WindowMachine.test-support.ts and its neighbors.
 import { applyCell } from "@demlik/tea";
-
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Function from "effect/Function";
@@ -10,8 +9,8 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { ClientRecord } from "../transport/ClientRows.ts";
 import { PAGE } from "../transport/Wire.ts";
 import {
@@ -37,7 +36,15 @@ import {
   writes,
 } from "./WindowMachine.test-support.ts";
 import { type WindowMsg } from "./WindowMachine.ts";
-import { follow, follows, holds, inboxPage, msgKey, reachIn, tilePage } from "./WindowMachineFollow.test-support.ts";
+import {
+  follow,
+  follows,
+  holds,
+  inboxPage,
+  msgKey,
+  reachIn,
+  tilePage,
+} from "./WindowMachineFollow.test-support.ts";
 
 describe("L8: the window parent's connection", () => {
   // P18 slice 2 amended this law's one clause (the plan's mapping row): after a DOWN a tile must read
@@ -110,7 +117,9 @@ describe("L8: the window parent's connection", () => {
           seen.opened++;
           const key = `${c.dial} ${String(c.call["pid"])}`;
           opens.set(key, (opens.get(key) ?? 0) + 1);
-          expect(opens.get(key)!, `${key} opened past once and its asks`).toBeLessThanOrEqual(1 + (asks.get(key) ?? 0));
+          expect(opens.get(key)!, `${key} opened past once and its asks`).toBeLessThanOrEqual(
+            1 + (asks.get(key) ?? 0),
+          );
           expect(c.dial).toBe(socketDial(next));
         }
 
@@ -167,7 +176,9 @@ describe("L8: the window parent's connection", () => {
             expect(next.flight).toEqual([]);
             expect(next.sent).toEqual([]);
             expect(Arr.every(next.tiles, (t) => t.reach._tag === "unresolved")).toBe(true);
-            expect(next.client.pending, "a dial's end dropped a letter").toEqual(prev.client.pending);
+            expect(next.client.pending, "a dial's end dropped a letter").toEqual(
+              prev.client.pending,
+            );
           }
         });
       }),
@@ -187,9 +198,15 @@ describe("L8: the window parent's connection", () => {
           expect(
             asking === null
               ? null
-              : [next.link._tag, (linkDial(next) ?? 0) > highest, Arr.filter(cmds, (c) => c._tag === "key")],
+              : [
+                  next.link._tag,
+                  (linkDial(next) ?? 0) > highest,
+                  Arr.filter(cmds, (c) => c._tag === "key"),
+                ],
           ).toEqual(
-            asking === null ? null : ["dialing", true, [{ ...Tag.cases.key.make({}), rejected: asking.fingerprint }]],
+            asking === null
+              ? null
+              : ["dialing", true, [{ ...Tag.cases.key.make({}), rejected: asking.fingerprint }]],
           );
 
           highest = Math.max(highest, linkDial(next) ?? 0);
@@ -208,12 +225,15 @@ describe("L8: the window parent's connection", () => {
         fold(list, ({ prev, m, next, cmds }) => {
           const persists = Arr.filter(cmds, (c) => c._tag === "persist").length;
 
-          const granted = m._tag === "granted" && prev.link._tag === "waiting_grant" && prev.link.dial === m.dial;
+          const granted =
+            m._tag === "granted" && prev.link._tag === "waiting_grant" && prev.link.dial === m.dial;
           grants += granted ? 1 : 0;
           due = due || granted;
           const first = prev.link._tag !== "online" && next.link._tag === "online" && due;
           expect(persists, `${m._tag} asked persistence`).toBe(first ? 1 : 0);
-          expect(granted || first ? next.persist : null).toBe(granted ? "due" : first ? "asked" : null);
+          expect(granted || first ? next.persist : null).toBe(
+            granted ? "due" : first ? "asked" : null,
+          );
           due = due && !first;
         });
       }),
@@ -229,11 +249,14 @@ describe("L8: the window parent's connection", () => {
         fold(list, ({ prev, m, next }) => {
           seen.ok += m._tag === "write_ok" ? 1 : 0;
           seen.err += m._tag === "write_err" ? 1 : 0;
-          expect(m._tag === "write_ok" ? next : null, "a handed-over write moved the window").toEqual(
-            m._tag === "write_ok" ? prev : null,
-          );
+          expect(
+            m._tag === "write_ok" ? next : null,
+            "a handed-over write moved the window",
+          ).toEqual(m._tag === "write_ok" ? prev : null);
           const lost = m._tag === "write_err" ? m.cmd : null;
-          expect(lost !== null && Arr.some(next.flight, (f) => f.id === lost.id && f.dial === lost.dial)).toBe(false);
+          expect(
+            lost !== null && Arr.some(next.flight, (f) => f.id === lost.id && f.dial === lost.dial),
+          ).toBe(false);
         });
       }),
       opts,
@@ -247,7 +270,9 @@ describe("L8: the window parent's connection", () => {
     fc.assert(
       fc.property(walks, (list) => {
         fold(list, ({ prev, m, next, cmds }) => {
-          if (!["read_ok", "read_err", "open_ok", "open_err", "send_ok", "send_err"].includes(m._tag)) {
+          if (
+            !["read_ok", "read_err", "open_ok", "open_err", "send_ok", "send_err"].includes(m._tag)
+          ) {
             return;
           }
 
@@ -275,7 +300,9 @@ describe("L8: the window parent's connection", () => {
       fc.property(walks, fc.array(choice, { minLength: 2, maxLength: 8 }), (list, failures) => {
         let checked = false;
         fold(list, ({ next }) => {
-          const tile = Option.getOrUndefined(Arr.findFirst(next.tiles, (t) => t.reach._tag === "open"));
+          const tile = Option.getOrUndefined(
+            Arr.findFirst(next.tiles, (t) => t.reach._tag === "open"),
+          );
 
           if (checked || next.link._tag !== "online" || tile?.reach._tag !== "open") {
             return;
@@ -320,23 +347,42 @@ describe("L8: the window parent's connection", () => {
               const m: WindowMsg =
                 flight === undefined
                   ? { ...Tag.cases.view.make({}), pid, note: { type: "whole", ...value } }
-                  : { ...Tag.cases.open_ok.make({}), id: flight.id, dial: flight.dial, value, ms: c.ms };
+                  : {
+                      ...Tag.cases.open_ok.make({}),
+                      id: flight.id,
+                      dial: flight.dial,
+                      value,
+                      ms: c.ms,
+                    };
 
               const [after, cmds] = step(state, m);
               opens += Arr.filter(writes(cmds, "open"), (c) => c.call["pid"] === pid).length;
-              expect(after.client.views[pid], "an invalid recovery changed the checked view").toEqual(shown);
+              expect(
+                after.client.views[pid],
+                "an invalid recovery changed the checked view",
+              ).toEqual(shown);
               expect(opens, "bad recovery answers must not start replacement opens").toBe(1);
               state = after;
             }
 
             // SAFETY: the window decodes every view it keeps with `decode`,
             // which is ListView's decoder here (`machine` above).
-            const value = { rev: shown.rev + 1, view: listEdit(shown.view as ListView, episode, "recovered") };
-            const [after] = step(state, { ...Tag.cases.view.make({}), pid, note: { type: "whole", ...value } });
+            const value = {
+              rev: shown.rev + 1,
+              view: listEdit(shown.view as ListView, episode, "recovered"),
+            };
+            const [after] = step(state, {
+              ...Tag.cases.view.make({}),
+              pid,
+              note: { type: "whole", ...value },
+            });
             expect(after.client.views[pid]).toEqual(value);
             expect(after.link).toEqual(next.link);
             expect(
-              Arr.filter(after.flight, (f) => f.dial === dial && f.call._tag === "open" && f.call.pid === pid),
+              Arr.filter(
+                after.flight,
+                (f) => f.dial === dial && f.call._tag === "open" && f.call.pid === pid,
+              ),
             ).toEqual([]);
             state = after;
             shown = state.client.views[pid]!;
@@ -345,7 +391,10 @@ describe("L8: the window parent's connection", () => {
       }),
       opts,
     );
-    expect(recovered, "the walks reached checked views before the recovery failures").toBeGreaterThan(0);
+    expect(
+      recovered,
+      "the walks reached checked views before the recovery failures",
+    ).toBeGreaterThan(0);
   });
 
   it("L8 scenario: A14: a notice that installs a pid's view ends that pid's open, so its late answer is stale", () => {
@@ -357,9 +406,14 @@ describe("L8: the window parent's connection", () => {
             return;
           }
 
-          const opening = Arr.filter(prev.flight, (f) => f.call._tag === "open" && f.call.pid === m.pid);
+          const opening = Arr.filter(
+            prev.flight,
+            (f) => f.call._tag === "open" && f.call.pid === m.pid,
+          );
           raced += opening.length;
-          expect(Arr.filter(next.flight, (f) => f.call._tag === "open" && f.call.pid === m.pid)).toEqual([]);
+          expect(
+            Arr.filter(next.flight, (f) => f.call._tag === "open" && f.call.pid === m.pid),
+          ).toEqual([]);
 
           for (const f of opening) {
             const late = step(next, {
@@ -388,7 +442,9 @@ describe("L8: the window parent's connection", () => {
             return;
           }
 
-          const reach = Option.getOrUndefined(Arr.findFirst(prev.tiles, (t) => t.id === m.tile))?.reach;
+          const reach = Option.getOrUndefined(
+            Arr.findFirst(prev.tiles, (t) => t.id === m.tile),
+          )?.reach;
 
           const open = reach?._tag === "open" ? reach : null;
           seen[open === null ? "closed" : "open"]++;
@@ -431,7 +487,8 @@ describe("L8: the window parent's connection", () => {
           ) as readonly [unknown, ReadonlyArray<Cmd>];
 
           seen.stepped++;
-          const blockedPress = before.reach._tag !== "open" && Arr.some(out, (c) => c._tag === "press");
+          const blockedPress =
+            before.reach._tag !== "open" && Arr.some(out, (c) => c._tag === "press");
           expect(
             Option.getOrThrow(Arr.findFirst(next.tiles, (t) => t.id === m.id)).own,
             "a blocked submit keeps the draft until it can send",
@@ -459,7 +516,9 @@ describe("L8: the window parent's connection", () => {
 
           if (pressed.length === 0 || open === null) {
             seen.closed += pressed.length > 0 ? 1 : 0;
-            expect(next.client, "no press, or a tile that is not open, made a letter").toEqual(prev.client);
+            expect(next.client, "no press, or a tile that is not open, made a letter").toEqual(
+              prev.client,
+            );
 
             return;
           }
@@ -496,7 +555,9 @@ describe("L8: the window parent's connection", () => {
 
           const flight =
             "id" in answer && Predicate.isNumber(answer.id) && "dial" in answer
-              ? Option.getOrUndefined(Arr.findFirst(prev.flight, (f) => f.id === answer.id && f.dial === answer.dial))
+              ? Option.getOrUndefined(
+                  Arr.findFirst(prev.flight, (f) => f.id === answer.id && f.dial === answer.dial),
+                )
               : undefined;
 
           const call = flight?.call;
@@ -504,7 +565,10 @@ describe("L8: the window parent's connection", () => {
           const refusedLetter =
             m._tag === "send_ok" && call?._tag === "send" && m.value._tag === "refused"
               ? Option.getOrUndefined(
-                  Arr.findFirst(prev.client.pending, (p) => p._tag === "ready" && p.letter === call["letter"]),
+                  Arr.findFirst(
+                    prev.client.pending,
+                    (p) => p._tag === "ready" && p.letter === call["letter"],
+                  ),
                 )
               : undefined;
 
@@ -565,7 +629,10 @@ describe("L8: the window parent's connection", () => {
 
           for (const c of cmds) {
             const text = JSON.stringify(c);
-            const drafts = Arr.filter([...world.typed], (d) => d !== "" && Function.pipe(text, Str.includes(d)));
+            const drafts = Arr.filter(
+              [...world.typed],
+              (d) => d !== "" && Function.pipe(text, Str.includes(d)),
+            );
 
             const recorded = c._tag === "record" ? drafts : [];
             const unsent = isWrite(c) ? Arr.filter(drafts, (d) => !world.submitted.has(d)) : [];
@@ -595,7 +662,12 @@ describe("L9: the records the window emits", () => {
           expect(cmds).toEqual(
             m.cmd.record._tag === "failure"
               ? []
-              : [{ ...Tag.cases.record.make({}), record: { _tag: "failure", op: "record", error: "other" } }],
+              : [
+                  {
+                    ...Tag.cases.record.make({}),
+                    record: { _tag: "failure", op: "record", error: "other" },
+                  },
+                ],
           );
         });
       }),
@@ -648,7 +720,8 @@ describe("L9: the records the window emits", () => {
                       : "stalled"
                     : null;
 
-          const connected = outcome !== null && "ms" in m && "dial" in m ? { dial: m.dial, ms: m.ms } : null;
+          const connected =
+            outcome !== null && "ms" in m && "dial" in m ? { dial: m.dial, ms: m.ms } : null;
           seen.connect += connected === null ? 0 : 1;
           expect(connects, `${m._tag}'s connect rows`).toEqual(
             connected === null
@@ -697,14 +770,17 @@ describe("L9: the records the window emits", () => {
           ).toEqual([]);
 
           const sent = Arr.flatMap(cmds, (c, i) =>
-            isWrite(c) && c.call._tag === "send" ? [{ letter: String(c.call["letter"]), at: i }] : [],
+            isWrite(c) && c.call._tag === "send"
+              ? [{ letter: String(c.call["letter"]), at: i }]
+              : [],
           );
 
           expect(
             Arr.filter(
               sent,
               (s) =>
-                !pressed.has(s.letter) && !Arr.some(cmds.slice(0, s.at), (p) => recordIn(p)?.["letter"] === s.letter),
+                !pressed.has(s.letter) &&
+                !Arr.some(cmds.slice(0, s.at), (p) => recordIn(p)?.["letter"] === s.letter),
             ),
             "a letter went before its press row",
           ).toEqual([]);
@@ -720,7 +796,9 @@ describe("L9: the records the window emits", () => {
           const replies = Arr.filter(Arr.map(cmds, recordIn), (r) => r?._tag === "reply");
 
           if (m._tag === "send_ok") {
-            const f = Option.getOrUndefined(Arr.findFirst(prev.flight, (x) => x.id === m.id && x.dial === m.dial));
+            const f = Option.getOrUndefined(
+              Arr.findFirst(prev.flight, (x) => x.id === m.id && x.dial === m.dial),
+            );
 
             if (f !== undefined && f.call._tag === "send") {
               seen.reply++;
@@ -728,7 +806,9 @@ describe("L9: the records the window emits", () => {
               seen.resent += (sends.get(letter) ?? 0) > 1 ? 1 : 0;
 
               const reason =
-                m.value._tag === "refused" ? { reason: isWord(m.value.reason) ? m.value.reason : "other" } : {};
+                m.value._tag === "refused"
+                  ? { reason: isWord(m.value.reason) ? m.value.reason : "other" }
+                  : {};
 
               seen.free += m.value._tag === "refused" && !isWord(m.value.reason) ? 1 : 0;
               expect(replies).toEqual([
@@ -780,7 +860,10 @@ describe("L9: the records the window emits", () => {
 
           for (const r of Arr.filter(rows, (r) => r["result"] !== "patch")) {
             seen[r["result"] === "whole" ? "whole" : "asked"]++;
-            expect(run.get(String(r["pid"])) ?? 0, "a run did not end before its pid's next view row").toBe(0);
+            expect(
+              run.get(String(r["pid"])) ?? 0,
+              "a run did not end before its pid's next view row",
+            ).toBe(0);
           }
 
           const changed = Arr.filter(
@@ -792,9 +875,12 @@ describe("L9: the records the window emits", () => {
             const whole =
               // SAFETY: `m._tag === "view"` here, and a view Msg's note is an object
               // from the door's view notice; only its `type` is read.
-              m._tag === "open_ok" || (m._tag === "view" && (m.note as { type?: unknown }).type === "whole");
+              m._tag === "open_ok" ||
+              (m._tag === "view" && (m.note as { type?: unknown }).type === "whole");
 
-            expect(Arr.filter(rows, (r) => r["pid"] === pid && r["result"] === "whole")).toHaveLength(whole ? 1 : 0);
+            expect(
+              Arr.filter(rows, (r) => r["pid"] === pid && r["result"] === "whole"),
+            ).toHaveLength(whole ? 1 : 0);
 
             if (!whole) {
               run.set(pid, (run.get(pid) ?? 0) + 1);

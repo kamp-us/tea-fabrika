@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import picomatch from "picomatch/posix.js";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
@@ -16,7 +17,11 @@ const matchesGlob = (path: string, glob: string): boolean => picomatch(glob)(pat
 
 const repo = join(import.meta.dirname, "..", "..");
 
-const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: repo, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+const tracked = execFileSync("git", ["ls-files", "-z"], {
+  cwd: repo,
+  encoding: "utf8",
+  maxBuffer: 64 * 1024 * 1024,
+})
   .split("\0")
   .filter((path) => path !== "");
 
@@ -40,7 +45,10 @@ const fields = (file: string): Readonly<Record<string, unknown>> => {
 };
 
 /** A field that is a map of strings, as `scripts` and `devDependencies` are. */
-const strings = (holder: Readonly<Record<string, unknown>>, key: string): Readonly<Record<string, string>> => {
+const strings = (
+  holder: Readonly<Record<string, unknown>>,
+  key: string,
+): Readonly<Record<string, string>> => {
   const value = holder[key];
 
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -48,14 +56,19 @@ const strings = (holder: Readonly<Record<string, unknown>>, key: string): Readon
   }
 
   return Object.fromEntries(
-    Object.entries(value).flatMap(([name, item]) => (typeof item === "string" ? [[name, item]] : [])),
+    Object.entries(value).flatMap(([name, item]) =>
+      typeof item === "string" ? [[name, item]] : [],
+    ),
   );
 };
 
 /** The globs of the root workspace file's `packages`. */
 const workspaceGlobs = (): ReadonlyArray<string> => {
   const document: unknown = parse(text("pnpm-workspace.yaml"));
-  const list = typeof document === "object" && document !== null && "packages" in document ? document.packages : [];
+  const list =
+    typeof document === "object" && document !== null && "packages" in document
+      ? document.packages
+      : [];
 
   return Array.isArray(list) ? list.filter((glob): glob is string => typeof glob === "string") : [];
 };
@@ -68,7 +81,11 @@ const inWorkspace = (folder: string, globs: ReadonlyArray<string>): boolean =>
 it("every tracked package.json outside frozen/ and any fixtures/ folder is a package of the root workspace", () => {
   const globs = workspaceGlobs();
   const packages = tracked
-    .filter((path) => path.endsWith("package.json") && (path === "package.json" || path.endsWith("/package.json")))
+    .filter(
+      (path) =>
+        path.endsWith("package.json") &&
+        (path === "package.json" || path.endsWith("/package.json")),
+    )
     .filter((path) => !path.startsWith("frozen/") && !path.split("/").includes("fixtures"))
     .map((path) => path.slice(0, -"package.json".length).replace(/\/$/, ""))
     .filter((folder) => folder !== "");
@@ -97,10 +114,15 @@ it("the records checks run from fabrikalfa's own package: the root task runs its
   );
   expect(scripts["lint:records"]).toBe("kalfa records check");
   expect(scripts["lint:runbooks"]).toBe("kalfa records check runbook");
-  expect(dev["@kalfa/cli"], "the cli, which finds records among the package's dependencies").toMatch(/^workspace:/);
+  expect(
+    dev["@kalfa/cli"],
+    "the cli, which finds records among the package's dependencies",
+  ).toMatch(/^workspace:/);
   expect(dev["@kalfa/records"], "the workspace's own records").toMatch(/^workspace:/);
   expect(
-    ["lint:records", "lint:runbooks"].map((name) => Object.entries(tasks).find(([key]) => key === name)?.[1]),
+    ["lint:records", "lint:runbooks"].map(
+      (name) => Object.entries(tasks).find(([key]) => key === name)?.[1],
+    ),
     "turbo does not cache either task, since each reads files no package owns",
   ).toEqual([{ cache: false }, { cache: false }]);
 });
@@ -129,7 +151,9 @@ it("N1: the root package.json names no workspace package, by any spec, and no de
   expect(named.length, "the root names dependencies").toBeGreaterThan(5);
   expect(workspace.size, "the workspace holds packages").toBeGreaterThan(10);
   expect(
-    named.filter(([name, spec]) => workspace.has(name) || /^(workspace|link|file|portal):/.test(spec)),
+    named.filter(
+      ([name, spec]) => workspace.has(name) || /^(workspace|link|file|portal):/.test(spec),
+    ),
     "each root dependency that is a package of this workspace or a folder of this repo",
   ).toEqual([]);
 });
@@ -149,13 +173,18 @@ it("N3: turbo's global hash holds no internal package of the root and no file bu
   expect(dry.status, dry.stderr).toBe(0);
   const run: unknown = JSON.parse(dry.stdout);
   const inputs =
-    typeof run === "object" && run !== null && "globalCacheInputs" in run ? run.globalCacheInputs : undefined;
+    typeof run === "object" && run !== null && "globalCacheInputs" in run
+      ? run.globalCacheInputs
+      : undefined;
 
   expect(inputs).toMatchObject({ hashOfInternalDependencies: "" });
   // A shared config lives in a package that names it, so its edit reruns that package's dependents, not every task.
-  const files = typeof inputs === "object" && inputs !== null && "files" in inputs ? inputs.files : undefined;
+  const files =
+    typeof inputs === "object" && inputs !== null && "files" in inputs ? inputs.files : undefined;
 
-  expect(Object.keys(typeof files === "object" && files !== null ? files : {})).toEqual([".gitattributes"]);
+  expect(Object.keys(typeof files === "object" && files !== null ? files : {})).toEqual([
+    ".gitattributes",
+  ]);
 }, 60_000);
 
 it("L3: a package outside frozen/ and fixtures/ is named @kalfa/ exactly when its folder is under kalfa/", () => {
@@ -163,12 +192,16 @@ it("L3: a package outside frozen/ and fixtures/ is named @kalfa/ exactly when it
   const packages = tracked
     .filter((path) => path.endsWith("/package.json"))
     .filter((path) => !path.startsWith("frozen/") && !path.split("/").includes("fixtures"))
-    .map((path) => ({ folder: path.slice(0, -"/package.json".length), name: fields(path)["name"] }));
+    .map((path) => ({
+      folder: path.slice(0, -"/package.json".length),
+      name: fields(path)["name"],
+    }));
 
   expect(packages.length, "the tree holds packages to check").toBeGreaterThan(10);
   expect(
     packages.filter(
-      ({ folder, name }) => folder.startsWith("kalfa/") !== (typeof name === "string" && name.startsWith("@kalfa/")),
+      ({ folder, name }) =>
+        folder.startsWith("kalfa/") !== (typeof name === "string" && name.startsWith("@kalfa/")),
     ),
   ).toEqual([]);
 });

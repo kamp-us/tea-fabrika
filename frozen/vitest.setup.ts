@@ -4,6 +4,7 @@
 import { mkdtempSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+
 import { inject } from "vitest";
 
 /** The XDG base folders a program reads before `HOME`, dropped so it falls back to the fresh one. */
@@ -24,7 +25,10 @@ const pinPlaywrightBrowsers = (env: NodeJS.ProcessEnv): void => {
   if (process.platform === "darwin") {
     env.PLAYWRIGHT_BROWSERS_PATH = join(homedir(), "Library", "Caches", "ms-playwright");
   } else if (process.platform === "linux") {
-    env.PLAYWRIGHT_BROWSERS_PATH = join(env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ms-playwright");
+    env.PLAYWRIGHT_BROWSERS_PATH = join(
+      env.XDG_CACHE_HOME || join(homedir(), ".cache"),
+      "ms-playwright",
+    );
   }
 };
 

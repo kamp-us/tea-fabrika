@@ -1,6 +1,7 @@
 import { propertyInvariant } from "@demlik/tea/pbt";
 import * as fc from "fast-check";
 import { describe, it } from "vitest";
+
 import { keysProgram } from "./program.ts";
 
 // The keys program's `session` machine (program.ts), on tea's pbt: it starts open, and `close`

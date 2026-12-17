@@ -9,6 +9,7 @@
  */
 import type { Context } from "effect";
 import { Effect, Effectable, type Schema, type Types } from "effect";
+
 import { readState, updateState, writeState } from "./internal/step.ts";
 
 /** Marks a declaration, with its name and value type as invariants, so two declarations of one name and different types stay two. */
@@ -33,7 +34,10 @@ export interface Write {
  * @category models
  */
 export interface State<Name extends string, A> extends Effect.Effect<A, never, State<Name, A>> {
-  readonly [StateTypeId]: { readonly name: Types.Invariant<Name>; readonly value: Types.Invariant<A> };
+  readonly [StateTypeId]: {
+    readonly name: Types.Invariant<Name>;
+    readonly value: Types.Invariant<A>;
+  };
   readonly name: Name;
   /** How the value is saved. It needs no service, so any journal can encode it. */
   readonly schema: Schema.Codec<A, unknown, never, never>;
@@ -57,8 +61,14 @@ export type Any = State<any, any>;
 type Literal<N extends string> =
   Record<never, never> extends Record<N, 1> ? never : Types.IsUnion<N> extends true ? never : N;
 
-class Declaration<Name extends string, A> extends Effectable.Class<A, never, State<Name, A>> implements State<Name, A> {
-  declare readonly [StateTypeId]: { readonly name: Types.Invariant<Name>; readonly value: Types.Invariant<A> };
+class Declaration<Name extends string, A>
+  extends Effectable.Class<A, never, State<Name, A>>
+  implements State<Name, A>
+{
+  declare readonly [StateTypeId]: {
+    readonly name: Types.Invariant<Name>;
+    readonly value: Types.Invariant<A>;
+  };
   readonly name: Name;
   readonly schema: Schema.Codec<A, unknown, never, never>;
   readonly defaultValue: () => A;
@@ -71,14 +81,20 @@ class Declaration<Name extends string, A> extends Effectable.Class<A, never, Sta
   }
 
   asEffect(): Effect.Effect<A, never, State<Name, A>> {
-    return Effect.contextWith((context: Context.Context<State<Name, A>>) => readState(this, context));
+    return Effect.contextWith((context: Context.Context<State<Name, A>>) =>
+      readState(this, context),
+    );
   }
 
   readonly set = (value: A): Effect.Effect<void, never, State<Name, A> | Write> =>
-    Effect.contextWith((context: Context.Context<State<Name, A> | Write>) => writeState(this, value, context));
+    Effect.contextWith((context: Context.Context<State<Name, A> | Write>) =>
+      writeState(this, value, context),
+    );
 
   readonly update = (f: (value: A) => A): Effect.Effect<void, never, State<Name, A> | Write> =>
-    Effect.contextWith((context: Context.Context<State<Name, A> | Write>) => updateState(this, f, context));
+    Effect.contextWith((context: Context.Context<State<Name, A> | Write>) =>
+      updateState(this, f, context),
+    );
 }
 
 /**
@@ -89,4 +105,5 @@ class Declaration<Name extends string, A> extends Effectable.Class<A, never, Sta
 export const make = <const Name extends string, S extends Schema.Codec<any, any, never, never>>(
   name: Name & Literal<Name>,
   options: { readonly schema: S; readonly defaultValue: () => S["Type"] },
-): State<Name, S["Type"]> => new Declaration<Name, S["Type"]>(name, options.schema, options.defaultValue);
+): State<Name, S["Type"]> =>
+  new Declaration<Name, S["Type"]>(name, options.schema, options.defaultValue);

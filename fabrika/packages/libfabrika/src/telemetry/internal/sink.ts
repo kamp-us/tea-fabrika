@@ -4,6 +4,7 @@
 // outcome.
 import { Machine } from "@demlik/tea/effect";
 import { Array as Arr, Schema } from "effect";
+
 import { Chain, Measurements, SpanRow } from "../Trace.ts";
 
 /** What one ended span writes: its health row and its unsent row, worked out before any write. */

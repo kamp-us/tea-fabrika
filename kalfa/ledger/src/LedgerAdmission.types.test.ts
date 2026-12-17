@@ -4,6 +4,7 @@
 // out of thin air, and each `it` only names its helper, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Layer, Result } from "effect";
+
 import type { Placed } from "./Entry.ts";
 import type { BadEntry, IdReused, TooBig } from "./Errors.ts";
 import { defaults, type Settings } from "./index.ts";
@@ -19,7 +20,9 @@ import * as MemoryLedger from "./MemoryLedger.ts";
 
 class Quota extends Context.Service<Quota, LedgerAdmission.LedgerAdmission>()("test/types/Quota") {}
 
-class Identity extends Context.Service<Identity, LedgerAdmission.LedgerAdmission>()("test/types/Identity") {}
+class Identity extends Context.Service<Identity, LedgerAdmission.LedgerAdmission>()(
+  "test/types/Identity",
+) {}
 
 /** An admission's layer, as a package gives it with plain Effect. */
 const quota = Layer.succeed(Quota, Quota.of({ admit: () => Result.void }));
@@ -33,7 +36,9 @@ const shapes = (settings: Settings) => {
   >();
 
   // An incoming entry has the five parts it will be kept with, and no place.
-  expectTypeOf<keyof LedgerAdmission.Incoming>().toEqualTypeOf<"stream" | "id" | "type" | "body" | "metadata">();
+  expectTypeOf<keyof LedgerAdmission.Incoming>().toEqualTypeOf<
+    "stream" | "id" | "type" | "body" | "metadata"
+  >();
 
   // A tag's service has exactly `admit`.
   expectTypeOf<keyof LedgerAdmission.LedgerAdmission>().toEqualTypeOf<"admit">();
@@ -49,7 +54,9 @@ const shapes = (settings: Settings) => {
   expectTypeOf(MemoryLedger.layer(settings, [Quota, Identity])).toEqualTypeOf<
     Layer.Layer<Ledger | RemoteLedger, never, Quota | Identity>
   >();
-  expectTypeOf(MemoryLedger.layer(settings, [])).toEqualTypeOf<Layer.Layer<Ledger | RemoteLedger>>();
+  expectTypeOf(MemoryLedger.layer(settings, [])).toEqualTypeOf<
+    Layer.Layer<Ledger | RemoteLedger>
+  >();
   expectTypeOf(MemoryLedger.layer(settings)).toEqualTypeOf<Layer.Layer<Ledger | RemoteLedger>>();
   expectTypeOf(MemoryLedger.layer()).toEqualTypeOf<Layer.Layer<Ledger | RemoteLedger>>();
 

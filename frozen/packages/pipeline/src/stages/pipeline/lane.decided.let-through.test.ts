@@ -1,6 +1,8 @@
 import { rmSync } from "node:fs";
+
 import { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { Asked } from "../../tickets/ask.ts";
 import {
   YES,
@@ -87,7 +89,9 @@ describe("a lane, on what the real agents answered", () => {
           expect(builds).toHaveLength(4);
           const again = answersOf(ran).find(({ answer }) => answer?.pick === "again");
           expect(again?.fact.ask).toMatch(/^a-rounds_spent-/);
-          expect(askedFor(ran, "rounds_spent")).toMatchObject([{ step: "build", shows: { rec: { _tag: "none" } } }]);
+          expect(askedFor(ran, "rounds_spent")).toMatchObject([
+            { step: "build", shows: { rec: { _tag: "none" } } },
+          ]);
           expect(again?.fact).toHaveProperty("answer", {
             _tag: "chose",
             pick: "again",
@@ -126,7 +130,9 @@ describe("a lane, on what the real agents answered", () => {
         expect(ran.lines).not.toContain(TIMED_OUT);
         // Round 2's `again` ran round 3, the last, and the lane asked once its rounds were spent.
         expect(runsOf(ran, "build")).toHaveLength(3);
-        const spent = ran.facts.filter((f) => f.type === "asked" && String(f.ask).startsWith("a-rounds_spent"));
+        const spent = ran.facts.filter(
+          (f) => f.type === "asked" && String(f.ask).startsWith("a-rounds_spent"),
+        );
         expect(spent).toHaveLength(1);
         expect(bye(ran)).toContain("stuck:rounds_spent");
         const told = [bye(ran), ...commentsOf(ran)];
@@ -171,7 +177,9 @@ describe("a lane, on what the real agents answered", () => {
             answers: { ...THE_LEAN, review: [found(AGAINST_Q1)] },
           },
         });
-        const asked = ran.facts.filter((f) => f.type === "asked" && String(f.ask).startsWith("a-step"));
+        const asked = ran.facts.filter(
+          (f) => f.type === "asked" && String(f.ask).startsWith("a-step"),
+        );
         expect(new Set(asked.map((f) => f.ask)).size).toBe(2);
         const heard = answersOf(ran)
           .filter(({ fact }) => fact.ask.startsWith("a-step"))
@@ -181,7 +189,8 @@ describe("a lane, on what the real agents answered", () => {
           [asked[1]?.ask, "stop"],
         ]);
         // The second question waited: its answer came after it was asked, not with the first.
-        const at = (type: string, ask: unknown) => ran.facts.findIndex((f) => f.type === type && f.ask === ask);
+        const at = (type: string, ask: unknown) =>
+          ran.facts.findIndex((f) => f.type === type && f.ask === ask);
         expect(at("answered", asked[1]?.ask)).toBeGreaterThan(at("asked", asked[1]?.ask));
         expect(at("asked", asked[1]?.ask)).toBeGreaterThan(at("answered", asked[0]?.ask));
         // Self-fix PR 5: the person's `stop` is a saved pause, not `skip:owner_no`.
@@ -191,9 +200,12 @@ describe("a lane, on what the real agents answered", () => {
 
       describe("a finding a person lets through", () => {
         const MARKED_ONCE = { ...THE_LEAN, review: [found(AGAINST_Q1)] };
-        const prBody = (ran: { readonly calls: readonly { readonly args: readonly string[] }[] }) => {
+        const prBody = (ran: {
+          readonly calls: readonly { readonly args: readonly string[] }[];
+        }) => {
           const args =
-            ran.calls.find((call) => call.args.includes("--body") && call.args.includes("--head"))?.args ?? [];
+            ran.calls.find((call) => call.args.includes("--body") && call.args.includes("--head"))
+              ?.args ?? [];
           return args[args.indexOf("--body") + 1] ?? "";
         };
 

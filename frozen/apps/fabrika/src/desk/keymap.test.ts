@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
+
 import { Result } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { plant } from "../project.test-support.ts";
 import * as Frames from "../window/frame.ts";
 import { FRAME, type FrameMsg, frameUpdate } from "../window/frame.ts";
@@ -69,7 +71,9 @@ const keyRoute = (): Route => {
  */
 const opensProjects = (route: Route, { mac, key, ...state }: RouteInput) => {
   const keys = key === null ? defaults : read(`projects.open = "cmd+${key}"`, mac);
-  const bound = keys.rows.find((row) => row.does === "projects.open")?.keys.find((k) => k._tag === "alone")?.key;
+  const bound = keys.rows
+    .find((row) => row.does === "projects.open")
+    ?.keys.find((k) => k._tag === "alone")?.key;
   expect(bound).toBeDefined();
   expect(commandOn(keys, { _tag: "alone", key: bound! })).toBe("projects.open");
   const answer = route(state, pressOf(bound!), keys, mac);
@@ -232,7 +236,12 @@ describe("the spelling, decoded at the edge", () => {
       (k: Keys) => rowOf(k, "palette.open")?.keys,
       [alone("<m-p>")],
     ],
-    ["<prefix>|", 'tezgah.split = "<prefix>|"', (k: Keys) => rowOf(k, "tezgah.split")?.keys, [after("|")]],
+    [
+      "<prefix>|",
+      'tezgah.split = "<prefix>|"',
+      (k: Keys) => rowOf(k, "tezgah.split")?.keys,
+      [after("|")],
+    ],
     [
       "<prefix>N, the character typed",
       'tezgah.zoom = "<prefix>N"',
@@ -245,8 +254,18 @@ describe("the spelling, decoded at the edge", () => {
       (k: Keys) => rowOf(k, "tezgah.zoom")?.keys,
       [after("<arrowleft>")],
     ],
-    ["<prefix>space", 'tezgah.zoom = "<prefix>space"', (k: Keys) => rowOf(k, "tezgah.zoom")?.keys, [after(" ")]],
-    ["<prefix>ctrl+h", 'tezgah.zoom = "<prefix>ctrl+h"', (k: Keys) => rowOf(k, "tezgah.zoom")?.keys, [after("<c-h>")]],
+    [
+      "<prefix>space",
+      'tezgah.zoom = "<prefix>space"',
+      (k: Keys) => rowOf(k, "tezgah.zoom")?.keys,
+      [after(" ")],
+    ],
+    [
+      "<prefix>ctrl+h",
+      'tezgah.zoom = "<prefix>ctrl+h"',
+      (k: Keys) => rowOf(k, "tezgah.zoom")?.keys,
+      [after("<c-h>")],
+    ],
     [
       "two modifiers, in keyName's order whatever the file's",
       'palette.open = "cmd+ctrl+p"',
@@ -272,8 +291,12 @@ describe("the spelling, decoded at the edge", () => {
   });
 
   it("reads mod+ as Cmd on a Mac and Ctrl elsewhere", () => {
-    expect(rowOf(read('palette.open = "mod+p"', true), "palette.open")?.keys).toEqual([alone("<m-p>")]);
-    expect(rowOf(read('palette.open = "mod+p"', false), "palette.open")?.keys).toEqual([alone("<c-p>")]);
+    expect(rowOf(read('palette.open = "mod+p"', true), "palette.open")?.keys).toEqual([
+      alone("<m-p>"),
+    ]);
+    expect(rowOf(read('palette.open = "mod+p"', false), "palette.open")?.keys).toEqual([
+      alone("<c-p>"),
+    ]);
   });
 });
 
@@ -351,7 +374,12 @@ describe("a file that is refused, with its line (p7)", () => {
   });
 
   it.each([
-    ["an unknown command", file('prefix = "ctrl+a"', 'tezgah.zom = "<prefix>m"'), 2, "tezgah.zom is not a command"],
+    [
+      "an unknown command",
+      file('prefix = "ctrl+a"', 'tezgah.zom = "<prefix>m"'),
+      2,
+      "tezgah.zom is not a command",
+    ],
     ["the notes' older program name", 'desk.split = "<prefix>|"', 1, "desk.split is not a command"],
     [
       "an unknown quoted word, after comments and a blank line",
@@ -365,7 +393,12 @@ describe("a file that is refused, with its line (p7)", () => {
       5,
       'tezgah."split --to dwon" is not a command',
     ],
-    ["an unknown <word>", 'tezgah.zoom = "<leader>z"', 1, "<leader> is not a word here; did you mean <prefix>?"],
+    [
+      "an unknown <word>",
+      'tezgah.zoom = "<leader>z"',
+      1,
+      "<leader> is not a word here; did you mean <prefix>?",
+    ],
     [
       "one key on two commands after the prefix",
       file('tezgah.close = "<prefix>x"', 'tezgah.zoom = "<prefix>x"'),
@@ -409,9 +442,24 @@ describe("a file that is refused, with its line (p7)", () => {
       1,
       "ctrl+c is the program's in a tile, so it cannot be bound",
     ],
-    ["Cmd-Q after the prefix", 'tezgah.zoom = "<prefix>cmd+q"', 1, "cmd+q is the system's, so the app never hears it"],
-    ["Ctrl-C as the prefix", 'prefix = "ctrl+c"', 1, "ctrl+c is the program's in a tile, so it cannot be bound"],
-    ["Cmd-Q as the prefix", 'prefix = "cmd+q"', 1, "cmd+q is the system's, so the app never hears it"],
+    [
+      "Cmd-Q after the prefix",
+      'tezgah.zoom = "<prefix>cmd+q"',
+      1,
+      "cmd+q is the system's, so the app never hears it",
+    ],
+    [
+      "Ctrl-C as the prefix",
+      'prefix = "ctrl+c"',
+      1,
+      "ctrl+c is the program's in a tile, so it cannot be bound",
+    ],
+    [
+      "Cmd-Q as the prefix",
+      'prefix = "cmd+q"',
+      1,
+      "cmd+q is the system's, so the app never hears it",
+    ],
     [
       "the prefix after itself",
       'tezgah.zoom = "<prefix>ctrl+b"',
@@ -469,12 +517,19 @@ describe("a file that is refused, with its line (p7)", () => {
 describe("today's configurable keys PR 1", () => {
   it("K5: Shift-F6 and Cmd-Shift-W decode independently of their unshifted keys", () => {
     const keys = read('tezgah.zoom = ["f6", "shift+f6", "cmd+shift+w"]');
-    expect(rowOf(keys, "tezgah.zoom")?.keys).toEqual([alone("<f6>"), alone("<s-f6>"), alone("<s-m-w>")]);
+    expect(rowOf(keys, "tezgah.zoom")?.keys).toEqual([
+      alone("<f6>"),
+      alone("<s-f6>"),
+      alone("<s-m-w>"),
+    ]);
     expect(spell("<s-f6>")).toBe("shift+f6");
     expect(spell("<s-m-w>")).toBe("shift+cmd+w");
   });
   it("K9: a hand-file clash refuses the whole file and names both commands at the later assignment", () => {
-    const text = readFileSync(new URL("../../../../fixtures/keybindings/clash.toml", import.meta.url), "utf8");
+    const text = readFileSync(
+      new URL("../../../../fixtures/keybindings/clash.toml", import.meta.url),
+      "utf8",
+    );
     const no = refused(text);
     expect(no.line).toBe(7);
     expect(no.why).toContain("tezgah.zoom");
@@ -513,7 +568,9 @@ describe("ignore, after your rows (p6)", () => {
 
 describe("a few keys the spelling allows", () => {
   it("reads <prefix>shift+n as N, the character typed", () => {
-    expect(rowOf(read('tezgah.zoom = "<prefix>shift+n"'), "tezgah.zoom")?.keys).toEqual([after("N")]);
+    expect(rowOf(read('tezgah.zoom = "<prefix>shift+n"'), "tezgah.zoom")?.keys).toEqual([
+      after("N"),
+    ]);
   });
 
   it("reads + as a key, after the prefix and with a modifier", () => {
@@ -530,7 +587,8 @@ describe("a few keys the spelling allows", () => {
 
 describe("spell, the file's words for a key", () => {
   /** The key a spelling reads to, after the prefix, off a Mac, where a Cmd key may follow it. */
-  const keyOf = (spelled: string) => rowOf(read(`tezgah.zoom = "<prefix>${spelled}"`, false), "tezgah.zoom")?.keys[0];
+  const keyOf = (spelled: string) =>
+    rowOf(read(`tezgah.zoom = "<prefix>${spelled}"`, false), "tezgah.zoom")?.keys[0];
 
   /** Every named key and f-key, and each modifier, in the words `spell` gives back. */
   const SPELLINGS = [
@@ -582,14 +640,17 @@ describe("a default the prefix makes unreachable", () => {
   it.each([
     ["ctrl+h", "<c-h>", 'tezgah."workspace --to previous"'],
     ["ctrl+l", "<c-l>", 'tezgah."workspace --to next"'],
-  ])("drops C-h C-h style rows: prefix = %s leaves its default row no key", (spelled, key, does) => {
-    // The second press of the prefix sends the prefix on (send-prefix), so the row could never
-    // run, and the lists would show a key that does nothing.
-    const keys = read(`prefix = "${spelled}"`);
-    expect(keys.prefix).toBe(key);
-    expect(rowOf(keys, does)?.keys).toEqual([]);
-    expect(commandOn(keys, after(key))).toBeUndefined();
-  });
+  ])(
+    "drops C-h C-h style rows: prefix = %s leaves its default row no key",
+    (spelled, key, does) => {
+      // The second press of the prefix sends the prefix on (send-prefix), so the row could never
+      // run, and the lists would show a key that does nothing.
+      const keys = read(`prefix = "${spelled}"`);
+      expect(keys.prefix).toBe(key);
+      expect(rowOf(keys, does)?.keys).toEqual([]);
+      expect(commandOn(keys, after(key))).toBeUndefined();
+    },
+  );
 });
 
 describe("a Cmd key after the prefix (the lead's decision)", () => {
@@ -605,14 +666,29 @@ describe("a Cmd key after the prefix (the lead's decision)", () => {
   });
 
   it("is read off a Mac, where every key is the app's", () => {
-    expect(rowOf(read('tezgah.zoom = "<prefix>cmd+z"', false), "tezgah.zoom")?.keys).toEqual([after("<m-z>")]);
-    expect(rowOf(read('tezgah.split = "<prefix>mod+d"', false), "tezgah.split")?.keys).toEqual([after("<c-d>")]);
+    expect(rowOf(read('tezgah.zoom = "<prefix>cmd+z"', false), "tezgah.zoom")?.keys).toEqual([
+      after("<m-z>"),
+    ]);
+    expect(rowOf(read('tezgah.split = "<prefix>mod+d"', false), "tezgah.split")?.keys).toEqual([
+      after("<c-d>"),
+    ]);
   });
 });
 
 describe("a named key with no modifier (the lead's decision)", () => {
   /** Each would stop typing in tsh, as a bare letter would (WCAG 2.1.4). */
-  const BARE = ["enter", "return", "escape", "esc", "backspace", "tab", "left", "right", "up", "down"];
+  const BARE = [
+    "enter",
+    "return",
+    "escape",
+    "esc",
+    "backspace",
+    "tab",
+    "left",
+    "right",
+    "up",
+    "down",
+  ];
 
   it.each(BARE)("refuses %s pressed alone", (spelled) => {
     const no = refused(file("# mine", `tezgah.zoom = "${spelled}"`));
@@ -620,11 +696,14 @@ describe("a named key with no modifier (the lead's decision)", () => {
     expect(no.why).toContain(spelled);
   });
 
-  it.each(BARE)("refuses %s for the palette, which would keep Escape from closing it", (spelled) => {
-    const no = refused(`palette.open = "${spelled}"`);
-    expect(no.line).toBe(1);
-    expect(no.why).toContain(spelled);
-  });
+  it.each(BARE)(
+    "refuses %s for the palette, which would keep Escape from closing it",
+    (spelled) => {
+      const no = refused(`palette.open = "${spelled}"`);
+      expect(no.line).toBe(1);
+      expect(no.why).toContain(spelled);
+    },
+  );
 
   it.each(BARE)("refuses %s as the prefix", (spelled) => {
     const no = refused(file("# mine", `prefix = "${spelled}"`));
@@ -643,6 +722,8 @@ describe("a named key with no modifier (the lead's decision)", () => {
   });
 
   it("reads a named key alone with a modifier", () => {
-    expect(rowOf(read('tezgah.zoom = "alt+left"'), "tezgah.zoom")?.keys).toEqual([alone("<a-arrowleft>")]);
+    expect(rowOf(read('tezgah.zoom = "alt+left"'), "tezgah.zoom")?.keys).toEqual([
+      alone("<a-arrowleft>"),
+    ]);
   });
 });

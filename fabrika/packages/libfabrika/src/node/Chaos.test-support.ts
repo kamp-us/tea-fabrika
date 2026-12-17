@@ -72,7 +72,9 @@ export const agent = Writer.cases.agent.make({ key: "SHA256:test-agent", for: "t
 export const letter = (n: number, input: unknown, by: Writer = person) => ({
   id: `chaos-input-${n}`,
   envelope: {
-    id: Schema.decodeSync(Id.Input)(`input_0000000000e008${Function.pipe(n.toString(16), Str.padStart(12, "0"))}`),
+    id: Schema.decodeSync(Id.Input)(
+      `input_0000000000e008${Function.pipe(n.toString(16), Str.padStart(12, "0"))}`,
+    ),
     by,
     arrivedAt: n,
     input,
@@ -97,16 +99,23 @@ const from = {
 const connection = (file: string): Effect.Effect<Sql, never, Scope.Scope> =>
   TestDatabase.make(file).pipe(Effect.map(nodeSql));
 
-const ledgerLayer = (sql: Sql) => LedgerSql.layer(sql, { reader: "chaos-laws" }).pipe(Layer.provide(quiet));
+const ledgerLayer = (sql: Sql) =>
+  LedgerSql.layer(sql, { reader: "chaos-laws" }).pipe(Layer.provide(quiet));
 
 const managerLayer = (sql: Sql) =>
   ProcessManager.layer(
     {
       by: brain,
       owner: Owner.cases.brain.make({}),
-      recipient: Recipient.cases.client.make({ client: "brain", session: "process_0000000000e008000000000003" }),
+      recipient: Recipient.cases.client.make({
+        client: "brain",
+        session: "process_0000000000e008000000000003",
+      }),
     },
-    Id.Generator.use((ids) => ids.next(Id.Process)).pipe(Effect.provide(Id.Generator.layer), Effect.orDie),
+    Id.Generator.use((ids) => ids.next(Id.Process)).pipe(
+      Effect.provide(Id.Generator.layer),
+      Effect.orDie,
+    ),
   ).pipe(Layer.provide(LedgerTransactionSql.layer(sql).pipe(Layer.provide(quiet))));
 
 const errors = { TypeError, RangeError, URIError };
@@ -122,12 +131,19 @@ const faultControl = Effect.fnUntraced(function* () {
     });
 
   return {
-    arm: (name: string, letter: string, classes: ReadonlyArray<typeof StepFaultTest.ErrorClass.Type>) =>
-      send({ ...Tag.cases.arm.make({}), name, letter, errors: classes }).pipe(Effect.asVoid),
+    arm: (
+      name: string,
+      letter: string,
+      classes: ReadonlyArray<typeof StepFaultTest.ErrorClass.Type>,
+    ) => send({ ...Tag.cases.arm.make({}), name, letter, errors: classes }).pipe(Effect.asVoid),
     before: Effect.fnUntraced(function* (input: typeof StepFaultTest.Before.Type) {
       const [previous, next] = yield* send({ ...Tag.cases.before.make({}), ...input });
 
-      if (previous._tag === "armed" && next._tag === "armed" && next.attempts.length > previous.attempts.length) {
+      if (
+        previous._tag === "armed" &&
+        next._tag === "armed" &&
+        next.attempts.length > previous.attempts.length
+      ) {
         const attempt = next.attempts.at(-1);
 
         if (attempt !== undefined) {
@@ -159,16 +175,18 @@ export const open = Effect.gen(function* () {
     const store = yield* files(`store-${name}`);
     const manager = yield* files("manager");
     const processes = yield* ProcessManager.pipe(Effect.provide(managerLayer(manager)));
-    yield* processes
-      .status(name)
-      .pipe(
-        Effect.catch(() =>
-          processes.start(
-            Start.cases.first.make({ id: `boot:${name}`, name, code: { program: programName, hash: build } }),
-            from,
-          ),
+    yield* processes.status(name).pipe(
+      Effect.catch(() =>
+        processes.start(
+          Start.cases.first.make({
+            id: `boot:${name}`,
+            name,
+            code: { program: programName, hash: build },
+          }),
+          from,
         ),
-      );
+      ),
+    );
     const status = yield* processes.status(name);
     const process = status.state.process;
     const spans = yield* files(`spans-${name}`);
@@ -268,7 +286,9 @@ export const open = Effect.gen(function* () {
 
         const checkpoint = yield* ProcessStore.use((store) => store.load).pipe(
           Effect.provide(
-            ProcessStore.layer(sql, { process: status.state.process }).pipe(Layer.provideMerge(ledgerLayer(ledger))),
+            ProcessStore.layer(sql, { process: status.state.process }).pipe(
+              Layer.provideMerge(ledgerLayer(ledger)),
+            ),
           ),
           Effect.orDie,
         );
@@ -277,7 +297,11 @@ export const open = Effect.gen(function* () {
           return yield* Effect.die(new Error("runner has no saved checkpoint"));
         }
 
-        return { model: checkpoint.saved.model, after: checkpoint.saved.after, cmds: checkpoint.cmds };
+        return {
+          model: checkpoint.saved.model,
+          after: checkpoint.saved.after,
+          cmds: checkpoint.cmds,
+        };
       }),
     );
 
@@ -312,8 +336,9 @@ export const open = Effect.gen(function* () {
       Effect.gen(function* () {
         const sql = yield* files("manager");
 
-        return Arr.map(sql.exec("SELECT * FROM entries WHERE stream=? ORDER BY rev", `processes/${name}`), (row) =>
-          Schema.decodeUnknownSync(Row)(row),
+        return Arr.map(
+          sql.exec("SELECT * FROM entries WHERE stream=? ORDER BY rev", `processes/${name}`),
+          (row) => Schema.decodeUnknownSync(Row)(row),
         );
       }),
     );

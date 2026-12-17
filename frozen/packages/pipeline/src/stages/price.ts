@@ -29,5 +29,8 @@ export const listUsdOf = (model: string, t: Tokens): number | null => {
     return null;
   }
 
-  return (rate.in * Math.max(0, t.input - t.cached) + rate.cached * t.cached + rate.out * t.output) / 1_000_000;
+  return (
+    (rate.in * Math.max(0, t.input - t.cached) + rate.cached * t.cached + rate.out * t.output) /
+    1_000_000
+  );
 };

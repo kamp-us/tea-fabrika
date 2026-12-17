@@ -2,6 +2,7 @@ import { defineMachine } from "@demlik/tea";
 import { Cause, Effect, Redacted, Schema } from "effect";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { newToken } from "../host/door.ts";
 import { recordsHttp } from "../host/http.ts";
 import { recordInside, recordsInside } from "../host/inside.ts";
@@ -104,7 +105,10 @@ const VaultState = vaultOf(Schema.Redacted(Schema.String));
 const SCHEMAS: ReadonlyArray<readonly [string, StateSchema<Vault>]> = [
   ["Schema.Redacted", VaultState],
   ["Schema.RedactedFromValue", vaultOf(Schema.RedactedFromValue(Schema.String))],
-  ["RedactedFromValue, disallowEncode", vaultOf(Schema.RedactedFromValue(Schema.String, { disallowEncode: true }))],
+  [
+    "RedactedFromValue, disallowEncode",
+    vaultOf(Schema.RedactedFromValue(Schema.String, { disallowEncode: true })),
+  ],
   ["toCodecJson over Schema.Redacted", Schema.toCodecJson(VaultState)],
 ];
 
@@ -113,7 +117,9 @@ const TRANSPORTS = ["http", "inside"] as const;
 
 const storageFor = (how: (typeof TRANSPORTS)[number], trace: string) =>
   how === "http"
-    ? Effect.map(recordsHttp({ url, ledger: LEDGER, token: door }), (calls) => jobStorage(calls, trace))
+    ? Effect.map(recordsHttp({ url, ledger: LEDGER, token: door }), (calls) =>
+        jobStorage(calls, trace),
+      )
     : Effect.succeed(jobStorage(recordsInside(mf, LEDGER, "user:owner"), trace));
 
 /** Run `program` kept in `storage`, its spans sent to the record too: how it ended. */
@@ -129,11 +135,14 @@ const runIn = (program: ReturnType<typeof keeper>, run: string, storage: Storage
   }).pipe(
     Effect.withSpan("keeper"),
     Effect.scoped,
-    Effect.provide(tracing(`${url}/${LEDGER}`, {}, { authorization: `Bearer ${Redacted.value(door)}` })),
+    Effect.provide(
+      tracing(`${url}/${LEDGER}`, {}, { authorization: `Bearer ${Redacted.value(door)}` }),
+    ),
   );
 
 /** Every row of every table of the record, as text. */
-const everyRow = async (trace: string) => JSON.stringify(await recordInside(mf, LEDGER, trace).dump());
+const everyRow = async (trace: string) =>
+  JSON.stringify(await recordInside(mf, LEDGER, trace).dump());
 
 const hold: VaultMsg = { type: "hold", key: Redacted.make(SECRET) };
 const use: VaultMsg = { type: "use", key: Redacted.make(SECRET) };
@@ -145,9 +154,9 @@ describe("a job's record keeps no secret", () => {
         const run = `keeper-${how}-${name.replaceAll(/[^a-z]/gi, "")}`;
         const trace = runTraceId(run);
         const ended = await Effect.runPromise(
-          Effect.flatMap(storageFor(how, trace), (storage) => runIn(keeper(schema, [hold, use]), run, storage)).pipe(
-            Effect.scoped,
-          ),
+          Effect.flatMap(storageFor(how, trace), (storage) =>
+            runIn(keeper(schema, [hold, use]), run, storage),
+          ).pipe(Effect.scoped),
         );
         const rows = await everyRow(trace);
         // The run was written, so the law reads real rows, not an empty record.
@@ -167,9 +176,9 @@ describe("a job's record keeps no secret", () => {
       const run = `keeper-msg-${how}`;
       const trace = runTraceId(run);
       const ended = await Effect.runPromise(
-        Effect.flatMap(storageFor(how, trace), (storage) => runIn(keeper(VaultState, [use, use]), run, storage)).pipe(
-          Effect.scoped,
-        ),
+        Effect.flatMap(storageFor(how, trace), (storage) =>
+          runIn(keeper(VaultState, [use, use]), run, storage),
+        ).pipe(Effect.scoped),
       );
       const rows = await everyRow(trace);
       expect(rows).not.toContain(SECRET);

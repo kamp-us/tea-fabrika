@@ -21,7 +21,9 @@ export const Branch = Schema.String.check(
   Schema.makeFilter(
     (s) =>
       s !== "@" &&
-      Arr.every([...s], (c) => Option.exists(Str.charCodeAt(0)(c), (unit) => unit > 32 && unit !== 127)) &&
+      Arr.every([...s], (c) =>
+        Option.exists(Str.charCodeAt(0)(c), (unit) => unit > 32 && unit !== 127),
+      ) &&
       Arr.every(
         Str.split("/")(s),
         (p) => !Str.startsWith(".")(p) && !Str.endsWith(".")(p) && !Str.endsWith(".lock")(p),
@@ -79,12 +81,12 @@ export type Snapshot = typeof Snapshot.Type;
  *
  * @category errors
  */
-export class DefaultUnknown extends Schema.TaggedError<DefaultUnknown, { readonly brand: unique symbol }>()(
-  "DefaultUnknown",
-  {
-    cause: Schema.Defect(),
-  },
-) {}
+export class DefaultUnknown extends Schema.TaggedError<
+  DefaultUnknown,
+  { readonly brand: unique symbol }
+>()("DefaultUnknown", {
+  cause: Schema.Defect(),
+}) {}
 
 /**
  * Error for a read that failed: git or the file system failed, or what was found has the wrong
@@ -92,16 +94,22 @@ export class DefaultUnknown extends Schema.TaggedError<DefaultUnknown, { readonl
  *
  * @category errors
  */
-export class ReadFailed extends Schema.TaggedError<ReadFailed, { readonly brand: unique symbol }>()("ReadFailed", {
-  cause: Schema.Defect(),
-}) {}
+export class ReadFailed extends Schema.TaggedError<ReadFailed, { readonly brand: unique symbol }>()(
+  "ReadFailed",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * Error for a source folder's path that does not exist, in the commit or on disk.
  *
  * @category errors
  */
-export class MissingPath extends Schema.TaggedError<MissingPath, { readonly brand: unique symbol }>()("MissingPath", {
+export class MissingPath extends Schema.TaggedError<
+  MissingPath,
+  { readonly brand: unique symbol }
+>()("MissingPath", {
   cause: Schema.Defect(),
 }) {}
 
@@ -112,13 +120,13 @@ export class MissingPath extends Schema.TaggedError<MissingPath, { readonly bran
  *
  * @category errors
  */
-export class RepositoriesError extends Schema.TaggedError<RepositoriesError, { readonly brand: unique symbol }>()(
-  "RepositoriesError",
-  {
-    reason: Schema.Union([DefaultUnknown, ReadFailed, MissingPath]),
-    message: Schema.optionalKey(Schema.String),
-  },
-) {}
+export class RepositoriesError extends Schema.TaggedError<
+  RepositoriesError,
+  { readonly brand: unique symbol }
+>()("RepositoriesError", {
+  reason: Schema.Union([DefaultUnknown, ReadFailed, MissingPath]),
+  message: Schema.optionalKey(Schema.String),
+}) {}
 
 /**
  * Schema for where a source's bytes come from: `committed`, with the commit they were read at, or
@@ -143,7 +151,10 @@ export const SourceMetadata = Schema.TaggedUnion({ committed: { commit: ObjectId
 export type Source = typeof SourceMetadata.Type & {
   readonly read: (
     path: string,
-  ) => Effect.Effect<(typeof SourceMetadata.Type & { readonly bytes: Uint8Array }) | null, RepositoriesError>;
+  ) => Effect.Effect<
+    (typeof SourceMetadata.Type & { readonly bytes: Uint8Array }) | null,
+    RepositoriesError
+  >;
 };
 
 /**
@@ -161,7 +172,10 @@ export interface Repository {
    * it: a repo path starts at the repository's `.fabrika` folder and is read from the commit while
    * it stays inside the repository; a person path starts at the person's own folder, on disk.
    */
-  readonly resolve: (from: string, file: "repo" | "person") => Effect.Effect<Source, RepositoriesError>;
+  readonly resolve: (
+    from: string,
+    file: "repo" | "person",
+  ) => Effect.Effect<Source, RepositoriesError>;
 }
 
 /**

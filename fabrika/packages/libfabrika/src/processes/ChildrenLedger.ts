@@ -10,6 +10,7 @@
  * one turn and ended in `ProcessManager.exit`'s own.
  */
 import { Cause, Data, Effect, Equal, Exit, Layer, Option, Result, Schema, Tracer } from "effect";
+
 import type { LedgerError } from "../ledger/Ledger.ts";
 import { LedgerTransaction, type LedgerTurn } from "../ledger/LedgerTransaction.ts";
 import { StartProgram } from "../permissions/Model.ts";
@@ -18,7 +19,15 @@ import type { Tuples } from "../permissions/Relation.ts";
 import { Relations, type RelationsError } from "../permissions/Relations.ts";
 import { type Sender, Senders, type SendersError } from "../permissions/Senders.ts";
 import { short } from "../telemetry/Trace.ts";
-import { Child, Children, ChildrenError, type ChildStop, INPUT_BYTES, type StartGrant, Started } from "./Children.ts";
+import {
+  Child,
+  Children,
+  ChildrenError,
+  type ChildStop,
+  INPUT_BYTES,
+  type StartGrant,
+  Started,
+} from "./Children.ts";
 import { ExitReason } from "./ExitReason.ts";
 import { pick, recorded } from "./internal/member.ts";
 import { type From, inbox, letterLine } from "./Mailbox.ts";
@@ -35,15 +44,19 @@ const isName = Schema.is(ProcessName);
 
 const decodeLetter = Schema.decodeUnknownOption(Schema.Struct({ m: Schema.Json }));
 
-const refuse = (reason: Exclude<ChildrenError["reason"], "storage">) => new ChildrenError({ reason });
+const refuse = (reason: Exclude<ChildrenError["reason"], "storage">) =>
+  new ChildrenError({ reason });
 
-const storage = (cause: LedgerError | RelationsError | SendersError) => new ChildrenError({ reason: "storage", cause });
+const storage = (cause: LedgerError | RelationsError | SendersError) =>
+  new ChildrenError({ reason: "storage", cause });
 
 type Asked = Result.Result<Option.Option<Sender>, SendersError>;
 
 /** A storage failure fails the start; any other answer, a refusal included, is kept as it came. */
 const unlessStorage = (asked: Asked): Result.Result<Asked, SendersError> =>
-  Result.isFailure(asked) && asked.failure.reason === "storage" ? Result.fail(asked.failure) : Result.succeed(asked);
+  Result.isFailure(asked) && asked.failure.reason === "storage"
+    ? Result.fail(asked.failure)
+    : Result.succeed(asked);
 
 /** The proof a start's write needs. */
 type Proof = (typeof StartProgram)["Service"];
@@ -67,7 +80,10 @@ const Judged = Data.taggedEnum<Judged>();
  * name always comes with the permission step's judgment, which let it through.
  */
 type Found = Data.TaggedEnum<{
-  answered: { readonly answer: Result.Result<Started, ChildrenError>; readonly judged: Option.Option<Judged> };
+  answered: {
+    readonly answer: Result.Result<Started, ChildrenError>;
+    readonly judged: Option.Option<Judged>;
+  };
   free: { readonly judged: Judged };
 }>;
 
@@ -81,7 +97,14 @@ const encoder = new TextEncoder();
 /** Whether the first letter's row fits, counted as the ledger counts it, so it is judged at decode. */
 const fits = (child: Child, from: From, m: Schema.Json): boolean => {
   const line = letterLine(from, m);
-  const texts = [inbox(child.name), letterId(child.id), line.by, line.for, line.sentAt, line.parent];
+  const texts = [
+    inbox(child.name),
+    letterId(child.id),
+    line.by,
+    line.for,
+    line.sentAt,
+    line.parent,
+  ];
 
   return (
     [...texts, line.traceId, line.build, line._tag, JSON.stringify(line.body)].reduce(
@@ -116,7 +139,9 @@ const judge = (
 
   if (Result.isFailure(picked)) {
     return picked.failure.reason === "ended"
-      ? Result.fail(Found.answered({ answer: Result.fail(refuse("stale_sender")), judged: Option.none() }))
+      ? Result.fail(
+          Found.answered({ answer: Result.fail(refuse("stale_sender")), judged: Option.none() }),
+        )
       : Result.fail(
           Found.answered({
             answer: Result.fail(refuse("forbidden")),
@@ -131,14 +156,19 @@ const judge = (
     return rules.granted(requester.program, child.code.program)
       ? Result.succeed(Judged.granted())
       : Result.fail(
-          Found.answered({ answer: Result.fail(refuse("forbidden")), judged: Option.some(Judged.ungranted()) }),
+          Found.answered({
+            answer: Result.fail(refuse("forbidden")),
+            judged: Option.some(Judged.ungranted()),
+          }),
         );
   }
 
   const tuples = rules.tuples(turn);
 
   if (Result.isFailure(tuples)) {
-    return Result.fail(Found.answered({ answer: Result.fail(storage(tuples.failure)), judged: Option.none() }));
+    return Result.fail(
+      Found.answered({ answer: Result.fail(storage(tuples.failure)), judged: Option.none() }),
+    );
   }
 
   const checked = StartProgram.within(tuples.success, member, rules.fabrika);
@@ -168,7 +198,10 @@ const answer = (
 
   if (saved !== undefined) {
     const letter = [...turn.read(inbox(saved.name), 0)].find((e) => e.id === letterId(child.id));
-    const m = letter === undefined ? Option.none() : Option.map(decodeLetter(letter.body), (body) => body.m);
+    const m =
+      letter === undefined
+        ? Option.none()
+        : Option.map(decodeLetter(letter.body), (body) => body.m);
 
     // The caller fields: name, program, requester and input, never the hash, so a rebuild retries alike.
     const same =
@@ -177,11 +210,19 @@ const answer = (
       saved.request.code.program === child.code.program &&
       saved.request.requester?._tag === "process" &&
       saved.request.requester.process === child.requester.process &&
-      (child.input === undefined ? Option.isNone(m) : Option.exists(m, (value) => Equal.equals(value, child.input)));
+      (child.input === undefined
+        ? Option.isNone(m)
+        : Option.exists(m, (value) => Equal.equals(value, child.input)));
 
     return Found.answered({
       answer: same
-        ? Result.succeed(Started.cases.started.make({ process: saved.state.process, name: saved.name, rev: saved.rev }))
+        ? Result.succeed(
+            Started.cases.started.make({
+              process: saved.state.process,
+              name: saved.name,
+              rev: saved.rev,
+            }),
+          )
         : Result.fail(refuse("id_reused")),
       judged: Option.none(),
     });
@@ -267,7 +308,9 @@ const stopped = (table: ProcessTable, stop: ChildStop): Result.Result<string, Ch
     return Result.fail(refuse("not_child"));
   }
 
-  return current.state._tag === "live" ? Result.succeed(current.state.process) : Result.fail(refuse("noproc"));
+  return current.state._tag === "live"
+    ? Result.succeed(current.state.process)
+    : Result.fail(refuse("noproc"));
 };
 
 /** Keeps a storage failure's cause with the caller: every nested span records only the safe reason,
@@ -297,7 +340,9 @@ const guarded = <A>(work: Effect.Effect<A, ChildrenError>, defect: string) =>
               : Exit.fail(
                   new ChildrenError({
                     reason:
-                      Option.isSome(error) && error.value instanceof ChildrenError ? error.value.reason : "storage",
+                      Option.isSome(error) && error.value instanceof ChildrenError
+                        ? error.value.reason
+                        : "storage",
                   }),
                 ),
           );
@@ -361,7 +406,9 @@ export const layer = (config: {
       };
 
       const look = (child: Child, sender: Result.Result<Option.Option<Sender>, SendersError>) =>
-        tx.transact((turn) => answer(manager.table(turn), turn, child, rules, sender)).pipe(Effect.mapError(storage));
+        tx
+          .transact((turn) => answer(manager.table(turn), turn, child, rules, sender))
+          .pipe(Effect.mapError(storage));
 
       const first = (child: Child) => (child.input === undefined ? undefined : { m: child.input });
 
@@ -392,7 +439,12 @@ export const layer = (config: {
         judged._tag === "allowed"
           ? place(child, from).pipe(Rebac.provide(judged.proof))
           : manager.start(
-              Start.cases.first.make({ id: child.id, name: child.name, code: child.code, requester: child.requester }),
+              Start.cases.first.make({
+                id: child.id,
+                name: child.name,
+                code: child.code,
+                requester: child.requester,
+              }),
               from,
               first(child),
             );
@@ -409,7 +461,8 @@ export const layer = (config: {
 
           if (
             Result.isFailure(decoded) ||
-            (decoded.success.input !== undefined && !fits(decoded.success, from, decoded.success.input))
+            (decoded.success.input !== undefined &&
+              !fits(decoded.success, from, decoded.success.input))
           ) {
             return yield* refuse("bad_input");
           }
@@ -443,7 +496,9 @@ export const layer = (config: {
             }
 
             if (pass > 1) {
-              return yield* Effect.die(new Error("a start found its name free after its write turn"));
+              return yield* Effect.die(
+                new Error("a start found its name free after its write turn"),
+              );
             }
 
             // Placed or refused, the next pass reads what the write turn left; a guard that said no
@@ -466,7 +521,10 @@ export const layer = (config: {
           }
         },
         Effect.tap((started) =>
-          Effect.annotateCurrentSpan({ [tag("answer")]: started._tag, "fab.process": started.process }),
+          Effect.annotateCurrentSpan({
+            [tag("answer")]: started._tag,
+            "fab.process": started.process,
+          }),
         ),
         Effect.tapError((error) =>
           Effect.annotateCurrentSpan({ [tag("answer")]: "refused", [tag("reason")]: error.reason }),

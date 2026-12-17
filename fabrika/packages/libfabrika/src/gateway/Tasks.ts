@@ -3,6 +3,7 @@
  */
 import { Effect, Result, Schema, Stream } from "effect";
 import * as Arr from "effect/Array";
+
 import { ProcessId } from "../ProcessId.ts";
 import { Rev } from "../Rev.ts";
 import { Task, Result as TaskResult, type Recorded } from "../tasks/Task.ts";
@@ -39,7 +40,10 @@ const strict = { onExcessProperty: "error" } as const;
  *  requester's, after a finish was accepted or repeated, so its program collects the result. */
 type Routed = { readonly answer: typeof Answer.Type; readonly wake: string | null };
 
-const no = (reason: string): Routed => ({ answer: Answer.cases.refused.make({ reason }), wake: null });
+const no = (reason: string): Routed => ({
+  answer: Answer.cases.refused.make({ reason }),
+  wake: null,
+});
 
 /** The refusal a call from someone other than a hands client that said hello gets, or null. */
 const refusal = (attached: typeof Attached.cases.online.Type): string | null =>
@@ -115,7 +119,10 @@ export const route = Effect.fn("gateway.tasks")(
 
     const subject = { key: identity.key };
 
-    const record = Effect.fnUntraced(function* (task: Task, meta: typeof Take.Type): Effect.fn.Return<Recorded> {
+    const record = Effect.fnUntraced(function* (
+      task: Task,
+      meta: typeof Take.Type,
+    ): Effect.fn.Return<Recorded> {
       // `route` is a named `Effect.fn`, so a span is always here: its absence is a defect.
       const span = yield* Effect.currentSpan.pipe(Effect.orDie);
 
@@ -153,7 +160,10 @@ export const route = Effect.fn("gateway.tasks")(
         return ok(TakeReply.cases.idle.make({}));
       }
 
-      if (!TaskAccess.owns(task, { ...subject, process: params.process }) || task.state._tag === "absent") {
+      if (
+        !TaskAccess.owns(task, { ...subject, process: params.process }) ||
+        task.state._tag === "absent"
+      ) {
         return no("not_allowed");
       }
 
@@ -180,7 +190,9 @@ export const route = Effect.fn("gateway.tasks")(
       const params = decoded.success;
       const task = yield* tasks.read(params.task);
 
-      return TaskAccess.owns(task, { ...subject, process: params.process }) ? ok(task) : no("not_allowed");
+      return TaskAccess.owns(task, { ...subject, process: params.process })
+        ? ok(task)
+        : no("not_allowed");
     }
 
     if (method === "tasks.started" || method === "tasks.finish") {
@@ -198,7 +210,11 @@ export const route = Effect.fn("gateway.tasks")(
       const task = yield* tasks.read(params.task);
 
       if (
-        !TaskAccess.owns(task, { ...subject, process: params.process, execution: params.execution }) ||
+        !TaskAccess.owns(task, {
+          ...subject,
+          process: params.process,
+          execution: params.execution,
+        }) ||
         task.state._tag === "absent"
       ) {
         return no("not_allowed");
@@ -214,7 +230,10 @@ export const route = Effect.fn("gateway.tasks")(
         return ok(yield* tasks.started(params.task, params.execution, recorded));
       }
 
-      return ok(yield* tasks.finish(params.task, params.execution, params.result, recorded), task.state.request.name);
+      return ok(
+        yield* tasks.finish(params.task, params.execution, params.result, recorded),
+        task.state.request.name,
+      );
     }
 
     return no("unknown_method");

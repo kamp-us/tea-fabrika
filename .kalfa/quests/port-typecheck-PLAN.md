@@ -39,15 +39,15 @@ and its `FABRIKA_TYPECHECK_COMPILER` lines in `scripts/caps.test.ts`. Every line
 
 Builds three decisions: (port
 behind services, each with a real layer and a test layer),
- with its 2026-11-15 amendment
+with its 2026-11-15 amendment
 (the caps are code, and the typecheck lock may be a pid lock at the same single path, merged in
 https://github.com/kamp-us/tea-fabrika/pull/1509), and
- (lead tooling follows `next/`'s
+(lead tooling follows `next/`'s
 rules). `records.ts resolve 0113 0410 0033` (2026-11-16): all three accepted; 0033 is amended by
 0070 and 0113. It holds (one typecheck at
 a time). Reads
- with,,,,,,,,,
- and. Each resolves as accepted
+with,,,,,,,,,
+and. Each resolves as accepted
 (`records.ts resolve`, 2026-11-16).
 
 ## Doubts, at the top
@@ -214,6 +214,7 @@ export class Locks extends Context.Service<
    directly: that only races if two breakers both died inside a few milliseconds." One dead breaker
    is enough for two live holders; the review found it on 2026-11-16
    (`field/runs/2026-11-16-t766-port-typecheck-review.json`).
+
 5. The scope's finalizer (after the child is waited for): remove `<lock>.child`, then read the
    label and remove it only if it is `<pid>\n`.
 
@@ -224,7 +225,10 @@ run two holders as two fibers with two pids.
 
 ```ts
 // scripts/typecheck/Processes.ts, sketch.
-export const Listing = Schema.TaggedUnion({ listed: { pids: Schema.Array(Schema.Int) }, refused: {} });
+export const Listing = Schema.TaggedUnion({
+  listed: { pids: Schema.Array(Schema.Int) },
+  refused: {},
+});
 
 export class Processes extends Context.Service<
   Processes,
@@ -238,7 +242,10 @@ export class Processes extends Context.Service<
 
 // scripts/typecheck/Commands.ts, sketch.
 export type Command = { readonly cmd: string; readonly args: ReadonlyArray<string> };
-export const Ended = Schema.TaggedUnion({ exited: { code: Schema.Int }, signaled: { signal: Schema.String } });
+export const Ended = Schema.TaggedUnion({
+  exited: { code: Schema.Int },
+  signaled: { signal: Schema.String },
+});
 export class Commands extends Context.Service<
   Commands,
   {
@@ -282,21 +289,27 @@ const INSTALL = { cmd: "pnpm", args: ["install", "--offline", "--frozen-lockfile
 const PATCH = { cmd: "pnpm", args: ["exec", "effect-tsgo", "patch", "--typescript"] };
 const CHECK = {
   cmd: "pnpm",
-  args: ["-r", "typecheck", "--incremental", "--tsBuildInfoFile", "node_modules/.cache/tsc/typecheck.tsbuildinfo"],
+  args: [
+    "-r",
+    "typecheck",
+    "--incremental",
+    "--tsBuildInfoFile",
+    "node_modules/.cache/tsc/typecheck.tsbuildinfo",
+  ],
 };
 ```
 
 ### What carries over, line by line
 
-| Today (`scripts/typecheck.sh` on main) | Port |
-|---|---|
-| `:6-9` a `node_modules` that exists and is neither link nor folder is refused with one line, exit 1, before the lock | `Typecheck.ts`, before `hold`, same line |
-| `:14-18` the lock path and the compiler name from the environment, defaults `/tmp/fabrika-typecheck.lock` and `tsgo`, never under `TMPDIR` | `Settings` from Effect `Config`, the same names and defaults |
-| `:46-68` `take`: one line naming the holder's pid and args, then wait; a stale lock taken at once and in silence; our pid written | `Locks.hold` |
+| Today (`scripts/typecheck.sh` on main)                                                                                                                                                      | Port                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `:6-9` a `node_modules` that exists and is neither link nor folder is refused with one line, exit 1, before the lock                                                                        | `Typecheck.ts`, before `hold`, same line                                            |
+| `:14-18` the lock path and the compiler name from the environment, defaults `/tmp/fabrika-typecheck.lock` and `tsgo`, never under `TMPDIR`                                                  | `Settings` from Effect `Config`, the same names and defaults                        |
+| `:46-68` `take`: one line naming the holder's pid and args, then wait; a stale lock taken at once and in silence; our pid written                                                           | `Locks.hold`                                                                        |
 | `:71-98` `wait_for_compiler`: skipped when `CI` is set; `pgrep -x` once a second; `--lsp` left out by `ps -o args=`; one line naming the first; one line and no wait where pgrep is refused | `Typecheck.ts`'s `waitForCompiler` on `Processes`, same lines, same one-second poll |
-| `:113-127` under the lock: a link is removed, never its target, and the offline install runs first | the same, under `hold` |
-| `:128-137` each command in turn; the first non-zero status ends the run with it; an install that exits 0 but leaves no folder is status 1; the install line on an install failure | the same, in `Typecheck.ts` |
-| `pass_fds`: a compiler keeps the lock if the wrapper dies first | `<lock>.child`, judged by `judge` |
+| `:113-127` under the lock: a link is removed, never its target, and the offline install runs first                                                                                          | the same, under `hold`                                                              |
+| `:128-137` each command in turn; the first non-zero status ends the run with it; an install that exits 0 but leaves no folder is status 1; the install line on an install failure           | the same, in `Typecheck.ts`                                                         |
+| `pass_fds`: a compiler keeps the lock if the wrapper dies first                                                                                                                             | `<lock>.child`, judged by `judge`                                                   |
 
 The process environment the children see is inherited, as today; the two variables keep being set
 for them with their defaults, as `export` does at `:18`.
@@ -306,13 +319,13 @@ for them with their defaults, as `export` does at `:18`.
 Yes, a typecheck still in `flock` form (a branch from before this lands) can run at the same time as
 the new one. The new one does not `flock`, and the old one never reads the label as a lock.
 
-| Who starts first | What happens |
-|---|---|
-| new, then an old pre-1419 script | the old one `flock`s the label file and runs at once, beside the new compile |
-| new, then an old 1419 script | the same; it also writes its pid over our label, so our release leaves the file, and the next new run waits on the old pid, then breaks it once it is gone |
-| old 1419, then new | the new one reads the old pid in the label, sees it running, and waits: correct |
-| old pre-1419, then new | the label is empty, read as stale, so the new one takes it; on the laptop 1419's compiler wait then holds the new compile until the old `tsgo` ends |
-| two old runs, one before and one after a new run removed the file | they can `flock` two different files and run together |
+| Who starts first                                                  | What happens                                                                                                                                               |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| new, then an old pre-1419 script                                  | the old one `flock`s the label file and runs at once, beside the new compile                                                                               |
+| new, then an old 1419 script                                      | the same; it also writes its pid over our label, so our release leaves the file, and the next new run waits on the old pid, then breaks it once it is gone |
+| old 1419, then new                                                | the new one reads the old pid in the label, sees it running, and waits: correct                                                                            |
+| old pre-1419, then new                                            | the label is empty, read as stale, so the new one takes it; on the laptop 1419's compiler wait then holds the new compile until the old `tsgo` ends        |
+| two old runs, one before and one after a new run removed the file | they can `flock` two different files and run together                                                                                                      |
 
 The cost: on the laptop, two compilers at once, about 16 cores, the freeze 0012 guards against, for
 as long as old branches still run `pnpm typecheck`. In CI and in a box there is one job per machine,
@@ -351,25 +364,25 @@ Every caps law below runs as it does today (plain `.test.ts`, real processes, st
 `spawn(process.execPath, [".../typecheck.ts"])` and the path in an `existsSync` or a comment changes;
 the stand-ins, timings and assertions do not.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| E1, "R4 gives every shell one fixed lock file, whatever its TMPDIR": with no lock named, the lock the run takes is `/tmp/fabrika-typecheck.lock`, whatever `TMPDIR` is; 2 runs. Changed how it reads: the program runs in the test process on `LocksTest`, with `TMPDIR` set in `process.env` and the config's environment, and the law reads the path `hold` was given | test | fc.stringMatching: the `TMPDIR` suffix, as today, 2 runs | default the lock to `os.tmpdir()`: the path differs and E1 is red | scripts/caps.test.ts |
-| E2, "R4 shares the typecheck lock across temp roots"; invocation | test | fc.stringMatching: temp root suffix, 2 runs | take the lock under `TMPDIR`: the compilers overlap | scripts/caps.test.ts |
-| E3, "R4 recovers a killed typecheck holder"; invocation | test | fc.stringMatching: temp root suffix, 2 runs | never break a gone holder's lock: b never starts | scripts/caps.test.ts |
-| E4, "R4 keeps the compiler lock after its wrapper dies"; invocation | test | fc.stringMatching: temp root suffix, 2 runs | skip `.child` in `judge`: b starts while a's compiler runs | scripts/caps.test.ts |
-| E5, the six "a <shape> node_modules ends as <outcome>" scenarios; invocation | test | scenario: link, broken link, link with a failed install, file, folder, missing | patch before the link goes, remove the target, or go on after a failed install | scripts/caps.test.ts |
-| E6, "holds one typecheck lock through success, failure and an interrupted waiter"; invocation, and its `existsSync` names `typecheck.ts`; 4 runs | test | fc.record: exit code 0, 1 or 2 and cancel, 4 runs | release the label while the compiler is alive | scripts/caps.test.ts |
-| I1 to I6, 1419's six laws: two at once run one after the other and the waiter names the holder; waits on an uncovered compiler with one line; takes a stale lock at once and in silence (and the label reads `<pid>\n`); no wait on `--lsp`; CI never waits; one line where pgrep is refused; invocation | test | scenario: 1419's stand-ins, a node linked under the law's compiler name | 1419's plants, each as written above its law | scripts/typecheck.integration.test.ts |
-| N1, on the test layers, the program's outcome for any run: the commands in order (install only after a link), every line printed, the exit code (first non-zero, 128 plus a signal, 1 for an install that leaves no folder), and the lock held from before the first command until after the last; 100 runs | test | Effect Arbitrary: Run | release before the last command; print the wait for an `--lsp` process; read `refused` as none in silence; patch before `unlink` | scripts/typecheck.test.ts |
-| N2, `judge` over generated looks: held exactly when the label's or the child's pid is running and started before its file's mtime plus 2 s; `empty`, `unreadable`, `gone` and `reused` each stale; no label is free; 200 runs | test | Effect Arbitrary: Label | read an empty label as held (today's left-over file waits for good); drop the start-time check | scripts/typecheck-lock.test.ts |
-| N3, `LocksFile.layer` on an in-memory FileSystem (`FileSystem.layerNoop` over a map) and `ProcessesTest`: any sequence of takes, releases, kills and pid reuses never has two live holders, and a take after its holder is gone holds at once; 100 runs | test | Effect Arbitrary: Moves | release a label that names another pid; break without re-reading | scripts/typecheck-lock.test.ts |
-| N4, the break race, fixed order: two takers both read a gone holder's label, then A removes it and links its own, then B removes and links. With `.break`, B finds A holding and waits | test | scenario: Mercurial's race, ordered by latches in the in-memory FileSystem | break without `.break`: two holders | scripts/typecheck-lock.test.ts |
-| N5, `CommandsProcess.layer` spawns with `detached: false`, inherited output and no stdin, and maps a signal to `signaled` | test | scenario: one real `node -e` child that exits 3, and one that kills itself with SIGTERM | leave Effect's default `detached`: the child's group differs from ours | scripts/typecheck.test.ts |
-| N6, `ProcessesPs.layer` reads pgrep's exits 0, 1 and 2+ as listed, listed empty and refused, and `ps`'s args and etime | test | vector: pgrep and ps output saved from a real run on Linux and on macOS | read exit 2 as listed: refused is lost | scripts/typecheck.test.ts |
-| L1, the new files are under lint's lead-tooling block (no Promises, no `node:fs`, edges marked) | lint | lint | a `node:fs` import in `LocksFile.ts`: `pnpm lint` fails | .oxlintrc.json |
-| T1, the new files are type-checked, with Effect's checks, by `.agents`' `tsc` run inside `pnpm typecheck` | type | type | a wrong return type in `Locks.ts`: the typecheck fails | .agents/tsconfig.json |
-| C0, C4, the cache lint reads the buildinfo path from `scripts/typecheck.ts`; caches.test.ts's planted folder change still turns C4 red | test | pinned: the checked-in files | read `typecheck.sh` after it is gone: the read fails | .github/ci/workflow-lint/caches.test.ts |
-| S1, skillscheck's caps sentence names `typecheck.ts` in the build, tests and mutation skills | test | pinned: the sentence in skillscheck.sh and skillscheck.test.ts | leave one skill on `typecheck.sh`: skillscheck fails | .agents/skills/lead/scripts/skillscheck.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                     | Kind (lint, type or test?) | Generator                                                                               | Plant                                                                                                                            | Where                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| E1, "R4 gives every shell one fixed lock file, whatever its TMPDIR": with no lock named, the lock the run takes is `/tmp/fabrika-typecheck.lock`, whatever `TMPDIR` is; 2 runs. Changed how it reads: the program runs in the test process on `LocksTest`, with `TMPDIR` set in `process.env` and the config's environment, and the law reads the path `hold` was given | test                       | fc.stringMatching: the `TMPDIR` suffix, as today, 2 runs                                | default the lock to `os.tmpdir()`: the path differs and E1 is red                                                                | scripts/caps.test.ts                            |
+| E2, "R4 shares the typecheck lock across temp roots"; invocation                                                                                                                                                                                                                                                                                                        | test                       | fc.stringMatching: temp root suffix, 2 runs                                             | take the lock under `TMPDIR`: the compilers overlap                                                                              | scripts/caps.test.ts                            |
+| E3, "R4 recovers a killed typecheck holder"; invocation                                                                                                                                                                                                                                                                                                                 | test                       | fc.stringMatching: temp root suffix, 2 runs                                             | never break a gone holder's lock: b never starts                                                                                 | scripts/caps.test.ts                            |
+| E4, "R4 keeps the compiler lock after its wrapper dies"; invocation                                                                                                                                                                                                                                                                                                     | test                       | fc.stringMatching: temp root suffix, 2 runs                                             | skip `.child` in `judge`: b starts while a's compiler runs                                                                       | scripts/caps.test.ts                            |
+| E5, the six "a <shape> node_modules ends as <outcome>" scenarios; invocation                                                                                                                                                                                                                                                                                            | test                       | scenario: link, broken link, link with a failed install, file, folder, missing          | patch before the link goes, remove the target, or go on after a failed install                                                   | scripts/caps.test.ts                            |
+| E6, "holds one typecheck lock through success, failure and an interrupted waiter"; invocation, and its `existsSync` names `typecheck.ts`; 4 runs                                                                                                                                                                                                                        | test                       | fc.record: exit code 0, 1 or 2 and cancel, 4 runs                                       | release the label while the compiler is alive                                                                                    | scripts/caps.test.ts                            |
+| I1 to I6, 1419's six laws: two at once run one after the other and the waiter names the holder; waits on an uncovered compiler with one line; takes a stale lock at once and in silence (and the label reads `<pid>\n`); no wait on `--lsp`; CI never waits; one line where pgrep is refused; invocation                                                                | test                       | scenario: 1419's stand-ins, a node linked under the law's compiler name                 | 1419's plants, each as written above its law                                                                                     | scripts/typecheck.integration.test.ts           |
+| N1, on the test layers, the program's outcome for any run: the commands in order (install only after a link), every line printed, the exit code (first non-zero, 128 plus a signal, 1 for an install that leaves no folder), and the lock held from before the first command until after the last; 100 runs                                                             | test                       | Effect Arbitrary: Run                                                                   | release before the last command; print the wait for an `--lsp` process; read `refused` as none in silence; patch before `unlink` | scripts/typecheck.test.ts                       |
+| N2, `judge` over generated looks: held exactly when the label's or the child's pid is running and started before its file's mtime plus 2 s; `empty`, `unreadable`, `gone` and `reused` each stale; no label is free; 200 runs                                                                                                                                           | test                       | Effect Arbitrary: Label                                                                 | read an empty label as held (today's left-over file waits for good); drop the start-time check                                   | scripts/typecheck-lock.test.ts                  |
+| N3, `LocksFile.layer` on an in-memory FileSystem (`FileSystem.layerNoop` over a map) and `ProcessesTest`: any sequence of takes, releases, kills and pid reuses never has two live holders, and a take after its holder is gone holds at once; 100 runs                                                                                                                 | test                       | Effect Arbitrary: Moves                                                                 | release a label that names another pid; break without re-reading                                                                 | scripts/typecheck-lock.test.ts                  |
+| N4, the break race, fixed order: two takers both read a gone holder's label, then A removes it and links its own, then B removes and links. With `.break`, B finds A holding and waits                                                                                                                                                                                  | test                       | scenario: Mercurial's race, ordered by latches in the in-memory FileSystem              | break without `.break`: two holders                                                                                              | scripts/typecheck-lock.test.ts                  |
+| N5, `CommandsProcess.layer` spawns with `detached: false`, inherited output and no stdin, and maps a signal to `signaled`                                                                                                                                                                                                                                               | test                       | scenario: one real `node -e` child that exits 3, and one that kills itself with SIGTERM | leave Effect's default `detached`: the child's group differs from ours                                                           | scripts/typecheck.test.ts                       |
+| N6, `ProcessesPs.layer` reads pgrep's exits 0, 1 and 2+ as listed, listed empty and refused, and `ps`'s args and etime                                                                                                                                                                                                                                                  | test                       | vector: pgrep and ps output saved from a real run on Linux and on macOS                 | read exit 2 as listed: refused is lost                                                                                           | scripts/typecheck.test.ts                       |
+| L1, the new files are under lint's lead-tooling block (no Promises, no `node:fs`, edges marked)                                                                                                                                                                                                                                                                         | lint                       | lint                                                                                    | a `node:fs` import in `LocksFile.ts`: `pnpm lint` fails                                                                          | .oxlintrc.json                                  |
+| T1, the new files are type-checked, with Effect's checks, by `.agents`' `tsc` run inside `pnpm typecheck`                                                                                                                                                                                                                                                               | type                       | type                                                                                    | a wrong return type in `Locks.ts`: the typecheck fails                                                                           | .agents/tsconfig.json                           |
+| C0, C4, the cache lint reads the buildinfo path from `scripts/typecheck.ts`; caches.test.ts's planted folder change still turns C4 red                                                                                                                                                                                                                                  | test                       | pinned: the checked-in files                                                            | read `typecheck.sh` after it is gone: the read fails                                                                             | .github/ci/workflow-lint/caches.test.ts         |
+| S1, skillscheck's caps sentence names `typecheck.ts` in the build, tests and mutation skills                                                                                                                                                                                                                                                                            | test                       | pinned: the sentence in skillscheck.sh and skillscheck.test.ts                          | leave one skill on `typecheck.sh`: skillscheck fails                                                                             | .agents/skills/lead/scripts/skillscheck.test.ts |
 
 Notes:
 
@@ -428,23 +441,23 @@ Notes:
 
 `rg -n "typecheck\.sh"` from the repo root on `59910b0a4`:
 
-| Hit | Planned change |
-|---|---|
-| `package.json:8` | `"typecheck": "node scripts/typecheck.ts"` |
-| `scripts/caps.test.ts:25, 169, 230, 886, 943-944, 972` | invocation (E1 to E6) |
-| `scripts/typecheck.integration.test.ts:14` | invocation (I1 to I6) |
-| `.github/ci/workflow-lint/caches.ts:34, 139, 151, 184` | reads `scripts/typecheck.ts`; the three comments and the message name it |
-| `.github/workflows/check.yaml:357` | the comment names `scripts/typecheck.ts` |
-| `.agents/tsconfig.json:2` | the comment names it, and `include` gains the new files |
-| `.agents/skills/lead/scripts/drive.ts:2258` | the comment names it |
-| `.agents/skills/build/SKILL.md:57, 62`, `tests/SKILL.md:130`, `mutation/SKILL.md:192` | `typecheck.ts`; line 62 says it takes the one lock |
-| `.agents/skills/lead/scripts/skillscheck.sh:19`, `skillscheck.test.ts:415` | the pinned caps sentence names `typecheck.ts` |
-| `direction/skills-hold-only-judgment.md:30` | names `typecheck.ts` and "one fixed lock" instead of "one fixed OS lock" |
-| `the machine caps live in code:24` | not edited: its 2026-11-15 amendment (pull request 1509) already allows the pid lock at the same single path |
-| `no shell or python scripts:28, 80` | not edited: a count on a date |
-| `experiments/272`, `282`, `283`, `296` | not edited: records of what was true then |
-| `field/runs/2026-11-15-typecheck-lock-linux-fix1.json`, `field/findings/2026-11-14-typecheck-lock-path-has-no-law.json` | not edited: rows are only added |
-| `pr758-typecheck.out:1` | not edited: a stray log in git, a finding below |
+| Hit                                                                                                                     | Planned change                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `package.json:8`                                                                                                        | `"typecheck": "node scripts/typecheck.ts"`                                                                   |
+| `scripts/caps.test.ts:25, 169, 230, 886, 943-944, 972`                                                                  | invocation (E1 to E6)                                                                                        |
+| `scripts/typecheck.integration.test.ts:14`                                                                              | invocation (I1 to I6)                                                                                        |
+| `.github/ci/workflow-lint/caches.ts:34, 139, 151, 184`                                                                  | reads `scripts/typecheck.ts`; the three comments and the message name it                                     |
+| `.github/workflows/check.yaml:357`                                                                                      | the comment names `scripts/typecheck.ts`                                                                     |
+| `.agents/tsconfig.json:2`                                                                                               | the comment names it, and `include` gains the new files                                                      |
+| `.agents/skills/lead/scripts/drive.ts:2258`                                                                             | the comment names it                                                                                         |
+| `.agents/skills/build/SKILL.md:57, 62`, `tests/SKILL.md:130`, `mutation/SKILL.md:192`                                   | `typecheck.ts`; line 62 says it takes the one lock                                                           |
+| `.agents/skills/lead/scripts/skillscheck.sh:19`, `skillscheck.test.ts:415`                                              | the pinned caps sentence names `typecheck.ts`                                                                |
+| `direction/skills-hold-only-judgment.md:30`                                                                             | names `typecheck.ts` and "one fixed lock" instead of "one fixed OS lock"                                     |
+| `the machine caps live in code:24`                                                                                      | not edited: its 2026-11-15 amendment (pull request 1509) already allows the pid lock at the same single path |
+| `no shell or python scripts:28, 80`                                                                                     | not edited: a count on a date                                                                                |
+| `experiments/272`, `282`, `283`, `296`                                                                                  | not edited: records of what was true then                                                                    |
+| `field/runs/2026-11-15-typecheck-lock-linux-fix1.json`, `field/findings/2026-11-14-typecheck-lock-path-has-no-law.json` | not edited: rows are only added                                                                              |
+| `pr758-typecheck.out:1`                                                                                                 | not edited: a stray log in git, a finding below                                                              |
 
 `.github/ci/changes.mjs` needs no change: `scripts/typecheck.ts` is no quiet path, so it starts the
 typecheck and check jobs and all of `next/`, as `typecheck.sh` does. The tooling Vitest project
@@ -452,41 +465,41 @@ already includes `scripts/*.test.ts`, so both new test files run with no config 
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| `scripts/typecheck.ts` | build | 30 | the entry, `NodeRuntime.runMain`, exit code |
-| `scripts/typecheck/Typecheck.ts` | build | 120 | settings, order, lines, the compiler wait |
-| `scripts/typecheck/Look.ts` | build | 50 | `Liveness`, `Seen`, `judge` |
-| `scripts/typecheck/Locks.ts` | build | 30 | contract |
-| `scripts/typecheck/LocksFile.ts` | build | 140 | label, `.break`, `.child` |
-| `scripts/typecheck/Commands.ts` | build | 25 | contract |
-| `scripts/typecheck/CommandsProcess.ts` | build | 50 | Effect `ChildProcess`, `detached: false` |
-| `scripts/typecheck/Processes.ts` | build | 25 | contract |
-| `scripts/typecheck/ProcessesPs.ts` | build | 60 | pgrep, ps, `kill(pid, 0)` |
-| `scripts/typecheck/NodeModules.ts` | build | 20 | contract |
-| `scripts/typecheck/NodeModulesFs.ts` | build | 30 | lstat, unlink |
-| `scripts/typecheck.sh` | build | -137 | deleted with `git rm` |
-| `scripts/typecheck/LocksTest.ts` | tests | tests | records the path and holds in memory |
-| `scripts/typecheck/CommandsTest.ts` | tests | tests | answers each command's `Ended` as told |
-| `scripts/typecheck/ProcessesTest.ts` | tests | tests | pids, args, liveness from a map |
-| `scripts/typecheck/NodeModulesTest.ts` | tests | tests | a shape and its unlink in memory |
-| `scripts/typecheck.test.ts` | tests | tests | N1, N5, N6 |
-| `scripts/typecheck-lock.test.ts` | tests | tests | N2, N3, N4 |
-| `scripts/caps.test.ts` | tests | tests | E1 to E6 |
-| `scripts/typecheck.integration.test.ts` | tests | tests | I1 to I6, invocation |
-| `package.json` | tests | 1 | the `typecheck` script |
-| `.oxlintrc.json` | tests | 4 | the lead-tooling and lead-test blocks name `scripts/typecheck.ts`, `scripts/typecheck/**` and the two test files (L1) |
-| `.github/ci/workflow-lint/caches.ts` | tests | 5 | reads `scripts/typecheck.ts` |
-| `.github/workflows/check.yaml` | tests | 1 | the comment |
-| `.agents/skills/lead/scripts/skillscheck.sh` | tests | 1 | the caps sentence |
-| `.agents/skills/lead/scripts/skillscheck.test.ts` | tests | tests | the pinned sentence |
-| `.agents/tsconfig.json` | build | 6 | the comment, and `include` gains the new files (T1) |
-| `.agents/skills/lead/scripts/drive.ts` | build | 1 | the comment |
-| `.agents/skills/build/SKILL.md` | build | docs | lines 57 and 62 |
-| `.agents/skills/tests/SKILL.md` | build | docs | line 130 |
-| `.agents/skills/mutation/SKILL.md` | build | docs | line 192 |
-| `direction/skills-hold-only-judgment.md` | build | docs | line 30 |
-| `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.github/ci`, `.github/ci/changes.mjs`, `.github/ci/workflow-lint/caches.test.ts`, `scripts/*.test.ts` | tests | none | not changed: no dependency is added, no package, no path rule; the cache laws read the new file through `cacheFiles` |
+| File                                                                                                                                            | Owner | Product lines expected | Change                                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `scripts/typecheck.ts`                                                                                                                          | build | 30                     | the entry, `NodeRuntime.runMain`, exit code                                                                           |
+| `scripts/typecheck/Typecheck.ts`                                                                                                                | build | 120                    | settings, order, lines, the compiler wait                                                                             |
+| `scripts/typecheck/Look.ts`                                                                                                                     | build | 50                     | `Liveness`, `Seen`, `judge`                                                                                           |
+| `scripts/typecheck/Locks.ts`                                                                                                                    | build | 30                     | contract                                                                                                              |
+| `scripts/typecheck/LocksFile.ts`                                                                                                                | build | 140                    | label, `.break`, `.child`                                                                                             |
+| `scripts/typecheck/Commands.ts`                                                                                                                 | build | 25                     | contract                                                                                                              |
+| `scripts/typecheck/CommandsProcess.ts`                                                                                                          | build | 50                     | Effect `ChildProcess`, `detached: false`                                                                              |
+| `scripts/typecheck/Processes.ts`                                                                                                                | build | 25                     | contract                                                                                                              |
+| `scripts/typecheck/ProcessesPs.ts`                                                                                                              | build | 60                     | pgrep, ps, `kill(pid, 0)`                                                                                             |
+| `scripts/typecheck/NodeModules.ts`                                                                                                              | build | 20                     | contract                                                                                                              |
+| `scripts/typecheck/NodeModulesFs.ts`                                                                                                            | build | 30                     | lstat, unlink                                                                                                         |
+| `scripts/typecheck.sh`                                                                                                                          | build | -137                   | deleted with `git rm`                                                                                                 |
+| `scripts/typecheck/LocksTest.ts`                                                                                                                | tests | tests                  | records the path and holds in memory                                                                                  |
+| `scripts/typecheck/CommandsTest.ts`                                                                                                             | tests | tests                  | answers each command's `Ended` as told                                                                                |
+| `scripts/typecheck/ProcessesTest.ts`                                                                                                            | tests | tests                  | pids, args, liveness from a map                                                                                       |
+| `scripts/typecheck/NodeModulesTest.ts`                                                                                                          | tests | tests                  | a shape and its unlink in memory                                                                                      |
+| `scripts/typecheck.test.ts`                                                                                                                     | tests | tests                  | N1, N5, N6                                                                                                            |
+| `scripts/typecheck-lock.test.ts`                                                                                                                | tests | tests                  | N2, N3, N4                                                                                                            |
+| `scripts/caps.test.ts`                                                                                                                          | tests | tests                  | E1 to E6                                                                                                              |
+| `scripts/typecheck.integration.test.ts`                                                                                                         | tests | tests                  | I1 to I6, invocation                                                                                                  |
+| `package.json`                                                                                                                                  | tests | 1                      | the `typecheck` script                                                                                                |
+| `.oxlintrc.json`                                                                                                                                | tests | 4                      | the lead-tooling and lead-test blocks name `scripts/typecheck.ts`, `scripts/typecheck/**` and the two test files (L1) |
+| `.github/ci/workflow-lint/caches.ts`                                                                                                            | tests | 5                      | reads `scripts/typecheck.ts`                                                                                          |
+| `.github/workflows/check.yaml`                                                                                                                  | tests | 1                      | the comment                                                                                                           |
+| `.agents/skills/lead/scripts/skillscheck.sh`                                                                                                    | tests | 1                      | the caps sentence                                                                                                     |
+| `.agents/skills/lead/scripts/skillscheck.test.ts`                                                                                               | tests | tests                  | the pinned sentence                                                                                                   |
+| `.agents/tsconfig.json`                                                                                                                         | build | 6                      | the comment, and `include` gains the new files (T1)                                                                   |
+| `.agents/skills/lead/scripts/drive.ts`                                                                                                          | build | 1                      | the comment                                                                                                           |
+| `.agents/skills/build/SKILL.md`                                                                                                                 | build | docs                   | lines 57 and 62                                                                                                       |
+| `.agents/skills/tests/SKILL.md`                                                                                                                 | build | docs                   | line 130                                                                                                              |
+| `.agents/skills/mutation/SKILL.md`                                                                                                              | build | docs                   | line 192                                                                                                              |
+| `direction/skills-hold-only-judgment.md`                                                                                                        | build | docs                   | line 30                                                                                                               |
+| `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.github/ci`, `.github/ci/changes.mjs`, `.github/ci/workflow-lint/caches.test.ts`, `scripts/*.test.ts` | tests | none                   | not changed: no dependency is added, no package, no path rule; the cache laws read the new file through `cacheFiles`  |
 
 Where the type check comes from: `scripts/` is in no workspace package, and no tsconfig covers it
 today. `.agents` is a workspace package whose `tsc` runs inside `pnpm -r typecheck` and whose imports
@@ -581,8 +594,7 @@ Proof: `field/findings/2026-11-16-typecheck-port-t1-cannot-pass.json` and the bu
 `field/runs/2026-11-16-t766-port-typecheck-build.json`.
 
 **The lead's ruling (option b).** E3 stays as it is. The second tea version stays too: today's
-`programs/` pin 0.25.0 (one place 0.23.0) and `next/` is on 0.27.0, so the base allowance (ticket
-1065) stays scoped to `.agents/**` alone. `scripts/typecheck*` is type-checked in a tsconfig program of
+`programs/` pin 0.25.0 (one place 0.23.0) and `next/` is on 0.27.0, so the base allowance (ticket 1065) stays scoped to `.agents/**` alone. `scripts/typecheck*` is type-checked in a tsconfig program of
 its own, outside `.agents/`. That program reaches only `effect`, `@effect/platform-node`, node and the
 test libraries, with no `@demlik/tea` import, so it needs no duplicate-package allowance. A new plant:
 an import of `@demlik/tea` from `scripts/typecheck.ts` must turn a check red.
@@ -628,7 +640,7 @@ another package's script runs would be a fourth way.
   "type": "module",
   "description": "Today's tooling scripts. A package only so `pnpm typecheck` reads the typecheck's port (ticket 766) in a program of its own; its imports resolve from the root's dependencies.",
   "scripts": { "typecheck": "tsc --noEmit -p ." },
-  "volta": { "extends": "../package.json" }
+  "volta": { "extends": "../package.json" },
 }
 ```
 
@@ -639,16 +651,16 @@ another package's script runs would be a fourth way.
   // @demlik/tea, so it needs no duplicate-package allowance: the base's one is `.agents/**` alone
   // (oxlint-plugins/duplicate-packages.test.ts). The other scripts here are not checked yet.
   "extends": "../tsconfig.base.json",
-  "include": ["typecheck.ts", "typecheck/*.ts", "typecheck.test.ts", "typecheck-lock.test.ts"]
+  "include": ["typecheck.ts", "typecheck/*.ts", "typecheck.test.ts", "typecheck-lock.test.ts"],
 }
 ```
 
 ```yaml
 # pnpm-workspace.yaml, the new glob right after `.agents`, sketch.
-  - .agents
-  # scripts: today's tooling scripts, so far the typecheck's port, type-checked in a program of
-  # its own (ticket 766). It names no dependency: its imports resolve from the root's.
-  - scripts
+- .agents
+# scripts: today's tooling scripts, so far the typecheck's port, type-checked in a program of
+# its own (ticket 766). It names no dependency: its imports resolve from the root's.
+- scripts
 ```
 
 The rest that follows from it:
@@ -684,12 +696,12 @@ The rest that follows from it:
 
 ### Laws, changed and new
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| T1, changed: the 18 `scripts/typecheck*` files are type-checked, with Effect's checks, by the `@tea-fabrika/scripts` workspace package's `tsc`, which `pnpm -r typecheck` runs inside `pnpm typecheck`; a program of their own, outside `.agents`, with no duplicate-package allowance | type | type | (a) a wrong return type in `scripts/typecheck/Locks.ts`: `pnpm typecheck` fails in `scripts/`; (b) drop the `scripts` glob from `pnpm-workspace.yaml`: the same wrong type passes | scripts/tsconfig.json |
-| L2, new: no `scripts/typecheck*` file imports `@demlik/tea` or a subpath of it; the block repeats every `no-restricted-imports` path and pattern those files got before, since an oxlint override replaces a rule's options whole | lint | lint | (a) `import { Cmd } from "@demlik/tea"` in `scripts/typecheck.ts`: `pnpm lint` fails; (b) the same from `@demlik/tea/effect` in `scripts/typecheck/Look.ts`: fails; (c) an `@radix-ui/colors` import in `Look.ts` still fails, so the repeated list lost nothing | .oxlintrc.json |
-| E3 of the tea-msg-tag plan, unchanged: the one tea allowance stays in `tsconfig.base.json`, scoped to `.agents/**` | test | format: the checker reads the setting by its exact key and place | E3's own plants; and an `allowedDuplicatedPackages` in `scripts/tsconfig.json` turns it red | oxlint-plugins/duplicate-packages.test.ts |
-| C4, unchanged: check.yaml's tsc cache names one path per workspace glob, in order | test | pinned: the checked-in files | caches.test.ts's planted folder change; and the new glob with no cache path is red | .github/ci/workflow-lint/caches.test.ts |
+| Law                                                                                                                                                                                                                                                                                    | Kind (lint, type or test?) | Generator                                                        | Plant                                                                                                                                                                                                                                                            | Where                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| T1, changed: the 18 `scripts/typecheck*` files are type-checked, with Effect's checks, by the `@tea-fabrika/scripts` workspace package's `tsc`, which `pnpm -r typecheck` runs inside `pnpm typecheck`; a program of their own, outside `.agents`, with no duplicate-package allowance | type                       | type                                                             | (a) a wrong return type in `scripts/typecheck/Locks.ts`: `pnpm typecheck` fails in `scripts/`; (b) drop the `scripts` glob from `pnpm-workspace.yaml`: the same wrong type passes                                                                                | scripts/tsconfig.json                     |
+| L2, new: no `scripts/typecheck*` file imports `@demlik/tea` or a subpath of it; the block repeats every `no-restricted-imports` path and pattern those files got before, since an oxlint override replaces a rule's options whole                                                      | lint                       | lint                                                             | (a) `import { Cmd } from "@demlik/tea"` in `scripts/typecheck.ts`: `pnpm lint` fails; (b) the same from `@demlik/tea/effect` in `scripts/typecheck/Look.ts`: fails; (c) an `@radix-ui/colors` import in `Look.ts` still fails, so the repeated list lost nothing | .oxlintrc.json                            |
+| E3 of the tea-msg-tag plan, unchanged: the one tea allowance stays in `tsconfig.base.json`, scoped to `.agents/**`                                                                                                                                                                     | test                       | format: the checker reads the setting by its exact key and place | E3's own plants; and an `allowedDuplicatedPackages` in `scripts/tsconfig.json` turns it red                                                                                                                                                                      | oxlint-plugins/duplicate-packages.test.ts |
+| C4, unchanged: check.yaml's tsc cache names one path per workspace glob, in order                                                                                                                                                                                                      | test                       | pinned: the checked-in files                                     | caches.test.ts's planted folder change; and the new glob with no cache path is red                                                                                                                                                                               | .github/ci/workflow-lint/caches.test.ts   |
 
 No law is loosened: T1 holds the same files to the same base checks, in another program. E3 and C4
 are not edited.
@@ -712,29 +724,29 @@ are not edited.
 
 These rows replace the earlier rows for the same paths; every other row above stands.
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| `scripts/package.json` | tests | 12 | new: `@tea-fabrika/scripts`, the `typecheck` script, no dependency |
-| `pnpm-workspace.yaml` | tests | 3 | the `scripts` glob after `.agents`, with its comment |
-| `package.json` | tests | 2 | the `typecheck` script as above, and `"@tea-fabrika/scripts": "workspace:*"` |
-| `pnpm-lock.yaml` | tests | 4 | the `scripts` importer and the root's link, from `pnpm install --offline` |
-| `.github/workflows/check.yaml` | tests | 2 | the comment as above, and `scripts/node_modules/.cache/tsc` in the tsc cache |
-| `.oxlintrc.json` | tests | 60 | L1's names as above, and L2's block |
-| `scripts/tsconfig.json` | build | 10 | new: the program, its comment, its four include globs (T1) |
-| `.agents/tsconfig.json` | build | 2 | the comment names `scripts/typecheck.ts`; the four `../scripts/...` include lines and the added sentence come out |
-| `tsconfig.base.json`, `oxlint-plugins/duplicate-packages.test.ts`, `oxlint-plugins/workspace-reach.ts`, `.github/ci/workflow-lint/caches.test.ts` | tests | none | not changed: E3, `lint:reach` and C4 hold the new shape as written |
+| File                                                                                                                                              | Owner | Product lines expected | Change                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `scripts/package.json`                                                                                                                            | tests | 12                     | new: `@tea-fabrika/scripts`, the `typecheck` script, no dependency                                                |
+| `pnpm-workspace.yaml`                                                                                                                             | tests | 3                      | the `scripts` glob after `.agents`, with its comment                                                              |
+| `package.json`                                                                                                                                    | tests | 2                      | the `typecheck` script as above, and `"@tea-fabrika/scripts": "workspace:*"`                                      |
+| `pnpm-lock.yaml`                                                                                                                                  | tests | 4                      | the `scripts` importer and the root's link, from `pnpm install --offline`                                         |
+| `.github/workflows/check.yaml`                                                                                                                    | tests | 2                      | the comment as above, and `scripts/node_modules/.cache/tsc` in the tsc cache                                      |
+| `.oxlintrc.json`                                                                                                                                  | tests | 60                     | L1's names as above, and L2's block                                                                               |
+| `scripts/tsconfig.json`                                                                                                                           | build | 10                     | new: the program, its comment, its four include globs (T1)                                                        |
+| `.agents/tsconfig.json`                                                                                                                           | build | 2                      | the comment names `scripts/typecheck.ts`; the four `../scripts/...` include lines and the added sentence come out |
+| `tsconfig.base.json`, `oxlint-plugins/duplicate-packages.test.ts`, `oxlint-plugins/workspace-reach.ts`, `.github/ci/workflow-lint/caches.test.ts` | tests | none                   | not changed: E3, `lint:reach` and C4 hold the new shape as written                                                |
 
 About 95 product lines more than "Size" says, most of them L2's repeated list. The quest's budget
 line is not changed: the new work is one more lint block and two small files.
 
 ### Callers, amended
 
-| Hit | Planned change |
-|---|---|
-| `.agents/tsconfig.json:2` | the comment names `scripts/typecheck.ts`; `include` gains nothing, and the build's four lines come out |
-| `scripts/tsconfig.json` (new) | includes the 18 files |
-| `pnpm-workspace.yaml`, `package.json` | the `scripts` glob and the root's `@tea-fabrika/scripts` link |
-| `.github/workflows/check.yaml:377` | the tsc cache path line after `.agents`' |
+| Hit                                   | Planned change                                                                                         |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `.agents/tsconfig.json:2`             | the comment names `scripts/typecheck.ts`; `include` gains nothing, and the build's four lines come out |
+| `scripts/tsconfig.json` (new)         | includes the 18 files                                                                                  |
+| `pnpm-workspace.yaml`, `package.json` | the `scripts` glob and the root's `@tea-fabrika/scripts` link                                          |
+| `.github/workflows/check.yaml:377`    | the tsc cache path line after `.agents`'                                                               |
 
 ### What this amendment cannot tell us
 
@@ -805,10 +817,10 @@ only one breaks the old label and only one holds the lock.
 
 ### Laws, changed and new
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| N7, new: a `.break` left by a dead breaker, a gone holder's label, and two live takers B and C, run in the review's order by `Deferred` gates on the in-memory FileSystem, never give two live holders: one `hold` returns, the other waits until it is released, then holds. Red on today's code at `e63d54c` | test | scenario: the review's order, 1 to 6 above | on the fixed code, put back `fs.remove(breaker)` for a stale `.break`: both hold, red | scripts/typecheck-lock.test.ts |
-| L3, new: no `scripts/typecheck*` file compares `_tag` by hand; `anti-slop-effect/no-manual-tag-comparison` covers them | lint | lint | a `seen._tag === "held"` put back in `LocksFile.ts`: `pnpm lint` fails | .oxlintrc.json |
+| Law                                                                                                                                                                                                                                                                                                            | Kind (lint, type or test?) | Generator                                  | Plant                                                                                 | Where                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------- | ------------------------------ |
+| N7, new: a `.break` left by a dead breaker, a gone holder's label, and two live takers B and C, run in the review's order by `Deferred` gates on the in-memory FileSystem, never give two live holders: one `hold` returns, the other waits until it is released, then holds. Red on today's code at `e63d54c` | test                       | scenario: the review's order, 1 to 6 above | on the fixed code, put back `fs.remove(breaker)` for a stale `.break`: both hold, red | scripts/typecheck-lock.test.ts |
+| L3, new: no `scripts/typecheck*` file compares `_tag` by hand; `anti-slop-effect/no-manual-tag-comparison` covers them                                                                                                                                                                                         | lint                       | lint                                       | a `seen._tag === "held"` put back in `LocksFile.ts`: `pnpm lint` fails                | .oxlintrc.json                 |
 
 No law is loosened or moved. N3 and N4 stay as written.
 
@@ -837,13 +849,13 @@ No law is loosened or moved. N3 and N4 stay as written.
 
 ### Files, amended
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| `scripts/typecheck-lock.test.ts` | tests | tests | N7, and its 10 comparisons matched |
-| `scripts/typecheck.test.ts` | tests | tests | its 6 comparisons matched |
-| `.oxlintrc.json` | tests | 3 | the `scripts/typecheck*` globs in the 0567 block (L3) |
-| `scripts/typecheck/LocksFile.ts` | build | 20 | `breakStale` at every depth, `.break` released only when its own, 6 comparisons matched |
-| `scripts/typecheck/Look.ts`, `scripts/typecheck/Typecheck.ts` | build | 4 | one comparison each matched |
+| File                                                          | Owner | Product lines expected | Change                                                                                  |
+| ------------------------------------------------------------- | ----- | ---------------------- | --------------------------------------------------------------------------------------- |
+| `scripts/typecheck-lock.test.ts`                              | tests | tests                  | N7, and its 10 comparisons matched                                                      |
+| `scripts/typecheck.test.ts`                                   | tests | tests                  | its 6 comparisons matched                                                               |
+| `.oxlintrc.json`                                              | tests | 3                      | the `scripts/typecheck*` globs in the 0567 block (L3)                                   |
+| `scripts/typecheck/LocksFile.ts`                              | build | 20                     | `breakStale` at every depth, `.break` released only when its own, 6 comparisons matched |
+| `scripts/typecheck/Look.ts`, `scripts/typecheck/Typecheck.ts` | build | 4                      | one comparison each matched                                                             |
 
 About 27 product lines more than "Size" says. The quest's budget line is not changed: this is the
 one fix round it priced.
@@ -893,17 +905,17 @@ with the options of their first block, the two vendored plugins, `--no-ignore`, 
 `scripts/` (24 files), with the config's ignore list matched after. The branch head was `0df871b21`,
 before the build's fix. 207 hits in all, none ignored:
 
-| Folder | Hits by rule |
-|---|---|
-| `scripts/typecheck.ts` | none |
-| `scripts/typecheck/**` | `no-manual-tag-comparison` 7, `require-readable-spacing` 36, `prefer-effect-match` 2 (`CommandsTest.ts:33`, `NodeModulesFs.ts:17`), `max-ternary-depth` 1 (`CommandsTest.ts:33`) |
-| `scripts/typecheck.test.ts` | `require-readable-spacing` 20, `require-safety-comment-for-type-assertion` 1 (`:86`), `no-manual-tagged-construction` 1 (`:292`) |
-| `scripts/typecheck-lock.test.ts` | `require-readable-spacing` 34, `no-manual-tagged-construction` 1 (`:155`) |
-| `scripts/typecheck.integration.test.ts` | `require-readable-spacing` 18, `no-manual-tagged-construction` 2 (`:268`, `:269`) |
-| `scripts/caps.test.ts` | `require-readable-spacing` 58, `no-runtime-typeof` 3 (`:73`, `:332`, `:713`) |
-| `scripts/effect-arbitrary.test.ts` | `require-readable-spacing` 18, `no-manual-tag-comparison` 3 (`:72`, `:90`, `:132`) |
-| `scripts/testhome.test.ts` | `require-readable-spacing` 2 |
-| `scripts/testhome.ts`, `scripts/vitest.setup.ts` | none |
+| Folder                                           | Hits by rule                                                                                                                                                                     |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/typecheck.ts`                           | none                                                                                                                                                                             |
+| `scripts/typecheck/**`                           | `no-manual-tag-comparison` 7, `require-readable-spacing` 36, `prefer-effect-match` 2 (`CommandsTest.ts:33`, `NodeModulesFs.ts:17`), `max-ternary-depth` 1 (`CommandsTest.ts:33`) |
+| `scripts/typecheck.test.ts`                      | `require-readable-spacing` 20, `require-safety-comment-for-type-assertion` 1 (`:86`), `no-manual-tagged-construction` 1 (`:292`)                                                 |
+| `scripts/typecheck-lock.test.ts`                 | `require-readable-spacing` 34, `no-manual-tagged-construction` 1 (`:155`)                                                                                                        |
+| `scripts/typecheck.integration.test.ts`          | `require-readable-spacing` 18, `no-manual-tagged-construction` 2 (`:268`, `:269`)                                                                                                |
+| `scripts/caps.test.ts`                           | `require-readable-spacing` 58, `no-runtime-typeof` 3 (`:73`, `:332`, `:713`)                                                                                                     |
+| `scripts/effect-arbitrary.test.ts`               | `require-readable-spacing` 18, `no-manual-tag-comparison` 3 (`:72`, `:90`, `:132`)                                                                                               |
+| `scripts/testhome.test.ts`                       | `require-readable-spacing` 2                                                                                                                                                     |
+| `scripts/testhome.ts`, `scripts/vitest.setup.ts` | none                                                                                                                                                                             |
 
 The `no-manual-tag-comparison` hits inside the typecheck port are 7 of the 8 product lines the first
 fix round named: `LocksFile.ts:104, 108, 117, 168, 175`, `Look.ts:84` and `Typecheck.ts:69`.
@@ -936,7 +948,13 @@ const TYPECHECK = [
 ];
 
 /** The folders and files the zero lock's run reads: the scope. */
-const ROOTS = ["next", ".agents", "oxlint-plugins", ".github/ci", ...TYPECHECK.map((glob) => glob.replace(/\/\*\*$/, ""))];
+const ROOTS = [
+  "next",
+  ".agents",
+  "oxlint-plugins",
+  ".github/ci",
+  ...TYPECHECK.map((glob) => glob.replace(/\/\*\*$/, "")),
+];
 
 export const folders = (root: string): ReadonlyArray<string> => [
   // ... the three tooling folders, as today
@@ -992,10 +1010,10 @@ picks per run.
 
 ### Laws, changed and new
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| L8, new: the zero lock's scope holds the typecheck port's four globs, and for the repository's own config no taken rule's block names a glob the lock refuses: `folders(ROOT)` contains the four, and `lock(folders(ROOT), listed(rule), new Map()).refused` is `[]` for every rule in `TAKEN` | test | scenario: the repository's own config and disk, one case | drop `...TYPECHECK` from `folders()`: L8 is red, naming the four globs for `no-manual-tag-comparison`, and `pnpm lint` prints its 4 refused lines again | oxlint-plugins/anti-slop.test.ts |
-| L9, new: `pnpm lint`'s zero lock prints no line for the four globs: the lock's run reads them, and every taken rule's block names each glob where the rule has no hit | lint | lint | (a) drop the four port paths from `ROOTS`: the run counts no hit there, and lint prints "has no hit left" lines for `require-readable-spacing` in `scripts/typecheck/**` and the others; (b) take `scripts/typecheck.ts` out of the `no-unknown-returns` block: lint prints that one line | oxlint-plugins/anti-slop.ts |
+| Law                                                                                                                                                                                                                                                                                            | Kind (lint, type or test?) | Generator                                                | Plant                                                                                                                                                                                                                                                                                     | Where                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| L8, new: the zero lock's scope holds the typecheck port's four globs, and for the repository's own config no taken rule's block names a glob the lock refuses: `folders(ROOT)` contains the four, and `lock(folders(ROOT), listed(rule), new Map()).refused` is `[]` for every rule in `TAKEN` | test                       | scenario: the repository's own config and disk, one case | drop `...TYPECHECK` from `folders()`: L8 is red, naming the four globs for `no-manual-tag-comparison`, and `pnpm lint` prints its 4 refused lines again                                                                                                                                   | oxlint-plugins/anti-slop.test.ts |
+| L9, new: `pnpm lint`'s zero lock prints no line for the four globs: the lock's run reads them, and every taken rule's block names each glob where the rule has no hit                                                                                                                          | lint                       | lint                                                     | (a) drop the four port paths from `ROOTS`: the run counts no hit there, and lint prints "has no hit left" lines for `require-readable-spacing` in `scripts/typecheck/**` and the others; (b) take `scripts/typecheck.ts` out of the `no-unknown-returns` block: lint prints that one line | oxlint-plugins/anti-slop.ts      |
 
 L3 stays as written; with this amendment it can be green. L4's property of `lock` is unchanged,
 since `lock` is. No law is loosened or moved.
@@ -1017,12 +1035,12 @@ since `lock` is. No law is loosened or moved.
 
 ### Files, amended
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| `oxlint-plugins/anti-slop.ts` | tests | 10 | `TYPECHECK` in `folders()`, its paths in `ROOTS`, the comments |
-| `oxlint-plugins/anti-slop.test.ts` | tests | tests | L8 |
-| `.oxlintrc.json` | tests | 28 | the four port globs in each taken rule's block where they have no hit (L9) |
-| `exam-paths.json`, `oxlint-plugins/lint.ts`, `scripts/effect-arbitrary.test.ts`, `scripts/testhome.test.ts` | tests | none | not changed: read for the count and the owners; the 3 `effect-arbitrary.test.ts` hits stay out of scope |
+| File                                                                                                        | Owner | Product lines expected | Change                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------- |
+| `oxlint-plugins/anti-slop.ts`                                                                               | tests | 10                     | `TYPECHECK` in `folders()`, its paths in `ROOTS`, the comments                                          |
+| `oxlint-plugins/anti-slop.test.ts`                                                                          | tests | tests                  | L8                                                                                                      |
+| `.oxlintrc.json`                                                                                            | tests | 28                     | the four port globs in each taken rule's block where they have no hit (L9)                              |
+| `exam-paths.json`, `oxlint-plugins/lint.ts`, `scripts/effect-arbitrary.test.ts`, `scripts/testhome.test.ts` | tests | none                   | not changed: read for the count and the owners; the 3 `effect-arbitrary.test.ts` hits stay out of scope |
 
 About 38 product lines more than "Size" says. The quest's budget line is not changed: this is one
 more small lint change inside the same fix round, done by the tests step.
@@ -1097,13 +1115,13 @@ full branch proof still runs after this repair because the PR changes rerun-trig
 
 ### Files and owners
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| scripts/typecheck.test.ts | tests | tests | N1's Schema inputs and native Effect property runner; same assertions and coverage |
-| scripts/typecheck-lock.test.ts | tests | tests | N2 and N3's Schema inputs and native property runners; same move preconditions and walk |
-| scripts/vitest.setup.ts | tests | tests | one seed default for fast-check and native Effect Arbitrary |
-| docs/plan/quests/port-typecheck-PLAN.md | lead | docs | this unsigned amendment, for the lead to reread and approve |
-| field/runs/2026-11-17-t766-property-runners.json | tests | docs | the repair's actual safe checks, restored controls and remaining remote proof |
+| File                                             | Owner | Product lines expected | Change                                                                                  |
+| ------------------------------------------------ | ----- | ---------------------- | --------------------------------------------------------------------------------------- |
+| scripts/typecheck.test.ts                        | tests | tests                  | N1's Schema inputs and native Effect property runner; same assertions and coverage      |
+| scripts/typecheck-lock.test.ts                   | tests | tests                  | N2 and N3's Schema inputs and native property runners; same move preconditions and walk |
+| scripts/vitest.setup.ts                          | tests | tests                  | one seed default for fast-check and native Effect Arbitrary                             |
+| docs/plan/quests/port-typecheck-PLAN.md          | lead  | docs                   | this unsigned amendment, for the lead to reread and approve                             |
+| field/runs/2026-11-17-t766-property-runners.json | tests | docs                   | the repair's actual safe checks, restored controls and remaining remote proof           |
 
 No new owner question. This follows the existing decisions and the lead's confirmed preservation
 requirements. No law, process guard, compiler limit or product code is weakened.
@@ -1120,8 +1138,7 @@ reproduces it with no planted product break:
 4. 501 releases. The old `release` unconditionally removes `.child` before checking the label's
    owner, so it removes 502's guard and 503 starts beside command 602.
 
-Both 502's command and 503 are new, undisplaced holders. This is not the accepted overlap with
-501. The lead authorizes the bounded ownership fix under N3: `LocksFile.release` checks that the
+Both 502's command and 503 are new, undisplaced holders. This is not the accepted overlap with 501. The lead authorizes the bounded ownership fix under N3: `LocksFile.release` checks that the
 label still names this process before removing either the child guard or the label. An ordinary
 holder still removes both files; a repeated release is harmless; a displaced holder removes
 neither. The existing final label check remains. No timeout, process handling, lock-acquisition
@@ -1133,10 +1150,10 @@ regression and N1, N2, N3, N4 and N7 must pass. Removing the new ownership guard
 regression red again; restore it byte for byte afterward. The run row keeps the original full-run
 failure and the exact seven-move proof as well as the restored results.
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| scripts/typecheck/LocksFile.ts | build | 5 | the existing N3 ownership rule protects both child guard and label on release |
-| scripts/typecheck-lock.test.ts | tests | tests | the seven-move T766 regression, red before the release fix |
+| File                           | Owner | Product lines expected | Change                                                                        |
+| ------------------------------ | ----- | ---------------------- | ----------------------------------------------------------------------------- |
+| scripts/typecheck/LocksFile.ts | build | 5                      | the existing N3 ownership rule protects both child guard and label on release |
+| scripts/typecheck-lock.test.ts | tests | tests                  | the seven-move T766 regression, red before the release fix                    |
 
 No new owner question. This applies the approved lock ownership invariant to both files and
 keeps the same assertions, input reach and global seed.
@@ -1144,5 +1161,19 @@ keeps the same assertions, input reach and global seed.
 ## Findings
 
 ```json
-{"_tag":"finding","id":"2026-11-16-stray-typecheck-log-in-git","date":"2026-11-16","by":"plan","model":"claude-opus-5-5","rule":"dead_code","location":{"path":"pr758-typecheck.out","line":1},"says":"Today's repo root tracks pr758-typecheck.out, a saved pnpm typecheck log that no program, test or doc reads, added by a pull request about an earlier decision.","proof":"git ls-files pr758-typecheck.out prints the path; git log -- pr758-typecheck.out shows only 30f9e07 (pull request 1384, an earlier decision amended); its first line is '$ sh scripts/typecheck.sh' and the next a Node version warning; rg -n pr758 finds no reader.","cost":"A raw run output in git, against 0027's rule that results stay out of it, and one more stale hit for every search of typecheck.sh.","head":"59910b0a4c84a36d4088d961dac3fdf756222d01","ticket":766,"pr":null}
+{
+  "_tag": "finding",
+  "id": "2026-11-16-stray-typecheck-log-in-git",
+  "date": "2026-11-16",
+  "by": "plan",
+  "model": "claude-opus-5-5",
+  "rule": "dead_code",
+  "location": { "path": "pr758-typecheck.out", "line": 1 },
+  "says": "Today's repo root tracks pr758-typecheck.out, a saved pnpm typecheck log that no program, test or doc reads, added by a pull request about an earlier decision.",
+  "proof": "git ls-files pr758-typecheck.out prints the path; git log -- pr758-typecheck.out shows only 30f9e07 (pull request 1384, an earlier decision amended); its first line is '$ sh scripts/typecheck.sh' and the next a Node version warning; rg -n pr758 finds no reader.",
+  "cost": "A raw run output in git, against 0027's rule that results stay out of it, and one more stale hit for every search of typecheck.sh.",
+  "head": "59910b0a4c84a36d4088d961dac3fdf756222d01",
+  "ticket": 766,
+  "pr": null
+}
 ```

@@ -9,7 +9,10 @@ import * as fc from "fast-check";
 const SEED = 119120;
 
 /** fast-check's own failure report, with its counterexample, as a law's typed failure. */
-class PropertyFailed extends Schema.TaggedError<PropertyFailed, { readonly brand: unique symbol }>()("PropertyFailed", {
+class PropertyFailed extends Schema.TaggedError<
+  PropertyFailed,
+  { readonly brand: unique symbol }
+>()("PropertyFailed", {
   cause: Schema.Defect(),
 }) {}
 
@@ -28,7 +31,9 @@ class PropertyFailed extends Schema.TaggedError<PropertyFailed, { readonly brand
  * @category testing
  */
 export const stopOnAbort = (signal: AbortSignal) =>
-  Effect.suspend(() => (signal.aborted ? Effect.fail(new fc.PreconditionFailure(true)) : Effect.void));
+  Effect.suspend(() =>
+    signal.aborted ? Effect.fail(new fc.PreconditionFailure(true)) : Effect.void,
+  );
 
 /**
  * Checks `law` on values from `arbitrary`, each in a scope of its own, from the shared seed. `parameters`
@@ -44,10 +49,13 @@ export const property = <A>(
   law: (value: A) => Effect.Effect<unknown, unknown, Scope.Scope>,
   parameters: fc.Parameters<[A]>,
 ): Effect.Effect<void, PropertyFailed> => {
-  const run = (signal: AbortSignal, value: A) => stopOnAbort(signal).pipe(Effect.andThen(Effect.scoped(law(value))));
+  const run = (signal: AbortSignal, value: A) =>
+    stopOnAbort(signal).pipe(Effect.andThen(Effect.scoped(law(value))));
 
   const checked = (signal: AbortSignal) =>
-    fc.asyncProperty(arbitrary, (value) => Effect.runPromise(Effect.asVoid(run(signal, value)), { signal }));
+    fc.asyncProperty(arbitrary, (value) =>
+      Effect.runPromise(Effect.asVoid(run(signal, value)), { signal }),
+    );
 
   const options = { seed: SEED, includeErrorInReport: true, ...parameters };
   const assert = (signal: AbortSignal) => fc.assert(checked(signal), options);

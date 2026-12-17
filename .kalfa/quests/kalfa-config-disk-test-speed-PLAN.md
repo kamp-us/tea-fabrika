@@ -17,13 +17,13 @@ draws. This plan keeps the parts exactly as they are, as the brief says; fixing 
 Measured by the lead, locally, `pnpm exec vitest run src/SettingGroup.disk.test.ts --reporter=verbose` in `kalfa/config`:
 the whole file takes 77 s, 34 tests, each 0.4 to 3.3 s. Per law, parts summed, in s:
 
-| Law | s | Law | s | Law | s |
-| --- | ---: | --- | ---: | --- | ---: |
-| D1 | 8.3 | D4 lock-write | 7.7 | D9 read | 7.5 |
-| D2 | 7.5 | D4 rename | 8.1 | D9 lock | 7.1 |
-| D3 | 3.0 | D5 | 5.6 | D10 | 0.7 |
-| D4 success | 4.9 | D6 | 1.0 | D11 | 6.9 |
-| | | D7 | 5.9 | D8 | 0.4 |
+| Law        |   s | Law           |   s | Law     |   s |
+| ---------- | --: | ------------- | --: | ------- | --: |
+| D1         | 8.3 | D4 lock-write | 7.7 | D9 read | 7.5 |
+| D2         | 7.5 | D4 rename     | 8.1 | D9 lock | 7.1 |
+| D3         | 3.0 | D5            | 5.6 | D10     | 0.7 |
+| D4 success | 4.9 | D6            | 1.0 | D11     | 6.9 |
+|            |     | D7            | 5.9 | D8      | 0.4 |
 
 CI, from the ticket: 67.3 s median, 110.6 s max, over 30 runs. So CI's median is about 0.87 times this box, and CI's
 max about 1.64 times its median.
@@ -56,12 +56,12 @@ that is lost shows as a missing test name, which law S1 below catches. Call, 85%
 
 Four test files, one per law group, named for what the group claims. Every law body moves byte for byte.
 
-| File | Laws | What they claim | Local s |
-| --- | --- | --- | ---: |
-| `SettingGroup.disk.write.test.ts` | D1, D6, D7, D8 | what a call writes: the edit, nothing when nothing changed, through a link, and one span that never holds a secret | 15.6 |
-| `SettingGroup.disk.rename.test.ts` | D4 (all three laws) | the file sees one rename: on success, with the lock's write refused, with the rename refused | 20.7 |
-| `SettingGroup.disk.faults.test.ts` | D3, D9 (both laws) | a disk that refuses: a lock already held, a refused read, a refused lock create | 17.6 |
-| `SettingGroup.disk.refused.test.ts` | D2, D5, D10, D11 | a call that cannot go as asked: a refused edit, a missing file or folder, no home, and the closing sentence every failure ends with | 20.7 |
+| File                                | Laws                | What they claim                                                                                                                     | Local s |
+| ----------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------: |
+| `SettingGroup.disk.write.test.ts`   | D1, D6, D7, D8      | what a call writes: the edit, nothing when nothing changed, through a link, and one span that never holds a secret                  |    15.6 |
+| `SettingGroup.disk.rename.test.ts`  | D4 (all three laws) | the file sees one rename: on success, with the lock's write refused, with the rename refused                                        |    20.7 |
+| `SettingGroup.disk.faults.test.ts`  | D3, D9 (both laws)  | a disk that refuses: a lock already held, a refused read, a refused lock create                                                     |    17.6 |
+| `SettingGroup.disk.refused.test.ts` | D2, D5, D10, D11    | a call that cannot go as asked: a refused edit, a missing file or folder, no home, and the closing sentence every failure ends with |    20.7 |
 
 The four sum to 74.6 s, the lead's per-law total. The largest, 20.7 s, would be about 18 s median and 30 s max on CI by
 the ratios above. The ticket's bar is the median, so there is room. Three files would put one near 25 s local (about
@@ -162,13 +162,13 @@ D4's lock-write law, part 2 of 3, from file to answer:
 
 No product code changes, so there is no new behavior to plant against. These laws hold the move itself.
 
-| Id | Kind | Law | Generated inputs | Plant (what turns it red) |
-| --- | --- | --- | --- | --- |
-| S1 | test, one-time, not committed | The 34 test titles of today's `SettingGroup.disk.test.ts` on main equal the titles across the four new files, each once, all passing. Compare `vitest run --reporter=json` on main's file with the same on the four files: sorted title lists equal, 34 entries, every `status` `passed`. | No: a one-time comparison of two fixed lists. | Leave the D6 law out of the write file: 33 titles, red. Drop one `for (const part of PARTS)` loop and keep one copy of its law: 32 titles, red. |
-| S2 | lint, `max-lines` (oxlint, default 1,000) | With the exception at `.oxlintrc.json` line 75 gone, every new or grown file is under 1,000 lines. | No: lint reads the files. | Put the whole harness and D2, D5, D10, D11 into the write file: over 1,000 lines, `pnpm lint` red. |
-| S3 | review, by eye | Every law body, plant comment, helper and the `check`, `third` and `PARTS` values move unchanged. `git diff -w --color-moved=dimmed-zebra origin/main` shows each as moved; the only changed lines are imports, `export` keywords, the file heads and the two comments that name the old file. | No: a diff check. | Change `third`'s fast runs from 9 to 8 while moving it: the line shows as changed, not moved; the review is red. |
-| S4 | measure, in the done-when | Each of the four files takes under 25 s local when the four run together, `pnpm exec vitest run src/SettingGroup.disk.*.test.ts --reporter=verbose` (the `window` file runs too). Record each file's time for the PR body, beside today's 77 s. | No: a time. | Put D4 and D9 in one file: about 35 s, over the bar. |
-| S5 | test, plants rerun once | The moved laws still reach the code: one plant per file, from the plant comments already written, each run once, seen red, undone. Write: D1's "find the user file from `HOME` before `$DEMO_HOME`". Rename: D4's "write the new text into the file in place". Faults: D3's "remove the lock on failure even when another writer made it". Refused: D2's "rename the lock over the file even when the edit refused". | The laws' own generators, unchanged. | Each plant named is the plant. |
+| Id  | Kind                                      | Law                                                                                                                                                                                                                                                                                                                                                                                                                  | Generated inputs                              | Plant (what turns it red)                                                                                                                       |
+| --- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | test, one-time, not committed             | The 34 test titles of today's `SettingGroup.disk.test.ts` on main equal the titles across the four new files, each once, all passing. Compare `vitest run --reporter=json` on main's file with the same on the four files: sorted title lists equal, 34 entries, every `status` `passed`.                                                                                                                            | No: a one-time comparison of two fixed lists. | Leave the D6 law out of the write file: 33 titles, red. Drop one `for (const part of PARTS)` loop and keep one copy of its law: 32 titles, red. |
+| S2  | lint, `max-lines` (oxlint, default 1,000) | With the exception at `.oxlintrc.json` line 75 gone, every new or grown file is under 1,000 lines.                                                                                                                                                                                                                                                                                                                   | No: lint reads the files.                     | Put the whole harness and D2, D5, D10, D11 into the write file: over 1,000 lines, `pnpm lint` red.                                              |
+| S3  | review, by eye                            | Every law body, plant comment, helper and the `check`, `third` and `PARTS` values move unchanged. `git diff -w --color-moved=dimmed-zebra origin/main` shows each as moved; the only changed lines are imports, `export` keywords, the file heads and the two comments that name the old file.                                                                                                                       | No: a diff check.                             | Change `third`'s fast runs from 9 to 8 while moving it: the line shows as changed, not moved; the review is red.                                |
+| S4  | measure, in the done-when                 | Each of the four files takes under 25 s local when the four run together, `pnpm exec vitest run src/SettingGroup.disk.*.test.ts --reporter=verbose` (the `window` file runs too). Record each file's time for the PR body, beside today's 77 s.                                                                                                                                                                      | No: a time.                                   | Put D4 and D9 in one file: about 35 s, over the bar.                                                                                            |
+| S5  | test, plants rerun once                   | The moved laws still reach the code: one plant per file, from the plant comments already written, each run once, seen red, undone. Write: D1's "find the user file from `HOME` before `$DEMO_HOME`". Rename: D4's "write the new text into the file in place". Faults: D3's "remove the lock on failure even when another writer made it". Refused: D2's "rename the lock over the file even when the edit refused". | The laws' own generators, unchanged.          | Each plant named is the plant.                                                                                                                  |
 
 Why S1 is a one-time run and not a committed test: the loss it guards against is a law that was in the old file and is
 in no new file. Once the PR lands, the old file is gone and nothing is left to compare against; the review keeps the
@@ -179,17 +179,17 @@ No `## Generators` section: no law here draws new inputs. The disk laws keep the
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/config/src/SettingGroup.disk.test.ts` → `SettingGroup.disk.write.test.ts` | `git mv`; keep D1, D6, D7, D8 and `printed`; new head; imports from the support file | 0; about 330 lines |
-| `kalfa/config/src/SettingGroup.disk.rename.test.ts` | new: D4's three laws, `renamedOnce`, `refusedAtLock` | 0; about 160 |
-| `kalfa/config/src/SettingGroup.disk.faults.test.ts` | new: D3, D9's two laws, `faulted` | 0; about 170 |
-| `kalfa/config/src/SettingGroup.disk.refused.test.ts` | new: D2, D5, D10, D11, `closes` | 0; about 400 |
-| `kalfa/config/src/SettingGroup.disk.test-support.ts` | add the harness (moved), the old file's two describing paragraphs in its head | 0; +about 150, to about 670 |
-| `kalfa/config/src/MemoryFiles.test-support.ts` | line 375's comment names the new files | 0; 1 |
-| `kalfa/config/src/SettingGroup.disk.integration.test.ts` | line 2's comment names the new files | 0; 1 |
-| `.oxlintrc.json` | drop line 75's exception | 0; -1 |
-| `.kalfa/quests/kalfa-config-disk-test-speed-PLAN.md` | this plan | 0 |
+| File                                                                             | Change                                                                               | Product lines expected      |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------- |
+| `kalfa/config/src/SettingGroup.disk.test.ts` → `SettingGroup.disk.write.test.ts` | `git mv`; keep D1, D6, D7, D8 and `printed`; new head; imports from the support file | 0; about 330 lines          |
+| `kalfa/config/src/SettingGroup.disk.rename.test.ts`                              | new: D4's three laws, `renamedOnce`, `refusedAtLock`                                 | 0; about 160                |
+| `kalfa/config/src/SettingGroup.disk.faults.test.ts`                              | new: D3, D9's two laws, `faulted`                                                    | 0; about 170                |
+| `kalfa/config/src/SettingGroup.disk.refused.test.ts`                             | new: D2, D5, D10, D11, `closes`                                                      | 0; about 400                |
+| `kalfa/config/src/SettingGroup.disk.test-support.ts`                             | add the harness (moved), the old file's two describing paragraphs in its head        | 0; +about 150, to about 670 |
+| `kalfa/config/src/MemoryFiles.test-support.ts`                                   | line 375's comment names the new files                                               | 0; 1                        |
+| `kalfa/config/src/SettingGroup.disk.integration.test.ts`                         | line 2's comment names the new files                                                 | 0; 1                        |
+| `.oxlintrc.json`                                                                 | drop line 75's exception                                                             | 0; -1                       |
+| `.kalfa/quests/kalfa-config-disk-test-speed-PLAN.md`                             | this plan                                                                            | 0                           |
 
 No `layer-rules.json` change: every file is in `kalfa/config/src`, the `kalfa-config` layer, and the new names do not
 start with `Cli`, so the `kalfa-config-cli` row does not reach them. Three other files import the support file

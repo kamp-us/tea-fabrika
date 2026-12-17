@@ -2,12 +2,15 @@
 // string, else an `Error`'s `name`, else the value's `typeof`. Pure, so the law calls it straight, in memory.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Schema } from "effect";
+
 import { readTag } from "./internal/outputs.ts";
 import { between, check, pick } from "./Runner.test-support.ts";
 
 class Late extends Schema.TaggedError<Late, { readonly brand: unique symbol }>()("Late", {}) {}
 
-class Gone extends Schema.TaggedError<Gone, { readonly brand: unique symbol }>()("Gone", { at: Schema.Int }) {}
+class Gone extends Schema.TaggedError<Gone, { readonly brand: unique symbol }>()("Gone", {
+  at: Schema.Int,
+}) {}
 
 /** One typed failure, and the tag a `refused` entry names for it. */
 interface Failed {
@@ -47,7 +50,9 @@ it.effect.prop(
   { first: failures, second: failures, two: pick([false, true]) },
   ({ first, second, two }) =>
     Effect.sync(() => {
-      const cause = two ? Cause.combine(Cause.fail(first.error), Cause.fail(second.error)) : Cause.fail(first.error);
+      const cause = two
+        ? Cause.combine(Cause.fail(first.error), Cause.fail(second.error))
+        : Cause.fail(first.error);
 
       expect(readTag(cause), "the first failure's tag").toBe(first.tag);
     }),

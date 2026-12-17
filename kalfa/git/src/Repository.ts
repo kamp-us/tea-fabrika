@@ -5,8 +5,24 @@
  *
  * This file holds the contract and the one wrap every adapter gets, and nothing that runs git. A call never reads HEAD and never changes the files of a working copy. `writeCommit` adds one commit and `moveRef` moves one ref, and `fetch` adds the objects of a remote's refs; no other call writes. Each adapter is its own entry point, `memory` and `process`.
  */
-import { Clock, Context, type Duration, Effect, Option, Order, Predicate, Schema, type Scope } from "effect";
-import { isReadonlyArrayNonEmpty, lastNonEmpty, sort, type NonEmptyReadonlyArray } from "effect/Array";
+import {
+  Clock,
+  Context,
+  type Duration,
+  Effect,
+  Option,
+  Order,
+  Predicate,
+  Schema,
+  type Scope,
+} from "effect";
+import {
+  isReadonlyArrayNonEmpty,
+  lastNonEmpty,
+  sort,
+  type NonEmptyReadonlyArray,
+} from "effect/Array";
+
 import * as Commit from "./Commit.ts";
 import { CommitId } from "./CommitId.ts";
 import * as Credentials from "./Credentials.ts";
@@ -22,19 +38,22 @@ import { Path, TreeId } from "./Tree.ts";
  *
  * @category errors
  */
-export class NoSuchCommit extends Schema.TaggedError<NoSuchCommit, { readonly brand: unique symbol }>()(
-  "NoSuchCommit",
-  { id: CommitId },
-) {}
+export class NoSuchCommit extends Schema.TaggedError<
+  NoSuchCommit,
+  { readonly brand: unique symbol }
+>()("NoSuchCommit", { id: CommitId }) {}
 
 /**
  * The repository holds no tree with that id: it is missing, or it names a commit, a blob or a tag.
  *
  * @category errors
  */
-export class NoSuchTree extends Schema.TaggedError<NoSuchTree, { readonly brand: unique symbol }>()("NoSuchTree", {
-  id: TreeId,
-}) {}
+export class NoSuchTree extends Schema.TaggedError<NoSuchTree, { readonly brand: unique symbol }>()(
+  "NoSuchTree",
+  {
+    id: TreeId,
+  },
+) {}
 
 /**
  * A ref under the asked name points at something that is not a commit.
@@ -45,26 +64,26 @@ export class NoSuchTree extends Schema.TaggedError<NoSuchTree, { readonly brand:
  *
  * @category errors
  */
-export class RefNotCommit extends Schema.TaggedError<RefNotCommit, { readonly brand: unique symbol }>()(
-  "RefNotCommit",
-  {
-    ref: Ref.RefName,
-    points: Schema.Literals(["symbolic", "tag", "tree", "blob"]),
-  },
-) {}
+export class RefNotCommit extends Schema.TaggedError<
+  RefNotCommit,
+  { readonly brand: unique symbol }
+>()("RefNotCommit", {
+  ref: Ref.RefName,
+  points: Schema.Literals(["symbolic", "tag", "tree", "blob"]),
+}) {}
 
 /**
  * A commit could not be read as text: git holds its message, author or committer in bytes that are not UTF-8, or a header is malformed.
  *
  * @category errors
  */
-export class UnreadableCommit extends Schema.TaggedError<UnreadableCommit, { readonly brand: unique symbol }>()(
-  "UnreadableCommit",
-  {
-    id: CommitId,
-    reason: Schema.Literals(["message", "author", "committer", "header"]),
-  },
-) {}
+export class UnreadableCommit extends Schema.TaggedError<
+  UnreadableCommit,
+  { readonly brand: unique symbol }
+>()("UnreadableCommit", {
+  id: CommitId,
+  reason: Schema.Literals(["message", "author", "committer", "header"]),
+}) {}
 
 /**
  * The repository is shallow, so a call that reads history cannot know its answer.
@@ -75,20 +94,23 @@ export class UnreadableCommit extends Schema.TaggedError<UnreadableCommit, { rea
  *
  * @category errors
  */
-export class HistoryTooShort extends Schema.TaggedError<HistoryTooShort, { readonly brand: unique symbol }>()(
-  "HistoryTooShort",
-  {},
-) {}
+export class HistoryTooShort extends Schema.TaggedError<
+  HistoryTooShort,
+  { readonly brand: unique symbol }
+>()("HistoryTooShort", {}) {}
 
 /**
  * An answer would hold more than a limit allows: more commits (a walk or a merge-base answer), more refs or more changed files than the setting.
  *
  * @category errors
  */
-export class TooMany extends Schema.TaggedError<TooMany, { readonly brand: unique symbol }>()("TooMany", {
-  limit: Schema.Literals(["commits", "refs", "files"]),
-  most: Schema.Int,
-}) {}
+export class TooMany extends Schema.TaggedError<TooMany, { readonly brand: unique symbol }>()(
+  "TooMany",
+  {
+    limit: Schema.Literals(["commits", "refs", "files"]),
+    most: Schema.Int,
+  },
+) {}
 
 /**
  * The files of a diff hold more content than `limits.diff` allows, counting each changed file's bytes before and after.
@@ -99,10 +121,10 @@ export class TooMany extends Schema.TaggedError<TooMany, { readonly brand: uniqu
  *
  * @category errors
  */
-export class DiffTooLarge extends Schema.TaggedError<DiffTooLarge, { readonly brand: unique symbol }>()(
-  "DiffTooLarge",
-  { most: Schema.Int },
-) {}
+export class DiffTooLarge extends Schema.TaggedError<
+  DiffTooLarge,
+  { readonly brand: unique symbol }
+>()("DiffTooLarge", { most: Schema.Int }) {}
 
 /**
  * A range has no one merge base to measure from: `bases` holds none (the two share no history) or more than one (a criss-cross).
@@ -113,7 +135,10 @@ export class DiffTooLarge extends Schema.TaggedError<DiffTooLarge, { readonly br
  *
  * @category errors
  */
-export class UnclearBase extends Schema.TaggedError<UnclearBase, { readonly brand: unique symbol }>()("UnclearBase", {
+export class UnclearBase extends Schema.TaggedError<
+  UnclearBase,
+  { readonly brand: unique symbol }
+>()("UnclearBase", {
   bases: Schema.Array(CommitId),
 }) {}
 
@@ -126,9 +151,12 @@ export class UnclearBase extends Schema.TaggedError<UnclearBase, { readonly bran
  *
  * @category errors
  */
-export class NotUtf8 extends Schema.TaggedError<NotUtf8, { readonly brand: unique symbol }>()("NotUtf8", {
-  path: Path,
-}) {}
+export class NotUtf8 extends Schema.TaggedError<NotUtf8, { readonly brand: unique symbol }>()(
+  "NotUtf8",
+  {
+    path: Path,
+  },
+) {}
 
 /**
  * A path holds no file, so it has no bytes and no lines: `holds` says what it holds, a folder, a link or a submodule.
@@ -139,10 +167,13 @@ export class NotUtf8 extends Schema.TaggedError<NotUtf8, { readonly brand: uniqu
  *
  * @category errors
  */
-export class NotAFile extends Schema.TaggedError<NotAFile, { readonly brand: unique symbol }>()("NotAFile", {
-  path: Schema.String,
-  holds: Schema.Literals(["folder", "link", "submodule"]),
-}) {}
+export class NotAFile extends Schema.TaggedError<NotAFile, { readonly brand: unique symbol }>()(
+  "NotAFile",
+  {
+    path: Schema.String,
+    holds: Schema.Literals(["folder", "link", "submodule"]),
+  },
+) {}
 
 /**
  * A file holds more bytes than `limits.blob`: too large to read, or, given to `editTree`, too large to read back.
@@ -153,10 +184,10 @@ export class NotAFile extends Schema.TaggedError<NotAFile, { readonly brand: uni
  *
  * @category errors
  */
-export class FileTooLarge extends Schema.TaggedError<FileTooLarge, { readonly brand: unique symbol }>()(
-  "FileTooLarge",
-  { path: Path, most: Schema.Int },
-) {}
+export class FileTooLarge extends Schema.TaggedError<
+  FileTooLarge,
+  { readonly brand: unique symbol }
+>()("FileTooLarge", { path: Path, most: Schema.Int }) {}
 
 /**
  * A file cannot be made at `path` because `other` is in the way: a file the edit keeps, or a file the edit adds, sits where `path` needs a folder.
@@ -167,49 +198,55 @@ export class FileTooLarge extends Schema.TaggedError<FileTooLarge, { readonly br
  *
  * @category errors
  */
-export class PathInTheWay extends Schema.TaggedError<PathInTheWay, { readonly brand: unique symbol }>()(
-  "PathInTheWay",
-  { path: Path, other: Path },
-) {}
+export class PathInTheWay extends Schema.TaggedError<
+  PathInTheWay,
+  { readonly brand: unique symbol }
+>()("PathInTheWay", { path: Path, other: Path }) {}
 
 /**
  * A commit object is larger than `limits.bytes`.
  *
  * @category errors
  */
-export class TooLarge extends Schema.TaggedError<TooLarge, { readonly brand: unique symbol }>()("TooLarge", {
-  id: CommitId,
-  most: Schema.Int,
-}) {}
+export class TooLarge extends Schema.TaggedError<TooLarge, { readonly brand: unique symbol }>()(
+  "TooLarge",
+  {
+    id: CommitId,
+    most: Schema.Int,
+  },
+) {}
 
 /**
  * A commit's message holds a NUL byte, which git refuses to write.
  *
  * @category errors
  */
-export class NulInMessage extends Schema.TaggedError<NulInMessage, { readonly brand: unique symbol }>()(
-  "NulInMessage",
-  {},
-) {}
+export class NulInMessage extends Schema.TaggedError<
+  NulInMessage,
+  { readonly brand: unique symbol }
+>()("NulInMessage", {}) {}
 
 /**
  * A commit to write would be larger than `limits.bytes`, so it could not be read back.
  *
  * @category errors
  */
-export class TooLargeToWrite extends Schema.TaggedError<TooLargeToWrite, { readonly brand: unique symbol }>()(
-  "TooLargeToWrite",
-  { most: Schema.Int },
-) {}
+export class TooLargeToWrite extends Schema.TaggedError<
+  TooLargeToWrite,
+  { readonly brand: unique symbol }
+>()("TooLargeToWrite", { most: Schema.Int }) {}
 
 /**
  * A ref is not where the caller said it was: it is at another commit, it is gone, or it exists when the caller said it did not.
  *
  * @category errors
  */
-export class RefMoved extends Schema.TaggedError<RefMoved, { readonly brand: unique symbol }>()("RefMoved", {
-  ref: Ref.RefName,
-}) {}
+export class RefMoved extends Schema.TaggedError<RefMoved, { readonly brand: unique symbol }>()(
+  "RefMoved",
+  {
+    ref: Ref.RefName,
+  },
+) {}
 
 /**
  * A ref cannot be made because another ref is in the way: git holds a ref as a file, so a ref cannot sit below a ref or be a folder of one.
@@ -220,7 +257,10 @@ export class RefMoved extends Schema.TaggedError<RefMoved, { readonly brand: uni
  *
  * @category errors
  */
-export class RefInTheWay extends Schema.TaggedError<RefInTheWay, { readonly brand: unique symbol }>()("RefInTheWay", {
+export class RefInTheWay extends Schema.TaggedError<
+  RefInTheWay,
+  { readonly brand: unique symbol }
+>()("RefInTheWay", {
   ref: Ref.RefName,
   other: Ref.RefName,
 }) {}
@@ -234,9 +274,12 @@ export class RefInTheWay extends Schema.TaggedError<RefInTheWay, { readonly bran
  *
  * @category errors
  */
-export class Conflict extends Schema.TaggedError<Conflict, { readonly brand: unique symbol }>()("Conflict", {
-  paths: Schema.NonEmptyArray(Path),
-}) {}
+export class Conflict extends Schema.TaggedError<Conflict, { readonly brand: unique symbol }>()(
+  "Conflict",
+  {
+    paths: Schema.NonEmptyArray(Path),
+  },
+) {}
 
 /**
  * The own commits of a rebase cannot be rebased: `commits` are the merge commits among them, or, when there is no merge commit, the commits with no parent.
@@ -247,47 +290,62 @@ export class Conflict extends Schema.TaggedError<Conflict, { readonly brand: uni
  *
  * @category errors
  */
-export class CannotRebase extends Schema.TaggedError<CannotRebase, { readonly brand: unique symbol }>()(
-  "CannotRebase",
-  { reason: Schema.Literals(["merge", "root"]), commits: Schema.NonEmptyArray(CommitId) },
-) {}
+export class CannotRebase extends Schema.TaggedError<
+  CannotRebase,
+  { readonly brand: unique symbol }
+>()("CannotRebase", {
+  reason: Schema.Literals(["merge", "root"]),
+  commits: Schema.NonEmptyArray(CommitId),
+}) {}
 
 /**
  * A call took longer than its time limit: `limits.remote` for a call that reaches a remote, `limits.time` for every other call. `after` is that limit.
  *
  * @category errors
  */
-export class TimedOut extends Schema.TaggedError<TimedOut, { readonly brand: unique symbol }>()("TimedOut", {
-  after: Schema.Duration,
-}) {}
+export class TimedOut extends Schema.TaggedError<TimedOut, { readonly brand: unique symbol }>()(
+  "TimedOut",
+  {
+    after: Schema.Duration,
+  },
+) {}
 
 /**
  * The git binary could not start.
  *
  * @category errors
  */
-export class NotStarted extends Schema.TaggedError<NotStarted, { readonly brand: unique symbol }>()("NotStarted", {
-  cause: Schema.Defect(),
-}) {}
+export class NotStarted extends Schema.TaggedError<NotStarted, { readonly brand: unique symbol }>()(
+  "NotStarted",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * The git binary ended with a code no call reads as an answer, and kept at most `limits.bytes` of what it said on stderr.
  *
  * @category errors
  */
-export class Exited extends Schema.TaggedError<Exited, { readonly brand: unique symbol }>()("Exited", {
-  code: Schema.Int,
-  stderr: Schema.String,
-}) {}
+export class Exited extends Schema.TaggedError<Exited, { readonly brand: unique symbol }>()(
+  "Exited",
+  {
+    code: Schema.Int,
+    stderr: Schema.String,
+  },
+) {}
 
 /**
  * What the git binary printed could not be read.
  *
  * @category errors
  */
-export class Unreadable extends Schema.TaggedError<Unreadable, { readonly brand: unique symbol }>()("Unreadable", {
-  cause: Schema.Defect(),
-}) {}
+export class Unreadable extends Schema.TaggedError<Unreadable, { readonly brand: unique symbol }>()(
+  "Unreadable",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * The git binary is older than a call needs. `found` holds the version it printed, as numbers, and `needs` the oldest the call takes.
@@ -298,10 +356,13 @@ export class Unreadable extends Schema.TaggedError<Unreadable, { readonly brand:
  *
  * @category errors
  */
-export class GitTooOld extends Schema.TaggedError<GitTooOld, { readonly brand: unique symbol }>()("GitTooOld", {
-  found: Schema.String,
-  needs: Schema.String,
-}) {}
+export class GitTooOld extends Schema.TaggedError<GitTooOld, { readonly brand: unique symbol }>()(
+  "GitTooOld",
+  {
+    found: Schema.String,
+    needs: Schema.String,
+  },
+) {}
 
 /**
  * Git could not answer. The `reason` says how.
@@ -312,12 +373,12 @@ export class GitTooOld extends Schema.TaggedError<GitTooOld, { readonly brand: u
  *
  * @category errors
  */
-export class GitUnavailable extends Schema.TaggedError<GitUnavailable, { readonly brand: unique symbol }>()(
-  "GitUnavailable",
-  {
-    reason: Schema.Union([NotStarted, Exited, Unreadable, GitTooOld]),
-  },
-) {
+export class GitUnavailable extends Schema.TaggedError<
+  GitUnavailable,
+  { readonly brand: unique symbol }
+>()("GitUnavailable", {
+  reason: Schema.Union([NotStarted, Exited, Unreadable, GitTooOld]),
+}) {
   override readonly cause = this.reason;
 }
 
@@ -330,10 +391,10 @@ export class GitUnavailable extends Schema.TaggedError<GitUnavailable, { readonl
  *
  * @category errors
  */
-export class NoRepository extends Schema.TaggedError<NoRepository, { readonly brand: unique symbol }>()(
-  "NoRepository",
-  { path: Schema.String },
-) {}
+export class NoRepository extends Schema.TaggedError<
+  NoRepository,
+  { readonly brand: unique symbol }
+>()("NoRepository", { path: Schema.String }) {}
 
 type Fails = GitUnavailable | TimedOut;
 
@@ -401,7 +462,9 @@ export class Repository extends Context.Service<
     readonly readCommit: (
       id: CommitId,
     ) => Effect.Effect<Commit.Commit, NoSuchCommit | TooLarge | UnreadableCommit | Fails>;
-    readonly readRefs: (under: Ref.RefName) => Effect.Effect<ReadonlyArray<Ref.Ref>, TooMany | RefNotCommit | Fails>;
+    readonly readRefs: (
+      under: Ref.RefName,
+    ) => Effect.Effect<ReadonlyArray<Ref.Ref>, TooMany | RefNotCommit | Fails>;
     readonly walk: (range: {
       readonly include: NonEmptyReadonlyArray<CommitId>;
       readonly exclude: ReadonlyArray<CommitId>;
@@ -428,7 +491,10 @@ export class Repository extends Context.Service<
     readonly readText: (
       commit: CommitId,
       path: Path,
-    ) => Effect.Effect<Option.Option<string>, NotUtf8 | NoSuchCommit | NotAFile | FileTooLarge | Fails>;
+    ) => Effect.Effect<
+      Option.Option<string>,
+      NotUtf8 | NoSuchCommit | NotAFile | FileTooLarge | Fails
+    >;
     readonly diff: (
       from: CommitId,
       to: CommitId,
@@ -446,7 +512,10 @@ export class Repository extends Context.Service<
     ) => Effect.Effect<TreeId, FileTooLarge | NoSuchCommit | NotAFile | PathInTheWay | Fails>;
     readonly writeCommit: (
       commit: NewCommit,
-    ) => Effect.Effect<Commit.Commit, NoSuchTree | NoSuchCommit | NulInMessage | TooLargeToWrite | Fails>;
+    ) => Effect.Effect<
+      Commit.Commit,
+      NoSuchTree | NoSuchCommit | NulInMessage | TooLargeToWrite | Fails
+    >;
     readonly moveRef: (move: {
       readonly ref: Ref.RefName;
       readonly from: Option.Option<CommitId>;
@@ -544,7 +613,10 @@ export type Raw = Omit<
    */
   readonly rebase: (rebase: {
     readonly onto: CommitId;
-    readonly commits: NonEmptyReadonlyArray<{ readonly commit: Commit.Commit; readonly parent: CommitId }>;
+    readonly commits: NonEmptyReadonlyArray<{
+      readonly commit: Commit.Commit;
+      readonly parent: CommitId;
+    }>;
     readonly committer: Commit.Signature;
   }) => Effect.Effect<Option.Option<NonEmptyReadonlyArray<Commit.Commit>>, Fails>;
   /** The URL git would use for the remote: a named one's from config, and a URL as given, each checked. */
@@ -556,7 +628,11 @@ export type Raw = Omit<
     readonly url: Remote.Url;
     readonly under: Ref.RefName;
     readonly credential: Option.Option<Credentials.Credential>;
-  }) => Effect.Effect<Fetched, Remote.FetchFailed | HistoryTooShort | TooMany | RefNotCommit | Fails, Scope.Scope>;
+  }) => Effect.Effect<
+    Fetched,
+    Remote.FetchFailed | HistoryTooShort | TooMany | RefNotCommit | Fails,
+    Scope.Scope
+  >;
 };
 
 // An own commit of a rebase or a squash, and the one parent its change is merged over.
@@ -580,7 +656,10 @@ const committerAt = (settings: Settings.Settings): Effect.Effect<Commit.Signatur
   Effect.map(
     Clock.currentTimeMillis,
     (millis) =>
-      new Commit.Signature({ ...settings.committer, at: { seconds: Math.floor(millis / 1000), offset: "+0000" } }),
+      new Commit.Signature({
+        ...settings.committer,
+        at: { seconds: Math.floor(millis / 1000), offset: "+0000" },
+      }),
   );
 
 /**
@@ -600,7 +679,10 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
   const limitedBy =
     (after: Duration.Duration) =>
     <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E | TimedOut, R> =>
-      Effect.timeoutOrElse(call, { duration: after, orElse: () => Effect.fail(new TimedOut({ after })) });
+      Effect.timeoutOrElse(call, {
+        duration: after,
+        orElse: () => Effect.fail(new TimedOut({ after })),
+      });
 
   // Both limits are decoded here, once, so settings built by hand with no `remote`, or one that is no duration, throw when an adapter's layer calls `make`.
   const limited = limitedBy(Settings.timeLimit(settings));
@@ -608,7 +690,11 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
 
   // The own commits of a rebase or a squash, each a line of one parent, and the committer every commit written gets. It checks every
   // commit a rebase will write and writes nothing: the walk, the refusal of a merge commit or a root, and each commit's NUL and size.
-  const ownLine = (ask: { readonly upstream: CommitId; readonly commit: CommitId; readonly onto: CommitId }) =>
+  const ownLine = (ask: {
+    readonly upstream: CommitId;
+    readonly commit: CommitId;
+    readonly onto: CommitId;
+  }) =>
     Effect.gen(function* () {
       const own = yield* raw.walk({ include: [ask.commit], exclude: [ask.upstream, ask.onto] });
 
@@ -641,7 +727,10 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
       const committer = yield* committerAt(settings);
 
       for (const { commit } of line) {
-        const refused = refusal({ ...commit, parents: [commit.id], committer }, settings.limits.bytes);
+        const refused = refusal(
+          { ...commit, parents: [commit.id], committer },
+          settings.limits.bytes,
+        );
 
         if (refused !== undefined) {
           return yield* refused;
@@ -652,7 +741,12 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
     });
 
   // One merge and one write per own commit, oldest first, each on the commit before it: the new commits, with the first on `onto`.
-  const rebaseLine = (first: OwnCommit, rest: ReadonlyArray<OwnCommit>, onto: CommitId, committer: Commit.Signature) =>
+  const rebaseLine = (
+    first: OwnCommit,
+    rest: ReadonlyArray<OwnCommit>,
+    onto: CommitId,
+    committer: Commit.Signature,
+  ) =>
     Effect.gen(function* () {
       const step = (tip: CommitId, { commit, parent }: OwnCommit) =>
         Effect.gen(function* () {
@@ -668,7 +762,13 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
 
           // The tree was just made, so a tree the repository lacks is a defect of the adapter and no failure of the call.
           return yield* raw
-            .writeCommit({ tree, parents: [tip], author: commit.author, message: commit.message, committer })
+            .writeCommit({
+              tree,
+              parents: [tip],
+              author: commit.author,
+              message: commit.message,
+              committer,
+            })
             .pipe(Effect.catchTag("NoSuchTree", Effect.die));
         });
 
@@ -698,7 +798,10 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
       readonly include: NonEmptyReadonlyArray<CommitId>;
       readonly exclude: ReadonlyArray<CommitId>;
     }) {
-      yield* Effect.annotateCurrentSpan({ "kalfa.git.include": range.include, "kalfa.git.exclude": range.exclude });
+      yield* Effect.annotateCurrentSpan({
+        "kalfa.git.include": range.include,
+        "kalfa.git.exclude": range.exclude,
+      });
       const commits = yield* limited(raw.walk(range));
       yield* Effect.annotateCurrentSpan({ "kalfa.git.commits": commits.length });
 
@@ -712,14 +815,20 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
       return bases;
     }),
     isAncestor: Effect.fn("git.isAncestor")(function* (ancestor: CommitId, descendant: CommitId) {
-      yield* Effect.annotateCurrentSpan({ "vcs.ref.base.revision": ancestor, "vcs.ref.head.revision": descendant });
+      yield* Effect.annotateCurrentSpan({
+        "vcs.ref.base.revision": ancestor,
+        "vcs.ref.head.revision": descendant,
+      });
       const answer = yield* limited(raw.isAncestor(ancestor, descendant));
       yield* Effect.annotateCurrentSpan({ "kalfa.git.ancestor": answer });
 
       return answer;
     }),
     patchId: Effect.fn("git.patchId")(function* (from: CommitId, to: CommitId) {
-      yield* Effect.annotateCurrentSpan({ "vcs.ref.base.revision": from, "vcs.ref.head.revision": to });
+      yield* Effect.annotateCurrentSpan({
+        "vcs.ref.base.revision": from,
+        "vcs.ref.head.revision": to,
+      });
       const patch = yield* limited(raw.patchId(from, to));
 
       if (Option.isSome(patch)) {
@@ -773,18 +882,25 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
         return Option.none();
       }
 
-      const text = yield* Effect.try({ try: () => utf8.decode(file.value), catch: () => new NotUtf8({ path }) });
+      const text = yield* Effect.try({
+        try: () => utf8.decode(file.value),
+        catch: () => new NotUtf8({ path }),
+      });
 
       return Option.some(text);
     }),
     diff: Effect.fn("git.diff")(function* (from: CommitId, to: CommitId) {
-      yield* Effect.annotateCurrentSpan({ "vcs.ref.base.revision": from, "vcs.ref.head.revision": to });
+      yield* Effect.annotateCurrentSpan({
+        "vcs.ref.base.revision": from,
+        "vcs.ref.head.revision": to,
+      });
       const files = yield* limited(raw.diff(from, to));
 
       yield* Effect.annotateCurrentSpan({
         "kalfa.git.files": files.length,
         "kalfa.git.lines": files.reduce(
-          (total, file) => total + (Predicate.isTagged(file.content, "Text") ? file.content.lines.length : 0),
+          (total, file) =>
+            total + (Predicate.isTagged(file.content, "Text") ? file.content.lines.length : 0),
           0,
         ),
       });
@@ -792,7 +908,10 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
       return files;
     }),
     editTree: Effect.fn("git.editTree")(function* (base: CommitId, changes: Edit) {
-      yield* Effect.annotateCurrentSpan({ "vcs.ref.base.revision": base, "kalfa.git.changes": changes.size });
+      yield* Effect.annotateCurrentSpan({
+        "vcs.ref.base.revision": base,
+        "kalfa.git.changes": changes.size,
+      });
 
       // What the caller gave is checked before any command, as `writeCommit`'s are, so every file written can be read back.
       for (const [path, change] of [...changes].toSorted(([a], [b]) => byBytes(a, b))) {
@@ -807,7 +926,10 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
       return tree;
     }),
     writeCommit: Effect.fn("git.writeCommit")(function* (commit: NewCommit) {
-      yield* Effect.annotateCurrentSpan({ "kalfa.git.tree": commit.tree, "kalfa.git.parents": commit.parents });
+      yield* Effect.annotateCurrentSpan({
+        "kalfa.git.tree": commit.tree,
+        "kalfa.git.parents": commit.parents,
+      });
       const signed = { ...commit, committer: yield* committerAt(settings) };
       const refused = refusal(signed, settings.limits.bytes);
 
@@ -825,7 +947,10 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
       readonly from: Option.Option<CommitId>;
       readonly to: CommitId;
     }) {
-      yield* Effect.annotateCurrentSpan({ "vcs.ref.head.name": move.ref, "vcs.ref.head.revision": move.to });
+      yield* Effect.annotateCurrentSpan({
+        "vcs.ref.head.name": move.ref,
+        "vcs.ref.head.revision": move.to,
+      });
 
       if (Option.isSome(move.from)) {
         yield* Effect.annotateCurrentSpan({ "kalfa.git.from": move.from.value });
@@ -847,7 +972,9 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
       // A conflict is how a merge ends, so its span says how many paths and the paths are kept out of it.
       const tree = yield* limited(raw.mergeTrees(merge)).pipe(
         Effect.tapError((error) =>
-          isConflict(error) ? Effect.annotateCurrentSpan({ "kalfa.git.conflicts": error.paths.length }) : Effect.void,
+          isConflict(error)
+            ? Effect.annotateCurrentSpan({ "kalfa.git.conflicts": error.paths.length })
+            : Effect.void,
         ),
       );
 
@@ -855,7 +982,10 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
 
       return tree;
     }),
-    fetch: Effect.fn("git.fetch")(function* (request: { readonly remote: Remote.Remote; readonly under: Ref.RefName }) {
+    fetch: Effect.fn("git.fetch")(function* (request: {
+      readonly remote: Remote.Remote;
+      readonly under: Ref.RefName;
+    }) {
       // Neither the URL, the name nor the user name is an attribute: a URL can be a local path, and the user name is half of the credential.
       yield* Effect.annotateCurrentSpan({
         "kalfa.git.remote": Predicate.isTagged(request.remote, "Named") ? "named" : "url",
@@ -870,7 +1000,9 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
               const url = yield* raw.remoteUrl(request.remote);
               const slot = yield* Credentials.Credentials;
               const credential = yield* slot.ask(url);
-              yield* Effect.annotateCurrentSpan({ "kalfa.git.credential": Option.isSome(credential) });
+              yield* Effect.annotateCurrentSpan({
+                "kalfa.git.credential": Option.isSome(credential),
+              });
 
               return yield* raw.fetch({ url, under: request.under, credential });
             }),
@@ -912,7 +1044,11 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
           }
 
           // The adapter may answer every new commit at once. Some are the answer, as they are; none, and the commits are made one by one.
-          const replayed = yield* raw.rebase({ onto: rebase.onto, commits: [first, ...rest], committer });
+          const replayed = yield* raw.rebase({
+            onto: rebase.onto,
+            commits: [first, ...rest],
+            committer,
+          });
 
           if (Option.isSome(replayed)) {
             yield* Effect.annotateCurrentSpan({ "kalfa.git.replayed": true });

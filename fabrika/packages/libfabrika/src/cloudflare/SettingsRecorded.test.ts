@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Match } from "effect";
 import { Digest } from "effect/crypto";
 import * as fc from "fast-check";
+
 import { RecordedStart } from "../settings/RecordedStart.ts";
 import type * as Start from "../settings/Start.ts";
 import * as Starts from "../settings/Starts.ts";
@@ -17,13 +18,19 @@ class Consumer extends Context.Service<Consumer, { readonly port: number }>()(
 describe("recorded settings dependency, fabrika/", () => {
   StartsTest.law(
     "L4 a refused or failed append never supplies consumers, including concurrent entries",
-    fc.tuple(StartsTest.recipe, fc.array(fc.nat(), { minLength: 8, maxLength: 30 }), fc.jsonValue()),
+    fc.tuple(
+      StartsTest.recipe,
+      fc.array(fc.nat(), { minLength: 8, maxLength: 30 }),
+      fc.jsonValue(),
+    ),
     ([recipe, choices, detail]) =>
       Effect.gen(function* () {
         const input = yield* StartsTest.input(recipe);
         let constructed = 0;
         let called = 0;
-        let reason: Starts.Refused | Starts.Storage | Starts.Unreachable = new Starts.Refused({ cause: detail });
+        let reason: Starts.Refused | Starts.Storage | Starts.Unreachable = new Starts.Refused({
+          cause: detail,
+        });
 
         const starts = Layer.succeed(Starts.Starts, {
           record: () =>
@@ -86,7 +93,10 @@ describe("recorded settings dependency, fabrika/", () => {
         let constructed = 0;
 
         const starts = Layer.succeed(Starts.Starts, {
-          record: () => Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(acknowledgement))),
+          record: () =>
+            Deferred.succeed(reached, undefined).pipe(
+              Effect.andThen(Deferred.await(acknowledgement)),
+            ),
           read: () => Deferred.await(acknowledgement),
         });
 

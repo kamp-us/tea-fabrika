@@ -4,6 +4,7 @@
 // A law whose subject is the manager's or the table's own handling of text (copying, bounds, refusal) may write any
 // text: it plays no supervisor.
 import * as fc from "fast-check";
+
 import { ExitReason } from "./ExitReason.ts";
 import { RESTART, type RestartReason as RestartReasonSchema, type StartAgain } from "./Process.ts";
 
@@ -61,7 +62,11 @@ export const legacyReasons = fc
 
 export const legacyReasonExamples = ["x", "x".repeat(REASON_CAP), " Other / é "];
 
-export const overlongReasons = fc.string({ minLength: REASON_CAP + 1, maxLength: REASON_CAP * 4, size: "max" });
+export const overlongReasons = fc.string({
+  minLength: REASON_CAP + 1,
+  maxLength: REASON_CAP * 4,
+  size: "max",
+});
 
 /** Each invalid shape, including absence when JSON-encoded. */
 export const invalidReasons = (overlong: string): ReadonlyArray<string | number | undefined> => [

@@ -6,6 +6,7 @@
  * It is written once over the `Repository` service, as `MergeCommit.mergeCommit` is, so every adapter makes the same commit and the committer rule stays in `writeCommit`. It moves no ref: the caller points one at the commit, with `moveRef`, only if it is still where the caller read it.
  */
 import { Effect, type Result, Schema } from "effect";
+
 import type * as Commit from "./Commit.ts";
 import type { CommitId } from "./CommitId.ts";
 import * as Lookup from "./internal/lookup.ts";
@@ -48,7 +49,10 @@ export const check: (
  *
  * @category errors
  */
-export class NoChange extends Schema.TaggedError<NoChange, { readonly brand: unique symbol }>()("NoChange", {}) {}
+export class NoChange extends Schema.TaggedError<NoChange, { readonly brand: unique symbol }>()(
+  "NoChange",
+  {},
+) {}
 
 /**
  * Writes the commit of an edit on `parent` and answers it.
@@ -69,7 +73,10 @@ export const commitEdit = Effect.fn("git.commitEdit")(function* (edit: {
   readonly message: string;
   readonly author: Commit.Signature;
 }) {
-  yield* Effect.annotateCurrentSpan({ "vcs.ref.base.revision": edit.parent, "kalfa.git.changes": edit.changes.size });
+  yield* Effect.annotateCurrentSpan({
+    "vcs.ref.base.revision": edit.parent,
+    "kalfa.git.changes": edit.changes.size,
+  });
   const repo = yield* Repository.Repository;
   const parent = yield* repo.readCommit(edit.parent);
   const tree = yield* repo.editTree(edit.parent, edit.changes);

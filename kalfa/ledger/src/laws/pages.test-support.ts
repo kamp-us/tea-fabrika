@@ -3,6 +3,7 @@
 // of those groups runs them with no change.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Option, Result, Stream } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import type { Entry } from "../Entry.ts";
 import { PAGE_MOST, pageSize } from "../internal/pages.ts";
@@ -17,7 +18,13 @@ import {
   take,
   watching,
 } from "../Ledger.test-support.ts";
-import { Ledger, type Page, RemoteLedger, type StepReadOptions, type Transaction } from "../Ledger.ts";
+import {
+  Ledger,
+  type Page,
+  RemoteLedger,
+  type StepReadOptions,
+  type Transaction,
+} from "../Ledger.ts";
 import { pagesOf, walked } from "../Walk.test-support.ts";
 import {
   type RemoteSubject,
@@ -65,7 +72,9 @@ export const lengthsOf = (
 
 /** (b) Where a read of a stream of `length` starts, each class once: 0, inside the first page, a page's end, the head minus 1, the head, past the head. */
 const aftersOf = (texture: PageTexture, p: number, length: number): ReadonlyArray<number> =>
-  [0, belowPage(texture.inside, p), p, length - 1, length, length + 1].filter((after) => after >= 0);
+  [0, belowPage(texture.inside, p), p, length - 1, length, length + 1].filter(
+    (after) => after >= 0,
+  );
 
 /** The type most entries have. */
 const MOST = "Kept";
@@ -74,7 +83,8 @@ const MOST = "Kept";
 const MIDDLE = "Middle";
 
 /** The type of the entry at `revision`, under a page size of `p`: the second page is all of `MIDDLE`. */
-const typeAt = (revision: number, p: number): string => (revision > p && revision <= 2 * p ? MIDDLE : MOST);
+const typeAt = (revision: number, p: number): string =>
+  revision > p && revision <= 2 * p ? MIDDLE : MOST;
 
 /** (c) The types a read asks for, each class once: none, ones every entry has, one a whole middle page lacks, one no entry has. */
 const TYPE_CLASSES: ReadonlyArray<{
@@ -88,22 +98,39 @@ const TYPE_CLASSES: ReadonlyArray<{
 ];
 
 /** The entry at `revision`, as a law sends it and reads it back. */
-const entryAt = (revision: number, p: number) => ({ type: typeAt(revision, p), body: { revision } });
+const entryAt = (revision: number, p: number) => ({
+  type: typeAt(revision, p),
+  body: { revision },
+});
 
 /** One entry as the page laws compare it: what was sent, and where it sits. */
 const seen = (entry: Entry) => [entry.revision, entry.id, entry.type, entry.body] as const;
 
 /** What a read of a stream of `length`, laid out by `typeAt`, must give after `after` among `types`, as `seen` writes it. */
-const expectedOf = (length: number, p: number, after: number, types: ReadonlyArray<string> | undefined) =>
+const expectedOf = (
+  length: number,
+  p: number,
+  after: number,
+  types: ReadonlyArray<string> | undefined,
+) =>
   upTo(length)
-    .filter((revision) => revision > after && (types === undefined || types.includes(typeAt(revision, p))))
+    .filter(
+      (revision) =>
+        revision > after && (types === undefined || types.includes(typeAt(revision, p))),
+    )
     .map((revision) => [revision, `e${revision}`, typeAt(revision, p), { revision }] as const);
 
 /** The stream of the `at`-th length class. */
 const streamOf = (at: number): string => `pages/${at}`;
 
 /** Writes `length` entries to `stream`, from revision `from + 1`, laid out by `typeAt`. */
-const write = (ledger: RemoteLedger["Service"], stream: string, from: number, length: number, p: number) =>
+const write = (
+  ledger: RemoteLedger["Service"],
+  stream: string,
+  from: number,
+  length: number,
+  p: number,
+) =>
   Effect.forEach(
     upTo(length).map((at) => from + at),
     (revision) => send(ledger, stream, `e${revision}`, entryAt(revision, p)),
@@ -131,10 +158,14 @@ export const readPages = <E>(subject: RemoteSubject<E>, options: SuiteOptions): 
               const p = pageOf(bytes);
               const lengths = lengthsOf(texture, p);
 
-              yield* Effect.forEach(lengths, (each, at) => write(ledger, streamOf(at), 0, each.length, p), {
-                concurrency: 1,
-                discard: true,
-              });
+              yield* Effect.forEach(
+                lengths,
+                (each, at) => write(ledger, streamOf(at), 0, each.length, p),
+                {
+                  concurrency: 1,
+                  discard: true,
+                },
+              );
 
               for (const [at, each] of lengths.entries()) {
                 for (const after of aftersOf(texture, p, each.length)) {
@@ -185,14 +216,17 @@ export const readPages = <E>(subject: RemoteSubject<E>, options: SuiteOptions): 
                     .read(stream, asRevision(0))
                     .pipe(
                       Stream.tap((entry) =>
-                        entry.revision === p ? write(ledger, stream, length, texture.landing, p) : Effect.void,
+                        entry.revision === p
+                          ? write(ledger, stream, length, texture.landing, p)
+                          : Effect.void,
                       ),
                     ),
                 );
 
-                expect(revisionList(given), `a page of ${p}, ${length} entries, ${texture.landing} landing`).toEqual(
-                  upTo(length),
-                );
+                expect(
+                  revisionList(given),
+                  `a page of ${p}, ${length} entries, ${texture.landing} landing`,
+                ).toEqual(upTo(length));
                 expect(
                   revisionList(yield* take(ledger, stream, asRevision(0))),
                   `a page of ${p}: the entries that landed were kept`,
@@ -230,28 +264,42 @@ export const readPageSpans = <E>(subject: Subject<E>, options: SuiteOptions): vo
             const lengths = lengthsOf(texture, p);
             const watch = yield* watching;
 
-            const whole = lengths.flatMap((each, at) => TYPE_CLASSES.map((asked) => ({ at, each, asked })));
+            const whole = lengths.flatMap((each, at) =>
+              TYPE_CLASSES.map((asked) => ({ at, each, asked })),
+            );
             const stopped = lengths.flatMap((each, at) => (each.length > p ? [{ at, each }] : []));
 
             const answers = yield* fresh(
               Effect.gen(function* () {
                 const ledger = yield* Ledger;
 
-                yield* Effect.forEach(lengths, (each, at) => write(ledger, streamOf(at), 0, each.length, p), {
-                  concurrency: 1,
-                  discard: true,
-                });
+                yield* Effect.forEach(
+                  lengths,
+                  (each, at) => write(ledger, streamOf(at), 0, each.length, p),
+                  {
+                    concurrency: 1,
+                    discard: true,
+                  },
+                );
 
                 const read = yield* Effect.forEach(
                   whole,
                   ({ at, asked }) =>
-                    take(ledger, streamOf(at), 0, asked.types === undefined ? undefined : { types: asked.types }),
+                    take(
+                      ledger,
+                      streamOf(at),
+                      0,
+                      asked.types === undefined ? undefined : { types: asked.types },
+                    ),
                   { concurrency: 1 },
                 );
 
                 const first = yield* Effect.forEach(
                   stopped,
-                  ({ at }) => Stream.runCollect(ledger.read(streamOf(at), asRevision(0)).pipe(Stream.take(1))),
+                  ({ at }) =>
+                    Stream.runCollect(
+                      ledger.read(streamOf(at), asRevision(0)).pipe(Stream.take(1)),
+                    ),
                   { concurrency: 1 },
                 );
 
@@ -262,17 +310,25 @@ export const readPageSpans = <E>(subject: Subject<E>, options: SuiteOptions): vo
 
             const spans = watch.spans.filter((span) => span.name === "ledger.read");
 
-            expect(spans.length, `a page of ${p}: one span for each read`).toBe(whole.length + stopped.length);
+            expect(spans.length, `a page of ${p}: one span for each read`).toBe(
+              whole.length + stopped.length,
+            );
 
             for (const [at, span] of spans.entries()) {
               expect(span.status._tag, `a page of ${p}, read ${at}: the span ended`).toBe("Ended");
-              expect(Option.isNone(failedWith(span)), `a page of ${p}, read ${at}: the span did not fail`).toBe(true);
+              expect(
+                Option.isNone(failedWith(span)),
+                `a page of ${p}, read ${at}: the span did not fail`,
+              ).toBe(true);
             }
 
             for (const [at, { each, asked }] of whole.entries()) {
               const expected = expectedOf(each.length, p, 0, asked.types).length;
 
-              expect(answers.read[at]?.length, `a page of ${p}, ${each.id}, ${asked.id}: the read`).toBe(expected);
+              expect(
+                answers.read[at]?.length,
+                `a page of ${p}, ${each.id}, ${asked.id}: the read`,
+              ).toBe(expected);
               expect(
                 ledgerAttributes(Arr.getUnsafe(spans, at))[COUNT],
                 `a page of ${p}, ${each.id}, ${asked.id}: the count is what it gave`,
@@ -282,7 +338,10 @@ export const readPageSpans = <E>(subject: Subject<E>, options: SuiteOptions): vo
             for (const [at, { each }] of stopped.entries()) {
               const count = ledgerAttributes(Arr.getUnsafe(spans, whole.length + at))[COUNT];
 
-              expect(answers.first[at]?.length, `a page of ${p}, ${each.id}: stopped after one entry`).toBe(1);
+              expect(
+                answers.first[at]?.length,
+                `a page of ${p}, ${each.id}: stopped after one entry`,
+              ).toBe(1);
               expect(
                 typeof count === "number" && count >= 1 && count <= p,
                 `a page of ${p}, ${each.id}: stopped, its count ${String(count)} is at most one page`,
@@ -343,7 +402,13 @@ const pageExpected = (
 const pageSeen = (page: Page) => ({ entries: page.entries.map(seen), next: page.next });
 
 /** Appends `count` entries to `stream` inside a step, from revision `from + 1`, laid out by `typeAt`. A refused append throws, so the step keeps none. */
-const appendIn = (tx: Transaction, stream: string, from: number, count: number, p: number): void => {
+const appendIn = (
+  tx: Transaction,
+  stream: string,
+  from: number,
+  count: number,
+  p: number,
+): void => {
   for (const revision of upTo(count).map((n) => from + n)) {
     const placed = tx.append(stream, asId(`e${revision}`), entryAt(revision, p));
 
@@ -372,10 +437,14 @@ export const stepPages = <E>(subject: Subject<E>, options: SuiteOptions): void =
               const p = pageOf(bytes);
               const lengths = lengthsOf(texture, p);
 
-              yield* Effect.forEach(lengths, (each, at) => write(ledger, streamOf(at), 0, each.length, p), {
-                concurrency: 1,
-                discard: true,
-              });
+              yield* Effect.forEach(
+                lengths,
+                (each, at) => write(ledger, streamOf(at), 0, each.length, p),
+                {
+                  concurrency: 1,
+                  discard: true,
+                },
+              );
 
               for (const [at, each] of lengths.entries()) {
                 const stream = streamOf(at);
@@ -423,8 +492,8 @@ export const stepPages = <E>(subject: Subject<E>, options: SuiteOptions): void =
               // (e) A stream longer than the most a page ever holds, under the default limit only: one step writes it, and walks it.
               if (bytes === PAGE_LIMITS[0]) {
                 const long = PAGE_MOST + texture.times;
-                const asked = [0, belowPage(texture.inside, p), PAGE_MOST - 1, long - 1].flatMap((after) =>
-                  TYPE_CLASSES.map((types) => ({ after, types })),
+                const asked = [0, belowPage(texture.inside, p), PAGE_MOST - 1, long - 1].flatMap(
+                  (after) => TYPE_CLASSES.map((types) => ({ after, types })),
                 );
 
                 const read = yield* ledger.transaction((tx) => {
@@ -436,9 +505,10 @@ export const stepPages = <E>(subject: Subject<E>, options: SuiteOptions): void =
                 });
 
                 for (const [index, { after, types }] of asked.entries()) {
-                  expect(read[index], `a step's walk of ${long} entries, after ${after}, ${types.id}`).toEqual(
-                    expectedOf(long, p, after, types.types),
-                  );
+                  expect(
+                    read[index],
+                    `a step's walk of ${long} entries, after ${after}, ${types.id}`,
+                  ).toEqual(expectedOf(long, p, after, types.types));
                 }
               }
             }),
@@ -465,10 +535,14 @@ export const stepPages = <E>(subject: Subject<E>, options: SuiteOptions): void =
               const lengths = lengthsOf(texture, p);
               const limits = limitsOf(texture, p);
 
-              yield* Effect.forEach(lengths, (each, at) => write(ledger, streamOf(at), 0, each.length, p), {
-                concurrency: 1,
-                discard: true,
-              });
+              yield* Effect.forEach(
+                lengths,
+                (each, at) => write(ledger, streamOf(at), 0, each.length, p),
+                {
+                  concurrency: 1,
+                  discard: true,
+                },
+              );
 
               for (const [at, each] of lengths.entries()) {
                 const asked = aftersOf(texture, p, each.length).flatMap((after) =>
@@ -477,7 +551,9 @@ export const stepPages = <E>(subject: Subject<E>, options: SuiteOptions): void =
 
                 const read = yield* ledger.transaction((tx) =>
                   asked.map(({ after, limit, types }) =>
-                    pageSeen(tx.read(streamOf(at), asRevision(after), stepOptions(types.types, limit))),
+                    pageSeen(
+                      tx.read(streamOf(at), asRevision(after), stepOptions(types.types, limit)),
+                    ),
                   ),
                 );
 

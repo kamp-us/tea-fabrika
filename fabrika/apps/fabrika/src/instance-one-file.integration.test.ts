@@ -3,6 +3,7 @@
 // Builder contract: the app's `build(options)` (src/build.ts) needs FileSystem and Path and
 // returns `{build, brain, programs, assets}`; the stack runs `built.brain` with `bundle: false`.
 import assert from "node:assert/strict";
+
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { CounterMsg } from "@kampus/counter";
 import { Id } from "@kampus/libfabrika";
@@ -28,26 +29,31 @@ import {
   Predicate,
   Record as Rec,
 } from "effect";
-
 import { Digest, SecureRandom } from "effect/crypto";
 import { HttpServer, HttpServerResponse, FetchHttpClient, HttpClient } from "effect/http";
-
 import { NetAddress } from "effect/net";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as fc from "fast-check";
 import { parseSync } from "oxc-parser";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 
-class CheckError extends Schema.TaggedError<CheckError, { readonly brand: unique symbol }>()("CheckError", {
-  message: Schema.String,
-  cause: Schema.Defect(),
-}) {}
+class CheckError extends Schema.TaggedError<CheckError, { readonly brand: unique symbol }>()(
+  "CheckError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {}
 
 /** The local state layer with Node's crypto and services fed in, as the dev stack runs it. */
 const onNode = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
-  layer.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto), Layer.provideMerge(NodeServices.layer));
+  layer.pipe(
+    Layer.provideMerge(SecureRandom.layerWebCrypto),
+    Layer.provideMerge(NodeServices.layer),
+  );
 
 /** One step on the real disk, through Effect's FileSystem and Path. */
 const disk = <A, E>(use: (fs: FileSystem.FileSystem, path: Path.Path) => Effect.Effect<A, E>) =>
@@ -69,7 +75,10 @@ const runs = { seed: 119120, numRuns: 3 };
 const hash = (value: string | Uint8Array) =>
   Effect.runPromise(
     Digest.Digest.use((digest) =>
-      digest.digestHex(Digest.sha256, Predicate.isString(value) ? new TextEncoder().encode(value) : value),
+      digest.digestHex(
+        Digest.sha256,
+        Predicate.isString(value) ? new TextEncoder().encode(value) : value,
+      ),
     ).pipe(Effect.provide(Digest.layerWebCrypto)),
   );
 
@@ -121,7 +130,9 @@ const afterChildrenStop = <A, E, R>(task: Effect.Effect<A, E, R>) =>
 
     return yield* task.pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, watched),
-      Effect.ensuring(Effect.suspend(() => Effect.all(exits, { concurrency: "unbounded", discard: true }))),
+      Effect.ensuring(
+        Effect.suspend(() => Effect.all(exits, { concurrency: "unbounded", discard: true })),
+      ),
     );
   });
 
@@ -174,7 +185,8 @@ const plantPolicy = (source: string, mode: "binding" | "outbound", name: string,
     }
 
     if (node.type === "ObjectExpression") {
-      const prop = (key: string) => node.properties.find((p: any) => p.key?.name === key || p.key?.value === key);
+      const prop = (key: string) =>
+        node.properties.find((p: any) => p.key?.name === key || p.key?.value === key);
 
       if (
         prop("mainModule")?.value?.value === "program.js" &&
@@ -201,7 +213,11 @@ const plantPolicy = (source: string, mode: "binding" | "outbound", name: string,
     (mode === "binding" ? JSON.stringify({ [name]: value }) : "...{}") +
     Str.slice(at.end)(source);
 
-  assert.equal(parseSync("brain.mjs", changed).errors.length, 0, "plant must leave executable JavaScript");
+  assert.equal(
+    parseSync("brain.mjs", changed).errors.length,
+    0,
+    "plant must leave executable JavaScript",
+  );
 
   return changed;
 };
@@ -223,7 +239,10 @@ const ChecklistTurn = Schema.TaggedStruct("stepped", {
 
 /** Desk S2a: tezgah's first init, before any window attaches: no workspace, no tile. */
 const TezgahTurn = Schema.TaggedStruct("stepped", {
-  model: Schema.Struct({ workspaces: Schema.Array(Schema.Unknown), tiles: Schema.Array(Schema.Unknown) }),
+  model: Schema.Struct({
+    workspaces: Schema.Array(Schema.Unknown),
+    tiles: Schema.Array(Schema.Unknown),
+  }),
 });
 
 const turn = async <A>(
@@ -311,7 +330,11 @@ const readings = (s: typeof Sample.Type) => ({
 
 // Whether any selected program's package exports "./window", read from the same package.json
 // files libfabrika's build reads: node_modules/<package> from `from` upward. A path has none.
-const findManifest = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, from: string, name: string) {
+const findManifest = Effect.fnUntraced(function* (
+  fs: FileSystem.FileSystem,
+  from: string,
+  name: string,
+) {
   for (let at = from; ; at = path.dirname(at)) {
     const file = path.join(at, "node_modules", name, "package.json");
 
@@ -330,7 +353,9 @@ const exportsWindow = (from: string, selected: ReadonlyArray<{ readonly package:
     Effect.gen(function* () {
       for (const { package: name } of selected) {
         const file =
-          Str.startsWith(".")(name) || path.isAbsolute(name) ? undefined : yield* findManifest(fs, from, name);
+          Str.startsWith(".")(name) || path.isAbsolute(name)
+            ? undefined
+            : yield* findManifest(fs, from, name);
 
         if (file === undefined) {
           continue;
@@ -387,7 +412,10 @@ const localBar = (bar: Bar, digest: string, enforce: boolean, windowed: boolean)
     assert(Number.isFinite(bar.caps[key]) && bar.caps[key] > 0, "recorded cap missing");
 
     if (enforce) {
-      assert(median(Arr.map(bar.head, (s) => readings(s)[key])) <= bar.caps[key], `local bar regressed: ${key}`);
+      assert(
+        median(Arr.map(bar.head, (s) => readings(s)[key])) <= bar.caps[key],
+        `local bar regressed: ${key}`,
+      );
     }
   }
 };
@@ -395,105 +423,113 @@ const localBar = (bar: Bar, digest: string, enforce: boolean, windowed: boolean)
 describe("P16 stack and sealed loader", () => {
   it("p33 environment and declarations: actual stack selects completed bytes, no rebundle, byte-limited code-free env", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 1600, max: 1800 }), fc.boolean(), async (length, multibyte) => {
-        const calls: Array<{ main: string; bundle: boolean; env: Record<string, unknown> }> = [];
-        vi.doMock("@alchemy.run/cloudflare", () => ({
-          providers: () => Layer.empty,
-          R2: { Bucket: () => Effect.succeed({ type: "r2" }) },
-          DurableObject: (name: string) => ({ type: "object", name }),
-          WorkerLoader: () => ({ type: "loader" }),
-          Workers: {
-            Worker: (_name: string, props: (typeof calls)[number]) => {
-              calls.push(props);
+      fc.asyncProperty(
+        fc.integer({ min: 1600, max: 1800 }),
+        fc.boolean(),
+        async (length, multibyte) => {
+          const calls: Array<{ main: string; bundle: boolean; env: Record<string, unknown> }> = [];
+          vi.doMock("@alchemy.run/cloudflare", () => ({
+            providers: () => Layer.empty,
+            R2: { Bucket: () => Effect.succeed({ type: "r2" }) },
+            DurableObject: (name: string) => ({ type: "object", name }),
+            WorkerLoader: () => ({ type: "loader" }),
+            Workers: {
+              Worker: (_name: string, props: (typeof calls)[number]) => {
+                calls.push(props);
 
-              return Effect.succeed({ url: "http://test.invalid" });
+                return Effect.succeed({ url: "http://test.invalid" });
+              },
             },
-          },
-        }));
-        vi.doMock("alchemy", () => ({
-          localState: () => Layer.empty,
-          Stack: (_name: string, _options: unknown, body: Effect.Effect<unknown>) => body,
-        }));
-        vi.resetModules();
+          }));
+          vi.doMock("alchemy", () => ({
+            localState: () => Layer.empty,
+            Stack: (_name: string, _options: unknown, body: Effect.Effect<unknown>) => body,
+          }));
+          vi.resetModules();
 
-        const { stack } = await import("../alchemy.run.ts"),
-          h = await home();
+          const { stack } = await import("../alchemy.run.ts"),
+            h = await home();
 
-        const built = {
-          brain: path.join(h, "brain.mjs"),
-          build: await hash("brain"),
-          programs: { counter: { hash: await hash("program-marker"), source: "program-marker" } },
-        };
+          const built = {
+            brain: path.join(h, "brain.mjs"),
+            build: await hash("brain"),
+            programs: { counter: { hash: await hash("program-marker"), source: "program-marker" } },
+          };
 
-        let accepted = 0;
+          let accepted = 0;
 
-        for (const name of ["local", "cloud"]) {
-          const settings = await Effect.runPromise(
-            RecordWireTest.settingsFixture({
-              name,
-              port: 18787,
-              person: "person-test",
-              founder: Str.repeat(length)(multibyte ? "雪" : "a"),
-              window: null,
-              build: built.build,
-            }),
-          );
+          for (const name of ["local", "cloud"]) {
+            const settings = await Effect.runPromise(
+              RecordWireTest.settingsFixture({
+                name,
+                port: 18787,
+                person: "person-test",
+                founder: Str.repeat(length)(multibyte ? "雪" : "a"),
+                window: null,
+                build: built.build,
+              }),
+            );
 
-          const checked = await Effect.runPromise(readSettings({ INSTANCE: JSON.stringify(settings) }));
-          const result = await Effect.runPromise(Effect.result(stack(built, checked)));
-          const expectedBytes = Buffer.byteLength(JSON.stringify(settings));
+            const checked = await Effect.runPromise(
+              readSettings({ INSTANCE: JSON.stringify(settings) }),
+            );
+            const result = await Effect.runPromise(Effect.result(stack(built, checked)));
+            const expectedBytes = Buffer.byteLength(JSON.stringify(settings));
 
-          if (expectedBytes >= 5 * 1024) {
-            expect(result._tag, "oversized serialized setting must be refused").toBe("Failure");
-            continue;
+            if (expectedBytes >= 5 * 1024) {
+              expect(result._tag, "oversized serialized setting must be refused").toBe("Failure");
+              continue;
+            }
+
+            expect(result._tag).toBe("Success");
+            accepted++;
           }
 
-          expect(result._tag).toBe("Success");
-          accepted++;
-        }
+          const verify = (call: (typeof calls)[number]) => {
+            expect(call.main, "the instance runs the completed file").toBe(built.brain);
+            expect(call.bundle, "no second bundle pass").toBe(false);
 
-        const verify = (call: (typeof calls)[number]) => {
-          expect(call.main, "the instance runs the completed file").toBe(built.brain);
-          expect(call.bundle, "no second bundle pass").toBe(false);
+            for (const [name, value] of Rec.toEntries(call.env)) {
+              expect(name).not.toMatch(/WINDOW_JS|PROGRAM_SOURCE/);
+              expect(JSON.stringify(value)).not.toContain("program-marker");
 
-          for (const [name, value] of Rec.toEntries(call.env)) {
-            expect(name).not.toMatch(/WINDOW_JS|PROGRAM_SOURCE/);
-            expect(JSON.stringify(value)).not.toContain("program-marker");
+              if (Predicate.isString(value)) {
+                expect(Buffer.byteLength(value), "setting under 5 KB encoded").toBeLessThan(
+                  5 * 1024,
+                );
+              } else {
+                expect(value).toHaveProperty("type");
+              }
+            }
+          };
 
-            if (Predicate.isString(value)) {
-              expect(Buffer.byteLength(value), "setting under 5 KB encoded").toBeLessThan(5 * 1024);
-            } else {
-              expect(value).toHaveProperty("type");
+          for (const call of calls) {
+            verify(call);
+          }
+
+          // Plants on a real declaration: code back in env, a source entry, a rebundle, and a
+          // multibyte setting that passes a character count.
+          const real = calls[0];
+
+          if (real !== undefined) {
+            for (const plant of [
+              { ...real, env: { ...real.env, WINDOW_JS: "export const x = 1;" } },
+              { ...real, env: { ...real.env, CODE: "program-marker" } },
+              { ...real, env: { ...real.env, WIDE: Str.repeat(1800)("雪") } },
+              { ...real, main: path.join(APP, "src/brain.ts") },
+              { ...real, bundle: true },
+            ]) {
+              expect(Str.repeat(1800)("雪").length).toBeLessThan(5 * 1024);
+              expect(() => verify(plant)).toThrow();
             }
           }
-        };
 
-        for (const call of calls) {
-          verify(call);
-        }
-
-        // Plants on a real declaration: code back in env, a source entry, a rebundle, and a
-        // multibyte setting that passes a character count.
-        const real = calls[0];
-
-        if (real !== undefined) {
-          for (const plant of [
-            { ...real, env: { ...real.env, WINDOW_JS: "export const x = 1;" } },
-            { ...real, env: { ...real.env, CODE: "program-marker" } },
-            { ...real, env: { ...real.env, WIDE: Str.repeat(1800)("雪") } },
-            { ...real, main: path.join(APP, "src/brain.ts") },
-            { ...real, bundle: true },
-          ]) {
-            expect(Str.repeat(1800)("雪").length).toBeLessThan(5 * 1024);
-            expect(() => verify(plant)).toThrow();
-          }
-        }
-
-        expect(calls.length, "each accepted instance declared one Worker").toBe(accepted);
-        vi.doUnmock("alchemy");
-        vi.doUnmock("@alchemy.run/cloudflare");
-        vi.resetModules();
-      }),
+          expect(calls.length, "each accepted instance declared one Worker").toBe(accepted);
+          vi.doUnmock("alchemy");
+          vi.doUnmock("@alchemy.run/cloudflare");
+          vi.resetModules();
+        },
+      ),
       { ...runs, numRuns: runsFor({ fast: 3, full: 6 }) },
     );
   });
@@ -511,7 +547,13 @@ describe("P16 stack and sealed loader", () => {
           };
 
           const rpc = {
-            describe: async () => ({ name: "fabrika/counter", v: 1, writes: {}, inputs: {}, cmds: [] }),
+            describe: async () => ({
+              name: "fabrika/counter",
+              v: 1,
+              writes: {},
+              inputs: {},
+              cmds: [],
+            }),
             fetch: unused,
             connect: unused,
           };
@@ -544,7 +586,10 @@ describe("P16 stack and sealed loader", () => {
           });
 
           const bare = await Effect.runPromise(Effect.result(loader.load("counter", process)));
-          expect(bare).toMatchObject({ _tag: "Failure", failure: { _tag: "ProgramDown", reason: "no_program" } });
+          expect(bare).toMatchObject({
+            _tag: "Failure",
+            failure: { _tag: "ProgramDown", reason: "no_program" },
+          });
           const loaded = await Effect.runPromise(loader.load("fabrika/counter", process));
           expect(loaded.hash).toBe(sourceHash);
           expect(calls).toEqual([
@@ -559,7 +604,9 @@ describe("P16 stack and sealed loader", () => {
               },
             },
           ]);
-          const refused = await Effect.runPromise(Effect.result(loader.load(`missing-${missing}`, process)));
+          const refused = await Effect.runPromise(
+            Effect.result(loader.load(`missing-${missing}`, process)),
+          );
           expect(refused).toMatchObject({
             _tag: "Failure",
             failure: { _tag: "ProgramDown", reason: "no_program" },
@@ -595,7 +642,9 @@ class Client {
     this.url = url;
     this.key = key;
     this.tab = tab;
-    this.ws = new WebSocket(`${Str.replace("http", "ws")(url)}/client/${encodeURIComponent(key.fingerprint)}/${tab}`);
+    this.ws = new WebSocket(
+      `${Str.replace("http", "ws")(url)}/client/${encodeURIComponent(key.fingerprint)}/${tab}`,
+    );
     this.ws.addEventListener("error", () => this.frames.push({ closed: true }));
     this.ws.addEventListener("close", () => this.frames.push({ closed: true }));
     this.ws.addEventListener("message", ({ data }) => this.frames.push(JSON.parse(String(data))));
@@ -639,7 +688,9 @@ class Client {
       platform: "headless",
       os: "linux",
       sentAt: "2026-11-08T04:00:00.000Z",
-      signed: await Effect.runPromise(this.key.proof(`fabrika-hello\n${this.url}\n${this.tab}\n${nonce}`)),
+      signed: await Effect.runPromise(
+        this.key.proof(`fabrika-hello\n${this.url}\n${this.tab}\n${nonce}`),
+      ),
     });
   }
 }
@@ -663,7 +714,10 @@ describe("P16 copied-file real instance, serial", () => {
                 .pipe(Effect.provideService(Scope.Scope, left));
 
               if (fail) {
-                return yield* CheckError.make({ message: `planted instance failure ${value}`, cause: value });
+                return yield* CheckError.make({
+                  message: `planted instance failure ${value}`,
+                  cause: value,
+                });
               }
 
               return value;
@@ -697,7 +751,9 @@ describe("P16 copied-file real instance, serial", () => {
           { build } = await import("./build.ts");
 
         const built = await Effect.runPromise(
-          build({ out: path.join(h, "dist"), files: [], ledger: [] }).pipe(Effect.provide(NodeServices.layer)),
+          build({ out: path.join(h, "dist"), files: [], ledger: [] }).pipe(
+            Effect.provide(NodeServices.layer),
+          ),
         );
 
         const source = await disk((fs) => fs.readFileString(built.brain));
@@ -730,7 +786,9 @@ describe("P16 copied-file real instance, serial", () => {
           expect(await status(target)).toBe(200);
           hits = 0;
           const file = path.join(h, "sealed.ts");
-          await disk((fs) => fs.symlink(path.join(APP, "node_modules"), path.join(h, "node_modules")));
+          await disk((fs) =>
+            fs.symlink(path.join(APP, "node_modules"), path.join(h, "node_modules")),
+          );
           await disk((fs) =>
             fs.writeFileString(
               file,
@@ -750,7 +808,9 @@ describe("P16 copied-file real instance, serial", () => {
               out: path.join(h, "dist"),
               files: [],
               ledger: [],
-              programs: Rec.fromEntries(Array.from({ length: (n % 3) + 1 }, (_, i) => [`p33/sealed-${i}`, file])),
+              programs: Rec.fromEntries(
+                Array.from({ length: (n % 3) + 1 }, (_, i) => [`p33/sealed-${i}`, file]),
+              ),
             }).pipe(Effect.provide(NodeServices.layer)),
           );
 
@@ -801,7 +861,10 @@ describe("P16 copied-file real instance, serial", () => {
                           expect(Rec.keys(built.programs).length).toBeGreaterThan(0);
 
                           for (const name of Rec.keys(built.programs)) {
-                            const program: Loaded = await instance.loader.load(name, `probe-${n}-${mode}-${name}`);
+                            const program: Loaded = await instance.loader.load(
+                              name,
+                              `probe-${n}-${mode}-${name}`,
+                            );
 
                             if (name === "fabrika/counter") {
                               const counted = await turn(CounterTurn, program, "init", [null]);
@@ -829,7 +892,9 @@ describe("P16 copied-file real instance, serial", () => {
                             // Read at least once, so the read step always runs, then until the fetch settles.
                             do {
                               await Effect.runPromiseWith(services)(Effect.sleep("10 millis"));
-                              model = (await turn(SealedTurn, program, "step", [model, { _tag: "read" }])).model;
+                              model = (
+                                await turn(SealedTurn, program, "step", [model, { _tag: "read" }])
+                              ).model;
                             } while (model.outbound === "pending");
 
                             const closed = (seen: typeof model) =>
@@ -852,7 +917,8 @@ describe("P16 copied-file real instance, serial", () => {
                             }
                           }
                         },
-                        catch: (error) => CheckError.make({ message: "P16 isolation check failed", cause: error }),
+                        catch: (error) =>
+                          CheckError.make({ message: "P16 isolation check failed", cause: error }),
                       });
                     }),
                   ),
@@ -879,7 +945,9 @@ describe("P16 copied-file real instance, serial", () => {
             { SuiteRoot } = await import("../e2e/suite-root.test-support.ts");
 
           const built = await Effect.runPromise(
-            build({ out: path.join(h, "dist"), files: [], ledger: [] }).pipe(Effect.provide(NodeServices.layer)),
+            build({ out: path.join(h, "dist"), files: [], ledger: [] }).pipe(
+              Effect.provide(NodeServices.layer),
+            ),
           );
 
           const alone = path.join(h, "alone");
@@ -912,7 +980,10 @@ describe("P16 copied-file real instance, serial", () => {
               afterChildrenStop(
                 Effect.scoped(
                   Effect.gen(function* () {
-                    const { instance: runtime } = yield* SuiteRoot.instance(copied, yield* startup(port));
+                    const { instance: runtime } = yield* SuiteRoot.instance(
+                      copied,
+                      yield* startup(port),
+                    );
                     yield* Effect.tryPromise({
                       try: async () => {
                         const a = new Client(runtime.url, key, "a"),
@@ -922,16 +993,20 @@ describe("P16 copied-file real instance, serial", () => {
                           expect((await a.hello()).error).toBeUndefined();
                           expect((await b.hello()).error).toBeUndefined();
 
-                          const rows = (await a.call("ledger.read", { stream: "processes/counter:1", after: 0 })).result
-                            .entries;
+                          const rows = (
+                            await a.call("ledger.read", { stream: "processes/counter:1", after: 0 })
+                          ).result.entries;
 
                           // P40, L4 and L7: the brain's process facts name the qualified code
                           // under the registered name, before and after the restart.
-                          expect(rows.findLast((r: any) => r._tag === "started").body).toMatchObject({
+                          expect(
+                            rows.findLast((r: any) => r._tag === "started").body,
+                          ).toMatchObject({
                             name: "counter:1",
                             program: "fabrika/counter",
                           });
-                          const current = rows.findLast((r: any) => r._tag === "started").body.process;
+                          const current = rows.findLast((r: any) => r._tag === "started").body
+                            .process;
 
                           if (again) {
                             expect(current).toBe(pid);
@@ -965,12 +1040,17 @@ describe("P16 copied-file real instance, serial", () => {
                             }
                           }
 
-                          const inbox = (await a.call("ledger.read", { stream: "counter:1/inbox", after: 0 })).result
-                            .entries;
+                          const inbox = (
+                            await a.call("ledger.read", { stream: "counter:1/inbox", after: 0 })
+                          ).result.entries;
 
-                          const acknowledged = inbox.filter((r: any) => Str.startsWith("p16-")(String(r.id)));
+                          const acknowledged = inbox.filter((r: any) =>
+                            Str.startsWith("p16-")(String(r.id)),
+                          );
                           expect(acknowledged).toHaveLength(messages.length);
-                          expect(new Set(acknowledged.map((r: any) => r.id)).size).toBe(messages.length);
+                          expect(new Set(acknowledged.map((r: any) => r.id)).size).toBe(
+                            messages.length,
+                          );
                           const input = inbox[0].parent;
                           // The door's minted ID passes main's shared schema; a letter ID does not.
                           const minted = Schema.is(Id.InputId);
@@ -994,8 +1074,9 @@ describe("P16 copied-file real instance, serial", () => {
 
                             expect(retried.result).toMatchObject({ _tag: "accepted" });
 
-                            const after = (await a.call("ledger.read", { stream: "counter:1/inbox", after: 0 })).result
-                              .entries;
+                            const after = (
+                              await a.call("ledger.read", { stream: "counter:1/inbox", after: 0 })
+                            ).result.entries;
 
                             expect(after.filter((r: any) => r.id === "unanswered")).toHaveLength(1);
 
@@ -1035,11 +1116,14 @@ describe("P16 copied-file real instance, serial", () => {
                           b.ws.close();
                         }
                       },
-                      catch: (error) => CheckError.make({ message: "P16 recovery check failed", cause: error }),
+                      catch: (error) =>
+                        CheckError.make({ message: "P16 recovery check failed", cause: error }),
                     });
                   }),
                 ),
-              ).pipe(Effect.provide(onNode((await import("alchemy/State/LocalState")).localState()))),
+              ).pipe(
+                Effect.provide(onNode((await import("alchemy/State/LocalState")).localState())),
+              ),
             );
 
           // The restart comes back on the same port: held across both starts, never re-asked.
@@ -1074,7 +1158,9 @@ describe("P16 copied-file real instance, serial", () => {
       return;
     }
 
-    const bar = Schema.decodeSync(Schema.fromJsonString(Bar))(await disk((fs) => fs.readFileString(barFile)));
+    const bar = Schema.decodeSync(Schema.fromJsonString(Bar))(
+      await disk((fs) => fs.readFileString(barFile)),
+    );
     const brain = env.brain;
     assert(brain, "final brain path missing");
     const digest = await hash(await disk((fs) => fs.readFile(brain)));
@@ -1112,14 +1198,14 @@ describe("P16 copied-file real instance, serial", () => {
       ),
     ).toThrow("failed run");
     expect(() => localBar(bar, "wrong digest", false, windowed)).toThrow("wrong built bytes");
-    expect(() => localBar({ ...bar, capsFrom: "ticket-115's rule (a guess)" }, digest, false, windowed)).toThrow(
-      "experiment 241",
-    );
+    expect(() =>
+      localBar({ ...bar, capsFrom: "ticket-115's rule (a guess)" }, digest, false, windowed),
+    ).toThrow("experiment 241");
 
     for (const key of ["brain", "programs"] as const) {
-      expect(() => localBar({ ...bar, sizes: { ...bar.sizes, [key]: 0 } }, digest, false, windowed)).toThrow(
-        `${key} bytes missing`,
-      );
+      expect(() =>
+        localBar({ ...bar, sizes: { ...bar.sizes, [key]: 0 } }, digest, false, windowed),
+      ).toThrow(`${key} bytes missing`);
     }
 
     // A program whose package.json exports "./window", read the way the build reads it.
@@ -1127,7 +1213,9 @@ describe("P16 copied-file real instance, serial", () => {
     await disk((fs) =>
       Effect.gen(function* () {
         yield* fs.makeDirectory(path.join(planted, "src"));
-        yield* fs.makeDirectory(path.join(planted, "node_modules/@p16/windowed"), { recursive: true });
+        yield* fs.makeDirectory(path.join(planted, "node_modules/@p16/windowed"), {
+          recursive: true,
+        });
         yield* fs.writeFileString(
           path.join(planted, "node_modules/@p16/windowed/package.json"),
           JSON.stringify({ exports: { ".": "./program.ts", "./window": "./window.tsx" } }),
@@ -1137,8 +1225,8 @@ describe("P16 copied-file real instance, serial", () => {
     const withWindow = [...programs, { name: "windowed", package: "@p16/windowed" }];
     const plantedWindow = await exportsWindow(path.join(planted, "src"), withWindow);
     expect(plantedWindow).toBe(true);
-    expect(() => localBar({ ...bar, sizes: { ...bar.sizes, window: 0 } }, digest, false, plantedWindow)).toThrow(
-      "window bytes missing",
-    );
+    expect(() =>
+      localBar({ ...bar, sizes: { ...bar.sizes, window: 0 } }, digest, false, plantedWindow),
+    ).toThrow("window bytes missing");
   });
 });

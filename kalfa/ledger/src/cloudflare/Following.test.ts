@@ -17,6 +17,7 @@ import {
   Stream,
   type Tracer,
 } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import { type Entry, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -55,15 +56,16 @@ const word = textBetween(NAME_CHARS, 1, 10);
 const NO_HANG = "2 seconds";
 
 /** Whether a switch is on for this push: on for the next `n` pushes, counted down as each one asks. */
-const countDown = (switches: { failing: number; dropping: number }, key: "failing" | "dropping") => () => {
-  if (switches[key] === 0) {
-    return false;
-  }
+const countDown =
+  (switches: { failing: number; dropping: number }, key: "failing" | "dropping") => () => {
+    if (switches[key] === 0) {
+      return false;
+    }
 
-  switches[key] -= 1;
+    switches[key] -= 1;
 
-  return true;
-};
+    return true;
+  };
 
 /**
  * A new object over a new stand-in, with the test sign-in and two switches, for the scope: `failing` fails the next pushes, and `dropping` drops them,
@@ -110,7 +112,9 @@ const gaveAsRead = (
     const joined = yield* Effect.timeoutOption(Fiber.join(follow.fiber), NO_HANG);
     const read = yield* readAfter(ledger, follow.stream, follow.after);
 
-    expect(Option.isSome(joined), `${label}: ${follow.id} gave all it must within ${NO_HANG}`).toBe(true);
+    expect(Option.isSome(joined), `${label}: ${follow.id} gave all it must within ${NO_HANG}`).toBe(
+      true,
+    );
     expect(
       follow.got.map((entry) => entry.revision),
       `${label}: ${follow.id} gave the revisions past ${follow.after}, oldest first, each once`,
@@ -134,7 +138,11 @@ const rawOpened = (object: Parameters<typeof rawSignedIn>[0], name: string) =>
   });
 
 /** A value frame's value, when it is an answer of this tag for this ref. */
-const answersOf = (client: RawClient, tag: string, ref: number): ReadonlyArray<Readonly<Record<string, unknown>>> =>
+const answersOf = (
+  client: RawClient,
+  tag: string,
+  ref: number,
+): ReadonlyArray<Readonly<Record<string, unknown>>> =>
   client.frames.flatMap((frame) =>
     frame.method === "value" &&
     Predicate.hasProperty(frame.value, "_tag") &&
@@ -156,7 +164,10 @@ const linesOf = (client: RawClient, ref: number): ReadonlyArray<number> =>
 /** Every `Line` a raw client read, for any ref. */
 const allLines = (client: RawClient): number =>
   client.frames.filter(
-    (frame) => frame.method === "value" && Predicate.hasProperty(frame.value, "_tag") && frame.value._tag === "Line",
+    (frame) =>
+      frame.method === "value" &&
+      Predicate.hasProperty(frame.value, "_tag") &&
+      frame.value._tag === "Line",
   ).length;
 
 /** Lets the stand-in's background work and the sockets settle, on the live clock. */
@@ -168,12 +179,19 @@ const settle = Effect.sleep("100 millis");
 const followTexture = Arbitrary.all({
   history: between(0, 8),
   inside: between(0, 1_000),
-  moves: Arbitrary.array(Arbitrary.all({ by: between(0, 2), sleeps: between(0, 3) }), { minLength: 17, maxLength: 17 }),
+  moves: Arbitrary.array(Arbitrary.all({ by: between(0, 2), sleeps: between(0, 3) }), {
+    minLength: 17,
+    maxLength: 17,
+  }),
   body: bodyTexture,
 });
 
 /** (d) who appends while a follow runs. */
-const APPENDERS = ["the follower's own connection", "another connection", "a program's stub"] as const;
+const APPENDERS = [
+  "the follower's own connection",
+  "another connection",
+  "a program's stub",
+] as const;
 
 // S16. Plant: push a Wake in place of the lines (the follow never gives: the law's wait fires); keep the follows in a Map in the gateway's memory (the
 // first sleep drops it, and nothing more is pushed); read one page only in a delivery (a history past a page is cut short).
@@ -202,13 +220,23 @@ it.live.prop(
         }
 
         const last = texture.history + texture.moves.length;
-        const opened = yield* Effect.forEach(startsWithin(texture.history, texture.inside), (after) =>
-          gather(`a follow from ${after}`, stream, after, followRaw(client.ledger, stream, after), last - after),
+        const opened = yield* Effect.forEach(
+          startsWithin(texture.history, texture.inside),
+          (after) =>
+            gather(
+              `a follow from ${after}`,
+              stream,
+              after,
+              followRaw(client.ledger, stream, after),
+              last - after,
+            ),
         );
 
         // Each follow gives the whole history kept before it, with no later append to carry the rest.
         expect(
-          yield* soon(() => opened.every((each) => each.got.length >= texture.history - each.after)),
+          yield* soon(() =>
+            opened.every((each) => each.got.length >= texture.history - each.after),
+          ),
           "each follow gave the history before any later append",
         ).toBe(true);
 
@@ -259,7 +287,12 @@ it.live.prop(
         );
 
         for (const [at, client] of followers.entries()) {
-          yield* client.send("value", { _tag: "Follow", ref: 10 + at, stream, after: texture.head });
+          yield* client.send("value", {
+            _tag: "Follow",
+            ref: 10 + at,
+            stream,
+            after: texture.head,
+          });
         }
 
         const first = Arr.getUnsafe(followers, 0);
@@ -272,7 +305,10 @@ it.live.prop(
         yield* settle;
         yield* send(appender.ledger, stream, `new-${texture.id}`, { type: "T", body: {} });
 
-        const follows = [...followers.map((client, at) => ({ client, ref: 10 + at })), { client: first, ref: 99 }];
+        const follows = [
+          ...followers.map((client, at) => ({ client, ref: 10 + at })),
+          { client: first, ref: 99 },
+        ];
 
         expect(
           yield* soon(() => follows.every((each) => linesOf(each.client, each.ref).length >= 1)),
@@ -322,7 +358,9 @@ it.live.prop(
           }
         }
 
-        const clients = yield* Effect.forEach(Arr.range(0, 2), (n) => rawOpened(object, `idle-${n}`));
+        const clients = yield* Effect.forEach(Arr.range(0, 2), (n) =>
+          rawOpened(object, `idle-${n}`),
+        );
 
         for (const [ref, each] of texture.follows.entries()) {
           yield* Arr.getUnsafe(clients, each.client).send("value", {
@@ -399,13 +437,23 @@ it.live.prop(
 
             // Another connection's follow and parked wait, and a program's parked row, which must stay.
             const keeper = yield* signedIn(object, "keeper", "1 hour");
-            const kept = yield* gather("the keeper's follow", stream, head, followRaw(keeper.ledger, stream, head));
+            const kept = yield* gather(
+              "the keeper's follow",
+              stream,
+              head,
+              followRaw(keeper.ledger, stream, head),
+            );
 
             yield* Effect.forkChild(keeper.ledger.wait("s/keep", Revision.make(0)));
             standIn.plant({ reader: "program-1", stream: "s/keep", after: 0 });
 
             const leaving = yield* signedIn(object, "leaving", "1 hour");
-            const stopped = yield* gather("the stopped follow", stream, head, followRaw(leaving.ledger, stream, head));
+            const stopped = yield* gather(
+              "the stopped follow",
+              stream,
+              head,
+              followRaw(leaving.ledger, stream, head),
+            );
             const going = yield* gather(
               "the follow that goes on",
               stream,
@@ -415,12 +463,15 @@ it.live.prop(
 
             yield* Effect.forkChild(leaving.ledger.wait("s/park", Revision.make(0)));
             expect(
-              yield* soon(() => followRows(standIn).length === 3 && connectionRows(standIn).length === 2),
+              yield* soon(
+                () => followRows(standIn).length === 3 && connectionRows(standIn).length === 2,
+              ),
               `${end}: three follow rows and two parked rows`,
             ).toBe(true);
 
             // The connection with two follows is the leaving one; the keeper has one.
-            const count = (reader: string) => followRows(standIn).filter((row) => row.reader === reader).length;
+            const count = (reader: string) =>
+              followRows(standIn).filter((row) => row.reader === reader).length;
             const readers = [...new Set(followRows(standIn).map((row) => row.reader))];
             const leavingReader = readers.find((reader) => count(reader) === 2) ?? "none";
             const keeperRows = followRows(standIn)
@@ -430,7 +481,10 @@ it.live.prop(
             standIn.plantFollow({ reader: `${leavingReader}x`, ref: 0, stream, after: head });
             yield* Fiber.interrupt(stopped.fiber);
             expect(
-              yield* soon(() => followRows(standIn).filter((row) => row.reader === leavingReader).length === 1),
+              yield* soon(
+                () =>
+                  followRows(standIn).filter((row) => row.reader === leavingReader).length === 1,
+              ),
               `${end}: the stopped follow's row is gone, the other kept`,
             ).toBe(true);
 
@@ -470,7 +524,10 @@ it.live.prop(
                 .toSorted(),
               `${end}: every other parked row is kept`,
             ).toEqual(expect.arrayContaining(["program-1"]));
-            expect(standIn.parked().length, `${end}: the keeper's and the program's parked rows`).toBe(2);
+            expect(
+              standIn.parked().length,
+              `${end}: the keeper's and the program's parked rows`,
+            ).toBe(2);
           }),
         );
       }
@@ -507,7 +564,9 @@ it.live.prop(
 
         const first = yield* signedIn(object, "page-1");
         // Still following when its connection goes: it got at least `got` entries, and maybe more of the history.
-        const before = yield* gatherUntil(followRaw(first.ledger, stream, 0), got).pipe(Effect.timeout(NO_HANG));
+        const before = yield* gatherUntil(followRaw(first.ledger, stream, 0), got).pipe(
+          Effect.timeout(NO_HANG),
+        );
 
         const end = Arr.getUnsafe(ENDS, texture.end);
 
@@ -517,9 +576,10 @@ it.live.prop(
           yield* first.close(Number(end.slice(-4)));
         }
 
-        expect(yield* soon(() => followRows(standIn).length === 0), `${end}: the first connection's row is gone`).toBe(
-          true,
-        );
+        expect(
+          yield* soon(() => followRows(standIn).length === 0),
+          `${end}: the first connection's row is gone`,
+        ).toBe(true);
 
         for (let at = 1; at <= texture.missed; at += 1) {
           yield* send(appender.ledger, stream, `missed-${at}`, { type: "T", body: { at } });
@@ -568,12 +628,19 @@ it.live.prop(
         const past = (n: number) => Arr.range(texture.head + 1, texture.head + n);
 
         yield* follower.send("value", { _tag: "Follow", ref: 3, stream, after: texture.head });
-        expect(yield* soon(() => followRows(standIn).length === 1), "the follow is saved").toBe(true);
+        expect(yield* soon(() => followRows(standIn).length === 1), "the follow is saved").toBe(
+          true,
+        );
 
         // The read of the rows due fails once, on the first query of the follows' table after the append.
-        standIn.arm({ at: "query", matching: /ledger_follows/u }, new Error(`the disk said ${texture.id}`));
+        standIn.arm(
+          { at: "query", matching: /ledger_follows/u },
+          new Error(`the disk said ${texture.id}`),
+        );
 
-        const placed = yield* Effect.exit(send(appender.ledger, stream, "a", { type: "T", body: {} }));
+        const placed = yield* Effect.exit(
+          send(appender.ledger, stream, "a", { type: "T", body: {} }),
+        );
 
         expect(Exit.isSuccess(placed), "the append answers Placed").toBe(true);
         expect(standIn.fired(), "the read of the rows due failed").toBe(true);
@@ -595,9 +662,10 @@ it.live.prop(
           "the follow gets the entry of the failed push",
         ).toBe(true);
         yield* settle;
-        expect(linesOf(follower, 3), "after a failed read and a failed push: every entry, in order, each once").toEqual(
-          past(4),
-        );
+        expect(
+          linesOf(follower, 3),
+          "after a failed read and a failed push: every entry, in order, each once",
+        ).toEqual(past(4));
       }),
     ),
   draw({ fast: 3, full: 50 }, 120_000),
@@ -606,7 +674,11 @@ it.live.prop(
 // ---- S24: a push the platform dropped
 
 /** What S24 draws: the head the follow starts at, how many appends follow, and which of their pushes is dropped. */
-const dropTexture = Arbitrary.all({ head: between(0, 3), appends: between(1, 4), drop: between(0, 1_000) });
+const dropTexture = Arbitrary.all({
+  head: between(0, 3),
+  appends: between(1, 4),
+  drop: between(0, 1_000),
+});
 
 // S24. The real gateway drops a send the platform threw on and answers success, so the row's after moves past a Line the page never read; only the command's
 // half, seeing the gap, asks again under the same ref, and the class must start the row again from there. Plant: the saved follow keeps its after when it is
@@ -635,7 +707,9 @@ it.live.prop(
           texture.appends + 1,
         );
 
-        expect(yield* soon(() => followRows(standIn).length === 1), "the follow is saved").toBe(true);
+        expect(yield* soon(() => followRows(standIn).length === 1), "the follow is saved").toBe(
+          true,
+        );
 
         for (let at = 0; at < texture.appends; at += 1) {
           if (at === dropAt) {
@@ -688,7 +762,9 @@ it.live.prop(
           texture.evictions.length,
         );
 
-        expect(yield* soon(() => followRows(standIn).length === 1), "the follow is saved").toBe(true);
+        expect(yield* soon(() => followRows(standIn).length === 1), "the follow is saved").toBe(
+          true,
+        );
 
         for (const [at, times] of texture.evictions.entries()) {
           // At least one eviction before the first append, so every run starts the layer again with the follow saved.
@@ -708,7 +784,8 @@ it.live.prop(
 // ---- S22: spans
 
 /** The parent span id of a span. */
-const parentOf = (span: Tracer.Span): string | undefined => Option.getOrUndefined(span.parent)?.spanId;
+const parentOf = (span: Tracer.Span): string | undefined =>
+  Option.getOrUndefined(span.parent)?.spanId;
 
 // S22. Plant: a span per Line, not per delivery (more ledger.push spans than deliveries, and a count of 1); put the stream's body in an attribute; keep
 // ledger.follow open for the follow's life (it has not ended once the frame is sent).
@@ -724,11 +801,19 @@ it.live(
         Effect.gen(function* () {
           const { object, standIn, ledger } = yield* fresh;
           const client = yield* signedIn(object, "traced", "1 hour");
-          const following = yield* gather("the follow", stream, 0, followRaw(client.ledger, stream, 0), 3);
+          const following = yield* gather(
+            "the follow",
+            stream,
+            0,
+            followRaw(client.ledger, stream, 0),
+            3,
+          );
 
           yield* Effect.forkChild(client.ledger.wait(stream, Revision.make(0)));
           expect(
-            yield* soon(() => followRows(standIn).length === 1 && connectionRows(standIn).length === 1),
+            yield* soon(
+              () => followRows(standIn).length === 1 && connectionRows(standIn).length === 1,
+            ),
             "the follow and the wait are saved",
           ).toBe(true);
 
@@ -747,23 +832,31 @@ it.live(
               }
             }),
           ).pipe(Effect.withSpan("writer"));
-          expect(yield* soon(() => following.got.length === 3), "the follow got the three entries").toBe(true);
+          expect(
+            yield* soon(() => following.got.length === 3),
+            "the follow got the three entries",
+          ).toBe(true);
           yield* Effect.promise(() => standIn.background());
         }),
       ).pipe(Effect.withTracer(watch.tracer));
 
       const writer = watch.spans.find((span) => span.name === "writer");
-      const pushes = watch.spans.filter((span) => span.name === "ledger.push" && span.traceId === writer?.traceId);
+      const pushes = watch.spans.filter(
+        (span) => span.name === "ledger.push" && span.traceId === writer?.traceId,
+      );
       const wake = watch.spans.find((span) => span.name === "ledger.wake");
 
-      expect(pushes.length, "one ledger.push span in the writer's trace, for the one delivery the write caused").toBe(
-        1,
-      );
+      expect(
+        pushes.length,
+        "one ledger.push span in the writer's trace, for the one delivery the write caused",
+      ).toBe(1);
 
       const push = Arr.getUnsafe(pushes, 0);
 
       expect(push.traceId, "in the writer's trace").toBe(writer?.traceId);
-      expect(parentOf(push), "a sibling of ledger.wake").toBe(wake === undefined ? "no wake" : parentOf(wake));
+      expect(parentOf(push), "a sibling of ledger.wake").toBe(
+        wake === undefined ? "no wake" : parentOf(wake),
+      );
       expect(
         Object.fromEntries([...push.attributes].filter(([key]) => key !== "kalfa.ledger.reader")),
         "its attributes",
@@ -775,9 +868,10 @@ it.live(
         "kalfa.ledger.after": 0,
         "messaging.batch.message_count": 3,
       });
-      expect(String(push.attributes.get("kalfa.ledger.reader")), "its reader is the connection's").toMatch(
-        /^@kalfa\/ledger\/connection\//u,
-      );
+      expect(
+        String(push.attributes.get("kalfa.ledger.reader")),
+        "its reader is the connection's",
+      ).toMatch(/^@kalfa\/ledger\/connection\//u);
 
       for (const span of watch.spans) {
         const text = JSON.stringify([...span.attributes]);
@@ -805,7 +899,10 @@ it.live.prop(
 
         // The Ledger's own text for an after below 0, as a read sent by hand gets it.
         yield* client.send("value", { _tag: "Read", ref: 500, stream: "h/s", after: -1 });
-        expect(yield* soon(() => answersOf(client, "Ended", 500).length === 1), "the read's own answer").toBe(true);
+        expect(
+          yield* soon(() => answersOf(client, "Ended", 500).length === 1),
+          "the read's own answer",
+        ).toBe(true);
 
         const textOf = (answer: Readonly<Record<string, unknown>> | undefined) =>
           JSON.stringify(answer?.["exit"] ?? null);
@@ -822,11 +919,14 @@ it.live.prop(
           const text = textOf(answersOf(client, "Ended", ref)[0]);
 
           if (Number.isInteger(after)) {
-            expect(text, `after ${Inspectable.toStringUnknown(after)}: the Ledger's own text`).toBe(readText);
-          } else {
-            expect(text, `after ${Inspectable.toStringUnknown(after)}: a defect naming follow`).toContain(
-              "follow: the call is not the wire's shape",
+            expect(text, `after ${Inspectable.toStringUnknown(after)}: the Ledger's own text`).toBe(
+              readText,
             );
+          } else {
+            expect(
+              text,
+              `after ${Inspectable.toStringUnknown(after)}: a defect naming follow`,
+            ).toContain("follow: the call is not the wire's shape");
           }
         }
 
@@ -845,7 +945,9 @@ it.live.prop(
 
         for (const each of named) {
           expect(
-            client.frames.filter((frame) => Predicate.hasProperty(frame.value, "ref") && frame.value.ref === each),
+            client.frames.filter(
+              (frame) => Predicate.hasProperty(frame.value, "ref") && frame.value.ref === each,
+            ),
             `ref ${each}: nothing sent`,
           ).toEqual([]);
         }

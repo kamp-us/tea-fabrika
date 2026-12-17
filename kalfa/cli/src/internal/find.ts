@@ -7,6 +7,7 @@
  */
 import type { Exit } from "effect";
 import { Array as Arr, Effect, Option } from "effect";
+
 import { Refused } from "./failure.ts";
 import * as Manifest from "./manifest.ts";
 import { Packages } from "./packages.ts";
@@ -25,11 +26,17 @@ export interface Found {
 }
 
 // A dependency that is not installed stops the start, unless the repo lists it only as optional, which a package manager may leave out on purpose.
-const read = Effect.fnUntraced(function* (packages: Packages["Service"], name: string, optional: boolean) {
+const read = Effect.fnUntraced(function* (
+  packages: Packages["Service"],
+  name: string,
+  optional: boolean,
+) {
   const text = yield* packages.manifest(name);
 
   if (Option.isNone(text)) {
-    return optional ? Option.none() : yield* new Refused({ reason: "not-installed", packages: [name] });
+    return optional
+      ? Option.none()
+      : yield* new Refused({ reason: "not-installed", packages: [name] });
   }
 
   const manifest = yield* Manifest.read(text.value, name);
@@ -38,21 +45,32 @@ const read = Effect.fnUntraced(function* (packages: Packages["Service"], name: s
 });
 
 /** Every direct dependency of the nearest package's manifest that is installed, by name, read from manifests alone. It makes no span: the tracer is not known yet. */
-export const list: Effect.Effect<ReadonlyArray<Listed>, Refused, Packages> = Effect.gen(function* () {
-  const packages = yield* Packages;
-  const root = yield* Effect.flatMap(packages.nearest, (text) => Manifest.read(text));
+export const list: Effect.Effect<ReadonlyArray<Listed>, Refused, Packages> = Effect.gen(
+  function* () {
+    const packages = yield* Packages;
+    const root = yield* Effect.flatMap(packages.nearest, (text) => Manifest.read(text));
 
-  const listed = yield* Effect.forEach(Manifest.direct(root), ({ name, optional }) => read(packages, name, optional), {
-    concurrency: "unbounded",
-  });
+    const listed = yield* Effect.forEach(
+      Manifest.direct(root),
+      ({ name, optional }) => read(packages, name, optional),
+      {
+        concurrency: "unbounded",
+      },
+    );
 
-  return Arr.getSomes(listed);
-});
+    return Arr.getSomes(listed);
+  },
+);
 
 /** `cli.find`: the direct dependencies that have `kalfa.cli`, from what `list` read, or the refusal that read ended with. */
-export const find: (listed: Exit.Exit<ReadonlyArray<Listed>, Refused>) => Effect.Effect<ReadonlyArray<Found>, Refused> =
-  Effect.fn("cli.find")(function* (listed: Exit.Exit<ReadonlyArray<Listed>, Refused>) {
-    const all = yield* listed;
+export const find: (
+  listed: Exit.Exit<ReadonlyArray<Listed>, Refused>,
+) => Effect.Effect<ReadonlyArray<Found>, Refused> = Effect.fn("cli.find")(function* (
+  listed: Exit.Exit<ReadonlyArray<Listed>, Refused>,
+) {
+  const all = yield* listed;
 
-    return Arr.getSomes(all.map(({ name, cli }) => Option.map(cli, (subpath): Found => ({ name, cli: subpath }))));
-  });
+  return Arr.getSomes(
+    all.map(({ name, cli }) => Option.map(cli, (subpath): Found => ({ name, cli: subpath }))),
+  );
+});

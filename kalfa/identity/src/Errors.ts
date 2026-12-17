@@ -11,6 +11,7 @@
  */
 import { BadRow, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { Redacted, Schema } from "effect";
+
 import { KeyId, Site } from "./Ids.ts";
 
 /**
@@ -64,32 +65,32 @@ export type Reason = typeof Reason.Type;
  *
  * @category refusals
  */
-export class ChangeRefused extends Schema.TaggedError<ChangeRefused, { readonly brand: unique symbol }>()(
-  "ChangeRefused",
-  { reason: Reason },
-) {}
+export class ChangeRefused extends Schema.TaggedError<
+  ChangeRefused,
+  { readonly brand: unique symbol }
+>()("ChangeRefused", { reason: Reason }) {}
 
 /**
  * Typed words that are no sheet: not 12 words, a word not on the list, or a checksum that fails. It holds which check failed, and no word.
  *
  * @category refusals
  */
-export class WordsRefused extends Schema.TaggedError<WordsRefused, { readonly brand: unique symbol }>()(
-  "WordsRefused",
-  {
-    reason: Schema.Literals(["count", "unknown", "checksum"]),
-  },
-) {}
+export class WordsRefused extends Schema.TaggedError<
+  WordsRefused,
+  { readonly brand: unique symbol }
+>()("WordsRefused", {
+  reason: Schema.Literals(["count", "unknown", "checksum"]),
+}) {}
 
 /**
  * The membership log could not answer: the reason is one of the Ledger's own failures, which is also the error's cause.
  *
  * @category failures
  */
-export class IdentityUnavailable extends Schema.TaggedError<IdentityUnavailable, { readonly brand: unique symbol }>()(
-  "IdentityUnavailable",
-  { reason: Schema.Union([Unreachable, StorageFailed, BadRow]) },
-) {
+export class IdentityUnavailable extends Schema.TaggedError<
+  IdentityUnavailable,
+  { readonly brand: unique symbol }
+>()("IdentityUnavailable", { reason: Schema.Union([Unreachable, StorageFailed, BadRow]) }) {
   override readonly cause = this.reason;
 
   override get message(): string {
@@ -107,10 +108,10 @@ export class IdentityUnavailable extends Schema.TaggedError<IdentityUnavailable,
  *
  * @category refusals
  */
-export class SignInRefused extends Schema.TaggedError<SignInRefused, { readonly brand: unique symbol }>()(
-  "SignInRefused",
-  {},
-) {
+export class SignInRefused extends Schema.TaggedError<
+  SignInRefused,
+  { readonly brand: unique symbol }
+>()("SignInRefused", {}) {
   override get message(): string {
     return "sign-in refused";
   }
@@ -121,9 +122,12 @@ export class SignInRefused extends Schema.TaggedError<SignInRefused, { readonly 
  *
  * @category refusals
  */
-export class UnknownKey extends Schema.TaggedError<UnknownKey, { readonly brand: unique symbol }>()("UnknownKey", {
-  key: KeyId,
-}) {}
+export class UnknownKey extends Schema.TaggedError<UnknownKey, { readonly brand: unique symbol }>()(
+  "UnknownKey",
+  {
+    key: KeyId,
+  },
+) {}
 
 /**
  * An authorize that gave no account: the person said no on the site (`denied`), or the code ran out first (`expired`). It is final: run it again. It holds the
@@ -131,13 +135,13 @@ export class UnknownKey extends Schema.TaggedError<UnknownKey, { readonly brand:
  *
  * @category refusals
  */
-export class NotAuthorized extends Schema.TaggedError<NotAuthorized, { readonly brand: unique symbol }>()(
-  "NotAuthorized",
-  {
-    site: Site,
-    reason: Schema.Literals(["denied", "expired"]),
-  },
-) {}
+export class NotAuthorized extends Schema.TaggedError<
+  NotAuthorized,
+  { readonly brand: unique symbol }
+>()("NotAuthorized", {
+  site: Site,
+  reason: Schema.Literals(["denied", "expired"]),
+}) {}
 
 /**
  * The site could not answer an authorize: it could not be reached, or it said to slow down. A retry may help. It holds the site and the reason, and no code,
@@ -145,10 +149,10 @@ export class NotAuthorized extends Schema.TaggedError<NotAuthorized, { readonly 
  *
  * @category failures
  */
-export class AccountsUnavailable extends Schema.TaggedError<AccountsUnavailable, { readonly brand: unique symbol }>()(
-  "AccountsUnavailable",
-  {
-    site: Site,
-    reason: Schema.Literals(["unreachable", "rateLimited"]),
-  },
-) {}
+export class AccountsUnavailable extends Schema.TaggedError<
+  AccountsUnavailable,
+  { readonly brand: unique symbol }
+>()("AccountsUnavailable", {
+  site: Site,
+  reason: Schema.Literals(["unreachable", "rateLimited"]),
+}) {}

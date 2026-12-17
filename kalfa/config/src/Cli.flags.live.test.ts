@@ -6,9 +6,17 @@ import { runsFor } from "@kampus/vitest";
 import { Option, Schema } from "effect";
 import * as Command from "effect/cli/Command";
 import * as CommandSpec from "effect/cli/CommandSpec";
+
 import * as Cli from "./Cli.ts";
 import { Setting } from "./index.ts";
-import { declare, type Group, groupFrom, makeGroup, Shape, specsFrom } from "./SettingGroup.live.test-support.ts";
+import {
+  declare,
+  type Group,
+  groupFrom,
+  makeGroup,
+  Shape,
+  specsFrom,
+} from "./SettingGroup.live.test-support.ts";
 
 const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 } };
 
@@ -27,7 +35,8 @@ describe("V18 the window is a flag of a group that has a live setting", () => {
     { shape: Shape },
     ({ shape }) => {
       const specs = specsFrom(shape);
-      const mine = (group: Group) => listed(group).find((flag) => flag.name === "config.watch.debounce");
+      const mine = (group: Group) =>
+        listed(group).find((flag) => flag.name === "config.watch.debounce");
 
       const watching = mine(groupFrom(shape.app, specs));
       expect(watching, "a live group lists the window").toBeDefined();
@@ -50,7 +59,10 @@ describe("V18 the window is a flag of a group that has a live setting", () => {
         );
 
         const made = () =>
-          makeGroup(shape.app, [...specs.map((spec) => declare(spec)), live ? Setting.live(own) : own]);
+          makeGroup(shape.app, [
+            ...specs.map((spec) => declare(spec)),
+            live ? Setting.live(own) : own,
+          ]);
 
         expect(made).toThrow(/config\.watch\.debounce/u);
       }

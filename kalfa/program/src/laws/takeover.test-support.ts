@@ -20,6 +20,7 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import { logOf } from "../internal/journal.ts";
 import { Journal, type Opened } from "../Journal.ts";
 import * as Program from "../Program.ts";
@@ -48,7 +49,14 @@ import {
   subject,
   draws,
 } from "./support.test-support.ts";
-import { Act, DAY, keptOn, life as timerLife, makeLab as timerLab, timers } from "./timers.test-support.ts";
+import {
+  Act,
+  DAY,
+  keptOn,
+  life as timerLife,
+  makeLab as timerLab,
+  timers,
+} from "./timers.test-support.ts";
 
 /** A kind of journal, as the takeover laws reach it: a fresh, empty journal for each run. */
 interface Made<E> {
@@ -66,10 +74,14 @@ const recordsOf = (opened: Opened) =>
     return read._tag === "read" ? read.entries.map((entry) => entry.record) : [];
   });
 
-const Line = Schema.fromJsonString(Schema.Struct({ record: Schema.Struct({ _tag: Schema.String }) }));
+const Line = Schema.fromJsonString(
+  Schema.Struct({ record: Schema.Struct({ _tag: Schema.String }) }),
+);
 
 const OpenLine = Schema.fromJsonString(
-  Schema.Struct({ record: Schema.Struct({ _tag: Schema.Literal("opened"), count: Schema.Finite }) }),
+  Schema.Struct({
+    record: Schema.Struct({ _tag: Schema.Literal("opened"), count: Schema.Finite }),
+  }),
 );
 
 /** The counts of the opens a log holds, in order. */
@@ -90,7 +102,11 @@ const savesOf = (records: ReadonlyArray<string>): ReadonlyArray<string> =>
 
 // ---- how a life ended
 
-const TakenOverShape = Schema.Struct({ _tag: Schema.Literal("TakenOver"), open: Schema.Finite, newest: Schema.Finite });
+const TakenOverShape = Schema.Struct({
+  _tag: Schema.Literal("TakenOver"),
+  open: Schema.Finite,
+  newest: Schema.Finite,
+});
 
 /** The open and the newest open a life's `TakenOver` defect names, when it ended with one, else what it ended with. */
 const takenOverOf = (exit: Exit.Exit<unknown, unknown>) => {
@@ -108,7 +124,10 @@ const takenOverOf = (exit: Exit.Exit<unknown, unknown>) => {
 const START = 1_700_000_000_000;
 
 /** How the clock moves between two opens: not at all, forward, or back, by a drawn amount (c). */
-const clocks = Arbitrary.all({ kind: pick(["same", "forward", "back"] as const), by: between(1, 1_000_000_000) });
+const clocks = Arbitrary.all({
+  kind: pick(["same", "forward", "back"] as const),
+  by: between(1, 1_000_000_000),
+});
 
 type ClockMove = typeof clocks extends Arbitrary.Arbitrary<infer A> ? A : never;
 
@@ -181,11 +200,14 @@ const feed = (run: Run, opened: Opened) =>
 // ---- the tool a step waits inside, after its outside work ran (s3)
 
 /** How often the tool's work ran for each message, outside every journal, and the gate it waits at on its first run. */
-const makeDesk = Effect.map(Effect.all([Deferred.make<void>(), Deferred.make<void>()]), ([entered, release]) => ({
-  ran: new Map<number, number>(),
-  entered,
-  release,
-}));
+const makeDesk = Effect.map(
+  Effect.all([Deferred.make<void>(), Deferred.make<void>()]),
+  ([entered, release]) => ({
+    ran: new Map<number, number>(),
+    entered,
+    release,
+  }),
+);
 
 type Desk = typeof makeDesk extends Effect.Effect<infer A> ? A : never;
 
@@ -225,7 +247,10 @@ const working = (desk: Desk) => {
 
 /** The count `working` keeps after its messages: one for each, and ten times the id of each `hold` one. */
 const worked = (messages: ReadonlyArray<Move>): number =>
-  messages.reduce((count, message) => count + 1 + (message.ending === "hold" ? message.id * 10 : 0), 0);
+  messages.reduce(
+    (count, message) => count + 1 + (message.ending === "hold" ? message.id * 10 : 0),
+    0,
+  );
 
 // ---- the generators
 
@@ -240,7 +265,10 @@ const wakings = Arbitrary.all({ how: pick(["same", "new"] as const), more: betwe
 
 /** A run of opens of one key (m): for each, how many saves it makes, and which older opens try a save after it. */
 const runsOfOpens = Arbitrary.array(
-  Arbitrary.all({ saves: between(0, 2), tries: Arbitrary.array(between(0, 1_000), { maxLength: 2 }) }),
+  Arbitrary.all({
+    saves: between(0, 2),
+    tries: Arbitrary.array(between(0, 1_000), { maxLength: 2 }),
+  }),
   { minLength: 2, maxLength: 5 },
 );
 
@@ -322,7 +350,10 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
             const newer = yield* journal.open("taken");
             const opened = yield* recordsOf(newer);
             // The input ends after the release, so a copy that was not refused ends well and the law sees it, never hangs.
-            const letGo = Deferred.succeed(landing.where === "tool" ? desk.release : world.release, undefined).pipe(
+            const letGo = Deferred.succeed(
+              landing.where === "tool" ? desk.release : world.release,
+              undefined,
+            ).pipe(
               Effect.andThen(landing.where === "idle" ? Queue.offer(one.queue, k) : Effect.void),
               Effect.andThen(Queue.end(one.queue)),
             );
@@ -342,7 +373,10 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
 
             const exit = ended ?? (yield* Fiber.join(one.fiber));
 
-            expect(takenOverOf(exit), "the older copy's life ends with TakenOver, open 1, newest 2").toEqual({
+            expect(
+              takenOverOf(exit),
+              "the older copy's life ends with TakenOver, open 1, newest 2",
+            ).toEqual({
               open: 1,
               newest: 2,
             });
@@ -355,13 +389,18 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
             switch (landing.where) {
               case "idle":
                 expect(runsOf(world, "counting", k.id), "the refused message never ran").toBe(0);
-                expect(two.outputs, "the newer life shows what a plain fold gives").toEqual(shown(next, after(first)));
+                expect(two.outputs, "the newer life shows what a plain fold gives").toEqual(
+                  shown(next, after(first)),
+                );
                 expect(yield* kept(newer), "and keeps it").toEqual(after([...first, ...next]));
                 break;
               case "step": {
                 const recovered = fold(after(first), k, 2).after;
 
-                expect(runsOf(world, "counting", k.id), "the step the older copy was on ran once more").toBe(2);
+                expect(
+                  runsOf(world, "counting", k.id),
+                  "the step the older copy was on ran once more",
+                ).toBe(2);
                 expect(two.outputs, "the newer life shows it first, then each new step").toEqual([
                   recovered,
                   ...shown(next, recovered),
@@ -370,18 +409,23 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
                 break;
               }
               case "tool":
-                expect(desk.ran.get(k.id), "the step's tool, whose answer was never kept, ran once more").toBe(2);
-                expect(two.outputs.at(-1), "the newer life keeps the count a plain fold gives").toEqual(
-                  worked([...first, k, ...next]),
-                );
+                expect(
+                  desk.ran.get(k.id),
+                  "the step's tool, whose answer was never kept, ran once more",
+                ).toBe(2);
+                expect(
+                  two.outputs.at(-1),
+                  "the newer life keeps the count a plain fold gives",
+                ).toEqual(worked([...first, k, ...next]));
                 break;
               case "init": {
                 const started = fold(FIRST, init, 2).after;
 
                 expect(runsOf(world, "counting", init.id), "the init ran once more").toBe(2);
-                expect(two.outputs, "the newer life shows each step from the init's values").toEqual(
-                  shown(next, started),
-                );
+                expect(
+                  two.outputs,
+                  "the newer life shows each step from the init's values",
+                ).toEqual(shown(next, started));
                 expect(yield* kept(newer), "and keeps them").toEqual(after(next, started));
                 break;
               }
@@ -438,7 +482,10 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
                 : (yield* live(program, older, stale)).exit;
 
             expect(Exit.isSuccess(two.exit), "the newer open's life ends well").toBe(true);
-            expect(takenOverOf(exit), "the stale copy is refused at its first save").toEqual({ open: 1, newest: 2 });
+            expect(takenOverOf(exit), "the stale copy is refused at its first save").toEqual({
+              open: 1,
+              newest: 2,
+            });
             expect(
               stale.map((message) => runsOf(world, "counting", message.id)),
               "and runs no body",
@@ -486,7 +533,9 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
 
               const life = yield* live(program, opened, saves);
 
-              expect(Exit.isSuccess(life.exit), `open ${index + 1} owns: its saves are kept`).toBe(true);
+              expect(Exit.isSuccess(life.exit), `open ${index + 1} owns: its saves are kept`).toBe(
+                true,
+              );
               owned.push(...saves);
 
               for (const tried of index === 0 ? [] : step.tries) {
@@ -510,12 +559,17 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
             const last = opens.at(-1);
             const records = last === undefined ? [] : yield* recordsOf(last);
 
-            expect(opensOf(records), "the opens are counted 1 to n").toEqual(drawn.map((_, index) => index + 1));
+            expect(opensOf(records), "the opens are counted 1 to n").toEqual(
+              drawn.map((_, index) => index + 1),
+            );
             expect(
               last === undefined ? FIRST : yield* kept(last),
               "the values a plain fold of the owners' saves gives",
             ).toEqual(after(owned));
-            expect(savesOf(records).length > 0 || owned.length === 0, "the saves are on the log").toBe(true);
+            expect(
+              savesOf(records).length > 0 || owned.length === 0,
+              "the saves are on the log",
+            ).toBe(true);
           }),
         ),
       check,
@@ -534,12 +588,18 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
             const mine = yield* journal.open(keys[0]);
             const theirs = yield* journal.open(keys[1]);
             const myMessages = [...before(draw), ...later(draw, draw.before.length)];
-            const theirMessages = [...before(other, 100), ...later(other, 100 + other.before.length)];
+            const theirMessages = [
+              ...before(other, 100),
+              ...later(other, 100 + other.before.length),
+            ];
             const one = yield* feed(counting(mineWorld)(), mine);
             const two = yield* feed(counting(theirWorld)(), theirs);
             const half = Math.ceil(myMessages.length / 2);
 
-            yield* one.give(myMessages.slice(0, half), shown(myMessages.slice(0, half), FIRST).length);
+            yield* one.give(
+              myMessages.slice(0, half),
+              shown(myMessages.slice(0, half), FIRST).length,
+            );
             yield* two.give(theirMessages, shown(theirMessages, FIRST).length);
             yield* one.give(myMessages.slice(half), shown(myMessages, FIRST).length);
             yield* Queue.end(one.queue);
@@ -575,7 +635,11 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
             const one = yield* timerLife(timers(lab)(), older);
 
             yield* one.send(
-              Act.make({ id: 0, calls: [{ _tag: "start", label: 0, when: { _tag: "millis", n: wait } }], end: "ok" }),
+              Act.make({
+                id: 0,
+                calls: [{ _tag: "start", label: 0, when: { _tag: "millis", n: wait } }],
+                end: "ok",
+              }),
             );
             yield* one.probe(1);
             yield* moveClock(clock);
@@ -584,7 +648,9 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
             const two = yield* timerLife(timers(lab)(), newer);
 
             yield* two.probe(2);
-            yield* TestClock.adjust(Math.max(0, zero + wait - (yield* Clock.currentTimeMillis)) + late);
+            yield* TestClock.adjust(
+              Math.max(0, zero + wait - (yield* Clock.currentTimeMillis)) + late,
+            );
             yield* two.probe(3);
 
             const ref = lab.refs.get(0);
@@ -597,7 +663,10 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
               lab.log.slice(lab.log.indexOf("probe-2") + 1),
               "the newer open's life runs it, between its own messages",
             ).toEqual([`timeout-${ref}`, "probe-3"]);
-            expect(takenOverOf(yield* Fiber.await(one.fiber)), "the older copy's life ends taken over").toEqual({
+            expect(
+              takenOverOf(yield* Fiber.await(one.fiber)),
+              "the older copy's life ends taken over",
+            ).toEqual({
               open: 1,
               newest: 2,
             });

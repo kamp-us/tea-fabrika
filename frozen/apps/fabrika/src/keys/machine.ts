@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { Cmd } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import { bindingFor, defaults, Does, Key, type Keys, spell } from "../desk/keymap.ts";
 import { keyName, matchPress, type Press, THE_MACS, wordOf } from "../desk/keys.ts";
 import { Edit } from "./program.ts";
@@ -156,9 +157,12 @@ const update = (s: Editor, m: EditorMsg): Step => {
 
       const typed =
         (m.press.alt || m.press.altGraph) && [...m.press.key].length === 1
-          ? (keyName({ ...m.press, alt: false, ctrl: m.press.altGraph ? false : m.press.ctrl }) ?? name)
+          ? (keyName({ ...m.press, alt: false, ctrl: m.press.altGraph ? false : m.press.ctrl }) ??
+            name)
           : name;
-      const key = r.prefix ? Key.cases.after_prefix.make({ key: typed }) : Key.cases.alone.make({ key: typed });
+      const key = r.prefix
+        ? Key.cases.after_prefix.make({ key: typed })
+        : Key.cases.alone.make({ key: typed });
       return [
         {
           ...s,

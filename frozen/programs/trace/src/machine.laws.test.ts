@@ -11,7 +11,17 @@ import {
 import type { MsgOf } from "@kampus/fabrika-old";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { firstOpen, followed, idOf, isRunning, type Model, type Read, ticking, trace } from "./machine.ts";
+
+import {
+  firstOpen,
+  followed,
+  idOf,
+  isRunning,
+  type Model,
+  type Read,
+  ticking,
+  trace,
+} from "./machine.ts";
 import { TALLY_ID, TALLY_TRACE } from "./tally.ts";
 import { findOf, groupsOf, JOB, nodesOf, treeOf } from "./tree.ts";
 
@@ -23,7 +33,10 @@ type Machine = typeof trace;
 type Msg = MsgOf<Machine>;
 type TraceStep = Step<Model, Msg, never>;
 /** The job view's Msgs: these laws are today's, on the job view alone (ticket 141, M5). */
-type JobMsg = Extract<Msg, { readonly type: "look" | "got" | "lost" | "toggle" | "choose" | "tick" }>;
+type JobMsg = Extract<
+  Msg,
+  { readonly type: "look" | "got" | "lost" | "toggle" | "choose" | "tick" }
+>;
 
 /**
  * Today's Model, as these laws were written on it: the job view's record as `read`. The laws draw
@@ -62,7 +75,11 @@ const OTHER = "f".repeat(32);
 const id = fc.constantFrom(TALLY_ID, OTHER);
 
 /** Every row of the tally record, and two it does not hold. */
-const row = fc.constantFrom(...nodesOf(treeOf(TALLY_TRACE)).map((n) => n.key), "span:ffffffffffffffff", "");
+const row = fc.constantFrom(
+  ...nodesOf(treeOf(TALLY_TRACE)).map((n) => n.key),
+  "span:ffffffffffffffff",
+  "",
+);
 
 const runningJob = TALLY_TRACE.job === null ? null : { ...TALLY_TRACE.job, ended: null };
 
@@ -154,13 +171,15 @@ const openAreGroups = every(
 const chosenIsARow = every(
   "the chosen row is none, or a row of the record that was read",
   ({ next }) =>
-    next.chosen === null || (next.read.at === "read" && findOf(treeOf(next.read.trace), next.chosen) !== undefined),
+    next.chosen === null ||
+    (next.read.at === "read" && findOf(treeOf(next.read.trace), next.chosen) !== undefined),
 );
 
 const followsWhatItHolds = every(
   "it asks for nothing by Cmd, and follows the id it holds while it reads or shows it, and nothing else",
   ({ next, cmds }, machine) => {
-    const want = next.read.at === "reading" || next.read.at === "read" ? [{ id: idOf(next.read) }] : [];
+    const want =
+      next.read.at === "reading" || next.read.at === "read" ? [{ id: idOf(next.read) }] : [];
     const subs = (machine.subs ?? []).map((sub) => sub.type);
     return (
       cmds.length === 0 &&
@@ -174,7 +193,8 @@ const followsWhatItHolds = every(
 const ticksWhileItRuns = every(
   "the clock is on while the record read says its job has not ended, and off otherwise",
   ({ next }, machine) => {
-    const want = next.read.at === "read" && isRunning(next.read.trace) ? [{ id: idOf(next.read) }] : [];
+    const want =
+      next.read.at === "read" && isRunning(next.read.trace) ? [{ id: idOf(next.read) }] : [];
     return JSON.stringify(depsOf(machine, "tick", next)) === JSON.stringify(want);
   },
 );
@@ -201,7 +221,8 @@ const holdsTimeWhileItRuns = every(
 
 const lookAgainIsNothing = every(
   "a look at the id it holds changes nothing, unless that record could not be read",
-  ({ prev, msg, same }) => msg.type !== "look" || idOf(prev.read) !== msg.id || prev.read.at === "unread" || same,
+  ({ prev, msg, same }) =>
+    msg.type !== "look" || idOf(prev.read) !== msg.id || prev.read.at === "unread" || same,
 );
 
 const againKeepsRows = every(
@@ -216,7 +237,8 @@ const againKeepsRows = every(
     // A record with nothing under its job had no row to keep: the next opens as a first read.
     const shown = groupsOf(treeOf(prev.read.trace)).has(JOB);
     const open = shown ? prev.open.filter((k) => groups.has(k)) : firstOpen(msg.trace);
-    const chosen = prev.chosen !== null && findOf(tree, prev.chosen) !== undefined ? prev.chosen : null;
+    const chosen =
+      prev.chosen !== null && findOf(tree, prev.chosen) !== undefined ? prev.chosen : null;
     return JSON.stringify(next.open) === JSON.stringify(open) && next.chosen === chosen;
   },
 );
@@ -327,7 +349,10 @@ const plant = (cells: { readonly [T in JobMsg["type"]]?: Cell<T> }): Machine => 
 
 const strangeSub: Machine = {
   ...trace,
-  subs: [...(trace.subs ?? []), { type: "timer", deps: () => ({ ms: 1000, msg: { type: "tick", now: 0 } }) }],
+  subs: [
+    ...(trace.subs ?? []),
+    { type: "timer", deps: () => ({ ms: 1000, msg: { type: "tick", now: 0 } }) },
+  ],
 };
 
 const PLANTS = {
@@ -341,25 +366,42 @@ const PLANTS = {
   }),
   /** The first look wins: a later id is never followed. */
   firstLookWins: plant({
-    look: (s, m) => (s.read.at === "waiting" ? [{ ...s, read: { at: "reading", id: m.id } }, []] : [s, []]),
+    look: (s, m) =>
+      s.read.at === "waiting" ? [{ ...s, read: { at: "reading", id: m.id } }, []] : [s, []],
   }),
   /** A read for an id it no longer follows still shows. */
   takesLateAnswers: plant({
     got: (s, m) =>
       s.read.at === "reading"
-        ? [{ read: { at: "read", trace: m.trace, now: null }, open: firstOpen(m.trace), chosen: null }, []]
+        ? [
+            {
+              read: { at: "read", trace: m.trace, now: null },
+              open: firstOpen(m.trace),
+              chosen: null,
+            },
+            [],
+          ]
         : realGot(s, m),
   }),
   /** A newer id keeps the old record's open rows. */
   keepsOldRows: plant({
     look: (s, m) =>
-      idOf(s.read) === m.id && s.read.at !== "unread" ? [s, []] : [{ ...s, read: { at: "reading", id: m.id } }, []],
+      idOf(s.read) === m.id && s.read.at !== "unread"
+        ? [s, []]
+        : [{ ...s, read: { at: "reading", id: m.id } }, []],
   }),
   /** A newer read of the record shown starts its rows over. */
   resetsOnEachRead: plant({
     got: (s, m) =>
       idOf(s.read) === m.trace.trace && (s.read.at === "reading" || s.read.at === "read")
-        ? [{ read: { at: "read", trace: m.trace, now: null }, open: firstOpen(m.trace), chosen: null }, []]
+        ? [
+            {
+              read: { at: "read", trace: m.trace, now: null },
+              open: firstOpen(m.trace),
+              chosen: null,
+            },
+            [],
+          ]
         : [s, []],
   }),
   /** A job read first with nothing under it stays closed once its runs come in. */
@@ -412,12 +454,15 @@ const PLANTS = {
   } as Machine,
   /** A tick that comes after the job's end still sets the time. */
   takesLateTicks: plant({
-    tick: (s, m) => (s.read.at === "read" ? [{ ...s, read: { ...s.read, now: m.now } }, []] : [s, []]),
+    tick: (s, m) =>
+      s.read.at === "read" ? [{ ...s, read: { ...s.read, now: m.now } }, []] : [s, []],
   }),
   /** A tick takes any time, later or earlier, written out so it stays this way. */
   takesAnyTime: plant({
     tick: (s, m) =>
-      s.read.at === "read" && isRunning(s.read.trace) ? [{ ...s, read: { ...s.read, now: m.now } }, []] : [s, []],
+      s.read.at === "read" && isRunning(s.read.trace)
+        ? [{ ...s, read: { ...s.read, now: m.now } }, []]
+        : [s, []],
   }),
   /** A tick does nothing, so the time never moves. */
   frozenClock: plant({ tick: (s) => [s, []] }),

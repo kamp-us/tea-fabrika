@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { Version } from "../../criteria/book.ts";
 import { entity, value } from "../../entity.ts";
 import { CriterionId, QuestionId, StoryId, TaskId, TicketId } from "../../ids.ts";
@@ -163,7 +164,12 @@ export type Question = typeof Question.Type;
 const taskFields = { title: Schema.String, ends: Schema.Literals(ENDS) };
 
 /** The parts of a plan in one form, around its tasks, stories, questions and goal. */
-const planOf = <T extends Schema.Top, S extends Schema.Top, Q extends Schema.Top, G extends Schema.Top>(
+const planOf = <
+  T extends Schema.Top,
+  S extends Schema.Top,
+  Q extends Schema.Top,
+  G extends Schema.Top,
+>(
   task: T,
   story: S,
   question: Q,
@@ -214,7 +220,11 @@ const revisedGoal = goalOf(revisedJob, revisedCriterion);
 
 // Every task, criterion and question under its id.
 const numberedCriterion = entity(CriterionId, { version: Version, ...claimFields(StoryId) });
-const numberedJob = entity(CriterionId, { version: Version, ...claimFields(StoryId), ...jobFields });
+const numberedJob = entity(CriterionId, {
+  version: Version,
+  ...claimFields(StoryId),
+  ...jobFields,
+});
 
 const numberedTask = entity(TaskId, {
   ...taskFields,
@@ -238,7 +248,11 @@ export const DraftProperty = Schema.Struct({
 export type DraftProperty = typeof DraftProperty.Type;
 
 /** A rule change the plan needs, landed first by a non-builder. */
-const ExamChange = Schema.Struct({ path: Schema.String, change: Schema.String, why: Schema.String });
+const ExamChange = Schema.Struct({
+  path: Schema.String,
+  change: Schema.String,
+  why: Schema.String,
+});
 
 export const PlanDraft = Schema.Struct({
   ...planOf(draftTask, DraftStory, Question, draftGoal),
@@ -301,8 +315,11 @@ type Claim = { readonly when: string; readonly result: string };
 export const textOf = (c: Claim): string => `When ${c.when.trim()}, ${c.result.trim()}`;
 
 /** A story as one sentence. */
-export const storyText = (s: { readonly who: string; readonly want: string; readonly why: string }): string =>
-  `As ${s.who.trim()}, I want ${s.want.trim()}, so that ${s.why.trim()}`;
+export const storyText = (s: {
+  readonly who: string;
+  readonly want: string;
+  readonly why: string;
+}): string => `As ${s.who.trim()}, I want ${s.want.trim()}, so that ${s.why.trim()}`;
 
 /** A task's criteria in order: its job first. */
 export const criteriaOf = <C extends Claim>(task: {
@@ -329,7 +346,10 @@ export function sizeOf(plan: PlanDraft): {
     ]),
     ...(plan.goal === undefined
       ? []
-      : [plan.goal.job.fixture, ...criteriaOf<Criterion>(plan.goal).flatMap((c) => [textOf(c), c.check.what])]),
+      : [
+          plan.goal.job.fixture,
+          ...criteriaOf<Criterion>(plan.goal).flatMap((c) => [textOf(c), c.check.what]),
+        ]),
     ...plan.pointers.flatMap((p) => [p.at, p.why]),
     ...plan.questions.flatMap((q) => [q.ask, ...q.options, q.lean, q.why]),
   ];

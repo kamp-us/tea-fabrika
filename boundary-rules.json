@@ -129,6 +129,11 @@
   },
   "libraryRoots": ["fabrika", "fabrikalfa", "kalfa"],
   "acrossDeployables": ["relative-import-crosses-workspace"],
-  "configFiles": ["vitest.config.ts", "vitest.integration.config.ts", "vitest.setup.ts", "oxlint.config.ts"],
+  "configFiles": [
+    "vitest.config.ts",
+    "vitest.integration.config.ts",
+    "vitest.setup.ts",
+    "oxlint.config.ts"
+  ],
   "configImports": ["kalfa-quality"]
 }

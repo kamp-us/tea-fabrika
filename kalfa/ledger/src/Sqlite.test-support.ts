@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
 import BetterSqlite3 from "better-sqlite3";
 import {
   Arbitrary,
@@ -20,9 +21,17 @@ import {
   Result,
   Schema,
 } from "effect";
+
 import { EntryId } from "./EntryId.ts";
 import type { StorageFailed } from "./Errors.ts";
-import { between, NAME_CHARS, secretTexture, type Service, take, textBetween } from "./Ledger.test-support.ts";
+import {
+  between,
+  NAME_CHARS,
+  secretTexture,
+  type Service,
+  take,
+  textBetween,
+} from "./Ledger.test-support.ts";
 import { Ledger } from "./Ledger.ts";
 import type { LedgerAdmission } from "./LedgerAdmission.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
@@ -80,18 +89,22 @@ export const folder = Effect.acquireRelease(
 
 /** The SQLite ledger on a new in-memory database of `driver`, as the shared suites reach it. */
 export const subject = (driver: Driver): LedgerTest.Subject<StorageFailed> => ({
-  ledger: (settings) => Layer.unwrap(Effect.map(opened(driver), (db) => SqliteLedger.layer(db.port, settings))),
+  ledger: (settings) =>
+    Layer.unwrap(Effect.map(opened(driver), (db) => SqliteLedger.layer(db.port, settings))),
 });
 
 /** The same under `wrap()`, as the memory ledger runs `suite`, `transactions` and `spans` (M2). */
 const wrappedSubject = (driver: Driver): LedgerTest.Subject<StorageFailed> => ({
-  ledger: (settings) => LedgerMiddleware.wrap().pipe(Layer.provide(subject(driver).ledger(settings))),
+  ledger: (settings) =>
+    LedgerMiddleware.wrap().pipe(Layer.provide(subject(driver).ledger(settings))),
 });
 
 /** The same with the admissions the admission laws hand it. */
 const admissionSubject = (driver: Driver): LedgerTest.AdmissionSubject<StorageFailed> => ({
   ledger: (settings, admissions) =>
-    Layer.unwrap(Effect.map(opened(driver), (db) => SqliteLedger.layer(db.port, settings, admissions))),
+    Layer.unwrap(
+      Effect.map(opened(driver), (db) => SqliteLedger.layer(db.port, settings, admissions)),
+    ),
 });
 
 /**
@@ -147,7 +160,10 @@ export const rowsIn = (port: SqliteLedger.Database) =>
 // ---- the port wrappers
 
 /** Where a fault is put: the `n`-th `run` after it is armed, the `transaction` before its body, or the `transaction` after its body, at its commit. */
-type FaultPoint = { readonly at: "run"; readonly n: number } | { readonly at: "begin" } | { readonly at: "commit" };
+type FaultPoint =
+  | { readonly at: "run"; readonly n: number }
+  | { readonly at: "begin" }
+  | { readonly at: "commit" };
 
 /** A port over a real database that counts its calls and throws once, where it is armed. */
 interface Faulty {
@@ -262,7 +278,11 @@ const TWISTS = ["bigint", "bytes"] as const;
 type Twist = (typeof TWISTS)[number];
 
 /** A port that hands back the row with this id bent, as a driver set to other modes would: no row the table holds is changed. */
-export const twisted = (inner: SqliteLedger.Database, id: string, twist: Twist): SqliteLedger.Database => ({
+export const twisted = (
+  inner: SqliteLedger.Database,
+  id: string,
+  twist: Twist,
+): SqliteLedger.Database => ({
   run: (query, params) =>
     inner
       .run(query, params)
@@ -301,15 +321,23 @@ const charging = (place: number): LedgerAdmission => ({
       body: { stream: entry.stream, id: entry.id },
     });
 
-    return Result.isFailure(charged) ? Result.fail(`the charge was refused: ${charged.failure._tag}`) : Result.void;
+    return Result.isFailure(charged)
+      ? Result.fail(`the charge was refused: ${charged.failure._tag}`)
+      : Result.void;
   },
 });
 
-class ChargeOne extends Context.Service<ChargeOne, LedgerAdmission>()("@kalfa/ledger/test/ChargeOne") {}
+class ChargeOne extends Context.Service<ChargeOne, LedgerAdmission>()(
+  "@kalfa/ledger/test/ChargeOne",
+) {}
 
-class ChargeTwo extends Context.Service<ChargeTwo, LedgerAdmission>()("@kalfa/ledger/test/ChargeTwo") {}
+class ChargeTwo extends Context.Service<ChargeTwo, LedgerAdmission>()(
+  "@kalfa/ledger/test/ChargeTwo",
+) {}
 
-class ChargeThree extends Context.Service<ChargeThree, LedgerAdmission>()("@kalfa/ledger/test/ChargeThree") {}
+class ChargeThree extends Context.Service<ChargeThree, LedgerAdmission>()(
+  "@kalfa/ledger/test/ChargeThree",
+) {}
 
 /** The three charging tags, in their order, and one layer that gives them all. */
 export const CHARGES = [ChargeOne, ChargeTwo, ChargeThree] as const;
@@ -336,7 +364,9 @@ const padOf = (body: unknown): number =>
  * An admission that charges every entry, a charge as large as the entry's `pad` asks, and swallows whatever its handle throws, as a careless admission does:
  * when the charge fills the database, SQLite rolls the whole transaction back by itself, and the admission lets the entry in anyway.
  */
-export class Catching extends Context.Service<Catching, LedgerAdmission>()("@kalfa/ledger/test/Catching") {}
+export class Catching extends Context.Service<Catching, LedgerAdmission>()(
+  "@kalfa/ledger/test/Catching",
+) {}
 
 export const catchingLayer: Layer.Layer<Catching> = Layer.succeed(
   Catching,
@@ -359,7 +389,11 @@ export const catchingLayer: Layer.Layer<Catching> = Layer.succeed(
 );
 
 /** The ways (h) reaches the full database: a plain append, and a step whose append's admission catches, letting the throw through or catching it too. */
-export const ROLLBACK_CASES = ["a plain append", "a step that lets the throw through", "a step that catches"] as const;
+export const ROLLBACK_CASES = [
+  "a plain append",
+  "a step that lets the throw through",
+  "a step that catches",
+] as const;
 
 export const rollbackTexture = Arbitrary.all({
   history: between(0, 3),
@@ -441,7 +475,12 @@ export const badRows = (secret: string): ReadonlyArray<Bad> => [
     found: true,
   },
   { id: "metadata is a number", change: { set: "metadata", value: "5" }, read: true, found: true },
-  { id: "id is no EntryId", change: { set: "id", value: `a b ${secret}` }, read: true, found: false },
+  {
+    id: "id is no EntryId",
+    change: { set: "id", value: `a b ${secret}` },
+    read: true,
+    found: false,
+  },
   { id: "type is empty", change: { set: "type", value: "" }, read: true, found: true },
   { id: "revision is 0", change: { set: "revision", value: 0 }, read: false, found: true },
   { id: "stream is empty", change: { set: "stream", value: "" }, read: false, found: false },
@@ -460,7 +499,20 @@ export const BAD_ID = "bad-1";
 // ---- (c) odd text
 
 /** The pieces odd names and types are made of: a NUL, the wildcards of LIKE and GLOB, letters that differ in case, and 2-, 3- and 4-byte characters. */
-const ODD_PIECES: ReadonlyArray<string> = ["\u0000", "%", "_", "*", "?", "[", "a", "A", "/", "é", "设", "😀"];
+const ODD_PIECES: ReadonlyArray<string> = [
+  "\u0000",
+  "%",
+  "_",
+  "*",
+  "?",
+  "[",
+  "a",
+  "A",
+  "/",
+  "é",
+  "设",
+  "😀",
+];
 
 export const oddTexture = Arbitrary.all({
   names: Arbitrary.array(Arbitrary.array(pick(ODD_PIECES), { minLength: 1, maxLength: 5 }), {
@@ -471,7 +523,9 @@ export const oddTexture = Arbitrary.all({
     minLength: 1,
     maxLength: 4,
   }),
-  extra: Arbitrary.array(Arbitrary.array(pick(ODD_PIECES), { minLength: 0, maxLength: 4 }), { maxLength: 4 }),
+  extra: Arbitrary.array(Arbitrary.array(pick(ODD_PIECES), { minLength: 0, maxLength: 4 }), {
+    maxLength: 4,
+  }),
   kept: Arbitrary.array(between(0, 3), { minLength: 1, maxLength: 3 }),
 });
 
@@ -488,7 +542,12 @@ export const prefixesOf = (text: string): ReadonlyArray<string> => {
 export type Move =
   | { readonly kind: "append"; readonly stream: number; readonly id: number; readonly body: number }
   | { readonly kind: "refused"; readonly stream: number; readonly id: number }
-  | { readonly kind: "expected"; readonly stream: number; readonly id: number; readonly stale: boolean }
+  | {
+      readonly kind: "expected";
+      readonly stream: number;
+      readonly id: number;
+      readonly stale: boolean;
+    }
   | { readonly kind: "transaction"; readonly stream: number; readonly ids: ReadonlyArray<number> };
 
 const moveTexture = Arbitrary.all({
@@ -502,7 +561,9 @@ const moveTexture = Arbitrary.all({
 export const historyTexture = Arbitrary.all({
   streams: between(1, 4),
   before: Arbitrary.array(moveTexture, { minLength: 1, maxLength: 12 }),
-  transactions: Arbitrary.array(Arbitrary.array(between(0, 5), { minLength: 1, maxLength: 3 }), { maxLength: 2 }),
+  transactions: Arbitrary.array(Arbitrary.array(between(0, 5), { minLength: 1, maxLength: 3 }), {
+    maxLength: 2,
+  }),
   after: Arbitrary.array(moveTexture, { minLength: 1, maxLength: 6 }),
   start: between(1_700_000_000_000, 1_800_000_000_000),
   back: between(-100_000, 100_000),
@@ -533,10 +594,13 @@ export const historyStream = (n: number): string => `hist/${n}`;
 // ---- (f) two databases
 
 export const twoTexture = Arbitrary.all({
-  moves: Arbitrary.array(Arbitrary.all({ side: between(0, 1), stream: between(0, 2), cross: pick([true, false]) }), {
-    minLength: 1,
-    maxLength: 10,
-  }),
+  moves: Arbitrary.array(
+    Arbitrary.all({ side: between(0, 1), stream: between(0, 2), cross: pick([true, false]) }),
+    {
+      minLength: 1,
+      maxLength: 10,
+    },
+  ),
 });
 
 /** The streams both ledgers use, by the same names. */
@@ -558,26 +622,34 @@ const CALLS = [
 
 export const callsTexture = Arbitrary.all({
   admissions: between(0, 3),
-  calls: Arbitrary.array(Arbitrary.all({ kind: pick(CALLS), stream: between(0, 2), size: between(1, 3) }), {
-    minLength: 1,
-    maxLength: 12,
-  }),
+  calls: Arbitrary.array(
+    Arbitrary.all({ kind: pick(CALLS), stream: between(0, 2), size: between(1, 3) }),
+    {
+      minLength: 1,
+      maxLength: 12,
+    },
+  ),
 });
 
 // ---- what the laws' files share
 
 /** The whole numbers 1 to `count`: what a stream of `count` entries reads as its revisions, and a log of `count` as its positions. */
-export const upTo = (count: number): ReadonlyArray<number> => Array.from({ length: count }, (_, at) => at + 1);
+export const upTo = (count: number): ReadonlyArray<number> =>
+  Array.from({ length: count }, (_, at) => at + 1);
 
 /** The secret of a drawn texture, whole. */
-export const secretOf = (texture: FaultTexture["secret"]): string => `${texture.core}${texture.tail.join("")}`;
+export const secretOf = (texture: FaultTexture["secret"]): string =>
+  `${texture.core}${texture.tail.join("")}`;
 
 /** The SQLite ledger on `port` with the first charging admission, which charges every entry but a free stream's. */
 export const charged = (port: SqliteLedger.Database) =>
   SqliteLedger.layer(port, defaults, [ChargeOne]).pipe(Layer.provide(chargesLayer));
 
 /** The ledger a layer gives, for a body that holds it. */
-export const on = <A, E, E2>(layer: Layer.Layer<Ledger, E2>, body: (ledger: Service) => Effect.Effect<A, E>) =>
+export const on = <A, E, E2>(
+  layer: Layer.Layer<Ledger, E2>,
+  body: (ledger: Service) => Effect.Effect<A, E>,
+) =>
   Effect.gen(function* () {
     return yield* body(yield* Ledger);
   }).pipe(Effect.provide(layer));
@@ -587,7 +659,11 @@ export const errorOf = (exit: Exit.Exit<unknown, unknown>): unknown =>
   Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
 
 /** Whether an exit failed with `StorageFailed` whose hidden cause is the very value the port threw. */
-export const failedWithCause = (exit: Exit.Exit<unknown, unknown>, tag: string, thrown: unknown): boolean => {
+export const failedWithCause = (
+  exit: Exit.Exit<unknown, unknown>,
+  tag: string,
+  thrown: unknown,
+): boolean => {
   const error = errorOf(exit);
 
   return (

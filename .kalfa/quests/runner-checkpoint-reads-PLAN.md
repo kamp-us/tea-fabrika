@@ -50,13 +50,13 @@ A split checkpoint keeps an empty head row in `process_state` (`ProcessStore.ts:
 
 ```ts
 // Runner.ts, catchUp: the read moves below the early return. Nothing else moves.
-const letters = yield* Stream.runCollect(mailbox.read(process.name, state.after));
+const letters = yield * Stream.runCollect(mailbox.read(process.name, state.after));
 
 if (letters.length === 0 && options.dirty !== true) {
   return { state, fresh: [] as ReadonlyArray<Dispatched>, mine: Option.none<History>() };
 }
 
-const saved = yield* store.load;
+const saved = yield * store.load;
 ```
 
 ```ts
@@ -99,13 +99,13 @@ On resume, main reads `A`'s whole checkpoint, then `B`'s whole checkpoint, then 
 Highest law id on main: `T2993 L1`; no `T2996` id exists. "Checkpoint text read" means a `Sql.exec` whose returned
 rows hold a `checkpoint` key (the two `load` SELECTs; PR 3025's `measure` returns `size`, not `checkpoint`).
 
-| Id | Law | Kind | Inputs | Plant that turns it red |
-| --- | --- | --- | --- | --- |
-| T2996 L1 | On a live runner, a call that folds no letter sends no checkpoint text read, and each accepted fresh letter sends exactly one | test, `RunnerCheckpointReads.laws.test.ts` (new), in the `RunnerWorld.test-support.ts` world with a counting `wrap`, as `RunnerFreshLetter.laws.test.ts` does | generated: (a), (b) | P1. Red on main: 1 head read (plus parts) per empty `open`, 2 loads per letter. The build records main's exact counts first; if a letter costs other than 2 on main, it asserts main minus the empty fold's read and the PR says why. |
-| T2996 L2 | `exists` answers exactly `load !== null`, and no row it returns holds a string | test, `ProcessStore.laws.test.ts`, appended at the end (PR 3025 edits this file higher up) | generated: (s1) to (s5), among T2906's `Steps` | P2, P3, P4 |
-| T2996 L3 | On resume after a cut at `after_checkpoint` (crash origin, successor already saved), the replayed `checkpointing` step sends no checkpoint text read, for either process | test, `RunnerSupervision.integration.test.ts` (in-memory stand-in, runs anywhere), beside the `after_checkpoint` path at `:881` | generated as that walk already does (history empty or saved) | P5, P6. Red on main: 2 loads. |
-| W1 | T2852 L9, T2906 L1 to L3, the T2997 laws once 3025 lands, `RunnerSupervision.integration` (every `after_checkpoint` and manual Restart path), `Runner.integration`, `RecoveryGaps.integration`, StartChild, StartChildExit and StartChildBoundary (L6) stay green with no edit to their checks | test, existing | their own | none new; red means a fold lost its checkpoint or a copy was skipped |
-| W2 | Checkpoint rows and bytes read drop as the measure below says | evidence, not a gate | the measure | none; numbers go in the PR body |
+| Id       | Law                                                                                                                                                                                                                                                                                            | Kind                                                                                                                                                          | Inputs                                                       | Plant that turns it red                                                                                                                                                                                                               |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T2996 L1 | On a live runner, a call that folds no letter sends no checkpoint text read, and each accepted fresh letter sends exactly one                                                                                                                                                                  | test, `RunnerCheckpointReads.laws.test.ts` (new), in the `RunnerWorld.test-support.ts` world with a counting `wrap`, as `RunnerFreshLetter.laws.test.ts` does | generated: (a), (b)                                          | P1. Red on main: 1 head read (plus parts) per empty `open`, 2 loads per letter. The build records main's exact counts first; if a letter costs other than 2 on main, it asserts main minus the empty fold's read and the PR says why. |
+| T2996 L2 | `exists` answers exactly `load !== null`, and no row it returns holds a string                                                                                                                                                                                                                 | test, `ProcessStore.laws.test.ts`, appended at the end (PR 3025 edits this file higher up)                                                                    | generated: (s1) to (s5), among T2906's `Steps`               | P2, P3, P4                                                                                                                                                                                                                            |
+| T2996 L3 | On resume after a cut at `after_checkpoint` (crash origin, successor already saved), the replayed `checkpointing` step sends no checkpoint text read, for either process                                                                                                                       | test, `RunnerSupervision.integration.test.ts` (in-memory stand-in, runs anywhere), beside the `after_checkpoint` path at `:881`                               | generated as that walk already does (history empty or saved) | P5, P6. Red on main: 2 loads.                                                                                                                                                                                                         |
+| W1       | T2852 L9, T2906 L1 to L3, the T2997 laws once 3025 lands, `RunnerSupervision.integration` (every `after_checkpoint` and manual Restart path), `Runner.integration`, `RecoveryGaps.integration`, StartChild, StartChildExit and StartChildBoundary (L6) stay green with no edit to their checks | test, existing                                                                                                                                                | their own                                                    | none new; red means a fold lost its checkpoint or a copy was skipped                                                                                                                                                                  |
+| W2       | Checkpoint rows and bytes read drop as the measure below says                                                                                                                                                                                                                                  | evidence, not a gate                                                                                                                                          | the measure                                                  | none; numbers go in the PR body                                                                                                                                                                                                       |
 
 L3's window: from the resume call until the `after_checkpoint` fault seam fires (the world's `cut` machinery already
 hooks `fault`). If the world records only the cut fault, the build adds a one-line marker in the test world, not in
@@ -152,13 +152,13 @@ Measure on main before any product edit, then after, on the same box; both go in
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `runtime/ProcessStore.ts` | `exists` in `ProcessStorage` and its one-query body beside `load` | about +6 |
-| `runtime/Runner.ts` | `catchUp`: move one line; `checkpointing`: match the origin, `exists`, load `previous` per branch | about +12, -8 |
-| `runtime/RunnerCheckpointReads.laws.test.ts` (new) | T2996 L1 | 0 (about +80 test lines) |
-| `runtime/ProcessStore.laws.test.ts` | T2996 L2, appended | 0 (about +60 test lines) |
-| `runtime/RunnerSupervision.integration.test.ts` | T2996 L3, a counting wrap on the `state` storage's `sql` | 0 (about +50 test lines) |
+| File                                               | Change                                                                                            | Product lines expected   |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------ |
+| `runtime/ProcessStore.ts`                          | `exists` in `ProcessStorage` and its one-query body beside `load`                                 | about +6                 |
+| `runtime/Runner.ts`                                | `catchUp`: move one line; `checkpointing`: match the origin, `exists`, load `previous` per branch | about +12, -8            |
+| `runtime/RunnerCheckpointReads.laws.test.ts` (new) | T2996 L1                                                                                          | 0 (about +80 test lines) |
+| `runtime/ProcessStore.laws.test.ts`                | T2996 L2, appended                                                                                | 0 (about +60 test lines) |
+| `runtime/RunnerSupervision.integration.test.ts`    | T2996 L3, a counting wrap on the `state` storage's `sql`                                          | 0 (about +50 test lines) |
 
 Not touched: `ProcessStore.ts`'s `save`, `measure` and `Stored` (PR 3025's lane), `cloudflare/`, every existing
 check. PR 3025 and this PR both edit `ProcessStore.ts` and `ProcessStore.laws.test.ts`, in different hunks

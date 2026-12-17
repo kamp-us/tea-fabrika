@@ -6,6 +6,7 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, DateTime, Duration, Effect, Exit } from "effect";
 import { TestClock } from "effect/testing";
+
 import {
   answerOf,
   askOf,
@@ -47,7 +48,12 @@ const PUSH: Move = {
 };
 
 /** The ask is as `ask` made it: frozen, its actions and attributes frozen and the asked ones, and an `Ask`. */
-const asMade = (label: string, world: GrantWorld, each: AskCase, ask: AccessGrant.Ask<StandInProof>) => {
+const asMade = (
+  label: string,
+  world: GrantWorld,
+  each: AskCase,
+  ask: AccessGrant.Ask<StandInProof>,
+) => {
   expect(Object.isFrozen(ask), `${label}: the ask is frozen`).toBe(true);
   expect(Object.isFrozen(ask.actions), `${label}: its actions are frozen`).toBe(true);
   expect(Object.isFrozen(ask.attributes), `${label}: its attributes are frozen`).toBe(true);
@@ -103,7 +109,12 @@ const grantChecked = (world: GrantWorld, each: AskCase, ask: AccessGrant.Ask<Sta
   );
 
 /** The grant opens the checked repository, the host was asked it and the checked actions once, and the span names it. */
-const grantsChecked = (label: string, world: GrantWorld, each: AskCase, ask: AccessGrant.Ask<StandInProof>) =>
+const grantsChecked = (
+  label: string,
+  world: GrantWorld,
+  each: AskCase,
+  ask: AccessGrant.Ask<StandInProof>,
+) =>
   Effect.gen(function* () {
     const { exit, calls, spanned } = yield* grantChecked(world, each, ask);
 
@@ -151,7 +162,10 @@ it.effect.prop(
           [
             "(k4)",
             {
-              attributes: { "kalfa.codehost.repository": sibling, "kalfa.codehost.grant.asked": each.actions },
+              attributes: {
+                "kalfa.codehost.repository": sibling,
+                "kalfa.codehost.grant.asked": each.actions,
+              },
             },
           ],
         ];
@@ -189,8 +203,20 @@ it.effect.prop(
         > = [
           ["(i1)", (ask) => ask.actions, { 0: unasked }, MOVES[0], Array.prototype],
           ["(i2)", (ask) => ask.actions, { 0: unasked }, PUSH, Array.prototype],
-          ["(i3)", (ask) => ask.attributes, { "kalfa.codehost.repository": sibling }, MOVES[0], Object.prototype],
-          ["(i4)", (ask) => ask.attributes, { "kalfa.codehost.repository": sibling }, MOVES[3], Object.prototype],
+          [
+            "(i3)",
+            (ask) => ask.attributes,
+            { "kalfa.codehost.repository": sibling },
+            MOVES[0],
+            Object.prototype,
+          ],
+          [
+            "(i4)",
+            (ask) => ask.attributes,
+            { "kalfa.codehost.repository": sibling },
+            MOVES[3],
+            Object.prototype,
+          ],
         ];
 
         for (const [key, targetOf, forged, move, prototype] of inside) {
@@ -216,22 +242,32 @@ it.effect.prop(
 
         // (n): made for a foreign newTarget whose prototype lies, from the raw list as drawn.
         const raw = [...each.drawn];
-        const built: unknown = Reflect.construct(AccessGrant.Ask, [world.repository, raw, StandInProof], Liar);
+        const built: unknown = Reflect.construct(
+          AccessGrant.Ask,
+          [world.repository, raw, StandInProof],
+          Liar,
+        );
 
         if (!(built instanceof AccessGrant.Ask)) {
           return expect.unreachable(`${each.label} (n): the newTarget's prototype is an Ask's`);
         }
 
         expect(Object.isFrozen(built), `${each.label} (n): the ask is frozen`).toBe(true);
-        expect(Object.isFrozen(built.actions), `${each.label} (n): its actions are frozen`).toBe(true);
-        expect(Object.isFrozen(built.attributes), `${each.label} (n): its attributes are frozen`).toBe(true);
+        expect(Object.isFrozen(built.actions), `${each.label} (n): its actions are frozen`).toBe(
+          true,
+        );
+        expect(
+          Object.isFrozen(built.attributes),
+          `${each.label} (n): its attributes are frozen`,
+        ).toBe(true);
         expect(
           [built.repository, built.object, built.actions],
           `${each.label} (n): its own fields are the real ones, its actions ordered with no repeat`,
         ).toEqual([world.repository, AccessGrant.object(world.repository), each.actions]);
-        expect(Object.isFrozen(raw), `${each.label} (n): the list handed in is not frozen: the ask keeps a copy`).toBe(
-          false,
-        );
+        expect(
+          Object.isFrozen(raw),
+          `${each.label} (n): the list handed in is not frozen: the ask keeps a copy`,
+        ).toBe(false);
         expect(
           built.attributes["kalfa.codehost.grant.asked"],
           `${each.label} (n): its attributes hold its own frozen actions list`,
@@ -250,7 +286,10 @@ it.effect.prop(
               key === "repository"
                 ? sibling
                 : key === "attributes"
-                  ? { "kalfa.codehost.repository": sibling, "kalfa.codehost.grant.asked": each.actions }
+                  ? {
+                      "kalfa.codehost.repository": sibling,
+                      "kalfa.codehost.grant.asked": each.actions,
+                    }
                   : Reflect.get(target, key),
           });
 
@@ -260,7 +299,10 @@ it.effect.prop(
 
           const { exit, calls } = yield* grantChecked(world, each, lying);
 
-          expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${each.label} (x): the grant dies`).toBe(true);
+          expect(
+            Exit.isFailure(exit) && Cause.hasDies(exit.cause),
+            `${each.label} (x): the grant dies`,
+          ).toBe(true);
           expect(calls.asked, `${each.label} (x): the host is asked nothing`).toEqual([]);
           asMade(`${each.label} (x)`, world, each, ask);
         }
@@ -295,9 +337,10 @@ it.effect.prop(
               const label = `${each.label} (o2), ${move.label}`;
               const ask = askOf(world, each);
 
-              expect(Reflect.ownKeys(Object.getPrototypeOf(ask)), `${label}: its prototype's keys`).toEqual([
-                "constructor",
-              ]);
+              expect(
+                Reflect.ownKeys(Object.getPrototypeOf(ask)),
+                `${label}: its prototype's keys`,
+              ).toEqual(["constructor"]);
               expect(ask.constructor, `${label}: its constructor is Ask`).toBe(AccessGrant.Ask);
               asMade(label, world, each, ask);
               yield* grantsChecked(label, world, each, ask);

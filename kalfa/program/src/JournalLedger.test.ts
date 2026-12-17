@@ -5,9 +5,22 @@
 import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Arbitrary, Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schema,
+  Stream,
+} from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestConsole } from "effect/testing";
+
 import { Journal } from "./Journal.ts";
 import {
   conflicts,
@@ -79,11 +92,15 @@ const ranOf = (world: Parameters<typeof runsOf>[0], messages: ReadonlyArray<Move
  * one Ledger read for each engine read, so a journal that reads the Ledger more than the engine asks breaks this count. A tea bump that
  * changes the probe moves this function, and only it.
  */
-const reloadReads = (first: { readonly records: number | undefined } | undefined): ReadonlyArray<string> =>
-  Array.from({ length: first?.records === 0 ? 1 : 3 }, () => "read");
+const reloadReads = (
+  first: { readonly records: number | undefined } | undefined,
+): ReadonlyArray<string> => Array.from({ length: first?.records === 0 ? 1 : 3 }, () => "read");
 
 /** The kinds of the Ledger calls from `from` up to the first that is not a read, that one included. */
-const readsThenNext = (calls: ReadonlyArray<{ readonly kind: string }>, from: number): ReadonlyArray<string> => {
+const readsThenNext = (
+  calls: ReadonlyArray<{ readonly kind: string }>,
+  from: number,
+): ReadonlyArray<string> => {
   const kinds = calls.slice(from).map((call) => call.kind);
   const next = kinds.findIndex((kind) => kind !== "read");
 
@@ -127,9 +144,10 @@ it.effect.prop(
           first.map((message) => runsOf(world, "counting", message.id)),
           "no body before step k ran again",
         ).toEqual(first.map(() => 1));
-        expect(runsOf(world, "counting", k.id), "step k's body ran once more after a cut inside it").toBe(
-          draw.inside ? 2 : 0,
-        );
+        expect(
+          runsOf(world, "counting", k.id),
+          "step k's body ran once more after a cut inside it",
+        ).toBe(draw.inside ? 2 : 0);
         expect(second.outputs, "life 2 shows what a plain fold gives").toEqual(shows);
         expect(Exit.isSuccess(second.exit), "life 2 ends well").toBe(true);
         expect(yield* kept(yield* placeOf(ledger, "counting")), "and the ledger keeps it").toEqual(
@@ -155,12 +173,16 @@ it.effect.prop(
         for (const name of drawn) {
           const life = yield* live(counting(world, name)(), journalOn(ledger), message);
 
-          expect(Exit.isSuccess(life.exit), `the process ${JSON.stringify(name)} ends well`).toBe(true);
+          expect(Exit.isSuccess(life.exit), `the process ${JSON.stringify(name)} ends well`).toBe(
+            true,
+          );
         }
 
         const streams = drawn.map((name) => `journal/${name}`).toSorted();
 
-        expect(yield* streamsOf(ledger, ""), "one stream for each name, and no other").toEqual(streams);
+        expect(yield* streamsOf(ledger, ""), "one stream for each name, and no other").toEqual(
+          streams,
+        );
         expect(yield* streamsOf(ledger, "journal/"), "every one under journal/").toEqual(streams);
       }),
     ),
@@ -225,11 +247,16 @@ it.effect.prop(
       Effect.gen(function* () {
         const messages = whole(draw);
         const clean = yield* countCalls((ledger) =>
-          Effect.flatMap(makeWorld, (world) => live(counting(world)(), journalOn(ledger), messages)),
+          Effect.flatMap(makeWorld, (world) =>
+            live(counting(world)(), journalOn(ledger), messages),
+          ),
         );
         const ledger = yield* memoryLedger();
         const at = spot % clean.appends;
-        const stand = standIn(ledger, elsewhere ? { _tag: "Elsewhere", at } : { _tag: "Resent", at });
+        const stand = standIn(
+          ledger,
+          elsewhere ? { _tag: "Elsewhere", at } : { _tag: "Resent", at },
+        );
         const life = yield* live(counting(yield* makeWorld)(), journalOn(stand.service), messages);
         const entries = [...(yield* entriesOf(ledger, "journal/counting"))];
 
@@ -240,10 +267,13 @@ it.effect.prop(
           "revisions from 1, no gap",
         ).toEqual(entries.map((_, index) => index + 1));
         expect(life.outputs, "the outputs a plain fold gives").toEqual(shown(messages, FIRST));
-        expect(yield* kept(yield* placeOf(ledger, "counting")), "and the values kept").toEqual(after(messages));
+        expect(yield* kept(yield* placeOf(ledger, "counting")), "and the values kept").toEqual(
+          after(messages),
+        );
 
         if (elsewhere) {
-          const k = stand.calls.flatMap((call, index) => (call.kind === "append" ? [index] : []))[at] ?? -1;
+          const k =
+            stand.calls.flatMap((call, index) => (call.kind === "append" ? [index] : []))[at] ?? -1;
 
           expect(
             readsThenNext(stand.calls, k + 1),
@@ -300,7 +330,9 @@ it.effect.prop(
       Effect.gen(function* () {
         const messages = whole(draw);
         const clean = yield* countCalls((ledger) =>
-          Effect.flatMap(makeWorld, (world) => live(counting(world)(), journalOn(ledger), messages)),
+          Effect.flatMap(makeWorld, (world) =>
+            live(counting(world)(), journalOn(ledger), messages),
+          ),
         );
         const at = spot % clean.appends;
         const ledger = yield* memoryLedger();
@@ -308,7 +340,9 @@ it.effect.prop(
         const settings = { conflicts: drawn.bound };
         const world = yield* makeWorld;
         const one = yield* live(counting(world)(), journalOn(stand.service, settings), messages);
-        const failed = messages.filter((message) => message.ending === "fail").map((message) => message.id);
+        const failed = messages
+          .filter((message) => message.ending === "fail")
+          .map((message) => message.id);
 
         if (drawn.times < drawn.bound) {
           const answers = stand.calls.map((call) => call.answer);
@@ -321,7 +355,9 @@ it.effect.prop(
           expect(refusals(one.heard), "the reporter heard the typed errors").toEqual(failed);
           expect(one.heard.length, "and nothing else").toBe(failed.length);
           expect(one.outputs, "the outputs a plain fold gives").toEqual(shown(messages, FIRST));
-          expect(yield* kept(yield* placeOf(ledger, "counting")), "and the values kept").toEqual(after(messages));
+          expect(yield* kept(yield* placeOf(ledger, "counting")), "and the values kept").toEqual(
+            after(messages),
+          );
           expect(
             answers.flatMap((answer, index) =>
               answer === "RevisionConflict" ? [readsThenNext(stand.calls, index + 1)] : [],
@@ -329,7 +365,9 @@ it.effect.prop(
             "after each conflict, one engine reload's reads, then the append again",
           ).toEqual(
             answers.flatMap((answer, index) =>
-              answer === "RevisionConflict" ? [[...reloadReads(stand.calls[index + 1]), "append"]] : [],
+              answer === "RevisionConflict"
+                ? [[...reloadReads(stand.calls[index + 1]), "append"]]
+                : [],
             ),
           );
         } else {
@@ -338,16 +376,20 @@ it.effect.prop(
           expect(reason, "the life ends with ProgramUnavailable, for a conflict").toEqual(
             Option.some("RevisionConflict"),
           );
-          expect((yield* entriesOf(ledger, "journal/counting")).length, "nothing of that save is kept").toBe(at);
+          expect(
+            (yield* entriesOf(ledger, "journal/counting")).length,
+            "nothing of that save is kept",
+          ).toBe(at);
 
           const next = later(draw, messages.length);
           // The troubled ledger is done with: a conflict left over would start the next life's count.
           const two = yield* live(counting(world)(), journalOn(ledger, settings), next);
 
           expect(Exit.isSuccess(two.exit), "a life on a rebuilt layer ends well").toBe(true);
-          expect(yield* kept(yield* placeOf(ledger, "counting")), "and keeps what a plain fold gives").toEqual(
-            after([...ranOf(world, messages), ...next]),
-          );
+          expect(
+            yield* kept(yield* placeOf(ledger, "counting")),
+            "and keeps what a plain fold gives",
+          ).toEqual(after([...ranOf(world, messages), ...next]));
         }
       }),
     ),
@@ -362,7 +404,9 @@ it.effect.prop(
       Effect.gen(function* () {
         const messages = whole(draw);
         const clean = yield* countCalls((ledger) =>
-          Effect.flatMap(makeWorld, (world) => live(counting(world)(), journalOn(ledger), messages)),
+          Effect.flatMap(makeWorld, (world) =>
+            live(counting(world)(), journalOn(ledger), messages),
+          ),
         );
         const ledger = yield* memoryLedger();
         const stand = standIn(ledger, { _tag: "Won", at: spot % clean.appends });
@@ -377,7 +421,9 @@ it.effect.prop(
           "every body ran once",
         ).toEqual(messages.map(() => 1));
         expect(one.outputs, "the outputs a plain fold gives").toEqual(shown(messages, FIRST));
-        expect(yield* kept(yield* placeOf(ledger, "counting")), "and the values kept").toEqual(after(messages));
+        expect(yield* kept(yield* placeOf(ledger, "counting")), "and the values kept").toEqual(
+          after(messages),
+        );
       }),
     ),
   check(30),
@@ -393,7 +439,9 @@ it.effect.prop(
       Effect.gen(function* () {
         const messages = whole(draw);
         const clean = yield* countCalls((ledger) =>
-          Effect.flatMap(makeWorld, (world) => live(counting(world)(), journalOn(ledger), messages)),
+          Effect.flatMap(makeWorld, (world) =>
+            live(counting(world)(), journalOn(ledger), messages),
+          ),
         );
         const count = drawn.kind === "read" ? clean.reads : clean.appends;
         const ledger = yield* memoryLedger();
@@ -418,9 +466,10 @@ it.effect.prop(
 
         expect(stand.calls.length, "the next life reads the ledger again").toBeGreaterThan(calls);
         expect(Exit.isSuccess(two.exit), "a life on a rebuilt layer ends well").toBe(true);
-        expect(yield* kept(yield* placeOf(ledger, "counting")), "and keeps what a plain fold gives").toEqual(
-          after([...ranOf(world, messages), ...next]),
-        );
+        expect(
+          yield* kept(yield* placeOf(ledger, "counting")),
+          "and keeps what a plain fold gives",
+        ).toEqual(after([...ranOf(world, messages), ...next]));
       }),
     ),
   check(40),
@@ -429,7 +478,9 @@ it.effect.prop(
 // L9. Plant: retry a refusal, and it is red on the call count; swallow it and go on, and it is red.
 it.effect.prop(
   "L9 property: a refusal is a defect, not ProgramUnavailable: a step that writes a state larger than the ledger keeps ends the life with the TooBig the Ledger gave as its defect, the refused append is the life's last Ledger call, and nothing of that save is kept",
-  { size: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1_500, maximum: 4_000 }))) },
+  {
+    size: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1_500, maximum: 4_000 }))),
+  },
   ({ size }) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -445,9 +496,10 @@ it.effect.prop(
         const answers = stand.calls.map((call) => call.answer);
         const entries = [...(yield* entriesOf(ledger, "journal/growing"))];
 
-        expect(Schema.is(Schema.Struct({ _tag: Schema.Literal("TooBig") }))(defect), "the life ends with TooBig").toBe(
-          true,
-        );
+        expect(
+          Schema.is(Schema.Struct({ _tag: Schema.Literal("TooBig") }))(defect),
+          "the life ends with TooBig",
+        ).toBe(true);
         expect(Option.isNone(unavailable(defect)), "and not ProgramUnavailable").toBe(true);
         expect(
           answers.filter((answer) => answer === "TooBig"),
@@ -486,14 +538,22 @@ it.effect.prop(
         const stand = standIn(ledger);
         const two = yield* live(counting(world)(), journalOn(stand.service), next);
 
-        expect(Exit.isFailure(two.exit) && Cause.hasDies(two.exit.cause), "the life ends with a defect").toBe(true);
+        expect(
+          Exit.isFailure(two.exit) && Cause.hasDies(two.exit.cause),
+          "the life ends with a defect",
+        ).toBe(true);
         expect(
           next.map((message) => runsOf(world, "counting", message.id)),
           "before its first step",
         ).toEqual(next.map(() => 0));
-        expect(saves(yield* entriesOf(ledger, "journal/counting")), "and appends nothing but its open").toBe(held);
         expect(
-          stand.calls.filter((call) => call.kind === "append" && !String(call.id).startsWith("opened:")),
+          saves(yield* entriesOf(ledger, "journal/counting")),
+          "and appends nothing but its open",
+        ).toBe(held);
+        expect(
+          stand.calls.filter(
+            (call) => call.kind === "append" && !String(call.id).startsWith("opened:"),
+          ),
           "it never tried to",
         ).toEqual([]);
       }),
@@ -502,7 +562,8 @@ it.effect.prop(
 );
 
 /** One message, to try a save on an open. */
-const one = (id: number): ReadonlyArray<Move> => later({ ...emptyDraw, later: [[]] }, id).slice(0, 1);
+const one = (id: number): ReadonlyArray<Move> =>
+  later({ ...emptyDraw, later: [[]] }, id).slice(0, 1);
 
 // L11. Plant: keep the lock, and it is red; count the opens in the layer, not on the stream, and the other layer's open is red.
 it.effect.prop(
@@ -532,7 +593,10 @@ it.effect.prop(
           lives.map((life) => takenOverOf(life.exit)),
           "the older opens are refused, the newest and the name beside them kept",
         ).toEqual([{ open: 1, newest: 3 }, { open: 2, newest: 3 }, "kept", "kept"]);
-        expect(runsOf(world, name, 1) + runsOf(world, name, 2), "no refused save ran its body").toBe(0);
+        expect(
+          runsOf(world, name, 1) + runsOf(world, name, 2),
+          "no refused save ran its body",
+        ).toBe(0);
       }),
     ),
   check(30),
@@ -562,7 +626,9 @@ it.effect.prop(
 
         expect(spans.has("ledger.read"), "a ledger.read span").toBe(true);
         expect(spans.has("ledger.append"), "a ledger.append span").toBe(true);
-        expect(yield* streamsOf(ledger, ""), "and no stream but the journal's").toEqual(["journal/counting"]);
+        expect(yield* streamsOf(ledger, ""), "and no stream but the journal's").toEqual([
+          "journal/counting",
+        ]);
       }),
     ),
   check(20),
@@ -578,7 +644,9 @@ it.effect.prop(
       Effect.gen(function* () {
         const messages = whole(draw);
         const clean = yield* countCalls((ledger) =>
-          Effect.flatMap(makeWorld, (world) => live(counting(world)(), journalOn(ledger), messages)),
+          Effect.flatMap(makeWorld, (world) =>
+            live(counting(world)(), journalOn(ledger), messages),
+          ),
         );
         // Any append but the open's, which is the first.
         const at = 1 + (spot % (clean.appends - 1));
@@ -589,10 +657,13 @@ it.effect.prop(
           const stand = standIn(ledger, { _tag: "Won", at });
           const one = yield* live(counting(world)(), journalOn(stand.service), messages);
 
-          expect(takenOverOf(one.exit), "a conflict with no newer open is read again, and the life ends well").toBe(
-            "kept",
+          expect(
+            takenOverOf(one.exit),
+            "a conflict with no newer open is read again, and the life ends well",
+          ).toBe("kept");
+          expect(yield* kept(yield* placeOf(ledger, "counting")), "its saves are kept").toEqual(
+            after(messages),
           );
-          expect(yield* kept(yield* placeOf(ledger, "counting")), "its saves are kept").toEqual(after(messages));
 
           return;
         }
@@ -600,12 +671,18 @@ it.effect.prop(
         const held = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         const stand = standIn(ledger, undefined, { at, held, release });
-        const older = yield* live(counting(world)(), journalOn(stand.service), messages).pipe(Effect.forkScoped);
+        const older = yield* live(counting(world)(), journalOn(stand.service), messages).pipe(
+          Effect.forkScoped,
+        );
 
         yield* Deferred.await(held);
 
         const seen = stand.calls.length;
-        const theirs = yield* live(counting(yield* makeWorld)(), journalOn(ledger), later(draw, 100).slice(0, saves));
+        const theirs = yield* live(
+          counting(yield* makeWorld)(),
+          journalOn(ledger),
+          later(draw, 100).slice(0, saves),
+        );
         const left = shapeOf(yield* entriesOf(ledger, "journal/counting"));
 
         yield* Deferred.succeed(release, undefined);
@@ -613,7 +690,10 @@ it.effect.prop(
         const one = yield* Fiber.join(older);
 
         expect(Exit.isSuccess(theirs.exit), "the newer open's life ends well").toBe(true);
-        expect(takenOverOf(one.exit), "the held copy ends with TakenOver").toEqual({ open: 1, newest: 2 });
+        expect(takenOverOf(one.exit), "the held copy ends with TakenOver").toEqual({
+          open: 1,
+          newest: 2,
+        });
         const [answer, ...rest] = stand.calls
           .slice(seen)
           .map((call) => (call.kind === "append" ? call.answer : call.kind));
@@ -676,7 +756,9 @@ it.effect.prop(
         const world = yield* makeWorld;
         const first = yield* live(counting(world)(), winner, one(1));
         const second = yield* live(counting(world)(), newest, one(2));
-        const opens = [...(yield* entriesOf(ledger, "journal/counting"))].filter((entry) => entry.type === "opened");
+        const opens = [...(yield* entriesOf(ledger, "journal/counting"))].filter(
+          (entry) => entry.type === "opened",
+        );
 
         expect(takenOverOf(first.exit), "the winner's first save is refused").toEqual({
           open: prior + 1,
@@ -712,7 +794,9 @@ it.effect.prop(
         );
         const world = yield* makeWorld;
         const life = yield* live(counting(world)(), opened, one(1));
-        const opens = [...(yield* entriesOf(ledger, "journal/counting"))].filter((entry) => entry.type === "opened");
+        const opens = [...(yield* entriesOf(ledger, "journal/counting"))].filter(
+          (entry) => entry.type === "opened",
+        );
         const ids = opens.map((entry) => Schema.decodeUnknownSync(OpenBody)(entry.body).record.id);
 
         expect(
@@ -739,16 +823,19 @@ it.effect.prop(
 
         if (bad === "reused") {
           const clean = yield* countCalls((ledger) =>
-            Effect.flatMap(makeWorld, (world) => live(counting(world)(), journalOn(ledger), messages)),
+            Effect.flatMap(makeWorld, (world) =>
+              live(counting(world)(), journalOn(ledger), messages),
+            ),
           );
           const at = 1 + (spot % (clean.appends - 1));
           const stand = standIn(ledger, { _tag: "Reused", at });
           const life = yield* live(counting(world)(), journalOn(stand.service), messages);
           const reused = stand.calls.findIndex((call) => call.answer === "IdReused");
 
-          expect(Schema.is(Schema.Struct({ _tag: Schema.Literal("IdReused") }))(defectOf(life.exit)), "IdReused").toBe(
-            true,
-          );
+          expect(
+            Schema.is(Schema.Struct({ _tag: Schema.Literal("IdReused") }))(defectOf(life.exit)),
+            "IdReused",
+          ).toBe(true);
           expect(
             stand.calls.slice(reused + 1).map((call) => call.kind),
             "one read for a newer open, and no append after it",
@@ -761,7 +848,13 @@ it.effect.prop(
         yield* ledger
           .append("journal/counting", EntryId.make("intruder"), {
             type: "opened",
-            body: { record: { _tag: "opened", count: bad === "zero" ? 0 : bad === "fraction" ? 1.5 : 1, id: "x" } },
+            body: {
+              record: {
+                _tag: "opened",
+                count: bad === "zero" ? 0 : bad === "fraction" ? 1.5 : 1,
+                id: "x",
+              },
+            },
           })
           .pipe(Effect.orDie);
 
@@ -770,10 +863,14 @@ it.effect.prop(
         const life = yield* live(counting(world)(), journalOn(stand.service), next);
         const defect = defectOf(life.exit);
 
-        expect(Exit.isFailure(life.exit) && Cause.hasDies(life.exit.cause), "the life ends with a defect").toBe(true);
-        expect(defect instanceof Error ? defect.message : String(defect), "naming the stream").toContain(
-          "journal/counting",
-        );
+        expect(
+          Exit.isFailure(life.exit) && Cause.hasDies(life.exit.cause),
+          "the life ends with a defect",
+        ).toBe(true);
+        expect(
+          defect instanceof Error ? defect.message : String(defect),
+          "naming the stream",
+        ).toContain("journal/counting");
         expect(
           next.map((message) => runsOf(world, "counting", message.id)),
           "before its first step",
@@ -834,13 +931,19 @@ it.effect(
     // scenario: one value under the bound and the default; the bound's check is Effect's own schema.
     Effect.gen(function* () {
       const exit = yield* Effect.exit(
-        Effect.scoped(Layer.build(JournalLedger.layer({ conflicts: 0 }).pipe(Layer.provide(MemoryLedger.layer())))),
+        Effect.scoped(
+          Layer.build(
+            JournalLedger.layer({ conflicts: 0 }).pipe(Layer.provide(MemoryLedger.layer())),
+          ),
+        ),
       );
       const defect = defectOf(exit);
 
       expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), "the build dies").toBe(true);
       expect(String(defect), "naming conflicts").toContain("conflicts");
-      expect(Schema.decodeUnknownSync(JournalLedger.Settings)(JournalLedger.defaults)).toEqual(JournalLedger.defaults);
+      expect(Schema.decodeUnknownSync(JournalLedger.Settings)(JournalLedger.defaults)).toEqual(
+        JournalLedger.defaults,
+      );
       expect(JournalLedger.defaults, "five conflicts in a row").toEqual({ conflicts: 5 });
     }),
 );

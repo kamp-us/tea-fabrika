@@ -100,6 +100,7 @@ the answer comes before the `DOWN`.
 // next/packages/libfabrika/src/runtime/Monitor.ts (new). The runner performs both itself.
 import { Cmd } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import { Down } from "../processes/Process.ts";
 
 /** monitor's operands: the registered name to watch. The runner binds the watcher and makes the ref. */
@@ -114,13 +115,17 @@ export const Monitored = Schema.TaggedStruct("monitored", {
 
 /** Why a watch is refused. Each is final, and a refusal writes nothing. */
 export const MonitorRefusal = Schema.Literals([
-  "forbidden",    // the member behind the Cmd may not watch here, or no member and no related pair
+  "forbidden", // the member behind the Cmd may not watch here, or no member and no related pair
   "stale_sender", // the watcher's own life ended, or the cause was delivered to a life that ended
-  "no_name",      // no process was ever registered under the name: `send`'s answer to the same question
-  "bad_name",     // the name is not a process name
+  "no_name", // no process was ever registered under the name: `send`'s answer to the same question
+  "bad_name", // the name is not a process name
 ]);
 
-export const monitor = Cmd.make("monitor", { input: Asked, ok: Monitored, err: MonitorRefusal.literals });
+export const monitor = Cmd.make("monitor", {
+  input: Asked,
+  ok: Monitored,
+  err: MonitorRefusal.literals,
+});
 
 /** demonitor's operands: a ref this life got from `monitor`. Another life's ref is never touched. */
 export const DemonitorInput = Schema.Struct({ ref: Schema.String });
@@ -140,8 +145,8 @@ answered `bad_cmd` by the host and never fails the step that asked.
 export const Down = Schema.TaggedStruct("DOWN", {
   ref: Text,
   process: ProcessId,
-  name: Schema.optionalKey(ProcessName),            // new: set when the watch was made by name
-  reason: Schema.Union([ExitReason, NoProc]),       // normal | shutdown | kill | crashed{phase, error?} | noproc
+  name: Schema.optionalKey(ProcessName), // new: set when the watch was made by name
+  reason: Schema.Union([ExitReason, NoProc]), // normal | shutdown | kill | crashed{phase, error?} | noproc
   to: Recipient,
 });
 ```
@@ -249,16 +254,29 @@ const HOST = new Set([SEND, SEND_CHUNKS, START_CHILD, STOP_CHILD, EXIT, HANDS, M
 /** The built-in monitor, OTP's monitor(process, Name): this life is the watcher, this Cmd's id the ref. */
 const watch = Effect.fnUntraced(function* (state: Live, job: Dispatched) {
   const input = decodeMonitor(job.cmd);
-  if (!state.loaded.declaration.cmds.includes(MONITOR) || Option.isNone(monitors) || Option.isNone(input)) {
+  if (
+    !state.loaded.declaration.cmds.includes(MONITOR) ||
+    Option.isNone(monitors) ||
+    Option.isNone(input)
+  ) {
     return yield* err(job, "bad_cmd");
   }
   const watched = yield* monitors.value
-    .monitor({ id: job.id, name: input.value.name, watcher: Recipient.cases.process.make({ process: process.id }) },
-      yield* from(job.parent, job.traceId))
+    .monitor(
+      {
+        id: job.id,
+        name: input.value.name,
+        watcher: Recipient.cases.process.make({ process: process.id }),
+      },
+      yield* from(job.parent, job.traceId),
+    )
     .pipe(Effect.result);
-  if (Result.isSuccess(watched)) return yield* ok(job, Schema.encodeSync(Monitored)(watched.success));
+  if (Result.isSuccess(watched))
+    return yield* ok(job, Schema.encodeSync(Monitored)(watched.success));
   const { reason } = watched.failure;
-  return reason === "storage" ? yield* new LedgerError({ reason: "storage" }) : yield* err(job, reason);
+  return reason === "storage"
+    ? yield* new LedgerError({ reason: "storage" })
+    : yield* err(job, reason);
 });
 ```
 
@@ -318,22 +336,22 @@ holds, how often a watcher re-monitors after a restart.
 
 ## Laws
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| M1, a monitor on a live name: for generated names, lives and members, `monitor({name})` answers `monitored {ref, process, name}` where `ref` is the Cmd id and `process` the name's current life, and writes exactly one `monitored` row carrying `name`, `member` and `to` = the watcher's life. 100 runs | test | fc.record: name, lives, member or none | (a) bind the name's first life, not its current one: M1 red after a restart; (b) drop `member` from the row: M1 red | next/packages/libfabrika/src/processes/MonitorsTest.ts, run by next/packages/libfabrika/src/node/Monitors.integration.test.ts |
-| M2, one DOWN after the last message: for a generated interleaving of the watched life's sends and its end with any `ExitReason`, the watcher folds exactly one `DOWN` with that reason, its `name` and `ref`, and no message from that life folds after it. 100 runs | test | Effect Arbitrary: ExitReason | (a) write the DOWN in a turn after `exited`: an interleaving saves a message between, M2 red; (b) write the DOWN twice on a retried exit: M2 red | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts |
-| M3, the answer folds before its DOWN: for a generated race of the watched life's end against the monitor's turn and the answer's placement, the watcher always folds `monitor_ok` before the `DOWN` for that ref, `noproc` included. 100 runs | test | fc.commands: end, monitor, place, wake | let the runner place the answer after the brain turn, as other host Cmds do: the end lands between, M3 red | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts |
-| M4, an ended or down name: a name whose current life ended or went down answers `monitored` with that life, then one `DOWN noproc`, in that order, in one turn. A name never registered answers `no_name` and writes nothing. 100 runs | test | fc.constantFrom: live, ended, down, never | (a) answer `no_name` for an ended name; (b) write the `noproc` DOWN before the answer: M4 red | next/packages/libfabrika/src/processes/MonitorsTest.ts, run by next/packages/libfabrika/src/node/Monitors.integration.test.ts |
-| M5, the refusal order: a generated request that fails more than one check gets the first refusal of `bad_name`, `stale_sender`, `forbidden`, `no_name`, and every refusal writes nothing, so a refused caller cannot tell whether a name exists. 100 runs | test | fc.record: bad name, stale watcher, denied member, missing name | check `no_name` before the permission step: M5 red | next/packages/libfabrika/src/processes/MonitorsTest.ts, run by next/packages/libfabrika/src/node/Monitors.integration.test.ts |
-| M6, who may watch: a member that `WatchProcess` allows may watch any name; a member it denies gets `forbidden`; with no member, only the watcher's own child or starter may be watched. 100 runs | test | fc.record: member allowed, denied or none, pair related or not | (a) skip the check when there is no member; (b) read the program's member, not the cause's sender: M6 red | next/packages/libfabrika/src/processes/MonitorsTest.ts, run by next/packages/libfabrika/src/node/Monitors.integration.test.ts |
-| M7, a retry is one watch: the same Cmd id asked again after a crash between the brain's turn and the answer's fold, any number of times, gives one `monitored` row, one answer message and the same ref. 100 runs | test | fc.integer: retries 1 to 5 | write a new round on each retry: M7 red | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts |
-| M8, demonitor: after `demonitor_ok` folds, no `DOWN` for that ref folds, including one already saved in the inbox but not yet read; a ref the life never got answers `demonitor_ok` and writes nothing; another life's ref is never touched. 100 runs | test | fc.commands: monitor, end, demonitor, read | (a) cancel by ref alone, not (watcher, ref): another life's watch ends, M8 red; (b) skip the receive filter: a saved DOWN folds, M8 red | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts |
-| M9, the watcher ends first: when the watcher's life ends, each of its watches gets `demonitored watcher_exited`, and a new life under the watcher's name folds no `DOWN` for them when the watched life ends later. 100 runs | test | fc.commands: watch, watcher end, restart, target end | keep the watch on the watcher's name: the new life folds the DOWN, M9 red | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts |
-| M10, a restart does not follow: when the watched name is restarted, the watcher folds exactly one `DOWN` for the old life and nothing about the new one; a new `monitor` binds the new life under a new ref. 100 runs | test | Effect Arbitrary: ExitReason | bind the watch to the name and move it on `restarted`: M10 red | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts |
-| M11, a program that monitors declares `DOWN`: a program whose `cmds` hold `monitor` and whose inputs have no `DOWN` port does not load, `ProgramDown load` with a message naming the port; with the port it loads | test | scenario: two programs, one with the port and one without | load it anyway: M11 red | next/packages/libfabrika/src/runtime/Program.test.ts |
-| M12, the shapes: `monitor`'s input is only `{name}`, `demonitor`'s only `{ref}`, their answers are `monitor_ok`, `monitor_err` and `demonitor_ok`, and `ProcessCalls.monitor` takes no `as` | type | type | add `to` to `MonitorInput`, or `as` to `ProcessCalls`: tsc red | next/packages/libfabrika/src/runtime/Monitor.types.test.ts |
-| M13, across the objects: on the real Worker runtime, a program in one Process object monitors a program in another, the other exits, and the first folds `monitor_ok` then the `DOWN`. Host-only (workerd): it runs only in CI's scheduled full run, never on the laptop, and before the first review | test | scenario: two programs on one local instance on workerd | route the new calls to the object's own manager, whose recipient is the brain: no DOWN reaches the program, M13 red | next/packages/libfabrika/src/cloudflare/monitor.laws.integration.test.ts |
-| M14, today's watches unchanged: P33's monitor laws and the window's monitor at the door stay green with the new optional argument and the new optional keys | test | Effect Arbitrary: Tape | (already planted) | next/packages/libfabrika/src/processes/ProcessMonitors.integration.test.ts |
+| Law                                                                                                                                                                                                                                                                                                        | Kind (lint, type or test?) | Generator                                                       | Plant                                                                                                                                            | Where                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| M1, a monitor on a live name: for generated names, lives and members, `monitor({name})` answers `monitored {ref, process, name}` where `ref` is the Cmd id and `process` the name's current life, and writes exactly one `monitored` row carrying `name`, `member` and `to` = the watcher's life. 100 runs | test                       | fc.record: name, lives, member or none                          | (a) bind the name's first life, not its current one: M1 red after a restart; (b) drop `member` from the row: M1 red                              | next/packages/libfabrika/src/processes/MonitorsTest.ts, run by next/packages/libfabrika/src/node/Monitors.integration.test.ts |
+| M2, one DOWN after the last message: for a generated interleaving of the watched life's sends and its end with any `ExitReason`, the watcher folds exactly one `DOWN` with that reason, its `name` and `ref`, and no message from that life folds after it. 100 runs                                       | test                       | Effect Arbitrary: ExitReason                                    | (a) write the DOWN in a turn after `exited`: an interleaving saves a message between, M2 red; (b) write the DOWN twice on a retried exit: M2 red | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts     |
+| M3, the answer folds before its DOWN: for a generated race of the watched life's end against the monitor's turn and the answer's placement, the watcher always folds `monitor_ok` before the `DOWN` for that ref, `noproc` included. 100 runs                                                              | test                       | fc.commands: end, monitor, place, wake                          | let the runner place the answer after the brain turn, as other host Cmds do: the end lands between, M3 red                                       | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts     |
+| M4, an ended or down name: a name whose current life ended or went down answers `monitored` with that life, then one `DOWN noproc`, in that order, in one turn. A name never registered answers `no_name` and writes nothing. 100 runs                                                                     | test                       | fc.constantFrom: live, ended, down, never                       | (a) answer `no_name` for an ended name; (b) write the `noproc` DOWN before the answer: M4 red                                                    | next/packages/libfabrika/src/processes/MonitorsTest.ts, run by next/packages/libfabrika/src/node/Monitors.integration.test.ts |
+| M5, the refusal order: a generated request that fails more than one check gets the first refusal of `bad_name`, `stale_sender`, `forbidden`, `no_name`, and every refusal writes nothing, so a refused caller cannot tell whether a name exists. 100 runs                                                  | test                       | fc.record: bad name, stale watcher, denied member, missing name | check `no_name` before the permission step: M5 red                                                                                               | next/packages/libfabrika/src/processes/MonitorsTest.ts, run by next/packages/libfabrika/src/node/Monitors.integration.test.ts |
+| M6, who may watch: a member that `WatchProcess` allows may watch any name; a member it denies gets `forbidden`; with no member, only the watcher's own child or starter may be watched. 100 runs                                                                                                           | test                       | fc.record: member allowed, denied or none, pair related or not  | (a) skip the check when there is no member; (b) read the program's member, not the cause's sender: M6 red                                        | next/packages/libfabrika/src/processes/MonitorsTest.ts, run by next/packages/libfabrika/src/node/Monitors.integration.test.ts |
+| M7, a retry is one watch: the same Cmd id asked again after a crash between the brain's turn and the answer's fold, any number of times, gives one `monitored` row, one answer message and the same ref. 100 runs                                                                                          | test                       | fc.integer: retries 1 to 5                                      | write a new round on each retry: M7 red                                                                                                          | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts     |
+| M8, demonitor: after `demonitor_ok` folds, no `DOWN` for that ref folds, including one already saved in the inbox but not yet read; a ref the life never got answers `demonitor_ok` and writes nothing; another life's ref is never touched. 100 runs                                                      | test                       | fc.commands: monitor, end, demonitor, read                      | (a) cancel by ref alone, not (watcher, ref): another life's watch ends, M8 red; (b) skip the receive filter: a saved DOWN folds, M8 red          | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts     |
+| M9, the watcher ends first: when the watcher's life ends, each of its watches gets `demonitored watcher_exited`, and a new life under the watcher's name folds no `DOWN` for them when the watched life ends later. 100 runs                                                                               | test                       | fc.commands: watch, watcher end, restart, target end            | keep the watch on the watcher's name: the new life folds the DOWN, M9 red                                                                        | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts     |
+| M10, a restart does not follow: when the watched name is restarted, the watcher folds exactly one `DOWN` for the old life and nothing about the new one; a new `monitor` binds the new life under a new ref. 100 runs                                                                                      | test                       | Effect Arbitrary: ExitReason                                    | bind the watch to the name and move it on `restarted`: M10 red                                                                                   | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts     |
+| M11, a program that monitors declares `DOWN`: a program whose `cmds` hold `monitor` and whose inputs have no `DOWN` port does not load, `ProgramDown load` with a message naming the port; with the port it loads                                                                                          | test                       | scenario: two programs, one with the port and one without       | load it anyway: M11 red                                                                                                                          | next/packages/libfabrika/src/runtime/Program.test.ts                                                                          |
+| M12, the shapes: `monitor`'s input is only `{name}`, `demonitor`'s only `{ref}`, their answers are `monitor_ok`, `monitor_err` and `demonitor_ok`, and `ProcessCalls.monitor` takes no `as`                                                                                                                | type                       | type                                                            | add `to` to `MonitorInput`, or `as` to `ProcessCalls`: tsc red                                                                                   | next/packages/libfabrika/src/runtime/Monitor.types.test.ts                                                                    |
+| M13, across the objects: on the real Worker runtime, a program in one Process object monitors a program in another, the other exits, and the first folds `monitor_ok` then the `DOWN`. Host-only (workerd): it runs only in CI's scheduled full run, never on the laptop, and before the first review      | test                       | scenario: two programs on one local instance on workerd         | route the new calls to the object's own manager, whose recipient is the brain: no DOWN reaches the program, M13 red                              | next/packages/libfabrika/src/cloudflare/monitor.laws.integration.test.ts                                                      |
+| M14, today's watches unchanged: P33's monitor laws and the window's monitor at the door stay green with the new optional argument and the new optional keys                                                                                                                                                | test                       | Effect Arbitrary: Tape                                          | (already planted)                                                                                                                                | next/packages/libfabrika/src/processes/ProcessMonitors.integration.test.ts                                                    |
 
 **Lint, type or test?** M1 to M11 and M13 to M14 are about what a ledger holds and in which order,
 which no type or lint rule sees: tests. M12 is a shape: type. No law is lint: no new rule on the
@@ -348,35 +366,35 @@ owner's Mac.
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/runtime/Monitor.ts | build | 80 | new: `monitor`, `demonitor`, their schemas and refusals, the `down` port |
-| next/packages/libfabrika/src/processes/Monitors.ts | build | 70 | new: the `Monitors` contract and `MonitorsError` |
-| next/packages/libfabrika/src/processes/MonitorsLedger.ts | build | 150 | new: the checks in order, the one turn that writes |
-| next/packages/libfabrika/src/processes/internal/member.ts | build | 40 | new: the member pick, moved out of `ChildrenLedger.ts` |
-| next/packages/libfabrika/src/processes/ChildrenLedger.ts | build | 20 | reads the member pick from `internal/member.ts` |
-| next/packages/libfabrika/src/processes/ProcessManager.ts | build | 30 | `monitor` and `demonitor` take the trusted `as`; `ProcessCalls` keeps three arguments |
-| next/packages/libfabrika/src/processes/internal/processTable.ts | build | 6 | `monitored` gains `name` and `member` |
-| next/packages/libfabrika/src/processes/Process.ts | build | 4 | `Down` gains `name` |
-| next/packages/libfabrika/src/permissions/Model.ts | build | 15 | the `watch` permission and `WatchProcess` |
-| next/packages/libfabrika/src/runtime/Runner.ts | build | 70 | `monitor` and `demonitor` as host Cmds, `watch` and `unwatch` performers |
-| next/packages/libfabrika/src/runtime/Program.ts | build | 15 | the load check for a `DOWN` port |
-| next/packages/libfabrika/src/cloudflare/runtime.ts | build | 45 | `programMonitor` and `programDemonitor`, the remote `Monitors`, `MonitorsLedger` in the Project |
-| next/packages/libfabrika/src/cloudflare/bindings.ts | build | 6 | the two calls' types |
-| next/packages/libfabrika/src/cloudflare/platform.ts | build | 8 | the two calls' Promise edges, each one marked line |
-| next/packages/libfabrika/src/index.ts | build | 3 | exports `Monitor` and `Monitors` |
-| next/packages/libfabrika/src/processes/MonitorsTest.ts | tests | tests | M1, M4, M5, M6 |
-| next/packages/libfabrika/src/node/Monitors.integration.test.ts | tests | tests | runs `MonitorsTest` on node:sqlite |
-| next/packages/libfabrika/src/runtime/MonitorTest.ts | tests | tests | M2, M3, M7, M8, M9, M10 |
-| next/packages/libfabrika/src/node/Monitor.integration.test.ts | tests | tests | runs `MonitorTest` on node:sqlite |
-| next/packages/libfabrika/src/runtime/Program.test.ts | tests | tests | M11 |
-| next/packages/libfabrika/src/runtime/Monitor.types.test.ts | tests | tests | M12 |
-| next/packages/libfabrika/src/cloudflare/monitor.laws.integration.test.ts | tests | tests | M13, CI's full run only |
-| next/packages/libfabrika/src/processes/ProcessMonitors.integration.test.ts | tests | tests | M14: stays green; the fixture's new optional argument only |
-| .glossary/TERMS.md | build | docs | new rows `monitor (Cmd)` and `demonitor (Cmd)`; `DOWN`, `monitor reference` and `ProcessManager` updated |
-| direction/follows/otp.md | build | docs | the "Monitor a registered name" row adds the program Cmd; a new row for who picks the ref |
-| next/packages/libfabrika/src/node/StartChild.integration.test.ts | tests | tests | no change: must stay green after the member pick moves |
-| layer-rules.json | tests | tests | a row for `processes/Monitors` only if the layer check asks for one; it is an exam path, so the tests step owns it |
+| File                                                                       | Owner | Product lines expected | Change                                                                                                             |
+| -------------------------------------------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| next/packages/libfabrika/src/runtime/Monitor.ts                            | build | 80                     | new: `monitor`, `demonitor`, their schemas and refusals, the `down` port                                           |
+| next/packages/libfabrika/src/processes/Monitors.ts                         | build | 70                     | new: the `Monitors` contract and `MonitorsError`                                                                   |
+| next/packages/libfabrika/src/processes/MonitorsLedger.ts                   | build | 150                    | new: the checks in order, the one turn that writes                                                                 |
+| next/packages/libfabrika/src/processes/internal/member.ts                  | build | 40                     | new: the member pick, moved out of `ChildrenLedger.ts`                                                             |
+| next/packages/libfabrika/src/processes/ChildrenLedger.ts                   | build | 20                     | reads the member pick from `internal/member.ts`                                                                    |
+| next/packages/libfabrika/src/processes/ProcessManager.ts                   | build | 30                     | `monitor` and `demonitor` take the trusted `as`; `ProcessCalls` keeps three arguments                              |
+| next/packages/libfabrika/src/processes/internal/processTable.ts            | build | 6                      | `monitored` gains `name` and `member`                                                                              |
+| next/packages/libfabrika/src/processes/Process.ts                          | build | 4                      | `Down` gains `name`                                                                                                |
+| next/packages/libfabrika/src/permissions/Model.ts                          | build | 15                     | the `watch` permission and `WatchProcess`                                                                          |
+| next/packages/libfabrika/src/runtime/Runner.ts                             | build | 70                     | `monitor` and `demonitor` as host Cmds, `watch` and `unwatch` performers                                           |
+| next/packages/libfabrika/src/runtime/Program.ts                            | build | 15                     | the load check for a `DOWN` port                                                                                   |
+| next/packages/libfabrika/src/cloudflare/runtime.ts                         | build | 45                     | `programMonitor` and `programDemonitor`, the remote `Monitors`, `MonitorsLedger` in the Project                    |
+| next/packages/libfabrika/src/cloudflare/bindings.ts                        | build | 6                      | the two calls' types                                                                                               |
+| next/packages/libfabrika/src/cloudflare/platform.ts                        | build | 8                      | the two calls' Promise edges, each one marked line                                                                 |
+| next/packages/libfabrika/src/index.ts                                      | build | 3                      | exports `Monitor` and `Monitors`                                                                                   |
+| next/packages/libfabrika/src/processes/MonitorsTest.ts                     | tests | tests                  | M1, M4, M5, M6                                                                                                     |
+| next/packages/libfabrika/src/node/Monitors.integration.test.ts             | tests | tests                  | runs `MonitorsTest` on node:sqlite                                                                                 |
+| next/packages/libfabrika/src/runtime/MonitorTest.ts                        | tests | tests                  | M2, M3, M7, M8, M9, M10                                                                                            |
+| next/packages/libfabrika/src/node/Monitor.integration.test.ts              | tests | tests                  | runs `MonitorTest` on node:sqlite                                                                                  |
+| next/packages/libfabrika/src/runtime/Program.test.ts                       | tests | tests                  | M11                                                                                                                |
+| next/packages/libfabrika/src/runtime/Monitor.types.test.ts                 | tests | tests                  | M12                                                                                                                |
+| next/packages/libfabrika/src/cloudflare/monitor.laws.integration.test.ts   | tests | tests                  | M13, CI's full run only                                                                                            |
+| next/packages/libfabrika/src/processes/ProcessMonitors.integration.test.ts | tests | tests                  | M14: stays green; the fixture's new optional argument only                                                         |
+| .glossary/TERMS.md                                                         | build | docs                   | new rows `monitor (Cmd)` and `demonitor (Cmd)`; `DOWN`, `monitor reference` and `ProcessManager` updated           |
+| direction/follows/otp.md                                                   | build | docs                   | the "Monitor a registered name" row adds the program Cmd; a new row for who picks the ref                          |
+| next/packages/libfabrika/src/node/StartChild.integration.test.ts           | tests | tests                  | no change: must stay green after the member pick moves                                                             |
+| layer-rules.json                                                           | tests | tests                  | a row for `processes/Monitors` only if the layer check asks for one; it is an exam path, so the tests step owns it |
 
 Ticket 1039's window path, `client/WindowMachine.ts` and `gateway/Gateway.ts`, does not change.
 
@@ -508,10 +526,10 @@ table above says where they differ; nothing else in the plan changes.
   `programMonitor` and `programDemonitor` to `ProjectService` as it forwards `processChild` and
   `processStop` today. Without them M13 is red on workerd.
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/apps/fabrika/src/worker-monitor.integration.test.ts | tests | tests | M13, on real workerd, CI's full run only; replaces the libfabrika path above |
-| next/apps/fabrika/src/brain.ts | build | 10 | `programMonitor` and `programDemonitor` on the Project class, forwarding to `ProjectService` |
+| File                                                     | Owner | Product lines expected | Change                                                                                       |
+| -------------------------------------------------------- | ----- | ---------------------- | -------------------------------------------------------------------------------------------- |
+| next/apps/fabrika/src/worker-monitor.integration.test.ts | tests | tests                  | M13, on real workerd, CI's full run only; replaces the libfabrika path above                 |
+| next/apps/fabrika/src/brain.ts                           | build | 10                     | `programMonitor` and `programDemonitor` on the Project class, forwarding to `ProjectService` |
 
 ## Amendment A-Recheck, 2026-11-15
 
@@ -526,13 +544,13 @@ to the tables above; nothing else in the plan changes.
 - **M16 is new.** On workerd a Process object reads its inbox only once something calls it, so a
   watcher that only waits needs the Project to wake it after the turn that wrote its `DOWN`.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| M13, across the objects: on the real Worker runtime, a program in one Process object is refused `no_name` for a name nobody registered, monitors a program in another by name twice, ends the first watch with a demonitor, and when the other exits folds one `DOWN`, for the watch it kept. Host-only (workerd): CI's scheduled full run only, never on the laptop | test | scenario: two programs on one local instance on workerd | (a) drop the `programDemonitor` forward: tsc and M13 red; (b) make the remote demonitor ignore its ref: the dropped watch's `DOWN` folds, M13 red; (c) answer a refusal as a transport failure: no `monitor_err` folds, M13 red | next/apps/fabrika/src/worker-monitor.integration.test.ts |
-| M15, a follow-up runs once: the Cmds a `monitor_ok` step returns run exactly once, whether a catch-up folds the brain's saved answer before the runner's settle or the settle folds it. 100 runs | test | fc.commands: `watch`, `watch_overtake`, `watch_lost`, `end`, `restart`, `wake`; must reach `overtake`, `settle`, `lose_after` and `noproc`; the program is `chaserProgram`, whose `monitor_ok` returns a `ping` | (a) drop the catch-up's handling of its own answer to a pending monitor Cmd: the follow-up never runs, M15 red; (b) run the follow-up twice: M15 red | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts |
-| M16, a watcher that only waits: on the real Worker runtime, a watcher that opens no view and gets no call into its object after its watch is set folds the `DOWN` from pushed frames alone, for an exit (`normal`) and for a child its parent ends with `stop_child` (`shutdown`). Host-only (workerd): CI's scheduled full run only | test | scenario: only workerd has an object that sleeps until called | (a) drop the Project's wake after an exit: the exit case red, CI full run 43772292846; (b) drop the wake after a child stop: the stop case red, CI full run 43784614754 | next/apps/fabrika/src/worker-monitor.integration.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                  | Kind (lint, type or test?) | Generator                                                                                                                                                                                                       | Plant                                                                                                                                                                                                                           | Where                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| M13, across the objects: on the real Worker runtime, a program in one Process object is refused `no_name` for a name nobody registered, monitors a program in another by name twice, ends the first watch with a demonitor, and when the other exits folds one `DOWN`, for the watch it kept. Host-only (workerd): CI's scheduled full run only, never on the laptop | test                       | scenario: two programs on one local instance on workerd                                                                                                                                                         | (a) drop the `programDemonitor` forward: tsc and M13 red; (b) make the remote demonitor ignore its ref: the dropped watch's `DOWN` folds, M13 red; (c) answer a refusal as a transport failure: no `monitor_err` folds, M13 red | next/apps/fabrika/src/worker-monitor.integration.test.ts                                                                  |
+| M15, a follow-up runs once: the Cmds a `monitor_ok` step returns run exactly once, whether a catch-up folds the brain's saved answer before the runner's settle or the settle folds it. 100 runs                                                                                                                                                                     | test                       | fc.commands: `watch`, `watch_overtake`, `watch_lost`, `end`, `restart`, `wake`; must reach `overtake`, `settle`, `lose_after` and `noproc`; the program is `chaserProgram`, whose `monitor_ok` returns a `ping` | (a) drop the catch-up's handling of its own answer to a pending monitor Cmd: the follow-up never runs, M15 red; (b) run the follow-up twice: M15 red                                                                            | next/packages/libfabrika/src/runtime/MonitorTest.ts, run by next/packages/libfabrika/src/node/Monitor.integration.test.ts |
+| M16, a watcher that only waits: on the real Worker runtime, a watcher that opens no view and gets no call into its object after its watch is set folds the `DOWN` from pushed frames alone, for an exit (`normal`) and for a child its parent ends with `stop_child` (`shutdown`). Host-only (workerd): CI's scheduled full run only                                 | test                       | scenario: only workerd has an object that sleeps until called                                                                                                                                                   | (a) drop the Project's wake after an exit: the exit case red, CI full run 43772292846; (b) drop the wake after a child stop: the stop case red, CI full run 43784614754                                                         | next/apps/fabrika/src/worker-monitor.integration.test.ts                                                                  |
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/cloudflare/runtime.ts | build | 25 | `wakeWatchers`, run after the turn of `exit` and of `stopChild`, wakes each process that watches the life that ended |
-| next/apps/fabrika/src/brain.ts | build | 1 | the Project class `implements ProjectBinding`, so a Project call it forgets to forward is a type error |
+| File                                               | Owner | Product lines expected | Change                                                                                                               |
+| -------------------------------------------------- | ----- | ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/cloudflare/runtime.ts | build | 25                     | `wakeWatchers`, run after the turn of `exit` and of `stopChild`, wakes each process that watches the life that ended |
+| next/apps/fabrika/src/brain.ts                     | build | 1                      | the Project class `implements ProjectBinding`, so a Project call it forgets to forward is a type error               |

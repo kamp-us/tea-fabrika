@@ -2,6 +2,7 @@ import { defineMachine, noop } from "@demlik/tea";
 import { Cmd } from "@demlik/tea/effect";
 import { Shell } from "@kampus/fabrika-old";
 import { Schema } from "effect";
+
 import { type Command, KILLS, keyOf, keysIn, printable } from "./keys.ts";
 import {
   BELL,
@@ -181,7 +182,11 @@ interface Acc {
 }
 
 const EMPTY: Line = { left: "", right: "" };
-const prompt = (line: Line, recall: Recall | null = null): Mode => ({ kind: "prompt", line, recall });
+const prompt = (line: Line, recall: Recall | null = null): Mode => ({
+  kind: "prompt",
+  line,
+  recall,
+});
 
 /** Only what a line can hold: a pasted tab or control character is left out, as fish does. */
 const clean = (text: string): string => [...text].filter(printable).join("");
@@ -249,7 +254,8 @@ const toEnd = (before: Editor): string => {
 };
 
 /** From `before`'s cursor to a fresh row under its line. */
-const leave = (before: Editor): string => (shownLine(before) === null ? "" : toEnd(before) + NEWLINE);
+const leave = (before: Editor): string =>
+  shownLine(before) === null ? "" : toEnd(before) + NEWLINE;
 
 const say = (acc: Acc, ...parts: readonly Part[]): Acc => ({
   ...acc,
@@ -262,7 +268,10 @@ const say = (acc: Acc, ...parts: readonly Part[]): Acc => ({
  */
 const above = (s: Editor, text: string): Acc =>
   shownLine(s) === null
-    ? say(start(s), s.status === null ? text : `\r${CLEAR_BELOW}${text}${statusRow(s.status, s.cols)}`)
+    ? say(
+        start(s),
+        s.status === null ? text : `\r${CLEAR_BELOW}${text}${statusRow(s.status, s.cols)}`,
+      )
     : say(start(s), backFrom(s) + CLEAR_BELOW + text + drawn(s));
 
 /** The status row: drawn again in place, or taken away. Only while no prompt is up. */
@@ -289,7 +298,8 @@ const answering = (acc: Acc, n: number, raw: string): Acc => {
   const key = keyOf(raw);
   const command = key.kind === "command" ? key.command : null;
   const yes = key.kind === "text" && (key.text === "y" || key.text === "Y");
-  const no = (key.kind === "text" && (key.text === "n" || key.text === "N")) || command === "accept-line";
+  const no =
+    (key.kind === "text" && (key.text === "n" || key.text === "N")) || command === "accept-line";
 
   if (!yes && !no) {
     return say(acc, BELL);
@@ -318,7 +328,9 @@ const inRow = (s: Editor): { readonly text: string; readonly at: number } | null
 const redraw = (acc: Acc, next: Editor): Acc => {
   const after = inRow(next);
   const part =
-    inRow(acc.s) !== null && after !== null ? redrawRow(after.text, after.at) : backFrom(acc.s) + drawn(next);
+    inRow(acc.s) !== null && after !== null
+      ? redrawRow(after.text, after.at)
+      : backFrom(acc.s) + drawn(next);
   return { s: { ...next, resized: false }, parts: [...acc.parts, part] };
 };
 
@@ -438,7 +450,8 @@ const atPrompt = (acc: Acc, mode: Extract<Mode, { kind: "prompt" }>, raw: string
     return edit({ left: left + key.text, right });
   }
 
-  const cut = (text: string, next: Line, before: boolean) => kill(acc, mode.recall, text, next, before);
+  const cut = (text: string, next: Line, before: boolean) =>
+    kill(acc, mode.recall, text, next, before);
 
   switch (key.command) {
     case "beginning-of-line":
@@ -507,7 +520,10 @@ const atPrompt = (acc: Acc, mode: Extract<Mode, { kind: "prompt" }>, raw: string
 
       return redraw(
         acc,
-        withMode(s, prompt({ left: found, right: "" }, { back, typed: mode.recall?.typed ?? mode.line })),
+        withMode(
+          s,
+          prompt({ left: found, right: "" }, { back, typed: mode.recall?.typed ?? mode.line }),
+        ),
       );
     }
     case "next-history": {
@@ -525,7 +541,10 @@ const atPrompt = (acc: Acc, mode: Extract<Mode, { kind: "prompt" }>, raw: string
       return redraw(acc, withMode(s, prompt({ left: found, right: "" }, { ...mode.recall, back })));
     }
     case "reverse-search-history":
-      return redraw(acc, withMode(s, { kind: "search", search: Shell.Search.begin, typed: mode.line }));
+      return redraw(
+        acc,
+        withMode(s, { kind: "search", search: Shell.Search.begin, typed: mode.line }),
+      );
     case "complete":
       return completed(acc, mode);
     case "interrupt": {
@@ -546,7 +565,8 @@ const completed = (acc: Acc, mode: Extract<Mode, { kind: "prompt" }>): Acc => {
   const { left, right } = mode.line;
   const { candidates, word } = Shell.complete(left, s.programs, s.jobs, s.talk);
   const stem = left.slice(0, left.length - word.length);
-  const put = (text: string) => redraw(acc, withMode(s, prompt({ left: stem + text, right }, mode.recall)));
+  const put = (text: string) =>
+    redraw(acc, withMode(s, prompt({ left: stem + text, right }, mode.recall)));
   const [only] = candidates;
 
   if (only === undefined) {
@@ -611,7 +631,10 @@ const step = (acc: Acc, raw: string): Acc => {
       // A terminal's Ctrl-C drops what was typed ahead (POSIX: the input queue is flushed).
       {
         return say(
-          unStatus({ ...acc, s: { ...withMode(acc.s, { kind: "busy", ahead: [] }), asking: null } }),
+          unStatus({
+            ...acc,
+            s: { ...withMode(acc.s, { kind: "busy", ahead: [] }), asking: null },
+          }),
           `^C${NEWLINE}`,
           interrupt({}),
         );
@@ -686,7 +709,8 @@ export const editor = defineMachine({
     },
     status: (s, m) => done(statusTo(s, m.text)),
     asked: (s, m) => [{ ...s, asking: m.text === null ? null : { n: m.n } }, []],
-    ended: (s) => done(say(start(withMode(s, { kind: "ended" })), shownLine(s) === null ? "" : leave(s))),
+    ended: (s) =>
+      done(say(start(withMode(s, { kind: "ended" })), shownLine(s) === null ? "" : leave(s))),
     jobs: (s, m) => [{ ...s, jobs: m.jobs }, []],
     talk: (s, m) => [{ ...s, talk: m.talk }, []],
     // Taken as it is: the lines came from an editor's `keep`, cleaned there already.

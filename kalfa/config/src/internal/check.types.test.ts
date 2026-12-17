@@ -10,6 +10,7 @@
 // `@ts-expect-error` lines compile, tsc red.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Schema } from "effect";
+
 import { Setting } from "../index.ts";
 import * as change from "./change.ts";
 import { check, type Group, type Reader } from "./check.ts";
@@ -17,12 +18,18 @@ import type { Loaded, Names } from "./place.ts";
 import { load } from "./start.ts";
 import { toml } from "./toml.ts";
 
-const port = Setting.make("a.port", Schema.Int).pipe(Setting.withDefault(1), Setting.withDescription("A port."));
+const port = Setting.make("a.port", Schema.Int).pipe(
+  Setting.withDefault(1),
+  Setting.withDescription("A port."),
+);
 
 /** A group with no word about the keys around its settings. */
 const plain = { app: "demo", settings: [port] } satisfies Group;
 
-const place = { file: "repo", names: { repo: ".demo/demo.toml", user: "~/.demo/demo.toml" } } as const;
+const place = {
+  file: "repo",
+  names: { repo: ".demo/demo.toml", user: "~/.demo/demo.toml" },
+} as const;
 
 // This function is never called, and it hands every expression back, so none is a dropped Effect.
 const refusals = (loaded: Loaded, names: Names) => [

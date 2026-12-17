@@ -1,6 +1,7 @@
 // T753 L16 full-depth fix, fabrika/. The runner's lifecycle laws on in-memory SQLite (0062): the real runner,
 // process table and ledger, with only the platform's alarm and the program loader's handler doubled.
 import { DatabaseSync } from "node:sqlite";
+
 import { Outcome } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";
 import * as Clock from "effect/Clock";
@@ -12,6 +13,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
 import { Writer } from "../access/SessionManager.ts";
 import { Doorbell } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
@@ -27,7 +29,13 @@ import { Mailbox } from "../processes/Mailbox.ts";
 import { Owner, ProcessEvent, Recipient, Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import type { RestartRequest } from "../processes/RestartReason.test-support.ts";
-import { Alarm, CheckedWriter, ProgramLoader, Recording, WatcherManager } from "../runtime/Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "../runtime/Entry.ts";
 import { ProcessStore } from "../runtime/ProcessStore.ts";
 import { ProgramRunner } from "../runtime/Runner.ts";
 import * as RunnerLifecycleTest from "../runtime/RunnerLifecycleTest.ts";
@@ -53,7 +61,11 @@ const from = () => ({
 
 const person = Writer.cases.person.make({ key: "SHA256:input", for: "test-person" });
 
-const Model = Schema.Struct({ count: Schema.Int, replies: Schema.Int, wake: Schema.NullOr(Schema.Finite) });
+const Model = Schema.Struct({
+  count: Schema.Int,
+  replies: Schema.Int,
+  wake: Schema.NullOr(Schema.Finite),
+});
 
 const Msg = Schema.TaggedUnion({
   inc: {},
@@ -105,7 +117,12 @@ const program = {
   inputs: Object.fromEntries(
     ["inc", "work", "stop", "crash", "schedule", "start_child", "stop_child"].map((key) => [
       key,
-      { ...Schema.TaggedStruct("write", {}).make({}), schema: Msg, personOnly: false, description: key },
+      {
+        ...Schema.TaggedStruct("write", {}).make({}),
+        schema: Msg,
+        personOnly: false,
+        description: key,
+      },
     ]),
   ),
   outputs: {},
@@ -147,13 +164,22 @@ const open = Effect.fnUntraced(function* () {
   let children = 0;
   const reads = { status: 0, isLive: 0 };
   // A hold stops the runner's next call of its kind until the law lets it go, as a slow platform call would.
-  const holds: { exit: Hold | null; read: Hold | null; work: Hold | null } = { exit: null, read: null, work: null };
-  const pid = Effect.sync(() => `process_0000000000e008${(++sequence).toString(16).padStart(12, "0")}`);
+  const holds: { exit: Hold | null; read: Hold | null; work: Hold | null } = {
+    exit: null,
+    read: null,
+    work: null,
+  };
+  const pid = Effect.sync(
+    () => `process_0000000000e008${(++sequence).toString(16).padStart(12, "0")}`,
+  );
 
   const caller = {
     by: BRAIN,
     owner: Owner.cases.brain.make({}),
-    recipient: Recipient.cases.client.make({ client: "test", session: "process_0000000000e008000000000099" }),
+    recipient: Recipient.cases.client.make({
+      client: "test",
+      session: "process_0000000000e008000000000099",
+    }),
   };
 
   const data = Layer.mergeAll(
@@ -161,7 +187,9 @@ const open = Effect.fnUntraced(function* () {
     LedgerTransactionSql.layer(project),
   ).pipe(Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })));
 
-  const base = Layer.mergeAll(Mailbox.layer, ProcessManager.layer(caller, pid)).pipe(Layer.provideMerge(data));
+  const base = Layer.mergeAll(Mailbox.layer, ProcessManager.layer(caller, pid)).pipe(
+    Layer.provideMerge(data),
+  );
 
   // The runner starts and stops children through the real `Children` on the same ledger. No letter has a member
   // behind it, so the start grant below judges each start.
@@ -221,7 +249,11 @@ const open = Effect.fnUntraced(function* () {
   });
 
   yield* manager.start(
-    Start.cases.first.make({ id: `start:${NAME}`, name: NAME, code: { program: PROGRAM, hash: "test" } }),
+    Start.cases.first.make({
+      id: `start:${NAME}`,
+      name: NAME,
+      code: { program: PROGRAM, hash: "test" },
+    }),
     from(),
   );
 
@@ -241,7 +273,13 @@ const open = Effect.fnUntraced(function* () {
 
   const runner = Effect.fnUntraced(function* () {
     const now = yield* table;
-    const descriptor = { id: now.process, name: NAME, program: PROGRAM, build: "test", owner: person };
+    const descriptor = {
+      id: now.process,
+      name: NAME,
+      program: PROGRAM,
+      build: "test",
+      owner: person,
+    };
 
     const checked = Layer.effect(
       CheckedWriter,
@@ -322,7 +360,9 @@ const open = Effect.fnUntraced(function* () {
     return yield* current.msg({
       id: `letter-${input}`,
       envelope: {
-        id: Schema.decodeSync(InputId)(`input_0000000000e008${input.toString(16).padStart(12, "0")}`),
+        id: Schema.decodeSync(InputId)(
+          `input_0000000000e008${input.toString(16).padStart(12, "0")}`,
+        ),
         by: person,
         arrivedAt: yield* Clock.currentTimeMillis,
         input: message,
@@ -371,7 +411,9 @@ const open = Effect.fnUntraced(function* () {
         yield* Effect.race(Deferred.await(exitHold.entered), Fiber.await(stopper));
         const readHold = yield* hold;
         holds.read = readHold;
-        const writer = yield* Effect.forkChild(current.due(alarm ?? (yield* Clock.currentTimeMillis)));
+        const writer = yield* Effect.forkChild(
+          current.due(alarm ?? (yield* Clock.currentTimeMillis)),
+        );
         yield* Effect.race(Deferred.await(readHold.entered), Fiber.await(writer));
         holds.read = null;
         yield* Deferred.succeed(exitHold.release, undefined);

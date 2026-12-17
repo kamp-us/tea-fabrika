@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
+
 import type { Cmd, DepKeyedSub, Sub } from "@demlik/tea";
 import { type Draft, type DraftMsg, DraftRun } from "@kampus/fabrika-old/agents/claude";
 import { Context, type Effect, Schema, type Stream } from "effect";
 import { z } from "zod";
+
 import { act, type Check, type createJudge, listen, type Ruled } from "./primitives.ts";
 import { sentBack } from "./refine.ts";
 
@@ -29,8 +31,10 @@ export const gateCheck = (problems: readonly string[]): Gate<readonly string[]> 
   problems.length === 0 ? pass : park(problems);
 
 /** Gate on a Judge: a sure answer among `passes` passes; a sure other answer or an unsure one parks. */
-export const gateJudge = <C extends string>(ruled: Ruled<C>, passes: readonly C[]): Gate<Ruled<C>> =>
-  ruled.sure && passes.includes(ruled.choice) ? pass : park(ruled);
+export const gateJudge = <C extends string>(
+  ruled: Ruled<C>,
+  passes: readonly C[],
+): Gate<Ruled<C>> => (ruled.sure && passes.includes(ruled.choice) ? pass : park(ruled));
 
 // ---------------------------------------------------------------- remember
 
@@ -44,16 +48,15 @@ export type Remember<W extends Cmd, R extends Cmd> =
   | { readonly step: "writing"; readonly write: W; readonly read: R }
   | { readonly step: "reading"; readonly write: W; readonly read: R };
 
-export const remember = <W extends Cmd, R extends Cmd>(write: W, read: R): readonly [Remember<W, R>, readonly [W]] => [
-  { step: "writing", write, read },
-  [write],
-];
+export const remember = <W extends Cmd, R extends Cmd>(
+  write: W,
+  read: R,
+): readonly [Remember<W, R>, readonly [W]] => [{ step: "writing", write, read }, [write]];
 
 /** The write answered: read it back. */
-export const written = <W extends Cmd, R extends Cmd>(r: Remember<W, R>): readonly [Remember<W, R>, readonly [R]] => [
-  { ...r, step: "reading" },
-  [r.read],
-];
+export const written = <W extends Cmd, R extends Cmd>(
+  r: Remember<W, R>,
+): readonly [Remember<W, R>, readonly [R]] => [{ ...r, step: "reading" }, [r.read]];
 
 /** What a restart sends again. */
 export const inFlight = <W extends Cmd, R extends Cmd>(r: Remember<W, R>): W | R =>
@@ -170,7 +173,13 @@ export function createRefineLoop<const N extends string, B, O>(config: {
   type State = Refining<B, O>;
   type Msg = DraftMsg<N, O>;
 
-  const drafting = (key: string, brief: B, tries: number, limit: number, note: string | null): State => ({
+  const drafting = (
+    key: string,
+    brief: B,
+    tries: number,
+    limit: number,
+    note: string | null,
+  ): State => ({
     phase: "drafting",
     brief,
     tries,
@@ -185,7 +194,8 @@ export function createRefineLoop<const N extends string, B, O>(config: {
     },
   });
 
-  const start = (key: string, brief: B, limit: number): State => drafting(key, brief, 1, Math.max(1, limit), null);
+  const start = (key: string, brief: B, limit: number): State =>
+    drafting(key, brief, 1, Math.max(1, limit), null);
 
   function update(s: State, m: Msg): State {
     if (s.phase !== "drafting" || m.id !== s.run.id) {
@@ -212,7 +222,12 @@ export function createRefineLoop<const N extends string, B, O>(config: {
 
     switch (tried.go) {
       case "done":
-        return { phase: "done", output: finished.output, tries: s.tries, session: finished.session };
+        return {
+          phase: "done",
+          output: finished.output,
+          tries: s.tries,
+          session: finished.session,
+        };
       case "out_of_tries":
         return {
           phase: "out_of_tries",
@@ -255,7 +270,10 @@ export class Thread extends Context.Service<
       readonly where: string;
       readonly text: string;
       readonly intent: string;
-    }) => Effect.Effect<{ readonly thread: string; readonly at: number }, { readonly _tag: "post_failed" }>;
+    }) => Effect.Effect<
+      { readonly thread: string; readonly at: number },
+      { readonly _tag: "post_failed" }
+    >;
     readonly replies: (thread: string, after: number) => Stream.Stream<Reply>;
   }
 >()("Thread") {}
@@ -278,7 +296,8 @@ export interface Question {
 /** A hash of some text, spelled as the ledger's facts spell it: `sha256:` and the hex. */
 export type Hash = `sha256:${string}`;
 
-export const hashOf = (text: string): Hash => `sha256:${createHash("sha256").update(text).digest("hex")}`;
+export const hashOf = (text: string): Hash =>
+  `sha256:${createHash("sha256").update(text).digest("hex")}`;
 
 /**
  * Whether an answer still covers what its question is about, as it reads now.
@@ -286,7 +305,8 @@ export const hashOf = (text: string): Hash => `sha256:${createHash("sha256").upd
  * out again. GitHub dismisses a stale pull request approval the same way when
  * new commits are pushed.
  */
-export const covers = (answer: { readonly saw: Hash }, about: string): boolean => answer.saw === hashOf(about);
+export const covers = (answer: { readonly saw: Hash }, about: string): boolean =>
+  answer.saw === hashOf(about);
 
 /** `saw`: the hash of what the question is about, so the answer names what it answered. */
 export type Asking<C extends string, P, J> =
@@ -369,19 +389,32 @@ export function createAsk<const N extends string, const C extends string>(config
       ...judge.choices.map((c) => `- \`/${c}\`: ${judge.criteria[c]}`),
     ].join("\n");
 
-  const start = (key: string, question: Question, intent: string): readonly [State, readonly [Post]] => {
-    const asked = post({ key, where: question.where, text: `${question.text}\n${footer()}`, intent });
+  const start = (
+    key: string,
+    question: Question,
+    intent: string,
+  ): readonly [State, readonly [Post]] => {
+    const asked = post({
+      key,
+      where: question.where,
+      text: `${question.text}\n${footer()}`,
+      intent,
+    });
     return [{ phase: "posting", key, question, saw: hashOf(question.about), asked }, [asked]];
   };
 
   /** Code reads a reply that names a choice: `/resume` and nothing else that counts. */
   const named = (body: string): C | null => {
     const word = /^\s*\/([a-z_]+)\b/.exec(body)?.[1];
-    return word !== undefined && (judge.choices as readonly string[]).includes(word) ? (word as C) : null;
+    return word !== undefined && (judge.choices as readonly string[]).includes(word)
+      ? (word as C)
+      : null;
   };
 
   const posted = (s: State, thread: string, at: number): State =>
-    s.phase === "posting" ? { phase: "waiting", key: s.key, question: s.question, saw: s.saw, thread, after: at } : s;
+    s.phase === "posting"
+      ? { phase: "waiting", key: s.key, question: s.question, saw: s.saw, thread, after: at }
+      : s;
 
   const failed = (s: State): State => (s.phase === "posting" ? { ...s, phase: "post_failed" } : s);
 
@@ -404,7 +437,10 @@ export function createAsk<const N extends string, const C extends string>(config
       return [{ phase: "answered", key: s.key, choice, reply, by: "code", saw: s.saw }, []];
     }
 
-    const asked = judge.ask({ key: s.key, texts: { question: s.question.text, reply: reply.body } });
+    const asked = judge.ask({
+      key: s.key,
+      texts: { question: s.question.text, reply: reply.body },
+    });
     return [{ ...seen, phase: "reading", reply, asked }, [asked]];
   }
 
@@ -488,7 +524,12 @@ const childOf = <S>(children: Children<S>, key: string): Child<S> | undefined =>
  * the lowest free slot of a fixed number, and the parent declares one Sub
  * entry per slot and kind ({@link slotSubs}). `null` when every slot is taken.
  */
-export function spawn<S>(children: Children<S>, key: string, state: S, slots: number): Children<S> | null {
+export function spawn<S>(
+  children: Children<S>,
+  key: string,
+  state: S,
+  slots: number,
+): Children<S> | null {
   if (childOf(children, key) !== undefined) {
     return children;
   }
@@ -531,7 +572,8 @@ export function slotSubs<P, S, T extends string, D>(
   return Array.from({ length: slots }, (_, i) =>
     listen(type, (parent: P) => {
       const children = childrenOf(parent);
-      const child = children === null ? undefined : Object.values(children).find((c) => c.slot === i);
+      const child =
+        children === null ? undefined : Object.values(children).find((c) => c.slot === i);
       return child === undefined ? null : deps(child.state, parent);
     }),
   );

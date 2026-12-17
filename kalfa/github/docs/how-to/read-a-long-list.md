@@ -18,10 +18,18 @@ export const ListBranches = GitHub.route("GET /repos/{owner}/{repo}/branches", {
 });
 
 // Stream<ReadonlyArray<{ name: string }>, GitHubError | RateLimited, GitHub.GitHub>: one element per page.
-const pages = GitHub.pages(ListBranches, { params: { owner: "octocat", repo: "Hello-World" }, query: { per_page: 1 } });
+const pages = GitHub.pages(ListBranches, {
+  params: { owner: "octocat", repo: "Hello-World" },
+  query: { per_page: 1 },
+});
 
 // Flatten it, or take only what you need: a page is asked for only when it is pulled.
-const names = pages.pipe(Stream.flatMap(Stream.fromIterable), Stream.map((b) => b.name), Stream.take(10), Stream.runCollect);
+const names = pages.pipe(
+  Stream.flatMap(Stream.fromIterable),
+  Stream.map((b) => b.name),
+  Stream.take(10),
+  Stream.runCollect,
+);
 ```
 
 ## Bound the read yourself

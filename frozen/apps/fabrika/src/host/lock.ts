@@ -46,7 +46,10 @@ export const alive = (pid: number) =>
   );
 
 /** What one try to take the lock came to: taken, held by a live pid, or worth a new try now. */
-type Try = { readonly at: "taken" } | { readonly at: "held"; readonly pid: number } | { readonly at: "again" };
+type Try =
+  | { readonly at: "taken" }
+  | { readonly at: "held"; readonly pid: number }
+  | { readonly at: "again" };
 
 const tryLock = (lock: string, dir: string) =>
   Effect.gen(function* () {

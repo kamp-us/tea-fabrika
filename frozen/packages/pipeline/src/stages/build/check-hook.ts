@@ -16,7 +16,9 @@
 //
 // Node at the edge: stdin, stdout and one append, read and written whole.
 import { appendFileSync } from "node:fs";
+
 import { temps } from "@kampus/fabrika-old/agents/sandbox";
+
 import { builderCheck, type Checked } from "./check.ts";
 
 // Exit 2 is the CLI's "block this call"; any other failure of a hook lets the
@@ -43,12 +45,15 @@ for await (const chunk of process.stdin) {
 // A call that is not JSON, or a log that cannot be written, throws: refused above.
 const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
 
-const call: { tool_name?: unknown; tool_input?: unknown } = typeof parsed === "object" && parsed !== null ? parsed : {};
+const call: { tool_name?: unknown; tool_input?: unknown } =
+  typeof parsed === "object" && parsed !== null ? parsed : {};
 
 const tool = typeof call.tool_name === "string" ? call.tool_name : "unknown";
 
 const input =
-  typeof call.tool_input === "object" && call.tool_input !== null ? (call.tool_input as Record<string, unknown>) : {};
+  typeof call.tool_input === "object" && call.tool_input !== null
+    ? (call.tool_input as Record<string, unknown>)
+    : {};
 
 const why = builderCheck(tree, temps())(tool, input);
 appendFileSync(log, `${JSON.stringify({ tool, why } satisfies Checked)}\n`);

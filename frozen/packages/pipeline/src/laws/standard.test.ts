@@ -1,7 +1,17 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
+
 import { afterAll, describe, expect, it } from "vitest";
+
 import { SPECS } from "./specs.ts";
 
 // The laws check is standard: every tea machine in the workspace has laws. A machine is found
@@ -74,7 +84,9 @@ export function machinesIn(text: string): {
   readonly names: readonly string[];
 } {
   const count = text.split("defineMachine(").length - 1;
-  const names = [...text.matchAll(/\b(?:const|let)\s+(\w+)\s*=\s*defineMachine\(/g)].map((m) => m[1] ?? "");
+  const names = [...text.matchAll(/\b(?:const|let)\s+(\w+)\s*=\s*defineMachine\(/g)].map(
+    (m) => m[1] ?? "",
+  );
   return { count, names };
 }
 
@@ -184,7 +196,10 @@ describe("every machine has laws", () => {
     "%s: no law broken, every Msg type sent, in a small search",
     (_, spec) => {
       const checked = spec.check();
-      expect({ broken: checked.broken, unsent: checked.unsent }).toEqual({ broken: {}, unsent: [] });
+      expect({ broken: checked.broken, unsent: checked.unsent }).toEqual({
+        broken: {},
+        unsent: [],
+      });
       expect(checked.states).toBeLessThan(MOST_STATES);
     },
   );

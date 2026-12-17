@@ -27,7 +27,9 @@ about 110 lines moved. Ticket: [3219](https://github.com/kamp-us/tea-fabrika/iss
 
 ```ts
 // The whole idea (sketch): what the board does with it.
-const closing = yield* host.get(Read.closingIssues(repository, new ChangeRequest.Filter({ states: ["Open", "Draft"] })));
+const closing =
+  yield *
+  host.get(Read.closingIssues(repository, new ChangeRequest.Filter({ states: ["Open", "Draft"] })));
 // [ ClosingIssues{ id: acme/board#7, issues: [Acme/Infra#3, acme/board#3] },
 //   ClosingIssues{ id: acme/board#9, issues: [] } ]
 ```
@@ -72,8 +74,7 @@ const closing = yield* host.get(Read.closingIssues(repository, new ChangeRequest
   `node_id`. Fetching many by id in one request is the DataLoader answer to the N+1 problem
   ([graphql/dataloader](https://github.com/graphql/dataloader)). It makes the cost `ceil(n / 100)` queries, not `n`.
 - **GitHub's limits** ([GraphQL rate and query limits](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api)):
-  `first` must be 1 to 100; a query may touch at most 500,000 nodes; cost is the requests each connection needs over
-  100. 100 pull requests with 25 references each is 1 + 100 requests: about 1 point, and 2,600 nodes.
+  `first` must be 1 to 100; a query may touch at most 500,000 nodes; cost is the requests each connection needs over 100. 100 pull requests with 25 references each is 1 + 100 requests: about 1 point, and 2,600 nodes.
 - **Erlang/OTP and Elm** have nothing on code hosts to borrow. The nearest rule is ours already: "a list is whole or
   fails" (`Settings.listMost`'s description), which 3218 bends for issues with a page type and this read keeps.
 - **Our base.** `Read.changeRequests` takes `most + 1` from the adapter and checks every answer with `filter.matches`
@@ -166,7 +167,11 @@ and the control:
 
 ```ts
 /** Sets what a held change request closes. It fails `BadHost` with `not held` when the change request, or one of the issues, is not held. */
-export const closes = (host: Host, id: ChangeRequestId, issues: ReadonlyArray<Issue.IssueId>): Result.Result<Host, BadHost> =>
+export const closes = (
+  host: Host,
+  id: ChangeRequestId,
+  issues: ReadonlyArray<Issue.IssueId>,
+): Result.Result<Host, BadHost> =>
   Result.fromOption(link(host, id, issues), () => new BadHost({ reason: "not held" }));
 ```
 
@@ -266,11 +271,15 @@ the schema. The steps of `closingIssues`:
 ```ts
 // sketch: the grant's secret on GraphQL too, kept only when the service has GraphQL
 const withSecret = <Q extends { readonly auth: GitHub.Auth }>(request: Q): Q =>
-  request.auth._tag === "Login" ? { ...request, auth: GitHub.Auth.Token({ token: grant.secret }) } : request;
+  request.auth._tag === "Login"
+    ? { ...request, auth: GitHub.Auth.Token({ token: grant.secret }) }
+    : request;
 return {
   poll: github.poll,
   send: (request) => github.send(withSecret(request)),
-  ...(github.sendGraphQL === undefined ? {} : { sendGraphQL: (request) => github.sendGraphQL!(withSecret(request)) }),
+  ...(github.sendGraphQL === undefined
+    ? {}
+    : { sendGraphQL: (request) => github.sendGraphQL!(withSecret(request)) }),
 };
 ```
 
@@ -314,26 +323,26 @@ and `hasNextPage`, and one `ClosingIssuesAfter({ id: "PR_7", after: <cursor>, fi
 Every law runs in CI and on the laptop: no signal, no `launchctl`, no Electron, no real GitHub. Seed 119120, 100 runs,
 as the other codehost suites.
 
-| Law | Kind | File | Holds | Inputs | Plant (product code that turns it red) |
-| --- | --- | --- | --- | --- | --- |
-| CV1 | test | `Read.test.ts` | A stand-in adapter answering a change request of another repository, one the filter does not pass, or one number twice fails `HostUnreadable`. | (a), (l) | the core skips `filter.matches` (l); the core skips the repeat check (l) |
-| CV2 | test | `Read.test.ts` | `most + 1` change requests, or one with `most + 1` issues, fails `TooMany`; exactly `most` of each answers. | (d) | the core counts only change requests (d); `>=` in place of `>` (d) |
-| CV3 | test | `Read.test.ts` | Each list comes back sorted by path then number, with no id twice, whatever order the adapter gave; change requests by number. | (b), (c), (k) | `ClosingIssues.of` keeps host order (k); repeats kept (b) |
-| CV4 | type | `Read.types.test.ts` | `Read.closingIssues` is `Read<ReadonlyArray<ChangeRequest.ClosingIssues>>`; a `ChangeRequest` is not assignable to `ClosingIssues`, and `ClosingIssues` has no `title`, `source` or state. | n/a | `closingIssues` returns change requests with an extra field |
-| CI1 | test, shared | `ClosingTest.ts` | Exactly the held change requests of the asked repository that the filter passes come back, each once, by number, each with exactly the issues it was seeded with; one with none gives `[]`. | (a), (b), (f) | memory `closingOf` ignores the repository (a); GitHub drops a change request with no references (f) |
-| CI2 | test, shared | `ClosingTest.ts` | An issue of another repository with the same number as one of the asked repository comes back with its own full `IssueId`; the two are never merged. | (c) | GitHub stamps the asked path on every reference (c) |
-| CI3 | test, shared | `ClosingTest.ts` | After `close` replaces, empties or adds links, the next read gives the new lists. | (e) | memory `link` appends instead of replacing (e) |
-| CI4 | test, shared | `ClosingTest.ts` | `most` from 1 to 4: `most + 1` matched change requests, or one closing `most + 1` issues, fails `TooMany`; exactly `most` answers. | (d) | GitHub's step 1 takes `most` rows, not `most + 1`: `most + 1` matched pass as a cut list |
-| CI5 | test, shared | `ClosingTest.ts` | Each of `HostUnavailable`, `HostRefused`, `HostUnreadable` set on `closingIssues` fails the read with it; after none it answers. | `hostErrors` | memory `closingIssues` ignores `failing`; GitHub's 503 read as an empty list |
-| CI6 | test, shared | `ClosingTest.ts` | One `codehost.get` span with read, repository, `count` and `issue.count`; no title, account name or issue number on any span, attribute or event. | (a), (b) | the core annotates the issue numbers |
-| MC1 | test | `MemoryClosing.test.ts` | `closes` on a change request not held, or naming an issue not held, fails `BadHost` `not held` and leaves the host as it was. Every `CLOSING_LAWS` id ran (`lawsRun`). | (a), (b) | `link` skips the issue check |
-| GC1 | test | `github/Closing.document.test.ts` | Both documents validate against the pinned SDL with no messages, each holds one operation of its own name and kind, and each declaration's encoded variables coerce. | n/a (scenario: one fixed schema and two fixed documents) | `$first` declared `String!` (wrong type for `first: Int`); `nameWithOwner` asked on `Issue` in place of its `repository`; a misspelt field |
-| GC2 | test | `github/Closing.test.ts` | Reference counts 0, 25, 26, 125, 126 (most 200): every reference comes back once; the follow-up sends the last `endCursor`; it stops asking once more than `most` are read. | (g) | `hasNextPage` ignored (26 misses one); the first cursor sent each time (126 repeats a page); no stop past `most` |
-| GC3 | test | `github/Closing.test.ts` | Matched counts 0, 1, 100, 101: GraphQL calls are `ceil(n / 100)`, each with at most 100 ids; 0 sends none; more than `most` matched sends none and fails `TooMany`. | (h), (d) | one GraphQL call per pull request; all ids in one call (101); GraphQL sent before the count check |
-| GC4 | test | `github/Closing.test.ts` | Each GraphQL wire form under (i) fails the read `HostUnreadable`; a 502 is `HostUnavailable`; a 401 is `HostRefused login`. | (i) | a null issue node skipped; a node of no asked id ignored; `hasNextPage` with a null cursor read as the end |
-| GC5 | test | `github/Closing.test.ts` | Asked in another letter case than GitHub's spelling: issues of the asked repository carry the asked path, others GitHub's `nameWithOwner`; answer node order does not matter. | (j), (k) | `nameWithOwner` used for every issue (j); nodes matched by position, not id (k) |
-| GC6 | test | `github/Closing.test.ts` | Under `granted` with a `read` grant both the REST pages and the GraphQL calls go with the grant's secret, and the shared suite passes; a grant without `read`, or an expired one, fails `HostRefused` and sends nothing. | (m) | today's `sendWith` (no `sendGraphQL`: the read fails `HostRefused login`); `sendGraphQL` forwarded with the service's own login |
-| K3 | test | `Package.test.ts` | `/memory` gains exactly `closes`; `/test` gains exactly `CLOSING_LAWS` and `closingIssues`; nothing else moves. | n/a (scenario) | the access move drops a re-export; `recordLaw` exported from `/test` |
+| Law | Kind         | File                              | Holds                                                                                                                                                                                                                    | Inputs                                                   | Plant (product code that turns it red)                                                                                                     |
+| --- | ------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| CV1 | test         | `Read.test.ts`                    | A stand-in adapter answering a change request of another repository, one the filter does not pass, or one number twice fails `HostUnreadable`.                                                                           | (a), (l)                                                 | the core skips `filter.matches` (l); the core skips the repeat check (l)                                                                   |
+| CV2 | test         | `Read.test.ts`                    | `most + 1` change requests, or one with `most + 1` issues, fails `TooMany`; exactly `most` of each answers.                                                                                                              | (d)                                                      | the core counts only change requests (d); `>=` in place of `>` (d)                                                                         |
+| CV3 | test         | `Read.test.ts`                    | Each list comes back sorted by path then number, with no id twice, whatever order the adapter gave; change requests by number.                                                                                           | (b), (c), (k)                                            | `ClosingIssues.of` keeps host order (k); repeats kept (b)                                                                                  |
+| CV4 | type         | `Read.types.test.ts`              | `Read.closingIssues` is `Read<ReadonlyArray<ChangeRequest.ClosingIssues>>`; a `ChangeRequest` is not assignable to `ClosingIssues`, and `ClosingIssues` has no `title`, `source` or state.                               | n/a                                                      | `closingIssues` returns change requests with an extra field                                                                                |
+| CI1 | test, shared | `ClosingTest.ts`                  | Exactly the held change requests of the asked repository that the filter passes come back, each once, by number, each with exactly the issues it was seeded with; one with none gives `[]`.                              | (a), (b), (f)                                            | memory `closingOf` ignores the repository (a); GitHub drops a change request with no references (f)                                        |
+| CI2 | test, shared | `ClosingTest.ts`                  | An issue of another repository with the same number as one of the asked repository comes back with its own full `IssueId`; the two are never merged.                                                                     | (c)                                                      | GitHub stamps the asked path on every reference (c)                                                                                        |
+| CI3 | test, shared | `ClosingTest.ts`                  | After `close` replaces, empties or adds links, the next read gives the new lists.                                                                                                                                        | (e)                                                      | memory `link` appends instead of replacing (e)                                                                                             |
+| CI4 | test, shared | `ClosingTest.ts`                  | `most` from 1 to 4: `most + 1` matched change requests, or one closing `most + 1` issues, fails `TooMany`; exactly `most` answers.                                                                                       | (d)                                                      | GitHub's step 1 takes `most` rows, not `most + 1`: `most + 1` matched pass as a cut list                                                   |
+| CI5 | test, shared | `ClosingTest.ts`                  | Each of `HostUnavailable`, `HostRefused`, `HostUnreadable` set on `closingIssues` fails the read with it; after none it answers.                                                                                         | `hostErrors`                                             | memory `closingIssues` ignores `failing`; GitHub's 503 read as an empty list                                                               |
+| CI6 | test, shared | `ClosingTest.ts`                  | One `codehost.get` span with read, repository, `count` and `issue.count`; no title, account name or issue number on any span, attribute or event.                                                                        | (a), (b)                                                 | the core annotates the issue numbers                                                                                                       |
+| MC1 | test         | `MemoryClosing.test.ts`           | `closes` on a change request not held, or naming an issue not held, fails `BadHost` `not held` and leaves the host as it was. Every `CLOSING_LAWS` id ran (`lawsRun`).                                                   | (a), (b)                                                 | `link` skips the issue check                                                                                                               |
+| GC1 | test         | `github/Closing.document.test.ts` | Both documents validate against the pinned SDL with no messages, each holds one operation of its own name and kind, and each declaration's encoded variables coerce.                                                     | n/a (scenario: one fixed schema and two fixed documents) | `$first` declared `String!` (wrong type for `first: Int`); `nameWithOwner` asked on `Issue` in place of its `repository`; a misspelt field |
+| GC2 | test         | `github/Closing.test.ts`          | Reference counts 0, 25, 26, 125, 126 (most 200): every reference comes back once; the follow-up sends the last `endCursor`; it stops asking once more than `most` are read.                                              | (g)                                                      | `hasNextPage` ignored (26 misses one); the first cursor sent each time (126 repeats a page); no stop past `most`                           |
+| GC3 | test         | `github/Closing.test.ts`          | Matched counts 0, 1, 100, 101: GraphQL calls are `ceil(n / 100)`, each with at most 100 ids; 0 sends none; more than `most` matched sends none and fails `TooMany`.                                                      | (h), (d)                                                 | one GraphQL call per pull request; all ids in one call (101); GraphQL sent before the count check                                          |
+| GC4 | test         | `github/Closing.test.ts`          | Each GraphQL wire form under (i) fails the read `HostUnreadable`; a 502 is `HostUnavailable`; a 401 is `HostRefused login`.                                                                                              | (i)                                                      | a null issue node skipped; a node of no asked id ignored; `hasNextPage` with a null cursor read as the end                                 |
+| GC5 | test         | `github/Closing.test.ts`          | Asked in another letter case than GitHub's spelling: issues of the asked repository carry the asked path, others GitHub's `nameWithOwner`; answer node order does not matter.                                            | (j), (k)                                                 | `nameWithOwner` used for every issue (j); nodes matched by position, not id (k)                                                            |
+| GC6 | test         | `github/Closing.test.ts`          | Under `granted` with a `read` grant both the REST pages and the GraphQL calls go with the grant's secret, and the shared suite passes; a grant without `read`, or an expired one, fails `HostRefused` and sends nothing. | (m)                                                      | today's `sendWith` (no `sendGraphQL`: the read fails `HostRefused login`); `sendGraphQL` forwarded with the service's own login            |
+| K3  | test         | `Package.test.ts`                 | `/memory` gains exactly `closes`; `/test` gains exactly `CLOSING_LAWS` and `closingIssues`; nothing else moves.                                                                                                          | n/a (scenario)                                           | the access move drops a re-export; `recordLaw` exported from `/test`                                                                       |
 
 CI4's plant, plainly: GitHub's step 1 using `Stream.take(most)` makes `most + 1` matched change requests pass as `most`.
 
@@ -373,32 +382,32 @@ In `kalfa/codehost/src/Closing.test-support.ts` unless named. Change requests an
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/codehost/src/ChangeRequest.ts` (~200) | `ClosingIssues` | +25 |
-| `kalfa/codehost/src/Read.ts` (~260 after 3218) | `Name`, `Closing`, `Reads.closingIssues`, `Read.closingIssues` | +50 |
-| `kalfa/codehost/src/index.ts` | `ChangeRequest`'s doc line | 0 (one line changed) |
-| `kalfa/codehost/src/internal/memoryAccess.ts` (new) | the access-grant controls, moved | +110 moved |
-| `kalfa/codehost/src/internal/memoryClosing.ts` (new) | `link`, `closingOf` | +45 |
-| `kalfa/codehost/src/MemoryHost.ts` (~998 after 3218) | access move out, re-exports; `Host.closing`, `empty`, `readsFrom`, `closes` | about -95 net |
-| `kalfa/codehost/src/github/Closing.ts` (new) | `ListPullNodes`, two GraphQL operations, `closingIssues` | +170 |
-| `kalfa/codehost/src/github/CodeHostGitHub.ts` (~650 after 3218) | the read, `sendWith`, the layer doc comment | +15 |
-| `kalfa/codehost/tsconfig.json` | only if the language service flags `GitHub.GraphQL` | 0 (+5) |
-| `kalfa/codehost/package.json`, `pnpm-lock.yaml` | `graphql` `16.15.0` as a dev dependency | 0 |
-| `kalfa/codehost/src/internal/lawTally.ts` (new) | `finished`, `recordLaw`, `lawsRun`, moved | 0 (+15 moved) |
-| `kalfa/codehost/src/CodeHostTest.ts` (~1,000 after 3218) | tally import, one re-export line | 0 (about -9 net) |
-| `kalfa/codehost/src/ClosingTest.ts` (new) | CI1 to CI6, `closingIssues` runner | 0 (about +300) |
-| `kalfa/codehost/src/Closing.test-support.ts` (new) | (a) to (e), (k), (l) | 0 (about +170) |
-| `kalfa/codehost/src/MemoryClosing.test.ts` (new) | runs CI1 to CI6, MC1 | 0 (about +60) |
-| `kalfa/codehost/src/Read.test.ts`, `Read.types.test.ts` | CV1 to CV4 | 0 (about +90) |
-| `kalfa/codehost/src/CodeHost.test-support.ts`, `CodeHost.types.test.ts`, `ContextMap.test.ts` | each hand-made `Reads` gains `closingIssues` | 0 (about +8) |
-| `kalfa/codehost/src/Package.test.ts` | K3's `/memory` and `/test` names | 0 (+3) |
-| `kalfa/codehost/src/github/Closing.test-support.ts` (new) | the fake: cell, REST pages with `node_id`, `sendGraphQL`, (f) to (j), (m), a GraphQL recorder | 0 (about +220) |
-| `kalfa/codehost/src/github/Closing.test.ts` (new) | runs CI1 to CI6 twice, GC2 to GC6 | 0 (about +330) |
-| `kalfa/codehost/src/github/Closing.document.test.ts` (new) | GC1 | 0 (about +50) |
-| `kalfa/codehost/README.md` | Read (`closingIssues`), memory host (`closes`), laws (`ClosingSubject`), On GitHub (REST then `nodes`, 25 then 100, grants) | 0 (about +40) |
-| `kalfa/codehost/GLOSSARY.md` | the words below | 0 (about +8) |
-| `.changeset/codehost-closing-issues.md` (new) | `"@kalfa/codehost": minor`, one paragraph | 0 (+6) |
+| File                                                                                          | Change                                                                                                                      | Product lines expected |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/codehost/src/ChangeRequest.ts` (~200)                                                  | `ClosingIssues`                                                                                                             | +25                    |
+| `kalfa/codehost/src/Read.ts` (~260 after 3218)                                                | `Name`, `Closing`, `Reads.closingIssues`, `Read.closingIssues`                                                              | +50                    |
+| `kalfa/codehost/src/index.ts`                                                                 | `ChangeRequest`'s doc line                                                                                                  | 0 (one line changed)   |
+| `kalfa/codehost/src/internal/memoryAccess.ts` (new)                                           | the access-grant controls, moved                                                                                            | +110 moved             |
+| `kalfa/codehost/src/internal/memoryClosing.ts` (new)                                          | `link`, `closingOf`                                                                                                         | +45                    |
+| `kalfa/codehost/src/MemoryHost.ts` (~998 after 3218)                                          | access move out, re-exports; `Host.closing`, `empty`, `readsFrom`, `closes`                                                 | about -95 net          |
+| `kalfa/codehost/src/github/Closing.ts` (new)                                                  | `ListPullNodes`, two GraphQL operations, `closingIssues`                                                                    | +170                   |
+| `kalfa/codehost/src/github/CodeHostGitHub.ts` (~650 after 3218)                               | the read, `sendWith`, the layer doc comment                                                                                 | +15                    |
+| `kalfa/codehost/tsconfig.json`                                                                | only if the language service flags `GitHub.GraphQL`                                                                         | 0 (+5)                 |
+| `kalfa/codehost/package.json`, `pnpm-lock.yaml`                                               | `graphql` `16.15.0` as a dev dependency                                                                                     | 0                      |
+| `kalfa/codehost/src/internal/lawTally.ts` (new)                                               | `finished`, `recordLaw`, `lawsRun`, moved                                                                                   | 0 (+15 moved)          |
+| `kalfa/codehost/src/CodeHostTest.ts` (~1,000 after 3218)                                      | tally import, one re-export line                                                                                            | 0 (about -9 net)       |
+| `kalfa/codehost/src/ClosingTest.ts` (new)                                                     | CI1 to CI6, `closingIssues` runner                                                                                          | 0 (about +300)         |
+| `kalfa/codehost/src/Closing.test-support.ts` (new)                                            | (a) to (e), (k), (l)                                                                                                        | 0 (about +170)         |
+| `kalfa/codehost/src/MemoryClosing.test.ts` (new)                                              | runs CI1 to CI6, MC1                                                                                                        | 0 (about +60)          |
+| `kalfa/codehost/src/Read.test.ts`, `Read.types.test.ts`                                       | CV1 to CV4                                                                                                                  | 0 (about +90)          |
+| `kalfa/codehost/src/CodeHost.test-support.ts`, `CodeHost.types.test.ts`, `ContextMap.test.ts` | each hand-made `Reads` gains `closingIssues`                                                                                | 0 (about +8)           |
+| `kalfa/codehost/src/Package.test.ts`                                                          | K3's `/memory` and `/test` names                                                                                            | 0 (+3)                 |
+| `kalfa/codehost/src/github/Closing.test-support.ts` (new)                                     | the fake: cell, REST pages with `node_id`, `sendGraphQL`, (f) to (j), (m), a GraphQL recorder                               | 0 (about +220)         |
+| `kalfa/codehost/src/github/Closing.test.ts` (new)                                             | runs CI1 to CI6 twice, GC2 to GC6                                                                                           | 0 (about +330)         |
+| `kalfa/codehost/src/github/Closing.document.test.ts` (new)                                    | GC1                                                                                                                         | 0 (about +50)          |
+| `kalfa/codehost/README.md`                                                                    | Read (`closingIssues`), memory host (`closes`), laws (`ClosingSubject`), On GitHub (REST then `nodes`, 25 then 100, grants) | 0 (about +40)          |
+| `kalfa/codehost/GLOSSARY.md`                                                                  | the words below                                                                                                             | 0 (about +8)           |
+| `.changeset/codehost-closing-issues.md` (new)                                                 | `"@kalfa/codehost": minor`, one paragraph                                                                                   | 0 (+6)                 |
 
 About 330 new product lines and 125 moved. Every file stays under 1,000 lines; `MemoryHost.ts` ends near 905 and
 `CodeHostTest.ts` near 991.

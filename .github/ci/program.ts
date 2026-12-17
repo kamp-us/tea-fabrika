@@ -73,9 +73,17 @@ const unmatched = (from: readonly Comment[], to: readonly Comment[]) => {
  * a reason: a parse error, a parser that throws, a tree that differs, or a tool comment that was
  * added, removed or changed.
  */
-const refusal = (name: string, before: string, after: string, parse: typeof parseSync): string | undefined => {
+const refusal = (
+  name: string,
+  before: string,
+  after: string,
+  parse: typeof parseSync,
+): string | undefined => {
   const options = { lang: name.endsWith(".tsx") ? "tsx" : "ts", sourceType: "module" } as const;
-  const parsed = Result.try(() => ({ old: parse(name, before, options), fresh: parse(name, after, options) }));
+  const parsed = Result.try(() => ({
+    old: parse(name, before, options),
+    fresh: parse(name, after, options),
+  }));
 
   if (Result.isFailure(parsed)) {
     const error = parsed.failure;
@@ -93,10 +101,15 @@ const refusal = (name: string, before: string, after: string, parse: typeof pars
     return "the code differs, not only its comments";
   }
 
-  const changed = [...unmatched(old.comments, fresh.comments), ...unmatched(fresh.comments, old.comments)];
+  const changed = [
+    ...unmatched(old.comments, fresh.comments),
+    ...unmatched(fresh.comments, old.comments),
+  ];
   const found = changed.find(tool);
 
-  return found === undefined ? undefined : `a tool comment changed: ${JSON.stringify(found.value.trim())}`;
+  return found === undefined
+    ? undefined
+    : `a tool comment changed: ${JSON.stringify(found.value.trim())}`;
 };
 
 /**
@@ -105,8 +118,12 @@ const refusal = (name: string, before: string, after: string, parse: typeof pars
  * language (`.ts` or `.tsx`). `parse` is the parser, oxc-parser's own unless a test hands one in; a
  * parser that throws is no proof.
  */
-export const sameProgram = (name: string, before: string, after: string, parse = parseSync): boolean =>
-  refusal(name, before, after, parse) === undefined;
+export const sameProgram = (
+  name: string,
+  before: string,
+  after: string,
+  parse = parseSync,
+): boolean => refusal(name, before, after, parse) === undefined;
 
 /** Why one path is not proven, or `undefined` when it is. */
 const judge = (base: string, head: string, path: string, run: Runner): string | undefined => {

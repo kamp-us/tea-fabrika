@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Function from "effect/Function";
 import * as Match from "effect/Match";
 import * as Result from "effect/Result";
+
 import type { LedgerError } from "../../ledger/Ledger.ts";
 import { LedgerTransaction, type LedgerTurn } from "../../ledger/LedgerTransaction.ts";
 import { Appended, type Line } from "../../ledger/Log.ts";
@@ -69,7 +70,9 @@ const append = Effect.fn("authorization.appendAdmitted")(
       short({ "fab.authorization.id": write.id, "fab.authorization.stream": write.stream }),
     );
 
-    const { confirmed, result } = yield* transaction.transact((turn) => appendInTurn(turn, start(), key, write));
+    const { confirmed, result } = yield* transaction.transact((turn) =>
+      appendInTurn(turn, start(), key, write),
+    );
     publish(confirmed);
     const appended = yield* Effect.fromResult(result);
     yield* Effect.annotateCurrentSpan("fab.authorization.outcome", "placed");

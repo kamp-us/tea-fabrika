@@ -3,6 +3,7 @@
 // `fetch` (Fetch.test-support.ts), the adapter's laws on the stand-in (ProcessFetch.credential.test.ts), the URL's (Remote.test.ts) and the
 // scrub's (internal/credential.test.ts) draw from here.
 import { Arbitrary, Redacted, Schema } from "effect";
+
 import * as Credentials from "./Credentials.ts";
 import { partArb } from "./History.test-support.ts";
 import { scrubber } from "./internal/credential.ts";
@@ -50,7 +51,8 @@ export const credentialArb = Arbitrary.all({ one: partArb, two: partArb, three: 
     const password = ` p-${three} "x" 'y' $(z) \`k\` %s * \\ = # é設-${one}${two} `;
 
     const classes = CREDENTIAL_CLASSES.filter(
-      (trait) => credentialTraits(username).includes(trait) && credentialTraits(password).includes(trait),
+      (trait) =>
+        credentialTraits(username).includes(trait) && credentialTraits(password).includes(trait),
     );
 
     return { username, password, classes };
@@ -81,9 +83,13 @@ const codePointArb = (low: number, high: number): Arbitrary.Arbitrary<string> =>
   );
 
 /** A one-byte character that is no CR, LF or NUL, which a credential refuses. */
-const oneByteArb = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 125 }))).pipe(
+const oneByteArb = Arbitrary.schema(
+  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 125 })),
+).pipe(
   // 1 to 125 stand for the code points 1 to 127 without 10 and 13.
-  Arbitrary.map((index) => String.fromCodePoint(index + (index >= 10 ? 1 : 0) + (index >= 12 ? 1 : 0))),
+  Arbitrary.map((index) =>
+    String.fromCodePoint(index + (index >= 10 ? 1 : 0) + (index >= 12 ? 1 : 0)),
+  ),
 );
 
 /** A character a decoder or a line reader treats on its own: the byte order mark, the replacement character, a next line, a line or paragraph separator, a combining mark and a joiner. */
@@ -102,7 +108,9 @@ const everyKindArb = Arbitrary.all([
 ]);
 
 /** Any code point a credential may hold: all of them but a surrogate, CR, LF and NUL. */
-const anyPointArb = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0x10f7ff }))).pipe(
+const anyPointArb = Arbitrary.schema(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0x10f7ff })),
+).pipe(
   // The numbers from 0xD800 up stand for the code points 0xE000 up, so no surrogate is drawn; a CR, LF or NUL is moved to the next code point.
   Arbitrary.map((index) => {
     const point = index < 0xd800 ? index : index + 0x800;
@@ -130,7 +138,11 @@ export const anyCredentialArb = Arbitrary.all({
   runs: Arbitrary.all([anyRunArb, anyRunArb, anyRunArb, anyRunArb]),
 }).pipe(
   Arbitrary.map(
-    ({ base, kinds: [userKinds, passwordKinds], runs: [userFront, userBack, passwordFront, passwordBack] }) => {
+    ({
+      base,
+      kinds: [userKinds, passwordKinds],
+      runs: [userFront, userBack, passwordFront, passwordBack],
+    }) => {
       const around = (text: string, front: string, kinds: ReadonlyArray<string>, back: string) =>
         `${text.slice(0, 1)}${front}${text.slice(1, -1)}${kinds.join("")}${back}${text.slice(-1)}`;
 
@@ -161,7 +173,9 @@ export const redactedModel = (text: string, secrets: ReadonlyArray<string>): str
   let covered = 0;
 
   for (let at = 0; at < text.length; at += 1) {
-    const ends = wanted.filter((secret) => text.startsWith(secret, at)).map((secret) => at + secret.length);
+    const ends = wanted
+      .filter((secret) => text.startsWith(secret, at))
+      .map((secret) => at + secret.length);
     const reach = Math.max(covered, ...ends);
 
     if (reach > covered) {
@@ -180,21 +194,26 @@ export const redactedModel = (text: string, secrets: ReadonlyArray<string>): str
  * the two can overlap by, the smallest first; side by side where they overlap by none.
  */
 export const everyOverlap = (left: string, right: string): ReadonlyArray<string> => {
-  const sizes = Array.from({ length: Math.max(0, Math.min(left.length, right.length) - 1) }, (_, at) => at + 1).filter(
-    (size) => left.endsWith(right.slice(0, size)),
-  );
+  const sizes = Array.from(
+    { length: Math.max(0, Math.min(left.length, right.length) - 1) },
+    (_, at) => at + 1,
+  ).filter((size) => left.endsWith(right.slice(0, size)));
 
-  return sizes.length === 0 ? [`${left}${right}`] : sizes.map((size) => `${left}${right.slice(size)}`);
+  return sizes.length === 0
+    ? [`${left}${right}`]
+    : sizes.map((size) => `${left}${right.slice(size)}`);
 };
 
 /** The text of `left` and then of `right` where the end of `left` is the start of `right` as far as it goes, short of the whole of either: the largest overlap of `everyOverlap`. */
-export const overlapped = (left: string, right: string): string => everyOverlap(left, right).at(-1) ?? "";
+export const overlapped = (left: string, right: string): string =>
+  everyOverlap(left, right).at(-1) ?? "";
 
 /** Short text over a small alphabet of one-, two-, three- and four-byte characters, none of them in a placeholder's text, so two values drawn from it overlap by chance and a cut can split a character. */
 export const smallArb = (minLength: number, maxLength: number): Arbitrary.Arbitrary<string> =>
-  Arbitrary.array(Arbitrary.schema(Schema.Literals(["x", "y", "é", "\uFEFF", "😀"])), { minLength, maxLength }).pipe(
-    Arbitrary.map((characters) => characters.join("")),
-  );
+  Arbitrary.array(Arbitrary.schema(Schema.Literals(["x", "y", "é", "\uFEFF", "😀"])), {
+    minLength,
+    maxLength,
+  }).pipe(Arbitrary.map((characters) => characters.join("")));
 
 /** The first twelve whole characters of a value, so a cut never leaves half of a pair, which no credential holds. */
 const head = (text: string): string => Array.from(text).slice(0, 12).join("");
@@ -233,7 +252,9 @@ export const SECRET_CLASSES = SECRET_PAIRS("u", "p").map(([label]) => label);
 
 /** Plain ASCII text such as git prints around a name: letters, digits, spaces and a few marks, so a byte cut of it never splits a character. */
 export const fillerArb: Arbitrary.Arbitrary<string> = Arbitrary.array(
-  Arbitrary.schema(Schema.Literals([..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .:/'_-"])),
+  Arbitrary.schema(
+    Schema.Literals([..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .:/'_-"]),
+  ),
   { minLength: 0, maxLength: 30 },
 ).pipe(Arbitrary.map((characters) => characters.join("")));
 

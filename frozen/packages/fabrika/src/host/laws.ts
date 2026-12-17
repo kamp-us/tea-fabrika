@@ -18,6 +18,7 @@
 // Under a `TestClock` the test owns that clock and jumps it; otherwise a law asks the ledger.
 import { Clock, Duration, Effect, Layer, PubSub, Stream } from "effect";
 import type { TestClock } from "effect/testing";
+
 import {
   type Denied,
   fromRaw,
@@ -60,7 +61,10 @@ type LedgerError = Denied | LedgerUnreachable;
 /** The test owns the ledger's clock: a jump past a time is one step, with no sleeping. */
 const testTime = (clock: TestClock.TestClock): Time => ({
   now: clock.currentTimeMillis,
-  past: (at) => Effect.suspend(() => (clock.currentTimeMillisUnsafe() > at ? Effect.void : clock.setTime(at + 1))),
+  past: (at) =>
+    Effect.suspend(() =>
+      clock.currentTimeMillisUnsafe() > at ? Effect.void : clock.setTime(at + 1),
+    ),
   pause: (ms) => clock.adjust(Duration.millis(ms)),
   live: (e) => clock.withLive(e),
 });
@@ -124,7 +128,8 @@ const factOf = (l: Service, time: Time, stream: string, kind: string) =>
 const expired = (l: Service, time: Time, name: string, end: number) =>
   Effect.andThen(time.past(end), factOf(l, time, name, "lease_expired"));
 
-const isTestClock = (c: Clock.Clock): c is TestClock.TestClock => "setTime" in c && "adjust" in c && "withLive" in c;
+const isTestClock = (c: Clock.Clock): c is TestClock.TestClock =>
+  "setTime" in c && "adjust" in c && "withLive" in c;
 
 /**
  * The time a law runs on: the test's, under a `TestClock`; the ledger's own, under any other. Read
@@ -209,7 +214,11 @@ const verdict = (law: string, all: readonly Step[]): LawResult => {
 /** A law's steps, and `step`: run one call, record its word against the one wanted. */
 const steps = () => {
   const list: Step[] = [];
-  const step = <A, E extends { readonly _tag: string }>(what: string, e: Effect.Effect<A, E>, want: string) =>
+  const step = <A, E extends { readonly _tag: string }>(
+    what: string,
+    e: Effect.Effect<A, E>,
+    want: string,
+  ) =>
     Effect.map(say(e), (s) => {
       list.push({ what, got: s.word, want });
       return s.value;
@@ -258,7 +267,8 @@ const show = (t: Record<string, number>) =>
 const note = (writer: string, id?: string): NewEvent =>
   id === undefined ? { kind: "note", writer } : { kind: "note", writer, id };
 
-const all = <A, E>(xs: readonly Effect.Effect<A, E>[]) => Effect.all(xs, { concurrency: "unbounded" });
+const all = <A, E>(xs: readonly Effect.Effect<A, E>[]) =>
+  Effect.all(xs, { concurrency: "unbounded" });
 
 const failed = (law: string, why: string): LawResult => ({ law, pass: false, numbers: why });
 
@@ -272,7 +282,9 @@ export const law1Claims = (l: Service, n = 50) =>
   Effect.gen(function* () {
     const s = fresh("l1");
     const [reg] = yield* setUp(l, s);
-    const rs = yield* all(Array.from({ length: n }, (_, i) => say(l.claim(s, `h${i}`, reg?.rev ?? 1, 30_000))));
+    const rs = yield* all(
+      Array.from({ length: n }, (_, i) => say(l.claim(s, `h${i}`, reg?.rev ?? 1, 30_000))),
+    );
     const t = tally(rs.map((r) => r.word));
     const claimed = (yield* l.readStream(s)).filter((e) => e.kind === "claimed").length;
     return {
@@ -296,7 +308,9 @@ export const law2Appends = (l: Service, n = 50) =>
     yield* setUp(l, one);
     const inbox = streams(one).inbox;
     const b = tally(
-      (yield* all(Array.from({ length: n }, (_, i) => say(l.append(inbox, 0, note(`w${i}`)))))).map((r) => r.word),
+      (yield* all(Array.from({ length: n }, (_, i) => say(l.append(inbox, 0, note(`w${i}`)))))).map(
+        (r) => r.word,
+      ),
     );
     const rows = (yield* l.readStream(inbox)).length;
     return [
@@ -340,7 +354,11 @@ export const law3Fencing = (l: Service, graceMs = 1000) =>
       return verdict(law, list);
     }
 
-    yield* step("old fence after the reclaim", l.append(S.state, 1, note("h1"), c1.fence), "fenced");
+    yield* step(
+      "old fence after the reclaim",
+      l.append(S.state, 1, note("h1"), c1.fence),
+      "fenced",
+    );
     yield* step("new fence", l.append(S.state, 1, note("h2"), c2.fence), "ok");
     list.push({ what: "fence grew", got: String(c2.fence > c1.fence), want: "true" });
     return verdict(law, list);
@@ -387,7 +405,8 @@ export const law4Expiry = (l: Service, graceMs: number) =>
       },
       {
         law: "4b. a claim after the lease's end, before the alarm (lazy expiry)",
-        pass: cb2.word === "ok" && f2 > f1 && before === 0 && swept && after === 0 && holder === "h2",
+        pass:
+          cb2.word === "ok" && f2 > f1 && before === 0 && swept && after === 0 && holder === "h2",
         numbers: `second claim ${cb2.word}${late < 0 ? "" : ` (back ${late} ms after the alarm was due: too slow to tell)`}, fence ${f1} -> ${f2}; lease_expired before ${before}, after the alarm ${after} (the alarm ran past it ${swept}); holder ${holder}`,
       },
     ] satisfies LawResult[];
@@ -420,7 +439,9 @@ export const law11AppendAny = (l: Service, n = 50) =>
     const s = fresh("l11a");
     yield* setUp(l, s);
     const inbox = streams(s).inbox;
-    const rs = yield* all(Array.from({ length: n }, (_, i) => say(l.append(inbox, "any", note(`w${i}`, `m${i}`)))));
+    const rs = yield* all(
+      Array.from({ length: n }, (_, i) => say(l.append(inbox, "any", note(`w${i}`, `m${i}`)))),
+    );
     const revs = rs.flatMap((r) => (r.value === null ? [] : [r.value.rev])).sort((a, b) => a - b);
     const rows = yield* l.readStream(inbox);
     const gapless = rows.every((r, i) => r.rev === i + 1);
@@ -437,12 +458,16 @@ export const law11RepeatedId = (l: Service, n = 50) =>
     const s = fresh("l11b");
     yield* setUp(l, s, `${s}-other`);
     const inbox = streams(s).inbox;
-    const rs = yield* all(Array.from({ length: n }, (_, i) => say(l.append(inbox, "any", note(`w${i}`, "same")))));
+    const rs = yield* all(
+      Array.from({ length: n }, (_, i) => say(l.append(inbox, "any", note(`w${i}`, "same")))),
+    );
     const later = yield* say(l.append(inbox, "any", note("late", "same")));
     const cas = yield* say(l.append(inbox, 7, note("cas", "same")));
     const other = yield* say(l.append(streams(`${s}-other`).inbox, "any", note("w", "same")));
     const rows = yield* l.readStream(inbox);
-    const places = new Set(rs.flatMap((r) => (r.value === null ? [] : [`${r.value.pos}/${r.value.rev}`])));
+    const places = new Set(
+      rs.flatMap((r) => (r.value === null ? [] : [`${r.value.pos}/${r.value.rev}`])),
+    );
     const t = tally(rs.map((r) => r.word));
     return {
       law: `11b. one message id appended ${n} times at once, then twice more: it lands once`,
@@ -469,7 +494,8 @@ export const law11RepeatedId = (l: Service, n = 50) =>
  */
 export const law12PrefixFence = (l: Service, graceMs = 1000) =>
   Effect.gen(function* () {
-    const law = "12. a lease on p guards p/*: its newest fence writes there until a newer claim, and only there";
+    const law =
+      "12. a lease on p guards p/*: its newest fence writes there until a newer claim, and only there";
     const p = fresh("l12");
     const state = `${p}/state`;
     const time = yield* timeOf(l);
@@ -514,10 +540,18 @@ export const law12PrefixFence = (l: Service, graceMs = 1000) =>
     }
 
     yield* step("old fence after the reclaim", l.append(state, 1, note("h1"), c1.fence), "fenced");
-    yield* step("old fence deeper, after the reclaim", l.append(`${p}/a/b`, "any", note("h1"), c1.fence), "fenced");
+    yield* step(
+      "old fence deeper, after the reclaim",
+      l.append(`${p}/a/b`, "any", note("h1"), c1.fence),
+      "fenced",
+    );
     yield* step("repeated id, old fence", l.append(state, 0, save1, c1.fence), "fenced");
     yield* step("new fence", l.append(state, 1, note("h2"), c2.fence), "ok");
-    yield* step("repeated id, live fence", l.append(state, 0, { ...save1, writer: "h2" }, c2.fence), "dup");
+    yield* step(
+      "repeated id, live fence",
+      l.append(state, 0, { ...save1, writer: "h2" }, c2.fence),
+      "dup",
+    );
     count("state rows", (yield* l.readStream(state)).length, 2);
     return verdict(law, list);
   });
@@ -574,7 +608,8 @@ export const law14Reads = (l: Service) =>
 /** 16. Under a registered name, only its lease's fence writes, from registration on, for ever. */
 export const law16Guard = (l: Service, graceMs = 1000) =>
   Effect.gen(function* () {
-    const law = "16. an unfenced write under a registered name is refused, before, during and after a lease";
+    const law =
+      "16. an unfenced write under a registered name is refused, before, during and after a lease";
     const p = fresh("l16");
     const time = yield* timeOf(l);
     const { list, step, count, inTime } = timedSteps(time);
@@ -638,7 +673,11 @@ export const law17Inbox = (l: Service) =>
     yield* step("the same id again", l.append(inbox, "any", note("s", "m1")), "dup");
     yield* step("send with no id", l.append(inbox, "any", note("s")), "ok");
     yield* step("send at a rev", l.append(inbox, 3, note("s", "m2")), "ok");
-    yield* step("inbox of an unregistered name", l.append(`${p}-new/inbox`, "any", note("s", "m1")), "unknown");
+    yield* step(
+      "inbox of an unregistered name",
+      l.append(`${p}-new/inbox`, "any", note("s", "m1")),
+      "unknown",
+    );
     yield* time.past(c1.expiresAt);
     yield* step("send, lease run out", l.append(inbox, "any", note("s", "m4")), "ok");
     count("inbox rows", (yield* l.readStream(inbox)).length, 5);
@@ -671,8 +710,16 @@ export const law18Reply = (l: Service, graceMs = 1000) =>
     const reply = (id: string, fence: number) =>
       l.append(streams(a).inbox, "any", { kind: "reply", writer: "hb", id }, fence);
     yield* step("reply, lease live", reply("r1", cb.fence), "ok");
-    yield* step("same fence into the asker's state", l.append(`${a}/state`, "any", note("hb"), cb.fence), "fenced");
-    yield* step("same fence into a stream that is no inbox", l.append(`${b}x`, "any", note("hb"), cb.fence), "fenced");
+    yield* step(
+      "same fence into the asker's state",
+      l.append(`${a}/state`, "any", note("hb"), cb.fence),
+      "fenced",
+    );
+    yield* step(
+      "same fence into a stream that is no inbox",
+      l.append(`${b}x`, "any", note("hb"), cb.fence),
+      "fenced",
+    );
     yield* inTime("the steps that need b's lease live", cb.expiresAt);
     // Run out and not swept yet: right after the end, before the alarm, `graceMs` later.
     yield* time.past(cb.expiresAt);
@@ -686,7 +733,11 @@ export const law18Reply = (l: Service, graceMs = 1000) =>
     }
 
     yield* step("old fence after a reclaim", reply("r3", cb.fence), "fenced");
-    yield* step("repeat of a landed reply, old fence, after a reclaim", reply("r1", cb.fence), "fenced");
+    yield* step(
+      "repeat of a landed reply, old fence, after a reclaim",
+      reply("r1", cb.fence),
+      "fenced",
+    );
     yield* step("new fence", reply("r3", cb2.fence), "ok");
     yield* step("a sender with no lease", l.append(streams(a).inbox, "any", note("s", "q1")), "ok");
     count("inbox rows", (yield* l.readStream(streams(a).inbox)).length, 4);
@@ -709,7 +760,11 @@ export const law19Unknown = (l: Service) =>
     yield* step("state, another name's fence", l.append(S.state, 0, note("x"), c.fence), "unknown");
     yield* step("the name itself", l.append(u, "any", note("x")), "unknown");
     yield* step("its inbox", l.append(S.inbox, "any", note("s", "m1")), "unknown");
-    yield* step("its inbox, another name's fence", l.send(S.inbox, "m2", note("h"), c.fence), "unknown");
+    yield* step(
+      "its inbox, another name's fence",
+      l.send(S.inbox, "m2", note("h"), c.fence),
+      "unknown",
+    );
     yield* step("a claim", l.claim(u, "h", 0, 30_000), "unknown");
     yield* step("a cancel", l.cancel(u, "x"), "unknown");
     const nothing = (yield* l.readStream(u)).length + (yield* l.readStream(S.inbox)).length;
@@ -807,7 +862,9 @@ export const lawTail = (l: Service, n = 100) =>
 /** The data of every `kind` event in a stream, parsed. */
 const dataOf = (l: Service, stream: string, kind: string) =>
   Effect.map(l.readStream(stream), (rows) =>
-    rows.filter((r) => r.kind === kind).map((r) => JSON.parse(r.data) as Record<string, string | number | null>),
+    rows
+      .filter((r) => r.kind === kind)
+      .map((r) => JSON.parse(r.data) as Record<string, string | number | null>),
   );
 
 /**
@@ -840,7 +897,11 @@ export const law21Monitors = (l: Service) =>
     yield* inTime("the monitors, set while the target's lease is live", ct.expiresAt);
     count("lease_expired written", (yield* expired(l, time, t, ct.expiresAt)) === null ? 0 : 1, 1);
     count("DOWNs after the lease ran out", (yield* dataOf(l, inbox, "DOWN")).length, 0);
-    const ct2 = yield* step("take over", l.claim(t, "h2", (yield* l.readLast(t, 1))[0]?.rev ?? 0, 30_000), "ok");
+    const ct2 = yield* step(
+      "take over",
+      l.claim(t, "h2", (yield* l.readLast(t, 1))[0]?.rev ?? 0, 30_000),
+      "ok",
+    );
 
     if (ct2 === null) {
       return verdict(law, list);
@@ -848,12 +909,20 @@ export const law21Monitors = (l: Service) =>
 
     count("incarnation after the takeover", ct2.incarnation, 1);
     count("DOWNs after the takeover", (yield* dataOf(l, inbox, "DOWN")).length, 0);
-    yield* step("exit, the old host's fence", l.exit(t, ct.fence, "crash", "x", null, "h1"), "fenced");
+    yield* step(
+      "exit, the old host's fence",
+      l.exit(t, ct.fence, "crash", "x", null, "h1"),
+      "fenced",
+    );
     yield* step("exit", l.exit(t, ct2.fence, "crash", "boom", null, "h2"), "ok");
     yield* step("exit again, same fence", l.exit(t, ct2.fence, "crash", "boom", null, "h2"), "dup");
     const downs = yield* dataOf(l, inbox, "DOWN");
     count("DOWNs after the exit", downs.length, 2);
-    count("of them crash, incarnation 1", downs.filter((d) => d.reason === "crash" && d.incarnation === 1).length, 2);
+    count(
+      "of them crash, incarnation 1",
+      downs.filter((d) => d.reason === "crash" && d.incarnation === 1).length,
+      2,
+    );
     yield* step("claim the down name", l.claim(t, "h3", 0, 30_000), "down");
     yield* step("renew the exited lease", l.renew(t, ct2.fence, 30_000), "lost");
     yield* step("monitor the down name", l.monitor(cw.fence, "r4", t), "ok");
@@ -863,7 +932,11 @@ export const law21Monitors = (l: Service) =>
     yield* step("monitor with no live lease", l.monitor(ct2.fence, "r6", w), "fenced");
     const forged = { kind: "DOWN", writer: "x", data: { ref: "r9", target: t, reason: "crash" } };
     yield* step("a forged DOWN into the inbox", l.append(inbox, "any", forged), "denied");
-    yield* step("a note signed by the ledger", l.append(inbox, "any", { kind: "note", writer: "ledger" }), "denied");
+    yield* step(
+      "a note signed by the ledger",
+      l.append(inbox, "any", { kind: "note", writer: "ledger" }),
+      "denied",
+    );
     count("DOWNs in the end", (yield* dataOf(l, inbox, "DOWN")).length, 4);
     return verdict(law, list);
   });
@@ -885,7 +958,9 @@ export const law22Links = (l: Service) =>
 
     const fence = (n: string | undefined) => fences.get(n ?? "") ?? -1;
     const down = (n: string | undefined) =>
-      Effect.map(l.processInfo(n ?? ""), (pi) => (pi === null ? "none" : pi.down > 0 ? "down" : "up"));
+      Effect.map(l.processInfo(n ?? ""), (pi) =>
+        pi === null ? "none" : pi.down > 0 ? "down" : "up",
+      );
     yield* step("b traps exits", l.trapExit(fence(b), true), "ok");
     yield* step("link a-b", l.link(fence(a), b ?? ""), "ok");
     yield* step("link a-c", l.link(fence(a), c ?? ""), "ok");
@@ -894,7 +969,11 @@ export const law22Links = (l: Service) =>
     yield* step("a crashes", l.exit(a ?? "", fence(a), "crash", "boom", null, "ha"), "ok");
     const exits = yield* dataOf(l, streams(b ?? "").inbox, "EXIT");
     count("EXITs in b's inbox", exits.length, 1);
-    count("of them from a, crash", exits.filter((x) => x.from === a && x.reason === "crash").length, 1);
+    count(
+      "of them from a, crash",
+      exits.filter((x) => x.from === a && x.reason === "crash").length,
+      1,
+    );
     list.push({ what: "b", got: yield* down(b), want: "up" });
     list.push({ what: "c", got: yield* down(c), want: "down" });
     list.push({ what: "d, linked to c only", got: yield* down(d), want: "down" });
@@ -938,14 +1017,22 @@ export const law23Start = (l: Service) =>
     count("EXITs to the supervisor", (yield* dataOf(l, streams(s).inbox, "EXIT")).length, 1);
     yield* step("claim the down child", l.claim(k, "hk", 0, 30_000), "down");
     yield* step("another name restarts it", l.startChild(co.fence, k, 1), "denied");
-    yield* step("restart after an incarnation it never had", l.startChild(cs.fence, k, 7), "existing");
+    yield* step(
+      "restart after an incarnation it never had",
+      l.startChild(cs.fence, k, 7),
+      "existing",
+    );
     const r = yield* step("restart after incarnation 1", l.startChild(cs.fence, k, 1), "ok");
     count("restarted as incarnation", r?.incarnation ?? -1, 2);
     yield* step("restart after 1 again", l.startChild(cs.fence, k, 1), "existing");
     const rev = (yield* l.readLast(k, 1))[0]?.rev ?? 0;
     const ck2 = yield* step("claim the restarted child", l.claim(k, "hk2", rev, 30_000), "ok");
     count("its incarnation", ck2?.incarnation ?? -1, 2);
-    yield* step("the supervisor shuts down", l.exit(s, cs.fence, "shutdown", "gave up", null, "hs"), "ok");
+    yield* step(
+      "the supervisor shuts down",
+      l.exit(s, cs.fence, "shutdown", "gave up", null, "hs"),
+      "ok",
+    );
     const kExit = (yield* dataOf(l, k, "exited")).at(-1);
     list.push({
       what: "the child after",
@@ -980,7 +1067,9 @@ export const law24DeadLetters = (l: Service) =>
         yield* l.exit(k, c.fence, reason, "boom", suspect, "hk");
         yield* l.startChild(cs.fence, k, c.incarnation);
       });
-    const deadRevs = Effect.map(dataOf(l, dead, "dead_letter"), (ds) => ds.map((x) => x.rev).join(","));
+    const deadRevs = Effect.map(dataOf(l, dead, "dead_letter"), (ds) =>
+      ds.map((x) => x.rev).join(","),
+    );
     yield* run("crash", 5);
     yield* run("crash", 5);
     list.push({ what: "after 2 crashes on rev 5", got: yield* deadRevs, want: "" });
@@ -1042,14 +1131,26 @@ export const law25ExitChild = (l: Service) =>
 
     yield* step("b traps exits", l.trapExit(cb.fence, true), "ok");
     /** One exit signal: its answer word against the one wanted. */
-    const signal = (what: string, e: Effect.Effect<string, { readonly _tag: string }>, want: string) =>
+    const signal = (
+      what: string,
+      e: Effect.Effect<string, { readonly _tag: string }>,
+      want: string,
+    ) =>
       Effect.map(say(e), (x) => {
         list.push({ what, got: x.word === "ok" ? String(x.value) : x.word, want });
       });
     const upOrDown = (n: string) =>
       Effect.map(l.processInfo(n), (pi) => (pi === null ? "none" : pi.down > 0 ? "down" : "up"));
-    yield* signal("another name shuts a down", l.exitChild(co.fence, a, 1, "shutdown", "x"), "denied");
-    yield* signal("shutdown to a, no trap", l.exitChild(cs.fence, a, 1, "shutdown", "stop"), "exited");
+    yield* signal(
+      "another name shuts a down",
+      l.exitChild(co.fence, a, 1, "shutdown", "x"),
+      "denied",
+    );
+    yield* signal(
+      "shutdown to a, no trap",
+      l.exitChild(cs.fence, a, 1, "shutdown", "stop"),
+      "exited",
+    );
     const aExit = (yield* dataOf(l, a, "exited")).at(-1);
     list.push({
       what: "a ended",
@@ -1057,11 +1158,19 @@ export const law25ExitChild = (l: Service) =>
       want: "shutdown by sup",
     });
     yield* signal("shutdown to a again", l.exitChild(cs.fence, a, 1, "shutdown", "stop"), "noproc");
-    yield* signal("shutdown to b, traps", l.exitChild(cs.fence, b, 1, "shutdown", "stop"), "signalled");
+    yield* signal(
+      "shutdown to b, traps",
+      l.exitChild(cs.fence, b, 1, "shutdown", "stop"),
+      "signalled",
+    );
     yield* signal("the same, resent", l.exitChild(cs.fence, b, 1, "shutdown", "stop"), "signalled");
     const bInbox = yield* dataOf(l, streams(b).inbox, "EXIT");
     count("EXITs in b's inbox", bInbox.length, 1);
-    count("of them shutdown, to run 1", bInbox.filter((x) => x.reason === "shutdown" && x.to === 1).length, 1);
+    count(
+      "of them shutdown, to run 1",
+      bInbox.filter((x) => x.reason === "shutdown" && x.to === 1).length,
+      1,
+    );
     list.push({ what: "b after the shutdown", got: yield* upOrDown(b), want: "up" });
     yield* signal("kill b, traps", l.exitChild(cs.fence, b, 1, "kill", "too slow"), "exited");
     const bExit = (yield* dataOf(l, b, "exited")).at(-1);
@@ -1072,7 +1181,11 @@ export const law25ExitChild = (l: Service) =>
     list.push({ what: "a's run 2 after it", got: yield* upOrDown(a), want: "up" });
     const sExits = yield* dataOf(l, streams(s).inbox, "EXIT");
     count("EXITs to the supervisor, one per real end", sExits.length, 2);
-    yield* signal("a fence that is not live", l.exitChild(cs.fence + 1000, a, 2, "kill", "x"), "fenced");
+    yield* signal(
+      "a fence that is not live",
+      l.exitChild(cs.fence + 1000, a, 2, "kill", "x"),
+      "fenced",
+    );
     return verdict(law, list);
   });
 
@@ -1222,7 +1335,11 @@ export const law28LateCharge = (l: Service) =>
       got: String((yield* expired(l, time, n, c1.expiresAt)) !== null),
       want: "true",
     });
-    const c2 = yield* step("take over", l.claim(n, "h2", (yield* l.readLast(n, 1))[0]?.rev ?? 0, 30_000), "ok");
+    const c2 = yield* step(
+      "take over",
+      l.claim(n, "h2", (yield* l.readLast(n, 1))[0]?.rev ?? 0, 30_000),
+      "ok",
+    );
 
     if (c2 === null) {
       return verdict(law, list);
@@ -1235,7 +1352,11 @@ export const law28LateCharge = (l: Service) =>
     yield* step("the same, resent", l.charge(c1.fence, "t1", { usd: 0.7 }), "dup");
     list.push({ what: "used", got: yield* dollars(l, n), want: "0.7" });
     yield* step("a fence that was never a claim", l.charge(-1, "x", {}), "fenced");
-    const ch = yield* step("the new host charges $0.4", l.charge(c2.fence, "t2", { usd: 0.4 }), "ok");
+    const ch = yield* step(
+      "the new host charges $0.4",
+      l.charge(c2.fence, "t2", { usd: 0.4 }),
+      "ok",
+    );
     list.push({ what: "crossed", got: String(ch?.over?.kind), want: "usd" });
     list.push({ what: "the name", got: yield* endOf(l, n), want: "limit:usd" });
     return verdict(law, list);
@@ -1440,20 +1561,34 @@ export const layerPlanted = (planted: L.Planted, graceMs = 1000) =>
       const call = (method: string, args: readonly unknown[]) =>
         (isMethod(method)
           ? Effect.try({
-              try: () => dispatch(db, rules, graceMs, clock.currentTimeMillisUnsafe(), method, args),
+              try: () =>
+                dispatch(db, rules, graceMs, clock.currentTimeMillisUnsafe(), method, args),
               catch: (e) => new LedgerUnreachable({ method, message: String(e) }),
             })
           : Effect.fail(new LedgerUnreachable({ method, message: "no such method" }))
         ).pipe(
           Effect.tap((answer) => {
-            const w = typeof answer === "object" && answer !== null && "written" in answer ? answer.written : [];
+            const w =
+              typeof answer === "object" && answer !== null && "written" in answer
+                ? answer.written
+                : [];
             const more = Array.isArray(w)
-              ? w.flatMap((x) => (typeof x === "object" && x && "stream" in x ? [String(x.stream)] : []))
+              ? w.flatMap((x) =>
+                  typeof x === "object" && x && "stream" in x ? [String(x.stream)] : [],
+                )
               : [];
-            return PubSub.publishAll(bell, [...(typeof args[0] === "string" ? [args[0]] : []), ...more]);
+            return PubSub.publishAll(bell, [
+              ...(typeof args[0] === "string" ? [args[0]] : []),
+              ...more,
+            ]);
           }),
         );
-      yield* call("runDue", []).pipe(Effect.ignore, Effect.andThen(sleep(25)), Effect.forever, Effect.forkScoped);
+      yield* call("runDue", []).pipe(
+        Effect.ignore,
+        Effect.andThen(sleep(25)),
+        Effect.forever,
+        Effect.forkScoped,
+      );
       const watch: Raw["watch"] = (stream) =>
         Stream.fromPubSub(bell).pipe(
           Stream.filter((s) => s === stream),

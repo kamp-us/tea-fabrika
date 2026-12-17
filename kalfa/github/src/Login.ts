@@ -16,7 +16,9 @@ import { Data, type Redacted, Schema } from "effect";
  *
  * @category models
  */
-export class Token extends Data.TaggedClass("Token")<{ readonly token: Redacted.Redacted<string> }> {}
+export class Token extends Data.TaggedClass("Token")<{
+  readonly token: Redacted.Redacted<string>;
+}> {}
 
 /**
  * No token at all: the app's own HTTP client, such as one that goes through an outbound proxy, adds the credential. Nothing
@@ -134,16 +136,16 @@ export class App extends Schema.TaggedClass<App, { readonly brand: unique symbol
  *
  * @category models
  */
-export class Installation extends Schema.TaggedClass<Installation, { readonly brand: unique symbol }>()(
-  "Installation",
-  {
-    appId: Id,
-    key: Schema.Redacted(Schema.String),
-    installationId: Id,
-    repositories: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
-    permissions: Schema.optionalKey(Permissions.check(Schema.isMinProperties(1))),
-  },
-) {}
+export class Installation extends Schema.TaggedClass<
+  Installation,
+  { readonly brand: unique symbol }
+>()("Installation", {
+  appId: Id,
+  key: Schema.Redacted(Schema.String),
+  installationId: Id,
+  repositories: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+  permissions: Schema.optionalKey(Permissions.check(Schema.isMinProperties(1))),
+}) {}
 
 /**
  * What the live Layer logs in as: a plain token, no token (`Injected`), the App, or one installation of it.

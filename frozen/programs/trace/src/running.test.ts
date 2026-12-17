@@ -3,6 +3,7 @@ import { ATTR, type JobTrace, memoryStorage, type Span, start, Traces } from "@k
 import { Duration, Effect, Layer, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
+
 import { trace as program, TICK } from "./index.ts";
 import { type Model, type TraceMsg, ticking, trace } from "./machine.ts";
 import { TALLY_ID, TALLY_TRACE } from "./tally.ts";
@@ -71,12 +72,14 @@ const ended: JobTrace = {
   ],
 };
 
-const after = (...msgs: readonly TraceMsg[]): Model => replay(trace, { ctx: undefined, msgs }).state;
+const after = (...msgs: readonly TraceMsg[]): Model =>
+  replay(trace, { ctx: undefined, msgs }).state;
 const look: TraceMsg = { type: "look", id: TALLY_ID };
 const got = (t: JobTrace): TraceMsg => ({ type: "got", trace: t });
 const tick = (now: number): TraceMsg => ({ type: "tick", now });
 
-const nowIn = (s: Model) => (s.shows.kind === "job" && s.shows.read.at === "read" ? s.shows.read.now : "not read");
+const nowIn = (s: Model) =>
+  s.shows.kind === "job" && s.shows.read.at === "read" ? s.shows.read.now : "not read";
 
 describe("the machine, on a job that has not ended", () => {
   it("ticks while the record says it runs, and holds the time each tick brings", () => {
@@ -200,7 +203,10 @@ describe("the tick", () => {
         const next = yield* until(at(STARTED + every));
         yield* Queue.offer(reads, ended);
         const done = yield* until(
-          (s) => s.shows.kind === "job" && s.shows.read.at === "read" && s.shows.read.trace.job?.ended !== null,
+          (s) =>
+            s.shows.kind === "job" &&
+            s.shows.read.at === "read" &&
+            s.shows.read.trace.job?.ended !== null,
         );
         yield* TestClock.adjust(every * 3);
         const still = yield* until((s) => s.shows.kind === "job" && s.shows.read.at === "read");

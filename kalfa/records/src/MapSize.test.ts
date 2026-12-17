@@ -15,6 +15,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema } from "effect";
+
 import { Finding } from "./Finding.ts";
 import * as MapSize from "./MapSize.ts";
 import { fileLines, ROOT, world } from "./Records.test-support.ts";
@@ -70,7 +71,8 @@ it.effect.prop(
         .filter(({ lines }) => lines > 200)
         .map(({ path, lines }) => ({ _tag: "map", path, lines, max: 200 }));
 
-      const order = (a: { path: string }, b: { path: string }) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+      const order = (a: { path: string }, b: { path: string }) =>
+        a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 
       expect([...found].sort(order)).toEqual(expected.sort(order));
     }),
@@ -84,8 +86,12 @@ it.effect(
     Effect.gen(function* () {
       expect(MapSize.maxLines).toBe(200);
 
-      const over = yield* MapSize.check(ROOT).pipe(Effect.provide(world(ROOT, { "AGENTS.md": fileLines(201, 10) })));
-      const at = yield* MapSize.check(ROOT).pipe(Effect.provide(world(ROOT, { "AGENTS.md": fileLines(200, 10) })));
+      const over = yield* MapSize.check(ROOT).pipe(
+        Effect.provide(world(ROOT, { "AGENTS.md": fileLines(201, 10) })),
+      );
+      const at = yield* MapSize.check(ROOT).pipe(
+        Effect.provide(world(ROOT, { "AGENTS.md": fileLines(200, 10) })),
+      );
 
       expect(over).toEqual([{ _tag: "map", path: "AGENTS.md", lines: 201, max: 200 }]);
       expect(at).toEqual([]);

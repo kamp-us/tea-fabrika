@@ -15,6 +15,7 @@ import { it } from "@effect/vitest";
 import { Array as Arr } from "effect";
 import * as fc from "fast-check";
 import { expect } from "vitest";
+
 import { noHandTag } from "./no-hand-tag.ts";
 import { check, type Json, type Line } from "./Tester.test-support.ts";
 
@@ -120,8 +121,12 @@ const GOOD: fc.Arbitrary<ReadonlyArray<Json> | undefined> = fc.oneof(
 
 /** Option forms the schema refuses: `allow` that is not a list, an item that is not a string, an item starting with `./` or `/`, and an unknown key. */
 const BAD: fc.Arbitrary<ReadonlyArray<Json>> = fc.oneof(
-  fc.oneof(fc.string(), fc.integer(), fc.constant(null), fc.constant<Json>({})).map((allow) => [{ allow }]),
-  fc.oneof(fc.integer(), fc.constant(null), fc.constant<Json>(["x"])).map((item) => [{ allow: [item] }]),
+  fc
+    .oneof(fc.string(), fc.integer(), fc.constant(null), fc.constant<Json>({}))
+    .map((allow) => [{ allow }]),
+  fc
+    .oneof(fc.integer(), fc.constant(null), fc.constant<Json>(["x"]))
+    .map((item) => [{ allow: [item] }]),
   fc.tuple(fc.constantFrom("./", "/"), path).map(([lead, rest]) => [{ allow: [`${lead}${rest}`] }]),
   fc
     .tuple(

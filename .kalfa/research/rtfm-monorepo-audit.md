@@ -51,11 +51,11 @@ This audit is input to `docs/monorepo-plan.md` (branch `fabrikalfa/monorepo-plan
 
 **What can go.**
 
-| Tier | Lines (code + tests + config) |
-|---|---|
-| Deletable now: the tool already does it, or the code is dead | about 2,800 |
-| Deletable after configuring the tool the way its docs say | about 11,300, of which about 4,700 is the oxlint config (measured; the projection of 13,600 and 7,000 was **wrong**) |
-| Not tool overlap; deletable only if the owner drops a policy | about 12,700, mostly `.github/ci/workflow-lint/` |
+| Tier                                                         | Lines (code + tests + config)                                                                                        |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Deletable now: the tool already does it, or the code is dead | about 2,800                                                                                                          |
+| Deletable after configuring the tool the way its docs say    | about 11,300, of which about 4,700 is the oxlint config (measured; the projection of 13,600 and 7,000 was **wrong**) |
+| Not tool overlap; deletable only if the owner drops a policy | about 12,700, mostly `.github/ci/workflow-lint/`                                                                     |
 
 For scale: `oxlint-plugins/` is 40,108 lines, `.github/ci/` is 45,244, and `.agents/skills/mutation/scripts/` is 8,364.
 Those three folders total about 93,700 lines. The RTFM part of the bet reaches about 15% of that, or about 29% if the
@@ -109,14 +109,14 @@ files are outside the repo, under the session's scratchpad. None is committed.
 
 **Selection over 19 pull requests.** These are test files (`tooling` + `next`). The median is per pull request.
 
-| Selector | Total files | Median | Packages, median of 45 |
-|---|---|---|---|
-| CI as it ran | 6,508 | 589 | – |
-| ours, run locally | 6,506 | 589 | – |
-| plain Vitest | 6,188 | 589 | – |
-| imports only | 5,009 | 33 | – |
-| `pnpm --filter "...[base]"` | 3,164 | 109 | 4 |
-| `turbo --affected` | 10,723 | 595 | 43 |
+| Selector                    | Total files | Median | Packages, median of 45 |
+| --------------------------- | ----------- | ------ | ---------------------- |
+| CI as it ran                | 6,508       | 589    | –                      |
+| ours, run locally           | 6,506       | 589    | –                      |
+| plain Vitest                | 6,188       | 589    | –                      |
+| imports only                | 5,009       | 33     | –                      |
+| `pnpm --filter "...[base]"` | 3,164       | 109    | 4                      |
+| `turbo --affected`          | 10,723      | 595    | 43                     |
 
 **The `related` step, the 45% item.**
 
@@ -165,18 +165,18 @@ whole-project runs that Vitest triggers through config, not through imports.
 
 **Claims against measurements.**
 
-| Claim | Projection | Measured |
-|---|---|---|
-| `oxlint.config.ts` size | about 2,500 lines, saving about 7,000 | 5,111 lines, saving about 4,700 (**wrong**) |
-| TS config finds the same | not claimed | identical: 1,587 = 1,587, `--print-config` byte-identical |
-| TS config run time | not claimed | 48.7 s against 46.9 s, one run each |
-| `pnpm --filter` selects most tests on most PRs (90%) | most | median 109 files against CI's 589; 3,164 against 6,508 in total (**wrong**) |
-| `pnpm --filter` is safe | not claimed | misses 12 import-reachable tests in 2 of 19 PRs |
-| Turborepo selects almost everything (85%) | almost all | 42 to 44 of 45 packages on 18 of 19 PRs; 10,723 files against 6,508 (confirmed) |
-| `related` cost is selection, not config | outside the bet | 64% from whole-project runs plain Vitest also makes; 17% our triggers; 19% our script-reads plugin (**wrong** in its cause) |
-| `related` files that reach the change by imports | not claimed | 1,759 of 2,441 in all; 39 of 721 outside the whole-project runs |
-| Stryker incremental saves most of a run (60%) | most of each run | 263 s to 18 s (unchanged) or 19 s (one line), about 14 times; CI share unproven |
-| Stryker deletable lines | about 1,680 | not measured; still a projection |
+| Claim                                                | Projection                            | Measured                                                                                                                    |
+| ---------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `oxlint.config.ts` size                              | about 2,500 lines, saving about 7,000 | 5,111 lines, saving about 4,700 (**wrong**)                                                                                 |
+| TS config finds the same                             | not claimed                           | identical: 1,587 = 1,587, `--print-config` byte-identical                                                                   |
+| TS config run time                                   | not claimed                           | 48.7 s against 46.9 s, one run each                                                                                         |
+| `pnpm --filter` selects most tests on most PRs (90%) | most                                  | median 109 files against CI's 589; 3,164 against 6,508 in total (**wrong**)                                                 |
+| `pnpm --filter` is safe                              | not claimed                           | misses 12 import-reachable tests in 2 of 19 PRs                                                                             |
+| Turborepo selects almost everything (85%)            | almost all                            | 42 to 44 of 45 packages on 18 of 19 PRs; 10,723 files against 6,508 (confirmed)                                             |
+| `related` cost is selection, not config              | outside the bet                       | 64% from whole-project runs plain Vitest also makes; 17% our triggers; 19% our script-reads plugin (**wrong** in its cause) |
+| `related` files that reach the change by imports     | not claimed                           | 1,759 of 2,441 in all; 39 of 721 outside the whole-project runs                                                             |
+| Stryker incremental saves most of a run (60%)        | most of each run                      | 263 s to 18 s (unchanged) or 19 s (one line), about 14 times; CI share unproven                                             |
+| Stryker deletable lines                              | about 1,680                           | not measured; still a projection                                                                                            |
 
 ## pnpm workspaces (12.16.1)
 
@@ -345,6 +345,7 @@ Docs read from `github.com/oxc-project/oxc-project.github.io` at `c36090d` (2026
   - They would undo the single-config guard in `lint.ts`.
 
   This is the one place where following the docs' monorepo page literally makes things worse.
+
 - **Keep:**
   - The 57 custom rules (9,279 lines plus 1,704 of helpers). They encode Effect and domain rules that no built-in rule
     expresses. The lint audit already names the 8 that duplicate tsc, Effect's checker or an upstream rule.
@@ -507,6 +508,7 @@ Docs read from each project's GitHub docs source (Stryker at tag v10.1.1). esbui
   - the `prepack` scripts
 
   Both packages are `"private": true`, and nothing reads their `dist/`.
+
 - **After config:** about **50 lines**. The five identical `kalfa/*/rslib.config.ts` files can share one base (60% sure).
 - **Keep:**
   - The brain build in `next/packages/libfabrika/src/node/build/` (1,482 + 4,166). It already drives Rolldown the
@@ -636,18 +638,18 @@ minutes.
 
 ## Deletable lines per tool
 
-| Tool | Now | After config | Owner call |
-|---|---|---|---|
-| pnpm | 399 | 1,212 (disputed) | 0 |
-| Vitest | 590 | 1,210 | 0 |
-| oxlint | 0 | about 4,700 config, measured (projected 7,000, **wrong**), + about 270 frozen ignore (overlaps) | 0 |
-| oxfmt | 23 | 0 | 0 |
-| TypeScript | 0 | about 510 | 0 |
-| GitHub Actions | 1,673 | 1,948 | about 12,700 (workflow-lint less its 300 gate laws, progress reporters) |
-| Build | about 100 | about 50 | 0 |
-| Stryker | 0 | about 1,680 | 0 |
-| Turborepo | 0 | 0 (it adds config and replaces no costly part) | 0 |
-| **Total** | **about 2,800** | **about 11,300** (projected 13,600) | **about 12,700** |
+| Tool           | Now             | After config                                                                                    | Owner call                                                              |
+| -------------- | --------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| pnpm           | 399             | 1,212 (disputed)                                                                                | 0                                                                       |
+| Vitest         | 590             | 1,210                                                                                           | 0                                                                       |
+| oxlint         | 0               | about 4,700 config, measured (projected 7,000, **wrong**), + about 270 frozen ignore (overlaps) | 0                                                                       |
+| oxfmt          | 23              | 0                                                                                               | 0                                                                       |
+| TypeScript     | 0               | about 510                                                                                       | 0                                                                       |
+| GitHub Actions | 1,673           | 1,948                                                                                           | about 12,700 (workflow-lint less its 300 gate laws, progress reporters) |
+| Build          | about 100       | about 50                                                                                        | 0                                                                       |
+| Stryker        | 0               | about 1,680                                                                                     | 0                                                                       |
+| Turborepo      | 0               | 0 (it adds config and replaces no costly part)                                                  | 0                                                                       |
+| **Total**      | **about 2,800** | **about 11,300** (projected 13,600)                                                             | **about 12,700**                                                        |
 
 ## Top 5 changes, by CI time saved per agent hour
 
@@ -702,6 +704,7 @@ would notice. The rest save 0 CI minutes, so they are ranked by lines removed pe
    - Saves: 0 CI minutes.
 
 Next, at 0 CI minutes each:
+
 - Delete the advice-only Actions code (`time-table.ts`, `shard-times.ts`, `copies.ts`). About 1 agent hour, 1,673 lines.
 - Port `.oxlintrc.json` to `oxlint.config.ts`. 4 to 6 agent hours, about 4,700 lines measured.
 

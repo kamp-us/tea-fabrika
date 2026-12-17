@@ -5,6 +5,7 @@
  */
 import type { RemoteLedger } from "@kalfa/ledger";
 import { type Duration, Effect } from "effect";
+
 import { whereisFrom } from "../../internal/facts.ts";
 import { readFacts } from "../../internal/ledgerFacts.ts";
 import { sendOn } from "../../internal/ledgerInbox.ts";
@@ -35,7 +36,8 @@ export const processOn = (
 ): Process["Service"] =>
   Process.of({
     send: sendOn(ledger, { recheck: settings.retry, answer: settings.answer }),
-    whereis: (name) => Effect.orDie(Effect.map(readFacts(ledger, name), (read) => whereisFrom(read.facts))),
+    whereis: (name) =>
+      Effect.orDie(Effect.map(readFacts(ledger, name), (read) => whereisFrom(read.facts))),
     startChild: () => notHere("startChild", LINKS),
     terminateChild: () => notHere("terminateChild", TERMINATE),
     link: () => notHere("link", LINKS),

@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
+
 import { tracer } from "./index.ts";
 import { make } from "./MemoryStore.ts";
 import { suite } from "./StoreTest.ts";
@@ -22,7 +23,10 @@ it.effect.prop(
       yield* finish("other", right.store);
       yield* finish("later", left.store);
       expect(earlier.map((span) => span.name)).toEqual([`${name}.first`]);
-      expect((yield* left.read).map((span) => span.name).toSorted()).toEqual([`${name}.first`, `${name}.later`]);
+      expect((yield* left.read).map((span) => span.name).toSorted()).toEqual([
+        `${name}.first`,
+        `${name}.later`,
+      ]);
       expect((yield* right.read).map((span) => span.name)).toEqual([`${name}.other`]);
     }),
   { arbitrary: { runs: 200, seed: 2221 } },

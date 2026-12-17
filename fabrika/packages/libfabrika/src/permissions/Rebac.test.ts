@@ -23,6 +23,7 @@ import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as fc from "fast-check";
+
 import { LedgerTransaction, type LedgerTurn } from "../ledger/LedgerTransaction.ts";
 import { type Entry, lineFor } from "../ledger/Log.ts";
 import * as Rebac from "./Rebac.ts";
@@ -41,7 +42,13 @@ const OTHER = "SHA256:program-writer";
 const Test = Rebac.make("t953-test")
   .type("person", {})
   .type("fabrika", {
-    relations: { owner: ["person"], admin: ["person"], member: ["person"], x: ["person"], y: ["person"] },
+    relations: {
+      owner: ["person"],
+      admin: ["person"],
+      member: ["person"],
+      x: ["person"],
+      y: ["person"],
+    },
     permissions: {
       start: (p) => p.union("owner", "admin", "member"),
       manage: (p) => p.union("owner", "admin"),
@@ -55,19 +62,47 @@ const Test = Rebac.make("t953-test")
     permissions: { edit: (p) => p.union("editor"), view: (p) => p.union("viewer", "edit") },
   });
 
-class Start extends Rebac.Permission<Start>()("t953/Start", { model: Test, on: "fabrika", permission: "start" }) {}
+class Start extends Rebac.Permission<Start>()("t953/Start", {
+  model: Test,
+  on: "fabrika",
+  permission: "start",
+}) {}
 
-class Manage extends Rebac.Permission<Manage>()("t953/Manage", { model: Test, on: "fabrika", permission: "manage" }) {}
+class Manage extends Rebac.Permission<Manage>()("t953/Manage", {
+  model: Test,
+  on: "fabrika",
+  permission: "manage",
+}) {}
 
-class Enter extends Rebac.Permission<Enter>()("t953/Enter", { model: Test, on: "fabrika", permission: "enter" }) {}
+class Enter extends Rebac.Permission<Enter>()("t953/Enter", {
+  model: Test,
+  on: "fabrika",
+  permission: "enter",
+}) {}
 
-class LoopA extends Rebac.Permission<LoopA>()("t953/LoopA", { model: Test, on: "fabrika", permission: "a" }) {}
+class LoopA extends Rebac.Permission<LoopA>()("t953/LoopA", {
+  model: Test,
+  on: "fabrika",
+  permission: "a",
+}) {}
 
-class LoopB extends Rebac.Permission<LoopB>()("t953/LoopB", { model: Test, on: "fabrika", permission: "b" }) {}
+class LoopB extends Rebac.Permission<LoopB>()("t953/LoopB", {
+  model: Test,
+  on: "fabrika",
+  permission: "b",
+}) {}
 
-class Edit extends Rebac.Permission<Edit>()("t953/Edit", { model: Test, on: "board", permission: "edit" }) {}
+class Edit extends Rebac.Permission<Edit>()("t953/Edit", {
+  model: Test,
+  on: "board",
+  permission: "edit",
+}) {}
 
-class View extends Rebac.Permission<View>()("t953/View", { model: Test, on: "board", permission: "view" }) {}
+class View extends Rebac.Permission<View>()("t953/View", {
+  model: Test,
+  on: "board",
+  permission: "view",
+}) {}
 
 type Type = "fabrika" | "board";
 
@@ -111,11 +146,13 @@ const RIGHTS = [
 
 type Right = (typeof RIGHTS)[number];
 
-const ref = (thing: Thing) => (thing.type === "fabrika" ? Test.ref("fabrika", thing.id) : Test.ref("board", thing.id));
+const ref = (thing: Thing) =>
+  thing.type === "fabrika" ? Test.ref("fabrika", thing.id) : Test.ref("board", thing.id);
 
 const subjectFor = (person: string) => `person:${person}`;
 
-const tupleKey = (subject: string, relation: string, object: string) => `${subject}#${relation}@${object}`;
+const tupleKey = (subject: string, relation: string, object: string) =>
+  `${subject}#${relation}@${object}`;
 
 /** A person's window, or an agent let in for that person: both are checked as the person. */
 const senderFor = (person: string, as: "person" | "agent") =>
@@ -175,7 +212,8 @@ const walkHistory = (cells: ReadonlyArray<Cell>): ReadonlyArray<Written> => {
     if (cell.move === "unrelated_live" || cell.move === "unrelated_any") {
       const at = Arr.findFirstIndex(
         live,
-        (t) => t.subject === fresh.subject && t.relation === fresh.relation && t.object === fresh.object,
+        (t) =>
+          t.subject === fresh.subject && t.relation === fresh.relation && t.object === fresh.object,
       );
 
       if (Option.isSome(at)) {
@@ -220,7 +258,12 @@ const liveTuples = (history: ReadonlyArray<Written>): ReadonlySet<string> => {
 };
 
 /** The oracle's answer: the least fixed point of the type's unions for one subject on one object. */
-const holds = (tuples: ReadonlySet<string>, subject: string, permission: string, thing: Thing): boolean => {
+const holds = (
+  tuples: ReadonlySet<string>,
+  subject: string,
+  permission: string,
+  thing: Thing,
+): boolean => {
   const rules = RULES[thing.type];
   const relations = new Set(RELATIONS[thing.type]);
   const held = new Set<string>();
@@ -270,9 +313,11 @@ const toEntries = (history: ReadonlyArray<Written>): ReadonlyArray<Entry> =>
 const turnHolding = (entries: ReadonlyArray<Entry>): LedgerTurn => ({
   read: (stream, after) => Arr.filter(entries, (e) => e.stream === stream && e.rev > after),
   get: (stream, id) => Arr.findFirst(entries, (e) => e.stream === stream && e.id === id),
-  head: (stream) => Arr.reduce(entries, 0, (rev, e) => (e.stream === stream ? Math.max(rev, e.rev) : rev)),
+  head: (stream) =>
+    Arr.reduce(entries, 0, (rev, e) => (e.stream === stream ? Math.max(rev, e.rev) : rev)),
   // T1041: the newest entry's pos, or none, as the store's position-only read answers.
-  end: (stream) => Option.fromUndefinedOr(Arr.filter(entries, (e) => e.stream === stream).at(-1)?.pos),
+  end: (stream) =>
+    Option.fromUndefinedOr(Arr.filter(entries, (e) => e.stream === stream).at(-1)?.pos),
   append: () => {
     throw new Error("a check never appends");
   },
@@ -280,7 +325,9 @@ const turnHolding = (entries: ReadonlyArray<Entry>): LedgerTurn => ({
 
 /** The ledger layer of the store, trusting only the brain's key; these laws never write. */
 const onLedger = RelationsLedger.layer({ by: BRAIN }).pipe(
-  Layer.provide(Layer.succeed(LedgerTransaction, { transact: () => Effect.die("these laws write nothing") })),
+  Layer.provide(
+    Layer.succeed(LedgerTransaction, { transact: () => Effect.die("these laws write nothing") }),
+  ),
 );
 
 const tuplesIn = (relations: Relations["Service"], history: ReadonlyArray<Written>) => {
@@ -290,7 +337,8 @@ const tuplesIn = (relations: Relations["Service"], history: ReadonlyArray<Writte
   return Result.getOrThrow(tuples);
 };
 
-const rightsOn = (thing: Thing): ReadonlyArray<Right> => Arr.filter(RIGHTS, (r) => r.on === thing.type);
+const rightsOn = (thing: Thing): ReadonlyArray<Right> =>
+  Arr.filter(RIGHTS, (r) => r.on === thing.type);
 
 /**
  * `within` of a right, on the object as `Ref` its type takes. Each right answers its own proof's
@@ -311,37 +359,39 @@ const check = (
 
 describe("T953 the permission core's check", () => {
   // Plant: the fold applies a row whatever its `by` (RelationsLedger.ts or internal/relationsTable.ts).
-  it.effect("L1: for any rows, a right gives a proof exactly when the oracle's holders hold the subject", () =>
-    Effect.gen(function* () {
-      const relations = yield* Relations;
-      fc.assert(
-        fc.property(History, fc.constantFrom("person", "agent"), (cells, as) => {
-          const history = walkHistory(cells);
-          const tuples = tuplesIn(relations, history);
-          const oracle = liveTuples(history);
+  it.effect(
+    "L1: for any rows, a right gives a proof exactly when the oracle's holders hold the subject",
+    () =>
+      Effect.gen(function* () {
+        const relations = yield* Relations;
+        fc.assert(
+          fc.property(History, fc.constantFrom("person", "agent"), (cells, as) => {
+            const history = walkHistory(cells);
+            const tuples = tuplesIn(relations, history);
+            const oracle = liveTuples(history);
 
-          for (const person of PERSONS) {
-            for (const thing of OBJECTS) {
-              for (const right of rightsOn(thing)) {
-                const answer = check(right, tuples, senderFor(person, as), thing);
-                expect(
-                  Result.isSuccess(answer),
-                  `L1: ${subjectFor(person)} ${right.permission} on ${ref(thing)} as ${as}`,
-                ).toBe(holds(oracle, subjectFor(person), right.permission, thing));
+            for (const person of PERSONS) {
+              for (const thing of OBJECTS) {
+                for (const right of rightsOn(thing)) {
+                  const answer = check(right, tuples, senderFor(person, as), thing);
+                  expect(
+                    Result.isSuccess(answer),
+                    `L1: ${subjectFor(person)} ${right.permission} on ${ref(thing)} as ${as}`,
+                  ).toBe(holds(oracle, subjectFor(person), right.permission, thing));
+                }
               }
             }
-          }
-        }),
-        {
-          seed: SEED,
-          numRuns: 200,
-          examples: [
-            // pinned: the plant's own case, a row by another key that would make the founder an owner.
-            [[{ move: "foreign", person: 0, thing: 0, relation: 0, pick: 0 }], "person"],
-          ],
-        },
-      );
-    }).pipe(Effect.provide(onLedger)),
+          }),
+          {
+            seed: SEED,
+            numRuns: 200,
+            examples: [
+              // pinned: the plant's own case, a row by another key that would make the founder an owner.
+              [[{ move: "foreign", person: 0, thing: 0, relation: 0, pick: 0 }], "person"],
+            ],
+          },
+        );
+      }).pipe(Effect.provide(onLedger)),
   );
 
   // Plant: the walk drops its visited set (internal/evaluate.ts): `a = b + x` and `b = a + y` never end.
@@ -362,7 +412,10 @@ describe("T953 the permission core's check", () => {
 
               for (const right of [RIGHTS[3], RIGHTS[4]]) {
                 const answer = check(right, tuples, senderFor(person, as), thing);
-                expect(Result.isSuccess(answer), `L2: ${right.permission} holds only through x or y`).toBe(looped);
+                expect(
+                  Result.isSuccess(answer),
+                  `L2: ${right.permission} holds only through x or y`,
+                ).toBe(looped);
               }
             }
           }
@@ -378,107 +431,137 @@ describe("T953 the permission core's check", () => {
   );
 
   // Plant: `Denied` takes its object from the model's first declared type (Rebac.ts).
-  it.effect("L3: every Denied carries the subject, permission and object that were asked, exactly", () =>
-    Effect.gen(function* () {
-      const relations = yield* Relations;
-      fc.assert(
-        fc.property(History, fc.constantFrom("person", "agent"), (cells, as) => {
-          const history = walkHistory(cells);
-          const tuples = tuplesIn(relations, history);
-          const oracle = liveTuples(history);
+  it.effect(
+    "L3: every Denied carries the subject, permission and object that were asked, exactly",
+    () =>
+      Effect.gen(function* () {
+        const relations = yield* Relations;
+        fc.assert(
+          fc.property(History, fc.constantFrom("person", "agent"), (cells, as) => {
+            const history = walkHistory(cells);
+            const tuples = tuplesIn(relations, history);
+            const oracle = liveTuples(history);
 
-          for (const person of PERSONS) {
-            for (const thing of OBJECTS) {
-              for (const right of rightsOn(thing)) {
-                if (holds(oracle, subjectFor(person), right.permission, thing)) {
-                  continue;
+            for (const person of PERSONS) {
+              for (const thing of OBJECTS) {
+                for (const right of rightsOn(thing)) {
+                  if (holds(oracle, subjectFor(person), right.permission, thing)) {
+                    continue;
+                  }
+
+                  const answer = check(right, tuples, senderFor(person, as), thing);
+                  expect(
+                    Result.isFailure(answer),
+                    `L3: ${right.permission} on ${ref(thing)} is denied`,
+                  ).toBe(true);
+                  const denied = Result.isFailure(answer) ? answer.failure : expect.fail("denied");
+                  expect(denied).toBeInstanceOf(Rebac.Denied);
+                  expect({
+                    subject: denied.subject,
+                    permission: denied.permission,
+                    object: denied.object,
+                  }).toEqual({
+                    subject: subjectFor(person),
+                    permission: right.permission,
+                    object: ref(thing),
+                  });
                 }
-
-                const answer = check(right, tuples, senderFor(person, as), thing);
-                expect(Result.isFailure(answer), `L3: ${right.permission} on ${ref(thing)} is denied`).toBe(true);
-                const denied = Result.isFailure(answer) ? answer.failure : expect.fail("denied");
-                expect(denied).toBeInstanceOf(Rebac.Denied);
-                expect({ subject: denied.subject, permission: denied.permission, object: denied.object }).toEqual({
-                  subject: subjectFor(person),
-                  permission: right.permission,
-                  object: ref(thing),
-                });
               }
             }
-          }
-        }),
-        { seed: SEED, numRuns: 100 },
-      );
-    }).pipe(Effect.provide(onLedger)),
+          }),
+          { seed: SEED, numRuns: 100 },
+        );
+      }).pipe(Effect.provide(onLedger)),
   );
 
   // Plant: `recheck` checks the object of the last `within` call, not the proof's own (Rebac.ts).
-  it.effect("L4: a proof is tied to its object: removing A's rows fails A's recheck and leaves B's proof", () =>
-    Effect.gen(function* () {
-      const relations = yield* Relations;
-      fc.assert(
-        fc.property(
-          fc.tuple(
-            History,
-            fc.constantFrom(...PERSONS),
-            fc.constantFrom("person", "agent"),
-            fc.boolean(),
-            fc.boolean(),
+  it.effect(
+    "L4: a proof is tied to its object: removing A's rows fails A's recheck and leaves B's proof",
+    () =>
+      Effect.gen(function* () {
+        const relations = yield* Relations;
+        fc.assert(
+          fc.property(
+            fc.tuple(
+              History,
+              fc.constantFrom(...PERSONS),
+              fc.constantFrom("person", "agent"),
+              fc.boolean(),
+              fc.boolean(),
+            ),
+            ([cells, person, as, removeFirst, lastIsRemoved]) => {
+              const [one, two] = [OBJECTS[0], OBJECTS[1]];
+              const [removed, kept] = removeFirst ? [one, two] : [two, one];
+              const subject = subjectFor(person);
+
+              // Both objects hold for the subject: its owner rows are the last the brain wrote before the checks.
+              const before = [
+                ...walkHistory(cells),
+                ...Arr.map([one, two], (thing) => ({
+                  row: Relation.Row.cases.related.make({
+                    subject,
+                    relation: "owner",
+                    object: ref(thing),
+                  }),
+                  by: BRAIN,
+                })),
+              ];
+
+              const sender = senderFor(person, as);
+              const tuples = tuplesIn(relations, before);
+              // The removed object's proof is made first or last, so a recheck that reads the last call's object fails either way.
+              const order = lastIsRemoved ? [kept, removed] : [removed, kept];
+
+              const proofs = new Map(
+                Arr.map(order, (thing) => {
+                  const answer = Start.within(tuples, sender, Test.ref("fabrika", thing.id));
+                  expect(
+                    Result.isSuccess(answer),
+                    `L4: ${ref(thing)} holds before the removal`,
+                  ).toBe(true);
+
+                  return [thing.id, Result.getOrThrow(answer)] as const;
+                }),
+              );
+
+              for (const thing of [one, two]) {
+                const proof = proofs.get(thing.id) ?? expect.fail("a proof per object");
+                expect(proof.object, "L4: a proof names the object it checked").toBe(ref(thing));
+                expect(proof.permission).toBe("start");
+                expect(proof.sender).toEqual(sender);
+              }
+
+              const after = [
+                ...before,
+                ...Arr.map(RELATIONS.fabrika, (relation) => ({
+                  row: Relation.Row.cases.unrelated.make({
+                    subject,
+                    relation,
+                    object: ref(removed),
+                  }),
+                  by: BRAIN,
+                })),
+              ];
+
+              const newer = tuplesIn(relations, after);
+              const proofFor = (thing: Thing) =>
+                proofs.get(thing.id) ?? expect.fail("a proof per object");
+              expect(
+                Rebac.recheck(proofFor(removed), newer),
+                "L4: the removed object's proof fails its recheck",
+              ).toBe(false);
+              expect(
+                Rebac.recheck(proofFor(kept), newer),
+                "L4: the other object's proof still holds",
+              ).toBe(true);
+              expect(
+                Rebac.recheck(proofFor(removed), tuples),
+                "L4: on the rows it was made from, it holds",
+              ).toBe(true);
+            },
           ),
-          ([cells, person, as, removeFirst, lastIsRemoved]) => {
-            const [one, two] = [OBJECTS[0], OBJECTS[1]];
-            const [removed, kept] = removeFirst ? [one, two] : [two, one];
-            const subject = subjectFor(person);
-
-            // Both objects hold for the subject: its owner rows are the last the brain wrote before the checks.
-            const before = [
-              ...walkHistory(cells),
-              ...Arr.map([one, two], (thing) => ({
-                row: Relation.Row.cases.related.make({ subject, relation: "owner", object: ref(thing) }),
-                by: BRAIN,
-              })),
-            ];
-
-            const sender = senderFor(person, as);
-            const tuples = tuplesIn(relations, before);
-            // The removed object's proof is made first or last, so a recheck that reads the last call's object fails either way.
-            const order = lastIsRemoved ? [kept, removed] : [removed, kept];
-
-            const proofs = new Map(
-              Arr.map(order, (thing) => {
-                const answer = Start.within(tuples, sender, Test.ref("fabrika", thing.id));
-                expect(Result.isSuccess(answer), `L4: ${ref(thing)} holds before the removal`).toBe(true);
-
-                return [thing.id, Result.getOrThrow(answer)] as const;
-              }),
-            );
-
-            for (const thing of [one, two]) {
-              const proof = proofs.get(thing.id) ?? expect.fail("a proof per object");
-              expect(proof.object, "L4: a proof names the object it checked").toBe(ref(thing));
-              expect(proof.permission).toBe("start");
-              expect(proof.sender).toEqual(sender);
-            }
-
-            const after = [
-              ...before,
-              ...Arr.map(RELATIONS.fabrika, (relation) => ({
-                row: Relation.Row.cases.unrelated.make({ subject, relation, object: ref(removed) }),
-                by: BRAIN,
-              })),
-            ];
-
-            const newer = tuplesIn(relations, after);
-            const proofFor = (thing: Thing) => proofs.get(thing.id) ?? expect.fail("a proof per object");
-            expect(Rebac.recheck(proofFor(removed), newer), "L4: the removed object's proof fails its recheck").toBe(
-              false,
-            );
-            expect(Rebac.recheck(proofFor(kept), newer), "L4: the other object's proof still holds").toBe(true);
-            expect(Rebac.recheck(proofFor(removed), tuples), "L4: on the rows it was made from, it holds").toBe(true);
-          },
-        ),
-        { seed: SEED, numRuns: 100 },
-      );
-    }).pipe(Effect.provide(onLedger)),
+          { seed: SEED, numRuns: 100 },
+        );
+      }).pipe(Effect.provide(onLedger)),
   );
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { guardHook, refusal } from "./shell-guard.ts";
 
 const rules = { tree: "/trees/559-r1", alsoWritable: ["/repo/.fabrika", "/tmp"] };
@@ -31,12 +32,16 @@ describe("the check before each step of a shell", () => {
     );
     expect(refusal(rules, "Write", { file_path: "/trees/559-r1/docs/page.md" })).toBeNull();
     expect(refusal(rules, "Write", { file_path: "docs/page.md" })).toBeNull();
-    expect(refusal(rules, "Write", { file_path: "../other/page.md" })).toContain("outside your working copy");
+    expect(refusal(rules, "Write", { file_path: "../other/page.md" })).toContain(
+      "outside your working copy",
+    );
     expect(bash("echo hi > /repo/notes.md")).toContain("/repo/notes.md is outside");
     expect(bash("rm -rf /repo/packages")).toContain("outside");
     expect(bash("echo hi > /tmp/scratch.txt")).toBeNull();
     expect(
-      bash("node /repo/node_modules/.bin/fabrika lane report 559 --root /repo/.fabrika/lanes --token PASS"),
+      bash(
+        "node /repo/node_modules/.bin/fabrika lane report 559 --root /repo/.fabrika/lanes --token PASS",
+      ),
     ).toBeNull();
     expect(bash("pnpm test 2>/dev/null")).toBeNull();
   });
@@ -52,20 +57,30 @@ describe("the check before each step of a shell", () => {
     expect(bash("gh pr review 630 --approve")).toContain("Do not approve");
     expect(bash("git status && gh pr review 630 -a -b 'looks right'")).toContain("Do not approve");
     expect(bash("gh api repos/o/r/pulls/630/reviews -f event=APPROVE")).toContain("Do not approve");
-    expect(bash('gh pr comment 630 --body "control-plane-self-approval @ 03135b91"')).toContain("Do not approve");
-    expect(bash("gh api repos/o/r/issues/630/comments -f body='control-plane-self-approval @ 03135b91'")).toContain(
+    expect(bash('gh pr comment 630 --body "control-plane-self-approval @ 03135b91"')).toContain(
       "Do not approve",
     );
     expect(
-      bash("node /repo/node_modules/.bin/fabrika ship note 630 --body 'control-plane-self-approval @ 03135b91'"),
+      bash("gh api repos/o/r/issues/630/comments -f body='control-plane-self-approval @ 03135b91'"),
+    ).toContain("Do not approve");
+    expect(
+      bash(
+        "node /repo/node_modules/.bin/fabrika ship note 630 --body 'control-plane-self-approval @ 03135b91'",
+      ),
     ).toContain("Do not approve");
 
     expect(bash("gh pr review 630 --comment -b 'one question'")).toBeNull();
-    expect(bash("gh api repos/o/r/pulls/630/reviews --jq '.[] | select(.state == \"APPROVED\")'")).toBeNull();
     expect(
-      bash("gh pr view 630 --json comments --jq '.comments[].body' | grep -c control-plane-self-approval"),
+      bash("gh api repos/o/r/pulls/630/reviews --jq '.[] | select(.state == \"APPROVED\")'"),
     ).toBeNull();
-    expect(bash("node /repo/node_modules/.bin/fabrika ship cp-approval 630 --sha 03135b91")).toBeNull();
+    expect(
+      bash(
+        "gh pr view 630 --json comments --jq '.comments[].body' | grep -c control-plane-self-approval",
+      ),
+    ).toBeNull();
+    expect(
+      bash("node /repo/node_modules/.bin/fabrika ship cp-approval 630 --sha 03135b91"),
+    ).toBeNull();
     expect(bash("gh pr comment 630 --body 'awaiting control-plane approval'")).toBeNull();
   });
 
@@ -93,7 +108,9 @@ describe("the check before each step of a shell", () => {
       tool_input: { command: "gh pr merge 1" },
     };
 
-    expect(await hook(call as never, undefined, { signal: new AbortController().signal })).toMatchObject({
+    expect(
+      await hook(call as never, undefined, { signal: new AbortController().signal }),
+    ).toMatchObject({
       hookSpecificOutput: { permissionDecision: "deny" },
     });
     expect(seen).toHaveLength(1);
@@ -119,9 +136,15 @@ describe("the check with its read-only rule on", () => {
   });
 
   it("refuses a read outside the tree, however the path is written", () => {
-    expect(why("Read", { file_path: "/repo/.env" })).toContain("/repo/.env is outside the code you were given");
-    expect(why("Read", { file_path: "../other/secret.txt" })).toContain("outside the code you were given");
-    expect(why("Read", { file_path: "/tmp/review-a/code-of-another-run/a.ts" })).toContain("outside");
+    expect(why("Read", { file_path: "/repo/.env" })).toContain(
+      "/repo/.env is outside the code you were given",
+    );
+    expect(why("Read", { file_path: "../other/secret.txt" })).toContain(
+      "outside the code you were given",
+    );
+    expect(why("Read", { file_path: "/tmp/review-a/code-of-another-run/a.ts" })).toContain(
+      "outside",
+    );
     expect(why("Grep", { pattern: "token", path: "/Users" })).toContain("/Users is outside");
     expect(why("Grep", { pattern: "token", path: "../.." })).toContain("outside");
     expect(why("Glob", { pattern: "/etc/*" })).toContain("/etc is outside");
@@ -134,8 +157,12 @@ describe("the check with its read-only rule on", () => {
       "This run only reads. Write is not allowed here",
     );
     expect(why("Edit", { file_path: "src/a.ts" })).toContain("This run only reads");
-    expect(why("Bash", { command: "ls" })).toContain("This run only reads. Bash is not allowed here");
-    expect(why("Bash", { command: "gh pr comment 1 --body PASS" })).toContain("This run only reads");
+    expect(why("Bash", { command: "ls" })).toContain(
+      "This run only reads. Bash is not allowed here",
+    );
+    expect(why("Bash", { command: "gh pr comment 1 --body PASS" })).toContain(
+      "This run only reads",
+    );
     expect(why("WebFetch", { url: "https://example.com" })).toContain("This run only reads");
     expect(why("Agent", { prompt: "review this" })).toContain("This run only reads");
   });

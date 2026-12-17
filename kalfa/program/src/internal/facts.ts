@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from "effect";
+
 import { Ended, Name, Pid, Place, type Where } from "./schemas.ts";
 
 /** How a pid ended, the down message's reason too: no pid ends taken over (decision 0065). */
@@ -63,7 +64,10 @@ export interface Facts {
    * What became of a name with no `exited` now: its down pid's policy answer, a stop while it was down or owed, or its pid taken over. A
    * failure is reported and changes nothing.
    */
-  readonly decided: (process: Name, fact: Owed | EndedFact | TakenOverFact) => Effect.Effect<void, unknown>;
+  readonly decided: (
+    process: Name,
+    fact: Owed | EndedFact | TakenOverFact,
+  ) => Effect.Effect<void, unknown>;
 }
 
 /** The facts of a layer that keeps none. */

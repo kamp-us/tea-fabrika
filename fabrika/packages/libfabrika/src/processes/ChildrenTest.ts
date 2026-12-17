@@ -34,8 +34,8 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
+
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import { LedgerTransaction, type LedgerTurn } from "../ledger/LedgerTransaction.ts";
@@ -149,7 +149,8 @@ const GRANTS: ReadonlyArray<typeof StartGrant.Type> = [
 ];
 
 /** The model's own copy of the grant rule: never the product's. */
-const granted = (source: string, to: string) => GRANTS.some((g) => g.source === source && g.to === to);
+const granted = (source: string, to: string) =>
+  GRANTS.some((g) => g.source === source && g.to === to);
 
 /** The names the boot registers, each a requester of its own program. */
 const BOOT: ReadonlyArray<readonly [string, string]> = [
@@ -183,20 +184,29 @@ const streamsFor = (names: Iterable<string>) => [
 /** Every entry of those streams, through the ledger's own read: the oracle never asks the product's fold. */
 const entries = (names: Iterable<string>) =>
   Effect.map(
-    Effect.forEach(streamsFor(names), (stream) => Ledger.use((ledger) => Stream.runCollect(ledger.read(stream, 0))), {
-      concurrency: 1,
-    }),
+    Effect.forEach(
+      streamsFor(names),
+      (stream) => Ledger.use((ledger) => Stream.runCollect(ledger.read(stream, 0))),
+      {
+        concurrency: 1,
+      },
+    ),
     (all) => all.flatMap((part) => [...part]).sort((a, b) => a.rev - b.rev),
   );
 
 /** The newest rev a turn can see in those streams. */
 const headIn = (turn: LedgerTurn, names: Iterable<string>) =>
-  Math.max(0, ...streamsFor(names).flatMap((stream) => [...turn.read(stream, 0)].map((e) => e.rev)));
+  Math.max(
+    0,
+    ...streamsFor(names).flatMap((stream) => [...turn.read(stream, 0)].map((e) => e.rev)),
+  );
 
 /** Every row of every table, so "nothing was written" covers whatever table a start might use. */
 const snapshot = (sql: Sql): Record<string, ReadonlyArray<Record<string, SqlValue>>> => {
   const tables = sql
-    .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .exec(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
     .map((row) => String(row.name));
 
   return Rec.fromEntries(tables.map((table) => [table, sql.exec(`SELECT * FROM "${table}"`)]));
@@ -208,7 +218,13 @@ const body = (entry: Entry): Record<string, unknown> =>
 
 /** The store's Sql with two cuts: on the next INSERT, or on the first transaction after an INSERT. */
 const cutting = (sql: Sql) => {
-  const fault = { insert: false, afterWrite: false, wrote: false, hit: false, message: "SQLITE_FULL planted" };
+  const fault = {
+    insert: false,
+    afterWrite: false,
+    wrote: false,
+    hit: false,
+    message: "SQLITE_FULL planted",
+  };
 
   const wrapped: Sql = {
     exec: (query, ...params) => {
@@ -293,7 +309,10 @@ const layer = (sql: Sql, next: Effect.Effect<string>, gate?: Gate, seen?: Seen) 
           }),
         ).pipe(Layer.provide(tx));
 
-  const data = Layer.merge(LedgerSql.layer(sql, { reader: "connection:test" }).pipe(Layer.provide(quiet)), gated);
+  const data = Layer.merge(
+    LedgerSql.layer(sql, { reader: "connection:test" }).pipe(Layer.provide(quiet)),
+    gated,
+  );
 
   return ChildrenLedger.layer({ grants: GRANTS, fabrika: Model.ref("fabrika", "p42") }).pipe(
     Layer.provideMerge(
@@ -345,7 +364,8 @@ const sortedKeys = (_key: string, value: unknown) =>
     : value;
 
 /** Equal JSON values, whatever their key order: the model's own comparison. */
-const sameJson = (a: unknown, b: unknown) => JSON.stringify(a, sortedKeys) === JSON.stringify(b, sortedKeys);
+const sameJson = (a: unknown, b: unknown) =>
+  JSON.stringify(a, sortedKeys) === JSON.stringify(b, sortedKeys);
 
 // SAFETY: `fc.jsonValue` makes only JSON values, and a JSON round trip of one gives back a JSON value.
 const Json = fc.jsonValue({ maxDepth: 2 }).map((m) => copied({ v: m }).v as Schema.Json);
@@ -474,7 +494,8 @@ const staleProcesses = (world: World) =>
     held.lives.filter((process) => process !== held.current || held.state !== "live"),
   );
 
-const liveNames = (world: World) => [...world.names].filter(([, held]) => held.state === "live").map(([n]) => n);
+const liveNames = (world: World) =>
+  [...world.names].filter(([, held]) => held.state === "live").map(([n]) => n);
 
 const stoppedNames = (world: World) =>
   [...world.names].filter(([, held]) => held.state !== "live").map(([name]) => name);
@@ -508,7 +529,10 @@ const expected = (world: World, child: Child): Expected => {
     return { outcome: "refused", reason: "name_taken" };
   }
 
-  return { outcome: held.state === "live" ? "already_started" : "already_present", process: held.current };
+  return {
+    outcome: held.state === "live" ? "already_started" : "already_present",
+    process: held.current,
+  };
 };
 
 /** An answer as a failure message shows it: its tag or reason, never a cause. */
@@ -529,7 +553,10 @@ const refused = (answer: Answer, reason: Reason, message: string) => {
 
   if (reason !== "storage") {
     // SAFETY: the `toBeInstanceOf(ChildrenError)` check above already holds for `failure`.
-    expect((failure as ChildrenError).cause, `L6: a refusal (${reason}) carries no cause`).toBeUndefined();
+    expect(
+      (failure as ChildrenError).cause,
+      `L6: a refusal (${reason}) carries no cause`,
+    ).toBeUndefined();
   }
 };
 
@@ -550,10 +577,19 @@ const walk = (
     const store = yield* open;
     const { sql, arm, disarm } = cutting(store.sql);
     const next = ids(...PIDS);
-    const world: World = { names: new Map(), saved: new Map(), unsaved: new Map(), letters: new Map(), n: 0, big: 0 };
+    const world: World = {
+      names: new Map(),
+      saved: new Map(),
+      unsaved: new Map(),
+      letters: new Map(),
+      n: 0,
+      big: 0,
+    };
 
-    const run = <A, E>(effect: Effect.Effect<A, E, Children | ProcessManager | Mailbox>, gate?: Gate) =>
-      effect.pipe(Effect.provide(layer(sql, next.next, gate)), Effect.result);
+    const run = <A, E>(
+      effect: Effect.Effect<A, E, Children | ProcessManager | Mailbox>,
+      gate?: Gate,
+    ) => effect.pipe(Effect.provide(layer(sql, next.next, gate)), Effect.result);
 
     const rowsNow = (names: Iterable<string>) =>
       entries(names).pipe(Effect.provide(layer(sql, next.next)), Effect.orDie);
@@ -567,7 +603,9 @@ const walk = (
     const manager = <A>(f: (p: ProcessManager["Service"]) => Effect.Effect<A, unknown>) =>
       run(ProcessManager.use(f)).pipe(
         Effect.map((answer) => {
-          expect(Result.isSuccess(answer), "a lifecycle move of the walk's own succeeds").toBe(true);
+          expect(Result.isSuccess(answer), "a lifecycle move of the walk's own succeeds").toBe(
+            true,
+          );
 
           return Result.getOrThrow(answer);
         }),
@@ -575,10 +613,18 @@ const walk = (
 
     for (const [name, program] of BOOT) {
       const placed = yield* manager((p) =>
-        p.start(Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: HASH } }), from()),
+        p.start(
+          Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: HASH } }),
+          from(),
+        ),
       );
 
-      world.names.set(name, { program, lives: [placed.process], current: placed.process, state: "live" });
+      world.names.set(name, {
+        program,
+        lives: [placed.process],
+        current: placed.process,
+        state: "live",
+      });
     }
 
     /** A parent the ledger takes: an input of one known process. */
@@ -594,7 +640,10 @@ const walk = (
 
     /** Checks a fresh start's answer and rows, then saves it in the world. */
     const placed = (child: Child, said: From, answer: Answer, label: string) => {
-      expect(Result.isSuccess(answer), `${label}: a free, granted name starts; got ${shown(answer)}`).toBe(true);
+      expect(
+        Result.isSuccess(answer),
+        `${label}: a free, granted name starts; got ${shown(answer)}`,
+      ).toBe(true);
       const started = Result.getOrThrow(answer);
       expect(started._tag, `${label}: a fresh start answers started`).toBe("started");
 
@@ -603,7 +652,10 @@ const walk = (
       }
 
       expect(started.name).toBe(child.name);
-      expect(holder(world, started.process), "L1: a fresh start makes a process nobody had").toBeUndefined();
+      expect(
+        holder(world, started.process),
+        "L1: a fresh start makes a process nobody had",
+      ).toBeUndefined();
       world.names.set(child.name, {
         program: child.code.program,
         lives: [started.process],
@@ -637,7 +689,10 @@ const walk = (
         return;
       }
 
-      expect(snapshot(store.sql), `${label}: an answer that is not a fresh start writes nothing`).toEqual(before);
+      expect(
+        snapshot(store.sql),
+        `${label}: an answer that is not a fresh start writes nothing`,
+      ).toEqual(before);
       world.unsaved.set(child.id, child);
 
       if (want.outcome === "refused") {
@@ -647,10 +702,14 @@ const walk = (
         return;
       }
 
-      expect(Result.isSuccess(answer), `${label}: ${want.outcome} is an answer, not a refusal`).toBe(true);
-      expect(Result.getOrThrow(answer), `${label}: L1 ${want.outcome} names the name's current life`).toEqual(
-        Started.cases[want.outcome].make({ process: want.process, name: child.name }),
-      );
+      expect(
+        Result.isSuccess(answer),
+        `${label}: ${want.outcome} is an answer, not a refusal`,
+      ).toBe(true);
+      expect(
+        Result.getOrThrow(answer),
+        `${label}: L1 ${want.outcome} names the name's current life`,
+      ).toEqual(Started.cases[want.outcome].make({ process: want.process, name: child.name }));
       const requester = holder(world, child.requester.process);
       seen.add(requester?.name === child.name ? "own_name" : want.outcome);
     });
@@ -672,11 +731,16 @@ const walk = (
 
         expect(registered.length, `${name} is registered once`).toBe(1);
         // SAFETY: the `toBe(1)` just above proved `registered` has its one entry.
-        expect(body(registered[0] as Entry), "L5: the brain owns every registered name").toMatchObject({
+        expect(
+          body(registered[0] as Entry),
+          "L5: the brain owns every registered name",
+        ).toMatchObject({
           program: held.program,
           owner: Owner.cases.brain.make({}),
         });
-        const letters = all.filter((e) => e.stream === `${name}/inbox` && Str.startsWith('["start",')(e.id));
+        const letters = all.filter(
+          (e) => e.stream === `${name}/inbox` && Str.startsWith('["start",')(e.id),
+        );
         expect(
           letters.map((e) => ({ id: e.id, m: body(e)["m"] })),
           `L1, L3: ${name}'s first letters, each once and written by its start`,
@@ -692,7 +756,10 @@ const walk = (
         }
 
         expect(line.rev, "L3: the saved start's rev").toBe(answer.rev);
-        expect(body(line), "L5: the started line keeps its requester, its code and the call's parent").toMatchObject({
+        expect(
+          body(line),
+          "L5: the started line keeps its requester, its code and the call's parent",
+        ).toMatchObject({
           process: answer.process,
           name: child.name,
           program: child.code.program,
@@ -708,13 +775,19 @@ const walk = (
         // One turn, and nothing between: the name's registration, its started line and its letter sit
         // at neighboring revs. A sequential walk writes nothing else in between.
         const registration = all.find(
-          (e) => e.stream === "processes" && e._tag === "registered" && body(e)["name"] === child.name,
+          (e) =>
+            e.stream === "processes" && e._tag === "registered" && body(e)["name"] === child.name,
         );
 
-        const turn = [registration?.rev ?? 0, line.rev, ...(letter === undefined ? [] : [letter.rev])];
-        expect(Math.max(...turn) - Math.min(...turn), "L1: registered, started and the first letter are one turn").toBe(
-          turn.length - 1,
-        );
+        const turn = [
+          registration?.rev ?? 0,
+          line.rev,
+          ...(letter === undefined ? [] : [letter.rev]),
+        ];
+        expect(
+          Math.max(...turn) - Math.min(...turn),
+          "L1: registered, started and the first letter are one turn",
+        ).toBe(turn.length - 1);
       }
 
       const info = yield* manager((p) => p.info);
@@ -774,7 +847,11 @@ const walk = (
 
         case "start_stale": {
           const child = childFor(cell, choose(staleProcesses(world), cell.pick));
-          yield* ask(child, said(cell, `in-${child.requester.process}-${world.n}`), "a stale requester");
+          yield* ask(
+            child,
+            said(cell, `in-${child.requester.process}-${world.n}`),
+            "a stale requester",
+          );
           break;
         }
 
@@ -784,16 +861,22 @@ const walk = (
           // The same caller fields, its input in another key order and copied, after a rebuild or not.
           const again: Child = {
             ...first.child,
-            code: { program: first.child.code.program, hash: cell.alt % 2 === 0 ? HASH : "build-b" },
+            code: {
+              program: first.child.code.program,
+              hash: cell.alt % 2 === 0 ? HASH : "build-b",
+            },
             // SAFETY: `first.child.input` is a JSON value, and reordering its keys after a JSON copy keeps it JSON.
-            ...(first.child.input === undefined ? {} : { input: reorder(copied(first.child.input)) as Schema.Json }),
+            ...(first.child.input === undefined
+              ? {}
+              : { input: reorder(copied(first.child.input)) as Schema.Json }),
           };
 
           const answer = yield* startChild(again, said(cell, first.from.parent ?? "none"));
           expect(Result.isSuccess(answer), `L3: a retry of saved ${id} answers`).toBe(true);
-          expect(Result.getOrThrow(answer), `L3: a retry of saved ${id} answers its saved started`).toEqual(
-            Started.cases.started.make(first.answer),
-          );
+          expect(
+            Result.getOrThrow(answer),
+            `L3: a retry of saved ${id} answers its saved started`,
+          ).toEqual(Started.cases.started.make(first.answer));
           unchanged("L3: a retry of a saved start writes nothing");
           seen.add("retried");
           break;
@@ -814,12 +897,17 @@ const walk = (
               : field === 1
                 ? {
                     ...first.child,
-                    code: { ...first.child.code, program: first.child.code.program === MERGER ? WORKER : MERGER },
+                    code: {
+                      ...first.child.code,
+                      program: first.child.code.program === MERGER ? WORKER : MERGER,
+                    },
                   }
                 : field === 2 && processes.length > 0
                   ? {
                       ...first.child,
-                      requester: Recipient.cases.process.make({ process: choose(processes, cell.pick) }),
+                      requester: Recipient.cases.process.make({
+                        process: choose(processes, cell.pick),
+                      }),
                     }
                   : first.child.input === undefined
                     ? { ...first.child, input: {} }
@@ -849,7 +937,9 @@ const walk = (
           const name = choose(liveNames(world), cell.pick);
           // SAFETY: `name` comes from `liveNames(world)`, which lists only names that `world.names` holds.
           const held = world.names.get(name) as Held;
-          yield* manager((p) => p.exit(held.current, cell.alt % 2 === 0 ? NORMAL : SHUTDOWN, from()));
+          yield* manager((p) =>
+            p.exit(held.current, cell.alt % 2 === 0 ? NORMAL : SHUTDOWN, from()),
+          );
           held.state = "ended";
           break;
         }
@@ -860,7 +950,11 @@ const walk = (
           const held = world.names.get(name) as Held;
           yield* manager((p) => p.exit(held.current, CRASHED, from()));
           yield* manager((p) =>
-            p.down(held.current, { reason: "step", crashes: 3, until: 1_800_000_000_000 } satisfies DownPolicy, from()),
+            p.down(
+              held.current,
+              { reason: "step", crashes: 3, until: 1_800_000_000_000 } satisfies DownPolicy,
+              from(),
+            ),
           );
           held.state = "down";
           break;
@@ -911,7 +1005,10 @@ const walk = (
           const kind = cell.alt % 7;
 
           const bad = Match.value(kind).pipe(
-            Match.when(0, (): Bad => ({ child: { ...base, name: choose(names, cell.name) }, reason: "bad_name" })),
+            Match.when(0, (): Bad => ({
+              child: { ...base, name: choose(names, cell.name) },
+              reason: "bad_name",
+            })),
             // A bad name and a bad input at once: the name is judged first.
             Match.when(1, (): Bad => ({
               child: { ...base, name: choose(names, cell.name), input: () => 1 },
@@ -924,7 +1021,10 @@ const walk = (
             Match.when(3, (): Bad => ({
               child: {
                 ...base,
-                code: cell.name % 2 === 0 ? { program: "", hash: HASH } : { program: base.code.program, hash: "" },
+                code:
+                  cell.name % 2 === 0
+                    ? { program: "", hash: HASH }
+                    : { program: base.code.program, hash: "" },
               },
               reason: "bad_input",
             })),
@@ -933,7 +1033,10 @@ const walk = (
               reason: "bad_input",
             })),
             Match.when(5, (): Bad => ({
-              child: { ...base, input: choose([() => 1, 1n, Symbol("x"), { f: () => 1 }], cell.name) },
+              child: {
+                ...base,
+                input: choose([() => 1, 1n, Symbol("x"), { f: () => 1 }], cell.name),
+              },
               reason: "bad_input",
             })),
             Match.orElse((): Bad => ({
@@ -1023,7 +1126,9 @@ const walk = (
             child,
             call,
             // SAFETY: `line` was checked to be defined two lines up, before `process` was read from it.
-            Result.succeed(Started.cases.started.make({ process, name: child.name, rev: (line as Entry).rev })),
+            Result.succeed(
+              Started.cases.started.make({ process, name: child.name, rev: (line as Entry).rev }),
+            ),
             "a cut answer",
           );
           seen.add("cut_answer");
@@ -1074,15 +1179,19 @@ const walk = (
 
           // SAFETY: the requester's exit was just committed by the move above, so its `exited` line is in the rows.
           const exited = (yield* rowsNow([holder(world, requester)?.name ?? ""])).find(
-            (e) => e._tag === "exited" && body(e)["process"] === requester && Str.startsWith("processes/")(e.stream),
+            (e) =>
+              e._tag === "exited" &&
+              body(e)["process"] === requester &&
+              Str.startsWith("processes/")(e.stream),
           ) as Entry;
 
           if (Result.isSuccess(answer) && answer.success._tag === "started") {
             // L4: started only when the requester's exit committed after the write turn.
             expect(want.outcome, "L4: only a fresh start can answer started").toBe("fresh");
-            expect(exited.rev, "L4: a requester exit committed after the write turn leaves started").toBeGreaterThan(
-              answer.success.rev,
-            );
+            expect(
+              exited.rev,
+              "L4: a requester exit committed after the write turn leaves started",
+            ).toBeGreaterThan(answer.success.rev);
             placed(child, call, answer, "a start whose requester exited after its write turn");
             // SAFETY: the start was placed, as the branch's check says, and `placed` records each placed child in `world.names`.
             const life = world.names.get(child.name) as Held;
@@ -1132,8 +1241,15 @@ const prop = (
         const done = new Set<Move>();
         const seen: Tally = new Set();
         const law = walk(open, moves, done, seen);
-        const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
-        const checks = { seed: SEED, numRuns: runsFor(runs), includeErrorInReport: true, endOnFailure: true };
+        const property = fc.asyncProperty(Tape, (tape) =>
+          Effect.runPromiseWith(context)(Effect.scoped(law(tape))),
+        );
+        const checks = {
+          seed: SEED,
+          numRuns: runsFor(runs),
+          includeErrorInReport: true,
+          endOnFailure: true,
+        };
         yield* Effect.promise(() => fc.assert(property, checks));
         // An empty walk cannot pass: every move and every answer the law is about was reached.
         expect([...done].sort(), "every move the law is about ran").toEqual(
@@ -1178,15 +1294,19 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
     const store = yield* open;
     const next = ids(...PIDS);
 
-    const plain = <A, E>(effect: Effect.Effect<A, E, Children | ProcessManager | Mailbox | Ledger>) =>
-      effect.pipe(Effect.provide(layer(store.sql, next.next)));
+    const plain = <A, E>(
+      effect: Effect.Effect<A, E, Children | ProcessManager | Mailbox | Ledger>,
+    ) => effect.pipe(Effect.provide(layer(store.sql, next.next)));
 
     const pids = new Map<string, string>();
 
     for (const [name, program] of BOOT) {
       const placed = yield* plain(
         ProcessManager.use((p) =>
-          p.start(Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: HASH } }), from()),
+          p.start(
+            Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: HASH } }),
+            from(),
+          ),
         ),
       ).pipe(Effect.orDie);
 
@@ -1222,10 +1342,18 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
       return {
         // SAFETY: `prior.input` is a JSON value, and a reordered JSON copy of it is one too.
         child: r.same
-          ? { ...prior, ...(prior.input === undefined ? {} : { input: reorder(copied(prior.input)) as Schema.Json }) }
+          ? {
+              ...prior,
+              ...(prior.input === undefined
+                ? {}
+                : { input: reorder(copied(prior.input)) as Schema.Json }),
+            }
           : r.input % 2 === 0
             ? { ...prior, input: ["changed", r.input] }
-            : { ...prior, code: { ...prior.code, program: prior.code.program === MERGER ? WORKER : MERGER } },
+            : {
+                ...prior,
+                code: { ...prior.code, program: prior.code.program === MERGER ? WORKER : MERGER },
+              },
         // SAFETY: the `prior` racer's requester is a process the boot loop stored in `pids`, so the search finds its name.
         requester: [...pids].find(([, p]) => p === prior.requester.process)?.[0] as string,
       };
@@ -1236,7 +1364,8 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
     let finished = 0;
     const total = children.length + plan.exits.length;
 
-    const turn = (label: string) => Effect.promise(() => s.schedule(Promise.resolve(label), label)).pipe(Effect.asVoid);
+    const turn = (label: string) =>
+      Effect.promise(() => s.schedule(Promise.resolve(label), label)).pipe(Effect.asVoid);
 
     const tasks = [
       ...children.map(({ child }, index) =>
@@ -1246,7 +1375,8 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
               store.sql,
               next.next,
               () => turn(`racer ${index}`),
-              (t) => log.push({ racer: index, head: headIn(t, [plan.name, ...BOOT.map(([n]) => n)]) }),
+              (t) =>
+                log.push({ racer: index, head: headIn(t, [plan.name, ...BOOT.map(([n]) => n)]) }),
             ),
           ),
           Effect.result,
@@ -1262,7 +1392,9 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
           Effect.andThen(
             Effect.gen(function* () {
               const all = yield* plain(entries([plan.name, ...BOOT.map(([n]) => n)]));
-              const child = all.find((x) => x.stream === `processes/${plan.name}` && x._tag === "started");
+              const child = all.find(
+                (x) => x.stream === `processes/${plan.name}` && x._tag === "started",
+              );
 
               const exited = (process: string) =>
                 all.some((x) => x._tag === "exited" && body(x)["process"] === process);
@@ -1270,12 +1402,16 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
               const [name] = choose(REQUESTERS, e);
 
               const target =
-                e === 0 ? (child === undefined ? undefined : String(body(child)["process"])) : pids.get(name);
+                e === 0
+                  ? child === undefined
+                    ? undefined
+                    : String(body(child)["process"])
+                  : pids.get(name);
 
               if (target !== undefined && !exited(target)) {
-                yield* plain(ProcessManager.use((p) => p.exit(target, e === 0 ? NORMAL : SHUTDOWN, from()))).pipe(
-                  Effect.ignore,
-                );
+                yield* plain(
+                  ProcessManager.use((p) => p.exit(target, e === 0 ? NORMAL : SHUTDOWN, from())),
+                ).pipe(Effect.ignore);
               }
             }),
           ),
@@ -1304,7 +1440,10 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
     // The oracle: the ledger's entries, cut at each racer's last turn by the revs the ledger gave.
     const all = yield* plain(entries([plan.name, ...BOOT.map(([n]) => n)]));
     const lives = all.filter((e) => e.stream === `processes/${plan.name}` && e._tag === "started");
-    expect(lives.length, "L2: racing starts of one free name make at most one process").toBeLessThanOrEqual(1);
+    expect(
+      lives.length,
+      "L2: racing starts of one free name make at most one process",
+    ).toBeLessThanOrEqual(1);
     const p = lives[0];
 
     const registered = all.find(
@@ -1312,10 +1451,13 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
     );
 
     const exitedAt = (process: string) =>
-      all.find((e) => e._tag === "exited" && body(e)["process"] === process)?.rev ?? Number.POSITIVE_INFINITY;
+      all.find((e) => e._tag === "exited" && body(e)["process"] === process)?.rev ??
+      Number.POSITIVE_INFINITY;
 
     const letter =
-      p === undefined ? undefined : all.find((e) => e.stream === `${plan.name}/inbox` && e.id === letterId(p.id));
+      p === undefined
+        ? undefined
+        : all.find((e) => e.stream === `${plan.name}/inbox` && e.id === letterId(p.id));
 
     let starts = 0;
 
@@ -1331,13 +1473,20 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
         const same =
           child.code.program === body(p)["program"] &&
           // SAFETY: a started line's body is written by the brain with a `requester` recipient, which has a `process` field when it is a process.
-          child.requester.process === (body(p)["requester"] as { process?: string } | undefined)?.process &&
+          child.requester.process ===
+            (body(p)["requester"] as { process?: string } | undefined)?.process &&
           ((child.input === undefined && letter === undefined) ||
-            (child.input !== undefined && letter !== undefined && sameJson(child.input, body(letter)["m"])));
+            (child.input !== undefined &&
+              letter !== undefined &&
+              sameJson(child.input, body(letter)["m"])));
 
         if (same) {
           expect(Result.isSuccess(answer) ? answer.success : answer.failure, label).toEqual(
-            Started.cases.started.make({ process: String(body(p)["process"]), name: plan.name, rev: p.rev }),
+            Started.cases.started.make({
+              process: String(body(p)["process"]),
+              name: plan.name,
+              rev: p.rev,
+            }),
           );
           starts++;
           seen.add("started");
@@ -1366,9 +1515,10 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
         return;
       }
 
-      expect(registered !== undefined && registered.rev <= at, `${label}: a racer never answers from a free name`).toBe(
-        true,
-      );
+      expect(
+        registered !== undefined && registered.rev <= at,
+        `${label}: a racer never answers from a free name`,
+      ).toBe(true);
 
       // SAFETY: the `expect` above proved `registered` is defined before this line reads it.
       if (body(registered as Entry)["program"] !== child.code.program) {
@@ -1379,7 +1529,8 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
       }
 
       // SAFETY: the name is registered to this very program, so one racer's start was placed and `lives[0]` is its started line.
-      const tag = exitedAt(String(body(p as Entry)["process"])) <= at ? "already_present" : "already_started";
+      const tag =
+        exitedAt(String(body(p as Entry)["process"])) <= at ? "already_present" : "already_started";
       expect(Result.isSuccess(answer) ? answer.success : answer.failure, label).toEqual(
         // SAFETY: as on the line above, the start that holds the name was placed, so `p` is its started line.
         Started.cases[tag].make({ process: String(body(p as Entry)["process"]), name: plan.name }),
@@ -1400,7 +1551,11 @@ const Secret = fc
   .map(([word, suffix]) => word + suffix);
 
 /** Every form a secret could take in an output: raw, JSON-escaped and percent-encoded. */
-const forms = (secret: string) => [secret, Str.slice(1, -1)(JSON.stringify(secret)), encodeURIComponent(secret)];
+const forms = (secret: string) => [
+  secret,
+  Str.slice(1, -1)(JSON.stringify(secret)),
+  encodeURIComponent(secret),
+];
 
 const capture = Effect.fnUntraced(function* (sql: Sql) {
   const context = yield* Layer.build(SpanSink.layer(sql, { object: "p42-secrets" }));
@@ -1408,7 +1563,11 @@ const capture = Effect.fnUntraced(function* (sql: Sql) {
   const lines: Array<string> = [];
 
   const logger = Logger.make((options) => {
-    lines.push(Logger.formatSimple.log(options), Logger.formatLogFmt.log(options), Logger.formatJson.log(options));
+    lines.push(
+      Logger.formatSimple.log(options),
+      Logger.formatLogFmt.log(options),
+      Logger.formatJson.log(options),
+    );
   });
 
   // Inspect the real sink's saved span and failure content, including nested storage causes.
@@ -1426,11 +1585,17 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
     const { sql, arm, disarm } = cutting(store.sql);
     const pids = ids(...PIDS);
     let defect = false;
-    const next = Effect.suspend(() => (defect ? Effect.die(new Error(`defect ${secret}`)) : pids.next));
+    const next = Effect.suspend(() =>
+      defect ? Effect.die(new Error(`defect ${secret}`)) : pids.next,
+    );
 
     const boot = yield* ProcessManager.use((p) =>
       p.start(
-        Start.cases.first.make({ id: "boot:queue:1", name: "queue:1", code: { program: QUEUE, hash: HASH } }),
+        Start.cases.first.make({
+          id: "boot:queue:1",
+          name: "queue:1",
+          code: { program: QUEUE, hash: HASH },
+        }),
         from(),
       ),
     ).pipe(Effect.provide(layer(sql, next)), Effect.orDie);
@@ -1454,7 +1619,11 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
         if (Option.isSome(failure) && failure.value instanceof ChildrenError) {
           const error = failure.value;
           // The caller keeps the cause value. Only the error's other fields are rendered outputs.
-          outputs.push(error.message, String(error.reason), JSON.stringify({ ...error, cause: undefined }));
+          outputs.push(
+            error.message,
+            String(error.reason),
+            JSON.stringify({ ...error, cause: undefined }),
+          );
           seen.add(error.reason);
         } else {
           outputs.push(Cause.pretty(exit.cause));
@@ -1464,9 +1633,10 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
 
       for (const output of outputs) {
         for (const form of forms(secret)) {
-          expect(Str.includes(form)(output), `L11: a secret reached an output: ${Str.slice(0, 200)(output)}`).toBe(
-            false,
-          );
+          expect(
+            Str.includes(form)(output),
+            `L11: a secret reached an output: ${Str.slice(0, 200)(output)}`,
+          ).toBe(false);
         }
       }
     };
@@ -1524,7 +1694,11 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
               name: `merger:${n}`,
               code: { program: MERGER, hash: HASH },
               requester: Recipient.cases.process.make({ process: boot.process }),
-              input: { ...Tag.cases.land.make({}), token: secret, nested: [`Bearer ${secret}`, cell.m] },
+              input: {
+                ...Tag.cases.land.make({}),
+                token: secret,
+                nested: [`Bearer ${secret}`, cell.m],
+              },
             });
 
       if (move === "storage") {
@@ -1554,7 +1728,9 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
           if (Exit.isFailure(exit)) {
             const error = Cause.findErrorOption(exit.cause);
             expect(
-              Option.isSome(error) && error.value instanceof ChildrenError && error.value.cause !== undefined,
+              Option.isSome(error) &&
+                error.value instanceof ChildrenError &&
+                error.value.cause !== undefined,
               "L11: the library caller retains the storage cause value",
             ).toBe(true);
           }
@@ -1576,7 +1752,9 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
         pending.delete(child.id);
       }
 
-      const rows = yield* entries([...saved.values()].map((s) => s.child.name)).pipe(Effect.provide(layer(sql, next)));
+      const rows = yield* entries([...saved.values()].map((s) => s.child.name)).pipe(
+        Effect.provide(layer(sql, next)),
+      );
 
       for (const { child } of saved.values()) {
         const letters = rows.filter((row) => row.id === letterId(child.id));
@@ -1587,7 +1765,9 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
       seen.add(move);
     });
 
-    yield* Effect.promise(() => fc.asyncModelRun(() => ({ model: { saved, pending, ended }, real: { step } }), tape));
+    yield* Effect.promise(() =>
+      fc.asyncModelRun(() => ({ model: { saved, pending, ended }, real: { step } }), tape),
+    );
     expect(done.size, "L11: the operation walk was not empty").toBeGreaterThan(0);
   });
 
@@ -1613,7 +1793,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           const seen: Tally = new Set();
           const law = race(open, seen);
           const turns = fc.scheduler();
-          const property = fc.asyncProperty(turns, Race, (s, p) => runPromise(Effect.scoped(law(s, p))));
+          const property = fc.asyncProperty(turns, Race, (s, p) =>
+            runPromise(Effect.scoped(law(s, p))),
+          );
 
           const checks = {
             seed: SEED,
@@ -1657,7 +1839,17 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
         "cut_answer",
         "reopen",
       ],
-      ["start", "retry_saved", "retry_changed", "retry_unsaved", "exit", "down", "restart", "cut_answer", "reopen"],
+      [
+        "start",
+        "retry_saved",
+        "retry_changed",
+        "retry_unsaved",
+        "exit",
+        "down",
+        "restart",
+        "cut_answer",
+        "reopen",
+      ],
       ["retried", "id_reused", "cut_answer", "asked_afresh"],
       { fast: 20, full: 200 },
     );
@@ -1693,7 +1885,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
           const seen: Tally = new Set();
           const law = secrets(open, seen);
-          const property = fc.asyncProperty(Secret, Tape, (x, tape) => runPromise(Effect.scoped(law(x, tape))));
+          const property = fc.asyncProperty(Secret, Tape, (x, tape) =>
+            runPromise(Effect.scoped(law(x, tape))),
+          );
 
           const checks = {
             seed: SEED,
@@ -1704,7 +1898,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
 
           yield* Effect.promise(() => fc.assert(property, checks));
           expect([...seen].sort()).toEqual(
-            expect.arrayContaining(["answer", "storage", "defect", "retry", "recover", "reopen", "exit"].sort()),
+            expect.arrayContaining(
+              ["answer", "storage", "defect", "retry", "recover", "reopen", "exit"].sort(),
+            ),
           );
         }),
       600_000,

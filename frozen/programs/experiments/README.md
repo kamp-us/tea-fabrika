@@ -6,10 +6,10 @@ then the list as markdown, and it ends. It reads through the `Experiments` servi
 and writes nothing. The fabrika app lists it.
 
 ```ts
-import {call} from "@kampus/fabrika-old";
-import {experiments} from "@tea-fabrika/experiments";
+import { call } from "@kampus/fabrika-old";
+import { experiments } from "@tea-fabrika/experiments";
 
-yield* call(experiments, {});
+yield * call(experiments, {});
 // {kind: "called", heard: [
 //   {name: "row", value: {n: "170", title: "The experiments program", date: "2026-10-30", runs: 1,
 //     latest: {run: "170.ed1e1dcf9719", label: "170-1", status: "finished", headline: {key: "agreed", value: 0.5}}}},
@@ -38,8 +38,8 @@ tsh> experiments | markdown        the list, drawn in a window; no table under i
 
 ## What's in it
 
-| Import | File | What it gives |
-|---|---|---|
+| Import                     | File           | What it gives                                                                                          |
+| -------------------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
 | `@tea-fabrika/experiments` | `src/index.ts` | `experiments`, the program: no flags, no inputs, outputs `row` and `markdown`. It needs `Experiments`. |
 
 - No machine and no window: it reads once and sends, as `seq` does. A program's view needs a

@@ -25,6 +25,7 @@ import {
 } from "effect";
 import { Ndjson } from "effect/encoding";
 import { Socket } from "effect/socket";
+
 import { AGENTS_PROTOCOL, HostAnswer, MAX_LINE } from "./handshake.ts";
 
 // The stdio bridge: what an MCP client starts (`claude mcp add ... -- fabrika mcp --as claude`).
@@ -94,7 +95,9 @@ const CLOSED = "the host closed the socket";
  * is the host closing the socket. Anything else is the socket's own error.
  */
 const endedWhy = (e: Socket.SocketError): string =>
-  e.reason._tag === "SocketCloseError" && e.reason.code === 1000 ? CLOSED : `the socket ended: ${e.message}`;
+  e.reason._tag === "SocketCloseError" && e.reason.code === 1000
+    ? CLOSED
+    : `the socket ended: ${e.message}`;
 
 const Id = Schema.Union([Schema.String, Schema.Number]);
 type Id = typeof Id.Type;
@@ -257,7 +260,11 @@ export const bridge = (
     const fromHost = (conn: Conn, line: unknown): Effect.Effect<void, BridgeStopped> => {
       const replayed = kept.initialize;
 
-      if (link._tag !== "Replaying" || replayed === null || answeredId(envelope(line)) !== replayed.id) {
+      if (
+        link._tag !== "Replaying" ||
+        replayed === null ||
+        answeredId(envelope(line)) !== replayed.id
+      ) {
         return Effect.sync(() => toClientFrom(conn, line));
       }
 
@@ -337,7 +344,9 @@ export const bridge = (
       return dial.pipe(
         Effect.flatMap((socket) =>
           Stream.fromQueue(conn.toHost).pipe(
-            Stream.pipeThroughChannel(Ndjson.duplex({ maxLineBytes: MAX_LINE })(Socket.toChannel(socket))),
+            Stream.pipeThroughChannel(
+              Ndjson.duplex({ maxLineBytes: MAX_LINE })(Socket.toChannel(socket)),
+            ),
             Stream.runForEach((line) => {
               if (shook) {
                 return fromHost(conn, line);
@@ -391,7 +400,9 @@ export const bridge = (
 
           return Effect.logInfo("host_lost").pipe(
             Effect.annotateLogs({ agent, why }),
-            Effect.as(recordFailure(link._tag === "Replaying" ? link.streak : initRetry(), why, now)),
+            Effect.as(
+              recordFailure(link._tag === "Replaying" ? link.streak : initRetry(), why, now),
+            ),
           );
         }
       }
@@ -423,7 +434,9 @@ export const bridge = (
 
       if (over) {
         if (link._tag === "Opening") {
-          return yield* new BridgeStopped({ why: "the host closed the socket before its handshake" });
+          return yield* new BridgeStopped({
+            why: "the host closed the socket before its handshake",
+          });
         }
 
         break;

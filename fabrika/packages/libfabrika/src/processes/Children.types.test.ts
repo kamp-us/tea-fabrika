@@ -8,6 +8,7 @@
 // the pinned layer type below refuses.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect, Layer } from "effect";
+
 import type { LedgerTransaction } from "../ledger/LedgerTransaction.ts";
 import type { StartProgram } from "../permissions/Model.ts";
 import type * as Rebac from "../permissions/Rebac.ts";
@@ -24,8 +25,12 @@ it("type: L16 a sender's start does not compile without its proof, and the layer
   expectTypeOf<ReturnType<typeof ChildrenLedger.layer>>().toEqualTypeOf<
     Layer.Layer<Children, never, LedgerTransaction | ProcessManager | Relations | Senders>
   >();
-  expectTypeOf<Parameters<typeof ChildrenLedger.layer>[0]["fabrika"]>().toEqualTypeOf<Rebac.Ref<"fabrika">>();
-  expectTypeOf<ReturnType<Children["Service"]["start"]>>().toEqualTypeOf<Effect.Effect<Started, ChildrenError>>();
+  expectTypeOf<Parameters<typeof ChildrenLedger.layer>[0]["fabrika"]>().toEqualTypeOf<
+    Rebac.Ref<"fabrika">
+  >();
+  expectTypeOf<ReturnType<Children["Service"]["start"]>>().toEqualTypeOf<
+    Effect.Effect<Started, ChildrenError>
+  >();
   // A start that still needs StartProgram is not the service's start: provide the proof.
   expectTypeOf<Unproved>().not.toExtend<ReturnType<Children["Service"]["start"]>>();
 });

@@ -4,6 +4,7 @@
 // a folder turns NodeModulesTest's shape to `folder`. Today's tooling (0113), following fabrika/'s rules
 // (0033).
 import { Effect, Layer } from "effect";
+
 import { Commands, Ended } from "./Commands.ts";
 import type { Folder } from "./NodeModulesTest.ts";
 
@@ -26,7 +27,13 @@ export const script = (answers: Script["answers"], log: Array<string>, folder: F
 });
 
 const keyFor = (args: ReadonlyArray<string>) =>
-  args[0] === "install" ? "install" : args[0] === "exec" ? "patch" : args[0] === "-r" ? "check" : undefined;
+  args[0] === "install"
+    ? "install"
+    : args[0] === "exec"
+      ? "patch"
+      : args[0] === "-r"
+        ? "check"
+        : undefined;
 
 export const layer = (s: Script): Layer.Layer<Commands> =>
   Layer.succeed(
@@ -44,7 +51,10 @@ export const layer = (s: Script): Layer.Layer<Commands> =>
           s.log.push(`run ${line}`);
           const answer = s.answers[key] ?? { ended: Ended.cases.exited.make({ code: 0 }) };
 
-          const passed = Ended.match(answer.ended, { exited: ({ code }) => code === 0, signaled: () => false });
+          const passed = Ended.match(answer.ended, {
+            exited: ({ code }) => code === 0,
+            signaled: () => false,
+          });
 
           if (key === "install" && passed && answer.leavesFolder !== false) {
             s.folder.shape = "folder";

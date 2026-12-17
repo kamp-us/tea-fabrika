@@ -2,7 +2,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { afterAll, describe, expect, it } from "@effect/vitest";
+
 import { codexEnvOf, flagsOf } from "../codex/adapter.ts";
 import { codexEnv } from "./harness.ts";
 
@@ -42,7 +44,15 @@ const SLOW = 120_000;
 const hostGit = (cwd: string, args: readonly string[]) =>
   execFileSync(
     "git",
-    ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main", ...args],
+    [
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "init.defaultBranch=main",
+      ...args,
+    ],
     {
       cwd,
       env: {
@@ -84,11 +94,15 @@ const laneCopy = () => {
 
 /** One shell line in Codex's box, in the copy, with the env and config Codex is handed. */
 const inBox = (copy: ReturnType<typeof laneCopy>, line: string) => {
-  const ran = spawnSync("codex", ["sandbox", ...flagsOf(copy.config), "--", "/bin/sh", "-c", line], {
-    cwd: copy.folder,
-    env: copy.env,
-    encoding: "utf8",
-  });
+  const ran = spawnSync(
+    "codex",
+    ["sandbox", ...flagsOf(copy.config), "--", "/bin/sh", "-c", line],
+    {
+      cwd: copy.folder,
+      env: copy.env,
+      encoding: "utf8",
+    },
+  );
   return { status: ran.status, said: `${ran.stdout ?? ""}${ran.stderr ?? ""}`.trim() };
 };
 

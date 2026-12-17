@@ -33,6 +33,7 @@ import { BridgeStopped, bridge } from "@kampus/fabrika-old/mcp";
 import { From } from "@kampus/pipeline/tickets/ticket";
 import { Config, Console, Effect, Logger, Option, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+
 import { addressOf, connectAndRestart, invite, members } from "./host/connection.ts";
 import { dryRun, MoveStopped, move, reportOf } from "./host/move.ts";
 import { type Post, post } from "./host/post.ts";
@@ -107,9 +108,13 @@ const moveCmd = Command.make(
   {
     home,
     from: Flag.String("from").pipe(Flag.withDescription("the laptop's ledger file, read only")),
-    to: Flag.String("to").pipe(Flag.withDescription("the new ledger's address: the server's URL, then the project")),
+    to: Flag.String("to").pipe(
+      Flag.withDescription("the new ledger's address: the server's URL, then the project"),
+    ),
     login: Flag.optional(Flag.String("login")).pipe(Flag.withDescription("your GitHub login")),
-    key: Flag.optional(Flag.String("key")).pipe(Flag.withDescription("your SSH key file, Ed25519, no passphrase")),
+    key: Flag.optional(Flag.String("key")).pipe(
+      Flag.withDescription("your SSH key file, Ed25519, no passphrase"),
+    ),
     // Left out, it is a real move: a boolean flag without a default is a required one.
     dryRun: Flag.Boolean("dry-run").pipe(
       Flag.withDefault(false),
@@ -163,11 +168,15 @@ const moveCmd = Command.make(
         yield* Effect.logInfo(line);
       }
 
-      yield* Effect.logInfo(`moved and sealed; ${a.from} stays as it was; start the app again to use ${a.to}`);
+      yield* Effect.logInfo(
+        `moved and sealed; ${a.from} stays as it was; start the app again to use ${a.to}`,
+      );
     }),
 );
 
-const as = Flag.String("as").pipe(Flag.withDescription("the agent's name: it writes as agent:<name>, for you"));
+const as = Flag.String("as").pipe(
+  Flag.withDescription("the agent's name: it writes as agent:<name>, for you"),
+);
 const body = Flag.FileText("body-file").pipe(Flag.withDescription("the text, in a file"));
 const ticket = Argument.Int("ticket").pipe(Argument.withDescription("the ticket's number"));
 
@@ -214,7 +223,9 @@ const postCmd = Command.make("post").pipe(
     Command.make("comment", { home, as, body, ticket }, (a) =>
       posting(a, [{ type: "comment", value: { ticket: a.ticket, body: a.body.trim() } }]),
     ),
-    Command.make("close", { home, as, ticket }, (a) => posting(a, [{ type: "close", value: { ticket: a.ticket } }])),
+    Command.make("close", { home, as, ticket }, (a) =>
+      posting(a, [{ type: "close", value: { ticket: a.ticket } }]),
+    ),
     Command.make("list", { home, as }, (a) => posting(a, [])),
   ]),
 );
@@ -259,4 +270,6 @@ const fabrika = Command.make("fabrika").pipe(
   Command.withSubcommands([connectCmd, inviteCmd, membersCmd, moveCmd, postCmd, mcpCmd]),
 );
 
-NodeRuntime.runMain(Command.run(fabrika, { version: "0.0.0" }).pipe(Effect.provide(NodeServices.layer)));
+NodeRuntime.runMain(
+  Command.run(fabrika, { version: "0.0.0" }).pipe(Effect.provide(NodeServices.layer)),
+);

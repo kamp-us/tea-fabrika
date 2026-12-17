@@ -3,9 +3,20 @@
 // text of a refused frame, a value the schema refuses, and frames sent before the socket failed), then reads everything the run
 // handed out, in every form a secret is written in.
 import { assert, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Inspectable, Option, Predicate, References, Schema, Stream } from "effect";
+import {
+  Cause,
+  Effect,
+  Exit,
+  Inspectable,
+  Option,
+  Predicate,
+  References,
+  Schema,
+  Stream,
+} from "effect";
 import type { Tracer } from "effect";
 import { Socket } from "effect/socket";
+
 import { Format, FormatError, NoSharedVersion, Transport } from "./index.ts";
 import * as MemorySocket from "./MemorySocket.ts";
 import {
@@ -64,7 +75,8 @@ const refused = (reason: FormatError["reason"]) => (exit: Exit.Exit<unknown, unk
   ).toEqual(Option.some(reason));
 };
 
-const decoding = (frame: string) => Stream.make(frame).pipe(Transport.decode(Message), Stream.runCollect);
+const decoding = (frame: string) =>
+  Stream.make(frame).pipe(Transport.decode(Message), Stream.runCollect);
 
 /** The flows (t) of one drawn secret. */
 const flows = (secret: string, cut: number): ReadonlyArray<Flow> => {
@@ -97,7 +109,9 @@ const flows = (secret: string, cut: number): ReadonlyArray<Flow> => {
     },
     {
       name: "k: the secret as a tag the schema does not know",
-      run: decoding(notification("value", wire).replace(JSON.stringify(wire._tag), JSON.stringify(secret))),
+      run: decoding(
+        notification("value", wire).replace(JSON.stringify(wire._tag), JSON.stringify(secret)),
+      ),
       check: refused("value"),
     },
     {
@@ -134,7 +148,9 @@ const flows = (secret: string, cut: number): ReadonlyArray<Flow> => {
         const { error } = failureFrom(exit);
 
         expect(
-          Option.flatMap(error, (each) => (Socket.isSocketError(each) ? exitClose(Exit.fail(each)) : Option.none())),
+          Option.flatMap(error, (each) =>
+            Socket.isSocketError(each) ? exitClose(Exit.fail(each)) : Option.none(),
+          ),
           "the socket fails with the close",
         ).toEqual(Option.some({ code: 1011, reason: "gone" }));
       },
@@ -143,7 +159,10 @@ const flows = (secret: string, cut: number): ReadonlyArray<Flow> => {
 };
 
 /** Runs every flow of a secret, under a tracer and a logger that keep what they are handed, at every log level. */
-const observe = (secret: string, cut: number): Effect.Effect<ReadonlyArray<Observed>, never, Format> =>
+const observe = (
+  secret: string,
+  cut: number,
+): Effect.Effect<ReadonlyArray<Observed>, never, Format> =>
   Effect.forEach(
     flows(secret, cut),
     (flow) =>
@@ -236,7 +255,9 @@ const errorTexts = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
     ...(Exit.isFailure(exit)
       ? [
           Cause.pretty(exit.cause),
-          ...Cause.prettyErrors(exit.cause).map((each) => `${each.name} ${each.message}\n${each.stack ?? ""}`),
+          ...Cause.prettyErrors(exit.cause).map(
+            (each) => `${each.name} ${each.message}\n${each.stack ?? ""}`,
+          ),
         ]
       : []),
     ...Option.match(error, {
@@ -292,7 +313,10 @@ const VERSION = 1;
 const failed = (run: ReturnType<typeof attempt>) =>
   Effect.map(run, (each) => Option.getOrElse(each.exit, () => assert.fail("a hello flow stalled")));
 
-const secretFlows = (secret: string, draw: Parameters<typeof connectionCases>[0]): ReadonlyArray<HelloFlow> => {
+const secretFlows = (
+  secret: string,
+  draw: Parameters<typeof connectionCases>[0],
+): ReadonlyArray<HelloFlow> => {
   const client = { versions: [VERSION], features: draw.features };
   const nonce = secret;
   const admitted = Admitted.make({ name: secret });
@@ -320,7 +344,13 @@ const secretFlows = (secret: string, draw: Parameters<typeof connectionCases>[0]
     {
       name: "a: the secret in the text of a first frame that is no frame",
       run: Effect.map(
-        failed(attempt({ app: signInApp, client, program: scripted(Option.some(`~${secret}`), Option.none()) })),
+        failed(
+          attempt({
+            app: signInApp,
+            client,
+            program: scripted(Option.some(`~${secret}`), Option.none()),
+          }),
+        ),
         (exit) => exit,
       ),
       fails: true,
@@ -333,7 +363,9 @@ const secretFlows = (secret: string, draw: Parameters<typeof connectionCases>[0]
             app: signInApp,
             client,
             program: scripted(
-              Option.some(`{"jsonrpc":"2.0","method":"challenge","params":{"value":{"nonce":7,"note":"${secret}"}}}`),
+              Option.some(
+                `{"jsonrpc":"2.0","method":"challenge","params":{"value":{"nonce":7,"note":"${secret}"}}}`,
+              ),
               Option.none(),
             ),
           }),
@@ -349,7 +381,10 @@ const secretFlows = (secret: string, draw: Parameters<typeof connectionCases>[0]
           attempt({
             app: signInApp,
             client,
-            program: scripted(Option.some(goodChallenge(nonce)), Option.some(answerFrame(VERSION, 0, admitted))),
+            program: scripted(
+              Option.some(goodChallenge(nonce)),
+              Option.some(answerFrame(VERSION, 0, admitted)),
+            ),
           }),
         ),
         (exit) => exit,
@@ -402,7 +437,9 @@ const observeHello = (secret: string, draw: Parameters<typeof connectionCases>[0
           Effect.provideService(References.MinimumLogLevel, "All"),
         );
 
-        expect(Exit.isFailure(exit), `${flow.name}: the flow comes to what it should`).toBe(flow.fails);
+        expect(Exit.isFailure(exit), `${flow.name}: the flow comes to what it should`).toBe(
+          flow.fails,
+        );
 
         return { name: flow.name, exit, spans, lines: logs.lines };
       }),
@@ -468,14 +505,19 @@ it.effect.prop(
 /** Every text a failed hello flow hands out, and the JSON writing of its error. */
 const helloErrorTexts = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> => {
   const error = failureFrom(exit).error;
-  const writing = Schema.encodeUnknownOption(Schema.toCodecJson(Schema.Union([FormatError, NoSharedVersion])));
+  const writing = Schema.encodeUnknownOption(
+    Schema.toCodecJson(Schema.Union([FormatError, NoSharedVersion])),
+  );
 
   return [
     ...errorTexts(exit),
     ...Option.match(error, {
       onNone: () => [],
       onSome: (each) => [
-        Option.match(writing(each), { onNone: () => "", onSome: (written) => JSON.stringify(written) }),
+        Option.match(writing(each), {
+          onNone: () => "",
+          onSome: (written) => JSON.stringify(written),
+        }),
         Predicate.isObject(each) ? (JSON.stringify(each) ?? "") : "",
       ],
     }),

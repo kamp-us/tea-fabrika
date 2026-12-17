@@ -3,11 +3,20 @@
 // it runs on every pull request. The one real process is K12 (bin.integration.test.ts). Each law applies every class to
 // each seed it draws and fails when a class it lists was not reached.
 import { posix } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import { Console, Effect, Formatter, Layer, Path, Predicate, Ref } from "effect";
 import { Command } from "effect/cli";
-import { endings, ENDING_IDS, GOING_ON, refusalIds, refusals, buildWorld } from "./run.cases.test-support.ts";
+
+import {
+  endings,
+  ENDING_IDS,
+  GOING_ON,
+  refusalIds,
+  refusals,
+  buildWorld,
+} from "./run.cases.test-support.ts";
 import {
   ancestors,
   at,
@@ -88,7 +97,13 @@ describe("K1, only direct dependencies with kalfa.cli are loaded", () => {
             entry: exporting(sub(2)),
           },
           // (b) a field with other keys only
-          { name: name(3), lists: ["dependencies"], installed: true, kalfa: { other: 1 }, entry: exporting(sub(3)) },
+          {
+            name: name(3),
+            lists: ["dependencies"],
+            installed: true,
+            kalfa: { other: 1 },
+            entry: exporting(sub(3)),
+          },
           // (a) only in `devDependencies`
           {
             name: name(4),
@@ -100,12 +115,26 @@ describe("K1, only direct dependencies with kalfa.cli are loaded", () => {
           // (b) no field at all
           { name: name(7), lists: ["dependencies"], installed: true, entry: exporting(sub(7)) },
           // (c) a dependency of a dependency, and an installed package nothing lists
-          { name: name(5), lists: [], installed: true, kalfa: { cli: "./cli" }, entry: exporting(sub(5)) },
-          { name: name(6), lists: [], installed: true, kalfa: { cli: "./cli" }, entry: exporting(sub(6)) },
+          {
+            name: name(5),
+            lists: [],
+            installed: true,
+            kalfa: { cli: "./cli" },
+            entry: exporting(sub(5)),
+          },
+          {
+            name: name(6),
+            lists: [],
+            installed: true,
+            kalfa: { cli: "./cli" },
+            entry: exporting(sub(6)),
+          },
         ];
 
         // What the law expects, by the rule and not by the code: a dependency the root lists, whose manifest has `cli`.
-        const wanted = deps.filter((dep) => dep.lists.length > 0 && Predicate.hasProperty(dep.kalfa, "cli"));
+        const wanted = deps.filter(
+          (dep) => dep.lists.length > 0 && Predicate.hasProperty(dep.kalfa, "cli"),
+        );
         const listed = deps.filter((dep) => dep.lists.length > 0).map((dep) => dep.name);
 
         const repos = [
@@ -125,13 +154,17 @@ describe("K1, only direct dependencies with kalfa.cli are loaded", () => {
           const loads = run.calls.filter(Call.$is("Load"));
           const reads = run.calls.filter(Call.$is("Read"));
 
-          expect(loads.map((call) => call.pkg).toSorted(), id).toEqual(expected.map((dep) => dep.name).toSorted());
+          expect(loads.map((call) => call.pkg).toSorted(), id).toEqual(
+            expected.map((dep) => dep.name).toSorted(),
+          );
 
           for (const call of loads) {
             const found = expected.find((dep) => dep.name === call.pkg);
             const cli = Predicate.hasProperty(found?.kalfa, "cli") ? found.kalfa.cli : undefined;
 
-            expect(call.specifier, `${id}: the specifier of ${call.pkg}`).toBe(toSpecifier(call.pkg, String(cli)));
+            expect(call.specifier, `${id}: the specifier of ${call.pkg}`).toBe(
+              toSpecifier(call.pkg, String(cli)),
+            );
           }
 
           // Nothing but what the root lists is read: not a dependency's own dependency, not an installed package nothing lists.
@@ -144,16 +177,19 @@ describe("K1, only direct dependencies with kalfa.cli are loaded", () => {
           const firstLoad = run.calls.findIndex(Call.$is("Load"));
 
           if (firstLoad >= 0) {
-            expect(run.calls.slice(firstLoad).some(Call.$is("Read")), `${id}: a manifest was read after a load`).toBe(
-              false,
-            );
+            expect(
+              run.calls.slice(firstLoad).some(Call.$is("Read")),
+              `${id}: a manifest was read after a load`,
+            ).toBe(false);
           }
         }
 
         // A name that two lists name is loaded once.
         const twice = yield* runOn(buildRepo(repoFolder(drawn), deps), ["--help"]);
 
-        expect(twice.calls.filter(Call.$is("Load")).filter((call) => call.pkg === name(1)).length).toBe(1);
+        expect(
+          twice.calls.filter(Call.$is("Load")).filter((call) => call.pkg === name(1)).length,
+        ).toBe(1);
         expect(reachedAll(reached, ["lists", "empty-lists", "no-lists"])).toEqual([]);
       }),
     check,
@@ -241,7 +277,8 @@ it.effect.prop(
 );
 
 /** True when a line holds a break the line must not have. */
-const broken = (line: string): boolean => line.includes("\n") || line.includes("\r") || holdsRaw(line);
+const broken = (line: string): boolean =>
+  line.includes("\n") || line.includes("\r") || holdsRaw(line);
 
 // K4. Plant: write the message raw, and a line break splits the line; leave `\` as it is, and the undone escape
 // differs; escape LF only, and a lone CR stays; escape Cc only, and U+202E stays; leave out the hint; print the lines at
@@ -261,7 +298,9 @@ it.effect.prop(
         expect(lines, `${found.id}: the diagnostic lines`).toEqual(found.diag);
 
         for (const line of lines) {
-          expect(broken(line), `${found.id}: a line breaks or holds a raw control character`).toBe(false);
+          expect(broken(line), `${found.id}: a line breaks or holds a raw control character`).toBe(
+            false,
+          );
           expect(line.endsWith(" Hint: ") || / Hint: /.test(line), found.id).toBe(true);
         }
       }
@@ -286,9 +325,10 @@ it.effect.prop(
         // The drawn repo lists its packages in one order and its root names sort in another, so a help that lists the
         // subcommands in the order they were found is not the sorted one.
         if (found.id === "help/root") {
-          expect(found.roots.toSorted(), "the root names are not in the order of their packages").not.toEqual(
-            found.roots,
-          );
+          expect(
+            found.roots.toSorted(),
+            "the root names are not in the order of their packages",
+          ).not.toEqual(found.roots);
         }
 
         expect(run.out, `${found.id}: standard output`).toEqual(found.out);
@@ -326,7 +366,10 @@ it.effect.prop(
 
         // Several refusals at once are one line: each message, one space between.
         if (found.id === "parse/many-flags") {
-          expect(found.parseErrors, `${found.id}: effect/cli refused more than once`).toBeGreaterThan(1);
+          expect(
+            found.parseErrors,
+            `${found.id}: effect/cli refused more than once`,
+          ).toBeGreaterThan(1);
         }
 
         expect(last.startsWith("kalfa: "), found.id).toBe(true);
@@ -334,7 +377,9 @@ it.effect.prop(
         expect(run.err.filter((entry) => entry.startsWith("kalfa: ")).length, found.id).toBe(1);
         // Undoing the escape gives the message back, byte for byte.
         expect(unescape(last.slice("kalfa: ".length)), found.id).toBe(found.failure);
-        expect(run.err.filter((entry) => !isHelp(entry)).length, found.id).toBe(found.diag.length + 1);
+        expect(run.err.filter((entry) => !isHelp(entry)).length, found.id).toBe(
+          found.diag.length + 1,
+        );
       }
 
       expect(reachedAll(reached, ENDING_IDS)).toEqual([]);
@@ -404,7 +449,9 @@ it.effect.prop(
           const values = [...(prints[index]?.attributes.values() ?? [])];
 
           expect(values, `${label}: cli.print ${index} holds the code`).toContain(report.code);
-          expect(values, `${label}: cli.print ${index} holds the severity`).toContain(report.severity);
+          expect(values, `${label}: cli.print ${index} holds the severity`).toContain(
+            report.severity,
+          );
         });
 
         for (const print of prints) {
@@ -421,7 +468,10 @@ it.effect.prop(
           ).toBe(true);
         }
 
-        expect(root?.attributes.get("kalfa.cli.version"), `${label}: the version of the package`).toBe(version);
+        expect(
+          root?.attributes.get("kalfa.cli.version"),
+          `${label}: the version of the package`,
+        ).toBe(version);
       }
 
       expect(reachedAll(reached, ENDING_IDS)).toEqual([]);
@@ -455,7 +505,9 @@ it.effect.prop(
         expect(names(run.spans, "cli.command").length, `${label}: nothing ran`).toBe(0);
         expect(exit?.attributes.get("process.exit.code"), label).toBe(2);
         expect(
-          exit === undefined || root === undefined ? false : ancestors(run.spans, exit).includes(root),
+          exit === undefined || root === undefined
+            ? false
+            : ancestors(run.spans, exit).includes(root),
           `${label}: cli.exit is inside cli.run`,
         ).toBe(true);
       }
@@ -499,7 +551,10 @@ const drawSecret = (drawn: Seed): string =>
 const spanTexts = (span: Run["spans"][number]): ReadonlyArray<string> => [
   // A text is taken as it is, anything else as Effect writes it.
   span.name,
-  ...[...span.attributes].flatMap(([key, value]) => [key, Predicate.isString(value) ? value : Formatter.format(value)]),
+  ...[...span.attributes].flatMap(([key, value]) => [
+    key,
+    Predicate.isString(value) ? value : Formatter.format(value),
+  ]),
   ...span.events.flatMap((event) => [
     event.name,
     ...Object.entries(event.attributes ?? {}).flatMap(([key, value]) => [
@@ -574,9 +629,10 @@ it.effect.prop(
         for (const span of run.spans) {
           for (const text of spanTexts(span)) {
             for (const form of secretForms(secret)) {
-              expect(text.includes(form), `${flow.id}: ${span.name} holds the secret as ${JSON.stringify(form)}`).toBe(
-                false,
-              );
+              expect(
+                text.includes(form),
+                `${flow.id}: ${span.name} holds the secret as ${JSON.stringify(form)}`,
+              ).toBe(false);
             }
           }
         }
@@ -606,7 +662,10 @@ it.effect.prop(
       const rootValue = `root-${at(drawn.words, 5)}`;
       const environment = Layer.succeed(Probe, { value: rootValue });
 
-      expect(new Set([...world.specs.map((spec) => spec.probe), rootValue]).size, "three different values").toBe(3);
+      expect(
+        new Set([...world.specs.map((spec) => spec.probe), rootValue]).size,
+        "three different values",
+      ).toBe(3);
 
       for (const spec of world.specs) {
         const run = yield* runOn(world.repo, [spec.root, "act"], environment);
@@ -638,13 +697,17 @@ it.effect.prop(
       const script = asks(drawn).map((segments) => Step.Resolve({ segments }));
       const world = yield* buildWorld(drawn, script, script);
 
-      expect((yield* Path.Path).resolve(), "the test's own folder is not the repo's").not.toBe(folder);
+      expect((yield* Path.Path).resolve(), "the test's own folder is not the repo's").not.toBe(
+        folder,
+      );
 
       for (const spec of world.specs) {
         const run = yield* runOn(world.repo, [spec.root, "act"]);
 
         expect(run.code, spec.root).toBe(0);
-        expect(run.out, spec.root).toEqual(asks(drawn).map((segments) => posix.resolve(folder, ...segments)));
+        expect(run.out, spec.root).toEqual(
+          asks(drawn).map((segments) => posix.resolve(folder, ...segments)),
+        );
       }
     }).pipe(Effect.provide(Path.layer)),
   check,
@@ -661,7 +724,9 @@ const where = Subcommand.make(
           const folders = yield* Subcommand.Folders;
           const path = yield* Path.Path;
 
-          yield* Console.log(JSON.stringify({ root: folders.root, here: folders.here, resolved: path.resolve("x") }));
+          yield* Console.log(
+            JSON.stringify({ root: folders.root, here: folders.here, resolved: path.resolve("x") }),
+          );
         }),
       ),
     ]),
@@ -714,7 +779,11 @@ it.effect.prop(
         expect(run.code, below.join("/")).toBe(0);
 
         expect(run.out, below.join("/")).toEqual([
-          JSON.stringify({ root: folder, here: posix.join(folder, ...below), resolved: posix.join(folder, "x") }),
+          JSON.stringify({
+            root: folder,
+            here: posix.join(folder, ...below),
+            resolved: posix.join(folder, "x"),
+          }),
         ]);
       }
 

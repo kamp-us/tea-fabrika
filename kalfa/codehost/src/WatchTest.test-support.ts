@@ -15,10 +15,21 @@ import {
   Schema,
   Stream,
 } from "effect";
+
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import type * as Check from "./Check.ts";
-import { changeId, forms, hostErrors, path, plain, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
+import {
+  changeId,
+  forms,
+  hostErrors,
+  path,
+  plain,
+  SEED,
+  shown,
+  traced,
+  withMost,
+} from "./CodeHost.test-support.ts";
 import { CodeHost } from "./CodeHost.ts";
 import * as Errors from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
@@ -35,10 +46,23 @@ export interface WatchSubject<R> {
   readonly watch: <A>(read: Read<A>) => Stream.Stream<A, Errors.ReadError, R>;
   readonly add: (row: ChangeRequest.ChangeRequest) => Effect.Effect<void, never, R>;
   readonly change: (row: ChangeRequest.ChangeRequest) => Effect.Effect<void, never, R>;
-  readonly addReview: (id: ChangeRequest.ChangeRequestId, row: Review.Review) => Effect.Effect<void, never, R>;
-  readonly dismissReview: (id: ChangeRequest.ChangeRequestId, index: number) => Effect.Effect<void, never, R>;
-  readonly setCheck: (repository: RepositoryPath, commit: CommitId, row: Check.Check) => Effect.Effect<void, never, R>;
-  readonly fail: (name: Name, error: Option.Option<Errors.ReadError>) => Effect.Effect<void, never, R>;
+  readonly addReview: (
+    id: ChangeRequest.ChangeRequestId,
+    row: Review.Review,
+  ) => Effect.Effect<void, never, R>;
+  readonly dismissReview: (
+    id: ChangeRequest.ChangeRequestId,
+    index: number,
+  ) => Effect.Effect<void, never, R>;
+  readonly setCheck: (
+    repository: RepositoryPath,
+    commit: CommitId,
+    row: Check.Check,
+  ) => Effect.Effect<void, never, R>;
+  readonly fail: (
+    name: Name,
+    error: Option.Option<Errors.ReadError>,
+  ) => Effect.Effect<void, never, R>;
 }
 
 export const WATCH_LAWS: ReadonlyArray<string> = ["CW2", "CW3", "CW4", "CW5", "CW6"];
@@ -114,7 +138,9 @@ export const watchSuite = <R>(
           change(renamed).pipe(
             Effect.andThen(
               Effect.gen(function* () {
-                expect(Option.map(yield* get(requestRead), plain)).toEqual(Option.some(plain(renamed)));
+                expect(Option.map(yield* get(requestRead), plain)).toEqual(
+                  Option.some(plain(renamed)),
+                );
               }),
             ),
           ),
@@ -134,7 +160,12 @@ export const watchSuite = <R>(
             Read.reviews(id),
             (rows) => plainReviews(rows.reviews),
             [addReview(id, request), addReview(id, approval), dismissReview(id, 0)],
-            [[], plainReviews([request]), plainReviews([request, approval]), plainReviews([approval])],
+            [
+              [],
+              plainReviews([request]),
+              plainReviews([request, approval]),
+              plainReviews([approval]),
+            ],
           );
           const set = (row: Check.Check) => setCheck(repository, head, row);
           yield* answers(
@@ -153,11 +184,25 @@ export const watchSuite = <R>(
       "CW3 watches keep exact targets, filter and order answers, and fail beyond each list limit",
       { world: draw },
       ({ world }) => {
-        const { first, seed, id, beside, across, unheldId, repository, head, earlier, fork, marker, most, approval } =
-          world;
+        const {
+          first,
+          seed,
+          id,
+          beside,
+          across,
+          unheldId,
+          repository,
+          head,
+          earlier,
+          fork,
+          marker,
+          most,
+          approval,
+        } = world;
         if (first === undefined) return Effect.die("the world holds a request");
         const alias = path(repository.toLowerCase());
-        const draft = (id: ChangeRequest.ChangeRequestId) => new ChangeRequest.Draft({ ...first, id });
+        const draft = (id: ChangeRequest.ChangeRequestId) =>
+          new ChangeRequest.Draft({ ...first, id });
         const open = new ChangeRequest.Open({ ...first, _tag: "Open" });
         const low = draft(id);
         const high = draft(beside);
@@ -211,7 +256,11 @@ export const watchSuite = <R>(
         }).pipe(
           Effect.provide(
             subject.host(
-              { ...seed, changeRequests: [], commits: [...seed.commits, { repository: alias, commit: head }] },
+              {
+                ...seed,
+                changeRequests: [],
+                commits: [...seed.commits, { repository: alias, commit: head }],
+              },
               withMost(10),
             ),
           ),
@@ -239,7 +288,9 @@ export const watchSuite = <R>(
           yield* Effect.gen(function* () {
             yield* cross(
               Read.changeRequests(repository, all),
-              Array.from({ length: most }, (_, index) => add(draft(changeId(repository, id.number + index + 1)))),
+              Array.from({ length: most }, (_, index) =>
+                add(draft(changeId(repository, id.number + index + 1))),
+              ),
             );
             yield* addReview(id, approval);
             yield* cross(
@@ -289,10 +340,14 @@ export const watchSuite = <R>(
                   expect(failed).toBe(error);
                   expect(yield* Effect.flip(Stream.runHead(watch(read)))).toBe(failed);
                   yield* fail(read.name, Option.none());
-                  yield* change(new ChangeRequest.Draft({ ...first, title: `${marker} recovered` }));
+                  yield* change(
+                    new ChangeRequest.Draft({ ...first, title: `${marker} recovered` }),
+                  );
                   yield* addReview(id, approval);
                   yield* setCheck(repository, head, check(marker, "Passed"));
-                  expect(Option.getOrUndefined(Result.getFailure(yield* Effect.result(pull)))).toBe(failed);
+                  expect(Option.getOrUndefined(Result.getFailure(yield* Effect.result(pull)))).toBe(
+                    failed,
+                  );
                   expect(
                     Option.getOrUndefined(Result.getFailure(yield* Effect.result(pull))),
                     "the same pull still fails after recovery",
@@ -344,18 +399,26 @@ export const watchSuite = <R>(
               expect((yield* long).map(summary)).toEqual([plainChecks([pending])]);
               yield* Fiber.interrupt(blocked.fiber);
               const interrupted = yield* Fiber.await(blocked.fiber);
-              expect(Exit.isFailure(interrupted) && Cause.hasInterruptsOnly(interrupted.cause)).toBe(true);
+              expect(
+                Exit.isFailure(interrupted) && Cause.hasInterruptsOnly(interrupted.cause),
+              ).toBe(true);
               yield* set(passed);
               yield* set(failed);
               expect((yield* Fiber.join(short.fiber)).map(summary)).toEqual(
                 [pending, passed].map((row) => plainChecks([row])),
               );
-              for (const row of [passed, failed]) expect((yield* long).map(summary)).toEqual([plainChecks([row])]);
-              expect(Option.map(yield* Stream.runHead(stream), summary)).toEqual(Option.some(plainChecks([failed])));
+              for (const row of [passed, failed])
+                expect((yield* long).map(summary)).toEqual([plainChecks([row])]);
+              expect(Option.map(yield* Stream.runHead(stream), summary)).toEqual(
+                Option.some(plainChecks([failed])),
+              );
             }),
           ).pipe(Effect.provide(subject.host(seed, withMost(10))));
           expect(
-            Option.map(yield* Stream.runHead(stream).pipe(Effect.provide(subject.host(seed, withMost(10)))), summary),
+            Option.map(
+              yield* Stream.runHead(stream).pipe(Effect.provide(subject.host(seed, withMost(10)))),
+              summary,
+            ),
           ).toEqual(Option.some([]));
           yield* done("CW5");
         }),
@@ -374,7 +437,10 @@ export const watchSuite = <R>(
             title: markers.title,
             description: markers.description,
             author: new Author.Account({
-              account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(1), name: markers.author }),
+              account: new HostAccount.HostAccount({
+                id: HostAccount.AccountId.make(1),
+                name: markers.author,
+              }),
             }),
           });
           const read = Read.changeRequest(id);
@@ -384,7 +450,9 @@ export const watchSuite = <R>(
             const early = yield* traced(
               Effect.gen(function* () {
                 const live = yield* start(ask.pipe(Stream.take(2)));
-                yield* change(new ChangeRequest.Draft({ ...row, title: `${markers.title} changed` }));
+                yield* change(
+                  new ChangeRequest.Draft({ ...row, title: `${markers.title} changed` }),
+                );
                 return yield* Fiber.join(live.fiber);
               }),
             );
@@ -407,17 +475,24 @@ export const watchSuite = <R>(
             const checks = Read.checks(repository, head);
             yield* setCheck(repository, head, check(markers.check, "Pending"));
             const checked = yield* traced(Stream.runHead(watch(checks)));
-            const listed = yield* traced(Stream.runHead(watch(Read.changeRequests(repository, all))));
+            const listed = yield* traced(
+              Stream.runHead(watch(Read.changeRequests(repository, all))),
+            );
             const review = new Review.Approve({
               commit: head,
-              reviewer: new HostAccount.HostAccount({ id: world.approval.reviewer.id, name: markers.reviewer }),
+              reviewer: new HostAccount.HostAccount({
+                id: world.approval.reviewer.id,
+                name: markers.reviewer,
+              }),
             });
             yield* addReview(id, review);
             const reviewed = yield* traced(Stream.runHead(watch(Read.reviews(id))));
             expect(listed.answer).toEqual(
               Option.some([new ChangeRequest.Draft({ ...row, title: `${markers.title} changed` })]),
             );
-            expect(reviewed.answer).toEqual(Option.some(new Review.ReviewList({ reviews: [review] })));
+            expect(reviewed.answer).toEqual(
+              Option.some(new Review.ReviewList({ reviews: [review] })),
+            );
             const requestAttributes = {
               "vcs.change.id": String(id.number),
               "kalfa.codehost.repository": repository,
@@ -456,11 +531,14 @@ export const watchSuite = <R>(
                 },
               ],
             ] as const) {
-              expect(spans.map((span) => [span.name, span.status._tag])).toEqual([["codehost.watch", "Ended"]]);
+              expect(spans.map((span) => [span.name, span.status._tag])).toEqual([
+                ["codehost.watch", "Ended"],
+              ]);
               for (const span of spans) {
-                expect(Object.fromEntries(span.attributes), String(attributes["kalfa.codehost.read"])).toEqual(
-                  attributes,
-                );
+                expect(
+                  Object.fromEntries(span.attributes),
+                  String(attributes["kalfa.codehost.read"]),
+                ).toEqual(attributes);
                 const visible = [
                   ...shown(span),
                   JSON.stringify([...span.attributes]),
@@ -475,7 +553,9 @@ export const watchSuite = <R>(
               }
             }
           });
-          yield* runWatch.pipe(Effect.provide(subject.host({ ...seed, changeRequests: [row] }, withMost(10))));
+          yield* runWatch.pipe(
+            Effect.provide(subject.host({ ...seed, changeRequests: [row] }, withMost(10))),
+          );
           yield* done("CW6");
         }),
       options.timeout,

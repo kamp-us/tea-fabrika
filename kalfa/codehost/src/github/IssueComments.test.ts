@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import * as GitHubTest from "@kalfa/github/test";
 import { DateTime, Effect, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
+
 import * as Author from "../Author.ts";
 import { accountId, between, failureWord, path, SEED, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHostTest from "../CodeHostTest.test-support.ts";
@@ -106,10 +107,15 @@ it.effect.prop(
         yield* Effect.gen(function* () {
           const whole = yield* readAll(world.repository, undefined, before(world));
           expect(whole.ended, `${mode}: the read ends`).toBe(true);
-          expect(plainComments(whole.last.values()), `${mode}: the issue comments, and no other`).toEqual(
-            plainComments(here),
+          expect(
+            plainComments(whole.last.values()),
+            `${mode}: the issue comments, and no other`,
+          ).toEqual(plainComments(here));
+          const onPull = yield* readAll(
+            world.repository,
+            issueNumber(pull.id.number),
+            before(world),
           );
-          const onPull = yield* readAll(world.repository, issueNumber(pull.id.number), before(world));
           expect(onPull.last.size, `${mode}: a pull request's number gives no comment`).toBe(0);
         }).pipe(Effect.provide(over(held, mode, withMost(world.most))));
       }
@@ -129,7 +135,11 @@ const formsOf = (row: Record<string, unknown>, number: number, marker: string) =
     ["no body", noBody, "HostUnreadable"],
     ["an empty body", { ...row, body: "" }, "HostUnreadable"],
     ["a body of white space only", { ...row, body: " \n " }, "HostUnreadable"],
-    ["a pull request's page", { ...row, html_url: html.replace(`/issues/${number}`, `/pull/${number}`) }, "none"],
+    [
+      "a pull request's page",
+      { ...row, html_url: html.replace(`/issues/${number}`, `/pull/${number}`) },
+      "none",
+    ],
     [
       "neither page",
       { ...row, html_url: html.replace(`/issues/${number}`, `/discussions/${number}`) },
@@ -209,13 +219,17 @@ it.effect.prop(
           }).pipe(
             Effect.provide(
               CodeHostGitHub.layer(withMost(world.most)).pipe(
-                Layer.provideMerge(recorded(fromCell.pipe(Layer.provide(cell(world.held, "after"))))),
+                Layer.provideMerge(
+                  recorded(fromCell.pipe(Layer.provide(cell(world.held, "after")))),
+                ),
               ),
             ),
           );
           const [request] = requests;
           if (request === undefined) return yield* Effect.die("a read sends a request");
-          const query = Object.fromEntries(Object.entries(request.query).map(([key, value]) => [key, String(value)]));
+          const query = Object.fromEntries(
+            Object.entries(request.query).map(([key, value]) => [key, String(value)]),
+          );
           const at = `${label}, ${point}`;
 
           expect(request.route, at).toBe(issue === undefined ? REPO_LIST : ISSUE_LIST);
@@ -225,10 +239,12 @@ it.effect.prop(
               ? { sort: "updated", direction: "asc", per_page: "100", since: query["since"] }
               : { per_page: "100", since: query["since"] },
           );
-          expect(secondsOf(DateTime.makeUnsafe(query["since"] ?? "")), `${at}: one second early`).toBe(
-            secondsOf(since.at) - 1,
-          );
-          if (issue !== undefined) expect(String(request.params["issue_number"]), at).toBe(String(issue));
+          expect(
+            secondsOf(DateTime.makeUnsafe(query["since"] ?? "")),
+            `${at}: one second early`,
+          ).toBe(secondsOf(since.at) - 1);
+          if (issue !== undefined)
+            expect(String(request.params["issue_number"]), at).toBe(String(issue));
         }
       }
     }),
@@ -272,8 +288,14 @@ it.effect.prop(
       for (const mode of MODES) {
         for (const issue of [undefined, on.id.number]) {
           const read = yield* Effect.gen(function* () {
-            yield* Hosted.use((cellHeld) => Effect.sync(() => cellHeld.edits.push({ after: 1, comment: after })));
-            return yield* readAll(repository, issue, Comment.Since.from(DateTime.makeUnsafe((start - 1) * 1000)));
+            yield* Hosted.use((cellHeld) =>
+              Effect.sync(() => cellHeld.edits.push({ after: 1, comment: after })),
+            );
+            return yield* readAll(
+              repository,
+              issue,
+              Comment.Since.from(DateTime.makeUnsafe((start - 1) * 1000)),
+            );
           }).pipe(Effect.provide(over(held, mode, withMost(1000))));
 
           const label = `${mode}, ${issue ?? "the repository"}`;
@@ -281,7 +303,9 @@ it.effect.prop(
           // The repository's list moves an edited comment to its end, so the loop reads it again as it is now. One issue's list is in id
           // order: an edit moves nothing, and the comment already served stays as it was when served.
           const expected = issue === undefined ? now : comments;
-          expect(plainComments(read.last.values()), `${label}: every comment once`).toEqual(plainComments(expected));
+          expect(plainComments(read.last.values()), `${label}: every comment once`).toEqual(
+            plainComments(expected),
+          );
         }
       }
 
@@ -297,7 +321,9 @@ it.effect.prop(
       for (const mode of MODES) {
         for (const issue of [undefined, on.id.number]) {
           const read = yield* Effect.gen(function* () {
-            yield* Hosted.use((cellHeld) => Effect.sync(() => cellHeld.edits.push({ after: 1, comment: joined })));
+            yield* Hosted.use((cellHeld) =>
+              Effect.sync(() => cellHeld.edits.push({ after: 1, comment: joined })),
+            );
             return yield* readAll(repository, issue, Comment.Since.from(second(start + 5)));
           }).pipe(Effect.provide(over({ ...held, comments: older }, mode, withMost(1000))));
 
@@ -328,14 +354,20 @@ it.effect.prop(
       if (issue === undefined) return yield* Effect.die("the world names an issue");
       for (const [label, answer, expected] of [
         ["a 404", raw(ISSUE_LIST, 404, JSON.stringify({ message: "Not Found" })), "empty"],
-        ["a 410", raw(ISSUE_LIST, 410, JSON.stringify({ message: "This issue was deleted" })), "empty"],
+        [
+          "a 410",
+          raw(ISSUE_LIST, 410, JSON.stringify({ message: "This issue was deleted" })),
+          "empty",
+        ],
         ["a 503", raw(ISSUE_LIST, 503, ""), "HostUnavailable"],
       ] as const) {
         const result = yield* Effect.result(
           ask(Read.Read.issueComments(world.repository, filterOf(issue, before(world)))),
         ).pipe(
           Effect.provide(
-            CodeHostGitHub.layer(withMost(10)).pipe(Layer.provide(GitHubTest.layer([answer], NEVER_WAIT))),
+            CodeHostGitHub.layer(withMost(10)).pipe(
+              Layer.provide(GitHubTest.layer([answer], NEVER_WAIT)),
+            ),
           ),
         );
         const seen = Result.isFailure(result)
@@ -365,7 +397,9 @@ it.effect.prop(
         ([label, issue]) =>
           [
             label,
-            Effect.asVoid(ask(Read.Read.issueComments(world.repository, filterOf(issue, before(world))))),
+            Effect.asVoid(
+              ask(Read.Read.issueComments(world.repository, filterOf(issue, before(world)))),
+            ),
           ] as const,
       );
 
@@ -373,7 +407,8 @@ it.effect.prop(
         [commentOnly, "HostRefused grant"],
         [reading, "HostRefused expired"],
       ] as const) {
-        if (expected === "HostRefused expired") yield* TestClock.setTime(DateTime.toEpochMillis(expires));
+        if (expected === "HostRefused expired")
+          yield* TestClock.setTime(DateTime.toEpochMillis(expires));
         for (const [label, read] of reads) {
           const seen = yield* Effect.gen(function* () {
             const result = yield* Effect.result(read);

@@ -4,6 +4,7 @@
 // exclude in place of the base's, which leaves integration laws out (ticket 3275). Its laws start the folder's scripts
 // and read its settings as files, which no import reaches, so a change to one runs every test here.
 import { join } from "node:path";
+
 import { base } from "@kalfa/quality/vitest";
 import { configDefaults, defineConfig } from "vitest/config";
 

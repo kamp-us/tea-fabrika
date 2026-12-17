@@ -27,6 +27,7 @@ import { DoorRefused, doorOf, layerHttp, renewing } from "@kampus/fabrika-old/ht
 import { layerSqliteSync } from "@kampus/fabrika-old/sqlite";
 import { Author } from "@tea-fabrika/tracker";
 import { Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
+
 import { stopHost } from "./stop.ts";
 
 /** The file in a home that says which ledger server it is connected to. */
@@ -108,7 +109,10 @@ export const loginWith = (c: Connection) =>
  * keep the connection in the home for its host. Refused by the door, nothing is kept. Answers who
  * the door says this person is.
  */
-export const connect = (home: string, o: { readonly address: string; readonly login: string; readonly key: string }) =>
+export const connect = (
+  home: string,
+  o: { readonly address: string; readonly login: string; readonly key: string },
+) =>
   Effect.gen(function* () {
     const { url, ledger } = yield* addressOf(o.address);
     const c: Connection = { url, ledger, login: o.login, key: o.key };
@@ -130,7 +134,9 @@ export const connectAndRestart = (
   Effect.gen(function* () {
     const who = yield* connect(home, o);
     const host = yield* stopHost(home).pipe(
-      Effect.catchTag("NotStopped", (e) => Effect.succeed({ kind: "running", why: e.why } as const)),
+      Effect.catchTag("NotStopped", (e) =>
+        Effect.succeed({ kind: "running", why: e.why } as const),
+      ),
     );
     return { who, host };
   });
@@ -153,7 +159,9 @@ const connected = (home: string) =>
   Effect.flatMap(connectionOf(home), (c) =>
     Option.match(c, {
       onNone: () =>
-        Effect.fail(new ConnectFailed({ why: "this home is connected to no ledger: fabrika connect <url>" })),
+        Effect.fail(
+          new ConnectFailed({ why: "this home is connected to no ledger: fabrika connect <url>" }),
+        ),
       onSome: Effect.succeed,
     }),
   );
@@ -194,7 +202,9 @@ export const hostLedger = (
       }
 
       const first = yield* loginWith(c.value).pipe(
-        Effect.catchTag("KeyUnreadable", (e) => Effect.fail(new ConnectFailed({ why: `the key ${e.path}: ${e.why}` }))),
+        Effect.catchTag("KeyUnreadable", (e) =>
+          Effect.fail(new ConnectFailed({ why: `the key ${e.path}: ${e.why}` })),
+        ),
       );
       // Later logins: a key file that cannot be read for a moment is tried again, as the network.
       const again = loginWith(c.value).pipe(

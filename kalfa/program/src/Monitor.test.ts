@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
+
 import { Process } from "./index.ts";
 import {
   Ask,
@@ -60,10 +61,13 @@ const W = nameOf("w");
 const T = nameOf("t");
 
 /** Starts the watcher `w` and gives its caller, as a step of it would call. */
-const startWatcher = Effect.map(startPid({ name: W, program: watcher, args: { label: "w" } }, "w"), (pid) => ({
-  name: "w",
-  pid,
-}));
+const startWatcher = Effect.map(
+  startPid({ name: W, program: watcher, args: { label: "w" } }, "w"),
+  (pid) => ({
+    name: "w",
+    pid,
+  }),
+);
 
 /** Monitors `name` from the watcher `caller`, with the plain service. */
 const monitorFrom = (
@@ -98,7 +102,10 @@ const endRun = (end: End, sends: number, seconds: number) => {
     const process = yield* Process;
     const caller = yield* startWatcher;
     const program = end === "supervised" ? targetSupervised(1, "10 minutes") : target;
-    const pid = yield* startPid({ name: T, program, args: { label: "t" }, shutdown: `${seconds} seconds` }, "t");
+    const pid = yield* startPid(
+      { name: T, program, args: { label: "t" }, shutdown: `${seconds} seconds` },
+      "t",
+    );
     const ref = yield* monitorFrom(caller, "t", "m");
 
     yield* send(
@@ -136,7 +143,8 @@ const endRun = (end: End, sends: number, seconds: number) => {
 };
 
 /** The pokes a target sent, in order. */
-const sent = (sends: number) => Array.from({ length: sends }, (_, index) => ({ _tag: "poke", label: `sent-${index}` }));
+const sent = (sends: number) =>
+  Array.from({ length: sends }, (_, index) => ({ _tag: "poke", label: `sent-${index}` }));
 
 // X2. Plant: forget to set `asked` in terminate, and the gentle end is red, `normal`; map a run that ended well always to `normal`, and the gentle
 // end is red too.
@@ -151,7 +159,9 @@ it.effect.prop(
       expect(downs, `${end}: one down message, with its reason`).toEqual([
         downOf(ref, "t", { pid, reason: REASONS[end] }),
       ]);
-      expect(JSON.stringify(downs).includes(SECRET), "no down message holds the message").toBe(false);
+      expect(JSON.stringify(downs).includes(SECRET), "no down message holds the message").toBe(
+        false,
+      );
     }),
   check(50),
 );
@@ -189,7 +199,12 @@ it.effect.prop(
       const registry = yield* registryIn;
       const caller = yield* startWatcher;
       const pid = yield* startPid(
-        { name: T, program: targetSupervised(1, "10 seconds"), args: { label: "t" }, shutdown: `${seconds} seconds` },
+        {
+          name: T,
+          program: targetSupervised(1, "10 seconds"),
+          args: { label: "t" },
+          shutdown: `${seconds} seconds`,
+        },
         "t",
       );
       const ref = yield* monitorFrom(caller, "t", "m");
@@ -222,7 +237,10 @@ it.effect.prop(
       });
       expect(downsOf(lab.bench, "w"), "no second down message").toEqual([down]);
       expect(yield* pidOf(T), "no new pid").toEqual(Option.none());
-      expect(yield* Effect.flatMap(SupervisorMemory, (memory) => memory.records), "no restart record").toEqual([]);
+      expect(
+        yield* Effect.flatMap(SupervisorMemory, (memory) => memory.records),
+        "no restart record",
+      ).toEqual([]);
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   check(20),
@@ -241,7 +259,10 @@ it.effect.prop(
     return Effect.gen(function* () {
       const caller = yield* startWatcher;
 
-      yield* startPid({ name: T, program: targetSupervised(deaths, "0 millis"), args: { label: "t" } }, "t");
+      yield* startPid(
+        { name: T, program: targetSupervised(deaths, "0 millis"), args: { label: "t" } },
+        "t",
+      );
 
       const want: Array<unknown> = [];
 
@@ -254,15 +275,23 @@ it.effect.prop(
 
         want.push(downOf(ref, "t", { pid, reason: { _tag: "defect", class: "Crash" } }));
         yield* send(T, Die.make({ key: `${death}` }));
-        yield* untilEffect(pidOf(T), (now) => Option.isSome(now) && now.value !== pid, `life ${death + 1} is live`);
+        yield* untilEffect(
+          pidOf(T),
+          (now) => Option.isSome(now) && now.value !== pid,
+          `life ${death + 1} is live`,
+        );
         yield* drain(lab.bench, W, "w", `death-${death}`);
 
-        expect(downsOf(lab.bench, "w"), `death ${death}: one down message per death so far, each with its pid`).toEqual(
-          want,
-        );
+        expect(
+          downsOf(lab.bench, "w"),
+          `death ${death}: one down message per death so far, each with its pid`,
+        ).toEqual(want);
       }
 
-      expect(new Set(downsOf(lab.bench, "w").map((down) => down.ref)).size, "each ref fired once").toBe(deaths);
+      expect(
+        new Set(downsOf(lab.bench, "w").map((down) => down.ref)).size,
+        "each ref fired once",
+      ).toBe(deaths);
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   check(50),
@@ -301,23 +330,33 @@ it.effect.prop(
               Effect.as(Effect.void),
             );
           case "restarting":
-            return startPid({ name, program: targetSupervised(1, "10 minutes"), args: { label: "x" } }, "x").pipe(
+            return startPid(
+              { name, program: targetSupervised(1, "10 minutes"), args: { label: "x" } },
+              "x",
+            ).pipe(
               Effect.andThen(send(name, Die.make({ key: "once" }))),
               Effect.andThen(untilEffect(peekPid(name), Option.isNone, "the target died")),
               Effect.andThen(settle()),
               // Later: the wait ends, the next life is live, and it is ended.
               Effect.as(
                 TestClock.adjust("10 minutes").pipe(
-                  Effect.andThen(untilEffect(peekPid(name), Option.isSome, "the next life is live")),
+                  Effect.andThen(
+                    untilEffect(peekPid(name), Option.isSome, "the next life is live"),
+                  ),
                   Effect.andThen(process.terminateChild(name, { id: "end" })),
                 ),
               ),
             );
           case "starting":
             return Effect.forkChild(
-              process.startChild({ name, program: kid, args: calm("x", { initHold: true }) }, { id: "x" }),
+              process.startChild(
+                { name, program: kid, args: calm("x", { initHold: true }) },
+                { id: "x" },
+              ),
             ).pipe(
-              Effect.tap(() => until(() => (lab.bench.runs.get("x/init") ?? 0) === 1, "the init is running")),
+              Effect.tap(() =>
+                until(() => (lab.bench.runs.get("x/init") ?? 0) === 1, "the init is running"),
+              ),
               // Later: the init is let go, the life is live, and it is ended.
               Effect.map((starting) =>
                 open(lab.bench, "x/init").pipe(
@@ -375,7 +414,10 @@ it.effect.prop(
       const process = yield* Process;
       const one = yield* startWatcher;
       const other = nameOf(`${drawn}/v`);
-      const two = { name: other, pid: yield* startPid({ name: other, program: watcher, args: { label: "v" } }, "v") };
+      const two = {
+        name: other,
+        pid: yield* startPid({ name: other, program: watcher, args: { label: "v" } }, "v"),
+      };
       const pid = yield* startPid({ name: T, program: target, args: { label: "t" } }, "t");
       const ref =
         kind === "neverAnswered"
@@ -389,7 +431,9 @@ it.effect.prop(
 
       const ended = yield* Effect.exit(process.demonitor(ref, { caller: one }));
 
-      expect(Exit.isSuccess(ended), `${kind}: dies only on another watcher's live ref`).toBe(kind !== "otherLive");
+      expect(Exit.isSuccess(ended), `${kind}: dies only on another watcher's live ref`).toBe(
+        kind !== "otherLive",
+      );
 
       if (!fires) {
         yield* process.terminateChild(T, { id: "end" });
@@ -400,7 +444,9 @@ it.effect.prop(
 
       const fired = downOf(ref, "t", { pid, reason: { _tag: "shutdown" } });
 
-      expect(downsOf(lab.bench, "w"), `${kind}: what the caller read`).toEqual(kind === "ownFired" ? [fired] : []);
+      expect(downsOf(lab.bench, "w"), `${kind}: what the caller read`).toEqual(
+        kind === "ownFired" ? [fired] : [],
+      );
       expect(downsOf(lab.bench, "v"), `${kind}: what the other watcher read`).toEqual(
         kind === "otherLive" || kind === "otherFired" ? [fired] : [],
       );
@@ -418,7 +464,9 @@ it.effect.prop(
   ({ calls }) =>
     Effect.gen(function* () {
       const watched = yield* monitorRun(calls);
-      const plain = yield* monitorRun(calls.filter((call) => call.kind !== "monitor" && call.kind !== "demonitor"));
+      const plain = yield* monitorRun(
+        calls.filter((call) => call.kind !== "monitor" && call.kind !== "demonitor"),
+      );
 
       expect(targetNotes(watched.bench), "each target's counts").toEqual(targetNotes(plain.bench));
     }),
@@ -466,7 +514,10 @@ it.effect.prop(
 
       yield* startPid({ name: W, program: watcherSupervised, args: { label: "w" } }, "w");
       yield* send(W, Watch.make({ name: "t", cut: cut === "afterExecute" ? "none" : cut }));
-      yield* until(() => notesOf(lab.bench, "w/refs").length >= (cut === "afterKept" ? 2 : 1), "the watch step ended");
+      yield* until(
+        () => notesOf(lab.bench, "w/refs").length >= (cut === "afterKept" ? 2 : 1),
+        "the watch step ended",
+      );
       yield* untilEffect(pidOf(W), Option.isSome, "the watcher is live");
 
       if (live) {
@@ -489,7 +540,11 @@ it.effect.prop(
           }),
         ),
       ]);
-    }).pipe(Effect.provide(servicesOf(lab, { process: dyingMonitor(cut === "afterExecute" ? "t" : undefined) })));
+    }).pipe(
+      Effect.provide(
+        servicesOf(lab, { process: dyingMonitor(cut === "afterExecute" ? "t" : undefined) }),
+      ),
+    );
   },
   check(30),
 );
@@ -511,7 +566,11 @@ it.effect.prop(
       const process = yield* Process;
       const pid = yield* startPid({ name: T, program: target, args: { label: "t" } }, "t");
       const first = yield* startPid(
-        { name: W, program: kind === "restarts" ? watcherSupervised : watcher, args: { label: "w" } },
+        {
+          name: W,
+          program: kind === "restarts" ? watcherSupervised : watcher,
+          args: { label: "w" },
+        },
         "w",
       );
 
@@ -525,14 +584,23 @@ it.effect.prop(
 
       if (kind === "restarts") {
         yield* send(W, Die.make({ key: "once" }));
-        yield* untilEffect(pidOf(W), (now) => Option.isSome(now) && now.value !== first, "the watcher restarted");
+        yield* untilEffect(
+          pidOf(W),
+          (now) => Option.isSome(now) && now.value !== first,
+          "the watcher restarted",
+        );
       } else {
         yield* process.terminateChild(W, { id: "end-w" });
 
-        const second = { name: "w", pid: yield* startPid({ name: W, program: watcher, args: { label: "w2" } }, "w2") };
+        const second = {
+          name: "w",
+          pid: yield* startPid({ name: W, program: watcher, args: { label: "w2" } }, "w2"),
+        };
         const stopped = yield* Effect.exit(process.demonitor(ref, { caller: second }));
 
-        expect(Exit.isSuccess(stopped), "a demonitor of the old start's ref does nothing").toBe(true);
+        expect(Exit.isSuccess(stopped), "a demonitor of the old start's ref does nothing").toBe(
+          true,
+        );
 
         fresh = yield* monitorFrom(second, "t", "m");
 
@@ -585,13 +653,19 @@ it.effect.prop(
       const [asked] = notesOf(lab.bench, `${program}/asked`).filter(Schema.is(Asked));
 
       expect(asked?._tag, `${kind}: the call died`).toBe("died");
-      expect(asked?._tag === "died" ? asked.message : "", `${kind}: the message names the program`).toContain(program);
+      expect(
+        asked?._tag === "died" ? asked.message : "",
+        `${kind}: the message names the program`,
+      ).toContain(program);
 
       yield* process.terminateChild(T, { id: "end" });
       yield* settle();
 
       if (kind === "notListed") {
-        expect(Option.isSome(yield* pidOf(nameOf("deaf"))), "the deaf process lives on: nothing reached it").toBe(true);
+        expect(
+          Option.isSome(yield* pidOf(nameOf("deaf"))),
+          "the deaf process lives on: nothing reached it",
+        ).toBe(true);
       }
     }).pipe(Effect.provide(servicesOf(lab)));
   },
@@ -625,7 +699,9 @@ it.effect.prop(
       yield* send(W, Watch.make({ name: drawn, cut: "guarded" }));
       yield* until(() => notesOf(lab.bench, "w/guarded").length === 1, "the guarded step ended");
 
-      expect(notesOf(lab.bench, "w/guarded"), "the step's call: the guard's error").toEqual(["refused"]);
+      expect(notesOf(lab.bench, "w/guarded"), "the step's call: the guard's error").toEqual([
+        "refused",
+      ]);
 
       yield* process.terminateChild(name, { id: "end" });
       yield* drain(lab.bench, W, "w", "mark");
@@ -651,28 +727,37 @@ it.effect.prop(
       yield* startWatcher;
 
       const vee = nameOf("v");
-      const two = { name: "v", pid: yield* startPid({ name: vee, program: watcher, args: { label: "v" } }, "v") };
+      const two = {
+        name: "v",
+        pid: yield* startPid({ name: vee, program: watcher, args: { label: "v" } }, "v"),
+      };
 
       yield* startPid({ name: T, program: target, args: { label: "t" } }, "t");
 
       const ref = other
         ? yield* monitorFrom(two, "t", "m")
         : yield* send(W, Watch.make({ name: "t", cut: "none" })).pipe(
-            Effect.andThen(until(() => notesOf(lab.bench, "w/refs").length === 1, "the watcher monitored")),
+            Effect.andThen(
+              until(() => notesOf(lab.bench, "w/refs").length === 1, "the watcher monitored"),
+            ),
             Effect.map(() => refsOf(lab.bench, "w")[0] ?? Process.Ref.make("no-ref")),
           );
 
       yield* send(W, Unwatch.make({ ref }));
       yield* until(() => notesOf(lab.bench, "w/unwatch").length === 1, "the unwatch step ended");
 
-      expect(notesOf(lab.bench, "w/unwatch"), "how the step's demonitor ended").toEqual([other ? "died" : "ok"]);
+      expect(notesOf(lab.bench, "w/unwatch"), "how the step's demonitor ended").toEqual([
+        other ? "died" : "ok",
+      ]);
 
       yield* process.terminateChild(T, { id: "end" });
       yield* drain(lab.bench, W, "w", "mark");
       yield* drain(lab.bench, vee, "v", "mark");
 
       expect(downsOf(lab.bench, "w"), "the caller read nothing").toEqual([]);
-      expect(downsOf(lab.bench, "v").length, "the other watcher still gets its own").toBe(other ? 1 : 0);
+      expect(downsOf(lab.bench, "v").length, "the other watcher still gets its own").toBe(
+        other ? 1 : 0,
+      );
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   check(10),

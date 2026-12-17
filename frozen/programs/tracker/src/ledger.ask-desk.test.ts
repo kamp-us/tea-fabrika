@@ -9,6 +9,7 @@ import { Asked, blindDraw, questionLine, sealAsk, Via } from "@kampus/pipeline/t
 import { nameOf } from "@kampus/pipeline/tickets/ticket";
 import { Effect, Schema } from "effect";
 import { describe, expect } from "vitest";
+
 import { DRAFT, FILED, OWNER, policyFor, type Sealed } from "../../../fixtures/ask-desk/cases.ts";
 import { property, ticketNumber, unicode } from "../../../fixtures/ask-desk/property.ts";
 import { Author, prepareAsk, preparePending, saveCell } from "./ledger.ts";
@@ -43,12 +44,23 @@ const rows = (n: number) =>
   });
 
 const asked = (n: number) =>
-  Effect.map(rows(n), (all) => all.filter((r) => r.kind === "asked").map((r) => JSON.parse(r.data ?? "null")));
+  Effect.map(rows(n), (all) =>
+    all.filter((r) => r.kind === "asked").map((r) => JSON.parse(r.data ?? "null")),
+  );
 
 const run = <A, E>(effect: Effect.Effect<A, E, Ledger | Author>) =>
-  Effect.runPromise(effect.pipe(Effect.provideService(Author, OWNER), Effect.provideService(Ledger, memoryService())));
+  Effect.runPromise(
+    effect.pipe(
+      Effect.provideService(Author, OWNER),
+      Effect.provideService(Ledger, memoryService()),
+    ),
+  );
 
-const prepare: (n: number, ask: string, draft: unknown) => Effect.Effect<Sealed, unknown, Ledger | Author> = prepareAsk;
+const prepare: (
+  n: number,
+  ask: string,
+  draft: unknown,
+) => Effect.Effect<Sealed, unknown, Ledger | Author> = prepareAsk;
 
 describe("ask desk P5: the answer save gives up on a stream that keeps changing", () => {
   property(
@@ -101,7 +113,8 @@ describe("ask desk P5: the answer save gives up on a stream that keeps changing"
           const ledger = yield* Ledger;
           const stale: typeof ledger = {
             ...ledger,
-            append: (stream, rev) => Effect.fail(new Stale({ stream, rev: typeof rev === "number" ? rev : 0 })),
+            append: (stream, rev) =>
+              Effect.fail(new Stale({ stream, rev: typeof rev === "number" ? rev : 0 })),
           };
           const write = Schema.decodeUnknownSync(Write)({
             kind: "answer",
@@ -132,21 +145,30 @@ const LEGACY = {
 const restored = { ...DRAFT, rec: { _tag: "none", why: "No recommendation was recorded" } };
 
 describe("ask desk P21: prepareAsk seals a parked ask", () => {
-  property("seals an ask on a ticket nobody has answered yet", { n: ticketNumber }, async ({ n }) => {
-    await run(
-      Effect.gen(function* () {
-        yield* ticket(n, LEGACY);
-        const sealed = yield* prepare(n, "a-approve-3", restored);
-        expect(sealed).toMatchObject({ format: 1, replaces: "a-approve-3" });
-        expect(yield* prepare(n, "a-approve-3", restored)).toEqual(sealed);
-      }),
-    );
-  });
+  property(
+    "seals an ask on a ticket nobody has answered yet",
+    { n: ticketNumber },
+    async ({ n }) => {
+      await run(
+        Effect.gen(function* () {
+          yield* ticket(n, LEGACY);
+          const sealed = yield* prepare(n, "a-approve-3", restored);
+          expect(sealed).toMatchObject({ format: 1, replaces: "a-approve-3" });
+          expect(yield* prepare(n, "a-approve-3", restored)).toEqual(sealed);
+        }),
+      );
+    },
+  );
   property("refuses an ask that was already answered", { n: ticketNumber }, async ({ n }) => {
     await run(
       Effect.gen(function* () {
         yield* ticket(n, LEGACY);
-        yield* send(n, "answer", { type: "answered", ask: "a-approve-3", pick: "no", note: "" }, "user:owner");
+        yield* send(
+          n,
+          "answer",
+          { type: "answered", ask: "a-approve-3", pick: "no", note: "" },
+          "user:owner",
+        );
         expect(yield* Effect.exit(prepare(n, "a-approve-3", restored))).toMatchObject({
           _tag: "Failure",
         });
@@ -175,7 +197,9 @@ const stored = Effect.gen(function* () {
     ["p2", second, five],
     ["p3", first, six],
   ] as const) {
-    yield* Effect.orDie(sendFact({ type: "planned", plan: planOf(on), tickets: [on], data, problems: [] }, { id }));
+    yield* Effect.orDie(
+      sendFact({ type: "planned", plan: planOf(on), tickets: [on], data, problems: [] }, { id }),
+    );
   }
 
   const track = foldLedger(yield* readFacts).plans.get(planOf(five));
@@ -187,7 +211,8 @@ const stored = Effect.gen(function* () {
   return track;
 });
 
-const sealedOf = (all: readonly Record<string, unknown>[]) => all.flatMap((a) => (Schema.is(Asked)(a) ? [a] : []));
+const sealedOf = (all: readonly Record<string, unknown>[]) =>
+  all.flatMap((a) => (Schema.is(Asked)(a) ? [a] : []));
 
 describe("ask desk P21: preparePending seals each parked old ask from what was kept", () => {
   property(
@@ -263,7 +288,12 @@ describe("ask desk P21: preparePending seals each parked old ask from what was k
             { type: "withdrawn", ask: "a-approve-3", why: "changed" },
             { type: "asked", ask: "a-step-4", what: "Run the step again?", picks: ["again", "no"] },
           );
-          yield* send(5, "answer", { type: "answered", ask: "a-step-4", pick: "no", note: "" }, "user:owner");
+          yield* send(
+            5,
+            "answer",
+            { type: "answered", ask: "a-step-4", pick: "no", note: "" },
+            "user:owner",
+          );
           const before = yield* rows(5);
           yield* preparePending(5);
           const after = yield* rows(5);
@@ -296,7 +326,12 @@ describe("ask desk P21: preparePending seals each parked old ask from what was k
               output: 0,
               turns: 1,
             },
-            { type: "asked", ask: "a-step-4", what: "Run the build again?", picks: ["again", "no"] },
+            {
+              type: "asked",
+              ask: "a-step-4",
+              what: "Run the build again?",
+              picks: ["again", "no"],
+            },
           );
           yield* preparePending(5);
           const [sealed, ...more] = sealedOf(yield* asked(5));
@@ -328,8 +363,12 @@ describe("ask desk review 2, high 2: a save the store could not take says so in 
           const ledger = yield* Ledger;
           const locked: typeof ledger = {
             ...ledger,
-            append: () => Effect.fail(new LedgerUnreachable({ method: "append", message: "database is locked" })),
-            send: () => Effect.fail(new LedgerUnreachable({ method: "send", message: "database is locked" })),
+            append: () =>
+              Effect.fail(
+                new LedgerUnreachable({ method: "append", message: "database is locked" }),
+              ),
+            send: () =>
+              Effect.fail(new LedgerUnreachable({ method: "send", message: "database is locked" })),
           };
           const write = Schema.decodeUnknownSync(Write)({
             kind: "answer",
@@ -365,11 +404,19 @@ describe("ask desk review 2, high 1: an old ask's long question is sealed as one
       await run(
         Effect.gen(function* () {
           yield* stored;
-          yield* ticket(5, { type: "planned", version: 1, tasks: [] }, { ...LEGACY, what: question });
+          yield* ticket(
+            5,
+            { type: "planned", version: 1, tasks: [] },
+            { ...LEGACY, what: question },
+          );
           yield* preparePending(5);
           const [sealed] = sealedOf(yield* asked(5));
           expect(sealed?.shows.what).toBe(questionLine(question));
-          expect(sealed?.shows.evidence).toMatchObject({ _tag: "plan", version: 1, text: question });
+          expect(sealed?.shows.evidence).toMatchObject({
+            _tag: "plan",
+            version: 1,
+            text: question,
+          });
         }),
       );
     },

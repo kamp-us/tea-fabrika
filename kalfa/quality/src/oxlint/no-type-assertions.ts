@@ -17,6 +17,7 @@
  * `// oxlint-disable-next-line <this rule> -- <reason>`.
  */
 import type { CreateRule, ESTree } from "@oxlint/plugins";
+
 import { grouped } from "./internal/Syntax.ts";
 
 /**
@@ -30,7 +31,8 @@ export const noTypeAssertions: CreateRule = {
 
     /** The type right after `as`, with no parentheses of its own: `as (any)` is not `as any`. */
     const asKeyword = (node: ESTree.TSAsExpression, kind: string): boolean =>
-      node.typeAnnotation.type === kind && source.getTokenBefore(node.typeAnnotation)?.value === "as";
+      node.typeAnnotation.type === kind &&
+      source.getTokenBefore(node.typeAnnotation)?.value === "as";
 
     return {
       TSAsExpression(node) {

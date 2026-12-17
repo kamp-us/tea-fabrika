@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
+
 import * as Id from "../Id.ts";
 import { isJsonObject } from "../runtime/Patch.ts";
 import { ClientKey } from "../transport/ClientKey.ts";
@@ -78,7 +79,9 @@ export const start = Effect.fn("HandsStart.start")(function* (options: StartOpti
   const dial = dialer({ sockets, origin: options.origin, tab, handles });
 
   const frame = <E>(n: number, body: object, failure: E) =>
-    send(handles, n, JSON.stringify({ jsonrpc: "2.0", ...body })).pipe(Effect.mapError(() => failure));
+    send(handles, n, JSON.stringify({ jsonrpc: "2.0", ...body })).pipe(
+      Effect.mapError(() => failure),
+    );
 
   // tea takes a Cmd's failure as a plain record named by its `_tag`: the journal's error, field for field.
   const plain = (error: JournalError) => ({ ...error });
@@ -141,7 +144,8 @@ export const start = Effect.fn("HandsStart.start")(function* (options: StartOpti
       }),
     },
     subscribe: {
-      socket: (sub) => dial(sub.deps.dial, Effect.succeed(key), sub.deps.tries).pipe(Stream.filter(forHands)),
+      socket: (sub) =>
+        dial(sub.deps.dial, Effect.succeed(key), sub.deps.tries).pipe(Stream.filter(forHands)),
     },
   });
 });

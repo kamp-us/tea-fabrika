@@ -1,7 +1,9 @@
 import { realpathSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
+
 import { Effect, FileSystem, Option, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
 import {
   codexConfig,
   codexHome,
@@ -74,8 +76,11 @@ const PLAIN = /^[A-Za-z0-9_]+$/;
 export const flagsOf = (config: Record<string, unknown>, prefix = ""): string[] =>
   Object.entries(config).flatMap(([key, value]) => {
     const name = `${prefix}${key}`;
-    const nested = typeof value === "object" && value !== null && Object.keys(value).every((k) => PLAIN.test(k));
-    return nested ? flagsOf(value as Record<string, unknown>, `${name}.`) : ["-c", `${name}=${toml(value)}`];
+    const nested =
+      typeof value === "object" && value !== null && Object.keys(value).every((k) => PLAIN.test(k));
+    return nested
+      ? flagsOf(value as Record<string, unknown>, `${name}.`)
+      : ["-c", `${name}=${toml(value)}`];
   });
 
 /** Whether Codex's strict mode takes a JSON Schema: every object closed, every field required. */
@@ -166,7 +171,8 @@ export const rawOfLine = (line: string): Raw[] | { readonly broke: string } => {
           _tag: "tool",
           id: e.item.id,
           title: e.item.command ?? e.item.type,
-          status: e.item.status === "failed" || e.item.status === "declined" ? "failed" : "completed",
+          status:
+            e.item.status === "failed" || e.item.status === "declined" ? "failed" : "completed",
           ...(e.item.aggregated_output === undefined ? {} : { output: e.item.aggregated_output }),
         },
       ];
@@ -239,8 +245,20 @@ export const codexAdapter = (
       holds: { usd: false, schema: true },
       start: (turn) =>
         Effect.gen(function* () {
-          const tools = [...toolchain(parent), ...codexFolders(config.codex, owner, parent), ...gitOf(turn.folder)];
-          const profile = codexConfig(turn.folder, tools, owner, config.access, localDisk, shellSet(parent), [login]);
+          const tools = [
+            ...toolchain(parent),
+            ...codexFolders(config.codex, owner, parent),
+            ...gitOf(turn.folder),
+          ];
+          const profile = codexConfig(
+            turn.folder,
+            tools,
+            owner,
+            config.access,
+            localDisk,
+            shellSet(parent),
+            [login],
+          );
           const tooBig = fenceTooBig(profile.permissions.fenced.filesystem);
 
           if (tooBig !== null) {
@@ -313,7 +331,9 @@ export const codexAdapter = (
             Stream.mapError((e) => failed("broke", String(e))),
             Stream.mapEffect((line) => {
               const raws = rawOfLine(line);
-              return Array.isArray(raws) ? Effect.succeed(raws) : Effect.fail(failed("broke", raws.broke));
+              return Array.isArray(raws)
+                ? Effect.succeed(raws)
+                : Effect.fail(failed("broke", raws.broke));
             }),
             Stream.flattenIterable,
           );
@@ -335,7 +355,10 @@ export const codexAdapter = (
               Effect.orElseSucceed(() => -1),
               Effect.flatMap((code) =>
                 Effect.fail(
-                  failed("broke", `codex exited (${code}) with no turn's end: ${err.tail.trim().slice(-400)}`),
+                  failed(
+                    "broke",
+                    `codex exited (${code}) with no turn's end: ${err.tail.trim().slice(-400)}`,
+                  ),
                 ),
               ),
             ),

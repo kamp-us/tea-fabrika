@@ -7,9 +7,22 @@
 // and recorder quote the key's text in their own error, as a real client does. The same law runs on the stand-in `Signer` (many runs) and on Effect's
 // own crypto (few), so a leak in the real read is seen.
 import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
-import { Array as Arr, Cause, Effect, Exit, Formatter, Option, Predicate, Redacted, Result, Schema } from "effect";
+import {
+  Array as Arr,
+  Cause,
+  Effect,
+  Exit,
+  Formatter,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { Base64, Base64Url, Hex } from "effect/encoding";
+
 import * as Errors from "./Errors.ts";
 import * as PublicKeys from "./PublicKeys.ts";
 import * as Recorder from "./Recorder.ts";
@@ -58,7 +71,9 @@ const displays = (thing: object): ReadonlyArray<string> => [
 ];
 
 /** What a flow's sign must end as: its first value, or the failure it gives. */
-const ENDS: Readonly<Record<SignFlowId, "value" | "SecretMissing" | "SecretsUnavailable" | "defect">> = {
+const ENDS: Readonly<
+  Record<SignFlowId, "value" | "SecretMissing" | "SecretsUnavailable" | "defect">
+> = {
   success: "value",
   e: "SecretMissing",
   l: "SecretMissing",
@@ -85,7 +100,11 @@ const endedAs = (result: Exit.Exit<unknown, unknown>): string => {
 
   const [error] = Option.toArray(Cause.findErrorOption(result.cause));
 
-  return error === undefined ? "defect" : Predicate.hasProperty(error, "_tag") ? String(error._tag) : "untagged";
+  return error === undefined
+    ? "defect"
+    : Predicate.hasProperty(error, "_tag")
+      ? String(error._tag)
+      : "untagged";
 };
 
 /** The failures of an exit: its typed error and its defect, as values. */
@@ -133,7 +152,9 @@ const flowed = (id: SignFlowId, input: Parameters<typeof signFlow>[1]): Effect.E
     );
 
     if (Exit.isFailure(exit)) {
-      return yield* Effect.die(`${id}: the flow itself failed: ${Cause.pretty(exit.cause).slice(0, 200)}`);
+      return yield* Effect.die(
+        `${id}: the flow itself failed: ${Cause.pretty(exit.cause).slice(0, 200)}`,
+      );
     }
 
     return { id, ...exit.value, spans, logs };
@@ -160,7 +181,9 @@ const leakLaws = (
     ({ texture }) =>
       Effect.gen(function* () {
         const keys = source(texture);
-        const classes = carrying(bytesClasses(texture.bytes)).filter((each) => only.includes(each.id));
+        const classes = carrying(bytesClasses(texture.bytes)).filter((each) =>
+          only.includes(each.id),
+        );
 
         expect(
           classes.map((each) => each.id),
@@ -171,9 +194,10 @@ const leakLaws = (
         // private key holds.
         const texts = Signature.all.flatMap((algorithm) =>
           ([0, 1] as const).flatMap((index) =>
-            (algorithm === Signature.rsaPkcs1v15Sha256 ? (["pkcs1", "pkcs8"] as const) : (["pkcs8"] as const)).map(
-              (form) => keys.text(algorithm, index, form),
-            ),
+            (algorithm === Signature.rsaPkcs1v15Sha256
+              ? (["pkcs1", "pkcs8"] as const)
+              : (["pkcs8"] as const)
+            ).map((form) => keys.text(algorithm, index, form)),
           ),
         );
 
@@ -214,10 +238,15 @@ const leakLaws = (
             bytes: each.bytes,
           };
 
-          const all = yield* Effect.forEach(SIGN_FLOW_IDS, (id) => flowed(id, input), { concurrency: 1 });
+          const all = yield* Effect.forEach(SIGN_FLOW_IDS, (id) => flowed(id, input), {
+            concurrency: 1,
+          });
 
           for (const flow of all) {
-            expect(endedAs(flow.result), `${each.id}: the ${flow.id} flow ends as the plan says`).toBe(ENDS[flow.id]);
+            expect(
+              endedAs(flow.result),
+              `${each.id}: the ${flow.id} flow ends as the plan says`,
+            ).toBe(ENDS[flow.id]);
           }
 
           for (const flow of all) {
@@ -236,12 +265,17 @@ const leakLaws = (
 
             const failed = failures(flow.result);
 
-            const places: ReadonlyArray<{ readonly place: string; readonly texts: ReadonlyArray<string> }> = [
+            const places: ReadonlyArray<{
+              readonly place: string;
+              readonly texts: ReadonlyArray<string>;
+            }> = [
               {
                 place: "facts",
                 texts: flow.facts.flatMap((fact) => [
                   JSON.stringify(fact),
-                  ...(Schema.is(Facts)(fact) ? [JSON.stringify(Schema.encodeSync(Facts)(fact))] : []),
+                  ...(Schema.is(Facts)(fact)
+                    ? [JSON.stringify(Schema.encodeSync(Facts)(fact))]
+                    : []),
 
                   ...displays(fact),
                   ...reachable(fact),
@@ -271,9 +305,13 @@ const leakLaws = (
                   ...(Exit.isFailure(flow.result)
                     ? [Cause.pretty(flow.result.cause), ...writtenExit(Failures, flow.result)]
                     : []),
-                  ...failed.filter(Schema.is(Failures)).flatMap((failure) => written(Failures, failure)),
+                  ...failed
+                    .filter(Schema.is(Failures))
+                    .flatMap((failure) => written(Failures, failure)),
                   ...failed.flatMap((failure) => [
-                    ...(Predicate.isObject(failure) ? displays(failure) : [shown(() => String(failure))]),
+                    ...(Predicate.isObject(failure)
+                      ? displays(failure)
+                      : [shown(() => String(failure))]),
                     ...(failure instanceof Error
                       ? [
                           failure.message,
@@ -289,29 +327,37 @@ const leakLaws = (
                 place: "error properties",
                 texts: [
                   ...(Exit.isFailure(flow.result) ? reachable(flow.result.cause) : []),
-                  ...failed.flatMap((failure) => (Predicate.isObject(failure) ? reachable(failure) : [])),
+                  ...failed.flatMap((failure) =>
+                    Predicate.isObject(failure) ? reachable(failure) : [],
+                  ),
                 ],
               },
               {
                 place: "displays",
-                texts: flow.flow.carriers.flatMap(({ thing }) => [...displays(thing), ...reachable(thing)]),
+                texts: flow.flow.carriers.flatMap(({ thing }) => [
+                  ...displays(thing),
+                  ...reachable(thing),
+                ]),
               },
             ];
 
             for (const { place, texts: found } of places) {
-              expect(showsAny(found, looked), `${each.id}: ${flow.id}: no key, byte or held value in ${place}`).toEqual(
-                [],
-              );
-              expect(showsAny(found, signatureNeedles), `${each.id}: ${flow.id}: no signature in ${place}`).toEqual([]);
+              expect(
+                showsAny(found, looked),
+                `${each.id}: ${flow.id}: no key, byte or held value in ${place}`,
+              ).toEqual([]);
+              expect(
+                showsAny(found, signatureNeedles),
+                `${each.id}: ${flow.id}: no signature in ${place}`,
+              ).toEqual([]);
             }
 
             // A kept public key holds a version, an algorithm and an SPKI, and nothing else: its own fields, and what its schema writes.
             for (const kept of flow.kept) {
-              expect(Object.keys(kept).toSorted(), `${each.id}: ${flow.id}: a kept public key's fields`).toEqual([
-                "algorithm",
-                "spki",
-                "version",
-              ]);
+              expect(
+                Object.keys(kept).toSorted(),
+                `${each.id}: ${flow.id}: a kept public key's fields`,
+              ).toEqual(["algorithm", "spki", "version"]);
               expect(
                 Object.keys(Schema.encodeSync(PublicKeys.PublicKey)(kept)).toSorted(),
                 `${each.id}: ${flow.id}: and what its schema writes`,
@@ -322,7 +368,12 @@ const leakLaws = (
               flow.flow.carriers.map((carrier) => carrier.name),
               `${each.id}: ${flow.id}: the carriers the flow leaves`,
             ).toEqual(
-              expect.arrayContaining(["the declaration", "the Secrets service", "the contents", "the first key"]),
+              expect.arrayContaining([
+                "the declaration",
+                "the Secrets service",
+                "the contents",
+                "the first key",
+              ]),
             );
           }
 
@@ -358,6 +409,9 @@ const leakLaws = (
 };
 
 // 50 runs: each run signs two classes of bytes through thirteen flows, and the law took 51 s at 300 runs.
-leakLaws("stand-in", (texture) => standInSource(texture.seeds[0] ?? "seed"), 50, ["64 KB", "a key's text"]);
+leakLaws("stand-in", (texture) => standInSource(texture.seeds[0] ?? "seed"), 50, [
+  "64 KB",
+  "a key's text",
+]);
 
 leakLaws("real", () => realSource, 5, ["a key's text"]);

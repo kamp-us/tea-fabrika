@@ -77,47 +77,47 @@ Actors: the **lead** (the cloud lead session, and before 21:46 an earlier lead w
 
 Medians from 16 kalfa pull requests are in section 3. This one sits near the middle: 5 fix rounds and 5.4 hours.
 
-| # | Domain event | Actor | Time (UTC) | Gap from the event before |
-|---|---|---|---|---|
-| 1 | TicketBriefed | lead | not in the data (an earlier lead) | |
-| 2 | PlanWritten | plan step | not in the data: the plan is written before the pull request | |
-| 3 | **PlanApproved** | lead commit `lead: approve slice 2's plan` | 18:12:21 | |
-| 4 | **LawsPushed** | tests step | 18:46:38, again 19:00:49 | 34 min |
-| 5 | CIQueued, CIStarted | GitHub | 18:46:48, 18:46:51; canceled at 18:48 by the next push | 3 s queued |
-| 6 | **BuildPushed** | build step | 19:20:59 | 20 min after the last laws |
-| 7 | CIStarted, CIGreen (draft-sized run) | GitHub | 19:21:14 to 19:24:06 | 3 min run |
-| 8 | Ready run started, then canceled | GitHub | 19:25:02 to 19:44:35, canceled by the next push | 81 s queued |
-| 9 | ReviewAnswered: sent back (guess: the review is not on record; the next commit is a fix) | review step | before 19:44:36 | |
-| 10 | **FixRoundPushed** 1 to 3 | build and tests steps | 19:44:36; 20:16:23 and 20:16:40; 20:41:42 and 20:42:07 | 24 to 32 min apart |
-| 11 | CI on each push canceled by the next push; `next (2)` ran 1028 s and 1038 s before its run was canceled | GitHub | 19:44 to 21:00 | |
-| 12 | Merge from main | lane | 21:04:02 | |
-| 13 | **CIRed** (`next (2)` cut at the 17-minute limit), rerun, **CIGreen** | GitHub, lane | red 21:22:18, green 21:32:50 | 29 min |
-| 14 | **LeadNoticed**: recheck lane started | lead | 21:46:08 | 13 min after green |
-| 15 | **RecheckAnswered: sent back** to tests | review step | 22:03:19 | 17 min |
-| 16 | Report blocked: the lane's message to the lead was refused for want of a trusted device | platform | 22:03 | |
-| 17 | **FixRoundPushed** 4 | fix step | 22:23:24 and 22:28:22 | 20 min |
-| 18 | CIGreen | GitHub | 22:48:33 | 13.5 min run, 2 s queued |
-| 19 | Lead plan amendment, guard answers (fix round 5) | lead | 22:50:24, 23:04:58 | |
-| 20 | CIGreen | GitHub | 23:22:25 | 17 min |
-| 21 | **QueueEntered** | lead (auto-merge) | 23:22:50 | 25 s |
-| 22 | Queue CI green, **Merged** | merge queue | 23:36:24, merged 23:36:31 | 14 min |
+| #   | Domain event                                                                                            | Actor                                      | Time (UTC)                                                   | Gap from the event before  |
+| --- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------ | -------------------------- |
+| 1   | TicketBriefed                                                                                           | lead                                       | not in the data (an earlier lead)                            |                            |
+| 2   | PlanWritten                                                                                             | plan step                                  | not in the data: the plan is written before the pull request |                            |
+| 3   | **PlanApproved**                                                                                        | lead commit `lead: approve slice 2's plan` | 18:12:21                                                     |                            |
+| 4   | **LawsPushed**                                                                                          | tests step                                 | 18:46:38, again 19:00:49                                     | 34 min                     |
+| 5   | CIQueued, CIStarted                                                                                     | GitHub                                     | 18:46:48, 18:46:51; canceled at 18:48 by the next push       | 3 s queued                 |
+| 6   | **BuildPushed**                                                                                         | build step                                 | 19:20:59                                                     | 20 min after the last laws |
+| 7   | CIStarted, CIGreen (draft-sized run)                                                                    | GitHub                                     | 19:21:14 to 19:24:06                                         | 3 min run                  |
+| 8   | Ready run started, then canceled                                                                        | GitHub                                     | 19:25:02 to 19:44:35, canceled by the next push              | 81 s queued                |
+| 9   | ReviewAnswered: sent back (guess: the review is not on record; the next commit is a fix)                | review step                                | before 19:44:36                                              |                            |
+| 10  | **FixRoundPushed** 1 to 3                                                                               | build and tests steps                      | 19:44:36; 20:16:23 and 20:16:40; 20:41:42 and 20:42:07       | 24 to 32 min apart         |
+| 11  | CI on each push canceled by the next push; `next (2)` ran 1028 s and 1038 s before its run was canceled | GitHub                                     | 19:44 to 21:00                                               |                            |
+| 12  | Merge from main                                                                                         | lane                                       | 21:04:02                                                     |                            |
+| 13  | **CIRed** (`next (2)` cut at the 17-minute limit), rerun, **CIGreen**                                   | GitHub, lane                               | red 21:22:18, green 21:32:50                                 | 29 min                     |
+| 14  | **LeadNoticed**: recheck lane started                                                                   | lead                                       | 21:46:08                                                     | 13 min after green         |
+| 15  | **RecheckAnswered: sent back** to tests                                                                 | review step                                | 22:03:19                                                     | 17 min                     |
+| 16  | Report blocked: the lane's message to the lead was refused for want of a trusted device                 | platform                                   | 22:03                                                        |                            |
+| 17  | **FixRoundPushed** 4                                                                                    | fix step                                   | 22:23:24 and 22:28:22                                        | 20 min                     |
+| 18  | CIGreen                                                                                                 | GitHub                                     | 22:48:33                                                     | 13.5 min run, 2 s queued   |
+| 19  | Lead plan amendment, guard answers (fix round 5)                                                        | lead                                       | 22:50:24, 23:04:58                                           |                            |
+| 20  | CIGreen                                                                                                 | GitHub                                     | 23:22:25                                                     | 17 min                     |
+| 21  | **QueueEntered**                                                                                        | lead (auto-merge)                          | 23:22:50                                                     | 25 s                       |
+| 22  | Queue CI green, **Merged**                                                                              | merge queue                                | 23:36:24, merged 23:36:31                                    | 14 min                     |
 
 13 CI runs on this pull request, 8 of them canceled. First commit to merge: 5.40 h.
 
 ### B. A typical tooling pull request: 2476, CI lets `--changed` narrow a lockfile change
 
-| # | Domain event | Actor | Time (UTC) | Gap |
-|---|---|---|---|---|
-| 1 | **PlanApproved** | lead commit `lead: plan, ...` | 00:08:26 | |
-| 2 | TicketBriefed, **session failed to start** | lead | 00:09:24, archived 00:09:45 | |
-| 3 | TicketBriefed again | lead | 00:26:44 | 17 min lost |
-| 4 | Merge from main | lane | 00:27:40 | |
-| 5 | **LawsPushed** | tests step | 00:56:04 | 29 min |
-| 6 | Draft CI green | GitHub | 00:56:15 to 00:59:45 | 3.5 min |
-| 7 | **BuildPushed** | build step | 01:08:00 | 12 min |
-| 8 | CIQueued, CIStarted, **CIGreen** (ready run) | GitHub | 01:09:40, 01:11:06, 01:26:44 | 86 s queued, 15.6 min run |
-| 9 | **ReviewAnswered: done**, no fix round | review step | lane report 01:28:49 | 2 min |
-| 10 | **Merged**, with no merge queue run on record | not in the data | 01:43:12 | 14 min after the review |
+| #   | Domain event                                  | Actor                         | Time (UTC)                   | Gap                       |
+| --- | --------------------------------------------- | ----------------------------- | ---------------------------- | ------------------------- |
+| 1   | **PlanApproved**                              | lead commit `lead: plan, ...` | 00:08:26                     |                           |
+| 2   | TicketBriefed, **session failed to start**    | lead                          | 00:09:24, archived 00:09:45  |                           |
+| 3   | TicketBriefed again                           | lead                          | 00:26:44                     | 17 min lost               |
+| 4   | Merge from main                               | lane                          | 00:27:40                     |                           |
+| 5   | **LawsPushed**                                | tests step                    | 00:56:04                     | 29 min                    |
+| 6   | Draft CI green                                | GitHub                        | 00:56:15 to 00:59:45         | 3.5 min                   |
+| 7   | **BuildPushed**                               | build step                    | 01:08:00                     | 12 min                    |
+| 8   | CIQueued, CIStarted, **CIGreen** (ready run)  | GitHub                        | 01:09:40, 01:11:06, 01:26:44 | 86 s queued, 15.6 min run |
+| 9   | **ReviewAnswered: done**, no fix round        | review step                   | lane report 01:28:49         | 2 min                     |
+| 10  | **Merged**, with no merge queue run on record | not in the data               | 01:43:12                     | 14 min after the review   |
 
 First commit to merge: 1.58 h.
 
@@ -160,49 +160,49 @@ is the last commit to the last green `ci-required`. Open pull requests show the 
 step is not here: it happens before the pull request opens. Lead tooling pull requests made only of `lead:`
 commits have no step split (`-`).
 
-| PR | Track | State | Laws + build | Review and fix rounds (rounds) | Last commit to CI green | Green to queue | Queue | First commit to merge, or so far | CI runs (canceled) |
-|---|---|---|---|---|---|---|---|---|---|
-| 2378 | kalfa | merged (began 11-27) | 16.94 | 8.67 (4) | 0.50 | 0.01 | 0.23 | 26.35 | 9 (6) |
-| 2379 | kalfa | merged (began 11-27) | 17.29 | 1.35 (2) | 0.36 | 0.02 | 0.27 | 19.30 | 12 (6) |
-| 2386 | kalfa | merged | 0.72 | 0.68 (1) | 0.43 | 0.01 | 0.17 | 2.02 | 8 (4) |
-| 2387 | kalfa | merged | 0.36 | 0.55 (0) | 0.36 | 0.01 | 0.01 | 1.29 | 7 (3) |
-| 2390 | kalfa | merged | 0.44 | 0.31 (0) | 0.20 | 0.01 | 0.01 | 0.97 | 4 (1) |
-| 2393 | kalfa | merged | 0.89 | 0.33 (0) | 0.31 | 0.34 | 0.15 | 2.02 | 6 (4) |
-| 2394 | kalfa | merged | 0.00 | 0.04 (0) | 0.20 | 0.02 | 0.19 | 0.44 | 3 (1) |
-| 2395 | kalfa | merged | 0.60 | 1.36 (3) | 0.20 | 0.02 | 0.06 | 2.23 | 6 (2) |
-| 2396 | kalfa | merged | 0.59 | 1.82 (1) | 0.22 | 0.22 | 0.22 | 4.32 | 14 (6) |
-| 2397 | kalfa | merged | 0.65 | 1.28 (2) | 0.29 | 0.03 | 0.20 | 2.45 | 7 (3) |
-| 2398 | kalfa | merged | 1.74 | 4.82 (5) | 0.55 | - | no queue run | 8.17 | 11 (5) |
-| 2399 | kalfa | merged | 2.70 | 5.36 (3) | 0.35 | - | no queue run | 8.47 | 7 (2) |
-| 2401 | kalfa | merged | 1.14 | 3.73 (5) | 0.29 | 0.01 | 0.23 | 5.40 | 13 (8) |
-| 2402 | kalfa | merged | 0.61 | 1.50 (2) | 0.25 | 0.02 | 0.02 | 2.41 | 7 (3) |
-| 2403 | kalfa | merged | 0.66 | 2.58 (3) | 1.27 | 0.46 | 0.51 | 5.47 | 8 (2) |
-| 2406 | kalfa | merged | 1.41 | 4.27 (3) | 0.38 | - | no queue run | 6.37 | 7 (2) |
-| 2407 | kalfa | merged | 1.39 | 2.30 (2) | 0.28 | 0.02 | 0.06 | 4.05 | 5 (2) |
-| 2409 | kalfa | merged | - | - | 0.26 | 0.63 | 0.14 | 1.03 | 2 (0) |
-| 2384 | tooling | merged (began 07:48) | - | - | 0.36 | 0.02 | 0.01 | 0.39 | 2 (0) |
-| 2392 | tooling | merged | - | - | 0.24 | 0.02 | 0.30 | 1.49 | 6 (3) |
-| 2400 | tooling | merged | - | - | 0.22 | 0.08 | 0.17 | 1.14 | 5 (3) |
-| 2412 | tooling | merged | - | - | 0.23 | 0.02 | 0.23 | 1.66 | 6 (3) |
-| 2416 | tooling | merged | 2.66 | 0.30 (0) | 0.44 | 0.01 | 0.63 | 4.03 | 6 (1) |
-| 2453 | tooling | merged | - | - | 0.05 | 0.01 | 0.07 | 0.27 | 2 (0) |
-| 2475 | tooling | merged | 0.00 | 0.00 (0) | 0.07 | - | no queue run | 0.02 | 1 (0) |
-| 2476 | tooling | merged | 0.99 | 0.00 (0) | 0.31 | - | no queue run | 1.58 | 3 (0) |
-| 2477 | tooling | merged | 0.00 | 0.00 (0) | 0.13 | 0.08 | 0.01 | 0.92 | 1 (0) |
-| 2480 | tooling | merged | - | - | 0.01 | - | no queue run | 0.04 | 1 (0) |
-| 2482 | tooling | merged | 0.00 | 0.00 (0) | - | - | no queue run | 0.00 | 0 (0) |
-| 2391 | kalfa | open | 0.92 | 5.21 (7) | - | - | - | 10.24 | 17 (8) |
-| 2405 | kalfa | open | 1.34 | 4.99 (5) | - | - | - | 7.24 | 9 (6) |
-| 2408 | kalfa | open | 1.49 | 4.67 (3) | - | - | - | 6.74 | 8 (6) |
-| 2471 | kalfa | open | 1.25 | 0.56 (1) | - | - | - | 2.83 | 5 (3) |
-| 2472 | kalfa | open | 1.32 | 0.57 (1) | - | - | - | 2.81 | 5 (3) |
-| 2473 | kalfa | open | 1.96 | 0.49 (1) | - | - | - | 2.75 | 2 (2) |
-| 2362 | tooling | open (began 11-27) | 38.99 | 0.61 (1) | 0.39 | - | - | 40.45 | 4 (0) |
-| 2414 | tooling | open | 0.48 | 2.52 (1) | 0.45 | 0.01 | - | 4.39 | 5 (0) |
-| 2415 | tooling | open | - | - | 0.21 | - | - | 4.38 | 4 (0) |
-| 2470 | tooling | open | 1.63 | 1.01 (2) | - | - | - | 3.01 | 7 (4) |
-| 2484 | tooling | open | 0.00 | 0.47 (0) | - | - | - | 1.61 | 4 (2) |
-| 2487 | tooling | open | - | - | - | - | - | 4.69 | 11 (7) |
+| PR   | Track   | State                | Laws + build | Review and fix rounds (rounds) | Last commit to CI green | Green to queue | Queue        | First commit to merge, or so far | CI runs (canceled) |
+| ---- | ------- | -------------------- | ------------ | ------------------------------ | ----------------------- | -------------- | ------------ | -------------------------------- | ------------------ |
+| 2378 | kalfa   | merged (began 11-27) | 16.94        | 8.67 (4)                       | 0.50                    | 0.01           | 0.23         | 26.35                            | 9 (6)              |
+| 2379 | kalfa   | merged (began 11-27) | 17.29        | 1.35 (2)                       | 0.36                    | 0.02           | 0.27         | 19.30                            | 12 (6)             |
+| 2386 | kalfa   | merged               | 0.72         | 0.68 (1)                       | 0.43                    | 0.01           | 0.17         | 2.02                             | 8 (4)              |
+| 2387 | kalfa   | merged               | 0.36         | 0.55 (0)                       | 0.36                    | 0.01           | 0.01         | 1.29                             | 7 (3)              |
+| 2390 | kalfa   | merged               | 0.44         | 0.31 (0)                       | 0.20                    | 0.01           | 0.01         | 0.97                             | 4 (1)              |
+| 2393 | kalfa   | merged               | 0.89         | 0.33 (0)                       | 0.31                    | 0.34           | 0.15         | 2.02                             | 6 (4)              |
+| 2394 | kalfa   | merged               | 0.00         | 0.04 (0)                       | 0.20                    | 0.02           | 0.19         | 0.44                             | 3 (1)              |
+| 2395 | kalfa   | merged               | 0.60         | 1.36 (3)                       | 0.20                    | 0.02           | 0.06         | 2.23                             | 6 (2)              |
+| 2396 | kalfa   | merged               | 0.59         | 1.82 (1)                       | 0.22                    | 0.22           | 0.22         | 4.32                             | 14 (6)             |
+| 2397 | kalfa   | merged               | 0.65         | 1.28 (2)                       | 0.29                    | 0.03           | 0.20         | 2.45                             | 7 (3)              |
+| 2398 | kalfa   | merged               | 1.74         | 4.82 (5)                       | 0.55                    | -              | no queue run | 8.17                             | 11 (5)             |
+| 2399 | kalfa   | merged               | 2.70         | 5.36 (3)                       | 0.35                    | -              | no queue run | 8.47                             | 7 (2)              |
+| 2401 | kalfa   | merged               | 1.14         | 3.73 (5)                       | 0.29                    | 0.01           | 0.23         | 5.40                             | 13 (8)             |
+| 2402 | kalfa   | merged               | 0.61         | 1.50 (2)                       | 0.25                    | 0.02           | 0.02         | 2.41                             | 7 (3)              |
+| 2403 | kalfa   | merged               | 0.66         | 2.58 (3)                       | 1.27                    | 0.46           | 0.51         | 5.47                             | 8 (2)              |
+| 2406 | kalfa   | merged               | 1.41         | 4.27 (3)                       | 0.38                    | -              | no queue run | 6.37                             | 7 (2)              |
+| 2407 | kalfa   | merged               | 1.39         | 2.30 (2)                       | 0.28                    | 0.02           | 0.06         | 4.05                             | 5 (2)              |
+| 2409 | kalfa   | merged               | -            | -                              | 0.26                    | 0.63           | 0.14         | 1.03                             | 2 (0)              |
+| 2384 | tooling | merged (began 07:48) | -            | -                              | 0.36                    | 0.02           | 0.01         | 0.39                             | 2 (0)              |
+| 2392 | tooling | merged               | -            | -                              | 0.24                    | 0.02           | 0.30         | 1.49                             | 6 (3)              |
+| 2400 | tooling | merged               | -            | -                              | 0.22                    | 0.08           | 0.17         | 1.14                             | 5 (3)              |
+| 2412 | tooling | merged               | -            | -                              | 0.23                    | 0.02           | 0.23         | 1.66                             | 6 (3)              |
+| 2416 | tooling | merged               | 2.66         | 0.30 (0)                       | 0.44                    | 0.01           | 0.63         | 4.03                             | 6 (1)              |
+| 2453 | tooling | merged               | -            | -                              | 0.05                    | 0.01           | 0.07         | 0.27                             | 2 (0)              |
+| 2475 | tooling | merged               | 0.00         | 0.00 (0)                       | 0.07                    | -              | no queue run | 0.02                             | 1 (0)              |
+| 2476 | tooling | merged               | 0.99         | 0.00 (0)                       | 0.31                    | -              | no queue run | 1.58                             | 3 (0)              |
+| 2477 | tooling | merged               | 0.00         | 0.00 (0)                       | 0.13                    | 0.08           | 0.01         | 0.92                             | 1 (0)              |
+| 2480 | tooling | merged               | -            | -                              | 0.01                    | -              | no queue run | 0.04                             | 1 (0)              |
+| 2482 | tooling | merged               | 0.00         | 0.00 (0)                       | -                       | -              | no queue run | 0.00                             | 0 (0)              |
+| 2391 | kalfa   | open                 | 0.92         | 5.21 (7)                       | -                       | -              | -            | 10.24                            | 17 (8)             |
+| 2405 | kalfa   | open                 | 1.34         | 4.99 (5)                       | -                       | -              | -            | 7.24                             | 9 (6)              |
+| 2408 | kalfa   | open                 | 1.49         | 4.67 (3)                       | -                       | -              | -            | 6.74                             | 8 (6)              |
+| 2471 | kalfa   | open                 | 1.25         | 0.56 (1)                       | -                       | -              | -            | 2.83                             | 5 (3)              |
+| 2472 | kalfa   | open                 | 1.32         | 0.57 (1)                       | -                       | -              | -            | 2.81                             | 5 (3)              |
+| 2473 | kalfa   | open                 | 1.96         | 0.49 (1)                       | -                       | -              | -            | 2.75                             | 2 (2)              |
+| 2362 | tooling | open (began 11-27)   | 38.99        | 0.61 (1)                       | 0.39                    | -              | -            | 40.45                            | 4 (0)              |
+| 2414 | tooling | open                 | 0.48         | 2.52 (1)                       | 0.45                    | 0.01           | -            | 4.39                             | 5 (0)              |
+| 2415 | tooling | open                 | -            | -                              | 0.21                    | -              | -            | 4.38                             | 4 (0)              |
+| 2470 | tooling | open                 | 1.63         | 1.01 (2)                       | -                       | -              | -            | 3.01                             | 7 (4)              |
+| 2484 | tooling | open                 | 0.00         | 0.47 (0)                       | -                       | -              | -            | 1.61                             | 4 (2)              |
+| 2487 | tooling | open                 | -            | -                              | -                       | -              | -            | 4.69                             | 11 (7)             |
 
 Notes on the table:
 
@@ -218,22 +218,22 @@ Notes on the table:
 These are wall-clock hours on the pull requests that began and merged in the window. Stages run in parallel across
 pull requests, so the sums are PR-hours, not hours of the day.
 
-| Stage | Kalfa, 16 merged: sum h | Kalfa median h | Tooling, 10 merged: sum h | Tooling median h | Open, 12: sum h so far |
-|---|---|---|---|---|---|
-| Plan | not measured | | not measured | | |
-| Laws + build | 13.9 | 0.66 | 3.6 (5 with a build commit) | 0.0 | 49.4 (38.99 of it is 2362) |
-| Review and fix rounds | 30.9 | 1.50 | 0.3 | 0.0 | 21.1 |
-| of which, gaps between rounds | 27.3 | 1.36 | 0.0 | 0.0 | 18.5 |
-| of which, commits inside a round | 1.4 | 0.10 | 0.0 | 0.0 | 2.1 |
-| Fix rounds, count | 30 | 2 | 0 | 0 | 22 |
-| Last work commit to merged | 12.3 | 0.52 | 4.3 | 0.47 | |
-| of which, last commit to CI green | 5.9 | 0.29 | 1.7 | 0.22 | |
-| of which, green to queue (lead) | 1.8 (13 queued) | 0.02 | 0.2 (6 queued) | 0.02 | |
-| of which, merge queue | 2.0 (13 queued) | 0.15 | 1.4 (6 queued) | 0.20 | |
-| **First commit to merge** | **57.1** | **2.43** | **11.2** | **1.03** | **91.1** |
-| CI jobs, machine-hours of run time | 42.1 | 1.87 | 10.2 | 0.36 | 31.3 |
-| CI jobs, hours waiting for a runner | 3.6 | 0.10 | 0.4 | 0.01 | 13.7 |
-| CI runs (canceled) | 115 (48) | 7 (2.5) | 31 (10) | 2.5 (0) | 81 (41) |
+| Stage                               | Kalfa, 16 merged: sum h | Kalfa median h | Tooling, 10 merged: sum h   | Tooling median h | Open, 12: sum h so far     |
+| ----------------------------------- | ----------------------- | -------------- | --------------------------- | ---------------- | -------------------------- |
+| Plan                                | not measured            |                | not measured                |                  |                            |
+| Laws + build                        | 13.9                    | 0.66           | 3.6 (5 with a build commit) | 0.0              | 49.4 (38.99 of it is 2362) |
+| Review and fix rounds               | 30.9                    | 1.50           | 0.3                         | 0.0              | 21.1                       |
+| of which, gaps between rounds       | 27.3                    | 1.36           | 0.0                         | 0.0              | 18.5                       |
+| of which, commits inside a round    | 1.4                     | 0.10           | 0.0                         | 0.0              | 2.1                        |
+| Fix rounds, count                   | 30                      | 2              | 0                           | 0                | 22                         |
+| Last work commit to merged          | 12.3                    | 0.52           | 4.3                         | 0.47             |                            |
+| of which, last commit to CI green   | 5.9                     | 0.29           | 1.7                         | 0.22             |                            |
+| of which, green to queue (lead)     | 1.8 (13 queued)         | 0.02           | 0.2 (6 queued)              | 0.02             |                            |
+| of which, merge queue               | 2.0 (13 queued)         | 0.15           | 1.4 (6 queued)              | 0.20             |                            |
+| **First commit to merge**           | **57.1**                | **2.43**       | **11.2**                    | **1.03**         | **91.1**                   |
+| CI jobs, machine-hours of run time  | 42.1                    | 1.87           | 10.2                        | 0.36             | 31.3                       |
+| CI jobs, hours waiting for a runner | 3.6                     | 0.10           | 0.4                         | 0.01             | 13.7                       |
+| CI runs (canceled)                  | 115 (48)                | 7 (2.5)        | 31 (10)                     | 2.5 (0)          | 81 (41)                    |
 
 **The stage that eats the most is review and fix: 54% of kalfa PR-hours**, and 88% of that is gaps between rounds.
 
@@ -243,12 +243,12 @@ pull requests, so the sums are PR-hours, not hours of the day.
 records give it. Subagent counts are from the newest record of each lane. A resumed turn can drop them (the 2401
 recheck lane shows none, though its report names a reviewer), so they are a floor.
 
-| Lane kind | Lanes | Wall clock sum h | Median h | Model time h | Cost $ | Opus $ | Sonnet $ |
-|---|---|---|---|---|---|---|---|
-| Fix and recheck | 15 | 17.4 | 1.02 | 2.7 | 72.5 | 40.8 | 31.7 |
-| Build (plan, laws, build, first review) | 9 | 12.0 | 1.47 | 3.1 | 93.1 | 62.4 | 30.7 |
-| Merge and land | 3 | 1.5 | 0.27 | 0.3 | 11.9 | 10.1 | 1.8 |
-| **All** | **27** | **30.9** | **1.04** | **6.1** | **177.5** | **113.3** | **64.2** |
+| Lane kind                               | Lanes  | Wall clock sum h | Median h | Model time h | Cost $    | Opus $    | Sonnet $ |
+| --------------------------------------- | ------ | ---------------- | -------- | ------------ | --------- | --------- | -------- |
+| Fix and recheck                         | 15     | 17.4             | 1.02     | 2.7          | 72.5      | 40.8      | 31.7     |
+| Build (plan, laws, build, first review) | 9      | 12.0             | 1.47     | 3.1          | 93.1      | 62.4      | 30.7     |
+| Merge and land                          | 3      | 1.5              | 0.27     | 0.3          | 11.9      | 10.1      | 1.8      |
+| **All**                                 | **27** | **30.9**         | **1.04** | **6.1**      | **177.5** | **113.3** | **64.2** |
 
 Subagents inside these lanes: 22 build, 17 review, 5 tests, 1 plan and 1 general-purpose. The records give how many
 ran, not how long each took. The median lane costs $6.32.
@@ -286,32 +286,32 @@ Agent hours per pull request cannot be measured for these pull requests: their f
 under a lead whose sessions are not in the data. So this section divides lines by the pull request's wall clock,
 first commit to merge. That clock includes waits, and lanes overlap, so it is a different number from agent hours.
 
-| PR | Product lines | Test lines | First commit to merge h | Lines per PR-hour |
-|---|---|---|---|---|
-| 2386 | 85 | 716 | 2.02 | 396 |
-| 2387 | 62 | 621 | 1.29 | 528 |
-| 2390 | 34 | 410 | 0.97 | 458 |
-| 2393 | 157 | 905 | 2.02 | 525 |
-| 2394 | 3 | 43 | 0.44 | 105 |
-| 2395 | 253 | 1,108 | 2.23 | 609 |
-| 2396 | 235 | 1,662 | 4.32 | 439 |
-| 2397 | 164 | 1,110 | 2.45 | 520 |
-| 2398 | 580 | 4,006 | 8.17 | 562 |
-| 2399 | 95 | 2,122 | 8.47 | 262 |
-| 2401 | 604 | 2,793 | 5.40 | 629 |
-| 2402 | 1,458 | 2,104 | 2.41 | 1,476 |
-| 2403 | 1,220 | 1,970 | 5.47 | 583 |
-| 2406 | 1,380 | 4,149 | 6.37 | 868 |
-| 2407 | 439 | 1,611 | 4.05 | 507 |
-| 2409 | 0 | 14 | 1.03 | 14 |
-| **Kalfa, all 16** | **6,769** | **25,344** | **57.1** | **562** (118 product, 444 test) |
-| 2392 | 26 | 43 | 1.49 | 46 |
-| 2400 | 36 | 181 | 1.14 | 190 |
-| 2412 | 139 | 235 | 1.66 | 225 |
-| 2416 | 3 | 0 | 4.03 | 1 |
-| 2476 | 59 | 430 | 1.58 | 310 |
-| 2477 | 60 | 238 | 0.92 | 322 |
-| **Tooling, these 6** | **323** | **1,127** | **10.8** | **134** |
+| PR                   | Product lines | Test lines | First commit to merge h | Lines per PR-hour               |
+| -------------------- | ------------- | ---------- | ----------------------- | ------------------------------- |
+| 2386                 | 85            | 716        | 2.02                    | 396                             |
+| 2387                 | 62            | 621        | 1.29                    | 528                             |
+| 2390                 | 34            | 410        | 0.97                    | 458                             |
+| 2393                 | 157           | 905        | 2.02                    | 525                             |
+| 2394                 | 3             | 43         | 0.44                    | 105                             |
+| 2395                 | 253           | 1,108      | 2.23                    | 609                             |
+| 2396                 | 235           | 1,662      | 4.32                    | 439                             |
+| 2397                 | 164           | 1,110      | 2.45                    | 520                             |
+| 2398                 | 580           | 4,006      | 8.17                    | 562                             |
+| 2399                 | 95            | 2,122      | 8.47                    | 262                             |
+| 2401                 | 604           | 2,793      | 5.40                    | 629                             |
+| 2402                 | 1,458         | 2,104      | 2.41                    | 1,476                           |
+| 2403                 | 1,220         | 1,970      | 5.47                    | 583                             |
+| 2406                 | 1,380         | 4,149      | 6.37                    | 868                             |
+| 2407                 | 439           | 1,611      | 4.05                    | 507                             |
+| 2409                 | 0             | 14         | 1.03                    | 14                              |
+| **Kalfa, all 16**    | **6,769**     | **25,344** | **57.1**                | **562** (118 product, 444 test) |
+| 2392                 | 26            | 43         | 1.49                    | 46                              |
+| 2400                 | 36            | 181        | 1.14                    | 190                             |
+| 2412                 | 139           | 235        | 1.66                    | 225                             |
+| 2416                 | 3             | 0          | 4.03                    | 1                               |
+| 2476                 | 59            | 430        | 1.58                    | 310                             |
+| 2477                 | 60            | 238        | 0.92                    | 322                             |
+| **Tooling, these 6** | **323**       | **1,127**  | **10.8**                | **134**                         |
 
 Tooling pull requests 2453, 2475, 2480 and 2482 added 0 to 20 code lines in minutes and are left out.
 

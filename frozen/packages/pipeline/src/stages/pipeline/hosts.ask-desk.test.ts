@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
+
 import { it } from "@effect/vitest";
 import { Ledger, streams } from "@kampus/fabrika-old";
 import { memoryService } from "@kampus/fabrika-old/memory";
 import { Effect, Option, Stream, Schema, Deferred, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
+
 import { Answer, sealAsk } from "../../tickets/ask.ts";
 import { nameOf } from "../../tickets/ticket.ts";
 import { ticketsOnLedger } from "../../tickets/tickets.ts";
@@ -64,7 +66,9 @@ const heard = (answer: unknown, version = 3, ready?: Deferred.Deferred<void>) =>
 describe("ask desk P4: the wait hears a stale approve as nothing", () => {
   it.effect.prop(
     "skips an approve answer whose plan changed after it",
-    { version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(3), Schema.isLessThanOrEqualTo(1000)) },
+    {
+      version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(3), Schema.isLessThanOrEqualTo(1000)),
+    },
     ({ version }) =>
       Effect.gen(function* () {
         const ready = yield* Deferred.make<void>();

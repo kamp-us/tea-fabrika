@@ -20,7 +20,9 @@
 //
 // Node at the edge: worker threads (`./sqlite-worker.ts`) and their message ports.
 import { Worker } from "node:worker_threads";
+
 import { Clock, Deferred, Duration, Effect, Layer, PubSub, Schedule, Schema, Stream } from "effect";
+
 import { fromRaw, Ledger, LedgerUnreachable, type Raw, rawOf, type WireCall } from "./ledger.ts";
 import { MAX_DELIVERIES, RULES } from "./rules.ts";
 import { dispatch, isMethod, type Method, openDb, readOnlyRows } from "./sqlite-driver.ts";
@@ -55,7 +57,8 @@ const writes = (method: string, args: readonly unknown[], answer: unknown): stri
     return [String(args[0])];
   }
 
-  const list = typeof answer === "object" && answer !== null && "written" in answer ? answer.written : answer;
+  const list =
+    typeof answer === "object" && answer !== null && "written" in answer ? answer.written : answer;
   return Array.isArray(list)
     ? list.flatMap((x) => (typeof x === "object" && x && "stream" in x ? [String(x.stream)] : []))
     : [];
@@ -99,7 +102,10 @@ export const layerSqlite = (o: SqliteOptions) =>
           dead = message;
 
           for (const d of waiting.values()) {
-            Deferred.doneUnsafe(d, Effect.fail(new LedgerUnreachable({ method: "sqlite", message })));
+            Deferred.doneUnsafe(
+              d,
+              Effect.fail(new LedgerUnreachable({ method: "sqlite", message })),
+            );
           }
 
           waiting.clear();
@@ -145,13 +151,19 @@ export const layerSqlite = (o: SqliteOptions) =>
 
 /** SQLite's busy answer, in any of its extended codes: another connection holds the lock. */
 const isBusy = (e: unknown): boolean =>
-  typeof e === "object" && e !== null && "errcode" in e && typeof e.errcode === "number" && (e.errcode & 0xff) === 5;
+  typeof e === "object" &&
+  e !== null &&
+  "errcode" in e &&
+  typeof e.errcode === "number" &&
+  (e.errcode & 0xff) === 5;
 
 /** A call that found the file busy before it changed anything: safe to send again as it is. */
 class Busy extends Schema.TaggedError<Busy>()("Busy", { message: Schema.String }) {}
 
 /** How a busy call is tried again: SQLite's own wait, 10 s, without holding the thread. */
-const BUSY_AGAIN = Schedule.spaced(Duration.millis(25)).pipe(Schedule.upTo({ duration: Duration.seconds(10) }));
+const BUSY_AGAIN = Schedule.spaced(Duration.millis(25)).pipe(
+  Schedule.upTo({ duration: Duration.seconds(10) }),
+);
 
 /** The same `Ledger` on one connection in this thread: no worker, and each call blocks the thread. */
 export const layerSqliteSync = (o: Omit<SqliteOptions, "threads">) =>
@@ -184,7 +196,15 @@ export const layerSqliteSync = (o: Omit<SqliteOptions, "threads">) =>
         Effect.try({
           try: () => {
             committed = false;
-            return dispatch(counted, RULES, graceMs, clock.currentTimeMillisUnsafe(), method, args, maxDeliveries);
+            return dispatch(
+              counted,
+              RULES,
+              graceMs,
+              clock.currentTimeMillisUnsafe(),
+              method,
+              args,
+              maxDeliveries,
+            );
           },
           catch: (e) => {
             const message = e instanceof Error ? e.message : String(e);
@@ -214,7 +234,9 @@ const served = (o: SqliteOptions, run: WireCall) =>
   Effect.gen(function* () {
     const bell = yield* PubSub.unbounded<string>();
     const call: WireCall = (method, args) =>
-      run(method, args).pipe(Effect.tap((answer) => PubSub.publishAll(bell, writes(method, args, answer))));
+      run(method, args).pipe(
+        Effect.tap((answer) => PubSub.publishAll(bell, writes(method, args, answer))),
+      );
     // The alarm: the due jobs, as the Durable Object's alarm runs them.
     yield* call("runDue", []).pipe(
       Effect.ignore,

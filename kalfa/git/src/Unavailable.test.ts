@@ -3,6 +3,7 @@
 // request.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Predicate, Schema, type Tracer } from "effect";
+
 import { wordArb } from "./History.test-support.ts";
 import { traced } from "./Laws.test-support.ts";
 import * as Repository from "./Repository.ts";
@@ -33,18 +34,39 @@ const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Json));
 // tag and shows no message under it.
 it.effect.prop(
   "U1 unavailable: GitUnavailable's cause is its reason, so a print and a failed span's exception name the reason and the message under it, and the wire holds the reason alone",
-  { message: wordArb, problem: wordArb, code: int(2, 255), stderr: wordArb, major: int(0, 2), minor: int(0, 99) },
+  {
+    message: wordArb,
+    problem: wordArb,
+    code: int(2, 255),
+    stderr: wordArb,
+    major: int(0, 2),
+    minor: int(0, 99),
+  },
   ({ message, problem, code, stderr, major, minor }) =>
     Effect.gen(function* () {
       // One reason of each class: the two that hold a native error, and the two that hold none.
       const reasons = [
-        { id: "p", reason: new Repository.NotStarted({ cause: new Error(message) }), under: message },
-        { id: "q", reason: new Repository.Unreadable({ cause: new Error(problem) }), under: problem },
+        {
+          id: "p",
+          reason: new Repository.NotStarted({ cause: new Error(message) }),
+          under: message,
+        },
+        {
+          id: "q",
+          reason: new Repository.Unreadable({ cause: new Error(problem) }),
+          under: problem,
+        },
         { id: "r", reason: new Repository.Exited({ code, stderr }), under: undefined },
-        { id: "s", reason: new Repository.GitTooOld({ found: `${major}.${minor}`, needs: "2.38" }), under: undefined },
+        {
+          id: "s",
+          reason: new Repository.GitTooOld({ found: `${major}.${minor}`, needs: "2.38" }),
+          under: undefined,
+        },
       ];
 
-      expect(reasons.map((each) => each.id).join(""), "the generator reaches every class").toBe("pqrs");
+      expect(reasons.map((each) => each.id).join(""), "the generator reaches every class").toBe(
+        "pqrs",
+      );
 
       for (const { id, reason, under } of reasons) {
         const error = new Repository.GitUnavailable({ reason });
@@ -61,7 +83,9 @@ it.effect.prop(
         }
 
         // The span: one that ends with the failure, read as the exporter reads it.
-        const { spans } = yield* traced(Effect.exit(Effect.fail(error).pipe(Effect.withSpan("unavailable"))));
+        const { spans } = yield* traced(
+          Effect.exit(Effect.fail(error).pipe(Effect.withSpan("unavailable"))),
+        );
 
         expect(
           spans.map((span) => span.name),

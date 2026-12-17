@@ -45,10 +45,10 @@ An error is a `Schema.TaggedError`. When it wraps a failure from below (a reject
 
 The cause is written in one of two forms, as the Effect library writes it:
 
-| Every caller has a cause? | The field |
-|---|---|
-| yes | `cause: Schema.Defect()` |
-| no, some call has none | `cause: Schema.optional(Schema.Defect())` |
+| Every caller has a cause?                | The field                                                                                                                                                                                                                                                                                |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| yes                                      | `cause: Schema.Defect()`                                                                                                                                                                                                                                                                 |
+| no, some call has none                   | `cause: Schema.optional(Schema.Defect())`                                                                                                                                                                                                                                                |
 | in `kalfa/`, the cause may quote a value | `cause: Hidden.Cause` from `@kalfa/diagnostics/Hidden`, or `Schema.optional(Hidden.Cause)`; never `Schema.Redacted`, whose JSON form writes the value (laws H1 to H5, `kalfa/diagnostics/src/Hidden.test.ts`, hold `Hidden.Cause` itself; no check refuses `Schema.Redacted` on a cause) |
 
 Never `Schema.optionalKey` on a cause. In the installed `effect` 4.1.2, `node_modules/effect/src`

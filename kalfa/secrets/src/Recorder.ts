@@ -7,6 +7,7 @@
  * fields and refuses a name, a store id or a version that is none when it reads them back.
  */
 import { Context, type Effect, Schema } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import * as Name from "./Name.ts";
 
@@ -15,44 +16,56 @@ import * as Name from "./Name.ts";
  *
  * @category facts
  */
-export class Fetched extends Schema.TaggedClass<Fetched, { readonly brand: unique symbol }>()("Fetched", {
-  name: Name.SecretName,
-  store: Name.StoreId,
-  version: Name.Version,
-}) {}
+export class Fetched extends Schema.TaggedClass<Fetched, { readonly brand: unique symbol }>()(
+  "Fetched",
+  {
+    name: Name.SecretName,
+    store: Name.StoreId,
+    version: Name.Version,
+  },
+) {}
 
 /**
  * A signing key signed. It holds the version that signed, never the bytes it signed or the signature.
  *
  * @category facts
  */
-export class Signed extends Schema.TaggedClass<Signed, { readonly brand: unique symbol }>()("Signed", {
-  name: Name.SecretName,
-  store: Name.StoreId,
-  version: Name.Version,
-}) {}
+export class Signed extends Schema.TaggedClass<Signed, { readonly brand: unique symbol }>()(
+  "Signed",
+  {
+    name: Name.SecretName,
+    store: Name.StoreId,
+    version: Name.Version,
+  },
+) {}
 
 /**
  * A signing key's name met a version newer than the ones kept, or was rotated: it was replaced.
  *
  * @category facts
  */
-export class Rotated extends Schema.TaggedClass<Rotated, { readonly brand: unique symbol }>()("Rotated", {
-  name: Name.SecretName,
-  store: Name.StoreId,
-  version: Name.Version,
-}) {}
+export class Rotated extends Schema.TaggedClass<Rotated, { readonly brand: unique symbol }>()(
+  "Rotated",
+  {
+    name: Name.SecretName,
+    store: Name.StoreId,
+    version: Name.Version,
+  },
+) {}
 
 /**
  * A generated signing key was made: its first version.
  *
  * @category facts
  */
-export class Generated extends Schema.TaggedClass<Generated, { readonly brand: unique symbol }>()("Generated", {
-  name: Name.SecretName,
-  store: Name.StoreId,
-  version: Name.Version,
-}) {}
+export class Generated extends Schema.TaggedClass<Generated, { readonly brand: unique symbol }>()(
+  "Generated",
+  {
+    name: Name.SecretName,
+    store: Name.StoreId,
+    version: Name.Version,
+  },
+) {}
 
 /**
  * Every kind of fact a use can leave.

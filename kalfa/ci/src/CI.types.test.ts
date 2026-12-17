@@ -5,6 +5,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import { type Ledger, LedgerMiddleware, type RemoteLedger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { type Effect, Layer, type Option, type Stream } from "effect";
+
 import type * as Build from "./Build.ts";
 import type { BuildHost } from "./BuildHost.ts";
 import * as CI from "./CI.ts";
@@ -38,10 +39,12 @@ const service = (
   expectTypeOf(CI.CI.use((ci) => ci.get(Read.build(build)))).toEqualTypeOf<
     Effect.Effect<Build.Build, Errors.NoSuchBuild | Errors.CiUnavailable, CI.CI>
   >();
-  expectTypeOf(CI.layer(values, repository)).toEqualTypeOf<Layer.Layer<CI.CI, never, BuildHost | RemoteLedger>>();
-  expectTypeOf(CI.layer(values, repository).pipe(Layer.provide(MemoryLedger.layer()))).toEqualTypeOf<
-    Layer.Layer<CI.CI, never, BuildHost>
+  expectTypeOf(CI.layer(values, repository)).toEqualTypeOf<
+    Layer.Layer<CI.CI, never, BuildHost | RemoteLedger>
   >();
+  expectTypeOf(
+    CI.layer(values, repository).pipe(Layer.provide(MemoryLedger.layer())),
+  ).toEqualTypeOf<Layer.Layer<CI.CI, never, BuildHost>>();
   expectTypeOf(
     CI.layer(values, repository).pipe(
       Layer.provide(LedgerMiddleware.wrapRemote().pipe(Layer.provide(MemoryLedger.layer()))),
@@ -67,7 +70,11 @@ const calls = (
   count: number,
 ) => {
   expectTypeOf(CI.CI.useSync((ci) => ci.watch(Read.build(build)))).toEqualTypeOf<
-    Effect.Effect<Stream.Stream<Build.Build, Errors.NoSuchBuild | Errors.CiUnavailable>, never, CI.CI>
+    Effect.Effect<
+      Stream.Stream<Build.Build, Errors.NoSuchBuild | Errors.CiUnavailable>,
+      never,
+      CI.CI
+    >
   >();
   expectTypeOf(CI.CI.useSync((ci) => ci.watch(Read.slots))).toEqualTypeOf<
     Effect.Effect<Stream.Stream<Slots, Errors.CiUnavailable>, never, CI.CI>

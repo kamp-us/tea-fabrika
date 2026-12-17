@@ -1,5 +1,6 @@
 import { Button, Input, Kbd, Listbox, ScrollArea } from "@manti-ui/react";
 import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+
 import { bindingFor, defaults, type Key, type Keys, spell } from "../desk/keymap.ts";
 import { THE_MACS, wordOf } from "../desk/keys.ts";
 import { capOf } from "../window/pop.ts";
@@ -42,7 +43,9 @@ const shortcut = (key: Key) => {
     down: "ArrowDown",
   };
   return [
-    ...["ctrl", "alt", "cmd", "shift"].filter((part) => parts.includes(part)).map((part) => names[part]),
+    ...["ctrl", "alt", "cmd", "shift"]
+      .filter((part) => parts.includes(part))
+      .map((part) => names[part]),
     names[base] ?? base.replace(/[a-z]/g, (c) => c.toUpperCase()),
   ].join("+");
 };
@@ -161,12 +164,16 @@ export function KeysWindow({
     const before = defaults.rows.find((r) => r.does === does)?.keys ?? [];
     const lost = [
       ...before,
-      ...changes.flatMap((change) => change.displaced.filter((entry) => entry.does === does).map((entry) => entry.key)),
+      ...changes.flatMap((change) =>
+        change.displaced.filter((entry) => entry.does === does).map((entry) => entry.key),
+      ),
     ];
     return [
       ...new Set(
         lost.flatMap((key) => {
-          const winner = keys.rows.find((r) => r.does !== does && r.keys.some((k) => spelling(k) === spelling(key)));
+          const winner = keys.rows.find(
+            (r) => r.does !== does && r.keys.some((k) => spelling(k) === spelling(key)),
+          );
           return winner === undefined ? [] : [`${spoken(keys, key)} moved to ${winner.does}`];
         }),
       ),
@@ -174,7 +181,9 @@ export function KeysWindow({
   };
   const candidate = recording._tag === "candidate" ? recording.keys : [];
   const conflicts = keys.rows.filter(
-    (r) => r.does !== selected && r.keys.some((key) => candidate.some((c) => spelling(c) === spelling(key))),
+    (r) =>
+      r.does !== selected &&
+      r.keys.some((key) => candidate.some((c) => spelling(c) === spelling(key))),
   );
   const select = (value: string[]) => {
     const first = value[0];
@@ -296,7 +305,10 @@ export function KeysWindow({
               {recording._tag === "waiting" && (
                 <div>
                   <p aria-hidden="true">{said}</p>
-                  <p>Tab reaches Cancel to stop recording. System keys and Ctrl-C keep their usual job.</p>
+                  <p>
+                    Tab reaches Cancel to stop recording. System keys and Ctrl-C keep their usual
+                    job.
+                  </p>
                   <div className="keys-actions">
                     <Button onClick={() => send({ type: "cancel" })}>Cancel</Button>
                     <Button onClick={() => send({ type: "escape-key" })}>Record Escape</Button>
@@ -312,12 +324,16 @@ export function KeysWindow({
                   ))}
                   <div className="keys-actions">
                     <Button onClick={() => send({ type: "save" })}>Save</Button>
-                    <Button onClick={() => send({ type: recording.add ? "add" : "change" })}>Record again</Button>
+                    <Button onClick={() => send({ type: recording.add ? "add" : "change" })}>
+                      Record again
+                    </Button>
                     <Button onClick={() => send({ type: "cancel" })}>Cancel</Button>
                   </div>
                 </div>
               )}
-              {row?.keys.length === 0 && <p>No key. This command is still available in the command palette and tsh.</p>}
+              {row?.keys.length === 0 && (
+                <p>No key. This command is still available in the command palette and tsh.</p>
+              )}
             </>
           )}
         </div>
@@ -357,8 +373,8 @@ export function KeysWindow({
           </>
         ) : (
           <p>
-            Your system keeps its own shortcuts, such as switching windows, and the app never hears them, so recording
-            cannot take them.
+            Your system keeps its own shortcuts, such as switching windows, and the app never hears
+            them, so recording cannot take them.
           </p>
         )}
         <p>Ctrl-C stays with the tile program.</p>

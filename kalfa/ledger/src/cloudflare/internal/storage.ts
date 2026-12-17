@@ -4,6 +4,7 @@
  * throw from the platform, or from the body a transaction runs, comes back as the very value thrown, so `/sqlite` tells its own failures from the platform's.
  */
 import type * as cf from "@cloudflare/workers-types";
+
 import type { Database } from "../../SqliteLedger.ts";
 
 /**
@@ -11,7 +12,9 @@ import type { Database } from "../../SqliteLedger.ts";
  *
  * @category models
  */
-export type Storage = Pick<cf.DurableObjectStorage, "transactionSync"> & { readonly sql: Pick<cf.SqlStorage, "exec"> };
+export type Storage = Pick<cf.DurableObjectStorage, "transactionSync"> & {
+  readonly sql: Pick<cf.SqlStorage, "exec">;
+};
 
 /** The database over `storage`. */
 export const database = (storage: Storage): Database => ({

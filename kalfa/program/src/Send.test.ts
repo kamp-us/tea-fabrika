@@ -3,6 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
+
 import { Journal, Process, Program, Supervisor } from "./index.ts";
 import { exitOf } from "./Links.test-support.ts";
 import {
@@ -61,7 +62,10 @@ const sendExit = (name: Name, message: unknown, id: string) =>
 /** The error of a failed send, as a law compares it: its tag and the name it carries. */
 const failure = (exit: Exit.Exit<void, typeof Process.NoProcess.Type>) =>
   Exit.isFailure(exit)
-    ? Option.map(Cause.findErrorOption(exit.cause), (error) => ({ _tag: error._tag, process: error.process }))
+    ? Option.map(Cause.findErrorOption(exit.cause), (error) => ({
+        _tag: error._tag,
+        process: error.process,
+      }))
     : Option.none();
 
 const noProcess = (name: string) => Option.some({ _tag: "NoProcess", process: name });
@@ -70,7 +74,8 @@ const noProcess = (name: string) => Option.some({ _tag: "NoProcess", process: na
 const CRASH = { _tag: "defect", class: "Crash" } as const;
 
 /** The pid a start answered, for a law that knows it started. */
-const pidIn = (answer: typeof Process.StartAnswer.Type) => (answer._tag === "started" ? answer.pid : undefined);
+const pidIn = (answer: typeof Process.StartAnswer.Type) =>
+  answer._tag === "started" ? answer.pid : undefined;
 
 /** The restart and stop records the memory Supervisor kept. */
 const records = Effect.flatMap(SupervisorMemory, (memory) => memory.records);
@@ -89,7 +94,10 @@ it.effect.prop(
       const process = yield* Process;
 
       for (const target of TARGETS) {
-        yield* process.startChild({ name: nameOf(target), program: listener }, { id: `start-${target}` });
+        yield* process.startChild(
+          { name: nameOf(target), program: listener },
+          { id: `start-${target}` },
+        );
       }
 
       for (const sent of sends) {
@@ -103,7 +111,10 @@ it.effect.prop(
       const want = heardBy(sends);
 
       yield* until(
-        () => TARGETS.every((target) => notesOf(lab.bench, heardAt(target)).length >= want[target].length),
+        () =>
+          TARGETS.every(
+            (target) => notesOf(lab.bench, heardAt(target)).length >= want[target].length,
+          ),
         "every target heard its messages",
       );
       yield* settle();
@@ -111,13 +122,17 @@ it.effect.prop(
       for (const target of TARGETS) {
         const heard = notesOf(lab.bench, heardAt(target));
 
-        expect(heard.toSorted(), `${target} hears each message once`).toEqual([...want[target]].toSorted());
+        expect(heard.toSorted(), `${target} hears each message once`).toEqual(
+          [...want[target]].toSorted(),
+        );
 
         for (const sender of SENDERS) {
           const from = (list: ReadonlyArray<unknown>) =>
             list.filter((key) => typeof key === "string" && key.startsWith(`${sender}/`));
 
-          expect(from(heard), `${target}: ${sender}'s messages in the order sent`).toEqual(from(want[target]));
+          expect(from(heard), `${target}: ${sender}'s messages in the order sent`).toEqual(
+            from(want[target]),
+          );
         }
       }
     }).pipe(Effect.provide(servicesOf(lab)));
@@ -140,10 +155,21 @@ it.effect.prop(
       const process = yield* Process;
 
       yield* process.startChild({ name: nameOf("target"), program: tracker }, { id: "target" });
-      yield* process.startChild({ name: nameOf("relay"), program: relaySupervised }, { id: "relay" });
-      yield* process.send(nameOf("relay"), Relay.make({ cut, to: "target", label: "once" }), { id: "go" });
-      yield* until(() => runsOf(lab.bench, "relay/once") === 2, "the relay's step ran again after its first run died");
-      yield* until(() => notesOf(lab.bench, "relay/answers").length >= 1, "the relay read an answer");
+      yield* process.startChild(
+        { name: nameOf("relay"), program: relaySupervised },
+        { id: "relay" },
+      );
+      yield* process.send(nameOf("relay"), Relay.make({ cut, to: "target", label: "once" }), {
+        id: "go",
+      });
+      yield* until(
+        () => runsOf(lab.bench, "relay/once") === 2,
+        "the relay's step ran again after its first run died",
+      );
+      yield* until(
+        () => notesOf(lab.bench, "relay/answers").length >= 1,
+        "the relay read an answer",
+      );
       yield* untilEffect(pidOf(nameOf("relay")), Option.isSome, "the relay is live again");
       yield* settle();
 
@@ -170,7 +196,10 @@ it.effect.prop(
     return Effect.gen(function* () {
       const process = yield* Process;
       const name = nameOf(drawn);
-      const restart = fate === "restarting" ? policyOf(1, "1 minute") : gatedPolicy(fate === "downYes" ? "yes" : "no");
+      const restart =
+        fate === "restarting"
+          ? policyOf(1, "1 minute")
+          : gatedPolicy(fate === "downYes" ? "yes" : "no");
       const program = Program.supervise(kid, { restart });
 
       yield* process.startChild({ name, program, args: calm(drawn, { stepDies: 1 }) }, { id: "s" });
@@ -228,11 +257,17 @@ const refusedRun = (fate: (typeof REFUSED_FATES)[number], drawn: string) => {
         break;
       case "starting": {
         const starting = yield* Effect.forkChild(
-          process.startChild({ name, program: kid, args: calm(drawn, { initHold: true }) }, { id: "s" }),
+          process.startChild(
+            { name, program: kid, args: calm(drawn, { initHold: true }) },
+            { id: "s" },
+          ),
         );
 
         yield* until(() => runsOf(lab.bench, `${drawn}/init`) === 1, "the init is running");
-        after = Effect.andThen(open(lab.bench, `${drawn}/init`), Effect.asVoid(Fiber.join(starting)));
+        after = Effect.andThen(
+          open(lab.bench, `${drawn}/init`),
+          Effect.asVoid(Fiber.join(starting)),
+        );
         break;
       }
       case "startingAfterDeath": {
@@ -247,9 +282,15 @@ const refusedRun = (fate: (typeof REFUSED_FATES)[number], drawn: string) => {
         break;
       }
       case "terminating": {
-        yield* process.startChild({ name, program: kid, args: calm(drawn, { hold: "open" }) }, { id: "s" });
+        yield* process.startChild(
+          { name, program: kid, args: calm(drawn, { hold: "open" }) },
+          { id: "s" },
+        );
         yield* process.send(name, Poke.make({ label: "held" }), { id: "held" });
-        yield* until(() => notesOf(lab.bench, `${drawn}/entered`).length === 1, "the step is mid-way");
+        yield* until(
+          () => notesOf(lab.bench, `${drawn}/entered`).length === 1,
+          "the step is mid-way",
+        );
 
         const stopping = yield* Effect.forkChild(process.terminateChild(name, { id: "t" }));
 
@@ -267,7 +308,10 @@ const refusedRun = (fate: (typeof REFUSED_FATES)[number], drawn: string) => {
           { id: "s" },
         );
         yield* process.send(name, Poke.make({ label: "held" }), { id: "held" });
-        yield* until(() => notesOf(lab.bench, `${drawn}/entered`).length === 1, "the step is mid-way");
+        yield* until(
+          () => notesOf(lab.bench, `${drawn}/entered`).length === 1,
+          "the step is mid-way",
+        );
 
         const stopping = yield* Effect.forkChild(process.terminateChild(name, { id: "t" }));
 
@@ -277,7 +321,10 @@ const refusedRun = (fate: (typeof REFUSED_FATES)[number], drawn: string) => {
         break;
       }
       case "noPolicy":
-        yield* process.startChild({ name, program: kid, args: calm(drawn, { stepDies: 1 }) }, { id: "s" });
+        yield* process.startChild(
+          { name, program: kid, args: calm(drawn, { stepDies: 1 }) },
+          { id: "s" },
+        );
         yield* process.send(name, Poke.make({ label: "dies" }), { id: "dies" });
         yield* until(() => runsOf(lab.bench, `${drawn}/step`) === 1, "the step died");
         yield* settle();
@@ -285,7 +332,10 @@ const refusedRun = (fate: (typeof REFUSED_FATES)[number], drawn: string) => {
       case "ranOut": {
         const program = Program.supervise(kid, { restart: policyOf(0) });
 
-        yield* process.startChild({ name, program, args: calm(drawn, { stepDies: 1 }) }, { id: "s" });
+        yield* process.startChild(
+          { name, program, args: calm(drawn, { stepDies: 1 }) },
+          { id: "s" },
+        );
         yield* process.send(name, Poke.make({ label: "dies" }), { id: "dies" });
         yield* until(() => runsOf(lab.bench, `${drawn}/step`) === 1, "the step died");
         yield* settle();
@@ -303,7 +353,10 @@ const refusedRun = (fate: (typeof REFUSED_FATES)[number], drawn: string) => {
     }
 
     yield* process.send(name, Poke.make({ label: "fresh" }), { id: "fresh" });
-    yield* until(() => notesOf(lab.bench, "fresh").length === 1, "a process under the name read a later message");
+    yield* until(
+      () => notesOf(lab.bench, "fresh").length === 1,
+      "a process under the name read a later message",
+    );
     yield* settle();
 
     return { exit, lost: notesOf(lab.bench, "lost") };
@@ -348,7 +401,10 @@ it.effect.prop(
         yield* process.send(name, Poke.make({ label: `old-${index}` }), { id: `old-${index}` });
       }
 
-      yield* until(() => notesOf(lab.bench, "tracker:1/entered").length === 1, "the old step is mid-way");
+      yield* until(
+        () => notesOf(lab.bench, "tracker:1/entered").length === 1,
+        "the old step is mid-way",
+      );
 
       const stopping = yield* Effect.forkChild(process.terminateChild(name, { id: "t" }));
 
@@ -361,15 +417,22 @@ it.effect.prop(
         yield* process.send(name, Poke.make({ label: `new-${index}` }), { id: `new-${index}` });
       }
 
-      yield* until(() => notesOf(lab.bench, `new-${fresh - 1}`).length === 1, "the new process read its messages");
+      yield* until(
+        () => notesOf(lab.bench, `new-${fresh - 1}`).length === 1,
+        "the new process read its messages",
+      );
       yield* settle();
 
       for (let index = 0; index < fresh; index += 1) {
-        expect(notesOf(lab.bench, `new-${index}`), `new message ${index}, in order`).toEqual([index + 1]);
+        expect(notesOf(lab.bench, `new-${index}`), `new message ${index}, in order`).toEqual([
+          index + 1,
+        ]);
       }
 
       for (let index = 0; index <= unread; index += 1) {
-        expect(notesOf(lab.bench, `old-${index}`), `old message ${index}: read by nobody`).toEqual([]);
+        expect(notesOf(lab.bench, `old-${index}`), `old message ${index}: read by nobody`).toEqual(
+          [],
+        );
       }
     }).pipe(Effect.provide(servicesOf(lab)));
   },
@@ -390,21 +453,38 @@ it.effect(
       const process = yield* Process;
 
       yield* process.startChild({ name: nameOf("relay"), program: relay }, { id: "relay" });
-      yield* process.send(nameOf("relay"), Relay.make({ cut: "none", to: "late", label: "too-soon" }), { id: "1" });
-      yield* until(() => notesOf(lab.bench, "relay/answers").length === 1, "the first send answered");
+      yield* process.send(
+        nameOf("relay"),
+        Relay.make({ cut: "none", to: "late", label: "too-soon" }),
+        { id: "1" },
+      );
+      yield* until(
+        () => notesOf(lab.bench, "relay/answers").length === 1,
+        "the first send answered",
+      );
       yield* process.startChild({ name: nameOf("late"), program: tracker }, { id: "late" });
-      yield* process.send(nameOf("relay"), Relay.make({ cut: "none", to: "late", label: "in-time" }), { id: "2" });
+      yield* process.send(
+        nameOf("relay"),
+        Relay.make({ cut: "none", to: "late", label: "in-time" }),
+        { id: "2" },
+      );
       yield* until(() => notesOf(lab.bench, "in-time").length === 1, "the target heard the second");
 
-      expect(notesOf(lab.bench, "relay/answers"), "before the start: NoProcess; after: sent").toEqual([
-        "NoProcess late",
-        "sent",
-      ]);
+      expect(
+        notesOf(lab.bench, "relay/answers"),
+        "before the start: NoProcess; after: sent",
+      ).toEqual(["NoProcess late", "sent"]);
       expect(notesOf(lab.bench, "too-soon"), "the send before the start kept nothing").toEqual([]);
 
-      yield* process.startChild({ name: nameOf("listener:early"), program: listener }, { id: "listener" });
+      yield* process.startChild(
+        { name: nameOf("listener:early"), program: listener },
+        { id: "listener" },
+      );
 
-      const answer = yield* process.startChild({ name: nameOf("early"), program: early }, { id: "early" });
+      const answer = yield* process.startChild(
+        { name: nameOf("early"), program: early },
+        { id: "early" },
+      );
 
       yield* settle();
 
@@ -440,7 +520,10 @@ it.effect.prop(
       yield* untilEffect(records, (kept) => kept.length === 1, "the target restarted");
       yield* untilEffect(pidOf(name), Option.isSome, "the next life is live");
       yield* process.send(name, Poke.make({ label: "next" }), { id: "next" });
-      yield* until(() => notesOf(lab.bench, "next").length === 1, "the next life read the next message");
+      yield* until(
+        () => notesOf(lab.bench, "next").length === 1,
+        "the next life read the next message",
+      );
 
       expect(
         (yield* records).map((record) => record._tag),
@@ -464,7 +547,9 @@ it.effect(
     return Effect.gen(function* () {
       const process = yield* Process;
       const name = nameOf("witness");
-      const forged = Program.deliver(Poke.make({ label: "forged" }), { id: Program.DeliveryId.make("forged-id") });
+      const forged = Program.deliver(Poke.make({ label: "forged" }), {
+        id: Program.DeliveryId.make("forged-id"),
+      });
 
       yield* process.startChild({ name, program: witness }, { id: "s" });
       yield* process.send(name, forged, { id: "forged" });
@@ -487,15 +572,21 @@ it.effect(
 // ---- D9: a guard pipes on
 
 /** The stand-in guard's own error. */
-class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "Refused",
+  {},
+) {}
 
 /** A guard that refuses every call: it pipes onto the call, so the call never runs. */
-const guard = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.andThen(Effect.fail(new Refused()), call);
+const guard = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+  Effect.andThen(Effect.fail(new Refused()), call);
 
 /** A program whose step sends a poke to `target` through the guard, and notes the guard's refusal. */
 const guarded = Program.make("guarded").pipe(
   Program.inputs(Poke, function* (message) {
-    const refused = yield* guard(Process.send(nameOf("target"), Poke.make({ label: message.label }))).pipe(
+    const refused = yield* guard(
+      Process.send(nameOf("target"), Poke.make({ label: message.label })),
+    ).pipe(
       Effect.as("sent"),
       Effect.catchTag("Refused", () => Effect.succeed("refused")),
     );
@@ -533,11 +624,16 @@ it.effect(
       yield* until(() => notesOf(lab.bench, "guarded").length === 1, "the guarded step ended");
       yield* settle();
 
-      expect(notesOf(lab.bench, "guarded"), "the step's call: the guard's error").toEqual(["refused"]);
+      expect(notesOf(lab.bench, "guarded"), "the step's call: the guard's error").toEqual([
+        "refused",
+      ]);
       expect(notesOf(lab.bench, "in-step"), "the step's call sent nothing").toEqual([]);
 
       yield* call;
-      yield* until(() => notesOf(lab.bench, "plain").length === 1, "the refused call, run now, sent");
+      yield* until(
+        () => notesOf(lab.bench, "plain").length === 1,
+        "the refused call, run now, sent",
+      );
     }).pipe(Effect.provide(servicesOf(lab)));
   },
 );
@@ -556,21 +652,31 @@ it.effect.prop(
       const sender = nameOf("p:1");
       const target = nameOf("target");
       const live = (answer: typeof Process.StartAnswer.Type) =>
-        answer._tag === "started" ? Effect.succeed({ name: sender, pid: answer.pid }) : Effect.die("no sender");
+        answer._tag === "started"
+          ? Effect.succeed({ name: sender, pid: answer.pid })
+          : Effect.die("no sender");
 
       yield* process.startChild({ name: target, program: tracker }, { id: "target" });
 
       for (const life of ["old", "new"] as const) {
-        const caller = yield* live(yield* process.startChild({ name: sender, program: tracker }, { id: life }));
+        const caller = yield* live(
+          yield* process.startChild({ name: sender, program: tracker }, { id: life }),
+        );
 
         for (let index = 0; index < count; index += 1) {
-          yield* process.send(target, Poke.make({ label: `${life}-${index}` }), { id: `id-${index}`, caller });
+          yield* process.send(target, Poke.make({ label: `${life}-${index}` }), {
+            id: `id-${index}`,
+            caller,
+          });
         }
 
         yield* process.terminateChild(sender, { id: `end-${life}` });
       }
 
-      yield* until(() => notesOf(lab.bench, `new-${count - 1}`).length === 1, "the new sender's messages arrived");
+      yield* until(
+        () => notesOf(lab.bench, `new-${count - 1}`).length === 1,
+        "the new sender's messages arrived",
+      );
 
       for (let index = 0; index < count; index += 1) {
         expect(notesOf(lab.bench, `old-${index}`).length, `old message ${index}`).toBe(1);
@@ -617,7 +723,9 @@ it.effect.prop(
       yield* until(() => runsOf(lab.bench, `${drawn}/step`) === 1, "the step died");
       yield* settle();
 
-      const sending = yield* Effect.forkChild(run(sendExit(name, Poke.make({ label: "kept" }), "kept")));
+      const sending = yield* Effect.forkChild(
+        run(sendExit(name, Poke.make({ label: "kept" }), "kept")),
+      );
 
       yield* settle();
 
@@ -632,9 +740,10 @@ it.effect.prop(
         yield* TestClock.adjust("1 second");
         yield* Fiber.join(stopping);
 
-        expect(yield* run(exitOf(name)), "killed while down: the pid that died, and its defect").toEqual(
-          Option.some({ pid: pidIn(started), reason: CRASH }),
-        );
+        expect(
+          yield* run(exitOf(name)),
+          "killed while down: the pid that died, and its defect",
+        ).toEqual(Option.some({ pid: pidIn(started), reason: CRASH }));
       } else {
         yield* Scope.close(scope, Exit.void);
       }
@@ -661,9 +770,10 @@ it.effect.prop(
       const process = yield* Process;
       const name = nameOf(drawn);
 
-      expect(failure(yield* sendExit(name, Poke.make({ label: "same" }), "same")), "before the start").toEqual(
-        noProcess(drawn),
-      );
+      expect(
+        failure(yield* sendExit(name, Poke.make({ label: "same" }), "same")),
+        "before the start",
+      ).toEqual(noProcess(drawn));
 
       yield* process.startChild({ name, program: tracker }, { id: "later" });
 
@@ -690,7 +800,9 @@ it.effect.prop(
 const slowStop = (stopped: Deferred.Deferred<void>) =>
   Layer.succeed(
     Supervisor,
-    Supervisor.of({ record: (entry) => (entry._tag === "stop" ? Deferred.await(stopped) : Effect.void) }),
+    Supervisor.of({
+      record: (entry) => (entry._tag === "stop" ? Deferred.await(stopped) : Effect.void),
+    }),
   );
 
 // D13. Plant: tell the hooks nothing when the policy says no, and the record line is red; end the name as `shutdown` when the policy says no,
@@ -707,7 +819,10 @@ it.effect.prop(
       const name = nameOf(drawn);
       const program = Program.supervise(kid, { restart: policyOf(0) });
 
-      const started = yield* process.startChild({ name, program, args: calm(drawn, { stepDies: 1 }) }, { id: "s" });
+      const started = yield* process.startChild(
+        { name, program, args: calm(drawn, { stepDies: 1 }) },
+        { id: "s" },
+      );
 
       yield* process.send(name, Poke.make({ label: "dies" }), { id: "dies" });
       yield* until(() => runsOf(lab.bench, `${drawn}/step`) === 1, "the step died");
@@ -721,21 +836,33 @@ it.effect.prop(
 
       yield* settle();
 
-      expect(sending.pollUnsafe(), "the send answers while the Stop record is written").toBeDefined();
+      expect(
+        sending.pollUnsafe(),
+        "the send answers while the Stop record is written",
+      ).toBeDefined();
       expect(failure(yield* Fiber.join(sending)), "NoProcess").toEqual(noProcess(drawn));
 
-      const starting = yield* Effect.forkChild(process.startChild({ name, program: tracker }, { id: "again" }));
+      const starting = yield* Effect.forkChild(
+        process.startChild({ name, program: tracker }, { id: "again" }),
+      );
 
       yield* settle();
 
-      expect(starting.pollUnsafe(), "the start answers while the Stop record is written").toBeDefined();
+      expect(
+        starting.pollUnsafe(),
+        "the start answers while the Stop record is written",
+      ).toBeDefined();
       expect((yield* Fiber.join(starting))._tag, "a new process starts").toBe("started");
 
       yield* Deferred.succeed(stopped, undefined);
       yield* settle();
 
       expect(notesOf(lab.bench, "lost"), "nothing reads it").toEqual([]);
-    }).pipe(Effect.provide(Layer.mergeAll(Journal.layerMemory, slowStop(stopped), lab.layer, Process.layerMemory())));
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(Journal.layerMemory, slowStop(stopped), lab.layer, Process.layerMemory()),
+      ),
+    );
   },
   check(30),
 );

@@ -2,6 +2,7 @@
 // what the laws use.
 
 import { Arbitrary } from "effect";
+
 import { type History, type Texture, Draw, build } from "./History.draw.test-support.ts";
 import {
   type FlatSignature,
@@ -22,14 +23,19 @@ export interface Committer {
   readonly email: string;
 }
 
-export const committerFrom = (flat: FlatSignature): Committer => ({ name: flat.name, email: flat.email });
+export const committerFrom = (flat: FlatSignature): Committer => ({
+  name: flat.name,
+  email: flat.email,
+});
 
 /** What a committer's name and email take: what a signature's takes, so every name and email class of a signature but not its time. */
 export const COMMITTER_ACCEPT_CLASSES: ReadonlyArray<string> = SIGNATURE_CLASSES.filter(
   (label) => !label.startsWith("seconds") && !label.startsWith("the offset"),
 );
 
-export const committerAccepted = (base: FlatSignature): ReadonlyArray<readonly [label: string, person: Committer]> =>
+export const committerAccepted = (
+  base: FlatSignature,
+): ReadonlyArray<readonly [label: string, person: Committer]> =>
   signatureVariants(base)
     .filter(([label]) => COMMITTER_ACCEPT_CLASSES.includes(label))
     .map(([label, flat]) => [label, committerFrom(flat)]);
@@ -45,7 +51,9 @@ export const COMMITTER_REFUSE_CLASSES = [
 ] as const;
 
 /** Each name and email a commit's format cannot hold, one break of a good committer at a time. */
-export const committerRefused = (base: Committer): ReadonlyArray<readonly [label: string, person: Committer]> => [
+export const committerRefused = (
+  base: Committer,
+): ReadonlyArray<readonly [label: string, person: Committer]> => [
   ["a name with <", { ...base, name: `${base.name}<x` }],
   ["a name with >", { ...base, name: `${base.name}>x` }],
   ["a name with a line break", { ...base, name: `${base.name}\nx` }],
@@ -147,16 +155,24 @@ export const EDGE_CLASSES = [
   "a character outside the Basic Multilingual Plane at the edge",
 ] as const;
 
-export const edgeMessages = (word: string): ReadonlyArray<readonly [label: string, message: string]> => [
+export const edgeMessages = (
+  word: string,
+): ReadonlyArray<readonly [label: string, message: string]> => [
   ["an ASCII character at the edge", `${word}\n`],
   ["a character past U+024F at the edge", `${word}设`],
   ["a character outside the Basic Multilingual Plane at the edge", `${word}\u{1F600}`],
 ];
 
 /** A message with a NUL byte at its start, in its middle and at its end. */
-export const NUL_CLASSES = ["a NUL at the start", "a NUL in the middle", "a NUL at the end"] as const;
+export const NUL_CLASSES = [
+  "a NUL at the start",
+  "a NUL in the middle",
+  "a NUL at the end",
+] as const;
 
-export const nulMessages = (word: string): ReadonlyArray<readonly [label: string, message: string]> => [
+export const nulMessages = (
+  word: string,
+): ReadonlyArray<readonly [label: string, message: string]> => [
   ["a NUL at the start", `\u0000${word}\n`],
   ["a NUL in the middle", `${word}\u0000${word}\n`],
   ["a NUL at the end", `${word}\n\u0000`],
@@ -170,7 +186,10 @@ export const moveCarrier = (
   texture: Texture,
 ): {
   readonly history: History;
-  readonly names: Record<"main" | "side" | "candidate" | "earlier" | "fresh" | "remote" | "gone" | "branch", string>;
+  readonly names: Record<
+    "main" | "side" | "candidate" | "earlier" | "fresh" | "remote" | "gone" | "branch",
+    string
+  >;
 } => {
   const draw = new Draw(texture);
   const part = draw.part();

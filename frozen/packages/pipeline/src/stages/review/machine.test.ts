@@ -1,6 +1,7 @@
 import { applyCell } from "@demlik/tea";
 import { noSpend } from "@kampus/fabrika-old/agents/claude";
 import { describe, expect, it } from "vitest";
+
 import { criterionId } from "../../ids.ts";
 import { msgOf } from "./handlers.ts";
 import {
@@ -38,7 +39,11 @@ const SETTINGS: Settings = { model: "opus", effort: "medium", budget: 2 };
 const ASK = { pr: PR, head: null, rubrics: "rubrics" };
 const RAN: Ran = { spend: noSpend, tools: ["Read"], refused: [], links: 0 };
 const held = { ask: ASK, settings: SETTINGS, waits: DEFAULT_WAITS, limit: DEFAULT_TRIES } as const;
-const NOTE: Note = { title: "An old doc is stale", body: "It names a flag that is gone.", at: null };
+const NOTE: Note = {
+  title: "An old doc is stale",
+  body: "It names a flag that is gone.",
+  at: null,
+};
 
 const OTHER: Note = {
   title: "A test elsewhere is skipped",
@@ -83,7 +88,10 @@ describe("the review machine, one step at a time", () => {
   });
 
   it("goes to reviewing on a pack the gate lets through, and its reviewer's run is a Sub on only then", () => {
-    const [gathering, [read]] = step({ phase: "idle" }, { type: "start", ask: ASK, settings: SETTINGS });
+    const [gathering, [read]] = step(
+      { phase: "idle" },
+      { type: "start", ask: ASK, settings: SETTINGS },
+    );
     const [s, cmds] = step(gathering, { type: gatherPack.okType, cmd: read, value: WHOLE });
     expect(s).toMatchObject({ phase: "reviewing", run: 1, notes: [] });
     expect(cmds).toEqual([]);
@@ -125,7 +133,10 @@ describe("the review machine, one step at a time", () => {
   it("takes nothing from a run that is not this one, or when it is not reviewing", () => {
     const s = reviewing({ run: 2 });
     expect(step(s, { type: "review_note", ...from(1), note: NOTE })).toEqual([s, []]);
-    expect(step(s, { type: "review_reviewed", ...from(1), form: passing(), ran: RAN })).toEqual([s, []]);
+    expect(step(s, { type: "review_reviewed", ...from(1), form: passing(), ran: RAN })).toEqual([
+      s,
+      [],
+    ]);
     const over: Review = {
       ...held,
       phase: "over",
@@ -149,7 +160,10 @@ describe("the review machine, one step at a time", () => {
     const [still] = step(judging, { type: fileNote.okType, cmd: first, value: "kept" });
     expect(still.phase).toBe("judging");
     const [over] = step(still, { type: fileNote.errType, cmd: second, error: { _tag: "unknown" } });
-    expect(over).toMatchObject({ phase: "over", outcome: { kind: "done", part: false, head: HEAD } });
+    expect(over).toMatchObject({
+      phase: "over",
+      outcome: { kind: "done", part: false, head: HEAD },
+    });
 
     if (over.phase !== "over") {
       throw new Error("not over");
@@ -268,7 +282,10 @@ describe("a form the Check refuses", () => {
   it("a review made with one try ends on the first refusal, its problems kept", () => {
     const once = createReview({ tries: 1 });
     const on = (s: Review, msg: AnyMsg) => applyCell<Review, AnyMsg, ReviewCmd>(once, s, msg);
-    const [gathering, [read]] = on({ phase: "idle" }, { type: "start", ask: ASK, settings: SETTINGS });
+    const [gathering, [read]] = on(
+      { phase: "idle" },
+      { type: "start", ask: ASK, settings: SETTINGS },
+    );
     const [reviewingNow] = on(gathering, { type: gatherPack.okType, cmd: read, value: WHOLE });
     const [s] = on(reviewingNow, {
       type: "review_reviewed",
@@ -321,7 +338,10 @@ describe("a restart", () => {
   });
 
   it("in gathering asks the same read again, and in judging files the notes not yet answered again", () => {
-    const [gathering, [read]] = step({ phase: "idle" }, { type: "start", ask: ASK, settings: SETTINGS });
+    const [gathering, [read]] = step(
+      { phase: "idle" },
+      { type: "start", ask: ASK, settings: SETTINGS },
+    );
     expect(step(gathering, { type: "resume" })).toEqual([gathering, [read]]);
     const [one, [asked]] = step(reviewing(), { type: "review_note", ...from(), note: NOTE });
     const [judging] = step(one, { type: "review_reviewed", ...from(), form: passing(), ran: RAN });
@@ -333,8 +353,14 @@ describe("what the reviewer's run says, as Msgs", () => {
   const at = from(3);
 
   it("a note is a note, and a form that fits its schema is the form", () => {
-    expect(msgOf(at)({ kind: "note", note: NOTE })).toEqual({ type: "review_note", ...at, note: NOTE });
-    expect(msgOf(at)({ kind: "ended", drafted: { answer: "form", form: passing(), ...RAN } })).toEqual({
+    expect(msgOf(at)({ kind: "note", note: NOTE })).toEqual({
+      type: "review_note",
+      ...at,
+      note: NOTE,
+    });
+    expect(
+      msgOf(at)({ kind: "ended", drafted: { answer: "form", form: passing(), ...RAN } }),
+    ).toEqual({
       type: "review_reviewed",
       ...at,
       form: passing(),
@@ -375,7 +401,9 @@ describe("what the reviewer's run says, as Msgs", () => {
       type: "review_failed",
       why: "misfit",
     });
-    expect(msgOf(at)({ kind: "ended", drafted: { answer: "broke", error: "x", ...RAN } })).toMatchObject({
+    expect(
+      msgOf(at)({ kind: "ended", drafted: { answer: "broke", error: "x", ...RAN } }),
+    ).toMatchObject({
       type: "review_failed",
       why: "broke",
       error: "x",

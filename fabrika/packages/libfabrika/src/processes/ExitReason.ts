@@ -44,4 +44,6 @@ export const sameReason = Schema.toEquivalence(ExitReason);
  *
  * @category decoding
  */
-export const decodeExitReason = Schema.decodeUnknownResult(ExitReason, { onExcessProperty: "error" });
+export const decodeExitReason = Schema.decodeUnknownResult(ExitReason, {
+  onExcessProperty: "error",
+});

@@ -41,9 +41,9 @@ type Answer = Parameters<Extract<Handlers, { readonly store_ok: unknown }>["stor
 it("type: K1 a TaggedUnion Msg is taken by Machine.make, and its cells and answers are keyed on _tag", () => {
   expectTypeOf(machine.msg).toEqualTypeOf<Schema.Schema<typeof Msg.Type>>();
   expectTypeOf<Types.Tags<typeof Msg.Type>>().toEqualTypeOf<"inc" | "save">();
-  expectTypeOf<Parameters<Extract<Handlers, { readonly save: unknown }>["save"]>[1]>().toEqualTypeOf<
-    Types.ExtractTag<typeof Msg.Type, "save">
-  >();
+  expectTypeOf<
+    Parameters<Extract<Handlers, { readonly save: unknown }>["save"]>[1]
+  >().toEqualTypeOf<Types.ExtractTag<typeof Msg.Type, "save">>();
   expectTypeOf<Answer["_tag"]>().toEqualTypeOf<"store_ok">();
   expectTypeOf<Answer["cmd"]["_tag"]>().toEqualTypeOf<"store">();
   expectTypeOf<Answer["cmd"]["n"]>().toEqualTypeOf<number>();

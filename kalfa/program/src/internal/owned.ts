@@ -10,22 +10,31 @@
  * saw, so a newer open's record makes it conflict, the engine reads again, and the next write is refused. Nothing here reads a clock.
  */
 import { StoreConflictError } from "@demlik/tea";
-import type { FencedJournal, JournalConflict, JournalRead, JournalRefusal } from "@demlik/tea/persistence";
+import type {
+  FencedJournal,
+  JournalConflict,
+  JournalRead,
+  JournalRefusal,
+} from "@demlik/tea/persistence";
 import { Option, Predicate, Schema } from "effect";
+
 import type { Guard } from "./journal.ts";
 
 /**
  * A save refused because the journal was opened again since this copy opened it: the newest open owns it. Nothing of the save was written. A
  * life that dies of it ends taken over, and is never restarted.
  */
-export class TakenOver extends Schema.TaggedError<TakenOver, { readonly brand: unique symbol }>()("TakenOver", {
-  /** The key the journal was opened under. */
-  key: Schema.String,
-  /** This copy's open. */
-  open: Schema.Int,
-  /** The newest open the journal holds. */
-  newest: Schema.Int,
-}) {
+export class TakenOver extends Schema.TaggedError<TakenOver, { readonly brand: unique symbol }>()(
+  "TakenOver",
+  {
+    /** The key the journal was opened under. */
+    key: Schema.String,
+    /** This copy's open. */
+    open: Schema.Int,
+    /** The newest open the journal holds. */
+    newest: Schema.Int,
+  },
+) {
   override get message(): string {
     return `the journal ${this.key} was opened again: open ${this.open} is not the newest, ${this.newest}`;
   }
@@ -48,7 +57,9 @@ const OpenLine = Schema.fromJsonString(
 );
 
 /** A line read only as far as its tag, to tell an open from the engine's own records. */
-const Tagged = Schema.fromJsonString(Schema.Struct({ record: Schema.Struct({ _tag: Schema.String }) }));
+const Tagged = Schema.fromJsonString(
+  Schema.Struct({ record: Schema.Struct({ _tag: Schema.String }) }),
+);
 
 const isOpenLine = (text: string): boolean =>
   Option.match(Schema.decodeUnknownOption(Tagged)(text), {
@@ -59,7 +70,8 @@ const isOpenLine = (text: string): boolean =>
 const decodeOpen = Schema.decodeUnknownOption(OpenLine);
 
 /** The text of an open's record. */
-const lineOf = (open: Open): string => JSON.stringify({ record: { _tag: "opened", count: open.count, id: open.id } });
+const lineOf = (open: Open): string =>
+  JSON.stringify({ record: { _tag: "opened", count: open.count, id: open.id } });
 
 /** The key the engine keeps a log under, in a text journal: the stream, then `log`. */
 const logKey = (stream: string): string => JSON.stringify([stream, "log"]);
@@ -93,7 +105,9 @@ const viewOf = (stream: string, read: JournalRead): View => {
     }
 
     if (open.count !== before + 1) {
-      throw new Error(`the journal ${stream} holds open ${open.count} after open ${before}, at ${entry.seq}`);
+      throw new Error(
+        `the journal ${stream} holds open ${open.count} after open ${before}, at ${entry.seq}`,
+      );
     }
 
     opens.push({ count: open.count, id: open.id });
@@ -115,7 +129,12 @@ const refuse = (refusal: JournalConflict | JournalRefusal): never => {
  * Counts one open on the log of `stream`: reads it, and appends `opened` with the next count and `id` at the head it read. A conflict is the
  * guard's to read again and count again; an open of this id the log holds already, whose answer was lost, is answered as it is.
  */
-export const claim = (journal: FencedJournal, stream: string, id: string, guard: Guard): Promise<Open> =>
+export const claim = (
+  journal: FencedJournal,
+  stream: string,
+  id: string,
+  guard: Guard,
+): Promise<Open> =>
   guard(async () => {
     const key = logKey(stream);
     const read = await journal.read(key, 0);
@@ -174,7 +193,11 @@ export const owned = (journal: FencedJournal, stream: string, name: string, mine
     head = view.head;
     count = view.entries.length;
 
-    return { _tag: "read", head: count, entries: view.entries.filter((entry) => entry.seq > after) };
+    return {
+      _tag: "read",
+      head: count,
+      entries: view.entries.filter((entry) => entry.seq > after),
+    };
   };
 
   const check = () => {
@@ -221,7 +244,10 @@ export const owned = (journal: FencedJournal, stream: string, name: string, mine
     return {
       _tag: "appended",
       head: count,
-      entries: answer.entries.map((entry, index) => ({ seq: from + index + 1, record: entry.record })),
+      entries: answer.entries.map((entry, index) => ({
+        seq: from + index + 1,
+        record: entry.record,
+      })),
     };
   };
 

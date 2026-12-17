@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { type ExamAsk, exam, examSub } from "./machine.ts";
 
 // What the exam writer's first run is told on a redo, by where the redo is written (self-fix PR 10).
@@ -11,7 +12,9 @@ const ASK: ExamAsk = {
   ticket: "o/r#1",
   number: 1,
   base: "b",
-  changes: [{ path: ".oxlintrc.json", change: "add an empty rules list", why: "the plan needs it" }],
+  changes: [
+    { path: ".oxlintrc.json", change: "add an empty rules list", why: "the plan needs it" },
+  ],
   tries: 3,
 };
 
@@ -23,7 +26,9 @@ const firstPrompt = (ask: ExamAsk): string => {
 
 describe("an exam redo's first prompt", () => {
   it("says it is on main when main does not merge into the head it was sent back from", () => {
-    expect(firstPrompt({ ...ASK, redo: { head: HEAD, why: WHY, on: "main" } })).toMatch(/\bon main\b/i);
+    expect(firstPrompt({ ...ASK, redo: { head: HEAD, why: WHY, on: "main" } })).toMatch(
+      /\bon main\b/i,
+    );
   });
 
   it("never says main when the redo is written on the pull request's head", () => {

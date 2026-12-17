@@ -14,7 +14,9 @@ import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
 import { Console, Effect, Layer } from "effect";
 import { Command } from "effect/cli";
 
-export const KeyShape = Diagnostic.make("leak/key-shape", { explain: "A line has the shape of a private key." });
+export const KeyShape = Diagnostic.make("leak/key-shape", {
+  explain: "A line has the shape of a private key.",
+});
 
 const check = Command.make("check", {}, () =>
   Effect.gen(function* () {
@@ -29,10 +31,13 @@ const check = Command.make("check", {}, () =>
 );
 
 // Subcommand<"leak">
-export const subcommand = Subcommand.make(Command.make("leak").pipe(Command.withSubcommands([check])), {
-  layer: Layer.empty,
-  diagnostics: [KeyShape],
-});
+export const subcommand = Subcommand.make(
+  Command.make("leak").pipe(Command.withSubcommands([check])),
+  {
+    layer: Layer.empty,
+    diagnostics: [KeyShape],
+  },
+);
 ```
 
 3. Export it as `subcommand` from an entry of the package, and name that entry in `package.json`:
@@ -44,8 +49,8 @@ export const subcommand = Subcommand.make(Command.make("leak").pipe(Command.with
 }
 ```
 
-   The field is `"."` or a `"./"` path inside the package. The matching `exports` entry needs a `"default"` condition,
-   and a plain string is one.
+The field is `"."` or a `"./"` path inside the package. The matching `exports` entry needs a `"default"` condition,
+and a plain string is one.
 
 A command that needs a service that neither the Layer, `Diagnostics` nor Node's platform gives is a compile error, and
 the error names the service. Put anything extra in the Layer.

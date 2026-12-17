@@ -8,6 +8,7 @@
  * refusal fails the append as `AdmissionRefused` with the tag's key and the reason, keeping nothing.
  */
 import type { Context, Result } from "effect";
+
 import type { Entry } from "./Entry.ts";
 import type { Transaction } from "./Ledger.ts";
 

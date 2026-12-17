@@ -3,6 +3,7 @@
 // `Step.test-support.ts`), so no run can pass on less.
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
+
 import { Program } from "./index.ts";
 import { tracing } from "./laws/support.test-support.ts";
 import {
@@ -78,12 +79,18 @@ const readsMatch = (feeds: ReadonlyArray<Feed>, reads: ReadonlyArray<Read>, labe
     }
 
     if (one.kind === "plain") {
-      expect(Reflect.ownKeys(read.metadata), `${label}: step ${index}'s metadata has no slot`).toEqual([]);
+      expect(
+        Reflect.ownKeys(read.metadata),
+        `${label}: step ${index}'s metadata has no slot`,
+      ).toEqual([]);
     } else {
-      expect(read.metadata, `${label}: step ${index} reads the metadata object handed in`).toBe(one.metadata);
-      expect(Reflect.ownKeys(read.metadata), `${label}: step ${index}'s metadata keeps every slot`).toEqual(
-        Reflect.ownKeys(one.metadata),
+      expect(read.metadata, `${label}: step ${index} reads the metadata object handed in`).toBe(
+        one.metadata,
       );
+      expect(
+        Reflect.ownKeys(read.metadata),
+        `${label}: step ${index}'s metadata keeps every slot`,
+      ).toEqual(Reflect.ownKeys(one.metadata));
     }
   }
 
@@ -172,7 +179,9 @@ it.effect.prop(
 
 /** The reports a run should hear: one per typed error, before any step dies, each in that step's own `Program.Step`. */
 const reportsMatch = (feeds: ReadonlyArray<Feed>, fed: Fed, label: string) => {
-  const failed = ran(feeds).flatMap((one, index) => (one.tap.ending === "fail" ? [{ one, index }] : []));
+  const failed = ran(feeds).flatMap((one, index) =>
+    one.tap.ending === "fail" ? [{ one, index }] : [],
+  );
 
   expect(
     fed.heard.map((heard) => heard.torn),
@@ -183,10 +192,13 @@ const reportsMatch = (feeds: ReadonlyArray<Feed>, fed: Fed, label: string) => {
     const read = fed.reads[failed[index]?.index ?? -1];
     const step = Option.getOrUndefined(heard.step);
 
-    expect(step?.id, `${label}: report ${index} is in its failed step's Program.Step: its id`).toBe(read?.id);
-    expect(step?.metadata, `${label}: report ${index} is in its failed step's Program.Step: its metadata`).toBe(
-      read?.metadata,
+    expect(step?.id, `${label}: report ${index} is in its failed step's Program.Step: its id`).toBe(
+      read?.id,
     );
+    expect(
+      step?.metadata,
+      `${label}: report ${index} is in its failed step's Program.Step: its metadata`,
+    ).toBe(read?.metadata);
   }
 };
 
@@ -224,14 +236,19 @@ it.effect.prop(
       const values = feeds.map(valueOf);
       const inside = yield* feedLabelled(values);
       const outside = yield* feed(values);
-      const answered = ran(feeds).flatMap((one, index) => (one.tap.ending === "die" ? [] : [{ one, index }]));
+      const answered = ran(feeds).flatMap((one, index) =>
+        one.tap.ending === "die" ? [] : [{ one, index }],
+      );
       const shown = inside.shown.flatMap((one) => (one._tag === "shown" ? [one] : []));
 
       expect(
         inside.shown.map((one) => [one._tag, one.answers]),
         "one entry per step that did not die, in order, shown or refused, each with its own step's id",
       ).toEqual(
-        answered.map(({ one, index }) => [one.tap.ending === "ok" ? "shown" : "refused", inside.reads[index]?.id]),
+        answered.map(({ one, index }) => [
+          one.tap.ending === "ok" ? "shown" : "refused",
+          inside.reads[index]?.id,
+        ]),
       );
       expect(
         shown.map((one) => one.value),
@@ -239,16 +256,25 @@ it.effect.prop(
       ).toEqual(folded(feeds));
       expect(
         inside.shown.flatMap((one) =>
-          one._tag === "refused" ? [errorsOf(one.cause).map((error) => Schema.is(Torn)(error) && error.n)] : [],
+          one._tag === "refused"
+            ? [errorsOf(one.cause).map((error) => Schema.is(Torn)(error) && error.n)]
+            : [],
         ),
         "each refusal holds its own step's typed error",
       ).toEqual(answered.flatMap(({ one }) => (one.tap.ending === "fail" ? [[one.tap.n]] : [])));
-      expect(outside.outputs, "the public stream gives the shown values").toEqual(shown.map((one) => one.value));
+      expect(outside.outputs, "the public stream gives the shown values").toEqual(
+        shown.map((one) => one.value),
+      );
 
       // (s) Two deliveries whose steps fail with one shared error object: the second is refused too.
-      const ids = [Program.DeliveryId.make(`${draw.id}-1`), Program.DeliveryId.make(`${draw.twice}-2`)];
+      const ids = [
+        Program.DeliveryId.make(`${draw.id}-1`),
+        Program.DeliveryId.make(`${draw.twice}-2`),
+      ];
       const same = yield* feedLabelled(
-        ids.map((id, n) => Program.deliver(Tap.make({ n, ending: "same" }), { id, metadata: draw.first })),
+        ids.map((id, n) =>
+          Program.deliver(Tap.make({ n, ending: "same" }), { id, metadata: draw.first }),
+        ),
       );
 
       expect(
@@ -278,7 +304,11 @@ it.effect.prop(
       const tap = Tap.make({ n: before.length, ending: "ok" });
       const after = Tap.make({ n: before.length + 1, ending: "ok" });
       const cases = [
-        ...bad.map((id) => ({ label: `id ${String(id)}`, delivery: badDelivery(tap, id), defect: DEFECT })),
+        ...bad.map((id) => ({
+          label: `id ${String(id)}`,
+          delivery: badDelivery(tap, id),
+          defect: DEFECT,
+        })),
         ...metadatas.map((metadata, index) => ({
           label: `metadata ${index}`,
           delivery: badMetadataDelivery(tap, metadata),
@@ -327,7 +357,9 @@ it.effect.prop(
     Effect.gen(function* () {
       const feeds = mixedFeeds(draw, true);
       const made = tracing();
-      const fed = yield* feed(feeds.map(valueOf), { init: true }).pipe(Effect.withTracer(made.tracer));
+      const fed = yield* feed(feeds.map(valueOf), { init: true }).pipe(
+        Effect.withTracer(made.tracer),
+      );
       const spans = made.spans().filter((span) => span.name.startsWith("program."));
       const steps = spans.filter((span) => span.name === "program.step");
 
@@ -335,10 +367,15 @@ it.effect.prop(
         steps.map((span) => span.attributes.get("kalfa.program.delivery")),
         "each step span carries its own step's id",
       ).toEqual(fed.reads.map((read) => read.id));
-      expect(spans.filter((span) => span.name === "program.init").length, "the init ran in its span").toBe(1);
+      expect(
+        spans.filter((span) => span.name === "program.init").length,
+        "the init ran in its span",
+      ).toBe(1);
 
       for (const span of spans.filter((one) => one.name !== "program.step")) {
-        expect(span.attributes.has("kalfa.program.delivery"), `${span.name}: no delivery id`).toBe(false);
+        expect(span.attributes.has("kalfa.program.delivery"), `${span.name}: no delivery id`).toBe(
+          false,
+        );
       }
 
       const words: ReadonlyMap<string, ReadonlySet<string>> = new Map([
@@ -348,7 +385,9 @@ it.effect.prop(
 
       for (const span of spans) {
         expect(
-          [...span.attributes.keys()].filter((key) => !words.has(key) && key !== "kalfa.program.delivery"),
+          [...span.attributes.keys()].filter(
+            (key) => !words.has(key) && key !== "kalfa.program.delivery",
+          ),
           `${span.name}: no attribute but the name, the state and the delivery id`,
         ).toEqual([]);
         expect(

@@ -105,6 +105,7 @@ does not. A wrapper written once is the one place to fix.
 - No shipped check looks for a repeated wrapper shape. Review holds the rest.
 
 ## Decision
+
 : a raw handle from the platform is
 wrapped once, at the edge; no Promises;
 [0011](../decisions/0011-ledger-step-is-plain-function.md) for why the SQLite edge is

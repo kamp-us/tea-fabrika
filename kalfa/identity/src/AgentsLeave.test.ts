@@ -3,6 +3,7 @@
 // on the invite fixture and the recovery scene; the draw varies the keys, the ids, the names and the times.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
+
 import {
   type AFixture,
   agentScene,
@@ -25,7 +26,15 @@ import {
   tryW,
 } from "./Agents.test-support.ts";
 import * as Change from "./Change.ts";
-import { answer, humanId, kept, N, type Named, sceneTexture, signText } from "./History.test-support.ts";
+import {
+  answer,
+  humanId,
+  kept,
+  N,
+  type Named,
+  sceneTexture,
+  signText,
+} from "./History.test-support.ts";
 import { H, inviteFixture, inviteTexture, V } from "./Invite.test-support.ts";
 import { Kept } from "./Kept.ts";
 import { SEED } from "./Keys.test-support.ts";
@@ -45,30 +54,45 @@ const gone = (
 ): void => {
   const other = fresh(a.ctx, "gn", 2);
 
-  expect(project.agent(humanId(a.ctx, h), agent.name), `${note}: agent is none`).toEqual(Option.none());
+  expect(project.agent(humanId(a.ctx, h), agent.name), `${note}: agent is none`).toEqual(
+    Option.none(),
+  );
   expect(
     project.agentsFor(humanId(a.ctx, h)).some((each) => each.id === agent.id),
     `${note}: agentsFor drops it`,
   ).toBe(false);
-  expect(tryOn(project, a.ctx, join(signer, other.id, agent.name), a.at), `${note}: the name is free`).toBe("ok");
-  expect(tryOn(project, a.ctx, join(signer, agent.id, other.name), a.at), `${note}: the id is never used again`).toBe(
-    "AgentKnown",
-  );
+  expect(
+    tryOn(project, a.ctx, join(signer, other.id, agent.name), a.at),
+    `${note}: the name is free`,
+  ).toBe("ok");
+  expect(
+    tryOn(project, a.ctx, join(signer, agent.id, other.name), a.at),
+    `${note}: the id is never used again`,
+  ).toBe("AgentKnown");
 };
 
 /** A rotate of a client key of the project to a fresh key, sent over the key's own connection. */
 const rotated = (a: AFixture, n: number, next: number): Project => {
-  const sentBy = Option.getOrUndefined(a.project.sender(a.ctx.world(n).key)) ?? expect.fail(`key ${n} has a sender`);
-  const change = Change.Rotated.make({ project: a.ctx.project, key: a.ctx.world(n).key, next: a.ctx.world(next).key });
+  const sentBy =
+    Option.getOrUndefined(a.project.sender(a.ctx.world(n).key)) ??
+    expect.fail(`key ${n} has a sender`);
+  const change = Change.Rotated.make({
+    project: a.ctx.project,
+    key: a.ctx.world(n).key,
+    next: a.ctx.world(next).key,
+  });
   const applied = a.project.apply(
     new Kept({ signed: signText(Change.text(change), a.ctx.world(next)), keptAt: a.at, sentBy }),
   );
 
-  return Result.isSuccess(applied) ? applied.success : expect.fail(`the rotate of ${n}: ${answer(applied)}`);
+  return Result.isSuccess(applied)
+    ? applied.success
+    : expect.fail(`the rotate of ${n}: ${answer(applied)}`);
 };
 
 /** The summoned agents of a project, as plain data. */
-const summonedOf = (project: Project) => agentsWhole(project).filter((agent) => agent._tag === "summoned");
+const summonedOf = (project: Project) =>
+  agentsWhole(project).filter((agent) => agent._tag === "summoned");
 
 // AG6. Plant: make a revoke take out the agents of every key it let in (s2 leaves); key presence on the human, not the key (s1's sibling of another key
 // leaves); make a rotate put the human's agents out (the rotate lines are red).
@@ -93,7 +117,9 @@ it.effect.prop(
       ]);
       const out = foldW(scene1, [{ _: "revoke", signer: N.D, target: N.L }]);
 
-      expect(agentsWhole(out.project), "(k) the agents are the model's").toEqual(agentsExpected(ctx, out.state));
+      expect(agentsWhole(out.project), "(k) the agents are the model's").toEqual(
+        agentsExpected(ctx, out.state),
+      );
       gone(out.project, out, H.h1, N.D, s1, "(k) L's own summon");
 
       for (const [note, named, h] of [
@@ -104,7 +130,10 @@ it.effect.prop(
         expect(out.project.agent(humanId(ctx, h), named.name), `${note} stays`).toEqual(
           senderExpected(ctx, out.state, h, named.name),
         );
-        expect(Option.isSome(out.project.agent(humanId(ctx, h), named.name)), `${note} is here`).toBe(true);
+        expect(
+          Option.isSome(out.project.agent(humanId(ctx, h), named.name)),
+          `${note} is here`,
+        ).toBe(true);
       }
 
       for (const h of HUMANS) {
@@ -120,9 +149,10 @@ it.effect.prop(
       ] as const) {
         const after = rotated(scene1, n, G.FRESH + 50);
 
-        expect(summonedOf(after), `(k) a rotate of ${note}: every summoned agent is as it was`).toEqual(
-          summonedOf(scene1.project),
-        );
+        expect(
+          summonedOf(after),
+          `(k) a rotate of ${note}: every summoned agent is as it was`,
+        ).toEqual(summonedOf(scene1.project));
 
         for (const named of [s1, s2, s3]) {
           expect(
@@ -135,7 +165,9 @@ it.effect.prop(
       // Every key of kind human of h2 goes out: h2 has no agent left, keyed or summoned.
       const noH2 = foldW(scene1, [{ _: "revoke", signer: N.D, target: V.L2 }]);
 
-      expect(agentsForHeld(noH2.project, humanId(ctx, H.h2)), "(k) h2 has no agent left").toEqual([]);
+      expect(agentsForHeld(noH2.project, humanId(ctx, H.h2)), "(k) h2 has no agent left").toEqual(
+        [],
+      );
       expect(agentsForExpected(ctx, noH2.state, H.h2), "(k) and the model says so").toEqual([]);
 
       // (l4) on the agent scene: a key revoked by its own human, by the other human, a start-over.
@@ -154,7 +186,14 @@ it.effect.prop(
 
       const back = recovered(scene, time.t0);
 
-      gone(back.project, { ctx: back.ctx, at: time.t0 }, 0, back.device, back.agent, "(l4) h1 recovered");
+      gone(
+        back.project,
+        { ctx: back.ctx, at: time.t0 },
+        0,
+        back.device,
+        back.agent,
+        "(l4) h1 recovered",
+      );
     }),
   runs(5),
 );
@@ -178,9 +217,10 @@ it.effect.prop(
         ["a recovery", added(R.S, R.FRESH, R.FRESH + 1, before)],
         ["a new sheet", added(R.D, undefined, R.FRESH + 1, before)],
       ] as const) {
-        expect(answer(joined.success.apply(kept(signedR(r.ctx, move), r.at))), `${note} seen before the summon`).toBe(
-          "ok",
-        );
+        expect(
+          answer(joined.success.apply(kept(signedR(r.ctx, move), r.at))),
+          `${note} seen before the summon`,
+        ).toBe("ok");
       }
     }),
   runs(5),
@@ -200,7 +240,13 @@ it.effect.prop(
       expect(tryW(one, join(V.L2, id(2), name)), "h2's summon of the same name").toBe("ok");
 
       const two = foldW(one, [join(V.L2, id(2), name)]);
-      const grant = { _: "grant", signer: N.L, target: G.FRESH, kind: "agent", agent: { id: id(5), name } } as const;
+      const grant = {
+        _: "grant",
+        signer: N.L,
+        target: G.FRESH,
+        kind: "agent",
+        agent: { id: id(5), name },
+      } as const;
 
       expect(tryW(two, join(V.L2, id(3), name)), "a second under h2").toBe("NameTaken");
       expect(tryW(two, join(N.L, id(4), name)), "a second under h1").toBe("NameTaken");

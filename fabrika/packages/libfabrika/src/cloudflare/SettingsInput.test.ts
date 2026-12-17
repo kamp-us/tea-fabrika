@@ -6,6 +6,7 @@ import { ByteSize, Effect, Exit, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import * as Formatter from "effect/Formatter";
 import * as fc from "fast-check";
+
 import * as Declarations from "../settings/Declarations.ts";
 import * as StartsTest from "../settings/StartsTest.ts";
 import * as SettingsInput from "./SettingsInput.ts";
@@ -29,10 +30,18 @@ describe("shared Worker settings reader, fabrika/", () => {
 
         const raw = valid
           ? input
-          : { ...input, settings: { ...input.settings, values: { ...input.settings.values, "instance.port": port } } };
+          : {
+              ...input,
+              settings: {
+                ...input.settings,
+                values: { ...input.settings.values, "instance.port": port },
+              },
+            };
 
         const exit = yield* Effect.exit(
-          SettingsInput.read.pipe(Effect.provideService(WorkerEnvironment, { INSTANCE: Formatter.formatJson(raw) })),
+          SettingsInput.read.pipe(
+            Effect.provideService(WorkerEnvironment, { INSTANCE: Formatter.formatJson(raw) }),
+          ),
         );
 
         expect(Exit.isSuccess(exit)).toBe(valid);
@@ -47,7 +56,11 @@ describe("shared Worker settings reader, fabrika/", () => {
 
   StartsTest.law(
     "L3 deployment, corruption and repeat delivery check complete snapshots every time",
-    fc.tuple(StartsTest.recipe, fc.array(fc.nat(), { minLength: 10, maxLength: 50 }), StartsTest.sentinel),
+    fc.tuple(
+      StartsTest.recipe,
+      fc.array(fc.nat(), { minLength: 10, maxLength: 50 }),
+      StartsTest.sentinel,
+    ),
     ([initial, choices, secret]) =>
       Effect.gen(function* () {
         let current = yield* StartsTest.input(initial);
@@ -66,7 +79,9 @@ describe("shared Worker settings reader, fabrika/", () => {
           }
 
           const raw =
-            move === "corrupt" ? StartsTest.corrupt(current, Math.floor(choice / moves.length), secret) : current;
+            move === "corrupt"
+              ? StartsTest.corrupt(current, Math.floor(choice / moves.length), secret)
+              : current;
 
           const exit = yield* Effect.exit(
             SettingsInput.read.pipe(

@@ -1,19 +1,41 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { Sub } from "@demlik/tea";
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Effect, PlatformError, Schema, Stream } from "effect";
 import { type ChildProcess, ChildProcessSpawner } from "effect/process";
 import { describe, expect, it } from "vitest";
+
 import { claudeResultOf, rawOfUpdate } from "../acp/adapter.ts";
 import { codexHomeOf, codexSystem, FENCE_LIMIT, type FolderAccess } from "../acp/harness.ts";
-import { type ClaudeAdapterConfig, claudeAdapter, type ExtraOptions, rawOf } from "../claude/adapter.ts";
+import {
+  type ClaudeAdapterConfig,
+  claudeAdapter,
+  type ExtraOptions,
+  rawOf,
+} from "../claude/adapter.ts";
 import { type DraftRun, type Open, openLive } from "../claude/draft.ts";
 import { AGENTS_MD } from "../claude/rules.ts";
 import { jsonSchema } from "../claude/schema.ts";
-import { type CodexAdapterConfig, codexAdapter, codexEnvOf, flagsOf, rawOfLine, strictOk } from "../codex/adapter.ts";
+import {
+  type CodexAdapterConfig,
+  codexAdapter,
+  codexEnvOf,
+  flagsOf,
+  rawOfLine,
+  strictOk,
+} from "../codex/adapter.ts";
 import { makeAgents } from "./core.ts";
 import { agentRunner } from "./draft.ts";
 import { fakeAdapter, saying } from "./fake.ts";
@@ -76,12 +98,18 @@ describe("claude: SDK messages", () => {
           usage: { input_tokens: 1, output_tokens: 1 },
         }),
       );
-    expect(of("error_max_budget_usd")).toContainEqual(expect.objectContaining({ stop: "over_budget" }));
+    expect(of("error_max_budget_usd")).toContainEqual(
+      expect.objectContaining({ stop: "over_budget" }),
+    );
     expect(of("error_during_execution")).toEqual({ broke: "error_during_execution (error)" });
   });
 
   /** The options the SDK is opened with for one turn: an empty query, no agent starts. */
-  const openedWith = async (system: SystemPrompt, config: ClaudeAdapterConfig = {}, resume: string | null = null) => {
+  const openedWith = async (
+    system: SystemPrompt,
+    config: ClaudeAdapterConfig = {},
+    resume: string | null = null,
+  ) => {
     const opened: Options[] = [];
     const open: Open = ({ options }) => {
       opened.push(options);
@@ -131,7 +159,9 @@ describe("claude: SDK messages", () => {
 
   it("opens the stage's own text alone as the whole system prompt", async () => {
     const text = "You sort one ticket.\nNo tools.";
-    expect((await openedWith({ _tag: "replace", text: NonBlank.make(text) }))?.systemPrompt).toEqual({
+    expect(
+      (await openedWith({ _tag: "replace", text: NonBlank.make(text) }))?.systemPrompt,
+    ).toEqual({
       type: "custom",
       prompt: text,
       snapshot: false,
@@ -183,7 +213,10 @@ describe("claude: SDK messages", () => {
         opened.push(options);
         return {
           [Symbol.asyncIterator]: () => ({
-            next: async (): Promise<IteratorResult<SDKMessage>> => ({ done: true, value: undefined }),
+            next: async (): Promise<IteratorResult<SDKMessage>> => ({
+              done: true,
+              value: undefined,
+            }),
           }),
           interrupt: async () => undefined,
           close: () => {},
@@ -265,7 +298,9 @@ describe("claude: where its settings come from", () => {
     ];
 
     for (const config of configs) {
-      const error = await Effect.runPromise(Effect.scoped(Effect.flip(claudeAdapter(config).start(TURN))));
+      const error = await Effect.runPromise(
+        Effect.scoped(Effect.flip(claudeAdapter(config).start(TURN))),
+      );
       expect(error).toMatchObject({ _tag: "AgentFailed", why: "contain" });
     }
 
@@ -278,10 +313,17 @@ describe("claude: where its settings come from", () => {
       openLive({ ...params, options: { ...params.options, projectConfigRoot: "/work/repo" } });
     const error = await Effect.runPromise(
       Effect.scoped(
-        Effect.flip(Effect.flatMap(claudeAdapter({ open }).start(TURN), (running) => Stream.runDrain(running.updates))),
+        Effect.flip(
+          Effect.flatMap(claudeAdapter({ open }).start(TURN), (running) =>
+            Stream.runDrain(running.updates),
+          ),
+        ),
       ),
     );
-    expect(error).toMatchObject({ why: "start", message: expect.stringContaining("not /var/empty") });
+    expect(error).toMatchObject({
+      why: "start",
+      message: expect.stringContaining("not /var/empty"),
+    });
   });
 });
 
@@ -374,7 +416,9 @@ describe("codex: the system prompt", () => {
         seen.push(command);
       }
 
-      return Effect.fail(PlatformError.systemError({ _tag: "NotFound", module: "test", method: "spawn" }));
+      return Effect.fail(
+        PlatformError.systemError({ _tag: "NotFound", module: "test", method: "spawn" }),
+      );
     });
     const why = await Effect.runPromise(
       Effect.gen(function* () {
@@ -383,8 +427,13 @@ describe("codex: the system prompt", () => {
           parent,
           access,
         });
-        return yield* Effect.flip(Effect.scoped(adapter.start({ ...TURN, system, folder: join(home, "copy") })));
-      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.provide(nodeServices)),
+        return yield* Effect.flip(
+          Effect.scoped(adapter.start({ ...TURN, system, folder: join(home, "copy") })),
+        );
+      }).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provide(nodeServices),
+      ),
     );
     return { why, seen, parent };
   };
@@ -399,7 +448,9 @@ describe("codex: the system prompt", () => {
     const why = await Effect.runPromise(
       Effect.gen(function* () {
         const adapter = yield* codexAdapter({ codex: "/bin/echo", parent, access: "write" });
-        return yield* Effect.flip(Effect.scoped(adapter.start({ ...TURN, system, folder: join(home, "copy") })));
+        return yield* Effect.flip(
+          Effect.scoped(adapter.start({ ...TURN, system, folder: join(home, "copy") })),
+        );
       }).pipe(Effect.provide(nodeServices)),
     );
     expect(why.why).toBe("start");
@@ -445,7 +496,10 @@ describe("codex: the system prompt", () => {
 
   it("hands the stage's own text on as Codex's whole instructions, in a file in its own home", async () => {
     const text = "You sort one ticket.\nNo tools.";
-    const { flags, home } = await startedWith({ _tag: "replace", text: NonBlank.make(text) }, "read");
+    const { flags, home } = await startedWith(
+      { _tag: "replace", text: NonBlank.make(text) },
+      "read",
+    );
     const named = flags.filter((f) => /^(developer_instructions|model_instructions_file)=/.test(f));
     const file = codexSystem({ _tag: "replace", text: NonBlank.make(text) }, home).file?.path ?? "";
     expect(file.startsWith(`${home}/system-`)).toBe(true);
@@ -481,28 +535,51 @@ describe("codex: the system prompt", () => {
   });
 
   /** The arguments of one turn in `home`'s `copy`, with `more` in the parent's environment and Codex at `codex`. */
-  const argsFor = async (home: string, codex: string, more: Readonly<Record<string, string>> = {}) => {
-    const parent = { PATH: "/usr/bin:/bin", HOME: home, USER: "someone", TMPDIR: tmpdir(), ...more };
+  const argsFor = async (
+    home: string,
+    codex: string,
+    more: Readonly<Record<string, string>> = {},
+  ) => {
+    const parent = {
+      PATH: "/usr/bin:/bin",
+      HOME: home,
+      USER: "someone",
+      TMPDIR: tmpdir(),
+      ...more,
+    };
     const seen: ChildProcess.StandardCommand[] = [];
     const spawner = ChildProcessSpawner.make((command) => {
       if (command._tag === "StandardCommand") {
         seen.push(command);
       }
 
-      return Effect.fail(PlatformError.systemError({ _tag: "NotFound", module: "test", method: "spawn" }));
+      return Effect.fail(
+        PlatformError.systemError({ _tag: "NotFound", module: "test", method: "spawn" }),
+      );
     });
     await Effect.runPromise(
       Effect.gen(function* () {
         const adapter = yield* codexAdapter({ codex, parent, access: "write" });
-        return yield* Effect.flip(Effect.scoped(adapter.start({ ...TURN, folder: join(home, "copy") })));
-      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.provide(nodeServices)),
+        return yield* Effect.flip(
+          Effect.scoped(adapter.start({ ...TURN, folder: join(home, "copy") })),
+        );
+      }).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provide(nodeServices),
+      ),
     );
     return (seen[0]?.args ?? []).filter((arg) => typeof arg === "string");
   };
 
   /** The table of one turn in `home`'s `copy`, with `more` in the parent's environment and Codex at `codex`. */
-  const tableFor = async (home: string, codex: string, more: Readonly<Record<string, string>> = {}) =>
-    (await argsFor(home, codex, more)).find((arg) => arg.startsWith("permissions.fenced.filesystem=")) ?? "";
+  const tableFor = async (
+    home: string,
+    codex: string,
+    more: Readonly<Record<string, string>> = {},
+  ) =>
+    (await argsFor(home, codex, more)).find((arg) =>
+      arg.startsWith("permissions.fenced.filesystem="),
+    ) ?? "";
 
   it.each<[string, string, string]>([
     ["pnpm's folder on a Mac", "Library/pnpm/codex", "Library"],
@@ -547,7 +624,10 @@ describe("codex: the system prompt", () => {
     mkdirSync(join(home, "copy"));
     const moved = realpathSync(mkdtempSync(join(tmpdir(), "codex-moved-")));
     const away = realpathSync(mkdtempSync(join(tmpdir(), "codex-away-")));
-    writeFileSync(join(away, "real.json"), JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null }));
+    writeFileSync(
+      join(away, "real.json"),
+      JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null }),
+    );
     symlinkSync(join(away, "real.json"), join(moved, "auth.json"));
     const table = await tableFor(home, "/nowhere/codex", { CODEX_HOME: moved });
     expect(table).toContain(`"${join(moved, "auth.json")}"="deny"`);
@@ -574,7 +654,9 @@ describe("codex: the system prompt", () => {
     // parent's `HOME`), so the made-up folder on the PATH sits there. Nothing is made in it.
     const PATH = `${join(homedir(), ".a-made-up-bin")}:/usr/bin:/bin`;
     const args = await argsFor(home, "/nowhere/codex", { PATH });
-    const policy = args.filter((arg, i) => args[i - 1] === "-c" && arg.startsWith("shell_environment_policy."));
+    const policy = args.filter(
+      (arg, i) => args[i - 1] === "-c" && arg.startsWith("shell_environment_policy."),
+    );
     expect(policy).toEqual([
       'shell_environment_policy.inherit="core"',
       'shell_environment_policy.set.PATH="/usr/bin:/bin"',
@@ -633,7 +715,12 @@ describe("acp: session updates", () => {
           usage: { input_tokens: 5, output_tokens: 7, cache_read_input_tokens: 95 },
         },
       }),
-    ).toEqual({ tokens: { input: 100, cached: 95, output: 7 }, usd: 0.1, requests: 4, over: false });
+    ).toEqual({
+      tokens: { input: 100, cached: 95, output: 7 },
+      usd: 0.1,
+      requests: 4,
+      over: false,
+    });
     expect(claudeResultOf({ message: { type: "assistant" } })).toBeNull();
   });
 });

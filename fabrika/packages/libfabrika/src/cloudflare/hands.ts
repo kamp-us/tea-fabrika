@@ -2,6 +2,7 @@
  * The Process side of a hands Cmd: `HandsTasks` over the Project's `hands` RPC.
  */
 import { Effect, Layer, Schema } from "effect";
+
 import { HandsTasks, HandsTasksError, Reply } from "../runtime/HandsTasks.ts";
 import { ProjectClient } from "./platform.ts";
 import { type Env, projectStub, rpc } from "./runtime.ts";

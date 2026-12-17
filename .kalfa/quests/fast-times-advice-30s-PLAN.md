@@ -110,11 +110,11 @@ A PR run measures four files: `a` 12.0 s, `b` 20.0 s, `c` 24.5 s, `d` 31.2 s.
 Every law is a test: the text the table writes is what is checked, so no type or lint holds it. Each plant is run once
 on `fast-times.ts`, undone, and named in the commit body, as the test file's header says.
 
-| Law | What it holds | Kind | Inputs | Plant (the wrong rule that turns it red) |
-| --- | --- | --- | --- | --- |
-| FT2 (changed) | The files table has one row per file; its last column says `yes` only over `ADVICE`; the count line counts files over `ADVICE` and, separately, over `BUDGET`; the gap line is there; the left-out line as today | test, property | generated: (g-) (g=) (g+) (a-) (a=) (a+) (n), as below | (1) flag the column at `BUDGET`: red on (g+), (a-), (a=). (2) count the advice line with `>=`: red on (a=). (3) count the goal with `ADVICE`, or leave the 20 s count out: red on (g+), (a-). (4) count the goal with `>=`: red on (g=). (5) drop the gap line: red on every case |
-| FT8 (new) | pinned: D3's goal stays 20 s, the flag is 30 s, and the gap line states 20.1%, 6.6%, 42 of 44, 335 runs and the comment's URL | test, example | the constants and one `filesTable` call on an empty read | (6) set `ADVICE = BUDGET`, or `BUDGET = 30`: red. (7) change a rate or the URL in the line: red |
-| FT1, FT3, FT4, FT5, FT6, FT7 | unchanged | | | |
+| Law                          | What it holds                                                                                                                                                                                                    | Kind           | Inputs                                                   | Plant (the wrong rule that turns it red)                                                                                                                                                                                                                                          |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FT2 (changed)                | The files table has one row per file; its last column says `yes` only over `ADVICE`; the count line counts files over `ADVICE` and, separately, over `BUDGET`; the gap line is there; the left-out line as today | test, property | generated: (g-) (g=) (g+) (a-) (a=) (a+) (n), as below   | (1) flag the column at `BUDGET`: red on (g+), (a-), (a=). (2) count the advice line with `>=`: red on (a=). (3) count the goal with `ADVICE`, or leave the 20 s count out: red on (g+), (a-). (4) count the goal with `>=`: red on (g=). (5) drop the gap line: red on every case |
+| FT8 (new)                    | pinned: D3's goal stays 20 s, the flag is 30 s, and the gap line states 20.1%, 6.6%, 42 of 44, 335 runs and the comment's URL                                                                                    | test, example  | the constants and one `filesTable` call on an empty read | (6) set `ADVICE = BUDGET`, or `BUDGET = 30`: red. (7) change a rate or the URL in the line: red                                                                                                                                                                                   |
+| FT1, FT3, FT4, FT5, FT6, FT7 | unchanged                                                                                                                                                                                                        |                |                                                          |                                                                                                                                                                                                                                                                                   |
 
 FT8 is a pin on purpose: every other law derives its edges from the constants, so only a pin turns red when a constant
 moves. Its test name starts `pinned:` and its comment cites the measure's URL. Why no generated input: the values are
@@ -136,10 +136,10 @@ and 100 cases (`runsFor({ fast: 100, full: 200 })`) reach all seven; the tally p
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `.github/ci/fast-times.ts` | `ADVICE` and `MEASURED` with their source comment; `filesTable`'s count line, gap line and column; header comment | about 20 |
-| `.github/ci/fast-times.repo.test.ts` | FT2's edges, count, column and gap-line checks; FT8; tally; header comment | 0 (about 50 test lines) |
+| File                                 | Change                                                                                                            | Product lines expected  |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `.github/ci/fast-times.ts`           | `ADVICE` and `MEASURED` with their source comment; `filesTable`'s count line, gap line and column; header comment | about 20                |
+| `.github/ci/fast-times.repo.test.ts` | FT2's edges, count, column and gap-line checks; FT8; tally; header comment                                        | 0 (about 50 test lines) |
 
 ## Size
 

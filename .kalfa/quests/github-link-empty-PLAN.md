@@ -16,14 +16,14 @@ comma. It skips spaces before a `<` (line 263) and then demands `<` (line 265); 
 Run on this tree with `node --experimental-strip-types` against `nextQuery` (a scratch script outside the repo, not
 kept):
 
-| header | today |
-| --- | --- |
-| `<…?page=2>; rel="next", <…?page=9>; rel="last"` | `Success(Some({ page: "2" }))` |
+| header                                             | today                                                      |
+| -------------------------------------------------- | ---------------------------------------------------------- |
+| `<…?page=2>; rel="next", <…?page=9>; rel="last"`   | `Success(Some({ page: "2" }))`                             |
 | `<…?page=2>; rel="next", , <…?page=9>; rel="last"` | `Failure("the link header is not one RFC 8288 describes")` |
-| `, <…?page=2>; rel="next"` | the same Failure |
-| `<…?page=2>; rel="next",` | the same Failure |
-| `<…?page=2>; rel="next",,` | the same Failure |
-| `""`, `","`, `"   "`, `" , "` | the same Failure |
+| `, <…?page=2>; rel="next"`                         | the same Failure                                           |
+| `<…?page=2>; rel="next",`                          | the same Failure                                           |
+| `<…?page=2>; rel="next",,`                         | the same Failure                                           |
+| `""`, `","`, `"   "`, `" , "`                      | the same Failure                                           |
 
 The ticket still applies. The fix: at the top of each turn of the outer loop, skip any run of commas and spaces before
 the next link. About 6 product lines in one file, no change to any exported name.
@@ -150,20 +150,20 @@ taken in `Pages.test.ts` and its support file.
   - a next URL whose query holds a comma (the (d) comma piece), among empty elements, so a reader that drops empties by
     deleting `, ,` or splitting on commas breaks the query;
   - one with no next link and empty elements (`P, , F,`), which must end with success after one page.
-  These pass every earlier check (each is a header RFC 8288 plus RFC 9110 accepts, holding at most one next link, with a
-  next URL that parses) and reach the new skip.
+    These pass every earlier check (each is a header RFC 8288 plus RFC 9110 accepts, holding at most one next link, with a
+    next URL that parses) and reach the new skip.
 - **(q) zero-link headers**, added to `badHeaders`: `""`, `","`, `" , "`, `",,"`, `"\t"`. Each passes the empty-element
   skip and reaches the "no link at all" check. They hold no marker, so G3's "names no part of the header" check is empty
   for them; its other checks (Undecodable, every page given, nothing more sent) still bite. Say so in a comment.
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (the wrong rule in product code that turns it red) | File |
-| --- | --- | --- | --- | --- |
-| G11, empty list elements: for each (p) case, the request after the page carries exactly the next link's query as `URL.searchParams` reads it, and the case with no next link ends with success after one page. 100 runs | test | Effect Arbitrary: `linkDraws` with a drawn `run` from 1 to 200 | skip one comma only (no loop): (p)'s `P, , N` fails, red; skip leading empties only: (p)'s between and trailing cases fail, red; accept a trailing comma only: (p)'s leading and between cases fail, red; stop reading at the first empty element as if the header ended: (p)'s `P, , N` ends with no next link, red; drop empties by splitting the header on commas: (p)'s comma-query case reads the wrong query, red; bound the run to a small count (say 8): (p)'s drawn run past it fails, red | `kalfa/github/src/Pages.test.ts` |
-| G3, extended: for (q), the stream gives every page up to and with the one that carried the header, then fails with `Undecodable` on the answer side, and nothing more is sent. 100 runs, as today | test | Effect Arbitrary: `oddDraws`, `badHeaders` with (q) | read a header with no link as zero links (`Result.succeed(found)` at the end with `found` empty): (q) ends with success, red | `kalfa/github/src/Pages.test.ts` |
-| G2 and G3, unchanged: every (c), (d), (e) and (f) case reads as it does today | test | as today | skip commas inside a param too (strip every `,` before reading): (c)'s `title="a, b"` reads a different title and (d)'s comma query loses its comma, red; after the empties, accept any text in place of `<`: (f)'s "no <" and "a good link, then junk" end with success, red | `kalfa/github/src/Pages.test.ts` |
-| Lint and types | lint, type | the package | none new | `pnpm lint`, `turbo run typecheck --filter=@kalfa/github` |
+| Law                                                                                                                                                                                                                     | Kind       | Inputs                                                         | Plant (the wrong rule in product code that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                            | File                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| G11, empty list elements: for each (p) case, the request after the page carries exactly the next link's query as `URL.searchParams` reads it, and the case with no next link ends with success after one page. 100 runs | test       | Effect Arbitrary: `linkDraws` with a drawn `run` from 1 to 200 | skip one comma only (no loop): (p)'s `P, , N` fails, red; skip leading empties only: (p)'s between and trailing cases fail, red; accept a trailing comma only: (p)'s leading and between cases fail, red; stop reading at the first empty element as if the header ended: (p)'s `P, , N` ends with no next link, red; drop empties by splitting the header on commas: (p)'s comma-query case reads the wrong query, red; bound the run to a small count (say 8): (p)'s drawn run past it fails, red | `kalfa/github/src/Pages.test.ts`                          |
+| G3, extended: for (q), the stream gives every page up to and with the one that carried the header, then fails with `Undecodable` on the answer side, and nothing more is sent. 100 runs, as today                       | test       | Effect Arbitrary: `oddDraws`, `badHeaders` with (q)            | read a header with no link as zero links (`Result.succeed(found)` at the end with `found` empty): (q) ends with success, red                                                                                                                                                                                                                                                                                                                                                                        | `kalfa/github/src/Pages.test.ts`                          |
+| G2 and G3, unchanged: every (c), (d), (e) and (f) case reads as it does today                                                                                                                                           | test       | as today                                                       | skip commas inside a param too (strip every `,` before reading): (c)'s `title="a, b"` reads a different title and (d)'s comma query loses its comma, red; after the empties, accept any text in place of `<`: (f)'s "no <" and "a good link, then junk" end with success, red                                                                                                                                                                                                                       | `kalfa/github/src/Pages.test.ts`                          |
+| Lint and types                                                                                                                                                                                                          | lint, type | the package                                                    | none new                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `pnpm lint`, `turbo run typecheck --filter=@kalfa/github` |
 
 G11 runs through `GitHub.pages` over the stand-in `GitHub` service, the way G2 does (`runPages`, `pageReply`), not on
 `nextQuery` alone: the behavior a caller sees is "the stream goes on to page 2", and `wire.ts` is internal. No host-only
@@ -173,12 +173,12 @@ The comment above G11 names its plants, as each G law's comment does today.
 
 ## Files
 
-| File | What changes | Product lines expected |
-| --- | --- | --- |
-| `kalfa/github/src/internal/wire.ts` | the outer loop of `links`: skip empty elements at its top, move the end check there, refuse a header with no link; the comment says why, citing RFC 9110 section 5.6.1.2 | about 6 changed, 4 added |
-| `kalfa/github/README.md` | "What fails the stream": one sentence, "A stray comma (an empty list element, RFC 9110 section 5.6.1.2) is skipped, any number of them; a header with no link in it at all fails the stream." | 0 (prose, 2 lines) |
-| `kalfa/github/src/Pages.test-support.ts` | `emptyCases` (p), a `run` draw added to `linkDraws`, (q) added to `badHeaders` | 0 (test, about 50) |
-| `kalfa/github/src/Pages.test.ts` | G11; G3's comment names the new plant | 0 (test, about 35) |
+| File                                     | What changes                                                                                                                                                                                  | Product lines expected   |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `kalfa/github/src/internal/wire.ts`      | the outer loop of `links`: skip empty elements at its top, move the end check there, refuse a header with no link; the comment says why, citing RFC 9110 section 5.6.1.2                      | about 6 changed, 4 added |
+| `kalfa/github/README.md`                 | "What fails the stream": one sentence, "A stray comma (an empty list element, RFC 9110 section 5.6.1.2) is skipped, any number of them; a header with no link in it at all fails the stream." | 0 (prose, 2 lines)       |
+| `kalfa/github/src/Pages.test-support.ts` | `emptyCases` (p), a `run` draw added to `linkDraws`, (q) added to `badHeaders`                                                                                                                | 0 (test, about 50)       |
+| `kalfa/github/src/Pages.test.ts`         | G11; G3's comment names the new plant                                                                                                                                                         | 0 (test, about 35)       |
 
 ## Size
 

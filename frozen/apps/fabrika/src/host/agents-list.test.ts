@@ -1,4 +1,5 @@
 import { createConnection } from "node:net";
+
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import { Ledger, Shell, Traces } from "@kampus/fabrika-old";
@@ -8,6 +9,7 @@ import { memoryTraces } from "@tea-fabrika/trace/memory";
 import { Author, PullRequests } from "@tea-fabrika/tracker";
 import { Context, Effect, FileSystem } from "effect";
 import { describe, expect, it, vi } from "vitest";
+
 import { appPrograms } from "../tsh.ts";
 import type { AgentSessions } from "./agent-session.ts";
 import { serveAgents } from "./agents.ts";
@@ -49,7 +51,10 @@ const noPullRequests = { open: Effect.succeed([]) };
 
 /** Whether a declared input is one only a person tells (`{personOnly: true}`). */
 const isPersonOnly = (declared: unknown): boolean =>
-  typeof declared === "object" && declared !== null && "personOnly" in declared && declared.personOnly === true;
+  typeof declared === "object" &&
+  declared !== null &&
+  "personOnly" in declared &&
+  declared.personOnly === true;
 
 /** Every input only a person tells, in `list`, as `<program>.<input>`. */
 const personOnlyIn = (list: Shell.ProgramList) =>
@@ -114,11 +119,16 @@ const refused: AgentSessions = () => Effect.fail(new ConnectFailed({ why: "no ke
 describe("programsFor: the list an agent is served", () => {
   it("is the person's programs, less every input only a person tells, on every door", async () => {
     // The person's list does hold such inputs, so the check below is not empty by luck.
-    const theirs = personOnlyIn(Shell.programList(appPrograms(memoryService(), PERSON, noPullRequests, traces)));
+    const theirs = personOnlyIn(
+      Shell.programList(appPrograms(memoryService(), PERSON, noPullRequests, traces)),
+    );
     expect(theirs).toEqual(expect.arrayContaining(["tracker.answer", "tracker.rate_duplicate"]));
 
     const doors = await Effect.runPromise(
-      Effect.all({ host: servedTo(null), own: servedTo(session), readOnly: servedTo(refused) }, { concurrency: 1 }),
+      Effect.all(
+        { host: servedTo(null), own: servedTo(session), readOnly: servedTo(refused) },
+        { concurrency: 1 },
+      ),
     );
     expect(doors.host.readOnly).toBeNull();
     expect(doors.own.readOnly).toBeNull();

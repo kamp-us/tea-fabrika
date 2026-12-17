@@ -22,6 +22,7 @@
 // plant: break one thing in the code, run the law, see it red, undo it. R2 is in SettingGroup.disk.integration.test.ts,
 // the type laws T5 and T9 in SettingGroup.types.test.ts.
 import { inspect } from "node:util";
+
 /**
  * What the laws of the disk calls `SettingGroup.set` and `SettingGroup.remove` (ticket 1843, slice 3) share: the draw, the three classes of what a disk holds, the answer of a call as data, the hiding scenes and the R2 cases.
  *
@@ -50,6 +51,7 @@ import {
   Schema,
   Tracer,
 } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import {
@@ -75,7 +77,10 @@ const HOME = "/people/one";
 const Word = Schema.String.check(Schema.isPattern(/^[a-z]{3,6}$/u));
 
 /** Text that a lock holds and a file can hold: no lone surrogate, no DEL. */
-const Held = Schema.String.check(Schema.isPattern(/^[^\uD800-\uDFFF\u007f]*$/u), Schema.isMaxLength(12));
+const Held = Schema.String.check(
+  Schema.isPattern(/^[^\uD800-\uDFFF\u007f]*$/u),
+  Schema.isMaxLength(12),
+);
 
 /** What a disk refuses with, other than a missing path or a path that is there. */
 const Refusal = Schema.Literals(["PermissionDenied", "Busy", "Unknown", "TimedOut"]);
@@ -156,7 +161,14 @@ export const placeFor = (app: string, site: Site, moved: string): Place => {
         name: `~/.${app}/${app}.toml`,
       };
     case "no-home":
-      return { ...base, file: "user", env: {}, path: undefined, dir: undefined, name: `~/.${app}/${app}.toml` };
+      return {
+        ...base,
+        file: "user",
+        env: {},
+        path: undefined,
+        dir: undefined,
+        name: `~/.${app}/${app}.toml`,
+      };
   }
 };
 
@@ -272,7 +284,9 @@ export type Answer = typeof Answer.Type;
  * fails with it and an `Exit` that dies of it. An encode that throws gives its message instead, so a refused encode is read too.
  */
 const written = (error: unknown): string => {
-  const exit = Schema.toCodecJson(Schema.Exit(Schema.Void, SettingGroup.SettingsError, Schema.Defect()));
+  const exit = Schema.toCodecJson(
+    Schema.Exit(Schema.Void, SettingGroup.SettingsError, Schema.Defect()),
+  );
 
   const attempts: ReadonlyArray<() => unknown> = [
     () => Schema.encodeUnknownSync(Schema.toCodecJson(SettingGroup.SettingsError))(error),
@@ -298,7 +312,9 @@ export const answer = (exit: Exit.Exit<void, unknown>): Answer => {
     return Answer.cases.done.make({});
   }
 
-  const errors = exit.cause.reasons.flatMap((reason) => (reason._tag === "Fail" ? [reason.error] : []));
+  const errors = exit.cause.reasons.flatMap((reason) =>
+    reason._tag === "Fail" ? [reason.error] : [],
+  );
   const error = errors[0];
 
   // One call, one error: never two, and never a defect beside it.
@@ -353,7 +369,12 @@ export const accepted = (draw: DiskDraw) => {
 
   const settings: ReadonlyArray<Setting.Any> = [secret, other];
 
-  return { table, group: SettingGroup.make(draw.app, ...settings), setting: secret, file: draw.file };
+  return {
+    table,
+    group: SettingGroup.make(draw.app, ...settings),
+    setting: secret,
+    file: draw.file,
+  };
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -493,22 +514,21 @@ const read = Effect.fnUntraced(function* (root: string) {
   const below = (full: string) => path.relative(root, full);
   const target = (to: string) => (to.startsWith(`${root}/`) ? below(to) : to);
 
-  const walk: (folder: string) => Effect.Effect<void, PlatformError.PlatformError> = Effect.fnUntraced(function* (
-    folder: string,
-  ) {
-    for (const entry of yield* fs.readDirectoryEntries(folder)) {
-      const full = path.join(folder, entry.name);
+  const walk: (folder: string) => Effect.Effect<void, PlatformError.PlatformError> =
+    Effect.fnUntraced(function* (folder: string) {
+      for (const entry of yield* fs.readDirectoryEntries(folder)) {
+        const full = path.join(folder, entry.name);
 
-      if (entry.type === "File") {
-        files[below(full)] = yield* fs.readFileString(full);
-      } else if (entry.type === "SymbolicLink") {
-        links[below(full)] = target(yield* fs.readLink(full));
-      } else if (entry.type === "Directory") {
-        folders.push(below(full));
-        yield* walk(full);
+        if (entry.type === "File") {
+          files[below(full)] = yield* fs.readFileString(full);
+        } else if (entry.type === "SymbolicLink") {
+          links[below(full)] = target(yield* fs.readLink(full));
+        } else if (entry.type === "Directory") {
+          folders.push(below(full));
+          yield* walk(full);
+        }
       }
-    }
-  });
+    });
 
   yield* walk(root);
 
@@ -542,7 +562,9 @@ export const runCase = Effect.fnUntraced(function* (c: Case, root: string) {
 
   const exit = yield* Effect.exit(
     SettingGroup.set(group, approver, c.value, c.file, { repo: `${root}/repo` }).pipe(
-      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: `${root}/home` } }))),
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: `${root}/home` } })),
+      ),
     ),
   );
 
@@ -639,7 +661,9 @@ export const run = (scene: Scene) => {
         Path.layer,
         ConfigProvider.layer(
           scene.unreadable === true
-            ? ConfigProvider.make(() => Effect.fail(new ConfigProvider.SourceError({ message: "refused" })))
+            ? ConfigProvider.make(() =>
+                Effect.fail(new ConfigProvider.SourceError({ message: "refused" })),
+              )
             : ConfigProvider.fromEnv({ env: { ...place.env } }),
         ),
       ).pipe(Layer.provideMerge(Logger.layer([logger]))),
@@ -653,12 +677,15 @@ export type Seen = Effect.Success<ReturnType<typeof run>>;
 
 type Call = Seen["calls"][number];
 
-export const renames = (calls: ReadonlyArray<Call>) => calls.flatMap((c) => (c.method === "rename" ? [c.args] : []));
+export const renames = (calls: ReadonlyArray<Call>) =>
+  calls.flatMap((c) => (c.method === "rename" ? [c.args] : []));
 
 /** Every write of text to `path`: a write with any flag. */
 export const writes = (calls: ReadonlyArray<Call>, path: string) =>
   calls.flatMap((c) =>
-    (c.method === "writeFileString" || c.method === "writeFile") && c.args[0] === path ? [c.args] : [],
+    (c.method === "writeFileString" || c.method === "writeFile") && c.args[0] === path
+      ? [c.args]
+      : [],
   );
 
 export const done = Answer.cases.done.make({});
@@ -666,22 +693,35 @@ export const done = Answer.cases.done.make({});
 /** The disk is as it was: no file, folder or link added, changed or taken away, and no lock left. */
 export const asWas = (found: Seen, label: string) => {
   expect(found.after.files, `${label}: the files are as they were`).toEqual(found.before.files);
-  expect(found.after.folders, `${label}: the folders are as they were`).toEqual(found.before.folders);
+  expect(found.after.folders, `${label}: the folders are as they were`).toEqual(
+    found.before.folders,
+  );
   expect(found.after.links, `${label}: the links are as they were`).toEqual(found.before.links);
   expect(renames(found.calls), `${label}: nothing is renamed`).toEqual([]);
 };
 
-export const held = (draw: DiskDraw, text: string) => ({ text, dots: draw.disk.dots, lock: draw.disk.lock });
+export const held = (draw: DiskDraw, text: string) => ({
+  text,
+  dots: draw.disk.dots,
+  lock: draw.disk.lock,
+});
 
-export const place = (draw: DiskDraw, p: { readonly app: string }, file: Setting.File, n: number, site?: Site) =>
-  placeFor(p.app, site ?? siteFor(draw, file, n), draw.disk.moved);
+export const place = (
+  draw: DiskDraw,
+  p: { readonly app: string },
+  file: Setting.File,
+  n: number,
+  site?: Site,
+) => placeFor(p.app, site ?? siteFor(draw, file, n), draw.disk.moved);
 
 export const label = (p: Position, at: Place, extra = "") =>
   `${p.ids.join("")} ${p.names.path.join(".")} ${p.mode} in ${at.site}${extra === "" ? "" : ` ${extra}`}`;
 
 /** The places a key sits and the values each is set to, for one draw. */
 export const cases = (draw: Draws) =>
-  [...positions(draw), ...valued(draw)].flatMap((p) => valuesFor(draw, p).map((value) => ({ p, value })));
+  [...positions(draw), ...valued(draw)].flatMap((p) =>
+    valuesFor(draw, p).map((value) => ({ p, value })),
+  );
 
 /** The sets that change the text, each with the text a set must leave. */
 export const changing = (draw: Draws) =>

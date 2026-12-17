@@ -59,7 +59,9 @@ export const brainLife = Machine.make({
   init: (loaded) => [loaded ?? BrainState.cases.starting.make({}), []],
   update: {
     started: (s, m) => [
-      terminal(s) || s._tag === "stopping" ? s : BrainState.cases.online.make({ start: m.start, build: m.build }),
+      terminal(s) || s._tag === "stopping"
+        ? s
+        : BrainState.cases.online.make({ start: m.start, build: m.build }),
       [],
     ],
     waiting: (s, m) => [
@@ -69,7 +71,9 @@ export const brainLife = Machine.make({
       [],
     ],
     braked: (s, m) => [
-      terminal(s) || s._tag === "stopping" ? s : BrainState.cases.braked.make({ after: m.after, reason: m.reason }),
+      terminal(s) || s._tag === "stopping"
+        ? s
+        : BrainState.cases.braked.make({ after: m.after, reason: m.reason }),
       [],
     ],
     stop: (s) => [terminal(s) ? s : BrainState.cases.stopping.make({}), []],

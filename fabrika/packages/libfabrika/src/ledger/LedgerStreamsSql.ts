@@ -2,6 +2,7 @@
  * Paged stream discovery on the ledger's SQL tables.
  */
 import { Effect, Layer, Option, Stream } from "effect";
+
 import type { Sql } from "../Sql.ts";
 import { ledgerStore } from "./internal/ledgerStore.ts";
 import { BadRow, LedgerStreams, LedgerStreamsError, Storage } from "./LedgerStreams.ts";
@@ -29,7 +30,10 @@ export const layer = (sql: Sql): Layer.Layer<LedgerStreams> =>
                       : new Storage({ cause: error.cause }),
                 }),
               onSuccess: (names) =>
-                [names, names.length < PAGE ? Option.none() : Option.fromUndefinedOr(names.at(-1))] as const,
+                [
+                  names,
+                  names.length < PAGE ? Option.none() : Option.fromUndefinedOr(names.at(-1)),
+                ] as const,
             }),
           ),
         ),

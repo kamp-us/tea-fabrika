@@ -1,5 +1,6 @@
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
+
 import type { Ledger } from "../../asks/ledger.ts";
 import { codeHostWritesOn } from "../../code-host-github-writes.ts";
 import { answerOf, codeHostOn, type Polling } from "../../code-host-github.ts";
@@ -94,7 +95,9 @@ export const createdUrl = (repo: string, out: string): string | null => {
 };
 
 /** `--head` cannot name an owner, so a fork's pull request on a branch of this name is listed too. */
-const OpenOnBranch = Schema.Array(Schema.Struct({ url: Schema.String, isCrossRepository: Schema.Boolean }));
+const OpenOnBranch = Schema.Array(
+  Schema.Struct({ url: Schema.String, isCrossRepository: Schema.Boolean }),
+);
 
 /** The real arguments of the `gh` line that finds the open pull request on a branch. Pure. */
 const listArgs = (repo: string, branch: string) => [
@@ -120,7 +123,11 @@ export const laneGitHubHost = (
   repo: string,
   checksOf: Effect.Effect<readonly LocalCheck[], Failed, LaneWork>,
   polling: Polling = {},
-): Layer.Layer<CodeHost | CodeHostWrites | PullWire, never, LaneWork | LanePulls | Tickets | Ledger> =>
+): Layer.Layer<
+  CodeHost | CodeHostWrites | PullWire,
+  never,
+  LaneWork | LanePulls | Tickets | Ledger
+> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const gh = yield* ghOn;
@@ -145,7 +152,8 @@ export const laneGitHubHost = (
         ...base,
         // The review comes before the push, so the changes the lane reads are a plan's book and an
         // exam's side tree, both on this machine.
-        change: (target, head) => (onThisMachine(target) ? local.change(target, head) : Effect.fail(failed)),
+        change: (target, head) =>
+          onThisMachine(target) ? local.change(target, head) : Effect.fail(failed),
         checksSettled: (target, head, after) =>
           onThisMachine(target)
             ? local.checksSettled(target, head, after)
@@ -179,7 +187,9 @@ export const laneGitHubHost = (
               ...laneFactsOver(facts, pull, repo, yes, Option.isSome(judged)),
               ...carriedOf(judged),
             };
-            return (yield* counted) === "none" ? { ...over, checks: yield* ownChecks(pr, pull, facts.head) } : over;
+            return (yield* counted) === "none"
+              ? { ...over, checks: yield* ownChecks(pr, pull, facts.head) }
+              : over;
           }),
       };
       const review = reviewWritesOn(gh);
@@ -230,11 +240,15 @@ export const laneGitHubHost = (
             writes
               .merge(ready)
               .pipe(
-                Effect.tap((said) => (said.reading === "merged" ? Effect.ignore(pulls.merged(ready.pr)) : Effect.void)),
+                Effect.tap((said) =>
+                  said.reading === "merged" ? Effect.ignore(pulls.merged(ready.pr)) : Effect.void,
+                ),
               ),
           // GitHub's checks do not count under `none`, so there is nothing of theirs to run again.
           rerunChecks: (pr, head) =>
-            Effect.flatMap(counted, (count) => (count === "none" ? Effect.succeed([]) : writes.rerunChecks(pr, head))),
+            Effect.flatMap(counted, (count) =>
+              count === "none" ? Effect.succeed([]) : writes.rerunChecks(pr, head),
+            ),
         }),
         Context.add(PullWire, wire),
       );

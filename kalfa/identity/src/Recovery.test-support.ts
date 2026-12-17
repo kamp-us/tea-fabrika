@@ -4,6 +4,7 @@
 //
 // When a human's keys last changed is found here by comparing each key's number and why it is out between two models, never by object identity.
 import { Result } from "effect";
+
 import * as Change from "./Change.ts";
 import type { ChangeRefused, Reason } from "./Errors.ts";
 import {
@@ -57,7 +58,12 @@ interface AddedMove {
 /** Any move of a recovery history. */
 export type RMove = AnyMove | AddedMove;
 
-export const added = (signer: number, device: number | undefined, sheet: number, seen: number): AddedMove => ({
+export const added = (
+  signer: number,
+  device: number | undefined,
+  sheet: number,
+  seen: number,
+): AddedMove => ({
   _: "added",
   signer,
   device,
@@ -78,7 +84,9 @@ const addedChange = (ctx: Ctx, move: AddedMove): Change.Change =>
 
 /** The signed value of any move. */
 export const signedR = (ctx: Ctx, move: RMove): Signed.Signed =>
-  isAdded(move) ? signText(Change.text(addedChange(ctx, move)), ctx.world(move.signer)) : signedAny(ctx, move);
+  isAdded(move)
+    ? signText(Change.text(addedChange(ctx, move)), ctx.world(move.signer))
+    : signedAny(ctx, move);
 
 // ---- the model: Invite's model, its revision, and when each human's keys last changed
 
@@ -91,7 +99,9 @@ export interface RState {
 
 const stateCreated: RState = { model: modelCreated, revision: 1, keysAt: new Map([[0, 1]]) };
 
-type Verdict = { readonly _: "ok"; readonly state: RState } | { readonly _: "refused"; readonly reason: Reason };
+type Verdict =
+  | { readonly _: "ok"; readonly state: RState }
+  | { readonly _: "refused"; readonly reason: Reason };
 
 const refused = (reason: Reason): Verdict => ({ _: "refused", reason });
 
@@ -177,12 +187,17 @@ const judgeAdded = (state: RState, move: AddedMove): Verdict => {
         return { ...row, out: { spent: device } };
       }
 
-      return row.human === signer.human && row.out === undefined ? { ...row, out: { recovered: signer.n } } : row;
+      return row.human === signer.human && row.out === undefined
+        ? { ...row, out: { recovered: signer.n } }
+        : row;
     });
 
     return {
       _: "ok",
-      state: step(state, { ...model, rows: [...rows, brought(device, "human"), brought(move.sheet, "recovery")] }),
+      state: step(state, {
+        ...model,
+        rows: [...rows, brought(device, "human"), brought(move.sheet, "recovery")],
+      }),
     };
   }
 
@@ -210,7 +225,10 @@ const judgeAdded = (state: RState, move: AddedMove): Verdict => {
       : row,
   );
 
-  return { _: "ok", state: step(state, { ...model, rows: [...rows, brought(move.sheet, "recovery")] }) };
+  return {
+    _: "ok",
+    state: step(state, { ...model, rows: [...rows, brought(move.sheet, "recovery")] }),
+  };
 };
 
 /** What a project must answer to any move kept at a time, and the state after it. */
@@ -251,10 +269,17 @@ const foldR = (from: RFixture, moves: ReadonlyArray<RMove>): RFixture =>
     }
 
     if (applied.success.revision !== verdict.state.revision) {
-      throw new Error(`the project is at ${applied.success.revision} and the model at ${verdict.state.revision}`);
+      throw new Error(
+        `the project is at ${applied.success.revision} and the model at ${verdict.state.revision}`,
+      );
     }
 
-    return { ...fixture, project: applied.success, state: verdict.state, signed: [...fixture.signed, signed] };
+    return {
+      ...fixture,
+      project: applied.success,
+      state: verdict.state,
+      signed: [...fixture.signed, signed],
+    };
   }, from);
 
 /** The answer a project gives to a move at the fixture's time. */
@@ -297,7 +322,12 @@ export const R = {
 /** The humans of the scene by number. */
 export const RH = { h1: 0, h2: 1, waiting: 2 } as const;
 
-const grant = (signer: number, target: number, kind: GrantKind): Move => ({ _: "grant", signer, target, kind });
+const grant = (signer: number, target: number, kind: GrantKind): Move => ({
+  _: "grant",
+  signer,
+  target,
+  kind,
+});
 
 const revoke = (signer: number, target: number): Move => ({ _: "revoke", signer, target });
 
@@ -330,7 +360,10 @@ const SCENE: ReadonlyArray<RMove> = [
 export const recoveryScene = (scene: Scene, at: number): RFixture => {
   const ctx = contextFor(scene);
 
-  return foldR({ ctx, project: startProject(ctx), state: stateCreated, at, signed: [createdSigned(ctx)] }, SCENE);
+  return foldR(
+    { ctx, project: startProject(ctx), state: stateCreated, at, signed: [createdSigned(ctx)] },
+    SCENE,
+  );
 };
 
 /** The head of a fixture. */
@@ -338,12 +371,15 @@ export const headOf = (fixture: RFixture): number => fixture.state.revision;
 
 /** The live sheet of a human in a fixture's model. */
 export const liveSheet = (fixture: RFixture, human: number): number =>
-  fixture.state.model.rows.find((row) => row.human === human && row.kind === "recovery" && row.out === undefined)?.n ??
-  -1;
+  fixture.state.model.rows.find(
+    (row) => row.human === human && row.kind === "recovery" && row.out === undefined,
+  )?.n ?? -1;
 
 /** A live key of kind human of a human in a fixture's model. */
 export const liveDevice = (fixture: RFixture, human: number): number =>
-  fixture.state.model.rows.find((row) => row.human === human && row.kind === "human" && row.out === undefined)?.n ?? -1;
+  fixture.state.model.rows.find(
+    (row) => row.human === human && row.kind === "human" && row.out === undefined,
+  )?.n ?? -1;
 
 // ---- the classes of the plan, on the scene
 
@@ -359,12 +395,17 @@ export interface RProbe {
 const F = R.FRESH;
 
 /** The changes to h1's keys of each kind the plan names, each from the scene, with the fresh numbers it uses. */
-const keyChanges = (r: RFixture): ReadonlyArray<{ readonly note: string; readonly base: RFixture }> => [
+const keyChanges = (
+  r: RFixture,
+): ReadonlyArray<{ readonly note: string; readonly base: RFixture }> => [
   { note: "a grant of a client key to h1", base: foldR(r, [grant(R.D, F + 10, "window")]) },
   { note: "a revoke of h1's client key", base: foldR(r, [revoke(R.D, R.W1)]) },
   { note: "a revoke of h1's device by h2, with its cascade", base: foldR(r, [revoke(R.L2, R.L1)]) },
   { note: "an own invite's grant to h1", base: foldR(r, [inviteGrant(R.D, R.K, R.O, "window")]) },
-  { note: "a new sheet by h1's device", base: foldR(r, [added(R.D, undefined, F + 11, headOf(r))]) },
+  {
+    note: "a new sheet by h1's device",
+    base: foldR(r, [added(R.D, undefined, F + 11, headOf(r))]),
+  },
   {
     note: "h1's start-over",
     base: foldR(r, [
@@ -376,9 +417,14 @@ const keyChanges = (r: RFixture): ReadonlyArray<{ readonly note: string; readonl
 ];
 
 /** (e1): valid recoveries on the scene: `seen` at the head, and `seen` exactly at h1's last key change, with h2's changes after it. */
-export const validRecoveries = (r: RFixture): ReadonlyArray<{ readonly note: string; readonly move: AddedMove }> => [
+export const validRecoveries = (
+  r: RFixture,
+): ReadonlyArray<{ readonly note: string; readonly move: AddedMove }> => [
   { note: "seen at the head", move: added(R.S, F, F + 1, headOf(r)) },
-  { note: "seen exactly at h1's last key change", move: added(R.S, F, F + 1, keysAtOf(r.state, RH.h1)) },
+  {
+    note: "seen exactly at h1's last key change",
+    move: added(R.S, F, F + 1, keysAtOf(r.state, RH.h1)),
+  },
 ];
 
 /** (e2): recoveries that pass every check before the one they fail, in the plan's order. */
@@ -399,10 +445,19 @@ export const recoveryProbes = (r: RFixture): ReadonlyArray<RProbe> => {
     probe("no device, and seen past the head", added(R.S, undefined, F + 1, head + 1), "NoDevice"),
     probe("seen one past the head", added(R.S, F, F + 1, head + 1), "SeenAhead"),
     probe("seen far past the head", added(R.S, F, F + 1, head + 1000), "SeenAhead"),
-    probe("seen past the head, and a device already used", added(R.S, R.W1, F + 1, head + 1), "SeenAhead"),
+    probe(
+      "seen past the head, and a device already used",
+      added(R.S, R.W1, F + 1, head + 1),
+      "SeenAhead",
+    ),
     // Each change to h1's keys after `seen`: the sheet that is live after it signs, with `seen` just before the change.
     ...changes.map(({ note, base }) =>
-      probe(`seen before ${note}`, added(liveSheet(base, RH.h1), F, F + 1, headOf(base) - 1), "KeysChanged", base),
+      probe(
+        `seen before ${note}`,
+        added(liveSheet(base, RH.h1), F, F + 1, headOf(base) - 1),
+        "KeysChanged",
+        base,
+      ),
     ),
     probe(
       "seen before a change, and a device already used",
@@ -436,7 +491,12 @@ export const sheetProbes = (r: RFixture): ReadonlyArray<RProbe> => {
   return [
     probe("a spent sheet", added(R.S, F + 2, F + 3, headOf(spent)), "KeyOut", spent),
     probe("a replaced sheet", added(R.S, F + 2, F + 3, headOf(replaced)), "KeyOut", replaced),
-    probe("a sheet that started over", added(R.S, F + 2, F + 3, headOf(startedOver)), "KeyOut", startedOver),
+    probe(
+      "a sheet that started over",
+      added(R.S, F + 2, F + 3, headOf(startedOver)),
+      "KeyOut",
+      startedOver,
+    ),
     probe("a sheet signs a grant", grant(R.S, F, "window"), "NotHuman"),
     probe("a sheet signs a revoke", revoke(R.S, R.W1), "NotHuman"),
     probe("a sheet signs an invite", invite(R.S, F, 3, NEW), "NotHuman"),
@@ -446,10 +506,15 @@ export const sheetProbes = (r: RFixture): ReadonlyArray<RProbe> => {
 };
 
 /** (j1): valid new sheets: by each of h1's devices, `seen` at the head or exactly at h1's last key change. */
-export const validNewSheets = (r: RFixture): ReadonlyArray<{ readonly note: string; readonly move: AddedMove }> => [
+export const validNewSheets = (
+  r: RFixture,
+): ReadonlyArray<{ readonly note: string; readonly move: AddedMove }> => [
   { note: "by h1's first device", move: added(R.D, undefined, F + 1, headOf(r)) },
   { note: "by h1's second device", move: added(R.L1, undefined, F + 1, headOf(r)) },
-  { note: "seen exactly at h1's last key change", move: added(R.D, undefined, F + 1, keysAtOf(r.state, RH.h1)) },
+  {
+    note: "seen exactly at h1's last key change",
+    move: added(R.D, undefined, F + 1, keysAtOf(r.state, RH.h1)),
+  },
 ];
 
 /** (j2): new sheets that fail one check each. */
@@ -465,7 +530,11 @@ export const newSheetProbes = (r: RFixture): ReadonlyArray<RProbe> => {
 
   return [
     probe("a device carried", added(R.D, F, F + 1, head), "DeviceCarried"),
-    probe("a device carried, and seen past the head", added(R.D, F, F + 1, head + 1), "DeviceCarried"),
+    probe(
+      "a device carried, and seen past the head",
+      added(R.D, F, F + 1, head + 1),
+      "DeviceCarried",
+    ),
     probe("seen one past the head", added(R.D, undefined, F + 1, head + 1), "SeenAhead"),
     ...keyChanges(r).map(({ note, base }) =>
       probe(
@@ -558,7 +627,12 @@ export const nextRMove = (state: RState, at: number, next: (limit: number) => nu
       return { _: "revoke", signer: signer.n, target: target?.n ?? signer.n };
     }
     case 5:
-      return invite(signer.n, fresh, signer.human, own(OWN_KINDS[next(OWN_KINDS.length)] ?? "window"));
+      return invite(
+        signer.n,
+        fresh,
+        signer.human,
+        own(OWN_KINDS[next(OWN_KINDS.length)] ?? "window"),
+      );
     case 6:
       return invite(signer.n, fresh, nth(humans, next) ?? RH.h1, SAME);
     case 7:
@@ -598,7 +672,8 @@ export const nextRMove = (state: RState, at: number, next: (limit: number) => nu
     case 13: {
       // A recovery: mostly a live sheet, sometimes a sheet that is out.
       const out = model.rows.filter((row) => row.kind === "recovery" && row.out !== undefined);
-      const sheet = (next(5) === 0 ? nth(out, next) : undefined) ?? nth(sheets, next) ?? { n: R.S, human: RH.h1 };
+      const sheet = (next(5) === 0 ? nth(out, next) : undefined) ??
+        nth(sheets, next) ?? { n: R.S, human: RH.h1 };
       const device = next(8) === 0 ? undefined : next(10) === 0 ? fresh + 1 : pick(fresh);
 
       return added(sheet.n, device, pick(fresh + 1), seen(sheet.human));
@@ -606,7 +681,12 @@ export const nextRMove = (state: RState, at: number, next: (limit: number) => nu
     case 14:
     case 15:
     case 16:
-      return added(signer.n, next(6) === 0 ? fresh : undefined, pick(fresh + 1), seen(signer.human));
+      return added(
+        signer.n,
+        next(6) === 0 ? fresh : undefined,
+        pick(fresh + 1),
+        seen(signer.human),
+      );
     case 17:
       return { _: "kind", signer: signer.n, target: fresh, kind: "recovery" };
     case 18: {

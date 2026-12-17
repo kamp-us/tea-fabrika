@@ -1,8 +1,18 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { parse } from "smol-toml";
 import { describe, expect, it } from "vitest";
-import { checkAcross, decodeManti, decodeParts, decodeToken, isOwn, isTranslucent, type TokenFile } from "./schema.ts";
+
+import {
+  checkAcross,
+  decodeManti,
+  decodeParts,
+  decodeToken,
+  isOwn,
+  isTranslucent,
+  type TokenFile,
+} from "./schema.ts";
 
 // What a token file may say, decoded directly (design foundations, PR 2, properties 9, 11 to 13
 // and 19). tokens.test.ts runs the same rules through the build, with the contrast checks on top.
@@ -85,7 +95,9 @@ describe("a bad file is refused, naming its file and field", () => {
     const t = textFaint();
     const colors = t["colors"];
     const input = { ...t, colors: { ...(typeof colors === "object" ? colors : {}), dark: step } };
-    expect(errorsOf("text-faint.toml", input).some((e) => e.startsWith(`text-faint.toml: ${field}:`))).toBe(true);
+    expect(
+      errorsOf("text-faint.toml", input).some((e) => e.startsWith(`text-faint.toml: ${field}:`)),
+    ).toBe(true);
   });
 
   it.each([
@@ -112,7 +124,9 @@ describe("a bad file is refused, naming its file and field", () => {
       ...read("manti.toml"),
       "--manti-shadow": { value: "#000000", why: "x" },
     });
-    expect(decoded._tag === "bad" && decoded.errors.some((e) => e.includes("--manti-shadow"))).toBe(true);
+    expect(decoded._tag === "bad" && decoded.errors.some((e) => e.includes("--manti-shadow"))).toBe(
+      true,
+    );
   });
 
   it("decodes a file that is no table, or has no [colors], as bad, never a throw", () => {
@@ -151,13 +165,16 @@ describe("a bad file is refused, naming its file and field", () => {
     }).toEqual({ six: [], eight: [], seven: true, lead: true, upper: true });
   });
 
-  it.each(["Surface", "1surface", "surface/Surface", "surface-"])("refuses the backdrop %s", (backdrop) => {
-    expect(
-      errorsOf("text-faint.toml", { ...textFaint(), on: [backdrop] }).some((e) =>
-        e.startsWith("text-faint.toml: on.0:"),
-      ),
-    ).toBe(true);
-  });
+  it.each(["Surface", "1surface", "surface/Surface", "surface-"])(
+    "refuses the backdrop %s",
+    (backdrop) => {
+      expect(
+        errorsOf("text-faint.toml", { ...textFaint(), on: [backdrop] }).some((e) =>
+          e.startsWith("text-faint.toml: on.0:"),
+        ),
+      ).toBe(true);
+    },
+  );
 });
 
 describe("the checks across files", () => {
@@ -184,7 +201,8 @@ describe("the checks across files", () => {
     s.tokens.set(name, decoded.value);
     return checkAcross(s);
   };
-  const fields = (errors: readonly string[]) => errors.map((e) => e.split(": ").slice(0, 2).join(": "));
+  const fields = (errors: readonly string[]) =>
+    errors.map((e) => e.split(": ").slice(0, 2).join(": "));
 
   /** The checks across files with one token file changed, as `[field, message]` pairs. */
   const changed = (name: string, change: (t: Record<string, unknown>) => void) => {
@@ -220,7 +238,9 @@ describe("the checks across files", () => {
     };
 
   it("holds a text token to 4.5, so a WCAG 3 is not enough", () => {
-    expect(changed("text-faint", set("floor", 3))).toEqual([["floor", "a text token needs 4.5 or more"]]);
+    expect(changed("text-faint", set("floor", 3))).toEqual([
+      ["floor", "a text token needs 4.5 or more"],
+    ]);
   });
 
   it("names each part of a backdrop that is no token", () => {
@@ -242,7 +262,9 @@ describe("the checks across files", () => {
   });
 
   it("refuses a floor on a border that carries nothing", () => {
-    expect(changed("border-strong", set("floor", 3))).toEqual([["floor", "a value that carries nothing has no floor"]]);
+    expect(changed("border-strong", set("floor", 3))).toEqual([
+      ["floor", "a value that carries nothing has no floor"],
+    ]);
   });
 
   it("tells a border with no carries, no on and no floor of both", () => {

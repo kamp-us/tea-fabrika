@@ -3,6 +3,7 @@ import { memoryStorage } from "@kampus/fabrika-old";
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { type AnyShipMsg, msgs, PR } from "../../laws/ship-pbt.ts";
 import { type Ship, ship } from "./machine.ts";
 import { shipKind } from "./program.ts";
@@ -37,7 +38,17 @@ const keepsEvery = (machine: typeof ship, runs = 150, saved = new Set<string>())
   );
 
 /** Every phase the schema has. */
-const PHASES = ["idle", "reading", "rerunning", "waiting", "enqueueing", "merging", "queued", "finishing", "over"];
+const PHASES = [
+  "idle",
+  "reading",
+  "rerunning",
+  "waiting",
+  "enqueueing",
+  "merging",
+  "queued",
+  "finishing",
+  "over",
+];
 
 describe("the ship machine is kept", () => {
   it("every state it reaches from its init saves and loads back equal, in every phase", async () => {

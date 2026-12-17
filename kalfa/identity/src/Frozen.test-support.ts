@@ -1,5 +1,6 @@
 // What A5 shares about frozen values: each value a project holds that untyped code could change, and whether a change from untyped code throws.
 import { Option } from "effect";
+
 import type { Project } from "./Project.ts";
 
 /**
@@ -25,7 +26,9 @@ export const holdings = (project: Project): ReadonlyArray<readonly [string, obje
     [`invite ${index}`, invite] as const,
     [`invite ${index} brings`, invite.brings] as const,
     [`invite ${index} state`, invite.state] as const,
-    ...(invite.state._tag === "open" ? [] : [[`invite ${index} sheet`, invite.state.sheet] as const]),
+    ...(invite.state._tag === "open"
+      ? []
+      : [[`invite ${index} sheet`, invite.state.sheet] as const]),
   ]),
   ...project.agents.flatMap((agent, index) => [
     [`agent ${index}`, agent] as const,

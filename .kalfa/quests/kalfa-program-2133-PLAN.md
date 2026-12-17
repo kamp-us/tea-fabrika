@@ -12,20 +12,28 @@ log, `runLife`, the laws suite, `step` alone) and from 2127 (Init) and 2130 (del
 It lands as one pull request, after 2129.
 
 ```ts
+import { Journal, Program, Tool } from "@kalfa/program";
 // The whole idea, as a sketch. Read against Effect 4.1.3 and tea 0.31.0 as installed; nothing was run.
 import { Context, Effect, Schema, Stream } from "effect";
-import { Journal, Program, Tool } from "@kalfa/program";
 
-class Conversation extends Context.Service<Conversation, {
-  readonly post: (thread: string, text: string, key: Tool.Key) => Effect.Effect<Comment, ThreadLocked>;
-}>()("app/Conversation") {}
+class Conversation extends Context.Service<
+  Conversation,
+  {
+    readonly post: (
+      thread: string,
+      text: string,
+      key: Tool.Key,
+    ) => Effect.Effect<Comment, ThreadLocked>;
+  }
+>()("app/Conversation") {}
 
 // Declared once. `execute` gets the key as its second argument.
 const PostReply = Tool.make("PostReply", {
   parameters: Schema.Struct({ thread: Schema.String, text: Schema.String }),
-  success: Comment,               // a Schema
-  error: ThreadLocked,            // a Schema.TaggedError
-  execute: ({ thread, text }, key) => Effect.flatMap(Conversation, (c) => c.post(thread, text, key)),
+  success: Comment, // a Schema
+  error: ThreadLocked, // a Schema.TaggedError
+  execute: ({ thread, text }, key) =>
+    Effect.flatMap(Conversation, (c) => c.post(thread, text, key)),
 });
 // PostReply({ thread, text }) : Effect.Effect<Comment, ThreadLocked, Conversation>
 
@@ -157,7 +165,8 @@ const send = (msg, single = false, part) => {
 function handlerFor(type) {
   const cell = interpret[type];
   if (cell === void 0) return void 0;
-  return (cmd, ctx, dispatch) => settle(cell, cmd, dispatch === void 0 ? ctx : { ...ctx, [answerKey]: dispatch });
+  return (cmd, ctx, dispatch) =>
+    settle(cell, cmd, dispatch === void 0 ? ctx : { ...ctx, [answerKey]: dispatch });
 }
 
 // exported from @demlik/tea/effect, with its type in dist/effect/index.d.ts:
@@ -288,11 +297,15 @@ const Answer = Schema.Union([
 ]);
 /** One tool use's answer, as the log keeps it. */
 const Answered = Schema.TaggedStruct("answered", {
-  id: Id, use: Schema.Int /* >= 1 */, tool: Schema.String, params: Schema.Json, answer: Answer,
+  id: Id,
+  use: Schema.Int /* >= 1 */,
+  tool: Schema.String,
+  params: Schema.Json,
+  answer: Answer,
 });
 const Model = Schema.Struct({
   states: Schema.Record(Schema.String, Schema.Json),
-  answers: Schema.Record(Schema.String, Schema.Array(Answered)),   // by delivery id
+  answers: Schema.Record(Schema.String, Schema.Array(Answered)), // by delivery id
 });
 // update:
 //   answered: add it under answers[id], replacing one with the same use (a resend folds to the same value)
@@ -373,39 +386,39 @@ Every law runs in memory on every pull request. None is host-only: the journal i
 and the outside side is a fake service. "Expected" is a plain fold with no tea, as in 2129. Counts are kept outside the
 journal, keyed by the tool key.
 
-| Law | Kind | Generator | Plant | Where |
-|---|---|---|---|---|
-| U1, a saved answer is given back, not done again: for every drawn run, across all lives, `execute` runs exactly once per key; each saved use gives the same success value or typed error its first run gave; the states after the step equal `expected`. In the suite, so every journal passes it. 100 runs | test | Effect Arbitrary: (t), (u), (w), (c) | never call `keep` (do not save): (t) red, `execute` runs twice; number tea's ids by send order, not by use: (w) red, the third life runs a use again; take the use number when the answer comes: (c) red, two uses swap answers; save the plain encoded form, not `toCodecJson`: (t) red on `Stamp` | kalfa/program/src/laws/journal.ts |
-| U2, a typed error is saved and given back: within U1's runs, a use that failed `Busy` fails `Busy` again on every rerun, and `execute` does not run | test | through U1: (u) | save only successes: (u) red | kalfa/program/src/laws/journal.ts |
-| U3, a defect saves nothing: for every drawn run, a use whose `execute` died runs `execute` again on the step's rerun with the same key, and the fake service holds one entry for that key (a resend) | test | Effect Arbitrary: (x) | save the defect as an answer: (x) red, the rerun gets no second run; mint a new key per run: (x) red, two entries | kalfa/program/src/Tool.test.ts |
-| U4, the key is the same for the same use and differs for another: for every drawn run, the key at use n of delivery d is the same in every life and every rerun; keys differ across (d, n) pairs in one process; it equals `tool-<n>:<d>` when that is 255 or fewer characters, else `tool-<n>.h:` and 43 base64url characters. 200 runs | test | Effect Arbitrary: (y), (z), (t) | key from a new UUID: (t) red; cut a long key at 255 instead of hashing: (z) red, two ids give one key; key from tea's number for the delivery: red, it is not the delivery id | kalfa/program/src/Tool.test.ts |
-| U5, the key is a Ledger entry id as it is: for every drawn key, it matches `^[A-Za-z0-9_.:-]{1,255}$` and decodes with `Tool.Key`; the core names no Ledger package | test, scenario | Effect Arbitrary: (y), (z) | hash to hex with `+`/`/` base64: (z) red; import the Ledger: P1 red | kalfa/program/src/Tool.test.ts, kalfa/program/src/Package.test.ts |
-| U6, a tool that appends under the key gets a resend: on the fake service with the Ledger's rule (same id, same body: same answer, nothing new), every drawn run with cuts and defects leaves one entry per tool use | test | Effect Arbitrary: (t), (x) | key includes the run count: red, two entries | kalfa/program/src/Tool.test.ts |
-| U7, a test fakes a tool with its service: `step(helper, ask).pipe(Effect.provideService(Conversation, fake))` runs `post` once with key `tool-1:<the step's id>`; a full run takes the same fake; `Tool` exports no `toLayer` | test, scenario | none: one fixed program, the point is the requirement | require a handler layer: red; export `toLayer`: P2 red | kalfa/program/src/Tool.test.ts, kalfa/program/src/Package.test.ts |
-| U8, each tool use makes a span named for the tool, under the step's: for every drawn run, each use's span is named with the tool's name, is a child of that run's `program.step` span, and carries `kalfa.program.name`, `kalfa.program.tool`, `kalfa.program.delivery`, `kalfa.program.key`; a saved use's span carries `kalfa.program.saved: true` and no other does; no span holds parameters or an answer | test | Effect Arbitrary: (t) | name the span `program.tool`: red; start the span outside the step's context: red, wrong parent; set `saved` on every use: red | kalfa/program/src/Tool.test.ts |
-| U9, types: `PostReply({ thread, text })` is `Effect<Comment, ThreadLocked, Conversation>`; wrong parameters do not compile; `execute`'s key is `Tool.Key`; a schema that needs a service does not compile; a step that yields it adds `Conversation` to the run's requirements and `ThreadLocked` to the step's errors | type | type | type `execute`'s key as `string`: red; let `R` carry an internal service: the first line red | kalfa/program/src/Tool.types.test.ts |
-| U10, a tool outside a step dies: in an init the start ends with the defect `tool <name> was used outside a step`; in an output and in plain code the same | test | (o) | give init a `Uses`: (o) red | kalfa/program/src/Tool.test.ts |
-| U11, a rerun that uses another tool is a defect: for every drawn run, life 2's step ends the process with `program <program>: step <id> used tool Stamp where its first run used Count`, and neither tool's `execute` runs at that use | test | Effect Arbitrary: (m) | skip the name check: (m) red, `Stamp` decodes `Count`'s answer or dies on the wrong message | kalfa/program/src/Tool.test.ts |
-| U12, a saved answer that no longer fits is a defect at its use: for every drawn run, life 2 starts, uses before it give their saved answers, and that use ends the process with a defect whose cause is the schema issue | test | Effect Arbitrary: (s) | decode every saved answer at boot: (s) red, the start fails; return the raw JSON: (s) red | kalfa/program/src/Tool.test.ts |
-| U13, answers are dropped once a later step answers: for every drawn run of several steps with tools, the Model after each step's answer holds answers for that step only; a step with no tools leaves none | test | Effect Arbitrary: (t) without cuts | never drop: red; drop every answer at each step answer: U14 red | kalfa/program/src/internal/answers.test.ts |
-| U14, a step answered but not confirmed keeps its tool answers: on the stand-in journal, life 1's step k answered and lost its confirmation; life 2 runs step k's body again, every use gets its saved answer, and `execute` ran once per key | test | Effect Arbitrary: (l) | drop a delivery's answers when its own answer folds: (l) red, `execute` runs twice | kalfa/program/src/internal/recovery.test.ts |
-| U15, the patched engine keeps an answer before the tool returns: a cell's `answerOf(ctx)(msg, n)` succeeds only after the stand-in text journal holds the line with id `["answer", <delivery>, n]`; the same part again writes nothing; part 0 is refused | test | Effect Arbitrary: n from 1 to 5, a resend drawn on or off | drop the patch's wait (return before the append): red, the line is missing when the tool returns; let part default to send order: red | kalfa/program/src/internal/answers.test.ts |
-| J1 to J10, A1, A2, T1, R and S laws of 2126 to 2130, unchanged in meaning: the Model's states move under `states`, and the recording journal reads them there | test | as before | as before | as before |
-| P2, changed: the root exports exactly `Program`, `State`, `Journal` and `Tool`; `Tool` exports exactly `make`, `Key` and its types; `Tool.ts` holds none of the engine's words | scenario | scenario | export `toLayer`: red; name `Cmd` in `Tool.ts`: red | kalfa/program/src/Package.test.ts |
-| P3, changed: each entry for the engine in the workspace's patched dependencies has a comment above it that links a `kamp-us/demlik` issue | scenario | scenario | drop the link from the comment: red | kalfa/program/src/Package.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                           | Kind           | Generator                                                 | Plant                                                                                                                                                                                                                                                                                               | Where                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| U1, a saved answer is given back, not done again: for every drawn run, across all lives, `execute` runs exactly once per key; each saved use gives the same success value or typed error its first run gave; the states after the step equal `expected`. In the suite, so every journal passes it. 100 runs                                                                                                   | test           | Effect Arbitrary: (t), (u), (w), (c)                      | never call `keep` (do not save): (t) red, `execute` runs twice; number tea's ids by send order, not by use: (w) red, the third life runs a use again; take the use number when the answer comes: (c) red, two uses swap answers; save the plain encoded form, not `toCodecJson`: (t) red on `Stamp` | kalfa/program/src/laws/journal.ts                                 |
+| U2, a typed error is saved and given back: within U1's runs, a use that failed `Busy` fails `Busy` again on every rerun, and `execute` does not run                                                                                                                                                                                                                                                           | test           | through U1: (u)                                           | save only successes: (u) red                                                                                                                                                                                                                                                                        | kalfa/program/src/laws/journal.ts                                 |
+| U3, a defect saves nothing: for every drawn run, a use whose `execute` died runs `execute` again on the step's rerun with the same key, and the fake service holds one entry for that key (a resend)                                                                                                                                                                                                          | test           | Effect Arbitrary: (x)                                     | save the defect as an answer: (x) red, the rerun gets no second run; mint a new key per run: (x) red, two entries                                                                                                                                                                                   | kalfa/program/src/Tool.test.ts                                    |
+| U4, the key is the same for the same use and differs for another: for every drawn run, the key at use n of delivery d is the same in every life and every rerun; keys differ across (d, n) pairs in one process; it equals `tool-<n>:<d>` when that is 255 or fewer characters, else `tool-<n>.h:` and 43 base64url characters. 200 runs                                                                      | test           | Effect Arbitrary: (y), (z), (t)                           | key from a new UUID: (t) red; cut a long key at 255 instead of hashing: (z) red, two ids give one key; key from tea's number for the delivery: red, it is not the delivery id                                                                                                                       | kalfa/program/src/Tool.test.ts                                    |
+| U5, the key is a Ledger entry id as it is: for every drawn key, it matches `^[A-Za-z0-9_.:-]{1,255}$` and decodes with `Tool.Key`; the core names no Ledger package                                                                                                                                                                                                                                           | test, scenario | Effect Arbitrary: (y), (z)                                | hash to hex with `+`/`/` base64: (z) red; import the Ledger: P1 red                                                                                                                                                                                                                                 | kalfa/program/src/Tool.test.ts, kalfa/program/src/Package.test.ts |
+| U6, a tool that appends under the key gets a resend: on the fake service with the Ledger's rule (same id, same body: same answer, nothing new), every drawn run with cuts and defects leaves one entry per tool use                                                                                                                                                                                           | test           | Effect Arbitrary: (t), (x)                                | key includes the run count: red, two entries                                                                                                                                                                                                                                                        | kalfa/program/src/Tool.test.ts                                    |
+| U7, a test fakes a tool with its service: `step(helper, ask).pipe(Effect.provideService(Conversation, fake))` runs `post` once with key `tool-1:<the step's id>`; a full run takes the same fake; `Tool` exports no `toLayer`                                                                                                                                                                                 | test, scenario | none: one fixed program, the point is the requirement     | require a handler layer: red; export `toLayer`: P2 red                                                                                                                                                                                                                                              | kalfa/program/src/Tool.test.ts, kalfa/program/src/Package.test.ts |
+| U8, each tool use makes a span named for the tool, under the step's: for every drawn run, each use's span is named with the tool's name, is a child of that run's `program.step` span, and carries `kalfa.program.name`, `kalfa.program.tool`, `kalfa.program.delivery`, `kalfa.program.key`; a saved use's span carries `kalfa.program.saved: true` and no other does; no span holds parameters or an answer | test           | Effect Arbitrary: (t)                                     | name the span `program.tool`: red; start the span outside the step's context: red, wrong parent; set `saved` on every use: red                                                                                                                                                                      | kalfa/program/src/Tool.test.ts                                    |
+| U9, types: `PostReply({ thread, text })` is `Effect<Comment, ThreadLocked, Conversation>`; wrong parameters do not compile; `execute`'s key is `Tool.Key`; a schema that needs a service does not compile; a step that yields it adds `Conversation` to the run's requirements and `ThreadLocked` to the step's errors                                                                                        | type           | type                                                      | type `execute`'s key as `string`: red; let `R` carry an internal service: the first line red                                                                                                                                                                                                        | kalfa/program/src/Tool.types.test.ts                              |
+| U10, a tool outside a step dies: in an init the start ends with the defect `tool <name> was used outside a step`; in an output and in plain code the same                                                                                                                                                                                                                                                     | test           | (o)                                                       | give init a `Uses`: (o) red                                                                                                                                                                                                                                                                         | kalfa/program/src/Tool.test.ts                                    |
+| U11, a rerun that uses another tool is a defect: for every drawn run, life 2's step ends the process with `program <program>: step <id> used tool Stamp where its first run used Count`, and neither tool's `execute` runs at that use                                                                                                                                                                        | test           | Effect Arbitrary: (m)                                     | skip the name check: (m) red, `Stamp` decodes `Count`'s answer or dies on the wrong message                                                                                                                                                                                                         | kalfa/program/src/Tool.test.ts                                    |
+| U12, a saved answer that no longer fits is a defect at its use: for every drawn run, life 2 starts, uses before it give their saved answers, and that use ends the process with a defect whose cause is the schema issue                                                                                                                                                                                      | test           | Effect Arbitrary: (s)                                     | decode every saved answer at boot: (s) red, the start fails; return the raw JSON: (s) red                                                                                                                                                                                                           | kalfa/program/src/Tool.test.ts                                    |
+| U13, answers are dropped once a later step answers: for every drawn run of several steps with tools, the Model after each step's answer holds answers for that step only; a step with no tools leaves none                                                                                                                                                                                                    | test           | Effect Arbitrary: (t) without cuts                        | never drop: red; drop every answer at each step answer: U14 red                                                                                                                                                                                                                                     | kalfa/program/src/internal/answers.test.ts                        |
+| U14, a step answered but not confirmed keeps its tool answers: on the stand-in journal, life 1's step k answered and lost its confirmation; life 2 runs step k's body again, every use gets its saved answer, and `execute` ran once per key                                                                                                                                                                  | test           | Effect Arbitrary: (l)                                     | drop a delivery's answers when its own answer folds: (l) red, `execute` runs twice                                                                                                                                                                                                                  | kalfa/program/src/internal/recovery.test.ts                       |
+| U15, the patched engine keeps an answer before the tool returns: a cell's `answerOf(ctx)(msg, n)` succeeds only after the stand-in text journal holds the line with id `["answer", <delivery>, n]`; the same part again writes nothing; part 0 is refused                                                                                                                                                     | test           | Effect Arbitrary: n from 1 to 5, a resend drawn on or off | drop the patch's wait (return before the append): red, the line is missing when the tool returns; let part default to send order: red                                                                                                                                                               | kalfa/program/src/internal/answers.test.ts                        |
+| J1 to J10, A1, A2, T1, R and S laws of 2126 to 2130, unchanged in meaning: the Model's states move under `states`, and the recording journal reads them there                                                                                                                                                                                                                                                 | test           | as before                                                 | as before                                                                                                                                                                                                                                                                                           | as before                                                         |
+| P2, changed: the root exports exactly `Program`, `State`, `Journal` and `Tool`; `Tool` exports exactly `make`, `Key` and its types; `Tool.ts` holds none of the engine's words                                                                                                                                                                                                                                | scenario       | scenario                                                  | export `toLayer`: red; name `Cmd` in `Tool.ts`: red                                                                                                                                                                                                                                                 | kalfa/program/src/Package.test.ts                                 |
+| P3, changed: each entry for the engine in the workspace's patched dependencies has a comment above it that links a `kamp-us/demlik` issue                                                                                                                                                                                                                                                                     | scenario       | scenario                                                  | drop the link from the comment: red                                                                                                                                                                                                                                                                 | kalfa/program/src/Package.test.ts                                 |
 
 ## Acceptance criteria and their laws
 
-| Criterion | Laws |
-|---|---|
-| A yielded tool is typed `Effect<Success, Error, Requirements>` | U9 |
-| A step cut after the tool answered and run again gets the saved answer, and `execute` runs once | U1, U14, U15 |
-| A saved typed error is given back the same way | U2 |
-| The key is the same across runs of one step, so a tool appending under it gets a resend | U4, U6, U3 |
-| The key is a valid Ledger `EntryId` as it is, checked without importing the Ledger | U5 |
-| A test fakes a tool by providing its service; no `toLayer` | U7, P2 |
-| No Effect version in tea: a `pnpm patch` with an upstream issue, patch attached, the same day | U15, P3, and the issue link in the pull request |
-| Each tool use makes a span named for the tool, under the step's span | U8 |
+| Criterion                                                                                       | Laws                                            |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| A yielded tool is typed `Effect<Success, Error, Requirements>`                                  | U9                                              |
+| A step cut after the tool answered and run again gets the saved answer, and `execute` runs once | U1, U14, U15                                    |
+| A saved typed error is given back the same way                                                  | U2                                              |
+| The key is the same across runs of one step, so a tool appending under it gets a resend         | U4, U6, U3                                      |
+| The key is a valid Ledger `EntryId` as it is, checked without importing the Ledger              | U5                                              |
+| A test fakes a tool by providing its service; no `toLayer`                                      | U7, P2                                          |
+| No Effect version in tea: a `pnpm patch` with an upstream issue, patch attached, the same day   | U15, P3, and the issue link in the pull request |
+| Each tool use makes a span named for the tool, under the step's span                            | U8                                              |
 
 ## What later tickets need from this
 
@@ -423,28 +436,28 @@ journal, keyed by the tool key.
 
 ## Files
 
-| File | Owner | Product lines expected | What |
-|---|---|---|---|
-| patches/@demlik__tea@0.31.0.patch | build, new | 40 (patch) | `send`'s answer number and returned admission; the Effect cell's `answerOf`; its type |
-| pnpm-workspace.yaml | build | 4 | the patch entry, with a comment linking the upstream issue |
-| pnpm-lock.yaml | build | generated | the patch hash |
-| kalfa/program/src/Tool.ts | build, new | 70 | `make`, `Key`, `Tool`, doc comments |
-| kalfa/program/src/internal/tool.ts | build, new | 110 | `Uses`, one tool use, the key, the saved answer's codec, the span |
-| kalfa/program/src/internal/machine.ts | build | 35 | `Answered`, `{ states, answers }`, the drop rule, the reader |
-| kalfa/program/src/internal/process.ts | build | 25 | the cell's `Uses` from `answerOf` and the Model, the handle `Deferred`, outputs on `states` |
-| kalfa/program/src/internal/step.ts | build | 12 | `Uses` in the step's context |
-| kalfa/program/src/internal/alone.ts | build | 8 | a `Uses` with nothing saved and no journal |
-| kalfa/program/src/index.ts | build | 6 | export `Tool` |
-| kalfa/program/src/laws/journal.ts | laws | 110 (shipped test code) | U1 and U2 in the suite |
-| kalfa/program/src/laws/support.ts | laws | 140 (shipped test code) | the tools `Count` and `Stamp`, the fake outside service, (t), (u), (w), (c) |
-| kalfa/program/src/Tool.test.ts | laws, new | 300 | U3 to U8, U10 to U12 |
-| kalfa/program/src/Tool.types.test.ts | laws, new | 70 | U9 |
-| kalfa/program/src/internal/answers.test.ts | laws, new | 130 | U13, U15 |
-| kalfa/program/src/internal/recovery.test.ts | laws | 60 | U14 |
-| kalfa/program/src/Program.test-support.ts | laws | 10 | the recording journal reads `states` |
-| kalfa/program/src/Package.test.ts | laws | 25 | P2, P3 |
-| kalfa/program/README.md | build | 60 | a Tool section: declare, yield, key, saved answers, spans, testing |
-| kalfa/program/GLOSSARY.md | build | 12 | Tool use, Answer, Key; the Tool line |
+| File                                        | Owner      | Product lines expected  | What                                                                                        |
+| ------------------------------------------- | ---------- | ----------------------- | ------------------------------------------------------------------------------------------- |
+| patches/@demlik__tea@0.31.0.patch           | build, new | 40 (patch)              | `send`'s answer number and returned admission; the Effect cell's `answerOf`; its type       |
+| pnpm-workspace.yaml                         | build      | 4                       | the patch entry, with a comment linking the upstream issue                                  |
+| pnpm-lock.yaml                              | build      | generated               | the patch hash                                                                              |
+| kalfa/program/src/Tool.ts                   | build, new | 70                      | `make`, `Key`, `Tool`, doc comments                                                         |
+| kalfa/program/src/internal/tool.ts          | build, new | 110                     | `Uses`, one tool use, the key, the saved answer's codec, the span                           |
+| kalfa/program/src/internal/machine.ts       | build      | 35                      | `Answered`, `{ states, answers }`, the drop rule, the reader                                |
+| kalfa/program/src/internal/process.ts       | build      | 25                      | the cell's `Uses` from `answerOf` and the Model, the handle `Deferred`, outputs on `states` |
+| kalfa/program/src/internal/step.ts          | build      | 12                      | `Uses` in the step's context                                                                |
+| kalfa/program/src/internal/alone.ts         | build      | 8                       | a `Uses` with nothing saved and no journal                                                  |
+| kalfa/program/src/index.ts                  | build      | 6                       | export `Tool`                                                                               |
+| kalfa/program/src/laws/journal.ts           | laws       | 110 (shipped test code) | U1 and U2 in the suite                                                                      |
+| kalfa/program/src/laws/support.ts           | laws       | 140 (shipped test code) | the tools `Count` and `Stamp`, the fake outside service, (t), (u), (w), (c)                 |
+| kalfa/program/src/Tool.test.ts              | laws, new  | 300                     | U3 to U8, U10 to U12                                                                        |
+| kalfa/program/src/Tool.types.test.ts        | laws, new  | 70                      | U9                                                                                          |
+| kalfa/program/src/internal/answers.test.ts  | laws, new  | 130                     | U13, U15                                                                                    |
+| kalfa/program/src/internal/recovery.test.ts | laws       | 60                      | U14                                                                                         |
+| kalfa/program/src/Program.test-support.ts   | laws       | 10                      | the recording journal reads `states`                                                        |
+| kalfa/program/src/Package.test.ts           | laws       | 25                      | P2, P3                                                                                      |
+| kalfa/program/README.md                     | build      | 60                      | a Tool section: declare, yield, key, saved answers, spans, testing                          |
+| kalfa/program/GLOSSARY.md                   | build      | 12                      | Tool use, Answer, Key; the Tool line                                                        |
 
 ## Existing tools
 

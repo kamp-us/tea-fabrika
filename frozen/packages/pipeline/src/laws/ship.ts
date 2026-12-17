@@ -13,7 +13,17 @@ import {
 } from "../stages/ship/machine.ts";
 import { ReadyToMerge } from "../stages/ship/ready.ts";
 import { filed, ON_TIP } from "../stages/ship/scripted.ts";
-import { broke, type Law, law, type MsgOf, type Step, stepOf, type Update, type World, watched } from "./explore.ts";
+import {
+  broke,
+  type Law,
+  law,
+  type MsgOf,
+  type Step,
+  stepOf,
+  type Update,
+  type World,
+  watched,
+} from "./explore.ts";
 
 // The ship machine under every order of messages: its world, its laws, and
 // one planted mistake per law.
@@ -34,7 +44,9 @@ export const PR = "P";
 export const HEADS = ["A", "B"] as const;
 
 /** The code review alone, with this verdict. */
-const code = (verdict: "passed" | "failed" | "missing"): ShipFacts["reviews"] => [{ kind: "review-code", verdict }];
+const code = (verdict: "passed" | "failed" | "missing"): ShipFacts["reviews"] => [
+  { kind: "review-code", verdict },
+];
 
 type Criteria = NonNullable<ShipFacts["criteria"]>;
 type VerdictRow = ShipFacts["verdicts"][number];
@@ -50,7 +62,12 @@ const C2: Criteria[number] = {
 
 const CRITERIA: Criteria = [C1, C2];
 
-const row = (c: Criteria[number], head: string, grade: BookRow["grade"] = "pass", version = c.version): BookRow => ({
+const row = (
+  c: Criteria[number],
+  head: string,
+  grade: BookRow["grade"] = "pass",
+  version = c.version,
+): BookRow => ({
   criterion: c.id,
   version,
   head,
@@ -97,7 +114,8 @@ const base: ShipFacts = {
 };
 
 /** Every review row passed. Worked out here, not with the gate's own helper, so a slip there shows. */
-const allPassed = (reviews: ShipFacts["reviews"]): boolean => reviews?.every((k) => k.verdict === "passed") ?? false;
+const allPassed = (reviews: ShipFacts["reviews"]): boolean =>
+  reviews?.every((k) => k.verdict === "passed") ?? false;
 
 /** A row judged at `judged` counts at the read's head: judged there, or carried there by one hop. */
 const standsHere = (f: ShipFacts, judged: string): boolean =>
@@ -114,7 +132,9 @@ function unproven(f: ShipFacts): readonly string[] {
   }
 
   return f.criteria.flatMap((c) => {
-    const last = f.verdicts.findLast((v) => v.criterion === c.id && v.version === c.version && standsHere(f, v.head));
+    const last = f.verdicts.findLast(
+      (v) => v.criterion === c.id && v.version === c.version && standsHere(f, v.head),
+    );
     return last?.grade === "pass" ? [] : [`${c.id} v${c.version} is not met at ${f.head}`];
   });
 }
@@ -166,7 +186,11 @@ export function factsAt(head: string, size: "narrow" | "wide"): readonly ShipFac
     for (const checks of ["green", "red", "pending", "stuck"] as const) {
       for (const mergeable of ["clean", "conflicts", "unknown"] as const) {
         for (const approval of ["not_needed", "missing", "unknown"] as const) {
-          for (const comments of [[], [{ id: "c", by: "person" as const }], [{ id: "c", by: "bot" as const }]]) {
+          for (const comments of [
+            [],
+            [{ id: "c", by: "person" as const }],
+            [{ id: "c", by: "bot" as const }],
+          ]) {
             for (const state of ["open", "merged", "closed"] as const) {
               for (const ours of [true, false]) {
                 out.push(
@@ -221,12 +245,20 @@ export function shipWorld(options: ShipWorldOptions = {}): World<Ship, AnyShipMs
     answers: (cmd): readonly Msg[] => {
       switch (cmd.type) {
         case "ship_facts":
-          return [...facts.map((f) => readShipFacts.ok(cmd, f, 0)), readShipFacts.err(cmd, UNKNOWN, 0)];
+          return [
+            ...facts.map((f) => readShipFacts.ok(cmd, f, 0)),
+            readShipFacts.err(cmd, UNKNOWN, 0),
+          ];
         case "ship_rerun_checks":
-          return [rerunChecks.ok(cmd, [{ run: 1, attempt: 1 }], 0), rerunChecks.err(cmd, UNKNOWN, 0)];
+          return [
+            rerunChecks.ok(cmd, [{ run: 1, attempt: 1 }], 0),
+            rerunChecks.err(cmd, UNKNOWN, 0),
+          ];
         case "ship_enqueue":
           return [
-            ...(["queued", "head_moved", "conflicts", "no_queue", "stale"] as const).map((v) => enqueue.ok(cmd, v, 0)),
+            ...(["queued", "head_moved", "conflicts", "no_queue", "stale"] as const).map((v) =>
+              enqueue.ok(cmd, v, 0),
+            ),
             enqueue.err(cmd, UNKNOWN, 0),
           ];
         case "ship_merge":
@@ -309,7 +341,10 @@ const wantedOf = (f: ShipFacts): Wanted => ({
   checks: f.checks,
   criteria: f.criteria,
   rows: (f.criteria ?? []).map(
-    (c) => f.verdicts.findLast((v) => v.criterion === c.id && v.version === c.version && standsHere(f, v.head)) ?? null,
+    (c) =>
+      f.verdicts.findLast(
+        (v) => v.criterion === c.id && v.version === c.version && standsHere(f, v.head),
+      ) ?? null,
   ),
 });
 
@@ -374,32 +409,33 @@ const readIn = (step: Step<Ship, AnyShipMsg, ShipCmd>): ShipFacts | null =>
 export function shipLaws<S extends Ship>(): readonly Law<S, AnyShipMsg, ShipCmd>[] {
   return [
     // It keeps only what it needs of the last read: the explorer tells two runs apart by what each law keeps.
-    watched<S, AnyShipMsg, ShipCmd, { readonly head: string; readonly why: readonly string[] } | null>(
-      "merge only when the last read shows it ready",
-      null,
-      (memory, step) => {
-        const facts = readIn(step);
-        const read = facts === null ? memory : { head: facts.head, why: notReady(facts) };
+    watched<
+      S,
+      AnyShipMsg,
+      ShipCmd,
+      { readonly head: string; readonly why: readonly string[] } | null
+    >("merge only when the last read shows it ready", null, (memory, step) => {
+      const facts = readIn(step);
+      const read = facts === null ? memory : { head: facts.head, why: notReady(facts) };
 
-        for (const cmd of writes(step.cmds)) {
-          if (read === null) {
-            return broke(`${cmd.type} with no read before it`);
-          }
-
-          const head = cmd.ready.head;
-
-          if (read.why.length > 0) {
-            return broke(`${cmd.type} of ${head}, and the last read says ${read.why.join(", ")}`);
-          }
-
-          if (head !== read.head) {
-            return broke(`${cmd.type} of ${head}, and the last read was at ${read.head}`);
-          }
+      for (const cmd of writes(step.cmds)) {
+        if (read === null) {
+          return broke(`${cmd.type} with no read before it`);
         }
 
-        return read;
-      },
-    ),
+        const head = cmd.ready.head;
+
+        if (read.why.length > 0) {
+          return broke(`${cmd.type} of ${head}, and the last read says ${read.why.join(", ")}`);
+        }
+
+        if (head !== read.head) {
+          return broke(`${cmd.type} of ${head}, and the last read was at ${read.head}`);
+        }
+      }
+
+      return read;
+    }),
     watched<S, AnyShipMsg, ShipCmd, Wanted | null>(
       "a merge carries a passing row per criterion, on its current version, at its head",
       null,
@@ -427,7 +463,8 @@ export function shipLaws<S extends Ship>(): readonly Law<S, AnyShipMsg, ShipCmd>
       null,
       (memory, step) => {
         const facts = readIn(step);
-        const read = facts === null ? memory : { head: facts.head, passed: allPassed(facts.reviews) };
+        const read =
+          facts === null ? memory : { head: facts.head, passed: allPassed(facts.reviews) };
 
         for (const cmd of writes(step.cmds)) {
           if (read === null || read.head !== cmd.ready.head || !read.passed) {
@@ -580,7 +617,12 @@ export type Keeping = Ship & { readonly kept?: ShipFacts; readonly seen?: ShipFa
 export const skipsTheRead: Update<Keeping, AnyShipMsg, ShipCmd> = (s, m) => {
   const seen = m.type === "ship_facts_ok" ? m.value : s.seen;
 
-  if (m.type !== "ship_checks" || s.phase !== "waiting" || m.head !== s.head || seen?.criteria == null) {
+  if (
+    m.type !== "ship_checks" ||
+    s.phase !== "waiting" ||
+    m.head !== s.head ||
+    seen?.criteria == null
+  ) {
     const [next, cmds] = shipUpdate(s, m);
     return [seen === undefined ? next : { ...next, seen }, cmds];
   }
@@ -640,13 +682,16 @@ export const keepsAnOldPass: Update<Keeping, AnyShipMsg, ShipCmd> = (s, m) => {
       ? { ...m, value: { ...m.value, reviews: kept.reviews } }
       : m;
   const [next, cmds] = shipUpdate(s, msg);
-  const keep = m.type === "ship_facts_ok" && allPassed(m.value.reviews) && kept === undefined ? m.value : kept;
+  const keep =
+    m.type === "ship_facts_ok" && allPassed(m.value.reviews) && kept === undefined ? m.value : kept;
   return [keep === undefined ? next : { ...next, kept: keep }, cmds];
 };
 
 /** The queue's Listen is not checked against the head: any head that lands counts. */
 export const landsAnyHead: Update<Ship, AnyShipMsg, ShipCmd> = (s, m) =>
-  m.type === "ship_queue" && s.phase === "queued" ? shipUpdate(s, { ...m, head: s.ready.head }) : shipUpdate(s, m);
+  m.type === "ship_queue" && s.phase === "queued"
+    ? shipUpdate(s, { ...m, head: s.ready.head })
+    : shipUpdate(s, m);
 
 /** A restart after the end reads again, as if the run were still going. */
 export const actsAfterTheEnd: Update<Ship, AnyShipMsg, ShipCmd> = (s, m) =>

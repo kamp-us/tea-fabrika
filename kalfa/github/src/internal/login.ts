@@ -4,7 +4,19 @@
 // retries from its `hook`, a JWT GitHub refuses for its time and a new token's first 401, are done here, since the client does
 // not use the hook. Not exported from the package: the live Layer and the laws use it.
 import { createAppAuth } from "@octokit/auth-app";
-import { type Cause, DateTime, Duration, Effect, Exit, Option, Predicate, Redacted, Schedule, Schema } from "effect";
+import {
+  type Cause,
+  DateTime,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  Redacted,
+  Schedule,
+  Schema,
+} from "effect";
+
 import { AccessToken, Answer, read, RevokeToken } from "../AccessToken.ts";
 import * as GitHub from "../GitHub.ts";
 import * as Login from "../Login.ts";
@@ -64,13 +76,18 @@ const keyRefused = (thrown: unknown): GitHub.KeyRefused =>
 /** A failure of what the login asked, as the call it was asked for fails: `RateLimited` as it is, any other as `LoginFailed`. */
 const asLoginFailure =
   (login: "app" | "installation", operation: string) =>
-  (error: GitHub.GitHubError | GitHub.RateLimited | GitHub.KeyRefused): GitHub.GitHubError | GitHub.RateLimited => {
+  (
+    error: GitHub.GitHubError | GitHub.RateLimited | GitHub.KeyRefused,
+  ): GitHub.GitHubError | GitHub.RateLimited => {
     if (Predicate.isTagged(error, "RateLimited")) {
       return error;
     }
 
     if (Predicate.isTagged(error, "KeyRefused")) {
-      return new GitHub.GitHubError({ operation, reason: new GitHub.LoginFailed({ login, cause: error }) });
+      return new GitHub.GitHubError({
+        operation,
+        reason: new GitHub.LoginFailed({ login, cause: error }),
+      });
     }
 
     const reason = error.reason;
@@ -96,9 +113,13 @@ const asking = <A>(
   ask: () => Promise<A>,
 ): Effect.Effect<A, GitHub.GitHubError | GitHub.RateLimited> =>
   // An edge: auth-app answers only with a Promise.
-  Effect.tryPromise({ try: ask, catch: (thrown) => (thrown instanceof Refused ? thrown : keyRefused(thrown)) }).pipe(
-    Effect.catch((error): Effect.Effect<never, GitHub.GitHubError | GitHub.RateLimited | GitHub.KeyRefused> =>
-      error instanceof Refused ? Effect.failCause(error.cause) : Effect.fail(error),
+  Effect.tryPromise({
+    try: ask,
+    catch: (thrown) => (thrown instanceof Refused ? thrown : keyRefused(thrown)),
+  }).pipe(
+    Effect.catch(
+      (error): Effect.Effect<never, GitHub.GitHubError | GitHub.RateLimited | GitHub.KeyRefused> =>
+        error instanceof Refused ? Effect.failCause(error.cause) : Effect.fail(error),
     ),
     Effect.mapError(asLoginFailure(login, operation)),
   );
@@ -161,10 +182,16 @@ const sending =
     });
   };
 
-const serviceFor = (wire: Wire, asLogin: LoginSend, asApp: LoginSend): GitHub.GitHub["Service"] => ({
+const serviceFor = (
+  wire: Wire,
+  asLogin: LoginSend,
+  asApp: LoginSend,
+): GitHub.GitHub["Service"] => ({
   poll: wire.poll,
   send: sending(wire.send, asLogin, asApp),
-  ...(wire.sendGraphQL === undefined ? {} : { sendGraphQL: sending(wire.sendGraphQL, asLogin, asApp) }),
+  ...(wire.sendGraphQL === undefined
+    ? {}
+    : { sendGraphQL: sending(wire.sendGraphQL, asLogin, asApp) }),
 });
 
 /**
@@ -215,7 +242,9 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
           read(issued).pipe(
             // auth-app reads GitHub's JSON, so the answer is written back into it.
             Effect.flatMap((answer) => Schema.encodeEffect(Answer)(answer).pipe(Effect.orDie)),
-            Effect.onError(() => Effect.ignore(GitHub.call(RevokeToken, {}, { token: issued.token }))),
+            Effect.onError(() =>
+              Effect.ignore(GitHub.call(RevokeToken, {}, { token: issued.token })),
+            ),
           ),
         ),
         Effect.provideService(GitHub.GitHub, service),
@@ -247,21 +276,27 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
   });
 
   const jwt = (operation: string) =>
-    asking(kind, operation, () => auth({ type: "app" })).pipe(Effect.map((app) => bearer(app.token)));
+    asking(kind, operation, () => auth({ type: "app" })).pipe(
+      Effect.map((app) => bearer(app.token)),
+    );
 
   /** A JWT signed `seconds` off our clock, by auth-app's own `timeDifference`, as its hook signs the resend. */
   const skewedJwt = (seconds: number, operation: string) =>
-    asking(kind, operation, () => createAppAuth({ ...options, timeDifference: seconds })({ type: "app" })).pipe(
-      Effect.map((app) => bearer(app.token)),
-    );
+    asking(kind, operation, () =>
+      createAppAuth({ ...options, timeDifference: seconds })({ type: "app" }),
+    ).pipe(Effect.map((app) => bearer(app.token)));
 
   const installationToken = (installation: Login.Installation, operation: string) =>
     asking(kind, operation, () =>
       auth({
         type: "installation",
         installationId: installation.installationId,
-        ...(installation.repositories === undefined ? {} : { repositoryNames: [...installation.repositories] }),
-        ...(installation.permissions === undefined ? {} : { permissions: { ...installation.permissions } }),
+        ...(installation.repositories === undefined
+          ? {}
+          : { repositoryNames: [...installation.repositories] }),
+        ...(installation.permissions === undefined
+          ? {}
+          : { permissions: { ...installation.permissions } }),
       }),
     ).pipe(Effect.map((given) => ({ auth: bearer(given.token), createdAt: given.createdAt })));
 
@@ -285,7 +320,12 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
     });
 
   /** A request sent with the installation token, and sent again on a 401 to a try that starts within 5 seconds of its making. */
-  const asInstallation = (installation: Login.Installation, operation: string, send: Send, rest: boolean) =>
+  const asInstallation = (
+    installation: Login.Installation,
+    operation: string,
+    send: Send,
+    rest: boolean,
+  ) =>
     Effect.gen(function* () {
       const given = yield* installationToken(installation, operation);
       const madeAt = DateTime.make(given.createdAt);
@@ -304,11 +344,15 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
         while: ([sentAt, sent]) =>
           sent.status === 401 &&
           (rest || !hasGraphQLErrors(sent)) &&
-          Option.exists(madeAt, (made) => Duration.isLessThan(DateTime.distance(made, sentAt), REPLICATION_DELAY)),
+          Option.exists(madeAt, (made) =>
+            Duration.isLessThan(DateTime.distance(made, sentAt), REPLICATION_DELAY),
+          ),
       }).pipe(
         Effect.ensuring(
           Effect.suspend(() =>
-            tries > 1 ? Effect.annotateCurrentSpan({ "kalfa.github.retries": tries - 1 }) : Effect.void,
+            tries > 1
+              ? Effect.annotateCurrentSpan({ "kalfa.github.retries": tries - 1 })
+              : Effect.void,
           ),
         ),
       );
@@ -319,7 +363,9 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
   const service = serviceFor(
     wire,
     (operation, send, rest) =>
-      login._tag === "App" ? asApp(operation, send, rest) : asInstallation(login, operation, send, rest),
+      login._tag === "App"
+        ? asApp(operation, send, rest)
+        : asInstallation(login, operation, send, rest),
     asApp,
   );
 

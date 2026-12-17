@@ -2,6 +2,7 @@
 // law waits for CI's fiber: `CI.world.test-support.ts`; CI's other laws: the other `CI.<group>.test.ts` files. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Equal, Exit, Option, Predicate, Stream } from "effect";
+
 import { type Build } from "./Build.ts";
 import { buildText, commitsFrom } from "./BuildHost.test-support.ts";
 import {
@@ -48,7 +49,10 @@ it.effect.prop(
 
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const asked = new Map<string, { readonly ended: Effect.Effect<Option.Option<Exit.Exit<void, unknown>>> }>();
+            const asked = new Map<
+              string,
+              { readonly ended: Effect.Effect<Option.Option<Exit.Exit<void, unknown>>> }
+            >();
             const answers = new Map<string, Exit.Exit<Build, unknown>>();
 
             const asking = (each: Extract<Played["calls"][number]["play"], { kind: "request" }>) =>
@@ -81,7 +85,9 @@ it.effect.prop(
                   const answered = answers.get(build);
 
                   if (answered !== undefined && (now === "Waiting" || now === "Running")) {
-                    problems.push(`${build}: the verdict answered ${said(answered)} while the build is ${now}`);
+                    problems.push(
+                      `${build}: the verdict answered ${said(answered)} while the build is ${now}`,
+                    );
                   }
                 }
               });
@@ -133,13 +139,21 @@ it.effect.prop(
                 );
               }
 
-              if (row.state !== "waiting" && row.state !== "running" && each?.play.kind === "request") {
-                const again = yield* Effect.exit(CI.verdict(toAsk(each.play), toRequest(each.play.id)));
+              if (
+                row.state !== "waiting" &&
+                row.state !== "running" &&
+                each?.play.kind === "request"
+              ) {
+                const again = yield* Effect.exit(
+                  CI.verdict(toAsk(each.play), toRequest(each.play.id)),
+                );
 
                 if (
                   exit === undefined ||
                   tagSaid(again) !== tagSaid(exit) ||
-                  (Exit.isSuccess(again) && Exit.isSuccess(exit) && !Equal.equals(again.value, exit.value))
+                  (Exit.isSuccess(again) &&
+                    Exit.isSuccess(exit) &&
+                    !Equal.equals(again.value, exit.value))
                 ) {
                   problems.push(`${row.build}: asked again, the verdict is ${tagSaid(again)}`);
                 }
@@ -166,7 +180,12 @@ it.effect.prop(
       const strange = unlisted(raw, drawn);
       const [first, second] = raw.classes;
 
-      if (held === undefined || unheld === undefined || first === undefined || second === undefined) {
+      if (
+        held === undefined ||
+        unheld === undefined ||
+        first === undefined ||
+        second === undefined
+      ) {
         return expect.unreachable("two commits and two classes");
       }
 
@@ -176,7 +195,12 @@ it.effect.prop(
         { label: "a job not listed", ask: ask(held, first, [strange.job]), trouble: {} },
         { label: "a class not listed", ask: ask(held, strange.class), trouble: {} },
         { label: "a commit not held", ask: ask(unheld, first), trouble: {} },
-        { label: "a request id kept with another class", ask: ask(held, second), trouble: {}, known: true },
+        {
+          label: "a request id kept with another class",
+          ask: ask(held, second),
+          trouble: {},
+          known: true,
+        },
         ...failures().map((each) => ({
           label: `a read that fails with ${each._tag}`,
           ask: ask(held, first),
@@ -200,8 +224,12 @@ it.effect.prop(
         }).pipe(Effect.provide(world(values, [held])));
 
         expect(Exit.isFailure(seen.asked), `${each.label}: request refuses it`).toBe(true);
-        expect(said(seen.verdict), `${each.label}: verdict fails as request does`).toBe(said(seen.asked));
-        expect(failure(seen.verdict), `${each.label}: with an equal error`).toEqual(failure(seen.asked));
+        expect(said(seen.verdict), `${each.label}: verdict fails as request does`).toBe(
+          said(seen.asked),
+        );
+        expect(failure(seen.verdict), `${each.label}: with an equal error`).toEqual(
+          failure(seen.asked),
+        );
         expect(said(seen.verdict), `${each.label}: never NoSuchBuild`).not.toBe("NoSuchBuild");
       }
     }),
@@ -218,7 +246,8 @@ it.effect.prop(
       const values = yield* startedValues(raw);
       const held = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
       const klass = Arr.getUnsafe(raw.classes, 0);
-      const id = (label: string) => `${drawn.pool.slice(0, 30)}.${label.replaceAll(" ", "-").replaceAll(",", "")}`;
+      const id = (label: string) =>
+        `${drawn.pool.slice(0, 30)}.${label.replaceAll(" ", "-").replaceAll(",", "")}`;
 
       for (const each of refused) {
         for (const known of [false, true]) {
@@ -235,7 +264,9 @@ it.effect.prop(
 
             // A verdict let through would wait for an ending that never comes: it is read on its own fiber.
             const reader = yield* follow(
-              Stream.fromEffect(Effect.exit(CI.verdict(ask(held, klass, each.jobs), toRequest(name)))),
+              Stream.fromEffect(
+                Effect.exit(CI.verdict(ask(held, klass, each.jobs), toRequest(name))),
+              ),
             );
 
             yield* settled(() => reader.items.length > 0);
@@ -266,9 +297,10 @@ it.effect.prop(
         Effect.provide(world(values, [held])),
       );
 
-      expect(Exit.isSuccess(answered) ? answered.value : said(answered), `${taken.label}: asked as today`).toBe(
-        buildText(id("taken")),
-      );
+      expect(
+        Exit.isSuccess(answered) ? answered.value : said(answered),
+        `${taken.label}: asked as today`,
+      ).toBe(buildText(id("taken")));
     }),
   RUNS,
 );

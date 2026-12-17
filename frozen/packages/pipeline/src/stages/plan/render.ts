@@ -1,5 +1,12 @@
 import { markOf } from "../../criteria/mark.ts";
-import { type Plan, type PlanCriterion, type PlanDraft, sizeOf, storyText, textOf } from "./plan.ts";
+import {
+  type Plan,
+  type PlanCriterion,
+  type PlanDraft,
+  sizeOf,
+  storyText,
+  textOf,
+} from "./plan.ts";
 
 // The markdown view of a plan, for people. Made from the data and never read
 // back. A person marks what
@@ -45,7 +52,11 @@ export const questionLines = (plan: Pick<Plan, "questions">): readonly string[] 
  * The plan as markdown. `title`: what the heading calls the ticket. `exam`: the rule changes the
  * planner listed, which a numbered plan does not hold. Pure.
  */
-export function planMarkdown(plan: Plan, title: string, exam: NonNullable<PlanDraft["exam"]> = []): string {
+export function planMarkdown(
+  plan: Plan,
+  title: string,
+  exam: NonNullable<PlanDraft["exam"]> = [],
+): string {
   const size = sizeOf(plan);
   const rules =
     exam.length === 0
@@ -83,7 +94,9 @@ export function planMarkdown(plan: Plan, title: string, exam: NonNullable<PlanDr
           "",
         ];
   const pointers =
-    plan.pointers.length === 0 ? ["None."] : plan.pointers.map((p) => `- ${code(flat(p.at))}: ${flat(p.why)}`);
+    plan.pointers.length === 0
+      ? ["None."]
+      : plan.pointers.map((p) => `- ${code(flat(p.at))}: ${flat(p.why)}`);
   return [
     `# Plan: ${flat(title)}`,
     "",

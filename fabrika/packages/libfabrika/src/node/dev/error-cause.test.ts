@@ -12,8 +12,8 @@ import * as Match from "effect/Match";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { brainOutbox } from "./local-dev.ts";
 
 const SEED = 119120; // the shared seed (AGENTS.md), so a red run repeats
@@ -23,7 +23,11 @@ const RUNS = 100;
 const HOME = "/home-t695";
 
 /** A property over generated input, each run an Effect on the real code. */
-const law = <T>(name: string, input: fc.Arbitrary<T>, check: (input: T) => Effect.Effect<void, unknown, never>) =>
+const law = <T>(
+  name: string,
+  input: fc.Arbitrary<T>,
+  check: (input: T) => Effect.Effect<void, unknown, never>,
+) =>
   it(name, () =>
     fc.assert(
       fc.asyncProperty(input, (value) => Effect.runPromise(check(value))),
@@ -48,7 +52,8 @@ const started = (id: string) => ({
   pid: 7,
 });
 
-const disk = (calls: Partial<FileSystem.FileSystem>) => Layer.merge(FileSystem.layerNoop(calls), Path.layer);
+const disk = (calls: Partial<FileSystem.FileSystem>) =>
+  Layer.merge(FileSystem.layerNoop(calls), Path.layer);
 
 // SAFETY: the made-up failure stands in for the PlatformError the disk method names; the code under test keeps what that method fails with as its error's cause and reads nothing of it, and the Effect only fails, so its success type is free.
 const fails = <A>(failure: object) => Effect.fail(failure as never) as Effect.Effect<A, never>;
@@ -62,7 +67,8 @@ type Call = "pending" | "last" | "add";
 /** The outbox's disk, where reading the pending file goes wrong at `read`. */
 const brokenPending = (read: Read, failure: object, bad: string) =>
   disk({
-    exists: (path) => (read === "exists" && pendingFile(path) ? fails(failure) : Effect.succeed(pendingFile(path))),
+    exists: (path) =>
+      read === "exists" && pendingFile(path) ? fails(failure) : Effect.succeed(pendingFile(path)),
     readFileString: () => (read === "read" ? fails(failure) : Effect.succeed(`${bad}\n`)),
   });
 
@@ -92,7 +98,9 @@ describe("T695, the brain's outbox keeps what the disk did", () => {
     }),
     ({ read, call, failure, bad }) =>
       Effect.gen(function* () {
-        const error = yield* Effect.flip(Effect.provide(run(call), brokenPending(read, failure, bad)));
+        const error = yield* Effect.flip(
+          Effect.provide(run(call), brokenPending(read, failure, bad)),
+        );
         expect(error._tag).toBe("BrainError");
         expect(error.reason).toBe("bad_row");
         // SAFETY: BrainError in local-dev.ts declares `cause` as an optional Defect, so it reads as optional unknown.
@@ -124,7 +132,10 @@ describe("T695, the brain's outbox keeps what the disk did", () => {
         });
 
         const error = yield* Effect.flip(
-          Effect.provide(brainOutbox(HOME).pipe(Effect.flatMap((outbox) => outbox.add(started(id)))), layer),
+          Effect.provide(
+            brainOutbox(HOME).pipe(Effect.flatMap((outbox) => outbox.add(started(id)))),
+            layer,
+          ),
         );
 
         expect(error._tag).toBe("BrainError");
@@ -154,7 +165,10 @@ describe("T695, the brain's outbox keeps what the disk did", () => {
         const error = yield* Effect.flip(Effect.provide(run("last"), layer));
         expect(error.reason).toBe("bad_row");
         // SAFETY: BrainError in local-dev.ts declares `cause` as an optional Defect, so it reads as optional unknown.
-        expect(Schema.isSchemaError((error as { readonly cause?: unknown }).cause), "the decoder's failure").toBe(true);
+        expect(
+          Schema.isSchemaError((error as { readonly cause?: unknown }).cause),
+          "the decoder's failure",
+        ).toBe(true);
       }),
   );
 
@@ -170,12 +184,18 @@ describe("T695, the brain's outbox keeps what the disk did", () => {
         const raw = { ...started("e-1"), [field]: bad };
 
         const error = yield* Effect.flip(
-          Effect.provide(brainOutbox(HOME).pipe(Effect.flatMap((outbox) => outbox.add(raw))), disk({})),
+          Effect.provide(
+            brainOutbox(HOME).pipe(Effect.flatMap((outbox) => outbox.add(raw))),
+            disk({}),
+          ),
         );
 
         expect(error.reason).toBe("bad_row");
         // SAFETY: BrainError in local-dev.ts declares `cause` as an optional Defect, so it reads as optional unknown.
-        expect(Schema.isSchemaError((error as { readonly cause?: unknown }).cause), "the decoder's failure").toBe(true);
+        expect(
+          Schema.isSchemaError((error as { readonly cause?: unknown }).cause),
+          "the decoder's failure",
+        ).toBe(true);
       }),
   );
 

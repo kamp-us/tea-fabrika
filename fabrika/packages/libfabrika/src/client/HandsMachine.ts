@@ -22,7 +22,15 @@ import { ProcessId } from "../ProcessId.ts";
 import { Rev } from "../Rev.ts";
 import { Command, Task, Result } from "../tasks/Task.ts";
 import { Handshake, handshakeMachine, HandshakeMsg, hello, knock } from "../transport/Handshake.ts";
-import { backoff, Link, linkMachine, LinkMsg, ping, socketDial, timerDeps } from "../transport/Link.ts";
+import {
+  backoff,
+  Link,
+  linkMachine,
+  LinkMsg,
+  ping,
+  socketDial,
+  timerDeps,
+} from "../transport/Link.ts";
 import { Entry } from "./Journal.ts";
 
 const Dial = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -74,7 +82,13 @@ const Work = Schema.TaggedUnion({
   /** `executing` is saved, at `startedAt`; the command is out. The one place it runs. */
   executing: { ...Exec, startedAt: Schema.String },
   /** `result` is saved; `tasks.finish` with it is out, or waits to go out again. */
-  reporting: { ...Exec, result: Result, ...Started, call: Schema.optionalKey(CallId), tries: Count },
+  reporting: {
+    ...Exec,
+    result: Result,
+    ...Started,
+    call: Schema.optionalKey(CallId),
+    tries: Count,
+  },
 });
 
 type Work = typeof Work.Type;
@@ -184,7 +198,11 @@ const Woke = Schema.Struct({ rev: Rev });
 
 const Listed = Schema.Struct({ tasks: Schema.Array(Schema.Struct(Pointer)), rev: Rev });
 
-const TakeReply = Schema.TaggedUnion({ idle: {}, assigned: { task: Task }, refused: { reason: Schema.String } });
+const TakeReply = Schema.TaggedUnion({
+  idle: {},
+  assigned: { task: Task },
+  refused: { reason: Schema.String },
+});
 
 const Admitted = Schema.Struct({ identity: Schema.Struct({ key: Schema.String }) });
 
@@ -196,7 +214,9 @@ const Rpc = Schema.Struct({
   id: Schema.String,
   result: Schema.optionalKey(Schema.Json),
   error: Schema.optionalKey(
-    Schema.Struct({ data: Schema.optionalKey(Schema.Struct({ reason: Schema.optionalKey(Schema.String) })) }),
+    Schema.Struct({
+      data: Schema.optionalKey(Schema.Struct({ reason: Schema.optionalKey(Schema.String) })),
+    }),
   ),
 });
 
@@ -230,19 +250,42 @@ const list = (s: HandsModel, tries = 0): Step => {
 
 /** Lists again once `backoff` of one more failure has passed: nothing is out until the timer fires. */
 const relist = (s: HandsModel, tries: number): Step =>
-  s.link._tag === "online" ? [{ ...s, work: Work.cases.listing.make({ tries: tries + 1 }) }, []] : offline(s);
+  s.link._tag === "online"
+    ? [{ ...s, work: Work.cases.listing.make({ tries: tries + 1 }) }, []]
+    : offline(s);
 
 /** Sends the finish for `task` with `result`. Offline, the result waits in the journal for the next link. */
-const report = (s: HandsModel, task: Assigned, result: Result, tries: number, startedAt?: string): Step => {
+const report = (
+  s: HandsModel,
+  task: Assigned,
+  result: Result,
+  tries: number,
+  startedAt?: string,
+): Step => {
   if (s.link._tag !== "online") {
     return offline(s);
   }
 
-  const params = { process: task.process, task: task.id, execution: task.execution, result, seen: s.seen };
+  const params = {
+    process: task.process,
+    task: task.id,
+    execution: task.execution,
+    result,
+    seen: s.seen,
+  };
   const asked = calling(s, "tasks.finish", params);
 
   return [
-    { ...asked.s, work: Work.cases.reporting.make({ ...task, result, ...since(startedAt), call: asked.call, tries }) },
+    {
+      ...asked.s,
+      work: Work.cases.reporting.make({
+        ...task,
+        result,
+        ...since(startedAt),
+        call: asked.call,
+        tries,
+      }),
+    },
     asked.out,
   ];
 };
@@ -293,7 +336,12 @@ const recover = (
     return save(
       s,
       task,
-      Entry.cases.result.make({ execution: task.execution, result: interrupted, ...since(startedAt), at }),
+      Entry.cases.result.make({
+        execution: task.execution,
+        result: interrupted,
+        ...since(startedAt),
+        at,
+      }),
     );
   }
 
@@ -310,10 +358,18 @@ const saved = (s: HandsModel, task: Assigned, entry: Entry): Step => {
         return offline(s);
       }
 
-      const params = { process: task.process, task: task.id, execution: task.execution, seen: s.seen };
+      const params = {
+        process: task.process,
+        task: task.id,
+        execution: task.execution,
+        seen: s.seen,
+      };
       const asked = calling(s, "tasks.started", params);
 
-      return [{ ...asked.s, work: Work.cases.starting.make({ ...task, call: asked.call }) }, asked.out];
+      return [
+        { ...asked.s, work: Work.cases.starting.make({ ...task, call: asked.call }) },
+        asked.out,
+      ];
     }
 
     case "executing":
@@ -336,7 +392,11 @@ const saved = (s: HandsModel, task: Assigned, entry: Entry): Step => {
  * taken. A held task and a task this link skips are never taken. Each failed take in a row tries the
  * next one, so one task whose take fails for a passing reason does not hold back the others.
  */
-const takeable = (s: HandsModel, tasks: ReadonlyArray<(typeof Listed.Type.tasks)[number]>, tries: number) => {
+const takeable = (
+  s: HandsModel,
+  tasks: ReadonlyArray<(typeof Listed.Type.tasks)[number]>,
+  tries: number,
+) => {
   const once = Arr.filter(
     tasks,
     (p) =>
@@ -397,11 +457,16 @@ const refusal = (reason: string | null, result: Schema.Json | undefined): string
   Option.match(Schema.decodeUnknownOption(TakeReply)(result), {
     onNone: () => null,
     onSome: (reply) =>
-      TakeReply.match(reply, { idle: () => "idle", refused: ({ reason }) => reason, assigned: () => "not_allowed" }),
+      TakeReply.match(reply, {
+        idle: () => "idle",
+        refused: ({ reason }) => reason,
+        assigned: () => "not_allowed",
+      }),
   });
 
 /** Skips `task` on this link while the list stays at its rev, and lists again at once. */
-const skip = (s: HandsModel, task: string): Step => list({ ...s, skip: { ...s.skip, tasks: [...s.skip.tasks, task] } });
+const skip = (s: HandsModel, task: string): Step =>
+  list({ ...s, skip: { ...s.skip, tasks: [...s.skip.tasks, task] } });
 
 /** A journal error that says the saved value is no entry, which reading again cannot change. */
 const BadEntry = Schema.Struct({ reason: Schema.Literal("bad_entry") });
@@ -427,14 +492,20 @@ const assignment = (s: HandsModel, result: Schema.Json | undefined) =>
   });
 
 /** The brain answered the live work call: `result` when it is ok, else the door's `reason`. */
-const answered = (s: HandsModel, result: Schema.Json | undefined, reason: string | null, at: string): Step => {
+const answered = (
+  s: HandsModel,
+  result: Schema.Json | undefined,
+  reason: string | null,
+  at: string,
+): Step => {
   const w = s.work;
   const woke = reason === null ? Option.getOrNull(Schema.decodeUnknownOption(Woke)(result)) : null;
   const heard: HandsModel = woke === null ? s : { ...s, seen: Math.max(s.seen, woke.rev) };
 
   switch (w._tag) {
     case "listing": {
-      const listed = reason === null ? Option.getOrNull(Schema.decodeUnknownOption(Listed)(result)) : null;
+      const listed =
+        reason === null ? Option.getOrNull(Schema.decodeUnknownOption(Listed)(result)) : null;
 
       if (listed === null) {
         return relist(s, w.tries);
@@ -452,12 +523,18 @@ const answered = (s: HandsModel, result: Schema.Json | undefined, reason: string
       if (pick === undefined) {
         const asked = calling(next, "tasks.wait", { after: listed.rev });
 
-        return [{ ...asked.s, work: Work.cases.watching.make({ rev: listed.rev, call: asked.call }) }, asked.out];
+        return [
+          { ...asked.s, work: Work.cases.watching.make({ rev: listed.rev, call: asked.call }) },
+          asked.out,
+        ];
       }
 
       const asked = calling(next, "tasks.take", { process: pick.process, seen: next.seen });
 
-      return [{ ...asked.s, work: Work.cases.taking.make({ ...pick, call: asked.call, tries: w.tries }) }, asked.out];
+      return [
+        { ...asked.s, work: Work.cases.taking.make({ ...pick, call: asked.call, tries: w.tries }) },
+        asked.out,
+      ];
     }
 
     case "watching":
@@ -468,7 +545,8 @@ const answered = (s: HandsModel, result: Schema.Json | undefined, reason: string
       const mine = reason === null ? assignment(s, result) : Option.none();
 
       return Option.match(mine, {
-        onNone: () => (lasts(refusal(reason, result)) === "later" ? relist(s, w.tries) : skip(s, w.id)),
+        onNone: () =>
+          lasts(refusal(reason, result)) === "later" ? relist(s, w.tries) : skip(s, w.id),
         onSome: ({ task, state }) => [
           { ...s, work: Work.cases.recalling.make({ ...task, state }) },
           [journalRead({ task: task.id })],
@@ -489,7 +567,13 @@ const answered = (s: HandsModel, result: Schema.Json | undefined, reason: string
         return save(
           heard,
           task,
-          Entry.cases.acknowledged.make({ execution: w.execution, result: w.result, rev: woke.rev, ...started, at }),
+          Entry.cases.acknowledged.make({
+            execution: w.execution,
+            result: w.result,
+            rev: woke.rev,
+            ...started,
+            at,
+          }),
         );
       }
 
@@ -499,7 +583,13 @@ const answered = (s: HandsModel, result: Schema.Json | undefined, reason: string
         return save(
           s,
           task,
-          Entry.cases.held.make({ execution: w.execution, result: w.result, reason, ...started, at }),
+          Entry.cases.held.make({
+            execution: w.execution,
+            result: w.result,
+            reason,
+            ...started,
+            at,
+          }),
         );
       }
 
@@ -512,7 +602,15 @@ const answered = (s: HandsModel, result: Schema.Json | undefined, reason: string
       // Time alone may let it pass, as a failed wake, a full budget or a dead Worker call may: the
       // same result goes again after a backoff.
       return [
-        { ...s, work: Work.cases.reporting.make({ ...task, result: w.result, ...started, tries: w.tries + 1 }) },
+        {
+          ...s,
+          work: Work.cases.reporting.make({
+            ...task,
+            result: w.result,
+            ...started,
+            tries: w.tries + 1,
+          }),
+        },
         [],
       ];
     }
@@ -524,7 +622,8 @@ const answered = (s: HandsModel, result: Schema.Json | undefined, reason: string
 
 /** The work's timer: the backoff a state waits before it calls or writes again, or null. */
 const workTimer = (w: Work): { readonly ms: number; readonly msg: Own } | null =>
-  ((w._tag === "listing" || w._tag === "reporting") && w.call === undefined) || (w._tag === "saving" && w.due)
+  ((w._tag === "listing" || w._tag === "reporting") && w.call === undefined) ||
+  (w._tag === "saving" && w.due)
     ? { ms: backoff(w.tries), msg: Own.cases.again.make({ tries: w.tries }) }
     : null;
 
@@ -585,7 +684,9 @@ const linked = (s: HandsModel, m: LinkMsg): Step => {
 };
 
 type HandshakeIn =
-  typeof handshakeMachine extends Machine<Handshake, infer M, infer _C, infer _U, infer _X> ? M : never;
+  typeof handshakeMachine extends Machine<Handshake, infer M, infer _C, infer _U, infer _X>
+    ? M
+    : never;
 
 /** The Link Msg a change of the hello exchange means, if any. */
 const outcome = (was: Handshake, now: Handshake, fingerprint: string): LinkMsg | null => {
@@ -593,7 +694,10 @@ const outcome = (was: Handshake, now: Handshake, fingerprint: string): LinkMsg |
     return LinkMsg.cases.admitted.make({ dial: now.dial, ping: now.ping, ms: now.ms });
   }
 
-  if (now._tag === "waiting" && (was._tag !== "waiting" || was.code !== now.code || was.until !== now.until)) {
+  if (
+    now._tag === "waiting" &&
+    (was._tag !== "waiting" || was.code !== now.code || was.until !== now.until)
+  ) {
     return LinkMsg.cases.not_granted.make({
       dial: now.dial,
       fingerprint,
@@ -603,16 +707,18 @@ const outcome = (was: Handshake, now: Handshake, fingerprint: string): LinkMsg |
     });
   }
 
-  return was._tag === "waiting" && now._tag === "initializing" ? LinkMsg.cases.granted.make({ dial: now.dial }) : null;
+  return was._tag === "waiting" && now._tag === "initializing"
+    ? LinkMsg.cases.granted.make({ dial: now.dial })
+    : null;
 };
 
 /** Steps the hello exchange by hand, sends its Cmds on and tells the Link what changed. */
 const shook = (s: HandsModel, m: HandshakeIn): Step => {
-  const [handshake, cmds] = applyCell<Handshake, HandshakeIn, ReturnType<typeof hello> | ReturnType<typeof knock>>(
-    handshakeMachine,
-    s.handshake,
-    m,
-  );
+  const [handshake, cmds] = applyCell<
+    Handshake,
+    HandshakeIn,
+    ReturnType<typeof hello> | ReturnType<typeof knock>
+  >(handshakeMachine, s.handshake, m);
 
   const next: HandsModel = { ...s, handshake };
 
@@ -631,7 +737,10 @@ const shook = (s: HandsModel, m: HandshakeIn): Step => {
 };
 
 /** A frame of the live dial, handed to its one owner: the Link, the hello exchange or the work. */
-const frameIn = (s: HandsModel, m: { readonly dial: number; readonly text: string; readonly at: number }): Step => {
+const frameIn = (
+  s: HandsModel,
+  m: { readonly dial: number; readonly text: string; readonly at: number },
+): Step => {
   if (m.dial !== socketDial(s.link)) {
     return stay(s);
   }
@@ -689,7 +798,9 @@ const frameIn = (s: HandsModel, m: { readonly dial: number; readonly text: strin
 
     // The key the door admitted is the one every assignment this client runs must name.
     const admitted = next.handshake._tag === "admitted" && s.handshake._tag !== "admitted";
-    const key = admitted ? Option.getOrNull(Schema.decodeUnknownOption(Admitted)(frame.result)) : null;
+    const key = admitted
+      ? Option.getOrNull(Schema.decodeUnknownOption(Admitted)(frame.result))
+      : null;
 
     return [key === null ? next : { ...next, key: key.identity.key }, out];
   }
@@ -698,7 +809,9 @@ const frameIn = (s: HandsModel, m: { readonly dial: number; readonly text: strin
     return waiting(frame.result);
   }
 
-  return "call" in s.work && s.work.call === frame.id ? answered(s, frame.result, reason, iso(m.at)) : stay(s);
+  return "call" in s.work && s.work.call === frame.id
+    ? answered(s, frame.result, reason, iso(m.at))
+    : stay(s);
 };
 
 /**
@@ -754,7 +867,9 @@ export const handsMachine = Machine.make({
     blocked: linked,
     ask_again: linked,
     socket_opened: (s, m): Step =>
-      socketDial(s.link) === m.dial ? shook(s, HandshakeMsg.cases.opened.make({ dial: m.dial, at: m.at })) : stay(s),
+      socketDial(s.link) === m.dial
+        ? shook(s, HandshakeMsg.cases.opened.make({ dial: m.dial, at: m.at }))
+        : stay(s),
     frame: (s, m): Step => frameIn(s, m),
     socket_closed: (s, m): Step => {
       if (socketDial(s.link) !== m.dial) {
@@ -762,9 +877,15 @@ export const handsMachine = Machine.make({
       }
 
       const h = s.handshake;
-      const ms = h.dial === m.dial && "since" in h && h.since !== undefined ? Math.max(0, m.at - h.since) : 0;
+      const ms =
+        h.dial === m.dial && "since" in h && h.since !== undefined
+          ? Math.max(0, m.at - h.since)
+          : 0;
 
-      return linked(s, LinkMsg.cases.closed.make({ dial: m.dial, code: m.code, fingerprint: s.key ?? "", ms }));
+      return linked(
+        s,
+        LinkMsg.cases.closed.make({ dial: m.dial, code: m.code, fingerprint: s.key ?? "", ms }),
+      );
     },
     again: (s): Step => {
       const w = s.work;
@@ -784,8 +905,10 @@ export const handsMachine = Machine.make({
     write_err: stay,
     hello_ok: (s, m): Step => shook(s, m),
     hello_err: (s, m): Step => shook(s, m),
-    knock_ok: (s, m): Step => (Function.pipe(m.cmd.id, Str.startsWith("h")) ? shook(s, m) : stay(s)),
-    knock_err: (s, m): Step => (Function.pipe(m.cmd.id, Str.startsWith("h")) ? shook(s, m) : stay(s)),
+    knock_ok: (s, m): Step =>
+      Function.pipe(m.cmd.id, Str.startsWith("h")) ? shook(s, m) : stay(s),
+    knock_err: (s, m): Step =>
+      Function.pipe(m.cmd.id, Str.startsWith("h")) ? shook(s, m) : stay(s),
     ping_ok: stay,
     ping_err: stay,
     journal_read_ok: (s, m): Step => {
@@ -821,7 +944,12 @@ export const handsMachine = Machine.make({
         ? save(
             s,
             assigned(w),
-            Entry.cases.result.make({ execution: w.execution, result: m.value, startedAt: w.startedAt, at: iso(m.at) }),
+            Entry.cases.result.make({
+              execution: w.execution,
+              result: m.value,
+              startedAt: w.startedAt,
+              at: iso(m.at),
+            }),
           )
         : stay(s);
     },

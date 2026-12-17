@@ -1,4 +1,16 @@
-import { type Cause, Clock, Deferred, Effect, Fiber, Option, PubSub, Queue, Schema, Stream } from "effect";
+import {
+  type Cause,
+  Clock,
+  Deferred,
+  Effect,
+  Fiber,
+  Option,
+  PubSub,
+  Queue,
+  Schema,
+  Stream,
+} from "effect";
+
 import { HostJobs, TABLE } from "../host/host-jobs.ts";
 import { earlierFor, Jobs, jobsMachine, tableLine } from "../host/jobs.ts";
 import type { AnyRunning } from "../program/listed.ts";
@@ -6,7 +18,14 @@ import { defineProgram, end, fork, kind } from "../program/program.ts";
 import { flag, input, output } from "../program/shape.ts";
 import { runBuiltin, type Said } from "./builtins.ts";
 import { check } from "./check.ts";
-import { type Asking, type JobStop, runLine, type Shell, stopJob, type Watcher } from "./execute.ts";
+import {
+  type Asking,
+  type JobStop,
+  runLine,
+  type Shell,
+  stopJob,
+  type Watcher,
+} from "./execute.ts";
 import { parse, refusalLines } from "./grammar.ts";
 import { helpOf, partsHelp } from "./help.ts";
 import { Programs } from "./programs.ts";
@@ -267,7 +286,11 @@ export const tsh = defineProgram({
 
           // Who answered goes with the answer, for the record: only a person's tsh answers.
           if (by === null) {
-            print("err", `tsh: %${n} takes an answer only from a person, and this tsh has no writer`, n);
+            print(
+              "err",
+              `tsh: %${n} takes an answer only from a person, and this tsh has no writer`,
+              n,
+            );
             return;
           }
 
@@ -280,7 +303,9 @@ export const tsh = defineProgram({
           }
         });
 
-      const oneLine = (line: string | { readonly text: string; readonly said: number }): Effect.Effect<Said> =>
+      const oneLine = (
+        line: string | { readonly text: string; readonly said: number },
+      ): Effect.Effect<Said> =>
         Effect.gen(function* () {
           const text = typeof line === "string" ? line : line.text;
           const said = typeof line === "string" ? yield* Clock.currentTimeMillis : line.said;
@@ -322,7 +347,9 @@ export const tsh = defineProgram({
                   said = { status: checked.status, exit: false };
                 } else if (checked.kind === "help") {
                   const page =
-                    checked.parts === null ? helpOf(checked.entry, list) : partsHelp(checked.entry, checked.parts);
+                    checked.parts === null
+                      ? helpOf(checked.entry, list)
+                      : partsHelp(checked.entry, checked.parts);
 
                   for (const l of page) {
                     print("out", l);
@@ -333,7 +360,9 @@ export const tsh = defineProgram({
                   const done = yield* runLine(
                     shell,
                     checked.line,
-                    st.background ? { kind: "background", typed: text } : { kind: "foreground", typed: text },
+                    st.background
+                      ? { kind: "background", typed: text }
+                      : { kind: "foreground", typed: text },
                   );
                   said = { status: done.status, exit: false };
                 }
@@ -396,7 +425,9 @@ export const tsh = defineProgram({
           stop: fork(stopTold),
           background: fork((text) =>
             besideLine(text).pipe(
-              Effect.flatMap((said) => Queue.offer(spoken, { kind: "backgrounded", ready: { status: said.status } })),
+              Effect.flatMap((said) =>
+                Queue.offer(spoken, { kind: "backgrounded", ready: { status: said.status } }),
+              ),
             ),
           ),
         },

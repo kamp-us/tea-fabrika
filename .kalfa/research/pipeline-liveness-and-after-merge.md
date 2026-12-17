@@ -224,7 +224,7 @@ cron would run at about the rate measured in section 2.2.
 The phrase comes from hardware: a level-triggered input reacts to the signal being high, an edge-triggered one to the
 moment it changes. For controllers (programs that make the world match a wanted state):
 
-- Kubernetes design principles: "Functionality must be *level-based*, meaning the system must operate correctly given
+- Kubernetes design principles: "Functionality must be _level-based_, meaning the system must operate correctly given
   the desired state and the current/observed state, regardless of how many intermediate state updates may have been
   missed. Edge-triggered behavior must be just an optimization." The same page adds: "There should be a CAP-like theorem
   regarding the tradeoffs between driving control loops via polling or events about simultaneously achieving high
@@ -346,7 +346,7 @@ heartbeat so a stuck wait is noticed.
 
 ### 4.2 At-least-once and idempotency keys
 
-- Amazon SQS: "you might get that message copy again ... Design your applications to be *idempotent* (they should not
+- Amazon SQS: "you might get that message copy again ... Design your applications to be _idempotent_ (they should not
   be affected adversely when processing the same message more than once)"
   ([at-least-once delivery](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues-at-least-once-delivery.html)).
 - Temporal: "Because Activities may be retried, these functions may be executed more than once." Idempotent means
@@ -376,26 +376,26 @@ new attempt, not a repeat.
 
 Four parts, each one a small copy of the engine feature above. This is my reading.
 
-| Engine feature | Cheap copy here |
-|---|---|
-| Event History | one append-only line file per pull request, `runs/land/<pr>.jsonl`, local to the laptop (what #2344 proposes; `runs/` already holds live run state) |
-| Worker replays history | a command that reads the file and GitHub, works out where things stand, and does the next safe thing |
-| Timer or callback | the `gcloop.ts` tick (30 minutes), not a held shell |
-| Heartbeat timeout | a "still waiting" line every few minutes, and a reader that says LATE when it is stale |
+| Engine feature         | Cheap copy here                                                                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Event History          | one append-only line file per pull request, `runs/land/<pr>.jsonl`, local to the laptop (what #2344 proposes; `runs/` already holds live run state) |
+| Worker replays history | a command that reads the file and GitHub, works out where things stand, and does the next safe thing                                                |
+| Timer or callback      | the `gcloop.ts` tick (30 minutes), not a held shell                                                                                                 |
+| Heartbeat timeout      | a "still waiting" line every few minutes, and a reader that says LATE when it is stale                                                              |
 
 The command after the wait has to be safe to repeat: close a ticket only if it is open and its decision is not already
 recorded; merge only with `--match-head-commit`. Then at-least-once is enough, and nobody has to wait.
 
 What can end a command, and whether its cleanup code runs (this decides what the log can promise):
 
-| What ends it | Does cleanup code run | What a later reader sees |
-|---|---|---|
-| Normal end, or an error such as a network failure | Yes (my reading; ordinary program flow) | a start line and an end line that says how it ended |
-| `SIGINT` or `SIGTERM` | Yes. The installed Effect 4.1.3 `runMain` "interrupting the fiber on `SIGINT` or `SIGTERM`" | an end line that says "interrupted", if the program writes one on interrupt |
-| `SIGHUP` (a closed terminal) | No. `runMain` listens to `SIGINT` and `SIGTERM` only. Node: "the default behavior of `SIGHUP` is to terminate Node.js, but once a listener has been installed its default behavior will be removed" | a start line, no end line |
-| `SIGKILL` | No. Node: "`SIGKILL` cannot have a listener installed, it will unconditionally terminate Node.js on all platforms" | a start line, no end line |
-| Power loss or a crash | No | a start line, no end line, maybe a torn last line |
-| Laptop asleep | Process is paused (no source; my reading); a `launchd` interval job is "skipped" | no new line until wake |
+| What ends it                                      | Does cleanup code run                                                                                                                                                                               | What a later reader sees                                                    |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Normal end, or an error such as a network failure | Yes (my reading; ordinary program flow)                                                                                                                                                             | a start line and an end line that says how it ended                         |
+| `SIGINT` or `SIGTERM`                             | Yes. The installed Effect 4.1.3 `runMain` "interrupting the fiber on `SIGINT` or `SIGTERM`"                                                                                                         | an end line that says "interrupted", if the program writes one on interrupt |
+| `SIGHUP` (a closed terminal)                      | No. `runMain` listens to `SIGINT` and `SIGTERM` only. Node: "the default behavior of `SIGHUP` is to terminate Node.js, but once a listener has been installed its default behavior will be removed" | a start line, no end line                                                   |
+| `SIGKILL`                                         | No. Node: "`SIGKILL` cannot have a listener installed, it will unconditionally terminate Node.js on all platforms"                                                                                  | a start line, no end line                                                   |
+| Power loss or a crash                             | No                                                                                                                                                                                                  | a start line, no end line, maybe a torn last line                           |
+| Laptop asleep                                     | Process is paused (no source; my reading); a `launchd` interval job is "skipped"                                                                                                                    | no new line until wake                                                      |
 
 So `Effect.ensuring` (what #2344 proposes) writes the end line on the first two rows and not on the rest. Because the
 rest cannot be caught, the file has to carry the proof: write a **start line first** (with the process id), and let a
@@ -473,11 +473,11 @@ sure of that (60%) than of sharing the rule (90%).
 - **What would change it.** These commands move into a box or CI (the platform keeps logs). A wait grows long enough to
   need real durable waiting; only then is an engine worth weighing.
 
-| Ticket | Fix in one line | Size | Confidence |
-|---|---|---|---|
-| #2340 | heartbeat workflow on push plus schedule, one issue, a pause with an end | 3-4 files, ~100 lines | 80% |
-| #2341 | `gcloop` tick closes tickets for merged pull requests, with a decision record; `--wait-ci` | 2-3 files, ~60 lines | 85% |
-| #2344 | per-pull-request jsonl, start line first, end line from the exit result | 1 file, ~40 lines | 85% |
+| Ticket | Fix in one line                                                                            | Size                  | Confidence |
+| ------ | ------------------------------------------------------------------------------------------ | --------------------- | ---------- |
+| #2340  | heartbeat workflow on push plus schedule, one issue, a pause with an end                   | 3-4 files, ~100 lines | 80%        |
+| #2341  | `gcloop` tick closes tickets for merged pull requests, with a decision record; `--wait-ci` | 2-3 files, ~60 lines  | 85%        |
+| #2344  | per-pull-request jsonl, start line first, end line from the exit result                    | 1 file, ~40 lines     | 85%        |
 
 ## 6. What this cannot tell us
 
@@ -517,6 +517,7 @@ from the default branch a few minutes before I took that commit, and I did not d
 page changed in between.
 
 GitHub
+
 - GitHub Docs repository (`github/docs`), commit `df6faa250dc425fa137d270c967e6a74f12103a7`: the pages named in section 2.2
   and 3.2, under `content/` and `data/`. https://github.com/github/docs/tree/df6faa250dc425fa137d270c967e6a74f12103a7
 - GitHub REST description (`github/rest-api-description`), commit `d560905bbf50d79e40d6a006ce2e5834cfd86a31`:
@@ -527,6 +528,7 @@ GitHub
   workflows list, the repo events feed, `git log origin/main` at `fdfb7d468`.
 
 Monitoring
+
 - Healthchecks (`healthchecks/healthchecks`), commit `c1039ad23395162c5e2f17d324d8ccdaa60a1d14`: `templates/docs/configuring_checks.md`,
   `templates/docs/measuring_script_run_time.md`, `hc/api/models.py`, `LICENSE`. Pricing: https://healthchecks.io/pricing/
 - Prometheus docs, commit `a8a024746f7022f015a005c3fa58e64e08ac545a`: `docs/practices/alerting.md`, `docs/practices/instrumentation.md`.
@@ -538,12 +540,14 @@ Monitoring
   https://sre.google/sre-book/monitoring-distributed-systems/
 
 Kubernetes
+
 - `kubernetes/design-proposals-archive`, commit `270fc448cee9a841aed3c9a717affe428c8bb425` (`architecture/principles.md`) and
   commit `4372c6738f4bae163581fee0017f984e701a324d` (`architecture/resource-management.md`).
 - `kubernetes/community`, commit `a71d92c08bb81544228ee3cb2aa5a676e6d36b21`: `contributors/devel/sig-api-machinery/controllers.md`.
 - `kubernetes-sigs/controller-runtime`, commit `1c75cb0185ee6eb2e5571b14fd5724acee5c34d6`: `pkg/reconcile/reconcile.go`.
 
 Workflow engines and idempotency
+
 - Temporal docs (`temporalio/documentation`), commit `3fc1d2fa21889f0ceb70018b4353f5678e0de8d6`: `docs/encyclopedia/durable-execution.mdx`,
   `docs/encyclopedia/event-history/event-history.mdx`, `docs/encyclopedia/activities/activity-definition.mdx`.
 - AWS Step Functions: https://docs.aws.amazon.com/step-functions/latest/dg/choosing-workflow-type.html and
@@ -553,6 +557,7 @@ Workflow engines and idempotency
 - IETF `draft-ietf-httpapi-idempotency-key-header-09`: https://www.ietf.org/archive/id/draft-ietf-httpapi-idempotency-key-header-09.txt
 
 Processes, files, schedulers
+
 - Node.js, commit `eaf46fc7a9949a37950bd3d37089148054a00804`: `doc/api/process.md` (signal events).
 - POSIX `write()`, Issue 8 (IEEE Std 1003.1-2024): https://pubs.opengroup.org/onlinepubs/9799919799/functions/write.html
 - Apple, Scheduling Timed Jobs: https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html
@@ -560,6 +565,7 @@ Processes, files, schedulers
   `process.on("SIGINT", ...)` and `process.on("SIGTERM", ...)`).
 
 This repo, at `origin/main` commit `fdfb7d468`
+
 - `.agents/skills/mutation/scripts/heartbeat.ts`, `.agents/skills/mutation/SKILL.md`, `.github/workflows/mutation.yaml`,
   `.github/workflows/scheduled.yaml`, `.github/ci/scheduled.mjs`, `.agents/skills/sev/SKILL.md`.
 - `.agents/skills/lead/scripts/land.ts`, `.agents/skills/lead/scripts/pr/Queue.ts`, `.agents/skills/lead/scripts/pr/Tickets.ts`,

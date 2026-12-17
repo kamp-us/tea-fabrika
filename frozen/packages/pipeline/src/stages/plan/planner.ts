@@ -1,11 +1,19 @@
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { getSessionInfo, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { Sub } from "@demlik/tea";
-import { createDraft, type DraftRun, noSpend, type Open, sdkRunner } from "@kampus/fabrika-old/agents/claude";
+import {
+  createDraft,
+  type DraftRun,
+  noSpend,
+  type Open,
+  sdkRunner,
+} from "@kampus/fabrika-old/agents/claude";
 import { agentEnv, guardHook, ownRules } from "@kampus/fabrika-old/agents/sandbox";
 import { Effect, Layer, Schema, Stream } from "effect";
+
 import { sh } from "../../sh.ts";
 import { removeLinks } from "../review/reviewer.ts";
 import { identifiersIn } from "./check.ts";
@@ -128,7 +136,8 @@ export function promptOf(brief: Brief): string {
 }
 
 /** What the planner is sent on a later try: the Check's problems, in the same conversation. */
-export const promptFor = (brief: Brief, note: string | null): string => (note === null ? promptOf(brief) : note);
+export const promptFor = (brief: Brief, note: string | null): string =>
+  note === null ? promptOf(brief) : note;
 
 const READ_TOOLS = ["Read", "Grep", "Glob"];
 

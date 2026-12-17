@@ -6,21 +6,44 @@ import { Entry, nameOf } from "@kampus/pipeline/tickets/ticket";
 import { Author } from "@tea-fabrika/tracker";
 import { Effect, Schema } from "effect";
 import { describe, expect } from "vitest";
-import { AGENT, DRAFT, FILED, NOW, OWNER, policyFor, type Sealed } from "../../../fixtures/ask-desk/cases.ts";
+
+import {
+  AGENT,
+  DRAFT,
+  FILED,
+  NOW,
+  OWNER,
+  policyFor,
+  type Sealed,
+} from "../../../fixtures/ask-desk/cases.ts";
 import { property, ticketNumber } from "../../../fixtures/ask-desk/property.ts";
-import { type Asks, asksMachine, asksNow, keysOf, load, loadCell, marksOf, NO_MARKS, readMarks } from "./asks.ts";
+import {
+  type Asks,
+  asksMachine,
+  asksNow,
+  keysOf,
+  load,
+  loadCell,
+  marksOf,
+  NO_MARKS,
+  readMarks,
+} from "./asks.ts";
 
 // P10/P11/P20, restricted by the amendment to today's host queue and old asks menu.
 // Inbox tile, new glance, opening and focus history belong to the later inbox exam.
 const seal: (draft: unknown, policy?: { seed: number }) => Effect.Effect<Sealed, unknown> = sealAsk;
 type Msg = MsgOf<typeof asksMachine>;
-const step = (model: Asks, msg: Msg) => applyCell<Asks, Msg, ReturnType<typeof load>>(asksMachine, model, msg)[0];
+const step = (model: Asks, msg: Msg) =>
+  applyCell<Asks, Msg, ReturnType<typeof load>>(asksMachine, model, msg)[0];
 
 const entry = (pos: number, fact: unknown, at = NOW, ticket = 117) =>
   Schema.decodeUnknownSync(Entry)({ pos, ticket, by: OWNER, at, fact });
 
 const initial = (entries: readonly Entry[]) =>
-  step(asksMachine.init(null, NO_MARKS)[0], load.ok(load({ after: 0 }), { entries, last: entries.length }, 0));
+  step(
+    asksMachine.init(null, NO_MARKS)[0],
+    load.ok(load({ after: 0 }), { entries, last: entries.length }, 0),
+  );
 
 describe("ask desk P10: one queue for today's menu and badge", () => {
   property(
@@ -58,18 +81,26 @@ describe("ask desk P10: one queue for today's menu and badge", () => {
 });
 
 describe("ask desk P11: oldest kind, then oldest ask", () => {
-  property("groups by judgment age rather than alphabet or global row age", { gap: ticketNumber }, async ({ gap }) => {
-    const approve1 = await Effect.runPromise(seal({ ...DRAFT, ask: "z-old" }));
-    const merge = await Effect.runPromise(seal({ ...DRAFT, ask: "a-mid", for: "ruling" }));
-    const approve2 = await Effect.runPromise(seal({ ...DRAFT, ask: "z-new" }));
-    const model = initial([
-      entry(1, FILED),
-      entry(2, approve1, NOW - 3 * gap),
-      entry(3, merge, NOW - 2 * gap),
-      entry(4, approve2, NOW - gap),
-    ]);
-    expect(asksNow(model).asks.map((a) => a.key)).toEqual(["117/z-old", "117/z-new", "117/a-mid"]);
-  });
+  property(
+    "groups by judgment age rather than alphabet or global row age",
+    { gap: ticketNumber },
+    async ({ gap }) => {
+      const approve1 = await Effect.runPromise(seal({ ...DRAFT, ask: "z-old" }));
+      const merge = await Effect.runPromise(seal({ ...DRAFT, ask: "a-mid", for: "ruling" }));
+      const approve2 = await Effect.runPromise(seal({ ...DRAFT, ask: "z-new" }));
+      const model = initial([
+        entry(1, FILED),
+        entry(2, approve1, NOW - 3 * gap),
+        entry(3, merge, NOW - 2 * gap),
+        entry(4, approve2, NOW - gap),
+      ]);
+      expect(asksNow(model).asks.map((a) => a.key)).toEqual([
+        "117/z-old",
+        "117/z-new",
+        "117/a-mid",
+      ]);
+    },
+  );
 });
 
 describe("ask desk P20: a saved stop is not a question", () => {
@@ -99,7 +130,10 @@ describe("ask desk P20: a saved stop is not a question", () => {
 const LANE = "agent:lane for:owner";
 const inboxOf = (n: number) => streams(nameOf(n)).inbox;
 
-const put = (n: number, facts: readonly { readonly type: string; readonly [key: string]: unknown }[]) =>
+const put = (
+  n: number,
+  facts: readonly { readonly type: string; readonly [key: string]: unknown }[],
+) =>
   Effect.gen(function* () {
     const ledger = yield* Ledger;
     yield* ledger.register(nameOf(n), "user:owner");
@@ -111,17 +145,26 @@ const put = (n: number, facts: readonly { readonly type: string; readonly [key: 
   });
 
 const onLedger = <A, E>(effect: Effect.Effect<A, E, Ledger | Author>) =>
-  Effect.runPromise(effect.pipe(Effect.provideService(Author, OWNER), Effect.provideService(Ledger, memoryService())));
+  Effect.runPromise(
+    effect.pipe(
+      Effect.provideService(Author, OWNER),
+      Effect.provideService(Ledger, memoryService()),
+    ),
+  );
 
 describe("ask desk review 2, medium 1: old asks are sealed once per ticket per read", () => {
   property(
     "reads a ticket with a parked old ask once, however many pages the read takes",
-    { total: Schema.Int.check(Schema.isGreaterThanOrEqualTo(501), Schema.isLessThanOrEqualTo(1500)) },
+    {
+      total: Schema.Int.check(Schema.isGreaterThanOrEqualTo(501), Schema.isLessThanOrEqualTo(1500)),
+    },
     async ({ total }) => {
       await onLedger(
         Effect.gen(function* () {
           // A merge ask is left parked (never sealed), so each preparing reads its inbox once.
-          yield* put(5, [{ type: "asked", ask: "a-merge-3", what: "Merge it?", picks: ["merge", "no"] }]);
+          yield* put(5, [
+            { type: "asked", ask: "a-merge-3", what: "Merge it?", picks: ["merge", "no"] },
+          ]);
           // More than one page of 500 rows after it.
           yield* put(
             6,
@@ -145,7 +188,9 @@ describe("ask desk review 2, medium 1: old asks are sealed once per ticket per r
               return ledger.readStream(stream, ...rest);
             },
           };
-          const loaded = yield* loadCell(load({ after: 0 })).pipe(Effect.provideService(Ledger, counted));
+          const loaded = yield* loadCell(load({ after: 0 })).pipe(
+            Effect.provideService(Ledger, counted),
+          );
           expect(loaded.entries.length).toBeGreaterThan(500);
           expect(reads).toBe(1);
           expect(otherReads).toBe(0);
@@ -162,7 +207,14 @@ describe("ask desk review 2, high 1: one ticket that cannot be sealed fails no o
     async ({ n }) => {
       await onLedger(
         Effect.gen(function* () {
-          yield* put(n, [{ type: "asked", ask: "a-step-4", what: "Run the build again?", picks: ["again", "no"] }]);
+          yield* put(n, [
+            {
+              type: "asked",
+              ask: "a-step-4",
+              what: "Run the build again?",
+              picks: ["again", "no"],
+            },
+          ]);
           const sealed = yield* seal(DRAFT, policyFor(DRAFT.ask, false, blindDraw));
           yield* put(n + 1, [{ type: "planned", version: 2, tasks: [] }, sealed]);
           const ledger = yield* Ledger;
@@ -174,7 +226,10 @@ describe("ask desk review 2, high 1: one ticket that cannot be sealed fails no o
                 ? Effect.fail(new Stale({ stream, rev: typeof rev === "number" ? rev : 0 }))
                 : ledger.append(stream, rev, ...rest),
           };
-          const loaded = yield* loadCell(load({ after: 0 })).pipe(Effect.provideService(Ledger, stale), Effect.result);
+          const loaded = yield* loadCell(load({ after: 0 })).pipe(
+            Effect.provideService(Ledger, stale),
+            Effect.result,
+          );
           expect(loaded._tag).toBe("Success");
 
           if (loaded._tag !== "Success") {

@@ -3,6 +3,7 @@ import { runEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Effect, FileSystem, Path, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 import { beforeAll, describe, expect, it } from "vitest";
+
 import { runChild } from "./child.ts";
 import { changeChecksOf, type LocalChecks, shipChecksOf, withLocalChecks } from "./local-checks.ts";
 import type { CodeHost } from "./services.ts";
@@ -54,7 +55,11 @@ const FIXTURE_ENV = {
 };
 
 const onNode = <A, E>(
-  effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>,
+  effect: Effect.Effect<
+    A,
+    E,
+    FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+  >,
 ) => Effect.runPromise(effect.pipe(Effect.provide(nodeServices)));
 
 const sh = (cwd: string, file: string, args: readonly string[]) =>

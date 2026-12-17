@@ -1,11 +1,21 @@
 import { Effect, Stream } from "effect";
+
 import { CriteriaRecord } from "../../criteria/record.ts";
 import { readTicketId } from "../../ids.ts";
 import { CodeHost, CodeHostWrites } from "../../services.ts";
 import { Worktrees } from "../../worktrees.ts";
 import { atTheDoor, atTheMergeDoor } from "./door.ts";
 import type { ShipFacts } from "./facts.ts";
-import type { ChecksSub, enqueue, finish, merge, QueueSub, readShipFacts, rerunChecks, ShipMsg } from "./machine.ts";
+import type {
+  ChecksSub,
+  enqueue,
+  finish,
+  merge,
+  QueueSub,
+  readShipFacts,
+  rerunChecks,
+  ShipMsg,
+} from "./machine.ts";
 import { ReadyToMerge } from "./ready.ts";
 
 // What answers the ship machine's Cmds and runs its Listens. Kept in three
@@ -40,7 +50,9 @@ export const shipSubscribe = {
       Effect.gen(function* () {
         return (yield* CodeHost).checksSettled(sub.deps.pr, sub.deps.head, sub.deps.after);
       }),
-    ).pipe(Stream.map((): ShipMsg => ({ type: "ship_checks", pr: sub.deps.pr, head: sub.deps.head }))),
+    ).pipe(
+      Stream.map((): ShipMsg => ({ type: "ship_checks", pr: sub.deps.pr, head: sub.deps.head })),
+    ),
   ship_queue: (sub: QueueSub): Stream.Stream<ShipMsg, never, CodeHost> =>
     Stream.unwrap(
       Effect.gen(function* () {
@@ -62,7 +74,9 @@ export const shipSubscribe = {
  * write fails before the code host hears of it.
  */
 const proven = (ready: ReadyToMerge) =>
-  ReadyToMerge.revive(ready) === null ? Effect.fail({ _tag: "unknown" as const }) : Effect.succeed(ready);
+  ReadyToMerge.revive(ready) === null
+    ? Effect.fail({ _tag: "unknown" as const })
+    : Effect.succeed(ready);
 
 /**
  * The door of a write (./door.ts): the facts read again, now, and put
@@ -72,7 +86,9 @@ const proven = (ready: ReadyToMerge) =>
 const atTheDoorNow = <D>(asked: ReadyToMerge, door: (asked: ReadyToMerge, fresh: ShipFacts) => D) =>
   Effect.gen(function* () {
     const ready = yield* proven(asked);
-    const fresh = yield* readFacts(ready.pr).pipe(Effect.mapError(() => ({ _tag: "unknown" as const })));
+    const fresh = yield* readFacts(ready.pr).pipe(
+      Effect.mapError(() => ({ _tag: "unknown" as const })),
+    );
     return door(ready, fresh);
   });
 

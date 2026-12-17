@@ -1,4 +1,5 @@
 import { parse } from "yaml";
+
 import type { Rule } from "./folders.ts";
 
 // Today's CI, serving both versions. The root rule files' globs, read one field at a time (ticket 3503), for
@@ -20,7 +21,9 @@ const isFields = (value: unknown): value is Fields =>
 const strings = (holder: unknown, key: string): ReadonlyArray<string> => {
   const value = isFields(holder) ? holder[key] : undefined;
 
-  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
 };
 
 /** The objects in a field's list. */
@@ -39,7 +42,10 @@ const json = (read: Read, file: string): unknown =>
       .join("\n"),
   );
 
-const field = (files: ReadonlyArray<string>, globs: (file: string) => ReadonlyArray<string>): Reader => ({
+const field = (
+  files: ReadonlyArray<string>,
+  globs: (file: string) => ReadonlyArray<string>,
+): Reader => ({
   files,
   rules: files.flatMap((file) => globs(file).map((glob) => ({ file, glob }))),
 });
@@ -55,7 +61,9 @@ const workflowGlobs = (node: unknown, keys: ReadonlySet<string>): ReadonlyArray<
   }
 
   return Object.entries(node).flatMap(([key, value]) =>
-    keys.has(key) ? [...strings(node, key), ...(typeof value === "string" ? [value] : [])] : workflowGlobs(value, keys),
+    keys.has(key)
+      ? [...strings(node, key), ...(typeof value === "string" ? [value] : [])]
+      : workflowGlobs(value, keys),
   );
 };
 
@@ -68,7 +76,9 @@ export const workflowReaders = (read: Read, tracked: ReadonlyArray<string>) => {
   const files = workflowFiles(tracked);
 
   return {
-    "workflows.paths": field(files, (file) => workflowGlobs(parse(read(file)), new Set(["paths", "paths-ignore"]))),
+    "workflows.paths": field(files, (file) =>
+      workflowGlobs(parse(read(file)), new Set(["paths", "paths-ignore"])),
+    ),
     "workflows.working-directory": field(files, (file) =>
       workflowGlobs(parse(read(file)), new Set(["working-directory"])),
     ),
@@ -79,7 +89,9 @@ export const workflowReaders = (read: Read, tracked: ReadonlyArray<string>) => {
 const projectGlobs = (text: string): ReadonlyArray<string> => {
   const block = /projects:\s*\[([\s\S]*?)\n {4}\],/.exec(text)?.[1] ?? "";
 
-  return [...block.matchAll(/^\s*"([^"]+)",?$/gm)].flatMap((found) => (found[1] === undefined ? [] : [found[1]]));
+  return [...block.matchAll(/^\s*"([^"]+)",?$/gm)].flatMap((found) =>
+    found[1] === undefined ? [] : [found[1]],
+  );
 };
 
 /**
@@ -99,9 +111,14 @@ export const MATCHED_FIELDS: ReadonlyArray<string> = [
 ];
 
 /** Each field of each root rule file that holds globs, by name. */
-export const readers = (read: Read, tracked: ReadonlyArray<string>): Readonly<Record<string, Reader>> => {
+export const readers = (
+  read: Read,
+  tracked: ReadonlyArray<string>,
+): Readonly<Record<string, Reader>> => {
   return {
-    "oxlint.ignorePatterns": field([".oxlintrc.json"], (file) => strings(json(read, file), "ignorePatterns")),
+    "oxlint.ignorePatterns": field([".oxlintrc.json"], (file) =>
+      strings(json(read, file), "ignorePatterns"),
+    ),
     "oxlint.overrides": field([".oxlintrc.json"], (file) =>
       objects(json(read, file), "overrides").flatMap((override) => strings(override, "files")),
     ),
@@ -119,11 +136,14 @@ export const readers = (read: Read, tracked: ReadonlyArray<string>): Readonly<Re
     ),
     "turbo.inputs": field(["turbo.json"], (file) => {
       const document = json(read, file);
-      const tasks = isFields(document) && isFields(document["tasks"]) ? Object.values(document["tasks"]) : [];
+      const tasks =
+        isFields(document) && isFields(document["tasks"]) ? Object.values(document["tasks"]) : [];
 
       return tasks.flatMap((task) => strings(task, "inputs"));
     }),
-    "stryker.testFiles": field(["stryker.config.json"], (file) => strings(json(read, file), "testFiles")),
+    "stryker.testFiles": field(["stryker.config.json"], (file) =>
+      strings(json(read, file), "testFiles"),
+    ),
     "vitest.projects": field(["vitest.config.ts"], (file) => projectGlobs(read(file))),
     ...workflowReaders(read, tracked),
     // Each non-comment line's first word is a path from the root, anchored by its leading slash.

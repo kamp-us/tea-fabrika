@@ -25,8 +25,12 @@ const json = (body: unknown, status = 200): GitHub.Reply => ({
 
 const missing = json({ message: "Not found" }, 404);
 const refused = json({ message: "Refused" }, 422);
-const move = Schema.decodeUnknownOption(Schema.Struct({ sha: Schema.String, force: Schema.Literal(false) }));
-const create = Schema.decodeUnknownOption(Schema.Struct({ ref: Schema.String, sha: Schema.String }));
+const move = Schema.decodeUnknownOption(
+  Schema.Struct({ sha: Schema.String, force: Schema.Literal(false) }),
+);
+const create = Schema.decodeUnknownOption(
+  Schema.Struct({ ref: Schema.String, sha: Schema.String }),
+);
 
 interface Seed {
   readonly commits: ReadonlyArray<string>;
@@ -46,7 +50,9 @@ export const workerdCommit = {
 
 // The stand-in keeps branch state so an observed stale tip can prove the branch stayed put.
 export const gitData = ({ commits, branches, made, files = [], onReadCommit }: Seed) => {
-  const refs = new Map<string, string>(branches.map(([branch, sha]) => [`refs/heads/${branch}`, sha]));
+  const refs = new Map<string, string>(
+    branches.map(([branch, sha]) => [`refs/heads/${branch}`, sha]),
+  );
   const tree = files.map((path) => ({ path, mode: "100644", type: "blob", sha: "4".repeat(40) }));
   const answers: ReadonlyArray<GitHubTest.Answer> = [
     {
@@ -54,13 +60,17 @@ export const gitData = ({ commits, branches, made, files = [], onReadCommit }: S
       reply: ({ params }) => {
         onReadCommit?.();
         const sha = params["commit_sha"];
-        return sha !== undefined && commits.includes(sha) ? json({ sha, tree: { sha: parentTree } }) : missing;
+        return sha !== undefined && commits.includes(sha)
+          ? json({ sha, tree: { sha: parentTree } })
+          : missing;
       },
     },
     {
       route: routes.tree,
       reply: ({ params }) =>
-        params["tree_sha"] === parentTree ? json({ sha: parentTree, truncated: false, tree }) : missing,
+        params["tree_sha"] === parentTree
+          ? json({ sha: parentTree, truncated: false, tree })
+          : missing,
     },
     { route: routes.blob, reply: () => json({ sha: blob }, 201) },
     { route: routes.writeTree, reply: () => json({ sha: newTree }, 201) },
@@ -76,7 +86,11 @@ export const gitData = ({ commits, branches, made, files = [], onReadCommit }: S
     {
       route: routes.matchingRefs,
       reply: ({ params }) =>
-        json([...refs.keys()].filter((ref) => ref.startsWith(`refs/${params["ref"]}`)).map((ref) => ({ ref }))),
+        json(
+          [...refs.keys()]
+            .filter((ref) => ref.startsWith(`refs/${params["ref"]}`))
+            .map((ref) => ({ ref })),
+        ),
     },
     {
       route: routes.move,

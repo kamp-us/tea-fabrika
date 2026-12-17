@@ -38,11 +38,11 @@ const pending = deletes;
 const kept: Array<BuildId> = [];
 
 for (const [index, build] of pending.entries()) {
-  const result = yield* Effect.result(deleted(build));
+  const result = yield * Effect.result(deleted(build));
 
   if (Result.isFailure(result)) {
     deletes = [...kept, ...pending.slice(index)];
-    return yield* Effect.fail(result.failure);
+    return yield * Effect.fail(result.failure);
   }
 
   if (!result.success) {
@@ -73,22 +73,22 @@ The duration is reply evidence, and the order is a scheduling proposal, not sett
 
 All three rows are assertions of the same bounded vector, not separate policy suites. These are runtime tests, not lint or type laws.
 
-| Law | Kind / input | Plant: wrong rule that turns it red |
-|---|---|---|
-| A terminal cleanup limit with typed wait sends nothing else in that poll or before its wait. | Test / (a) | Keep the old catch returning `false`, or replace the typed duration with `until - local now`. The full trace shows a later delete or a list during the forbidden window. |
-| The resumed poll keeps the refused and unvisited deletes without repeating confirmed cleanup. | Test / (a) | Rethrow before saving progress, save only the already-kept entries, or slice after rather than at B. The resumed trace repeats A or omits B or C. Under the proposed existing order, check B and C before `ListRuns`. |
-| The same reader resumes and reports the later ending once. | Test / (a) | Fail the stream on the limit, clear the read keys and reported builds at the pause, or fail to resume. The collected ending ids miss D or replay prior endings on the resumed or next poll. |
+| Law                                                                                           | Kind / input | Plant: wrong rule that turns it red                                                                                                                                                                                   |
+| --------------------------------------------------------------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A terminal cleanup limit with typed wait sends nothing else in that poll or before its wait.  | Test / (a)   | Keep the old catch returning `false`, or replace the typed duration with `until - local now`. The full trace shows a later delete or a list during the forbidden window.                                              |
+| The resumed poll keeps the refused and unvisited deletes without repeating confirmed cleanup. | Test / (a)   | Rethrow before saving progress, save only the already-kept entries, or slice after rather than at B. The resumed trace repeats A or omits B or C. Under the proposed existing order, check B and C before `ListRuns`. |
+| The same reader resumes and reports the later ending once.                                    | Test / (a)   | Fail the stream on the limit, clear the read keys and reported builds at the pause, or fail to resume. The collected ending ids miss D or replay prior endings on the resumed or next poll.                           |
 
 Put the vector in `kalfa/ci/src/github/GitHubBuildHost.cleanup.test.ts`; the `changes` suite is already large and this vector owns only the cleanup seam. No host-only integration test. The fake exercises the real typed handoff and the stream without a live host.
 
 ## Files
 
-| File | Work | Product lines expected |
-|---|---|---:|
-| `kalfa/ci/src/github/GitHubBuildHost.ts` | Pass up the known limit, save cleanup progress, reuse the poll wait. Correct the nearby comment. | 15–30 |
-| `kalfa/ci/src/github/GitHubBuildHost.cleanup.test.ts` | One fake host and clock vector with ordered attempts and exact ending ids. | 0 (~65–90 test lines) |
-| `kalfa/ci/src/github/GitHubBuildHost.test-support.ts`, `kalfa/ci/src/github/GitHubBuildHost.reply.test-support.ts` | Optional ref selector for the scripted limit. Reuse the model, raw reply decoder and attempt recorder. | 0 (~5–15 test lines) |
-| `kalfa/ci/README.md` | Document the bounded cleanup wait and that ordinary failures still allow reads. | 0 (~4 prose lines) |
+| File                                                                                                               | Work                                                                                                   | Product lines expected |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------: |
+| `kalfa/ci/src/github/GitHubBuildHost.ts`                                                                           | Pass up the known limit, save cleanup progress, reuse the poll wait. Correct the nearby comment.       |                  15–30 |
+| `kalfa/ci/src/github/GitHubBuildHost.cleanup.test.ts`                                                              | One fake host and clock vector with ordered attempts and exact ending ids.                             |  0 (~65–90 test lines) |
+| `kalfa/ci/src/github/GitHubBuildHost.test-support.ts`, `kalfa/ci/src/github/GitHubBuildHost.reply.test-support.ts` | Optional ref selector for the scripted limit. Reuse the model, raw reply decoder and attempt recorder. |   0 (~5–15 test lines) |
+| `kalfa/ci/README.md`                                                                                               | Document the bounded cleanup wait and that ordinary failures still allow reads.                        |     0 (~4 prose lines) |
 
 ## Size
 

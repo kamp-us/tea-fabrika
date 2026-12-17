@@ -18,6 +18,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Str from "effect/String";
+
 import * as Id from "../Id.ts";
 import { Recipient, inSignalSpace } from "../processes/Process.ts";
 import { signalId } from "../processes/Process.ts";
@@ -35,7 +36,12 @@ import {
 // Match fc.jsonValue({maxDepth: depth}): finite numbers, strings/keys of
 // length 0..10, and arrays/objects of width 0..10. No required object keys.
 // Finite schema levels give every child its own full range. Call with size >= 10.
-const scalar = Schema.Union([Schema.Null, Schema.Boolean, Schema.Finite, Schema.String.check(Schema.isMaxLength(10))]);
+const scalar = Schema.Union([
+  Schema.Null,
+  Schema.Boolean,
+  Schema.Finite,
+  Schema.String.check(Schema.isMaxLength(10)),
+]);
 
 const json = (depth: number): Schema.Codec<Schema.Json> =>
   depth === 0
@@ -43,7 +49,9 @@ const json = (depth: number): Schema.Codec<Schema.Json> =>
     : Schema.Union([
         scalar,
         Schema.Array(json(depth - 1)).check(Schema.isMaxLength(10)),
-        Schema.Record(Schema.String.check(Schema.isMaxLength(10)), json(depth - 1)).check(Schema.isMaxProperties(10)),
+        Schema.Record(Schema.String.check(Schema.isMaxLength(10)), json(depth - 1)).check(
+          Schema.isMaxProperties(10),
+        ),
       ]);
 
 // Three valid process ids for the fixed example. The generated cases cover the id space.
@@ -86,11 +94,15 @@ const sessionSchema = Schema.Struct({
   PROCESS: Id.Process,
   OTHER_PROCESS: Id.Process,
   START: Id.Process,
-  PERSON: Writer.cases.person.fields.for.check(Schema.isPattern(/^person_[0-7][0-9a-hjkmnp-tv-z]{25}$/)),
+  PERSON: Writer.cases.person.fields.for.check(
+    Schema.isPattern(/^person_[0-7][0-9a-hjkmnp-tv-z]{25}$/),
+  ),
   TRACE: Session.fields.traceId.check(Schema.isPattern(/^[1-9a-f][0-9a-f]{31}$/)),
   SPAN: Session.fields.span.fields.spanId.check(Schema.isPattern(/^[1-9a-f][0-9a-f]{15}$/)),
   key: Writer.cases.person.fields.key.check(Schema.isPattern(/^SHA256:person-[\x20-\x7e]{1,40}$/)),
-  agentKey: Writer.cases.agent.fields.key.check(Schema.isPattern(/^SHA256:agent-[\x20-\x7e]{1,40}$/)),
+  agentKey: Writer.cases.agent.fields.key.check(
+    Schema.isPattern(/^SHA256:agent-[\x20-\x7e]{1,40}$/),
+  ),
   id: Schema.String.check(Schema.isPattern(/^write-[a-z0-9]{1,20}$/)),
   kinds: Schema.Array(
     Schema.String.check(
@@ -163,12 +175,21 @@ const setup = ({
     SessionManager.layer(
       sql,
       (key: string) =>
-        live() ? Effect.succeed(writer(key === "agent" ? "agent" : "person")) : Effect.fail(NotGranted.make({})),
+        live()
+          ? Effect.succeed(writer(key === "agent" ? "agent" : "person"))
+          : Effect.fail(NotGranted.make({})),
       policy,
     );
 
-  const signer = (writeId: string = id, kind: string = "answered", process = PROCESS, p: string = parent) =>
-    SessionManager.use((s) => s.signer(p, process, kind)).pipe(Effect.provideService(SignRequest, { id: writeId }));
+  const signer = (
+    writeId: string = id,
+    kind: string = "answered",
+    process = PROCESS,
+    p: string = parent,
+  ) =>
+    SessionManager.use((s) => s.signer(p, process, kind)).pipe(
+      Effect.provideService(SignRequest, { id: writeId }),
+    );
 
   return {
     PROCESS,
@@ -204,10 +225,13 @@ const authorityProperty = (
 
 const snapshot = (sql: Sql) =>
   JSON.stringify(
-    Arr.map(sql.exec("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"), ({ name }) => [
-      name,
-      Arr.map(sql.exec(`SELECT * FROM "${String(name)}"`), (row) => JSON.stringify(row)).sort(),
-    ]),
+    Arr.map(
+      sql.exec("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"),
+      ({ name }) => [
+        name,
+        Arr.map(sql.exec(`SELECT * FROM "${String(name)}"`), (row) => JSON.stringify(row)).sort(),
+      ],
+    ),
   );
 
 // A synchronous Sql fault after the writes, before commit. The driver must roll it all back.
@@ -240,13 +264,18 @@ const commitFault = (inner: Sql) => {
 };
 
 /** Holds that `error` is the signer's own refusal, for that reason. */
-const refusedFor = (error: SigningRefused | NotGranted | SessionManagerError | null, reason: string) => {
+const refusedFor = (
+  error: SigningRefused | NotGranted | SessionManagerError | null,
+  reason: string,
+) => {
   expect(error).toHaveProperty("_tag", "SigningRefused");
   expect(error).toHaveProperty("reason", reason);
 };
 
 /** The fault a service's own error keeps under its tagged reason (0119). */
-const kept = Schema.decodeUnknownSync(Schema.Struct({ reason: Schema.Struct({ cause: Schema.Unknown }) }));
+const kept = Schema.decodeUnknownSync(
+  Schema.Struct({ reason: Schema.Struct({ cause: Schema.Unknown }) }),
+);
 
 const signingLaws = (open: Open) => {
   it.prop(
@@ -510,7 +539,9 @@ const signingLaws = (open: Open) => {
           yield* s.end(PROCESS);
         }).pipe(Effect.provide(authority(first.sql)));
         yield* first.reopen;
-        expect(yield* Effect.flip(signer()).pipe(Effect.provide(authority(first.sql)))).toMatchObject({
+        expect(
+          yield* Effect.flip(signer()).pipe(Effect.provide(authority(first.sql))),
+        ).toMatchObject({
           reason: "ended",
         });
       }),
@@ -541,7 +572,9 @@ const signingLaws = (open: Open) => {
           const s = yield* SessionManager;
           yield* s.record(saved());
           yield* s.delivered(parent, PROCESS);
-          expect(yield* Effect.flip(signer("a", "saved", PROCESS, `in-${START}-999`))).toMatchObject({
+          expect(
+            yield* Effect.flip(signer("a", "saved", PROCESS, `in-${START}-999`)),
+          ).toMatchObject({
             reason: "not_delivered",
           });
         }).pipe(Effect.provide(authority(sql)));
@@ -554,7 +587,11 @@ const signingLaws = (open: Open) => {
 const signalLaws = (open: Open) => {
   it.effect.prop(
     "B2: the signer refuses notice ids as signal without spending the parent or saving a receipt",
-    [Schema.Literals(["person", "agent", "recovered"]), Schema.String, Schema.Literals(["", " ", "\n", "\t"])],
+    [
+      Schema.Literals(["person", "agent", "recovered"]),
+      Schema.String,
+      Schema.Literals(["", " ", "\n", "\t"]),
+    ],
     ([sender, key, space]) =>
       Effect.gen(function* () {
         const { sql } = yield* open;

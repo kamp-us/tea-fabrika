@@ -2,6 +2,7 @@
 // fail or write down what they were asked, the slots that fail or keep a log, the classes of the plan's generators, and the flows the leak law
 // watches. They live apart from `Secrets.test-support.ts`, which the laws of the store side import: a law there must not wait for signing.
 import { Arbitrary, Context, Effect, Layer, Predicate, Redacted, Schema, type Scope } from "effect";
+
 import * as Errors from "./Errors.ts";
 import { declare, ITEM, memoryRoute, type Route, settings } from "./Fetch.test-support.ts";
 import * as MemoryStore from "./MemoryStore.ts";
@@ -11,7 +12,14 @@ import * as Recorder from "./Recorder.ts";
 import { between, marker, nameTexture, pick, quoting } from "./Secrets.test-support.ts";
 import * as Secrets from "./Secrets.ts";
 import * as Signature from "./Signature.ts";
-import { armor, bytesTexture, type Form, realKey, standIn, type SignedBytes } from "./Signer.test-support.ts";
+import {
+  armor,
+  bytesTexture,
+  type Form,
+  realKey,
+  standIn,
+  type SignedBytes,
+} from "./Signer.test-support.ts";
 import * as Signer from "./Signer.ts";
 import * as SigningKey from "./SigningKey.ts";
 import * as Store from "./Store.ts";
@@ -19,12 +27,18 @@ import * as Store from "./Store.ts";
 // ---- the app's side: a proof key and a declared signing key
 
 /** The proof key of a test app, as `MaySignWith` is the real app's: a Context key whose value says which object its check was for. */
-export class MaySign extends Context.Service<MaySign, { readonly object: string }>()("@kalfa/secrets/test/MaySign") {}
+export class MaySign extends Context.Service<MaySign, { readonly object: string }>()(
+  "@kalfa/secrets/test/MaySign",
+) {}
 
 /** A given RSA signing key accepting the place `memory`, declared from a drawn name. `given` takes a name written in code, so a drawn one is the one place the check is stepped over. */
 export const declareKey = (name: string) =>
   // @ts-expect-error a drawn name is plain text, and `SigningKey.given` takes a name written in code
-  SigningKey.given(name, { algorithm: Signature.rsaPkcs1v15Sha256, sign: MaySign, place: "memory" });
+  SigningKey.given(name, {
+    algorithm: Signature.rsaPkcs1v15Sha256,
+    sign: MaySign,
+    place: "memory",
+  });
 
 type Key = ReturnType<typeof declareKey>;
 
@@ -54,7 +68,9 @@ export const signDeps = (
 ) => Layer.mergeAll(MemoryStore.layer(put), MemoryStore.recorder, MemoryStore.publicKeys);
 
 /** `Secrets.layer` over the given stores, declarations and routes, with its needs given by `deps`. */
-export const signEnvironment = <ROut extends Recorder.Recorder | PublicKeys.PublicKeys | MemoryStore.Contents>(
+export const signEnvironment = <
+  ROut extends Recorder.Recorder | PublicKeys.PublicKeys | MemoryStore.Contents,
+>(
   stores: ReadonlyArray<Store.Any>,
   declared: ReadonlyArray<Declaration>,
   routes: ReadonlyArray<Route>,
@@ -82,7 +98,8 @@ export const signTexture = Arbitrary.all({
 export type SignTexture = typeof signTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** The seed of a drawn texture's key `index`. */
-export const seedAt = (texture: SignTexture, index: number): string => `${texture.seeds[index] ?? "seed"}-${index}`;
+export const seedAt = (texture: SignTexture, index: number): string =>
+  `${texture.seeds[index] ?? "seed"}-${index}`;
 
 /** A value as text, for the class (m): the other kind of thing an item can hold. */
 export const heldValue = (texture: SignTexture): string => `${texture.value}-a-value`;
@@ -99,7 +116,11 @@ const signer = <Item, R>(store: Store.Store<string, Item, R>): Store.Signs<Item,
 };
 
 /** A fixed answer a spy gives: a signature of one byte, version 1, and a public key of one byte. */
-const SPY_KEY = { version: Name.Version.make("1"), algorithm: "rsaPkcs1v15Sha256", spki: new Uint8Array([7]) } as const;
+const SPY_KEY = {
+  version: Name.Version.make("1"),
+  algorithm: "rsaPkcs1v15Sha256",
+  spki: new Uint8Array([7]),
+} as const;
 
 /** A store that signs and says what it was asked, in order, and what each ask was for. */
 interface Spy {
@@ -123,7 +144,11 @@ export const spySigning = (id: string, place: Store.Place = "memory"): Spy => {
             asked.push(item);
 
             return new Store.Found({
-              value: { signature: new Uint8Array([1]), version: SPY_KEY.version, publicKey: SPY_KEY },
+              value: {
+                signature: new Uint8Array([1]),
+                version: SPY_KEY.version,
+                publicKey: SPY_KEY,
+              },
             });
           }),
         current: (item: string) =>
@@ -147,7 +172,10 @@ const holdsOnly = (id: string, place: Store.Place = "store") =>
       read: (_item: string, name) =>
         Effect.succeed(
           new Store.Found({
-            value: { value: Redacted.make("held", { label: name }), version: Name.Version.make("1") },
+            value: {
+              value: Redacted.make("held", { label: name }),
+              version: Name.Version.make("1"),
+            },
           }),
         ),
     },
@@ -160,8 +188,10 @@ export const failingSigning = (text: string) =>
     item: Schema.NonEmptyString,
     place: "memory",
     signs: {
-      sign: (_item: string) => Effect.fail(new Errors.StoreFailed({ cause: Redacted.make(quoting(text)) })),
-      current: (_item: string) => Effect.fail(new Errors.StoreFailed({ cause: Redacted.make(quoting(text)) })),
+      sign: (_item: string) =>
+        Effect.fail(new Errors.StoreFailed({ cause: Redacted.make(quoting(text)) })),
+      current: (_item: string) =>
+        Effect.fail(new Errors.StoreFailed({ cause: Redacted.make(quoting(text)) })),
     },
   });
 
@@ -196,7 +226,12 @@ export const tracedMemory = (
   log: Array<string>,
   afterSign: (item: string) => Effect.Effect<void, never, MemoryStore.Contents> = () => Effect.void,
 ) =>
-  Store.make<"memory", string, MemoryStore.Contents | Signer.Signer, MemoryStore.Contents | Signer.Signer>({
+  Store.make<
+    "memory",
+    string,
+    MemoryStore.Contents | Signer.Signer,
+    MemoryStore.Contents | Signer.Signer
+  >({
     id: "memory",
     item: Schema.NonEmptyString,
     place: "memory",
@@ -229,7 +264,8 @@ export interface Fault {
   readonly read?: string;
 }
 
-const recordFailed = (text: string) => new Errors.RecordFailed({ cause: Redacted.make(quoting(text)) });
+const recordFailed = (text: string) =>
+  new Errors.RecordFailed({ cause: Redacted.make(quoting(text)) });
 
 /**
  * The recorder and the kept public keys, each writing its calls to `log` (`record:<tag>`, `keep`, `read`) and each failing when `fault` says so.
@@ -289,7 +325,9 @@ export const slots = (
 
 /** A held store: items hold the text a person put, and each put is the next version of its own, which is the store's label and no one else's. */
 interface Held {
-  readonly store: Store.Store<string, string, never> & { readonly holds: Store.Holds<string, never> };
+  readonly store: Store.Store<string, string, never> & {
+    readonly holds: Store.Holds<string, never>;
+  };
   readonly put: (item: string, text: string) => void;
   readonly remove: (item: string) => void;
 }
@@ -395,7 +433,11 @@ export const keyStarts = (drawn: KeyStartDrawn): ReadonlyArray<KeyStart> => {
   const exact = spySigning(`${word}-exact`, tight).store;
   const stores: ReadonlyArray<Store.Any> = [looser, onlyHolds, signsOnly, exact, MemoryStore.store];
 
-  const route = (index: number, store: string, item: string): Route => ({ name: name(index), store, item });
+  const route = (index: number, store: string, item: string): Route => ({
+    name: name(index),
+    store,
+    item,
+  });
 
   const good = (index: number) => ({
     key: declareKeyIn(name(index), "memory"),
@@ -406,17 +448,35 @@ export const keyStarts = (drawn: KeyStartDrawn): ReadonlyArray<KeyStart> => {
     k: {
       key: declareKeyIn(name(2), tight),
       routes: [route(2, looser.id, "x")],
-      expected: { tag: "RouteRefused", secret: name(2), store: looser.id, reason: "place", place: loose },
+      expected: {
+        tag: "RouteRefused",
+        secret: name(2),
+        store: looser.id,
+        reason: "place",
+        place: loose,
+      },
     },
     z: {
       key: declareKeyIn(name(3), "memory"),
       routes: [route(3, onlyHolds.id, "x")],
-      expected: { tag: "RouteRefused", secret: name(3), store: onlyHolds.id, reason: "port", port: "signs" },
+      expected: {
+        tag: "RouteRefused",
+        secret: name(3),
+        store: onlyHolds.id,
+        reason: "port",
+        port: "signs",
+      },
     },
     holds: {
       key: declare(name(4)),
       routes: [route(4, signsOnly.id, "x")],
-      expected: { tag: "RouteRefused", secret: name(4), store: signsOnly.id, reason: "port", port: "holds" },
+      expected: {
+        tag: "RouteRefused",
+        secret: name(4),
+        store: signsOnly.id,
+        reason: "port",
+        port: "holds",
+      },
     },
   } as const;
 
@@ -436,8 +496,9 @@ export const keyStarts = (drawn: KeyStartDrawn): ReadonlyArray<KeyStart> => {
     };
   };
 
-  const order = BAD.map((each, index) => ({ each, weight: drawn.weights[index] ?? 0, index })).sort((left, right) =>
-    left.weight === right.weight ? left.index - right.index : left.weight - right.weight,
+  const order = BAD.map((each, index) => ({ each, weight: drawn.weights[index] ?? 0, index })).sort(
+    (left, right) =>
+      left.weight === right.weight ? left.index - right.index : left.weight - right.weight,
   );
 
   const fine = PLACES.map((place, index) => ({
@@ -501,7 +562,10 @@ export interface KeySource {
 export const standInSource = (seed: string): KeySource => {
   const stand = standIn();
 
-  return { layer: stand.layer, text: (algorithm, index, form) => stand.text(algorithm, `${seed}-${index}`, form) };
+  return {
+    layer: stand.layer,
+    text: (algorithm, index, form) => stand.text(algorithm, `${seed}-${index}`, form),
+  };
 };
 
 /** A source of keys that is the real `Signer`, with throwaway keys: the vector's first among the RSA ones. */
@@ -560,14 +624,18 @@ interface SignFlowInput {
 }
 
 /** The (e) text of a drawn marker: PEM armor around base64 that is no key. */
-export const armoredText = (core: string): string => armor("pkcs8", [`${core}${"A".repeat(40)}`.slice(0, 64), "BBBB"]);
+export const armoredText = (core: string): string =>
+  armor("pkcs8", [`${core}${"A".repeat(40)}`.slice(0, 64), "BBBB"]);
 
 /**
  * Builds one flow for the key the person put: a value in the item where a key signs (m), nothing there (l), a key of the other algorithm (n), a store that
  * fails (r) or throws (y) quoting the key's text, a recorder (s), a keep (t) or a read (u) that fails quoting it, a replaced key (w), a proof for another
  * key, and a key held as text (held). A key is in the store in every flow that can sign, so a leak has one to show.
  */
-export const signFlow = (id: SignFlowId, input: SignFlowInput): Effect.Effect<SignFlow, never, Scope.Scope> =>
+export const signFlow = (
+  id: SignFlowId,
+  input: SignFlowInput,
+): Effect.Effect<SignFlow, never, Scope.Scope> =>
   Effect.gen(function* () {
     const { source } = input;
     const key = declareKey(SIGN_NAME);
@@ -583,7 +651,10 @@ export const signFlow = (id: SignFlowId, input: SignFlowInput): Effect.Effect<Si
       );
 
     const first = yield* read(Signature.rsaPkcs1v15Sha256, rsaText);
-    const second = yield* read(Signature.rsaPkcs1v15Sha256, source.text(Signature.rsaPkcs1v15Sha256, 1, "pkcs8"));
+    const second = yield* read(
+      Signature.rsaPkcs1v15Sha256,
+      source.text(Signature.rsaPkcs1v15Sha256, 1, "pkcs8"),
+    );
     const other = yield* read(Signature.ed25519, edText);
     const log: Array<string> = [];
     const route = [memoryRoute(SIGN_NAME)];
@@ -674,7 +745,12 @@ export const signFlow = (id: SignFlowId, input: SignFlowInput): Effect.Effect<Si
             Layer.mergeAll(MemoryStore.layer({ keys: keys.u }), slots(log, { read: rsaText })),
           );
         case "l":
-          return signEnvironment([MemoryStore.store], [key], route, Layer.mergeAll(MemoryStore.layer(), slots(log)));
+          return signEnvironment(
+            [MemoryStore.store],
+            [key],
+            route,
+            Layer.mergeAll(MemoryStore.layer(), slots(log)),
+          );
         case "m":
           return signEnvironment(
             [MemoryStore.store],
@@ -699,7 +775,9 @@ export const signFlow = (id: SignFlowId, input: SignFlowInput): Effect.Effect<Si
       }
     })();
 
-    const context = yield* Layer.build(world.pipe(Layer.provideMerge(source.layer))).pipe(Effect.orDie);
+    const context = yield* Layer.build(world.pipe(Layer.provideMerge(source.layer))).pipe(
+      Effect.orDie,
+    );
 
     const sign = signAs(key, object, input.bytes).pipe(Effect.provide(context));
 

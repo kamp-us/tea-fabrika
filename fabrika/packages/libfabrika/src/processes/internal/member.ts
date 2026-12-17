@@ -1,4 +1,5 @@
 import { Option, Result } from "effect";
+
 import type { Sender, SendersError } from "../../permissions/Senders.ts";
 import type { Life } from "./processTable.ts";
 

@@ -5,6 +5,7 @@
 // on the object a call entered, the span rows the object still holds after the call (`unsent`), and the span
 // rows the Record stub received: they never read the sink's state, only what it commits and ships.
 import { DatabaseSync } from "node:sqlite";
+
 import { Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor, Stub } from "@kampus/vitest";
@@ -15,6 +16,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { vi } from "vitest";
+
 import { Writer } from "../access/SessionManager.ts";
 import { InputId } from "../ledger/Log.ts";
 import { nodeSql } from "../ledger/NodeSqlite.ts";
@@ -41,9 +43,9 @@ const PROGRAM = "test/counter";
 const CODE = {
   // The code's SHA-256 in hex, through Effect's Digest on the platform's WebCrypto.
   hash: await Effect.runPromise(
-    Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode("call-spans"))).pipe(
-      Effect.provide(Digest.layerWebCrypto),
-    ),
+    Digest.Digest.use((digest) =>
+      digest.digestHex(Digest.sha256, new TextEncoder().encode("call-spans")),
+    ).pipe(Effect.provide(Digest.layerWebCrypto)),
   ),
   source: "call-spans",
 };
@@ -107,8 +109,9 @@ const handles = (db: DatabaseSync) => {
     unsent: () =>
       sql.exec(`SELECT name FROM sqlite_master WHERE name = 'unsent'`).length === 0
         ? 0
-        : Schema.decodeUnknownSync(Schema.Struct({ n: Schema.Number }))(sql.exec(`SELECT count(*) AS n FROM unsent`)[0])
-            .n,
+        : Schema.decodeUnknownSync(Schema.Struct({ n: Schema.Number }))(
+            sql.exec(`SELECT count(*) AS n FROM unsent`)[0],
+          ).n,
     /** Every transaction the object's storage ran, a span's or not. */
     transactions: () => transactions,
     storage: {
@@ -172,9 +175,12 @@ const Delivered = Schema.Struct({
 });
 
 /** A call on an object stub rejected. */
-class CallFailure extends Schema.TaggedError<CallFailure, { readonly brand: unique symbol }>()("CallFailure", {
-  cause: Schema.Defect(),
-}) {}
+class CallFailure extends Schema.TaggedError<CallFailure, { readonly brand: unique symbol }>()(
+  "CallFailure",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /** A Durable Object stub's calls, by the RPC's own name. */
 type Calls = { readonly [method: string]: (...args: ReadonlyArray<unknown>) => Promise<unknown> };
@@ -182,7 +188,11 @@ type Calls = { readonly [method: string]: (...args: ReadonlyArray<unknown>) => P
 /** The member of `service` named `method`, run: a member is an Effect or a function that answers one. */
 const isRun = (value: unknown): value is Effect.Effect<unknown, unknown> => Effect.isEffect(value);
 
-const member = (service: object, method: string, args: ReadonlyArray<unknown>): Effect.Effect<unknown, unknown> => {
+const member = (
+  service: object,
+  method: string,
+  args: ReadonlyArray<unknown>,
+): Effect.Effect<unknown, unknown> => {
   const found = Object.entries(service).find(([key]) => key === method)?.[1];
 
   if (isRun(found)) {
@@ -225,7 +235,10 @@ const open = Effect.fnUntraced(function* () {
   } as unknown as DurableObjectState;
 
   // The runtimes need `env`, and the stubs in `env` need the runtimes: each stub reads its runtime when called.
-  const runtimes: { project?: ReturnType<typeof projectRuntime>; process?: ReturnType<typeof processRuntime> } = {};
+  const runtimes: {
+    project?: ReturnType<typeof projectRuntime>;
+    process?: ReturnType<typeof processRuntime>;
+  } = {};
 
   const projectStub = Stub.make<Calls>((method) => (...args) => {
     const runtime = Option.getOrThrow(Option.fromUndefinedOr(runtimes.project));
@@ -235,7 +248,9 @@ const open = Effect.fnUntraced(function* () {
     }
 
     return runtime.runPromise(
-      ProjectService.use((service) => member(service, method === "clientConnect" ? "connect" : method, args)),
+      ProjectService.use((service) =>
+        member(service, method === "clientConnect" ? "connect" : method, args),
+      ),
     );
   });
 
@@ -293,7 +308,8 @@ const open = Effect.fnUntraced(function* () {
     // No gateway runs here: the door's two calls a Process makes, the check of a letter and the retiring of an
     // ended process's session, accept at once.
     // SAFETY: no client dials this Project, so those two are the only GatewayCalls members called on the door.
-    door: () => Effect.succeed({ checkDelivery: () => Effect.void, retire: () => Effect.void } as never),
+    door: () =>
+      Effect.succeed({ checkDelivery: () => Effect.void, retire: () => Effect.void } as never),
   });
 
   const process = processRuntime(processCtx, env, programs);
@@ -320,7 +336,10 @@ const open = Effect.fnUntraced(function* () {
 
   yield* call(projectStub, "info");
   yield* Deferred.await(entered);
-  yield* Effect.tryPromise({ try: () => Promise.all(deliveries), catch: (cause) => new CallFailure({ cause }) });
+  yield* Effect.tryPromise({
+    try: () => Promise.all(deliveries),
+    catch: (cause) => new CallFailure({ cause }),
+  });
 
   return { projectHandles, processHandles, projectStub, processStub, call, shipped };
 });
@@ -416,7 +435,10 @@ describe("T753 L16 a call commits its spans together", () => {
                 yield* w.call(w.processStub, "init");
                 break;
               case "process.restart":
-                yield* w.call(w.processStub, "restart", { id: `restart-${++restarts}`, build: CODE.hash });
+                yield* w.call(w.processStub, "restart", {
+                  id: `restart-${++restarts}`,
+                  build: CODE.hash,
+                });
                 break;
               case "process.mailed":
                 yield* w.call(w.processStub, "mailed");
@@ -470,7 +492,10 @@ describe("T753 L16 a call commits its spans together", () => {
 
             for (const row of w.shipped) {
               expect(
-                [row.span.attributes["fab.settings"] !== undefined, row.span.attributes["fab.build"] !== undefined],
+                [
+                  row.span.attributes["fab.settings"] !== undefined,
+                  row.span.attributes["fab.build"] !== undefined,
+                ],
                 `${move} shipped the span ${row.span.name} without fab.settings and fab.build`,
               ).toEqual([true, true]);
             }
@@ -483,7 +508,12 @@ describe("T753 L16 a call commits its spans together", () => {
   // `project.publish` span then lands as a span row, in a commit of its own, where main records none.
   it.effect.prop(
     "A6 a Project publish adds no span row and no commit to the Project's database",
-    { updates: Schema.Array(Schema.Literals(["whole", "patch"])).check(Schema.isMinLength(1), Schema.isMaxLength(5)) },
+    {
+      updates: Schema.Array(Schema.Literals(["whole", "patch"])).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(5),
+      ),
+    },
     ({ updates }) =>
       Effect.scoped(
         Effect.gen(function* () {

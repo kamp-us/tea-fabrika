@@ -1,6 +1,5 @@
 // The desk worlds of WindowMachine.desk.laws.test.ts: Desk S2a's tezgah walk, S3's focus walk and S4's fold readers.
 import { applyCell } from "@demlik/tea";
-
 import * as Arr from "effect/Array";
 import * as Function from "effect/Function";
 import * as Match from "effect/Match";
@@ -11,16 +10,14 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as SchemaAST from "effect/SchemaAST";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import type { Binding } from "../runtime/Program.ts";
 import * as Layout from "../tezgah/Layout.ts";
 import { type TezgahView, type Tile, type TileId, Workspace } from "../tezgah/Workspace.ts";
 import { linkTimer } from "../transport/Link.ts";
 import * as Keys from "./Keys.ts";
 import { optimisticState } from "./Tezgah.ts";
-import { type WindowModel, type WindowMsg, windowMachineFor } from "./WindowMachine.ts";
-
 import {
   type Cmd,
   EMPTY,
@@ -34,6 +31,7 @@ import {
   tileFor,
   type Write,
 } from "./WindowMachine.test-support.ts";
+import { type WindowModel, type WindowMsg, windowMachineFor } from "./WindowMachine.ts";
 import { EXITS } from "./WindowMachineFollow.test-support.ts";
 
 // Desk S2a, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): law L10 of the
@@ -68,18 +66,33 @@ const typeId = (prefix: string, n: number): string => {
 
 /** The tiles a start is given, named by processes tezgah never shows, so a read of one of their
  *  streams can only come from the given list, never from tezgah's view. */
-export const GIVEN = Arr.map(["given:1", "given:2", "given:3"], (name, i) => ({ id: `given_${i + 1}`, name }));
+export const GIVEN = Arr.map(["given:1", "given:2", "given:3"], (name, i) => ({
+  id: `given_${i + 1}`,
+  name,
+}));
 
 export const DESK_PERSON = typeId("person", 41);
 
 export const TEZGAH_PID = "process_of_tezgah";
 
-const DESK_ADMITTED = { version: 1, ping: 5_000, identity: { key: "SHA256:k", person: DESK_PERSON, as: "window" } };
+const DESK_ADMITTED = {
+  version: 1,
+  ping: 5_000,
+  identity: { key: "SHA256:k", person: DESK_PERSON, as: "window" },
+};
 
-export const deskWindow = windowMachineFor({ decode: () => Schema.decodeUnknownSync(ListView), tile: tileFor });
+export const deskWindow = windowMachineFor({
+  decode: () => Schema.decodeUnknownSync(ListView),
+  tile: tileFor,
+});
 
 /** tezgah's workspaces as the brain holds them: each workspace's tiles in reading order, by number. */
-type Desk = { rev: number; spaces: Map<number, Array<string>>; shows: Map<string, string>; next: number };
+type Desk = {
+  rev: number;
+  spaces: Map<number, Array<string>>;
+  shows: Map<string, string>;
+  next: number;
+};
 
 /** The brain's view as the wire carries it: each workspace one row, its percents summing to 100. */
 const deskView = (d: Desk) => ({
@@ -147,10 +160,16 @@ export type DeskEvent = {
   readonly w: DeskWorld;
 };
 
-export const deskTiles = (d: Desk) => Arr.map(d.spaces.get(1) ?? [], (id) => ({ id, name: d.shows.get(id) ?? "" }));
+export const deskTiles = (d: Desk) =>
+  Arr.map(d.spaces.get(1) ?? [], (id) => ({ id, name: d.shows.get(id) ?? "" }));
 
 /** Steps the desk window and keeps every Cmd it hands out until it is answered. */
-export const deskStep = (w: DeskWorld, m: WindowMsg, machine: typeof deskWindow, each: (e: DeskEvent) => void) => {
+export const deskStep = (
+  w: DeskWorld,
+  m: WindowMsg,
+  machine: typeof deskWindow,
+  each: (e: DeskEvent) => void,
+) => {
   const prev = w.s;
   // SAFETY: `machine` is a desk window, whose model is WindowModel and whose Cmds each have a `type`.
   const [next, cmds] = applyCell(machine, prev, m) as readonly [WindowModel, ReadonlyArray<Cmd>];
@@ -160,14 +179,23 @@ export const deskStep = (w: DeskWorld, m: WindowMsg, machine: typeof deskWindow,
 };
 
 /** The hello exchange on dial 1, as the door runs it: a challenge, a hello, the admission. */
-export const goOnline = (w: DeskWorld, machine: typeof deskWindow, each: (e: DeskEvent) => void, dial = 1) => {
+export const goOnline = (
+  w: DeskWorld,
+  machine: typeof deskWindow,
+  each: (e: DeskEvent) => void,
+  dial = 1,
+) => {
   const key = Option.getOrUndefined(Arr.findFirst(w.waiting, (c) => c._tag === "key"));
 
   if (key !== undefined) {
     deskStep(
       w,
       // SAFETY: `key` is the key Cmd the boot handed out, and `{found, fingerprint}` is the key Cmd's ok value.
-      { ...Tag.cases.key_ok.make({}), cmd: key, value: { found: "created", fingerprint: "SHA256:k" } } as WindowMsg,
+      {
+        ...Tag.cases.key_ok.make({}),
+        cmd: key,
+        value: { found: "created", fingerprint: "SHA256:k" },
+      } as WindowMsg,
       machine,
       each,
     );
@@ -187,15 +215,27 @@ export const goOnline = (w: DeskWorld, machine: typeof deskWindow, each: (e: Des
     machine,
     each,
   );
-  const hello = Option.getOrUndefined(Arr.findFirst(w.waiting, (c) => c._tag === "hello" && c["dial"] === dial));
+  const hello = Option.getOrUndefined(
+    Arr.findFirst(w.waiting, (c) => c._tag === "hello" && c["dial"] === dial),
+  );
 
   if (hello !== undefined) {
     // SAFETY: `hello` is the hello Cmd the window handed out, whose ok value is null.
-    deskStep(w, { ...Tag.cases.hello_ok.make({}), cmd: hello, value: null } as WindowMsg, machine, each);
+    deskStep(
+      w,
+      { ...Tag.cases.hello_ok.make({}), cmd: hello, value: null } as WindowMsg,
+      machine,
+      each,
+    );
     deskStep(
       w,
       // SAFETY: the frame case of Own is `{type, dial, text, at, ms?}`, and this builds it without `ms`.
-      { ...Tag.cases.frame.make({}), dial, text: rpc({ id: hello["id"], result: DESK_ADMITTED }), at: 2 } as WindowMsg,
+      {
+        ...Tag.cases.frame.make({}),
+        dial,
+        text: rpc({ id: hello["id"], result: DESK_ADMITTED }),
+        at: 2,
+      } as WindowMsg,
       machine,
       each,
     );
@@ -230,7 +270,9 @@ const deskMoves = (w: DeskWorld, c: DeskPick): ReadonlyArray<() => WindowMsg | n
     out.push(() => {
       if (f.call._tag === "read") {
         const name = Function.pipe(f.call.stream, Str.replace(/^processes\//, ""));
-        const process = Function.pipe(name, Str.startsWith("tezgah:")) ? TEZGAH_PID : `process_of_${name}`;
+        const process = Function.pipe(name, Str.startsWith("tezgah:"))
+          ? TEZGAH_PID
+          : `process_of_${name}`;
         // A stream no process was ever started on reads as the brain sends it: no entries.
         const none = Function.pipe(name, Str.startsWith("tezgah:")) && !w.up;
 
@@ -258,7 +300,12 @@ const deskMoves = (w: DeskWorld, c: DeskPick): ReadonlyArray<() => WindowMsg | n
         }
 
         // SAFETY: this flight is an open, and open_ok's value is `{rev, view}` with a JSON view.
-        return { ...Tag.cases.open_ok.make({}), ...on, value: { rev: 0, view: EMPTY }, ms: c.ms } as WindowMsg;
+        return {
+          ...Tag.cases.open_ok.make({}),
+          ...on,
+          value: { rev: 0, view: EMPTY },
+          ms: c.ms,
+        } as WindowMsg;
       }
 
       if (f.call._tag === "send") {
@@ -276,7 +323,9 @@ const deskMoves = (w: DeskWorld, c: DeskPick): ReadonlyArray<() => WindowMsg | n
     });
   }
 
-  for (const cmd of Arr.filter(w.waiting, (x) => ["now", "record", "persist", "write", "ping"].includes(x._tag))) {
+  for (const cmd of Arr.filter(w.waiting, (x) =>
+    ["now", "record", "persist", "write", "ping"].includes(x._tag),
+  )) {
     out.push(
       // SAFETY: `cmd` is a waiting now, record, persist, write or ping Cmd, and each has a `<type>_ok` Msg of
       // `cmd` and `value`: `{letter, sentAt}` for now, a boolean for persist, null for the rest.
@@ -285,7 +334,10 @@ const deskMoves = (w: DeskWorld, c: DeskPick): ReadonlyArray<() => WindowMsg | n
           ...keyed(`${cmd._tag}_ok`),
           cmd,
           value: Match.value(cmd._tag).pipe(
-            Match.when("now", () => ({ letter: `letter_${c.pick}`, sentAt: "2026-11-14T00:00:00.000Z" })),
+            Match.when("now", () => ({
+              letter: `letter_${c.pick}`,
+              sentAt: "2026-11-14T00:00:00.000Z",
+            })),
             Match.when("persist", () => true),
             Match.orElse(() => null),
           ),
@@ -370,13 +422,21 @@ export const deskFold = (
     next: 2,
   };
 
-  const ctx = withDesk ? { tiles: GIVEN, tab: TAB, tezgah: { workspace: 1 } } : { tiles: GIVEN, tab: TAB };
+  const ctx = withDesk
+    ? { tiles: GIVEN, tab: TAB, tezgah: { workspace: 1 } }
+    : { tiles: GIVEN, tab: TAB };
   // SAFETY: both shapes are the window's WindowCtx (its tiles, its tab, and with a
   // desk tezgah's workspace), a type WindowMachine.ts does not export.
   const [s0, cmds0] = machine.init(null, ctx as never);
   const w: DeskWorld = { s: s0, waiting: [...cmds0], desk, shown: null, subscribed: false, up };
   // SAFETY: the seen case of Own is exactly `{type, rev}`, the fields this builds.
-  each({ prev: s0, m: { ...Tag.cases.seen.make({}), rev: 0 } as WindowMsg, next: s0, cmds: cmds0, w });
+  each({
+    prev: s0,
+    m: { ...Tag.cases.seen.make({}), rev: 0 } as WindowMsg,
+    next: s0,
+    cmds: cmds0,
+    w,
+  });
   goOnline(w, machine, each);
   const dialed = new Set([1]);
 
@@ -399,7 +459,9 @@ export const deskFold = (
 };
 
 export const reads = (cmds: ReadonlyArray<Cmd>) =>
-  Arr.flatMap(Arr.filter(cmds, isWrite), (c: Write) => (c.call._tag === "read" ? [String(c.call["stream"])] : []));
+  Arr.flatMap(Arr.filter(cmds, isWrite), (c: Write) =>
+    c.call._tag === "read" ? [String(c.call["stream"])] : [],
+  );
 
 // Desk S3, fabrika/: the window's focus moves walked through the link's life, L26's window half and the
 // lean's offline rule. Written before a window moves focus; `client/Tezgah.laws.test.ts` holds L23 to
@@ -417,13 +479,43 @@ export const reads = (cmds: ReadonlyArray<Cmd>) =>
 // drop while online, the link's timer, or a view tezgah sent. The fake tezgah takes a letter when its
 // send is answered, focuses its `to` and sends its whole view to the window while it is subscribed.
 const FOCUS_ROWS: ReadonlyArray<Binding> = [
-  { does: "tezgah.focus_next", keys: ["<prefix>o", "f6"], word: "focus next", label: "Focus next tile" },
-  { does: "tezgah.focus_previous", keys: ["shift+f6"], word: "focus previous", label: "Focus previous tile" },
+  {
+    does: "tezgah.focus_next",
+    keys: ["<prefix>o", "f6"],
+    word: "focus next",
+    label: "Focus next tile",
+  },
+  {
+    does: "tezgah.focus_previous",
+    keys: ["shift+f6"],
+    word: "focus previous",
+    label: "Focus previous tile",
+  },
   { does: "tezgah.focus_last", keys: ["<prefix>;"], word: "focus last", label: "Focus last tile" },
-  { does: "tezgah.focus_left", keys: ["<prefix>h", "<prefix>arrowleft"], word: "focus left", label: "Focus left" },
-  { does: "tezgah.focus_right", keys: ["<prefix>l", "<prefix>arrowright"], word: "focus right", label: "Focus right" },
-  { does: "tezgah.focus_up", keys: ["<prefix>k", "<prefix>arrowup"], word: "focus up", label: "Focus up" },
-  { does: "tezgah.focus_down", keys: ["<prefix>j", "<prefix>arrowdown"], word: "focus down", label: "Focus down" },
+  {
+    does: "tezgah.focus_left",
+    keys: ["<prefix>h", "<prefix>arrowleft"],
+    word: "focus left",
+    label: "Focus left",
+  },
+  {
+    does: "tezgah.focus_right",
+    keys: ["<prefix>l", "<prefix>arrowright"],
+    word: "focus right",
+    label: "Focus right",
+  },
+  {
+    does: "tezgah.focus_up",
+    keys: ["<prefix>k", "<prefix>arrowup"],
+    word: "focus up",
+    label: "Focus up",
+  },
+  {
+    does: "tezgah.focus_down",
+    keys: ["<prefix>j", "<prefix>arrowdown"],
+    word: "focus down",
+    label: "Focus down",
+  },
 ];
 
 const FOCUS_BACKEND = Keys.backend("electron", "linux");
@@ -438,16 +530,17 @@ export const focusWindow = windowMachineFor({
 
 type FocusTo = "next" | "previous" | "last" | "left" | "right" | "up" | "down";
 
-const FOCUS_PRESSES: ReadonlyArray<{ readonly keys: ReadonlyArray<string>; readonly to: FocusTo }> = [
-  { keys: ["ctrl+b", "o"], to: "next" },
-  { keys: ["f6"], to: "next" },
-  { keys: ["shift+f6"], to: "previous" },
-  { keys: ["ctrl+b", ";"], to: "last" },
-  { keys: ["ctrl+b", "h"], to: "left" },
-  { keys: ["ctrl+b", "arrowright"], to: "right" },
-  { keys: ["ctrl+b", "k"], to: "up" },
-  { keys: ["ctrl+b", "arrowdown"], to: "down" },
-];
+const FOCUS_PRESSES: ReadonlyArray<{ readonly keys: ReadonlyArray<string>; readonly to: FocusTo }> =
+  [
+    { keys: ["ctrl+b", "o"], to: "next" },
+    { keys: ["f6"], to: "next" },
+    { keys: ["shift+f6"], to: "previous" },
+    { keys: ["ctrl+b", ";"], to: "last" },
+    { keys: ["ctrl+b", "h"], to: "left" },
+    { keys: ["ctrl+b", "arrowright"], to: "right" },
+    { keys: ["ctrl+b", "k"], to: "up" },
+    { keys: ["ctrl+b", "arrowdown"], to: "down" },
+  ];
 
 /** The workspace the window draws. */
 export const drawnHere = (s: WindowModel) => {
@@ -455,7 +548,9 @@ export const drawnHere = (s: WindowModel) => {
   const view = client === undefined ? null : optimisticState(client);
 
   return Option.getOrNull(
-    Option.flatMap(Option.fromNullishOr(view), (v) => Arr.findFirst(v.workspaces, (w) => w.n === client?.workspace)),
+    Option.flatMap(Option.fromNullishOr(view), (v) =>
+      Arr.findFirst(v.workspaces, (w) => w.n === client?.workspace),
+    ),
   );
 };
 
@@ -533,7 +628,10 @@ export const focusDesk = (
 
   const on = Layout.order(w.layout)[focus % Layout.order(w.layout).length]!;
 
-  return { workspaces: [{ ...w, focus: on, recent: [on, ...Arr.filter(w.recent, (t) => t !== on)] }], tiles };
+  return {
+    workspaces: [{ ...w, focus: on, recent: [on, ...Arr.filter(w.recent, (t) => t !== on)] }],
+    tiles,
+  };
 };
 
 /** Whether flight `f` is the window's own inbox wait, the one call the door parks in the focus world
@@ -560,7 +658,9 @@ export const focusMoves = (
     out.push(() => {
       if (f.call._tag === "read") {
         const name = Function.pipe(f.call.stream, Str.replace(/^processes\//, ""));
-        const process = Function.pipe(name, Str.startsWith("tezgah:")) ? TEZGAH_PID : `process_of_${name}`;
+        const process = Function.pipe(name, Str.startsWith("tezgah:"))
+          ? TEZGAH_PID
+          : `process_of_${name}`;
         const started = { _tag: "started", by: "brain", body: { process, name }, rev: 1 };
         const ended = ends && !Function.pipe(name, Str.startsWith("tezgah:")) && c.pick % 2 === 1;
         const reason = EXITS[c.pick % EXITS.length]!;
@@ -568,16 +668,28 @@ export const focusMoves = (
         send({
           ...Tag.cases.read_ok.make({}),
           ...on,
-          value: ended ? [started, { _tag: "exited", by: "brain", body: { process, reason }, rev: 2 }] : [started],
+          value: ended
+            ? [started, { _tag: "exited", by: "brain", body: { process, reason }, rev: 2 }]
+            : [started],
           ms: c.ms,
         } as WindowMsg);
       } else if (f.call._tag === "open" && f.call.pid === TEZGAH_PID) {
         w.subscribed = true;
         // SAFETY: this flight is an open of tezgah's pid, and open_ok's value is `{rev, view}` with a JSON view.
-        send({ ...Tag.cases.open_ok.make({}), ...on, value: { rev: w.pos, view: w.view }, ms: c.ms } as WindowMsg);
+        send({
+          ...Tag.cases.open_ok.make({}),
+          ...on,
+          value: { rev: w.pos, view: w.view },
+          ms: c.ms,
+        } as WindowMsg);
       } else if (f.call._tag === "open") {
         // SAFETY: this flight is an open, and open_ok's value is `{rev, view}` with a JSON view.
-        send({ ...Tag.cases.open_ok.make({}), ...on, value: { rev: 0, view: EMPTY }, ms: c.ms } as WindowMsg);
+        send({
+          ...Tag.cases.open_ok.make({}),
+          ...on,
+          value: { rev: 0, view: EMPTY },
+          ms: c.ms,
+        } as WindowMsg);
       } else if (f.call._tag === "send") {
         const pos = w.took.indexOf(f.call.letter) + 2;
         // SAFETY: this flight is a send, and an accepted Sent is `{_tag, rev, pos}`.
@@ -599,7 +711,9 @@ export const focusMoves = (
     });
   }
 
-  for (const cmd of Arr.filter(w.waiting, (x) => ["now", "record", "persist", "write", "ping"].includes(x._tag))) {
+  for (const cmd of Arr.filter(w.waiting, (x) =>
+    ["now", "record", "persist", "write", "ping"].includes(x._tag),
+  )) {
     out.push(() =>
       // SAFETY: `cmd` is a waiting now, record, persist, write or ping Cmd, and each has a `<type>_ok` Msg of
       // `cmd` and `value`: `{letter, sentAt}` for now, a boolean for persist, null for the rest.
@@ -607,7 +721,10 @@ export const focusMoves = (
         ...keyed(`${cmd._tag}_ok`),
         cmd,
         value: Match.value(cmd._tag).pipe(
-          Match.when("now", () => ({ letter: `letter_${++w.letters}`, sentAt: "2026-11-14T00:00:00.000Z" })),
+          Match.when("now", () => ({
+            letter: `letter_${++w.letters}`,
+            sentAt: "2026-11-14T00:00:00.000Z",
+          })),
           Match.when("persist", () => true),
           Match.orElse(() => null),
         ),
@@ -680,7 +797,11 @@ export const focusMoves = (
     }
 
     // SAFETY: the focus case of Own is `{type, tile, cursor}`, and "item:milk" is within CursorKey's 256 chars.
-    send({ ...Tag.cases.focus.make({}), tile, cursor: c.pick % 2 === 0 ? "item:milk" : null } as WindowMsg);
+    send({
+      ...Tag.cases.focus.make({}),
+      tile,
+      cursor: c.pick % 2 === 0 ? "item:milk" : null,
+    } as WindowMsg);
   });
 
   return out;
@@ -719,7 +840,11 @@ type Extent = { readonly width: number; readonly height: number };
  *  along a row or 20px along a column, a container whose tiles all fold one strip's size, the open
  *  parts share what is left by percent, and the part on the focused path is held at
  *  `min(220 or 120, what the container has)`. */
-const foldDrawn = (w: Workspace, size: Extent, strips: ReadonlySet<string>): ReadonlyMap<string, Extent> => {
+const foldDrawn = (
+  w: Workspace,
+  size: Extent,
+  strips: ReadonlySet<string>,
+): ReadonlyMap<string, Extent> => {
   const out = new Map<string, Extent>();
 
   const walk = (node: Workspace["layout"], box: Extent): void => {
@@ -733,9 +858,13 @@ const foldDrawn = (w: Workspace, size: Extent, strips: ReadonlySet<string>): Rea
     const left = (row ? box.width : box.height) - (node.parts.length - 1) * Layout.GAP;
     const fixed = Arr.map(node.parts, (p) => Arr.every(foldTiles(p.inner), (t) => strips.has(t)));
     const has = left - Arr.filter(fixed, (f) => f).length * FOLD_ACROSS[node.dir];
-    const total = Arr.reduce(node.parts, 0, (sum, p, i) => (fixed[i] === true ? sum : sum + p.percent));
+    const total = Arr.reduce(node.parts, 0, (sum, p, i) =>
+      fixed[i] === true ? sum : sum + p.percent,
+    );
     const lead = Arr.findFirstIndex(node.parts, (p) => foldTiles(p.inner).includes(w.focus));
-    let shares = Arr.map(node.parts, (p, i) => (fixed[i] === true ? FOLD_ACROSS[node.dir] : (has * p.percent) / total));
+    let shares = Arr.map(node.parts, (p, i) =>
+      fixed[i] === true ? FOLD_ACROSS[node.dir] : (has * p.percent) / total,
+    );
     const least = Math.min(row ? FOLD_SMALLEST.width : FOLD_SMALLEST.height, has);
 
     if (Option.isSome(lead) && shares[lead.value]! < least) {
@@ -754,7 +883,12 @@ const foldDrawn = (w: Workspace, size: Extent, strips: ReadonlySet<string>): Rea
 
     for (const [i, p] of node.parts.entries()) {
       if (fixed[i] !== true || Predicate.isString(p.inner)) {
-        walk(p.inner, row ? { width: shares[i]!, height: box.height } : { width: box.width, height: shares[i]! });
+        walk(
+          p.inner,
+          row
+            ? { width: shares[i]!, height: box.height }
+            : { width: box.width, height: shares[i]! },
+        );
       }
     }
   };
@@ -776,18 +910,26 @@ export const stripsNow = (s: WindowModel): ReadonlyArray<string> | null => {
   let strips = new Set<string>();
 
   for (;;) {
-    const open = Arr.filter([...foldDrawn(space, s.size, strips)], ([t]) => !strips.has(t) && t !== space.focus);
+    const open = Arr.filter(
+      [...foldDrawn(space, s.size, strips)],
+      ([t]) => !strips.has(t) && t !== space.focus,
+    );
 
     if (
       Arr.some(
         open,
-        ([, r]) => Math.abs(r.width - FOLD_SMALLEST.width) <= 0.5 || Math.abs(r.height - FOLD_SMALLEST.height) <= 0.5,
+        ([, r]) =>
+          Math.abs(r.width - FOLD_SMALLEST.width) <= 0.5 ||
+          Math.abs(r.height - FOLD_SMALLEST.height) <= 0.5,
       )
     ) {
       return null;
     }
 
-    const due = Arr.filter(open, ([, r]) => r.width < FOLD_SMALLEST.width || r.height < FOLD_SMALLEST.height);
+    const due = Arr.filter(
+      open,
+      ([, r]) => r.width < FOLD_SMALLEST.width || r.height < FOLD_SMALLEST.height,
+    );
 
     if (due.length === 0) {
       return Arr.filter(Layout.order(space.layout), (t) => strips.has(t));
@@ -807,7 +949,9 @@ const objectsIn = (ast: SchemaAST.AST): ReadonlyArray<SchemaAST.Objects> =>
 
 export const fieldIn = (o: SchemaAST.Objects | undefined, name: string) =>
   Option.getOrUndefined(
-    Option.flatMap(Option.fromNullishOr(o), (on) => Arr.findFirst(on.propertySignatures, (p) => p.name === name)),
+    Option.flatMap(Option.fromNullishOr(o), (on) =>
+      Arr.findFirst(on.propertySignatures, (p) => p.name === name),
+    ),
   )?.type;
 
 /** The window Msg whose `_tag` is `t`, as the machine's own Msg schema says it. */
@@ -846,7 +990,11 @@ export const foldWalk = (
   const view = focusDesk(cuts, focus);
   // SAFETY: this is the window's WindowCtx (no tiles, its tab, tezgah's
   // workspace 1), a type WindowMachine.ts does not export.
-  const [s0, cmds0] = focusWindow.init(null, { tiles: [], tab: TAB, tezgah: { workspace: 1 } } as never);
+  const [s0, cmds0] = focusWindow.init(null, {
+    tiles: [],
+    tab: TAB,
+    tezgah: { workspace: 1 },
+  } as never);
 
   const w: FocusWorld = {
     s: s0,
@@ -917,7 +1065,13 @@ export const foldWalk = (
       // SAFETY: the size case of Own is `{type, width, height}`, and both are finite and at least 240 here.
       () => deskStep(w, { ...Tag.cases.size.make({}), ...size } as WindowMsg, focusWindow, each),
       // SAFETY: the size case of Own is `{type, width, height}`: the model's last size, else one at least 240.
-      () => deskStep(w, { ...Tag.cases.size.make({}), ...(w.s.size ?? size) } as WindowMsg, focusWindow, each),
+      () =>
+        deskStep(
+          w,
+          { ...Tag.cases.size.make({}), ...(w.s.size ?? size) } as WindowMsg,
+          focusWindow,
+          each,
+        ),
     ];
 
     options[c.move % options.length]!();
@@ -926,4 +1080,7 @@ export const foldWalk = (
   return w;
 };
 
-export const FoldCuts = fc.array(fc.record({ at: fc.nat(), down: fc.boolean() }), { minLength: 1, maxLength: 6 });
+export const FoldCuts = fc.array(fc.record({ at: fc.nat(), down: fc.boolean() }), {
+  minLength: 1,
+  maxLength: 6,
+});

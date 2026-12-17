@@ -1,5 +1,6 @@
 // The flow every leak law watches: a person puts a value in the memory store, the store is read, and the read is recorded as a fact.
 import { Effect, Layer, Predicate, Schema } from "effect";
+
 import * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
 import * as Recorder from "./Recorder.ts";
@@ -23,7 +24,9 @@ export const flow = Effect.fn("secrets.flow")(
     const held = yield* holder(MemoryStore.store).read(item, NAME);
 
     if (Predicate.isTagged(held, "Found")) {
-      yield* recorder.record(new Recorder.Fetched({ name: NAME, store: STORE_ID, version: held.value.version }));
+      yield* recorder.record(
+        new Recorder.Fetched({ name: NAME, store: STORE_ID, version: held.value.version }),
+      );
     }
 
     return { contents, held, facts: yield* recorded.facts };

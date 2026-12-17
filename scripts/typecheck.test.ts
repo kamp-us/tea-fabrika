@@ -7,6 +7,7 @@ import { runsFor } from "@kampus/vitest";
 import { ConfigProvider, Effect, Fiber, Layer, PlatformError, Schema, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock, TestConsole } from "effect/testing";
+
 import { Ended } from "./typecheck/Commands.ts";
 import * as CommandsTest from "./typecheck/CommandsTest.ts";
 import { Shape } from "./typecheck/NodeModules.ts";
@@ -18,7 +19,8 @@ import * as Typecheck from "./typecheck/Typecheck.ts";
 
 const INSTALL = "pnpm install --offline --frozen-lockfile";
 const PATCH = "pnpm exec effect-tsgo patch --typescript";
-const CHECK = "pnpm -r typecheck --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo";
+const CHECK =
+  "pnpm -r typecheck --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo";
 // The signals a command is generated to end on, with their numbers on Linux and macOS alike.
 const SIGNALS = { SIGINT: 2, SIGKILL: 9, SIGTERM: 15 } as const;
 
@@ -45,7 +47,12 @@ const End = Schema.Union([
 
 const Found = Schema.Struct({
   pid: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 99_999 })),
-  args: Schema.Literals(["tsgo --lsp --stdio", "tsgo -p fabrika/tsconfig.json", "node_modules/.bin/tsgo --watch", ""]),
+  args: Schema.Literals([
+    "tsgo --lsp --stdio",
+    "tsgo -p fabrika/tsconfig.json",
+    "node_modules/.bin/tsgo --watch",
+    "",
+  ]),
 });
 
 /** pgrep refuses, or lists at most three distinct pids for zero through three extra polls. */
@@ -88,7 +95,9 @@ const expected = (r: Run) => {
   if (r.shape === "other") {
     return {
       log: [],
-      lines: ["typecheck: node_modules is no folder; remove it and run pnpm install --offline --frozen-lockfile"],
+      lines: [
+        "typecheck: node_modules is no folder; remove it and run pnpm install --offline --frozen-lockfile",
+      ],
       code: 1,
       asked: [],
     };
@@ -100,18 +109,26 @@ const expected = (r: Run) => {
   if (!r.ci) {
     asked = Pgrep.match(r.pgrep, {
       refused: () => {
-        lines.push(`typecheck: pgrep cannot list processes here, so the wait for a running ${compiler} is skipped`);
+        lines.push(
+          `typecheck: pgrep cannot list processes here, so the wait for a running ${compiler} is skipped`,
+        );
         return [compiler];
       },
       listed: ({ found: listed, polls }) => {
         const waited = listed.filter((f) => !f.args.split(" ").includes("--lsp"));
 
         if (waited[0] !== undefined) {
-          const holder = waited[0].args === "" ? `pid ${waited[0].pid}` : `pid ${waited[0].pid} (${waited[0].args})`;
+          const holder =
+            waited[0].args === ""
+              ? `pid ${waited[0].pid}`
+              : `pid ${waited[0].pid} (${waited[0].args})`;
           lines.push(`typecheck: waiting for ${holder}, a ${compiler} already running`);
         }
 
-        return Array.from({ length: listed.length === 0 ? 1 : waited.length === 0 ? 1 : polls + 2 }, () => compiler);
+        return Array.from(
+          { length: listed.length === 0 ? 1 : waited.length === 0 ? 1 : polls + 2 },
+          () => compiler,
+        );
       },
     });
   }
@@ -173,7 +190,9 @@ const actual = (r: Run) => {
   const listings = Pgrep.match(r.pgrep, {
     refused: () => [Listing.cases.refused.make({})],
     listed: ({ found: listed, polls }) => [
-      ...Array.from({ length: polls + 1 }, () => Listing.cases.listed.make({ pids: listed.map((f) => f.pid) })),
+      ...Array.from({ length: polls + 1 }, () =>
+        Listing.cases.listed.make({ pids: listed.map((f) => f.pid) }),
+      ),
       Listing.cases.listed.make({ pids: [] }),
     ],
   });
@@ -216,7 +235,17 @@ describe("T766 the typecheck's program on its test layers, today's tooling", () 
   let coverageRegistered = false;
   const checkCoverage = () => {
     expect([...seen].toSorted()).toEqual(
-      ["a line", "failed", "folder", "link", "missing", "other", "passed", "signaled", "silent"].toSorted(),
+      [
+        "a line",
+        "failed",
+        "folder",
+        "link",
+        "missing",
+        "other",
+        "passed",
+        "signaled",
+        "silent",
+      ].toSorted(),
     );
   };
   // N1. Plants: run the check after a failed patch; wait on --lsp; hide a refused pgrep; patch before unlink.
@@ -273,7 +302,10 @@ const spawner = (answer: (cmd: string, args: ReadonlyArray<string>) => Ran) => {
           ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(27000),
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(ran.code)),
-            exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(ran.code) }),
+            exitStatus: Effect.succeed({
+              _tag: "Exited",
+              code: ChildProcessSpawner.ExitCode(ran.code),
+            }),
             isRunning: Effect.succeed(false),
             kill: () => Effect.void,
             stdin: Sink.drain,
@@ -312,51 +344,70 @@ describe("T766 ProcessesPs reads pgrep and ps as they print, today's tooling", (
   // from one bounded Node child that exited naturally: pgrep exits 0/1/2, args and 00:01 etime.
   // The spawner replays saved output, not the real Mac adapter. Plant: read pgrep's exit 2 as
   // listed, so refused is lost.
-  it.effect("vector: pgrep's exit 0 lists its pids, exit 1 lists none, and 2 or more, or no pgrep, is refused", () =>
-    Effect.forEach(
-      [
-        [{ out: "4101\n4102\n", code: 0 }, Listing.cases.listed.make({ pids: [4101, 4102] }), "tsgo"],
-        [{ out: "", code: 1 }, Listing.cases.listed.make({ pids: [] }), "tsgo"],
-        [{ out: "", code: 2 }, Listing.cases.refused.make({}), "tsgo"],
-        [{ out: "", code: 3 }, Listing.cases.refused.make({}), "tsgo"],
-        ["missing", Listing.cases.refused.make({}), "tsgo"],
-        [{ out: "12334\n", code: 0 }, Listing.cases.listed.make({ pids: [12334] }), "tc_n6_capture"],
-        [{ out: "", code: 1 }, Listing.cases.listed.make({ pids: [] }), "tc_n6_absent"],
-        [{ out: "", code: 2 }, Listing.cases.refused.make({}), "["],
-      ] as const,
-      ([ran, want, name]) =>
-        Effect.map(
-          onPs(
-            (cmd, args) =>
-              cmd === "pgrep" && args.includes("-x") && args.at(-1) === name ? ran : { out: "", code: 99 },
-            (p) => p.named(name),
+  it.effect(
+    "vector: pgrep's exit 0 lists its pids, exit 1 lists none, and 2 or more, or no pgrep, is refused",
+    () =>
+      Effect.forEach(
+        [
+          [
+            { out: "4101\n4102\n", code: 0 },
+            Listing.cases.listed.make({ pids: [4101, 4102] }),
+            "tsgo",
+          ],
+          [{ out: "", code: 1 }, Listing.cases.listed.make({ pids: [] }), "tsgo"],
+          [{ out: "", code: 2 }, Listing.cases.refused.make({}), "tsgo"],
+          [{ out: "", code: 3 }, Listing.cases.refused.make({}), "tsgo"],
+          ["missing", Listing.cases.refused.make({}), "tsgo"],
+          [
+            { out: "12334\n", code: 0 },
+            Listing.cases.listed.make({ pids: [12334] }),
+            "tc_n6_capture",
+          ],
+          [{ out: "", code: 1 }, Listing.cases.listed.make({ pids: [] }), "tc_n6_absent"],
+          [{ out: "", code: 2 }, Listing.cases.refused.make({}), "["],
+        ] as const,
+        ([ran, want, name]) =>
+          Effect.map(
+            onPs(
+              (cmd, args) =>
+                cmd === "pgrep" && args.includes("-x") && args.at(-1) === name
+                  ? ran
+                  : { out: "", code: 99 },
+              (p) => p.named(name),
+            ),
+            ({ value }) => expect(value).toEqual(want),
           ),
-          ({ value }) => expect(value).toEqual(want),
-        ),
-      { concurrency: 1, discard: true },
-    ),
+        { concurrency: 1, discard: true },
+      ),
   );
 
   // Plant: remove only the newline, leaving the captured Mac command's two trailing spaces.
-  it.effect("vector: ps -o args= gives the command line trimmed, and an empty one where ps cannot read it", () =>
-    Effect.forEach(
-      [
-        [{ out: "node -e setTimeout(()=>{},3000)\n", code: 0 }, "node -e setTimeout(()=>{},3000)"],
-        [{ out: "tsgo --lsp --stdio\n", code: 0 }, "tsgo --lsp --stdio"],
-        [{ out: "tc_n6_capture  \n", code: 0 }, "tc_n6_capture"],
-        [{ out: "", code: 1 }, ""],
-        ["missing", ""],
-      ] as const,
-      ([ran, want]) =>
-        Effect.map(
-          onPs(
-            (cmd, args) =>
-              cmd === "ps" && args.includes("args=") && args.includes("4101") ? ran : { out: "", code: 99 },
-            (p) => p.args(4101),
+  it.effect(
+    "vector: ps -o args= gives the command line trimmed, and an empty one where ps cannot read it",
+    () =>
+      Effect.forEach(
+        [
+          [
+            { out: "node -e setTimeout(()=>{},3000)\n", code: 0 },
+            "node -e setTimeout(()=>{},3000)",
+          ],
+          [{ out: "tsgo --lsp --stdio\n", code: 0 }, "tsgo --lsp --stdio"],
+          [{ out: "tc_n6_capture  \n", code: 0 }, "tc_n6_capture"],
+          [{ out: "", code: 1 }, ""],
+          ["missing", ""],
+        ] as const,
+        ([ran, want]) =>
+          Effect.map(
+            onPs(
+              (cmd, args) =>
+                cmd === "ps" && args.includes("args=") && args.includes("4101")
+                  ? ran
+                  : { out: "", code: 99 },
+              (p) => p.args(4101),
+            ),
+            ({ value }) => expect(value).toEqual(want),
           ),
-          ({ value }) => expect(value).toEqual(want),
-        ),
-      { concurrency: 1, discard: true },
-    ),
+        { concurrency: 1, discard: true },
+      ),
   );
 });

@@ -1,4 +1,5 @@
 import { monitorEventLoopDelay } from "node:perf_hooks";
+
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import { keepJobs, layerRecordTraces, openJobs, stepsInto, writerText } from "@kampus/fabrika-old";
 import { type SummonRecord, summonManager } from "@kampus/fabrika-old/agents/summon";
@@ -9,6 +10,7 @@ import { fileStorage } from "@kampus/fabrika-old/storage/node";
 import { Author } from "@tea-fabrika/tracker";
 import { Clock, Context, Effect, FileSystem, Layer, Option, Path, Schema, Scope } from "effect";
 import { SocketServer } from "effect/socket";
+
 import { BUILD } from "../build-id.ts";
 import { fileHistory, sharedHistory } from "../editor/history.ts";
 import { Project } from "../project.ts";
@@ -152,7 +154,9 @@ export const runHost = (options: {
         const made = yield* NodeSocketServer.make({ path: paths.sock }).pipe(Scope.provide(outer));
         yield* fs.chmod(paths.sock, 0o600);
         // Every home's agents' socket (host/agents.ts).
-        const forAgents = yield* NodeSocketServer.make({ path: paths.mcp }).pipe(Scope.provide(outer));
+        const forAgents = yield* NodeSocketServer.make({ path: paths.mcp }).pipe(
+          Scope.provide(outer),
+        );
         yield* fs.chmod(paths.mcp, 0o600);
         yield* fs.writeFileString(paths.pid, `${pid}\n`);
         return { server: made, agents: forAgents };
@@ -178,7 +182,10 @@ export const runHost = (options: {
         () => Effect.succeed(null),
       ),
       Effect.catch((e) =>
-        Effect.as(Effect.logWarning(`fabrika host: could not read the asks' later and seen: ${e.message}`), null),
+        Effect.as(
+          Effect.logWarning(`fabrika host: could not read the asks' later and seen: ${e.message}`),
+          null,
+        ),
       ),
     );
     // Each job's record, kept as the person who runs the host: the table writes its start and
@@ -213,7 +220,11 @@ export const runHost = (options: {
             }),
           );
     const jobs = {
-      ...keepJobs(yield* openJobs(fileStorage(at("storage", "jobs"), stepsInto(records))), records, "laptop"),
+      ...keepJobs(
+        yield* openJobs(fileStorage(at("storage", "jobs"), stepsInto(records))),
+        records,
+        "laptop",
+      ),
       ...(before === null ? {} : { restarted: { by: before.by } }),
     };
     // The keys file, read now and again on each save, by the one reader of the settings folder.
@@ -253,7 +264,11 @@ export const runHost = (options: {
     const delay = monitorEventLoopDelay({ resolution: 10 });
     delay.enable();
     yield* Effect.addFinalizer(() => Effect.sync(() => delay.disable()));
-    yield* Effect.sleep("1 second").pipe(Effect.andThen(sampleLag(delay)), Effect.forever, Effect.forkScoped);
+    yield* Effect.sleep("1 second").pipe(
+      Effect.andThen(sampleLag(delay)),
+      Effect.forever,
+      Effect.forkScoped,
+    );
     return yield* serve({
       history,
       keybindings,
@@ -289,7 +304,11 @@ export const runHost = (options: {
         save: (saved) =>
           fs
             .writeFileString(at("desk.json"), JSON.stringify(saved))
-            .pipe(Effect.catch((e) => Effect.logError(`fabrika host: could not keep the desk: ${e.message}`))),
+            .pipe(
+              Effect.catch((e) =>
+                Effect.logError(`fabrika host: could not keep the desk: ${e.message}`),
+              ),
+            ),
         forget: fs.remove(at("desk.json")).pipe(Effect.ignore),
       },
       asks: {
@@ -298,7 +317,11 @@ export const runHost = (options: {
         save: (saved) =>
           fs.writeFileString(at("asks.json.new"), JSON.stringify(saved)).pipe(
             Effect.andThen(fs.rename(at("asks.json.new"), at("asks.json"))),
-            Effect.catch((e) => Effect.logError(`fabrika host: could not keep the asks' later and seen: ${e.message}`)),
+            Effect.catch((e) =>
+              Effect.logError(
+                `fabrika host: could not keep the asks' later and seen: ${e.message}`,
+              ),
+            ),
           ),
       },
     }).pipe(

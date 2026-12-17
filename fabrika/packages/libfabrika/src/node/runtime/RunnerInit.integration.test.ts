@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 import * as ScopedRef from "effect/ScopedRef";
+
 import { nodeSql } from "../../ledger/NodeSqlite.ts";
 import * as RunnerInitTest from "../../runtime/RunnerInitTest.ts";
 import type { SqlValue } from "../../Sql.ts";
@@ -18,7 +19,8 @@ const database = (path: string): Effect.Effect<RunnerInitTest.Database, never, S
 
     return {
       sql: {
-        exec: (query: string, ...params: ReadonlyArray<SqlValue>) => ScopedRef.getUnsafe(held).exec(query, ...params),
+        exec: (query: string, ...params: ReadonlyArray<SqlValue>) =>
+          ScopedRef.getUnsafe(held).exec(query, ...params),
         transaction: <A>(step: () => A): A => ScopedRef.getUnsafe(held).transaction(step),
         size: () => ScopedRef.getUnsafe(held).size(),
       },

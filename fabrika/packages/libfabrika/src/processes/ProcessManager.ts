@@ -5,6 +5,7 @@
  * writes carries the brain's own writer key, and the process table trusts no other.
  */
 import { Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
+
 import { type Ledger, LedgerError } from "../ledger/Ledger.ts";
 import { LedgerTransaction, type LedgerTurn } from "../ledger/LedgerTransaction.ts";
 import { lineFor } from "../ledger/Log.ts";
@@ -110,7 +111,11 @@ export class ProcessManager extends Context.Service<
      * Ends a live process with `reason`, writes a `DOWN` to each of its watchers, and ends the
      * watches the process itself held.
      */
-    readonly exit: (process: string, reason: ExitReason, from: From) => Effect.Effect<void, Failure>;
+    readonly exit: (
+      process: string,
+      reason: ExitReason,
+      from: From,
+    ) => Effect.Effect<void, Failure>;
     /** Every live process. */
     readonly info: Effect.Effect<ReadonlyArray<ProcessInfo>, LedgerError>;
     /** A name's current state and its restart times, with `at`, the clock when the answer was made. */
@@ -131,7 +136,11 @@ export class ProcessManager extends Context.Service<
       process: string,
     ) => Effect.Effect<{ readonly name: string; readonly state: typeof State.Type }, Failure>;
     /** Writes a letter that reached its delivery limit to `<process>/dead`, once per letter. */
-    readonly dead: (process: string, dead: typeof DeadInput.Type, from: From) => Effect.Effect<void, Failure>;
+    readonly dead: (
+      process: string,
+      dead: typeof DeadInput.Type,
+      from: From,
+    ) => Effect.Effect<void, Failure>;
     /**
      * Records that `process` has read its name's inbox through `pos`, after its checkpoint was
      * saved. The name is bound from the live process. An ack from a life that is not its name's
@@ -145,12 +154,21 @@ export class ProcessManager extends Context.Service<
      * keeps the name and member, its answer letter lands in its inbox in the same turn, and before
      * the `noproc` DOWN.
      */
-    readonly monitor: (ref: string, process: string, from: From, as?: Watcher) => Effect.Effect<void, Failure>;
+    readonly monitor: (
+      ref: string,
+      process: string,
+      from: From,
+      as?: Watcher,
+    ) => Effect.Effect<void, Failure>;
     /**
      * Cancels the caller's own live watch under `ref`, or with `as` that process's. With no such
      * watch it writes nothing.
      */
-    readonly demonitor: (ref: string, from: From, as?: Pick<Watcher, "to">) => Effect.Effect<void, Failure>;
+    readonly demonitor: (
+      ref: string,
+      from: From,
+      as?: Pick<Watcher, "to">,
+    ) => Effect.Effect<void, Failure>;
     /**
      * Ends every live watch whose recipient is the client session `session`, as a watcher's exit
      * ends its watches: each gets `demonitored {reason: "watcher_exited"}`. With none it writes
@@ -256,7 +274,11 @@ export class ProcessManager extends Context.Service<
         const signal = (
           table: ProcessTable,
           turn: LedgerTurn,
-          watch: { readonly ref: string; readonly round: number; readonly name?: string | undefined },
+          watch: {
+            readonly ref: string;
+            readonly round: number;
+            readonly name?: string | undefined;
+          },
           process: string,
           reason: (typeof Down.Type)["reason"],
           to: (typeof Down.Type)["to"],
@@ -265,29 +287,47 @@ export class ProcessManager extends Context.Service<
           const { ref, round, name } = watch;
 
           const inbox =
-            to._tag === "client" ? clientInbox(to.client) : `${Option.getOrThrow(table.life(to.process)).name}/inbox`;
+            to._tag === "client"
+              ? clientInbox(to.client)
+              : `${Option.getOrThrow(table.life(to.process)).name}/inbox`;
 
           const letter = signalId(to, ref, round);
 
           // A retried call may find this signal already written. Only the brain's own row counts;
           // another writer's row at this id makes the append refuse, and the whole turn with it.
-          if ([...turn.read(inbox, 0)].some((entry) => entry.id === letter && entry.by === caller.by)) {
+          if (
+            [...turn.read(inbox, 0)].some((entry) => entry.id === letter && entry.by === caller.by)
+          ) {
             return;
           }
 
-          const down = Down.make({ ref, process, ...(name === undefined ? {} : { name }), reason, to });
+          const down = Down.make({
+            ref,
+            process,
+            ...(name === undefined ? {} : { name }),
+            reason,
+            to,
+          });
           turn.append(inbox, letter, line(from, Send.make({ m: down })));
         };
 
         // A watcher that ends takes its watches with it, as OTP's monitors go with a dead process.
-        const watcherExited = (turn: LedgerTurn, watches: ReturnType<ProcessTable["held"]>, from: From) => {
+        const watcherExited = (
+          turn: LedgerTurn,
+          watches: ReturnType<ProcessTable["held"]>,
+          from: From,
+        ) => {
           for (const watch of watches) {
             turn.append(
               ProcessTable.stream,
               id("demonitored", watch.to, watch.ref, watch.round),
               line(
                 from,
-                ProcessEvent.cases.demonitored.make({ ref: watch.ref, to: watch.to, reason: "watcher_exited" }),
+                ProcessEvent.cases.demonitored.make({
+                  ref: watch.ref,
+                  to: watch.to,
+                  reason: "watcher_exited",
+                }),
               ),
             );
           }
@@ -369,7 +409,11 @@ export class ProcessManager extends Context.Service<
 
                     // The first message keeps the caller's own `from`: it is the requester's mail, not the brain's.
                     if (first !== undefined) {
-                      turn.append(inbox(request.name), id("start", request.id), letterLine(from, first.m));
+                      turn.append(
+                        inbox(request.name),
+                        id("start", request.id),
+                        letterLine(from, first.m),
+                      );
                     }
 
                     if (request._tag === "again") {
@@ -404,7 +448,11 @@ export class ProcessManager extends Context.Service<
           return answer;
         }, Effect.tapError(failed));
 
-        const exit = Effect.fn("process.exit")(function* (process: string, input: ExitReason, from: From) {
+        const exit = Effect.fn("process.exit")(function* (
+          process: string,
+          input: ExitReason,
+          from: From,
+        ) {
           yield* Effect.annotateCurrentSpan({ "fab.process": process });
 
           // The reason is decoded before the turn opens: text, an unknown tag or noproc writes nothing.
@@ -441,7 +489,9 @@ export class ProcessManager extends Context.Service<
 
         const leave = Effect.fn("process.leave")(function* (session: string, from: From) {
           yield* Effect.annotateCurrentSpan({ [tag("session")]: session });
-          yield* tx.transact((turn) => accounted(() => watcherExited(turn, committed(turn).held(session), from)));
+          yield* tx.transact((turn) =>
+            accounted(() => watcherExited(turn, committed(turn).held(session), from)),
+          );
         }, Effect.tapError(failed));
 
         const monitor = Effect.fn("process.monitor")(function* (
@@ -466,7 +516,11 @@ export class ProcessManager extends Context.Service<
               return Result.succeed(undefined);
             }
 
-            const watch = { ref, round: round.success.value, ...(as === undefined ? {} : { name: as.name }) };
+            const watch = {
+              ref,
+              round: round.success.value,
+              ...(as === undefined ? {} : { name: as.name }),
+            };
             turn.append(
               ProcessTable.stream,
               id("monitored", to, ref, watch.round),
@@ -496,7 +550,11 @@ export class ProcessManager extends Context.Service<
           });
         }, Effect.tapError(failed));
 
-        const demonitor = Effect.fn("process.demonitor")(function* (ref: string, from: From, as?: Pick<Watcher, "to">) {
+        const demonitor = Effect.fn("process.demonitor")(function* (
+          ref: string,
+          from: From,
+          as?: Pick<Watcher, "to">,
+        ) {
           yield* Effect.annotateCurrentSpan(short({ [tag("ref")]: ref }));
           const to = as?.to ?? caller.recipient;
           yield* checked((table, turn) => {
@@ -514,7 +572,11 @@ export class ProcessManager extends Context.Service<
           });
         }, Effect.tapError(failed));
 
-        const down = Effect.fn("process.down")(function* (process: string, policy: Policy, from: From) {
+        const down = Effect.fn("process.down")(function* (
+          process: string,
+          policy: Policy,
+          from: From,
+        ) {
           yield* Effect.annotateCurrentSpan({ "fab.process": process });
           yield* checked((table, turn) => {
             const life = table.down(process, policy.reason, caller.owner);
@@ -545,11 +607,19 @@ export class ProcessManager extends Context.Service<
             yield* checked((table, turn) => {
               const life = table.life(process);
 
-              if (Option.isNone(life) || !table.isLive(process) || pos <= ackedPos(turn, life.value.name, caller.by)) {
+              if (
+                Option.isNone(life) ||
+                !table.isLive(process) ||
+                pos <= ackedPos(turn, life.value.name, caller.by)
+              ) {
                 return Result.succeed(undefined);
               }
 
-              turn.append(acked(life.value.name), `${process}/acked/${pos}`, line(from, Acked.make({ process, pos })));
+              turn.append(
+                acked(life.value.name),
+                `${process}/acked/${pos}`,
+                line(from, Acked.make({ process, pos })),
+              );
 
               return Result.succeed(undefined);
             });
@@ -572,7 +642,9 @@ export class ProcessManager extends Context.Service<
                   return Result.fail(new ProcessError({ reason: "ended" }));
                 }
 
-                return Result.succeed(processMail(table, process, turn.read(`${life.value.name}/inbox`, after)));
+                return Result.succeed(
+                  processMail(table, process, turn.read(`${life.value.name}/inbox`, after)),
+                );
               });
 
               const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
@@ -596,7 +668,9 @@ export class ProcessManager extends Context.Service<
             return yield* checked((table) => {
               const old = table.parent(process, caller.owner);
 
-              return Result.isFailure(old) ? Result.fail(old.failure) : table.status(old.success.name, caller.owner);
+              return Result.isFailure(old)
+                ? Result.fail(old.failure)
+                : table.status(old.success.name, caller.owner);
             });
           }),
           status: Effect.fn("process.status")(function* (name: string) {
@@ -604,7 +678,11 @@ export class ProcessManager extends Context.Service<
 
             return { ...status, at: yield* Effect.clockWith((clock) => clock.currentTimeMillis) };
           }),
-          dead: Effect.fn("process.dead")(function* (process: string, dead: typeof DeadInput.Type, from: From) {
+          dead: Effect.fn("process.dead")(function* (
+            process: string,
+            dead: typeof DeadInput.Type,
+            from: From,
+          ) {
             const input = yield* Schema.decodeUnknownEffect(DeadInput)(dead).pipe(
               Effect.mapError((cause) => new ProcessError({ reason: "bad_text", cause })),
             );
@@ -625,7 +703,9 @@ export class ProcessManager extends Context.Service<
 
               const stream = `${process}/dead`;
               const key = id("dead", process, value.m);
-              const prior = [...turn.read(stream, 0)].find((entry) => entry.id === key && entry.by === caller.by);
+              const prior = [...turn.read(stream, 0)].find(
+                (entry) => entry.id === key && entry.by === caller.by,
+              );
 
               if (prior === undefined) {
                 turn.append(stream, key, line(from, value));
@@ -695,20 +775,31 @@ export type ProcessCalls = Omit<
  *
  * @category layers
  */
-export const remoteProcessManager = (calls: ProcessCalls, by: string): Layer.Layer<ProcessManager> =>
+export const remoteProcessManager = (
+  calls: ProcessCalls,
+  by: string,
+): Layer.Layer<ProcessManager> =>
   Layer.succeed(ProcessManager, {
     ...calls,
     start: (request, from, first, guard) =>
-      guard === undefined ? calls.start(request, from, first) : Effect.fail(new ProcessError({ reason: "forbidden" })),
+      guard === undefined
+        ? calls.start(request, from, first)
+        : Effect.fail(new ProcessError({ reason: "forbidden" })),
     monitor: (ref, process, from, as) =>
-      as === undefined ? calls.monitor(ref, process, from) : Effect.fail(new ProcessError({ reason: "forbidden" })),
+      as === undefined
+        ? calls.monitor(ref, process, from)
+        : Effect.fail(new ProcessError({ reason: "forbidden" })),
     demonitor: (ref, from, as) =>
-      as === undefined ? calls.demonitor(ref, from) : Effect.fail(new ProcessError({ reason: "forbidden" })),
+      as === undefined
+        ? calls.demonitor(ref, from)
+        : Effect.fail(new ProcessError({ reason: "forbidden" })),
     leave: () => Effect.fail(new LedgerError({ reason: "refused" })),
     table: (turn) => ProcessTable.read(turn.read, by),
     ackedPos: (turn, name) => ackedPos(turn, name, by),
     receive: (process, after) =>
-      Stream.unwrap(Effect.map(calls.receive(process, after), (letters) => Stream.fromIterable(letters))),
+      Stream.unwrap(
+        Effect.map(calls.receive(process, after), (letters) => Stream.fromIterable(letters)),
+      ),
   });
 
 /**

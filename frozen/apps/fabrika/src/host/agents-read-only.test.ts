@@ -4,6 +4,7 @@ import { memoryService } from "@kampus/fabrika-old/memory";
 import { memoryTraces } from "@tea-fabrika/trace/memory";
 import { Effect, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { appPrograms } from "../tsh.ts";
 
 // An agent's tools when its own login failed (tracker 185): on a connected home, an agent whose
@@ -26,7 +27,12 @@ const traces = Effect.runSync(
 /** The app's programs for the agent claude, on `ledger`, as the host packs them. */
 const listOn = (ledger: ReturnType<typeof memoryService>) =>
   Shell.programList(
-    appPrograms(ledger, { kind: "agent", id: "claude", for: "owner" }, { open: Effect.succeed([]) }, traces),
+    appPrograms(
+      ledger,
+      { kind: "agent", id: "claude", for: "owner" },
+      { open: Effect.succeed([]) },
+      traces,
+    ),
   );
 
 const go = <A, E>(test: Effect.Effect<A, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(test));
@@ -67,7 +73,11 @@ describe("an agent whose login was refused is served the read-only door", () => 
     const seen = await go(
       Effect.gen(function* () {
         const ledger = memoryService();
-        const { drive } = yield* driveFor({ list: listOn(ledger), tiles: () => [], readOnly: true });
+        const { drive } = yield* driveFor({
+          list: listOn(ledger),
+          tiles: () => [],
+          readOnly: true,
+        });
         const filed = yield* drive.call("tracker_file", {
           value: { title: "Not on this door", body: "" },
         });
@@ -80,7 +90,10 @@ describe("an agent whose login was refused is served the read-only door", () => 
         return { filed, comment, rows, runs, query, after };
       }),
     );
-    expect(seen.filed).toMatchObject({ kind: "refused", why: expect.stringMatching(/tracker_file/) });
+    expect(seen.filed).toMatchObject({
+      kind: "refused",
+      why: expect.stringMatching(/tracker_file/),
+    });
     expect(seen.comment).toMatchObject({ kind: "refused" });
     expect(seen.rows).toEqual([]);
     expect(seen.runs).toMatchObject({ kind: "done", data: { yours: [] } });

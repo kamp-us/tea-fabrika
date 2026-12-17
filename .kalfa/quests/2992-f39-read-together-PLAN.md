@@ -12,11 +12,23 @@ everything below about F40 is kept as the record of the idea and is now 3008's t
 
 ```ts
 // The whole idea, in F39: draw readTogether, and read both streams side by side so a together reply can end.
-const stand = yield* standIn(() => ({ code: 0, stdout: out, stderr: err, ...(together ? { readTogether: true } : {}) }));
-const [outPulls, errPulls] = yield* Effect.all(
-  [Stream.runCollect(Stream.chunks(handle.stdout)), Stream.runCollect(Stream.chunks(handle.stderr))],
-  { concurrency: 2 },
-);
+const stand =
+  yield *
+  standIn(() => ({
+    code: 0,
+    stdout: out,
+    stderr: err,
+    ...(together ? { readTogether: true } : {}),
+  }));
+const [outPulls, errPulls] =
+  yield *
+  Effect.all(
+    [
+      Stream.runCollect(Stream.chunks(handle.stdout)),
+      Stream.runCollect(Stream.chunks(handle.stderr)),
+    ],
+    { concurrency: 2 },
+  );
 ```
 
 **Test support and one doc comment. No product line moves.**
@@ -174,10 +186,10 @@ After `settle` the fiber has no exit: green. Plant: `withOther` returns `stream`
 
 ## Laws
 
-| Id  | Law | Kind | Inputs | Plant (the wrong rule that turns it red) |
-| --- | --- | ---- | ------ | ---------------------------------------- |
-| F39 | A list reply's stdout and stderr come one chunk per pull, each the given bytes or the text's UTF-8, in order, with `readTogether` and without, read side by side. | test, `StandIn.test.ts` | generated: `(k)`, `(n)`, `(t)`; 100 runs, seed 119120 | Today's three stay. New (4): `Stream.rechunk(stream, 4096)` inside `withOther`; `(t)`'s `true` with `(n)` above 1 gives one pull. |
-| F40 | A `readTogether` stream read alone does not end; once the other is read, both end with what was given. | test, `StandIn.test.ts` | generated: `(k)`, `(n)`, `(f)`; 50 runs, seed 119120 | (1) `withOther` drops `Deferred.await(other)`: `(f)`'s first stream ends alone. (2) `withOther` waits only on stdout's side (stderr's call passes its own deferred twice): `(f)` = `stdout` still waits, `(f)` = `stderr` ends alone. |
+| Id  | Law                                                                                                                                                               | Kind                    | Inputs                                                | Plant (the wrong rule that turns it red)                                                                                                                                                                                              |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F39 | A list reply's stdout and stderr come one chunk per pull, each the given bytes or the text's UTF-8, in order, with `readTogether` and without, read side by side. | test, `StandIn.test.ts` | generated: `(k)`, `(n)`, `(t)`; 100 runs, seed 119120 | Today's three stay. New (4): `Stream.rechunk(stream, 4096)` inside `withOther`; `(t)`'s `true` with `(n)` above 1 gives one pull.                                                                                                     |
+| F40 | A `readTogether` stream read alone does not end; once the other is read, both end with what was given.                                                            | test, `StandIn.test.ts` | generated: `(k)`, `(n)`, `(f)`; 50 runs, seed 119120  | (1) `withOther` drops `Deferred.await(other)`: `(f)`'s first stream ends alone. (2) `withOther` waits only on stdout's side (stderr's call passes its own deferred twice): `(f)` = `stdout` still waits, `(f)` = `stderr` ends alone. |
 
 - Not lint, not type: pulls and waits are run-time behavior.
 - No host-only law: the stand-in is the double; a real pipe's behavior is the kernel's.
@@ -187,10 +199,10 @@ After `settle` the fiber has no exit: green. Plant: `withOther` returns `stream`
 
 ## Files
 
-| File | Change | Product lines expected |
-| ---- | ------ | ---------------------- |
-| `kalfa/git/src/StandIn.test.ts` | F39 draws `together`, reads side by side, title and plant comment; header names ticket 2992; new F40 and a local `settle` | 0 (about 40 test lines) |
-| `kalfa/git/src/internal/command.ts` | `Listed`'s doc, lines 58-60, says one entry more than `entries` | 0 (3 comment lines) |
+| File                                | Change                                                                                                                    | Product lines expected  |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `kalfa/git/src/StandIn.test.ts`     | F39 draws `together`, reads side by side, title and plant comment; header names ticket 2992; new F40 and a local `settle` | 0 (about 40 test lines) |
+| `kalfa/git/src/internal/command.ts` | `Listed`'s doc, lines 58-60, says one entry more than `entries`                                                           | 0 (3 comment lines)     |
 
 `StandIn.test-support.ts` does not change.
 

@@ -2,6 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
+
 import type { Access } from "../access/Access.ts";
 import {
   EPOCH,
@@ -36,13 +37,17 @@ effectLaw("not built: P36 / P36.05 setup requires a right code and live person s
         const challenge = yield* h.recovery.issueSetup(binding(), Redacted.make(address(h.flow)));
         const value = Redacted.value(h.mails.at(-1)!.code);
         const signer = `${role}-${n}`;
-        yield* expectRefused(h.recovery.verifySetup(challenge.id, Redacted.make(value), verified(h, signer)));
+        yield* expectRefused(
+          h.recovery.verifySetup(challenge.id, Redacted.make(value), verified(h, signer)),
+        );
       }
     }
 
     const challenge = yield* h.recovery.issueSetup(binding(), Redacted.make(address(h.flow)));
     const value = Redacted.value(h.mails.at(-1)!.code);
-    yield* expectRefused(h.recovery.verifySetup(challenge.id, Redacted.make(wrong(value)), verified(h)));
+    yield* expectRefused(
+      h.recovery.verifySetup(challenge.id, Redacted.make(wrong(value)), verified(h)),
+    );
     expect(tags(h, "verified")).toEqual([]);
     yield* setup(h);
     expect(tags(h, "verified")).toHaveLength(1);
@@ -71,13 +76,14 @@ it.effect.prop(
 
       // P36 adds this fold to the access module: the ledger's rows, with each one's arrival.
       // A name P36 has not built yet reads as undefined: the law fails where it calls it.
-      const foldAccessEntries: (rows: ReadonlyArray<Row>, ledger: string) => Access = Object.getOwnPropertyDescriptor(
-        yield* Effect.tryPromise({
-          try: () => import("../access/AccessFold.ts"),
-          catch: (cause) => new PromiseFailed({ cause }),
-        }),
-        "foldAccessEntries",
-      )?.value;
+      const foldAccessEntries: (rows: ReadonlyArray<Row>, ledger: string) => Access =
+        Object.getOwnPropertyDescriptor(
+          yield* Effect.tryPromise({
+            try: () => import("../access/AccessFold.ts"),
+            catch: (cause) => new PromiseFailed({ cause }),
+          }),
+          "foldAccessEntries",
+        )?.value;
 
       const { verifySshsig } = yield* Effect.tryPromise({
         try: () => import("../transport/Sshsig.ts"),
@@ -99,14 +105,18 @@ it.effect.prop(
       const value = Redacted.value(h.mails.at(-1)!.code);
 
       for (let n = 0; n < flow.attempts % 5; n++) {
-        yield* expectRefused(h.recovery.redeem(challenge.id, Redacted.make(wrong(value)), add, proof));
+        yield* expectRefused(
+          h.recovery.redeem(challenge.id, Redacted.make(wrong(value)), add, proof),
+        );
       }
 
       const at = EPOCH + (flow.time % 600000);
       yield* TestClock.setTime(at);
       const before = h.rows.length;
       const reply = yield* h.recovery.redeem(challenge.id, Redacted.make(value), add, proof);
-      const receipt = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String, add: Add }))(reply);
+      const receipt = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String, add: Add }))(
+        reply,
+      );
       const written = h.rows.slice(before);
       expect(written).toHaveLength(1);
       expect(written[0]).toMatchObject({
@@ -196,11 +206,18 @@ it.effect.prop(
         { ...add, for: "another-person" },
         { ...add, to: "another-ledger" },
       ]) {
-        yield* expectRefused(h.recovery.redeem(challenge.id, Redacted.make(value), changed, signed(binding().person)));
+        yield* expectRefused(
+          h.recovery.redeem(challenge.id, Redacted.make(value), changed, signed(binding().person)),
+        );
       }
 
       expect(tags(h, "added")).toEqual([]);
-      const one = yield* h.recovery.redeem(challenge.id, Redacted.make(value), add, signed(binding().person));
+      const one = yield* h.recovery.redeem(
+        challenge.id,
+        Redacted.make(value),
+        add,
+        signed(binding().person),
+      );
       expect(one.add).toEqual(add);
       expect(tags(h, "added")).toHaveLength(1);
     }),
@@ -238,7 +255,8 @@ it.effect.prop(
         const challenge = yield* h.recovery.issueRecovery(binding());
         const value = Redacted.value(h.mails.at(-1)!.code);
         const add = added(flow);
-        const redeem = () => h.recovery.redeem(challenge.id, Redacted.make(value), add, signed(binding().person));
+        const redeem = () =>
+          h.recovery.redeem(challenge.id, Redacted.make(value), add, signed(binding().person));
 
         const refuseChanges = Effect.gen(function* () {
           const stored = yield* h.dependencies.store.snapshot;
@@ -247,7 +265,12 @@ it.effect.prop(
 
           for (const changed of changedAdditions(add)) {
             yield* expectRefused(
-              h.recovery.redeem(challenge.id, Redacted.make(value), changed, signed(binding().person)),
+              h.recovery.redeem(
+                challenge.id,
+                Redacted.make(value),
+                changed,
+                signed(binding().person),
+              ),
             );
             expect(yield* h.dependencies.store.snapshot).toEqual(stored);
             expect(h.rows).toEqual(rows);
@@ -304,28 +327,48 @@ it.effect.prop(
   EFFECT,
 );
 
-effectLaw("not built: P36 / P36.22 failed send, storage or crypto never becomes a successful fact", (h) =>
-  Effect.gen(function* () {
-    const cases: ReadonlyArray<Edge> = ["send", "store.read", "store.write", "store.commit", "hash"];
+effectLaw(
+  "not built: P36 / P36.22 failed send, storage or crypto never becomes a successful fact",
+  (h) =>
+    Effect.gen(function* () {
+      const cases: ReadonlyArray<Edge> = [
+        "send",
+        "store.read",
+        "store.write",
+        "store.commit",
+        "hash",
+      ];
 
-    for (const edge of cases) {
-      h.fixture.fail(edge, `${h.flow.failureText}${address(h.flow)}`.slice(0, 160));
-      const result = yield* Effect.exit(h.recovery.issueSetup(binding(), Redacted.make(address(h.flow))));
-      expect(result._tag).toBe("Failure");
-      expect(tags(h, "verified")).toEqual([]);
+      for (const edge of cases) {
+        h.fixture.fail(edge, `${h.flow.failureText}${address(h.flow)}`.slice(0, 160));
+        const result = yield* Effect.exit(
+          h.recovery.issueSetup(binding(), Redacted.make(address(h.flow))),
+        );
+        expect(result._tag).toBe("Failure");
+        expect(tags(h, "verified")).toEqual([]);
+        expect(tags(h, "added")).toEqual([]);
+      }
+
+      yield* setup(h);
+      const challenge = yield* h.recovery.issueRecovery(binding());
+      const value = Redacted.value(h.mails.at(-1)!.code);
+      h.fixture.fail("sign", h.flow.failureText);
+      yield* expectRefused(
+        h.recovery.redeem(
+          challenge.id,
+          Redacted.make(value),
+          added(h.flow),
+          signed(binding().person),
+        ),
+      );
       expect(tags(h, "added")).toEqual([]);
-    }
-
-    yield* setup(h);
-    const challenge = yield* h.recovery.issueRecovery(binding());
-    const value = Redacted.value(h.mails.at(-1)!.code);
-    h.fixture.fail("sign", h.flow.failureText);
-    yield* expectRefused(
-      h.recovery.redeem(challenge.id, Redacted.make(value), added(h.flow), signed(binding().person)),
-    );
-    expect(tags(h, "added")).toEqual([]);
-    yield* h.reopen;
-    yield* h.recovery.redeem(challenge.id, Redacted.make(value), added(h.flow), signed(binding().person));
-    expect(tags(h, "added")).toHaveLength(1);
-  }),
+      yield* h.reopen;
+      yield* h.recovery.redeem(
+        challenge.id,
+        Redacted.make(value),
+        added(h.flow),
+        signed(binding().person),
+      );
+      expect(tags(h, "added")).toHaveLength(1);
+    }),
 );

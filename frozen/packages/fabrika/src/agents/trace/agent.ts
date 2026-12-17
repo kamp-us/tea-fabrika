@@ -3,6 +3,7 @@ import { type AgentSpans, agentSpans, maskBase64DataUris, type SpanMask } from "
 import * as OtelTracer from "@effect/opentelemetry/OtelTracer";
 import { type Context, ROOT_CONTEXT, type Tracer, trace } from "@opentelemetry/api";
 import { Clock, Effect, Option } from "effect";
+
 import { ATTR } from "../../program/trace.ts";
 import { sdkRunner } from "../claude/draft.ts";
 import { sdkEvents } from "./sdk-events.ts";
@@ -75,24 +76,34 @@ const KEY_SHAPES: readonly RegExp[] = [
 ];
 
 /** `text` with every key-shaped string in it cut to {@link KEY_CUT}, and the rest as it was. Pure. */
-export const cutKeys = (text: string): string => KEY_SHAPES.reduce((out, shape) => out.replace(shape, KEY_CUT), text);
+export const cutKeys = (text: string): string =>
+  KEY_SHAPES.reduce((out, shape) => out.replace(shape, KEY_CUT), text);
 
 /** What a run's content is: kept out, as every run's is, or kept, as a lane's runs are. */
 export type ContentIs = "kept_out" | "kept";
 
 /** The mask a kept run's content goes through: keys cut, then tea's own default. */
-const keptMask: SpanMask = ({ data }) => maskBase64DataUris({ data: typeof data === "string" ? cutKeys(data) : data });
+const keptMask: SpanMask = ({ data }) =>
+  maskBase64DataUris({ data: typeof data === "string" ? cutKeys(data) : data });
 
 /**
  * A tracer that starts any span `agentSpans` parents to its made-up remote parent under `parent`
  * instead. `marks`: attributes every span it starts carries, as a kept run's `tea.agent.content`.
  */
-export const underParent = (tracer: Tracer, parent: Context, marks: Readonly<Record<string, string>> = {}): Tracer => {
+export const underParent = (
+  tracer: Tracer,
+  parent: Context,
+  marks: Readonly<Record<string, string>> = {},
+): Tracer => {
   const at = (context: Context | undefined) =>
     context !== undefined && trace.getSpanContext(context)?.isRemote === true ? parent : context;
   return {
     startSpan: (name, options, context) =>
-      tracer.startSpan(name, { ...options, attributes: { ...options?.attributes, ...marks } }, at(context)),
+      tracer.startSpan(
+        name,
+        { ...options, attributes: { ...options?.attributes, ...marks } },
+        at(context),
+      ),
     // `agentSpans` never makes a span current; this keeps the interface whole all the same.
     startActiveSpan: tracer.startActiveSpan.bind(tracer),
   };
@@ -119,7 +130,11 @@ export const agentTrace = <R>(
     const parent = trace.setSpan(ROOT_CONTEXT, current.value);
     const traceId = current.value.spanContext().traceId;
     return agentSpans<R>({
-      tracer: underParent(tracer.value, parent, content === "kept" ? { [ATTR.content]: "kept" } : {}),
+      tracer: underParent(
+        tracer.value,
+        parent,
+        content === "kept" ? { [ATTR.content]: "kept" } : {},
+      ),
       name,
       mask: content === "kept" ? keptMask : () => KEPT_OUT,
       // The agent run's own made-up parent names the same trace, though nothing hangs off it.

@@ -12,13 +12,17 @@ import { memoryService } from "@kampus/fabrika-old/memory";
 import { Jev } from "@kampus/pipeline/services";
 import { Effect, Layer, Option, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { Author, pullRequestsOf, tracker } from "./index.ts";
 import { type Shown, shownOf } from "./machine.ts";
 
 /** One value told to one of the tracker's inputs, by its name. */
 type Inputs = (typeof tracker)["inputs"];
 
-type Say = <K extends keyof Inputs & string>(input: K, value: PayloadOf<Inputs[K]>) => Effect.Effect<Word>;
+type Say = <K extends keyof Inputs & string>(
+  input: K,
+  value: PayloadOf<Inputs[K]>,
+) => Effect.Effect<Word>;
 
 // The duplicate hint end to end, on a ledger in memory and a scripted Jev: a filing that lands
 // asks Jev about the open tickets the cheap filter keeps, a hint at the floor goes on the new
@@ -80,7 +84,8 @@ const session = (
     ),
   );
 
-const hintsOf = (s: Shown) => (s.page.kind === "ticket" && s.page.opened !== null ? s.page.opened.duplicates : []);
+const hintsOf = (s: Shown) =>
+  s.page.kind === "ticket" && s.page.opened !== null ? s.page.opened.duplicates : [];
 
 /** Three open tickets, then a fourth that repeats the first in other words. */
 const fileFour = (say: Say) =>
@@ -110,10 +115,20 @@ describe("the duplicate hint", () => {
         };
       }).pipe(Effect.scoped),
     );
-    expect(seen.hints).toEqual([{ of: 1, title: "Login fails on Safari", state: "open", yes: 0.91, says: null }]);
+    expect(seen.hints).toEqual([
+      { of: 1, title: "Login fails on Safari", state: "open", yes: 0.91, says: null },
+    ]);
     expect(seen.rows).toEqual([
-      ["filed", "user:owner", { type: "filed", title: "Cannot log in from Safari", body: "Login spins forever." }],
-      ["maybe_duplicate", "agent:duplicates for:owner", { type: "maybe_duplicate", of: 1, yes: 0.91 }],
+      [
+        "filed",
+        "user:owner",
+        { type: "filed", title: "Cannot log in from Safari", body: "Login spins forever." },
+      ],
+      [
+        "maybe_duplicate",
+        "agent:duplicates for:owner",
+        { type: "maybe_duplicate", of: 1, yes: 0.91 },
+      ],
     ]);
     // Ticket 4 shares "safari" and "login" with #1 only, so Jev read #1 for it and nothing else.
     // The earlier filings read what each shared a word with: #3 "the settings page" with none.
@@ -165,7 +180,9 @@ describe("the duplicate hint", () => {
         return yield* until((s) => s.problems.some((p) => p.includes("#4")));
       }).pipe(Effect.scoped),
     );
-    expect(shown.problems.filter((p) => p.includes("#4"))).toEqual(["no duplicate hint on #4: Jev did not answer"]);
+    expect(shown.problems.filter((p) => p.includes("#4"))).toEqual([
+      "no duplicate hint on #4: Jev did not answer",
+    ]);
   });
 
   it("accept and dismiss are a person's facts; the newest word counts, and nothing closes", async () => {
@@ -181,7 +198,8 @@ describe("the duplicate hint", () => {
         yield* until((s) => hintsOf(s)[0]?.says === "accept");
         yield* say("rate_duplicate", { ticket: 4, of: 1, says: "dismiss" });
         const page = yield* until((s) => hintsOf(s)[0]?.says === "dismiss");
-        const states = page.page.kind === "ticket" ? page.page.opened?.ticket.state : "not a ticket page";
+        const states =
+          page.page.kind === "ticket" ? page.page.opened?.ticket.state : "not a ticket page";
         const rows = yield* ledger.readStream(streams("tracker/ticket/4").inbox);
         return { states, rows: rows.map((r) => [r.kind, r.writer]) };
       }).pipe(Effect.scoped),
@@ -207,6 +225,8 @@ describe("the duplicate hint", () => {
         return (yield* until((s) => s.failed !== null)).failed;
       }).pipe(Effect.scoped),
     );
-    expect(failed?.why).toBe("only a person writes duplicate_rated, and this tracker writes as agent triage");
+    expect(failed?.why).toBe(
+      "only a person writes duplicate_rated, and this tracker writes as agent triage",
+    );
   });
 });

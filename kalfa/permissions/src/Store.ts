@@ -6,6 +6,7 @@
  * A store gives every kept relationship at once, indexed for the walk. Reading them is the one thing that can fail, with the Ledger's own failures.
  */
 import { Context, type Effect } from "effect";
+
 import type { PermissionsUnavailable } from "./Errors.ts";
 import type { Relationships } from "./internal/walk.ts";
 import type { Types } from "./Model.ts";

@@ -43,7 +43,10 @@ const update = (seen: CommitId) =>
 Use `NewBranch` with the commit the branch should start from:
 
 ```ts
-const start = new HostCommit.NewBranch({ branch: Schema.decodeSync(Ref.BranchName)("fix-typo"), parent: seen });
+const start = new HostCommit.NewBranch({
+  branch: Schema.decodeSync(Ref.BranchName)("fix-typo"),
+  parent: seen,
+});
 ```
 
 The write fails `RefMoved` if the branch exists, and `RefInTheWay` if another branch is in its way, such as `fix-typo/a`.
@@ -52,15 +55,15 @@ The write fails `RefMoved` if the branch exists, and `RefInTheWay` if another br
 
 Each of these means nothing changed:
 
-| Failure | Means | What to do |
-|---|---|---|
-| `NoSuchCommit` | The parent is not a commit of this repository. | Read the branch again. |
-| `NotAFile` | A changed path holds a folder, a link or a submodule, or passes through a link. | Fix the edit. |
-| `PathInTheWay` | A new file would sit below a file the edit keeps or adds. | Fix the edit. |
-| `NoChange` | The edit changes no file. | Nothing to commit. |
-| `RefMoved` | The branch is not where you said, or it exists when you said new. | Read again and decide. |
-| `RefInTheWay` | Another branch is in the new branch's way. | Pick another name. |
-| `HostUnreadable` | An answer before the branch moved could not be read. | Report it: a retry gets the same answer. |
+| Failure          | Means                                                                           | What to do                               |
+| ---------------- | ------------------------------------------------------------------------------- | ---------------------------------------- |
+| `NoSuchCommit`   | The parent is not a commit of this repository.                                  | Read the branch again.                   |
+| `NotAFile`       | A changed path holds a folder, a link or a submodule, or passes through a link. | Fix the edit.                            |
+| `PathInTheWay`   | A new file would sit below a file the edit keeps or adds.                       | Fix the edit.                            |
+| `NoChange`       | The edit changes no file.                                                       | Nothing to commit.                       |
+| `RefMoved`       | The branch is not where you said, or it exists when you said new.               | Read again and decide.                   |
+| `RefInTheWay`    | Another branch is in the new branch's way.                                      | Pick another name.                       |
+| `HostUnreadable` | An answer before the branch moved could not be read.                            | Report it: a retry gets the same answer. |
 
 `HostUnavailable` and `HostRefused` also change nothing. Only `WriteMayHaveApplied` may have moved the branch: read the
 branch back before you retry. A second write of the same ask fails `RefMoved`, since the branch already moved, so a

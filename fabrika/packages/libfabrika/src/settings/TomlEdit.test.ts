@@ -17,8 +17,8 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Declarations from "./Declarations.ts";
 import * as Setting from "./Fabrika.ts";
 
@@ -61,7 +61,19 @@ type Tree = Readonly<Record<string, unknown>>;
 
 type Hint = { readonly pick: number; readonly key: number; readonly deep: boolean };
 
-const segments = ["leaf", "a.b", "", "雪", 'a"b', "a'b", "a\\b", "a\nb", "__proto__", "constructor", "toString"];
+const segments = [
+  "leaf",
+  "a.b",
+  "",
+  "雪",
+  'a"b',
+  "a'b",
+  "a\\b",
+  "a\nb",
+  "__proto__",
+  "constructor",
+  "toString",
+];
 
 const layouts = fc.record({
   style: fc.constantFrom("explicit", "implicit", "dotted", "inline"),
@@ -111,7 +123,10 @@ const throwingRecord = (cause: Error) =>
   });
 
 const get = (v: Tree, path: Path): unknown =>
-  path.reduce<unknown>((parent, key) => (record(parent) && Rec.has(parent, key) ? parent[key] : undefined), v);
+  path.reduce<unknown>(
+    (parent, key) => (record(parent) && Rec.has(parent, key) ? parent[key] : undefined),
+    v,
+  );
 
 const put = (tree: Tree, path: Path, value: unknown): Tree => {
   const [key, ...rest] = path;
@@ -148,7 +163,9 @@ const leaves = (tree: Tree, path: Path = []): Array<Path> =>
 
 const parents = (tree: Tree, path: Path = []): Array<Path> => [
   path,
-  ...Rec.toEntries(tree).flatMap(([key, value]) => (record(value) ? parents(value, [...path, key]) : [])),
+  ...Rec.toEntries(tree).flatMap(([key, value]) =>
+    record(value) ? parents(value, [...path, key]) : [],
+  ),
 ];
 
 const keyText = (key: string, quote: Layout["quote"]): string => {
@@ -179,7 +196,11 @@ const fixture = (l: Layout, n: number, trailingComma = false) => {
   const key = (s: string) => keyText(s, l.quote);
   const values = Rec.fromEntries(segments.map((s) => [s, n]));
   const members = segments.map((s) => `${key(s)}${l.space}${n}`);
-  const lines = ["# note-0-雪", `untouched  = 'text # = [ ]' # note-1-雪`, `"box.a.b"${l.space}${n} # note-2-雪`];
+  const lines = [
+    "# note-0-雪",
+    `untouched  = 'text # = [ ]' # note-1-雪`,
+    `"box.a.b"${l.space}${n} # note-2-雪`,
+  ];
   let box: Tree = values;
 
   if (l.style === "explicit") {
@@ -194,7 +215,10 @@ const fixture = (l: Layout, n: number, trailingComma = false) => {
   }
 
   const text = lines
-    .map((line, i) => line + (i === lines.length - 1 && !l.final ? "" : l.mixed && i % 2 !== 0 ? "\n" : l.eol))
+    .map(
+      (line, i) =>
+        line + (i === lines.length - 1 && !l.final ? "" : l.mixed && i % 2 !== 0 ? "\n" : l.eol),
+    )
     .join("");
 
   return { text, value: { untouched: "text # = [ ]", "box.a.b": n, box } };
@@ -221,7 +245,11 @@ const document = Effect.fnUntraced(function* (toml: Toml["Service"], text: strin
   return parsed;
 });
 
-const refusal = Effect.fnUntraced(function* (operation: Effect.Effect<unknown, TomlError>, tag: string, line?: number) {
+const refusal = Effect.fnUntraced(function* (
+  operation: Effect.Effect<unknown, TomlError>,
+  tag: string,
+  line?: number,
+) {
   const exit = yield* Effect.exit(operation);
   expect(Exit.isFailure(exit)).toBe(true);
 
@@ -260,11 +288,18 @@ const inherited = [Object.prototype, Object, Object.prototype.toString];
 
 const members = () =>
   inherited.flatMap((owner) =>
-    Rec.toEntries(Object.getOwnPropertyDescriptors(owner)).map(([name, d]) => [owner, name, d.value, d.get, d.set]),
+    Rec.toEntries(Object.getOwnPropertyDescriptors(owner)).map(([name, d]) => [
+      owner,
+      name,
+      d.value,
+      d.get,
+      d.set,
+    ]),
   );
 
 const unchanged = (before: ReturnType<typeof members>, after: ReturnType<typeof members>) =>
-  after.length === before.length && after.every((member, i) => member.every((x, j) => Object.is(x, before[i]![j])));
+  after.length === before.length &&
+  after.every((member, i) => member.every((x, j) => Object.is(x, before[i]![j])));
 
 // What TOML holds of a JSON value today: no null, no whole number past the safe range, and no
 // lone surrogate in a string or a key.
@@ -345,15 +380,26 @@ describe("T877 public TOML edits, fabrika/", () => {
         const slots = [
           { prefix: `"a.b"${l.space}`, token: String(initial), suffix: " # keep-0-雪" },
           { prefix: `second${l.space}`, token: `'''line # [ =\n雪'''`, suffix: " # keep-1-雪" },
-          { prefix: `third${l.space}`, token: `[${initial}, { k = "# inside string" }]`, suffix: " # keep-2-雪" },
-          { prefix: `fourth${l.space}`, token: `{ "" = ${initial}, peer = true }`, suffix: " # keep-3-雪" },
+          {
+            prefix: `third${l.space}`,
+            token: `[${initial}, { k = "# inside string" }]`,
+            suffix: " # keep-2-雪",
+          },
+          {
+            prefix: `fourth${l.space}`,
+            token: `{ "" = ${initial}, peer = true }`,
+            suffix: " # keep-3-雪",
+          },
         ];
 
         const paths = [["a.b"], ["second"], ["third"], ["fourth"]];
         const endings = slots.map((_, i) => (l.mixed && i % 2 !== 0 ? "\n" : l.eol));
         const prefix = `# first-雪${l.eol}date = 1979-05-27T07:32:00Z${l.eol}large = 9_223_372_036_854_775_807${l.eol}`;
         const suffix = `${l.eol}# last-雪${l.final ? l.eol : ""}`;
-        const write = () => prefix + slots.map((s, i) => s.prefix + s.token + s.suffix + endings[i]).join("") + suffix;
+        const write = () =>
+          prefix +
+          slots.map((s, i) => s.prefix + s.token + s.suffix + endings[i]).join("") +
+          suffix;
         let text = write();
         let model = (yield* toml.parse(text)).value;
 
@@ -365,7 +411,11 @@ describe("T877 public TOML edits, fabrika/", () => {
             prefix.length +
             slots
               .slice(0, slot)
-              .reduce((n, s, j) => n + s.prefix.length + s.token.length + s.suffix.length + endings[j]!.length, 0) +
+              .reduce(
+                (n, s, j) =>
+                  n + s.prefix.length + s.token.length + s.suffix.length + endings[j]!.length,
+                0,
+              ) +
             current.prefix.length;
 
           const head = Str.slice(0, at)(text);
@@ -396,7 +446,10 @@ describe("T877 public TOML edits, fabrika/", () => {
         const after = `${l.eol}${l.eol}[next]${l.eol}peer  = 'unchanged # text'${l.final ? l.eol : ""}`;
         const source = before + pair + after;
 
-        for (const operation of [toml.set(source, ["target"], value), toml.remove(source, ["target"])]) {
+        for (const operation of [
+          toml.set(source, ["target"], value),
+          toml.remove(source, ["target"]),
+        ]) {
           const edited = yield* operation;
           retained(edited, ["# before-雪", "# inner-0-雪", "# inner-1-雪", "# attached-雪"]);
           expect(Str.startsWith(before)(edited)).toBe(true);
@@ -405,7 +458,9 @@ describe("T877 public TOML edits, fabrika/", () => {
 
           // Rehomed comments must be standalone, never embedded in the new value.
           for (const comment of ["# inner-0-雪", "# inner-1-雪"]) {
-            expect(Str.split(edited, /\r?\n/).some((line) => Str.trim(line) === comment)).toBe(true);
+            expect(Str.split(edited, /\r?\n/).some((line) => Str.trim(line) === comment)).toBe(
+              true,
+            );
           }
         }
       }).pipe(Effect.provide(TomlParser.layer)),
@@ -425,15 +480,20 @@ describe("T877 public TOML edits, fabrika/", () => {
         Effect.gen(function* () {
           const toml = yield* Toml;
           const l = layout(seed);
-          const array = (value: unknown, marker: string) => `[${literal(value)}, "# string text", ${marker}${l.eol}]`;
+          const array = (value: unknown, marker: string) =>
+            `[${literal(value)}, "# string text", ${marker}${l.eol}]`;
           const keys = members.map((_, i) => segments[i]!);
           const markers = members.map((_, i) => `# member-${i}-雪`);
 
           let inline = `{ ${members
-            .map((value, i) => `${keyText(keys[i]!, l.quote)}${l.space}${array(value, markers[i]!)}`)
+            .map(
+              (value, i) => `${keyText(keys[i]!, l.quote)}${l.space}${array(value, markers[i]!)}`,
+            )
             .join(", ")} }`;
 
-          let model: Tree = Rec.fromEntries(members.map((value, i) => [keys[i]!, [value, "# string text"]]));
+          let model: Tree = Rec.fromEntries(
+            members.map((value, i) => [keys[i]!, [value, "# string text"]]),
+          );
           let paths: Array<Path> = keys.map((key) => [key]);
           const siblings: Array<string> = [];
 
@@ -446,7 +506,11 @@ describe("T877 public TOML edits, fabrika/", () => {
             const tail = `after${l.space}${array(last, after)}`;
             siblings.push(head, tail);
             inline = `{ ${head}, child${l.space}${inline}, ${tail} }`;
-            model = { before: [first, "# string text"], child: model, after: [last, "# string text"] };
+            model = {
+              before: [first, "# string text"],
+              child: model,
+              after: [last, "# string text"],
+            };
             paths = paths.map((path) => ["child", ...path]);
             markers.unshift(before);
             markers.push(after);
@@ -473,7 +537,9 @@ describe("T877 public TOML edits, fabrika/", () => {
 
             const path = pick(choices, hint.pick);
             const value = frozen(pick(values, hint.key));
-            text = yield* operation === "set" ? toml.set(text, path, value) : toml.remove(text, path);
+            text = yield* operation === "set"
+              ? toml.set(text, path, value)
+              : toml.remove(text, path);
             model = operation === "set" ? put(model, path, value) : drop(model, path);
             expect((yield* toml.parse(text)).value).toEqual(model);
             retained(text, comments);
@@ -513,7 +579,8 @@ describe("T877 public TOML edits, fabrika/", () => {
 
           // All old lines are kept verbatim except an inline member's punctuation.
           const oldLines = Option.getOrElse(Str.match(/[^\n]*\n|[^\n]+$/g)(text), () => []).filter(
-            (line) => Str.trim(line).length > 0 && !Str.includes("{")(line) && !Str.includes("}")(line),
+            (line) =>
+              Str.trim(line).length > 0 && !Str.includes("{")(line) && !Str.includes("}")(line),
           );
 
           let end = -1;
@@ -552,13 +619,18 @@ describe("T877 public TOML edits, fabrika/", () => {
 
           let tail = 0;
 
-          while (tail < text.length - head && text[text.length - tail - 1] === next[next.length - tail - 1]) {
+          while (
+            tail < text.length - head &&
+            text[text.length - tail - 1] === next[next.length - tail - 1]
+          ) {
             tail++;
           }
 
           const changed = Str.slice(head, next.length - tail)(next);
           expect(
-            l.eol === "\r\n" ? Str.includes("\n")(Str.replaceAll("\r\n", "")(changed)) : Str.includes("\r\n")(changed),
+            l.eol === "\r\n"
+              ? Str.includes("\n")(Str.replaceAll("\r\n", "")(changed))
+              : Str.includes("\r\n")(changed),
           ).toBe(false);
 
           text = next;
@@ -601,7 +673,8 @@ describe("T877 public TOML edits, fabrika/", () => {
 
           // Empty structural tables stay in the model; they are not assigned leaves.
           const choices = leaves(model).filter(
-            (p) => !record(get(model, p)) || (l.style === "inline" && p.length === 1 && p[0] === "box"),
+            (p) =>
+              !record(get(model, p)) || (l.style === "inline" && p.length === 1 && p[0] === "box"),
           );
 
           if (choices.length === 0) {
@@ -679,7 +752,9 @@ describe("T877 public TOML edits, fabrika/", () => {
             pieces.push({ text: " " }, { text: ",", comma: i }, { text: "\t " });
           }
         });
-        pieces.push({ text: `  } # attached${l.eol}other = 'unchanged # text'${l.final ? l.eol : ""}` });
+        pieces.push({
+          text: `  } # attached${l.eol}other = 'unchanged # text'${l.final ? l.eol : ""}`,
+        });
         const write = (parts: ReadonlyArray<Piece>) => parts.map((part) => part.text).join("");
         let text = write(pieces);
 
@@ -694,7 +769,9 @@ describe("T877 public TOML edits, fabrika/", () => {
           );
 
           const at = pieces.findIndex((piece) => piece.member === key);
-          const left = pieces.findLastIndex((piece, index) => index < at && piece.comma !== undefined);
+          const left = pieces.findLastIndex(
+            (piece, index) => index < at && piece.comma !== undefined,
+          );
           const right = pieces.findIndex((piece, index) => index > at && piece.comma !== undefined);
           const candidates = [...new Set([left, right].filter((index) => index >= 0))];
 
@@ -706,7 +783,10 @@ describe("T877 public TOML edits, fabrika/", () => {
           expect(choices.map(write)).toContain(edited);
           pieces = choices.find((choice) => write(choice) === edited)!;
           model = drop(model, [key]);
-          expect((yield* toml.parse(edited)).value).toEqual({ box: model, other: "unchanged # text" });
+          expect((yield* toml.parse(edited)).value).toEqual({
+            box: model,
+            other: "unchanged # text",
+          });
           expect(yield* toml.remove(edited, ["box", key])).toBe(edited);
           text = edited;
         }
@@ -770,7 +850,10 @@ describe("T877 public TOML edits, fabrika/", () => {
         const parsed = yield* toml.parse(text);
         const hint = l.hints[0]!;
         const parent = pick(["scalar", "array", "rows", "table"], hint.pick);
-        const path = parent === "table" ? [parent] : [parent, parent === "rows" ? "0" : pick(segments, hint.key)];
+        const path =
+          parent === "table"
+            ? [parent]
+            : [parent, parent === "rows" ? "0" : pick(segments, hint.key)];
 
         // The explicit parent's own header is the location, even after a child header.
         const line = Match.value(parent).pipe(
@@ -808,7 +891,10 @@ describe("T877 public TOML edits, fabrika/", () => {
         // as Object.hasOwn did before the Effect-check sweep turned it into the in operator.
         const shadowed: Array<unknown> = Array.from({ length: 2 }, () => 1);
         Reflect.deleteProperty(shadowed, 0);
-        Object.setPrototypeOf(shadowed, Object.assign(Object.create(Array.prototype), { 0: "inherited" }));
+        Object.setPrototypeOf(
+          shadowed,
+          Object.assign(Object.create(Array.prototype), { 0: "inherited" }),
+        );
 
         for (const holed of [sparse, shadowed]) {
           for (const value of [holed, { nested: [holed] }]) {
@@ -908,7 +994,9 @@ describe("T877 public TOML edits, fabrika/", () => {
       seed: Schema.Int,
       ports: Schema.Array(Declarations.port.schema).check(Schema.isBetweenLength(1, 8)),
       quantities: Schema.Array(
-        Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: 9007199254740993n, maximum: 2n ** 100n })),
+        Schema.BigInt.check(
+          Schema.isBetweenBigInt({ minimum: 9007199254740993n, maximum: 2n ** 100n }),
+        ),
       ).check(Schema.isBetweenLength(1, 8)),
     },
     ({ seed, ports, quantities }) =>
@@ -952,17 +1040,30 @@ describe("T877 public TOML edits, fabrika/", () => {
           text = yield* checkedSet(text, bytes, ByteSize.bytes(count), "person");
           const parsed = yield* toml.parse(text);
           const decoded = yield* Schema.decodeUnknownEffect(file)(parsed.value, strict);
-          expect(decoded).toEqual({ instance: { port }, limits: { record: ByteSize.bytes(count) } });
-          expect(get(parsed.value, bytes.segments)).toBe(Schema.encodeSync(Codec.file(bytes))(ByteSize.bytes(count)));
-          expect(Exit.isFailure(yield* Effect.exit(checkedSet(text, Declarations.port, port, "repo")))).toBe(true);
+          expect(decoded).toEqual({
+            instance: { port },
+            limits: { record: ByteSize.bytes(count) },
+          });
+          expect(get(parsed.value, bytes.segments)).toBe(
+            Schema.encodeSync(Codec.file(bytes))(ByteSize.bytes(count)),
+          );
+          expect(
+            Exit.isFailure(yield* Effect.exit(checkedSet(text, Declarations.port, port, "repo"))),
+          ).toBe(true);
           const invalid = i % 2 !== 0 ? 0 : 65536;
-          expect(Exit.isFailure(yield* Effect.exit(checkedSet(text, Declarations.port, invalid, "person")))).toBe(true);
+          expect(
+            Exit.isFailure(
+              yield* Effect.exit(checkedSet(text, Declarations.port, invalid, "person")),
+            ),
+          ).toBe(true);
           // Raw TOML editing does not know a declaration's range or file scope.
           const raw = yield* toml.set(text, Declarations.port.segments, invalid);
           expect(get((yield* toml.parse(raw)).value, Declarations.port.segments)).toBe(invalid);
           expect(
             Exit.isFailure(
-              yield* Effect.exit(Schema.decodeUnknownEffect(file)((yield* toml.parse(raw)).value, strict)),
+              yield* Effect.exit(
+                Schema.decodeUnknownEffect(file)((yield* toml.parse(raw)).value, strict),
+              ),
             ),
           ).toBe(true);
           retained(text, ["# settings-雪"]);
@@ -1006,7 +1107,10 @@ describe("T877 public TOML edits, fabrika/", () => {
         const before = members();
         // Every run holds each hostile key in the middle of a path and at its end.
         const middle = 1 + (Math.abs(at) % (path.length - 1));
-        const paths = [path, ...hostile.flatMap((key) => [path.toSpliced(middle, 0, key), [...path, key]])];
+        const paths = [
+          path,
+          ...hostile.flatMap((key) => [path.toSpliced(middle, 0, key), [...path, key]]),
+        ];
         const seen = { put: 0, refused: 0, midway: 0 };
 
         for (const p of paths) {
@@ -1031,18 +1135,29 @@ describe("T877 public TOML edits, fabrika/", () => {
           // and a document that writes through it is a Syntax failure at the line that does.
           const prefix = p.slice(0, middle);
           const source = yield* toml.set("", prefix, scalar);
-          const line = (yield* toml.parse(source)).spans.find((span) => same(span.path, prefix))!.line;
+          const line = (yield* toml.parse(source)).spans.find((span) =>
+            same(span.path, prefix),
+          )!.line;
           const set = yield* refusal(toml.set(source, p, 1), "Conflict", line);
           expect(set.reason).toMatchObject({ path: p });
           yield* refusal(toml.remove(source, p), "Conflict", line);
-          yield* refusal(toml.parse(`${dotted(prefix)} = ${literal(scalar)}\n${dotted(p)} = 1\n`), "Syntax", 2);
+          yield* refusal(
+            toml.parse(`${dotted(prefix)} = ${literal(scalar)}\n${dotted(p)} = 1\n`),
+            "Syntax",
+            2,
+          );
           seen.midway++;
         }
 
-        expect(seen.put + seen.refused, "every path was put or refused, with both values").toBe(paths.length * 2);
+        expect(seen.put + seen.refused, "every path was put or refused, with both values").toBe(
+          paths.length * 2,
+        );
         expect(seen.put, "the scalar value is always put").toBeGreaterThanOrEqual(paths.length);
         expect(seen.midway, "every path met a scalar in its middle").toBe(paths.length);
-        expect(unchanged(before, members()), "Object.prototype, Object and toString keep their members").toBe(true);
+        expect(
+          unchanged(before, members()),
+          "Object.prototype, Object and toString keep their members",
+        ).toBe(true);
       }).pipe(Effect.provide(TomlParser.layer)),
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 200, full: 1000 }) }, timeout: 30000 },
   );

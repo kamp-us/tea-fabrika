@@ -11,7 +11,13 @@
 // marker, the verdicts one comment holds, and the findings one failed verdict
 // lists. Experiment 54 counts over them.
 
-export const NAMESPACES = ["review-code", "review-doc", "review-skill", "review-ui", "governance"] as const;
+export const NAMESPACES = [
+  "review-code",
+  "review-doc",
+  "review-skill",
+  "review-ui",
+  "governance",
+] as const;
 
 export type Namespace = (typeof NAMESPACES)[number];
 
@@ -152,13 +158,18 @@ export interface Posted {
  * creation. A retired verdict between those two has no known time and is
  * left out.
  */
-export function postedIn(comment: CommentText, versions: readonly CommentVersion[] | null): readonly Posted[] {
+export function postedIn(
+  comment: CommentText,
+  versions: readonly CommentVersion[] | null,
+): readonly Posted[] {
   const base = { commentId: comment.id, url: comment.url };
 
   if (versions !== null && versions.length > 0) {
     return versions.flatMap((version) => {
       const [standing] = verdictsIn(version.body);
-      return standing === undefined ? [] : [{ ...base, marker: standing.marker, body: standing.body, at: version.at }];
+      return standing === undefined
+        ? []
+        : [{ ...base, marker: standing.marker, body: standing.body, at: version.at }];
     });
   }
 
@@ -169,7 +180,9 @@ export function postedIn(comment: CommentText, versions: readonly CommentVersion
     return [];
   }
 
-  const out: Posted[] = [{ ...base, marker: standing.marker, body: standing.body, at: comment.editedAt ?? comment.at }];
+  const out: Posted[] = [
+    { ...base, marker: standing.marker, body: standing.body, at: comment.editedAt ?? comment.at },
+  ];
   const oldest = verdicts.at(-1);
 
   if (verdicts.length > 1 && oldest !== undefined) {
@@ -231,7 +244,9 @@ interface Section {
 
 /** A verdict's body as its `##` to `####` sections, in order. Text above the first heading is a section with no title. */
 function sectionsOf(body: string): Section[] {
-  const out: { level: number; title: string; lines: string[] }[] = [{ level: 0, title: "", lines: [] }];
+  const out: { level: number; title: string; lines: string[] }[] = [
+    { level: 0, title: "", lines: [] },
+  ];
   let fenced = false;
 
   for (const line of body.replace(/\r\n/g, "\n").split("\n")) {
@@ -321,7 +336,8 @@ function itemsOf(lines: readonly string[]): string[] {
  */
 export function findingsIn(body: string): readonly FindingText[] {
   const sections = sectionsOf(body);
-  const ours = (s: Section) => s.title !== "" && FINDING_TITLE.test(s.title) && !NOT_OURS.test(s.title);
+  const ours = (s: Section) =>
+    s.title !== "" && FINDING_TITLE.test(s.title) && !NOT_OURS.test(s.title);
   // A heading in the plural ("Findings") opens a list. One in the singular ("The finding", "Why FAIL") is one finding,
   // and a list inside it is that finding's reasons. Where a verdict has both, the list is the fuller account.
   const listed = sections.some((s) => ours(s) && PLURAL.test(s.title));
@@ -343,7 +359,11 @@ export function findingsIn(body: string): readonly FindingText[] {
     const soft = SOFT.test(section.title);
     const children: Section[] = [];
 
-    for (let j = i + 1; j < sections.length && (sections[j] as Section).level > section.level; j++) {
+    for (
+      let j = i + 1;
+      j < sections.length && (sections[j] as Section).level > section.level;
+      j++
+    ) {
       children.push(sections[j] as Section);
     }
 
@@ -359,7 +379,9 @@ export function findingsIn(body: string): readonly FindingText[] {
         .join("\n")
         .trim();
       out.push({
-        title: titleOf(section.lines.join("\n").trim() === "" ? section.title : section.lines.join("\n")),
+        title: titleOf(
+          section.lines.join("\n").trim() === "" ? section.title : section.lines.join("\n"),
+        ),
         text,
         blocking: !soft,
         from: "section",
@@ -420,7 +442,8 @@ export function findingsIn(body: string): readonly FindingText[] {
       continue;
     }
 
-    const row = /^\s*\|/.test(line) && /\|\s*(?:\*\*)?\[?(?:FAIL|unmet|not met)\]?(?:\*\*)?\s*\|/i.test(line);
+    const row =
+      /^\s*\|/.test(line) && /\|\s*(?:\*\*)?\[?(?:FAIL|unmet|not met)\]?(?:\*\*)?\s*\|/i.test(line);
     // The marker's dash is stored data. Kept as written, so a reformat never reads this old line as new text.
     // oxfmt-ignore
     const item =

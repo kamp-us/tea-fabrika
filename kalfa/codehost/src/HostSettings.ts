@@ -33,19 +33,18 @@ const patchFields = Schema.Struct({
 });
 
 /** Values supplied for comparison, with omitted fields left out. */
-export const Patch = Schema.declareConstructor<typeof patchFields.Type, typeof patchFields.Encoded>()(
-  [patchFields],
-  ([codec]) =>
-    (input, _ast, options) => {
-      if (!Predicate.isObject(input)) return SchemaParser.decodeUnknownEffect(codec)(input, options);
-      // The struct parser can read inherited properties. Pass it only known own keys.
-      const own = Object.fromEntries(
-        orderedFields.filter((key) => Object.hasOwn(input, key)).map((key) => [key, input[key]]),
-      );
-      Reflect.setPrototypeOf(own, null);
-      return SchemaParser.decodeUnknownEffect(codec)(own, options);
-    },
-);
+export const Patch = Schema.declareConstructor<
+  typeof patchFields.Type,
+  typeof patchFields.Encoded
+>()([patchFields], ([codec]) => (input, _ast, options) => {
+  if (!Predicate.isObject(input)) return SchemaParser.decodeUnknownEffect(codec)(input, options);
+  // The struct parser can read inherited properties. Pass it only known own keys.
+  const own = Object.fromEntries(
+    orderedFields.filter((key) => Object.hasOwn(input, key)).map((key) => [key, input[key]]),
+  );
+  Reflect.setPrototypeOf(own, null);
+  return SchemaParser.decodeUnknownEffect(codec)(own, options);
+});
 
 /** The host settings patch as a value. */
 export type Patch = typeof Patch.Type;
@@ -56,6 +55,8 @@ export class HostSettings extends Schema.Class<HostSettings, { readonly brand: u
 )(fields) {
   /** Names the supplied fields that differ, in declaration order, without applying the patch. */
   differences(patch: Patch): ReadonlyArray<Field> {
-    return orderedFields.filter((field) => Object.hasOwn(patch, field) && patch[field] !== this[field]);
+    return orderedFields.filter(
+      (field) => Object.hasOwn(patch, field) && patch[field] !== this[field],
+    );
   }
 }

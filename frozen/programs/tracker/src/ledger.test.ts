@@ -2,6 +2,7 @@ import { DOOR, Ledger, MEMBERS, streams } from "@kampus/fabrika-old";
 import { memoryService } from "@kampus/fabrika-old/memory";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { Author, loadCell, saveCell } from "./ledger.ts";
 import type { load, save } from "./machine.ts";
 import { rowsOf } from "./rows.ts";
@@ -81,7 +82,9 @@ describe("saving a person's comment", () => {
         const send = (id: string, writer: string, data: { readonly type: string }) =>
           ledger.send(inbox, id, { kind: data.type, writer, data });
         const comment = (id: string, body: string) =>
-          saveCell({ id, write: { kind: "comment", ticket: 1, body }, next: 1 } as ReturnType<typeof save>);
+          saveCell({ id, write: { kind: "comment", ticket: 1, body }, next: 1 } as ReturnType<
+            typeof save
+          >);
         yield* send("w1", "user:owner", filed);
         yield* comment("c1", "Before any run.");
         yield* send("r-build-1/started", lane, started);
@@ -90,7 +93,10 @@ describe("saving a person's comment", () => {
         yield* comment("c3", "After it ended.");
         const rows = yield* ledger.readStream(inbox);
         return rows.filter((r) => r.kind === "commented").map((r) => JSON.parse(r.data));
-      }).pipe(Effect.provideService(Ledger, ledger), Effect.provideService(Author, { kind: "user", id: "owner" })),
+      }).pipe(
+        Effect.provideService(Ledger, ledger),
+        Effect.provideService(Author, { kind: "user", id: "owner" }),
+      ),
     );
     // Strict: with no run live, `during` is missing, never `undefined` or `null`.
     expect(comments).toStrictEqual([

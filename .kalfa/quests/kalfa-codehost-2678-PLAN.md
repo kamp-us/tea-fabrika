@@ -105,11 +105,15 @@ request's `author`. None means gone. Encode none as `null`, as GitHub does. Keep
  * The branch a change request wants to bring in, and the repository it is in: a fork's is another than the target's. The repository is none
  * when it is gone: the host deleted it, and still names the branch.
  */
-export class SourceBranch extends Schema.Class<SourceBranch, { readonly brand: unique symbol }>("@kalfa/codehost/SourceBranch")({
+export class SourceBranch extends Schema.Class<SourceBranch, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/SourceBranch",
+)({
   repository: Schema.OptionFromNullOr(RepositoryPath),
   name: Ref.BranchName,
 }) {
-  get ref(): Ref.RefName { return Ref.toRef(this.name); } // unchanged
+  get ref(): Ref.RefName {
+    return Ref.toRef(this.name);
+  } // unchanged
 }
 
 const fields = {
@@ -147,7 +151,10 @@ author's name stays out.
 
 ```ts
 // Sketch. The translator: only the class can make a pull unreadable now.
-const changeRequest = (asked: RepositoryPath, pull: Pull): Effect.Effect<ChangeRequest.ChangeRequest, HostUnreadable> =>
+const changeRequest = (
+  asked: RepositoryPath,
+  pull: Pull,
+): Effect.Effect<ChangeRequest.ChangeRequest, HostUnreadable> =>
   Option.match(classOf(pull), {
     onNone: () => Effect.fail(new HostUnreadable({})),
     onSome: (tag) =>
@@ -156,7 +163,12 @@ const changeRequest = (asked: RepositoryPath, pull: Pull): Effect.Effect<ChangeR
         id: { repository: asked, number: pull.number },
         // A deleted fork is none. Else the repository itself is the asked path, by GitHub's id; a fork is its `full_name`.
         source: {
-          repository: pull.head.repo === null ? null : pull.head.repo.id === pull.base.repo.id ? asked : pull.head.repo.full_name,
+          repository:
+            pull.head.repo === null
+              ? null
+              : pull.head.repo.id === pull.base.repo.id
+                ? asked
+                : pull.head.repo.full_name,
           name: pull.head.ref,
         },
         target: pull.base.ref,
@@ -236,16 +248,16 @@ GitHub (`github/CodeHostGitHub.test-support.ts`):
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (the wrong rule that turns it red) | File |
-|---|---|---|---|---|
-| T12 (new) `ChangeRequest.ChangeRequest["author"]` is exactly `Option<HostAccount>`, `SourceBranch["repository"]` is exactly `Option<RepositoryPath>`, `Filter["source"]` is `SourceBranch \| undefined`, and `new SourceBranch({ repository: path, name })` with a bare path does not compile (`@ts-expect-error`) | type | none: types | `author: Schema.NullOr(HostAccount)` (the type line fails); `repository: Schema.optionalKey(RepositoryPath)` (the type line fails and the bare path compiles) | src/CodeHost.types.test.ts |
-| V4 (changed) every class of the world, (e2) and (l2) among them, decodes what it encodes and is equal to it. A gone source encodes `repository: null` and a gone author `author: null`, and each decodes back to none | test | Effect Arbitrary: `scene`, (e2), (l2) | `Schema.Option` for `OptionFromNullOr` (the encoded value is an `Option`, not `null`); the decode fills a gone source's repository from the id's (e2) | src/Values.test.ts |
-| V5 (changed) `Filter.matches` equals the hand-written `passes` on every filter of `filtersFor` and one per held source, (e2)'s gone source included, on every held change request | test | Effect Arbitrary: `scene`, (e2), (q2) | `matches` compares names when either repository is none (q2); `matches` takes a gone repository as any repository (q2); compare the name only (q, as today) | src/Values.test.ts |
-| C1, C2, C4, C7 (unchanged text, wider world) on `/memory` and `/github`: (e2) and (l2) are read back equal, listed whole and in order, and filtered by `filtersFor`; no account text is in a span | test, `/test` suite | `scene` with (e2), (l2), (q2) | `/github` keeps `Option.all` over `user` and `head.repo`, so both are `HostUnreadable` (C1 and C2 red: (e2), (l2)); `/github` reads `null` as the asked repository (C1 red: (e2)); `Filter.matches` as V5's plants (C4 red on both hosts: (q2)) | src/CodeHostTest.ts (run by src/MemoryHost.test.ts and src/github/CodeHostGitHub.test.ts) |
-| H2 (changed) a one read and a list of every (A) × (B1 to B3) × (C) × (K) pull give exactly the change request written by hand for it | test | Effect Arbitrary: `worlds`, (A), (B3), (C), (K1) | read `head.repo: null` as the asked repository (B3); give a gone author the ghost or an account of id 0 (K1: an invented account, or `HostUnreadable` from `AccountId`); fail either `null` (B3, K1) | src/github/CodeHostGitHub.test.ts |
-| H3 (changed reach) the 7 classes of (D) left fail the one read with `HostUnreadable`, never a defect and never none | test | Effect Arbitrary: (D) | as today, less the `head.repo` plant, which moves to H2 | src/github/CodeHostGitHub.test.ts |
-| H4 (unchanged text) a list with one (D) pull among readable ones, (B3) and (K1) among them, fails whole | test | Effect Arbitrary: (I) | drop unreadable items from the stream (as today) | src/github/CodeHostGitHub.test.ts |
-| V6 (unchanged) the JSON Schema walk still reaches `author` and `repository`, and finds no field named `by` | test | scenario, as today | rename `author` (as today) | src/Values.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                | Kind                | Inputs                                           | Plant (the wrong rule that turns it red)                                                                                                                                                                                                        | File                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| T12 (new) `ChangeRequest.ChangeRequest["author"]` is exactly `Option<HostAccount>`, `SourceBranch["repository"]` is exactly `Option<RepositoryPath>`, `Filter["source"]` is `SourceBranch \| undefined`, and `new SourceBranch({ repository: path, name })` with a bare path does not compile (`@ts-expect-error`) | type                | none: types                                      | `author: Schema.NullOr(HostAccount)` (the type line fails); `repository: Schema.optionalKey(RepositoryPath)` (the type line fails and the bare path compiles)                                                                                   | src/CodeHost.types.test.ts                                                                |
+| V4 (changed) every class of the world, (e2) and (l2) among them, decodes what it encodes and is equal to it. A gone source encodes `repository: null` and a gone author `author: null`, and each decodes back to none                                                                                              | test                | Effect Arbitrary: `scene`, (e2), (l2)            | `Schema.Option` for `OptionFromNullOr` (the encoded value is an `Option`, not `null`); the decode fills a gone source's repository from the id's (e2)                                                                                           | src/Values.test.ts                                                                        |
+| V5 (changed) `Filter.matches` equals the hand-written `passes` on every filter of `filtersFor` and one per held source, (e2)'s gone source included, on every held change request                                                                                                                                  | test                | Effect Arbitrary: `scene`, (e2), (q2)            | `matches` compares names when either repository is none (q2); `matches` takes a gone repository as any repository (q2); compare the name only (q, as today)                                                                                     | src/Values.test.ts                                                                        |
+| C1, C2, C4, C7 (unchanged text, wider world) on `/memory` and `/github`: (e2) and (l2) are read back equal, listed whole and in order, and filtered by `filtersFor`; no account text is in a span                                                                                                                  | test, `/test` suite | `scene` with (e2), (l2), (q2)                    | `/github` keeps `Option.all` over `user` and `head.repo`, so both are `HostUnreadable` (C1 and C2 red: (e2), (l2)); `/github` reads `null` as the asked repository (C1 red: (e2)); `Filter.matches` as V5's plants (C4 red on both hosts: (q2)) | src/CodeHostTest.ts (run by src/MemoryHost.test.ts and src/github/CodeHostGitHub.test.ts) |
+| H2 (changed) a one read and a list of every (A) × (B1 to B3) × (C) × (K) pull give exactly the change request written by hand for it                                                                                                                                                                               | test                | Effect Arbitrary: `worlds`, (A), (B3), (C), (K1) | read `head.repo: null` as the asked repository (B3); give a gone author the ghost or an account of id 0 (K1: an invented account, or `HostUnreadable` from `AccountId`); fail either `null` (B3, K1)                                            | src/github/CodeHostGitHub.test.ts                                                         |
+| H3 (changed reach) the 7 classes of (D) left fail the one read with `HostUnreadable`, never a defect and never none                                                                                                                                                                                                | test                | Effect Arbitrary: (D)                            | as today, less the `head.repo` plant, which moves to H2                                                                                                                                                                                         | src/github/CodeHostGitHub.test.ts                                                         |
+| H4 (unchanged text) a list with one (D) pull among readable ones, (B3) and (K1) among them, fails whole                                                                                                                                                                                                            | test                | Effect Arbitrary: (I)                            | drop unreadable items from the stream (as today)                                                                                                                                                                                                | src/github/CodeHostGitHub.test.ts                                                         |
+| V6 (unchanged) the JSON Schema walk still reaches `author` and `repository`, and finds no field named `by`                                                                                                                                                                                                         | test                | scenario, as today                               | rename `author` (as today)                                                                                                                                                                                                                      | src/Values.test.ts                                                                        |
 
 Lint, type or test: the field types are a type law. Reading, equality and filtering over drawn worlds are tests. No
 new shape rule, so no lint law. Every class is named in a plant: (e2) and (l2) in C1, C2 and V4; (q2) in V5 and C4;
@@ -253,21 +265,21 @@ new shape rule, so no lint law. Every class is named in a plant: (e2) and (l2) i
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/codehost/src/ChangeRequest.ts | build | about 8 | two fields to `OptionFromNullOr`, `matches` by `Equal.equals`, docs |
-| kalfa/codehost/src/github/CodeHostGitHub.ts | build | about -4 | the translator above; `layer`'s doc |
-| kalfa/codehost/src/github/Routes.ts | build | 2 (doc) | `Pull`'s doc |
-| kalfa/codehost/README.md | build | prose, about 12 | below |
-| kalfa/codehost/GLOSSARY.md | build | prose, about 10 | below |
-| kalfa/codehost/src/CodeHost.test-support.ts | tests | about 35 | (e2), (l2), (q2), `goneSource`, `Spec.author` an `Option`, `passes`, `reached`, `REACHED`, `filtersFor`, `accountTexts` |
-| kalfa/codehost/src/CodeHostTest.ts | tests | 0 net, at its cap of 1,416 | C7's two needle lines (`...forms(each.author.name), String(each.author.id)`) become one, `...accountTexts(each.author)`. C1's plant comment names (e2) on its own lines. Nothing else |
-| kalfa/codehost/src/Values.test.ts | tests | about 10 | V4's `null` checks, V5's plants comment |
-| kalfa/codehost/src/CodeHost.types.test.ts | tests | about 20 | T12, after 2841's T11 |
-| kalfa/codehost/src/Comment.test-support.ts | tests | 1 | the comment that lists `world.held` |
-| kalfa/codehost/src/github/CodeHostGitHub.test-support.ts | tests | about +20 | `PullJson`, `toPull`, `SOURCES`, `AUTHORS`, `casesOf`, `reachedCases`, `REACHED_CASES`, two (D) rows out |
-| kalfa/codehost/src/github/CodeHostGitHub.test.ts | tests | 0 net | H2's and H3's titles and plant comments, edited in place |
-| `HostAccount.ts`, `MemoryHost.ts`, `Errors.ts`, `Read.ts`, `CodeHost.ts`, `index.ts`, `kalfa/github/*` | none | 0 | no change |
+| File                                                                                                   | Owner | Product lines expected     | Change                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------ | ----- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/codehost/src/ChangeRequest.ts                                                                    | build | about 8                    | two fields to `OptionFromNullOr`, `matches` by `Equal.equals`, docs                                                                                                                   |
+| kalfa/codehost/src/github/CodeHostGitHub.ts                                                            | build | about -4                   | the translator above; `layer`'s doc                                                                                                                                                   |
+| kalfa/codehost/src/github/Routes.ts                                                                    | build | 2 (doc)                    | `Pull`'s doc                                                                                                                                                                          |
+| kalfa/codehost/README.md                                                                               | build | prose, about 12            | below                                                                                                                                                                                 |
+| kalfa/codehost/GLOSSARY.md                                                                             | build | prose, about 10            | below                                                                                                                                                                                 |
+| kalfa/codehost/src/CodeHost.test-support.ts                                                            | tests | about 35                   | (e2), (l2), (q2), `goneSource`, `Spec.author` an `Option`, `passes`, `reached`, `REACHED`, `filtersFor`, `accountTexts`                                                               |
+| kalfa/codehost/src/CodeHostTest.ts                                                                     | tests | 0 net, at its cap of 1,416 | C7's two needle lines (`...forms(each.author.name), String(each.author.id)`) become one, `...accountTexts(each.author)`. C1's plant comment names (e2) on its own lines. Nothing else |
+| kalfa/codehost/src/Values.test.ts                                                                      | tests | about 10                   | V4's `null` checks, V5's plants comment                                                                                                                                               |
+| kalfa/codehost/src/CodeHost.types.test.ts                                                              | tests | about 20                   | T12, after 2841's T11                                                                                                                                                                 |
+| kalfa/codehost/src/Comment.test-support.ts                                                             | tests | 1                          | the comment that lists `world.held`                                                                                                                                                   |
+| kalfa/codehost/src/github/CodeHostGitHub.test-support.ts                                               | tests | about +20                  | `PullJson`, `toPull`, `SOURCES`, `AUTHORS`, `casesOf`, `reachedCases`, `REACHED_CASES`, two (D) rows out                                                                              |
+| kalfa/codehost/src/github/CodeHostGitHub.test.ts                                                       | tests | 0 net                      | H2's and H3's titles and plant comments, edited in place                                                                                                                              |
+| `HostAccount.ts`, `MemoryHost.ts`, `Errors.ts`, `Read.ts`, `CodeHost.ts`, `index.ts`, `kalfa/github/*` | none  | 0                          | no change                                                                                                                                                                             |
 
 **Line caps, read at the rebase.** `CodeHostTest.ts` is capped at exactly 1,416 and may not grow: this plan's lines
 there swap and do not add. For `CodeHostGitHub.test-support.ts`, 2839 moves the comment subject out and lowers the cap

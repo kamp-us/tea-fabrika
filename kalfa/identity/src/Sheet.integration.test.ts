@@ -6,8 +6,10 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
+
 import { verifies } from "./internal/ed25519.ts";
 import { SEED, utf8 } from "./Keys.test-support.ts";
 import {
@@ -60,14 +62,17 @@ it.effect.prop(
         const key = keyBytes(signer.success.key);
         const namespace = NAMESPACES[drawn.at % NAMESPACES.length] ?? "file";
         const keyFile = join(home, "sheet");
-        writeFileSync(keyFile, opensshPrivate(nodeSeed(drawn.entropy, drawn.label), key), { mode: 0o600 });
+        writeFileSync(keyFile, opensshPrivate(nodeSeed(drawn.entropy, drawn.label), key), {
+          mode: 0o600,
+        });
 
         const loaded = yield* keygen(["-y", "-f", keyFile]);
 
         expect(loaded.status, loaded.stderr).toBe(0);
-        expect(loaded.stdout.trim().split(" ").slice(0, 2).join(" "), "ssh-keygen loads the sheet's key").toBe(
-          publicLine(key),
-        );
+        expect(
+          loaded.stdout.trim().split(" ").slice(0, 2).join(" "),
+          "ssh-keygen loads the sheet's key",
+        ).toBe(publicLine(key));
 
         const message = join(home, "message");
         const body = Buffer.from(drawn.message).toString("base64");
@@ -82,7 +87,18 @@ it.effect.prop(
         writeFileSync(allowed, `sheet@kalfa.test ${publicLine(key)}\n`);
 
         const checked = yield* keygen(
-          ["-Y", "verify", "-f", allowed, "-I", "sheet@kalfa.test", "-n", namespace, "-s", `${message}.sig`],
+          [
+            "-Y",
+            "verify",
+            "-f",
+            allowed,
+            "-I",
+            "sheet@kalfa.test",
+            "-n",
+            namespace,
+            "-s",
+            `${message}.sig`,
+          ],
           body,
         );
 
@@ -90,9 +106,10 @@ it.effect.prop(
 
         const saved = readSshsig(armored);
 
-        expect(verifies(saved.signature, sshsigData(namespace, "sha512", utf8(body)), key), "Identity's verify").toBe(
-          true,
-        );
+        expect(
+          verifies(saved.signature, sshsigData(namespace, "sha512", utf8(body)), key),
+          "Identity's verify",
+        ).toBe(true);
       }),
     ),
   { arbitrary: { runs: 3, seed: SEED } },

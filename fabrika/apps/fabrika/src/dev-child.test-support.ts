@@ -16,7 +16,10 @@ export interface Child {
  * closes that scope: Effect's spawner sends SIGTERM to the child's process group and waits for it
  * to exit. A stop after the child ended does nothing more.
  */
-export const start = Effect.fnUntraced(function* (command: ChildProcess.Command, heard: (text: string) => void) {
+export const start = Effect.fnUntraced(function* (
+  command: ChildProcess.Command,
+  heard: (text: string) => void,
+) {
   const scope = yield* Scope.make();
 
   const handle = yield* Effect.gen(function* () {
@@ -29,7 +32,11 @@ export const start = Effect.fnUntraced(function* (command: ChildProcess.Command,
     );
 
     return handle;
-  }).pipe(Effect.provideService(Scope.Scope, scope), Effect.provide(NodeServices.layer), Effect.orDie);
+  }).pipe(
+    Effect.provideService(Scope.Scope, scope),
+    Effect.provide(NodeServices.layer),
+    Effect.orDie,
+  );
 
   const child: Child = {
     pid: handle.pid,

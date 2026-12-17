@@ -18,6 +18,7 @@ import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
 import { Console, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { Argument, Command } from "effect/cli";
+
 import pkg from "../package.json" with { type: "json" };
 import type { Finding } from "./Finding.ts";
 import { Finding as Findings, type RunbookRule } from "./Finding.ts";
@@ -54,7 +55,8 @@ const MissingHeading = Diagnostic.make("records/missing-heading", {
 });
 
 const UnlinkedRunbook = Diagnostic.make("records/unlinked-runbook", {
-  explain: "The sev skill, `.agents/skills/sev/SKILL.md`, does not link this sev runbook, so no one is led to it.",
+  explain:
+    "The sev skill, `.agents/skills/sev/SKILL.md`, does not link this sev runbook, so no one is led to it.",
 });
 
 const DanglingLink = Diagnostic.make("records/dangling-link", {
@@ -100,8 +102,12 @@ const checks = {
  * Where a finding points, and what its message adds. A path `Diagnostic.Place` refuses, such as one that holds a `\`,
  * points at the whole repo instead and the message names the path, so the report is still made.
  */
-const at = (path: string, line?: number): { readonly place: Diagnostic.Place; readonly named: string } => {
-  const place = line === undefined ? { _tag: "repo" as const, path } : { _tag: "repo" as const, path, line };
+const at = (
+  path: string,
+  line?: number,
+): { readonly place: Diagnostic.Place; readonly named: string } => {
+  const place =
+    line === undefined ? { _tag: "repo" as const, path } : { _tag: "repo" as const, path, line };
 
   return Schema.is(Diagnostic.Place)(place)
     ? { place, named: "" }
@@ -125,7 +131,12 @@ const report = (finding: Finding) =>
       const { place, named } = at(path, line);
       const { code, message, hint } = RULES[rule];
 
-      return Diagnostics.report(code, { severity: "error", message: `${message(raw)}${named}.`, place, hint });
+      return Diagnostics.report(code, {
+        severity: "error",
+        message: `${message(raw)}${named}.`,
+        place,
+        hint,
+      });
     },
   });
 
@@ -155,14 +166,17 @@ const check = Command.make(
     const path = yield* Path.Path;
     const root = path.resolve();
     const chosen = Option.match(name, { onNone: () => ALL, onSome: (one) => [one] });
-    const found = (yield* Effect.forEach(chosen, (each) => checks[each](root), { concurrency: 1 })).flat().sort(order);
+    const found = (yield* Effect.forEach(chosen, (each) => checks[each](root), { concurrency: 1 }))
+      .flat()
+      .sort(order);
 
     yield* Effect.forEach(found, report, { discard: true });
   }),
 ).pipe(Command.withDescription("Check the instruction files' size; the runbooks by name"));
 
 /** The kinds' names, for a hint: each in backticks, joined with commas. */
-const named = (kinds: ReadonlyArray<RecordKind>) => kinds.map((kind) => `\`${kind.name}\``).join(", ");
+const named = (kinds: ReadonlyArray<RecordKind>) =>
+  kinds.map((kind) => `\`${kind.name}\``).join(", ");
 
 /** Reports a name no kind has, at the whole repo, since no file is wrong. */
 const unknown = (name: string, kinds: ReadonlyArray<RecordKind>) =>
@@ -205,7 +219,9 @@ const source = (kind: RecordKind) =>
 const showKinds = Effect.gen(function* () {
   const records = yield* Records;
 
-  yield* Effect.forEach(yield* records.kinds, (kind) => Console.log(kindLine(kind)), { discard: true });
+  yield* Effect.forEach(yield* records.kinds, (kind) => Console.log(kindLine(kind)), {
+    discard: true,
+  });
 });
 
 /** `records <kind>`: the kind's prompt, then its records in path order, then a report for each one with no summary. */
@@ -263,7 +279,9 @@ const recordsLayer: Layer.Layer<
   SettingGroup.SettingsError,
   FileSystem.FileSystem | Path.Path | Subcommand.Folders
 > = Layer.unwrap(
-  Effect.map(Subcommand.Folders, ({ root, here }) => Records.layer({ version: pkg.version, repo: root, here })),
+  Effect.map(Subcommand.Folders, ({ root, here }) =>
+    Records.layer({ version: pkg.version, repo: root, here }),
+  ),
 );
 
 /**
@@ -279,9 +297,14 @@ export const records = Command.make(
       Argument.optional,
     ),
   },
-  ({ kind }) => Option.match(kind, { onNone: () => showKinds, onSome: showKind }).pipe(Effect.provide(recordsLayer)),
+  ({ kind }) =>
+    Option.match(kind, { onNone: () => showKinds, onSome: showKind }).pipe(
+      Effect.provide(recordsLayer),
+    ),
 ).pipe(
-  Command.withDescription("The repo's record kinds, one kind's records, and the checks on our records"),
+  Command.withDescription(
+    "The repo's record kinds, one kind's records, and the checks on our records",
+  ),
   Command.withSubcommands([check]),
 );
 
@@ -293,5 +316,13 @@ export const records = Command.make(
  */
 export const subcommand = Subcommand.make(records, {
   layer: Tracked.layer,
-  diagnostics: [MapTooLong, NoSummary, MissingHeading, UnlinkedRunbook, DanglingLink, NoFolder, UnknownKindCode],
+  diagnostics: [
+    MapTooLong,
+    NoSummary,
+    MissingHeading,
+    UnlinkedRunbook,
+    DanglingLink,
+    NoFolder,
+    UnknownKindCode,
+  ],
 });

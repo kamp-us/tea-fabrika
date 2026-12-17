@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, type Layer, Option, Result, type Tracer } from "effect";
+
 import { failureWord, forms, SEED, shown, traced } from "./CodeHost.test-support.ts";
 import { CodeHost } from "./CodeHost.ts";
 import type { SuiteOptions } from "./CodeHostTest.test-support.ts";
@@ -26,7 +27,8 @@ const said = (exit: Exit.Exit<HostSettings, ReadError>) =>
         onSuccess: failureWord,
       });
 
-const read = (repository: RepositoryPath) => CodeHost.use((host) => host.get(Read.hostSettings(repository)));
+const read = (repository: RepositoryPath) =>
+  CodeHost.use((host) => host.get(Read.hostSettings(repository)));
 
 export const checkSettingsSpan = (
   span: Tracer.NativeSpan,
@@ -63,13 +65,16 @@ export const hostSettingsSuite = <R>(
       draws,
       ({ drawn }) =>
         Effect.gen(function* () {
-          const { repository, neighbor, missing, current, changed, uniform } = hostSettingsWorld(drawn);
+          const { repository, neighbor, missing, current, changed, uniform } =
+            hostSettingsWorld(drawn);
           yield* subject.set(repository, new HostSettings(current));
           yield* subject.set(neighbor, new HostSettings(changed));
           const earlier = yield* read(repository);
           expect({ ...earlier }).toStrictEqual(current);
           expect({ ...(yield* read(neighbor)) }).toStrictEqual(changed);
-          expect(yield* Effect.flip(read(missing)).pipe(Effect.map(failureWord))).toBe("HostRefused missing");
+          expect(yield* Effect.flip(read(missing)).pipe(Effect.map(failureWord))).toBe(
+            "HostRefused missing",
+          );
 
           for (const next of [changed, uniform(false), uniform(true)]) {
             yield* subject.set(repository, new HostSettings(next));
@@ -108,7 +113,8 @@ export const hostSettingsSuite = <R>(
       draws,
       ({ drawn }) =>
         Effect.gen(function* () {
-          const { repository, missing, current, failures, branchMarker, causeMarker } = hostSettingsWorld(drawn);
+          const { repository, missing, current, failures, branchMarker, causeMarker } =
+            hostSettingsWorld(drawn);
           yield* subject.set(repository, new HostSettings(current));
           const observe = (path: RepositoryPath, expected: string) =>
             Effect.gen(function* () {

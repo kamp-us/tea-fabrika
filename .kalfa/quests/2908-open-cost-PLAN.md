@@ -46,11 +46,11 @@ time FABRIKA_TEST_DEPTH=full nice -n 15 pnpm exec vitest run \
   src/node/repositories/RepositoriesGit.identity.integration.test.ts --reporter=verbose
 ```
 
-| Leg | Runs | This box | CI (run https://github.com/kamp-us/tea-fabrika/actions/runs/46429736307) |
-| --- | --- | --- | --- |
-| L5, memory git | 300 | 44.5 s | 45 s |
-| L5, real git | 300 | 203.4 s | 405 s |
-| File wall time | | 250 s (`real 4m18.8s`) | |
+| Leg            | Runs | This box               | CI (run https://github.com/kamp-us/tea-fabrika/actions/runs/46429736307) |
+| -------------- | ---- | ---------------------- | ------------------------------------------------------------------------ |
+| L5, memory git | 300  | 44.5 s                 | 45 s                                                                     |
+| L5, real git   | 300  | 203.4 s                | 405 s                                                                    |
+| File wall time |      | 250 s (`real 4m18.8s`) |                                                                          |
 
 Processes per open, counted with `strace` on the real leg:
 
@@ -113,23 +113,34 @@ const verify = isolated(["rev-parse", "--verify", `${advertisedCommit}^{commit}`
 
 // A failed verify (any non-zero exit) means "not held here": fetch, then verify again.
 // A verify that exits 0 with bad output still refuses at once, as today.
-const first = yield* Effect.option(verify);
+const first = yield * Effect.option(verify);
 const fetched = Option.isNone(first);
 
 const output = Option.isSome(first)
   ? first.value
-  : yield* isolated(["fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", remote, ref]).pipe(
+  : yield *
+    isolated([
+      "fetch",
+      "--no-tags",
+      "--no-recurse-submodules",
+      "--no-write-fetch-head",
+      "--",
+      remote,
+      ref,
+    ]).pipe(
       Effect.mapError((cause) => failure("fetch", cause, true)),
       Effect.andThen(verify),
     );
 
-const commit = yield* decode(output).pipe(
-  Effect.map(Str.replace(/\n$/, "")),
-  Effect.flatMap(Schema.decodeUnknownEffect(ObjectId)),
-  Effect.mapError((cause) => failure("commit", cause, true)),
-);
+const commit =
+  yield *
+  decode(output).pipe(
+    Effect.map(Str.replace(/\n$/, "")),
+    Effect.flatMap(Schema.decodeUnknownEffect(ObjectId)),
+    Effect.mapError((cause) => failure("commit", cause, true)),
+  );
 
-yield* Effect.annotateCurrentSpan({ fetched });
+yield * Effect.annotateCurrentSpan({ fetched });
 ```
 
 - The verify, the fetch and the error tags are today's. Only the order changes: verify first, fetch on a miss.
@@ -167,7 +178,9 @@ process either way), and it changes no answer: the jsonc rule fires only when `.
 ```ts
 // "sha1\n/abs/path/.git\n": the first line is the format, which never holds a newline;
 // the rest, minus git's one trailing newline, is the path, which may.
-const located = yield* text(root, ["rev-parse", "--show-object-format", "--path-format=absolute", "--git-common-dir"]);
+const located =
+  yield *
+  text(root, ["rev-parse", "--show-object-format", "--path-format=absolute", "--git-common-dir"]);
 ```
 
 Split at the first `\n`. A missing path line refuses as `location` (`DefaultUnknown`), as a failed
@@ -211,15 +224,15 @@ Seven processes started by open, nine with `ls-remote`'s children, against sixte
 Highest T878 law on main is L13 (`next/packages/libfabrika/src/repositories/Repositories.types.test.ts`), so the new
 law is L14. Its file is new so each file stays under about 60 s on a CI leg, as the test-support comment asks.
 
-| Law | Kind | Inputs | Plant (turns it red) |
-| --- | --- | --- | --- |
-| **L5 (unchanged)**: identity separates clones and destinations, keeps aliases and credential changes | test, `RepositoriesGit.identity.integration.test.ts` | as today: `runsFor({ fast: 30, full: 300 })`, seed 119120, both git layers | Today's. Its four `expect`s and run count do not change. Only the `identityGitCommands` count changes, from 11 to 7 commands per open, to stay true. |
+| Law                                                                                                                                                                  | Kind                                                                                                         | Inputs                                                                                                                                                                                                                                                                                                                                                                   | Plant (turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **L5 (unchanged)**: identity separates clones and destinations, keeps aliases and credential changes                                                                 | test, `RepositoriesGit.identity.integration.test.ts`                                                         | as today: `runsFor({ fast: 30, full: 300 })`, seed 119120, both git layers                                                                                                                                                                                                                                                                                               | Today's. Its four `expect`s and run count do not change. Only the `identityGitCommands` count changes, from 11 to 7 commands per open, to stay true.                                                                                                                                                                                                                                                                                            |
 | **L14 (new)**: an open pins the commit the origin advertises now; it fetches exactly when the clone lacks that commit; and it runs exactly the expected git commands | test, `RepositoriesGit.fetch.integration.test.ts`, on `GitLaws.gits` (memory at every depth, real at `full`) | generated: a tape of 1 to 4 moves from (a) to (e), `runsFor({ fast: 20, full: 200 })`, seed 119120. Each open goes through a spawner that records each command's git verb and passes it to the real one, like L5's. Before each open, the law asks the clone `cat-file -e <origin's tip>` through the fixture's `git`, not the recorder, to know whether a fetch is due. | (b) Always skip fetch: the verify fails, open refuses, red. (a), (c), (d) Always fetch: a `fetch` appears in the list, red. (b), (d) Pin the clone's own branch tip instead of the advertised one: the commit differs from `git rev-parse` of the origin's branch, red. (a) Look up the settings file twice, or one `ls-tree` per path: the list holds extra `ls-tree`s, red. (e) Run `cat-file` for an absent document: extra `cat-file`, red. |
-| **L2 (changed)**: every requested git failure refuses | test, `RepositoriesGit.integration.test.ts:114` | today's 17 fault classes plus (f), (g); `runs` as today | Each class still refuses with `RepositoriesError` and still needs `hits > 0`. (h) The `fetch` fault now also answers the first `rev-parse --verify` with exit 128, so the fetch runs and its fault is reached (without this, `hits` stays 0 and the law is red). (f) Accept a duplicate record: green open, red. (g) Read a lone `sha1` as format and empty path: red. |
-| **L1/L2/L10 injected (changed stub)**: injected reader prefixes pin objects, refuse failed reads and release handles | test, `RepositoriesGit.integration.test.ts:431` | as today, seed 119120, `runsFor({ fast: 20, full: 200 })` | Stub only: answer the joined `rev-parse` with both lines (check `--show-object-format` before `--git-common-dir`); for the `"fetch"` fault, answer the open's first `--verify` with exit 128 (h). Every fault class and check stays. |
-| **L8 composed (changed stub)** | test, `OpenRepository.composed.integration.test.ts:363-392` | as today, seed 119120, `runsFor({ fast: 20, full: 200 })` | Stub only: same two changes. Keep `args.at(-1) === document` working by the argument order in shape 2. The `fetch` failure class (`source === 2`, `move % 3 === 0`) answers the first `--verify` with exit 128 so fetch runs. |
-| **0535 memory contract (changed)**: memory git answers what real git answers | test, `Git.integration.test.ts` | the tape gains two ops: `ls-tree -z HEAD -- <three paths from files, some absent>` and `rev-parse --show-object-format --path-format=absolute --git-common-dir`. `op` max goes from 20 to 22; the write ops move up by two so they keep their share. | Memory `ls-tree` lists paths in argument order instead of tree order: transcripts differ from real git, red. Memory drops an absent path's silence and prints an empty line: red. |
-| **L10 (unchanged)**: release every child and temp dir | test, `RepositoriesGit.integration.test.ts:329` | as today | Today's. It still runs on the fixture, where no fetch happens; the interruption case lands on whichever command runs first, as today. |
+| **L2 (changed)**: every requested git failure refuses                                                                                                                | test, `RepositoriesGit.integration.test.ts:114`                                                              | today's 17 fault classes plus (f), (g); `runs` as today                                                                                                                                                                                                                                                                                                                  | Each class still refuses with `RepositoriesError` and still needs `hits > 0`. (h) The `fetch` fault now also answers the first `rev-parse --verify` with exit 128, so the fetch runs and its fault is reached (without this, `hits` stays 0 and the law is red). (f) Accept a duplicate record: green open, red. (g) Read a lone `sha1` as format and empty path: red.                                                                          |
+| **L1/L2/L10 injected (changed stub)**: injected reader prefixes pin objects, refuse failed reads and release handles                                                 | test, `RepositoriesGit.integration.test.ts:431`                                                              | as today, seed 119120, `runsFor({ fast: 20, full: 200 })`                                                                                                                                                                                                                                                                                                                | Stub only: answer the joined `rev-parse` with both lines (check `--show-object-format` before `--git-common-dir`); for the `"fetch"` fault, answer the open's first `--verify` with exit 128 (h). Every fault class and check stays.                                                                                                                                                                                                            |
+| **L8 composed (changed stub)**                                                                                                                                       | test, `OpenRepository.composed.integration.test.ts:363-392`                                                  | as today, seed 119120, `runsFor({ fast: 20, full: 200 })`                                                                                                                                                                                                                                                                                                                | Stub only: same two changes. Keep `args.at(-1) === document` working by the argument order in shape 2. The `fetch` failure class (`source === 2`, `move % 3 === 0`) answers the first `--verify` with exit 128 so fetch runs.                                                                                                                                                                                                                   |
+| **0535 memory contract (changed)**: memory git answers what real git answers                                                                                         | test, `Git.integration.test.ts`                                                                              | the tape gains two ops: `ls-tree -z HEAD -- <three paths from files, some absent>` and `rev-parse --show-object-format --path-format=absolute --git-common-dir`. `op` max goes from 20 to 22; the write ops move up by two so they keep their share.                                                                                                                     | Memory `ls-tree` lists paths in argument order instead of tree order: transcripts differ from real git, red. Memory drops an absent path's silence and prints an empty line: red.                                                                                                                                                                                                                                                               |
+| **L10 (unchanged)**: release every child and temp dir                                                                                                                | test, `RepositoriesGit.integration.test.ts:329`                                                              | as today                                                                                                                                                                                                                                                                                                                                                                 | Today's. It still runs on the fixture, where no fetch happens; the interruption case lands on whichever command runs first, as today.                                                                                                                                                                                                                                                                                                           |
 
 Lint, type or test: every law above is a test. Whether a fetch runs depends on what is in an object store at run
 time, so no lint rule or type can see it. The command list in L14 is a behavior, not code shape.
@@ -249,16 +262,16 @@ check, (h) for the fetch refusal, (b) for "verify again after fetch".
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/packages/libfabrika/src/node/repositories/RepositoriesGit.ts` | shapes 1-3, doc comment, span attribute | about 45 changed |
-| `next/packages/libfabrika/src/node/repositories/internal/gitMemory.ts` | `ls-tree` takes several paths, lists them in tree order | about 15 |
-| `next/packages/libfabrika/src/node/repositories/RepositoriesGit.fetch.integration.test.ts` | new, L14 | 0 (about 120 test) |
-| `next/packages/libfabrika/src/node/repositories/RepositoriesGit.integration.test.ts` | L2 faults (f), (g), (h); injected stub; command counts | 0 (about 30 test) |
-| `next/packages/libfabrika/src/node/repositories/RepositoriesGit.identity.integration.test.ts` | `identityGitCommands`: 11 to 7 per open | 0 (1 test) |
-| `next/packages/libfabrika/src/node/repositories/RepositoriesGit.test-support.ts` | comment: a complete open runs eight, L5 seven, plus two when a fetch runs | 0 (3 comment) |
-| `next/packages/libfabrika/src/node/repositories/OpenRepository.composed.integration.test.ts` | stub: joined `rev-parse`, verify miss for the fetch class | 0 (about 10 test) |
-| `next/packages/libfabrika/src/node/repositories/Git.integration.test.ts` | two new ops in the memory contract | 0 (about 15 test) |
+| File                                                                                          | Change                                                                    | Product lines expected |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------- |
+| `next/packages/libfabrika/src/node/repositories/RepositoriesGit.ts`                           | shapes 1-3, doc comment, span attribute                                   | about 45 changed       |
+| `next/packages/libfabrika/src/node/repositories/internal/gitMemory.ts`                        | `ls-tree` takes several paths, lists them in tree order                   | about 15               |
+| `next/packages/libfabrika/src/node/repositories/RepositoriesGit.fetch.integration.test.ts`    | new, L14                                                                  | 0 (about 120 test)     |
+| `next/packages/libfabrika/src/node/repositories/RepositoriesGit.integration.test.ts`          | L2 faults (f), (g), (h); injected stub; command counts                    | 0 (about 30 test)      |
+| `next/packages/libfabrika/src/node/repositories/RepositoriesGit.identity.integration.test.ts` | `identityGitCommands`: 11 to 7 per open                                   | 0 (1 test)             |
+| `next/packages/libfabrika/src/node/repositories/RepositoriesGit.test-support.ts`              | comment: a complete open runs eight, L5 seven, plus two when a fetch runs | 0 (3 comment)          |
+| `next/packages/libfabrika/src/node/repositories/OpenRepository.composed.integration.test.ts`  | stub: joined `rev-parse`, verify miss for the fetch class                 | 0 (about 10 test)      |
+| `next/packages/libfabrika/src/node/repositories/Git.integration.test.ts`                      | two new ops in the memory contract                                        | 0 (about 15 test)      |
 
 About 60 product lines. None of these files is in the other lanes (2927 supervisor, 2928 `Runner.ts`, 2907 tasks
 ledger); no open pull request touches `node/repositories/` today (checked against every open PR's file list).

@@ -1,4 +1,5 @@
 import { Effect, Match, Option, Redacted, Schema } from "effect";
+
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { HostUnreadable } from "../Errors.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
@@ -19,7 +20,9 @@ const classOf = (pull: Pull): Option.Option<Tag> =>
   Match.value(pull.state).pipe(
     Match.when("closed", () => Option.some<Tag>(pull.merged_at === null ? "Closed" : "Merged")),
     Match.when("open", () =>
-      pull.merged_at === null ? Option.some<Tag>(pull.draft === true ? "Draft" : "Open") : Option.none(),
+      pull.merged_at === null
+        ? Option.some<Tag>(pull.draft === true ? "Draft" : "Open")
+        : Option.none(),
     ),
     Match.exhaustive,
   );
@@ -55,7 +58,11 @@ export const changeRequest = (
         id: { repository: asked, number: pull.number },
         source: {
           repository:
-            pull.head.repo === null ? null : pull.head.repo.id === pull.base.repo.id ? asked : pull.head.repo.full_name,
+            pull.head.repo === null
+              ? null
+              : pull.head.repo.id === pull.base.repo.id
+                ? asked
+                : pull.head.repo.full_name,
           name: pull.head.ref,
         },
         target: pull.base.ref,

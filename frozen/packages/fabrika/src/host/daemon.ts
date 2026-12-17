@@ -13,6 +13,7 @@
 // Node at the edge, all of it: a process that `local.ts` signals, around Miniflare, a Node library.
 import { Config, Effect, Option } from "effect";
 import { Miniflare } from "miniflare";
+
 import { ledgerOptions } from "./worker-options.ts";
 
 const t0 = performance.now();
@@ -35,7 +36,8 @@ const mf = new Miniflare(
     ...(process.env.MAX_DELIVERIES === undefined
       ? {}
       : {
-          maxDeliveries: process.env.MAX_DELIVERIES === "off" ? null : Number(process.env.MAX_DELIVERIES),
+          maxDeliveries:
+            process.env.MAX_DELIVERIES === "off" ? null : Number(process.env.MAX_DELIVERIES),
         }),
     direct: Number(process.env.PORT ?? "0"),
   }),
@@ -44,7 +46,9 @@ const mf = new Miniflare(
 await mf.ready;
 const direct = await mf.unsafeGetDirectURL();
 
-process.stdout.write(`${JSON.stringify({ ready: direct.origin, ms: performance.now() - t0, pid: process.pid })}\n`);
+process.stdout.write(
+  `${JSON.stringify({ ready: direct.origin, ms: performance.now() - t0, pid: process.pid })}\n`,
+);
 
 const stop = () => {
   mf.dispose().then(

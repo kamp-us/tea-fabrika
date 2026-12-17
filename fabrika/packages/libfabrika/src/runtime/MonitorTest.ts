@@ -49,8 +49,8 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { InputId, Writer } from "../coordination/index.ts";
 import { Model as FabrikaModel } from "../permissions/Model.ts";
 import * as Relation from "../permissions/Relation.ts";
@@ -67,7 +67,14 @@ import { ProgramMail } from "../processes/ProgramMail.ts";
 import * as ProgramMailLedger from "../processes/ProgramMailLedger.ts";
 import type { RestartRequest } from "../processes/RestartReason.test-support.ts";
 import type { Sql } from "../Sql.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
 import * as Monitor from "./Monitor.ts";
 import { ProcessStore } from "./ProcessStore.ts";
@@ -124,7 +131,11 @@ const ReaderMsg = Schema.TaggedUnion({
 const logged = (s: ReaderModel, entry: Schema.Json): ReaderModel => ({ log: [...s.log, entry] });
 
 /** M15's follow-up: a Cmd the reader's own handler runs, so the walk sees every run. */
-const ping = Cmd.make("ping", { input: Schema.Struct({ ref: Schema.String }), ok: Schema.String, err: [] });
+const ping = Cmd.make("ping", {
+  input: Schema.Struct({ ref: Schema.String }),
+  ok: Schema.String,
+  err: [],
+});
 
 /**
  * A reader program. `reader` returns nothing on `monitor_ok`; `chaser` returns a `ping` for the
@@ -143,11 +154,22 @@ const reading = (name: "reader" | "chaser") =>
         forget: (s, m) => [s, [Monitor.demonitor({ ref: m.ref })]],
         rows: (s, m) => [logged(s, { type: "rows", life: m.life, n: m.n }), []],
         DOWN: (s, m) => [
-          logged(s, { type: "DOWN", ref: m.ref, process: m.process, name: m.name ?? null, reason: m.reason }),
+          logged(s, {
+            type: "DOWN",
+            ref: m.ref,
+            process: m.process,
+            name: m.name ?? null,
+            reason: m.reason,
+          }),
           [],
         ],
         monitor_ok: (s, m) => [
-          logged(s, { type: "monitor_ok", ref: m.value.ref, process: m.value.process, name: m.value.name }),
+          logged(s, {
+            type: "monitor_ok",
+            ref: m.value.ref,
+            process: m.value.process,
+            name: m.value.name,
+          }),
           name === "chaser" ? [ping({ ref: m.value.ref })] : [],
         ],
         monitor_err: (s, m) => [logged(s, { type: "monitor_err", reason: m.error._tag }), []],
@@ -202,7 +224,11 @@ const MEMBER = Sender.cases.person.make({ key: "SHA256:person", for: PERSON });
 const ROWS: ReadonlyArray<Relation.Change> = [
   {
     id: "owner",
-    row: Relation.Row.cases.related.make({ subject: `person:${PERSON}`, relation: "owner", object: FABRIKA }),
+    row: Relation.Row.cases.related.make({
+      subject: `person:${PERSON}`,
+      relation: "owner",
+      object: FABRIKA,
+    }),
   },
 ];
 
@@ -243,7 +269,9 @@ const letter = (n: number, input: unknown): Incoming => ({
 // Effect Arbitrary has no fast-check adapter: one seed draws one value from the schema's own Arbitrary.
 const generated = <S extends Schema.Top>(schema: S): fc.Arbitrary<S["Type"]> =>
   fc.nat().map((seed) => {
-    const [value] = Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }));
+    const [value] = Effect.runSync(
+      Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }),
+    );
 
     // SAFETY: sampleEffect was asked for one value, so the first element is there.
     return value as S["Type"];
@@ -302,7 +330,9 @@ type World = {
     /** The next monitor's reply is lost after its turn committed, and the call is retried this many times. */
     lose: number;
     /** Hold the next demonitor after its dispatch. */
-    gate: { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> } | undefined;
+    gate:
+      | { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }
+      | undefined;
     /** The next write of a DOWN fails once, and the turn that holds it with it. */
     cut: boolean;
     /** After the next monitor's turn commits, another call's catch-up folds its answer first. */
@@ -338,7 +368,11 @@ export type Row = {
   readonly stream: string;
   readonly id: string;
   readonly tag: string;
-  readonly body: { readonly ref?: unknown; readonly to?: { readonly process?: unknown }; readonly reason?: unknown };
+  readonly body: {
+    readonly ref?: unknown;
+    readonly to?: { readonly process?: unknown };
+    readonly reason?: unknown;
+  };
 };
 
 /** The ledger's Sql with one cut: the next INSERT of a DOWN fails, so its whole turn fails. */
@@ -403,10 +437,15 @@ const host = Effect.fnUntraced(function* (
     monitor: (watch, from) =>
       Effect.gen(function* () {
         const reader =
-          Option.getOrUndefined(Arr.findFirst([...world.readers], ([, r]) => r.pid === watch.watcher.process))?.[0] ??
-          "";
+          Option.getOrUndefined(
+            Arr.findFirst([...world.readers], ([, r]) => r.pid === watch.watcher.process),
+          )?.[0] ?? "";
 
-        const asked = world.asked.get(watch.id) ?? { reader, watcher: watch.watcher.process, tries: 0 };
+        const asked = world.asked.get(watch.id) ?? {
+          reader,
+          watcher: watch.watcher.process,
+          tries: 0,
+        };
         asked.tries++;
         world.asked.set(watch.id, asked);
         const ended = new Set(world.ends.keys());
@@ -481,11 +520,20 @@ const host = Effect.fnUntraced(function* (
         yield* real.demonitor(unwatch, from);
         const watch = world.watches.get(unwatch.ref);
 
-        if (watch !== undefined && watch.watcher === unwatch.watcher.process && watch.state === "live") {
+        if (
+          watch !== undefined &&
+          watch.watcher === unwatch.watcher.process &&
+          watch.state === "live"
+        ) {
           // What the reader had folded when the cancel committed: no DOWN for this ref may fold after it.
-          const log = yield* savedLog(store, context, watch.reader, watch.watcher).pipe(Effect.orDie);
+          const log = yield* savedLog(store, context, watch.reader, watch.watcher).pipe(
+            Effect.orDie,
+          );
           watch.state = "canceled";
-          watch.downsAtCancel = Arr.filter(log, (e) => e.type === "DOWN" && e.ref === watch.ref).length;
+          watch.downsAtCancel = Arr.filter(
+            log,
+            (e) => e.type === "DOWN" && e.ref === watch.ref,
+          ).length;
         }
       }),
   });
@@ -571,7 +619,10 @@ const host = Effect.fnUntraced(function* (
 
     const runner = ProgramRunner.layer(
       { id: pid, name, program: program.name, build: BUILD, owner: person },
-      { recovery: { sql: store.sql(`recovery-${name}`), name, capacity: 1024 ** 3 }, chunk: ANY_CHUNK },
+      {
+        recovery: { sql: store.sql(`recovery-${name}`), name, capacity: 1024 ** 3 },
+        chunk: ANY_CHUNK,
+      },
     ).pipe(Layer.provide(own));
 
     runners.set(name, Context.get(yield* Layer.buildWithScope(runner, scope), ProgramRunner));
@@ -608,7 +659,12 @@ type Move =
   | "watcher_end"
   | "reopen";
 
-const Cell = fc.record({ move: fc.nat(), pick: fc.nat(), alt: fc.nat(), reason: generated(ExitReason) });
+const Cell = fc.record({
+  move: fc.nat(),
+  pick: fc.nat(),
+  alt: fc.nat(),
+  reason: generated(ExitReason),
+});
 
 type Cell = typeof Cell extends fc.Arbitrary<infer A> ? A : never;
 
@@ -651,7 +707,10 @@ const walk = (
     });
 
     const say = Effect.fnUntraced(function* (name: string, input: unknown) {
-      return yield* answers(runner(name).msg(letter(++world.n, input)), `${name}'s ${Formatter.formatJson(input)}`);
+      return yield* answers(
+        runner(name).msg(letter(++world.n, input)),
+        `${name}'s ${Formatter.formatJson(input)}`,
+      );
     });
 
     /** Supervision ends a watched life; a retried exit, with the same reason, answers again. */
@@ -662,9 +721,10 @@ const walk = (
       if (Result.isFailure(first)) {
         // A failed exit wrote nothing, or it wrote the end and its DOWN together: the life the brain
         // now holds says which, and a life that ended owes each watcher its DOWN.
-        expect(world.done.has("cut:fired"), `an exit fails only at the planted cut: ${String(first.failure)}`).toBe(
-          true,
-        );
+        expect(
+          world.done.has("cut:fired"),
+          `an exit fails only at the planted cut: ${String(first.failure)}`,
+        ).toBe(true);
         world.fault.cut = false;
         done.add("end:cut");
         const now = yield* life.manager.status(name).pipe(Effect.orDie);
@@ -705,8 +765,10 @@ const walk = (
           (move !== "watch_race" || live.length > 0) &&
           ((move !== "end" && move !== "end_cut") || live.length > 0) &&
           (move !== "restart" || ended.length > 0) &&
-          (move !== "send_stale" || Arr.some([...world.targets.values()], (t) => t.lives.length > 1 || !t.live)) &&
-          (move !== "forget_race" || Arr.some(watching, (w) => world.targets.get(w.target)?.live === true)),
+          (move !== "send_stale" ||
+            Arr.some([...world.targets.values()], (t) => t.lives.length > 1 || !t.live)) &&
+          (move !== "forget_race" ||
+            Arr.some(watching, (w) => world.targets.get(w.target)?.live === true)),
       );
 
       const move = choose(possible, cell.move);
@@ -747,7 +809,10 @@ const walk = (
                   Effect.timeoutOption(LIMIT),
                 );
 
-                expect(Option.isSome(folded), `M15: a catch-up folds ${ref}'s answer before the settle`).toBe(true);
+                expect(
+                  Option.isSome(folded),
+                  `M15: a catch-up folds ${ref}'s answer before the settle`,
+                ).toBe(true);
                 world.done.add("overtake");
               });
           }
@@ -769,7 +834,9 @@ const walk = (
             // The lost reply failed the call; the next read finds the answer the brain already saved.
             world.fault.lose = 0;
             yield* wake(reader);
-            const id = Option.getOrUndefined(Arr.findFirst([...world.asked.keys()], (k) => !before.has(k)));
+            const id = Option.getOrUndefined(
+              Arr.findFirst([...world.asked.keys()], (k) => !before.has(k)),
+            );
 
             if (id !== undefined && (world.asked.get(id)?.tries ?? 0) > 1) {
               done.add("lose_after:retried");
@@ -875,10 +942,15 @@ const walk = (
           // The demonitor is dispatched and held; the watched life ends, so its DOWN is saved but unread.
           const held = Arr.filter(watching, (w) => world.targets.get(w.target)?.live === true);
           const watch = choose(held, cell.alt);
-          const gate = { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() };
+          const gate = {
+            entered: yield* Deferred.make<void>(),
+            release: yield* Deferred.make<void>(),
+          };
           world.fault.gate = gate;
           world.forgets.push({ watcher: watch.watcher, ref: watch.ref, kind: "own" });
-          const fiber = yield* Effect.forkChild(say(watch.reader, ReaderMsg.cases.forget.make({ ref: watch.ref })));
+          const fiber = yield* Effect.forkChild(
+            say(watch.reader, ReaderMsg.cases.forget.make({ ref: watch.ref })),
+          );
           const entered = yield* Deferred.await(gate.entered).pipe(Effect.timeoutOption(LIMIT));
           expect(Option.isSome(entered), "the demonitor reached the brain").toBe(true);
           yield* end(watch.target, cell.reason);
@@ -891,8 +963,14 @@ const walk = (
         case "watcher_end": {
           // The watcher's own life ends and a new one starts under its name.
           const old = world.readers.get(reader) ?? expect.fail("a reader");
-          const held = Arr.filter([...world.watches.values()], (w) => w.watcher === old.pid && w.state === "live");
-          yield* answers(runner(reader).restart({ id: `restart-${++world.n}`, build: BUILD }), `${reader}'s restart`);
+          const held = Arr.filter(
+            [...world.watches.values()],
+            (w) => w.watcher === old.pid && w.state === "live",
+          );
+          yield* answers(
+            runner(reader).restart({ id: `restart-${++world.n}`, build: BUILD }),
+            `${reader}'s restart`,
+          );
           const fresh = yield* readerLife(reader);
           expect(fresh, "a restart is a new process").not.toBe(old.pid);
           old.pid = fresh;
@@ -924,7 +1002,10 @@ const walk = (
 
       if (
         move === "end" &&
-        Arr.some([...world.watches.values()], (w) => w.state === "watcher_exited" && world.ends.has(w.process))
+        Arr.some(
+          [...world.watches.values()],
+          (w) => w.state === "watcher_exited" && world.ends.has(w.process),
+        )
       ) {
         done.add("watcher_end:then_end");
       }
@@ -939,7 +1020,10 @@ const walk = (
       }
     }
 
-    const rows = yield* store.entries(["processes", ...Arr.map(READERS, (name) => `${name}/inbox`)]);
+    const rows = yield* store.entries([
+      "processes",
+      ...Arr.map(READERS, (name) => `${name}/inbox`),
+    ]);
     const logs = new Map<string, ReadonlyArray<Logged>>();
 
     for (const name of READERS) {
@@ -954,8 +1038,14 @@ const walk = (
     // and one fold; a refused one is one refusal and writes no watch.
     for (const [id, asked] of world.asked) {
       const label = `M7: the monitor ${id}, asked ${asked.tries} times`;
-      const monitored = Arr.filter(rows, (r) => r.stream === "processes" && r.tag === "monitored" && r.body.ref === id);
-      const placed = Arr.filter(rows, (r) => r.stream === `${asked.reader}/inbox` && r.id === `${id}/answer`);
+      const monitored = Arr.filter(
+        rows,
+        (r) => r.stream === "processes" && r.tag === "monitored" && r.body.ref === id,
+      );
+      const placed = Arr.filter(
+        rows,
+        (r) => r.stream === `${asked.reader}/inbox` && r.id === `${id}/answer`,
+      );
       const log = logFor(asked.watcher);
 
       if (!world.watches.has(id)) {
@@ -970,7 +1060,10 @@ const walk = (
       expect(monitored.length, `${label}: one monitored row`).toBe(1);
       expect(placed.length, `${label}: one answer message`).toBe(1);
       const folded = Arr.filter(log, (e) => e.type === "monitor_ok" && e.ref === id);
-      expect(folded.length, `${label}: the watcher folds one answer, with the Cmd's id as its ref`).toBe(1);
+      expect(
+        folded.length,
+        `${label}: the watcher folds one answer, with the Cmd's id as its ref`,
+      ).toBe(1);
     }
 
     // M15: the Cmds a watch's `monitor_ok` step made run exactly once, whichever call folded the
@@ -979,7 +1072,10 @@ const walk = (
       const owed = program.name === "chaser" ? 1 : 0;
       const label = `M15: ${watch.reader} (${watch.watcher}) watching ${watch.target} as ${watch.ref}`;
       const runs = Arr.filter(world.pings, (ref) => ref === watch.ref).length;
-      const folded = Arr.filter(logFor(watch.watcher), (e) => e.type === "ping_ok" && e.ref === watch.ref).length;
+      const folded = Arr.filter(
+        logFor(watch.watcher),
+        (e) => e.type === "ping_ok" && e.ref === watch.ref,
+      ).length;
       expect(runs, `${label}: its follow-up runs ${owed} times`).toBe(owed);
       expect(folded, `${label}: the follow-up's answer folds ${owed} times`).toBe(owed);
     }
@@ -993,24 +1089,31 @@ const walk = (
             () => -1,
           );
 
-          expect(answered, `M3: in ${pid}, the answer for ${entry.ref} folds before its DOWN`).toBeGreaterThanOrEqual(
-            0,
+          expect(
+            answered,
+            `M3: in ${pid}, the answer for ${entry.ref} folds before its DOWN`,
+          ).toBeGreaterThanOrEqual(0);
+          expect(answered < index, `M3: in ${pid}, monitor_ok before DOWN for ${entry.ref}`).toBe(
+            true,
           );
-          expect(answered < index, `M3: in ${pid}, monitor_ok before DOWN for ${entry.ref}`).toBe(true);
         }
       });
     }
 
     for (const watch of world.watches.values()) {
       const log = logFor(watch.watcher);
-      const downs = Arr.flatMap(log, (e, index) => (e.type === "DOWN" && e.ref === watch.ref ? [{ e, index }] : []));
+      const downs = Arr.flatMap(log, (e, index) =>
+        e.type === "DOWN" && e.ref === watch.ref ? [{ e, index }] : [],
+      );
       const label = `${watch.reader} (${watch.watcher}) watching ${watch.target} as ${watch.ref}`;
       // M10: a watch binds the name's life when it was asked, and never follows the name.
       expect(watch.process, `M10: ${label} binds the name's current life`).toBe(watch.current);
 
       if (watch.state === "canceled") {
         // M8: no DOWN for a canceled ref folds after its cancel, including one already saved.
-        expect(downs.length, `M8: ${label}: no DOWN folds after its demonitor`).toBe(watch.downsAtCancel ?? 0);
+        expect(downs.length, `M8: ${label}: no DOWN folds after its demonitor`).toBe(
+          watch.downsAtCancel ?? 0,
+        );
 
         const canceled = Arr.filter(
           rows,
@@ -1057,22 +1160,25 @@ const walk = (
 
       // M2 and M10: one DOWN for the bound life, with its reason and the name, and nothing about a new life.
       expect(downs.length, `M2: ${label}: exactly one DOWN`).toBe(1);
-      expect(downs[0]?.e, `M2: ${label}: the DOWN names the life, the name and the reason`).toEqual({
-        type: "DOWN",
-        ref: watch.ref,
-        process: watch.process,
-        name: watch.target,
-        reason,
-      });
+      expect(downs[0]?.e, `M2: ${label}: the DOWN names the life, the name and the reason`).toEqual(
+        {
+          type: "DOWN",
+          ref: watch.ref,
+          process: watch.process,
+          name: watch.target,
+          reason,
+        },
+      );
 
       const last = Option.getOrElse(
         Arr.findLastIndex(log, (e) => e.type === "rows" && e.life === watch.process),
         () => -1,
       );
 
-      expect(last < (downs[0]?.index ?? -1), `M2: ${label}: no message from the ended life folds after its DOWN`).toBe(
-        true,
-      );
+      expect(
+        last < (downs[0]?.index ?? -1),
+        `M2: ${label}: no message from the ended life folds after its DOWN`,
+      ).toBe(true);
     }
 
     // M8: a demonitor of a ref the life never got, or another life's, answers ok and writes nothing.
@@ -1080,10 +1186,16 @@ const walk = (
       if (forget.kind !== "own") {
         const touched = Arr.filter(
           rows,
-          (r) => r.tag === "demonitored" && r.body.ref === forget.ref && r.body.to?.process === forget.watcher,
+          (r) =>
+            r.tag === "demonitored" &&
+            r.body.ref === forget.ref &&
+            r.body.to?.process === forget.watcher,
         );
 
-        expect(touched, `M8: ${forget.watcher}'s demonitor of a ${forget.kind} ref writes nothing`).toEqual([]);
+        expect(
+          touched,
+          `M8: ${forget.watcher}'s demonitor of a ${forget.kind} ref writes nothing`,
+        ).toEqual([]);
       }
     }
 
@@ -1116,8 +1228,15 @@ const prop = (
         const context = yield* Effect.context<never>();
         const done = new Set<string>();
         const law = walk(open, options.moves, done, options.program ?? readerProgram);
-        const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
-        const check = { seed: SEED, numRuns: runsFor(options.runs), includeErrorInReport: true, endOnFailure: true };
+        const property = fc.asyncProperty(Tape, (tape) =>
+          Effect.runPromiseWith(context)(Effect.scoped(law(tape))),
+        );
+        const check = {
+          seed: SEED,
+          numRuns: runsFor(options.runs),
+          includeErrorInReport: true,
+          endOnFailure: true,
+        };
         yield* Effect.promise(() => fc.assert(property, check));
         // An empty walk cannot pass: every move and every cut the law is about happened at least once.
         expect([...done].sort()).toEqual(expect.arrayContaining([...options.required].sort()));
@@ -1197,6 +1316,10 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
     prop(
       "M10: a restart under the watched name gives one DOWN for the old life and nothing about the new one; a new monitor binds the new life under a new ref",
       open,
-      { moves: ["watch", "end", "restart", "wake", "send"], required: ["restart", "rewatch", "end"], runs: RUNS },
+      {
+        moves: ["watch", "end", "restart", "wake", "send"],
+        required: ["restart", "rewatch", "end"],
+        runs: RUNS,
+      },
     );
   });

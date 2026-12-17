@@ -4,9 +4,11 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Predicate, Schema, SchemaAST } from "effect";
 import { parseSync } from "oxc-parser";
+
 import * as Permissions from "./index.ts";
 import * as PermissionsMemory from "./MemoryStore.ts";
 
@@ -26,13 +28,17 @@ const Manifest = Schema.Struct({
   dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   devDependencies: Schema.Record(Schema.String, Schema.String),
   peerDependencies: Schema.Record(Schema.String, Schema.String),
-  peerDependenciesMeta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ optional: Schema.Boolean }))),
+  peerDependenciesMeta: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.Struct({ optional: Schema.Boolean })),
+  ),
   optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   exports: Schema.Record(Schema.String, Schema.String),
 });
 
 const manifest = () =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(readFileSync(join(root, "package.json"), "utf8"));
+  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
+    readFileSync(join(root, "package.json"), "utf8"),
+  );
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
@@ -54,10 +60,14 @@ it("P1 scenario: the manifest is a private package with the Ledger its one depen
   expect(found.name).toBe(part("@kal", "fa/permissions"));
   expect(found.private, "private").toBe(true);
   expect(
-    named.filter((name) => [part("@kal", "fa/"), part("@kam", "pus/")].some((scope) => name.startsWith(scope))),
+    named.filter((name) =>
+      [part("@kal", "fa/"), part("@kam", "pus/")].some((scope) => name.startsWith(scope)),
+    ),
     "no other package of this repository, in any list",
   ).toEqual([]);
-  expect(dependencies, "the Ledger is its one dependency, from this workspace").toEqual({ [LEDGER]: "workspace:*" });
+  expect(dependencies, "the Ledger is its one dependency, from this workspace").toEqual({
+    [LEDGER]: "workspace:*",
+  });
   expect(Object.keys(found.peerDependencies), "effect is the one peer").toEqual(["effect"]);
   expect(found.peerDependenciesMeta, "and it is not optional").toBeUndefined();
   expect(found.exports, "the entry points, each to its source file").toEqual({
@@ -74,7 +84,8 @@ it("P1 scenario: the manifest is a private package with the Ledger its one depen
 /** The package's source files that are not tests or test support, as paths from the source folder. */
 const sources = (): ReadonlyArray<string> =>
   readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" }).filter(
-    (file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"),
+    (file) =>
+      file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"),
   );
 
 const APP_WORDS = [
@@ -89,7 +100,8 @@ const APP_WORDS = [
 
 /** The tag a value's instances carry, when the value is a tagged class made with Schema: read from its `_tag` field's literal. */
 const tagOf = (value: unknown): string | undefined => {
-  const fields = Schema.isSchema(value) && Predicate.hasProperty(value, "fields") ? value.fields : undefined;
+  const fields =
+    Schema.isSchema(value) && Predicate.hasProperty(value, "fields") ? value.fields : undefined;
   const tag = Predicate.hasProperty(fields, "_tag") ? fields._tag : undefined;
 
   return Schema.isSchema(tag) && SchemaAST.isLiteral(tag.ast) && Predicate.isString(tag.ast.literal)
@@ -106,7 +118,13 @@ it("P2 scenario: the package names no app's words and no forbidden error name, e
   const forbidden = part("Relationships", "Unreachable");
 
   expect(files, "the source files the plan names").toEqual(
-    expect.arrayContaining(["index.ts", "Model.ts", "Permission.ts", "MemoryStore.ts", "Errors.ts"]),
+    expect.arrayContaining([
+      "index.ts",
+      "Model.ts",
+      "Permission.ts",
+      "MemoryStore.ts",
+      "Errors.ts",
+    ]),
   );
 
   for (const file of files) {
@@ -123,7 +141,10 @@ it("P2 scenario: the package names no app's words and no forbidden error name, e
     "the tagged classes it exports, and none is Unreachable",
   ).toEqual(["Denied", "PermissionsUnavailable"]);
 
-  expect(Object.keys(Permissions).toSorted(), "the root exports its six names and no other").toEqual([
+  expect(
+    Object.keys(Permissions).toSorted(),
+    "the root exports its six names and no other",
+  ).toEqual([
     "Denied",
     "Model",
     "Permission",
@@ -147,7 +168,11 @@ interface Import {
 
 /** What an import entry takes: its name, `*` for a namespace or a whole re-export, or `default`. */
 const taken = (name: { readonly kind: string; readonly name: string | null }): string =>
-  name.kind === "Name" && name.name !== null ? name.name : name.kind === "Default" ? "default" : "*";
+  name.kind === "Name" && name.name !== null
+    ? name.name
+    : name.kind === "Default"
+      ? "default"
+      : "*";
 
 /** Every import and re-export declaration of one file, read by a real TypeScript parser (oxc's: TypeScript 7 ships none callable in process). */
 const importsOf = (file: string): ReadonlyArray<Import> => {
@@ -170,7 +195,9 @@ const importsOf = (file: string): ReadonlyArray<Import> => {
     }),
     ...module.staticExports.flatMap((each) =>
       each.entries.flatMap((entry) =>
-        entry.moduleRequest === null ? [] : [{ from: entry.moduleRequest.value, names: [taken(entry.importName)] }],
+        entry.moduleRequest === null
+          ? []
+          : [{ from: entry.moduleRequest.value, names: [taken(entry.importName)] }],
       ),
     ),
   ];
@@ -185,7 +212,9 @@ it("L1 scenario: the core imports only BadRow, StorageFailed, Unreachable and Fa
   const LEDGER = part("@kal", "fa/ledger");
   const files = sources();
 
-  expect(files, "the files the law reads").toEqual(expect.arrayContaining(["Errors.ts", "MemoryStore.ts"]));
+  expect(files, "the files the law reads").toEqual(
+    expect.arrayContaining(["Errors.ts", "MemoryStore.ts"]),
+  );
 
   for (const file of files) {
     for (const { from, names, dynamic = false } of importsOf(file)) {
@@ -199,8 +228,13 @@ it("L1 scenario: the core imports only BadRow, StorageFailed, Unreachable and Fa
         continue;
       }
 
-      expect(file, `${where}: /memory imports no package of this repository`).not.toBe("MemoryStore.ts");
-      expect(from, `${where}: the Ledger's root is the one package of this repository the core imports`).toBe(LEDGER);
+      expect(file, `${where}: /memory imports no package of this repository`).not.toBe(
+        "MemoryStore.ts",
+      );
+      expect(
+        from,
+        `${where}: the Ledger's root is the one package of this repository the core imports`,
+      ).toBe(LEDGER);
       expect(
         names.filter((name) => !LEDGER_NAMES.includes(name)),
         `${where}: the Ledger's error classes by name, and nothing else`,

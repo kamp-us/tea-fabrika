@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto";
+
 import { type BadShape, type ListenersOf, memoryStorage, offer, start } from "@kampus/fabrika-old";
 import { Effect, Layer } from "effect";
+
 import { memoryRecord } from "../../criteria/record.ts";
 import type { CodeHost } from "../../services.ts";
 import { reviewProgram } from "./program.ts";
-import { DEFAULT_BUDGET, DEFAULT_EFFORT, DEFAULT_MODEL, type EFFORTS, type Reviewer } from "./reviewer.ts";
+import {
+  DEFAULT_BUDGET,
+  DEFAULT_EFFORT,
+  DEFAULT_MODEL,
+  type EFFORTS,
+  type Reviewer,
+} from "./reviewer.ts";
 
 // What `run.ts` needs to start the review program from a command line: the
 // arguments read into the program's flags, its input values and the live
@@ -132,7 +140,12 @@ export const launch = (
     return yield* reviewEach(plan, parts, listeners, program);
   });
 
-const reviewEach = (plan: Plan, parts: Parts, listeners: ListenersOf<ReviewProgram>, program: ReviewProgram) =>
+const reviewEach = (
+  plan: Plan,
+  parts: Parts,
+  listeners: ListenersOf<ReviewProgram>,
+  program: ReviewProgram,
+) =>
   Effect.gen(function* () {
     // A command line's run is never started again: it keeps nothing past the process, and says so.
     const started = yield* start(program, flagsOf(plan), listeners, {
@@ -166,5 +179,7 @@ const reviewEach = (plan: Plan, parts: Parts, listeners: ListenersOf<ReviewProgr
   }).pipe(
     Effect.scoped,
     // The verdict rows go to a record in memory: like the run, they are kept nowhere past the process.
-    Effect.provide(Layer.suspend(() => Layer.mergeAll(parts.reads(), parts.reviewer(), memoryRecord().layer))),
+    Effect.provide(
+      Layer.suspend(() => Layer.mergeAll(parts.reads(), parts.reviewer(), memoryRecord().layer)),
+    ),
   );

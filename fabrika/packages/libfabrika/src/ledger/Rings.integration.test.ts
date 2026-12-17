@@ -14,12 +14,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import { Deferred, Effect, Fiber, Layer, type Scope } from "effect";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
+
 import type { Sql } from "../Sql.ts";
 import { Doorbell, Ledger, LedgerError } from "./Ledger.ts";
 import * as LedgerSql from "./LedgerSql.ts";
@@ -50,7 +52,11 @@ const bell = (fails: ReadonlyArray<string> = []) => {
       Effect.sync(() => {
         rang.push({ to, stream, rev });
       }).pipe(
-        Effect.andThen(fails.includes(to) ? Effect.fail(new LedgerError({ reason: "unreachable" })) : Effect.void),
+        Effect.andThen(
+          fails.includes(to)
+            ? Effect.fail(new LedgerError({ reason: "unreachable" }))
+            : Effect.void,
+        ),
       ),
   });
 
@@ -64,7 +70,9 @@ const onReferee = (sql: Store, doorbell: Layer.Layer<Doorbell>) =>
   Layer.unwrap(sql.pipe(Effect.map((sql) => RefereeSql.layer(sql).pipe(Layer.provide(doorbell)))));
 
 const onLedger = (sql: Store, doorbell: Layer.Layer<Doorbell>, reader: string) =>
-  Layer.unwrap(sql.pipe(Effect.map((sql) => LedgerSql.layer(sql, { reader }).pipe(Layer.provide(doorbell)))));
+  Layer.unwrap(
+    sql.pipe(Effect.map((sql) => LedgerSql.layer(sql, { reader }).pipe(Layer.provide(doorbell)))),
+  );
 
 const line = (over: Partial<Line> = {}): Line => ({
   by: "SHA256:writer-a",
@@ -91,38 +99,44 @@ const byWaiter = (rungs: ReadonlyArray<Rung>) =>
   [...rungs].sort((x, y) => Str.localeCompare(`${y.to} ${y.stream}`)(`${x.to} ${x.stream}`));
 
 describe("p94, a parked wait is a row, rung once", () => {
-  it.effect("a wait with news is ready with its stream's newest rev, not the log's, and leaves no ring", () => {
-    const { rang, layer } = bell();
+  it.effect(
+    "a wait with news is ready with its stream's newest rev, not the log's, and leaves no ring",
+    () => {
+      const { rang, layer } = bell();
 
-    return Effect.gen(function* () {
-      const referee = yield* Referee;
-      yield* referee.append("a", "w-1", line());
-      yield* referee.append("b", "w-1", line());
-      expect(yield* referee.wait("a", 0, T1)).toEqual({ _tag: "ready", rev: 1 });
-      expect(yield* referee.wait("b", 1, T1)).toEqual({ _tag: "ready", rev: 2 });
-      yield* referee.append("a", "w-2", line());
-      yield* referee.append("b", "w-2", line());
-      expect(rang).toEqual([]);
-    }).pipe(Effect.provide(onReferee(fresh(), layer)));
-  });
+      return Effect.gen(function* () {
+        const referee = yield* Referee;
+        yield* referee.append("a", "w-1", line());
+        yield* referee.append("b", "w-1", line());
+        expect(yield* referee.wait("a", 0, T1)).toEqual({ _tag: "ready", rev: 1 });
+        expect(yield* referee.wait("b", 1, T1)).toEqual({ _tag: "ready", rev: 2 });
+        yield* referee.append("a", "w-2", line());
+        yield* referee.append("b", "w-2", line());
+        expect(rang).toEqual([]);
+      }).pipe(Effect.provide(onReferee(fresh(), layer)));
+    },
+  );
 
-  it.effect("the append that passes a parked wait rings it once with its rev, and the next rings nothing", () => {
-    const { rang, layer } = bell();
+  it.effect(
+    "the append that passes a parked wait rings it once with its rev, and the next rings nothing",
+    () => {
+      const { rang, layer } = bell();
 
-    return Effect.gen(function* () {
-      const referee = yield* Referee;
-      yield* referee.append("a", "w-1", line());
-      yield* referee.append("b", "w-1", line());
-      yield* referee.append("b", "w-2", line());
-      expect(yield* referee.wait("a", 3, T1)).toEqual(parked);
-      yield* referee.append("b", "w-3", line());
-      expect(rang).toEqual([]);
-      expect(yield* referee.append("a", "w-2", line())).toEqual(placed(5, 2));
-      expect(rang).toEqual([{ to: T1, stream: "a", rev: 5 }]);
-      yield* referee.append("a", "w-3", line());
-      expect(rang).toHaveLength(1);
-    }).pipe(Effect.provide(onReferee(fresh(), layer)));
-  });
+      return Effect.gen(function* () {
+        const referee = yield* Referee;
+        yield* referee.append("a", "w-1", line());
+        yield* referee.append("b", "w-1", line());
+        yield* referee.append("b", "w-2", line());
+        expect(yield* referee.wait("a", 3, T1)).toEqual(parked);
+        yield* referee.append("b", "w-3", line());
+        expect(rang).toEqual([]);
+        expect(yield* referee.append("a", "w-2", line())).toEqual(placed(5, 2));
+        expect(rang).toEqual([{ to: T1, stream: "a", rev: 5 }]);
+        yield* referee.append("a", "w-3", line());
+        expect(rang).toHaveLength(1);
+      }).pipe(Effect.provide(onReferee(fresh(), layer)));
+    },
+  );
 
   it.effect("a resend and every refused line ring nothing", () => {
     const { rang, layer } = bell();
@@ -140,7 +154,12 @@ describe("p94, a parked wait is a row, rung once", () => {
         yield* referee.append("a", "w-4", line({ parent: "not an input id" })),
       ];
 
-      expect(Arr.map(refusals, (answer) => answer._tag)).toEqual(["refused", "refused", "refused", "refused"]);
+      expect(Arr.map(refusals, (answer) => answer._tag)).toEqual([
+        "refused",
+        "refused",
+        "refused",
+        "refused",
+      ]);
       expect(rang).toEqual([]);
       expect(yield* referee.append("a", "w-5", line())).toEqual(placed(2, 2));
       expect(rang).toEqual([{ to: T1, stream: "a", rev: 2 }]);
@@ -150,25 +169,28 @@ describe("p94, a parked wait is a row, rung once", () => {
   it.effect.each([
     ["lower after first", [1, 4]],
     ["higher after first", [4, 1]],
-  ] as const)("a second wait by one reader on one stream keeps one ring, with the lower after (%s)", ([, afters]) => {
-    const { rang, layer } = bell();
+  ] as const)(
+    "a second wait by one reader on one stream keeps one ring, with the lower after (%s)",
+    ([, afters]) => {
+      const { rang, layer } = bell();
 
-    return Effect.gen(function* () {
-      const referee = yield* Referee;
-      yield* referee.append("a", "w-1", line());
+      return Effect.gen(function* () {
+        const referee = yield* Referee;
+        yield* referee.append("a", "w-1", line());
 
-      for (const after of afters) {
-        expect(yield* referee.wait("a", after, T1)).toEqual(parked);
-      }
+        for (const after of afters) {
+          expect(yield* referee.wait("a", after, T1)).toEqual(parked);
+        }
 
-      expect(yield* referee.append("a", "w-2", line())).toEqual(placed(2, 2));
-      expect(rang).toEqual([{ to: T1, stream: "a", rev: 2 }]);
-      yield* referee.append("a", "w-3", line());
-      yield* referee.append("a", "w-4", line());
-      yield* referee.append("a", "w-5", line());
-      expect(rang).toHaveLength(1);
-    }).pipe(Effect.provide(onReferee(fresh(), layer)));
-  });
+        expect(yield* referee.append("a", "w-2", line())).toEqual(placed(2, 2));
+        expect(rang).toEqual([{ to: T1, stream: "a", rev: 2 }]);
+        yield* referee.append("a", "w-3", line());
+        yield* referee.append("a", "w-4", line());
+        yield* referee.append("a", "w-5", line());
+        expect(rang).toHaveLength(1);
+      }).pipe(Effect.provide(onReferee(fresh(), layer)));
+    },
+  );
 
   it.effect("each reader and stream has its own ring", () => {
     const { rang, layer } = bell();
@@ -220,22 +242,25 @@ describe("p94, a parked wait is a row, rung once", () => {
     }),
   );
 
-  it.effect("a ring whose delivery fails is gone all the same, the others ring, and the append is placed", () => {
-    const { rang, layer } = bell([T1]);
+  it.effect(
+    "a ring whose delivery fails is gone all the same, the others ring, and the append is placed",
+    () => {
+      const { rang, layer } = bell([T1]);
 
-    return Effect.gen(function* () {
-      const referee = yield* Referee;
-      yield* referee.wait("a", 0, T1);
-      yield* referee.wait("a", 0, T2);
-      expect(yield* referee.append("a", "w-1", line())).toEqual(placed(1, 1));
-      expect(byWaiter(rang)).toEqual([
-        { to: T1, stream: "a", rev: 1 },
-        { to: T2, stream: "a", rev: 1 },
-      ]);
-      expect(yield* referee.append("a", "w-2", line())).toEqual(placed(2, 2));
-      expect(rang).toHaveLength(2);
-    }).pipe(Effect.provide(onReferee(fresh(), layer)));
-  });
+      return Effect.gen(function* () {
+        const referee = yield* Referee;
+        yield* referee.wait("a", 0, T1);
+        yield* referee.wait("a", 0, T2);
+        expect(yield* referee.append("a", "w-1", line())).toEqual(placed(1, 1));
+        expect(byWaiter(rang)).toEqual([
+          { to: T1, stream: "a", rev: 1 },
+          { to: T2, stream: "a", rev: 1 },
+        ]);
+        expect(yield* referee.append("a", "w-2", line())).toEqual(placed(2, 2));
+        expect(rang).toHaveLength(2);
+      }).pipe(Effect.provide(onReferee(fresh(), layer)));
+    },
+  );
 
   it.effect("a ring survives the file closed and opened again, and rings once there", () =>
     Effect.gen(function* () {
@@ -253,7 +278,11 @@ describe("p94, a parked wait is a row, rung once", () => {
         const ledger = yield* Ledger;
         expect(yield* ledger.append("a", "w-2", line())).toEqual(placed(2, 2));
         yield* ledger.append("a", "w-3", line());
-      }).pipe(Effect.provide(onLedger(TestDatabase.make(path).pipe(Effect.map(nodeSql)), after.layer, T2)));
+      }).pipe(
+        Effect.provide(
+          onLedger(TestDatabase.make(path).pipe(Effect.map(nodeSql)), after.layer, T2),
+        ),
+      );
       expect(before.rang).toEqual([]);
       expect(after.rang).toEqual([{ to: T1, stream: "a", rev: 2 }]);
     }),

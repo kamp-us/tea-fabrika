@@ -6,6 +6,7 @@
  * Rows come from the declarations, never from the snapshot's keys. Defaults and releases are derived documentation, never extra settings facts.
  */
 import { Schema } from "effect";
+
 import * as Codec from "./Codec.ts";
 import { newer } from "./Files.ts";
 import { code, escape } from "./internal/reference.ts";
@@ -60,7 +61,8 @@ export interface Warning {
 const encoded = (d: Setting.Setting<unknown>): Schema.Json =>
   Schema.encodeSync(Schema.toCodecJson(d.schema))(d.default);
 
-const sorted = <A>(group: Setting.Group<A>) => [...group.declarations].sort((a, b) => (a.path < b.path ? -1 : 1));
+const sorted = <A>(group: Setting.Group<A>) =>
+  [...group.declarations].sort((a, b) => (a.path < b.path ? -1 : 1));
 
 /**
  * Builds one row per declaration in the group, sorted by path.

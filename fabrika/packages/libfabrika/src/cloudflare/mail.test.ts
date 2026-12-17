@@ -5,6 +5,7 @@
 // after it wakes the target, and the Project gets `processAck(process, pos, from)`, which binds the
 // name from the live process it is given and takes no name of its own.
 import { DatabaseSync } from "node:sqlite";
+
 import { Machine } from "@demlik/tea/effect";
 // R2 (sev1 of 2026-11-15): the gateway wakes a finished task's requester outside any span. A wake that
 // required the caller's span died there, and the real Project answered that finish `unreachable`.
@@ -26,9 +27,9 @@ import * as References from "effect/References";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-
 import * as Tracer from "effect/Tracer";
 import * as fc from "fast-check";
+
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import { NORMAL, PIDS } from "../processes/Process.test-support.ts";
 import { State } from "../processes/Process.ts";
@@ -79,58 +80,66 @@ const delivery: Delivery = {
   },
 };
 
-it.effect("R1: RPC refusals keep their reason; failed transport and undecodable replies remain retryable", () =>
-  Effect.gen(function* () {
-    const context = yield* Effect.context<never>();
+it.effect(
+  "R1: RPC refusals keep their reason; failed transport and undecodable replies remain retryable",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* Effect.context<never>();
 
-    const check = Effect.fnUntraced(function* (choice: typeof Cases extends fc.Arbitrary<infer A> ? A : never) {
-      let wakes = 0;
+      const check = Effect.fnUntraced(function* (
+        choice: typeof Cases extends fc.Arbitrary<infer A> ? A : never,
+      ) {
+        let wakes = 0;
 
-      // SAFETY: this mail layer calls only PROJECT's `mail` and PROCESS's `mailed`, the two methods doubled here.
-      const env = {
-        PROJECT: {
-          getByName: () => ({
-            mail: async () => {
-              if (choice === "storage") {
-                return Promise.reject(ProgramMailError.storage());
-              }
+        // SAFETY: this mail layer calls only PROJECT's `mail` and PROCESS's `mailed`, the two methods doubled here.
+        const env = {
+          PROJECT: {
+            getByName: () => ({
+              mail: async () => {
+                if (choice === "storage") {
+                  return Promise.reject(ProgramMailError.storage());
+                }
 
-              if (choice === "transport") {
-                return Promise.reject(new Error("connection lost"));
-              }
+                if (choice === "transport") {
+                  return Promise.reject(new Error("connection lost"));
+                }
 
-              return choice === "undecodable" ? { unexpected: true } : Refused.make({ reason: choice });
-            },
-          }),
-        },
-        PROCESS: {
-          getByName: () => ({
-            mailed: async () => {
-              wakes++;
-            },
-          }),
-        },
-      } as unknown as Env;
+                return choice === "undecodable"
+                  ? { unexpected: true }
+                  : Refused.make({ reason: choice });
+              },
+            }),
+          },
+          PROCESS: {
+            getByName: () => ({
+              mailed: async () => {
+                wakes++;
+              },
+            }),
+          },
+        } as unknown as Env;
 
-      const result = yield* MailDelivery.use((mail) => mail.send(delivery)).pipe(
-        Effect.provide(mailLayer(env, "mail-test")),
-        Effect.result,
-      );
-
-      expect(Result.isFailure(result)).toBe(true);
-
-      if (Result.isFailure(result)) {
-        expect(result.failure.reason).toBe(
-          ["storage", "transport", "undecodable"].includes(choice) ? "storage" : choice,
+        const result = yield* MailDelivery.use((mail) => mail.send(delivery)).pipe(
+          Effect.provide(mailLayer(env, "mail-test")),
+          Effect.result,
         );
-      }
 
-      expect(wakes, "no refused or unconfirmed delivery schedules a target").toBe(0);
-    });
+        expect(Result.isFailure(result)).toBe(true);
 
-    const property = fc.asyncProperty(Cases, (choice) => Effect.runPromiseWith(context)(check(choice)));
-    yield* Effect.promise(() => fc.assert(property, { seed: 119120, numRuns: 100 }));
-  }),
+        if (Result.isFailure(result)) {
+          expect(result.failure.reason).toBe(
+            ["storage", "transport", "undecodable"].includes(choice) ? "storage" : choice,
+          );
+        }
+
+        expect(wakes, "no refused or unconfirmed delivery schedules a target").toBe(0);
+      });
+
+      const property = fc.asyncProperty(Cases, (choice) =>
+        Effect.runPromiseWith(context)(check(choice)),
+      );
+      yield* Effect.promise(() => fc.assert(property, { seed: 119120, numRuns: 100 }));
+    }),
 );
 
 // Receipt has no Schema; fast-check generates its fields at the RPC boundary.
@@ -213,7 +222,8 @@ for (const flow of [
         const logger = Logger.layer([
           Logger.make((options) => {
             // Effect 4 keeps a line's annotations on its fiber; a logger that throws would hide the line.
-            const plain = (_: string, value: unknown) => (Predicate.isBigInt(value) ? value.toString() : value);
+            const plain = (_: string, value: unknown) =>
+              Predicate.isBigInt(value) ? value.toString() : value;
             outputs.push(
               JSON.stringify(options.message, plain),
               JSON.stringify(options.fiber.getRef(References.CurrentLogAnnotations), plain),
@@ -316,9 +326,14 @@ for (const flow of [
             expect(wakes).toEqual([]);
           }
 
-          if (Exit.isFailure(exit) && (choice === "mail_rejected" || choice === "mailed_rejected")) {
+          if (
+            Exit.isFailure(exit) &&
+            (choice === "mail_rejected" || choice === "mailed_rejected")
+          ) {
             const failure = Cause.squash(exit.cause);
-            expect(failure).toMatchObject({ reason: choice === "mail_rejected" ? "storage" : "unavailable" });
+            expect(failure).toMatchObject({
+              reason: choice === "mail_rejected" ? "storage" : "unavailable",
+            });
           }
         }
 
@@ -330,7 +345,8 @@ for (const flow of [
         flow.choices,
         fc.nat(),
         fc.constantFrom("error" as const, "text" as const, "object" as const),
-        (fields, choice, seed, rejected) => Effect.runPromiseWith(context)(check(fields, choice, seed, rejected)),
+        (fields, choice, seed, rejected) =>
+          Effect.runPromiseWith(context)(check(fields, choice, seed, rejected)),
       );
 
       yield* Effect.promise(() => fc.assert(property, { seed: 119120, numRuns: 100 }));
@@ -351,7 +367,11 @@ it.effect(
       const context = yield* Effect.context<never>();
       const reached = new Set<string>();
 
-      const check = Effect.fnUntraced(function* (choice: "full" | "ok" | "forbidden", unread: number, cap: number) {
+      const check = Effect.fnUntraced(function* (
+        choice: "full" | "ok" | "forbidden",
+        unread: number,
+        cap: number,
+      ) {
         const woken: Array<unknown> = [];
 
         // SAFETY: the cap law reaches only PROJECT's `mail` and the keyed PROCESS `mailed`, both doubled below.
@@ -412,7 +432,10 @@ it.effect(
         }
 
         expect(Result.isFailure(result), `a ${choice} reply is no receipt`).toBe(true);
-        expect(Result.isFailure(result) ? result.failure.reason : null, "the reply's reason, unchanged").toBe(choice);
+        expect(
+          Result.isFailure(result) ? result.failure.reason : null,
+          "the reply's reason, unchanged",
+        ).toBe(choice);
 
         if (choice === "full") {
           // A reader whose ack was lost reads again and acks, or a writer could wait forever.
@@ -541,7 +564,9 @@ const project = Effect.fnUntraced(function* () {
         mailed: async () => {},
       }),
     },
-    CONNECTION: { getByName: () => ({ ring: async () => {}, notify: async () => {}, probe: async () => 42 }) },
+    CONNECTION: {
+      getByName: () => ({ ring: async () => {}, notify: async () => {}, probe: async () => 42 }),
+    },
     RECORD: { getByName: () => ({ write: async () => ({ _tag: "written" }) }) },
     MEASUREMENTS: {},
     LOADER: {
@@ -611,7 +636,9 @@ it.live(
       const context = yield* Effect.context<never>();
       const reached = new Set<string>();
 
-      const walk = Effect.fnUntraced(function* (moves: ReadonlyArray<{ readonly move: number; readonly pos: number }>) {
+      const walk = Effect.fnUntraced(function* (
+        moves: ReadonlyArray<{ readonly move: number; readonly pos: number }>,
+      ) {
         const i = yield* project();
         const live = i.project.boot.process;
         let running = true;
@@ -634,7 +661,9 @@ it.live(
           yield* i.project.processAck(asker, pos, brainOrigin).pipe(Effect.result);
           const after = i.acks("counter:1");
           const lands = asker === live && running && pos > acked;
-          reached.add(asker !== live ? "stranger" : !running ? "ended" : pos > acked ? "forward" : "behind");
+          reached.add(
+            asker !== live ? "stranger" : !running ? "ended" : pos > acked ? "forward" : "behind",
+          );
 
           // The live process's ack is one row bound to it; one from behind, an ended life or a
           // stranger changes nothing.
@@ -655,10 +684,16 @@ it.live(
       );
 
       yield* Effect.promise(() =>
-        fc.assert(property, { seed: 119120, numRuns: runsFor({ fast: 10, full: 50 }), endOnFailure: true }),
+        fc.assert(property, {
+          seed: 119120,
+          numRuns: runsFor({ fast: 10, full: 50 }),
+          endOnFailure: true,
+        }),
       );
       // An empty walk cannot pass: each kind of ack was asked for.
-      expect([...reached]).toEqual(expect.arrayContaining(["behind", "ended", "exit", "forward", "stranger"]));
+      expect([...reached]).toEqual(
+        expect.arrayContaining(["behind", "ended", "exit", "forward", "stranger"]),
+      );
     }),
 );
 
@@ -706,13 +741,18 @@ it.effect(
           : ([undefined, yield* wake] as const);
 
         reached.add(`${traced ? "traced" : "untraced"}:${rejects ? "rejects" : "saves"}`);
-        expect(objects, "the wake reaches its name's one object").toEqual([Formatter.formatJson(["mail-test", name])]);
-        expect(traces, "the wake carries the caller's span, or no trace when it has none").toEqual([caller]);
+        expect(objects, "the wake reaches its name's one object").toEqual([
+          Formatter.formatJson(["mail-test", name]),
+        ]);
+        expect(traces, "the wake carries the caller's span, or no trace when it has none").toEqual([
+          caller,
+        ]);
 
         if (rejects) {
-          expect(Exit.isFailure(exit) && Cause.squash(exit.cause), "a lost wake may be asked again").toBeInstanceOf(
-            MailWakeupsError,
-          );
+          expect(
+            Exit.isFailure(exit) && Cause.squash(exit.cause),
+            "a lost wake may be asked again",
+          ).toBeInstanceOf(MailWakeupsError);
         } else {
           expect(Exit.isSuccess(exit), "a saved wake answers").toBe(true);
         }
@@ -727,6 +767,11 @@ it.effect(
 
       yield* Effect.promise(() => fc.assert(property, { seed: 119120, numRuns: 100 }));
       // An empty run cannot pass: every caller and answer was met.
-      expect([...reached].sort()).toEqual(["traced:rejects", "traced:saves", "untraced:rejects", "untraced:saves"]);
+      expect([...reached].sort()).toEqual([
+        "traced:rejects",
+        "traced:saves",
+        "untraced:rejects",
+        "untraced:saves",
+      ]);
     }),
 );

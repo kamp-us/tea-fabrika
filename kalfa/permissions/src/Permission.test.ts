@@ -3,6 +3,7 @@
 // and every check is read against `oracle`, a second walk that shares no code with the package.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Exit } from "effect";
+
 import { Model, Relation } from "./index.ts";
 import {
   badReferences,
@@ -38,9 +39,10 @@ it.effect.prop(
       const made = checkCase(draw);
       const bad = badReferences(made);
 
-      expect(Arr.dedupe(bad.map((each) => each.id)).toSorted(), "the generator reaches every class").toEqual(
-        REFERENCE_IDS.toSorted(),
-      );
+      expect(
+        Arr.dedupe(bad.map((each) => each.id)).toSorted(),
+        "the generator reaches every class",
+      ).toEqual(REFERENCE_IDS.toSorted());
 
       const reads = { count: 0 };
       const store = failingStore(someFailure(), reads);
@@ -93,14 +95,19 @@ it.effect.prop(
           const holds = oracle(made.types, made.facts, probe);
 
           if (probe.expect !== undefined) {
-            expect(holds, `${probe.id}: the draw's own answer and the walk by hand agree`).toBe(probe.expect);
+            expect(holds, `${probe.id}: the draw's own answer and the walk by hand agree`).toBe(
+              probe.expect,
+            );
           }
 
           const exit = yield* classFor(made.model, probe.objectType, probe.permission)
             .check(probe.subject, probe.object)
             .pipe(Effect.exit);
 
-          expect(Exit.isSuccess(exit), `${probe.id}: ${probe.subject} ${probe.permission} ${probe.object}`).toBe(holds);
+          expect(
+            Exit.isSuccess(exit),
+            `${probe.id}: ${probe.subject} ${probe.permission} ${probe.object}`,
+          ).toBe(holds);
         }
       }).pipe(Effect.provide(memory(made.model, made.facts)));
     }),
@@ -129,11 +136,17 @@ it.effect.prop(
             .check(probe.subject, probe.object)
             .pipe(Effect.exit);
 
-          expect(Exit.isSuccess(exit), `${probe.id}: ${probe.subject} ${probe.permission} ${probe.object}`).toBe(holds);
+          expect(
+            Exit.isSuccess(exit),
+            `${probe.id}: ${probe.subject} ${probe.permission} ${probe.object}`,
+          ).toBe(holds);
         }
       }).pipe(Effect.provide(memory(made.model, made.facts)));
 
-      expect(unlisted, "every draw holds a check only the store's own model passes").toBeGreaterThan(0);
+      expect(
+        unlisted,
+        "every draw holds a check only the store's own model passes",
+      ).toBeGreaterThan(0);
     }),
   check(300),
 );
@@ -160,7 +173,9 @@ it.effect.prop(
           expect(error?.subject, "the subject").toBe(probe.subject);
           expect(error?.permission, "the permission's name").toBe(probe.permission);
           expect(error?.object, "the object").toBe(probe.object);
-          expect(error?.message, "the message").toBe(MESSAGES.denied(probe.subject, probe.permission, probe.object));
+          expect(error?.message, "the message").toBe(
+            MESSAGES.denied(probe.subject, probe.permission, probe.object),
+          );
         }
       }).pipe(Effect.provide(memory(made.model, made.facts)));
 
@@ -191,7 +206,10 @@ it.effect.prop(
 
           const exit = yield* step.pipe(klass.guard(probe.subject, probe.object), Effect.exit);
 
-          expect(Exit.isSuccess(exit), `${probe.id}: ${probe.subject} ${probe.permission} ${probe.object}`).toBe(holds);
+          expect(
+            Exit.isSuccess(exit),
+            `${probe.id}: ${probe.subject} ${probe.permission} ${probe.object}`,
+          ).toBe(holds);
           expect(ran.count, `${probe.id}: the step ran once, or never`).toBe(holds ? 1 : 0);
 
           if (Exit.isSuccess(exit)) {
@@ -226,7 +244,13 @@ const library = Model.make("library")
 // refused class is red.
 it("F4 scenario: class declaration: an `on` that is no declared type, a permission none of `on`'s, a second class with a taken id and a model no Model.make made each throw their exact message, and a refused class takes no id", () => {
   // scenario: four casts of one made-up model; a drawn model adds nothing a class reads.
-  const [first, second, third, fourth, fifth] = ["t2092/F4a", "t2092/F4b", "t2092/F4c", "t2092/F4d", "t2092/F4e"];
+  const [first, second, third, fourth, fifth] = [
+    "t2092/F4a",
+    "t2092/F4b",
+    "t2092/F4c",
+    "t2092/F4d",
+    "t2092/F4e",
+  ];
   const forged = { name: "library", type: library.type };
 
   expect(
@@ -294,7 +318,9 @@ it.effect.prop(
 
         // The app's recorded guard, as the plan writes it: the package records nothing, the app records from the plain fields of both answers.
         const recorded = klass.check(probe.subject, probe.object).pipe(
-          Effect.tap(({ subject, permission, object }) => record({ subject, permission, object, result: "allowed" })),
+          Effect.tap(({ subject, permission, object }) =>
+            record({ subject, permission, object, result: "allowed" }),
+          ),
           Effect.tapErrorTag("Denied", ({ subject, permission, object }) =>
             record({ subject, permission, object, result: "refused" }),
           ),
@@ -302,23 +328,35 @@ it.effect.prop(
         );
 
         const exit = yield* recorded.pipe(
-          Effect.provide(down === undefined ? memory(made.model, made.facts) : failingStore(down.failure)),
+          Effect.provide(
+            down === undefined ? memory(made.model, made.facts) : failingStore(down.failure),
+          ),
           Effect.exit,
         );
 
         const written = records.slice(before);
-        const asked = { subject: probe.subject, permission: probe.permission, object: probe.object };
+        const asked = {
+          subject: probe.subject,
+          permission: probe.permission,
+          object: probe.object,
+        };
 
         if (down !== undefined) {
           reasons.add(down.id);
-          expect(written, `${down.id}: an unavailable store is no decision, so no record`).toEqual([]);
+          expect(written, `${down.id}: an unavailable store is no decision, so no record`).toEqual(
+            [],
+          );
           expect(ran.count, `${down.id}: and the step never ran`).toBe(0);
         } else {
           expect(written, `${probe.id}: one record with the checked fields`).toEqual([
             { ...asked, result: holds ? "allowed" : "refused" },
           ]);
-          expect(Exit.isSuccess(exit), `${probe.id}: the guarded step ends as the check did`).toBe(holds);
-          expect(ran.count, `${probe.id}: the step ran exactly for the allowed`).toBe(holds ? 1 : 0);
+          expect(Exit.isSuccess(exit), `${probe.id}: the guarded step ends as the check did`).toBe(
+            holds,
+          );
+          expect(ran.count, `${probe.id}: the step ran exactly for the allowed`).toBe(
+            holds ? 1 : 0,
+          );
         }
       }
 

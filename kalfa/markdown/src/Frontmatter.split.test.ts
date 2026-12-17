@@ -8,7 +8,14 @@
 import { it } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
 import { Effect, Option } from "effect";
-import { BODY_ONLY, missing, pinnedRun, roundTrip, runs } from "./Frontmatter.checks.test-support.ts";
+
+import {
+  BODY_ONLY,
+  missing,
+  pinnedRun,
+  roundTrip,
+  runs,
+} from "./Frontmatter.checks.test-support.ts";
 import * as Support from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
 
@@ -19,7 +26,12 @@ const bodiesS1 = (run: Support.Run) =>
     for (const variant of Support.bodyVariants(run.seeds)) {
       checked.push(variant.group);
 
-      yield* roundTrip(`body ${variant.group}`, Support.S1, Support.jsonData(run.json, variant.pools), variant.body);
+      yield* roundTrip(
+        `body ${variant.group}`,
+        Support.S1,
+        Support.jsonData(run.json, variant.pools),
+        variant.body,
+      );
     }
 
     deepStrictEqual(missing(checked, BODY_ONLY), [], "groups never checked in this run");
@@ -42,7 +54,10 @@ it.effect.prop(
 const oneSplit = (run: Support.Run, wide: boolean): void => {
   const checked: Array<string> = [];
 
-  for (const variant of [...Support.dataVariants(run.seeds, wide), ...Support.bodyVariants(run.seeds)]) {
+  for (const variant of [
+    ...Support.dataVariants(run.seeds, wide),
+    ...Support.bodyVariants(run.seeds),
+  ]) {
     const lines = Support.fenceFree(variant.pools.texts);
 
     for (const fence of ["---\n", "---\r\n"]) {
@@ -58,7 +73,11 @@ const oneSplit = (run: Support.Run, wide: boolean): void => {
   for (const bare of Support.bareFiles(run.seeds)) {
     const cut = Frontmatter.split(bare.text);
 
-    deepStrictEqual(cut.frontmatter, Option.none(), `${bare.group}: ${JSON.stringify(bare.text.slice(0, 40))}`);
+    deepStrictEqual(
+      cut.frontmatter,
+      Option.none(),
+      `${bare.group}: ${JSON.stringify(bare.text.slice(0, 40))}`,
+    );
     strictEqual(cut.body, bare.text, `${bare.group}: the whole file is the body`);
     checked.push(bare.group);
   }
@@ -99,13 +118,21 @@ it.effect.prop(
         ] as const) {
           const error = yield* Effect.flip(Frontmatter.read(bare.text, schema));
 
-          strictEqual(error._tag, "NoFrontmatter", `${name} ${bare.group}: ${JSON.stringify(bare.text.slice(0, 40))}`);
+          strictEqual(
+            error._tag,
+            "NoFrontmatter",
+            `${name} ${bare.group}: ${JSON.stringify(bare.text.slice(0, 40))}`,
+          );
         }
 
         checked.push(bare.group);
       }
 
-      deepStrictEqual(missing(checked, Support.BARE_REQUIRED), [], "groups never checked in this run");
+      deepStrictEqual(
+        missing(checked, Support.BARE_REQUIRED),
+        [],
+        "groups never checked in this run",
+      );
     }),
   runs(200),
 );

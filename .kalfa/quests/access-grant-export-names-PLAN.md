@@ -106,11 +106,11 @@ export: every one of the ticket's three shapes adds a name.
 
 ## Laws
 
-| Law | Kind | Generated inputs | Plant (product change that turns it red) |
-| --- | --- | --- | --- |
-| **T7, added line**: `keyof typeof AccessGrant` is exactly the thirteen names above | type | No: `tsc` checks a module's names, which are one fixed value, not data | Add to `AccessGrant.ts` any of: `export const parts = <I>(ask: Ask<I>) => ({ key: readProof(ask) })`; `export const keyFor = (ask: Ask<unknown>): Context.Key<unknown, Proof> => readProof(ask)`; `export const internals = { read: <I>(ask: Ask<I>) => readProof(ask) }`; `export let readProof` in place of `let readProof`; `export default readProof`; `export * from` a new file holding a reader. Each adds a name, red. Also red: drop or rename any of the thirteen |
-| **T7, `ProofReaders` kept**: no export is a function from `Ask<StandInProof>` to `Context.Key<StandInProof, Proof>` | type | No, same reason | Retype an existing name: `export const exactly = <I>(ask: Ask<I>) => readProof(ask)` (or `make`). The name line stays green; this one goes red. (G-laws in `AccessGrant.test.ts` that call `exactly` as `Gives` would also break, but that is not the law that names the leak) |
-| **T7's other lines** stay as they are | type | No | As today (T7's plant comment) |
+| Law                                                                                                                 | Kind | Generated inputs                                                       | Plant (product change that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **T7, added line**: `keyof typeof AccessGrant` is exactly the thirteen names above                                  | type | No: `tsc` checks a module's names, which are one fixed value, not data | Add to `AccessGrant.ts` any of: `export const parts = <I>(ask: Ask<I>) => ({ key: readProof(ask) })`; `export const keyFor = (ask: Ask<unknown>): Context.Key<unknown, Proof> => readProof(ask)`; `export const internals = { read: <I>(ask: Ask<I>) => readProof(ask) }`; `export let readProof` in place of `let readProof`; `export default readProof`; `export * from` a new file holding a reader. Each adds a name, red. Also red: drop or rename any of the thirteen |
+| **T7, `ProofReaders` kept**: no export is a function from `Ask<StandInProof>` to `Context.Key<StandInProof, Proof>` | type | No, same reason                                                        | Retype an existing name: `export const exactly = <I>(ask: Ask<I>) => readProof(ask)` (or `make`). The name line stays green; this one goes red. (G-laws in `AccessGrant.test.ts` that call `exactly` as `Gives` would also break, but that is not the law that names the leak)                                                                                                                                                                                              |
+| **T7's other lines** stay as they are                                                                               | type | No                                                                     | As today (T7's plant comment)                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 No `## Generators`: the only law input is the module's export list, and no class of input reaches a different
 branch.
@@ -121,8 +121,8 @@ committed.
 
 ## Files
 
-| File | Role | Product lines expected | Change |
-| --- | --- | --- | --- |
+| File                                           | Role  | Product lines expected   | Change                                                                                                  |
+| ---------------------------------------------- | ----- | ------------------------ | ------------------------------------------------------------------------------------------------------- |
 | `kalfa/codehost/src/AccessGrant.types.test.ts` | tests | 0 (about +18 test lines) | The name line in T7; `ProofReaders`'s doc comment rewritten; T7's plant comment and `it` title extended |
 
 No change to `AccessGrant.ts`, `AccessGrant.test.ts` (PR 2926's lane), `Package.test.ts`, README or glossary.

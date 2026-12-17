@@ -151,14 +151,14 @@ If step 6 never happens, the original three-second bound fails the law.
 
 All rows are runtime tests. They concern asynchronous behavior, output or resource lifetime, so lint and types cannot establish them.
 
-| Law | Kind | Generator or reason label | Plant that must turn it red |
-|---|---|---|---|
-| R1. A late duplicate cannot complete the next save; every received reply is checked | test | scenario: hold a real `same` reply with a gate, write the next edit, then release it first | Restore the original next-answer assertion |
-| R2. Every distinct generated edit has exactly one required changed reply and changed span; successful source and hash match the edit | test | fc.gen: existing state-dependent walk, 3 runs at fast depth and 20 runs at full depth, preserving the edit bounds | Drop a saved rebuild; return stale successful source; report a changed load as `same` |
-| R3. Every normally completed rebuild records its program, bytes, nonnegative duration and correct outcome; duplicates remain visible in the accounting | test | fc.gen: the same walk, 3 runs at fast depth and 20 runs at full depth | Omit a span, duplicate a changed outcome or associate a previous span with the current save |
-| R4. Distinct broken saves each write one failure fact; repeated unchanged failures write none; a later fix loads | test | fc.gen: the existing syntax and fix moves, 3 runs at fast depth and 20 runs at full depth | Remove failed-input suppression or suppress a distinct broken input |
-| R5. `[secrets]` Replies, failure facts and span attributes contain neither the generated private marker nor the temporary root, including JSON-escaped and URI-encoded forms | test | fc.gen: existing generated marker and edit walk, 3 runs at fast depth and 20 runs at full depth | Copy the source marker or absolute root into each checked output in turn |
-| R6. Every acquired watcher and `BUNDLE_END` or `ERROR` result closes on success, failure and interruption | test | fc.gen: retain the existing interruption walk and its depth counts unchanged | Omit result cleanup or watcher cleanup |
+| Law                                                                                                                                                                          | Kind | Generator or reason label                                                                                         | Plant that must turn it red                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| R1. A late duplicate cannot complete the next save; every received reply is checked                                                                                          | test | scenario: hold a real `same` reply with a gate, write the next edit, then release it first                        | Restore the original next-answer assertion                                                  |
+| R2. Every distinct generated edit has exactly one required changed reply and changed span; successful source and hash match the edit                                         | test | fc.gen: existing state-dependent walk, 3 runs at fast depth and 20 runs at full depth, preserving the edit bounds | Drop a saved rebuild; return stale successful source; report a changed load as `same`       |
+| R3. Every normally completed rebuild records its program, bytes, nonnegative duration and correct outcome; duplicates remain visible in the accounting                       | test | fc.gen: the same walk, 3 runs at fast depth and 20 runs at full depth                                             | Omit a span, duplicate a changed outcome or associate a previous span with the current save |
+| R4. Distinct broken saves each write one failure fact; repeated unchanged failures write none; a later fix loads                                                             | test | fc.gen: the existing syntax and fix moves, 3 runs at fast depth and 20 runs at full depth                         | Remove failed-input suppression or suppress a distinct broken input                         |
+| R5. `[secrets]` Replies, failure facts and span attributes contain neither the generated private marker nor the temporary root, including JSON-escaped and URI-encoded forms | test | fc.gen: existing generated marker and edit walk, 3 runs at fast depth and 20 runs at full depth                   | Copy the source marker or absolute root into each checked output in turn                    |
+| R6. Every acquired watcher and `BUNDLE_END` or `ERROR` result closes on success, failure and interruption                                                                    | test | fc.gen: retain the existing interruption walk and its depth counts unchanged                                      | Omit result cleanup or watcher cleanup                                                      |
 
 Keep the first L17/L18 law's initial bundle failure, Compiler failure, warning and privacy checks. Keep L10's reached-module coverage and the separate interruption law.
 
@@ -186,30 +186,30 @@ Reply identity and complete accounting are correctness requirements. A person ca
 
 Read-only rows make ownership explicit. They authorize no edits.
 
-| File | Owner | Product lines expected | Work |
-|---|---|---:|---|
-| `next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts` | tests | tests | Reproduction, reply accounting, span completion and preserved assertions |
-| `next/packages/libfabrika/src/node/dev/watch.ts` | build | 0 | Read-only product contract |
-| `next/packages/libfabrika/src/node/dev/internal/watcher.ts` | build | 0 | Read-only phase and failed-input behavior |
-| `next/packages/libfabrika/src/node/dev/internal/watcher.test.ts` | tests | 0 | Read-only adjacent machine law |
-| `next/packages/libfabrika/src/node/build/build.ts` | build | 0 | Read-only current-input build path |
-| `next/packages/libfabrika/src/runtime/Code.ts` | build | 0 | Read-only install contract |
-| `vitest.config.ts` | tests | 0 | Read-only runner restrictions |
-| `vitest.hostrun.ts` | tests | 0 | Read-only real-resource guard |
-| `.github/workflows/scheduled.yaml` | tests | 0 | Read-only branch proof routing |
-| `package.json` | tests | 0 | Read-only pinned Node and scripts |
-| `pnpm-workspace.yaml` | tests | 0 | Read-only dependency catalog |
-| `pnpm-lock.yaml` | tests | 0 | Read-only installed versions |
-| `.agents/skills/lead/scripts/loosening.sh` | tests | 0 | Read-only law comparison |
-| `next/apps/fabrika/src/build.test.ts` | tests | 0 | Read-only, searched for an existing bundle reader (amendment 1) |
-| `next/apps/fabrika/src/instance-one-file.integration.test.ts` | tests | 0 | Read-only, searched for an existing bundle reader (amendment 1) |
-| `next/apps/fabrika/src/exam/` | tests | 0 | Read-only, searched for an existing bundle reader (amendment 1) |
-| `next/apps/fabrika/e2e/reload.visual.test.ts` | tests | 0 | Read-only, searched for an existing bundle reader (amendment 1) |
-| `oxlint-plugins/` | tests | 0 | Read-only, searched for an existing bundle reader (amendment 1) |
-| `docs/plan/quests/dev-watch-rebuild-fix-PLAN.md` | lead | docs | Save, check and sign this plan |
-| `docs/plan/README.md` | lead | docs | Record the quest's result |
-| `field/runs/` | lead | records | Step results and plant evidence |
-| `field/findings/2026-11-16-record-search-needs-write-in-read-only-plan.json` | lead | records | Save the finding below unchanged |
+| File                                                                         | Owner | Product lines expected | Work                                                                     |
+| ---------------------------------------------------------------------------- | ----- | ---------------------: | ------------------------------------------------------------------------ |
+| `next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts`       | tests |                  tests | Reproduction, reply accounting, span completion and preserved assertions |
+| `next/packages/libfabrika/src/node/dev/watch.ts`                             | build |                      0 | Read-only product contract                                               |
+| `next/packages/libfabrika/src/node/dev/internal/watcher.ts`                  | build |                      0 | Read-only phase and failed-input behavior                                |
+| `next/packages/libfabrika/src/node/dev/internal/watcher.test.ts`             | tests |                      0 | Read-only adjacent machine law                                           |
+| `next/packages/libfabrika/src/node/build/build.ts`                           | build |                      0 | Read-only current-input build path                                       |
+| `next/packages/libfabrika/src/runtime/Code.ts`                               | build |                      0 | Read-only install contract                                               |
+| `vitest.config.ts`                                                           | tests |                      0 | Read-only runner restrictions                                            |
+| `vitest.hostrun.ts`                                                          | tests |                      0 | Read-only real-resource guard                                            |
+| `.github/workflows/scheduled.yaml`                                           | tests |                      0 | Read-only branch proof routing                                           |
+| `package.json`                                                               | tests |                      0 | Read-only pinned Node and scripts                                        |
+| `pnpm-workspace.yaml`                                                        | tests |                      0 | Read-only dependency catalog                                             |
+| `pnpm-lock.yaml`                                                             | tests |                      0 | Read-only installed versions                                             |
+| `.agents/skills/lead/scripts/loosening.sh`                                   | tests |                      0 | Read-only law comparison                                                 |
+| `next/apps/fabrika/src/build.test.ts`                                        | tests |                      0 | Read-only, searched for an existing bundle reader (amendment 1)          |
+| `next/apps/fabrika/src/instance-one-file.integration.test.ts`                | tests |                      0 | Read-only, searched for an existing bundle reader (amendment 1)          |
+| `next/apps/fabrika/src/exam/`                                                | tests |                      0 | Read-only, searched for an existing bundle reader (amendment 1)          |
+| `next/apps/fabrika/e2e/reload.visual.test.ts`                                | tests |                      0 | Read-only, searched for an existing bundle reader (amendment 1)          |
+| `oxlint-plugins/`                                                            | tests |                      0 | Read-only, searched for an existing bundle reader (amendment 1)          |
+| `docs/plan/quests/dev-watch-rebuild-fix-PLAN.md`                             | lead  |                   docs | Save, check and sign this plan                                           |
+| `docs/plan/README.md`                                                        | lead  |                   docs | Record the quest's result                                                |
+| `field/runs/`                                                                | lead  |                records | Step results and plant evidence                                          |
+| `field/findings/2026-11-16-record-search-needs-write-in-read-only-plan.json` | lead  |                records | Save the finding below unchanged                                         |
 
 If a product change is needed, amend the plan and file ownership before build starts that change.
 
@@ -271,6 +271,19 @@ None.
 ## Findings
 
 ```json
-{"_tag":"finding","id":"2026-11-16-record-search-needs-write-in-read-only-plan","date":"2026-11-16","by":"plan","model":null,"rule":"bug","location":{"path":".agents/skills/lead/scripts/records.ts","line":697},"says":"The required record-search CLI cannot run in a read-only plan checkout because it unconditionally fetches before searching.","proof":"The plan skill requires record searches during its read-only step. records.ts:697 calls git fetch -q origin main before listing records. Running records.ts find for dev watch save rebuild reply failed because Git could not open .git/FETCH_HEAD: Operation not permitted. Calling the exported ranking functions over locally tracked records completed without fetching.","cost":"A read-only planner loses the required settled-record search unless it assembles a separate read-only call.","head":"e6d8f36d4702825c1ffe152141a616e4e90cec3c","ticket":null,"pr":null}
+{
+  "_tag": "finding",
+  "id": "2026-11-16-record-search-needs-write-in-read-only-plan",
+  "date": "2026-11-16",
+  "by": "plan",
+  "model": null,
+  "rule": "bug",
+  "location": { "path": ".agents/skills/lead/scripts/records.ts", "line": 697 },
+  "says": "The required record-search CLI cannot run in a read-only plan checkout because it unconditionally fetches before searching.",
+  "proof": "The plan skill requires record searches during its read-only step. records.ts:697 calls git fetch -q origin main before listing records. Running records.ts find for dev watch save rebuild reply failed because Git could not open .git/FETCH_HEAD: Operation not permitted. Calling the exported ranking functions over locally tracked records completed without fetching.",
+  "cost": "A read-only planner loses the required settled-record search unless it assembles a separate read-only call.",
+  "head": "e6d8f36d4702825c1ffe152141a616e4e90cec3c",
+  "ticket": null,
+  "pr": null
+}
 ```
-

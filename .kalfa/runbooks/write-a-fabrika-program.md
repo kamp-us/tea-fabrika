@@ -33,8 +33,16 @@ const Model = Schema.Struct({ items: Schema.Array(Item) });
 type Model = typeof Model.Type;
 
 const Msg = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("add"), name: Schema.NonEmptyString, due: Schema.NullOr(Schema.Number) }),
-  Schema.Struct({ type: Schema.Literal("rename"), name: Schema.NonEmptyString, to: Schema.NonEmptyString }),
+  Schema.Struct({
+    type: Schema.Literal("add"),
+    name: Schema.NonEmptyString,
+    due: Schema.NullOr(Schema.Number),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("rename"),
+    name: Schema.NonEmptyString,
+    to: Schema.NonEmptyString,
+  }),
   Schema.Struct({ type: Schema.Literal("check"), name: Schema.NonEmptyString }),
   Schema.Struct({ type: Schema.Literal("remove"), name: Schema.NonEmptyString }),
   Schema.Struct({ type: Schema.Literal("timer"), at: Schema.Number }), // only the runner sends this
@@ -42,7 +50,9 @@ const Msg = Schema.Union([
 type Msg = typeof Msg.Type;
 
 const late = (s: Model, at: number): Model => ({
-  items: s.items.map((i) => (!i.checked && i.due !== null && i.due <= at ? { ...i, late: true } : i)),
+  items: s.items.map((i) =>
+    !i.checked && i.due !== null && i.due <= at ? { ...i, late: true } : i,
+  ),
 });
 
 export const checklistMachine = Machine.make({
@@ -51,9 +61,18 @@ export const checklistMachine = Machine.make({
   cmds: [],
   init: (loaded) => [loaded ?? { items: [] }, []],
   update: {
-    add: (s, m) => [{ items: [...s.items, { name: m.name, checked: false, due: m.due, late: false }] }, []],
-    rename: (s, m) => [{ items: s.items.map((i) => (i.name === m.name ? { ...i, name: m.to } : i)) }, []],
-    check: (s, m) => [{ items: s.items.map((i) => (i.name === m.name ? { ...i, checked: true } : i)) }, []],
+    add: (s, m) => [
+      { items: [...s.items, { name: m.name, checked: false, due: m.due, late: false }] },
+      [],
+    ],
+    rename: (s, m) => [
+      { items: s.items.map((i) => (i.name === m.name ? { ...i, name: m.to } : i)) },
+      [],
+    ],
+    check: (s, m) => [
+      { items: s.items.map((i) => (i.name === m.name ? { ...i, checked: true } : i)) },
+      [],
+    ],
     remove: (s, m) => [{ items: s.items.filter((i) => i.name !== m.name) }, []],
     timer: (s, m) => [late(s, m.at), []],
   },
@@ -87,7 +106,9 @@ export const checklist = Program.make({
   name: "fabrika/checklist",
   machine: checklistMachine,
   state: { v: 1, upgrades: [] },
-  view: (s) => ({ items: s.items.map((i) => ({ name: i.name, checked: i.checked, late: i.late })) }),
+  view: (s) => ({
+    items: s.items.map((i) => ({ name: i.name, checked: i.checked, late: i.late })),
+  }),
   refuse,
   inputs: {
     add: { description: "Add an item by a new name", personOnly: true },
@@ -115,18 +136,18 @@ has (`"fabrika/programs/counter": "fabrika-program"`), or `pnpm lint` fails.
 
 The fields come from `Spec` ([Program.ts:198-210](../../fabrika/packages/libfabrika/src/runtime/Program.ts)).
 
-| Field | What it holds |
-|---|---|
-| `name` | The program's name, not empty ([Program.ts:130](../../fabrika/packages/libfabrika/src/runtime/Program.ts)). The app lists programs as `pack/program`, so the shipped ones are `fabrika/...` ([table.ts:5-7](../../fabrika/apps/fabrika/src/table.ts)) |
-| `maxDeliveries` | Optional. How many times one letter is tried before it is dead. Left out, the wiring's limit, else 3 ([Program.ts:131-132](../../fabrika/packages/libfabrika/src/runtime/Program.ts)) |
-| `machine` | A tea machine from `Machine.make`, with its `model` and `msg` schemas. Its Msg `type`s are the input names ([Program.ts:248-252](../../fabrika/packages/libfabrika/src/runtime/Program.ts)) |
-| `state` | `v`, the saved model's version, and `upgrades`, one named function per version step (`name`, `from`, `run`). The model's schema comes from the machine ([Program.ts:48-61](../../fabrika/packages/libfabrika/src/runtime/Program.ts), [276](../../fabrika/packages/libfabrika/src/runtime/Program.ts)) |
-| `view` | A function from the model to plain JSON. This is what a client sees ([Program.ts:204](../../fabrika/packages/libfabrika/src/runtime/Program.ts)) |
-| `refuse` | Says no to a fresh input, or `null` for yes. See below |
-| `inputs` | One entry per Msg a client may send. A string: anyone may send it. `{ description, personOnly: true }`: only a person. `Input.cases.read.make(...)`: a read port, answered from the view ([Program.ts:255-261](../../fabrika/packages/libfabrika/src/runtime/Program.ts), [282-288](../../fabrika/packages/libfabrika/src/runtime/Program.ts)) |
-| `outputs` | Named schemas of what the program puts out ([Program.ts:142](../../fabrika/packages/libfabrika/src/runtime/Program.ts)) |
-| `writes` | The ledger events the program may write, each with its schema and whether only a person's input may cause it ([Program.ts:124-127](../../fabrika/packages/libfabrika/src/runtime/Program.ts)) |
-| `wake` | When the program wants a `timer` Msg, or `null`. See below |
+| Field           | What it holds                                                                                                                                                                                                                                                                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`          | The program's name, not empty ([Program.ts:130](../../fabrika/packages/libfabrika/src/runtime/Program.ts)). The app lists programs as `pack/program`, so the shipped ones are `fabrika/...` ([table.ts:5-7](../../fabrika/apps/fabrika/src/table.ts))                                                                                          |
+| `maxDeliveries` | Optional. How many times one letter is tried before it is dead. Left out, the wiring's limit, else 3 ([Program.ts:131-132](../../fabrika/packages/libfabrika/src/runtime/Program.ts))                                                                                                                                                          |
+| `machine`       | A tea machine from `Machine.make`, with its `model` and `msg` schemas. Its Msg `type`s are the input names ([Program.ts:248-252](../../fabrika/packages/libfabrika/src/runtime/Program.ts))                                                                                                                                                    |
+| `state`         | `v`, the saved model's version, and `upgrades`, one named function per version step (`name`, `from`, `run`). The model's schema comes from the machine ([Program.ts:48-61](../../fabrika/packages/libfabrika/src/runtime/Program.ts), [276](../../fabrika/packages/libfabrika/src/runtime/Program.ts))                                         |
+| `view`          | A function from the model to plain JSON. This is what a client sees ([Program.ts:204](../../fabrika/packages/libfabrika/src/runtime/Program.ts))                                                                                                                                                                                               |
+| `refuse`        | Says no to a fresh input, or `null` for yes. See below                                                                                                                                                                                                                                                                                         |
+| `inputs`        | One entry per Msg a client may send. A string: anyone may send it. `{ description, personOnly: true }`: only a person. `Input.cases.read.make(...)`: a read port, answered from the view ([Program.ts:255-261](../../fabrika/packages/libfabrika/src/runtime/Program.ts), [282-288](../../fabrika/packages/libfabrika/src/runtime/Program.ts)) |
+| `outputs`       | Named schemas of what the program puts out ([Program.ts:142](../../fabrika/packages/libfabrika/src/runtime/Program.ts))                                                                                                                                                                                                                        |
+| `writes`        | The ledger events the program may write, each with its schema and whether only a person's input may cause it ([Program.ts:124-127](../../fabrika/packages/libfabrika/src/runtime/Program.ts))                                                                                                                                                  |
+| `wake`          | When the program wants a `timer` Msg, or `null`. See below                                                                                                                                                                                                                                                                                     |
 
 `Program.make` checks all of this when it runs, and throws if a field is wrong
 ([Program.ts:305-321](../../fabrika/packages/libfabrika/src/runtime/Program.ts)). `Program.makeEffect`
@@ -155,9 +176,10 @@ does the same and fails as an Effect instead ([Program.ts:323-339](../../fabrika
 ## `wake`: when the program wants a timer
 
 ```ts
-wake: (model) => 1767225600000, // a time in milliseconds since the Unix epoch, or null
-// ...and when it is due, the runner mails the program's own inbox:
-{ type: "timer", at: 1767225600000 }
+wake: ((model) =>
+  1767225600000, // a time in milliseconds since the Unix epoch, or null
+  // ...and when it is due, the runner mails the program's own inbox:
+  { type: "timer", at: 1767225600000 });
 ```
 
 - The runner calls `wake` after every start, step and fold, on the new model
@@ -181,9 +203,11 @@ wake: (model) => 1767225600000, // a time in milliseconds since the Unix epoch, 
 ## `refuse`: saying no to an input
 
 ```ts
-refuse: (model, msg) => ({ reason: "taken" }), // or null to take the input
-// What the sender gets back (Runner.ts:79-83):
-{ _tag: "refused", reason: "taken" }
+refuse: ((model, msg) => ({
+  reason: "taken",
+}), // or null to take the input
+  // What the sender gets back (Runner.ts:79-83):
+  { _tag: "refused", reason: "taken" });
 ```
 
 - A refusal is `{ reason, now?, most? }`: a reason, plus two optional numbers that explain it, such
@@ -215,7 +239,7 @@ add: { description: "Add an item by a new name", personOnly: true },
   ([Runner.ts:1494-1518](../../fabrika/packages/libfabrika/src/runtime/Runner.ts),
   [Program.ts:568-570](../../fabrika/packages/libfabrika/src/runtime/Program.ts)). So an agent cannot
   tell "you may not" from "I do not know this". Decision
- gives this refusal a reason of
+  gives this refusal a reason of
   its own. Until it lands, check a refused input by sending it as a person in a test.
 - `personOnly` on a `writes` event is a second rule: an event only a person's input may cause. The
   runner refuses a program's own write of one with `person_only`
@@ -231,14 +255,14 @@ planned with the pack work.
 
 ## What is not there yet
 
-| You want to | Today | Where it is planned |
-|---|---|---|
-| Load a program the app does not list | The list is one row in the app's source, `fabrika/apps/fabrika/src/table.ts` ([table.ts:6-8](../../fabrika/apps/fabrika/src/table.ts)) | The program list as a setting, then a repo's own pack listed by path |
-| Give it a window | No program has one. The build looks for a `./window` export in the program's package ([node/build/build.ts:56](../../fabrika/packages/libfabrika/src/node/build/build.ts)), but nothing public says what that module exports | The first window, in a browser tab |
-| Let an agent call it | The runner knows an agent sender, but `fabrika/` has no door an agent can dial | Agents through MCP |
-| Answer a read port | Declared and checked; nothing in `fabrika/` calls one yet | With the window and the agent's door |
-| Send an output to another program | Declared only; the runner sends no outputs yet | Pipes are decided in [0020](../../.kalfa/decisions/0020-programs-meet-by-mail.md), not built |
-| Build in the shape that will last | `Program.make` above is today's shape | A new shape is not decided or built. Expect to rewrite the declaration when it lands |
+| You want to                          | Today                                                                                                                                                                                                                        | Where it is planned                                                                          |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Load a program the app does not list | The list is one row in the app's source, `fabrika/apps/fabrika/src/table.ts` ([table.ts:6-8](../../fabrika/apps/fabrika/src/table.ts))                                                                                       | The program list as a setting, then a repo's own pack listed by path                         |
+| Give it a window                     | No program has one. The build looks for a `./window` export in the program's package ([node/build/build.ts:56](../../fabrika/packages/libfabrika/src/node/build/build.ts)), but nothing public says what that module exports | The first window, in a browser tab                                                           |
+| Let an agent call it                 | The runner knows an agent sender, but `fabrika/` has no door an agent can dial                                                                                                                                               | Agents through MCP                                                                           |
+| Answer a read port                   | Declared and checked; nothing in `fabrika/` calls one yet                                                                                                                                                                    | With the window and the agent's door                                                         |
+| Send an output to another program    | Declared only; the runner sends no outputs yet                                                                                                                                                                               | Pipes are decided in [0020](../../.kalfa/decisions/0020-programs-meet-by-mail.md), not built |
+| Build in the shape that will last    | `Program.make` above is today's shape                                                                                                                                                                                        | A new shape is not decided or built. Expect to rewrite the declaration when it lands         |
 
 ## What this page cannot tell you
 

@@ -2,6 +2,7 @@ import { applyCell } from "@demlik/tea";
 import { type Cause, Deferred, Effect, Queue, Schema, Stream } from "effect";
 import { Ndjson } from "effect/encoding";
 import { Socket } from "effect/socket";
+
 import { BUILD } from "./build-id.ts";
 import {
   type Down,
@@ -108,7 +109,9 @@ const openWire = <In extends Up | Down, Out extends Up | Down>(
           case "refuse":
             Deferred.doneUnsafe(
               up,
-              Effect.fail(new Unattached({ why: { kind: "version", theirs: c.theirs, ours: c.ours } })),
+              Effect.fail(
+                new Unattached({ why: { kind: "version", theirs: c.theirs, ours: c.ours } }),
+              ),
             );
             break;
           case "drop":
@@ -129,7 +132,10 @@ const openWire = <In extends Up | Down, Out extends Up | Down>(
       }
 
       if (next.at === "closed") {
-        Deferred.doneUnsafe(up, Effect.fail(new Unattached({ why: { kind: "ended", what: next.why } })));
+        Deferred.doneUnsafe(
+          up,
+          Effect.fail(new Unattached({ why: { kind: "ended", what: next.why } })),
+        );
         Deferred.doneUnsafe(ended, Effect.succeed(next.why));
       }
     };
@@ -146,8 +152,16 @@ const openWire = <In extends Up | Down, Out extends Up | Down>(
         // A hello for another project: refused before any line of it is handed on. Only a hello of
         // our version is read for its project: another version's fields are its own (a host
         // before version 3 names none), so the link machine refuses it by its version, and names both.
-        if (project !== null && got.msg.version === ctx.ours && named !== project && state.at === "hello") {
-          Deferred.doneUnsafe(up, Effect.fail(new Unattached({ why: { kind: "project", theirs: named } })));
+        if (
+          project !== null &&
+          got.msg.version === ctx.ours &&
+          named !== project &&
+          state.at === "hello"
+        ) {
+          Deferred.doneUnsafe(
+            up,
+            Effect.fail(new Unattached({ why: { kind: "project", theirs: named } })),
+          );
           return step({ type: "bad", why: "the other side serves another project" }, null);
         }
       }
@@ -193,7 +207,14 @@ export const hostWire = (
   ours = PROTOCOL,
   build: string | null = BUILD,
   project: string | null = null,
-) => openWire<Up, Down>(socket, { ctx: { side: "host", ours }, read: readUp, deliver, build, project });
+) =>
+  openWire<Up, Down>(socket, {
+    ctx: { side: "host", ours },
+    read: readUp,
+    deliver,
+    build,
+    project,
+  });
 
 /**
  * The app's end of a link: it reads `Down`, sends `Up`, and says hello first, naming no build. With

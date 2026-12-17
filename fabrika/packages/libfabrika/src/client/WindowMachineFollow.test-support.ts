@@ -8,11 +8,22 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { ExitReason } from "../processes/ExitReason.ts";
-import { clientInbox, Down, inSignalSpace, NoProc, Recipient, signalId } from "../processes/Process.ts";
-import { type DownBody, type RestartedBody, restartReason } from "../processes/RestartReason.test-support.ts";
+import {
+  clientInbox,
+  Down,
+  inSignalSpace,
+  NoProc,
+  Recipient,
+  signalId,
+} from "../processes/Process.ts";
+import {
+  type DownBody,
+  type RestartedBody,
+  restartReason,
+} from "../processes/RestartReason.test-support.ts";
 import { PAGE } from "../transport/Wire.ts";
 import {
   type Answer,
@@ -75,7 +86,8 @@ const trusted = (by: unknown) =>
   Predicate.isString(by) && (by === "brain" || Function.pipe(by, Str.startsWith("brain:")));
 
 /** Real process ids, one per life the brain places, so a DOWN for one decodes as `Down`. */
-export const processAt = (n: number) => `process_0000000000e00800${Function.pipe(String(n), Str.padStart(10, "0"))}`;
+export const processAt = (n: number) =>
+  `process_0000000000e00800${Function.pipe(String(n), Str.padStart(10, "0"))}`;
 
 export const EXITS: ReadonlyArray<ExitReason> = [
   ExitReason.cases.normal.make({}),
@@ -101,7 +113,12 @@ type Follow = World & {
   names: Map<string, Array<Fact>>;
   live: Map<string, string | null>;
   inbox: Array<Fact>;
-  watches: Array<{ readonly ref: string; readonly pid: string; readonly session: string; live: boolean }>;
+  watches: Array<{
+    readonly ref: string;
+    readonly pid: string;
+    readonly session: string;
+    live: boolean;
+  }>;
   sessions: Map<number, { readonly id: string; readonly evicted: boolean }>;
   monitors: Array<{ readonly ref: string; readonly pid: string; readonly session: string }>;
   next: number;
@@ -155,7 +172,9 @@ export const msgKey = (m: WindowMsg) => ({
 export const answeredFlight = (s: WindowModel, m: WindowMsg) => {
   const on = msgKey(m);
 
-  return Option.getOrUndefined(Arr.findFirst(s.flight, (f) => f.id === on.id && f.dial === on.dial));
+  return Option.getOrUndefined(
+    Arr.findFirst(s.flight, (f) => f.id === on.id && f.dial === on.dial),
+  );
 };
 
 export const streamIn = (call: { readonly [key: string]: unknown }) => call["stream"];
@@ -172,10 +191,17 @@ const lifeFacts = (w: Follow, name: string): Array<Fact> => {
   return found;
 };
 
-export const clientTo = (session: string, client = TAB) => Recipient.cases.client.make({ client, session });
+export const clientTo = (session: string, client = TAB) =>
+  Recipient.cases.client.make({ client, session });
 
 /** The brain's DOWN for a watch, under the watch's own signal id, in the window's inbox. */
-const signal = (w: Follow, ref: string, pid: string, reason: typeof Down.Type.reason, session: string) =>
+const signal = (
+  w: Follow,
+  ref: string,
+  pid: string,
+  reason: typeof Down.Type.reason,
+  session: string,
+) =>
   append(w, w.inbox, {
     _tag: "send",
     by: BRAIN_BY,
@@ -186,7 +212,10 @@ const signal = (w: Follow, ref: string, pid: string, reason: typeof Down.Type.re
 /** The name's newest trusted life: the same fact `filter(...).at(-1)` found, read from the end. */
 const lastLife = (w: Follow, name: string): string | null => {
   const body = Option.getOrUndefined(
-    Arr.findLast(lifeFacts(w, name), (f) => trusted(f.by) && (f._tag === "started" || f._tag === "restarted")),
+    Arr.findLast(
+      lifeFacts(w, name),
+      (f) => trusted(f.by) && (f._tag === "started" || f._tag === "restarted"),
+    ),
   )?.body;
 
   return body === undefined ? null : String(loose(body).process);
@@ -332,7 +361,9 @@ const forge = (w: Follow, c: FollowChoice) => {
   const held = Arr.flatMap(w.s.tiles, (t) => {
     const r: ReachView = t.reach;
 
-    return holds(r) && Predicate.isString(r.ref) && r.pid !== undefined ? [{ ref: r.ref, pid: r.pid }] : [];
+    return holds(r) && Predicate.isString(r.ref) && r.pid !== undefined
+      ? [{ ref: r.ref, pid: r.pid }]
+      : [];
   });
 
   if (held.length === 0) {
@@ -346,7 +377,12 @@ const forge = (w: Follow, c: FollowChoice) => {
   const kind = c.aux % 5;
 
   if (kind === 0) {
-    append(w, w.inbox, { _tag: "send", by: PERSON_BY, id: signalId(clientTo(session), ref, 1), body: { m } });
+    append(w, w.inbox, {
+      _tag: "send",
+      by: PERSON_BY,
+      id: signalId(clientTo(session), ref, 1),
+      body: { m },
+    });
   } else if (kind === 1) {
     append(w, w.inbox, { _tag: "send", by: BRAIN_BY, id: `letter_${c.word}`, body: { m } });
   } else if (kind === 2) {
@@ -397,17 +433,34 @@ const followAnswer =
       const page = Arr.filter(all, (e) => e.rev > after).slice(0, PAGE);
       const ok = (): WindowMsg => ({ ...Tag.cases.read_ok.make({}), ...on, value: page, ms: c.ms });
 
-      return [ok, ok, ok, (): WindowMsg => ({ ...Tag.cases.read_err.make({}), ...on, error: { _tag: "unreachable" } })];
+      return [
+        ok,
+        ok,
+        ok,
+        (): WindowMsg => ({
+          ...Tag.cases.read_err.make({}),
+          ...on,
+          error: { _tag: "unreachable" },
+        }),
+      ];
     }
 
     if (call._tag === "wait") {
       const top = Math.max(0, ...Arr.map(all, (e) => e.rev));
-      const ok = () => answerMsg({ ...Tag.cases.wait_ok.make({}), ...on, value: { rev: top }, ms: c.ms });
+      const ok = () =>
+        answerMsg({ ...Tag.cases.wait_ok.make({}), ...on, value: { rev: top }, ms: c.ms });
 
       return [
         ...(top > after ? [ok, ok, ok] : []),
         ...(c.aux % 6 === 0
-          ? [() => answerMsg({ ...Tag.cases.wait_err.make({}), ...on, error: { _tag: "unreachable" } })]
+          ? [
+              () =>
+                answerMsg({
+                  ...Tag.cases.wait_err.make({}),
+                  ...on,
+                  error: { _tag: "unreachable" },
+                }),
+            ]
           : []),
       ];
     }
@@ -428,7 +481,12 @@ const followAnswer =
         return answerMsg({ ...Tag.cases.monitor_ok.make({}), ...on, value: null, ms: c.ms });
       };
 
-      return [ok, ok, ok, () => answerMsg({ ...Tag.cases.monitor_err.make({}), ...on, error: { _tag: "unknown" } })];
+      return [
+        ok,
+        ok,
+        ok,
+        () => answerMsg({ ...Tag.cases.monitor_err.make({}), ...on, error: { _tag: "unknown" } }),
+      ];
     }
 
     return undefined;
@@ -445,7 +503,11 @@ const followMoves = (w: Follow, c: FollowChoice): ReadonlyArray<() => WindowMsg>
 };
 
 /** Folds a slice 2 walk: slice 1's fold, with the brain beside it, and a saved cut now and then. */
-export const follow = (list: ReadonlyArray<FollowChoice>, each: (e: FollowEvent) => void, cuts = false): Follow => {
+export const follow = (
+  list: ReadonlyArray<FollowChoice>,
+  each: (e: FollowEvent) => void,
+  cuts = false,
+): Follow => {
   const [base, cmds0] = fresh();
 
   const w: Follow = Object.assign(base, {
@@ -497,7 +559,9 @@ export const follow = (list: ReadonlyArray<FollowChoice>, each: (e: FollowEvent)
 
         w.cuts++;
         const [loaded] = machine.init(Schema.decodeSync(save)(Schema.encodeSync(save)(next)), ctx);
-        expect(loaded, "a saved Model did not load back as it was, with an empty region").toEqual(mounted(next));
+        expect(loaded, "a saved Model did not load back as it was, with an empty region").toEqual(
+          mounted(next),
+        );
 
         return loaded;
       },
@@ -553,7 +617,13 @@ export const takenOn = (s: WindowModel, letter: unknown) => {
     Arr.findFirst(s.tiles, (t) => {
       const r: ReachView = t.reach;
 
-      return holds(r) && m.to._tag === "client" && m.to.client === TAB && r.ref === m.ref && r.pid === m.process;
+      return (
+        holds(r) &&
+        m.to._tag === "client" &&
+        m.to.client === TAB &&
+        r.ref === m.ref &&
+        r.pid === m.process
+      );
     }),
   );
 
@@ -601,7 +671,9 @@ export const tilePage = (e: Event) => {
 
   const tile =
     m._tag === "read_ok" && answeredFlight(e.prev, m)?.call._tag === "read"
-      ? Option.getOrUndefined(Arr.findFirst(e.prev.tiles, (t) => t.reach._tag === "resolving" && t.reach.id === m.id))
+      ? Option.getOrUndefined(
+          Arr.findFirst(e.prev.tiles, (t) => t.reach._tag === "resolving" && t.reach.id === m.id),
+        )
       : undefined;
 
   return tile === undefined || m._tag !== "read_ok" ? null : { tile, page: m.value };
@@ -615,7 +687,10 @@ export const pageBook = () => {
     /** The pages so far, this step's page included. */
     read: (tile: string, page: ReadonlyArray<unknown>) => [...(book.get(tile) ?? []), ...page],
     /** Keeps this step's pages and starts over for each tile this step reads from 0. */
-    after: (e: Event, kept: { readonly tile: string; readonly pages: ReadonlyArray<unknown> } | null) => {
+    after: (
+      e: Event,
+      kept: { readonly tile: string; readonly pages: ReadonlyArray<unknown> } | null,
+    ) => {
       if (kept !== null) {
         book.set(kept.tile, kept.pages);
       }
@@ -635,7 +710,11 @@ export const pageBook = () => {
 
 /** What a tile must do with a full page of its name: read the next page after that page's last rev,
  *  and nothing else for that tile, before it decides. */
-export const readsOn = (e: Event, tile: WindowModel["tiles"][number], page: ReadonlyArray<unknown>) => {
+export const readsOn = (
+  e: Event,
+  tile: WindowModel["tiles"][number],
+  page: ReadonlyArray<unknown>,
+) => {
   const last = loose(page.at(-1)).rev;
   const stream = `processes/${tile.name}`;
 
@@ -655,7 +734,11 @@ export const readsOn = (e: Event, tile: WindowModel["tiles"][number], page: Read
  * What a tile must do with the last page of its name, checked against every page it read: monitor
  * and open the live pid, wait on its name after the last rev when it only ended, or be missing.
  */
-export const decides = (e: Event, tile: WindowModel["tiles"][number], pages: ReadonlyArray<unknown>) => {
+export const decides = (
+  e: Event,
+  tile: WindowModel["tiles"][number],
+  pages: ReadonlyArray<unknown>,
+) => {
   const want = readName(pages, tile.name);
   const now = reachIn(e.next, tile.id);
   const stream = `processes/${tile.name}`;

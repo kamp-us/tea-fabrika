@@ -1,8 +1,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Effect, Layer, Logger, ManagedRuntime, Redacted } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+
 import {
   CHALLENGE_MS,
   challengeText,
@@ -39,7 +41,10 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 type Key = { readonly line: string; readonly sign: (text: string) => Promise<string> };
 
 const newKey = async (namespace = NAMESPACE): Promise<Key> => {
-  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
   const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
   return { line: keyLineOf(raw), sign: (text) => sign(text, namespace, pair.privateKey, raw) };
 };
@@ -75,7 +80,9 @@ const fakeKeys = () => {
               `byId ${id}`,
               () => {
                 const found = [...people].find(([, p]) => p.id === id);
-                return found === undefined ? null : { id: state.other ?? id, name: found[0], keys: found[1].keys };
+                return found === undefined
+                  ? null
+                  : { id: state.other ?? id, name: found[0], keys: found[1].keys };
               },
               id,
             ),
@@ -127,7 +134,11 @@ describe("what a request may say", () => {
   const agent: Stamp = { kind: "agent", id: "triage", for: "github:7" };
 
   it("never says its writer: an append that names one is refused", () => {
-    const r = trustedArgs("append", ["t/1", "any", { kind: "note", writer: "user:github:7", data: {} }, null], agent);
+    const r = trustedArgs(
+      "append",
+      ["t/1", "any", { kind: "note", writer: "user:github:7", data: {} }, null],
+      agent,
+    );
     expect(r).toMatchObject({ ok: false, status: 400 });
   });
 
@@ -135,7 +146,12 @@ describe("what a request may say", () => {
     const event = { kind: "note", data: { x: 1 } };
     expect(trustedArgs("append", ["t/1", "any", event, null], agent)).toEqual({
       ok: true,
-      value: ["t/1", "any", { kind: "note", data: { x: 1 }, id: null, writer: "agent:triage for:github:7" }, null],
+      value: [
+        "t/1",
+        "any",
+        { kind: "note", data: { x: 1 }, id: null, writer: "agent:triage for:github:7" },
+        null,
+      ],
     });
     expect(trustedArgs("register", ["t"], person)).toEqual({
       ok: true,
@@ -166,7 +182,12 @@ describe("what a request may say", () => {
     // Where the pipeline keeps the owner's answers: a plan's inbox, under the answer's own id, and
     // a lane's facts under its fence.
     const places = [
-      { where: "a plan's inbox", stream: "pipeline/plan/o/r#7/inbox", id: "answered:x", fence: null },
+      {
+        where: "a plan's inbox",
+        stream: "pipeline/plan/o/r#7/inbox",
+        id: "answered:x",
+        fence: null,
+      },
       { where: "a lane's own facts", stream: "pipeline/plan/o/r#7/facts", id: "a1", fence: 3 },
       { where: "any other stream", stream: "t/1", id: null, fence: null },
     ];
@@ -201,13 +222,19 @@ describe("what a request may say", () => {
     it.each(["ruling_needed", "planned", "check_raised", "cleared", "answer", "note"])(
       "leaves an agent's ordinary %s to land",
       (kind) => {
-        const r = trustedArgs("append", ["pipeline/ticket/o/r#7/inbox", "any", { kind }, null], agent);
+        const r = trustedArgs(
+          "append",
+          ["pipeline/ticket/o/r#7/inbox", "any", { kind }, null],
+          agent,
+        );
         expect(eventIn(r)).toMatchObject({ kind, writer: "agent:triage for:github:7" });
       },
     );
 
     it("holds a program's table of who writes what to the door's list, by its type", () => {
-      const table = { answered: "person", note: "anyone" } as const satisfies Writes<"answered" | "note">;
+      const table = { answered: "person", note: "anyone" } as const satisfies Writes<
+        "answered" | "note"
+      >;
       // @ts-expect-error The door refuses an agent's `answered`: the row must say `person`.
       const lax = { answered: "anyone" } as const satisfies Writes<"answered">;
       // @ts-expect-error A kind an agent may write: `person` needs it in PERSON_KINDS first.
@@ -251,7 +278,9 @@ describe("what a request may say", () => {
   });
 
   it("never writes under the door's own name, and still reads it", () => {
-    expect(trustedArgs("append", [MEMBERS, "any", { kind: "joined", data: { id: 9 } }, null], person)).toMatchObject({
+    expect(
+      trustedArgs("append", [MEMBERS, "any", { kind: "joined", data: { id: 9 } }, null], person),
+    ).toMatchObject({
       status: 403,
     });
     expect(trustedArgs("register", ["door/x"], person)).toMatchObject({ status: 403 });
@@ -266,9 +295,12 @@ describe("what a request may say", () => {
     expect(trustedArgs("claim", ["t", "host a", 0, 1000], agent)).toMatchObject({ status: 400 });
   });
 
-  it.each(["constructor", "__proto__", "toString", "fetch", "doorStep", "alarm"])("knows no method %s", (method) => {
-    expect(trustedArgs(method, [], person)).toMatchObject({ ok: false, status: 404 });
-  });
+  it.each(["constructor", "__proto__", "toString", "fetch", "doorStep", "alarm"])(
+    "knows no method %s",
+    (method) => {
+      expect(trustedArgs(method, [], person)).toMatchObject({ ok: false, status: 404 });
+    },
+  );
 });
 
 describe("a holder", () => {
@@ -287,14 +319,23 @@ describe("the door's config", () => {
     ["nothing", {}],
     ["a door it does not know", { DOOR: "open" }],
     ["a local door with no hash", { DOOR: "local", LOCAL_PERSON: "owner" }],
-    ["a local person with an @", { DOOR: "local", LOCAL_PERSON: "a@b", LOCAL_SECRET_HASH: "0".repeat(64) }],
+    [
+      "a local person with an @",
+      { DOOR: "local", LOCAL_PERSON: "a@b", LOCAL_SECRET_HASH: "0".repeat(64) },
+    ],
     ["a shared door with no founder", { DOOR: "shared" }],
     ["a founder with a space", { DOOR: "shared", FOUNDER: "github 7" }],
     ["a founder with an @", { DOOR: "shared", FOUNDER: "github:7@x" }],
-    ["a session length that is no number", { DOOR: "shared", FOUNDER: "github:7", SESSION_MS: "4h" }],
+    [
+      "a session length that is no number",
+      { DOOR: "shared", FOUNDER: "github:7", SESSION_MS: "4h" },
+    ],
     ["a session under a minute", { DOOR: "shared", FOUNDER: "github:7", SESSION_MS: "1000" }],
     // An origin is the server's, never one object's address: no path after it.
-    ["an origin with a path", { DOOR: "shared", FOUNDER: "github:7", ORIGIN: "https://ledger.test/demo" }],
+    [
+      "an origin with a path",
+      { DOOR: "shared", FOUNDER: "github:7", ORIGIN: "https://ledger.test/demo" },
+    ],
   ])("is closed for %s", (_, env) => {
     expect(configOf(env)).toEqual({ kind: "closed" });
   });
@@ -306,7 +347,9 @@ describe("the door's config", () => {
       origin: null,
       sessionMs: 4 * 3_600_000,
     });
-    expect(configOf({ DOOR: "shared", FOUNDER: "github:7", ORIGIN: "https://ledger.test" })).toMatchObject({
+    expect(
+      configOf({ DOOR: "shared", FOUNDER: "github:7", ORIGIN: "https://ledger.test" }),
+    ).toMatchObject({
       origin: "https://ledger.test",
     });
     expect(configOf({ DOOR: "shared", FOUNDER: "github:7", SESSION_MS: "3600000" })).toMatchObject({
@@ -418,7 +461,11 @@ describe("a shared door", () => {
     await loginWith(t.door, "alice", alice);
     t.state.asked.length = 0;
     // bob has keys at the keys service, and carol has none: neither is known here.
-    expect(await loginWith(t.door, "bob", bob)).toEqual({ ok: false, status: 401, why: NOT_PROVEN });
+    expect(await loginWith(t.door, "bob", bob)).toEqual({
+      ok: false,
+      status: 401,
+      why: NOT_PROVEN,
+    });
     expect(await loginWith(t.door, "carol", bob)).toEqual({
       ok: false,
       status: 401,
@@ -621,18 +668,24 @@ describe("a shared door", () => {
     }
 
     const signature = await alice.sign(c.value.text);
-    expect(await t.door.login({ name: "alice", challenge: c.value.text, signature })).toMatchObject({
-      ok: true,
-    });
-    expect(await t.door.login({ name: "alice", challenge: c.value.text, signature })).toMatchObject({
-      ok: false,
-      status: 401,
-    });
+    expect(await t.door.login({ name: "alice", challenge: c.value.text, signature })).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    expect(await t.door.login({ name: "alice", challenge: c.value.text, signature })).toMatchObject(
+      {
+        ok: false,
+        status: 401,
+      },
+    );
   });
 
   it("refuses a challenge it did not give out, or one that has ended", async () => {
     const made = challengeText({ address: ADDRESS, nonce: "mine", expires: t.clock.t + 1000 });
-    expect(await t.door.login({ name: "alice", challenge: made, signature: await alice.sign(made) })).toMatchObject({
+    expect(
+      await t.door.login({ name: "alice", challenge: made, signature: await alice.sign(made) }),
+    ).toMatchObject({
       ok: false,
       status: 401,
     });
@@ -645,11 +698,13 @@ describe("a shared door", () => {
 
     t.clock.t += CHALLENGE_MS;
     const signature = await alice.sign(c.value.text);
-    expect(await t.door.login({ name: "alice", challenge: c.value.text, signature })).toMatchObject({
-      ok: false,
-      status: 401,
-      why: "the challenge has ended",
-    });
+    expect(await t.door.login({ name: "alice", challenge: c.value.text, signature })).toMatchObject(
+      {
+        ok: false,
+        status: 401,
+        why: "the challenge has ended",
+      },
+    );
   });
 
   it("refuses a challenge whose text was changed after it was given", async () => {
@@ -660,7 +715,9 @@ describe("a shared door", () => {
     }
 
     const other = c.value.text.replace(ADDRESS, "https://elsewhere.test/demo");
-    expect(await t.door.login({ name: "alice", challenge: other, signature: await alice.sign(other) })).toMatchObject({
+    expect(
+      await t.door.login({ name: "alice", challenge: other, signature: await alice.sign(other) }),
+    ).toMatchObject({
       ok: false,
       status: 401,
     });
@@ -754,12 +811,17 @@ describe("a shared door", () => {
     }
 
     await t.door.invite(a.value.who, "bob");
-    expect(readStream(t.db, MEMBERS).map((r) => r.writer)).toEqual(["user:github:7", "user:github:7"]);
+    expect(readStream(t.db, MEMBERS).map((r) => r.writer)).toEqual([
+      "user:github:7",
+      "user:github:7",
+    ]);
   });
 
   describe("an agent", () => {
     let triage: Key;
-    const grantFor = (o: Partial<{ address: string; expires: number; key: string; name: string }>) =>
+    const grantFor = (
+      o: Partial<{ address: string; expires: number; key: string; name: string }>,
+    ) =>
       grantText({
         address: o.address ?? ADDRESS,
         agent: "triage",
@@ -818,7 +880,10 @@ describe("a shared door", () => {
       t.clock.t = personUntil;
       expect(await t.door.who(s.value.token)).toMatchObject({ ok: false, status: 401 });
       // Its person's sessions have all ended: no new agent session until they log in again.
-      expect(await agentLogin({ grant: long, by: alice })).toMatchObject({ ok: false, status: 403 });
+      expect(await agentLogin({ grant: long, by: alice })).toMatchObject({
+        ok: false,
+        status: 403,
+      });
       expect(await loginWith(t.door, "alice", alice)).toMatchObject({ ok: true });
       expect(await agentLogin({ grant: long, by: alice })).toMatchObject({ ok: true });
     });
@@ -840,9 +905,15 @@ describe("a shared door", () => {
 
     it("is refused on a grant for another ledger, or one that has ended", async () => {
       const away = grantFor({ address: "https://elsewhere.test/demo" });
-      expect(await agentLogin({ grant: away, by: alice })).toMatchObject({ ok: false, status: 401 });
+      expect(await agentLogin({ grant: away, by: alice })).toMatchObject({
+        ok: false,
+        status: 401,
+      });
       const ended = grantFor({ expires: t.clock.t });
-      expect(await agentLogin({ grant: ended, by: alice })).toMatchObject({ ok: false, status: 401 });
+      expect(await agentLogin({ grant: ended, by: alice })).toMatchObject({
+        ok: false,
+        status: 401,
+      });
     });
 
     it("is refused when the challenge is signed by a key the grant does not name", async () => {

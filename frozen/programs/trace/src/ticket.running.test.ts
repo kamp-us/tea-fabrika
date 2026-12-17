@@ -5,6 +5,7 @@ import type { Entry, Fact } from "@kampus/pipeline/tickets/ticket";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { type Model, type TraceMsg, trace } from "./machine.ts";
 import { MIN, SEC, T0 } from "./t117.ts";
 import { type Lane, lanesOf, summaryOf } from "./ticket.ts";
@@ -40,13 +41,18 @@ const owner: Writer = { kind: "user", id: "owner" };
 
 /** A ticket's facts, each at its time, in order, filed first. */
 const ticketOf = (facts: readonly (readonly [number, Fact])[]): readonly Entry[] =>
-  [[T0 - HOUR, { type: "filed", title: "A made-up ticket", body: "" }] as const, ...facts].map(([at, fact], i) => ({
-    pos: i + 1,
-    ticket: NUMBER,
-    by: fact.type === "filed" || fact.type === "restarted" || fact.type === "answered" ? owner : laneWriter,
-    at,
-    fact,
-  }));
+  [[T0 - HOUR, { type: "filed", title: "A made-up ticket", body: "" }] as const, ...facts].map(
+    ([at, fact], i) => ({
+      pos: i + 1,
+      ticket: NUMBER,
+      by:
+        fact.type === "filed" || fact.type === "restarted" || fact.type === "answered"
+          ? owner
+          : laneWriter,
+      at,
+      fact,
+    }),
+  );
 
 const started = (run: string, trace: string, model: string | null = ASTRA): Fact => ({
   type: "started",
@@ -96,7 +102,9 @@ const shown = (timeline: readonly Entry[], more: readonly TraceMsg[] = []): Mode
 
 /** The window's markup for a state, and its text with the tags taken out. */
 const drawn = (s: Model): { readonly markup: string; readonly text: string } => {
-  const markup = renderToStaticMarkup(createElement(TraceWindow, { view: shownOf(s), send: () => {} }));
+  const markup = renderToStaticMarkup(
+    createElement(TraceWindow, { view: shownOf(s), send: () => {} }),
+  );
   return { markup, text: markup.replaceAll(/<[^>]*>/g, " ").replaceAll(/\s+/g, " ") };
 };
 
@@ -213,7 +221,9 @@ describe("a lane left without its end closes when a newer lane starts (review A1
     it(`with ${name}: the older lane does not grow with now, nor its waits`, () => {
       const at = (now: number) => lanesOf(timeline, now, Infinity);
       expect(endsOf(at(MUCH_LATER)[0])).toEqual(endsOf(at(LATER)[0]));
-      expect(summaryOf(at(MUCH_LATER).slice(0, 1)).waited).toBe(summaryOf(at(LATER).slice(0, 1)).waited);
+      expect(summaryOf(at(MUCH_LATER).slice(0, 1)).waited).toBe(
+        summaryOf(at(LATER).slice(0, 1)).waited,
+      );
     });
 
     it(`with ${name}: the newer lane's restart gap is never negative, in the view or the window`, () => {
@@ -221,7 +231,9 @@ describe("a lane left without its end closes when a newer lane starts (review A1
       const restart = lanesOfShown(s)[1]?.restart;
       expect(restart).not.toBeNull();
       expect(restart?.after).toBeGreaterThanOrEqual(0);
-      const said = /<td colspan="3">([^<]*) later, restarted from plan<\/td>/i.exec(drawn(s).markup)?.[1];
+      const said = /<td colspan="3">([^<]*) later, restarted from plan<\/td>/i.exec(
+        drawn(s).markup,
+      )?.[1];
       expect(said).toBeDefined();
       expect(said).not.toMatch(/^-/);
     });
@@ -275,7 +287,13 @@ const WHAT = "Do you approve plan version 1?";
 
 describe("the words a person sees and hears of what has not ended (review round 2, R1)", () => {
   const cut = (more: readonly TraceMsg[] = []) =>
-    drawn(shown(leftRunning, [{ type: "tick", now: LATER }, { type: "toggle", row: `lane:${LANE_A}` }, ...more]));
+    drawn(
+      shown(leftRunning, [
+        { type: "tick", now: LATER },
+        { type: "toggle", row: `lane:${LANE_A}` },
+        ...more,
+      ]),
+    );
 
   it("a step a newer lane cut off reads never ended, on its lane's line and its own row", () => {
     // Folded, the lane's line says how it was left; open, its step's row does.

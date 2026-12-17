@@ -7,6 +7,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Match } from "effect";
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
+
 import * as Quota from "./quota.ts";
 
 const limits = { writes: 5, bytes: 31, message: { writes: 3, bytes: 23 } };
@@ -21,7 +22,10 @@ describe("P34c quota machine", () => {
   it("Q1 and Q5 committed bundles alone spend room; failed proposals leave use unchanged", () => {
     fc.assert(
       fc.property(tape, (cells) => {
-        const machine = Quota.make({ account: Quota.Account.cases.program.make({ program: "sample/alpha" }), limits });
+        const machine = Quota.make({
+          account: Quota.Account.cases.program.make({ program: "sample/alpha" }),
+          limits,
+        });
         let model = machine.init(null, {})[0];
         let at = 1;
         let bytes = 0;
@@ -43,11 +47,15 @@ describe("P34c quota machine", () => {
           }
 
           const arrival = Math.max(at, previous);
-          const window = history.filter((h) => h.at > arrival - 60_000).reduce((s, h) => s + h.writes, 0);
+          const window = history
+            .filter((h) => h.at > arrival - 60_000)
+            .reduce((s, h) => s + h.writes, 0);
 
           const delta = Match.value(move).pipe(
             Match.when("release", () => -Math.min(bytes, 1 + (c.amount % bytes))),
-            Match.when("replace", () => (c.pick % 2 === 0 ? 0 : 1 + (c.amount % (limits.bytes - bytes + 2)))),
+            Match.when("replace", () =>
+              c.pick % 2 === 0 ? 0 : 1 + (c.amount % (limits.bytes - bytes + 2)),
+            ),
             Match.orElse(() => 1 + (c.amount % (limits.bytes - bytes + 2))),
           );
 
@@ -75,7 +83,9 @@ describe("P34c quota machine", () => {
           }
 
           expect(next.bytes).toBe(bytes);
-          expect(next.writes).toBe(history.filter((h) => h.at > arrival - 60_000).reduce((s, h) => s + h.writes, 0));
+          expect(next.writes).toBe(
+            history.filter((h) => h.at > arrival - 60_000).reduce((s, h) => s + h.writes, 0),
+          );
           model = next;
           // Candidates that do not commit are discarded. Reopening gets the last committed state.
           const restored = machine.init(model, {})[0];
@@ -175,7 +185,9 @@ describe("P34c quota machine", () => {
         }
 
         expect(model._tag).toBe("reserve_fault");
-        expectTypeOf<Extract<Quota.Model, { readonly _tag: "reserve_fault" }>["operation"]>().not.toBeNullable();
+        expectTypeOf<
+          Extract<Quota.Model, { readonly _tag: "reserve_fault" }>["operation"]
+        >().not.toBeNullable();
         expectTypeOf<Quota.Model["_tag"]>().toEqualTypeOf<"ready" | "reserve_fault">();
       }),
       options,
@@ -268,13 +280,19 @@ describe("P34c quota machine", () => {
   it("Q16 Process-local program accounting records exact deltas and has no minute limit", () => {
     fc.assert(
       fc.property(tape, (cells) => {
-        const machine = Quota.make({ account: Quota.Account.cases.local.make({ name: "alpha:1" }), limits });
+        const machine = Quota.make({
+          account: Quota.Account.cases.local.make({ name: "alpha:1" }),
+          limits,
+        });
         let model = machine.init(null, {})[0];
         let bytes = 0;
         let writes = 0;
 
         for (const [n, c] of cells.entries()) {
-          const delta = bytes > 0 && c.pick % 3 === 0 ? -Math.min(bytes, c.amount % (bytes + 1)) : c.amount % 1000;
+          const delta =
+            bytes > 0 && c.pick % 3 === 0
+              ? -Math.min(bytes, c.amount % (bytes + 1))
+              : c.amount % 1000;
           const unchanged = delta === 0;
 
           const next = applyCell(

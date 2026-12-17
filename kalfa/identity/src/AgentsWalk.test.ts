@@ -3,6 +3,7 @@
 // every drawn name `agentsFor` and `agent`, equal the model's. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
+
 import {
   agentsExpected,
   agentsForExpected,
@@ -53,7 +54,9 @@ it.effect.prop(
         for (const h of HUMANS) {
           const human = humanId(ctx, h);
 
-          expect(agentsForHeld(project, human), `${label}: agentsFor ${h}`).toEqual(agentsForExpected(ctx, state, h));
+          expect(agentsForHeld(project, human), `${label}: agentsFor ${h}`).toEqual(
+            agentsForExpected(ctx, state, h),
+          );
 
           for (const name of names) {
             expect(project.agent(human, name), `${label}: agent ${h} ${name}`).toEqual(

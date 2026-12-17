@@ -1,4 +1,5 @@
 import { Context, type Effect, Schema } from "effect";
+
 import type { Ticket } from "./ticket.ts";
 
 // The build stage's two services besides its builder, kept apart by what
@@ -49,6 +50,11 @@ export class BuildWrites extends Context.Service<
      * text made this round's, or a new one. Read before written, so a
      * second send opens no second pull request. Answers its url.
      */
-    readonly open: (ticket: string, number: number, title: string, body: string) => Effect.Effect<string, Failed>;
+    readonly open: (
+      ticket: string,
+      number: number,
+      title: string,
+      body: string,
+    ) => Effect.Effect<string, Failed>;
   }
 >()("BuildWrites") {}

@@ -1,5 +1,6 @@
 import { Duration, Effect, Layer, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, openJobs } from "../host/host-jobs.ts";
 import { ear } from "../program/ear.ts";
 import { listed } from "../program/listed.ts";
@@ -68,7 +69,9 @@ it("reports a stopped pipeline when an earlier stage already ended", async () =>
     }).pipe(Effect.scoped),
   );
   expect(ready.values[0]?.status).toBe(130);
-  expect(printed.values.filter((p) => p.to === "err").map((p) => p.text)).toContain("[stopped] seq --to 1 | wait");
+  expect(printed.values.filter((p) => p.to === "err").map((p) => p.text)).toContain(
+    "[stopped] seq --to 1 | wait",
+  );
 });
 
 /** tally's total as older code might have kept it: under a key this tally does not have. */
@@ -156,7 +159,11 @@ describe("tsh: a job saved by older code", () => {
         expect((yield* line("attach %2 &")).err).toEqual([`[2] attached ${ids.second}`]);
         yield* line("tell %2 add 1");
         yield* heard("[2] total 4");
-        expect((yield* line("jobs")).out).toEqual(["[1] detached  tally", "[2] running   tally", "      total 4"]);
+        expect((yield* line("jobs")).out).toEqual([
+          "[1] detached  tally",
+          "[2] running   tally",
+          "      total 4",
+        ]);
         // Asked again, it is refused again, and says so again.
         const before = said().filter((text) => text.includes(SAVED_BY_OLDER_CODE)).length;
         yield* line("attach %1 &");

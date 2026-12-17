@@ -33,13 +33,13 @@ the owner's call, in the middle of the tests step.
 
 ## Commits
 
-| Commit | What | State |
-|---|---|---|
-| 11f497c | The signed plan, the plan's run row, the finding row | pushed |
-| 8eab399 | Slice 1, the merge line leaves the groups | pushed; lint and its tests green in the tests step |
-| 7de62f9 | Slice 2 so far (WIP) | pushed |
-| 832cfe4 | This file and the first tests run row | pushed |
-| the commit after it | S7, the plants, lint, ratchet, typecheck; this file; the second tests run row | the tests step's last commit |
+| Commit              | What                                                                          | State                                              |
+| ------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------- |
+| 11f497c             | The signed plan, the plan's run row, the finding row                          | pushed                                             |
+| 8eab399             | Slice 1, the merge line leaves the groups                                     | pushed; lint and its tests green in the tests step |
+| 7de62f9             | Slice 2 so far (WIP)                                                          | pushed                                             |
+| 832cfe4             | This file and the first tests run row                                         | pushed                                             |
+| the commit after it | S7, the plants, lint, ratchet, typecheck; this file; the second tests run row | the tests step's last commit                       |
 
 8eab399's message carries a `Co-authored-by: Claude` trailer that the commit script added. The
 tests step points out that 0161 says no trailer names a chat tool. It is left as it is, since
@@ -47,15 +47,15 @@ history is never rewritten; the squash message is what lands on main.
 
 ## Laws
 
-| Law | Where | State |
-|---|---|---|
-| R1, R2 | `workflow-lint/related.test.ts` | written, green; plants seen red |
-| R3 | `related-selection.test.ts` | written, green; plants seen red |
-| W1 | the wiring fixture, read by 24 test files | green, all 24 run |
-| P1, P2, P4, P5 | `proof.test.ts` | written, green (12 of 12); plants seen red |
-| P3 | `proof.test.ts`, a `@ts-expect-error` | written; plant (a default of 9) seen red in `pnpm typecheck` (`proof.test.ts(206,7)` unused directive); clean `pnpm typecheck` green |
-| S1 to S6 | `workflow-lint/scheduled.test.ts` | written, green (282 of 282); the four plants on scheduled.ts's own rules (drop "value in 1..M", admit any extra env key, drop "first legs in order", any `max-parallel` for `tests`) each seen red, then restored |
-| S7 | `workflow-lint/scheduled.integration.test.ts` | written: the split walk, the private group, the extra job and changed matrix past `PROOF_SLOTS`, a pin past its count, a wrong budget, `scheduled-test-`, and a pinned case that builds 0595's old shape inline. Not run by vitest on the laptop (the config refuses an integration file, 0178): it runs in CI's full run. Its builder and cases were run by a plain node script against the real scheduled.ts and behave as written; its plant (the 0595 scheduled.ts put back) printed the sentinel for the old shape and refused every split, red |
+| Law            | Where                                         | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1, R2         | `workflow-lint/related.test.ts`               | written, green; plants seen red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| R3             | `related-selection.test.ts`                   | written, green; plants seen red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| W1             | the wiring fixture, read by 24 test files     | green, all 24 run                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| P1, P2, P4, P5 | `proof.test.ts`                               | written, green (12 of 12); plants seen red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| P3             | `proof.test.ts`, a `@ts-expect-error`         | written; plant (a default of 9) seen red in `pnpm typecheck` (`proof.test.ts(206,7)` unused directive); clean `pnpm typecheck` green                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| S1 to S6       | `workflow-lint/scheduled.test.ts`             | written, green (282 of 282); the four plants on scheduled.ts's own rules (drop "value in 1..M", admit any extra env key, drop "first legs in order", any `max-parallel` for `tests`) each seen red, then restored                                                                                                                                                                                                                                                                                                                                    |
+| S7             | `workflow-lint/scheduled.integration.test.ts` | written: the split walk, the private group, the extra job and changed matrix past `PROOF_SLOTS`, a pin past its count, a wrong budget, `scheduled-test-`, and a pinned case that builds 0595's old shape inline. Not run by vitest on the laptop (the config refuses an integration file, 0178): it runs in CI's full run. Its builder and cases were run by a plain node script against the real scheduled.ts and behave as written; its plant (the 0595 scheduled.ts put back) printed the sentinel for the old shape and refused every split, red |
 
 ## Not consistent yet
 

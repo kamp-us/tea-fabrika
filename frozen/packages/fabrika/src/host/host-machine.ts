@@ -36,6 +36,7 @@
 // ends being away. Only the ledger's word ends it sooner: `lost`, or a newer claim in the tail. The
 // ledger's own `lease_expired` of this fence is no such word any more: it ends nothing.
 import { type DepKeyedSub, defineMachine, type Sub } from "@demlik/tea";
+
 import type { ExitReason } from "./rules.ts";
 
 /**
@@ -165,7 +166,9 @@ export type HostSub =
 export const START: Host = { phase: "watching", waitMs: 0, tries: 0 };
 
 /** The fence the program runs under, or `null`: it is off. The laws read this same function. */
-export const programOf = (s: Host): { readonly fence: number; readonly incarnation: number } | null =>
+export const programOf = (
+  s: Host,
+): { readonly fence: number; readonly incarnation: number } | null =>
   s.phase === "owning" ? { fence: s.fence, incarnation: s.incarnation } : null;
 
 /**
@@ -182,7 +185,9 @@ export const renewClockOf = (s: Host, every: number, retryRenewMs = every) =>
 
 /** The lease clock, or `null`: off. It goes off `graceMs` past the lease's end. */
 export const leaseClockOf = (s: Host, graceMs = HOST_GRACE_MS) =>
-  s.phase === "owning" || s.phase === "exiting" ? { fence: s.fence, until: s.until + graceMs } : null;
+  s.phase === "owning" || s.phase === "exiting"
+    ? { fence: s.fence, until: s.until + graceMs }
+    : null;
 
 const watching = (waitMs: number, tries: number): Host => ({ phase: "watching", waitMs, tries });
 
@@ -193,7 +198,12 @@ const watching = (waitMs: number, tries: number): Host => ({ phase: "watching", 
  * `lease_expired` of this fence: the fence holds until a newer claim, so a host that is back renews
  * and goes on.
  */
-export const losesLease = (fence: number, until: number, m: HostMsg, graceMs = HOST_GRACE_MS): boolean =>
+export const losesLease = (
+  fence: number,
+  until: number,
+  m: HostMsg,
+  graceMs = HOST_GRACE_MS,
+): boolean =>
   (m.type === "renew_lost" && m.fence === fence) ||
   (m.type === "seen_claim" && m.fence > fence) ||
   (m.type === "lease_due" && m.fence === fence && m.until >= until + graceMs);
@@ -201,7 +211,8 @@ export const losesLease = (fence: number, until: number, m: HostMsg, graceMs = H
 type Holding = Extract<Host, { readonly phase: "owning" | "exiting" }>;
 
 /** 151: a renew had no answer: ask again every `retryRenewMs` from now, not at the next regular one. */
-const away = <S extends Holding>(s: S): S => (s.away === true ? s : { ...s, ticks: s.ticks + 1, away: true });
+const away = <S extends Holding>(s: S): S =>
+  s.away === true ? s : { ...s, ticks: s.ticks + 1, away: true };
 
 /** A renew came back: the lease runs to the later end, and it is not away any more. */
 const back = <S extends Holding>(s: S, until: number): S =>
@@ -223,7 +234,10 @@ export const hostUpdate = (settings: HostSettings) => {
     switch (s.phase) {
       case "watching":
         if ((m.type === "claim_due" && m.tries === s.tries) || m.type === "seen_expiry") {
-          return [{ phase: "claiming", tries: s.tries, lastExit: 0, lastRestart: 0 }, [{ type: "claim" }]];
+          return [
+            { phase: "claiming", tries: s.tries, lastExit: 0, lastRestart: 0 },
+            [{ type: "claim" }],
+          ];
         }
 
         if (m.type === "seen_exit") {
@@ -259,7 +273,9 @@ export const hostUpdate = (settings: HostSettings) => {
 
         // Down, unless a restart landed while the claim was in flight: then claim again.
         if (m.type === "is_down") {
-          return s.lastRestart > m.pos ? [watching(settings.retryMs, 0), []] : [{ phase: "down", pos: m.pos }, []];
+          return s.lastRestart > m.pos
+            ? [watching(settings.retryMs, 0), []]
+            : [{ phase: "down", pos: m.pos }, []];
         }
 
         if (m.type === "held") {
@@ -361,7 +377,9 @@ const sub = <T extends string, D>(type: T, deps: (s: Host) => D | null) =>
 
 export const hostSubs = (settings: HostSettings) => [
   sub("timer", (s) =>
-    s.phase === "watching" ? { ms: s.waitMs, msg: { type: "claim_due" as const, tries: s.tries } } : null,
+    s.phase === "watching"
+      ? { ms: s.waitMs, msg: { type: "claim_due" as const, tries: s.tries } }
+      : null,
   ),
   sub("timer", (s) => renewClockOf(s, settings.renewEveryMs, settings.retryRenewMs)),
   sub("registry_tail", () => ({ on: true as const })),

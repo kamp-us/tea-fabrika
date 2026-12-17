@@ -7,6 +7,7 @@ import { Effect, FileSystem, Layer, PlatformError, Ref, Schema, Sink, Stream } f
 import { ChildProcessSpawner } from "effect/process";
 import type { Command } from "effect/process/ChildProcess";
 import { TestConsole } from "effect/testing";
+
 import type { Found } from "./internal/folders.ts";
 
 const Word = Schema.String.check(Schema.isPattern(/^[a-z]{1,6}$/u));
@@ -60,12 +61,21 @@ export const run = <A>(
       Ref.update(calls, (all) => [...all, command]).pipe(
         Effect.andThen(
           draw.ending === "refused"
-            ? Effect.fail(PlatformError.badArgument({ module: "ChildProcess", method: "spawn", description: "no" }))
+            ? Effect.fail(
+                PlatformError.badArgument({
+                  module: "ChildProcess",
+                  method: "spawn",
+                  description: "no",
+                }),
+              )
             : Effect.succeed(
                 ChildProcessSpawner.makeHandle({
                   pid: ChildProcessSpawner.ProcessId(1),
                   exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(draw.ending)),
-                  exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(draw.ending) }),
+                  exitStatus: Effect.succeed({
+                    _tag: "Exited",
+                    code: ChildProcessSpawner.ExitCode(draw.ending),
+                  }),
                   isRunning: Effect.succeed(false),
                   kill: () => Effect.void,
                   stdin: Sink.drain,

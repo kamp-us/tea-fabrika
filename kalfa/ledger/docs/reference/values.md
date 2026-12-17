@@ -3,7 +3,19 @@
 The ids, entries and settings of the root entry point. Each is an Effect `Schema` with a type of the same name.
 
 ```ts
-import { child, defaults, Entry, EntryId, EntryName, Metadata, NewEntry, Placed, Position, Revision, Settings } from "@kalfa/ledger";
+import {
+  child,
+  defaults,
+  Entry,
+  EntryId,
+  EntryName,
+  Metadata,
+  NewEntry,
+  Placed,
+  Position,
+  Revision,
+  Settings,
+} from "@kalfa/ledger";
 ```
 
 ## `EntryId`
@@ -20,10 +32,10 @@ A fixed word for `child`, branded: 1 to 209 characters of letters, digits, `-` a
 `(name: EntryName, parent: EntryId) => EntryId`. Builds one id from another, so one act can append several entries.
 Pure, and for a name and a parent of their types it never fails.
 
-| When `<name>:<parent>` is | It gives |
-| --- | --- |
-| 255 characters or fewer | `<name>:<parent>` |
-| longer | `<name>.h:` and the parent's SHA-256 in base64url (43 characters, no padding) |
+| When `<name>:<parent>` is | It gives                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| 255 characters or fewer   | `<name>:<parent>`                                                             |
+| longer                    | `<name>.h:` and the parent's SHA-256 in base64url (43 characters, no padding) |
 
 A plain id's text before its first `:` is its name, and a hashed one's is `<name>.h`. No name holds `.`, so the two
 never meet. `child` reads both arguments as their types before it joins them: a name that holds `.` or `:`, or a parent
@@ -46,10 +58,10 @@ A whole number from 0, branded: an entry's place in the whole log, across every 
 
 An entry as its writer hands it to `append`.
 
-| Field | Schema |
-| --- | --- |
-| `type` | non-empty string |
-| `body` | `Schema.Json` |
+| Field      | Schema                                   |
+| ---------- | ---------------------------------------- |
+| `type`     | non-empty string                         |
+| `body`     | `Schema.Json`                            |
 | `metadata` | `Metadata`, optional; `{}` when left out |
 
 `type` is open text its writer picks, not a `_tag`. `body` and every slot are JSON, so a body typed as a TypeScript
@@ -59,16 +71,16 @@ An entry as its writer hands it to `append`.
 
 An entry as `read` gives it back: exactly these eight keys.
 
-| Field | Schema |
-| --- | --- |
-| `id` | `EntryId` |
-| `stream` | non-empty string |
-| `revision` | `Revision` |
-| `position` | `Position` |
+| Field       | Schema                                                                                          |
+| ----------- | ----------------------------------------------------------------------------------------------- |
+| `id`        | `EntryId`                                                                                       |
+| `stream`    | non-empty string                                                                                |
+| `revision`  | `Revision`                                                                                      |
+| `position`  | `Position`                                                                                      |
 | `arrivedAt` | whole number: the Ledger's own clock, in milliseconds since 1970, never lower than the last one |
-| `type` | non-empty string |
-| `body` | `Schema.Json` |
-| `metadata` | `Metadata` |
+| `type`      | non-empty string                                                                                |
+| `body`      | `Schema.Json`                                                                                   |
+| `metadata`  | `Metadata`                                                                                      |
 
 ## `Placed`
 

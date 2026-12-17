@@ -16,6 +16,7 @@ import * as Match from "effect/Match";
 import type * as Scope from "effect/Scope";
 import fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { Writer } from "../access/SessionManager.ts";
 import { LedgerError } from "../ledger/Ledger.ts";
 import { Alarm } from "../runtime/Entry.ts";
@@ -170,11 +171,15 @@ it("A1: supported alarm operations preserve the logical wake and schedule or cle
           const stub = Stub.make<R2Bucket>(unexpected);
 
           const project = Stub.make<ProjectBinding>(unexpected, {
-            settingsStart: async () => Start.Reply.cases.ok.make({ value: StartsTest.receipt(start) }),
+            settingsStart: async () =>
+              Start.Reply.cases.ok.make({ value: StartsTest.receipt(start) }),
           });
 
           const layer = processLayer(
-            platform<State>({ id: { name: Formatter.formatJson(["alarm-project", "alarm:866"]) }, storage }),
+            platform<State>({
+              id: { name: Formatter.formatJson(["alarm-project", "alarm:866"]) },
+              storage,
+            }),
             platform<Environment>({
               INSTANCE: Formatter.formatJson(start),
               PROJECT: { getByName: () => project },
@@ -241,15 +246,19 @@ it("A1: supported alarm operations preserve the logical wake and schedule or cle
                           : move === "now"
                             ? now
                             : move === "far"
-                              ? draw(fc.integer, { min: 4_000_000_000_000_000, max: 8_000_000_000_000_000 })
+                              ? draw(fc.integer, {
+                                  min: 4_000_000_000_000_000,
+                                  max: 8_000_000_000_000_000,
+                                })
                               : move === "replace"
                                 ? requested! + draw(fc.integer, { min: 1, max: 1_000_000 })
                                 : now + gap;
 
               const exit = yield* Effect.exit(alarm.set(at));
-              expect(Exit.isSuccess(exit), Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "alarm operation").toBe(
-                true,
-              );
+              expect(
+                Exit.isSuccess(exit),
+                Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "alarm operation",
+              ).toBe(true);
               requested = at;
               expect(requests.length).toBe(before + (at === null ? 0 : 1));
             }
@@ -361,7 +370,9 @@ it("A2: an alarm that fails dies as a defect, one that is done ran its saved wak
                     dues.push(at);
 
                     return Match.value(now.outcome).pipe(
-                      Match.when("fails", () => Effect.fail(new LedgerError({ reason: "storage", message: now.text }))),
+                      Match.when("fails", () =>
+                        Effect.fail(new LedgerError({ reason: "storage", message: now.text })),
+                      ),
                       Match.when("dies", () => Effect.die(new Error(now.text))),
                       Match.orElse(() => Effect.void),
                     );
@@ -375,14 +386,17 @@ it("A2: an alarm that fails dies as a defect, one that is done ran its saved wak
           const stub = Stub.make<R2Bucket>(unexpected);
 
           const project = Stub.make<ProjectBinding>(unexpected, {
-            settingsStart: async () => Start.Reply.cases.ok.make({ value: StartsTest.receipt(start) }),
+            settingsStart: async () =>
+              Start.Reply.cases.ok.make({ value: StartsTest.receipt(start) }),
           });
 
           // The app's checked read of the instance setting, as fabrika/apps/fabrika/src/runtime.ts has it.
           const constructor: Constructor = ProcessObject.implementation({
             programs: {},
             input: (env) =>
-              settings(env).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause }))),
+              settings(env).pipe(
+                Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
+              ),
           });
 
           const state = fromDurableObjectState(
@@ -412,15 +426,19 @@ it("A2: an alarm that fails dies as a defect, one that is done ran its saved wak
           for (const delivery of deliveries) {
             now = delivery;
             const before = dues.length;
-            const exit = yield* Effect.exit(object.alarm().pipe(Effect.provideService(RuntimeContext, context)));
+            const exit = yield* Effect.exit(
+              object.alarm().pipe(Effect.provideService(RuntimeContext, context)),
+            );
             const ran = delivery.wake !== undefined && delivery.outcome !== "storage";
             const failed = delivery.outcome === "storage" || (ran && delivery.outcome !== "done");
-            expect(dues.slice(before), "the saved wake is run once, and only when one is saved").toEqual(
-              ran ? [delivery.wake] : [],
-            );
-            expect(Exit.isFailure(exit), Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "the alarm is done").toBe(
-              failed,
-            );
+            expect(
+              dues.slice(before),
+              "the saved wake is run once, and only when one is saved",
+            ).toEqual(ran ? [delivery.wake] : []);
+            expect(
+              Exit.isFailure(exit),
+              Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "the alarm is done",
+            ).toBe(failed);
 
             if (Exit.isFailure(exit)) {
               // A defect, never a typed failure: the slot's type has none, and the bridge rejects on it.

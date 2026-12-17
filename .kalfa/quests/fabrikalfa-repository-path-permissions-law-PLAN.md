@@ -17,10 +17,12 @@ drawn actions law (Findings 1).
 // The whole idea, a sketch. A tiny model of the test's own, a real check, a real memory store.
 const path = drawn; // Arbitrary.schema(RepositoryPath.RepositoryPath)
 const ask = AccessGrant.ask(path, ["read"], { proof: AskProof });
-const seeded = MemoryStore.layer(model, [{ subject: "asker:lead", relation: "reader", object: `repository:${path}` }]);
+const seeded = MemoryStore.layer(model, [
+  { subject: "asker:lead", relation: "reader", object: `repository:${path}` },
+]);
 
-yield* MayRead.check("asker:lead", ask.object).pipe(Effect.provide(seeded)); // a proof, object `repository:${path}`
-yield* MayRead.check("asker:lead", ask.object).pipe(Effect.provide(empty)); //  fails Denied
+yield * MayRead.check("asker:lead", ask.object).pipe(Effect.provide(seeded)); // a proof, object `repository:${path}`
+yield * MayRead.check("asker:lead", ask.object).pipe(Effect.provide(empty)); //  fails Denied
 // Never a defect: a defect here means codehost made a path Permissions will not take as an id.
 ```
 
@@ -88,9 +90,16 @@ const SEED = 2917;
 // The test's own model: one subject type, repositories, one relation and one permission. Not fabrikalfa's model (that is PR 2879's).
 const model = Model.make("fabrikalfa-paths")
   .type("asker", {})
-  .type("repository", { relations: { reader: Relation.many(["asker"]) }, permissions: { read: (r) => r.union("reader") } });
+  .type("repository", {
+    relations: { reader: Relation.many(["asker"]) },
+    permissions: { read: (r) => r.union("reader") },
+  });
 
-class MayRead extends Permission<MayRead>()("fabrikalfa/test/MayRead", { model, on: "repository", permission: "read" }) {}
+class MayRead extends Permission<MayRead>()("fabrikalfa/test/MayRead", {
+  model,
+  on: "repository",
+  permission: "read",
+}) {}
 
 // The ask's proof key. The law never fills it: it only reads `ask.object`.
 class AskProof extends Context.Service<AskProof, AccessGrant.Proof>()("fabrikalfa/test/AskProof") {}
@@ -148,10 +157,10 @@ check dies, the law checks that chunk's members one by one and fails naming the 
 
 ## Laws
 
-| Law | Kind | Inputs | Holds | Plants (the wrong rule that turns it red) |
-| --- | --- | --- | --- | --- |
-| P1 | test, `it.effect` over `Arbitrary.sampleEffect` | (a), (c) | For each drawn path: `ask.object === expected(path)`; a store seeded with `expected(path)` loads, and the check gives a proof whose `object` is `expected(path)`; against the empty store the check fails `Denied` with that object and no defect. The sample reaches (a1) to (a4). | Permissions' `isId` refuses past ASCII, `/^[!-~]+$/u` less `#` and `:` ((a1) red, the seed throws); Permissions' `isId` adds `/` to its refused class (every path red); `AccessGrant.object` writes `repo:` (the check dies: no declared type); `AccessGrant.object` lowercases the path ((a4) red: Denied where a proof is due) |
-| P2 | test, `it.effect` | (b), (c) | Every code point `RepositoryPath` accepts in a part is one Permissions takes in an id: each chunk path decodes, a store seeded with every chunk's object loads, each chunk's check gives a proof, and against the empty store each fails `Denied` with no defect. The sweep walks 1,114,112 code points and reaches (b1) to (b3). | Permissions' `isId` adds `\p{Cf}` to its refused class (U+200B, which codehost accepts, red); codehost's `PART` lets `:` into the rule and the pattern (U+003A red); codehost's `PART` drops `#` (U+0023 red); Permissions' `isId` refuses past U+FFFF ((b3) red) |
+| Law | Kind                                            | Inputs   | Holds                                                                                                                                                                                                                                                                                                                             | Plants (the wrong rule that turns it red)                                                                                                                                                                                                                                                                                        |
+| --- | ----------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1  | test, `it.effect` over `Arbitrary.sampleEffect` | (a), (c) | For each drawn path: `ask.object === expected(path)`; a store seeded with `expected(path)` loads, and the check gives a proof whose `object` is `expected(path)`; against the empty store the check fails `Denied` with that object and no defect. The sample reaches (a1) to (a4).                                               | Permissions' `isId` refuses past ASCII, `/^[!-~]+$/u` less `#` and `:` ((a1) red, the seed throws); Permissions' `isId` adds `/` to its refused class (every path red); `AccessGrant.object` writes `repo:` (the check dies: no declared type); `AccessGrant.object` lowercases the path ((a4) red: Denied where a proof is due) |
+| P2  | test, `it.effect`                               | (b), (c) | Every code point `RepositoryPath` accepts in a part is one Permissions takes in an id: each chunk path decodes, a store seeded with every chunk's object loads, each chunk's check gives a proof, and against the empty store each fails `Denied` with no defect. The sweep walks 1,114,112 code points and reaches (b1) to (b3). | Permissions' `isId` adds `\p{Cf}` to its refused class (U+200B, which codehost accepts, red); codehost's `PART` lets `:` into the rule and the pattern (U+003A red); codehost's `PART` drops `#` (U+0023 red); Permissions' `isId` refuses past U+FFFF ((b3) red)                                                                |
 
 Both are tests: the agreement is about values two packages accept at run time, which neither a lint rule nor a type can see. Both use
 generated or swept inputs, never a hand list. The plants for codehost and Permissions are the ticket's own case, "the rule changes on one
@@ -163,12 +172,12 @@ room. If CI is slow, the builder may raise this one test's timeout, never shrink
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
+| File                                    | Change                                                                                                    | Product lines expected    |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------- |
 | `fabrikalfa/src/RepositoryPath.test.ts` | new: the model, the class, the key, generators (a) to (c), P1, P2; header comment as `Health.test.ts` has | 0 (test, about 150 lines) |
-| `fabrikalfa/package.json` | `@kalfa/codehost` and `@kalfa/permissions`, `workspace:*`, in `devDependencies` | 0 |
-| `pnpm-lock.yaml` | the two links in fabrikalfa's importer, from `pnpm install` | 0 |
-| `kalfa/codehost/src/Values.test.ts` | one comment line above V12: the real check of this agreement is fabrikalfa's P1 and P2 | 0 (comment) |
+| `fabrikalfa/package.json`               | `@kalfa/codehost` and `@kalfa/permissions`, `workspace:*`, in `devDependencies`                           | 0                         |
+| `pnpm-lock.yaml`                        | the two links in fabrikalfa's importer, from `pnpm install`                                               | 0                         |
+| `kalfa/codehost/src/Values.test.ts`     | one comment line above V12: the real check of this agreement is fabrikalfa's P1 and P2                    | 0 (comment)               |
 
 Dev, not runtime, dependencies: only a test imports them on main today (decision 0098: each package owns its parts). PR 2879 adds both
 as runtime `dependencies`. Whichever pull request lands second keeps the runtime entries and drops the dev ones. That and the lockfile are

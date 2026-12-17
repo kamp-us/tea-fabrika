@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { type Folded, foldsOf, latestOf, openAsks } from "../../asks/rules.ts";
 import { type Current, currentOf, type Verdict } from "../../criteria/book.ts";
 import { PLAN, type PlanId, TaskId, TicketId } from "../../ids.ts";
@@ -118,16 +119,21 @@ export function laneViewOf(state: Folded, plan: PlanId, out: Outside): LaneView 
   const head = out.head;
   const atHead = (c: Current) =>
     verdicts.findLast((v) => v.criterion === c.id && v.version === c.version && v.head === head);
-  const met = head !== null && current.length > 0 && current.every((c) => atHead(c)?.grade === "pass");
+  const met =
+    head !== null && current.length > 0 && current.every((c) => atHead(c)?.grade === "pass");
   return {
     approved: approved !== null,
     closed: (track?.closed ?? null) !== null,
     waiting: openAsks(state)
-      .filter((a) => (a.for === "plan" || a.for === "stuck" || a.for === "check") && a.plan === plan)
+      .filter(
+        (a) => (a.for === "plan" || a.for === "stuck" || a.for === "check") && a.plan === plan,
+      )
       .map((a) => a.id),
     tasks,
     removed,
-    planOpen: current.filter((c) => c.task === PLAN && failing(c)).map((c) => itemOf(c, latest(verdicts, c))),
+    planOpen: current
+      .filter((c) => c.task === PLAN && failing(c))
+      .map((c) => itemOf(c, latest(verdicts, c))),
     planTodo: current
       .filter((c) => c.task === PLAN && latest(verdicts, c)?.grade !== "pass")
       .map((c) => itemOf(c, latest(verdicts, c))),
@@ -195,7 +201,9 @@ export function next(at: LaneAt, v: LaneView): Next {
 
   // No version yet: the lane plans the first itself, and it waits on the owner as any other.
   if (!v.approved) {
-    return v.version === 0 ? { go: "plan", version: 1, folds: v.folds } : { go: "stuck", why: "read_failed" };
+    return v.version === 0
+      ? { go: "plan", version: 1, folds: v.folds }
+      : { go: "stuck", why: "read_failed" };
   }
 
   if (v.folds.length > 0) {

@@ -6,9 +6,22 @@ import {
   type Transport,
 } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { Cause, Clock, Deferred, type Duration, Effect, Exit, Option, Queue, Schema, type Scope, Stream } from "effect";
+import {
+  Cause,
+  Clock,
+  Deferred,
+  type Duration,
+  Effect,
+  Exit,
+  Option,
+  Queue,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import { Ndjson } from "effect/encoding";
 import { Socket } from "effect/socket";
+
 import type { Agent } from "../host/writer.ts";
 import { oneLine } from "../shell/one-line.ts";
 import type { ProgramList } from "../shell/programs.ts";
@@ -67,7 +80,9 @@ export interface AgentOptions {
    * What agent `who` is served, made as its handshake is read, in the agent's own scope: a
    * session made for it there lasts as long as the agent stays.
    */
-  readonly programsFor: (who: typeof Agent.Type) => Effect.Effect<AgentPrograms, never, Scope.Scope>;
+  readonly programsFor: (
+    who: typeof Agent.Type,
+  ) => Effect.Effect<AgentPrograms, never, Scope.Scope>;
   /** The person the host works for: each agent works for them (`for`). */
   readonly person: string;
   /** The runs in the person's tiles now, for `runs` to list. */
@@ -75,7 +90,9 @@ export interface AgentOptions {
   /** Job n of the host's table now, with every line kept of it, for the `job` tool (./job.ts). */
   readonly job?: ((n: number) => JobAnswer | null) | undefined;
   /** Stop job n of the host's table for agent `who`, and why, for the `stop` tool (./stop.ts). */
-  readonly stop?: ((who: typeof Agent.Type, ask: StopAsk) => Effect.Effect<StopAnswer, StopRefused>) | undefined;
+  readonly stop?:
+    | ((who: typeof Agent.Type, ask: StopAsk) => Effect.Effect<StopAnswer, StopRefused>)
+    | undefined;
   /**
    * Restart the host for agent `who`, and why, for the `restart` tool (./restart.ts). Who is the
    * agent its handshake named: the tool takes only `why`.
@@ -84,7 +101,9 @@ export interface AgentOptions {
     | ((who: typeof Agent.Type, ask: RestartAsk) => Effect.Effect<RestartAnswer, RestartRefused>)
     | undefined;
   /** Run one line in agent `who`'s own tile, for the `line` tool (./line.ts). */
-  readonly line?: ((who: typeof Agent.Type, ask: LineAsk) => Effect.Effect<LineAnswer, LineRefused>) | undefined;
+  readonly line?:
+    | ((who: typeof Agent.Type, ask: LineAsk) => Effect.Effect<LineAnswer, LineRefused>)
+    | undefined;
   /** The server's name and version, as the client is told. */
   readonly server?: { readonly name: string; readonly version: string };
   /**
@@ -107,7 +126,9 @@ const resultOf = (answer: Answer): CallToolResult =>
 /** An `initialize` request, as far as the log reads it: the client's own name and version. */
 const Initialize = Schema.Struct({
   method: Schema.Literal("initialize"),
-  params: Schema.Struct({ clientInfo: Schema.Struct({ name: Schema.String, version: Schema.String }) }),
+  params: Schema.Struct({
+    clientInfo: Schema.Struct({ name: Schema.String, version: Schema.String }),
+  }),
 });
 
 const decodeInitialize = Schema.decodeUnknownOption(Initialize);
@@ -121,7 +142,9 @@ const agentCame = (who: typeof Agent.Type, first: JSONRPCMessage) => {
   return Effect.logInfo("agent_came").pipe(
     Effect.annotateLogs({
       agent: who.id,
-      ...(client === null ? {} : { client: oneLine(client.name), version: oneLine(client.version) }),
+      ...(client === null
+        ? {}
+        : { client: oneLine(client.name), version: oneLine(client.version) }),
     }),
   );
 };
@@ -161,9 +184,9 @@ const toolCalled = (
     took_ms: took,
     ...end,
   };
-  return (Exit.isSuccess(exit) ? Effect.logInfo("tool_called") : Effect.logError("tool_called")).pipe(
-    Effect.annotateLogs(line),
-  );
+  return (
+    Exit.isSuccess(exit) ? Effect.logInfo("tool_called") : Effect.logError("tool_called")
+  ).pipe(Effect.annotateLogs(line));
 };
 
 /**
@@ -174,13 +197,20 @@ const oneLineWhy = (answer: Answer): Answer =>
   answer.kind === "done" ? answer : { kind: "refused", why: oneLine(answer.why) };
 
 /** Drive one call, and say its line as it ends, a crash included. */
-const calledBy = (who: typeof Agent.Type, tool: string, call: string | number, run: Effect.Effect<Answer>) =>
+const calledBy = (
+  who: typeof Agent.Type,
+  tool: string,
+  call: string | number,
+  run: Effect.Effect<Answer>,
+) =>
   Effect.gen(function* () {
     const began = yield* Clock.currentTimeMillis;
     return yield* run.pipe(
       Effect.map(oneLineWhy),
       Effect.onExit((exit) =>
-        Effect.flatMap(Clock.currentTimeMillis, (now) => toolCalled(who, tool, call, Math.round(now - began), exit)),
+        Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          toolCalled(who, tool, call, Math.round(now - began), exit),
+        ),
       ),
     );
   });

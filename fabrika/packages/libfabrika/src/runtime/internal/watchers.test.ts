@@ -5,6 +5,7 @@ import { foldEvents } from "@demlik/tea/pbt";
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import * as Arr from "effect/Array";
+
 import { syncTest } from "../../Testing.ts";
 import { nth } from "../RepliesTest.ts";
 import { atTheBound, type Client, clients, opened, Tag, Walk } from "./watchers.test-support.ts";
@@ -16,7 +17,9 @@ describe("saved view membership, fabrika/", () => {
     [Walk],
     ([walk]) => {
       let [state] = watchers.init(null, {});
-      const msgs: Array<{ _tag: "open"; watch: typeof Client.Type } | { _tag: "end"; client: string }> = [];
+      const msgs: Array<
+        { _tag: "open"; watch: typeof Client.Type } | { _tag: "end"; client: string }
+      > = [];
       let expected: Array<typeof Client.Type> = [];
 
       for (const [pick, fresh] of walk) {

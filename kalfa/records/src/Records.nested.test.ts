@@ -7,6 +7,7 @@ import { it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema } from "effect";
 import { expect } from "vitest";
+
 import { blockLines } from "./Records.files.test-support.ts";
 import {
   expectedKinds,
@@ -38,7 +39,9 @@ const pathOf = (error: { readonly place?: unknown } | undefined) => {
 const lineOf = (error: { readonly place?: unknown } | undefined) => {
   const place = error?.place;
 
-  return Schema.is(Schema.Struct({ path: Schema.String, line: Schema.optionalKey(Schema.Int) }))(place)
+  return Schema.is(Schema.Struct({ path: Schema.String, line: Schema.optionalKey(Schema.Int) }))(
+    place,
+  )
     ? place.line
     : undefined;
 };
@@ -56,7 +59,9 @@ it.effect.prop(
       const disk = diskOf(nest);
       const depth = depthOf(nest);
 
-      expect(yield* kindsFrom(disk, hereAt(nest, depth)), `from depth ${depth}`).toEqual(expectedKinds(nest, depth));
+      expect(yield* kindsFrom(disk, hereAt(nest, depth)), `from depth ${depth}`).toEqual(
+        expectedKinds(nest, depth),
+      );
       expect(yield* kindsFrom(disk, ROOT), "from the root").toEqual(expectedKinds(nest, 0));
     }),
   check,
@@ -75,7 +80,10 @@ it.effect.prop(
       for (const kind of kindsOf(nest)
         .slice(0, depth + 1)
         .flat()) {
-        const wanted = Array.from({ length: kind.records }, (_, at) => `${kind.from}${at}.md`).toSorted(byCodeUnits);
+        const wanted = Array.from(
+          { length: kind.records },
+          (_, at) => `${kind.from}${at}.md`,
+        ).toSorted(byCodeUnits);
         const listed = yield* listFrom(disk, hereAt(nest, depth), kind.text.name);
 
         expect(listed, kind.text.name).toEqual(wanted);
@@ -145,7 +153,12 @@ it.effect.prop(
       const inner = { name: "inner", path: holds ? "x/" : ".kalfa/notes/", prompt: "Inner." };
 
       files[0]?.push({ rank: 0, text: outer, from: outer.path, records: 0 });
-      files[1]?.push({ rank: 1, text: inner, from: `${folderAt(nest.folders, 1)}${inner.path}`, records: 0 });
+      files[1]?.push({
+        rank: 1,
+        text: inner,
+        from: `${folderAt(nest.folders, 1)}${inner.path}`,
+        records: 0,
+      });
 
       const depth = Math.max(1, depthOf(nest));
       const disk = diskOf(nest, files);

@@ -2,6 +2,7 @@
 // it, refused by `read` and by `apply`. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
+
 import { agentScene, badBodies, joinedText, leftText } from "./Agents.test-support.ts";
 import * as Change from "./Change.ts";
 import { answer, contextFor, kept, N, sceneTexture, signText } from "./History.test-support.ts";
@@ -20,14 +21,20 @@ it("C3 format: a joined of project p1 and agent a1 named lead, and a left of a1,
   const id = Ids.AgentId.make("a1");
   const name = Ids.AgentName.make("lead");
 
-  expect(Change.text(Change.Joined.make({ project, agent: { id, name } })), "the joined").toBe(JOINED);
+  expect(Change.text(Change.Joined.make({ project, agent: { id, name } })), "the joined").toBe(
+    JOINED,
+  );
   expect(Change.text(Change.Left.make({ project, agent: id })), "the left").toBe(LEFT);
   expect(Result.getOrUndefined(Change.read(JOINED)), "the joined reads back").toEqual({
     _tag: "joined",
     project,
     agent: { id, name },
   });
-  expect(Result.getOrUndefined(Change.read(LEFT)), "the left reads back").toEqual({ _tag: "left", project, agent: id });
+  expect(Result.getOrUndefined(Change.read(LEFT)), "the left reads back").toEqual({
+    _tag: "left",
+    project,
+    agent: id,
+  });
 });
 
 // C3. Plant: read with `onExcessProperty: "ignore"` and no write-back compare (the extra-key lines land); make `parent` an optional key now (its line lands).
@@ -45,7 +52,9 @@ it.effect.prop(
           const read = Change.read(text);
 
           expect(Result.isSuccess(read), `${text}: reads`).toBe(true);
-          expect(Result.map(read, Change.text), `${text}: writes back`).toEqual(Result.succeed(text));
+          expect(Result.map(read, Change.text), `${text}: writes back`).toEqual(
+            Result.succeed(text),
+          );
         }
 
         for (const { note, body } of badBodies(ctx, id, name)) {
@@ -68,9 +77,10 @@ it.effect.prop(
         const name = a.ctx.agentNames[index] ?? Ids.AgentName.make("x");
 
         for (const { note, body } of badBodies(a.ctx, id, name)) {
-          expect(answer(a.project.apply(kept(signText(body, a.ctx.world(N.D)), a.at))), `${note}: apply`).toBe(
-            "NotAChange",
-          );
+          expect(
+            answer(a.project.apply(kept(signText(body, a.ctx.world(N.D)), a.at))),
+            `${note}: apply`,
+          ).toBe("NotAChange");
         }
       }
     }),

@@ -1,4 +1,5 @@
 import { Duration, Effect, Option, Scope, Semaphore, Stream } from "effect";
+
 import type { AnyRunning } from "../program/listed.ts";
 import type { AnyRun } from "../program/program.ts";
 import { viewOf } from "../program/program.ts";
@@ -6,7 +7,13 @@ import { memoryStorage } from "../program/storage.ts";
 import type { ProgramList } from "../shell/programs.ts";
 import { JOB_TOOL, type JobAnswer, LAST_MAX, lastLines } from "./job.ts";
 import { LINE_TOOL, type LineAnswer, type LineAsk, type LineRefused } from "./line.ts";
-import { RESTART, RESTART_TOOL, type RestartAnswer, type RestartAsk, type RestartRefused } from "./restart.ts";
+import {
+  RESTART,
+  RESTART_TOOL,
+  type RestartAnswer,
+  type RestartAsk,
+  type RestartRefused,
+} from "./restart.ts";
 import { STOP_TOOL, type StopAnswer, type StopAsk, type StopRefused } from "./stop.ts";
 import { type Call, callOf, RUNS, type Tool, toolNamesOf, toolsOf } from "./tools.ts";
 
@@ -117,7 +124,9 @@ const answerOf = (run: AnyRun, input: string): unknown => {
 const viewNow = (run: AnyRun): unknown => {
   const declared = viewOf(run.program);
   const state = declared === undefined ? null : run.machines[declared.machine]?.state();
-  return declared === undefined || state === null || state === undefined ? null : declared.of(state);
+  return declared === undefined || state === null || state === undefined
+    ? null
+    : declared.of(state);
 };
 
 /** Done once the run's window has something to show, or a few seconds on. A run with no view is ready at once. */
@@ -169,7 +178,9 @@ export const driveFor = (options: {
   /** Stop job n of the host's table, for this agent and why (./stop.ts); or why the host would not. */
   readonly stop?: ((ask: StopAsk) => Effect.Effect<StopAnswer, StopRefused>) | undefined;
   /** Restart the host, for this agent and why (./restart.ts); or why the host would not. */
-  readonly restart?: ((ask: RestartAsk) => Effect.Effect<RestartAnswer, RestartRefused>) | undefined;
+  readonly restart?:
+    | ((ask: RestartAsk) => Effect.Effect<RestartAnswer, RestartRefused>)
+    | undefined;
   /** Run one line in this agent's own tile (./line.ts); or why the host would not. */
   readonly line?: ((ask: LineAsk) => Effect.Effect<LineAnswer, LineRefused>) | undefined;
   /**
@@ -218,7 +229,9 @@ export const driveFor = (options: {
         }
 
         const id = `${program}:agent:${crypto.randomUUID().slice(0, 8)}`;
-        const started = yield* entry.start({}, {}, { id, storage: memoryStorage() }).pipe(Scope.provide(scope));
+        const started = yield* entry
+          .start({}, {}, { id, storage: memoryStorage() })
+          .pipe(Scope.provide(scope));
 
         if (started.kind !== "running") {
           return Option.none();
@@ -226,7 +239,10 @@ export const driveFor = (options: {
 
         mine.set(program, started);
         // It ended: its program quit, or its input was closed. The next call starts a fresh one.
-        yield* started.run.ended.pipe(Effect.andThen(Effect.sync(() => mine.delete(program))), Effect.forkIn(scope));
+        yield* started.run.ended.pipe(
+          Effect.andThen(Effect.sync(() => mine.delete(program))),
+          Effect.forkIn(scope),
+        );
         yield* shown(started.run);
         return Option.some(started);
       });
@@ -275,10 +291,15 @@ export const driveFor = (options: {
               kind: "done",
               data:
                 answer._tag === "stopped"
-                  ? { ...answer, job: { ...answer.job, lines: lastLines(answer.job.lines, LAST_MAX) } }
+                  ? {
+                      ...answer,
+                      job: { ...answer.job, lines: lastLines(answer.job.lines, LAST_MAX) },
+                    }
                   : answer,
             })),
-            Effect.catchTag("StopRefused", ({ why }) => Effect.succeed<Answer>({ kind: "refused", why })),
+            Effect.catchTag("StopRefused", ({ why }) =>
+              Effect.succeed<Answer>({ kind: "refused", why }),
+            ),
           );
         case "restart":
           // Listed only when the host hands its restart, and only a listed tool is read.
@@ -288,7 +309,9 @@ export const driveFor = (options: {
 
           return restart(c.ask).pipe(
             Effect.map((data): Answer => ({ kind: "done", data })),
-            Effect.catchTag("RestartRefused", ({ why }) => Effect.succeed<Answer>({ kind: "refused", why })),
+            Effect.catchTag("RestartRefused", ({ why }) =>
+              Effect.succeed<Answer>({ kind: "refused", why }),
+            ),
           );
         case "line":
           // Listed only when the host hands its line, and only a listed tool is read.
@@ -298,7 +321,9 @@ export const driveFor = (options: {
 
           return line(c.ask).pipe(
             Effect.map((answer): Answer => ({ kind: "done", data: answer })),
-            Effect.catchTag("LineRefused", ({ why }) => Effect.succeed<Answer>({ kind: "refused", why })),
+            Effect.catchTag("LineRefused", ({ why }) =>
+              Effect.succeed<Answer>({ kind: "refused", why }),
+            ),
           );
         case "input":
           return Effect.gen(function* () {
@@ -342,7 +367,11 @@ export const driveFor = (options: {
     const drive: Drive = {
       call: (name, args) =>
         one.withPermit(
-          call(listed.has(name) ? callOf(list, name, args) : { kind: "refused", why: `there is no tool ${name}` }),
+          call(
+            listed.has(name)
+              ? callOf(list, name, args)
+              : { kind: "refused", why: `there is no tool ${name}` },
+          ),
         ),
     };
     return { drive, tools };

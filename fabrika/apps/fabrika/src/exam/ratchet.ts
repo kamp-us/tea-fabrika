@@ -36,13 +36,17 @@ const Sha = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/));
 
 const LintRows = Schema.fromJsonString(
   Schema.Struct({
-    entries: Schema.Array(Schema.Struct({ file: Schema.String, rule: Schema.String, code: Schema.String })),
+    entries: Schema.Array(
+      Schema.Struct({ file: Schema.String, rule: Schema.String, code: Schema.String }),
+    ),
   }),
 );
 
 const DeadRows = Schema.fromJsonString(
   Schema.Struct({
-    entries: Schema.Array(Schema.Struct({ scope: Schema.String, kind: Schema.String, id: Schema.String })),
+    entries: Schema.Array(
+      Schema.Struct({ scope: Schema.String, kind: Schema.String, id: Schema.String }),
+    ),
   }),
 );
 
@@ -52,20 +56,27 @@ type Renames = ReadonlyMap<string, string>;
 const lintKeys = (text: string, renames: Renames = new Map()) =>
   Schema.decodeEffect(LintRows)(text).pipe(
     Effect.map(({ entries }) =>
-      Arr.map(entries, (row) => JSON.stringify([renames.get(row.file) ?? row.file, row.rule, row.code])),
+      Arr.map(entries, (row) =>
+        JSON.stringify([renames.get(row.file) ?? row.file, row.rule, row.code]),
+      ),
     ),
   );
 
 // code-graph's ids name a file too, but no rename reaches them here: they are matched as written.
 const deadKeys = (text: string, _renames?: Renames) =>
   Schema.decodeEffect(DeadRows)(text).pipe(
-    Effect.map(({ entries }) => Arr.map(entries, (row) => JSON.stringify([row.scope, row.kind, row.id]))),
+    Effect.map(({ entries }) =>
+      Arr.map(entries, (row) => JSON.stringify([row.scope, row.kind, row.id])),
+    ),
   );
 
 /** One list file, and the key its own reader matches a row on. */
 interface List {
   readonly file: string;
-  readonly keys: (text: string, renames?: Renames) => Effect.Effect<ReadonlyArray<string>, Schema.SchemaError>;
+  readonly keys: (
+    text: string,
+    renames?: Renames,
+  ) => Effect.Effect<ReadonlyArray<string>, Schema.SchemaError>;
 }
 
 /** Each list file the ratchet holds, by its path from the top of the repo. */
@@ -76,7 +87,10 @@ export const LISTS: ReadonlyArray<List> = [
 ];
 
 /** The keys `head` holds beyond `base`, counted, in head order: one more copy of a key is added. */
-export const added = (base: ReadonlyArray<string>, head: ReadonlyArray<string>): ReadonlyArray<string> => {
+export const added = (
+  base: ReadonlyArray<string>,
+  head: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
   const left = new Map<string, number>();
 
   for (const key of base) {
@@ -102,7 +116,10 @@ const Answer = Schema.TaggedUnion({
 
 type Answer = typeof Answer.Type;
 
-class BaseUnreadable extends Schema.TaggedError<BaseUnreadable, { readonly brand: unique symbol }>()("BaseUnreadable", {
+class BaseUnreadable extends Schema.TaggedError<
+  BaseUnreadable,
+  { readonly brand: unique symbol }
+>()("BaseUnreadable", {
   file: Schema.String,
 }) {}
 
@@ -129,7 +146,9 @@ export const judge = Effect.fnUntraced(function* (
   const before =
     base === null
       ? []
-      : yield* list.keys(base, renames).pipe(Effect.mapError(() => BaseUnreadable.make({ file: list.file })));
+      : yield* list
+          .keys(base, renames)
+          .pipe(Effect.mapError(() => BaseUnreadable.make({ file: list.file })));
 
   const rows = added(before, after.value);
 
@@ -153,9 +172,12 @@ const git = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
     Effect.gen(function* () {
       const proc = yield* ChildProcess.make("git", [...args], { stdin: "ignore" });
 
-      const [out, err, code] = yield* Effect.all([text(proc.stdout), text(proc.stderr), proc.exitCode], {
-        concurrency: 3,
-      });
+      const [out, err, code] = yield* Effect.all(
+        [text(proc.stdout), text(proc.stderr), proc.exitCode],
+        {
+          concurrency: 3,
+        },
+      );
 
       return { out, err, code: Number(code) };
     }),
@@ -181,7 +203,9 @@ const baseFrom = Effect.fnUntraced(function* (flag: string | undefined) {
   const sha = Schema.decodeUnknownOption(Sha)(flag);
 
   if (Option.isNone(sha)) {
-    return yield* Failed.make({ message: `--base must be a full sha, "" or forty zeros, not ${String(flag)}` });
+    return yield* Failed.make({
+      message: `--base must be a full sha, "" or forty zeros, not ${String(flag)}`,
+    });
   }
 
   return sha;
@@ -237,7 +261,10 @@ const main = Effect.gen(function* () {
   // part that kept its text (the real-resource rule split five files this way): its rows are read under that name too.
   // A row left at the old path as well is still counted as added, so a copy cannot hide a new row.
   const moved = Arr.filter(
-    Str.split(yield* must(at(["diff", "--name-status", "-z", "-B", "-M", "--diff-filter=RC", sha, "HEAD"])), "\0"),
+    Str.split(
+      yield* must(at(["diff", "--name-status", "-z", "-B", "-M", "--diff-filter=RC", sha, "HEAD"])),
+      "\0",
+    ),
     (part) => part !== "",
   );
 
@@ -254,7 +281,12 @@ const main = Effect.gen(function* () {
   let grew = false;
 
   for (const list of LISTS) {
-    const answer = yield* judge(list, yield* fileAt(sha, list.file), yield* fileAt("HEAD", list.file), renames);
+    const answer = yield* judge(
+      list,
+      yield* fileAt(sha, list.file),
+      yield* fileAt("HEAD", list.file),
+      renames,
+    );
     grew = grew || answer._tag === "stuck";
     yield* Console.log(Formatter.formatJson(answer));
 
@@ -274,7 +306,8 @@ if (import.meta.main) {
     ),
     {
       disableErrorReporting: true,
-      teardown: (exit, onExit) => onExit(Exit.isSuccess(exit) && Predicate.isNumber(exit.value) ? exit.value : 2),
+      teardown: (exit, onExit) =>
+        onExit(Exit.isSuccess(exit) && Predicate.isNumber(exit.value) ? exit.value : 2),
     },
   );
 }

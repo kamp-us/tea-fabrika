@@ -5,8 +5,21 @@
 // the hidden value (X6). A failing store and a failing recorder quote the value in their own error, as a real client does, and a copy of it sits in
 // the store of every flow, so a leak has one to show. The scenarios of slice 1 (`Leak.test.ts`) stay as they were.
 import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Formatter, Layer, Option, Predicate, Redacted, Result, Schema } from "effect";
+import {
+  Cause,
+  Effect,
+  Exit,
+  Formatter,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
+
 import * as Errors from "./Errors.ts";
 import {
   type Built,
@@ -72,7 +85,10 @@ const flowed = (id: FlowId, value: Value): Effect.Effect<Flowed> =>
       Effect.scoped(
         Effect.gen(function* () {
           const flow = yield* built(id, value.text);
-          const result = yield* fetchAs(flow.secret, flow.object).pipe(Effect.provide(flow.context), Effect.exit);
+          const result = yield* fetchAs(flow.secret, flow.object).pipe(
+            Effect.provide(flow.context),
+            Effect.exit,
+          );
 
           return { flow, result, facts: yield* flow.facts };
         }),
@@ -80,20 +96,23 @@ const flowed = (id: FlowId, value: Value): Effect.Effect<Flowed> =>
     );
 
     if (Exit.isFailure(exit)) {
-      return yield* Effect.die(`${id}: the flow itself failed: ${Cause.pretty(exit.cause).slice(0, 200)}`);
+      return yield* Effect.die(
+        `${id}: the flow itself failed: ${Cause.pretty(exit.cause).slice(0, 200)}`,
+      );
     }
 
     return { id, ...exit.value, spans, logs };
   });
 
 /** What a flow's fetch must end as: its first value, or the failure it gives. */
-const ENDS: Readonly<Record<FlowId, "value" | "SecretMissing" | "SecretsUnavailable" | "defect">> = {
-  success: "value",
-  missing: "SecretMissing",
-  store: "SecretsUnavailable",
-  record: "SecretsUnavailable",
-  proof: "defect",
-};
+const ENDS: Readonly<Record<FlowId, "value" | "SecretMissing" | "SecretsUnavailable" | "defect">> =
+  {
+    success: "value",
+    missing: "SecretMissing",
+    store: "SecretsUnavailable",
+    record: "SecretsUnavailable",
+    proof: "defect",
+  };
 
 /** The failures of an exit: its typed error and its defect, as values. */
 const failures = (result: Exit.Exit<unknown, unknown>): ReadonlyArray<unknown> =>
@@ -112,7 +131,11 @@ const endedAs = (result: Exit.Exit<unknown, unknown>): string => {
 
   const [error] = Option.toArray(Cause.findErrorOption(result.cause));
 
-  return error === undefined ? "defect" : Predicate.hasProperty(error, "_tag") ? String(error._tag) : "untagged";
+  return error === undefined
+    ? "defect"
+    : Predicate.hasProperty(error, "_tag")
+      ? String(error._tag)
+      : "untagged";
 };
 
 /** Every carrier a flow leaves: the declaration, the service, the contents, the facts, the hidden value, and each failure. */
@@ -131,7 +154,9 @@ const flows = (value: Value) =>
     const all = yield* Effect.forEach(FLOW_IDS, (id) => flowed(id, value), { concurrency: 1 });
 
     for (const each of all) {
-      expect(endedAs(each.result), `${value.id}: the ${each.id} flow ends as the plan says`).toBe(ENDS[each.id]);
+      expect(endedAs(each.result), `${value.id}: the ${each.id} flow ends as the plan says`).toBe(
+        ENDS[each.id],
+      );
     }
 
     return all;
@@ -291,7 +316,9 @@ it.effect.prop(
         for (const each of yield* flows(value)) {
           const texts = [
             ...(Exit.isFailure(each.result) ? reachable(each.result.cause) : []),
-            ...failures(each.result).flatMap((failure) => (Predicate.isObject(failure) ? reachable(failure) : [])),
+            ...failures(each.result).flatMap((failure) =>
+              Predicate.isObject(failure) ? reachable(failure) : [],
+            ),
           ];
 
           expect(showsAny(texts, needles(value)), `${value.id}: ${each.id}`).toEqual([]);
@@ -318,7 +345,9 @@ it.effect.prop(
           expect(
             made.map((carrier) => carrier.name),
             `${value.id}: ${each.id}: the carriers the flow leaves`,
-          ).toEqual(expect.arrayContaining(["the declaration", "the Secrets service", "the contents"]));
+          ).toEqual(
+            expect.arrayContaining(["the declaration", "the Secrets service", "the contents"]),
+          );
 
           for (const { name, thing } of made) {
             expect(
@@ -353,10 +382,18 @@ it.effect.prop(
                 const store = throwingStore(thrown, way);
 
                 const context = yield* Layer.build(
-                  environment([store], [secret], [{ name: FLOW_NAME, store: store.id, item: ITEM }], memoryDeps()),
+                  environment(
+                    [store],
+                    [secret],
+                    [{ name: FLOW_NAME, store: store.id, item: ITEM }],
+                    memoryDeps(),
+                  ),
                 ).pipe(Effect.orDie);
 
-                return yield* fetchAs(secret, proofFor(FLOW_NAME)).pipe(Effect.provide(context), Effect.exit);
+                return yield* fetchAs(secret, proofFor(FLOW_NAME)).pipe(
+                  Effect.provide(context),
+                  Effect.exit,
+                );
               }),
             ),
           );
@@ -377,18 +414,24 @@ it.effect.prop(
           // The defect is a StoreFailed that holds the store's own thrown error, hidden, so a person who must read it can.
           expect(
             defects.map((defect) =>
-              Schema.is(Errors.StoreFailed)(defect) ? Redacted.value(defect.cause) === thrown : defect,
+              Schema.is(Errors.StoreFailed)(defect)
+                ? Redacted.value(defect.cause) === thrown
+                : defect,
             ),
             `${value.id}: ${way}: the defect keeps the store's thrown error, hidden`,
           ).toEqual([true]);
 
           const texts = [
-            ...(Exit.isFailure(result) ? [Cause.pretty(result.cause), ...reachable(result.cause)] : []),
+            ...(Exit.isFailure(result)
+              ? [Cause.pretty(result.cause), ...reachable(result.cause)]
+              : []),
             ...defects.flatMap((defect) => [
               ...(Predicate.isObject(defect)
                 ? [...displays(defect), ...reachable(defect)]
                 : [shown(() => String(defect))]),
-              ...(defect instanceof Error ? [defect.message, defect.stack ?? "", Cause.pretty(Cause.die(defect))] : []),
+              ...(defect instanceof Error
+                ? [defect.message, defect.stack ?? "", Cause.pretty(Cause.die(defect))]
+                : []),
             ]),
             ...spans.map(spanText),
             ...logs,

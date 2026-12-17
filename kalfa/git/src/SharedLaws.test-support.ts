@@ -5,6 +5,7 @@
 // history for each shape class from it, seeds each, and compares every answer with the model in History.test-support.ts.
 // A subject that passes these laws answers as every other one does.
 import { describe } from "@effect/vitest";
+
 import * as Rebase from "./Rebase.test-support.ts";
 import type { Run } from "./Rebase.test-support.ts";
 import type { Subject, SuiteOptions } from "./RepositoryTest.test-support.ts";

@@ -2,14 +2,35 @@
 // each. They run in Node on every pull request, on the live clock, since a connection that does not end is what they look for.
 import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
-import { Arbitrary, Cause, Context, Effect, Exit, Layer, Option, Predicate, Schema, Tracer } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Predicate,
+  Schema,
+  Tracer,
+} from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import { upTo } from "../laws/common.test-support.ts";
 import { defectText, NAME_CHARS, take, textBetween, watching } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import { Answer, type Sent } from "./internal/wire.ts";
-import { asSent, counting, rawEnd, type RawEnd, reaches, sentValue, servedOn, settles } from "./Wire.test-support.ts";
+import {
+  asSent,
+  counting,
+  rawEnd,
+  type RawEnd,
+  reaches,
+  sentValue,
+  servedOn,
+  settles,
+} from "./Wire.test-support.ts";
 
 /** The runs of the drawn laws here. */
 /** How long a law waits for an answer or for the connection to end. */
@@ -89,13 +110,19 @@ it.live.prop(
         });
 
       // A call before any Open, and an Open naming no known log, end the connection.
-      for (const first of [sentValue(append(ref, "early")), { _tag: "Open", log: `other-${texture.word}` }]) {
+      for (const first of [
+        sentValue(append(ref, "early")),
+        { _tag: "Open", log: `other-${texture.word}` },
+      ]) {
         yield* Effect.scoped(
           Effect.gen(function* () {
             const { client, app } = yield* connection;
 
             yield* client.send(first);
-            expect(yield* endsSoon(client), `${JSON.stringify(first)} first: the connection ends`).toBe(true);
+            expect(
+              yield* endsSoon(client),
+              `${JSON.stringify(first)} first: the connection ends`,
+            ).toBe(true);
             expect(yield* take(app, stream, 0), "nothing was appended").toEqual([]);
           }),
         );
@@ -140,9 +167,10 @@ it.live.prop(
               exit !== undefined && Exit.isFailure(exit) && Cause.hasDies(exit.cause),
               `a bad ${tag}: a defect`,
             ).toBe(true);
-            expect(exit === undefined ? undefined : defectText(exit), `a bad ${tag}: it names the call`).toBe(
-              `Error ${call}: the call is not the wire's shape`,
-            );
+            expect(
+              exit === undefined ? undefined : defectText(exit),
+              `a bad ${tag}: it names the call`,
+            ).toBe(`Error ${call}: the call is not the wire's shape`);
           }
 
           yield* stillAnswers(client, ref + 3, "after-bad");
@@ -153,7 +181,9 @@ it.live.prop(
           yield* stillAnswers(client, ref + 4, "after-noise");
 
           // Two calls with one ref: the first, a wait that never answers, is stopped; the second answers.
-          yield* client.send(sentValue({ _tag: "Wait", ref: ref + 5, stream: `never/${texture.word}`, after: 0 }));
+          yield* client.send(
+            sentValue({ _tag: "Wait", ref: ref + 5, stream: `never/${texture.word}`, after: 0 }),
+          );
           expect(yield* reaches(running, 1), "the wait runs").toBe(1);
           yield* stillAnswers(client, ref + 5, "same-ref");
           expect(yield* settles(running), "the first call under the ref is stopped").toBe(0);
@@ -171,7 +201,9 @@ it.live.prop(
 /** The names of the events a span holds. */
 const eventsOf = (span: Tracer.Span): ReadonlyArray<string> =>
   Predicate.hasProperty(span, "events") && Array.isArray(span.events)
-    ? span.events.flatMap((each) => (Array.isArray(each) && Predicate.isString(each[0]) ? [each[0]] : []))
+    ? span.events.flatMap((each) =>
+        Array.isArray(each) && Predicate.isString(each[0]) ? [each[0]] : [],
+      )
     : [];
 
 // F14. Plant: end a refused connection with no event; drop a value with no ref with no event; add the dropped event for a bad call with a ref too; record
@@ -182,7 +214,13 @@ it.live.prop(
   ({ texture }) =>
     Effect.gen(function* () {
       const stream = `h/${texture.word}`;
-      const append: Sent = { _tag: "Append", ref: texture.ref, stream, id: "one", entry: { type: "T", body: {} } };
+      const append: Sent = {
+        _tag: "Append",
+        ref: texture.ref,
+        stream,
+        id: "one",
+        entry: { type: "T", body: {} },
+      };
 
       /** One connection served under a watching tracer, a hand-written client on it, and the names of every event the app's spans hold. */
       const connection = Effect.gen(function* () {
@@ -202,7 +240,10 @@ it.live.prop(
             const { client, events } = yield* connection;
 
             yield* client.send(first);
-            expect(yield* endsSoon(client), `${JSON.stringify(first)} first: the connection ends`).toBe(true);
+            expect(
+              yield* endsSoon(client),
+              `${JSON.stringify(first)} first: the connection ends`,
+            ).toBe(true);
             expect(
               events().filter((name) => name.startsWith("ledger.serve.")),
               `${JSON.stringify(first)} first: one refused event`,

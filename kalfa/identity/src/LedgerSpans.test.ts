@@ -3,6 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Layer, Option, type Tracer } from "effect";
 import { Base64Url } from "effect/encoding";
+
 import { flipped, sceneTexture, submittedFor } from "./History.test-support.ts";
 import { Held } from "./internal/held.ts";
 import { Kept } from "./Kept.ts";
@@ -25,7 +26,9 @@ it.effect.prop(
       const control: Undoing = { refuse: () => false };
       const ledger = yield* Layer.build(ledgerWith(control));
       const log = Context.get(
-        yield* Layer.build(MembershipLedger.layer.pipe(Layer.provide(Layer.succeedContext(ledger)))),
+        yield* Layer.build(
+          MembershipLedger.layer.pipe(Layer.provide(Layer.succeedContext(ledger))),
+        ),
         MembershipLog,
       );
       const membership = yield* Membership.make.pipe(Effect.provideService(MembershipLog, log));
@@ -61,14 +64,20 @@ it.effect.prop(
         ).toBe(true);
 
         if (answer === "kept") {
-          expect(appends.map(parentOf), `${label}: one append, its child`).toEqual([submit?.spanId]);
+          expect(appends.map(parentOf), `${label}: one append, its child`).toEqual([
+            submit?.spanId,
+          ]);
         } else {
           expect(appends, `${label}: no append`).toEqual([]);
         }
 
         if (undo) {
-          expect(submit?.attributes.get("kalfa.identity.answer"), `${label}: refused`).toBe("refused");
-          expect(submit?.attributes.get("kalfa.identity.reason"), `${label}: NotAdmitted`).toBe("NotAdmitted");
+          expect(submit?.attributes.get("kalfa.identity.answer"), `${label}: refused`).toBe(
+            "refused",
+          );
+          expect(submit?.attributes.get("kalfa.identity.reason"), `${label}: NotAdmitted`).toBe(
+            "NotAdmitted",
+          );
         } else if (answer === "kept") {
           held = next;
         }
@@ -89,7 +98,10 @@ it.effect.prop(
         seen.add(undo ? "undone" : answer === "kept" ? "kept" : "refused");
       }
 
-      expect(seen.has("kept") && seen.has("refused"), "a kept and a refused value are reached").toBe(true);
+      expect(
+        seen.has("kept") && seen.has("refused"),
+        "a kept and a refused value are reached",
+      ).toBe(true);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
 );

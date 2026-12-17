@@ -15,6 +15,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema } from "effect";
+
 import {
   above,
   APP,
@@ -41,7 +42,9 @@ const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 }
 const placeOf = (error: { readonly place?: unknown } | undefined) => {
   const place = error?.place;
 
-  return Schema.is(Schema.Struct({ path: Schema.String, line: Schema.optionalKey(Schema.Int) }))(place)
+  return Schema.is(Schema.Struct({ path: Schema.String, line: Schema.optionalKey(Schema.Int) }))(
+    place,
+  )
     ? { path: place.path, line: place.line }
     : undefined;
 };
@@ -51,7 +54,9 @@ const printed = (error: unknown) =>
   JSON.stringify([
     error instanceof Error ? error.message : "",
     typeof error === "object" && error !== null && "place" in error ? error.place : undefined,
-    typeof error === "object" && error !== null && "diagnostic" in error ? error.diagnostic : undefined,
+    typeof error === "object" && error !== null && "diagnostic" in error
+      ? error.diagnostic
+      : undefined,
   ]);
 
 // C1: a repo file's value is counted from that file's folder; a flag, a variable and the user file set it as written.
@@ -64,7 +69,9 @@ it.effect.prop(
     Effect.gen(function* () {
       const { group } = rig();
       const { files } = disk(chain);
-      const { values } = succeeded(yield* start(group, files, { here: hereOf(chain.folders), ...above(chain.via) }));
+      const { values } = succeeded(
+        yield* start(group, files, { here: hereOf(chain.folders), ...above(chain.via) }),
+      );
 
       expect(values["one"], "p.one").toEqual(expectedOne(chain));
       expect(values["list"], "l.list").toEqual(expectedList(chain));
@@ -129,7 +136,9 @@ it.effect.prop(
     Effect.gen(function* () {
       const { calls, group, shortGroup } = rig();
       const { files } = disk(chain);
-      const ok = succeeded(yield* start(group, files, { here: hereOf(chain.folders), ...above(chain.via) }));
+      const ok = succeeded(
+        yield* start(group, files, { here: hereOf(chain.folders), ...above(chain.via) }),
+      );
       const at = Math.min(draw.at, draw.folders.length);
       const bad = {
         [`${ROOT}/${draw.folders.slice(0, at).join("/")}/.${APP}/${APP}.toml`]: `[p]\nshort = "${"x".repeat(draw.length)}"\n`,
@@ -137,7 +146,9 @@ it.effect.prop(
       const error = failure(yield* start(shortGroup, bad, { here: hereOf(draw.folders) }));
 
       for (const call of calls) {
-        expect(call.folder === "" || (!call.folder.startsWith("/") && call.folder.endsWith("/"))).toBe(true);
+        expect(
+          call.folder === "" || (!call.folder.startsWith("/") && call.folder.endsWith("/")),
+        ).toBe(true);
         expect(call.folder).not.toContain(ROOT);
         expect(call.folder).not.toContain(HOME);
         expect(JSON.stringify(call.value)).not.toContain(ROOT);

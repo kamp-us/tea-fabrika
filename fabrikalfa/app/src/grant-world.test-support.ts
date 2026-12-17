@@ -1,14 +1,41 @@
 import * as GitHubTest from "@kalfa/github/test";
-import { type Entry, type Failure, type Refusal, RemoteLedger, Revision, TooBig, Unreachable } from "@kalfa/ledger";
+import {
+  type Entry,
+  type Failure,
+  type Refusal,
+  RemoteLedger,
+  Revision,
+  TooBig,
+  Unreachable,
+} from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { RelationshipStore } from "@kalfa/permissions";
 import { Secrets } from "@kalfa/secrets";
 import * as CloudflareStore from "@kalfa/secrets/cloudflare";
 import * as SecretsLedger from "@kalfa/secrets/ledger";
-import { Cause, Effect, Exit, Layer, Logger, Predicate, Redacted, References, Schema, Stream, Tracer } from "effect";
+import {
+  Cause,
+  Effect,
+  Exit,
+  Layer,
+  Logger,
+  Predicate,
+  Redacted,
+  References,
+  Schema,
+  Stream,
+  Tracer,
+} from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { HttpClient, HttpClientRequest, HttpClientResponse, HttpServerRequest, HttpServerResponse } from "effect/http";
+import {
+  HttpClient,
+  HttpClientRequest,
+  HttpClientResponse,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
+
 import { type Seen, seenBy } from "./github-answers.test-support.ts";
 import * as Grant from "./Grant.ts";
 import { Commit } from "./Health.ts";
@@ -127,7 +154,10 @@ export const within = <A>(
 
     const memory = yield* Effect.provide(RemoteLedger, MemoryLedger.layer());
     const observed = counted(memory, world.breaks, count);
-    const ledger = Layer.succeed(RemoteLedger, yield* world.mapLedger?.(observed) ?? Effect.succeed(observed));
+    const ledger = Layer.succeed(
+      RemoteLedger,
+      yield* world.mapLedger?.(observed) ?? Effect.succeed(observed),
+    );
     const settings = settingsLayer(world.file);
     const reads = { n: 0 };
     const relationships = Layer.effect(
@@ -136,14 +166,17 @@ export const within = <A>(
         RelationshipStore.of({ read: Effect.suspend(() => ((reads.n += 1), store.read)) }),
       ),
     ).pipe(
-      Layer.provide(Layer.unwrap(Effect.map(Settings.group, (values) => Relationships.layer(values.relationships)))),
+      Layer.provide(
+        Layer.unwrap(
+          Effect.map(Settings.group, (values) => Relationships.layer(values.relationships)),
+        ),
+      ),
       Layer.provide(settings),
     );
     const worker = CloudflareStore.layer({ env: world.env, version: { id: "law-version" } });
-    const secrets = Layer.unwrap(Effect.map(Settings.group, (values) => Grant.secrets(values))).pipe(
-      Layer.provide([settings, SecretsLedger.layer, worker]),
-      Layer.provide(ledger),
-    );
+    const secrets = Layer.unwrap(
+      Effect.map(Settings.group, (values) => Grant.secrets(values)),
+    ).pipe(Layer.provide([settings, SecretsLedger.layer, worker]), Layer.provide(ledger));
 
     const value = yield* program().pipe(
       Effect.provide(
@@ -170,7 +203,10 @@ export const within = <A>(
       ...answered,
       entries,
       records: entries
-        .filter((entry) => entry.stream === STREAM && ["Decided", "Granted", "GrantFailed"].includes(entry.type))
+        .filter(
+          (entry) =>
+            entry.stream === STREAM && ["Decided", "Granted", "GrantFailed"].includes(entry.type),
+        )
         .map((entry) => decodeRecord(entry)),
       seen: seenBy(github),
       appends: count.n,
@@ -199,7 +235,8 @@ export const requestIn = (request: RequestInput) =>
       HttpServerRequest.fromWeb(
         new Request(`${ORIGIN}${request.path ?? "/grants"}`, {
           method: request.method,
-          headers: request.authorization === undefined ? {} : { authorization: request.authorization },
+          headers:
+            request.authorization === undefined ? {} : { authorization: request.authorization },
           ...(request.body === undefined ? {} : { body: request.body }),
         }),
       ),
@@ -209,7 +246,9 @@ export const requestIn = (request: RequestInput) =>
 export const responseOf = (response: HttpServerResponse.HttpServerResponse) =>
   Effect.gen(function* () {
     const web = HttpServerResponse.toWeb(response);
-    const body = yield* Effect.orDie(HttpClientResponse.fromWeb(HttpClientRequest.get(ORIGIN), web).text);
+    const body = yield* Effect.orDie(
+      HttpClientResponse.fromWeb(HttpClientRequest.get(ORIGIN), web).text,
+    );
     return { status: web.status, headers: [...web.headers.entries()], body, failures: [] };
   });
 
@@ -227,13 +266,17 @@ export const grantDirect = (
     world,
     () =>
       Effect.exit(
-        Grant.grant(Schema.decodeSync(Settings.AskerName)(asker.name), Schema.decodeUnknownSync(Grant.Wanted)(wanted)),
+        Grant.grant(
+          Schema.decodeSync(Settings.AskerName)(asker.name),
+          Schema.decodeUnknownSync(Grant.Wanted)(wanted),
+        ),
       ),
     (exit) =>
       Effect.succeed({
         status: 0,
         headers: [],
-        body: Exit.isSuccess(exit) && "records" in exit.value ? JSON.stringify(exit.value.records) : "",
+        body:
+          Exit.isSuccess(exit) && "records" in exit.value ? JSON.stringify(exit.value.records) : "",
         failures: Exit.isFailure(exit) ? [Cause.pretty(exit.cause)] : [],
       }),
   );
@@ -242,7 +285,9 @@ export const grantDirect = (
 export const spanText = (span: Tracer.Span): string =>
   [
     span.name,
-    span.status._tag === "Ended" && Exit.isFailure(span.status.exit) ? Cause.pretty(span.status.exit.cause) : "",
+    span.status._tag === "Ended" && Exit.isFailure(span.status.exit)
+      ? Cause.pretty(span.status.exit.cause)
+      : "",
     ...[...span.attributes].map(
       ([key, value]) => `${key}=${Predicate.isString(value) ? value : JSON.stringify(value)}`,
     ),
@@ -266,7 +311,8 @@ export const leaks = (
     ...run.failures,
   ];
   const matched = marks.filter((mark) => shown.some((text) => text.includes(mark)));
-  return keyWindows !== undefined && shown.some((text) => windows(text).some((window) => keyWindows.has(window)))
+  return keyWindows !== undefined &&
+    shown.some((text) => windows(text).some((window) => keyWindows.has(window)))
     ? [...matched, "App key fragment"]
     : matched;
 };
@@ -277,4 +323,8 @@ export const ask = (
   asker: Asker,
   wanted: { readonly repository: string; readonly actions: ReadonlyArray<Action> },
 ): Effect.Effect<Run> =>
-  send(world, { method: "POST", authorization: `Bearer ${asker.token}`, body: JSON.stringify(wanted) });
+  send(world, {
+    method: "POST",
+    authorization: `Bearer ${asker.token}`,
+    body: JSON.stringify(wanted),
+  });

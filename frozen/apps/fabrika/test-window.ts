@@ -4,8 +4,10 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+
 import type { App, BrowserWindow } from "electron";
 import { _electron, type ElectronApplication, type Page } from "playwright";
+
 import { corner, quietEnv } from "./src/launch.ts";
 
 // The one door for a test window, today's version: every e2e script launches the app through
@@ -75,9 +77,16 @@ const envFor = (parent: Readonly<Record<string, string | undefined>>, home: stri
 const watch = ({ app }: { readonly app: App }) => {
   const seen: Seen[] = [];
   const note = (event: Seen["event"], window: BrowserWindow) =>
-    seen.push({ event, window: window.id, opacity: window.getOpacity(), at: new Date().toISOString() });
+    seen.push({
+      event,
+      window: window.id,
+      opacity: window.getOpacity(),
+      at: new Date().toISOString(),
+    });
   app.on("browser-window-focus", (_event, window) => note("focus", window));
-  app.on("browser-window-created", (_event, window) => window.on("show", () => note("show", window)));
+  app.on("browser-window-created", (_event, window) =>
+    window.on("show", () => note("show", window)),
+  );
   Object.assign(globalThis, { testWindowSeen: seen });
 };
 
@@ -91,13 +100,19 @@ const watchFile = async () => {
 
 /** What the watch saw, or null when it never loaded. */
 const seenBy = (app: ElectronApplication) =>
-  app.evaluate((): Seen[] | null => (globalThis as { testWindowSeen?: Seen[] }).testWindowSeen ?? null);
+  app.evaluate(
+    (): Seen[] | null => (globalThis as { testWindowSeen?: Seen[] }).testWindowSeen ?? null,
+  );
 
 /** Every window as it is now, and the work area they sit in. */
 const read = (app: ElectronApplication) =>
   app.evaluate(({ BrowserWindow, screen }) => ({
     area: screen.getPrimaryDisplay().workArea,
-    windows: BrowserWindow.getAllWindows().map((w) => ({ window: w.id, opacity: w.getOpacity(), ...w.getBounds() })),
+    windows: BrowserWindow.getAllWindows().map((w) => ({
+      window: w.id,
+      opacity: w.getOpacity(),
+      ...w.getBounds(),
+    })),
   }));
 
 /** A window by its Electron id, or the app's first window when the id is null. */
@@ -146,10 +161,12 @@ export const launch = async (options: {
   // once the window has held the corner of the work area for SETTLE_MS, placing it again each time
   // it moved. Each move is printed, so a red run says when the OS moved it.
   const size = async (width: number, height: number, page?: Page) => {
-    const target: Target = page === undefined ? null : await (await app.browserWindow(page)).evaluate((w) => w.id);
+    const target: Target =
+      page === undefined ? null : await (await app.browserWindow(page)).evaluate((w) => w.id);
     await app.evaluate(
       ({ BrowserWindow }, to) => {
-        const window = to.id === null ? BrowserWindow.getAllWindows()[0] : BrowserWindow.fromId(to.id);
+        const window =
+          to.id === null ? BrowserWindow.getAllWindows()[0] : BrowserWindow.fromId(to.id);
 
         if (window === undefined || window === null) {
           throw new Error("no app window to size");
@@ -164,7 +181,10 @@ export const launch = async (options: {
       const { area, bounds } = await placement(app, target);
       await app.evaluate(
         ({ BrowserWindow }, at) =>
-          (at.id === null ? BrowserWindow.getAllWindows()[0] : BrowserWindow.fromId(at.id))?.setPosition(at.x, at.y),
+          (at.id === null
+            ? BrowserWindow.getAllWindows()[0]
+            : BrowserWindow.fromId(at.id)
+          )?.setPosition(at.x, at.y),
         { id: target, ...corner(area, bounds) },
       );
       await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
@@ -175,24 +195,31 @@ export const launch = async (options: {
         return;
       }
 
-      console.log(`window: ${home}, moved off the corner ${JSON.stringify({ placed, want, ...now })}`);
+      console.log(
+        `window: ${home}, moved off the corner ${JSON.stringify({ placed, want, ...now })}`,
+      );
 
       if (placed === PLACINGS) {
-        throw new Error(`the test window on ${home} never held the corner: ${JSON.stringify({ want, ...now })}`);
+        throw new Error(
+          `the test window on ${home} never held the corner: ${JSON.stringify({ want, ...now })}`,
+        );
       }
     }
   };
 
   const closeOnce = async () => {
     const now = await Promise.all([seenBy(app), read(app)]).then(
-      ([seen, windows]) => (seen === null ? { failed: "the watch never loaded" } : { seen, ...windows }),
+      ([seen, windows]) =>
+        seen === null ? { failed: "the watch never loaded" } : { seen, ...windows },
       (e: unknown) => ({ failed: String(e) }),
     );
     await app.close().catch(() => {});
     await rm(watching.folder, { recursive: true, force: true });
 
     if ("failed" in now) {
-      throw new Error(`the test window on ${home} could not be read before it closed: ${now.failed}`);
+      throw new Error(
+        `the test window on ${home} could not be read before it closed: ${now.failed}`,
+      );
     }
 
     const focus = now.seen.filter((s) => s.event === "focus");
@@ -217,7 +244,10 @@ export const launch = async (options: {
 
 /** e2e.ts's second copy on the same home, through the same quietEnv: it must bring the first forward and quit. */
 export const secondCopy = (home: string): Promise<"quit" | "failed"> =>
-  promisify(execFile)(electronPath, [here], { env: envFor(process.env, home), timeout: 20_000 }).then(
+  promisify(execFile)(electronPath, [here], {
+    env: envFor(process.env, home),
+    timeout: 20_000,
+  }).then(
     () => "quit" as const,
     (e: unknown) => {
       console.error(`the second copy failed: ${String(e)}`);

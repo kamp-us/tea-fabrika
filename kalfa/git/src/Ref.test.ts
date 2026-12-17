@@ -1,9 +1,11 @@
 import { Buffer } from "node:buffer";
+
 // G10 and G11: git's order for ref names and its rule for a ref in the way, each checked against an oracle written here.
 // The oracles stay outside the code under test: Node's own `Buffer.compare` on the names' UTF-8 bytes, and a compare of
 // the names' `/`-split parts.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Option, Schema } from "effect";
+
 import { intBetween, partArb, refAccepted } from "./History.test-support.ts";
 import * as Ref from "./Ref.ts";
 
@@ -12,7 +14,8 @@ const RUNS = { arbitrary: { runs: 200, seed: 119120 } };
 const refName = (text: string): Ref.RefName => Schema.decodeSync(Ref.RefName)(text);
 
 // The sign of git's answer: `Buffer.compare` on the UTF-8 bytes, as `strcmp` in git's ref-filter.c.
-const byGit = (a: string, b: string): number => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
+const byGit = (a: string, b: string): number =>
+  Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
 
 // JavaScript's own order, by UTF-16 units.
 const byUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -45,10 +48,16 @@ const leads = (run: string, whole: string): boolean => {
 
 // The oracle for G11: the smallest by git's bytes of the names that lead `ref` or that `ref` leads.
 const expectedInTheWay = (ref: string, among: ReadonlyArray<string>): Option.Option<string> =>
-  Option.fromUndefinedOr(among.filter((other) => leads(other, ref) || leads(ref, other)).toSorted(byGit)[0]);
+  Option.fromUndefinedOr(
+    among.filter((other) => leads(other, ref) || leads(ref, other)).toSorted(byGit)[0],
+  );
 
 /** The pairs of G10, by class, from drawn parts. */
-const orderPairs = (p: string, q: string, r: string): ReadonlyArray<readonly [label: string, a: string, b: string]> => [
+const orderPairs = (
+  p: string,
+  q: string,
+  r: string,
+): ReadonlyArray<readonly [label: string, a: string, b: string]> => [
   [
     "(a) U+FF5A against a character outside the Basic Multilingual Plane",
     `refs/heads/${p}ｚ${q}`,
@@ -90,9 +99,10 @@ it.prop(
   { p: partArb, q: partArb, r: partArb },
   ({ p, q, r }) => {
     const pairs = orderPairs(p, q, r);
-    expect([...new Set(pairs.map(([label]) => label.slice(0, 3)))], "the generator reaches every class").toEqual(
-      ORDER_CLASSES,
-    );
+    expect(
+      [...new Set(pairs.map(([label]) => label.slice(0, 3)))],
+      "the generator reaches every class",
+    ).toEqual(ORDER_CLASSES);
 
     for (const [label, a, b] of pairs) {
       expect(orderReach(label, a, b), `${label} reaches its point: ${a} ${b}`).toBe(true);
@@ -100,7 +110,9 @@ it.prop(
 
     const every = [
       ...pairs.map(([label, a, b]) => [label, a, b] as const),
-      ...refAccepted(p).flatMap(([x, a]) => refAccepted(q).map(([y, b]) => [`${x} against ${y}`, a, b] as const)),
+      ...refAccepted(p).flatMap(([x, a]) =>
+        refAccepted(q).map(([y, b]) => [`${x} against ${y}`, a, b] as const),
+      ),
     ];
 
     for (const [label, a, b] of every) {
@@ -156,7 +168,8 @@ const wayCases = (p: string, q: string, r: string, s: string): ReadonlyArray<Way
       label: "(g) refs below it, one with U+FF5A and one outside the Basic Multilingual Plane",
       ref,
       among: [ref, ...wide, ...decoys, ...siblings],
-      reach: (answer) => Option.getOrUndefined(answer) === wide[0] && wide.toSorted(byUnits)[0] !== wide[0],
+      reach: (answer) =>
+        Option.getOrUndefined(answer) === wide[0] && wide.toSorted(byUnits)[0] !== wide[0],
     },
     {
       label: "(g) a ref several folders below it and none one folder below",
@@ -169,7 +182,8 @@ const wayCases = (p: string, q: string, r: string, s: string): ReadonlyArray<Way
       ref,
       among: [`${ref}/x`, ...decoys],
       reach: (answer) =>
-        Option.getOrUndefined(answer) === `${ref}/x` && decoys.every((decoy) => byGit(decoy, `${ref}/x`) < 0),
+        Option.getOrUndefined(answer) === `${ref}/x` &&
+        decoys.every((decoy) => byGit(decoy, `${ref}/x`) < 0),
     },
     {
       label: "(i) siblings in its own folder",
@@ -178,12 +192,20 @@ const wayCases = (p: string, q: string, r: string, s: string): ReadonlyArray<Way
       reach: Option.isNone,
     },
     { label: "(j) nothing", ref, among: [], reach: Option.isNone },
-    { label: "(j) only decoys and siblings", ref, among: [...decoys, ...siblings], reach: Option.isNone },
+    {
+      label: "(j) only decoys and siblings",
+      ref,
+      among: [...decoys, ...siblings],
+      reach: Option.isNone,
+    },
   ];
 };
 
 // Each order `among` is given in: as drawn, reversed, and largest first by bytes, so the answer is never first by luck.
-const orders = (among: ReadonlyArray<string>, keys: ReadonlyArray<number>): ReadonlyArray<ReadonlyArray<string>> => {
+const orders = (
+  among: ReadonlyArray<string>,
+  keys: ReadonlyArray<number>,
+): ReadonlyArray<ReadonlyArray<string>> => {
   const shuffled = among
     .map((name, index) => [keys[index % keys.length] ?? index, name] as const)
     .toSorted(([x], [y]) => x - y)
@@ -206,21 +228,27 @@ it.prop(
   },
   ({ p, q, r, s, keys }) => {
     const cases = wayCases(p, q, r, s);
-    expect([...new Set(cases.map(({ label }) => label.slice(0, 3)))], "the generator reaches every class").toEqual(
-      WAY_CLASSES,
-    );
+    expect(
+      [...new Set(cases.map(({ label }) => label.slice(0, 3)))],
+      "the generator reaches every class",
+    ).toEqual(WAY_CLASSES);
 
     const every: ReadonlyArray<Omit<WayCase, "reach">> = [
       ...cases,
       ...refAccepted(p).map(([label, ref]) => ({
         label: `${label}, among every accepted class`,
         ref,
-        among: [...refAccepted(p), ...refAccepted(q), ...refAccepted(`${p}/${q}`)].map(([, name]) => name),
+        among: [...refAccepted(p), ...refAccepted(q), ...refAccepted(`${p}/${q}`)].map(
+          ([, name]) => name,
+        ),
       })),
     ];
 
     for (const each of cases) {
-      expect(each.reach(expectedInTheWay(each.ref, each.among)), `${each.label} reaches its point`).toBe(true);
+      expect(
+        each.reach(expectedInTheWay(each.ref, each.among)),
+        `${each.label} reaches its point`,
+      ).toBe(true);
     }
 
     for (const { label, ref, among } of every) {

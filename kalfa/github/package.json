@@ -1,14 +1,40 @@
 {
   "name": "@kalfa/github",
   "version": "0.1.2",
-  "type": "module",
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/github#readme",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/github"
   },
-  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/github#readme",
+  "files": [
+    "dist",
+    "docs",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/GitHub.ts",
+    "./AccessToken": "./src/AccessToken.ts",
+    "./live": "./src/GitHubLive.ts",
+    "./Settings": "./src/Settings.ts",
+    "./test": "./src/TestGitHub.ts",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.js",
+      "./AccessToken": "./dist/AccessToken.js",
+      "./live": "./dist/live.js",
+      "./Settings": "./dist/Settings.js",
+      "./test": "./dist/test.js",
+      "./package.json": "./package.json"
+    },
+    "access": "public"
+  },
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
@@ -35,32 +61,6 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "files": [
-    "dist",
-    "docs",
-    "src",
-    "!src/**/*.test.ts",
-    "!src/**/*.test-support.ts"
-  ],
-  "exports": {
-    ".": "./src/GitHub.ts",
-    "./AccessToken": "./src/AccessToken.ts",
-    "./live": "./src/GitHubLive.ts",
-    "./Settings": "./src/Settings.ts",
-    "./test": "./src/TestGitHub.ts",
-    "./package.json": "./package.json"
-  },
-  "publishConfig": {
-    "access": "public",
-    "exports": {
-      ".": "./dist/index.js",
-      "./AccessToken": "./dist/AccessToken.js",
-      "./live": "./dist/live.js",
-      "./Settings": "./dist/Settings.js",
-      "./test": "./dist/test.js",
-      "./package.json": "./package.json"
-    }
   },
   "peerDependencies": {
     "effect": "catalog:peers"

@@ -2,6 +2,7 @@
 // out, and each layer is a sibling file read through its module. tsc checks the uncalled cases.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { type Context, Effect, type Layer, Schema, type Stream } from "effect";
+
 import type { Rev } from "../Rev.ts";
 import type { Sql } from "../Sql.ts";
 import type * as LedgerFront from "./Ledger.ts";
@@ -13,14 +14,20 @@ import type { Appended, Entry, Line, Waited } from "./Log.ts";
 const checkTypes = () => {
   // The three calls, as the contract writes them. A wrong error or result type fails here.
   expectTypeOf<Context.Service.Shape<typeof Ledger>>().toEqualTypeOf<{
-    readonly append: (stream: string, id: string, line: Line) => Effect.Effect<Appended, LedgerError>;
+    readonly append: (
+      stream: string,
+      id: string,
+      line: Line,
+    ) => Effect.Effect<Appended, LedgerError>;
     readonly read: (stream: string, after: Rev) => Stream.Stream<Entry, LedgerError>;
     readonly wait: (stream: string, after: Rev) => Effect.Effect<Waited, LedgerError>;
   }>();
   // Each layer: what it takes, what it serves, and what it still needs.
   expectTypeOf(LedgerSql.layer).parameters.toEqualTypeOf<[Sql, { readonly reader: string }]>();
   expectTypeOf(LedgerSql.layer).returns.toEqualTypeOf<Layer.Layer<Ledger, never, Doorbell>>();
-  expectTypeOf(LedgerRemote.layer).parameters.toEqualTypeOf<[LedgerCalls, { readonly reader: string }]>();
+  expectTypeOf(LedgerRemote.layer).parameters.toEqualTypeOf<
+    [LedgerCalls, { readonly reader: string }]
+  >();
   expectTypeOf(LedgerRemote.layer).returns.toEqualTypeOf<Layer.Layer<Ledger>>();
   // No static layer is left on the class, and the contract module exports no layer.
   expectTypeOf<"sql" extends keyof typeof Ledger ? true : false>().toEqualTypeOf<false>();

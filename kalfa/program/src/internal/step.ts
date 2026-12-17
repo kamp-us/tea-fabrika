@@ -1,4 +1,5 @@
 import { Cause, Context, Effect, type Exit, Option, Schema, Tracer } from "effect";
+
 import type * as State from "../State.ts";
 import { Step } from "../Step.ts";
 import type { Ref } from "./schemas.ts";
@@ -16,9 +17,12 @@ class BufferKey extends Context.Service<BufferKey, StepBuffer>()("@kalfa/program
  * Why a step failed, with the whole `Cause` it failed with, untouched. The run reads it back from the sink that hears every report of
  * the engine under it, and decides by that `Cause` what the process does.
  */
-export class StepFailed extends Schema.TaggedError<StepFailed, { readonly brand: unique symbol }>()("StepFailed", {
-  cause: Schema.Defect(),
-}) {}
+export class StepFailed extends Schema.TaggedError<StepFailed, { readonly brand: unique symbol }>()(
+  "StepFailed",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * Which declaration first used each state name in one process. A second, different declaration with a name already used is a defect at its
@@ -93,7 +97,9 @@ export class StepBuffer {
           return Effect.sync(state.defaultValue);
         }
 
-        return Schema.decodeUnknownEffect(jsonOf(state.schema))(this.model[state.name]).pipe(Effect.orDie);
+        return Schema.decodeUnknownEffect(jsonOf(state.schema))(this.model[state.name]).pipe(
+          Effect.orDie,
+        );
       }),
     );
   }
@@ -177,7 +183,9 @@ const call = <A>(
   const buffer = bufferIn(context);
 
   return run(buffer).pipe(
-    Effect.withSpan(name, { attributes: { "kalfa.program.name": buffer.program, "kalfa.program.state": state.name } }),
+    Effect.withSpan(name, {
+      attributes: { "kalfa.program.name": buffer.program, "kalfa.program.state": state.name },
+    }),
   );
 };
 
@@ -192,7 +200,8 @@ export const writeState = <N extends string, A>(
   state: State.State<N, A>,
   value: A,
   context: Context.Context<never>,
-): Effect.Effect<void> => call("program.set", state, context, (buffer) => buffer.write(state, value));
+): Effect.Effect<void> =>
+  call("program.set", state, context, (buffer) => buffer.write(state, value));
 
 /** What `state.update(f)` does: `f` runs on what the step sees now. */
 export const updateState = <N extends string, A>(
@@ -222,8 +231,11 @@ const stepContext = (
   self: Self | undefined,
 ): Context.Context<unknown> => {
   const withDelivery =
-    delivery === undefined ? bufferContext(buffer) : Context.add(bufferContext(buffer), Step, delivery);
-  const withUses = uses === undefined ? withDelivery : Context.merge(withDelivery, usesContext(uses));
+    delivery === undefined
+      ? bufferContext(buffer)
+      : Context.add(bufferContext(buffer), Step, delivery);
+  const withUses =
+    uses === undefined ? withDelivery : Context.merge(withDelivery, usesContext(uses));
 
   return self === undefined ? withUses : Context.add(withUses, SelfKey, self);
 };
@@ -234,7 +246,10 @@ const stepContext = (
  * erased, takes it as all it needs.
  */
 export const withoutStep = (context: Context.Context<never>): Context.Context<unknown> =>
-  Context.merge(erased, Context.omit(BufferKey, Step, UsesKey, SelfKey, InTool, Tracer.ParentSpan)(context));
+  Context.merge(
+    erased,
+    Context.omit(BufferKey, Step, UsesKey, SelfKey, InTool, Tracer.ParentSpan)(context),
+  );
 
 /** An empty context, typed as one that holds what an erased run needs: merged onto the caller's, it says so. */
 const erased: Context.Context<unknown> = Context.makeUnsafe<unknown>(new Map());
@@ -293,9 +308,12 @@ export const runStep = (
   };
 
   const spanOf = Effect.map(Effect.currentSpan.pipe(Effect.option), (span) => {
-    buffer.span = Option.getOrUndefined(Option.map(span, ({ traceId, spanId }) => ({ traceId, spanId })));
+    buffer.span = Option.getOrUndefined(
+      Option.map(span, ({ traceId, spanId }) => ({ traceId, spanId })),
+    );
   });
-  const links = run.link === undefined ? [] : [{ span: Tracer.externalSpan(run.link), attributes: {} }];
+  const links =
+    run.link === undefined ? [] : [{ span: Tracer.externalSpan(run.link), attributes: {} }];
 
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
   return Effect.andThen(spanOf, Effect.orDie(read(input.message))).pipe(
@@ -316,4 +334,5 @@ export const runStep = (
  * Whether a failed step's `Cause` is a typed error the process goes on from: a typed error, alone or beside an interrupt, and no defect. A
  * defect anywhere, or a step that only interrupted itself, ends the process.
  */
-export const isTyped = (cause: Cause.Cause<unknown>): boolean => Cause.hasFails(cause) && !Cause.hasDies(cause);
+export const isTyped = (cause: Cause.Cause<unknown>): boolean =>
+  Cause.hasFails(cause) && !Cause.hasDies(cause);

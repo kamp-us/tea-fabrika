@@ -16,13 +16,21 @@ import * as Formatter from "effect/Formatter";
 import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
 import * as fc from "fast-check";
+
 import { InputId, LedgerError, type Sql, Writer } from "../coordination/index.ts";
 import { ExitReason } from "../processes/ExitReason.ts";
 import { type From, Mailbox } from "../processes/Mailbox.ts";
 import { Activity, Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import type { RestartRequest } from "../processes/RestartReason.test-support.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
 import { Supervision } from "./internal/supervisor.ts";
 import { ProcessStore } from "./ProcessStore.ts";
@@ -34,15 +42,26 @@ import { ProgramRunner, Sent } from "./Runner.ts";
 export type Store = { readonly sql: Sql; readonly reopen: Effect.Effect<void> };
 
 /** A committed ledger entry, as the driver's module reads it back: stream, id, event case and body. */
-export type Row = { readonly stream: string; readonly id: string; readonly event: string; readonly body: unknown };
+export type Row = {
+  readonly stream: string;
+  readonly id: string;
+  readonly event: string;
+  readonly body: unknown;
+};
 
 /** What a process store reads through: the ledger the driver's module wires. */
-type StoreNeeds = ReturnType<typeof ProcessStore.layer> extends Layer.Layer<infer _A, infer _E, infer R> ? R : never;
+type StoreNeeds =
+  ReturnType<typeof ProcessStore.layer> extends Layer.Layer<infer _A, infer _E, infer R>
+    ? R
+    : never;
 
 /** What the driver's module gives: stores, the coordination over a ledger store, and its rows. */
 export type Rig = {
   readonly open: Effect.Effect<Store, never, Scope.Scope>;
-  readonly coordination: (sql: Sql, next: Effect.Effect<string>) => Layer.Layer<ProcessManager | Mailbox | StoreNeeds>;
+  readonly coordination: (
+    sql: Sql,
+    next: Effect.Effect<string>,
+  ) => Layer.Layer<ProcessManager | Mailbox | StoreNeeds>;
   readonly rows: (sql: Sql) => ReadonlyArray<Row>;
 };
 
@@ -54,7 +73,13 @@ const SEED = 119120;
 
 const RUNS = runsFor({ fast: 10, full: 40 });
 
-const CUTS = ["after_observation", "after_dead", "after_exit", "after_start", "after_checkpoint"] as const;
+const CUTS = [
+  "after_observation",
+  "after_dead",
+  "after_exit",
+  "after_start",
+  "after_checkpoint",
+] as const;
 
 const pid = (n: number): string => `process_0000000000e00800${Str.padStart(10, "0")(String(n))}`;
 
@@ -169,7 +194,10 @@ const world = Effect.fnUntraced(function* (rig: Rig, limits: Limits) {
 
   const ledgerSql: Sql = {
     exec: (query, ...params) => {
-      if (controls.loseEntry !== null && /^\s*INSERT\s+(?:OR\s+\w+\s+)?INTO\s+entries\b/i.test(query)) {
+      if (
+        controls.loseEntry !== null &&
+        /^\s*INSERT\s+(?:OR\s+\w+\s+)?INTO\s+entries\b/i.test(query)
+      ) {
         if (controls.loseEntry === 0) {
           controls.loseEntry = null;
           throw new Error("SQLITE_IOERR planted before a lifecycle write");
@@ -278,7 +306,11 @@ const world = Effect.fnUntraced(function* (rig: Rig, limits: Limits) {
       CheckedWriter,
       Effect.map(Mailbox, (mailbox) => ({
         append: (i: Incoming) =>
-          mailbox.send(NAME, i.id, i.envelope.input, { ...from(), by: i.envelope.by.key, parent: i.envelope.id }),
+          mailbox.send(NAME, i.id, i.envelope.input, {
+            ...from(),
+            by: i.envelope.by.key,
+            parent: i.envelope.id,
+          }),
         commit: () => Effect.die("no write declared"),
         own: () => Effect.die("no write declared"),
       })),
@@ -340,19 +372,25 @@ const world = Effect.fnUntraced(function* (rig: Rig, limits: Limits) {
   );
 
   const runner = <A, E>(f: (r: ProgramRunner["Service"]) => Effect.Effect<A, E>) =>
-    Effect.flatMap(current, (built) => ProgramRunner.use(f).pipe(Effect.provide(built), Effect.exit));
+    Effect.flatMap(current, (built) =>
+      ProgramRunner.use(f).pipe(Effect.provide(built), Effect.exit),
+    );
 
   const manager = <A, E>(f: (p: ProcessManager["Service"]) => Effect.Effect<A, E>) =>
     ProcessManager.use(f).pipe(Effect.provide(coordination));
 
   const store = <A, E>(f: (s: ProcessStore["Service"]) => Effect.Effect<A, E>) =>
     ProcessStore.use(f).pipe(
-      Effect.provide(ProcessStore.layer(stateSql, { process: A0 }).pipe(Layer.provide(coordination))),
+      Effect.provide(
+        ProcessStore.layer(stateSql, { process: A0 }).pipe(Layer.provide(coordination)),
+      ),
     );
 
   const recovery = <A, E>(f: (s: RecoveryStore["Service"]) => Effect.Effect<A, E>) =>
     RecoveryStore.use(f).pipe(
-      Effect.provide(RecoveryStore.layer(stateSql, { name: NAME, capacity: 1024 ** 3, schema: Supervision })),
+      Effect.provide(
+        RecoveryStore.layer(stateSql, { name: NAME, capacity: 1024 ** 3, schema: Supervision }),
+      ),
     );
 
   const reopen = Effect.andThen(ledger.reopen, state.reopen).pipe(
@@ -383,7 +421,9 @@ const world = Effect.fnUntraced(function* (rig: Rig, limits: Limits) {
 
       return true;
     }).pipe(
-      Effect.provide(ProcessStore.layer(stateSql, { process: A0 }).pipe(Layer.provideMerge(coordination))),
+      Effect.provide(
+        ProcessStore.layer(stateSql, { process: A0 }).pipe(Layer.provideMerge(coordination)),
+      ),
       Effect.orDie,
     );
 
@@ -411,7 +451,9 @@ const world = Effect.fnUntraced(function* (rig: Rig, limits: Limits) {
   const input = (id: string, m: unknown): Incoming => ({
     id,
     envelope: {
-      id: Schema.decodeUnknownSync(InputId)(`input_0000000000e008${Str.padStart(12, "0")((++inputs).toString(16))}`),
+      id: Schema.decodeUnknownSync(InputId)(
+        `input_0000000000e008${Str.padStart(12, "0")((++inputs).toString(16))}`,
+      ),
       by: person,
       arrivedAt: 0,
       input: m,
@@ -445,7 +487,11 @@ const world = Effect.fnUntraced(function* (rig: Rig, limits: Limits) {
     place,
     boot: manager((p) =>
       p.start(
-        Start.cases.first.make({ id: "start:counter:1", name: NAME, code: { program: "counter", hash: BUILD } }),
+        Start.cases.first.make({
+          id: "start:counter:1",
+          name: NAME,
+          code: { program: "counter", hash: BUILD },
+        }),
         from(),
       ),
     ),
@@ -469,17 +515,29 @@ const law = (
         const done = new Set<string>();
 
         const law = (limits: Limits, tape: ReadonlyArray<Cell>) =>
-          Effect.scoped(walk(rig, limits, tape, moves, done)).pipe(Effect.provide(TestClock.layer()));
+          Effect.scoped(walk(rig, limits, tape, moves, done)).pipe(
+            Effect.provide(TestClock.layer()),
+          );
 
-        const property = fc.asyncProperty(Limits, Tape, (limits, tape) => runPromise(law(limits, tape)));
-        yield* Effect.promise(() => fc.assert(property, { seed: SEED, numRuns: RUNS, includeErrorInReport: true }));
+        const property = fc.asyncProperty(Limits, Tape, (limits, tape) =>
+          runPromise(law(limits, tape)),
+        );
+        yield* Effect.promise(() =>
+          fc.assert(property, { seed: SEED, numRuns: RUNS, includeErrorInReport: true }),
+        );
         // An empty flow cannot pass: each move and cut this law is about ran.
         expect([...done]).toEqual(expect.arrayContaining([...required]));
       }),
     600_000,
   );
 
-const walk = (rig: Rig, limits: Limits, tape: ReadonlyArray<Cell>, allowed: ReadonlyArray<Move>, done: Set<string>) =>
+const walk = (
+  rig: Rig,
+  limits: Limits,
+  tape: ReadonlyArray<Cell>,
+  allowed: ReadonlyArray<Move>,
+  done: Set<string>,
+) =>
   Effect.gen(function* () {
     const w = yield* world(rig, limits);
     yield* w.boot;
@@ -507,10 +565,14 @@ const walk = (rig: Rig, limits: Limits, tape: ReadonlyArray<Cell>, allowed: Read
       a.process = pid(++a.pids);
     };
 
-    const crashed = (phase: "step" | "saved_letter", error: string) => ExitReason.cases.crashed.make({ phase, error });
+    const crashed = (phase: "step" | "saved_letter", error: string) =>
+      ExitReason.cases.crashed.make({ phase, error });
 
     for (const [index, cell] of tape.entries()) {
-      const open = Arr.filter([...a.letters], ([id, l]) => Str.startsWith("poison")(id) && l.dead === null);
+      const open = Arr.filter(
+        [...a.letters],
+        ([id, l]) => Str.startsWith("poison")(id) && l.dead === null,
+      );
       const dead = Arr.filter([...a.letters], ([, l]) => l.dead !== null);
 
       const options = Arr.filter(
@@ -534,12 +596,17 @@ const walk = (rig: Rig, limits: Limits, tape: ReadonlyArray<Cell>, allowed: Read
           a.letters.set(id, known);
           w.controls.throws = true;
           const before = w.controls.steps.get(id) ?? 0;
-          const sent = yield* w.runner((r) => r.msg(w.letter(id, Msg.cases.poison.make({ key: id }))));
+          const sent = yield* w.runner((r) =>
+            r.msg(w.letter(id, Msg.cases.poison.make({ key: id }))),
+          );
           w.controls.throws = false;
 
           if (known.dead !== null) {
             // A resend of a dead letter answers its saved result: no try, no dead entry, no exit.
-            expect(Exit.isSuccess(sent) ? sent.value : sent, "a dead letter's resend answers dead").toEqual(DEAD);
+            expect(
+              Exit.isSuccess(sent) ? sent.value : sent,
+              "a dead letter's resend answers dead",
+            ).toEqual(DEAD);
             expect(w.controls.steps.get(id) ?? 0).toBe(before);
             break;
           }
@@ -590,23 +657,35 @@ const walk = (rig: Rig, limits: Limits, tape: ReadonlyArray<Cell>, allowed: Read
         }
 
         case "transport": {
-          const id = open.length > 0 && cell.pick % 2 === 0 ? nth(open, cell.pick)[0] : `poison-${index}`;
+          const id =
+            open.length > 0 && cell.pick % 2 === 0 ? nth(open, cell.pick)[0] : `poison-${index}`;
           const known = a.letters.get(id) ?? { errors: [], dead: null, accepted: false };
           a.letters.set(id, known);
           w.controls.transport = true;
           w.controls.cut = "";
-          const sent = yield* w.runner((r) => r.msg(w.letter(id, Msg.cases.poison.make({ key: id }))));
+          const sent = yield* w.runner((r) =>
+            r.msg(w.letter(id, Msg.cases.poison.make({ key: id }))),
+          );
           w.controls.transport = false;
-          expect(Exit.isFailure(sent), "transport loss fails the call, and decides nothing").toBe(true);
+          expect(Exit.isFailure(sent), "transport loss fails the call, and decides nothing").toBe(
+            true,
+          );
           break;
         }
 
         case "interrupt": {
-          const marker = Activity.cases.stepping.make({ process: a.process, letter: `cut-${index}`, build: BUILD });
+          const marker = Activity.cases.stepping.make({
+            process: a.process,
+            letter: `cut-${index}`,
+            build: BUILD,
+          });
           const process = a.process;
           yield* w.store((s) => Effect.flatMap(s.select(process), (own) => own.activity(marker)));
           yield* w.reopen;
-          a.exits.push({ process: a.process, reason: ExitReason.cases.crashed.make({ phase: "interrupted" }) });
+          a.exits.push({
+            process: a.process,
+            reason: ExitReason.cases.crashed.make({ phase: "interrupted" }),
+          });
           yield* w.settle;
           recovered();
           break;
@@ -637,14 +716,20 @@ const walk = (rig: Rig, limits: Limits, tape: ReadonlyArray<Cell>, allowed: Read
           const [id, build] = nth([...a.requests], cell.pick);
           w.controls.cut = "";
           const refused = yield* w.runner((r) => r.restart({ id, build: `${build}-other` }));
-          expect(Exit.isFailure(refused), "a request ID reused with another build is refused").toBe(true);
+          expect(Exit.isFailure(refused), "a request ID reused with another build is refused").toBe(
+            true,
+          );
           break;
         }
 
         case "foreign": {
           // Crash, then another starter places a successor while this recovery waits.
           const id = `poison-${index}`;
-          a.letters.set(id, { errors: [cell.error], dead: limit <= 1 ? a.process : null, accepted: false });
+          a.letters.set(id, {
+            errors: [cell.error],
+            dead: limit <= 1 ? a.process : null,
+            accepted: false,
+          });
           a.steps.set(id, 1);
           w.controls.throws = true;
           w.controls.cut = "";
@@ -681,11 +766,15 @@ const walk = (rig: Rig, limits: Limits, tape: ReadonlyArray<Cell>, allowed: Read
           const before = yield* w.recovery((s) => s.load);
           w.controls.saveFail = true;
           w.controls.throws = true;
-          const sent = yield* w.runner((r) => r.msg(w.letter(id, Msg.cases.poison.make({ key: id }))));
+          const sent = yield* w.runner((r) =>
+            r.msg(w.letter(id, Msg.cases.poison.make({ key: id }))),
+          );
           w.controls.saveFail = false;
           w.controls.throws = false;
           expect(Exit.isFailure(sent), "a failed recovery save fails the call").toBe(true);
-          expect(yield* w.recovery((s) => s.load), "the durable journal is unchanged").toEqual(before);
+          expect(yield* w.recovery((s) => s.load), "the durable journal is unchanged").toEqual(
+            before,
+          );
           expect(w.controls.steps.get(id) ?? 0, "an unsaved attempt never runs").toBe(0);
           w.controls.cut = "";
           yield* w.settle;
@@ -703,7 +792,9 @@ const walk = (rig: Rig, limits: Limits, tape: ReadonlyArray<Cell>, allowed: Read
           w.controls.error = lost;
           w.controls.dropStore = true;
           w.controls.throws = true;
-          const sent = yield* w.runner((r) => r.msg(w.letter(id, Msg.cases.poison.make({ key: id }))));
+          const sent = yield* w.runner((r) =>
+            r.msg(w.letter(id, Msg.cases.poison.make({ key: id }))),
+          );
           w.controls.throws = false;
           w.controls.dropStore = false;
           w.controls.saveFail = false;
@@ -711,7 +802,10 @@ const walk = (rig: Rig, limits: Limits, tape: ReadonlyArray<Cell>, allowed: Read
           // The same live runner goes on; then the object restarts.
           yield* w.runner((r) => r.open("after-lost-save"));
           yield* w.reopen;
-          a.exits.push({ process: a.process, reason: ExitReason.cases.crashed.make({ phase: "interrupted" }) });
+          a.exits.push({
+            process: a.process,
+            reason: ExitReason.cases.crashed.make({ phase: "interrupted" }),
+          });
           yield* w.settle;
           recovered();
           const receipt = yield* w.recovery((s) => s.receipt(id));
@@ -725,7 +819,11 @@ const walk = (rig: Rig, limits: Limits, tape: ReadonlyArray<Cell>, allowed: Read
         case "lost_write": {
           // The dead or exit write of this crash fails before it commits; recovery writes it once.
           const id = `poison-${index}`;
-          const known = { errors: [cell.error], dead: limit <= 1 ? a.process : null, accepted: false };
+          const known = {
+            errors: [cell.error],
+            dead: limit <= 1 ? a.process : null,
+            accepted: false,
+          };
           a.letters.set(id, known);
           a.steps.set(id, 1);
           w.controls.loseEntry = cell.pick % 2;
@@ -759,7 +857,11 @@ const walk = (rig: Rig, limits: Limits, tape: ReadonlyArray<Cell>, allowed: Read
     }
   });
 
-const check = Effect.fnUntraced(function* (w: Effect.Success<ReturnType<typeof world>>, a: Account, limit: number) {
+const check = Effect.fnUntraced(function* (
+  w: Effect.Success<ReturnType<typeof world>>,
+  a: Account,
+  limit: number,
+) {
   const rows = w.rows();
   const lifecycle = Arr.filter(rows, (row) => row.stream === `processes/${NAME}`);
 
@@ -780,10 +882,10 @@ const check = Effect.fnUntraced(function* (w: Effect.Success<ReturnType<typeof w
     "one successor per recovery",
   ).toHaveLength(a.successors);
   const status = yield* w.manager((p) => p.status(NAME));
-  expect([status.state._tag, status.state.process], "the live process is the one recovery reached").toEqual([
-    "live",
-    a.process,
-  ]);
+  expect(
+    [status.state._tag, status.state.process],
+    "the live process is the one recovery reached",
+  ).toEqual(["live", a.process]);
 
   // J4: exact per-letter accounting and the dead letter's own process.
   const dead = Arr.filter(rows, (row) => Str.endsWith("/dead")(row.stream));
@@ -807,10 +909,15 @@ const check = Effect.fnUntraced(function* (w: Effect.Success<ReturnType<typeof w
       });
       // J9: a failed delivery keeps its original input.
       // SAFETY: the expect above matched the receipt as a receipt object, which holds an `input`.
-      expect((receipt as { input: unknown } | null)?.input, `letter ${id} keeps its input`).not.toBeNull();
+      expect(
+        (receipt as { input: unknown } | null)?.input,
+        `letter ${id} keeps its input`,
+      ).not.toBeNull();
     }
 
-    expect(w.controls.steps.get(id) ?? 0, `letter ${id} runs once per counted try`).toBe(a.steps.get(id) ?? 0);
+    expect(w.controls.steps.get(id) ?? 0, `letter ${id} runs once per counted try`).toBe(
+      a.steps.get(id) ?? 0,
+    );
 
     if (l.dead !== null) {
       expect(l.errors.length).toBeLessThanOrEqual(limit);
@@ -850,7 +957,15 @@ export const suite = (rig: Rig): void => {
       rig,
       "J2: every durable cut, lost write and reopen resumes without losing work or duplicating a lifecycle fact",
       ["fresh", "resend", "interrupt", "restart", "lost_write", "reopen"],
-      ["fresh", "lost_write", "reopen", "after_observation", "after_exit", "after_start", "after_checkpoint"],
+      [
+        "fresh",
+        "lost_write",
+        "reopen",
+        "after_observation",
+        "after_exit",
+        "after_start",
+        "after_checkpoint",
+      ],
     );
     law(
       rig,

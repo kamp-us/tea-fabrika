@@ -3,7 +3,9 @@
   "compilerOptions": {
     "erasableSyntaxOnly": true,
     // GitHub's GraphQL API through Effect's experimental GraphQL module, used on purpose.
-    "plugins": [{ "name": "@effect/language-service", "allowedExperimentalApis": ["effect/graphql"] }]
+    "plugins": [
+      { "name": "@effect/language-service", "allowedExperimentalApis": ["effect/graphql"] }
+    ]
   },
   "include": ["src", "tsdown.config.ts", "vitest.config.ts", "vitest.integration.config.ts"]
 }

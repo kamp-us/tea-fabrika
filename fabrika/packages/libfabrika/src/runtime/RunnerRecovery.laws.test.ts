@@ -1,12 +1,14 @@
 // P12, fabrika/. Real runner, mailbox, checkpoint and SQLite. Only Worker RPC can fail.
 // Ticket 1181: S1 runs the runner's code swap on the same in-memory stand-ins.
 import { DatabaseSync } from "node:sqlite";
+
 import { Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Exit, Layer, Match, Option, Result, Schema } from "effect";
 import * as Arr from "effect/Array";
 import * as fc from "fast-check";
+
 import { Mailbox, ProcessManager, ProcessStore, Writer } from "../coordination/index.ts";
 import { processId } from "../Id.test-support.ts";
 import { Doorbell } from "../ledger/Ledger.ts";
@@ -19,7 +21,14 @@ import { mailChunk } from "../settings/Declarations.ts";
 import { Archive } from "../telemetry/Archive.ts";
 import { RecordManager } from "../telemetry/Records.ts";
 import { SpanSink } from "../telemetry/Sink.ts";
-import { Alarm, CheckedWriter, type Loaded, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Loaded,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { workerExecution } from "./Execution.ts";
 import { Supervision } from "./internal/supervisor.ts";
 import { ProgramDown, type Step, stepper } from "./Program.ts";
@@ -192,7 +201,10 @@ describe("P12 saved mail recovery", () => {
                     build: "test",
                     owner: Writer.cases.person.make({ key: "SHA256:fixture", for: "person-test" }),
                   },
-                  { recovery: { sql, name: "counter:1", capacity: 1024 ** 3 }, chunk: mailChunk.default },
+                  {
+                    recovery: { sql, name: "counter:1", capacity: 1024 ** 3 },
+                    chunk: mailChunk.default,
+                  },
                 ).pipe(Layer.provideMerge(Layer.mergeAll(dependencies, manager)));
 
                 yield* Effect.gen(function* () {
@@ -207,12 +219,18 @@ describe("P12 saved mail recovery", () => {
                     schema: Supervision,
                   }).load.pipe(
                     Effect.map((saved) => [
-                      ...Arr.filter(saved?.receipts ?? [], (r) => r.tries > 0 || r.errors.length > 0),
+                      ...Arr.filter(
+                        saved?.receipts ?? [],
+                        (r) => r.tries > 0 || r.errors.length > 0,
+                      ),
                       ...(saved?.observations ?? []),
                     ]),
                   );
 
-                  expect(yield* runner.open("before")).toMatchObject({ rev: 0, view: { count: 0 } });
+                  expect(yield* runner.open("before")).toMatchObject({
+                    rev: 0,
+                    view: { count: 0 },
+                  });
 
                   for (let n = 0; n < total; n++) {
                     yield* mailbox.send("counter:1", `${letter}-${n}`, Tag.cases.inc.make({}), {
@@ -426,9 +444,15 @@ describe("P34 id reuse at the runner", () => {
                       name: "counter:1",
                       program: "counter",
                       build: "test",
-                      owner: Writer.cases.person.make({ key: "SHA256:fixture", for: "person-test" }),
+                      owner: Writer.cases.person.make({
+                        key: "SHA256:fixture",
+                        for: "person-test",
+                      }),
                     },
-                    { recovery: { sql, name: "counter:1", capacity: 1024 ** 3 }, chunk: mailChunk.default },
+                    {
+                      recovery: { sql, name: "counter:1", capacity: 1024 ** 3 },
+                      chunk: mailChunk.default,
+                    },
                   ).pipe(Layer.provideMerge(Layer.mergeAll(dependencies, manager)));
 
                   const letter = (type: "inc" | "boom", n: number) => ({
@@ -441,14 +465,19 @@ describe("P34 id reuse at the runner", () => {
                     },
                     sentAt: "2026-11-08T00:00:00Z",
                     seen: 0,
-                    span: { traceId: "4bf92f3577b34da6a3ce929d0e0e4736", spanId: "00f067aa0ba902b7" },
+                    span: {
+                      traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+                      spanId: "00f067aa0ba902b7",
+                    },
                   });
 
                   const type = path === "placed" ? "inc" : "boom";
                   yield* Effect.gen(function* () {
                     const runner = yield* ProgramRunner;
                     const sent = yield* Effect.exit(runner.msg(letter(type, first)));
-                    expect(Exit.isFailure(sent), "only a throwing letter fails its send").toBe(type === "boom");
+                    expect(Exit.isFailure(sent), "only a throwing letter fails its send").toBe(
+                      type === "boom",
+                    );
                     const before = steps;
                     const changed = other === first ? other + 1 : other;
                     expect(yield* runner.msg(letter(type, changed))).toMatchObject({
@@ -510,7 +539,11 @@ const answer: fc.Arbitrary<Answer> = fc.oneof(
 /** The process runs at `v` 2, so an upgrade can answer a saved `v` of 1 that the journal refuses. */
 const swapProgram = {
   ...program,
-  state: { v: 2, schema: Model, upgrades: [{ name: "one_to_two", from: 1, run: (m: unknown) => m }] },
+  state: {
+    v: 2,
+    schema: Model,
+    upgrades: [{ name: "one_to_two", from: 1, run: (m: unknown) => m }],
+  },
 } as const;
 
 const FROM = {
@@ -542,7 +575,9 @@ const acquireDatabase = Effect.acquireRelease(
  */
 const inSwapWorld = <A, E>(
   answered: Answer,
-  walk: (sql: ReturnType<typeof nodeSql>) => Effect.Effect<A, E, ProgramRunner | Mailbox | ProcessStore>,
+  walk: (
+    sql: ReturnType<typeof nodeSql>,
+  ) => Effect.Effect<A, E, ProgramRunner | Mailbox | ProcessStore>,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -610,7 +645,9 @@ const inSwapWorld = <A, E>(
       const builds = { test: loaded(plain), next: loaded(next), good: loaded(plain) };
 
       const base = Layer.mergeAll(
-        LedgerSql.layer(sql, { reader: PID }).pipe(Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void }))),
+        LedgerSql.layer(sql, { reader: PID }).pipe(
+          Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })),
+        ),
         RecordManager.memory(1_000_000_000),
         Archive.memory,
         SpanSink.layer(sql, { object: PID }),
@@ -718,8 +755,9 @@ describe("ticket 1181 a code swap answers for the new build", () => {
               /** The refusals this process wrote, read from the ledger the way the reload suite reads it. */
               const refusals = () =>
                 Arr.filter(
-                  Arr.map(sql.exec("SELECT id, body FROM entries WHERE stream=? ORDER BY rev", PID), (raw) =>
-                    decodeRow(raw),
+                  Arr.map(
+                    sql.exec("SELECT id, body FROM entries WHERE stream=? ORDER BY rev", PID),
+                    (raw) => decodeRow(raw),
                   ),
                   (row) => row.id.startsWith("code.refused:"),
                 );
@@ -754,11 +792,17 @@ describe("ticket 1181 a code swap answers for the new build", () => {
                 ),
                 Match.orElse(() =>
                   Effect.gen(function* () {
-                    expect(swapped, "the new build's answer is refused shape, never a defect or a failure").toEqual(
+                    expect(
+                      swapped,
+                      "the new build's answer is refused shape, never a defect or a failure",
+                    ).toEqual(
                       Exit.succeed(Swapped.cases.refused.make({ was: "test", reason: "shape" })),
                     );
                     // No letter stepped yet means no checkpoint: the process is still on its descriptor's build.
-                    expect((yield* store.load)?.saved.build ?? "test", "the process keeps its old build").toBe("test");
+                    expect(
+                      (yield* store.load)?.saved.build ?? "test",
+                      "the process keeps its old build",
+                    ).toBe("test");
                     expect(yield* journal, "nothing was journaled").toMatchObject({ _tag: "idle" });
 
                     const written = refusals();
@@ -771,14 +815,21 @@ describe("ticket 1181 a code swap answers for the new build", () => {
                       reason: "shape",
                     });
 
-                    expect(yield* press, "the old build steps the next letter").toMatchObject({ count: before + 1 });
-                    expect(yield* Effect.exit(runner.swap(request)), "a repeated swap answers the same").toEqual(
+                    expect(yield* press, "the old build steps the next letter").toMatchObject({
+                      count: before + 1,
+                    });
+                    expect(
+                      yield* Effect.exit(runner.swap(request)),
+                      "a repeated swap answers the same",
+                    ).toEqual(
                       Exit.succeed(Swapped.cases.refused.make({ was: "test", reason: "shape" })),
                     );
                     expect(refusals(), "a repeated swap writes no second refusal").toHaveLength(1);
 
                     expect(
-                      yield* Effect.exit(runner.swap({ load: "install_good", program: "counter", hash: "good" })),
+                      yield* Effect.exit(
+                        runner.swap({ load: "install_good", program: "counter", hash: "good" }),
+                      ),
                       "a fitting swap after the refusal swaps",
                     ).toEqual(Exit.succeed(Swapped.cases.swapped.make({ was: "test" })));
                     expect((yield* store.load)?.saved.build).toBe("good");

@@ -15,7 +15,14 @@
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the Worker itself, which is handed its env and gives it to the request's layers (X1)
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { type Calls, layer as ledgerLayer, serve as ledgerCalls, Reader, stub, Waker } from "@kalfa/ledger/cloudflare";
+import {
+  type Calls,
+  layer as ledgerLayer,
+  serve as ledgerCalls,
+  Reader,
+  stub,
+  Waker,
+} from "@kalfa/ledger/cloudflare";
 // oxlint-disable-next-line no-restricted-imports -- edge: the Worker gives the store its env and version, once per request (X1)
 import * as CloudflareStore from "@kalfa/secrets/cloudflare";
 import * as SecretsLedger from "@kalfa/secrets/ledger";
@@ -23,6 +30,7 @@ import { Config, Effect, Layer, Scope } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { FetchHttpClient, type HttpClient } from "effect/http";
+
 import packageJson from "../package.json" with { type: "json" };
 import * as Grant from "./Grant.ts";
 import * as LedgerWriter from "./LedgerWriter.ts";
@@ -35,7 +43,9 @@ const RECORDS = "FabrikalfaLedger";
 
 /** What the Ledger object answers through Alchemy's bridge, which runs Effects: each call an Effect of `serve`'s promise. A read's byte stream crosses as it is. */
 type Served = {
-  readonly [K in keyof Calls]: (call: Parameters<Calls[K]>[0]) => Effect.Effect<Awaited<ReturnType<Calls[K]>>>;
+  readonly [K in keyof Calls]: (
+    call: Parameters<Calls[K]>[0],
+  ) => Effect.Effect<Awaited<ReturnType<Calls[K]>>>;
 };
 
 /**
@@ -50,7 +60,9 @@ export class Records extends Cloudflare.DurableObject<Records, Served>()(RECORDS
  *
  * @category resources
  */
-export class Fabrikalfa extends Cloudflare.Worker<Fabrikalfa, Record<never, never>, Records>()("Fabrikalfa") {}
+export class Fabrikalfa extends Cloudflare.Worker<Fabrikalfa, Record<never, never>, Records>()(
+  "Fabrikalfa",
+) {}
 
 /** The name of the app's one Ledger object. */
 const LEDGER = "fabrikalfa";
@@ -94,9 +106,12 @@ export const RecordsLive = Records.make(
  *
  * @category resources
  */
-export const records = Effect.map(Cloudflare.WorkerEnvironment, (env): Parameters<typeof stub>[0] => ({
-  getByName: (name) => env[RECORDS].getByName(name),
-}));
+export const records = Effect.map(
+  Cloudflare.WorkerEnvironment,
+  (env): Parameters<typeof stub>[0] => ({
+    getByName: (name) => env[RECORDS].getByName(name),
+  }),
+);
 
 /**
  * The Worker's Init over the HTTP client GitHub is reached with: the real Worker's is `fetch`, and a test Worker's is a stand-in.
@@ -118,9 +133,9 @@ export const program = (http: Layer.Layer<HttpClient.HttpClient>) =>
     const started = yield* Layer.build(
       Layer.mergeAll(
         settings,
-        Layer.unwrap(Effect.map(Settings.group, (values) => Relationships.layer(values.relationships))).pipe(
-          Layer.provide(settings),
-        ),
+        Layer.unwrap(
+          Effect.map(Settings.group, (values) => Relationships.layer(values.relationships)),
+        ).pipe(Layer.provide(settings)),
         ledger,
         http,
         SecureRandom.layerWebCrypto,
@@ -131,9 +146,9 @@ export const program = (http: Layer.Layer<HttpClient.HttpClient>) =>
       fetch: Effect.gen(function* () {
         const env = yield* Cloudflare.WorkerEnvironment;
         const worker = CloudflareStore.layer({ env, version: yield* version });
-        const secrets = Layer.unwrap(Effect.map(Settings.group, (values) => Grant.secrets(values))).pipe(
-          Layer.provide([SecretsLedger.layer, worker]),
-        );
+        const secrets = Layer.unwrap(
+          Effect.map(Settings.group, (values) => Grant.secrets(values)),
+        ).pipe(Layer.provide([SecretsLedger.layer, worker]));
 
         return yield* Routes.serve(commit).pipe(
           Effect.provide(Layer.merge(secrets, worker)),

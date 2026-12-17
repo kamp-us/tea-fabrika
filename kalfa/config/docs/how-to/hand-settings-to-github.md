@@ -40,7 +40,10 @@ const GitHubForDashboard = Layer.unwrap(
   Effect.map(Dashboard, (settings) =>
     GitHubLive.layer({ login: new GitHub.Login.Token({ token: Redacted.make(token) }), settings }),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(SettingGroup.layer(Dashboard, { version: "1.0.0" })));
+).pipe(
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(SettingGroup.layer(Dashboard, { version: "1.0.0" })),
+);
 ```
 
 The result is a `Layer<GitHub, SettingsError, FileSystem | Path>`: a wrong GitHub setting stops it with its file and

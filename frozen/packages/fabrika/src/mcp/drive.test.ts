@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { Effect, Layer, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { listed } from "../program/listed.ts";
 import { defineProgram, kind } from "../program/program.ts";
 import { input } from "../program/shape.ts";
@@ -23,7 +24,8 @@ const slow = (done: string[], millis: number) =>
     outputs: {},
     main: ({ serve }) =>
       serve({
-        say: (word) => Effect.sleep(`${millis} millis`).pipe(Effect.andThen(Effect.sync(() => done.push(word)))),
+        say: (word) =>
+          Effect.sleep(`${millis} millis`).pipe(Effect.andThen(Effect.sync(() => done.push(word)))),
       }),
   });
 
@@ -70,7 +72,11 @@ describe("a call on an input waits for its value to be handled, within `settle`"
 //   drive.call("blank_say", {value: "x"})   // {kind: "done", data: {word: "queued", view: null, settled: false}}
 
 const count = defineMachine({
-  types: { model: {} as { readonly n: number }, msg: {} as { readonly type: "plus" }, ctx: undefined },
+  types: {
+    model: {} as { readonly n: number },
+    msg: {} as { readonly type: "plus" },
+    ctx: undefined,
+  },
   cmds: [],
   init: (loaded) => [loaded ?? { n: 0 }, []],
   update: { plus: (s) => [{ n: s.n + 1 }, []] },
@@ -117,6 +123,9 @@ describe("a call on a run with no window state yet", () => {
         return yield* drive.call("blank_say", { value: "x" });
       }).pipe(Effect.scoped),
     );
-    expect(answer).toMatchObject({ kind: "done", data: { word: "queued", view: null, settled: false } });
+    expect(answer).toMatchObject({
+      kind: "done",
+      data: { word: "queued", view: null, settled: false },
+    });
   }, 15_000);
 });

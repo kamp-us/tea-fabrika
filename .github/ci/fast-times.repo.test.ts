@@ -1,14 +1,24 @@
 import { spawnSync } from "node:child_process";
-import { globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  globSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+
 import { it } from "@effect/vitest";
 import { DEPTH_VARIABLE } from "@kalfa/quality/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Schema } from "effect";
 import { afterAll, expect } from "vitest";
 import { parse } from "yaml";
+
 import {
   ADVICE,
   BUDGET,
@@ -36,7 +46,8 @@ const capped = (runs: number) => Math.min(runs, Number(process.env.MUTATE_RUNS) 
 
 const root = resolve("fast-times-fixture");
 
-const between = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+const between = (minimum: number, maximum: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 /** A table's body rows under `heading`, its header and its rule left out, each row split into its cells. */
 const rowsUnder = (text: string, heading: string): string[][] => {
@@ -59,8 +70,13 @@ const rowsUnder = (text: string, heading: string): string[][] => {
 };
 
 /** Slowest first; a tie by name, so a table reads the same on every run. */
-const slowestFirst = <A extends { readonly seconds: number }>(rows: readonly A[], name: (row: A) => string): A[] =>
-  rows.toSorted((a, b) => b.seconds - a.seconds || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
+const slowestFirst = <A extends { readonly seconds: number }>(
+  rows: readonly A[],
+  name: (row: A) => string,
+): A[] =>
+  rows.toSorted(
+    (a, b) => b.seconds - a.seconds || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0),
+  );
 
 const byName = <A>(rows: readonly A[], name: (row: A) => string): A[] =>
   rows.toSorted((a, b) => (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
@@ -103,7 +119,14 @@ const summaryOf = (command: string, tasks: readonly SummaryTask[]) => ({
   id: "3MlX9sARG16PVGHy1fxIXv5hYm0",
   version: "1",
   turboVersion: "2.11.13",
-  execution: { command, success: tasks.length, failed: 0, cached: 0, attempted: tasks.length, exitCode: 0 },
+  execution: {
+    command,
+    success: tasks.length,
+    failed: 0,
+    cached: 0,
+    attempted: tasks.length,
+    exitCode: 0,
+  },
   tasks: tasks.map((t) => ({
     taskId: `${t.scope}#${t.name}`,
     task: t.name,
@@ -116,7 +139,8 @@ const summaryOf = (command: string, tasks: readonly SummaryTask[]) => ({
         : { local: false, remote: false, status: "MISS", timeSaved: 0 },
     execution: { startTime: t.start, endTime: t.start + t.ms, exitCode: t.exit },
     directory: t.directory ?? t.scope.slice(1),
-    outputs: t.outputs !== undefined ? t.outputs : t.name === "test" ? [".turbo/test-report.json"] : null,
+    outputs:
+      t.outputs !== undefined ? t.outputs : t.name === "test" ? [".turbo/test-report.json"] : null,
   })),
 });
 
@@ -125,9 +149,15 @@ const ft1 = { cases: 0, kinds: new Set<string>() };
 it.prop(
   "FT1: a turbo run summary gives one row per task that has a script, its package#task, its seconds and hit or miss, slowest first",
   {
-    command: Schema.Literals(["turbo run test lint typecheck --affected", "turbo run typecheck --force"]),
+    command: Schema.Literals([
+      "turbo run test lint typecheck --affected",
+      "turbo run typecheck --force",
+    ]),
     tasks: Schema.Array(TaskDrawn).check(Schema.isMaxLength(12)),
-    how: Schema.Literals(["ubuntu-latest, fast depth", "ubuntu-latest, turbo's default concurrency"]),
+    how: Schema.Literals([
+      "ubuntu-latest, fast depth",
+      "ubuntu-latest, turbo's default concurrency",
+    ]),
   },
   ({ command, tasks: drawn, how }) => {
     ft1.cases++;
@@ -141,17 +171,25 @@ it.prop(
 
     const want: Task[] = tasks
       .filter((t) => t.kind !== "none")
-      .map((t) => ({ task: `${t.scope}#${t.name}`, seconds: t.ms / 1000, cache: t.kind === "hit" ? "hit" : "miss" }));
+      .map((t) => ({
+        task: `${t.scope}#${t.name}`,
+        seconds: t.ms / 1000,
+        cache: t.kind === "hit" ? "hit" : "miss",
+      }));
 
     expect(read.command).toBe(command);
-    expect(read.tasks._tag === "read" ? byName(read.tasks.rows, (row) => row.task) : read.tasks).toEqual(
-      byName(want, (row) => row.task),
-    );
+    expect(
+      read.tasks._tag === "read" ? byName(read.tasks.rows, (row) => row.task) : read.tasks,
+    ).toEqual(byName(want, (row) => row.task));
     // format: the table is the job summary's text, read back cell by cell.
     const table = runTable(read, how);
     expect(table).toContain(how);
     expect(rowsUnder(table, command)).toEqual(
-      slowestFirst(want, (row) => row.task).map((row) => [row.task, row.seconds.toFixed(1), row.cache]),
+      slowestFirst(want, (row) => row.task).map((row) => [
+        row.task,
+        row.seconds.toFixed(1),
+        row.cache,
+      ]),
     );
   },
   { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
@@ -211,7 +249,12 @@ const leftOutText = (left: LeftOut): string[] => {
 const LeftDrawn = Schema.Struct({
   replayed: Schema.Array(
     Schema.Struct({
-      task: Schema.Literals(["@kalfa/git#test", "@kalfa/ledger#test", "@kampus/vitest#test", "@tea-fabrika/ci#test"]),
+      task: Schema.Literals([
+        "@kalfa/git#test",
+        "@kalfa/ledger#test",
+        "@kampus/vitest#test",
+        "@tea-fabrika/ci#test",
+      ]),
       files: between(0, 60),
     }),
   ).check(Schema.isMaxLength(4)),
@@ -228,7 +271,9 @@ it.prop(
     const files = drawn.filter((f, i) => drawn.findIndex((g) => pathOf(g) === pathOf(f)) === i);
 
     const left: LeftOut = {
-      replayed: leftDrawn.replayed.filter((r, i) => leftDrawn.replayed.findIndex((q) => q.task === r.task) === i),
+      replayed: leftDrawn.replayed.filter(
+        (r, i) => leftDrawn.replayed.findIndex((q) => q.task === r.task) === i,
+      ),
       unread: leftDrawn.unread,
     };
 
@@ -256,7 +301,9 @@ it.prop(
     }));
 
     const read = readTestFiles(input, root, packageOf);
-    expect(read._tag === "read" ? byName(read.rows, (row) => row.path) : read).toEqual(byName(want, (row) => row.path));
+    expect(read._tag === "read" ? byName(read.rows, (row) => row.path) : read).toEqual(
+      byName(want, (row) => row.path),
+    );
     // format: the table is the job summary's text, read back cell by cell; its last cell flags a file over the advice
     // bar, the line above it counts the files this run measured over the bar and, apart, over D3's budget, a line says
     // why the flag is not at the budget, and the last says what was left out. Both bars are strict.
@@ -292,7 +339,9 @@ it("FT8: pinned: D3's goal stays 20 s, the table flags at 30 s, and the gap line
   // Plant: set ADVICE to BUDGET, set BUDGET to 30, or change a rate or the source in the line.
   expect(BUDGET).toBe(20);
   expect(ADVICE).toBe(30);
-  expect(filesTable({ _tag: "read", rows: [] }, { replayed: [], unread: 0 }, "fast depth")).toContain(
+  expect(
+    filesTable({ _tag: "read", rows: [] }, { replayed: [], unread: 0 }, "fast depth"),
+  ).toContain(
     "D3's goal is 20 s; this table flags at 30 s. At 20 s, 20.1% of flags were runner noise, over the 10% bar for advice; at 30 s, 6.6% were, and the flag still named 42 of 44 slow files ([measured on 335 runs, 2026-11-29 to 2026-11-30](https://github.com/kamp-us/tea-fabrika/issues/2507#issuecomment-7274335468)).",
   );
 });
@@ -311,9 +360,15 @@ const BROKEN: readonly unknown[] = [
   },
   {
     execution: { command: "turbo run test" },
-    tasks: [{ taskId: "@a/b#test", command: "x", cache: {}, execution: { startTime: 0, endTime: 1 } }],
+    tasks: [
+      { taskId: "@a/b#test", command: "x", cache: {}, execution: { startTime: 0, endTime: 1 } },
+    ],
   },
-  { testResults: [{ name: "/a.test.ts", status: "passed", startTime: "0", endTime: 1, assertionResults: [] }] },
+  {
+    testResults: [
+      { name: "/a.test.ts", status: "passed", startTime: "0", endTime: 1, assertionResults: [] },
+    ],
+  },
   { testResults: "none" },
   {
     execution: { command: "turbo run test" },
@@ -349,7 +404,9 @@ it.prop(
     const unavailable = filesTable(files, { replayed: [], unread: 0 }, "how");
     expect(rowsUnder(unavailable, "###")).toEqual([]);
     expect(unavailable).not.toContain("this table flags at");
-    expect(pick([{ path: "a/b/.turbo/test-report.json", input }], [input], root, packageOf)).toEqual({
+    expect(
+      pick([{ path: "a/b/.turbo/test-report.json", input }], [input], root, packageOf),
+    ).toEqual({
       files: [],
       left: { replayed: [], unread: 1 },
     });
@@ -396,7 +453,10 @@ const ReportDrawn = Schema.Struct({
   // One report in four is not Vitest's JSON.
   broken: between(0, 3),
   files: Schema.Array(
-    Schema.Struct({ name: Schema.Literals(["Entry", "Ref", "Depth", "Time"]), ms: between(0, 60_000) }),
+    Schema.Struct({
+      name: Schema.Literals(["Entry", "Ref", "Depth", "Time"]),
+      ms: between(0, 60_000),
+    }),
   ).check(Schema.isMaxLength(3)),
 });
 
@@ -405,7 +465,8 @@ type ReportDrawn = typeof ReportDrawn.Type;
 const BASE = 1_790_000_000_000;
 
 /** When a task in `run` of the report in `folder` starts: each run ten minutes after the one before. */
-const startIn = (run: number, folder: string) => BASE + run * 600_000 + WRITERS.findIndex((w) => w === folder) * 1000;
+const startIn = (run: number, folder: string) =>
+  BASE + run * 600_000 + WRITERS.findIndex((w) => w === folder) * 1000;
 
 type Writer = { readonly run: number; readonly start: number; readonly hit: boolean };
 
@@ -472,7 +533,24 @@ const UNREADABLE: readonly unknown[] = [
   null,
 ];
 
-const FT5_CLASSES = ["b", "d", "f", "h", "k", "m", "n", "o", "p", "q", "r", "s", "t", "u", "w", "x"];
+const FT5_CLASSES = [
+  "b",
+  "d",
+  "f",
+  "h",
+  "k",
+  "m",
+  "n",
+  "o",
+  "p",
+  "q",
+  "r",
+  "s",
+  "t",
+  "u",
+  "w",
+  "x",
+];
 
 const ft5 = { cases: 0, classes: new Set<string>() };
 
@@ -536,16 +614,24 @@ it.prop(
 
     if (reports.some((r) => r.kind === "p")) {
       tasks[2]?.push(
-        task("@tea-fabrika/ci", "test", true, BASE + 2 * 600_000 + 99_000, ".github/ci", [".turbo/test-report.json"]),
+        task("@tea-fabrika/ci", "test", true, BASE + 2 * 600_000 + 99_000, ".github/ci", [
+          ".turbo/test-report.json",
+        ]),
       );
     }
 
     const listed = [
-      ...tasks.map((run, i) => ({ run: i, input: summaryOf(`turbo run test --run ${i}`, run) as unknown })),
+      ...tasks.map((run, i) => ({
+        run: i,
+        input: summaryOf(`turbo run test --run ${i}`, run) as unknown,
+      })),
       ...UNREADABLE.slice(0, unread).map((input) => ({ run: -1, input })),
     ];
 
-    const turned = [...listed.slice(rotate % listed.length), ...listed.slice(0, rotate % listed.length)];
+    const turned = [
+      ...listed.slice(rotate % listed.length),
+      ...listed.slice(0, rotate % listed.length),
+    ];
     const ordered = reverse ? turned.toReversed() : turned;
     const runOrder = ordered.filter((s) => s.run >= 0).map((s) => s.run);
 
@@ -659,7 +745,9 @@ it.prop(
     expect(byName(picked.files, (row) => `${row.path} ${row.seconds}`)).toEqual(
       byName(want, (row) => `${row.path} ${row.seconds}`),
     );
-    expect({ ...picked.left, replayed: byName(picked.left.replayed, (row) => row.task) }).toEqual(left);
+    expect({ ...picked.left, replayed: byName(picked.left.replayed, (row) => row.task) }).toEqual(
+      left,
+    );
     // format: the table holds the kept files' rows and says what was left out.
     const table = filesTable({ _tag: "read", rows: picked.files }, picked.left, "how");
     expect(
@@ -685,7 +773,10 @@ const repo = join(import.meta.dirname, "..", "..");
 // Use Vitest's installed matcher, as the root config does.
 const match = createRequire(import.meta.resolve("vitest/package.json"))("picomatch");
 
-const OWN = globSync(["kalfa/*/vitest.config.ts", "fabrika/{packages,programs,apps}/*/vitest.config.ts"], { cwd: repo })
+const OWN = globSync(
+  ["kalfa/*/vitest.config.ts", "fabrika/{packages,programs,apps}/*/vitest.config.ts"],
+  { cwd: repo },
+)
   .map((path) => path.slice(0, -"/vitest.config.ts".length))
   .toSorted();
 
@@ -695,7 +786,10 @@ const OWN_DRAWN = [...new Set(["kalfa/ledger", ...OWN])];
 /** Each package's own config, as Vitest loads it when turbo runs the package's test script. */
 const CONFIGS = new Map<string, { test?: { reporters?: unknown; outputFile?: unknown } }>(
   await Promise.all(
-    OWN_DRAWN.map(async (folder) => [folder, (await import(join(repo, folder, "vitest.config.ts"))).default] as const),
+    OWN_DRAWN.map(
+      async (folder) =>
+        [folder, (await import(join(repo, folder, "vitest.config.ts"))).default] as const,
+    ),
   ),
 );
 
@@ -718,7 +812,9 @@ const testRuns = (): string[] => {
   const workflow = parse(readFileSync(join(repo, ".github/workflows/check.yaml"), "utf8"));
   const steps: { run?: string }[] = workflow?.jobs?.tests?.steps ?? [];
 
-  return steps.flatMap((step) => (step.run ?? "").split("\n")).filter((line) => /\bturbo run \$TASKS\b/.test(line));
+  return steps
+    .flatMap((step) => (step.run ?? "").split("\n"))
+    .filter((line) => /\bturbo run \$TASKS\b/.test(line));
 };
 
 // The packages with their own config are a short, finite list, so every one is checked on every run: a drawn sample of
@@ -737,7 +833,10 @@ it("FT4: each package with its own config writes a JSON report on every run, whe
     const config = CONFIGS.get(folder)?.test;
     expect([config?.reporters].flat(), `${folder} writes a JSON report`).toContain("json");
     const outputFile = config?.outputFile;
-    const json = typeof outputFile === "object" && outputFile !== null ? Reflect.get(outputFile, "json") : undefined;
+    const json =
+      typeof outputFile === "object" && outputFile !== null
+        ? Reflect.get(outputFile, "json")
+        : undefined;
     expect(typeof json, `${folder} names the report's file`).toBe("string");
     const path = `${folder}/${String(json)}`;
     expect(
@@ -755,7 +854,15 @@ it("FT7: pinned: a summary whose typecheck and root check tasks have null output
   // Plant: decode `outputs` as an array of strings only, so a null makes the summary unread.
   const summary = {
     ...summaryOf("turbo run test typecheck --affected", [
-      { scope: "@kalfa/git", name: "test", kind: "hit", start: BASE, ms: 200, exit: 0, directory: "kalfa/git" },
+      {
+        scope: "@kalfa/git",
+        name: "test",
+        kind: "hit",
+        start: BASE,
+        ms: 200,
+        exit: 0,
+        directory: "kalfa/git",
+      },
       {
         scope: "@kalfa/git",
         name: "typecheck",
@@ -765,7 +872,15 @@ it("FT7: pinned: a summary whose typecheck and root check tasks have null output
         exit: 0,
         directory: "kalfa/git",
       },
-      { scope: "//", name: "check", kind: "miss", start: BASE + 2, ms: 900, exit: 0, directory: "" },
+      {
+        scope: "//",
+        name: "check",
+        kind: "miss",
+        start: BASE + 2,
+        ms: 900,
+        exit: 0,
+        directory: "",
+      },
     ]),
   };
 
@@ -787,7 +902,14 @@ it("FT7: pinned: a summary whose typecheck and root check tasks have null output
     ],
   };
 
-  expect(pick([{ path: "kalfa/git/.turbo/test-report.json", input: report }], [summary], root, packageIn)).toEqual({
+  expect(
+    pick(
+      [{ path: "kalfa/git/.turbo/test-report.json", input: report }],
+      [summary],
+      root,
+      packageIn,
+    ),
+  ).toEqual({
     files: [],
     left: { replayed: [{ task: "@kalfa/git#test", files: 1 }], unread: 0 },
   });
@@ -813,7 +935,13 @@ const tablesIn = (temp: string, env: NodeJS.ProcessEnv): string => {
 
   const done = spawnSync(
     process.execPath,
-    [join(import.meta.dirname, "fast-times.ts"), "--out", join(temp, "out"), "--files", "**/.turbo/test-report.json"],
+    [
+      join(import.meta.dirname, "fast-times.ts"),
+      "--out",
+      join(temp, "out"),
+      "--files",
+      "**/.turbo/test-report.json",
+    ],
     { cwd: temp, env: rest, encoding: "utf8" },
   );
 
@@ -824,7 +952,13 @@ const tablesIn = (temp: string, env: NodeJS.ProcessEnv): string => {
 /** One passed test file's report, as Vitest's JSON reporter writes it. */
 const reportOf = (temp: string, path: string) => ({
   testResults: [
-    { name: join(temp, path), status: "passed", startTime: BASE, endTime: BASE + 1500, assertionResults: [] },
+    {
+      name: join(temp, path),
+      status: "passed",
+      startTime: BASE,
+      endTime: BASE + 1500,
+      assertionResults: [],
+    },
   ],
 });
 
@@ -840,8 +974,24 @@ it("FT6: scenario: the program, run in a folder of reports and a run summary, ta
     write(
       ".turbo/runs/one.json",
       summaryOf("turbo run test --affected", [
-        { scope: "@a/a", name: "test", kind: "hit", start: BASE, ms: 1500, exit: 0, directory: "a" },
-        { scope: "@b/b", name: "test", kind: "miss", start: BASE + 1, ms: 1500, exit: 0, directory: "b" },
+        {
+          scope: "@a/a",
+          name: "test",
+          kind: "hit",
+          start: BASE,
+          ms: 1500,
+          exit: 0,
+          directory: "a",
+        },
+        {
+          scope: "@b/b",
+          name: "test",
+          kind: "miss",
+          start: BASE + 1,
+          ms: 1500,
+          exit: 0,
+          directory: "b",
+        },
       ]),
     );
 
@@ -894,7 +1044,9 @@ it("FT10: every test report a turbo.json names is under the fast-times step's gl
         join(import.meta.dirname, "fast-times.ts"),
         "--out",
         join(temp, "out"),
-        ...globs.filter((glob) => glob.includes("test-report")).flatMap((glob) => ["--files", glob]),
+        ...globs
+          .filter((glob) => glob.includes("test-report"))
+          .flatMap((glob) => ["--files", glob]),
       ],
       { cwd: temp, env: { ...process.env, GITHUB_STEP_SUMMARY: "" }, encoding: "utf8" },
     );
@@ -925,11 +1077,23 @@ it("FT9: scenario: the program's tables name both depth variables, each with its
       write(
         ".turbo/runs/one.json",
         summaryOf("turbo run test --affected", [
-          { scope: "@a/a", name: "test", kind: "miss", start: BASE, ms: 1500, exit: 0, directory: "a" },
+          {
+            scope: "@a/a",
+            name: "test",
+            kind: "miss",
+            start: BASE,
+            ms: 1500,
+            exit: 0,
+            directory: "a",
+          },
         ]),
       );
 
-      const text = tablesIn(temp, { ...process.env, FABRIKA_TEST_DEPTH: old, [DEPTH_VARIABLE]: kalfa });
+      const text = tablesIn(temp, {
+        ...process.env,
+        FABRIKA_TEST_DEPTH: old,
+        [DEPTH_VARIABLE]: kalfa,
+      });
       const labels = text
         .split("\n")
         .filter((line) => line.includes("FABRIKA_TEST_DEPTH") || line.includes(DEPTH_VARIABLE));
@@ -949,8 +1113,18 @@ afterAll(() => {
   expect(ft2.cases).toBe(capped(RUNS));
   expect(ft3.cases).toBe(capped(RUNS));
   expect(ft5.cases).toBe(capped(RUNS));
-  expect(ft1.cases === RUNS ? [...ft1.kinds].toSorted() : ["hit", "miss", "none"]).toEqual(["hit", "miss", "none"]);
-  const ft2Kinds = [...EDGES, "all read", "none left out", "some left out", "some unread"].toSorted();
+  expect(ft1.cases === RUNS ? [...ft1.kinds].toSorted() : ["hit", "miss", "none"]).toEqual([
+    "hit",
+    "miss",
+    "none",
+  ]);
+  const ft2Kinds = [
+    ...EDGES,
+    "all read",
+    "none left out",
+    "some left out",
+    "some unread",
+  ].toSorted();
   expect(ft2.cases === RUNS ? [...ft2.kinds].toSorted() : ft2Kinds).toEqual(ft2Kinds);
   expect(ft5.cases === RUNS ? [...ft5.classes].toSorted() : FT5_CLASSES).toEqual(FT5_CLASSES);
 });

@@ -37,14 +37,21 @@ const command = Effect.fnUntraced(function* (home: string) {
   });
 
   const [stderr, , status] = yield* Effect.all(
-    [Stream.mkString(Stream.decodeText(child.stderr)), Stream.runDrain(child.stdout), child.exitCode],
+    [
+      Stream.mkString(Stream.decodeText(child.stderr)),
+      Stream.runDrain(child.stdout),
+      child.exitCode,
+    ],
     { concurrency: "unbounded" },
   );
 
   return { status, stderr };
 }, Effect.scoped);
 
-const verify = Effect.fnUntraced(function* (home: string, result: Effect.Success<ReturnType<typeof command>>) {
+const verify = Effect.fnUntraced(function* (
+  home: string,
+  result: Effect.Success<ReturnType<typeof command>>,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   expect(result.status, result.stderr).toBe(0);
@@ -58,23 +65,25 @@ describe("P16 app build command", () => {
       yield* verify(home, yield* command(home));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
-  it.live("scenario: plant a parameter property in the real command and reject Node's import failure", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
+  it.live(
+    "scenario: plant a parameter property in the real command and reject Node's import failure",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
 
-      const home = yield* fixture,
-        file = path.join(home, "build.ts");
+        const home = yield* fixture,
+          file = path.join(home, "build.ts");
 
-      yield* fs.writeFileString(
-        file,
-        `class Options { constructor(readonly out: string) {} }\n${yield* fs.readFileString(file)}`,
-      );
-      const result = yield* command(home);
-      expect(result.stderr).toContain("ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX");
-      expect(result.stderr).toContain("TypeScript parameter property");
-      expect(result.stderr).toContain("class Options { constructor(readonly out: string) {} }");
-      expect(Exit.isFailure(yield* Effect.exit(verify(home, result)))).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+        yield* fs.writeFileString(
+          file,
+          `class Options { constructor(readonly out: string) {} }\n${yield* fs.readFileString(file)}`,
+        );
+        const result = yield* command(home);
+        expect(result.stderr).toContain("ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX");
+        expect(result.stderr).toContain("TypeScript parameter property");
+        expect(result.stderr).toContain("class Options { constructor(readonly out: string) {} }");
+        expect(Exit.isFailure(yield* Effect.exit(verify(home, result)))).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

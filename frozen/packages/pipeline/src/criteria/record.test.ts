@@ -1,10 +1,18 @@
 import { Effect, type Layer } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { memoryLedger } from "../asks/ledger.ts";
 import { criterionId, planOf, storyId, type TicketId, ticketId } from "../ids.ts";
 import { type Revision, textOf } from "../stages/plan/plan.ts";
 import { apply, type Book, EMPTY, type Row, type Stated, standingAt } from "./book.ts";
-import { CriteriaRecord, followed, type Judgement, kept, ledgerRecord, memoryRecord } from "./record.ts";
+import {
+  CriteriaRecord,
+  followed,
+  type Judgement,
+  kept,
+  ledgerRecord,
+  memoryRecord,
+} from "./record.ts";
 
 // The criteria record: where a review keeps the round it judged, by criterion
 // id and version, and where ship reads it back. Two layers: in memory, and
@@ -67,11 +75,17 @@ describe("the record in memory: the user's job", () => {
       record.layer,
       Effect.gen(function* () {
         // Round 1 at head A: c3 fails.
-        yield* judge(TICKET, round("A", [C1, C2, C3], [row(C1, "A"), row(C2, "A"), row(C3, "A", "fail")]));
+        yield* judge(
+          TICKET,
+          round("A", [C1, C2, C3], [row(C1, "A"), row(C2, "A"), row(C3, "A", "fail")]),
+        );
         // Round 2 at head B: all pass.
         yield* judge(TICKET, round("B", [C1, C2, C3], [row(C1, "B"), row(C2, "B"), row(C3, "B")]));
         // The owner said c2 again; round 3 at head B reads its new words.
-        yield* judge(TICKET, round("B", [C1, C2_AGAIN, C3], [row(C1, "B"), row(C2_AGAIN, "B", "fail"), row(C3, "B")]));
+        yield* judge(
+          TICKET,
+          round("B", [C1, C2_AGAIN, C3], [row(C1, "B"), row(C2_AGAIN, "B", "fail"), row(C3, "B")]),
+        );
         return yield* read(ticketId("https://github.com/example/repo/issues/3"));
       }),
     );
@@ -103,10 +117,16 @@ describe("the record in memory: the user's job", () => {
         const all = [C1, C2, C3];
         const pass = (head: string) => all.map((s) => row(s, head));
         // Round 1 at A: every criterion passes, and two problems no criterion covers are found.
-        yield* judge(TICKET, round("A", all, pass("A"), ["the log leaks a token", "a test is skipped"]));
+        yield* judge(
+          TICKET,
+          round("A", all, pass("A"), ["the log leaks a token", "a test is skipped"]),
+        );
         const first = yield* read(TICKET);
         // Round 2 at B: one of them is found again, and one more.
-        yield* judge(TICKET, round("B", all, pass("B"), ["the log leaks a token", "the docs page is stale"]));
+        yield* judge(
+          TICKET,
+          round("B", all, pass("B"), ["the log leaks a token", "the docs page is stale"]),
+        );
         const second = yield* read(TICKET);
         // Round 3 at C: none is found.
         yield* judge(TICKET, round("C", all, pass("C")));
@@ -155,7 +175,10 @@ describe("a book that follows a ticket no plan holds", () => {
   });
 
   it("an id out of turn, or a version that skips one, is left as it was", () => {
-    expect(followed(book, [C1, C2, c(5, 1, "out of turn")]).live.map((e) => e.id)).toEqual([C1.id, C2.id]);
+    expect(followed(book, [C1, C2, c(5, 1, "out of turn")]).live.map((e) => e.id)).toEqual([
+      C1.id,
+      C2.id,
+    ]);
     expect(followed(book, [c(1, 3, "skips v2"), C2]).live[0]?.wordings).toHaveLength(1);
   });
 
@@ -163,11 +186,18 @@ describe("a book that follows a ticket no plan holds", () => {
     const after = followed(book, [C1]);
     expect(after.live.map((e) => e.id)).toEqual([C1.id]);
     expect(after.retired.map((e) => e.id)).toEqual([C2.id]);
-    expect(followed(after, [C1, c(3, 1, "a new one")]).live.map((e) => e.id)).toEqual([C1.id, criterionId("c3")]);
+    expect(followed(after, [C1, c(3, 1, "a new one")]).live.map((e) => e.id)).toEqual([
+      C1.id,
+      criterionId("c3"),
+    ]);
   });
 
   it("keeps a row only when the review read the book's own words for that version", () => {
-    const judgement = round("A", [C1, { ...C2, text: "other words" }], [row(C1, "A"), row(C2, "A")]);
+    const judgement = round(
+      "A",
+      [C1, { ...C2, text: "other words" }],
+      [row(C1, "A"), row(C2, "A")],
+    );
     expect(kept(book, judgement)).toEqual([row(C1, "A")]);
     // A row on a criterion the review did not say it read is not kept either.
     expect(kept(book, round("A", [], [row(C1, "A")]))).toEqual([]);
@@ -201,10 +231,14 @@ describe("the record over the asks ledger", () => {
   const job = textOf(plan.tasks[0]!.job);
   const roof = textOf(plan.tasks[0]!.criteria[0]!);
   const withPlan = () => {
-    return memoryLedger([{ type: "planned", plan: PLAN, tickets: [TICKET], data: plan, problems: [] }]);
+    return memoryLedger([
+      { type: "planned", plan: PLAN, tickets: [TICKET], data: plan, problems: [] },
+    ]);
   };
-  const onLedger = <A>(ledger: ReturnType<typeof memoryLedger>, body: Effect.Effect<A, unknown, CriteriaRecord>) =>
-    Effect.runPromise(body.pipe(Effect.provide(ledgerRecord), Effect.provide(ledger.layer)));
+  const onLedger = <A>(
+    ledger: ReturnType<typeof memoryLedger>,
+    body: Effect.Effect<A, unknown, CriteriaRecord>,
+  ) => Effect.runPromise(body.pipe(Effect.provide(ledgerRecord), Effect.provide(ledger.layer)));
 
   it("a plan's criteria are the ticket's, under the ids the plan's book gave them", async () => {
     const held = await onLedger(withPlan(), read(TICKET));
@@ -220,7 +254,11 @@ describe("the record over the asks ledger", () => {
       Effect.gen(function* () {
         yield* judge(
           TICKET,
-          round("A", [c(1, 1, job), c(2, 1, "other words")], [row(c(1, 1, job), "A"), row(c(2, 1, roof), "A")]),
+          round(
+            "A",
+            [c(1, 1, job), c(2, 1, "other words")],
+            [row(c(1, 1, job), "A"), row(c(2, 1, roof), "A")],
+          ),
         );
         // Nothing on the book's words, and nothing found: nothing is written.
         yield* judge(TICKET, round("B", [], [row(c(1, 1, job), "B")]));
@@ -237,12 +275,19 @@ describe("the record over the asks ledger", () => {
     const held = await onLedger(
       ledger,
       Effect.gen(function* () {
-        yield* judge(TICKET, round("A", [c(1, 1, job), c(2, 1, roof)], [row(c(1, 1, job), "A")], ["a leak"]));
+        yield* judge(
+          TICKET,
+          round("A", [c(1, 1, job), c(2, 1, roof)], [row(c(1, 1, job), "A")], ["a leak"]),
+        );
         return yield* read(TICKET);
       }),
     );
 
-    expect(held?.criteria.map((x) => `${x.id} ${x.text}`)).toEqual([`c1 ${job}`, `c2 ${roof}`, "c3 a leak"]);
+    expect(held?.criteria.map((x) => `${x.id} ${x.text}`)).toEqual([
+      `c1 ${job}`,
+      `c2 ${roof}`,
+      "c3 a leak",
+    ]);
     expect(held?.verdicts.map(said)).toEqual(["v1 c1 v1 A pass", "v2 c3 v1 A fail"]);
   });
 
@@ -266,6 +311,8 @@ describe("the record over the asks ledger", () => {
 it("the record's steps are the book's own: a judged row applied by hand gives the same book", () => {
   const byHand = apply(followed(EMPTY, [C1]), { type: "judged", row: row(C1, "A") });
   const record = memoryRecord();
-  Effect.runSync(judge(TICKET, round("A", [C1], [row(C1, "A")])).pipe(Effect.provide(record.layer)));
+  Effect.runSync(
+    judge(TICKET, round("A", [C1], [row(C1, "A")])).pipe(Effect.provide(record.layer)),
+  );
   expect(record.book(TICKET)).toEqual(byHand);
 });

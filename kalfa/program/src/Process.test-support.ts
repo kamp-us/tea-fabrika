@@ -1,7 +1,18 @@
 // What the process laws share: made-up programs whose init and steps end where their args say, a lab outside every journal that counts each run
 // and holds each gate, the generators of the plan, a plain model of the registry with no Effect in it, and the small tools a law runs children
 // with. The package names no app's words, so every program here is made up.
-import { Arbitrary, Context, Deferred, type Duration, Effect, Layer, Option, Schedule, Schema } from "effect";
+import {
+  Arbitrary,
+  Context,
+  Deferred,
+  type Duration,
+  Effect,
+  Layer,
+  Option,
+  Schedule,
+  Schema,
+} from "effect";
+
 import { Journal, Process, Program, State } from "./index.ts";
 import { registries, remember } from "./internal/registry.ts";
 import { between, pick } from "./laws/support.test-support.ts";
@@ -91,7 +102,8 @@ export const makeLab = () => {
 export const runsOf = (bench: Bench, key: string): number => bench.runs.get(key) ?? 0;
 
 /** What was noted under `key`, in order. */
-export const notesOf = (bench: Bench, key: string): ReadonlyArray<unknown> => bench.notes.get(key) ?? [];
+export const notesOf = (bench: Bench, key: string): ReadonlyArray<unknown> =>
+  bench.notes.get(key) ?? [];
 
 /** Opens the gate of `key`. */
 export const open = (bench: Bench, key: string) => Deferred.succeed(gateOf(bench, key), undefined);
@@ -188,7 +200,9 @@ export const kid = Program.make("kid", { args: KidArgs }).pipe(
 export const tracker = Program.make("tracker").pipe(
   Program.inputs(Poke, function* (message) {
     yield* Count.update((count) => count + 1);
-    yield* Effect.flatMap(Lab, (lab) => Effect.flatMap(Count, (count) => lab.note(message.label, count)));
+    yield* Effect.flatMap(Lab, (lab) =>
+      Effect.flatMap(Count, (count) => lab.note(message.label, count)),
+    );
   }),
 );
 
@@ -224,14 +238,18 @@ export const servicesOf = (
     options.journal ?? Journal.layerMemory,
     SupervisorMemory.layer,
     lab.layer,
-    options.process === undefined ? Process.layerMemory() : options.process.pipe(Layer.provide(Process.layerMemory())),
+    options.process === undefined
+      ? Process.layerMemory()
+      : options.process.pipe(Layer.provide(Process.layerMemory())),
   );
 
 // ---- the calls a law makes
 
 /** The app, which names no caller, or a made-up parent process with a fixed pid. */
 const callerOf = (name: (typeof CALLERS)[number]) =>
-  name === "app" ? {} : { caller: { name, pid: Process.Pid.make(`pid-of-${name.replace(":", "-")}`) } };
+  name === "app"
+    ? {}
+    : { caller: { name, pid: Process.Pid.make(`pid-of-${name.replace(":", "-")}`) } };
 
 /** How many sends the laws made: each takes a new id, so none is a repeat. */
 let sent = 0;
@@ -248,7 +266,9 @@ export const send = (name: Name, message: unknown) =>
 
 /** The live pid under a name, or none. */
 export const pidOf = (name: Name) =>
-  Effect.flatMap(Process, (process) => process.whereis(name)).pipe(Effect.map(Option.map((where) => where.pid)));
+  Effect.flatMap(Process, (process) => process.whereis(name)).pipe(
+    Effect.map(Option.map((where) => where.pid)),
+  );
 
 /** The live pid under a name, read from the table with no call and no span: what a law peeks at around the calls it counts. */
 const peekPid = (name: Name) =>
@@ -338,9 +358,10 @@ const FIRST = [..."abcdefghijklmnopqrstuvwxyz0123456789"];
 const REST = [...FIRST, ".", "_", ":", "-"];
 
 /** One part of a good name: a first letter or digit, then up to 12 of the rest. */
-const part = Arbitrary.all({ first: pick(FIRST), rest: Arbitrary.array(pick(REST), { maxLength: 12 }) }).pipe(
-  Arbitrary.map(({ first, rest }) => `${first}${rest.join("")}`),
-);
+const part = Arbitrary.all({
+  first: pick(FIRST),
+  rest: Arbitrary.array(pick(REST), { maxLength: 12 }),
+}).pipe(Arbitrary.map(({ first, rest }) => `${first}${rest.join("")}`));
 
 /** (a) A good name: 1 to 4 parts joined by `/`. */
 export const goodNames = Arbitrary.array(part, { minLength: 1, maxLength: 4 }).pipe(
@@ -464,7 +485,11 @@ class Model {
         where:
           held?.pid === undefined
             ? Option.none()
-            : Option.some({ pid: held.pid, place: Process.Place.make("memory"), program: held.program }),
+            : Option.some({
+                pid: held.pid,
+                place: Process.Place.make("memory"),
+                program: held.program,
+              }),
       };
     }
 
@@ -490,7 +515,9 @@ class Model {
 
     // The pid is the run's own, when it started one; when it did not, the model still says a start, and the law sees the two differ.
     const pid =
-      real.kind === "start" && real.answer._tag === "started" ? real.answer.pid : Process.Pid.make("a-start-was-due");
+      real.kind === "start" && real.answer._tag === "started"
+        ? real.answer.pid
+        : Process.Pid.make("a-start-was-due");
 
     this.launched += 1;
     this.table.set(call.name, { program: call.program, parent: call.caller, pid });
@@ -582,7 +609,10 @@ export const CUTS = ["before", "afterExecute", "afterKept"] as const;
 export type Cut = (typeof CUTS)[number];
 
 /** What the parent is told: where its first run is cut, and the child it starts. */
-export const Spawn = Schema.TaggedStruct("spawn", { cut: Schema.Literals([...CUTS, "none"]), child: Schema.String });
+export const Spawn = Schema.TaggedStruct("spawn", {
+  cut: Schema.Literals([...CUTS, "none"]),
+  child: Schema.String,
+});
 
 /** What the parent is told next: end the child. */
 export const End = Schema.TaggedStruct("end", { child: Schema.String });
@@ -632,7 +662,9 @@ export const boss = Program.make("boss").pipe(
 export const INIT_CALLS = ["start", "terminate", "whereis"] as const;
 
 /** A child whose init makes the process call its args name: it never starts, since an init is not a step. */
-const eager = Program.make("eager", { args: Schema.Struct({ call: Schema.Literals(INIT_CALLS) }) }).pipe(
+const eager = Program.make("eager", {
+  args: Schema.Struct({ call: Schema.Literals(INIT_CALLS) }),
+}).pipe(
   Program.init(function* ({ args }) {
     const target = nameOf("eager/target");
 
@@ -694,7 +726,9 @@ export const counting = (dieAfter: string | undefined) => {
 
                 starts.set(child.name, count);
 
-                return child.name === dieAfter && count === 1 ? Effect.die(new Crash(SECRET)) : Effect.succeed(answer);
+                return child.name === dieAfter && count === 1
+                  ? Effect.die(new Crash(SECRET))
+                  : Effect.succeed(answer);
               }),
             ),
         }),

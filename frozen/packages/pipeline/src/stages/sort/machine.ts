@@ -1,6 +1,7 @@
 import { defineMachine, type Sub } from "@demlik/tea";
 import { createDraft, type DraftRun, type Spend } from "@kampus/fabrika-old/agents/claude";
 import { Schema } from "effect";
+
 import { createRefineLoop, type Refining } from "../../combos.ts";
 import { act, gather, intentOf, listen } from "../../primitives.ts";
 import { Spent } from "../plan/machine.ts";
@@ -170,7 +171,10 @@ const writeAt = (s: Answered, writes: readonly SortWrite[], at: number): Step =>
 const answered = (s: Answered) => ({ answer: s.answer, tries: s.tries, spend: s.spend });
 
 /** A sorter Msg, folded into the refine combo, and what it ends in. */
-function sorted(s: SortState, m: Extract<SortMsg, { type: "sort_finished" | "sort_failed" }>): Step {
+function sorted(
+  s: SortState,
+  m: Extract<SortMsg, { type: "sort_finished" | "sort_failed" }>,
+): Step {
   if (s.phase !== "sorting" || refine.runOf(s.refining)?.id !== m.id) {
     return stay(s);
   }
@@ -213,7 +217,11 @@ function sorted(s: SortState, m: Extract<SortMsg, { type: "sort_finished" | "sor
               problems: [`the sorter reached its limit of ${s.settings.budget} dollars`],
             },
           )
-        : end(s, { kind: "stuck", why: "draft_failed" }, { tries: next.tries, spend, problems: [next.error] });
+        : end(
+            s,
+            { kind: "stuck", why: "draft_failed" },
+            { tries: next.tries, spend, problems: [next.error] },
+          );
   }
 }
 
@@ -299,10 +307,14 @@ export const sort = defineMachine({
       const context = m.value;
       const brief: Brief = { ticket: s.ticket, context, note: s.settings.note };
       const refining = refine.start(s.key, brief, s.ask.tries);
-      return [{ ...held(s), ticket: s.ticket, context, phase: "sorting", refining, spend: nothing }, []];
+      return [
+        { ...held(s), ticket: s.ticket, context, phase: "sorting", refining, spend: nothing },
+        [],
+      ];
     },
     // The duplicate check needs the other tickets: without them, stop.
-    sort_context_err: (s): Step => (s.phase === "gathering" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s)),
+    sort_context_err: (s): Step =>
+      s.phase === "gathering" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s),
 
     sort_tool: (s): Step => stay(s),
     sort_finished: (s, m): Step => sorted(s, m),

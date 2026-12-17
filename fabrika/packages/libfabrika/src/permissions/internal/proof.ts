@@ -4,6 +4,7 @@
 // in a registry no other file can reach, so it never widens the proof's type.
 import type * as Context from "effect/Context";
 import * as Option from "effect/Option";
+
 import type { Tuples } from "../Relation.ts";
 import type { Sender } from "../Senders.ts";
 
@@ -56,4 +57,5 @@ export const mint = <P>(
  *
  * @internal
  */
-export const sealed = (proof: Proof<unknown>): Option.Option<Sealed> => Option.fromUndefinedOr(minted.get(proof));
+export const sealed = (proof: Proof<unknown>): Option.Option<Sealed> =>
+  Option.fromUndefinedOr(minted.get(proof));

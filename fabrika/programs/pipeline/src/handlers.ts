@@ -1,14 +1,15 @@
 import { Outcome } from "@demlik/tea";
 import { Ci, CodeHost, type Handler } from "@kampus/libfabrika";
 import { Array as Arr, Cause, Effect, Schema } from "effect";
+
 import { Inputs } from "./Merger.ts";
 
-export class HandlerDefect extends Schema.TaggedError<HandlerDefect, { readonly brand: unique symbol }>()(
-  "HandlerDefect",
-  {
-    cmd: Schema.Literals(["change", "update", "checks", "merge"]),
-  },
-) {}
+export class HandlerDefect extends Schema.TaggedError<
+  HandlerDefect,
+  { readonly brand: unique symbol }
+>()("HandlerDefect", {
+  cmd: Schema.Literals(["change", "update", "checks", "merge"]),
+}) {}
 
 const Fault = Schema.TaggedUnion({ unavailable: {}, rate_limited: {}, refused: {} });
 
@@ -55,7 +56,9 @@ export const handlers: Readonly<Record<string, Handler<CodeHost.CodeHost | Ci.Ci
     Schema.decodeUnknownEffect(Inputs.checks)(cmd).pipe(
       Effect.tap((c) => Effect.annotateCurrentSpan("fab.head", c.head)),
       Effect.flatMap((c) =>
-        Ci.Ci.use((ci) => (c.start ? ci.start(c.head) : Effect.void).pipe(Effect.andThen(ci.at(c.head)))),
+        Ci.Ci.use((ci) =>
+          (c.start ? ci.start(c.head) : Effect.void).pipe(Effect.andThen(ci.at(c.head))),
+        ),
       ),
       Effect.tap((runs) =>
         Effect.annotateCurrentSpan(

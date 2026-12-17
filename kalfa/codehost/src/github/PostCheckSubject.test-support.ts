@@ -1,6 +1,7 @@
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
+
 import * as Check from "../Check.ts";
 import type { PostCheckSubject } from "../CodeHostTest.test-support.ts";
 import { asked, NEVER_WAIT, POLL, raw } from "./CodeHostGitHub.test-support.ts";
@@ -37,7 +38,9 @@ type Held = {
   readonly trouble: Trouble;
 };
 
-class HeldChecks extends Context.Service<HeldChecks, Ref.Ref<Held>>()("@kalfa/codehost/github/test/HeldChecks") {}
+class HeldChecks extends Context.Service<HeldChecks, Ref.Ref<Held>>()(
+  "@kalfa/codehost/github/test/HeldChecks",
+) {}
 
 const response = (request: GitHub.Request, status: number, body: unknown): GitHubTest.Answer =>
   raw(request.route, status, JSON.stringify(body));
@@ -57,8 +60,10 @@ const reply = (held: Held, request: GitHub.Request): readonly [GitHubTest.Answer
     const commit = request.params["ref"];
     if (!held.seed.some((at) => at.repository === repository && at.commit === commit))
       return [response(request, 404, {}), held];
-    if (request.route === CombinedStatus.route) return [response(request, 200, { sha: commit, statuses: [] }), held];
-    if (request.route !== ListNamedCheckRuns.route) throw new Error(`Unexpected check read: ${request.route}`);
+    if (request.route === CombinedStatus.route)
+      return [response(request, 200, { sha: commit, statuses: [] }), held];
+    if (request.route !== ListNamedCheckRuns.route)
+      throw new Error(`Unexpected check read: ${request.route}`);
     const name = request.query["check_name"];
     const check_runs = held.runs
       .filter((each) => each.repository === repository && each.run.head_sha === commit)
@@ -72,9 +77,11 @@ const reply = (held: Held, request: GitHub.Request): readonly [GitHubTest.Answer
   const payload = readPayload(request.body);
   const creates = request.route === CreateCheckRun.route;
   const previous = held.runs.find(
-    (each) => each.repository === repository && String(each.run.id) === request.params["check_run_id"],
+    (each) =>
+      each.repository === repository && String(each.run.id) === request.params["check_run_id"],
   )?.run;
-  if (request.route === UpdateCheckRun.route && previous === undefined) return [response(request, 404, {}), held];
+  if (request.route === UpdateCheckRun.route && previous === undefined)
+    return [response(request, 404, {}), held];
   const name = creates ? payload.name : previous?.name;
   const head = creates ? payload.head_sha : previous?.head_sha;
   if (
@@ -145,7 +152,11 @@ export const postCheckSubject: Subject = {
     const lookupAttributes = { "http.request.method": "GET", "kalfa.github.operation": lookup };
     const children = [
       { name: "github.pages", parent: 0, attributes: lookupAttributes },
-      { name: "github.call", parent: 1, attributes: { ...lookupAttributes, "kalfa.github.page": 1 } },
+      {
+        name: "github.call",
+        parent: 1,
+        attributes: { ...lookupAttributes, "kalfa.github.page": 1 },
+      },
     ];
     if (path === "missing") return children;
     const route = path === "create" ? CreateCheckRun : UpdateCheckRun;
@@ -162,7 +173,10 @@ export const postCheckSubject: Subject = {
     CodeHostGitHub.layer(settings).pipe(
       Layer.provide(github),
       Layer.provideMerge(
-        Layer.effect(HeldChecks, Ref.make<Held>({ seed, runs: [], nextId: 1, trouble: Option.none() })),
+        Layer.effect(
+          HeldChecks,
+          Ref.make<Held>({ seed, runs: [], nextId: 1, trouble: Option.none() }),
+        ),
       ),
     ),
   stored: (repository, commit) =>
@@ -173,5 +187,6 @@ export const postCheckSubject: Subject = {
           .map(({ run }) => fromRun(run)),
       ),
     ),
-  trouble: (trouble) => HeldChecks.use((cell) => Ref.update(cell, (held) => ({ ...held, trouble }))),
+  trouble: (trouble) =>
+    HeldChecks.use((cell) => Ref.update(cell, (held) => ({ ...held, trouble }))),
 };

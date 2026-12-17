@@ -2,6 +2,7 @@
 // The tracer is in memory (`tracing` in the law support) and every drawn run applies every class the plan names.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Predicate, Schema } from "effect";
+
 import { Process, Program } from "./index.ts";
 import { pick, tracing } from "./laws/support.test-support.ts";
 import { LinkTo, SEED as LINKS_SEED, Signal, startNode, UnlinkFrom } from "./Links.test-support.ts";
@@ -35,12 +36,24 @@ import {
   stepsProgram,
   typedSteps,
 } from "./Program.test-support.ts";
-import { listener, optionsOf, Ping, Relay, relay, SEED as SEND_SEED, sendRuns, TARGETS } from "./Send.test-support.ts";
+import {
+  listener,
+  optionsOf,
+  Ping,
+  Relay,
+  relay,
+  SEED as SEND_SEED,
+  sendRuns,
+  TARGETS,
+} from "./Send.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 
 const count = (messages: ReadonlyArray<Go>, kind: "read" | "set" | "update") =>
-  messages.reduce((count, message) => count + message.ops.filter((op) => op.kind === kind).length, 0);
+  messages.reduce(
+    (count, message) => count + message.ops.filter((op) => op.kind === kind).length,
+    0,
+  );
 
 // S1. Plant: name the step span `step`, and the step lines are red; put the written value in an attribute, and the no-value line is red; leave the
 // delivery id off the step span, and the attribute line is red; start the run span after the boot, and the parent line is red; call the step's body
@@ -54,7 +67,9 @@ it.effect.prop(
       const messages = [...ok, ...endingWith(draw, endings(draw).fail, "fail", ok.length)];
       const made = tracing();
 
-      yield* execute((reads) => stepsProgram(reads)(), messages).pipe(Effect.withTracer(made.tracer));
+      yield* execute((reads) => stepsProgram(reads)(), messages).pipe(
+        Effect.withTracer(made.tracer),
+      );
 
       const spans = made.spans().filter((span) => span.name.startsWith("program."));
       const named = (name: string) => spans.filter((span) => span.name === name);
@@ -67,7 +82,10 @@ it.effect.prop(
 
       const steps = named("program.step");
 
-      expect(steps.length, "one step span for each message that began, the failed one included").toBe(ran.length);
+      expect(
+        steps.length,
+        "one step span for each message that began, the failed one included",
+      ).toBe(ran.length);
       expect(
         steps.every((span) => span.parent === run?.spanId),
         "each step's parent is the run span",
@@ -139,7 +157,9 @@ it.effect.prop(
       const thrown = [...ok, ...endingWith(draw, endings(draw).die, "throw", ok.length)];
       const kept = tracing();
 
-      yield* execute((reads) => effectProgram(reads)(), thrown).pipe(Effect.withTracer(kept.tracer));
+      yield* execute((reads) => effectProgram(reads)(), thrown).pipe(
+        Effect.withTracer(kept.tracer),
+      );
 
       const keptSpans = kept.spans().filter((span) => span.name.startsWith("program."));
       const keptRun = keptSpans.find((span) => span.name === "program.run");
@@ -193,7 +213,10 @@ it.effect.prop(
 
       const runs = [
         { label: "steps that end well or fail typed", messages: typedSteps(draw) },
-        { label: "a step that dies", messages: [...prefix, ...endingWith(draw, endings(draw).die, "die", id)] },
+        {
+          label: "a step that dies",
+          messages: [...prefix, ...endingWith(draw, endings(draw).die, "die", id)],
+        },
         {
           label: "a step that interrupts itself",
           messages: [...prefix, ...endingWith(draw, endings(draw).die, "interrupt", id)],
@@ -203,7 +226,9 @@ it.effect.prop(
       for (const [index, { label, messages }] of runs.entries()) {
         const made = tracing();
 
-        yield* execute((reads) => stepsProgram(reads)(), messages).pipe(Effect.withTracer(made.tracer));
+        yield* execute((reads) => stepsProgram(reads)(), messages).pipe(
+          Effect.withTracer(made.tracer),
+        );
 
         const spans = made.spans();
         const steps = spans.filter((span) => span.name === "program.step");
@@ -253,11 +278,16 @@ it.effect.prop(
         ).toEqual(calls.filter((call) => call.kind === kind).map((call) => call.name));
       }
 
-      const starts = new Set(spans.filter((span) => span.name === CALL_SPANS.start).map((span) => span.spanId));
+      const starts = new Set(
+        spans.filter((span) => span.name === CALL_SPANS.start).map((span) => span.spanId),
+      );
 
       for (const run of spans.filter((span) => span.name === "program.run")) {
         expect(run.parent, "a child's run span is a root").toBeUndefined();
-        expect(run.links.filter((link) => starts.has(link)).length, "linked to the start that made it").toBe(1);
+        expect(
+          run.links.filter((link) => starts.has(link)).length,
+          "linked to the start that made it",
+        ).toBe(1);
       }
 
       const lab = makeLab();
@@ -268,17 +298,27 @@ it.effect.prop(
 
         yield* process.startChild({ name: nameOf("boss"), program: boss }, { id: "boss" });
         yield* send(nameOf("boss"), Spawn.make({ cut: "none", child: "kid:7" }));
-        yield* until(() => notesOf(lab.bench, "boss/answers").length === 1, "the boss started its kid");
+        yield* until(
+          () => notesOf(lab.bench, "boss/answers").length === 1,
+          "the boss started its kid",
+        );
         yield* send(nameOf("boss"), Look.make({ child: "kid:7" }));
-        yield* until(() => notesOf(lab.bench, "boss/look").length === 1, "the boss looked its kid up");
+        yield* until(
+          () => notesOf(lab.bench, "boss/look").length === 1,
+          "the boss looked its kid up",
+        );
         yield* send(nameOf("boss"), End.make({ child: "kid:7" }));
         yield* until(() => notesOf(lab.bench, "boss/end").length === 1, "the boss ended its kid");
       }).pipe(Effect.provide(servicesOf(lab)), Effect.withTracer(inStep.tracer));
 
       const traced = inStep.spans();
-      const stepSpans = new Set(traced.filter((span) => span.name === "program.step").map((span) => span.spanId));
+      const stepSpans = new Set(
+        traced.filter((span) => span.name === "program.step").map((span) => span.spanId),
+      );
       const fromStep = (name: string) =>
-        traced.filter((span) => span.name === name && span.attributes.get("kalfa.program.process") === "kid:7");
+        traced.filter(
+          (span) => span.name === name && span.attributes.get("kalfa.program.process") === "kid:7",
+        );
 
       expect(
         traced.filter((span) => span.name === CALL_SPANS.start).length,
@@ -289,15 +329,21 @@ it.effect.prop(
         const made = fromStep(name);
 
         expect(made.length, `one ${name} span for the call made in a step`).toBe(1);
-        expect(stepSpans.has(made[0]?.parent ?? ""), `${name}: it is the tool's span, in the step's`).toBe(true);
+        expect(
+          stepSpans.has(made[0]?.parent ?? ""),
+          `${name}: it is the tool's span, in the step's`,
+        ).toBe(true);
       }
 
       const [started] = fromStep(CALL_SPANS.start);
 
-      expect(started?.attributes.get("kalfa.program.caller"), "it names the calling process").toBe("boss");
+      expect(started?.attributes.get("kalfa.program.caller"), "it names the calling process").toBe(
+        "boss",
+      );
 
       const kidRun = traced.find(
-        (span) => span.name === "program.run" && span.attributes.get("kalfa.program.name") === "kid",
+        (span) =>
+          span.name === "program.run" && span.attributes.get("kalfa.program.name") === "kid",
       );
 
       expect(kidRun?.parent, "the kid's run span is a root").toBeUndefined();
@@ -310,11 +356,18 @@ it.effect.prop(
 
 /** One drawn link call: which call, made in a step or on the plain service. */
 const linkCalls = Arbitrary.array(
-  Arbitrary.all({ kind: pick(["link", "unlink", "exit"] as const), where: pick(["plain", "step"] as const) }),
+  Arbitrary.all({
+    kind: pick(["link", "unlink", "exit"] as const),
+    where: pick(["plain", "step"] as const),
+  }),
   { minLength: 1, maxLength: 6 },
 );
 
-const LINK_SPANS = { link: "program.link", unlink: "program.unlink", exit: "program.exit" } as const;
+const LINK_SPANS = {
+  link: "program.link",
+  unlink: "program.unlink",
+  exit: "program.exit",
+} as const;
 
 // S4. Plant: make a span in the `exit` tool and in the service as well, and the in-step exit is red, two spans for one call; leave the caller
 // off the unlink span, and the caller line is red.
@@ -367,17 +420,22 @@ it.effect.prop(
       for (const [kind, name] of Object.entries(LINK_SPANS)) {
         const made = spans.filter((span) => span.name === name);
 
-        expect(made.length, `one ${name} span per call`).toBe(calls.filter((call) => call.kind === kind).length);
+        expect(made.length, `one ${name} span per call`).toBe(
+          calls.filter((call) => call.kind === kind).length,
+        );
 
         for (const span of made) {
           expect(span.attributes.get("kalfa.program.caller"), `${name} names its caller`).toBe("a");
           expect(
-            span.attributes.get(kind === "link" ? "kalfa.program.process" : "kalfa.program.pid") !== undefined,
+            span.attributes.get(kind === "link" ? "kalfa.program.process" : "kalfa.program.pid") !==
+              undefined,
             `${name} names its target`,
           ).toBe(true);
 
           if (kind === "exit") {
-            expect(span.attributes.get("kalfa.program.signal"), "an exit names its signal").toBe("shutdown");
+            expect(span.attributes.get("kalfa.program.signal"), "an exit names its signal").toBe(
+              "shutdown",
+            );
           }
         }
       }
@@ -398,7 +456,10 @@ it.effect.prop(
       const process = yield* Process;
 
       for (const target of TARGETS) {
-        yield* process.startChild({ name: nameOf(target), program: listener }, { id: `start-${target}` });
+        yield* process.startChild(
+          { name: nameOf(target), program: listener },
+          { id: `start-${target}` },
+        );
       }
 
       yield* Effect.gen(function* () {
@@ -414,7 +475,10 @@ it.effect.prop(
       const made = plain.spans().filter((span) => span.name === "program.send");
 
       expect(
-        made.map((span) => [span.attributes.get("kalfa.program.process"), span.attributes.get("kalfa.program.caller")]),
+        made.map((span) => [
+          span.attributes.get("kalfa.program.process"),
+          span.attributes.get("kalfa.program.caller"),
+        ]),
         "one program.send span per send, naming its target and its caller",
       ).toEqual(sends.map((one) => [one.target, one.sender === "app" ? undefined : one.sender]));
 
@@ -425,16 +489,26 @@ it.effect.prop(
       }).pipe(Effect.withTracer(inStep.tracer));
 
       const traced = inStep.spans();
-      const stepSpans = new Set(traced.filter((span) => span.name === "program.step").map((span) => span.spanId));
+      const stepSpans = new Set(
+        traced.filter((span) => span.name === "program.step").map((span) => span.spanId),
+      );
       // Every program.send span but the law's own plain send to the relay.
       const fromStep = traced.filter(
-        (span) => span.name === "program.send" && span.attributes.get("kalfa.program.process") !== "relay",
+        (span) =>
+          span.name === "program.send" && span.attributes.get("kalfa.program.process") !== "relay",
       );
 
       expect(fromStep.length, "one program.send span for the send made in a step").toBe(1);
-      expect(stepSpans.has(fromStep[0]?.parent ?? ""), "it is the tool's span, in the step's").toBe(true);
-      expect(fromStep[0]?.attributes.get("kalfa.program.process"), "it names the target").toBe("t:0");
-      expect(fromStep[0]?.attributes.get("kalfa.program.caller"), "it names the calling process").toBe("relay");
+      expect(stepSpans.has(fromStep[0]?.parent ?? ""), "it is the tool's span, in the step's").toBe(
+        true,
+      );
+      expect(fromStep[0]?.attributes.get("kalfa.program.process"), "it names the target").toBe(
+        "t:0",
+      );
+      expect(
+        fromStep[0]?.attributes.get("kalfa.program.caller"),
+        "it names the calling process",
+      ).toBe("relay");
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   { arbitrary: { runs: 50, seed: SEND_SEED } },
@@ -454,10 +528,15 @@ it.effect.prop(
         spans
           .filter((span) => span.name === name)
           .map((span) =>
-            Object.fromEntries([...span.attributes.entries()].filter(([key]) => key.startsWith("kalfa."))),
+            Object.fromEntries(
+              [...span.attributes.entries()].filter(([key]) => key.startsWith("kalfa.")),
+            ),
           );
 
-      expect(attributesOf("program.monitor"), "one span per monitor, with its target, caller and ref").toEqual(
+      expect(
+        attributesOf("program.monitor"),
+        "one span per monitor, with its target, caller and ref",
+      ).toEqual(
         pairs.flatMap((pair) =>
           pair.call.kind === "monitor" && pair.real.kind === "monitor"
             ? [
@@ -473,9 +552,13 @@ it.effect.prop(
       expect(
         attributesOf("program.demonitor").map((attributes) => attributes["kalfa.program.caller"]),
         "one span per demonitor, with its caller",
-      ).toEqual(pairs.flatMap((pair) => (pair.call.kind === "demonitor" ? [pair.call.watcher] : [])));
+      ).toEqual(
+        pairs.flatMap((pair) => (pair.call.kind === "demonitor" ? [pair.call.watcher] : [])),
+      );
       expect(
-        attributesOf("program.demonitor").every((attributes) => typeof attributes["kalfa.program.ref"] === "string"),
+        attributesOf("program.demonitor").every(
+          (attributes) => typeof attributes["kalfa.program.ref"] === "string",
+        ),
         "each demonitor span has its ref",
       ).toBe(true);
 
@@ -484,29 +567,47 @@ it.effect.prop(
 
       yield* Effect.gen(function* () {
         yield* Effect.flatMap(Process, (process) =>
-          process.startChild({ name: nameOf("w"), program: watcher, args: { label: "w" } }, { id: "w" }),
+          process.startChild(
+            { name: nameOf("w"), program: watcher, args: { label: "w" } },
+            { id: "w" },
+          ),
         );
         yield* send(nameOf("w"), Watch.make({ name: "nobody", cut: "none" }));
         yield* until(() => notesOf(lab.bench, "w/refs").length === 1, "the watcher monitored");
         yield* send(nameOf("w"), Unwatch.make({ ref: String(notesOf(lab.bench, "w/refs")[0]) }));
-        yield* until(() => notesOf(lab.bench, "w/unwatch").length === 1, "the watcher stopped its monitor");
+        yield* until(
+          () => notesOf(lab.bench, "w/unwatch").length === 1,
+          "the watcher stopped its monitor",
+        );
       }).pipe(Effect.provide(servicesOf(lab)), Effect.withTracer(inStep.tracer));
 
       const traced = inStep.spans();
-      const stepSpans = new Set(traced.filter((span) => span.name === "program.step").map((span) => span.spanId));
+      const stepSpans = new Set(
+        traced.filter((span) => span.name === "program.step").map((span) => span.spanId),
+      );
       const ref = notesOf(lab.bench, "w/refs")[0];
 
       for (const name of ["program.monitor", "program.demonitor"]) {
         const made = traced.filter((span) => span.name === name);
 
         expect(made.length, `one ${name} span for the call made in a step`).toBe(1);
-        expect(stepSpans.has(made[0]?.parent ?? ""), `${name}: it is the tool's span, in the step's`).toBe(true);
-        expect(made[0]?.attributes.get("kalfa.program.caller"), `${name}: it names the calling process`).toBe("w");
-        expect(made[0]?.attributes.get("kalfa.program.ref"), `${name}: it carries the ref`).toBe(ref);
+        expect(
+          stepSpans.has(made[0]?.parent ?? ""),
+          `${name}: it is the tool's span, in the step's`,
+        ).toBe(true);
+        expect(
+          made[0]?.attributes.get("kalfa.program.caller"),
+          `${name}: it names the calling process`,
+        ).toBe("w");
+        expect(made[0]?.attributes.get("kalfa.program.ref"), `${name}: it carries the ref`).toBe(
+          ref,
+        );
       }
 
       expect(
-        traced.find((span) => span.name === "program.monitor")?.attributes.get("kalfa.program.process"),
+        traced
+          .find((span) => span.name === "program.monitor")
+          ?.attributes.get("kalfa.program.process"),
         "the monitor names its target",
       ).toBe("nobody");
     }),

@@ -21,12 +21,29 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import { JobName, Report } from "./Build.ts";
 import { HEX, ID_CHARS, asBuildId, between, buildText, text } from "./BuildHost.test-support.ts";
 import { BuildHost, HostCanceled, HostEnded, type HostBuild, HostRunning } from "./BuildHost.ts";
-import { entriesIn, follow, recording, settled, Watched, watchedLedger } from "./CI.test-support.ts";
+import {
+  entriesIn,
+  follow,
+  recording,
+  settled,
+  Watched,
+  watchedLedger,
+} from "./CI.test-support.ts";
 import * as CI from "./CI.ts";
-import { REPOSITORY, STREAM, ask, endingsOf, get, hostCalls, request, tagSaid } from "./CI.world.test-support.ts";
+import {
+  REPOSITORY,
+  STREAM,
+  ask,
+  endingsOf,
+  get,
+  hostCalls,
+  request,
+  tagSaid,
+} from "./CI.world.test-support.ts";
 import { HostError } from "./Errors.ts";
 import { type Fact, fromEntry, toEntry } from "./Fact.ts";
 import * as MemoryBuildHost from "./MemoryBuildHost.ts";
@@ -70,7 +87,8 @@ interface Asking {
   readonly class: string;
 }
 
-const roll = (texture: CatchUpTexture, index: number): number => texture.rolls[index % texture.rolls.length] ?? 0;
+const roll = (texture: CatchUpTexture, index: number): number =>
+  texture.rolls[index % texture.rolls.length] ?? 0;
 
 /** The settings of a catch-up scene: 1 to 3 slots, so a scene holds every kind of build in a few requests. */
 export const catchUpSettings = (texture: CatchUpTexture, least = 1): RawSettings => {
@@ -80,7 +98,12 @@ export const catchUpSettings = (texture: CatchUpTexture, least = 1): RawSettings
 };
 
 /** The requests of a scene: `count` ids from the pool, each of a drawn class, tagged with the scene's name so two scenes never share one. */
-const askings = (texture: CatchUpTexture, raw: RawSettings, name: string, count: number): ReadonlyArray<Asking> =>
+const askings = (
+  texture: CatchUpTexture,
+  raw: RawSettings,
+  name: string,
+  count: number,
+): ReadonlyArray<Asking> =>
   Arr.makeBy(count, (index) => ({
     id: `${texture.pool.slice(index * 7, index * 7 + 9)}.${name}.${index}`,
     class: Arr.getUnsafe(raw.classes, roll(texture, index + 3) % raw.classes.length),
@@ -88,7 +111,10 @@ const askings = (texture: CatchUpTexture, raw: RawSettings, name: string, count:
 
 /** The report the host gives for a build: each job passed or failed by the build's own text, and now and then a job missing. */
 export const reportOf = (raw: RawSettings, build: string): Report => {
-  const sum = [...build].reduce((total, char, index) => total + char.charCodeAt(0) * (index + 1), 0);
+  const sum = [...build].reduce(
+    (total, char, index) => total + char.charCodeAt(0) * (index + 1),
+    0,
+  );
 
   return decodeReport(
     Object.fromEntries(
@@ -111,8 +137,14 @@ const toSecond = (at: DateTime.Utc): DateTime.Utc => DateTime.startOf(at, "secon
 
 const floored: (build: HostBuild) => HostBuild = Match.type<HostBuild>().pipe(
   Match.tag("HostRunning", (each) => new HostRunning({ build: each.build, at: toSecond(each.at) })),
-  Match.tag("HostEnded", (each) => new HostEnded({ build: each.build, at: toSecond(each.at), jobs: each.jobs })),
-  Match.tag("HostCanceled", (each) => new HostCanceled({ build: each.build, at: toSecond(each.at) })),
+  Match.tag(
+    "HostEnded",
+    (each) => new HostEnded({ build: each.build, at: toSecond(each.at), jobs: each.jobs }),
+  ),
+  Match.tag(
+    "HostCanceled",
+    (each) => new HostCanceled({ build: each.build, at: toSecond(each.at) }),
+  ),
   Match.exhaustive,
 );
 
@@ -128,12 +160,17 @@ const secondsHost = (inner: BuildHost["Service"]): BuildHost["Service"] =>
   });
 
 /** The controls of a scene's host: say a change on `changes` again, as a host may. */
-class Again extends Context.Service<Again, { readonly say: (change: HostBuild) => Effect.Effect<void> }>()(
-  "@kalfa/ci/test/Again",
-) {}
+class Again extends Context.Service<
+  Again,
+  { readonly say: (change: HostBuild) => Effect.Effect<void> }
+>()("@kalfa/ci/test/Again") {}
 
 /** What every layer of a scene shares: the memory host (in whole seconds when asked), a way to say a change again, and a watched memory ledger. */
-export const sharedWorld = (values: Settings.Values, held: ReadonlyArray<CommitId>, seconds = false) =>
+export const sharedWorld = (
+  values: Settings.Values,
+  held: ReadonlyArray<CommitId>,
+  seconds = false,
+) =>
   Effect.gen(function* () {
     const memory = yield* Layer.build(MemoryBuildHost.layer(held));
     const inner = Context.get(memory, BuildHost);
@@ -154,13 +191,19 @@ export const sharedWorld = (values: Settings.Values, held: ReadonlyArray<CommitI
   });
 
 /** A CI layer over a world, built in the current scope, with the world beside it. */
-export const copyOf = <R extends RemoteLedger | BuildHost>(values: Settings.Values, shared: Context.Context<R>) =>
-  Effect.map(Layer.build(CI.layer(values, REPOSITORY).pipe(Layer.provide(Layer.succeedContext(shared)))), (ci) =>
-    Context.merge(shared, ci),
+export const copyOf = <R extends RemoteLedger | BuildHost>(
+  values: Settings.Values,
+  shared: Context.Context<R>,
+) =>
+  Effect.map(
+    Layer.build(CI.layer(values, REPOSITORY).pipe(Layer.provide(Layer.succeedContext(shared)))),
+    (ci) => Context.merge(shared, ci),
   );
 
 /** Yields until a check holds, at most 200 times, then 30 more, so a fiber that still had work has done it. No time passes. */
-export const quiet = <E = never, R = never>(check: Effect.Effect<boolean, E, R> = Effect.succeed(false)) =>
+export const quiet = <E = never, R = never>(
+  check: Effect.Effect<boolean, E, R> = Effect.succeed(false),
+) =>
   Effect.gen(function* () {
     for (let tries = 0; tries < 200 && !(yield* check); tries += 1) {
       yield* Effect.yieldNow;
@@ -171,12 +214,18 @@ export const quiet = <E = never, R = never>(check: Effect.Effect<boolean, E, R> 
 
 /** The tag `get` answers for each build, in order. */
 const tagsOf = (builds: ReadonlyArray<string>, context: Context.Context<CI.CI>) =>
-  Effect.forEach(builds, (build) => Effect.map(Effect.exit(Effect.provide(get(build), context)), tagSaid), {
-    concurrency: 1,
-  });
+  Effect.forEach(
+    builds,
+    (build) => Effect.map(Effect.exit(Effect.provide(get(build), context)), tagSaid),
+    {
+      concurrency: 1,
+    },
+  );
 
 /** Every fact of a stream, decoded, with its entry. */
-export const factsIn = (entries: ReadonlyArray<Entry>): ReadonlyArray<{ readonly entry: Entry; readonly fact: Fact }> =>
+export const factsIn = (
+  entries: ReadonlyArray<Entry>,
+): ReadonlyArray<{ readonly entry: Entry; readonly fact: Fact }> =>
   entries.flatMap((entry) => {
     const fact = Result.getOrUndefined(fromEntry(entry));
 
@@ -202,7 +251,10 @@ export const counted = (slots: Slots) => ({
 });
 
 /** Where a catch-up lists from, by the law: the whole second the oldest of these running builds was seated in, or none when none runs. */
-const sinceOf = (entries: ReadonlyArray<Entry>, running: ReadonlyArray<string>): Option.Option<DateTime.Utc> =>
+const sinceOf = (
+  entries: ReadonlyArray<Entry>,
+  running: ReadonlyArray<string>,
+): Option.Option<DateTime.Utc> =>
   Option.map(
     Arr.head(
       factsIn(entries)
@@ -272,7 +324,12 @@ export const downScenes = (texture: CatchUpTexture): ReadonlyArray<DownScene> =>
       fates: drawn(first),
       keptBefore: roll(texture, index) % 2 === 0,
     })),
-    { ...base, label: "(au) ends nothing", asks: askings(texture, raw, "still", texture.requests), fates: ["run"] },
+    {
+      ...base,
+      label: "(au) ends nothing",
+      asks: askings(texture, raw, "still", texture.requests),
+      fates: ["run"],
+    },
     {
       ...base,
       label: "(av) an ending kept before the restart",
@@ -339,7 +396,12 @@ interface DownSeen {
 }
 
 /** Plays a down-time scene: an old layer asks, then closes; the host moves while no layer runs; a new layer starts and settles; late endings follow. */
-export const downRun = (scene: DownScene, values: Settings.Values, commit: CommitId, pool: string) =>
+export const downRun = (
+  scene: DownScene,
+  values: Settings.Values,
+  commit: CommitId,
+  pool: string,
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       yield* TestClock.setTime(scene.start);
@@ -349,7 +411,8 @@ export const downRun = (scene: DownScene, values: Settings.Values, commit: Commi
       const watched = Context.get(shared, Watched);
       const builds = scene.asks.map((each) => buildText(each.id));
       const report = (build: string) => reportOf(scene.raw, build);
-      const runningIn = (tags: ReadonlyArray<string>) => builds.filter((_, index) => tags[index] === "Running");
+      const runningIn = (tags: ReadonlyArray<string>) =>
+        builds.filter((_, index) => tags[index] === "Running");
 
       // Ends a build on the host and waits until the layer no longer holds it running.
       const endNow = (build: string, context: Context.Context<CI.CI>) =>
@@ -404,7 +467,9 @@ export const downRun = (scene: DownScene, values: Settings.Values, commit: Commi
         if (fate === "end") {
           yield* controls.end(asBuildId(build), report(build));
         } else if (fate === "cancel") {
-          yield* Effect.orDie(host.cancel(new HostRunning({ build: asBuildId(build), at: yield* DateTime.now })));
+          yield* Effect.orDie(
+            host.cancel(new HostRunning({ build: asBuildId(build), at: yield* DateTime.now })),
+          );
         }
       }
 
@@ -412,7 +477,12 @@ export const downRun = (scene: DownScene, values: Settings.Values, commit: Commi
         yield* controls.fail("changes", Option.none());
         yield* TestClock.adjust(`${scene.newer} seconds`);
         const { id, entry } = toEntry(
-          requestFact(`${pool.slice(0, 12)}.newer`, commit, Arr.getUnsafe(scene.raw.classes, 0), scene.raw.jobs),
+          requestFact(
+            `${pool.slice(0, 12)}.newer`,
+            commit,
+            Arr.getUnsafe(scene.raw.classes, 0),
+            scene.raw.jobs,
+          ),
         );
         yield* Effect.orDie(watched.inner.append(STREAM, id, entry));
       }
@@ -444,7 +514,9 @@ export const downRun = (scene: DownScene, values: Settings.Values, commit: Commi
       yield* TestClock.adjust("1 second");
       const before = yield* entriesIn(watched.inner, STREAM);
       const since = sinceOf(before, running);
-      const listed = Option.isSome(since) ? (yield* Effect.orDie(host.list(since.value))).length : 0;
+      const listed = Option.isSome(since)
+        ? (yield* Effect.orDie(host.list(since.value))).length
+        : 0;
       const from = (yield* controls.calls).length;
       const fresh = yield* copyOf(values, shared);
 
@@ -610,8 +682,16 @@ export const healRun = (scene: HealScene, values: Settings.Values, commit: Commi
             }
 
             yield* asked("seated-by-fiber");
-            yield* controls.end(asBuildId(buildText(id("freed"))), reportOf(scene.raw, buildText(id("freed"))));
-            yield* quiet(Effect.map(tagsOf([buildText(id("seated-by-fiber"))], old), (tags) => tags[0] === "Running"));
+            yield* controls.end(
+              asBuildId(buildText(id("freed"))),
+              reportOf(scene.raw, buildText(id("freed"))),
+            );
+            yield* quiet(
+              Effect.map(
+                tagsOf([buildText(id("seated-by-fiber"))], old),
+                (tags) => tags[0] === "Running",
+              ),
+            );
           } else {
             yield* controls.fail("start", Option.some(new HostError({})));
 
@@ -629,9 +709,9 @@ export const healRun = (scene: HealScene, values: Settings.Values, commit: Commi
 
       const stranger = buildText(id("stranger"));
       yield* Effect.orDie(host.start(asBuildId(stranger), commit, jobsOf(scene.raw)));
-      const listedAtClose: ReadonlyArray<string> = (yield* Effect.orDie(host.list(DateTime.makeUnsafe(0)))).map(
-        (each) => each.build,
-      );
+      const listedAtClose: ReadonlyArray<string> = (yield* Effect.orDie(
+        host.list(DateTime.makeUnsafe(0)),
+      )).map((each) => each.build);
       const running = all.filter((_, index) => atClose[index] === "Running");
       const missed = buildText(id("missed"));
       const behind = buildText(id("behind"));
@@ -640,7 +720,9 @@ export const healRun = (scene: HealScene, values: Settings.Values, commit: Commi
       yield* controls.end(asBuildId(missed), reportOf(scene.raw, missed));
       yield* TestClock.adjust("1 second");
       const since = sinceOf(yield* entriesIn(watched.inner, STREAM), running);
-      const listed = Option.isSome(since) ? (yield* Effect.orDie(host.list(since.value))).length : 0;
+      const listed = Option.isSome(since)
+        ? (yield* Effect.orDie(host.list(since.value))).length
+        : 0;
       const from = (yield* controls.calls).length;
       if (scene.stillFailing) {
         yield* controls.fail("start", Option.some(new HostError({})));
@@ -657,7 +739,10 @@ export const healRun = (scene: HealScene, values: Settings.Values, commit: Commi
       }
 
       yield* quiet(
-        Effect.map(tagsOf([missed, behind], context), (tags) => tags[0] !== "Running" && tags[1] === "Running"),
+        Effect.map(
+          tagsOf([missed, behind], context),
+          (tags) => tags[0] !== "Running" && tags[1] === "Running",
+        ),
       );
 
       const seen: HealSeen = {
@@ -750,14 +835,22 @@ export const failRun = (scene: FailScene, values: Settings.Values, commit: Commi
       const builds = Arr.makeBy(total, (index) => buildText(id(index)));
       const context = yield* Effect.provide(copyOf(values, shared), logs.layer);
       const warned = () => logs.lines.filter((line) => line.level === "Warn").length;
-      const changesCalls = Effect.map(controls.calls, (all) => all.filter((each) => each.call === "changes").length);
+      const changesCalls = Effect.map(
+        controls.calls,
+        (all) => all.filter((each) => each.call === "changes").length,
+      );
       const ended: Array<string> = [];
       // The first build CI holds as running that the host has not ended yet.
       const firstRunning = Effect.map(tagsOf(builds, context), (tags) =>
-        Arr.head(builds.filter((build, index) => tags[index] === "Running" && !ended.includes(build))),
+        Arr.head(
+          builds.filter((build, index) => tags[index] === "Running" && !ended.includes(build)),
+        ),
       );
       const isKept = (build: string) =>
-        Effect.map(tagsOf([build], context), (tags) => tags[0] !== "Running" && tags[0] !== "Waiting");
+        Effect.map(
+          tagsOf([build], context),
+          (tags) => tags[0] !== "Running" && tags[0] !== "Waiting",
+        );
 
       for (const [index] of builds.entries()) {
         yield* Effect.exit(Effect.provide(request(ask(commit, klass), id(index)), context));
@@ -791,7 +884,9 @@ export const failRun = (scene: FailScene, values: Settings.Values, commit: Commi
       const askedMeanwhile = yield* Effect.exit(
         Effect.provide(request(ask(commit, klass), `${scene.name}.meanwhile`), context),
       );
-      const readMeanwhile = yield* Effect.exit(Effect.provide(get(Arr.getUnsafe(builds, 0)), context));
+      const readMeanwhile = yield* Effect.exit(
+        Effect.provide(get(Arr.getUnsafe(builds, 0)), context),
+      );
 
       for (let step = 0; step < scene.steps; step += 1) {
         yield* TestClock.adjust("1 minute");

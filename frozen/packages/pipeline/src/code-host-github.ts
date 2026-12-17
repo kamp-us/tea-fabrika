@@ -1,4 +1,5 @@
 import { Clock, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
+
 import { everyOwner, ownersOf, parseCodeowners, teamOf } from "./codeowners.ts";
 import { isMachines } from "./comments.ts";
 import { CodeHost, CodeTree, type PullRequest } from "./services.ts";
@@ -129,7 +130,9 @@ const Pr = Schema.Struct({
     ),
   }),
   comments: Schema.Struct({
-    nodes: Schema.Array(Schema.Struct({ createdAt: Schema.String, body: Schema.String, author: Author })),
+    nodes: Schema.Array(
+      Schema.Struct({ createdAt: Schema.String, body: Schema.String, author: Author }),
+    ),
   }),
 });
 type Pr = typeof Pr.Type;
@@ -149,12 +152,11 @@ const Where = Schema.Struct({
  */
 const MAIN_OF = "{tested: .merge_base_commit.sha, tip: .base_commit.sha}";
 
-const mainArgs = (at: { readonly owner: string; readonly name: string }, base: string, head: string) => [
-  "api",
-  `repos/${at.owner}/${at.name}/compare/${base}...${head}`,
-  "--jq",
-  MAIN_OF,
-];
+const mainArgs = (
+  at: { readonly owner: string; readonly name: string },
+  base: string,
+  head: string,
+) => ["api", `repos/${at.owner}/${at.name}/compare/${base}...${head}`, "--jq", MAIN_OF];
 
 const Answer = Schema.Struct({
   data: Schema.Struct({
@@ -192,7 +194,9 @@ export const NOT_READ: readonly string[] = [
 ];
 
 /** `owner`, `name` and the number, from a pull request's URL. */
-export function prOf(url: string): { readonly owner: string; readonly name: string; readonly number: number } | null {
+export function prOf(
+  url: string,
+): { readonly owner: string; readonly name: string; readonly number: number } | null {
   const m = /github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)/.exec(url);
   return m === null ? null : { owner: m[1] as string, name: m[2] as string, number: Number(m[3]) };
 }
@@ -200,7 +204,10 @@ export function prOf(url: string): { readonly owner: string; readonly name: stri
 const ISSUE = String.raw`(?:(?:[\w.-]+\/[\w.-]+)?#\d+|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+)`;
 
 /** GitHub's own closing words: close, fix, resolve, in their three forms. */
-const CLOSES = new RegExp(String.raw`\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+${ISSUE}`, "i");
+const CLOSES = new RegExp(
+  String.raw`\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+${ISSUE}`,
+  "i",
+);
 
 const PART_OF = new RegExp(String.raw`\bpart of\s+${ISSUE}`, "i");
 /** The end of a match of either: the ticket, as `#N`, `owner/name#N` or an issue's URL. */
@@ -241,7 +248,10 @@ export function ticketIn(body: string): TicketRef | null {
  * The ticket a pull request's body serves, as `owner/name#N`, and how. A
  * bare `#N` is in the pull request's own repo, `at`. `none`: it names none.
  */
-export const ticketOf = (body: string, at: { readonly owner: string; readonly name: string }): PrFacts["ticket"] => {
+export const ticketOf = (
+  body: string,
+  at: { readonly owner: string; readonly name: string },
+): PrFacts["ticket"] => {
   const ticket = ticketIn(body);
   return ticket === null
     ? "none"
@@ -256,7 +266,8 @@ const isOneOf = (author: Author, logins: readonly string[]): boolean =>
   author !== null && logins.some((login) => login.toLowerCase() === author.login.toLowerCase());
 
 /** Whether a commit, written whole or short, is this head. */
-const isHead = (head: string, written: string): boolean => written.length >= 7 && head.startsWith(written);
+const isHead = (head: string, written: string): boolean =>
+  written.length >= 7 && head.startsWith(written);
 
 // ---------------------------------------------------------------- which reviews a pull request needs
 
@@ -323,7 +334,9 @@ export function verdictsAt(
 ): ReadonlyMap<string, "PASS" | "FAIL"> {
   const last = new Map<string, "PASS" | "FAIL">();
 
-  for (const comment of [...comments].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))) {
+  for (const comment of [...comments].sort(
+    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
+  )) {
     if (!isOneOf(comment.author, reviewers)) {
       continue;
     }
@@ -367,7 +380,9 @@ export function reviewKindsOf(
   const verdicts = verdictsAt(pr.headRefOid, pr.comments.nodes, reviewers);
   const needed = kindsNeeded(files, all);
   const alsoFailed = [...verdicts].flatMap(([kind, verdict]) =>
-    verdict === "FAIL" && !needed.includes(kind as ReviewKind["kind"]) ? [kind as ReviewKind["kind"]] : [],
+    verdict === "FAIL" && !needed.includes(kind as ReviewKind["kind"])
+      ? [kind as ReviewKind["kind"]]
+      : [],
   );
   const [first, ...rest] = [...needed, ...alsoFailed].map((kind): ReviewKind => {
     const verdict = verdicts.get(kind);
@@ -393,7 +408,9 @@ const SELF_APPROVAL = /control-plane-self-approval @ ([0-9a-f]{7,40})/;
 export function approvalNeeded(
   pr: Pr,
   codeowners: string | null,
-): { readonly kind: "not_needed" | "unknown" } | { readonly kind: "one_of"; readonly owners: readonly string[] } {
+):
+  | { readonly kind: "not_needed" | "unknown" }
+  | { readonly kind: "one_of"; readonly owners: readonly string[] } {
   if (codeowners === null) {
     return { kind: "unknown" };
   }
@@ -420,7 +437,8 @@ export function approvedBy(pr: Pr, owners: readonly string[]): "given" | "missin
 
   if (soleAuthor) {
     const said = pr.comments.nodes.some(
-      (c) => isOneOf(c.author, owners) && isHead(pr.headRefOid, SELF_APPROVAL.exec(c.body)?.[1] ?? ""),
+      (c) =>
+        isOneOf(c.author, owners) && isHead(pr.headRefOid, SELF_APPROVAL.exec(c.body)?.[1] ?? ""),
     );
     return said ? "given" : "missing";
   }
@@ -498,14 +516,25 @@ export function factsOf(
   const [last] = pr.commits.nodes;
 
   // The checks must be the head's own, and every thread must be in hand.
-  if (last === undefined || last.commit.oid !== pr.headRefOid || pr.reviewThreads.pageInfo.hasNextPage) {
+  if (
+    last === undefined ||
+    last.commit.oid !== pr.headRefOid ||
+    pr.reviewThreads.pageInfo.hasNextPage
+  ) {
     return null;
   }
 
   const rollup = last.commit.statusCheckRollup;
   return {
     head: pr.headRefOid,
-    state: pr.state === "MERGED" ? "merged" : pr.state === "CLOSED" ? "closed" : pr.isDraft ? "draft" : "open",
+    state:
+      pr.state === "MERGED"
+        ? "merged"
+        : pr.state === "CLOSED"
+          ? "closed"
+          : pr.isDraft
+            ? "draft"
+            : "open",
     ours: isOneOf(pr.author, accounts.own),
     ticket: ticketOf(pr.body, at),
     approval,
@@ -576,14 +605,19 @@ const accountsOf = (gh: Gh, owners: readonly string[]) =>
       return ask(gh, Team, TEAM, team).pipe(
         Effect.map(({ data }) => data.organization.team.members),
         Effect.match({
-          onSuccess: (m): readonly string[] | null => (m.pageInfo.hasNextPage ? null : m.nodes.map((n) => n.login)),
+          onSuccess: (m): readonly string[] | null =>
+            m.pageInfo.hasNextPage ? null : m.nodes.map((n) => n.login),
           onFailure: () => null,
         }),
       );
     },
     // One team at a time, in the order the owners are listed.
     { concurrency: 1 },
-  ).pipe(Effect.map((lists) => (lists.some((list) => list === null) ? null : lists.flatMap((list) => list ?? []))));
+  ).pipe(
+    Effect.map((lists) =>
+      lists.some((list) => list === null) ? null : lists.flatMap((list) => list ?? []),
+    ),
+  );
 
 /**
  * Read one pull request's facts through `gh`. An answer that does not parse,
@@ -600,7 +634,8 @@ export const readPrFacts =
         return yield* failed;
       }
 
-      const { headRefOid: head, baseRefName: base } = (yield* ask(gh, Where, WHERE, at)).data.repository.pullRequest;
+      const { headRefOid: head, baseRefName: base } = (yield* ask(gh, Where, WHERE, at)).data
+        .repository.pullRequest;
       const { repository } = (yield* ask(gh, Answer, QUERY, {
         ...at,
         // The protected files and their owners are the base branch's: a change cannot take itself out of them.
@@ -617,7 +652,8 @@ export const readPrFacts =
 
       const need = approvalDeclared(pr, textOf(repository.codeowners), declared.approval);
       const owners = need.kind === "one_of" ? yield* accountsOf(gh, need.owners) : null;
-      const approval = need.kind !== "one_of" ? need.kind : owners === null ? "unknown" : approvedBy(pr, owners);
+      const approval =
+        need.kind !== "one_of" ? need.kind : owners === null ? "unknown" : approvedBy(pr, owners);
       // Where main is, beside the head: a compare that breaks is a read that breaks, never a guess that it is current.
       const main = yield* answerOf(gh, Main, mainArgs(at, base, head));
       const facts = factsOf(
@@ -712,7 +748,9 @@ const ChangeAnswer = Schema.Struct({
 });
 
 const TicketAnswer = Schema.Struct({
-  data: Schema.Struct({ repository: Schema.Struct({ issue: Schema.Struct({ body: Schema.String }) }) }),
+  data: Schema.Struct({
+    repository: Schema.Struct({ issue: Schema.Struct({ body: Schema.String }) }),
+  }),
 });
 
 /** GitHub's comparison of two commits: the files that differ, the first 300 of them. */
@@ -725,7 +763,13 @@ const RED = ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "S
 
 /** How one check stands. A word this does not know waits: it is never taken for a pass. */
 const standsAs = (word: string | null): "green" | "red" | "pending" =>
-  word === null ? "pending" : GREEN.includes(word) ? "green" : RED.includes(word) ? "red" : "pending";
+  word === null
+    ? "pending"
+    : GREEN.includes(word)
+      ? "green"
+      : RED.includes(word)
+        ? "red"
+        : "pending";
 
 const checkOf = (context: Context) =>
   context.__typename === "StatusContext"
@@ -749,12 +793,17 @@ export type Counted = "required" | "every";
  * is red however many more there are to read. With none red, a list that was
  * not read whole is `unknown`.
  */
-export function checksOf(rollup: typeof Rollup.Type | undefined, counted: Counted = "required"): Change["checks"] {
+export function checksOf(
+  rollup: typeof Rollup.Type | undefined,
+  counted: Counted = "required",
+): Change["checks"] {
   if (rollup === null || rollup === undefined) {
     return { state: "pending", required: [] };
   }
 
-  const required = rollup.contexts.nodes.filter((context) => counted === "every" || context.isRequired).map(checkOf);
+  const required = rollup.contexts.nodes
+    .filter((context) => counted === "every" || context.isRequired)
+    .map(checkOf);
   const has = (state: "red" | "pending") => required.some((check) => check.state === state);
   const state = has("red")
     ? "red"
@@ -816,7 +865,8 @@ export const readChange =
               number: ticket.number,
             }).pipe(
               Effect.match({
-                onSuccess: (answer): Change["criteria"] => criteriaIn(answer.data.repository.issue.body),
+                onSuccess: (answer): Change["criteria"] =>
+                  criteriaIn(answer.data.repository.issue.body),
                 onFailure: () => null,
               }),
             );
@@ -840,7 +890,14 @@ export const readChange =
         pr: url,
         head,
         replay: asked !== null,
-        state: pr.state === "MERGED" ? "merged" : pr.state === "CLOSED" ? "closed" : pr.isDraft ? "draft" : "open",
+        state:
+          pr.state === "MERGED"
+            ? "merged"
+            : pr.state === "CLOSED"
+              ? "closed"
+              : pr.isDraft
+                ? "draft"
+                : "open",
         ticket:
           ticket === null
             ? "none"
@@ -850,8 +907,12 @@ export const readChange =
               },
         criteria,
         // A diff that did not come leaves the files without their text: neither is given.
-        files: paths === null || diff === null ? null : paths.map((path) => ({ path, kind: textKindOf(path) })),
-        kinds: paths === null || paths.length === 0 || rules === null ? null : kindsNeeded(paths, rules),
+        files:
+          paths === null || diff === null
+            ? null
+            : paths.map((path) => ({ path, kind: textKindOf(path) })),
+        kinds:
+          paths === null || paths.length === 0 || rules === null ? null : kindsNeeded(paths, rules),
         diff,
         deviations: deviationsIn(pr.body),
         checks: checksOf(repository.commit.statusCheckRollup, counted),
@@ -899,7 +960,12 @@ const RunNow = Schema.Struct({ status: Schema.String, run_attempt: Schema.Number
  * then GitHub still shows the old red run, which must not be taken for the
  * answer. A read that fails says "not yet".
  */
-export const checksSettledNow = (gh: Gh, url: string, head: string, after: readonly Rerun[]): Effect.Effect<boolean> =>
+export const checksSettledNow = (
+  gh: Gh,
+  url: string,
+  head: string,
+  after: readonly Rerun[],
+): Effect.Effect<boolean> =>
   Effect.gen(function* () {
     const at = prOf(url);
 
@@ -922,7 +988,10 @@ export const checksSettledNow = (gh: Gh, url: string, head: string, after: reado
     }
 
     for (const { run, attempt } of after) {
-      const now = yield* answerOf(gh, RunNow, ["api", `repos/${at.owner}/${at.name}/actions/runs/${run}`]);
+      const now = yield* answerOf(gh, RunNow, [
+        "api",
+        `repos/${at.owner}/${at.name}/actions/runs/${run}`,
+      ]);
 
       if (now.run_attempt <= attempt || now.status !== "completed") {
         return false;
@@ -987,7 +1056,9 @@ const QueueRecordNow = Schema.Struct({
 });
 
 /** How a pull request left the merge queue. `commit`: the commit on the base branch. */
-export type LeftQueue = { readonly reading: "landed"; readonly commit: string } | { readonly reading: "ejected" };
+export type LeftQueue =
+  | { readonly reading: "landed"; readonly commit: string }
+  | { readonly reading: "ejected" };
 
 const EJECTED: LeftQueue = { reading: "ejected" };
 
@@ -1052,7 +1123,10 @@ export function queueStep(
 ): { readonly watch: QueueWatch; readonly left: LeftQueue | null } {
   // Merged, and GitHub has not named the commit yet: not an answer yet.
   if (read.state === "MERGED") {
-    return { watch, left: read.commit === null ? null : { reading: "landed", commit: read.commit } };
+    return {
+      watch,
+      left: read.commit === null ? null : { reading: "landed", commit: read.commit },
+    };
   }
 
   if (read.state === "CLOSED") {
@@ -1061,7 +1135,8 @@ export function queueStep(
 
   if (read.events !== null) {
     const dates = read.events.map((event) => Date.parse(event.createdAt));
-    const before = watch.before !== undefined ? watch.before : dates.length === 0 ? null : Math.max(...dates);
+    const before =
+      watch.before !== undefined ? watch.before : dates.length === 0 ? null : Math.max(...dates);
     const last = read.events.at(-1);
     const thrownOut =
       last?.__typename === "RemovedFromMergeQueueEvent" &&
@@ -1123,7 +1198,12 @@ const until = <A>(every: number, read: Effect.Effect<A | null>): Stream.Stream<A
   );
 
 /** How the pull request leaves the queue: each read weighed with the ones before it, in a watch this one wait owns. A read that failed is not counted. */
-const leftQueue = (gh: Gh, url: string, every: number, limits: OutLimits): Stream.Stream<LeftQueue> =>
+const leftQueue = (
+  gh: Gh,
+  url: string,
+  every: number,
+  limits: OutLimits,
+): Stream.Stream<LeftQueue> =>
   Stream.suspend(() => {
     let watch = OPENED;
     return until(
@@ -1227,7 +1307,9 @@ export const codeHostOn = (
  * place of a file it lacks. `gh`: the GitHub CLI to run, for a test that
  * stands one in.
  */
-export const gitHubCodeHost = (config: Accounts & Polling & { readonly gh?: string; readonly declared?: Declared }) =>
+export const gitHubCodeHost = (
+  config: Accounts & Polling & { readonly gh?: string; readonly declared?: Declared },
+) =>
   Layer.succeed(
     CodeHost,
     codeHostOn((args) => sh(config.gh ?? "gh", args), config),
@@ -1242,7 +1324,9 @@ const FOLDER = /^(?!\.\.?(?:\/|$))[\w.-]+(?:\/(?!\.\.?(?:\/|$))[\w.-]+)*$/;
 /** The folders under one path, as GraphQL's `object(expression: "HEAD:<path>")` answers. */
 const TreeAt = Schema.NullOr(
   Schema.Struct({
-    entries: Schema.optional(Schema.Array(Schema.Struct({ name: Schema.String, type: Schema.String }))),
+    entries: Schema.optional(
+      Schema.Array(Schema.Struct({ name: Schema.String, type: Schema.String })),
+    ),
   }),
 );
 
@@ -1269,12 +1353,17 @@ const readFolders = (gh: Gh) => (repo: string, under: readonly string[]) =>
     }
 
     const trees = under
-      .map((path, i) => `f${i}: object(expression: "HEAD:${path}") { ... on Tree { entries { name type } } }`)
+      .map(
+        (path, i) =>
+          `f${i}: object(expression: "HEAD:${path}") { ... on Tree { entries { name type } } }`,
+      )
       .join(" ");
     const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${trees} } }`;
     const { data } = yield* ask(gh, Trees, query, { owner: at.owner, name: at.name });
     return under.flatMap((path, i) =>
-      (data.repository[`f${i}`]?.entries ?? []).filter((e) => e.type === "tree").map((e) => `${path}/${e.name}`),
+      (data.repository[`f${i}`]?.entries ?? [])
+        .filter((e) => e.type === "tree")
+        .map((e) => `${path}/${e.name}`),
     );
   });
 

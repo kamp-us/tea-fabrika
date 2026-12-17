@@ -3,6 +3,7 @@
 // names (see `Init.test-support.ts`), so no run can pass on less.
 import { expect, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Predicate, Stream } from "effect";
+
 import { Journal, Process } from "./index.ts";
 import {
   afterInit,
@@ -46,7 +47,12 @@ const ended = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
 const foldedWith = (init: Go, messages: ReadonlyArray<Go>) => {
   const want = expected("steps", [init, ...messages]);
 
-  return { ...want, outputs: want.outputs.slice(1), initReads: want.reads[0] ?? [], reads: want.reads.slice(1) };
+  return {
+    ...want,
+    outputs: want.outputs.slice(1),
+    initReads: want.reads[0] ?? [],
+    reads: want.reads.slice(1),
+  };
 };
 
 /** The checks every run of an init that ended well shares. */
@@ -57,10 +63,16 @@ const agree = (
   label: string,
 ) => {
   expect(record.began, `${label}: init ran once, before any step`).toEqual([0]);
-  expect(record.reads, `${label}: what init read, its own writes included`).toEqual([want.initReads]);
+  expect(record.reads, `${label}: what init read, its own writes included`).toEqual([
+    want.initReads,
+  ]);
   expect(seen.reads, `${label}: what each step read, from what init left`).toEqual(want.reads);
-  expect(seen.outputs, `${label}: one output after each step, and none after init`).toEqual(want.outputs);
-  expect(changes(seen.saves), `${label}: what was saved, init's writes first`).toEqual(changes(want.models));
+  expect(seen.outputs, `${label}: one output after each step, and none after init`).toEqual(
+    want.outputs,
+  );
+  expect(changes(seen.saves), `${label}: what was saved, init's writes first`).toEqual(
+    changes(want.models),
+  );
   expect(Exit.isSuccess(seen.exit), `${label}: the stream ends well`).toBe(true);
   expect(seen.heard, `${label}: the reporter hears nothing`).toEqual([]);
 };
@@ -91,13 +103,18 @@ it.effect.prop(
       const none = yield* execute(withInit(init, record), []);
 
       agree(none, record, foldedWith(init, []), "an empty input");
-      expect(changes(none.saves).length, "an empty input: init's writes are saved all the same").toBe(1);
+      expect(
+        changes(none.saves).length,
+        "an empty input: init's writes are saved all the same",
+      ).toBe(1);
     }),
   check(200),
 );
 
 /** How a failed init ends a run: its reasons, as `reasons` writes them, or the message of the one defect it ends with. */
-type Stop = { readonly reasons: ReadonlyArray<string> } | { readonly defect: string; readonly interrupted?: true };
+type Stop =
+  | { readonly reasons: ReadonlyArray<string> }
+  | { readonly defect: string; readonly interrupted?: true };
 
 // I2. Plant: report init's typed error and read the input, and (e) is red; fail with the whole Cause, interrupt included, and `failAndInterrupt` is red;
 // skip `orDie` for a defect, and (r) is red; read the kept failure before waiting for the engine to go idle, and (e) is red; take an interrupt-only
@@ -133,7 +150,12 @@ it.effect.prop(
           form: "effect",
           stop: { reasons: ["fail refused 0"] },
         },
-        { label: "a defect", init: failingInit(draw, "die"), form: "generator", stop: { reasons: ["die defect 0"] } },
+        {
+          label: "a defect",
+          init: failingInit(draw, "die"),
+          form: "generator",
+          stop: { reasons: ["die defect 0"] },
+        },
         {
           label: "a typed error beside a defect",
           init: failingInit(draw, "failAndDie"),
@@ -196,7 +218,10 @@ it.effect.prop(
         expect(Exit.isFailure(seen.exit), `${label}: the stream fails`).toBe(true);
 
         if ("reasons" in stop) {
-          expect(ended(seen.exit), `${label}: the stream ends with init's reasons, in order`).toEqual(stop.reasons);
+          expect(
+            ended(seen.exit),
+            `${label}: the stream ends with init's reasons, in order`,
+          ).toEqual(stop.reasons);
         } else {
           const cause = Exit.isFailure(seen.exit) ? seen.exit.cause : Cause.empty;
 
@@ -204,8 +229,12 @@ it.effect.prop(
           expect(Cause.hasDies(cause), `${label}: it ends as a defect`).toBe(true);
 
           if (stop.defect !== "") {
-            expect(defectMessage(seen.exit), `${label}: the defect names the program`).toBe(stop.defect);
-            expect(ended(seen.exit), `${label}: and it is the one reason`).toEqual([`die Error: ${stop.defect}`]);
+            expect(defectMessage(seen.exit), `${label}: the defect names the program`).toBe(
+              stop.defect,
+            );
+            expect(ended(seen.exit), `${label}: and it is the one reason`).toEqual([
+              `die Error: ${stop.defect}`,
+            ]);
           }
 
           if (stop.interrupted === true) {
@@ -235,7 +264,9 @@ it.effect.prop(
       ]);
       expect(met.reads.length, `${label}: no step runs past the clash`).toBe(twin.inInit ? 0 : 1);
       expect(met.outputs, `${label}: nothing is shown`).toEqual([]);
-      expect(changes(met.saves), `${label}: only what init saved, when it ended well`).toEqual(clash.saved);
+      expect(changes(met.saves), `${label}: only what init saved, when it ended well`).toEqual(
+        clash.saved,
+      );
       expect(met.heard, `${label}: the reporter hears nothing`).toEqual([]);
     }),
   check(200),
@@ -288,9 +319,16 @@ it.effect.prop(
           const want = foldedWith(args[index].init, lists[index]);
           const label = `${kind}, process ${index}`;
 
-          expect(records[index].began, `${label}: its init ran once, before any of its steps`).toEqual([0]);
-          expect(records[index].given, `${label}: its init was handed its own args`).toEqual([{ args: args[index] }]);
-          expect(records[index].reads, `${label}: what its own init read`).toEqual([want.initReads]);
+          expect(
+            records[index].began,
+            `${label}: its init ran once, before any of its steps`,
+          ).toEqual([0]);
+          expect(records[index].given, `${label}: its init was handed its own args`).toEqual([
+            { args: args[index] },
+          ]);
+          expect(records[index].reads, `${label}: what its own init read`).toEqual([
+            want.initReads,
+          ]);
           expect(reads[index], `${label}: what its own steps read`).toEqual(want.reads);
         }
       }
@@ -320,14 +358,21 @@ it.effect.prop(
         const label = `an init that ends with ${init.ending}`;
 
         expect(asEffect.began, `${label}: the Effect form ran once`).toEqual([0]);
-        expect(asEffect.reads, `${label}: and read what the generator form read`).toEqual(asGenerator.reads);
+        expect(asEffect.reads, `${label}: and read what the generator form read`).toEqual(
+          asGenerator.reads,
+        );
         expect(fromEffect.outputs, `${label}: the same outputs`).toEqual(fromGenerator.outputs);
         expect(fromEffect.reads, `${label}: the same step reads`).toEqual(fromGenerator.reads);
-        expect(changes(fromEffect.saves), `${label}: the same saves`).toEqual(changes(fromGenerator.saves));
-        expect(ended(fromEffect.exit), `${label}: the same exit`).toEqual(ended(fromGenerator.exit));
-        expect(Exit.isSuccess(fromEffect.exit), `${label}: ending well as the generator form does`).toBe(
-          Exit.isSuccess(fromGenerator.exit),
+        expect(changes(fromEffect.saves), `${label}: the same saves`).toEqual(
+          changes(fromGenerator.saves),
         );
+        expect(ended(fromEffect.exit), `${label}: the same exit`).toEqual(
+          ended(fromGenerator.exit),
+        );
+        expect(
+          Exit.isSuccess(fromEffect.exit),
+          `${label}: ending well as the generator form does`,
+        ).toBe(Exit.isSuccess(fromGenerator.exit));
       }
 
       expect(
@@ -351,7 +396,9 @@ it.effect.prop(
 
       expect(record.given, "init was handed the args").toEqual([{ args }]);
       expect(
-        record.given.every((handed) => Predicate.hasProperty(handed, "args") && handed.args === args),
+        record.given.every(
+          (handed) => Predicate.hasProperty(handed, "args") && handed.args === args,
+        ),
         "the very value the process was started with",
       ).toBe(true);
 
@@ -384,7 +431,11 @@ it.effect(
           ],
           ending: "wait",
         });
-        const queued = Go.make({ id: 1, ops: [{ target: "plain", kind: "read", value: 0 }], ending: "ok" });
+        const queued = Go.make({
+          id: 1,
+          ops: [{ target: "plain", kind: "read", value: 0 }],
+          ending: "ok",
+        });
         const shown: Array<unknown> = [];
 
         const fiber = yield* withInit(
@@ -409,9 +460,10 @@ it.effect(
         const exit = yield* Fiber.await(fiber);
 
         expect(hold.cut, "init's own onInterrupt ran").toEqual([0]);
-        expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), "the run's exit is interrupt-only").toBe(
-          true,
-        );
+        expect(
+          Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),
+          "the run's exit is interrupt-only",
+        ).toBe(true);
         expect(record.began, "init ran once").toEqual([0]);
         expect(reads, "no step runs").toEqual([]);
         expect(shown, "nothing is shown").toEqual([]);
@@ -424,7 +476,10 @@ it.effect(
 const calls = ["program.read", "program.set", "program.update"] as const;
 
 const count = (messages: ReadonlyArray<Go>, kind: "read" | "set" | "update") =>
-  messages.reduce((total, message) => total + message.ops.filter((operation) => operation.kind === kind).length, 0);
+  messages.reduce(
+    (total, message) => total + message.ops.filter((operation) => operation.kind === kind).length,
+    0,
+  );
 
 // IS1. Plant: name the span `init`, and the init lines are red; run the body outside the span, and the state-call parent line is red; send the init Cmd
 // for every program, and the no-init line is red.
@@ -452,25 +507,38 @@ it.effect.prop(
 
         expect(inits.length, `${label}: one init span`).toBe(1);
         expect(span?.parent, `${label}: its parent is the run span`).toBe(run?.spanId);
-        expect([...(span?.attributes.entries() ?? [])], `${label}: it names the program and holds no value`).toEqual([
-          ["kalfa.program.name", "steps"],
-        ]);
         expect(
-          calls.map((name) => spans.filter((found) => found.name === name && found.parent === span?.spanId).length),
+          [...(span?.attributes.entries() ?? [])],
+          `${label}: it names the program and holds no value`,
+        ).toEqual([["kalfa.program.name", "steps"]]);
+        expect(
+          calls.map(
+            (name) =>
+              spans.filter((found) => found.name === name && found.parent === span?.spanId).length,
+          ),
           `${label}: each of init's state calls is in its span`,
         ).toEqual([count([init], "read"), count([init], "set"), count([init], "update")]);
 
         if (init.ending === "ok") {
           const [step] = steps;
 
-          expect(span?.exit !== undefined && Exit.isSuccess(span.exit), `${label}: it ends well`).toBe(true);
+          expect(
+            span?.exit !== undefined && Exit.isSuccess(span.exit),
+            `${label}: it ends well`,
+          ).toBe(true);
           expect(
             made.at("end", span?.spanId ?? "") < made.at("start", step?.spanId ?? ""),
             `${label}: it ends before the first step starts`,
           ).toBe(true);
-          expect(made.at("end", span?.spanId ?? ""), `${label}: and it ends`).toBeGreaterThanOrEqual(0);
+          expect(
+            made.at("end", span?.spanId ?? ""),
+            `${label}: and it ends`,
+          ).toBeGreaterThanOrEqual(0);
         } else {
-          expect(span?.exit !== undefined && Exit.isFailure(span.exit), `${label}: it ends failed`).toBe(true);
+          expect(
+            span?.exit !== undefined && Exit.isFailure(span.exit),
+            `${label}: it ends failed`,
+          ).toBe(true);
           expect(steps, `${label}: and no step starts`).toEqual([]);
         }
       }
@@ -478,15 +546,18 @@ it.effect.prop(
       // (p) a program with no init
       const bare = timeline();
 
-      yield* execute((reads) => stepsProgram(reads)(), messages).pipe(Effect.withTracer(bare.tracer));
+      yield* execute((reads) => stepsProgram(reads)(), messages).pipe(
+        Effect.withTracer(bare.tracer),
+      );
 
       expect(
         bare.spans().filter((span) => span.name === "program.init"),
         "a program with no init makes no init span",
       ).toEqual([]);
-      expect(bare.spans().filter((span) => span.name === "program.step").length, "and its steps run as before").toBe(
-        messages.length,
-      );
+      expect(
+        bare.spans().filter((span) => span.name === "program.step").length,
+        "and its steps run as before",
+      ).toBe(messages.length);
     }),
   check(100),
 );

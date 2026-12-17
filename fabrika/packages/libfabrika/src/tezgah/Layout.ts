@@ -11,7 +11,15 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { type Container, Dir, type Layout, type Part, type TileId, type Workspace } from "./Workspace.ts";
+
+import {
+  type Container,
+  Dir,
+  type Layout,
+  type Part,
+  type TileId,
+  type Workspace,
+} from "./Workspace.ts";
 
 /** How far a container's percents may drift from 100 by float rounding before it is untidy. */
 const DRIFT = 1e-6;
@@ -46,7 +54,12 @@ export type Violation = typeof Violation.Type;
  *
  * @category models
  */
-export type Rect = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+export type Rect = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
 
 const V = Violation.cases;
 
@@ -90,7 +103,10 @@ const placed = (node: Layout, at: TileId, dir: Dir, tile: TileId): Layout => {
 
   return {
     dir: node.dir,
-    parts: Arr.map(node.parts, (p) => ({ percent: p.percent, inner: placed(p.inner, at, dir, tile) })),
+    parts: Arr.map(node.parts, (p) => ({
+      percent: p.percent,
+      inner: placed(p.inner, at, dir, tile),
+    })),
   };
 };
 
@@ -109,7 +125,12 @@ const focused = (recent: ReadonlyArray<TileId>, tile: TileId): ReadonlyArray<Til
 export const split = (w: Workspace, at: TileId, dir: Dir, tile: TileId): Workspace =>
   !order(w.layout).includes(at) || order(w.layout).includes(tile)
     ? w
-    : { ...w, layout: placed(w.layout, at, dir, tile), focus: tile, recent: focused(w.recent, tile) };
+    : {
+        ...w,
+        layout: placed(w.layout, at, dir, tile),
+        focus: tile,
+        recent: focused(w.recent, tile),
+      };
 
 /**
  * Focuses `tile`: it comes first in `recent`, the rest keep their order, and the layout stays. A
@@ -141,7 +162,10 @@ const settled = (dir: Dir, parts: ReadonlyArray<Part>): Layout | null => {
 
   const rest = Arr.reduce(merged.slice(0, -1), 0, (total, p) => total + p.percent);
 
-  return { dir, parts: Arr.map(merged, (p, i) => (i === merged.length - 1 ? { ...p, percent: 100 - rest } : p)) };
+  return {
+    dir,
+    parts: Arr.map(merged, (p, i) => (i === merged.length - 1 ? { ...p, percent: 100 - rest } : p)),
+  };
 };
 
 /** The layout without `tile`: its share goes to the part before it, or after it when it is first. */
@@ -236,7 +260,9 @@ export const rects = (
       const share = (left * p.percent) / 100;
       walk(
         p.inner,
-        row ? { x: at, y: r.y, width: share, height: r.height } : { x: r.x, y: at, width: r.width, height: share },
+        row
+          ? { x: at, y: r.y, width: share, height: r.height }
+          : { x: r.x, y: at, width: r.width, height: share },
       );
       at += share + options.gap;
     }

@@ -3,6 +3,7 @@
 // compile error. The helper holds the law's lines and takes its values as parameters, and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Effect, type Redacted } from "effect";
+
 import * as Errors from "./Errors.ts";
 import { ChatRefused, ChatUnavailable } from "./Ledger.test-support.ts";
 
@@ -12,16 +13,27 @@ import { ChatRefused, ChatUnavailable } from "./Ledger.test-support.ts";
 /** The keys of each member of a union, not only the keys they share. */
 type MemberKeys<T> = T extends unknown ? keyof T : never;
 
-const errorTypes = (raw: Error, hidden: Redacted.Redacted<Error>, plain: string, refusal: Errors.Refusal) => {
+const errorTypes = (
+  raw: Error,
+  hidden: Redacted.Redacted<Error>,
+  plain: string,
+  refusal: Errors.Refusal,
+) => {
   // The two unions are exactly their members.
   expectTypeOf<Errors.Refusal>().toEqualTypeOf<
-    Errors.BadEntry | Errors.IdReused | Errors.TooBig | Errors.AdmissionRefused | Errors.RevisionConflict
+    | Errors.BadEntry
+    | Errors.IdReused
+    | Errors.TooBig
+    | Errors.AdmissionRefused
+    | Errors.RevisionConflict
   >();
   // An empty list of types is a read's own error: it is neither a refusal nor a failure.
   expectTypeOf<Errors.EmptyTypes>().not.toExtend<Errors.Refusal>();
   expectTypeOf<Errors.EmptyTypes>().not.toExtend<Errors.Failure>();
   expectTypeOf<Errors.Refusal>().not.toExtend<Errors.EmptyTypes>();
-  expectTypeOf<Errors.Failure>().toEqualTypeOf<Errors.Unreachable | Errors.BadRow | Errors.StorageFailed>();
+  expectTypeOf<Errors.Failure>().toEqualTypeOf<
+    Errors.Unreachable | Errors.BadRow | Errors.StorageFailed
+  >();
 
   // A failure is made with a cause that is held hidden: a raw error, a text or no cause is no cause.
   // @ts-expect-error a raw error is no cause: a cause is made hidden first
@@ -73,7 +85,9 @@ const errorTypes = (raw: Error, hidden: Redacted.Redacted<Error>, plain: string,
   expectTypeOf<Errors.Failure>().not.toExtend<Errors.Refusal>();
 
   // A handler catches each of the nine by its tag, and what it leaves is the rest.
-  const handled = (effect: Effect.Effect<never, Errors.Refusal | Errors.EmptyTypes | Errors.Failure>) =>
+  const handled = (
+    effect: Effect.Effect<never, Errors.Refusal | Errors.EmptyTypes | Errors.Failure>,
+  ) =>
     effect.pipe(
       Effect.catchTags({
         BadEntry: () => Effect.succeed("bad"),
@@ -89,7 +103,16 @@ const errorTypes = (raw: Error, hidden: Redacted.Redacted<Error>, plain: string,
 
   expectTypeOf(handled).returns.toEqualTypeOf<Effect.Effect<string, Errors.StorageFailed>>();
 
-  return [rawUnreachable, rawBadRow, rawStorage, textUnreachable, noneBadRow, wrapper, refused, textReason];
+  return [
+    rawUnreachable,
+    rawBadRow,
+    rawStorage,
+    textUnreachable,
+    noneBadRow,
+    wrapper,
+    refused,
+    textReason,
+  ];
 };
 
 it("D6 type: Refusal is the five refusals and Failure the three failures, a failure holds its cause hidden, and a package above wraps them and catches each by its tag", () => {

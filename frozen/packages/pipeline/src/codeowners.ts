@@ -90,7 +90,9 @@ export type CheckChange = Extract<typeof exam.schema.Type, { readonly kind: "ask
 /** The guarded paths as the ask a stage ends on. `null`: none are guarded, so nothing to ask. */
 export function checkChange(files: readonly string[]): CheckChange | null {
   const [first, ...rest] = files;
-  return first === undefined ? null : { kind: "ask", who: "owner", for: "check_change", files: [first, ...rest] };
+  return first === undefined
+    ? null
+    : { kind: "ask", who: "owner", for: "check_change", files: [first, ...rest] };
 }
 
 /** Every owner the file names, each once: the people any one of whom may approve. */

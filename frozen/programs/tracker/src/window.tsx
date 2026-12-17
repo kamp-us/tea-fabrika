@@ -13,9 +13,22 @@ import {
   useRef,
   useState,
 } from "react";
+
 import { AskStatus, AskView, StopView } from "./ask-window.tsx";
 import { lineOf, waits } from "./head.ts";
-import type { Head, Hint, OpenAsk, Opened, PullRequest, Row, Show, Shown, Summary, tracker, Write } from "./index.ts";
+import type {
+  Head,
+  Hint,
+  OpenAsk,
+  Opened,
+  PullRequest,
+  Row,
+  Show,
+  Shown,
+  Summary,
+  tracker,
+  Write,
+} from "./index.ts";
 import { piecesOf } from "./links.ts";
 
 // The tracker's window: plain React, keyboard first. It draws the view it is handed and sends one
@@ -107,7 +120,9 @@ export function TrackerWindow({ view, send }: WindowProps<typeof tracker>) {
   const [comments, setComments] = useState<Readonly<Record<number, string>>>({});
   const { page } = view;
   const asks =
-    page.kind === "list" ? [] : (page.opened?.asks ?? []).map((ask) => ({ ticket: page.number, ask: ask.ask }));
+    page.kind === "list"
+      ? []
+      : (page.opened?.asks ?? []).map((ask) => ({ ticket: page.number, ask: ask.ask }));
   return (
     <section className="tracker" aria-label="tracker">
       <AskStatus asks={asks} left={asks.length}>
@@ -160,13 +175,16 @@ function Notices({ view }: { readonly view: Shown }) {
           <p>
             Not saved: {said(view.failed.write)}. {view.failed.why}
           </p>
-          {"body" in view.failed.write && view.failed.write.body !== "" ? <pre>{view.failed.write.body}</pre> : null}
+          {"body" in view.failed.write && view.failed.write.body !== "" ? (
+            <pre>{view.failed.write.body}</pre>
+          ) : null}
         </div>
       )}
       {view.problems.length === 0 ? null : (
         <details className="tracker-problems">
           <summary>
-            {view.problems.length} row{view.problems.length === 1 ? "" : "s"} on the ledger did not read
+            {view.problems.length} row{view.problems.length === 1 ? "" : "s"} on the ledger did not
+            read
           </summary>
           <ul>
             {view.problems.map((p) => (
@@ -373,7 +391,13 @@ function ListPage(props: {
 
   return (
     // The list's keys are heard on the whole page, so they still work when a filter leaves no row.
-    <section aria-label="list page" className="tracker-page" ref={pageRef} tabIndex={-1} onKeyDown={onListKey}>
+    <section
+      aria-label="list page"
+      className="tracker-page"
+      ref={pageRef}
+      tabIndex={-1}
+      onKeyDown={onListKey}
+    >
       <div className="tracker-bar">
         <fieldset className="tracker-shows" aria-label="show">
           {SHOWS.map((s) => (
@@ -448,7 +472,11 @@ function ListPage(props: {
               <small>
                 <Kbd>Ctrl</Kbd> <Kbd>Enter</Kbd> files it
               </small>
-              <button type="submit" className="tracker-primary" disabled={draft.title.trim() === ""}>
+              <button
+                type="submit"
+                className="tracker-primary"
+                disabled={draft.title.trim() === ""}
+              >
                 File ticket
               </button>
             </div>
@@ -567,7 +595,9 @@ function ListPage(props: {
 
 /** Why the app suggests an area, in words: what it read. */
 const whyOf = (s: Suggested): string =>
-  s._tag === "titles" ? `${s.tickets} open titles start with "${s.word}:"` : `the folder ${s.path} in the code`;
+  s._tag === "titles"
+    ? `${s.tickets} open titles start with "${s.word}:"`
+    : `the folder ${s.path} in the code`;
 
 /**
  * The areas Enter makes: the ticked suggestions in the order shown, then the typed name unless a
@@ -674,8 +704,8 @@ function FirstAreas(props: {
     >
       <legend>Pick your first areas</legend>
       <p id={about}>
-        An area is a part of the project, such as the app or the lane. Tick the ones you want, or type a name. Nothing
-        is made until you press Enter.
+        An area is a part of the project, such as the app or the lane. Tick the ones you want, or
+        type a name. Nothing is made until you press Enter.
       </p>
       {suggestions.length === 0 ? (
         <p className="tracker-note">Nothing to suggest from the titles or the folders yet.</p>
@@ -746,7 +776,12 @@ const emptyOf = (
 };
 
 const StateGlyph = ({ state }: { readonly state: Summary["state"] }) => (
-  <svg className={`tracker-glyph tracker-state-${state}`} viewBox="0 0 16 16" role="img" aria-label={state}>
+  <svg
+    className={`tracker-glyph tracker-state-${state}`}
+    viewBox="0 0 16 16"
+    role="img"
+    aria-label={state}
+  >
     {state === "open" ? (
       <circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
     ) : (
@@ -809,7 +844,10 @@ const StateBadge = ({ state }: { readonly state: Summary["state"] }) => (
 
 /** A ticket's top line, from its facts. A line that waits on the owner is marked so. */
 const HeadLine = ({ head }: { readonly head: Head }) => (
-  <span className={`tracker-head-line tracker-head-${head._tag}`} data-waits={waits(head) ? "" : undefined}>
+  <span
+    className={`tracker-head-line tracker-head-${head._tag}`}
+    data-waits={waits(head) ? "" : undefined}
+  >
     {lineOf(head, (at) => whenOf(at, Date.now()))}
   </span>
 );
@@ -862,7 +900,13 @@ function TicketPage(props: {
   return (
     <div className="tracker-page">
       <div className="tracker-head">
-        <button type="button" className="tracker-back" ref={backRef} onClick={back} onKeyDown={onPageKey}>
+        <button
+          type="button"
+          className="tracker-back"
+          ref={backRef}
+          onClick={back}
+          onKeyDown={onPageKey}
+        >
           ← Tickets
         </button>
         <Kbd>Esc</Kbd>
@@ -884,7 +928,9 @@ function TicketPage(props: {
               key={hint.of}
               number={number}
               hint={hint}
-              saving={saving.some((w) => w.kind === "rate_duplicate" && w.ticket === number && w.of === hint.of)}
+              saving={saving.some(
+                (w) => w.kind === "rate_duplicate" && w.ticket === number && w.of === hint.of,
+              )}
               act={act}
               onKey={onPageKey}
             />
@@ -902,7 +948,11 @@ function TicketPage(props: {
             ))}
           </ol>
           {opened.asks.map((ask) => (
-            <AskBox key={new AskIdentity({ ticket: number, ask: ask.ask }).key} number={number} ask={ask} />
+            <AskBox
+              key={new AskIdentity({ ticket: number, ask: ask.ask }).key}
+              number={number}
+              ask={ask}
+            />
           ))}
           <form className="tracker-composer tracker-reply" onSubmit={comment} aria-label="comment">
             <textarea
@@ -928,7 +978,12 @@ function TicketPage(props: {
               <button
                 type="button"
                 onKeyDown={onPageKey}
-                onClick={() => act({ type: ticket.state === "open" ? "close" : "reopen", value: { ticket: number } })}
+                onClick={() =>
+                  act({
+                    type: ticket.state === "open" ? "close" : "reopen",
+                    value: { ticket: number },
+                  })
+                }
               >
                 {ticket.state === "open" ? "Close ticket" : "Reopen ticket"}
               </button>
@@ -940,7 +995,12 @@ function TicketPage(props: {
               >
                 Request changes
               </button>
-              <button type="submit" className="tracker-primary" disabled={draft.trim() === ""} onKeyDown={onPageKey}>
+              <button
+                type="submit"
+                className="tracker-primary"
+                disabled={draft.trim() === ""}
+                onKeyDown={onPageKey}
+              >
                 Comment
               </button>
             </div>
@@ -956,7 +1016,13 @@ function TicketPage(props: {
  * shows its own URL, so what it says is what opens. Esc on it goes back to the list, as everywhere
  * on the page.
  */
-const Body = ({ text, onKey }: { readonly text: string; readonly onKey: (e: KeyboardEvent) => void }) => (
+const Body = ({
+  text,
+  onKey,
+}: {
+  readonly text: string;
+  readonly onKey: (e: KeyboardEvent) => void;
+}) => (
   <div className="tracker-body">
     {piecesOf(text).map((piece, i) =>
       piece.kind === "text" ? (
@@ -975,7 +1041,13 @@ const Body = ({ text, onKey }: { readonly text: string; readonly onKey: (e: Keyb
 const STRONG: ReadonlySet<string> = new Set(["closed", "reopened", "answered"]);
 
 /** One fact's row: who, what, the quieter part, when, and the text written with it. */
-const TimelineRow = ({ row, onKey }: { readonly row: Row; readonly onKey: (e: KeyboardEvent) => void }): ReactNode => (
+const TimelineRow = ({
+  row,
+  onKey,
+}: {
+  readonly row: Row;
+  readonly onKey: (e: KeyboardEvent) => void;
+}): ReactNode => (
   <li className={`tracker-entry tracker-fact-${row.type}`}>
     <p className="tracker-meta">
       <Who of={row} /> {STRONG.has(row.type) ? <strong>{row.text}</strong> : row.text}{" "}
@@ -1011,7 +1083,11 @@ function DuplicateHint(props: {
   const rate = (says: "accept" | "dismiss") =>
     act({ type: "rate_duplicate", value: { ticket: number, of: hint.of, says } });
   return (
-    <section className="tracker-hint" data-says={hint.says ?? undefined} aria-label={`maybe the same as #${hint.of}`}>
+    <section
+      className="tracker-hint"
+      data-says={hint.says ?? undefined}
+      aria-label={`maybe the same as #${hint.of}`}
+    >
       <p className="tracker-hint-what">
         Maybe the same as{" "}
         <button
@@ -1026,7 +1102,9 @@ function DuplicateHint(props: {
         {hint.state === "closed" ? <span className="tracker-quiet"> (closed)</span> : null}
       </p>
       <div className="tracker-row">
-        <small className="tracker-quiet">Jev {hint.yes.toFixed(2)}. A hint: nothing is closed.</small>
+        <small className="tracker-quiet">
+          Jev {hint.yes.toFixed(2)}. A hint: nothing is closed.
+        </small>
         <button
           type="button"
           aria-pressed={hint.says === "accept"}

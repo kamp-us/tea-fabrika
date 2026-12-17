@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { harnessOf, type PendingAsk } from "@kampus/fabrika-old/agents/acp";
@@ -10,6 +11,7 @@ import { TOOLS } from "@kampus/fabrika-old/agents/sandbox";
 import { memoryTracing } from "@kampus/fabrika-old/otel";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { FABRIKA_VIEWING } from "../../trace/viewing.ts";
 import {
   ALLOWED,
@@ -34,7 +36,9 @@ import { REPORT_TOOL, reportServer } from "./report.ts";
 
 const HOOK = fileURLToPath(new URL("./check-hook.ts", import.meta.url));
 
-const ACP_PARENT = fileURLToPath(new URL("../../../../../fixtures/builder-stop/acp-parent.ts", import.meta.url));
+const ACP_PARENT = fileURLToPath(
+  new URL("../../../../../fixtures/builder-stop/acp-parent.ts", import.meta.url),
+);
 
 const scratch = () => realpathSync(mkdtempSync(join(tmpdir(), "builder-acp-")));
 
@@ -252,7 +256,13 @@ describe("the check hook, as the CLI runs it", () => {
 });
 
 /** One MCP call to the report server, as the CLI makes it: JSON-RPC over HTTP. */
-const mcp = async (url: string, session: string | null, id: number, method: string, params: unknown) => {
+const mcp = async (
+  url: string,
+  session: string | null,
+  id: number,
+  method: string,
+  params: unknown,
+) => {
   const response = await fetch(url, {
     method: "POST",
     headers: {
@@ -344,7 +354,9 @@ describe("whole turns on the fake agent", () => {
     const t = await turn(folder, { prompt: "write", verdict: verdictOf(builderCheck(folder, [])) });
     expect(t.mode).toBe("default");
     expect(t.asks).toBe(1);
-    expect(t.calls).toMatchObject([{ tool: "Write", asked: true, refused: null, status: "completed" }]);
+    expect(t.calls).toMatchObject([
+      { tool: "Write", asked: true, refused: null, status: "completed" },
+    ]);
     expect(existsSync(join(folder, "written.txt"))).toBe(true);
   });
 
@@ -399,11 +411,17 @@ describe("whole turns on the fake agent", () => {
   it("under the guard: kill -9 of the run's process mid turn stops the guard and the agent, and frees the copy", async () => {
     const folder = scratch();
     const lock = join(folder, "copy.lock");
-    const parent = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", ACP_PARENT, folder, lock], {
-      stdio: "ignore",
-    });
+    const parent = spawn(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", ACP_PARENT, folder, lock],
+      {
+        stdio: "ignore",
+      },
+    );
     const log = join(folder, ".fake-acp", "log");
-    expect(await until(() => existsSync(log) && readFileSync(log, "utf8").includes("prompt"), 8_000)).toBe(true);
+    expect(
+      await until(() => existsSync(log) && readFileSync(log, "utf8").includes("prompt"), 8_000),
+    ).toBe(true);
     const under = descendantsOf(parent.pid ?? -1);
     expect(under.length).toBeGreaterThanOrEqual(2);
     expect(under.every(alive)).toBe(true);

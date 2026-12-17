@@ -4,6 +4,7 @@
 import { assert, expect, it } from "@effect/vitest";
 import { Effect, Option, Predicate, Schema } from "effect";
 import { Socket } from "effect/socket";
+
 import { Format, FormatError, NoSharedVersion } from "./index.ts";
 import {
   attempt,
@@ -110,7 +111,9 @@ it.effect.prop(
 
         const exit = Option.getOrElse(run.exit, () => assert.fail("connect stalled"));
         expect(
-          Option.map(failureFrom(exit).error, (error) => (Predicate.hasProperty(error, "_tag") ? error._tag : error)),
+          Option.map(failureFrom(exit).error, (error) =>
+            Predicate.hasProperty(error, "_tag") ? error._tag : error,
+          ),
           "not a FormatError or a SocketError",
         ).toEqual(Option.some("AppFailure"));
       }
@@ -128,7 +131,10 @@ it.effect.prop(
         });
 
         const exit = Option.getOrElse(run.exit, () => assert.fail(`${name}: connect stalled`));
-        expect(Option.getOrUndefined(failureFrom(exit).error), `${name}: the app's own error, as it was`).toBe(own);
+        expect(
+          Option.getOrUndefined(failureFrom(exit).error),
+          `${name}: the app's own error, as it was`,
+        ).toBe(own);
         expect(
           Option.map(run.seen.close, ({ code, reason }) => ({ code, reason })),
           `${name}: closed with 1000 and no reason`,
@@ -160,11 +166,10 @@ it.effect.prop(
         const hello = holds(out.seen.frames[0] ?? "");
 
         expect(hello.method, `${each.name}: the method`).toBe("hello");
-        expect(Object.keys(hello.params.value).sort(), `${each.name}: the keys of the value`).toEqual([
-          "features",
-          "proof",
-          "versions",
-        ]);
+        expect(
+          Object.keys(hello.params.value).sort(),
+          `${each.name}: the keys of the value`,
+        ).toEqual(["features", "proof", "versions"]);
         assert.deepStrictEqual(
           hello.params.value.versions,
           [...each.client.versions],
@@ -244,7 +249,9 @@ it.effect.prop(
 
             expect(defect, `${name}: never a defect`).toBe(false);
             expect(
-              Option.flatMap(error, (each) => (Socket.isSocketError(each) ? closeFrom(each) : Option.none())),
+              Option.flatMap(error, (each) =>
+                Socket.isSocketError(each) ? closeFrom(each) : Option.none(),
+              ),
               `${name}: the close, as Effect's SocketError holds it`,
             ).toEqual(Option.some({ code: closeCode, reason }));
           }
@@ -270,12 +277,15 @@ it.effect.prop(
 
       for (const each of refusals) {
         const run = yield* attempt(each);
-        const close = Option.getOrElse(run.seen.close, () => assert.fail(`${each.name}: the far end read no close`));
+        const close = Option.getOrElse(run.seen.close, () =>
+          assert.fail(`${each.name}: the far end read no close`),
+        );
         const tag = REFUSAL_TAGS[each.expected.kind === "format" ? "format" : "noShared"];
 
-        expect(close.code >= REFUSED.low && close.code <= REFUSED.high, `${each.name}: a code of 4000 to 4999`).toBe(
-          true,
-        );
+        expect(
+          close.code >= REFUSED.low && close.code <= REFUSED.high,
+          `${each.name}: a code of 4000 to 4999`,
+        ).toBe(true);
         expect(close.reason?.includes(tag), `${each.name}: the reason names ${tag}`).toBe(true);
         expect(
           new TextEncoder().encode(close.reason ?? "").length <= 123,
@@ -285,7 +295,10 @@ it.effect.prop(
         kinds.add(each.expected.kind);
       }
 
-      expect([...kinds].sort(), "a FormatError and a NoSharedVersion are both refused").toEqual(["format", "noShared"]);
+      expect([...kinds].sort(), "a FormatError and a NoSharedVersion are both refused").toEqual([
+        "format",
+        "noShared",
+      ]);
       expect(codes.size, "one code for every refusal").toBe(1);
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 100 } },
@@ -303,7 +316,10 @@ it.effect.prop(
         const { error, defect } = failureFrom(exit);
 
         expect(defect, `${when}: never a defect`).toBe(false);
-        expect(Option.exists(error, Socket.isSocketError), `${when}: connect fails with the SocketError`).toBe(true);
+        expect(
+          Option.exists(error, Socket.isSocketError),
+          `${when}: connect fails with the SocketError`,
+        ).toBe(true);
         expect(run.closes, `${when}: one close, 1000`).toEqual([1000]);
         expect(run.frames, `${when}: the hello is written only after the challenge`).toBe(
           when === "after the hello" ? 1 : 0,

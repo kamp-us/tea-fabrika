@@ -3,9 +3,9 @@ import { expect, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as Tools from "./Tools.ts";
 
 import { closed, declaration, options, PARTS, Port, text, valueFor } from "./Tools.test-support.ts";
+import * as Tools from "./Tools.ts";
 
 for (const part of PARTS) {
   it.prop(
@@ -23,7 +23,10 @@ for (const part of PARTS) {
       const listed = Tools.list([program]);
       expect(Result.isSuccess(listed)).toBe(true);
       expect(Schema.is(Tools.Call)(Tools.read([program], name, input))).toBe(true);
-      expect(Tools.read([program], `missing/${name}`, input)).toEqual({ _tag: "refused", reason: "unknown_tool" });
+      expect(Tools.read([program], `missing/${name}`, input)).toEqual({
+        _tag: "refused",
+        reason: "unknown_tool",
+      });
       expect(Tools.read([program], "ps", {})).toEqual({ _tag: "ps" });
 
       for (const { key, schema, port } of entries) {
@@ -39,16 +42,26 @@ for (const part of PARTS) {
           continue;
         }
 
-        const decoded = Schema.decodeUnknownResult(Schema.toCodecJson(Schema.Struct({ value: schema })), closed)(input);
+        const decoded = Schema.decodeUnknownResult(
+          Schema.toCodecJson(Schema.Struct({ value: schema })),
+          closed,
+        )(input);
         expect(call).toEqual(
           Result.isFailure(decoded)
             ? { _tag: "refused", reason: "bad_input" }
             : port.read
               ? { _tag: "query", program: program.name, name: key, query: decoded.success.value }
-              : { _tag: "write", program: program.name, m: { ...decoded.success.value, _tag: key } },
+              : {
+                  _tag: "write",
+                  program: program.name,
+                  m: { ...decoded.success.value, _tag: key },
+                },
         );
         const invalid = port.read && port.shape === "text" ? false : null;
-        expect(Tools.read([program], tool, { value: invalid })).toEqual({ _tag: "refused", reason: "bad_input" });
+        expect(Tools.read([program], tool, { value: invalid })).toEqual({
+          _tag: "refused",
+          reason: "bad_input",
+        });
         const value = port.read && port.shape === "text" ? null : valueFor(port.shape, s, n);
         expect(Tools.read([program], tool, { value })).toEqual(
           port.read
@@ -57,7 +70,13 @@ for (const part of PARTS) {
         );
 
         const alternate =
-          port.shape === "text" ? (port.read ? null : { name: s }) : port.shape === "union" ? { value: s } : value;
+          port.shape === "text"
+            ? port.read
+              ? null
+              : { name: s }
+            : port.shape === "union"
+              ? { value: s }
+              : value;
 
         expect(Tools.read([program], tool, { value: alternate })).toEqual(
           port.read
@@ -70,7 +89,11 @@ for (const part of PARTS) {
         });
 
         if (!(port.read && port.shape === "text")) {
-          expect(Tools.read([program], tool, { value: { ...valueFor(port.shape, s, n), unexpected: input } })).toEqual({
+          expect(
+            Tools.read([program], tool, {
+              value: { ...valueFor(port.shape, s, n), unexpected: input },
+            }),
+          ).toEqual({
             _tag: "refused",
             reason: "bad_input",
           });

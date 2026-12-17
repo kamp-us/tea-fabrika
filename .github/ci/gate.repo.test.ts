@@ -1,15 +1,20 @@
 import { readFileSync } from "node:fs";
+
 import { it } from "@effect/vitest";
 import { DateTime, Effect, Match, Predicate, Record as Rec, Schema } from "effect";
 import * as fc from "fast-check";
 import { expect } from "vitest";
 import { parse } from "yaml";
+
 import * as gate from "./gate.mjs";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
@@ -95,7 +100,10 @@ const github = (
   const send = (url: string, init: Init = {}) => {
     calls.push({ url, auth: init.headers?.["authorization"], signal: init.signal });
     const latest = asks.at(-1);
-    const ask = latest !== undefined && latest.url === url && latest.failed ? latest : { url, tries: 0, failed: false };
+    const ask =
+      latest !== undefined && latest.url === url && latest.failed
+        ? latest
+        : { url, tries: 0, failed: false };
 
     if (ask !== latest) {
       asks.push(ask);
@@ -106,7 +114,9 @@ const github = (
     ask.failed = failure !== undefined;
 
     if (failure === "timeout") {
-      return Promise.reject(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+      return Promise.reject(
+        new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+      );
     }
 
     if (failure !== undefined) {
@@ -140,7 +150,9 @@ const github = (
 
       return answer(200, {
         total_count: found.length,
-        workflow_runs: found.slice((page - 1) * size, page * size).map(({ jobs: _jobs, ...run }) => run),
+        workflow_runs: found
+          .slice((page - 1) * size, page * size)
+          .map(({ jobs: _jobs, ...run }) => run),
       });
     }
 
@@ -181,7 +193,12 @@ const waits = () => {
   return { asked, sleep };
 };
 
-const job = (name: string, conclusion: string | null, start: number | null, end: number | null): Job => ({
+const job = (
+  name: string,
+  conclusion: string | null,
+  start: number | null,
+  end: number | null,
+): Job => ({
   name,
   status: conclusion === null ? "in_progress" : "completed",
   conclusion,
@@ -255,7 +272,8 @@ it("G1 property: decide starts every hand start, and on a push or the catch-up s
       ),
       fc.boolean(),
       (event, now, gap, near, tested) => {
-        const last = near === null ? null : { id: near.id, sha: near.sha, at: now - gap * MINUTE + near.off };
+        const last =
+          near === null ? null : { id: near.id, sha: near.sha, at: now - gap * MINUTE + near.off };
         const decision = gate.decide({ event, now, gap, last, tested });
         const since = last === null ? Infinity : now - last.at;
         reached.edge += last !== null && since === gap * MINUTE ? 1 : 0;
@@ -287,7 +305,11 @@ it("G1 property: decide starts every hand start, and on a push or the catch-up s
 
 // ---------------------------------------------------------------- G3, the reader
 
-const runKind = fc.constantFrom<"full" | "skipped" | "gate failed">("full", "skipped", "gate failed");
+const runKind = fc.constantFrom<"full" | "skipped" | "gate failed">(
+  "full",
+  "skipped",
+  "gate failed",
+);
 
 /** Runs of scheduled.yaml, oldest first: on main or a branch, full or not, of any ending. */
 const history = fc.array(
@@ -362,7 +384,15 @@ it.live(
       // (red: a newer full branch run is taken as the last one, and a full branch run at the head as
       // tested); count a canceled full run at the head as tested (red where the head has only canceled
       // full runs).
-      const reached = { none: 0, walked: 0, branchNewer: 0, canceledHeadOnly: 0, tested: 0, untested: 0, oldShape: 0 };
+      const reached = {
+        none: 0,
+        walked: 0,
+        branchNewer: 0,
+        canceledHeadOnly: 0,
+        tested: 0,
+        untested: 0,
+        oldShape: 0,
+      };
       yield* promised(() =>
         fc.assert(
           fc.asyncProperty(
@@ -388,7 +418,9 @@ it.live(
               const full = first === -1 ? undefined : mains[first];
               const atHead = mains.filter((r) => r.head_sha === HEAD);
               // Tested: a full run that ended `success`, or two that did not end `cancelled` (G9).
-              const counted = atHead.filter((r) => r.conclusion !== "cancelled" && r.jobs.some(isLeg));
+              const counted = atHead.filter(
+                (r) => r.conclusion !== "cancelled" && r.jobs.some(isLeg),
+              );
               const tested = counted.some((r) => r.conclusion === "success") || counted.length >= 2;
 
               expect(seen.event).toBe(event);
@@ -401,7 +433,9 @@ it.live(
                       id: full.id,
                       sha: full.head_sha,
                       at: Math.min(
-                        ...full.jobs.flatMap((j) => (j.started_at === null ? [] : [Date.parse(j.started_at)])),
+                        ...full.jobs.flatMap((j) =>
+                          j.started_at === null ? [] : [Date.parse(j.started_at)],
+                        ),
                       ),
                     },
               );
@@ -414,10 +448,14 @@ it.live(
               expect(lists).toHaveLength(2);
               expect(
                 lists.every(
-                  (u) => u.searchParams.get("branch") === "main" && u.searchParams.get("status") === "completed",
+                  (u) =>
+                    u.searchParams.get("branch") === "main" &&
+                    u.searchParams.get("status") === "completed",
                 ),
               ).toBe(true);
-              expect(lists.map((u) => u.searchParams.get("head_sha")).toSorted()).toEqual([HEAD, null].toSorted());
+              expect(lists.map((u) => u.searchParams.get("head_sha")).toSorted()).toEqual(
+                [HEAD, null].toSorted(),
+              );
 
               // A jobs list for every run walked to the first full one, and for no run past it but those at
               // the head.
@@ -428,22 +466,32 @@ it.live(
               });
 
               expect(walked.every((r) => asked.includes(r.id))).toBe(true);
-              expect(asked.every((id) => walked.some((r) => r.id === id) || atHead.some((r) => r.id === id))).toBe(
-                true,
-              );
+              expect(
+                asked.every(
+                  (id) => walked.some((r) => r.id === id) || atHead.some((r) => r.id === id),
+                ),
+              ).toBe(true);
               // Each run's jobs are read once: the head's runs that the walk read are not read again
               // (the review of pull request 1404: the walk was 2K+4 calls for K skipped runs).
               expect(new Set(asked).size, JSON.stringify(asked)).toBe(asked.length);
               expect(calls.every((c) => c.auth === `Bearer ${TOKEN}`)).toBe(true);
 
               reached.none += full === undefined ? 1 : 0;
-              reached.oldShape += full !== undefined && !full.jobs.some((j) => j.name === "gate") ? 1 : 0;
+              reached.oldShape +=
+                full !== undefined && !full.jobs.some((j) => j.name === "gate") ? 1 : 0;
               reached.walked += walked.length >= 2 && full !== undefined ? 1 : 0;
-              const newestBranchFull = runs.filter((r) => r.head_branch === BRANCH && r.jobs.some(isLeg)).at(-1);
+              const newestBranchFull = runs
+                .filter((r) => r.head_branch === BRANCH && r.jobs.some(isLeg))
+                .at(-1);
               reached.branchNewer +=
-                newestBranchFull !== undefined && (full === undefined || newestBranchFull.id > full.id) ? 1 : 0;
+                newestBranchFull !== undefined &&
+                (full === undefined || newestBranchFull.id > full.id)
+                  ? 1
+                  : 0;
               reached.canceledHeadOnly +=
-                !tested && atHead.some((r) => r.conclusion === "cancelled" && r.jobs.some(isLeg)) ? 1 : 0;
+                !tested && atHead.some((r) => r.conclusion === "cancelled" && r.jobs.some(isLeg))
+                  ? 1
+                  : 0;
               reached.tested += tested ? 1 : 0;
               reached.untested += tested ? 0 : 1;
             },
@@ -461,18 +509,36 @@ it.live(
 // ---------------------------------------------------------------- G2, the group over time
 
 /** One thing that asks for a run of scheduled.yaml: a push to main, or a hand start on main or a branch. */
-type Asked = { gap: number; kind: "push" | "by hand on main" | "by hand on a branch"; length: number };
+type Asked = {
+  gap: number;
+  kind: "push" | "by hand on main" | "by hand on a branch";
+  length: number;
+};
 
 const asks = fc.array(
   fc.record({
     gap: fc.integer({ min: 0, max: 90 }),
-    kind: fc.constantFrom<Asked["kind"]>("push", "push", "push", "by hand on main", "by hand on a branch"),
+    kind: fc.constantFrom<Asked["kind"]>(
+      "push",
+      "push",
+      "push",
+      "by hand on main",
+      "by hand on a branch",
+    ),
     length: fc.integer({ min: 5, max: 40 }),
   }),
   { minLength: 1, maxLength: 60 },
 );
 
-type Ran = { id: number; event: Event; branch: string; sha: string; created: number; gate: number; started: boolean };
+type Ran = {
+  id: number;
+  event: Event;
+  branch: string;
+  sha: string;
+  created: number;
+  gate: number;
+  started: boolean;
+};
 
 /**
  * scheduled.yaml's `scheduled` group, one run at a time, first in first out, over the fake GitHub:
@@ -480,7 +546,12 @@ type Ran = { id: number; event: Event; branch: string; sha: string; created: num
  * moment. A run that starts its tests holds the group for its length; one whose gate said `false`
  * for half a minute. The catch-up fires at `minute` past every hour where `fires` says so.
  */
-const simulate = async (list: readonly Asked[], gap: number, minute: number, fires: (hour: number) => boolean) => {
+const simulate = async (
+  list: readonly Asked[],
+  gap: number,
+  minute: number,
+  fires: (hour: number) => boolean,
+) => {
   const runs: Run[] = [];
   const { send } = github(runs);
 
@@ -509,7 +580,9 @@ const simulate = async (list: readonly Asked[], gap: number, minute: number, fir
   }
 
   // Ties go to the earlier ask: a push and a cron in the same minute keep the list's order.
-  const order = queued.map((q, i) => ({ q, i })).toSorted((a, b) => a.q.created - b.q.created || a.i - b.i);
+  const order = queued
+    .map((q, i) => ({ q, i }))
+    .toSorted((a, b) => a.q.created - b.q.created || a.i - b.i);
 
   // Main's head at each push, so a cron or a hand start runs the head as it was when it was asked.
   for (const { q } of order) {
@@ -575,7 +648,15 @@ const simulate = async (list: readonly Asked[], gap: number, minute: number, fir
     self.conclusion = "success";
     self.jobs = jobsOf(started ? "full" : "skipped", begin, true);
     free = begin + (started ? q.length : 0.5);
-    ran.push({ id, event: q.event, branch: q.branch, sha, created: q.created, gate: begin, started });
+    ran.push({
+      id,
+      event: q.event,
+      branch: q.branch,
+      sha,
+      created: q.created,
+      gate: begin,
+      started,
+    });
   }
 
   return { ran, order };
@@ -607,7 +688,10 @@ it.live(
                 }
 
                 for (const before of mains.slice(0, i)) {
-                  expect(run.gate - before.gate, `run ${run.id} after ${before.id}`).toBeGreaterThanOrEqual(gap);
+                  expect(
+                    run.gate - before.gate,
+                    `run ${run.id} after ${before.id}`,
+                  ).toBeGreaterThanOrEqual(gap);
                 }
               }
 
@@ -630,7 +714,9 @@ it.live(
                 }
 
                 reached.stayed += 1;
-                const tester = all.ran.find((r) => r.branch === "main" && r.started && r.sha === push.sha);
+                const tester = all.ran.find(
+                  (r) => r.branch === "main" && r.started && r.sha === push.sha,
+                );
                 expect(tester, `head ${push.sha}`).toBeDefined();
                 expect(tester!.created, `head ${push.sha}`).toBeLessThanOrEqual(bound);
               }
@@ -650,7 +736,11 @@ it.live(
 
 /** A token with characters URL encoding changes, so an encoded copy is looked for too. */
 const token = fc
-  .string({ unit: fc.constantFrom(..."abcXYZ019_-./%?&=+ #:@!~*'()"), minLength: 12, maxLength: 40 })
+  .string({
+    unit: fc.constantFrom(..."abcXYZ019_-./%?&=+ #:@!~*'()"),
+    minLength: 12,
+    maxLength: 40,
+  })
   .map((s) => `ghs_${s}`);
 
 it.live(
@@ -678,11 +768,18 @@ it.live(
               const thrown = await gate.read(env, io).then(
                 () => "",
                 (cause: unknown) =>
-                  cause instanceof Error ? `${cause.name} ${cause.message} ${String(cause.stack)}` : String(cause),
+                  cause instanceof Error
+                    ? `${cause.name} ${cause.message} ${String(cause.stack)}`
+                    : String(cause),
               );
 
               const forms = [secret, encodeURIComponent(secret), encodeURI(secret)];
-              const outputs = { output: result.output, summary: result.summary, line: result.line, thrown };
+              const outputs = {
+                output: result.output,
+                summary: result.summary,
+                line: result.line,
+                thrown,
+              };
 
               expect(calls.length).toBeGreaterThan(0);
 
@@ -691,7 +788,9 @@ it.live(
 
                 for (const form of forms) {
                   expect(call.url.includes(form), `the URL ${call.url}`).toBe(false);
-                  expect(decodeURIComponent(call.url).includes(secret), `the URL ${call.url}`).toBe(false);
+                  expect(decodeURIComponent(call.url).includes(secret), `the URL ${call.url}`).toBe(
+                    false,
+                  );
                 }
               }
 
@@ -730,10 +829,16 @@ it.live(
             history,
             fc.constantFrom<Event>("push", "schedule", "workflow_dispatch"),
             // Per call, in the order the gate makes them: how many times it fails before it answers, and how.
-            fc.array(fc.tuple(fc.integer({ min: 0, max: 4 }), fc.constantFrom<Failure>(500, 403, "timeout")), {
-              minLength: 1,
-              maxLength: 8,
-            }),
+            fc.array(
+              fc.tuple(
+                fc.integer({ min: 0, max: 4 }),
+                fc.constantFrom<Failure>(500, 403, "timeout"),
+              ),
+              {
+                minLength: 1,
+                maxLength: 8,
+              },
+            ),
             async (list, event, plan) => {
               const runs = runsOf(list);
               const planOf = (index: number) => plan[index % plan.length]!;
@@ -745,7 +850,11 @@ it.live(
               });
 
               const { asked, sleep } = waits();
-              const result = await gate.main(envOf(event, HEAD, 60), { send, sleep, now: () => BASE + 9999 * MINUTE });
+              const result = await gate.main(envOf(event, HEAD, 60), {
+                send,
+                sleep,
+                now: () => BASE + 9999 * MINUTE,
+              });
               let gaveUp = false;
 
               for (const [index, ask] of asks.entries()) {
@@ -801,7 +910,15 @@ it("G8 property: when the newest full run on main gives no job start that parses
   // `skip, too_soon` on all-null starts and `start, due` on text, a red run turned into a quiet
   // skip. Plant, run once on gate.mjs and restored: drop the throw in `read` when no start parses
   // (red: code 0 with a start line).
-  const reached = { allNull: 0, allText: 0, mixed: 0, olderGood: 0, byHand: 0, gated: 0, oldShape: 0 };
+  const reached = {
+    allNull: 0,
+    allText: 0,
+    mixed: 0,
+    olderGood: 0,
+    byHand: 0,
+    gated: 0,
+    oldShape: 0,
+  };
   await fc.assert(
     fc.asyncProperty(
       history,
@@ -812,7 +929,15 @@ it("G8 property: when the newest full run on main gives no job start that parses
         // The newest finished run on main is full, and none of its jobs gives a start that parses.
         const runs = runsOf([
           ...list,
-          { kind: "full", branch: "main", sha: OLD[0]!, conclusion: "success", event: "push", waited: 0, gated },
+          {
+            kind: "full",
+            branch: "main",
+            sha: OLD[0]!,
+            conclusion: "success",
+            event: "push",
+            waited: 0,
+            gated,
+          },
         ]);
 
         const newest = runs.find((r) => r.id === 100 + list.length)!;
@@ -833,7 +958,9 @@ it("G8 property: when the newest full run on main gives no job start that parses
         reached.allNull += starts.every((s) => s === null) ? 1 : 0;
         reached.allText += starts.every((s) => s !== null) ? 1 : 0;
         reached.mixed += starts.some((s) => s === null) && starts.some((s) => s !== null) ? 1 : 0;
-        reached.olderGood += runs.some((r) => r.id < newest.id && r.head_branch === "main" && r.jobs.some(isLeg))
+        reached.olderGood += runs.some(
+          (r) => r.id < newest.id && r.head_branch === "main" && r.jobs.some(isLeg),
+        )
           ? 1
           : 0;
         reached.byHand += event === "workflow_dispatch" ? 1 : 0;
@@ -908,7 +1035,9 @@ it.live(
 
 /** The gate step's own time limit in scheduled.yaml, which ends the step `failure` when it is hit. */
 const stepLimit = (() => {
-  const workflow = parse(readFileSync(new URL("../workflows/scheduled.yaml", import.meta.url), "utf8"));
+  const workflow = parse(
+    readFileSync(new URL("../workflows/scheduled.yaml", import.meta.url), "utf8"),
+  );
   const steps: { id?: string; "timeout-minutes"?: unknown }[] = workflow?.jobs?.gate?.steps ?? [];
   const limit = steps.find((step) => step.id === "decide")?.["timeout-minutes"];
 
@@ -922,7 +1051,9 @@ it.live(
       // The review of pull request 1404: a gate that ran into its job's limit ended `cancelled`, read
       // as stopped by a person, so no sev1 opened. Plant, run once on gate.mjs and restored: no
       // deadline (red: a slow walk ends past the step's limit).
-      expect(Number.isFinite(stepLimit), "scheduled.yaml's decide step has a timeout-minutes").toBe(true);
+      expect(Number.isFinite(stepLimit), "scheduled.yaml's decide step has a timeout-minutes").toBe(
+        true,
+      );
       const reached = { answered: 0, outOfTime: 0 };
       yield* promised(() =>
         fc.assert(
@@ -946,7 +1077,9 @@ it.live(
                 gated: true,
               };
 
-              const fake = github(runsOf([...list, ...Array.from({ length: quiet }, () => skipped)]));
+              const fake = github(
+                runsOf([...list, ...Array.from({ length: quiet }, () => skipped)]),
+              );
 
               const send = (url: string, init?: Init) => {
                 clock += cost;
@@ -960,7 +1093,11 @@ it.live(
                 return Promise.resolve();
               };
 
-              const result = await gate.main(envOf(event, HEAD, 60), { send, sleep, now: () => clock });
+              const result = await gate.main(envOf(event, HEAD, 60), {
+                send,
+                sleep,
+                now: () => clock,
+              });
               const lines = result.output.split("\n").filter((l: string) => l.startsWith("start="));
 
               // Whatever the walk costs, the gate ends inside its step's limit.
@@ -974,9 +1111,10 @@ it.live(
 
               // A walk that fits well inside the limit answers.
               const needed = fake.calls.length * cost;
-              expect(result.code === 0 || needed >= stepLimit / 2, `${fake.calls.length} calls of ${cost} ms`).toBe(
-                true,
-              );
+              expect(
+                result.code === 0 || needed >= stepLimit / 2,
+                `${fake.calls.length} calls of ${cost} ms`,
+              ).toBe(true);
               reached.answered += result.code === 0 ? 1 : 0;
               reached.outOfTime += result.code === 0 ? 0 : 1;
             },
@@ -1031,7 +1169,11 @@ const anyRun = fc.constantFrom(redRun, greenRun, canceledRun, skippedRun, gateFa
 const answerAt = (event: Event, list: readonly ReturnType<typeof onHead>[]) => {
   const { send } = github(runsOf(list));
 
-  return gate.main(envOf(event, HEAD, 60), { send, sleep: waits().sleep, now: () => BASE + 9999 * MINUTE });
+  return gate.main(envOf(event, HEAD, 60), {
+    send,
+    sleep: waits().sleep,
+    now: () => BASE + 9999 * MINUTE,
+  });
 };
 
 it("G9a property: one red full run on main's head does not test it, so a tick starts the run again, with skipped and gate-failed runs beside it", async () => {

@@ -1,6 +1,7 @@
 // The generators of ticket 2939's classes (ao) to (as), which G15 in `GitHubBuildHost.clock.test.ts` reads: how far GitHub's clock is off the host's,
 // where a change lands against the reader's join, and what the reader's first poll meets.
 import { Arbitrary } from "effect";
+
 import { between, HEX, LOWER, pick, text } from "../BuildHost.test-support.ts";
 import type { Trouble } from "./GitHubBuildHost.test-support.ts";
 

@@ -1,20 +1,21 @@
 // P11 SQL adapter contract. One object stores {saved, turn, cmds}; load is null before its first save.
 // layer(sql, {process}) needs Ledger only for record(id, RuntimeRecord, From).
 import type { DatabaseSync } from "node:sqlite";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-
 import * as FileSystem from "effect/FileSystem";
 import * as Formatter from "effect/Formatter";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as fc from "fast-check";
+
 import { processId } from "../Id.test-support.ts";
 import * as Id from "../Id.ts";
 import type { LedgerError } from "../ledger/Ledger.ts";
@@ -25,7 +26,12 @@ import { type From } from "../processes/Mailbox.ts";
 import { Activity } from "../processes/Process.ts";
 import type { QuotasError } from "../processes/Quotas.ts";
 import type { Sql } from "../Sql.ts";
-import { Checkpoint as CheckpointSchema, Placed, ProcessStore, RuntimeRecord } from "./ProcessStore.ts";
+import {
+  Checkpoint as CheckpointSchema,
+  Placed,
+  ProcessStore,
+  RuntimeRecord,
+} from "./ProcessStore.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
@@ -40,7 +46,9 @@ const Tag = Schema.TaggedUnion({
 const unboundedJson = Arbitrary.schema(
   Schema.Int.check(Schema.isBetween({ minimum: -2_147_483_648, maximum: 2_147_483_647 })),
 ).pipe(
-  Arbitrary.map((seed) => Schema.decodeUnknownSync(Schema.Json)(fc.sample(fc.jsonValue(), { seed, numRuns: 1 })[0])),
+  Arbitrary.map((seed) =>
+    Schema.decodeUnknownSync(Schema.Json)(fc.sample(fc.jsonValue(), { seed, numRuns: 1 })[0]),
+  ),
 );
 
 const PROCESS = Effect.runSync(processId);
@@ -134,7 +142,9 @@ const checkpointArb = Arbitrary.all({
         Schema.isBetween({ minimum: -2_147_483_648, maximum: 2_147_483_647 }),
       ),
     ),
-    build: Arbitrary.schema(CheckpointSchema.fields.saved.fields.build.check(Schema.isMaxLength(10))),
+    build: Arbitrary.schema(
+      CheckpointSchema.fields.saved.fields.build.check(Schema.isMaxLength(10)),
+    ),
     model: unboundedJson,
     after: Arbitrary.schema(nat(CheckpointSchema.fields.saved.fields.after)),
   }),
@@ -187,18 +197,27 @@ describe("P11 process storage", () => {
           const store = yield* ProcessStore;
           yield* store.save(checkpoint);
           expect(
-            yield* Effect.flip(store.save({ ...checkpoint, saved: { ...checkpoint.saved, v: "bad" } })),
+            yield* Effect.flip(
+              store.save({ ...checkpoint, saved: { ...checkpoint.saved, v: "bad" } }),
+            ),
           ).toMatchObject({ _tag: "LedgerError", reason: "bad_row" });
           expect(yield* store.load).toEqual(checkpoint);
           disk
             .db()
             .prepare("UPDATE process_state SET checkpoint=? WHERE process=?")
-            .run(Formatter.formatJson({ ...checkpoint, saved: { ...checkpoint.saved, v: "bad" } }), PROCESS);
+            .run(
+              Formatter.formatJson({ ...checkpoint, saved: { ...checkpoint.saved, v: "bad" } }),
+              PROCESS,
+            );
           expect(yield* Effect.flip(store.load)).toMatchObject({
             _tag: "LedgerError",
             reason: "bad_row",
           });
-        }).pipe(Effect.provide(ProcessStore.layer(disk.sql, { process: PROCESS }).pipe(Layer.provide(data(disk.sql)))));
+        }).pipe(
+          Effect.provide(
+            ProcessStore.layer(disk.sql, { process: PROCESS }).pipe(Layer.provide(data(disk.sql))),
+          ),
+        );
       }),
     ),
     options,
@@ -257,7 +276,12 @@ describe("P11 process storage", () => {
             cmds: [],
           },
           cmds: [
-            { id: "stable-cmd", _tag: "dispatched", input: { ...Tag.cases.save.make({}), n: 2 }, build: "build-a" },
+            {
+              id: "stable-cmd",
+              _tag: "dispatched",
+              input: { ...Tag.cases.save.make({}), n: 2 },
+              build: "build-a",
+            },
           ],
         };
 
@@ -265,12 +289,20 @@ describe("P11 process storage", () => {
           const store: Store = yield* ProcessStore;
           expect(yield* store.load).toBeNull();
           yield* store.save(pending);
-        }).pipe(Effect.provide(ProcessStore.layer(disk.sql, { process: PROCESS }).pipe(Layer.provide(data(disk.sql)))));
+        }).pipe(
+          Effect.provide(
+            ProcessStore.layer(disk.sql, { process: PROCESS }).pipe(Layer.provide(data(disk.sql))),
+          ),
+        );
         yield* disk.reopen;
         yield* Effect.gen(function* () {
           const store: Store = yield* ProcessStore;
           expect(yield* store.load).toEqual(pending);
-        }).pipe(Effect.provide(ProcessStore.layer(disk.sql, { process: PROCESS }).pipe(Layer.provide(data(disk.sql)))));
+        }).pipe(
+          Effect.provide(
+            ProcessStore.layer(disk.sql, { process: PROCESS }).pipe(Layer.provide(data(disk.sql))),
+          ),
+        );
       }),
     ),
     options,
@@ -295,7 +327,11 @@ describe("P11 process storage", () => {
           ).toMatchObject({ reason: "storage" });
           disk.arm(false);
           expect(yield* store.load).toEqual(checkpoint);
-        }).pipe(Effect.provide(ProcessStore.layer(disk.sql, { process: PROCESS }).pipe(Layer.provide(data(disk.sql)))));
+        }).pipe(
+          Effect.provide(
+            ProcessStore.layer(disk.sql, { process: PROCESS }).pipe(Layer.provide(data(disk.sql))),
+          ),
+        );
       }),
     ),
     options,
@@ -305,9 +341,9 @@ describe("P11 process storage", () => {
     [
       RuntimeRecord.cases.stepped.fields.input.check(Schema.isMaxLength(12)),
       nat(RuntimeRecord.cases.stepped.fields.pos),
-      Schema.Array(RuntimeRecord.cases["state.upgraded"].fields.ran.value.check(Schema.isMaxLength(10))).check(
-        Schema.isMaxLength(8),
-      ),
+      Schema.Array(
+        RuntimeRecord.cases["state.upgraded"].fields.ran.value.check(Schema.isMaxLength(10)),
+      ).check(Schema.isMaxLength(8)),
     ],
     (generated) => {
       for (const [input, pos, ran] of [["a", 2, ["one", "two"]], generated] as const) {
@@ -343,7 +379,10 @@ describe("P11 process storage", () => {
     [
       RuntimeRecord.cases.stepped.fields.input.check(Schema.isMaxLength(12)),
       nat(RuntimeRecord.cases.stepped.fields.pos),
-      RuntimeRecord.cases.stepped.fields.build.check(Schema.isPattern(/^[\x20-\x7e]+$/), Schema.isMaxLength(12)),
+      RuntimeRecord.cases.stepped.fields.build.check(
+        Schema.isPattern(/^[\x20-\x7e]+$/),
+        Schema.isMaxLength(12),
+      ),
     ],
     examples([["letter-a", 1, "build-a"]], (input: string, pos: number, build: string) =>
       Effect.gen(function* () {
@@ -362,7 +401,11 @@ describe("P11 process storage", () => {
             build,
           });
         }).pipe(
-          Effect.provide(ProcessStore.layer(disk.sql, { process: PROCESS }).pipe(Layer.provideMerge(data(disk.sql)))),
+          Effect.provide(
+            ProcessStore.layer(disk.sql, { process: PROCESS }).pipe(
+              Layer.provideMerge(data(disk.sql)),
+            ),
+          ),
         );
       }),
     ),
@@ -373,7 +416,11 @@ describe("P11 process storage", () => {
     [
       checkpointArb,
       Arbitrary.schema(
-        Schema.Struct({ ...Placed.fields, rev: nat(Placed.fields.rev), pos: nat(Placed.fields.pos) }),
+        Schema.Struct({
+          ...Placed.fields,
+          rev: nat(Placed.fields.rev),
+          pos: nat(Placed.fields.pos),
+        }),
       ).pipe(
         Arbitrary.map((value) => ({
           ...value,
@@ -434,7 +481,9 @@ describe("P11 process storage", () => {
           });
         }).pipe(
           Effect.provide(
-            ProcessStore.layer(disk.sql, { process: PROCESS, storage }).pipe(Layer.provide(data(disk.sql))),
+            ProcessStore.layer(disk.sql, { process: PROCESS, storage }).pipe(
+              Layer.provide(data(disk.sql)),
+            ),
           ),
         );
       });

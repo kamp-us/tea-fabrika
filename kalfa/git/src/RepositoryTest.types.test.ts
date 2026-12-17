@@ -2,6 +2,7 @@
 // expressions, never execute them.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect } from "effect";
+
 import type * as Commit from "./Commit.ts";
 import type { FetchSeeded } from "./Fetch.test-support.ts";
 import type * as MemoryRepository from "./MemoryRepository.ts";
@@ -13,7 +14,10 @@ type Of<A> = Effect.Effect<A>;
 // Plant (T-fingerprint): widen `Plain` to `unknown`, so the `@ts-expect-error` lines go unused; make `Held` an interface,
 // so the line that hands it over does not compile.
 const fingerprints = (
-  memory: { readonly store: Of<MemoryRepository.Store>; readonly refs: Of<MemoryRepository.Store["refs"]> },
+  memory: {
+    readonly store: Of<MemoryRepository.Store>;
+    readonly refs: Of<MemoryRepository.Store["refs"]>;
+  },
   commit: Of<Commit.Commit>,
   held: Of<Held>,
   text: Of<[string, string]>,

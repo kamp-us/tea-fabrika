@@ -1,11 +1,22 @@
 import { isDeepStrictEqual } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { DateTime, Effect, Layer, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
+
 import { secretNeedles } from "../AccessGrant.test-support.ts";
-import { between, changeId, failureWord, forms, path, shown, traced, withMost } from "../CodeHost.test-support.ts";
+import {
+  between,
+  changeId,
+  failureWord,
+  forms,
+  path,
+  shown,
+  traced,
+  withMost,
+} from "../CodeHost.test-support.ts";
 import {
   check,
   checksOf,
@@ -114,7 +125,9 @@ it.effect.prop(
       };
       expect(Object.keys(faults)).toHaveLength(9);
       for (const [label, bad] of Object.entries(faults)) {
-        const error = yield* Effect.flip(reviewsOf(id)).pipe(Effect.provide(host([pages(REVIEWS, [first], [bad])], 2)));
+        const error = yield* Effect.flip(reviewsOf(id)).pipe(
+          Effect.provide(host([pages(REVIEWS, [first], [bad])], 2)),
+        );
         expect(failureWord(error), label).toBe("HostUnreadable");
         if (error._tag === "HostUnreadable" && label !== "ghost")
           expect(Redacted.isRedacted(error.cause), label).toBe(true);
@@ -126,7 +139,11 @@ it.effect.prop(
       );
       expect(plainReviews(list.reviews)).toEqual([
         ...plainReviews([approval]),
-        { _tag: "AskForChanges", reviewer: { id: next.user.id, name: "ghost-7" }, commit: next.commit_id },
+        {
+          _tag: "AskForChanges",
+          reviewer: { id: next.user.id, name: "ghost-7" },
+          commit: next.commit_id,
+        },
       ]);
     }),
   property,
@@ -161,7 +178,12 @@ it.effect.prop(
     Effect.gen(function* () {
       const { repository, other, head, earlier, marker } = world;
       const table = runStates.map(([status, conclusion, state], index) => {
-        const name = index === 0 ? `Lint: ${marker}!` : index === 1 ? `lint: ${marker}!` : `check ${index}: ${marker}`;
+        const name =
+          index === 0
+            ? `Lint: ${marker}!`
+            : index === 1
+              ? `lint: ${marker}!`
+              : `check ${index}: ${marker}`;
         return { row: runRow(head, name, status, conclusion), expected: check(name, state) };
       });
       const legacy = statusStates.map(([state, expected]) => ({
@@ -183,13 +205,17 @@ it.effect.prop(
         reply: (ask: GitHub.Request) =>
           asked(ask) === repository && ask.params["ref"] === head
             ? answer.reply(ask)
-            : response(answer.route === RUNS ? runPage() : statusPage(ask.params["ref"] ?? ""))(ask),
+            : response(answer.route === RUNS ? runPage() : statusPage(ask.params["ref"] ?? ""))(
+                ask,
+              ),
       }));
       yield* Effect.gen(function* () {
         const { checks } = yield* checksOf(repository, head);
         expect(plainChecks(checks)).toEqual(
           plainChecks(
-            [...table, ...legacy].map(({ expected }) => expected).toSorted((a, b) => (a.name < b.name ? -1 : 1)),
+            [...table, ...legacy]
+              .map(({ expected }) => expected)
+              .toSorted((a, b) => (a.name < b.name ? -1 : 1)),
           ),
         );
         expect((yield* checksOf(other, head)).checks).toEqual([]);
@@ -216,13 +242,18 @@ it.effect.prop(
       const good = runRow(head, marker, "completed", "success");
       const legacyGood = statusPage(head, statusAt(marker, "success"));
       const faults = {
-        runSha: [pages(STATUS, legacyGood), pages(RUNS, runPage(good), runPage(good, { ...good, head_sha: earlier }))],
+        runSha: [
+          pages(STATUS, legacyGood),
+          pages(RUNS, runPage(good), runPage(good, { ...good, head_sha: earlier })),
+        ],
         statusSha: [
           pages(STATUS, legacyGood, statusPage(earlier, statusAt(marker, "success"))),
           pages(RUNS, runPage()),
         ],
         emptyStatusSha: [pages(STATUS, legacyGood, statusPage(earlier)), pages(RUNS, runPage())],
-        badStatusTime: [pages(STATUS, legacyGood, statusPage(head, statusAt(marker, "success", marker)))],
+        badStatusTime: [
+          pages(STATUS, legacyGood, statusPage(head, statusAt(marker, "success", marker))),
+        ],
         badStatusState: [
           pages(STATUS, legacyGood, statusPage(head, statusAt(`bad ${marker}`, marker))),
           pages(RUNS, runPage()),
@@ -246,10 +277,14 @@ it.effect.prop(
       };
       expect(Object.keys(faults)).toHaveLength(11);
       for (const [label, broken] of Object.entries(faults)) {
-        const error = yield* Effect.flip(checksOf(repository, head)).pipe(Effect.provide(host(broken, 8)));
+        const error = yield* Effect.flip(checksOf(repository, head)).pipe(
+          Effect.provide(host(broken, 8)),
+        );
         expect(failureWord(error), label).toBe("HostUnreadable");
         if (error._tag === "HostUnreadable")
-          expect(Redacted.isRedacted(error.cause), label).toBe(!label.toLowerCase().includes("sha"));
+          expect(Redacted.isRedacted(error.cause), label).toBe(
+            !label.toLowerCase().includes("sha"),
+          );
       }
     }),
   property,
@@ -285,7 +320,11 @@ for (const field of ["updated_at", "started_at", "completed_at"] as const) {
               host(
                 field === "updated_at"
                   ? [
-                      pages(STATUS, goodStatus, statusPage(head, statusAt(`later ${marker}`, "success", at))),
+                      pages(
+                        STATUS,
+                        goodStatus,
+                        statusPage(head, statusAt(`later ${marker}`, "success", at)),
+                      ),
                       pages(RUNS, runPage()),
                     ]
                   : [
@@ -306,11 +345,17 @@ for (const field of ["updated_at", "started_at", "completed_at"] as const) {
           );
         const seconds = String(second).padStart(2, "0");
         for (const [label, month, lastDay] of dates) {
-          for (const time of [`T10:00:${seconds}Z`, `T00:01:${seconds}.125+05:30`, `T23:59:${seconds}-02:00`]) {
+          for (const time of [
+            `T10:00:${seconds}Z`,
+            `T00:01:${seconds}.125+05:30`,
+            `T23:59:${seconds}-02:00`,
+          ]) {
             const bad = yield* readAt(`${month}-${lastDay + 1}${time}`);
             expect(outcome(bad), label).toBe("HostUnreadable");
             expect(
-              Result.isFailure(bad) && bad.failure._tag === "HostUnreadable" && Redacted.isRedacted(bad.failure.cause),
+              Result.isFailure(bad) &&
+                bad.failure._tag === "HostUnreadable" &&
+                Redacted.isRedacted(bad.failure.cause),
               label,
             ).toBe(true);
             expect(outcome(yield* readAt(`${month}-${lastDay}${time}`)), label).toBe("success");
@@ -351,7 +396,12 @@ it.effect.prop(
           [[{ ...none, completed_at: same }]],
           "Passed",
         ],
-        ["untimed agrees with latest", [[pass], [statusAt(marker, "pending", recent)]], [[untimed]], "Pending"],
+        [
+          "untimed agrees with latest",
+          [[pass], [statusAt(marker, "pending", recent)]],
+          [[untimed]],
+          "Pending",
+        ],
         ["untimed disagrees", [[pass]], [[untimed]], null],
         ["equal instant disagrees", [[pass]], [[{ ...none, completed_at: same }]], null],
         [
@@ -364,17 +414,28 @@ it.effect.prop(
       expect(cases).toHaveLength(12);
       for (const [label, legacy, runs, expected] of cases) {
         const answers = [
-          pages(STATUS, ...(legacy.length ? legacy.map((rows) => statusPage(head, ...rows)) : [statusPage(head)])),
+          pages(
+            STATUS,
+            ...(legacy.length
+              ? legacy.map((rows) => statusPage(head, ...rows))
+              : [statusPage(head)]),
+          ),
           pages(RUNS, ...(runs.length ? runs.map((rows) => runPage(...rows)) : [runPage()])),
         ];
-        const result = yield* Effect.result(checksOf(repository, head)).pipe(Effect.provide(host(answers, 6)));
+        const result = yield* Effect.result(checksOf(repository, head)).pipe(
+          Effect.provide(host(answers, 6)),
+        );
         if (expected === null) {
-          expect(Result.isFailure(result) ? failureWord(result.failure) : "success", label).toBe("HostUnreadable");
+          expect(Result.isFailure(result) ? failureWord(result.failure) : "success", label).toBe(
+            "HostUnreadable",
+          );
           if (Result.isFailure(result) && result.failure._tag === "HostUnreadable")
             expect(result.failure.cause, label).toBeUndefined();
         } else {
           expect(
-            Result.isSuccess(result) ? plainChecks(result.success.checks) : failureWord(result.failure),
+            Result.isSuccess(result)
+              ? plainChecks(result.success.checks)
+              : failureWord(result.failure),
             label,
           ).toEqual(plainChecks([check(marker, expected)]));
         }
@@ -407,14 +468,20 @@ it.effect.prop(
           runPage(...(overflow ? [runRow(head, marker, "queued", null)] : [])),
           ...(overflow ? [tripwire] : []),
         );
-        const status = pages(STATUS, statusPage(head), statusPage(head, ...statuses.slice(0, Math.min(count, most))));
+        const status = pages(
+          STATUS,
+          statusPage(head),
+          statusPage(head, ...statuses.slice(0, Math.min(count, most))),
+        );
         yield* Effect.gen(function* () {
           const reviews = yield* Effect.result(reviewsOf(id));
           const checks = yield* Effect.result(checksOf(repository, head));
-          expect(Result.isSuccess(reviews) ? reviews.success.reviews.length : reviews.failure).toEqual(
-            overflow ? expect.objectContaining({ _tag: "TooMany", most }) : count,
-          );
-          expect(Result.isSuccess(checks) ? plainChecks(checks.success.checks) : checks.failure).toEqual(
+          expect(
+            Result.isSuccess(reviews) ? reviews.success.reviews.length : reviews.failure,
+          ).toEqual(overflow ? expect.objectContaining({ _tag: "TooMany", most }) : count);
+          expect(
+            Result.isSuccess(checks) ? plainChecks(checks.success.checks) : checks.failure,
+          ).toEqual(
             overflow
               ? expect.objectContaining({ _tag: "TooMany", most })
               : count === 0
@@ -430,7 +497,10 @@ it.effect.prop(
         }).pipe(Effect.provide(host([list, status, runs], most)));
       }
       const full = pages(STATUS, statusPage(head, ...statuses));
-      const wrongLater = runPage(runRow(head, marker, "queued", null), runRow(world.earlier, marker, "queued", null));
+      const wrongLater = runPage(
+        runRow(head, marker, "queued", null),
+        runRow(world.earlier, marker, "queued", null),
+      );
       const badScope = yield* Effect.flip(checksOf(repository, head)).pipe(
         Effect.provide(host([full, pages(RUNS, wrongLater)], most)),
       );
@@ -438,8 +508,12 @@ it.effect.prop(
       const denied = response({ message: "not allowed" }, 403);
       const reviewsAtMost = pages(REVIEWS, rows.slice(0, most), denied);
       const checksAtMost = [full, pages(RUNS, runPage(), denied)];
-      const reviewError = yield* Effect.flip(reviewsOf(id)).pipe(Effect.provide(host([reviewsAtMost], most)));
-      const checkError = yield* Effect.flip(checksOf(repository, head)).pipe(Effect.provide(host(checksAtMost, most)));
+      const reviewError = yield* Effect.flip(reviewsOf(id)).pipe(
+        Effect.provide(host([reviewsAtMost], most)),
+      );
+      const checkError = yield* Effect.flip(checksOf(repository, head)).pipe(
+        Effect.provide(host(checksAtMost, most)),
+      );
       expect(failureWord(reviewError)).toBe("HostRefused denied");
       expect(failureWord(checkError)).toBe("HostRefused denied");
       yield* Effect.gen(function* () {
@@ -448,7 +522,10 @@ it.effect.prop(
         expect((yield* sent).map(({ route }) => route)).toEqual([STATUS]);
       }).pipe(
         Effect.provide(
-          host([pages(STATUS, statusPage(head, ...statuses, statusAt(marker, "success")), tripwire)], most),
+          host(
+            [pages(STATUS, statusPage(head, ...statuses, statusAt(marker, "success")), tripwire)],
+            most,
+          ),
         ),
       );
     }),
@@ -483,7 +560,11 @@ it.effect.prop(
     Effect.gen(function* () {
       const { id, repository, head, request, marker } = world;
       const message = `failure-${marker}`;
-      const broken = () => ({ status: 200, headers: { "content-type": "application/json" }, body: `{${message}` });
+      const broken = () => ({
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: `{${message}`,
+      });
       const errors = [
         ["404", response({ message }, 404), "HostRefused missing", "ClientError", 404],
         ["410", response({ message }, 410), "HostRefused missing", "ClientError", 410],
@@ -505,11 +586,16 @@ it.effect.prop(
         [STATUS]: statusPage(head, statusAt(marker, "success")),
         [RUNS]: runPage(runRow(head, marker, "completed", "success")),
       };
-      const transport = new GitHub.Unavailable({ cause: new Error(message), mayHaveApplied: false });
+      const transport = new GitHub.Unavailable({
+        cause: new Error(message),
+        mayHaveApplied: false,
+      });
       const login = (cause: Error) => new GitHub.LoginFailed({ login: "installation", cause });
       for (const route of [REVIEWS, STATUS, RUNS] as const) {
         const read =
-          route === REVIEWS ? reviewsOf(id).pipe(Effect.asVoid) : checksOf(repository, head).pipe(Effect.asVoid);
+          route === REVIEWS
+            ? reviewsOf(id).pipe(Effect.asVoid)
+            : checksOf(repository, head).pipe(Effect.asVoid);
         const other = route === RUNS ? [pages(STATUS, good[STATUS])] : [];
         const over = (fake: Layer.Layer<GitHub.GitHub>) =>
           CodeHostGitHub.layer(withMost(8)).pipe(Layer.provideMerge(recorded(fake)));
@@ -535,11 +621,18 @@ it.effect.prop(
           for (const [label, reply, expected, causeTag, status] of errors) {
             const name = `${route} page ${at} ${label}`;
             const failing = pages(route, ...(at === "2" ? [good[route], reply] : [reply]));
-            const error = yield* verify(GitHubTest.layer([...other, failing], NEVER_WAIT), at, name);
+            const error = yield* verify(
+              GitHubTest.layer([...other, failing], NEVER_WAIT),
+              at,
+              name,
+            );
             expect(failureWord(error), name).toBe(expected);
             const cause =
-              error._tag === "TooMany" || error.cause === undefined ? undefined : Redacted.value(error.cause);
-            if (causeTag === "RateLimited") expect(cause, name).toMatchObject({ _tag: "RateLimited" });
+              error._tag === "TooMany" || error.cause === undefined
+                ? undefined
+                : Redacted.value(error.cause);
+            if (causeTag === "RateLimited")
+              expect(cause, name).toMatchObject({ _tag: "RateLimited" });
             else
               expect(cause, name).toMatchObject({
                 _tag: "GitHubError",
@@ -554,12 +647,17 @@ it.effect.prop(
           [login(new GitHub.KeyRefused({ message })), "HostRefused login"],
         ] as const) {
           const failure = new GitHub.GitHubError({ operation: route, reason });
-          const fake = GitHubTest.layer([...other, pages(route, good[route], tripwire)], NEVER_WAIT);
+          const fake = GitHubTest.layer(
+            [...other, pages(route, good[route], tripwire)],
+            NEVER_WAIT,
+          );
           const error = yield* verify(withFailure(fake, route, "2", failure), "2", route);
           expect(failureWord(error)).toBe(expected);
-          expect(error._tag === "TooMany" || error.cause === undefined ? undefined : Redacted.value(error.cause)).toBe(
-            failure,
-          );
+          expect(
+            error._tag === "TooMany" || error.cause === undefined
+              ? undefined
+              : Redacted.value(error.cause),
+          ).toBe(failure);
         }
         const initialQuery = route === RUNS ? "per_page=100&filter=all" : "per_page=100";
         const links = {
@@ -567,10 +665,15 @@ it.effect.prop(
           "looping Link": `<https://api.github.com/ignored?${initialQuery}>; rel="next"`,
         };
         for (const [label, link] of Object.entries(links)) {
-          const fake = GitHubTest.layer([...other, pages(route, response(good[route], 200, { link }))], NEVER_WAIT);
+          const fake = GitHubTest.layer(
+            [...other, pages(route, response(good[route], 200, { link }))],
+            NEVER_WAIT,
+          );
           const error = yield* verify(fake, "1", `${route}: ${label}`);
           expect(failureWord(error), label).toBe("HostUnreadable");
-          expect(error._tag === "HostUnreadable" && Redacted.isRedacted(error.cause), label).toBe(true);
+          expect(error._tag === "HostUnreadable" && Redacted.isRedacted(error.cause), label).toBe(
+            true,
+          );
         }
       }
     }),
@@ -596,13 +699,20 @@ it.effect.prop(
       const name = `public-test-check-${marker}`;
       const payload = `public-test-payload-${marker}`;
       const failure = `public-test-failure-${marker}`;
-      const needles = [...[login, name, payload, failure].flatMap(forms), ...secretNeedles(GRANT_SECRET)];
+      const needles = [
+        ...[login, name, payload, failure].flatMap(forms),
+        ...secretNeedles(GRANT_SECRET),
+      ];
       const review = reviewRow(request, 1);
       const reviewWithMarkers = { ...review, user: { ...review.user, login }, body: payload };
       const full = [
         pages(REVIEWS, [ignored("COMMENTED")], [reviewWithMarkers]),
         pages(STATUS, statusPage(head, statusAt(name, "success")), statusPage(head)),
-        pages(RUNS, runPage(), runPage(runRow(head, name, "completed", "success", "2024-01-01T11:00:00Z"))),
+        pages(
+          RUNS,
+          runPage(),
+          runPage(runRow(head, name, "completed", "success", "2024-01-01T11:00:00Z")),
+        ),
       ];
       const refused = [
         pages(REVIEWS, response({ message: failure }, 403)),
@@ -625,7 +735,10 @@ it.effect.prop(
             route,
             method: "GET",
             path: `/repos/${encodedPath(target)}/${route === REVIEWS ? `pulls/${id.number}/reviews` : `commits/${head}/${route === STATUS ? "status" : "check-runs"}`}`,
-            params: route === REVIEWS ? { owner, repo, pull_number: String(id.number) } : { owner, repo, ref: head },
+            params:
+              route === REVIEWS
+                ? { owner, repo, pull_number: String(id.number) }
+                : { owner, repo, ref: head },
             query: queryOf(route, page),
           }));
           expect(
@@ -650,7 +763,8 @@ it.effect.prop(
             ["reviews", reviews, ["vcs.change.id", String(id.number)]],
             ["checks", checks, ["vcs.ref.head.revision", head]],
           ] as const) {
-            const answer = expected === "overflow" ? (read === "checks" ? "TooMany" : "success") : expected;
+            const answer =
+              expected === "overflow" ? (read === "checks" ? "TooMany" : "success") : expected;
             expect(outcome(capture.answer)).toBe(answer);
             const expectedSpans = [
               {
@@ -665,7 +779,10 @@ it.effect.prop(
               ...sentPages
                 .filter(([route]) => (route === REVIEWS) === (read === "reviews"))
                 .flatMap(([route, page]) => {
-                  const attributes = { "http.request.method": "GET", "kalfa.github.operation": route };
+                  const attributes = {
+                    "http.request.method": "GET",
+                    "kalfa.github.operation": route,
+                  };
                   return [
                     ...(page === 1 ? [{ name: "github.pages", attributes }] : []),
                     {
@@ -683,7 +800,10 @@ it.effect.prop(
               name,
               attributes: Object.fromEntries(attributes),
             }));
-            expect(isDeepStrictEqual(spans, expectedSpans), `${read}: exact span names and attributes`).toBe(true);
+            expect(
+              isDeepStrictEqual(spans, expectedSpans),
+              `${read}: exact span names and attributes`,
+            ).toBe(true);
             expect(
               capture.spans.every(({ events }) => events.length === 0),
               `${read}: no span events`,
@@ -694,7 +814,11 @@ it.effect.prop(
               read,
             ).toBe(false);
           }
-        }).pipe(Effect.provide(environment.pipe(Layer.provideMerge(recorded(GitHubTest.layer(answers, NEVER_WAIT))))));
+        }).pipe(
+          Effect.provide(
+            environment.pipe(Layer.provideMerge(recorded(GitHubTest.layer(answers, NEVER_WAIT)))),
+          ),
+        );
       });
       const sentPages = [
         [REVIEWS, 1],
@@ -706,8 +830,22 @@ it.effect.prop(
       ] as const;
       const local = withMost(2);
       yield* verify(CodeHostGitHub.layer(local), repository, full, "success", sentPages, false);
-      yield* verify(CodeHostGitHub.granted(read, local), repository, full, "success", sentPages, true);
-      yield* verify(CodeHostGitHub.granted(read, withMost(1)), repository, full, "overflow", sentPages, true);
+      yield* verify(
+        CodeHostGitHub.granted(read, local),
+        repository,
+        full,
+        "success",
+        sentPages,
+        true,
+      );
+      yield* verify(
+        CodeHostGitHub.granted(read, withMost(1)),
+        repository,
+        full,
+        "overflow",
+        sentPages,
+        true,
+      );
       yield* verify(
         CodeHostGitHub.layer(local),
         repository,
@@ -719,11 +857,39 @@ it.effect.prop(
         ],
         false,
       );
-      yield* verify(CodeHostGitHub.granted(wrongRepo, local), repository, full, "HostRefused grant", [], true);
-      yield* verify(CodeHostGitHub.granted(wrongAction, local), repository, full, "HostRefused grant", [], true);
-      yield* verify(CodeHostGitHub.granted(read, local), alias, full, "HostRefused grant", [], true);
+      yield* verify(
+        CodeHostGitHub.granted(wrongRepo, local),
+        repository,
+        full,
+        "HostRefused grant",
+        [],
+        true,
+      );
+      yield* verify(
+        CodeHostGitHub.granted(wrongAction, local),
+        repository,
+        full,
+        "HostRefused grant",
+        [],
+        true,
+      );
+      yield* verify(
+        CodeHostGitHub.granted(read, local),
+        alias,
+        full,
+        "HostRefused grant",
+        [],
+        true,
+      );
       yield* TestClock.setTime(DateTime.toEpochMillis(expiry));
-      yield* verify(CodeHostGitHub.granted(read, local), repository, full, "HostRefused expired", [], true);
+      yield* verify(
+        CodeHostGitHub.granted(read, local),
+        repository,
+        full,
+        "HostRefused expired",
+        [],
+        true,
+      );
     }),
   property,
 );

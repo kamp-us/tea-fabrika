@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Effect, type Layer, Option, Result, Schema } from "effect";
+
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { changeId, failureWord, SEED, type World } from "../CodeHost.test-support.ts";
 import * as Writes from "./ChangeRequestWrites.ts";
@@ -24,11 +25,18 @@ const CREATE = "POST /repos/{owner}/{repo}/pulls";
 const CLOSE = "PATCH /repos/{owner}/{repo}/pulls/{pull_number}";
 const GET = OnePull.route;
 const NOTE = PostAComment.route;
-const noteReply = GitHubTest.answer(PostAComment, () => ({ id: 8, html_url: "https://example.test/comment" }), {
-  status: 201,
-});
+const noteReply = GitHubTest.answer(
+  PostAComment,
+  () => ({ id: 8, html_url: "https://example.test/comment" }),
+  {
+    status: 201,
+  },
+);
 
-const withGitHub = <A, E>(call: Effect.Effect<A, E, GitHub.GitHub>, github: Layer.Layer<GitHub.GitHub>) =>
+const withGitHub = <A, E>(
+  call: Effect.Effect<A, E, GitHub.GitHub>,
+  github: Layer.Layer<GitHub.GitHub>,
+) =>
   Effect.gen(function* () {
     const result = yield* Effect.result(call);
     const requests = yield* sent;
@@ -39,15 +47,20 @@ const withGitHub = <A, E>(call: Effect.Effect<A, E, GitHub.GitHub>, github: Laye
     };
   }).pipe(Effect.provide(recorded(github)));
 
-const withReplies = <A, E>(call: Effect.Effect<A, E, GitHub.GitHub>, ...replies: ReadonlyArray<GitHubTest.Answer>) =>
-  withGitHub(call, GitHubTest.layer(replies, NEVER_WAIT));
+const withReplies = <A, E>(
+  call: Effect.Effect<A, E, GitHub.GitHub>,
+  ...replies: ReadonlyArray<GitHubTest.Answer>
+) => withGitHub(call, GitHubTest.layer(replies, NEVER_WAIT));
 
 const word = (result: Result.Result<unknown, { readonly _tag: string }>) =>
   Result.isFailure(result) ? failureWord(result.failure) : "answers";
 
 const pullFields = (world: World, sourceRepository = world.repository) => ({
   id: changeId(world.repository, world.scene.number),
-  source: new ChangeRequest.SourceBranch({ repository: Option.some(sourceRepository), name: world.shared }),
+  source: new ChangeRequest.SourceBranch({
+    repository: Option.some(sourceRepository),
+    name: world.shared,
+  }),
   target: world.held[0]!.target,
   newest: world.held[0]!.newest,
   author: world.held[0]!.author,
@@ -55,7 +68,11 @@ const pullFields = (world: World, sourceRepository = world.repository) => ({
   description: `Host body ${world.marker}`,
 });
 
-const authoredPull = (world: World, tag: "Open" | "Draft", sourceRepository: World["repository"]) => {
+const authoredPull = (
+  world: World,
+  tag: "Open" | "Draft",
+  sourceRepository: World["repository"],
+) => {
   const fields = pullFields(world, sourceRepository);
   return tag === "Draft" ? new ChangeRequest.Draft(fields) : new ChangeRequest.Open(fields);
 };
@@ -85,8 +102,17 @@ it.effect.prop(
       const params = splitWorld(world);
       const cases = [
         { source: world.repository, head: world.shared, label: "same repository" },
-        { source: world.other, head: `${world.other.split("/")[0]}:${world.shared}`, label: "other owner" },
-        { source: world.empty, head: world.shared, headRepo: world.empty, label: "same owner fork" },
+        {
+          source: world.other,
+          head: `${world.other.split("/")[0]}:${world.shared}`,
+          label: "other owner",
+        },
+        {
+          source: world.empty,
+          head: world.shared,
+          headRepo: world.empty,
+          label: "same owner fork",
+        },
       ];
       const reached = new Set<string>();
 
@@ -120,7 +146,9 @@ it.effect.prop(
         }
       }
 
-      expect(reached).toEqual(new Set(cases.flatMap(({ label }) => [`${label}: Draft`, `${label}: Open`])));
+      expect(reached).toEqual(
+        new Set(cases.flatMap(({ label }) => [`${label}: Draft`, `${label}: Open`])),
+      );
     }),
   RUNS,
 );
@@ -146,16 +174,24 @@ it.effect.prop(
         [validation([missingHead]), "MissingHead"],
         [validation([missingBase]), "MissingBase"],
         [validation([missingHead, duplicate]), "DuplicatePull"],
-        [validation([custom(`No commits between ${ask.target} and ${ask.source.name}`)]), "HostRefused denied"],
+        [
+          validation([custom(`No commits between ${ask.target} and ${ask.source.name}`)]),
+          "HostRefused denied",
+        ],
         [validation([{ ...missingHead, code: "invalid" }]), "HostRefused denied"],
         [validation([{ ...missingBase, code: "missing_field" }]), "HostRefused denied"],
         [
-          validation([custom(`A pull request already exists for ${owner}:other/${ask.source.name}.`)]),
+          validation([
+            custom(`A pull request already exists for ${owner}:other/${ask.source.name}.`),
+          ]),
           "HostRefused denied",
         ],
         [validation([{ ...duplicate, resource: "Issue" }]), "HostRefused denied"],
         [
-          validation(["Validation Failed", { resource: "PullRequest", field: "title", code: "invalid" }]),
+          validation([
+            "Validation Failed",
+            { resource: "PullRequest", field: "title", code: "invalid" },
+          ]),
           "HostRefused denied",
         ],
       ] as const;
@@ -183,14 +219,25 @@ it.effect.prop(
       const open = new ChangeRequest.Open(fields);
       const closedReply = replyWithPull(CLOSE, toPull(closed));
       const cases = [
-        { reply: onePull(toPull(new ChangeRequest.Draft(fields))), patch: true, expected: "answers" },
+        {
+          reply: onePull(toPull(new ChangeRequest.Draft(fields))),
+          patch: true,
+          expected: "answers",
+        },
         { reply: onePull(toPull(open)), patch: true, expected: "answers" },
         { reply: onePull(toPull(closed)), patch: false, expected: "answers" },
         { reply: onePull(toPull(merged)), patch: false, expected: "MergedPull" },
         { reply: raw(GET, 404, "{}"), patch: false, expected: "MissingPull" },
-        { reply: onePull({ ...toPull(open), number: id.number + 1 }), patch: false, expected: "HostRefused moved" },
         {
-          reply: onePull({ ...toPull(open), base: { ...toPull(open).base, repo: { id: 0, full_name: world.other } } }),
+          reply: onePull({ ...toPull(open), number: id.number + 1 }),
+          patch: false,
+          expected: "HostRefused moved",
+        },
+        {
+          reply: onePull({
+            ...toPull(open),
+            base: { ...toPull(open).base, repo: { id: 0, full_name: world.other } },
+          }),
           patch: false,
           expected: "HostRefused moved",
         },
@@ -199,7 +246,12 @@ it.effect.prop(
 
       for (const { reply, patch, expected } of cases) {
         for (const note of [undefined, `Note \n${world.marker}\r\n`, ""]) {
-          const { result, requests } = yield* withReplies(Writes.close(id, note), reply, closedReply, noteReply);
+          const { result, requests } = yield* withReplies(
+            Writes.close(id, note),
+            reply,
+            closedReply,
+            noteReply,
+          );
           expect(word(result)).toBe(expected);
           if (expected === "answers") expect(Result.getOrThrow(result)).toEqual(closed);
           expect(requests).toEqual([
@@ -215,9 +267,15 @@ it.effect.prop(
       let read = 0;
       const afterMerge = {
         route: GET,
-        reply: (request: GitHub.Request) => onePull(toPull(++read === 1 ? open : merged)).reply(request),
+        reply: (request: GitHub.Request) =>
+          onePull(toPull(++read === 1 ? open : merged)).reply(request),
       };
-      const race = yield* withReplies(Writes.close(id, world.marker), afterMerge, raw(CLOSE, 422, "{}"), noteReply);
+      const race = yield* withReplies(
+        Writes.close(id, world.marker),
+        afterMerge,
+        raw(CLOSE, 422, "{}"),
+        noteReply,
+      );
       expect(word(race.result)).toBe("MergedPull");
       expect(race.requests.map(({ route }) => route)).toEqual([GET, CLOSE, GET]);
     }),
@@ -239,10 +297,38 @@ it.effect.prop(
       const observed = [onePull(opened), closedReply, noteReply];
       const denied = raw(NOTE, 403, "{}");
       const cases = [
-        { call: Writes.open(world.repository, ask), route: CREATE, before: [], after: [], read: false, partial: false },
-        { call: Writes.close(id, note), route: GET, before: [], after: [], read: true, partial: false },
-        { call: Writes.close(id, note), route: CLOSE, before: [GET], after: [], read: false, partial: false },
-        { call: Writes.close(id, note), route: NOTE, before: [GET, CLOSE], after: [], read: false, partial: true },
+        {
+          call: Writes.open(world.repository, ask),
+          route: CREATE,
+          before: [],
+          after: [],
+          read: false,
+          partial: false,
+        },
+        {
+          call: Writes.close(id, note),
+          route: GET,
+          before: [],
+          after: [],
+          read: true,
+          partial: false,
+        },
+        {
+          call: Writes.close(id, note),
+          route: CLOSE,
+          before: [GET],
+          after: [],
+          read: false,
+          partial: false,
+        },
+        {
+          call: Writes.close(id, note),
+          route: NOTE,
+          before: [GET, CLOSE],
+          after: [],
+          read: false,
+          partial: true,
+        },
       ] as const;
       const classes = [
         {
@@ -269,10 +355,10 @@ it.effect.prop(
 
       for (const { call, route, before, after, read, partial } of cases) {
         for (const { reason, beforeWrite, write } of classes) {
-          const { result, requests } = yield* withGitHub<ChangeRequest.ChangeRequest, { readonly _tag: string }>(
-            call,
-            failingAt(route, reason, observed),
-          );
+          const { result, requests } = yield* withGitHub<
+            ChangeRequest.ChangeRequest,
+            { readonly _tag: string }
+          >(call, failingAt(route, reason, observed));
           expect(word(result), `${route}, ${reason._tag}, ${reason.mayHaveApplied}`).toBe(
             partial ? "WriteMayHaveApplied" : read ? beforeWrite : write,
           );
@@ -286,11 +372,23 @@ it.effect.prop(
         [raw(CREATE, 404, "{}"), "HostRefused denied"],
         [raw(CREATE, 500, "{}"), "WriteMayHaveApplied"],
         [raw(CREATE, 201, "{"), "WriteMayHaveApplied"],
-        [replyWithPull(CREATE, { ...opened, base: { ...opened.base, ref: "wrong/base" } }), "WriteMayHaveApplied"],
-        [replyWithPull(CREATE, { ...opened, head: { ...opened.head, ref: "wrong/head" } }), "WriteMayHaveApplied"],
-        [replyWithPull(CREATE, { ...opened, head: { ...opened.head, repo: null } }), "WriteMayHaveApplied"],
         [
-          replyWithPull(CREATE, { ...opened, base: { ...opened.base, repo: { id: 0, full_name: world.other } } }),
+          replyWithPull(CREATE, { ...opened, base: { ...opened.base, ref: "wrong/base" } }),
+          "WriteMayHaveApplied",
+        ],
+        [
+          replyWithPull(CREATE, { ...opened, head: { ...opened.head, ref: "wrong/head" } }),
+          "WriteMayHaveApplied",
+        ],
+        [
+          replyWithPull(CREATE, { ...opened, head: { ...opened.head, repo: null } }),
+          "WriteMayHaveApplied",
+        ],
+        [
+          replyWithPull(CREATE, {
+            ...opened,
+            base: { ...opened.base, repo: { id: 0, full_name: world.other } },
+          }),
           "WriteMayHaveApplied",
         ],
         [replyWithPull(CREATE, toPull(closed)), "WriteMayHaveApplied"],
@@ -302,7 +400,10 @@ it.effect.prop(
         expect(requests.map(({ route }) => route)).toEqual([CREATE]);
       }
 
-      const unconfirmed = yield* withReplies(Writes.close(id, note), raw(GET, 202, JSON.stringify(opened)));
+      const unconfirmed = yield* withReplies(
+        Writes.close(id, note),
+        raw(GET, 202, JSON.stringify(opened)),
+      );
       expect(word(unconfirmed.result)).toBe("HostRefused denied");
       expect(unconfirmed.requests.map(({ route }) => route)).toEqual([GET]);
 
@@ -312,12 +413,22 @@ it.effect.prop(
         replyWithPull(CLOSE, opened),
         replyWithPull(CLOSE, { ...toPull(closed), number: id.number + 1 }),
       ]) {
-        const { result, requests } = yield* withReplies(Writes.close(id, note), onePull(opened), reply, noteReply);
+        const { result, requests } = yield* withReplies(
+          Writes.close(id, note),
+          onePull(opened),
+          reply,
+          noteReply,
+        );
         expect(word(result)).toBe("WriteMayHaveApplied");
         expect(requests.map(({ route }) => route)).toEqual([GET, CLOSE]);
       }
 
-      const partial = yield* withReplies(Writes.close(id, note), onePull(opened), closedReply, denied);
+      const partial = yield* withReplies(
+        Writes.close(id, note),
+        onePull(opened),
+        closedReply,
+        denied,
+      );
       expect(word(partial.result)).toBe("WriteMayHaveApplied");
       expect(partial.requests.map(({ route }) => route)).toEqual([GET, CLOSE, NOTE]);
 

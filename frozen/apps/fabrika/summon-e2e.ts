@@ -2,9 +2,11 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { ElectronApplication, Page } from "playwright";
+
 import { openFixtureProject, testProject } from "./projects-e2e.ts";
 import * as TestWindow from "./test-window.ts";
 
@@ -75,7 +77,8 @@ const screen = async (page: Page, id: string) => {
 
 const lastRow = (text: string) => text.split("\n").at(-1) ?? "";
 /** Terminal wraps can split a word or trim the space at the end of a row. */
-const contains = (text: string, words: string) => text.replaceAll(/\s/g, "").includes(words.replaceAll(/\s/g, ""));
+const contains = (text: string, words: string) =>
+  text.replaceAll(/\s/g, "").includes(words.replaceAll(/\s/g, ""));
 
 const tiles = (page: Page) =>
   page.locator("[data-tile]").evaluateAll((all) => all.map((t) => t.getAttribute("data-tile")));
@@ -87,14 +90,18 @@ const focused = async (page: Page) =>
 const focusIs = (page: Page, id: string) =>
   until(
     `keyboard focus on ${id}`,
-    () => page.evaluate(() => document.activeElement?.closest("[data-tile]")?.getAttribute("data-tile") ?? null),
+    () =>
+      page.evaluate(
+        () => document.activeElement?.closest("[data-tile]")?.getAttribute("data-tile") ?? null,
+      ),
     (f) => f === id,
   );
 
 const shows = (page: Page, id: string, what: string, ok: (text: string) => boolean) =>
   until(`${id}: ${what}`, () => screen(page, id), ok);
 
-const prompted = (page: Page, id: string) => shows(page, id, "the prompt", (t) => lastRow(t) === "tsh$");
+const prompted = (page: Page, id: string) =>
+  shows(page, id, "the prompt", (t) => lastRow(t) === "tsh$");
 
 /** Type at the focused prompt, with at most three attempts and an exact echo check. */
 const typeLine = async (page: Page, id: string, line: string) => {
@@ -123,10 +130,14 @@ const typeLine = async (page: Page, id: string, line: string) => {
     }
 
     seen.push(row);
-    console.warn(`${id}: typing attempt ${attempt + 1} for ${JSON.stringify(line)}; saw ${JSON.stringify(row)}`);
+    console.warn(
+      `${id}: typing attempt ${attempt + 1} for ${JSON.stringify(line)}; saw ${JSON.stringify(row)}`,
+    );
   }
 
-  throw new Error(`${id}: could not type ${JSON.stringify(line)} after 3 attempts; saw ${JSON.stringify(seen)}`);
+  throw new Error(
+    `${id}: could not type ${JSON.stringify(line)} after 3 attempts; saw ${JSON.stringify(seen)}`,
+  );
 };
 
 const run = async (page: Page, id: string, line: string) => {
@@ -223,7 +234,9 @@ const states = async (app: ElectronApplication, page: Page, layout: string) => {
       page,
       id,
       "the resolved model, effort and place, then the prompt",
-      (t) => contains(t, "scout · fake fake-small · high · in this repo, on this Mac · ready") && lastRow(t) === "tsh$",
+      (t) =>
+        contains(t, "scout · fake fake-small · high · in this repo, on this Mac · ready") &&
+        lastRow(t) === "tsh$",
     );
   await summoned();
   await shot(page, id, `summoned-${layout}-dark`);
@@ -244,13 +257,19 @@ const states = async (app: ElectronApplication, page: Page, layout: string) => {
     /^✦ scout {2}.+ · \d+s$/.test(lastRow(t)),
   );
   check(`${layout}: only the current status row`, running.match(/✦ scout {2}/g)?.length === 1);
-  check(`${layout}: the bottom line's job is visible`, await page.locator(".bottomline .job").isVisible());
+  check(
+    `${layout}: the bottom line's job is visible`,
+    await page.locator(".bottomline .job").isVisible(),
+  );
   await shot(page, id, `turn-running-${layout}-dark`);
   await shows(
     page,
     id,
     "the whole reply under scout's name, then the prompt",
-    (t) => /✦ scout {2}a\.txt: a\n {9}b\.txt: b/.test(t) && /scout · turn \d+ · \d+s/.test(t) && lastRow(t) === "tsh$",
+    (t) =>
+      /✦ scout {2}a\.txt: a\n {9}b\.txt: b/.test(t) &&
+      /scout · turn \d+ · \d+s/.test(t) &&
+      lastRow(t) === "tsh$",
   );
   await shot(page, id, `turn-replied-${layout}-dark`);
 
@@ -258,7 +277,10 @@ const states = async (app: ElectronApplication, page: Page, layout: string) => {
   await shows(page, id, "scout's permission question holding the prompt", (t) =>
     contains(t, "scout asks: Write written.txt allow? [y/N]"),
   );
-  check(`${layout}: the ask has not returned the prompt`, lastRow(await screen(page, id)) !== "tsh$");
+  check(
+    `${layout}: the ask has not returned the prompt`,
+    lastRow(await screen(page, id)) !== "tsh$",
+  );
   await shot(page, id, `turn-asking-${layout}-dark`);
   await focusIs(page, id);
   await page.keyboard.press("y");
@@ -276,7 +298,10 @@ const states = async (app: ElectronApplication, page: Page, layout: string) => {
     page,
     id,
     "the cancellation, scout still idle in agents, and the prompt back",
-    (t) => t.includes("scout: turn cancelled") && /\bscout\b[^\n]*\bidle\b/.test(t) && lastRow(t) === "tsh$",
+    (t) =>
+      t.includes("scout: turn cancelled") &&
+      /\bscout\b[^\n]*\bidle\b/.test(t) &&
+      lastRow(t) === "tsh$",
   );
   await shot(page, id, `turn-cancelled-${layout}-dark`);
 
@@ -325,7 +350,12 @@ const states = async (app: ElectronApplication, page: Page, layout: string) => {
   );
   await shot(page, id, `refused-setting-${layout}-dark`);
   await run(page, id, "dismiss scout");
-  await shows(page, id, "scout dismissed", (t) => t.includes("scout dismissed") && lastRow(t) === "tsh$");
+  await shows(
+    page,
+    id,
+    "scout dismissed",
+    (t) => t.includes("scout dismissed") && lastRow(t) === "tsh$",
+  );
 };
 
 const win = await TestWindow.launch({ home, env });
@@ -341,7 +371,11 @@ try {
   const page = await openFixtureProject(app, welcome, repo);
   await win.size(1200, 640, page);
   const bounds = await (await app.browserWindow(page)).evaluate((window) => window.getBounds());
-  check("the native window fits the CI screen", bounds.width <= 1440 && bounds.height <= 674, bounds);
+  check(
+    "the native window fits the CI screen",
+    bounds.width <= 1440 && bounds.height <= 674,
+    bounds,
+  );
   await prompted(page, "t1");
   await lookIs(app, page, "dark");
   await settleTerminals(page);

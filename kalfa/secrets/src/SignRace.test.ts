@@ -2,7 +2,19 @@
 // record one `Rotated` for it, one name at a time, and a racer that fails or is interrupted inside its first sign leaves the next racer to do it. The
 // slots and the store here yield between their steps, so the racers interleave; one sign at a time is K2's, in `Sign.test.ts`.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Redacted, Schema } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Redacted,
+  Schema,
+} from "effect";
+
 import * as Errors from "./Errors.ts";
 import { memoryRoute, nameAt, settings } from "./Fetch.test-support.ts";
 import * as Name from "./Name.ts";
@@ -17,7 +29,12 @@ import * as Store from "./Store.ts";
 type Event =
   | { readonly op: "read"; readonly name: string }
   | { readonly op: "keep"; readonly name: string; readonly version: string }
-  | { readonly op: "record"; readonly tag: Recorder.Fact["_tag"]; readonly name: string; readonly version: string };
+  | {
+      readonly op: "record";
+      readonly tag: Recorder.Fact["_tag"];
+      readonly name: string;
+      readonly version: string;
+    };
 
 /** A held read: the first read of `name` after `arm` says so on `entered` and waits for `open`. */
 interface Hold {
@@ -67,7 +84,12 @@ const racingSlots = (track: Track): Layer.Layer<Recorder.Recorder | PublicKeys.P
                   return Effect.fail(failed());
                 }
 
-                track.events.push({ op: "record", tag: fact._tag, name: fact.name, version: fact.version });
+                track.events.push({
+                  op: "record",
+                  tag: fact._tag,
+                  name: fact.name,
+                  version: fact.version,
+                });
 
                 return Effect.void;
               }),
@@ -182,18 +204,24 @@ const keptBeforeSigned = (events: ReadonlyArray<Event>): boolean =>
       event.tag !== "Signed" ||
       events
         .slice(0, index)
-        .some((before) => before.op === "keep" && before.name === event.name && before.version === event.version),
+        .some(
+          (before) =>
+            before.op === "keep" && before.name === event.name && before.version === event.version,
+        ),
   );
 
 /** The events of a name, of one op. */
-const ofName = (events: ReadonlyArray<Event>, name: string) => events.filter((event) => event.name === name);
+const ofName = (events: ReadonlyArray<Event>, name: string) =>
+  events.filter((event) => event.name === name);
 
 const tagged = (events: ReadonlyArray<Event>, tag: Recorder.Fact["_tag"]) =>
   events.flatMap((event) => (event.op === "record" && event.tag === tag ? [event.version] : []));
 
-const keeps = (events: ReadonlyArray<Event>) => events.flatMap((event) => (event.op === "keep" ? [event.version] : []));
+const keeps = (events: ReadonlyArray<Event>) =>
+  events.flatMap((event) => (event.op === "keep" ? [event.version] : []));
 
-const reads = (events: ReadonlyArray<Event>) => events.filter((event) => event.op === "read").length;
+const reads = (events: ReadonlyArray<Event>) =>
+  events.filter((event) => event.op === "read").length;
 
 /** The reason of a failed sign, or what else ended it. */
 const ending = <A>(
@@ -223,7 +251,13 @@ it.effect.prop(
       const kind = drawn.kind;
       k9.set(kind, (k9.get(kind) ?? 0) + 1);
 
-      const track: Track = { events: [], yields: drawn.yields, calls: 0, fault: undefined, hold: undefined };
+      const track: Track = {
+        events: [],
+        yields: drawn.yields,
+        calls: 0,
+        fault: undefined,
+        hold: undefined,
+      };
       const secret = nameAt(drawn.names, 0);
       const other = nameAt(drawn.names, 1);
       const key = declareKey(secret);
@@ -242,10 +276,13 @@ it.effect.prop(
 
       const race = (versions: ReadonlyArray<1 | 2>) =>
         Effect.forkChild(
-          Effect.forEach(versions, (version) => Effect.exit(sign(version)), { concurrency: "unbounded" }),
+          Effect.forEach(versions, (version) => Effect.exit(sign(version)), {
+            concurrency: "unbounded",
+          }),
         );
 
-      const all = (version: 1 | 2, count = drawn.racers) => Array.from({ length: count }, () => version);
+      const all = (version: 1 | 2, count = drawn.racers) =>
+        Array.from({ length: count }, () => version);
 
       // (a), (e) and (f) start with v1 kept by one sign alone.
       if (kind === "a" || kind === "e" || kind === "f" || kind === "g") {
@@ -269,22 +306,28 @@ it.effect.prop(
         const ends = exits === "hung" ? [] : Exit.isSuccess(exits) ? exits.value.map(ending) : [];
         const failures = kind === "e" ? 1 : 0;
 
-        expect(ends.toSorted(), `${kind}: each racer signs, but the one whose first sign failed`).toEqual([
+        expect(
+          ends.toSorted(),
+          `${kind}: each racer signs, but the one whose first sign failed`,
+        ).toEqual([
           ...Array.from({ length: failures }, () => "SecretsUnavailable RecordFailed"),
           ...all(version, drawn.racers - failures).map(() => "signed"),
         ]);
-        expect(tagged(track.events, "Rotated"), `${kind}: Rotated once, and only after an older version`).toEqual(
-          kind === "b" ? [] : ["v2"],
-        );
+        expect(
+          tagged(track.events, "Rotated"),
+          `${kind}: Rotated once, and only after an older version`,
+        ).toEqual(kind === "b" ? [] : ["v2"]);
         expect(keeps(track.events), `${kind}: the version is kept once`).toEqual([`v${version}`]);
-        expect(tagged(track.events, "Signed"), `${kind}: each racer that signed is recorded`).toEqual(
-          all(version, drawn.racers - failures).map((each) => `v${each}`),
-        );
+        expect(
+          tagged(track.events, "Signed"),
+          `${kind}: each racer that signed is recorded`,
+        ).toEqual(all(version, drawn.racers - failures).map((each) => `v${each}`));
 
         // A racer whose Rotated record failed did read, so the next racer reads again; a failed read is no read.
-        expect(reads(track.events), `${kind}: the kept keys are read once by each racer that runs the first sign`).toBe(
-          kind === "e" && drawn.fault === "Rotated" ? 2 : 1,
-        );
+        expect(
+          reads(track.events),
+          `${kind}: the kept keys are read once by each racer that runs the first sign`,
+        ).toBe(kind === "e" && drawn.fault === "Rotated" ? 2 : 1);
       }
 
       if (kind === "c") {
@@ -299,13 +342,23 @@ it.effect.prop(
         const second = keeps(track.events)[1];
 
         expect(ends, "c: each racer signs").toEqual(versions.map(() => "signed"));
-        expect(keeps(track.events).toSorted(), "c: each version is kept once").toEqual(["v1", "v2"]);
-        expect(tagged(track.events, "Rotated"), "c: one Rotated, for the version kept second").toEqual([second]);
+        expect(keeps(track.events).toSorted(), "c: each version is kept once").toEqual([
+          "v1",
+          "v2",
+        ]);
+        expect(
+          tagged(track.events, "Rotated"),
+          "c: one Rotated, for the version kept second",
+        ).toEqual([second]);
         expect(reads(track.events), "c: the kept keys are read once for each version").toBe(2);
       }
 
       if (kind === "d") {
-        const hold: Hold = { name: secret, entered: yield* Deferred.make<void>(), open: yield* Deferred.make<void>() };
+        const hold: Hold = {
+          name: secret,
+          entered: yield* Deferred.make<void>(),
+          open: yield* Deferred.make<void>(),
+        };
         track.hold = hold;
 
         const held = yield* Effect.forkChild(Effect.exit(sign(1)));
@@ -321,13 +374,21 @@ it.effect.prop(
 
         yield* Deferred.succeed(hold.open, undefined);
 
-        expect(ending(yield* Fiber.join(held)), "d: and the held sign then finishes").toBe("signed");
-        expect(keeps(ofName(track.events, secret)), "d: the held name is kept once").toEqual(["v1"]);
+        expect(ending(yield* Fiber.join(held)), "d: and the held sign then finishes").toBe(
+          "signed",
+        );
+        expect(keeps(ofName(track.events, secret)), "d: the held name is kept once").toEqual([
+          "v1",
+        ]);
         expect(keeps(ofName(track.events, other)), "d: and so is the other").toEqual(["v1"]);
       }
 
       if (kind === "g") {
-        const hold: Hold = { name: secret, entered: yield* Deferred.make<void>(), open: yield* Deferred.make<void>() };
+        const hold: Hold = {
+          name: secret,
+          entered: yield* Deferred.make<void>(),
+          open: yield* Deferred.make<void>(),
+        };
         track.hold = hold;
 
         const held = yield* Effect.forkChild(Effect.exit(sign(2)));
@@ -343,13 +404,24 @@ it.effect.prop(
 
         yield* Deferred.succeed(hold.open, undefined);
 
-        expect(ending(yield* Fiber.join(held)), "g: and the held sign then finishes").toBe("signed");
-        expect(tagged(track.events, "Rotated"), "g: Rotated once, for the new version").toEqual(["v2"]);
-        expect(keeps(track.events), "g: v1 is not kept again, and v2 is kept once").toEqual(["v1", "v2"]);
+        expect(ending(yield* Fiber.join(held)), "g: and the held sign then finishes").toBe(
+          "signed",
+        );
+        expect(tagged(track.events, "Rotated"), "g: Rotated once, for the new version").toEqual([
+          "v2",
+        ]);
+        expect(keeps(track.events), "g: v1 is not kept again, and v2 is kept once").toEqual([
+          "v1",
+          "v2",
+        ]);
       }
 
       if (kind === "f") {
-        const hold: Hold = { name: secret, entered: yield* Deferred.make<void>(), open: yield* Deferred.make<void>() };
+        const hold: Hold = {
+          name: secret,
+          entered: yield* Deferred.make<void>(),
+          open: yield* Deferred.make<void>(),
+        };
         track.hold = hold;
 
         const holder = yield* Effect.forkChild(sign(2));
@@ -367,12 +439,17 @@ it.effect.prop(
 
         const ends = exits === "hung" ? [] : Exit.isSuccess(exits) ? exits.value.map(ending) : [];
 
-        expect(ends, "f: each other racer signs").toEqual(all(2, drawn.racers - 1).map(() => "signed"));
+        expect(ends, "f: each other racer signs").toEqual(
+          all(2, drawn.racers - 1).map(() => "signed"),
+        );
         expect(tagged(track.events, "Rotated"), "f: Rotated once").toEqual(["v2"]);
         expect(keeps(track.events), "f: the version is kept once").toEqual(["v2"]);
       }
 
-      expect(keptBeforeSigned(track.events), `${kind}: no Signed of a version comes before its keep`).toBe(true);
+      expect(
+        keptBeforeSigned(track.events),
+        `${kind}: no Signed of a version comes before its keep`,
+      ).toBe(true);
     }),
   { arbitrary: { runs: K9_RUNS, seed: SEED } },
 );

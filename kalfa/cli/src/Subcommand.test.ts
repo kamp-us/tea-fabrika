@@ -7,6 +7,7 @@ import * as TestDiagnostics from "@kalfa/diagnostics/TestDiagnostics";
 import { Effect, Exit, Layer, Ref, Result, Schema } from "effect";
 import { Command } from "effect/cli";
 import * as fc from "fast-check";
+
 import {
   anyTextFc,
   CANDIDATE_IDS,
@@ -25,13 +26,15 @@ import {
 import * as Subcommand from "./Subcommand.ts";
 
 /** The second copy of Subcommand.ts did not load, so K11 cannot compare the two. */
-class SecondCopyFailed extends Schema.TaggedError<SecondCopyFailed, { readonly brand: unique symbol }>()(
-  "SecondCopyFailed",
-  { message: Schema.String, cause: Schema.Defect() },
-) {}
+class SecondCopyFailed extends Schema.TaggedError<
+  SecondCopyFailed,
+  { readonly brand: unique symbol }
+>()("SecondCopyFailed", { message: Schema.String, cause: Schema.Defect() }) {}
 
 /** What `make` did with a name: the subcommand it built, or the value it threw. Building the command is outside the try. */
-const attempt = (name: string): { readonly built: Subcommand.Subcommand | undefined; readonly thrown: unknown } => {
+const attempt = (
+  name: string,
+): { readonly built: Subcommand.Subcommand | undefined; readonly thrown: unknown } => {
   const command = Command.make(name);
 
   const result = Result.try({
@@ -49,7 +52,9 @@ const verdict = (name: string): string | undefined => {
   const { built, thrown } = attempt(name);
 
   if (isRootName(name)) {
-    return built === undefined ? `${JSON.stringify(name)} is a root name and make threw: ${String(thrown)}` : undefined;
+    return built === undefined
+      ? `${JSON.stringify(name)} is a root name and make threw: ${String(thrown)}`
+      : undefined;
   }
 
   if (built !== undefined) {
@@ -93,7 +98,9 @@ describe("K11, make and isSubcommand at run time", () => {
     ({ name, value, codes }) =>
       Effect.gen(function* () {
         const seen = yield* Ref.make<ReadonlyArray<string>>([]);
-        const declared = codes.map((code) => Diagnostic.make(code, { explain: "A code made to fill a list." }));
+        const declared = codes.map((code) =>
+          Diagnostic.make(code, { explain: "A code made to fill a list." }),
+        );
 
         const made = Subcommand.make(probing(name, seen), {
           layer: Layer.succeed(Probe, { value }),
@@ -131,7 +138,11 @@ describe("K11, make and isSubcommand at run time", () => {
 
         const second: typeof Subcommand = yield* Effect.tryPromise({
           try: () => import(specifier),
-          catch: (cause) => SecondCopyFailed.make({ message: "the second copy of Subcommand.ts did not load", cause }),
+          catch: (cause) =>
+            SecondCopyFailed.make({
+              message: "the second copy of Subcommand.ts did not load",
+              cause,
+            }),
         });
 
         expect(second.make, "the second copy is another module").not.toBe(Subcommand.make);
@@ -148,7 +159,9 @@ describe("K11, make and isSubcommand at run time", () => {
           "the mark is made with Symbol.for",
         ).toBe(true);
 
-        expect(Subcommand.isSubcommand(there), "built by the second copy, read by this one").toBe(true);
+        expect(Subcommand.isSubcommand(there), "built by the second copy, read by this one").toBe(
+          true,
+        );
         expect(second.isSubcommand(here), "built by this copy, read by the second one").toBe(true);
 
         const reached = new Set<string>();
@@ -157,9 +170,10 @@ describe("K11, make and isSubcommand at run time", () => {
           reached.add(candidate.id);
 
           expect(Subcommand.isSubcommand(candidate.value), candidate.name).toBe(candidate.holds);
-          expect(second.isSubcommand(candidate.value), `${candidate.name}, read by the second copy`).toBe(
-            candidate.holds,
-          );
+          expect(
+            second.isSubcommand(candidate.value),
+            `${candidate.name}, read by the second copy`,
+          ).toBe(candidate.holds);
         }
 
         expect([...reached]).toEqual(CANDIDATE_IDS);

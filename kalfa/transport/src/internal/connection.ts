@@ -9,6 +9,7 @@
  */
 import { Array as Arr, Effect, Exit, Predicate, Queue, Scope } from "effect";
 import { Socket } from "effect/socket";
+
 import type { Frame } from "../Frame.ts";
 import * as Keepalive from "./keepalive.ts";
 
@@ -86,7 +87,10 @@ export const open = Effect.fnUntraced(function* (socket: Socket.Socket) {
         if (taken) {
           return Effect.fail(
             new Socket.SocketError({
-              reason: new Socket.SocketOpenError({ kind: "Unknown", cause: "the connection is already read" }),
+              reason: new Socket.SocketOpenError({
+                kind: "Unknown",
+                cause: "the connection is already read",
+              }),
             }),
           );
         }
@@ -95,7 +99,9 @@ export const open = Effect.fnUntraced(function* (socket: Socket.Socket) {
 
         return Effect.gen(function* () {
           yield* Effect.addFinalizer((exit: Exit.Exit<unknown, unknown>) =>
-            Effect.ignore(writer.write(new Socket.CloseEvent(1000))).pipe(Effect.andThen(Scope.close(child, exit))),
+            Effect.ignore(writer.write(new Socket.CloseEvent(1000))).pipe(
+              Effect.andThen(Scope.close(child, exit)),
+            ),
           );
 
           // Started after the finalizer above, so it ends first, before the close is written.
@@ -105,23 +111,34 @@ export const open = Effect.fnUntraced(function* (socket: Socket.Socket) {
           // when it comes, even while a stage is busy. The other frames wait for the chain with no bound, since a browser's WebSocket
           // holds no frame back either. A batch of pongs alone is passed over, so a pull keeps its promise of a frame. The loop is forked
           // after the finalizers above, so it ends first.
-          const ahead = yield* Queue.unbounded<Arr.NonEmptyReadonlyArray<Frame>, Socket.SocketError>();
+          const ahead = yield* Queue.unbounded<
+            Arr.NonEmptyReadonlyArray<Frame>,
+            Socket.SocketError
+          >();
 
           // Effect's reader contract: closing the reader's scope fails a pull that waits. It fails as Effect's own WebSocket reader does
           // when its scope closes, with 1006.
           yield* Effect.addFinalizer(() =>
-            Queue.fail(ahead, new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1006 }) })),
+            Queue.fail(
+              ahead,
+              new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1006 }) }),
+            ),
           );
 
           yield* Effect.forkScoped(
             Effect.flatMap(batch, running.pongs).pipe(
-              Effect.flatMap((rest) => (Arr.isArrayNonEmpty(rest) ? Queue.offer(ahead, rest) : Effect.void)),
+              Effect.flatMap((rest) =>
+                Arr.isArrayNonEmpty(rest) ? Queue.offer(ahead, rest) : Effect.void,
+              ),
               Effect.forever,
               Effect.catch((error) => Queue.fail(ahead, error)),
             ),
           );
 
-          return { pull: running.read(Queue.take(ahead)), upgrade: Socket.SocketUpgradeError.unsupported };
+          return {
+            pull: running.read(Queue.take(ahead)),
+            upgrade: Socket.SocketUpgradeError.unsupported,
+          };
         });
       }),
       writer: Effect.succeed(writer),

@@ -6,9 +6,12 @@ import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { ChildProcess } from "effect/process";
 
-class GrantError extends Schema.TaggedError<GrantError, { readonly brand: unique symbol }>()("GrantError", {
-  reason: Schema.String,
-}) {}
+class GrantError extends Schema.TaggedError<GrantError, { readonly brand: unique symbol }>()(
+  "GrantError",
+  {
+    reason: Schema.String,
+  },
+) {}
 
 const Target = Schema.NullOr(
   Schema.Struct({
@@ -55,7 +58,8 @@ const grant = Command.make(
     const unreachable = () => GrantError.make({ reason: "unreachable" });
 
     const targetUrl = yield* Effect.try({
-      try: () => `${origin}/grant/client/${encodeURIComponent(fingerprint)}?code=${encodeURIComponent(code)}`,
+      try: () =>
+        `${origin}/grant/client/${encodeURIComponent(fingerprint)}?code=${encodeURIComponent(code)}`,
       catch: unreachable,
     });
 
@@ -91,13 +95,20 @@ const grant = Command.make(
 
     const armored = yield* Effect.scoped(
       Effect.gen(function* () {
-        const signer = yield* ChildProcess.make("ssh-keygen", ["-Y", "sign", "-n", "fabrika-client", "-f", key], {
-          stdin: Stream.make(new TextEncoder().encode(text)),
-        });
+        const signer = yield* ChildProcess.make(
+          "ssh-keygen",
+          ["-Y", "sign", "-n", "fabrika-client", "-f", key],
+          {
+            stdin: Stream.make(new TextEncoder().encode(text)),
+          },
+        );
 
-        const [out, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(signer.stdout)), signer.exitCode], {
-          concurrency: 2,
-        });
+        const [out, code] = yield* Effect.all(
+          [Stream.mkString(Stream.decodeText(signer.stdout)), signer.exitCode],
+          {
+            concurrency: 2,
+          },
+        );
 
         if (Number(code) !== 0) {
           return yield* GrantError.make({ reason: "sign_failed" });
@@ -118,7 +129,11 @@ const grant = Command.make(
     }
 
     const reply = yield* result.text.pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)))),
+      Effect.flatMap(
+        Schema.decodeUnknownEffect(
+          Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
+        ),
+      ),
       Effect.mapError(() => GrantError.make({ reason: "bad_reply" })),
     );
 

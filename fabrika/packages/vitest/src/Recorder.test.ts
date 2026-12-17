@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+
 import * as Recorder from "./Recorder.ts";
 import { Full, Shelf, ShelfId } from "./Shelf.test-support.ts";
 
@@ -184,10 +185,14 @@ describe("Recorder.layer records each run of a watched member (0579)", () => {
         for (const m of list) {
           const got = yield* run(s, m);
           const refusal = failed(m);
-          const want = refusal === null ? answer(yield* run(plain, m)) : { error: refusals[refusal] };
+          const want =
+            refusal === null ? answer(yield* run(plain, m)) : { error: refusals[refusal] };
           expect(answer(got), JSON.stringify(m)).toEqual(want);
           // The very value given, not one equal to it.
-          expect(refusal === null || (Exit.isFailure(got) && Cause.squash(got.cause) === refusals[refusal])).toBe(true);
+          expect(
+            refusal === null ||
+              (Exit.isFailure(got) && Cause.squash(got.cause) === refusals[refusal]),
+          ).toBe(true);
         }
 
         expect(ran).toEqual(list.flatMap((m) => (failed(m) === null ? [m._tag] : [])));
@@ -211,11 +216,15 @@ describe("Recorder.layer records each run of a watched member (0579)", () => {
         }
 
         const all = yield* Recorder.calls(Shelf);
-        expect(yield* Recorder.calls(Shelf, "put")).toEqual(all.flatMap((c) => (c.method === "put" ? [c.args] : [])));
+        expect(yield* Recorder.calls(Shelf, "put")).toEqual(
+          all.flatMap((c) => (c.method === "put" ? [c.args] : [])),
+        );
         expect(yield* Recorder.calls(Shelf, "count")).toEqual(
           all.flatMap((c) => (c.method === "count" ? [c.args] : [])),
         );
-        expect(yield* Recorder.calls(Shelf, "size")).toEqual(all.flatMap((c) => (c.method === "size" ? [c.args] : [])));
+        expect(yield* Recorder.calls(Shelf, "size")).toEqual(
+          all.flatMap((c) => (c.method === "size" ? [c.args] : [])),
+        );
         expect(yield* Recorder.calls(Shelf, "watch")).toEqual(
           all.flatMap((c) => (c.method === "watch" ? [c.args] : [])),
         );
@@ -255,7 +264,9 @@ describe("a call is a run, a Stream is watched, and each build starts empty (057
 
         const endless = yield* Effect.gen(function* () {
           const s = yield* Shelf;
-          const fiber = yield* s.put("shelf", 2).pipe(Effect.timeoutOption("1 second"), Effect.forkChild);
+          const fiber = yield* s
+            .put("shelf", 2)
+            .pipe(Effect.timeoutOption("1 second"), Effect.forkChild);
           yield* TestClock.adjust("1 second");
           const ended = yield* Fiber.join(fiber);
           expect(ended._tag).toBe("None");
@@ -284,7 +295,11 @@ describe("a call is a run, a Stream is watched, and each build starts empty (057
           return { before, counts, after: yield* Recorder.calls(Shelf) };
         }).pipe(Effect.provide(Recorder.layer(Shelf, shelf(ran))));
 
-        expect(flowing).toEqual({ before: [], counts: [3, 0], after: [{ method: "watch", args: ["jar"] }] });
+        expect(flowing).toEqual({
+          before: [],
+          counts: [3, 0],
+          after: [{ method: "watch", args: ["jar"] }],
+        });
         expect(ran).toEqual(["watch"]);
 
         const held: Array<string> = [];
@@ -294,9 +309,13 @@ describe("a call is a run, a Stream is watched, and each build starts empty (057
           const exit = yield* Effect.exit(Stream.runCollect(s.watch("jar")));
 
           return { exit, after: yield* Recorder.calls(Shelf) };
-        }).pipe(Effect.provide(Recorder.layer(Shelf, shelf(held), { fails: { watch: refusals.watch } })));
+        }).pipe(
+          Effect.provide(Recorder.layer(Shelf, shelf(held), { fails: { watch: refusals.watch } })),
+        );
 
-        expect(Exit.isFailure(refused.exit) ? Cause.squash(refused.exit.cause) : refused.exit).toBe(refusals.watch);
+        expect(Exit.isFailure(refused.exit) ? Cause.squash(refused.exit.cause) : refused.exit).toBe(
+          refusals.watch,
+        );
         expect(refused.after).toEqual([{ method: "watch", args: ["jar"] }]);
         expect(held).toEqual([]);
       }),
@@ -327,12 +346,18 @@ describe("a call is a run, a Stream is watched, and each build starts empty (057
           return { exit, after: yield* Recorder.calls(Shelf), label: s.label };
         }).pipe(
           Effect.provide(
-            Recorder.layer(Shelf, { [ShelfId]: ShelfId, label: "a part of a shelf", drain: shelf([]).drain }),
+            Recorder.layer(Shelf, {
+              [ShelfId]: ShelfId,
+              label: "a part of a shelf",
+              drain: shelf([]).drain,
+            }),
           ),
         );
 
         const defect =
-          Exit.isFailure(part.exit) && Cause.hasDies(part.exit.cause) ? Cause.squash(part.exit.cause) : null;
+          Exit.isFailure(part.exit) && Cause.hasDies(part.exit.cause)
+            ? Cause.squash(part.exit.cause)
+            : null;
 
         expect(defect).toBeInstanceOf(Error);
         expect(defect instanceof Error ? defect.name : null).toBe("UnimplementedError");
@@ -372,7 +397,9 @@ describe("a call is a run, a Stream is watched, and each build starts empty (057
           return { exit: yield* Effect.exit(s.put("jar", 1)), after: yield* Recorder.calls(Shelf) };
         }).pipe(Effect.provide(given));
 
-        expect(Exit.isFailure(exit.exit) ? Cause.squash(exit.exit.cause) : exit.exit).toBe(refusals.put);
+        expect(Exit.isFailure(exit.exit) ? Cause.squash(exit.exit.cause) : exit.exit).toBe(
+          refusals.put,
+        );
         expect(exit.after).toEqual([{ method: "put", args: ["jar", 1] }]);
 
         const stray = Recorder.layer(Shelf, {

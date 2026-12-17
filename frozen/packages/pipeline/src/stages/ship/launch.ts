@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+
 import { type BadShape, type ListenersOf, memoryStorage, offer, start } from "@kampus/fabrika-old";
 import { Effect, Layer } from "effect";
+
 import { NOT_READ } from "../../code-host-github.ts";
 import type { CriteriaRecord } from "../../criteria/record.ts";
 import { type CodeHost, CodeHostWrites } from "../../services.ts";
@@ -45,7 +47,9 @@ export function planOf(argv: readonly string[]): Plan | null {
   const flags = first === -1 ? [] : argv.slice(first);
   const accounts = (flag: string): readonly string[] => {
     const at = flags.indexOf(flag);
-    return at === -1 ? [] : (flags[at + 1] ?? "").split(",").filter((login) => login !== "" && !login.startsWith("--"));
+    return at === -1
+      ? []
+      : (flags[at + 1] ?? "").split(",").filter((login) => login !== "" && !login.startsWith("--"));
   };
   const [pr, ...more] = named;
   const own = accounts("--own");
@@ -97,7 +101,8 @@ export interface Parts {
   readonly record: () => Layer.Layer<CriteriaRecord>;
 }
 
-const refuse = () => Effect.die(new Error("this run only reads: it has no write side, and asked for one"));
+const refuse = () =>
+  Effect.die(new Error("this run only reads: it has no write side, and asked for one"));
 
 /** The write side of a read-only run: there is none. A call to it is a bug, and dies. */
 export const noWrites = Layer.succeed(CodeHostWrites, {
@@ -108,7 +113,13 @@ export const noWrites = Layer.succeed(CodeHostWrites, {
 
 /** The services for a plan. `parts.writes` is called only in write mode. */
 export const servicesOf = (plan: Plan, parts: Parts) =>
-  Layer.suspend(() => Layer.mergeAll(parts.reads(), parts.record(), plan.mode === "write" ? parts.writes() : noWrites));
+  Layer.suspend(() =>
+    Layer.mergeAll(
+      parts.reads(),
+      parts.record(),
+      plan.mode === "write" ? parts.writes() : noWrites,
+    ),
+  );
 
 /**
  * Start the ship program on a plan, with `listeners` on its outputs from the
@@ -134,7 +145,12 @@ export const launch = (
     return yield* shipEach(plan, parts, listeners, program);
   });
 
-const shipEach = (plan: Plan, parts: Parts, listeners: ListenersOf<ShipProgram>, program: ShipProgram) =>
+const shipEach = (
+  plan: Plan,
+  parts: Parts,
+  listeners: ListenersOf<ShipProgram>,
+  program: ShipProgram,
+) =>
   Effect.gen(function* () {
     // A command line's run is never started again: it keeps nothing past the process, and says so.
     const started = yield* start(program, { mode: plan.mode }, listeners, {

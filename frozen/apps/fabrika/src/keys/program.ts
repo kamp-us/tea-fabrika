@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { defineProgram, end, flag, input, kind, output } from "@kampus/fabrika-old";
 import { Context, Effect, Schema, type Stream } from "effect";
+
 import { Does, Key, Keys } from "../desk/keymap.ts";
 
 export const Edit = Schema.TaggedUnion({
@@ -67,8 +68,14 @@ export const keysProgram = defineProgram({
     ),
   },
   outputs: {
-    saved: output(Schema.Struct({ request: Schema.String, version: Schema.String }), "The applied file version."),
-    failed: output(Schema.Struct({ request: Schema.String, why: Schema.String }), "Why the file could not be changed."),
+    saved: output(
+      Schema.Struct({ request: Schema.String, version: Schema.String }),
+      "The applied file version.",
+    ),
+    failed: output(
+      Schema.Struct({ request: Schema.String, why: Schema.String }),
+      "Why the file could not be changed.",
+    ),
   },
   machines: {
     session: kind({

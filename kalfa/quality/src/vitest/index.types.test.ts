@@ -10,6 +10,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type * as Vitest from "@kalfa/quality/vitest";
 import type * as TestDatabase from "@kalfa/quality/vitest/TestDatabase";
+
 import type * as Base from "./Base.ts";
 import type * as Depth from "./Depth.ts";
 import type * as Recorder from "./Recorder.ts";
@@ -50,12 +51,17 @@ it("V2 type: the root gives runsFor, runsAt, decodeDepth, depth, DEPTH_VARIABLE,
   expectTypeOf<typeof Vitest.provided>().toEqualTypeOf<typeof RunFolder.provided>();
   // No name of the test database, and no `Sql`, on the root.
   expectTypeOf<
-    Extract<keyof typeof Vitest, "TestDatabase" | "TestDatabaseError" | "make" | "open" | "Options" | "Sql">
+    Extract<
+      keyof typeof Vitest,
+      "TestDatabase" | "TestDatabaseError" | "make" | "open" | "Options" | "Sql"
+    >
   >().toBeNever();
 
   expectTypeOf<keyof typeof TestDatabase>().toEqualTypeOf<"make" | "open" | "TestDatabaseError">();
   expectTypeOf<typeof TestDatabase.make>().toEqualTypeOf<typeof OwnTestDatabase.make>();
   expectTypeOf<typeof TestDatabase.open>().toEqualTypeOf<typeof OwnTestDatabase.open>();
   expectTypeOf<TestDatabase.Options>().toEqualTypeOf<OwnTestDatabase.Options>();
-  expectTypeOf<typeof TestDatabase.TestDatabaseError>().toEqualTypeOf<typeof OwnTestDatabase.TestDatabaseError>();
+  expectTypeOf<typeof TestDatabase.TestDatabaseError>().toEqualTypeOf<
+    typeof OwnTestDatabase.TestDatabaseError
+  >();
 });

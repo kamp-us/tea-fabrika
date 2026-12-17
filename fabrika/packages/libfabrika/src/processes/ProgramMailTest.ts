@@ -25,8 +25,8 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
@@ -40,7 +40,13 @@ import * as ChildrenLedger from "./ChildrenLedger.ts";
 import { type From, Mailbox } from "./Mailbox.ts";
 import { brainOnly, Owner, Recipient, Start } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
-import { type Grants, type MailRefusal, ProgramMail, ProgramMailError, type Receipt } from "./ProgramMail.ts";
+import {
+  type Grants,
+  type MailRefusal,
+  ProgramMail,
+  ProgramMailError,
+  type Receipt,
+} from "./ProgramMail.ts";
 import * as ProgramMailLedger from "./ProgramMailLedger.ts";
 import type { RestartRequest } from "./RestartReason.test-support.ts";
 
@@ -108,9 +114,10 @@ const Reasons = Schema.TaggedUnion({
 const SHUTDOWN = Reasons.cases.shutdown.make({});
 
 const data = (sql: Sql) =>
-  Layer.mergeAll(LedgerSql.layer(sql, { reader: "connection:test" }), LedgerTransactionSql.layer(sql)).pipe(
-    Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })),
-  );
+  Layer.mergeAll(
+    LedgerSql.layer(sql, { reader: "connection:test" }),
+    LedgerTransactionSql.layer(sql),
+  ).pipe(Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })));
 
 const SEED = 119120;
 
@@ -139,7 +146,8 @@ const CODE = { program: "mail", hash: "build-a" };
 /** The host's closed grant: each source reaches only the names listed for it. */
 const GRANTS: Grants = { [REQUESTER]: [RESPONDER, HELPER, GHOST], [RESPONDER]: [REQUESTER] };
 
-const granted = (source: string, to: string) => Rec.has(GRANTS, source) && GRANTS[source]?.includes(to) === true;
+const granted = (source: string, to: string) =>
+  Rec.has(GRANTS, source) && GRANTS[source]?.includes(to) === true;
 
 type Delivery = Parameters<ProgramMail["Service"]["deliver"]>[0];
 
@@ -154,7 +162,10 @@ type World = {
   /** Deliveries a cut stopped: nothing of them may be on disk. */
   readonly cut: Array<Delivery>;
   /** Each inbox's letters in order: the delivery ID and the first delivery's facts. */
-  readonly inbox: Map<string, Array<{ readonly id: string; readonly m: unknown; readonly from: From }>>;
+  readonly inbox: Map<
+    string,
+    Array<{ readonly id: string; readonly m: unknown; readonly from: From }>
+  >;
   /** The target's lifecycle state at each acceptance, by command. */
   readonly targetState: Map<string, "live" | "ended">;
   next: number;
@@ -235,7 +246,9 @@ const cutting = (sql: Sql) => {
 /** Every row of every table, so "nothing was written" covers whatever table the receipt lives in. */
 const snapshot = (sql: Sql): Record<string, ReadonlyArray<Record<string, SqlValue>>> => {
   const tables = sql
-    .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .exec(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
     .map((row) => String(row.name));
 
   return Rec.fromEntries(tables.map((table) => [table, sql.exec(`SELECT * FROM "${table}"`)]));
@@ -260,7 +273,9 @@ const refused = (
   expect(Result.isFailure(answer), message).toBe(true);
   const failure = Result.isFailure(answer) ? answer.failure : answer;
   expect(failure, message).toBeInstanceOf(ProgramMailError);
-  expect(failure instanceof ProgramMailError ? failure.reason._tag : undefined, message).toBe(reason);
+  expect(failure instanceof ProgramMailError ? failure.reason._tag : undefined, message).toBe(
+    reason,
+  );
 };
 
 /** The item a tape cell's number picks; never called on an empty list. */
@@ -282,11 +297,14 @@ const liveSources = (world: World) =>
   });
 
 /** A target the source may reach and that is registered, live or not. */
-const reachable = (world: World, source: string) => NAMES.filter((to) => granted(source, to) && world.lives.has(to));
+const reachable = (world: World, source: string) =>
+  NAMES.filter((to) => granted(source, to) && world.lives.has(to));
 
-const ended = (world: World) => [...world.lives].filter(([, life]) => !life.live).map(([name]) => name);
+const ended = (world: World) =>
+  [...world.lives].filter(([, life]) => !life.live).map(([name]) => name);
 
-const stoppable = (world: World) => [...world.lives].filter(([, life]) => life.live).map(([name]) => name);
+const stoppable = (world: World) =>
+  [...world.lives].filter(([, life]) => life.live).map(([name]) => name);
 
 /** The moves possible in this world, each only when the world can take it. */
 const possible = (world: World, moves: ReadonlyArray<Move>): ReadonlyArray<Move> => {
@@ -357,7 +375,11 @@ const check = Effect.fnUntraced(function* (world: World) {
  * Folds one tape through the real ledger on one store. Each cell reads the world the fold has
  * reached and picks a move that is possible there; the oracle checks every prefix.
  */
-const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArray<Move>, done: Set<Move>) =>
+const walk = (
+  open: Effect.Effect<Store, never, Scope.Scope>,
+  moves: ReadonlyArray<Move>,
+  done: Set<Move>,
+) =>
   Effect.fnUntraced(function* (tape: ReadonlyArray<Cell>) {
     const store = yield* open;
     const { sql, fault } = cutting(store.sql);
@@ -400,7 +422,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
 
     /** Accepts `delivery` in the world, after checking the receipt it answered. */
     const accepted = (delivery: Delivery, answer: Result.Result<Receipt, ProgramMailError>) => {
-      expect(Result.isSuccess(answer), `a permitted delivery to ${delivery.to} is accepted`).toBe(true);
+      expect(Result.isSuccess(answer), `a permitted delivery to ${delivery.to} is accepted`).toBe(
+        true,
+      );
       const receipt = Result.getOrThrow(answer);
       const target = world.lives.get(delivery.to);
       expect(receipt).toMatchObject({
@@ -441,7 +465,13 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
         case "send": {
           const source = choose(liveSources(world), cell.pick);
           const to = choose(NAMES, cell.alt);
-          const delivery = { command: `${source.process}/${++world.next}/0`, source, to, m: cell.m, from: said(cell) };
+          const delivery = {
+            command: `${source.process}/${++world.next}/0`,
+            source,
+            to,
+            m: cell.m,
+            from: said(cell),
+          };
           const answer = yield* deliver(delivery);
 
           if (!granted(source.name, to)) {
@@ -482,17 +512,27 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
         case "retry_same": {
           const [command, { delivery, receipt }] = choose([...world.sent], cell.pick);
           // Another attempt: later clocks, another build and trace, the same command and body.
-          const again = { ...delivery, m: copied(delivery.m), from: said(cell, { seen: delivery.from.seen + 1 }) };
+          const again = {
+            ...delivery,
+            m: copied(delivery.m),
+            from: said(cell, { seen: delivery.from.seen + 1 }),
+          };
           const answer = yield* deliver(again);
-          expect(Result.isSuccess(answer), `a repeat of ${command} answers its saved receipt`).toBe(true);
-          expect(Result.getOrThrow(answer), "the first accepted receipt, unchanged").toEqual(receipt);
+          expect(Result.isSuccess(answer), `a repeat of ${command} answers its saved receipt`).toBe(
+            true,
+          );
+          expect(Result.getOrThrow(answer), "the first accepted receipt, unchanged").toEqual(
+            receipt,
+          );
           unchanged("a repeat delivery appends nothing");
           break;
         }
 
         case "retry_other": {
           const [command, { delivery }] = choose([...world.sent], cell.pick);
-          const others = NAMES.filter((to) => to !== delivery.to && granted(delivery.source.name, to));
+          const others = NAMES.filter(
+            (to) => to !== delivery.to && granted(delivery.source.name, to),
+          );
 
           const changed =
             cell.alt % 2 === 0 || others.length === 0
@@ -513,7 +553,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
             break;
           }
 
-          const answer = yield* run(ProcessManager.use((p) => p.exit(life.process, SHUTDOWN, from())));
+          const answer = yield* run(
+            ProcessManager.use((p) => p.exit(life.process, SHUTDOWN, from())),
+          );
           expect(Result.isSuccess(answer), `${name} stops`).toBe(true);
           life.live = false;
           world.stale.push({ name, process: life.process });
@@ -562,7 +604,13 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
           );
 
           const to = choose(reachable(world, source.name), cell.alt);
-          const delivery = { command: `${source.process}/${++world.next}/0`, source, to, m: cell.m, from: said(cell) };
+          const delivery = {
+            command: `${source.process}/${++world.next}/0`,
+            source,
+            to,
+            m: cell.m,
+            from: said(cell),
+          };
           fault.after = cell.alt % 2;
           fault.hit = false;
           const answer = yield* deliver(delivery);
@@ -570,7 +618,11 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
           fault.after = null;
 
           if (hit) {
-            refused(answer, "storage", "a storage fault is a retryable failure, never a refusal or a receipt");
+            refused(
+              answer,
+              "storage",
+              "a storage fault is a retryable failure, never a refusal or a receipt",
+            );
             unchanged("a cut delivery commits neither its receipt nor its letter");
             world.cut.push(delivery);
           } else {
@@ -590,7 +642,11 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
           if (life?.live === true && life.process === delivery.source.process) {
             accepted(delivery, answer);
           } else {
-            refused(answer, "stale_sender", "a cut delivery retried after its sender stopped is fenced");
+            refused(
+              answer,
+              "stale_sender",
+              "a cut delivery retried after its sender stopped is fenced",
+            );
             unchanged("a fenced retry writes nothing");
           }
 
@@ -620,7 +676,9 @@ const prop = (
         const context = yield* Effect.context<never>();
         const done = new Set<Move>();
         const law = walk(open, moves, done);
-        const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
+        const property = fc.asyncProperty(Tape, (tape) =>
+          Effect.runPromiseWith(context)(Effect.scoped(law(tape))),
+        );
 
         const checks = {
           seed: SEED,
@@ -722,7 +780,10 @@ const relation = (family: Family, source: string, to: string): string => {
   const program = (name: string) => family.names.get(name)?.program;
   const starter = up(to) ?? up(source);
 
-  if (starter !== undefined && (program(source) === program(starter) || program(to) === program(starter))) {
+  if (
+    starter !== undefined &&
+    (program(source) === program(starter) || program(to) === program(starter))
+  ) {
     return "same_program";
   }
 
@@ -766,7 +827,11 @@ const FAMILY_MOVES: ReadonlyArray<FamilyMove> = [
   "mail",
 ];
 
-const family = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string>, done: Set<FamilyMove>) =>
+const family = (
+  open: Effect.Effect<Store, never, Scope.Scope>,
+  seen: Set<string>,
+  done: Set<FamilyMove>,
+) =>
   Effect.fnUntraced(function* (tape: Iterable<fc.AsyncCommand<object, FamilyWalk>>) {
     const store = yield* open;
     const next = ids(...PIDS);
@@ -795,8 +860,9 @@ const family = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string
       ),
     );
 
-    const run = <A, E>(effect: Effect.Effect<A, E, ProgramMail | ProcessManager | Mailbox | Children>) =>
-      effect.pipe(Effect.provide(stack), Effect.result);
+    const run = <A, E>(
+      effect: Effect.Effect<A, E, ProgramMail | ProcessManager | Mailbox | Children>,
+    ) => effect.pipe(Effect.provide(stack), Effect.result);
 
     const must = <A, E>(effect: Effect.Effect<A, E, ProcessManager>, label: string) =>
       Effect.map(run(effect), (answer) => {
@@ -810,7 +876,14 @@ const family = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string
     for (const [name, program] of FAMILY_BOOT) {
       const placed = yield* must(
         ProcessManager.use((p) =>
-          p.start(Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: "build-a" } }), from()),
+          p.start(
+            Start.cases.first.make({
+              id: `boot:${name}`,
+              name,
+              code: { program, hash: "build-a" },
+            }),
+            from(),
+          ),
         ),
         `${name} boots`,
       );
@@ -819,7 +892,8 @@ const family = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string
     }
 
     const live = () => [...world.names].filter(([, n]) => n.live).map(([name]) => name);
-    const starters = () => live().filter((name) => startsTo(world.names.get(name)?.program ?? "").length > 0);
+    const starters = () =>
+      live().filter((name) => startsTo(world.names.get(name)?.program ?? "").length > 0);
 
     const step = Effect.fnUntraced(function* (cell: FamilyCell) {
       const can: Record<FamilyMove, boolean> = {
@@ -867,9 +941,10 @@ const family = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string
             ),
           );
 
-          expect(Result.isSuccess(answer) && Result.getOrThrow(answer)._tag, `${starter} starts ${name}`).toBe(
-            "started",
-          );
+          expect(
+            Result.isSuccess(answer) && Result.getOrThrow(answer)._tag,
+            `${starter} starts ${name}`,
+          ).toBe("started");
           const started = Result.getOrThrow(answer);
           world.names.set(name, { program, process: started.process, live: true });
           world.first.set(name, starter);
@@ -880,7 +955,8 @@ const family = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string
           const starter = choose(
             starters().filter((s) =>
               [...world.names.entries()].some(
-                ([n, h]) => n !== s && startsTo(world.names.get(s)?.program ?? "").includes(h.program),
+                ([n, h]) =>
+                  n !== s && startsTo(world.names.get(s)?.program ?? "").includes(h.program),
               ),
             ),
             cell.pick,
@@ -890,7 +966,9 @@ const family = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string
           const self = world.names.get(starter) as { program: string; process: string };
 
           const [name, held] = choose(
-            [...world.names.entries()].filter(([n, h]) => n !== starter && startsTo(self.program).includes(h.program)),
+            [...world.names.entries()].filter(
+              ([n, h]) => n !== starter && startsTo(self.program).includes(h.program),
+            ),
             cell.alt,
           );
 
@@ -908,9 +986,10 @@ const family = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string
             ),
           );
 
-          expect(Result.isSuccess(answer) && Result.getOrThrow(answer)._tag, `${starter} asks for ${name} again`).toBe(
-            held.live ? "already_started" : "already_present",
-          );
+          expect(
+            Result.isSuccess(answer) && Result.getOrThrow(answer)._tag,
+            `${starter} asks for ${name} again`,
+          ).toBe(held.live ? "already_started" : "already_present");
 
           if (world.first.get(name) !== starter && world.first.get(starter) !== name) {
             world.already.add(pair(starter, name));
@@ -1017,7 +1096,9 @@ const family = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string
           const reason = relation(world, source, to);
 
           if (mayMail(world, source, to)) {
-            expect(Result.isSuccess(answer), `L14: ${source} may mail ${to} (${reason})`).toBe(true);
+            expect(Result.isSuccess(answer), `L14: ${source} may mail ${to} (${reason})`).toBe(
+              true,
+            );
           } else {
             refused(answer, "forbidden", `L14: ${source} may not mail ${to} (${reason})`);
             expect(snapshot(store.sql), "L14: a forbidden letter writes nothing").toEqual(before);
@@ -1094,7 +1175,11 @@ const ackedPos = (entries: ReadonlyArray<unknown>) =>
  * newest pos and acked pos from its own moves, never read back from the product, and predicts each
  * answer from them.
  */
-const capWalk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArray<CapMove>, done: Set<string>) =>
+const capWalk = (
+  open: Effect.Effect<Store, never, Scope.Scope>,
+  moves: ReadonlyArray<CapMove>,
+  done: Set<string>,
+) =>
   Effect.fnUntraced(function* (cap: number, tape: Iterable<fc.AsyncCommand<object, CapWalk>>) {
     const store = yield* open;
     const next = ids(...PIDS);
@@ -1107,15 +1192,18 @@ const capWalk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: Readonly
       ),
     );
 
-    const run = <A, E>(effect: Effect.Effect<A, E, ProgramMail | ProcessManager | Mailbox | Ledger>) =>
-      effect.pipe(Effect.provide(stack), Effect.result);
+    const run = <A, E>(
+      effect: Effect.Effect<A, E, ProgramMail | ProcessManager | Mailbox | Ledger>,
+    ) => effect.pipe(Effect.provide(stack), Effect.result);
 
     const lives = new Map<string, string>();
     const stale: Array<string> = [];
 
     for (const name of [WRITER, READER]) {
       const placed = yield* run(
-        ProcessManager.use((p) => p.start(Start.cases.first.make({ id: `start:${name}`, name, code: CODE }), from())),
+        ProcessManager.use((p) =>
+          p.start(Start.cases.first.make({ id: `start:${name}`, name, code: CODE }), from()),
+        ),
       );
 
       expect(Result.isSuccess(placed), `${name} starts`).toBe(true);
@@ -1129,7 +1217,9 @@ const capWalk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: Readonly
     const acks = () =>
       run(
         Ledger.use((ledger) =>
-          Stream.runCollect(ledger.read(acked(READER), 0)).pipe(Effect.map((all) => all.map(valueFor))),
+          Stream.runCollect(ledger.read(acked(READER), 0)).pipe(
+            Effect.map((all) => all.map(valueFor)),
+          ),
         ),
       ).pipe(Effect.map((answer) => (Result.isSuccess(answer) ? answer.success : [])));
 
@@ -1175,7 +1265,9 @@ const capWalk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: Readonly
             unchanged("L6: full appends nothing to the inbox or the outbox");
             done.add("full");
           } else {
-            expect(Result.isSuccess(answer), `L6: ${unread} unread under cap ${cap} is saved`).toBe(true);
+            expect(Result.isSuccess(answer), `L6: ${unread} unread under cap ${cap} is saved`).toBe(
+              true,
+            );
             // SAFETY: the `isSuccess` check above proved the send saved, and a saved send answers a receipt.
             sent.push({ delivery, receipt: Result.getOrThrow(answer) as Receipt });
             world.newest++;
@@ -1188,7 +1280,10 @@ const capWalk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: Readonly
         case "resend": {
           const { delivery, receipt } = choose(sent, cell.pick);
           const answer = yield* run(ProgramMail.use((mail) => mail.deliver(delivery)));
-          expect(Result.isSuccess(answer), "L6: a repeat of a saved send answers its first receipt").toBe(true);
+          expect(
+            Result.isSuccess(answer),
+            "L6: a repeat of a saved send answers its first receipt",
+          ).toBe(true);
           expect(Result.getOrThrow(answer)).toEqual(receipt);
           unchanged("L6: a repeat appends nothing");
           done.add(unread >= cap ? "resend_full" : "resend");
@@ -1203,7 +1298,9 @@ const capWalk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: Readonly
               : 1 + (cell.pick % world.acked);
 
           // SAFETY: the reader is started before the walk, so `lives` holds its process.
-          const answer = yield* run(ProcessManager.use((p) => p.ack(lives.get(READER) as string, pos, from())));
+          const answer = yield* run(
+            ProcessManager.use((p) => p.ack(lives.get(READER) as string, pos, from())),
+          );
           expect(Result.isSuccess(answer), `L8: the live reader acks pos ${pos}`).toBe(true);
 
           if (move === "ack") {
@@ -1255,25 +1352,37 @@ const capWalk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: Readonly
         case "forge": {
           // A program writes through the runner's checked write, which refuses every stream the
           // brain alone writes, and mail goes through Mailbox, which refuses the same.
-          expect(brainOnly({ stream: acked(READER), id: `forged-${++world.n}`, tag: "acked" })).toBe(true);
+          expect(
+            brainOnly({ stream: acked(READER), id: `forged-${++world.n}`, tag: "acked" }),
+          ).toBe(true);
 
           const answer = yield* run(
             Mailbox.use((mail) =>
-              mail.send(`processes/${READER}`, `forged-${world.n}`, AckedPos.make({ pos: world.newest + 9 }), from()),
+              mail.send(
+                `processes/${READER}`,
+                `forged-${world.n}`,
+                AckedPos.make({ pos: world.newest + 9 }),
+                from(),
+              ),
             ),
           );
 
-          expect(Result.isSuccess(answer) && Result.getOrThrow(answer)._tag, "L8: a forged ack is refused").toBe(
-            "refused",
-          );
+          expect(
+            Result.isSuccess(answer) && Result.getOrThrow(answer)._tag,
+            "L8: a forged ack is refused",
+          ).toBe("refused");
           unchanged("L8: a forged ack writes nothing");
           done.add(move);
           break;
         }
       }
 
-      expect(world.newest - world.acked, "L6: unread never passes the cap").toBeLessThanOrEqual(cap);
-      expect(ackedPos(yield* acks()), "L8: the acked pos is the newest forward ack").toBe(world.acked);
+      expect(world.newest - world.acked, "L6: unread never passes the cap").toBeLessThanOrEqual(
+        cap,
+      );
+      expect(ackedPos(yield* acks()), "L8: the acked pos is the newest forward ack").toBe(
+        world.acked,
+      );
     });
 
     yield* Effect.promise(() => fc.asyncModelRun(() => ({ model: {}, real: { step } }), tape));
@@ -1292,8 +1401,11 @@ const capLaw = (
         const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
         const done = new Set<string>();
         const law = capWalk(open, moves, done);
-        const scoped = (cap: number, tape: Iterable<fc.AsyncCommand<object, CapWalk>>) => Effect.scoped(law(cap, tape));
-        const property = fc.asyncProperty(Caps, CapTape, (cap, tape) => runPromise(scoped(cap, tape)));
+        const scoped = (cap: number, tape: Iterable<fc.AsyncCommand<object, CapWalk>>) =>
+          Effect.scoped(law(cap, tape));
+        const property = fc.asyncProperty(Caps, CapTape, (cap, tape) =>
+          runPromise(scoped(cap, tape)),
+        );
 
         const checks = {
           seed: SEED,
@@ -1367,7 +1479,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           const seen = new Set<string>();
           const done = new Set<FamilyMove>();
           const law = family(open, seen, done);
-          const property = fc.asyncProperty(FamilyTape, (tape) => runPromise(Effect.scoped(law(tape))));
+          const property = fc.asyncProperty(FamilyTape, (tape) =>
+            runPromise(Effect.scoped(law(tape))),
+          );
 
           const checks = {
             seed: SEED,
@@ -1380,7 +1494,14 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           yield* Effect.promise(() => fc.assert(property, checks));
           // An empty walk cannot pass: every move ran, and every relation the law names was mailed across.
           expect([...done].sort()).toEqual(
-            expect.arrayContaining(["exit", "mail", "restart", "start_again", "start_child", "start_forbidden"]),
+            expect.arrayContaining([
+              "exit",
+              "mail",
+              "restart",
+              "start_again",
+              "start_child",
+              "start_forbidden",
+            ]),
           );
           expect([...seen].sort()).toEqual(
             expect.arrayContaining(

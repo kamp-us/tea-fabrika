@@ -4,6 +4,7 @@
 import { Config, Console, Effect, type FileSystem, Option, type Path, Schema } from "effect";
 import * as Arr from "effect/Array";
 import { Argument, Command, Flag } from "effect/cli";
+
 import type * as Setting from "./Declaration.ts";
 import { type Group, near, unfit } from "./internal/check.ts";
 import { make as build } from "./internal/cli/flags.ts";
@@ -111,7 +112,11 @@ export const config = <const App extends string>(
 
   const get = Command.make(
     "get",
-    { name: Argument.String("name").pipe(Argument.withDescription("The setting's name, as delivery.approver")) },
+    {
+      name: Argument.String("name").pipe(
+        Argument.withDescription("The setting's name, as delivery.approver"),
+      ),
+    },
     Effect.fn("config.get")(function* ({ name }) {
       yield* annotate;
 
@@ -122,9 +127,9 @@ export const config = <const App extends string>(
       const { held } = yield* read;
 
       // The read resolves every setting of the group, this one included.
-      const settled = yield* Effect.fromOption(Arr.findFirst(held.settled, (one) => one.setting === setting)).pipe(
-        Effect.orDie,
-      );
+      const settled = yield* Effect.fromOption(
+        Arr.findFirst(held.settled, (one) => one.setting === setting),
+      ).pipe(Effect.orDie);
 
       yield* print(line(settled));
     }),
@@ -144,12 +149,16 @@ export const config = <const App extends string>(
   const set = Command.make(
     "set",
     {
-      name: Argument.String("name").pipe(Argument.withDescription("The setting's name, as delivery.approver")),
+      name: Argument.String("name").pipe(
+        Argument.withDescription("The setting's name, as delivery.approver"),
+      ),
       value: Argument.String("value").pipe(
         Argument.withDescription("The value, as an environment variable's text is read"),
       ),
       file: file.pipe(
-        Flag.withDescription("The file to change: the first the setting may be set in, when left out"),
+        Flag.withDescription(
+          "The file to change: the first the setting may be set in, when left out",
+        ),
         Flag.optional,
       ),
     },
@@ -186,9 +195,13 @@ export const config = <const App extends string>(
   const remove = Command.make(
     "remove",
     {
-      name: Argument.String("name").pipe(Argument.withDescription("The setting's name, as delivery.approver")),
+      name: Argument.String("name").pipe(
+        Argument.withDescription("The setting's name, as delivery.approver"),
+      ),
       file: file.pipe(
-        Flag.withDescription("The file to change: the first the setting may be set in, when left out"),
+        Flag.withDescription(
+          "The file to change: the first the setting may be set in, when left out",
+        ),
         Flag.optional,
       ),
     },
@@ -197,7 +210,13 @@ export const config = <const App extends string>(
 
       const chosen = Option.getOrElse(file, () => setting.files[0]);
 
-      yield* disk.remove(strict, toml, setting, chosen, yield* disk.locate(app, toml, chosen, options.repo));
+      yield* disk.remove(
+        strict,
+        toml,
+        setting,
+        chosen,
+        yield* disk.locate(app, toml, chosen, options.repo),
+      );
     }),
   ).pipe(Command.withDescription("Take one setting out of a configuration file"));
 
@@ -211,11 +230,17 @@ export const config = <const App extends string>(
 
       yield* print(listing(held.settled));
     }),
-  ).pipe(Command.withDescription("List every setting: its value, where it came from, and when a change applies"));
+  ).pipe(
+    Command.withDescription(
+      "List every setting: its value, where it came from, and when a change applies",
+    ),
+  );
 
   const schema = Command.make(
     "schema",
-    { file: file.pipe(Flag.withDescription("The file the schema is for"), Flag.withDefault("repo")) },
+    {
+      file: file.pipe(Flag.withDescription("The file the schema is for"), Flag.withDefault("repo")),
+    },
     Effect.fn("config.schema")(function* ({ file }) {
       yield* annotate;
       yield* print(yield* Effect.sync(() => schemas.text(group, file)));

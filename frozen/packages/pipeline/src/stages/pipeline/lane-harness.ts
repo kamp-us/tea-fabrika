@@ -12,11 +12,13 @@ import {
 import { availableParallelism, loadavg, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { Ledger, streams } from "@kampus/fabrika-old";
 import { memoryTracing } from "@kampus/fabrika-old/otel";
 import { fileStorage } from "@kampus/fabrika-old/storage/node";
 import { Clock, Duration, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 import { expect, vi } from "vitest";
+
 import { memoryLedger } from "../../asks/ledger.ts";
 import type { Polling } from "../../code-host-github.ts";
 import { saveAnswer } from "../../tickets/answer.ts";
@@ -40,7 +42,9 @@ import { LaneWork } from "./work.ts";
 // touched. Today's version.
 
 export const MODULES = fileURLToPath(new URL("../../../node_modules", import.meta.url));
-export const BRIEFS = fileURLToPath(new URL("../../../../../programs/pipeline/briefs", import.meta.url));
+export const BRIEFS = fileURLToPath(
+  new URL("../../../../../programs/pipeline/briefs", import.meta.url),
+);
 export const OWNER = "user:owner";
 export const NUMBER = 1;
 
@@ -85,7 +89,10 @@ export const answerAsk = (ticket: number, ask: Asked, pick: string, note = "") =
         saw: ask.saw,
         via: Via.cases.window.make({
           took: {
-            key: answer._tag === "rec" ? "y" : String(ask.shows.picks.findIndex((p) => p.pick === pick) + 1),
+            key:
+              answer._tag === "rec"
+                ? "y"
+                : String(ask.shows.picks.findIndex((p) => p.pick === pick) + 1),
             rec: rec._tag === "pick" ? "shown" : rec._tag === "hidden" ? "hidden" : "none",
             ms: 0,
             opened: [],
@@ -142,7 +149,8 @@ export const answering = (
           continue;
         }
 
-        const pick = (kind === "step" ? queue.shift() : undefined) ?? inTurn.get(kind)?.shift() ?? picks[kind];
+        const pick =
+          (kind === "step" ? queue.shift() : undefined) ?? inTurn.get(kind)?.shift() ?? picks[kind];
 
         if (pick === undefined) {
           return yield* Effect.die(
@@ -174,7 +182,9 @@ const waitingOnLeft = (leave: readonly string[]) =>
 
     for (;;) {
       const { timeline } = yield* read;
-      const asked = new Set(timeline.flatMap((e) => (e.fact.type === "asked" ? [e.fact.ask.split("-")[1] ?? ""] : [])));
+      const asked = new Set(
+        timeline.flatMap((e) => (e.fact.type === "asked" ? [e.fact.ask.split("-")[1] ?? ""] : [])),
+      );
       const waiting = leave.every((kind) => asked.has(kind));
       quiet = waiting && timeline.length === facts ? quiet + 1 : 0;
       facts = timeline.length;
@@ -339,15 +349,23 @@ type Span = ReturnType<typeof memoryTracing>["spans"][number];
 export interface FakeScript {
   /** A string is the whole last message. `with` lays keys over the plain answer. `null`: the plain answer. */
   readonly answers?: Readonly<
-    Record<string, readonly (string | { readonly with: Readonly<Record<string, unknown>> } | null)[]>
+    Record<
+      string,
+      readonly (string | { readonly with: Readonly<Record<string, unknown>> } | null)[]
+    >
   >;
   /** Codex `error` events, in mid-stream. */
   readonly notes?: Readonly<Record<string, readonly string[]>>;
   /** More files the step writes in its folder. */
-  readonly writes?: Readonly<Record<string, readonly { readonly path: string; readonly text: string }[]>>;
+  readonly writes?: Readonly<
+    Record<string, readonly { readonly path: string; readonly text: string }[]>
+  >;
   /** More files one run of the step writes, by the run, the first being 0. */
   readonly writesAt?: Readonly<
-    Record<string, Readonly<Record<number, readonly { readonly path: string; readonly text: string }[]>>>
+    Record<
+      string,
+      Readonly<Record<number, readonly { readonly path: string; readonly text: string }[]>>
+    >
   >;
   /** Every review row is `unseen`, for this reason. */
   readonly unseen?: string;
@@ -360,7 +378,12 @@ export interface FakeScript {
    * `branch` on the remote, with `text` at `path`. Its sha is `pushed` in `codexRuns`.
    */
   readonly pushesAt?: Readonly<
-    Record<string, Readonly<Record<number, { readonly branch: string; readonly path: string; readonly text: string }>>>
+    Record<
+      string,
+      Readonly<
+        Record<number, { readonly branch: string; readonly path: string; readonly text: string }>
+      >
+    >
   >;
 }
 
@@ -450,7 +473,10 @@ export const keptAsLegacy = (home: string) =>
  * The stopped lane, saved again to go on at `at`, in `round`, as a stop there would keep it. Left
  * out: as it was saved.
  */
-export const keptGoingOn = (home: string, { at, round }: { readonly at?: Resume; readonly round?: number }) =>
+export const keptGoingOn = (
+  home: string,
+  { at, round }: { readonly at?: Resume; readonly round?: number },
+) =>
   Effect.gen(function* () {
     const handle = yield* fileStorage(join(home, "storage", "lanes")).open(`lane-${NUMBER}`, {});
     const store = handle.store("lane", `lane/${NUMBER}`, Lane);
@@ -476,10 +502,14 @@ export const pushToMain = (
 ) => {
   const work = join(dir, "elsewhere");
   const git = (...args: readonly string[]) =>
-    execFileSync("git", ["-c", "user.name=Elsewhere", "-c", "user.email=elsewhere@example.com", ...args], {
-      cwd: work,
-      stdio: "pipe",
-    });
+    execFileSync(
+      "git",
+      ["-c", "user.name=Elsewhere", "-c", "user.email=elsewhere@example.com", ...args],
+      {
+        cwd: work,
+        stdio: "pipe",
+      },
+    );
   execFileSync("git", ["clone", "-q", remote, work], { stdio: "pipe" });
 
   for (const { path, text } of files) {
@@ -504,7 +534,15 @@ export const pushOnTopOf = (
 ): string => {
   const branches = execFileSync(
     "git",
-    ["--git-dir", remote, "for-each-ref", "--points-at", head, "--format=%(refname:lstrip=2)", "refs/heads/"],
+    [
+      "--git-dir",
+      remote,
+      "for-each-ref",
+      "--points-at",
+      head,
+      "--format=%(refname:lstrip=2)",
+      "refs/heads/",
+    ],
     { encoding: "utf8", stdio: "pipe" },
   )
     .split("\n")
@@ -517,11 +555,15 @@ export const pushOnTopOf = (
 
   const work = join(dir, "person");
   const git = (...args: readonly string[]) =>
-    execFileSync("git", ["-c", "user.name=A person", "-c", "user.email=person@example.com", ...args], {
-      cwd: work,
-      encoding: "utf8",
-      stdio: "pipe",
-    });
+    execFileSync(
+      "git",
+      ["-c", "user.name=A person", "-c", "user.email=person@example.com", ...args],
+      {
+        cwd: work,
+        encoding: "utf8",
+        stdio: "pipe",
+      },
+    );
   execFileSync("git", ["clone", "-q", "--branch", branch, remote, work], { stdio: "pipe" });
 
   for (const { path, text } of files) {
@@ -776,10 +818,14 @@ export const lane = ({
       const folded = yield* Effect.exit(
         seenOf(NUMBER).pipe(
           Effect.map(fold),
-          Effect.provide(laneLayer({ home, checkout: seed, briefs: BRIEFS, person: "owner" }, polling)),
+          Effect.provide(
+            laneLayer({ home, checkout: seed, briefs: BRIEFS, person: "owner" }, polling),
+          ),
         ),
       );
-      folds.push(Exit.isSuccess(folded) ? folded.value : `the fold failed: ${String(folded.cause)}`);
+      folds.push(
+        Exit.isSuccess(folded) ? folded.value : `the fold failed: ${String(folded.cause)}`,
+      );
     });
   const checksDown = () =>
     checksStopRunning === "at_second_writer"
@@ -795,10 +841,14 @@ export const lane = ({
       Effect.updateService(MutationRunner, (runner) => ({
         ...runner,
         tests: (head) =>
-          Effect.suspend(() => (checksDown() ? Effect.fail({ _tag: "could_not_run" } as const) : runner.tests(head))),
+          Effect.suspend(() =>
+            checksDown() ? Effect.fail({ _tag: "could_not_run" } as const) : runner.tests(head),
+          ),
         run: (ask) =>
           Effect.suspend(() =>
-            failMutation && typed === 0 ? Effect.fail({ _tag: "could_not_run" } as const) : runner.run(ask),
+            failMutation && typed === 0
+              ? Effect.fail({ _tag: "could_not_run" } as const)
+              : runner.run(ask),
           ),
       })),
       // Code's own checks after a build (self-fix PR 4) go down with them: they could not run.
@@ -848,7 +898,9 @@ export const lane = ({
                 return tickets
                   .read(n)
                   .pipe(
-                    Effect.map((ticket) => (typed > 0 ? { ...ticket, timeline: olderThan(ticket.timeline) } : ticket)),
+                    Effect.map((ticket) =>
+                      typed > 0 ? { ...ticket, timeline: olderThan(ticket.timeline) } : ticket,
+                    ),
                   );
               }
 
@@ -915,7 +967,9 @@ export const lane = ({
               yield* work.commit(tree, treeHolds, "a commit main lacks, from an earlier line");
             }
           }).pipe(
-            Effect.provide(laneLayer({ home, checkout: seed, briefs: BRIEFS, person: "owner" }, polling)),
+            Effect.provide(
+              laneLayer({ home, checkout: seed, briefs: BRIEFS, person: "owner" }, polling),
+            ),
             Effect.orDie,
           );
         }
@@ -978,7 +1032,9 @@ export const lane = ({
         remote,
         gh,
         stages: ends.map((f) => String(f.stage)),
-        names: Object.fromEntries(ends.map((f) => [String(f.stage), JSON.stringify(f.outcome)] as const)),
+        names: Object.fromEntries(
+          ends.map((f) => [String(f.stage), JSON.stringify(f.outcome)] as const),
+        ),
       } satisfies Ran;
     }).pipe(
       Effect.scoped,
@@ -1097,7 +1153,8 @@ export const WHOLE = [
 export const SHIPPED_RUBRIC = "# Code review: the default rubric";
 export const TOY_RUBRIC = "Code that does what its ticket says.";
 
-export const reviewRubrics = (dir: string) => codexRuns(dir).find((r) => r.step === "review")?.rubrics;
+export const reviewRubrics = (dir: string) =>
+  codexRuns(dir).find((r) => r.step === "review")?.rubrics;
 
 /** `src/lower.ts` as the fake's plain builder writes it: on main already, a build changes nothing. */
 export const PLAIN_LOWER = {
@@ -1137,7 +1194,14 @@ export const PASSES_AT_ONCE = {
         text: 'import {expect, it} from "vitest";\n\nit("lowers once more", () => {\n\texpect("ab").toBe("ab");\n});\n',
       },
     ],
-    answers: [{ property: "p1", kind: "test", file: "src/lower-once-more.test.ts", name: "lowers once more" }],
+    answers: [
+      {
+        property: "p1",
+        kind: "test",
+        file: "src/lower-once-more.test.ts",
+        name: "lowers once more",
+      },
+    ],
   },
 };
 
@@ -1214,7 +1278,9 @@ export const movedHeadLands = (ran: Awaited<ReturnType<typeof onGitHub>>) => {
   expect(askedFor(ran, "merge")).toHaveLength(2);
   const merged = ran.pulls[0]?.mergedHead ?? "nothing merged";
   expect(merged).not.toBe(pushedHead(ran));
-  expect(remoteGit(ran.remote, "log", "--format=%s", "main")).toContain("A person pushed one more commit.");
+  expect(remoteGit(ran.remote, "log", "--format=%s", "main")).toContain(
+    "A person pushed one more commit.",
+  );
   expect(ran.pulls[0]?.comments.map((c) => c.body.split("\n")[0]).join("\n")).toContain(
     `review-code: PASS @ ${merged}`,
   );
@@ -1246,10 +1312,14 @@ export const changedBy = (ran: Ran, commit: string) =>
 
 /** The round each run of `stage` started in. */
 export const roundsOf = (ran: Ran, stage: string) =>
-  ran.facts.filter((f) => f.type === "started" && f.stage === stage).map((f) => Number(f.round ?? 1));
+  ran.facts
+    .filter((f) => f.type === "started" && f.stage === stage)
+    .map((f) => Number(f.round ?? 1));
 
 export const moveMain = (where: Where) =>
-  Effect.sync(() => pushToMain(where, [{ path: "docs/elsewhere.md", text: "Written elsewhere.\n" }]));
+  Effect.sync(() =>
+    pushToMain(where, [{ path: "docs/elsewhere.md", text: "Written elsewhere.\n" }]),
+  );
 
 /** The ticket's first `restarted` fact. */
 export const restartOf = (ran: Ran) => ran.facts.find((f) => f.type === "restarted");
@@ -1292,7 +1362,8 @@ export const SEE = ["src/lower.ts", "src/lower.test.ts"];
 
 export const runsOf = (ran: Ran, step: string) => codexRuns(ran.dir).filter((r) => r.step === step);
 export const THE_PLANS_NO = { approve: "no" };
-export const commentsOf = (ran: Ran) => ran.facts.filter((f) => f.type === "commented").map((f) => String(f.body));
+export const commentsOf = (ran: Ran) =>
+  ran.facts.filter((f) => f.type === "commented").map((f) => String(f.body));
 
 export const REAL_LEAN =
   "Use Unicode compatibility decomposition and remove combining marks. This gives Çay Şeker → cay-seker and ﬂower → flower, but Straße → stra-e.";
@@ -1307,7 +1378,8 @@ export const REAL_QUESTION = {
   why: "“When they can” does not define a complete folding policy. The folding property, unsupported-character property and documentation criterion depend on this choice.",
   cost: "The lean gives bounded behavior without a maintained mapping table; broader transliteration needs an agreed character set and additional examples.",
   sure: 75,
-  doubt: "Confirm whether titles containing letters such as ß, æ and ø must retain their usual transliterations.",
+  doubt:
+    "Confirm whether titles containing letters such as ß, æ and ø must retain their usual transliterations.",
 };
 
 export const REAL_P1 = {
@@ -1388,11 +1460,15 @@ export const reads = (ran: Ran, prefix: string, words: readonly string[]) => {
 
 // For the tests under "a lane, on what the real agents answered > what a person is asked > what a person decided at the plan".
 
-export const RUN3_LEAN = "Fold decomposable accents; treat remaining non-ASCII characters as word separators.";
+export const RUN3_LEAN =
+  "Fold decomposable accents; treat remaining non-ASCII characters as word separators.";
 
 export const RUN3_QUESTION = {
   ask: "How broadly should letters fold when Unicode accent decomposition does not produce ASCII, such as ß, ø, and ł?",
-  options: [RUN3_LEAN, "Also support an agreed transliteration table, such as ß → ss, ø → o, and ł → l."],
+  options: [
+    RUN3_LEAN,
+    "Also support an agreed transliteration table, such as ß → ss, ø → o, and ł → l.",
+  ],
   lean: RUN3_LEAN,
   why: "The ticket specifies Ç and Ş but does not define broader transliteration. The remaining-non-ASCII property depends on this choice; the accent-folding property defines the minimum supported folding.",
   cost: "The lean gives 'Straße' → 'stra-e'. Broader transliteration needs an explicit supported mapping and additional examples.",
@@ -1473,7 +1549,9 @@ export const bye = (ran: Ran) => ran.lines.at(-1) ?? "";
 
 export const answersOf = (ran: Ran) =>
   ran.entries.flatMap((entry) =>
-    entry.fact.type === "answered" ? [{ fact: entry.fact, answer: readAnswer(ran.entries, entry.fact) }] : [],
+    entry.fact.type === "answered"
+      ? [{ fact: entry.fact, answer: readAnswer(ran.entries, entry.fact) }]
+      : [],
   );
 
 export const answeredWith = (ran: Ran, pick: string) =>
@@ -1516,7 +1594,8 @@ export const FAILS_E1 = {
 export const exams = (ran: Ran) => codexRuns(ran.dir).filter((r) => r.step === "exam");
 
 /** Where in the facts the first end of `stage` is, or -1. */
-export const endOf = (ran: Ran, stage: string) => ran.facts.findIndex((f) => f.type === "ended" && f.stage === stage);
+export const endOf = (ran: Ran, stage: string) =>
+  ran.facts.findIndex((f) => f.type === "ended" && f.stage === stage);
 
 // What the real exam writer reads first is the filled brief, `briefs/exam.md` (agents.ts
 // `promptFor`): the fake logs it as `prompt`. On a redo written on main, that text must say so.
@@ -1533,11 +1612,14 @@ export const mainTakesTheRule: NonNullable<Script["checksSay"]> = (_head, nth, w
 
 /** The head an exam step's `ended` fact carries for the exam's pull request. */
 export const pullHead = (fact: Ran["facts"][number] | undefined) =>
-  (fact?.carry as { readonly examPull?: { readonly head: string } } | undefined)?.examPull?.head ?? "";
+  (fact?.carry as { readonly examPull?: { readonly head: string } } | undefined)?.examPull?.head ??
+  "";
 
 /** The lines on the ticket that name a kept ref. */
 export const keptLines = (ran: Ran) =>
-  ran.facts.filter((f) => f.type === "commented" && String(f.body).includes("refs/kept/")).map((f) => String(f.body));
+  ran.facts
+    .filter((f) => f.type === "commented" && String(f.body).includes("refs/kept/"))
+    .map((f) => String(f.body));
 
 /** The kept ref a line names. */
 export const refIn = (line: string) => /refs\/kept\/[^\s`'"]*[^\s`'".,;:)]/.exec(line)?.[0] ?? "";

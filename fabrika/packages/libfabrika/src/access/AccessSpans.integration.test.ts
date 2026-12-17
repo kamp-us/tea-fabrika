@@ -13,6 +13,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
@@ -27,6 +28,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
+
 import { Doorbell, Ledger, LedgerError } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
@@ -69,11 +71,15 @@ const FOUNDER = {
 
 const MOST = 128; // the longest text a span tag may hold (P37's law, as P6's p95)
 
-const nameArb = Start.cases.first.fields.name.check(Schema.isPattern(/^notes:[a-z][a-z0-9._-]{0,30}$/));
+const nameArb = Start.cases.first.fields.name.check(
+  Schema.isPattern(/^notes:[a-z][a-z0-9._-]{0,30}$/),
+);
 
 const idArb = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,30}$/));
 
-const keyArb = MemberEvent.cases.denied.fields.key.check(Schema.isPattern(/^key-[a-z][a-z0-9_-]{0,30}$/));
+const keyArb = MemberEvent.cases.denied.fields.key.check(
+  Schema.isPattern(/^key-[a-z][a-z0-9_-]{0,30}$/),
+);
 
 // Include complete prefixed patterns: notes: plus 1..31, key- plus 1..31.
 // Bare ids, programs and hashes retain 1..31 characters too.
@@ -117,7 +123,8 @@ const fresh = (): Store =>
   );
 
 /** One fresh store, opened in the test's scope, for the layers of a test that share one ledger. */
-const shared = (): Effect.Effect<Store, never, Scope.Scope> => fresh().pipe(Effect.map((sql) => Effect.succeed(sql)));
+const shared = (): Effect.Effect<Store, never, Scope.Scope> =>
+  fresh().pipe(Effect.map((sql) => Effect.succeed(sql)));
 
 const quiet = Layer.succeed(Doorbell, { ring: () => Effect.void });
 
@@ -125,17 +132,20 @@ const onSql = (sql: Store) =>
   Layer.unwrap(
     sql.pipe(
       Effect.map((sql) =>
-        Layer.mergeAll(LedgerSql.layer(sql, { reader: READER }), LedgerTransactionSql.layer(sql)).pipe(
-          Layer.provide(quiet),
-        ),
+        Layer.mergeAll(
+          LedgerSql.layer(sql, { reader: READER }),
+          LedgerTransactionSql.layer(sql),
+        ).pipe(Layer.provide(quiet)),
       ),
     ),
   );
 
 const all = (sql: Store = fresh()) =>
-  Layer.mergeAll(Mailbox.layer, ProcessManager.layer(brain(), ids(A).next), ClientManagerLedger.layer(FOUNDER)).pipe(
-    Layer.provideMerge(onSql(sql)),
-  );
+  Layer.mergeAll(
+    Mailbox.layer,
+    ProcessManager.layer(brain(), ids(A).next),
+    ClientManagerLedger.layer(FOUNDER),
+  ).pipe(Layer.provideMerge(onSql(sql)));
 
 const from = (over: Partial<From> = {}): From => ({
   by: "SHA256:t2",
@@ -161,7 +171,8 @@ const capture = () => {
     },
   });
 
-  const ended = (name: string) => Arr.filter(spans, (s) => s.name === name && s.status._tag === "Ended");
+  const ended = (name: string) =>
+    Arr.filter(spans, (s) => s.name === name && s.status._tag === "Ended");
 
   return { tracer, spans, ended };
 };
@@ -170,12 +181,16 @@ const tags = (span: Tracer.NativeSpan): Record<string, unknown> => Rec.fromEntri
 
 /** The tag whose key is `word` or ends in `.word`. */
 const tagged = (span: Tracer.NativeSpan, word: string): unknown =>
-  Arr.findFirst(Rec.toEntries(tags(span)), ([key]) => key === word || Str.endsWith(`.${word}`)(key)).pipe(
+  Arr.findFirst(
+    Rec.toEntries(tags(span)),
+    ([key]) => key === word || Str.endsWith(`.${word}`)(key),
+  ).pipe(
     Option.map(([, value]) => value),
     Option.getOrUndefined,
   );
 
-const holds = (span: Tracer.NativeSpan, value: string): boolean => Rec.values(tags(span)).includes(value);
+const holds = (span: Tracer.NativeSpan, value: string): boolean =>
+  Rec.values(tags(span)).includes(value);
 
 /** Whether `outer` is above `span`, walking its parents. */
 const within = (span: Tracer.NativeSpan, outer: Tracer.NativeSpan): boolean => {
@@ -236,7 +251,12 @@ const addSaw = (method: "sheet" | "recovery") => ({
   old: method === "recovery" ? ("lost" as const) : null,
 });
 
-const addedDevice = (signer: string, key: string, window: string, drops: ReadonlyArray<string> = []): MemberEvent => ({
+const addedDevice = (
+  signer: string,
+  key: string,
+  window: string,
+  drops: ReadonlyArray<string> = [],
+): MemberEvent => ({
   _tag: "added",
   add: {
     id: nextId("add"),
@@ -284,7 +304,10 @@ const clean = (spans: ReadonlyArray<Tracer.NativeSpan>) => {
         expect(Str.includes(mark)(text), `${span.name} ${key}`).toBe(false);
       }
 
-      expect(Predicate.isString(value) ? value.length : 0, `${span.name} ${key}`).toBeLessThanOrEqual(MOST);
+      expect(
+        Predicate.isString(value) ? value.length : 0,
+        `${span.name} ${key}`,
+      ).toBeLessThanOrEqual(MOST);
     }
   }
 };
@@ -374,40 +397,47 @@ describe("p97, process spans", () => {
     "each start ends one process.start span with process ID, program, hash and answer",
     [
       nameArb,
-      Start.cases.first.fields.code.fields.program.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,30}$/)),
+      Start.cases.first.fields.code.fields.program.check(
+        Schema.isPattern(/^[a-z][a-z0-9_-]{0,30}$/),
+      ),
       Start.cases.first.fields.code.fields.hash.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,30}$/)),
     ],
-    examples([["notes:1", "notes", "sha256-7c1d073e"]], (name: string, program: string, hash: string) => {
-      const { tracer, ended, spans } = capture();
+    examples(
+      [["notes:1", "notes", "sha256-7c1d073e"]],
+      (name: string, program: string, hash: string) => {
+        const { tracer, ended, spans } = capture();
 
-      return Effect.gen(function* () {
-        const manager = yield* ProcessManager;
+        return Effect.gen(function* () {
+          const manager = yield* ProcessManager;
 
-        const request = firstStart("start:notes:1", name, {
-          program,
-          hash,
-        });
+          const request = firstStart("start:notes:1", name, {
+            program,
+            hash,
+          });
 
-        yield* manager.start(request, from());
-        expect((yield* Effect.flip(manager.start(request, from({ parent: null })))).reason).toBe("id_reused");
-        const [first, second, ...more] = ended("process.start");
-        expect(more).toEqual([]);
+          yield* manager.start(request, from());
+          expect((yield* Effect.flip(manager.start(request, from({ parent: null })))).reason).toBe(
+            "id_reused",
+          );
+          const [first, second, ...more] = ended("process.start");
+          expect(more).toEqual([]);
 
-        if (first === undefined || second === undefined) {
-          return expect.unreachable();
-        }
+          if (first === undefined || second === undefined) {
+            return expect.unreachable();
+          }
 
-        expect(holds(first, name)).toBe(true);
-        expect(tags(first)["fab.process"]).toBe(A);
-        expect(tagged(first, "program")).toBe(program);
-        expect(tagged(first, "hash")).toBe(hash);
-        expect(tagged(first, "answer")).toBe("placed");
-        expect(tagged(second, "answer")).toBe("refused");
-        expect(tagged(second, "reason")).toBe("id_reused");
-        // P33 writes a group atomically; it no longer requires separate ledger.append calls.
-        clean(spans);
-      }).pipe(Effect.provide(all()), Effect.withTracer(tracer));
-    }),
+          expect(holds(first, name)).toBe(true);
+          expect(tags(first)["fab.process"]).toBe(A);
+          expect(tagged(first, "program")).toBe(program);
+          expect(tagged(first, "hash")).toBe(hash);
+          expect(tagged(first, "answer")).toBe("placed");
+          expect(tagged(second, "answer")).toBe("refused");
+          expect(tagged(second, "reason")).toBe("id_reused");
+          // P33 writes a group atomically; it no longer requires separate ledger.append calls.
+          clean(spans);
+        }).pipe(Effect.provide(all()), Effect.withTracer(tracer));
+      },
+    ),
     options,
   );
 });
@@ -429,7 +459,12 @@ describe("p97, member spans", () => {
         expect(writes.length).toBe(4);
         const [grant, refused, deny, revoke] = writes;
 
-        if (grant === undefined || refused === undefined || deny === undefined || revoke === undefined) {
+        if (
+          grant === undefined ||
+          refused === undefined ||
+          deny === undefined ||
+          revoke === undefined
+        ) {
           return expect.unreachable();
         }
 
@@ -589,7 +624,9 @@ describe("p97, the tags hold the right names and numbers", () => {
 
         expect(tagged(grant, "key")).toBe(key);
         expect(tagged(grant, "signer")).toBe("pA");
-        expect(tagged(grant, "id")).toBe(event._tag === "granted" ? event.grant.id : expect.unreachable());
+        expect(tagged(grant, "id")).toBe(
+          event._tag === "granted" ? event.grant.id : expect.unreachable(),
+        );
         yield* clients.members;
         const read = ended("access.read").at(-1);
 

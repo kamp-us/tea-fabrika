@@ -15,7 +15,9 @@ const compiles = (glob: string) => {
 };
 
 export const Glob = Schema.NonEmptyString.check(
-  Schema.makeFilter((g) => (!Str.startsWith("!")(g) && g.length <= 65_536 && compiles(g)) || "not a glob"),
+  Schema.makeFilter(
+    (g) => (!Str.startsWith("!")(g) && g.length <= 65_536 && compiles(g)) || "not a glob",
+  ),
 );
 
 export const Kinds = Schema.Struct({ rows: Schema.Array(Glob), docs: Schema.Array(Glob) });
@@ -43,9 +45,16 @@ export const kind = (
   return heaviest;
 };
 
-export const Check = Schema.Struct({ name: Schema.NonEmptyString, source: Schema.optionalKey(Schema.NonEmptyString) });
+export const Check = Schema.Struct({
+  name: Schema.NonEmptyString,
+  source: Schema.optionalKey(Schema.NonEmptyString),
+});
 
-export const Plan = Schema.Struct({ rows: Schema.Array(Check), docs: Schema.Array(Check), code: Schema.Array(Check) });
+export const Plan = Schema.Struct({
+  rows: Schema.Array(Check),
+  docs: Schema.Array(Check),
+  code: Schema.Array(Check),
+});
 
 export const checksFor = (plan: typeof Plan.Type, kind: typeof Kind.Type) => plan[kind];
 
@@ -69,13 +78,16 @@ export const verdict = (
 
   const red = Arr.filter(
     selected,
-    (r) => r.status._tag === "done" && (r.status.conclusion === "failure" || r.status.conclusion === "timed_out"),
+    (r) =>
+      r.status._tag === "done" &&
+      (r.status.conclusion === "failure" || r.status.conclusion === "timed_out"),
   );
 
   const lost = Arr.filter(
     selected,
     (r) =>
-      r.status._tag === "done" && (r.status.conclusion === "cancelled" || r.status.conclusion === "startup_failure"),
+      r.status._tag === "done" &&
+      (r.status.conclusion === "cancelled" || r.status.conclusion === "startup_failure"),
   );
 
   const pending = Arr.filter(asked, (c) => {
@@ -97,5 +109,7 @@ export const verdict = (
   }
 
   // At least one check was asked; without a matching run it would have been pending.
-  return Verdict.cases.green.make({ runs: Schema.decodeUnknownSync(Schema.NonEmptyArray(Ci.CheckRun))(selected) });
+  return Verdict.cases.green.make({
+    runs: Schema.decodeUnknownSync(Schema.NonEmptyArray(Ci.CheckRun))(selected),
+  });
 };

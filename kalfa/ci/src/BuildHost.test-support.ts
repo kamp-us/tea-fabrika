@@ -5,6 +5,7 @@
 import { CommitId } from "@kalfa/git/CommitId";
 import { child, EntryId, EntryName } from "@kalfa/ledger";
 import { Arbitrary, Array as Arr, Effect, Match, Schema } from "effect";
+
 import { BuildId, JobName, Report } from "./Build.ts";
 
 const decodeCommit = Schema.decodeUnknownSync(CommitId);
@@ -27,7 +28,9 @@ export const text = (
   minLength: number,
   maxLength: number,
 ): Arbitrary.Arbitrary<string> =>
-  Arbitrary.array(pick(alphabet), { minLength, maxLength }).pipe(Arbitrary.map((drawn) => drawn.join("")));
+  Arbitrary.array(pick(alphabet), { minLength, maxLength }).pipe(
+    Arbitrary.map((drawn) => drawn.join("")),
+  );
 
 export const LOWER = [..."abcdefghijklmnopqrstuvwxyz"];
 
@@ -88,7 +91,10 @@ export const commitsFrom = (pool: string, count: number, from = 0): ReadonlyArra
   });
 
 /** Waits for something a fiber does: reads again after `Effect.yieldNow`, at most 100 times, then fails the law loudly. No real time passes. */
-export const eventually = <E, R>(check: Effect.Effect<boolean, E, R>, goal: string): Effect.Effect<void, E, R> =>
+export const eventually = <E, R>(
+  check: Effect.Effect<boolean, E, R>,
+  goal: string,
+): Effect.Effect<void, E, R> =>
   Effect.gen(function* () {
     for (let tries = 0; tries < 100; tries += 1) {
       if (yield* check) {
@@ -123,7 +129,12 @@ type HostTexture = typeof hostTexture extends Arbitrary.Arbitrary<infer A> ? A :
 
 /** One move on a host: start a build (new, or one it started before), end a running one with a report, or cancel a running one. */
 type HostMove =
-  | { readonly kind: "start"; readonly build: BuildId; readonly commit: CommitId; readonly again: boolean }
+  | {
+      readonly kind: "start";
+      readonly build: BuildId;
+      readonly commit: CommitId;
+      readonly again: boolean;
+    }
   | { readonly kind: "end"; readonly build: BuildId; readonly jobs: Report }
   | { readonly kind: "cancel"; readonly build: BuildId };
 
@@ -172,7 +183,8 @@ export const hostScene = (texture: HostTexture): HostScene => {
     moves.push({ kind: "start", build: id, commit: under, again: false });
   };
 
-  const running = (): ReadonlyArray<BuildId> => [...state].flatMap(([id, now]) => (now === "running" ? [id] : []));
+  const running = (): ReadonlyArray<BuildId> =>
+    [...state].flatMap(([id, now]) => (now === "running" ? [id] : []));
 
   for (let index = 0; index < 12; index += 1) {
     const word = next() % 4;
@@ -184,10 +196,17 @@ export const hostScene = (texture: HostTexture): HostScene => {
     } else if (word === 1) {
       const known = [...state.keys()];
       const again = Arr.getUnsafe(known, next() % known.length);
-      moves.push({ kind: "start", build: again, commit: startedUnder.get(again) ?? commit(), again: true });
+      moves.push({
+        kind: "start",
+        build: again,
+        commit: startedUnder.get(again) ?? commit(),
+        again: true,
+      });
     } else if (word === 2) {
       const report = Object.fromEntries(
-        jobs.flatMap((job, at) => (next() % 5 === 0 ? [] : [[job, Arr.getUnsafe(texture.verdicts, at)] as const])),
+        jobs.flatMap((job, at) =>
+          next() % 5 === 0 ? [] : [[job, Arr.getUnsafe(texture.verdicts, at)] as const],
+        ),
       );
 
       state.set(some, "ended");
@@ -222,7 +241,9 @@ export const hostScene = (texture: HostTexture): HostScene => {
 };
 
 /** The tag of the change a move makes, or none for a start of a build the host already has. */
-export const changeFor = (move: HostMove): "HostRunning" | "HostEnded" | "HostCanceled" | undefined =>
+export const changeFor = (
+  move: HostMove,
+): "HostRunning" | "HostEnded" | "HostCanceled" | undefined =>
   Match.value(move).pipe(
     Match.when({ kind: "start" }, (each) => (each.again ? undefined : ("HostRunning" as const))),
     Match.when({ kind: "end" }, () => "HostEnded" as const),
@@ -248,7 +269,8 @@ export const runningHostTexture = Arbitrary.all({
   verdicts: Arbitrary.array(pick(verdicts), { minLength: 3, maxLength: 3 }),
 });
 
-type RunningHostTexture = typeof runningHostTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
+type RunningHostTexture =
+  typeof runningHostTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** One move of a running scene: start a build (new, or one the host has), note progress on a running one, or end a running one. */
 type RunningMove =
@@ -325,7 +347,9 @@ export const runningHostScene = (texture: RunningHostTexture): RunningScene => {
       progress();
     } else if (word === 2 && ended < texture.ends && running.size > 1) {
       const id = some();
-      const report = Object.fromEntries(jobs.map((job, at) => [job, Arr.getUnsafe(texture.verdicts, at)] as const));
+      const report = Object.fromEntries(
+        jobs.map((job, at) => [job, Arr.getUnsafe(texture.verdicts, at)] as const),
+      );
       running.delete(id);
       ended += 1;
       push({ kind: "end", build: id, jobs: decodeReport(report) }, gap());
@@ -346,5 +370,13 @@ export const runningHostScene = (texture: RunningHostTexture): RunningScene => {
     again();
   }
 
-  return { held: [commit], commit, jobs, moves, gaps, crossing, probe: (index) => build(`probe${index}`) };
+  return {
+    held: [commit],
+    commit,
+    jobs,
+    moves,
+    gaps,
+    crossing,
+    probe: (index) => build(`probe${index}`),
+  };
 };

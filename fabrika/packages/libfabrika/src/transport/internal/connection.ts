@@ -1,6 +1,7 @@
 import { Machine } from "@demlik/tea/effect";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
+
 import { Attached, Wait, Who } from "../Wire.ts";
 
 const Online = {
@@ -131,7 +132,10 @@ export const connection = Machine.make({
       }
 
       const { id, stream, after } = m.wait;
-      const matching = Arr.some(s.waits, (w) => w.id === id && w.stream === stream && w.after === after);
+      const matching = Arr.some(
+        s.waits,
+        (w) => w.id === id && w.stream === stream && w.after === after,
+      );
 
       return [matching ? { ...s, waits: Arr.filter(s.waits, (w) => w.id !== id) } : s, []];
     },

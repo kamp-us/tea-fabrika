@@ -17,7 +17,11 @@ const REQUIRE =
  * Left out of the host's bundle, and found in node_modules beside it: each finds its own files by
  * where it is (Stryker's plugins and its child process, the Agent SDK's program, srt's own program).
  */
-const FIND_THEMSELVES = ["@stryker-mutator/*", "@anthropic-ai/claude-agent-sdk", "@anthropic-ai/sandbox-runtime"];
+const FIND_THEMSELVES = [
+  "@stryker-mutator/*",
+  "@anthropic-ai/claude-agent-sdk",
+  "@anthropic-ai/sandbox-runtime",
+];
 
 /** The bundles. `at`: a path inside the app's folder, made whole. */
 export const bundlesOf = (at: (...parts: string[]) => string): readonly BuildOptions[] => [

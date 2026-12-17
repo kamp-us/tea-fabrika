@@ -8,6 +8,7 @@ import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotoc
 import { pullRequestsOf } from "@tea-fabrika/tracker";
 import { Effect, Exit, FileSystem, Layer, Logger, Path, Schedule, Scope } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
 import type { Down } from "../link.ts";
 import { appWire } from "../wire.ts";
 import { runHost } from "./run.ts";
@@ -95,7 +96,8 @@ const messageOf = (line: string): string | undefined => {
 };
 
 /** The lines whose message is `message`, read as fields. */
-const said = (lines: readonly string[], message: string) => lines.map(fieldsOf).filter((f) => f.message === message);
+const said = (lines: readonly string[], message: string) =>
+  lines.map(fieldsOf).filter((f) => f.message === message);
 
 /** A host on `home`, its log caught in `lines`, and the app attached with its page loaded. */
 const hostOn = (home: string, lines: string[]) =>
@@ -115,15 +117,21 @@ const hostOn = (home: string, lines: string[]) =>
     );
     yield* reach(paths.mcp).pipe(
       Effect.repeat({ until: (r) => r === "live", schedule: Schedule.spaced("5 millis") }),
-      Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.die("no agents' socket") }),
+      Effect.timeoutOrElse({
+        duration: "5 seconds",
+        orElse: () => Effect.die("no agents' socket"),
+      }),
     );
     const got: Down[] = [];
-    const wire = yield* appWire(yield* NodeSocket.makeNet({ path: paths.sock }), (m) => got.push(m));
+    const wire = yield* appWire(yield* NodeSocket.makeNet({ path: paths.sock }), (m) =>
+      got.push(m),
+    );
     yield* wire.up;
     wire.send({ type: "page" });
     yield* until("tile t1", () => got.find((m) => m.type === "port" && m.port === "tile:t1"));
     /** Keys typed in tile t1's terminal. */
-    const type = (data: string) => wire.send({ type: "on", port: "tile:t1", m: { type: "keys", data } });
+    const type = (data: string) =>
+      wire.send({ type: "on", port: "tile:t1", m: { type: "keys", data } });
     return { paths, type, stop: Scope.close(host, Exit.void) };
   });
 
@@ -168,7 +176,10 @@ const agentOn = (home: string, agent: string, named = { name: "test", version: "
       Effect.tap((t) => Effect.sync(() => heard.push(JSON.stringify(t)))),
     );
     /** The job tool's answer once `ok` holds of it: the job runs on its own time. */
-    const jobWhen = (args: Record<string, unknown>, ok: (data: Record<string, unknown>) => boolean) =>
+    const jobWhen = (
+      args: Record<string, unknown>,
+      ok: (data: Record<string, unknown>) => boolean,
+    ) =>
       Effect.gen(function* () {
         const listed = (yield* tools).tools.some((t) => t.name === "job");
 
@@ -194,7 +205,9 @@ const agentOn = (home: string, agent: string, named = { name: "test", version: "
       });
     /** The ids of the tool calls the client sent, in order. */
     const callIds = () =>
-      sent.flatMap((m) => ("method" in m && m.method === "tools/call" && "id" in m ? [String(m.id)] : []));
+      sent.flatMap((m) =>
+        "method" in m && m.method === "tools/call" && "id" in m ? [String(m.id)] : [],
+      );
     return { client, call, tools, jobWhen, heard, callIds };
   });
 
@@ -296,7 +309,9 @@ describe("the host's wide log", () => {
         const home = yield* freshHome;
         const host = yield* hostOn(home, lines);
         host.type("seq --to 3\r");
-        yield* until("the job's end in the log", () => (said(lines, "job_ended").length > 0 ? true : undefined));
+        yield* until("the job's end in the log", () =>
+          said(lines, "job_ended").length > 0 ? true : undefined,
+        );
       }),
     );
     const began = said(lines, "job_began");
@@ -331,9 +346,13 @@ describe("the host's wide log", () => {
         const home = yield* freshHome;
         const host = yield* hostOn(home, lines);
         host.type("counter &\r");
-        yield* until("the job's start in the log", () => (said(lines, "job_began").length > 0 ? true : undefined));
+        yield* until("the job's start in the log", () =>
+          said(lines, "job_began").length > 0 ? true : undefined,
+        );
         host.type("stop %1\r");
-        yield* until("the job's end in the log", () => (said(lines, "job_ended").length > 0 ? true : undefined));
+        yield* until("the job's end in the log", () =>
+          said(lines, "job_ended").length > 0 ? true : undefined,
+        );
       }),
     );
     const stopped = said(lines, "job_stopped");
@@ -355,7 +374,9 @@ describe("the host's wide log", () => {
         yield* hostOn(home, lines);
         const agent = yield* agentOn(home, "claude");
         yield* agent.tools;
-        yield* until("agent_came in the log", () => (said(lines, "agent_came").length > 0 ? true : undefined));
+        yield* until("agent_came in the log", () =>
+          said(lines, "agent_came").length > 0 ? true : undefined,
+        );
       }),
     );
     const came = said(lines, "agent_came");
@@ -376,7 +397,9 @@ describe("the host's wide log", () => {
         const home = yield* freshHome;
         yield* hostOn(home, lines);
         const path = yield* Path.Path;
-        const cli = yield* path.fromFileUrl(new URL("../cli.ts", import.meta.url)).pipe(Effect.orDie);
+        const cli = yield* path
+          .fromFileUrl(new URL("../cli.ts", import.meta.url))
+          .pipe(Effect.orDie);
         // The bridge with no MCP client on it: the test says each JSON-RPC message itself, as a
         // client of spec 2026-07-28 does, with no `initialize` first.
         const transport = new StdioClientTransport({
@@ -396,7 +419,9 @@ describe("the host's wide log", () => {
         const answerTo = (id: number) =>
           until(`the answer to ${id}`, () => heard.find((m) => "id" in m && m.id === id));
         // JSON-RPC lets a request leave `params` out, and this one does.
-        yield* Effect.promise(() => transport.send({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+        yield* Effect.promise(() =>
+          transport.send({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        );
         const listed = yield* answerTo(1);
         yield* Effect.promise(() =>
           transport.send({
@@ -407,8 +432,12 @@ describe("the host's wide log", () => {
           }),
         );
         const called = yield* answerTo(2);
-        yield* until("agent_came in the log", () => (said(lines, "agent_came").length > 0 ? true : undefined));
-        yield* until("the call's line", () => (said(lines, "tool_called").length > 0 ? true : undefined));
+        yield* until("agent_came in the log", () =>
+          said(lines, "agent_came").length > 0 ? true : undefined,
+        );
+        yield* until("the call's line", () =>
+          said(lines, "tool_called").length > 0 ? true : undefined,
+        );
         return { listed, called };
       }),
     );
@@ -416,7 +445,9 @@ describe("the host's wide log", () => {
     expect(Reflect.get(Object(Reflect.get(Object(seen.listed), "result")), "tools")).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: "runs" })]),
     );
-    expect(Reflect.get(Object(seen.called), "result")).toMatchObject({ content: [{ type: "text" }] });
+    expect(Reflect.get(Object(seen.called), "result")).toMatchObject({
+      content: [{ type: "text" }],
+    });
     const came = said(lines, "agent_came");
     expect(came).toHaveLength(1);
     expect(came[0]).toMatchObject({ level: "INFO", agent: "claude" });
@@ -440,8 +471,12 @@ describe("the host's wide log", () => {
         yield* hostOn(home, lines);
         const agent = yield* agentOn(home, "claude", named);
         yield* agent.call(tool, {});
-        yield* until("agent_came in the log", () => (said(lines, "agent_came").length > 0 ? true : undefined));
-        yield* until("the call's line", () => (said(lines, "tool_called").length > 0 ? true : undefined));
+        yield* until("agent_came in the log", () =>
+          said(lines, "agent_came").length > 0 ? true : undefined,
+        );
+        yield* until("the call's line", () =>
+          said(lines, "tool_called").length > 0 ? true : undefined,
+        );
       }),
     );
     const file = fileOf(lines);
@@ -460,7 +495,9 @@ describe("the host's wide log", () => {
         const home = yield* freshHome;
         yield* hostOn(home, lines);
         const path = yield* Path.Path;
-        const cli = yield* path.fromFileUrl(new URL("../cli.ts", import.meta.url)).pipe(Effect.orDie);
+        const cli = yield* path
+          .fromFileUrl(new URL("../cli.ts", import.meta.url))
+          .pipe(Effect.orDie);
         // The bridge with no MCP client on it: the test says the JSON-RPC message itself.
         const transport = new StdioClientTransport({
           command: process.execPath,
@@ -484,8 +521,12 @@ describe("the host's wide log", () => {
             params: { name: "runs", arguments: {} },
           }),
         );
-        const got = yield* until("the answer to the call", () => heard.find((m) => "id" in m && m.id === id));
-        yield* until("the call's line", () => (said(lines, "tool_called").length > 0 ? true : undefined));
+        const got = yield* until("the answer to the call", () =>
+          heard.find((m) => "id" in m && m.id === id),
+        );
+        yield* until("the call's line", () =>
+          said(lines, "tool_called").length > 0 ? true : undefined,
+        );
         // A moment more, so a second line for the call would be caught too.
         yield* Effect.sleep("200 millis");
         return got;
@@ -613,7 +654,9 @@ describe("no secret in a tool's answer or a log line", () => {
         yield* agent.call("job", { n: 99 });
         yield* agent.call("stop", { n: 2, why: "the secrets check" });
         yield* agent.call("stop", { n: 99, why: "the secrets check" });
-        yield* until("the stop in the log", () => (said(lines, "job_stopped").length > 0 ? true : undefined));
+        yield* until("the stop in the log", () =>
+          said(lines, "job_stopped").length > 0 ? true : undefined,
+        );
         return agent.heard;
       }),
     );

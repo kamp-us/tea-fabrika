@@ -1,5 +1,6 @@
 import { Schema, SchemaAST } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { Ask } from "./asks/ask.ts";
 import { Fact } from "./asks/ledger.ts";
 import { Book } from "./criteria/book.ts";
@@ -42,7 +43,12 @@ const tagOf = (ast: SchemaAST.Objects): string | null => {
 };
 
 /** Every struct under `ast`, each with the path to it. */
-function structsIn(ast: SchemaAST.AST, path: string, own: boolean, seen: Set<SchemaAST.AST>): Struct[] {
+function structsIn(
+  ast: SchemaAST.AST,
+  path: string,
+  own: boolean,
+  seen: Set<SchemaAST.AST>,
+): Struct[] {
   if (seen.has(ast)) {
     return [];
   }
@@ -53,7 +59,9 @@ function structsIn(ast: SchemaAST.AST, path: string, own: boolean, seen: Set<Sch
     case "Objects":
       return [
         { path, ast, own },
-        ...ast.propertySignatures.flatMap((p) => structsIn(p.type, `${path}.${String(p.name)}`, false, seen)),
+        ...ast.propertySignatures.flatMap((p) =>
+          structsIn(p.type, `${path}.${String(p.name)}`, false, seen),
+        ),
         ...ast.indexSignatures.flatMap((s) => structsIn(s.type, `${path}[key]`, false, seen)),
       ];
     case "Union":
@@ -121,7 +129,14 @@ describe("every ledger entity has a typed id", () => {
         return made !== null && "entity" in made ? [made.entity] : [];
       }),
     );
-    expect([...kinds].sort()).toEqual(["AskId", "CriterionId", "QuestionId", "StoryId", "TaskId", "VerdictId"]);
+    expect([...kinds].sort()).toEqual([
+      "AskId",
+      "CriterionId",
+      "QuestionId",
+      "StoryId",
+      "TaskId",
+      "VerdictId",
+    ]);
   });
 
   // A lane is named by the seq of its "lane" fact; the ledger keeps its claims, not a struct of it.
@@ -143,7 +158,9 @@ describe("every ledger entity has a typed id", () => {
 
       return [];
     };
-    const named = new Set(found.flatMap((s) => s.ast.propertySignatures.flatMap((p) => idsIn(p.type))));
+    const named = new Set(
+      found.flatMap((s) => s.ast.propertySignatures.flatMap((p) => idsIn(p.type))),
+    );
     expect([...named].sort()).toEqual([
       "AskId",
       "CriterionId",

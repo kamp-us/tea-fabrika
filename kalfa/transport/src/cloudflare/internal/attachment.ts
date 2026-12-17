@@ -9,6 +9,7 @@
  * and a write each touch the socket when their Effect runs, never when it is made.
  */
 import { Effect, Schema } from "effect";
+
 import type { HeldSocket } from "../Hibernation.ts";
 
 /**
@@ -18,13 +19,13 @@ import type { HeldSocket } from "../Hibernation.ts";
  *
  * @internal
  */
-export class AttachmentError extends Schema.TaggedError<AttachmentError, { readonly brand: unique symbol }>()(
-  "AttachmentError",
-  {
-    reason: Schema.Literals(["encode", "decode", "missing", "read", "write"]),
-    cause: Schema.optionalKey(Schema.Defect()),
-  },
-) {}
+export class AttachmentError extends Schema.TaggedError<
+  AttachmentError,
+  { readonly brand: unique symbol }
+>()("AttachmentError", {
+  reason: Schema.Literals(["encode", "decode", "missing", "read", "write"]),
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {}
 
 /**
  * A held socket's four calls as Effects.

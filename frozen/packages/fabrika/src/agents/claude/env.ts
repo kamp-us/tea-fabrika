@@ -50,7 +50,10 @@ export const toolHome = (parent: Env = process.env): Record<string, string> => {
 };
 
 /** For a program that runs code a ticket or an agent wrote: a test file, an install, a typecheck. */
-export const runEnv = (parent: Env = process.env) => ({ ...kept(RUN, parent), ...toolHome(parent) });
+export const runEnv = (parent: Env = process.env) => ({
+  ...kept(RUN, parent),
+  ...toolHome(parent),
+});
 
 /** For an agent's own process: what a program needs, and its login. */
 export const agentEnv = (parent: Env = process.env) => ({

@@ -3,6 +3,7 @@
 // helper runs in memory: the laws on the Ledger reuse the ends with their own layers.
 import { Arbitrary, Effect, Exit, Fiber, Layer, Option, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
+
 import { Journal, Process, Program, Supervisor } from "./index.ts";
 import type { Ended, Fact, Facts } from "./internal/facts.ts";
 import { makeRegistry, registries, remember } from "./internal/registry.ts";
@@ -73,7 +74,10 @@ export const recordingFacts = (options: { readonly hang?: boolean } = {}) => {
 };
 
 /** The process service over a registry that tells `facts`, in the place `place`. */
-export const layerWith = (facts: Facts, place: Place = Process.Place.make("memory")): Layer.Layer<Process> =>
+export const layerWith = (
+  facts: Facts,
+  place: Place = Process.Place.make("memory"),
+): Layer.Layer<Process> =>
   Layer.effect(
     Process,
     Effect.map(makeRegistry(place, facts), (registry) => serviceOver(registry)),
@@ -100,7 +104,10 @@ export const keptRecords = () => {
  * call that launched the child, since a later one gets its answer.
  */
 export const notingCallers = () => {
-  const callers = new Map<string, Array<{ readonly name: string; readonly pid: Pid } | undefined>>();
+  const callers = new Map<
+    string,
+    Array<{ readonly name: string; readonly pid: Pid } | undefined>
+  >();
 
   const layer = Layer.effect(
     Process,
@@ -181,7 +188,9 @@ export const WRITES: Record<End, ReadonlyArray<"started" | Ended>> = {
 /** A program with no init whose step dies on every run, so the policy's count never starts again from zero. */
 const doomed = Program.make("kid").pipe(
   Program.inputs(Poke, () =>
-    Effect.flatMap(Lab, (lab) => lab.tick("doomed/step")).pipe(Effect.andThen(Effect.die(new Crash()))),
+    Effect.flatMap(Lab, (lab) => lab.tick("doomed/step")).pipe(
+      Effect.andThen(Effect.die(new Crash())),
+    ),
   ),
 );
 
@@ -207,7 +216,10 @@ export const runEnd = (
   drawn: string,
   seconds: number,
   services: Services,
-  look: { readonly told: () => number; readonly records: () => number } = { told: () => 0, records: () => 0 },
+  look: { readonly told: () => number; readonly records: () => number } = {
+    told: () => 0,
+    records: () => 0,
+  },
 ) => {
   const lab = makeLab();
 
@@ -215,8 +227,9 @@ export const runEnd = (
     const name = nameOf(drawn);
     const scope = yield* Scope.make();
     const built = yield* Layer.buildWithScope(Layer.merge(services, lab.layer), scope);
-    const run = <A, E, R extends Process | Journal | Supervisor | Lab>(effect: Effect.Effect<A, E, R>) =>
-      Effect.provideContext(effect, built);
+    const run = <A, E, R extends Process | Journal | Supervisor | Lab>(
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.provideContext(effect, built);
     const process = yield* run(Process);
     const shutdown = `${seconds} seconds` as const;
     const poke = run(sendTo(name));
@@ -226,7 +239,9 @@ export const runEnd = (
 
     switch (end) {
       case "inputEnds": {
-        answer = yield* run(process.startChild({ name, program: kid, args: calm(drawn) }, { id: "s" }));
+        answer = yield* run(
+          process.startChild({ name, program: kid, args: calm(drawn) }, { id: "s" }),
+        );
         yield* poke;
         yield* until(() => notesOf(lab.bench, "poked").length === 1, "the step ran");
         yield* run(endInput(name));
@@ -234,7 +249,9 @@ export const runEnd = (
         break;
       }
       case "gentle": {
-        answer = yield* run(process.startChild({ name, program: kid, args: calm(drawn), shutdown }, { id: "s" }));
+        answer = yield* run(
+          process.startChild({ name, program: kid, args: calm(drawn), shutdown }, { id: "s" }),
+        );
         yield* poke;
         yield* until(() => notesOf(lab.bench, "poked").length === 1, "the step ran");
         yield* run(process.terminateChild(name, { id: "t" }));
@@ -242,10 +259,16 @@ export const runEnd = (
       }
       case "pastShutdown": {
         answer = yield* run(
-          process.startChild({ name, program: kid, args: calm(drawn, { hold: "never" }), shutdown }, { id: "s" }),
+          process.startChild(
+            { name, program: kid, args: calm(drawn, { hold: "never" }), shutdown },
+            { id: "s" },
+          ),
         );
         yield* poke;
-        yield* until(() => notesOf(lab.bench, `${drawn}/entered`).length === 1, "the step is mid-way");
+        yield* until(
+          () => notesOf(lab.bench, `${drawn}/entered`).length === 1,
+          "the step is mid-way",
+        );
 
         const stopping = yield* Effect.forkChild(run(process.terminateChild(name, { id: "t" })));
 
@@ -256,7 +279,10 @@ export const runEnd = (
       }
       case "unsupervisedDefect": {
         answer = yield* run(
-          process.startChild({ name, program: kid, args: calm(drawn, { stepDies: 1 }) }, { id: "s" }),
+          process.startChild(
+            { name, program: kid, args: calm(drawn, { stepDies: 1 }) },
+            { id: "s" },
+          ),
         );
         yield* poke;
         yield* until(() => runsOf(lab.bench, `${drawn}/step`) === 1, "the step died");
@@ -267,14 +293,20 @@ export const runEnd = (
         const program = Program.supervise(kid, { restart: policyOf(1, "1 minute") });
 
         answer = yield* run(
-          process.startChild({ name, program, args: calm(drawn, { stepDies: 1 }), shutdown }, { id: "s" }),
+          process.startChild(
+            { name, program, args: calm(drawn, { stepDies: 1 }), shutdown },
+            { id: "s" },
+          ),
         );
         yield* poke;
         yield* until(() => runsOf(lab.bench, `${drawn}/step`) === 1, "the step died");
         yield* settle();
         beforeWait = { told: look.told(), records: look.records() };
         yield* TestClock.adjust("1 minute");
-        yield* until(() => notesOf(lab.bench, "poked").length === 1, "the step ran again and ended");
+        yield* until(
+          () => notesOf(lab.bench, "poked").length === 1,
+          "the step ran again and ended",
+        );
         yield* untilEffect(local(), Option.isSome, "the next life is live");
         yield* run(process.terminateChild(name, { id: "t" }));
         break;
@@ -296,7 +328,10 @@ export const runEnd = (
         const program = Program.supervise(kid, { restart: policyOf(1, "10 minutes") });
 
         answer = yield* run(
-          process.startChild({ name, program, args: calm(drawn, { stepDies: 1 }), shutdown }, { id: "s" }),
+          process.startChild(
+            { name, program, args: calm(drawn, { stepDies: 1 }), shutdown },
+            { id: "s" },
+          ),
         );
         yield* poke;
         yield* until(() => runsOf(lab.bench, `${drawn}/step`) === 1, "the step died");
@@ -316,7 +351,10 @@ export const runEnd = (
         const program = Program.supervise(kid, { restart: gatedPolicy("yes") });
 
         answer = yield* run(
-          process.startChild({ name, program, args: calm(drawn, { stepDies: 1 }), shutdown }, { id: "s" }),
+          process.startChild(
+            { name, program, args: calm(drawn, { stepDies: 1 }), shutdown },
+            { id: "s" },
+          ),
         );
         yield* poke;
         yield* until(() => runsOf(lab.bench, `${drawn}/step`) === 1, "the step died");
@@ -331,20 +369,28 @@ export const runEnd = (
         break;
       }
       case "scopeCloses": {
-        answer = yield* run(process.startChild({ name, program: kid, args: calm(drawn) }, { id: "s" }));
+        answer = yield* run(
+          process.startChild({ name, program: kid, args: calm(drawn) }, { id: "s" }),
+        );
         yield* Scope.close(scope, Exit.void);
         yield* settle();
         break;
       }
       case "initTyped": {
         answer = yield* run(
-          process.startChild({ name, program: kid, args: calm(drawn, { initTyped: true }) }, { id: "s" }),
+          process.startChild(
+            { name, program: kid, args: calm(drawn, { initTyped: true }) },
+            { id: "s" },
+          ),
         );
         break;
       }
       case "initDies": {
         answer = yield* run(
-          process.startChild({ name, program: kid, args: calm(drawn, { initDies: 1 }) }, { id: "s" }),
+          process.startChild(
+            { name, program: kid, args: calm(drawn, { initDies: 1 }) },
+            { id: "s" },
+          ),
         );
         break;
       }
@@ -352,7 +398,10 @@ export const runEnd = (
         const program = Program.supervise(kid, { restart: policyOf(2) });
 
         answer = yield* run(
-          process.startChild({ name, program, args: calm(drawn, { initDies: 1 }), shutdown }, { id: "s" }),
+          process.startChild(
+            { name, program, args: calm(drawn, { initDies: 1 }), shutdown },
+            { id: "s" },
+          ),
         );
         yield* run(process.terminateChild(name, { id: "t" }));
         break;
@@ -392,7 +441,9 @@ const endInput = (name: Name) =>
   Effect.flatMap(Process, (process) => {
     const mailbox = registryOf(process)?.mailbox(name);
 
-    return mailbox === undefined ? Effect.die(new Error(`no mailbox for ${name}`)) : Queue.end(mailbox);
+    return mailbox === undefined
+      ? Effect.die(new Error(`no mailbox for ${name}`))
+      : Queue.end(mailbox);
   });
 
 /** The live pid in this place's own table, with no call and no read of any ledger. */
@@ -474,9 +525,13 @@ export const modelWhereis = (list: ReadonlyArray<Fact>) => {
     const fact = list[index];
 
     if (fact?._tag === "started") {
-      const ended = list.slice(index + 1).some((later) => later._tag === "exited" && later.pid === fact.pid);
+      const ended = list
+        .slice(index + 1)
+        .some((later) => later._tag === "exited" && later.pid === fact.pid);
 
-      return ended ? Option.none() : Option.some({ pid: fact.pid, place: fact.place, program: fact.program });
+      return ended
+        ? Option.none()
+        : Option.some({ pid: fact.pid, place: fact.place, program: fact.program });
     }
   }
 

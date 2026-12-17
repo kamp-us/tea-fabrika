@@ -4,6 +4,7 @@
 // is held by the build itself: `deps.onlyImport` fails it on an import the manifest does not list. The engine's name is
 // written in pieces, so this file does not hold it whole.
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { build } from "tsdown";
@@ -53,7 +54,9 @@ const buildInMemory = Effect.gen(function* () {
   return {
     files: handle.bundles.flatMap((bundle) =>
       bundle.chunks.flatMap((chunk) =>
-        chunk.type === "chunk" ? [{ fileName: chunk.fileName, code: chunk.code, moduleIds: chunk.moduleIds }] : [],
+        chunk.type === "chunk"
+          ? [{ fileName: chunk.fileName, code: chunk.code, moduleIds: chunk.moduleIds }]
+          : [],
       ),
     ),
     inlined: handle.bundles.flatMap((bundle) => [...bundle.inlinedDeps.keys()]),
@@ -66,7 +69,8 @@ const packagesImported = (code: string): ReadonlyArray<string> =>
     found[1] === undefined || found[1].startsWith(".") ? [] : [found[1]],
   );
 
-const isEffect = (specifier: string): boolean => specifier === "effect" || specifier.startsWith("effect/");
+const isEffect = (specifier: string): boolean =>
+  specifier === "effect" || specifier.startsWith("effect/");
 
 // P8. Plant: add the engine to the build's `alwaysBundle`, and the copied list holds it and its modules are in the build;
 // add effect to `alwaysBundle`, and effect's modules are in the build.
@@ -82,11 +86,15 @@ it.effect(
       expect(built.inlined, "the build copied no package in").toEqual([]);
       expect(
         built.files.flatMap((file) =>
-          file.moduleIds.filter((id) => id.includes("/node_modules/")).map((id) => `${file.fileName}: ${id}`),
+          file.moduleIds
+            .filter((id) => id.includes("/node_modules/"))
+            .map((id) => `${file.fileName}: ${id}`),
         ),
         "no built module comes from node_modules",
       ).toEqual([]);
-      expect(imported, "a built file imports the engine's effect entry").toContain(`${ENGINE}/effect`);
+      expect(imported, "a built file imports the engine's effect entry").toContain(
+        `${ENGINE}/effect`,
+      );
       expect(imported.some(isEffect), "a built file imports effect").toBe(true);
     }),
 );

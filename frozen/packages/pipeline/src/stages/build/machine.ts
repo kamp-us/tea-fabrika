@@ -1,5 +1,6 @@
 import { defineMachine, type Sub } from "@demlik/tea";
 import { Schema } from "effect";
+
 import { act, gather, intentOf, keptAct, keptCmd, listen } from "../../primitives.ts";
 import { Criterion } from "../review/pack.ts";
 import { Commit, PrBody } from "./body.ts";
@@ -73,7 +74,10 @@ export type BuildCmd = TicketCmd | CopyCmd | PushCmd | OpenCmd;
 type At = { readonly ticket: string; readonly round: number; readonly run: number };
 
 /** One builder run. `run` numbers the runs of one round, so a run started again after a restart is told apart. */
-export type RunSub = Sub<"build_run", At & { readonly brief: BuildBrief; readonly settings: Settings }>;
+export type RunSub = Sub<
+  "build_run",
+  At & { readonly brief: BuildBrief; readonly settings: Settings }
+>;
 
 /**
  * How many times one round may start its builder: the first, and once more
@@ -285,10 +289,18 @@ export const build = defineMachine({
       }
 
       const asked = readTicket({ ticket: m.ask.ticket, number: m.ask.number });
-      return [{ ask: m.ask, settings: m.settings, session: m.session, phase: "reading", asked }, [asked]];
+      return [
+        { ask: m.ask, settings: m.settings, session: m.session, phase: "reading", asked },
+        [asked],
+      ];
     },
     resume: (s): Step => {
-      if (s.phase === "reading" || s.phase === "copying" || s.phase === "pushing" || s.phase === "opening") {
+      if (
+        s.phase === "reading" ||
+        s.phase === "copying" ||
+        s.phase === "pushing" ||
+        s.phase === "opening"
+      ) {
         return [s, [s.asked]];
       }
 
@@ -330,7 +342,8 @@ export const build = defineMachine({
       });
       return [{ ...held(s), ticket, criteria: gate.criteria, phase: "copying", asked }, [asked]];
     },
-    build_ticket_err: (s): Step => (s.phase === "reading" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s)),
+    build_ticket_err: (s): Step =>
+      s.phase === "reading" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s),
 
     build_copy_ok: (s, m): Step =>
       s.phase === "copying"
@@ -346,7 +359,8 @@ export const build = defineMachine({
             [],
           ]
         : stay(s),
-    build_copy_err: (s): Step => (s.phase === "copying" ? end(s, { kind: "stuck", why: "copy_failed" }) : stay(s)),
+    build_copy_err: (s): Step =>
+      s.phase === "copying" ? end(s, { kind: "stuck", why: "copy_failed" }) : stay(s),
 
     build_built: (s, m): Step =>
       isRun(s, m)
@@ -376,7 +390,9 @@ export const build = defineMachine({
       }
 
       const problem =
-        m.why === "misfit" ? "what the builder handed back does not read as a form" : (m.error ?? "the builder broke");
+        m.why === "misfit"
+          ? "what the builder handed back does not read as a form"
+          : (m.error ?? "the builder broke");
       return end(s, { kind: "stuck", why: "draft_failed" }, { ...base, problems: [problem] });
     },
 
@@ -404,7 +420,9 @@ export const build = defineMachine({
             { kind: "stuck", why: "no_change" },
             {
               ...report,
-              problems: ["the builder changed nothing, and no pull request is open from the branch"],
+              problems: [
+                "the builder changed nothing, and no pull request is open from the branch",
+              ],
             },
           );
         }
@@ -432,7 +450,10 @@ export const build = defineMachine({
       s.phase === "pushing"
         ? end(
             s,
-            { kind: "stuck", why: m.error._tag === "exam_touched" ? "exam_touched" : "push_failed" },
+            {
+              kind: "stuck",
+              why: m.error._tag === "exam_touched" ? "exam_touched" : "push_failed",
+            },
             { built: s.built, ran: s.ran, runs: s.runs },
           )
         : stay(s),

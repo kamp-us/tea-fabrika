@@ -10,6 +10,7 @@
  */
 import { Effect, Option, Result, Schema } from "effect";
 import { Base64Url } from "effect/encoding";
+
 import { SignInRefused, UnknownKey } from "./Errors.ts";
 import { KeyId, type ProjectId, publicKey } from "./Ids.ts";
 import { verifies } from "./internal/ed25519.ts";
@@ -33,9 +34,10 @@ const writesBack = Schema.makeFilter<string>((text) => {
  *
  * @category models
  */
-export const Challenge = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u), writesBack).pipe(
-  Schema.brand("@kalfa/identity/Challenge"),
-);
+export const Challenge = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u),
+  writesBack,
+).pipe(Schema.brand("@kalfa/identity/Challenge"));
 
 export type Challenge = typeof Challenge.Type;
 
@@ -56,14 +58,17 @@ export const fromBytes = (bytes: Uint8Array): Challenge => decodeChallenge(Base6
 export const Proof = Schema.Struct({
   key: KeyId,
   signature: Schema.Uint8ArrayFromBase64Url.check(
-    Schema.makeFilter<Uint8Array>((bytes) => bytes.length === 64 || "a signature is exactly 64 bytes"),
+    Schema.makeFilter<Uint8Array>(
+      (bytes) => bytes.length === 64 || "a signature is exactly 64 bytes",
+    ),
   ),
 });
 
 export type Proof = typeof Proof.Type;
 
 /** The exact text a sign-in signs. The project and the challenge hold no line feed, so it splits back one way only. */
-const text = (project: ProjectId, challenge: Challenge): string => `${PREFIX}${project}\n${challenge}\n`;
+const text = (project: ProjectId, challenge: Challenge): string =>
+  `${PREFIX}${project}\n${challenge}\n`;
 
 /**
  * The client's half: signs the sign-in text of this project and challenge once with the signer, and answers the proof.
@@ -75,7 +80,10 @@ export const prove = Effect.fn("identity.prove")(function* <E, R>(
   challenge: Challenge,
   signer: Signer<E, R>,
 ) {
-  yield* Effect.annotateCurrentSpan({ "kalfa.identity.project": project, "kalfa.identity.key": signer.key });
+  yield* Effect.annotateCurrentSpan({
+    "kalfa.identity.project": project,
+    "kalfa.identity.key": signer.key,
+  });
 
   const signature = yield* signer.sign(encoder.encode(text(project, challenge)));
 
@@ -93,7 +101,9 @@ export const check = (
   proof: Proof,
   challenge: Challenge,
 ): Result.Result<Sender, UnknownKey | SignInRefused> => {
-  if (!verifies(proof.signature, encoder.encode(text(project.id, challenge)), publicKey(proof.key))) {
+  if (
+    !verifies(proof.signature, encoder.encode(text(project.id, challenge)), publicKey(proof.key))
+  ) {
     return Result.fail(new SignInRefused({}));
   }
 

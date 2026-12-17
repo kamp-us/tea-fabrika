@@ -6,6 +6,7 @@
  */
 import { Cmd } from "@demlik/tea/effect";
 import { Predicate, Schema } from "effect";
+
 import { Watched } from "../processes/Monitors.ts";
 
 /**
@@ -45,7 +46,11 @@ const Asked = Schema.declare<typeof MonitorInput.Type>((value): value is typeof 
  *
  * @category commands
  */
-export const monitor = Cmd.make("monitor", { input: Asked, ok: Monitored, err: MonitorRefusal.literals });
+export const monitor = Cmd.make("monitor", {
+  input: Asked,
+  ok: Monitored,
+  err: MonitorRefusal.literals,
+});
 
 /**
  * Schema for the demonitor operands: a `ref` this life got from `monitor`.
@@ -55,8 +60,8 @@ export const monitor = Cmd.make("monitor", { input: Asked, ok: Monitored, err: M
 export const DemonitorInput = Schema.Struct({ ref: Schema.String });
 
 /** What a step's own check takes for a demonitor: any object, as for a monitor. */
-const AskedRef = Schema.declare<typeof DemonitorInput.Type>((value): value is typeof DemonitorInput.Type =>
-  Predicate.isObjectOrArray(value),
+const AskedRef = Schema.declare<typeof DemonitorInput.Type>(
+  (value): value is typeof DemonitorInput.Type => Predicate.isObjectOrArray(value),
 );
 
 /**

@@ -2,6 +2,7 @@
 // law waits for CI's fiber: `CI.world.test-support.ts`; CI's other laws: the other `CI.<group>.test.ts` files. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, DateTime, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
+
 import { type Numbered } from "./Build.ts";
 import { asBuildId, buildText, commitsFrom } from "./BuildHost.test-support.ts";
 import { HostCanceled, HostEnded } from "./BuildHost.ts";
@@ -92,7 +93,11 @@ it.effect.prop(
             const entries = yield* stored;
             const kept = endingBuilds(entries);
             yield* settled(() => always.items.length >= kept.length);
-            yield* settled(() => resumed !== undefined && stopping.items.length + resumed.items.length >= kept.length);
+            yield* settled(
+              () =>
+                resumed !== undefined &&
+                stopping.items.length + resumed.items.length >= kept.length,
+            );
             yield* settled(() => false, 10);
 
             // A late reader after each number: none, each number reached, the last and one past it.
@@ -115,7 +120,8 @@ it.effect.prop(
               late,
               gets,
               still:
-                Option.isNone(yield* always.ended) && (resumed === undefined || Option.isNone(yield* resumed.ended)),
+                Option.isNone(yield* always.ended) &&
+                (resumed === undefined || Option.isNone(yield* resumed.ended)),
             };
           }),
         ).pipe(Effect.provide(world(values, heldOf(played))));
@@ -123,7 +129,10 @@ it.effect.prop(
         const label = played.name;
 
         expect(problems, `${label}: the play`).toEqual([]);
-        expect(seen.kept.length, `${label}: the stream keeps one ending for each ended or canceled build`).toBe(model);
+        expect(
+          seen.kept.length,
+          `${label}: the stream keeps one ending for each ended or canceled build`,
+        ).toBe(model);
         expect(
           seen.always.map((item) => [item.number, item.ending.build]),
           `${label}: each ending once, numbered 1 to k, in the order kept`,
@@ -135,14 +144,19 @@ it.effect.prop(
           ),
           `${label}: each ending is where its build stands`,
         ).toBe(true);
-        expect(seen.stopping.length, `${label}: the stopping reader read its drawn number`).toBe(stopAfter);
+        expect(seen.stopping.length, `${label}: the stopping reader read its drawn number`).toBe(
+          stopAfter,
+        );
         expect(
           allEqual([...seen.stopping, ...seen.resumed], seen.always),
           `${label}: a reader that stops and resumes after its last number sees what one that never stopped saw`,
         ).toBe(true);
 
         for (const [after, items] of seen.late.entries()) {
-          expect(allEqual(items, seen.always.slice(after)), `${label}: endings after ${after}`).toBe(true);
+          expect(
+            allEqual(items, seen.always.slice(after)),
+            `${label}: endings after ${after}`,
+          ).toBe(true);
         }
 
         expect(seen.still, `${label}: endings never end by themselves`).toBe(true);
@@ -163,10 +177,17 @@ it.effect.prop(
       const commit = Arr.getUnsafe(commitsFrom(drawn.commit, 1), 0);
       const klass = Arr.getUnsafe(raw.classes, 0);
       const id = (label: string) => `${drawn.pool.slice(0, 20)}.${label}`;
-      const [one, two, three] = [buildText(id("one")), buildText(id("two")), buildText(id("three"))];
+      const [one, two, three] = [
+        buildText(id("one")),
+        buildText(id("two")),
+        buildText(id("three")),
+      ];
       const report = Arr.getUnsafe(endings(drawn), 0).report;
       const other = Object.fromEntries(
-        raw.jobs.map((job) => [job.name, report[job.name] === "passed" ? ("failed" as const) : ("passed" as const)]),
+        raw.jobs.map((job) => [
+          job.name,
+          report[job.name] === "passed" ? ("failed" as const) : ("passed" as const),
+        ]),
       );
       const logs = recording();
 
@@ -198,7 +219,9 @@ it.effect.prop(
           yield* settled(() => early.items.length >= 1);
 
           // Another writer's ending of the canceled build: the Ledger keeps one ending of either kind for it.
-          const { id: endedId, entry } = toEntry(Ended.make({ build: asBuildId(one), jobs: report }));
+          const { id: endedId, entry } = toEntry(
+            Ended.make({ build: asBuildId(one), jobs: report }),
+          );
           const foreign = yield* Effect.exit(watched.inner.append(STREAM, endedId, entry));
 
           yield* say(new HostEnded({ build: asBuildId(one), at, jobs: report }));
@@ -241,16 +264,28 @@ it.effect.prop(
 
       const under = (build: string) =>
         seen.kept.filter(
-          (entry) => entry.id === toEntry(CanceledFact.make({ build: asBuildId(build), canceler: "person" })).id,
+          (entry) =>
+            entry.id ===
+            toEntry(CanceledFact.make({ build: asBuildId(build), canceler: "person" })).id,
         );
 
-      expect(seen.before, "two builds run and one waits").toEqual(["Running", "Running", "Waiting"]);
-      expect([seen.canceled, seen.seated], "a host's cancel is kept, and the waiting build is seated").toEqual([
-        "Canceled",
+      expect(seen.before, "two builds run and one waits").toEqual([
         "Running",
+        "Running",
+        "Waiting",
       ]);
-      expect(seen.foreign, "another writer's ending of the canceled build is refused").toBe("IdReused");
-      expect(seen.after, "a later end or cancel changes no ending").toEqual(["Canceled", seen.ended, "Canceled"]);
+      expect(
+        [seen.canceled, seen.seated],
+        "a host's cancel is kept, and the waiting build is seated",
+      ).toEqual(["Canceled", "Running"]);
+      expect(seen.foreign, "another writer's ending of the canceled build is refused").toBe(
+        "IdReused",
+      );
+      expect(seen.after, "a later end or cancel changes no ending").toEqual([
+        "Canceled",
+        seen.ended,
+        "Canceled",
+      ]);
       expect(
         [one, two, three].map((build) => under(build).map((entry) => entry.type)),
         "each build keeps one ending, the first, under its ending's id",
@@ -271,7 +306,10 @@ it.effect.prop(
         [2, seen.ended, two],
         [3, "Canceled", three],
       ]);
-      expect(allEqual(seen.early, seen.late), "two readers at different times give equal items").toBe(true);
+      expect(
+        allEqual(seen.early, seen.late),
+        "two readers at different times give equal items",
+      ).toBe(true);
       expect(
         logs.lines.filter((line) => line.level !== "Debug" && line.level !== "Info"),
         "and no warning",

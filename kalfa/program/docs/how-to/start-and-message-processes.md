@@ -8,8 +8,8 @@ message, and end it.
 `Process.layerMemory()` runs every child in one place, in memory. Provide it with a journal:
 
 ```ts
-import { Effect, Layer, Schema } from "effect";
 import { Journal, Process, Program, State } from "@kalfa/program";
+import { Effect, Layer, Schema } from "effect";
 
 const Ping = Schema.TaggedStruct("ping", { n: Schema.Int });
 const Pings = State.make("pings", { schema: Schema.Int, defaultValue: () => 0 });
@@ -65,7 +65,10 @@ the first answer:
 const app = Effect.gen(function* () {
   const process = yield* Process;
 
-  yield* process.startChild({ name: Process.Name.make("boss"), program: boss }, { id: "start-boss" });
+  yield* process.startChild(
+    { name: Process.Name.make("boss"), program: boss },
+    { id: "start-boss" },
+  );
   yield* process.send(Process.Name.make("boss"), Spawn.make({ n: 1 }), { id: "spawn-1" });
   yield* Effect.sleep("50 millis");
 

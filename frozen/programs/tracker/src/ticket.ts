@@ -153,7 +153,10 @@ export const areaFact = (write: AreaWrite, next: AreaNumber): AreaFact =>
  *   areaFactOf({kind: "make_area", name: "Desk"}, same)
  *   // {why: 'the area "desk" has that name already'}
  */
-export const areaFactOf = (write: AreaWrite, areas: Areas): { readonly fact: AreaFact } | { readonly why: string } => {
+export const areaFactOf = (
+  write: AreaWrite,
+  areas: Areas,
+): { readonly fact: AreaFact } | { readonly why: string } => {
   const fact = areaFact(write, nextArea(areas));
   const why = areaRefused(areas, fact);
   return why === null ? { fact } : { why };

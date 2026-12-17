@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
@@ -25,7 +26,16 @@ const INDEX_TS = readFileSync(join(import.meta.dirname, "index.ts"), "utf8");
 
 const RADIX: unknown = JSON.parse(
   readFileSync(
-    join(import.meta.dirname, "..", "..", "..", "experiments", "177-themes", "schemes", "radix-colors-3.0.0.json"),
+    join(
+      import.meta.dirname,
+      "..",
+      "..",
+      "..",
+      "experiments",
+      "177-themes",
+      "schemes",
+      "radix-colors-3.0.0.json",
+    ),
     "utf8",
   ),
 );
@@ -238,13 +248,16 @@ const BENDS: Record<string, string> = {
 
 /** One Radix scale in one key (light, dark, lightA, darkA): twelve hex colors, step 1 first. */
 const stepsOf = (color: string, key: string): readonly string[] => {
-  const scales = typeof RADIX === "object" && RADIX !== null && "scales" in RADIX ? RADIX.scales : undefined;
+  const scales =
+    typeof RADIX === "object" && RADIX !== null && "scales" in RADIX ? RADIX.scales : undefined;
   const scale =
     typeof scales === "object" && scales !== null
       ? Object.entries(scales).find(([name]) => name === color)?.[1]
       : undefined;
   const steps =
-    typeof scale === "object" && scale !== null ? Object.entries(scale).find(([name]) => name === key)?.[1] : undefined;
+    typeof scale === "object" && scale !== null
+      ? Object.entries(scale).find(([name]) => name === key)?.[1]
+      : undefined;
 
   if (!Array.isArray(steps) || steps.length !== 12) {
     throw new Error(`no ${color} ${key} in Radix`);
@@ -317,7 +330,9 @@ const argsOf = (inner: string) => {
 /** `#abc` and `#ABCDEF80` as the note writes them: lowercase, two digits a channel. */
 const hexOf = (value: string) => {
   const digits = value.slice(1).toLowerCase();
-  return digits.length === 3 || digits.length === 4 ? `#${[...digits].map((d) => d + d).join("")}` : `#${digits}`;
+  return digits.length === 3 || digits.length === 4
+    ? `#${[...digits].map((d) => d + d).join("")}`
+    : `#${digits}`;
 };
 
 /** A value in a look: var() followed, light-dark() picked. Anything else comes back as written. */
@@ -416,7 +431,8 @@ const under = (pairs: readonly (readonly [string, string, string, number])[]) =>
   });
 
 /** A row token drawn over a page token, in a look. */
-const rowOver = (row: string, page: string, look: Look) => hexFrom(over(tokenIn(row, look), tokenIn(page, look)));
+const rowOver = (row: string, page: string, look: Look) =>
+  hexFrom(over(tokenIn(row, look), tokenIn(page, look)));
 
 /** Pages and cards, and a hovered and a selected row over the ground and over raised. */
 const backgroundsIn = (look: Look): readonly (readonly [string, string])[] => [
@@ -424,7 +440,9 @@ const backgroundsIn = (look: Look): readonly (readonly [string, string])[] => [
     (page) => [page, tokenIn(page, look)] as const,
   ),
   ...["--surface-hover", "--surface-selected"].flatMap((row) =>
-    ["--surface", "--surface-raised"].map((page) => [`${row} over ${page}`, rowOver(row, page, look)] as const),
+    ["--surface", "--surface-raised"].map(
+      (page) => [`${row} over ${page}`, rowOver(row, page, look)] as const,
+    ),
   ),
 ];
 
@@ -460,7 +478,9 @@ describe("law 2: each token in tokens.css is its value, in both looks", () => {
 
   it("defines no color token the list does not hold", () => {
     const held = new Set([...Object.keys(TOKENS), "--scrim", "--manti-overlay"]);
-    const colors = [...ROOT.keys()].filter((name) => LOOKS.some((look) => HEX.test(tokenIn(name, look))));
+    const colors = [...ROOT.keys()].filter((name) =>
+      LOOKS.some((look) => HEX.test(tokenIn(name, look))),
+    );
     expect(colors.filter((name) => !held.has(name))).toEqual([]);
   });
 
@@ -482,12 +502,15 @@ describe("law 2: each token in tokens.css is its value, in both looks", () => {
   // of Manti's own palette shows. Its step is the owner's pick by eye (principle 8): Radix Themes'
   // overlay (blackA6 light, blackA8 dark), or a lighter step near Linear's dialog dim (about 26%
   // black; blackA5 is the nearest). So this law holds it to Radix's black alpha scale, not to one step.
-  it.each(LOOKS)("--scrim is a step of Radix's black alpha scale, and Manti's overlay is it, %s", (look) => {
-    expect({
-      scrim: BLACK_A.includes(tokenIn("--scrim", look)),
-      overlay: ROOT.get("--manti-overlay"),
-    }).toEqual({ scrim: true, overlay: "var(--scrim)" });
-  });
+  it.each(LOOKS)(
+    "--scrim is a step of Radix's black alpha scale, and Manti's overlay is it, %s",
+    (look) => {
+      expect({
+        scrim: BLACK_A.includes(tokenIn("--scrim", look)),
+        overlay: ROOT.get("--manti-overlay"),
+      }).toEqual({ scrim: true, overlay: "var(--scrim)" });
+    },
+  );
 });
 
 describe("law 3: the page follows the system's look", () => {
@@ -499,16 +522,20 @@ describe("law 3: the page follows the system's look", () => {
 // ---- law 4: every value is a Radix step --------------------------------------------------------
 
 /** Code with its comments gone: `/* *\/` blocks, and `//` to the line's end but not in a URL. */
-const codeOf = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+const codeOf = (code: string) =>
+  code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 /** Each color written as `#` and 3, 4, 6 or 8 hex digits, as the note writes it. */
-const hexesIn = (code: string) => [...codeOf(code).matchAll(/#[0-9a-f]{3,8}\b/gi)].map(([m]) => hexOf(m));
+const hexesIn = (code: string) =>
+  [...codeOf(code).matchAll(/#[0-9a-f]{3,8}\b/gi)].map(([m]) => hexOf(m));
 
 describe("law 4: every color is a Radix step, or a named bend (principle 5)", () => {
   it("tokens.css writes no color that is not a Radix 3.0.0 step, blackA, or a named bend", () => {
     const css = hexesIn(TOKENS_CSS);
     expect(css.length).toBeGreaterThan(0);
-    expect(css.filter((hex) => !RADIX_STEPS.has(hex) && !BLACK_A.includes(hex) && !(hex in BENDS))).toEqual([]);
+    expect(
+      css.filter((hex) => !RADIX_STEPS.has(hex) && !BLACK_A.includes(hex) && !(hex in BENDS)),
+    ).toEqual([]);
   });
 
   it("themes.ts writes no color that is not a Radix 3.0.0 step or a named bend", () => {
@@ -531,7 +558,11 @@ describe("law 4: every color is a Radix step, or a named bend (principle 5)", ()
       four: /\bfour bends\b/i.test(header),
       bends: bends.length,
       focus: bends.filter(
-        (line) => /\bfocus\b/i.test(line) && /\ba9\b/.test(line) && /\bdark\b/i.test(line) && /\blight\b/i.test(line),
+        (line) =>
+          /\bfocus\b/i.test(line) &&
+          /\ba9\b/.test(line) &&
+          /\bdark\b/i.test(line) &&
+          /\blight\b/i.test(line),
       ).length,
     }).toEqual({ four: true, bends: 4, focus: 1 });
   });
@@ -540,13 +571,23 @@ describe("law 4: every color is a Radix step, or a named bend (principle 5)", ()
 // ---- laws 5 to 7: text and lines read ----------------------------------------------------------
 
 describe("law 5: text and state words read 4.5:1 where they sit (WCAG 1.4.3)", () => {
-  const TEXT = ["--text-primary", "--text-faint", "--turn-text", "--done", "--running", "--stuck", "--closed"];
+  const TEXT = [
+    "--text-primary",
+    "--text-faint",
+    "--turn-text",
+    "--done",
+    "--running",
+    "--stuck",
+    "--closed",
+  ];
 
   it.each(LOOKS)(
     "on the desk, the ground, raised, cards, and hovered and selected rows over the ground and raised, %s",
     (look) => {
       const pairs = TEXT.flatMap((fg) =>
-        backgroundsIn(look).map(([where, bg]) => [`${fg} on ${where}`, tokenIn(fg, look), bg, 4.5] as const),
+        backgroundsIn(look).map(
+          ([where, bg]) => [`${fg} on ${where}`, tokenIn(fg, look), bg, 4.5] as const,
+        ),
       );
       fc.assert(
         fc.property(fc.constantFrom(...pairs), (pair) => {
@@ -601,10 +642,22 @@ describe("law 7: the lines a person must see read 3:1 (WCAG 1.4.11)", () => {
         (bg) => [`--focus on ${bg}`, ring, tokenIn(bg, look), 3] as const,
       ),
       ...["--surface-sunken", "--surface", "--surface-raised"].map(
-        (page) => [`--focus on a hovered row on ${page}`, ring, rowOver("--surface-hover", page, look), 3] as const,
+        (page) =>
+          [
+            `--focus on a hovered row on ${page}`,
+            ring,
+            rowOver("--surface-hover", page, look),
+            3,
+          ] as const,
       ),
       ...["--surface", "--surface-raised"].map(
-        (page) => [`--focus on a selected row on ${page}`, ring, rowOver("--surface-selected", page, look), 3] as const,
+        (page) =>
+          [
+            `--focus on a selected row on ${page}`,
+            ring,
+            rowOver("--surface-selected", page, look),
+            3,
+          ] as const,
       ),
     ] as const;
     fc.assert(
@@ -691,7 +744,12 @@ describe("law 9: a line or a fill is never text", () => {
 describe("law 10: the accent says your turn and nothing else", () => {
   it.each(LOOKS)("the tokens that are an indigo step are the turn's four, %s", (look) => {
     const indigo = [...ROOT.keys()].filter((name) => INDIGO.has(tokenIn(name, look))).sort();
-    expect(indigo).toEqual(["--manti-accent-fill", "--turn-fill", "--turn-fill-hover", "--turn-text"]);
+    expect(indigo).toEqual([
+      "--manti-accent-fill",
+      "--turn-fill",
+      "--turn-fill-hover",
+      "--turn-text",
+    ]);
   });
 });
 
@@ -714,9 +772,9 @@ describe("law 11: the package stands alone", () => {
   });
 
   it("every Manti token is one of ours by var(), but the named plain values", () => {
-    const loose = MANTI.filter(([name, value]) => !/^var\(--[\w-]+\)$/.test(value) && !Object.hasOwn(PLAIN, name)).map(
-      ([name, value]) => `${name}: ${value}`,
-    );
+    const loose = MANTI.filter(
+      ([name, value]) => !/^var\(--[\w-]+\)$/.test(value) && !Object.hasOwn(PLAIN, name),
+    ).map(([name, value]) => `${name}: ${value}`);
     expect(loose).toEqual([]);
   });
 
@@ -750,7 +808,9 @@ describe("law 12: the type scale is px, and Manti's sizes are ours", () => {
   });
 
   it("sets each of Manti's text sizes from our scale", () => {
-    const sizes = Object.fromEntries([...ROOT].filter(([name]) => /^--manti-text-(xs|sm|base|lg|\d?xl)$/.test(name)));
+    const sizes = Object.fromEntries(
+      [...ROOT].filter(([name]) => /^--manti-text-(xs|sm|base|lg|\d?xl)$/.test(name)),
+    );
     expect(sizes).toEqual({
       "--manti-text-xs": "var(--fs-micro)",
       "--manti-text-sm": "var(--fs-small)",
@@ -777,7 +837,13 @@ const modulesIn = (ts: string) =>
 describe("law 13: the top level imports nothing and runs anywhere", () => {
   it("index.ts exports the themes and nothing else", async () => {
     const top = await import("./index.ts");
-    expect(Object.keys(top).sort()).toEqual(["fabrika", "fabrikaLight", "followLook", "frameColor", "terminalTheme"]);
+    expect(Object.keys(top).sort()).toEqual([
+      "fabrika",
+      "fabrikaLight",
+      "followLook",
+      "frameColor",
+      "terminalTheme",
+    ]);
   });
 
   // Design foundations PR 2: the sixteen colors come from the generated theme-colors.ts, which
@@ -801,7 +867,11 @@ describe("law 13: the top level imports nothing and runs anywhere", () => {
         .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
         .match(impure) ?? [];
     const generated = readFileSync(join(import.meta.dirname, "theme-colors.ts"), "utf8");
-    expect({ index: words(INDEX_TS), themes: words(THEMES_TS), generated: words(generated) }).toEqual({
+    expect({
+      index: words(INDEX_TS),
+      themes: words(THEMES_TS),
+      generated: words(generated),
+    }).toEqual({
       index: [],
       themes: [],
       generated: [],
@@ -819,7 +889,9 @@ describe("law 14: the terminal reads", () => {
       under([
         ["foreground", t.foreground, t.background, 4.5],
         ["cursor", t.cursor, t.background, 3],
-        ...t.palette.flatMap((c, i) => (FILLS[look].has(i) ? [] : [[`palette ${i}`, c, t.background, 4.5] as const])),
+        ...t.palette.flatMap((c, i) =>
+          FILLS[look].has(i) ? [] : [[`palette ${i}`, c, t.background, 4.5] as const],
+        ),
       ]),
     ).toEqual([]);
   });
@@ -828,7 +900,10 @@ describe("law 14: the terminal reads", () => {
 /** ghostty-web's `ITheme` names for the palette, in ANSI order. */
 const ANSI = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
 
-const ANSI_NAMES = [...ANSI, ...ANSI.map((n) => `bright${n.slice(0, 1).toUpperCase()}${n.slice(1)}`)];
+const ANSI_NAMES = [
+  ...ANSI,
+  ...ANSI.map((n) => `bright${n.slice(0, 1).toUpperCase()}${n.slice(1)}`),
+];
 
 describe("law 16: the terminal's names keep ANSI order", () => {
   it("gives the built-ins' colors by ghostty-web's names", async () => {

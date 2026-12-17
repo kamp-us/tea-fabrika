@@ -11,9 +11,9 @@ import * as Match from "effect/Match";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
+
 import { PIDS } from "../Process.test-support.ts";
 import { brainOnly, inRunnerSpace, inSignalSpace } from "../Process.ts";
 import type { MailFailure } from "../ProgramMail.ts";
@@ -52,11 +52,16 @@ describe("P41 slice 1: program mail rules", () => {
         const id = mailId(command);
         expect(id, "the documented suffix on the dispatched command").toBe(`${command}/mail`);
         expect(mailId(command), "derived once: the same command gives the same ID").toBe(id);
-        expect(mailId(other) === id, "two commands never share a delivery ID").toBe(other === command);
+        expect(mailId(other) === id, "two commands never share a delivery ID").toBe(
+          other === command,
+        );
         expect(Str.endsWith("/answer")(id), "never the runner's own answer namespace").toBe(false);
         expect(inRunnerSpace(id), "never a runner's answer or alarm letter").toBe(false);
         expect(inSignalSpace(id), "never a monitor signal").toBe(false);
-        expect(brainOnly({ stream: `${to}/inbox`, id, tag: "send" }), "an ordinary inbox letter").toBe(false);
+        expect(
+          brainOnly({ stream: `${to}/inbox`, id, tag: "send" }),
+          "an ordinary inbox letter",
+        ).toBe(false);
       }),
       { seed: SEED, numRuns: 200 },
     );
@@ -67,7 +72,9 @@ describe("P41 slice 1: program mail rules", () => {
       fc.property(fcGrants, fcName, fcName, (grants, source, to) => {
         const own = Rec.has(grants, source) ? grants[source] : undefined;
         const expected = own !== undefined && own.includes(to);
-        expect(granted(grants, source, to), `${source} -> ${to} in ${JSON.stringify(grants)}`).toBe(expected);
+        expect(granted(grants, source, to), `${source} -> ${to} in ${JSON.stringify(grants)}`).toBe(
+          expected,
+        );
         expect(granted(grants, to, source), "a grant is one way").toBe(
           Rec.has(grants, to) && (grants[to] ?? []).includes(source),
         );
@@ -105,9 +112,10 @@ describe("P41 slice 1: program mail rules", () => {
           });
           // SAFETY: ProgramMailError is a tagged struct (ProgramMail.ts), so its encoded form is an object with `_tag` and `reason`.
           expect(Rec.keys(encoded as object)).not.toContain("kind");
-          expect(Schema.decodeUnknownSync(ProgramMailError)(encoded), "it decodes back to the same error").toEqual(
-            error,
-          );
+          expect(
+            Schema.decodeUnknownSync(ProgramMailError)(encoded),
+            "it decodes back to the same error",
+          ).toEqual(error);
         },
       ),
       { seed: SEED, numRuns: 50 },
@@ -127,7 +135,9 @@ describe("P41 slice 1: program mail rules", () => {
     expectTypeOf<{ readonly _tag: "full" }>().not.toExtend<Failure>();
     // No other case has a count, and the other cases are the refusals and storage.
     expectTypeOf<Exclude<Failure, { _tag: "full" }>>().not.toHaveProperty("unread");
-    expectTypeOf<Exclude<Failure["_tag"], "full" | "storage">>().toEqualTypeOf<typeof MailRefusal.Type>();
+    expectTypeOf<Exclude<Failure["_tag"], "full" | "storage">>().toEqualTypeOf<
+      typeof MailRefusal.Type
+    >();
   });
 
   // Ticket 1041 (pipe plumbing), written before the build: `unread(head, acked)` and
@@ -147,15 +157,27 @@ describe("P41 slice 1: program mail rules", () => {
           // Half the cases sit at the cap's edge, head = acked + cap + near, where `>=` and `>` differ.
           const top = edge ? Math.max(0, acked + cap + near) : head;
           const count = top - acked;
-          expect(unread(top, acked), `unread of head ${top} past ack ${acked}`).toBe(Math.max(0, count));
+          expect(unread(top, acked), `unread of head ${top} past ack ${acked}`).toBe(
+            Math.max(0, count),
+          );
           expect(full(top, acked, cap), `full at ${count} unread, cap ${cap}`).toBe(count >= cap);
-          reached.add(count < 0 ? "ack_ahead" : count === cap ? "at_cap" : count === cap - 1 ? "below_cap" : "other");
+          reached.add(
+            count < 0
+              ? "ack_ahead"
+              : count === cap
+                ? "at_cap"
+                : count === cap - 1
+                  ? "below_cap"
+                  : "other",
+          );
         },
       ),
       { seed: SEED, numRuns: 200 },
     );
     // An empty walk cannot pass: the ack ahead of the head, and both sides of the cap, were reached.
-    expect([...reached].sort()).toEqual(expect.arrayContaining(["ack_ahead", "at_cap", "below_cap"]));
+    expect([...reached].sort()).toEqual(
+      expect.arrayContaining(["ack_ahead", "at_cap", "below_cap"]),
+    );
   });
 
   it("L13 format: other clients decode the refusal reasons by name, so the closed list is pinned exactly", () => {

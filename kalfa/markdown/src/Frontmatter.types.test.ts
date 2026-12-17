@@ -5,6 +5,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import { type Effect, Schema } from "effect";
 import type * as Option from "effect/Option";
 import type * as Result from "effect/Result";
+
 import * as Frontmatter from "./Frontmatter.ts";
 
 const Shape = Schema.Struct({
@@ -13,7 +14,11 @@ const Shape = Schema.Struct({
   id: Schema.String,
 });
 
-type Data = { readonly number: number; readonly status: "proposed" | "accepted"; readonly id: string };
+type Data = {
+  readonly number: number;
+  readonly status: "proposed" | "accepted";
+  readonly id: string;
+};
 
 // The contract takes a Schema that needs a service to decode, and one that needs a service to encode, as
 // parameters: it is never called, so they only give the type checker a value of each type.
@@ -67,13 +72,19 @@ it("T1 type: read, write and split have the types the plan gives, checked by the
 const Optional = Schema.Struct({ id: Schema.String, note: Schema.optionalKey(Schema.String) });
 
 // A Schema that needs a service to decode and another to encode, a parameter for the same reason.
-const contractSet = (BothNeed: Schema.Codec<{ readonly id: string }, { readonly id: string }, "Decode", "Encode">) => {
+const contractSet = (
+  BothNeed: Schema.Codec<{ readonly id: string }, { readonly id: string }, "Decode", "Encode">,
+) => {
   expectTypeOf(Frontmatter.set("", { status: "accepted" }, Shape)).toEqualTypeOf<
     Effect.Effect<string, Frontmatter.NoFrontmatter | Frontmatter.BadFrontmatter, never>
   >();
   // The Schema's services, to decode the old data and to encode the new, are the Effect's.
   expectTypeOf(Frontmatter.set("", { id: "x" }, BothNeed)).toEqualTypeOf<
-    Effect.Effect<string, Frontmatter.NoFrontmatter | Frontmatter.BadFrontmatter, "Decode" | "Encode">
+    Effect.Effect<
+      string,
+      Frontmatter.NoFrontmatter | Frontmatter.BadFrontmatter,
+      "Decode" | "Encode"
+    >
   >();
 
   // Each wrong call is an arrow that answers the Effect, so the only error on its line is the one that is expected.

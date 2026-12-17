@@ -2,6 +2,7 @@
 
 import { it, expect } from "@effect/vitest";
 import { Effect, Option, Result, Schema } from "effect";
+
 import {
   fetchCarrier,
   reachedClasses,
@@ -43,7 +44,9 @@ export const answers: Laws<FetchSubject> = (subject, run) => {
               (remote) =>
                 Effect.gen(function* () {
                   const place = `${attempt.label} (${remote._tag})`;
-                  const result = yield* Effect.result(call(seeded, remote, attempt.under, slot.layer));
+                  const result = yield* Effect.result(
+                    call(seeded, remote, attempt.under, slot.layer),
+                  );
                   expectOutcome(place, result, attempt, seeded);
                   answers += 1;
 
@@ -124,11 +127,14 @@ export const answers: Laws<FetchSubject> = (subject, run) => {
 
                   const missing = yield* Effect.filter(
                     seeded.remoteIds,
-                    (id) => Effect.map(Effect.result(seeded.repository.readCommit(id)), Result.isFailure),
+                    (id) =>
+                      Effect.map(Effect.result(seeded.repository.readCommit(id)), Result.isFailure),
                     { concurrency: 1 },
                   );
 
-                  const result = yield* Effect.result(call(seeded, remote, attempt.under, slot.layer));
+                  const result = yield* Effect.result(
+                    call(seeded, remote, attempt.under, slot.layer),
+                  );
                   expect(Result.isFailure(result), `${place}: it fails`).toBe(true);
                   failures += 1;
                   kinds.add(attempt.outcome.kind);
@@ -138,9 +144,10 @@ export const answers: Laws<FetchSubject> = (subject, run) => {
                     expect(Result.isFailure(read), `${place}: ${id} is still missing`).toBe(true);
 
                     if (Result.isFailure(read)) {
-                      expect(Schema.is(Repository.NoSuchCommit)(read.failure), `${place}: ${id} is NoSuchCommit`).toBe(
-                        true,
-                      );
+                      expect(
+                        Schema.is(Repository.NoSuchCommit)(read.failure),
+                        `${place}: ${id} is NoSuchCommit`,
+                      ).toBe(true);
                     }
 
                     checked += 1;

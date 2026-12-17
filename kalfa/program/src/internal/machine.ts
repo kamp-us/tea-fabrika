@@ -1,5 +1,6 @@
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { Effect, Schema } from "effect";
+
 import { DeliveryId, Metadata } from "../Step.ts";
 import { applied, Changes, KeptRef, Link, Timer } from "./timers.ts";
 
@@ -140,7 +141,9 @@ const withTimers = (model: Model, timers: ReadonlyArray<Timer>): Model => {
 const folded = (model: Model, ended: typeof Ended.Type, answers: Model["answers"]): Model => {
   const states = { ...model, states: { ...model.states, ...ended.writes }, answers };
 
-  return ended.timers === undefined ? states : withTimers(states, applied(model.timers ?? [], ended.timers));
+  return ended.timers === undefined
+    ? states
+    : withTimers(states, applied(model.timers ?? [], ended.timers));
 };
 
 /**
@@ -154,7 +157,10 @@ export const machine = Machine.make({
   msg: Schema.Union([Input, Answered, Fired]),
   cmds: [Step, Init],
   types: { ctx: bootShape },
-  init: (loaded, boot) => [loaded ?? { states: {}, answers: {} }, loaded === null && boot.hasInit ? [Init({})] : []],
+  init: (loaded, boot) => [
+    loaded ?? { states: {}, answers: {} },
+    loaded === null && boot.hasInit ? [Init({})] : [],
+  ],
   update: {
     // The inbox cursor moves with the record of the message it took, never back: a resend of an older revision leaves it where it is.
     input: (model, m) => [
@@ -173,7 +179,10 @@ export const machine = Machine.make({
     answered: (model, m) => [
       {
         ...model,
-        answers: { ...model.answers, [m.id]: [...(model.answers[m.id] ?? []).filter((one) => one.use !== m.use), m] },
+        answers: {
+          ...model.answers,
+          [m.id]: [...(model.answers[m.id] ?? []).filter((one) => one.use !== m.use), m],
+        },
       },
       [],
     ],
@@ -223,11 +232,15 @@ export const arrival = (
   inbox?: number,
 ) => {
   if (!isId(id)) {
-    return Effect.die(new Error(`program ${program}: a delivery id must be 1 to 255 letters, digits, -, _, . or :`));
+    return Effect.die(
+      new Error(`program ${program}: a delivery id must be 1 to 255 letters, digits, -, _, . or :`),
+    );
   }
 
   if (!isSlots(metadata)) {
-    return Effect.die(new Error(`program ${program}: a delivery's metadata must be a record of JSON values`));
+    return Effect.die(
+      new Error(`program ${program}: a delivery's metadata must be a record of JSON values`),
+    );
   }
 
   return Effect.succeed(
@@ -246,7 +259,9 @@ export const dropped = { _tag: "dropped" } as const;
 
 /** A schema as the log reads it: a check, which gives the value back as the log wrote it, every key kept. */
 const reader = <A>(schema: Schema.Codec<A, unknown>) => ({
-  safeParse: (raw: unknown): { readonly success: true; readonly data: A } | { readonly success: false } =>
+  safeParse: (
+    raw: unknown,
+  ): { readonly success: true; readonly data: A } | { readonly success: false } =>
     Schema.is(schema)(raw) ? { success: true, data: raw } : { success: false },
 });
 
@@ -259,6 +274,14 @@ const answers = (tag: "step" | "init", work: typeof StepWork | typeof InitWork) 
 /** What the log of a process holds: its Model, each message the machine took, a step's answer and a tool use's included, and each piece of work. */
 export const logged = {
   state: reader(Model),
-  message: reader(Schema.Union([Input, Answered, Fired, ...answers("step", StepWork), ...answers("init", InitWork)])),
+  message: reader(
+    Schema.Union([
+      Input,
+      Answered,
+      Fired,
+      ...answers("step", StepWork),
+      ...answers("init", InitWork),
+    ]),
+  ),
   command: reader(Schema.Union([StepWork, InitWork])),
 };

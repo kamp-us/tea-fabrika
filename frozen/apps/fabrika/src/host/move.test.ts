@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
@@ -22,10 +23,19 @@ import { openDb } from "@kampus/fabrika-old/sqlite";
 import { Effect, type FileSystem, Layer, Option, type Path, type Scope } from "effect";
 import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { go, projectHome } from "../project.test-support.ts";
 import { Project } from "../project.ts";
 import { CONNECTION_FILE } from "./connection.ts";
-import { copyInto, dryRun, LinkDropped, MoveStopped, MoveTarget, move, readLaptop } from "./move.ts";
+import {
+  copyInto,
+  dryRun,
+  LinkDropped,
+  MoveStopped,
+  MoveTarget,
+  move,
+  readLaptop,
+} from "./move.ts";
 import { MAX_SOCKET_PATH, pathsOf } from "./socket.ts";
 
 // The laptop's side of the move, against the server's own window (`importChunk`, `sealMove`) on
@@ -106,8 +116,9 @@ const server = () => {
   return db;
 };
 
-const answer = <T>(r: { ok: true; value: { progress: T } } | { ok: false; status: number; why: string }) =>
-  r.ok ? Effect.succeed(r.value.progress) : Effect.fail(new MoveStopped({ why: r.why }));
+const answer = <T>(
+  r: { ok: true; value: { progress: T } } | { ok: false; status: number; why: string },
+) => (r.ok ? Effect.succeed(r.value.progress) : Effect.fail(new MoveStopped({ why: r.why })));
 
 /** A target on `db`. `drop`: after this many chunks land, every answer is lost, as a dead link. */
 const target = (db: Db, o: { drop?: number } = {}) => {
@@ -136,7 +147,15 @@ const target = (db: Db, o: { drop?: number } = {}) => {
 };
 
 const rowsOf = (db: Db) =>
-  read(db, 0, 10_000, "tracker").map((r) => [r.stream, r.rev, r.writer, r.kind, r.at, r.data, r.id]);
+  read(db, 0, 10_000, "tracker").map((r) => [
+    r.stream,
+    r.rev,
+    r.writer,
+    r.kind,
+    r.at,
+    r.data,
+    r.id,
+  ]);
 
 /** The home's two ledger files, byte for byte, or `null` for one that is not there. */
 const ledgerBytes = (home: string) =>
@@ -159,7 +178,9 @@ describe("fabrika move, on the laptop's side", () => {
     const file = laptopFile(fresh("home"));
     const db = server();
     const done = await run(
-      Effect.flatMap(readLaptop(file), (rows) => copyInto(rows, { chunk: 4 })).pipe(Effect.provide(target(db))),
+      Effect.flatMap(readLaptop(file), (rows) => copyInto(rows, { chunk: 4 })).pipe(
+        Effect.provide(target(db)),
+      ),
     );
     expect(done.progress).toMatchObject({ count: 12, state: { kind: "open", by: "seal" } });
     const rows = rowsOf(db);
@@ -198,7 +219,10 @@ describe("fabrika move, on the laptop's side", () => {
     const rows = await run(readLaptop(file));
     await run(copyInto(rows, { chunk: 2 }).pipe(Effect.provide(target(clean))));
     const cut = await run(
-      copyInto(rows, { chunk: 2, pauseMs: 1 }).pipe(Effect.provide(target(dropped, { drop: 3 })), Effect.flip),
+      copyInto(rows, { chunk: 2, pauseMs: 1 }).pipe(
+        Effect.provide(target(dropped, { drop: 3 })),
+        Effect.flip,
+      ),
     );
     expect(cut).toMatchObject({ _tag: "LinkDropped" });
     expect(moveProgress(dropped)).toMatchObject({ state: { kind: "importing" }, count: 6 });
@@ -218,7 +242,9 @@ describe("fabrika move, on the laptop's side", () => {
     expect(resent.ok && resent.value.progress.count).toBe(6);
     await run(copyInto(rows, { chunk: 2 }).pipe(Effect.provide(target(dropped))));
     expect(rowsOf(dropped)).toEqual(rowsOf(clean));
-    expect(read(dropped, 0, 10_000).map((r) => r.pos)).toEqual(read(clean, 0, 10_000).map((r) => r.pos));
+    expect(read(dropped, 0, 10_000).map((r) => r.pos)).toEqual(
+      read(clean, 0, 10_000).map((r) => r.pos),
+    );
   });
 
   it("stops on a writer it cannot map, by name, and sends nothing", async () => {
@@ -231,7 +257,10 @@ describe("fabrika move, on the laptop's side", () => {
     );
     const db = server();
     const stopped = await run(
-      Effect.flatMap(readLaptop(file), (rows) => copyInto(rows)).pipe(Effect.provide(target(db)), Effect.flip),
+      Effect.flatMap(readLaptop(file), (rows) => copyInto(rows)).pipe(
+        Effect.provide(target(db)),
+        Effect.flip,
+      ),
     );
     expect(stopped).toMatchObject({ _tag: "MoveStopped" });
     expect(String((stopped as MoveStopped).why)).toContain("user:github:8");
@@ -283,16 +312,26 @@ describe("fabrika move, on the laptop's side", () => {
           const home = layout === "project" ? (await go(projectHome(app, "repo"))).home : app;
 
           if (length === "short") {
-            expect(Buffer.byteLength(join(home, "host", "sock"))).toBeLessThanOrEqual(MAX_SOCKET_PATH);
+            expect(Buffer.byteLength(join(home, "host", "sock"))).toBeLessThanOrEqual(
+              MAX_SOCKET_PATH,
+            );
           }
 
           const file = laptopFile(home);
           writeFileSync(join(home, CONNECTION_FILE), '{"fixture":"kept connection"}\n');
           const before = ledgerBytes(home);
           const paths = await go(Project.hostPaths(home));
-          const o = { home, from: file, to: "http://127.0.0.1:9/acme", login: "alice", key: join(home, "no-key") };
+          const o = {
+            home,
+            from: file,
+            to: "http://127.0.0.1:9/acme",
+            login: "alice",
+            key: join(home, "no-key"),
+          };
           const said =
-            running === "socket" ? `a host answers on ${paths.sock}` : `a host is starting, pid ${process.pid}`;
+            running === "socket"
+              ? `a host answers on ${paths.sock}`
+              : `a host is starting, pid ${process.pid}`;
           const [stopped, dry] = await go(
             Effect.gen(function* () {
               yield* Effect.sync(() => mkdirSync(paths.dir, { recursive: true, mode: 0o700 }));
@@ -307,7 +346,9 @@ describe("fabrika move, on the laptop's side", () => {
                 Effect.flip,
                 Effect.orElseSucceed(() => null),
               );
-              const dry = yield* dryRun({ home, from: file, founder: FOUNDER }).pipe(Effect.orElseSucceed(() => null));
+              const dry = yield* dryRun({ home, from: file, founder: FOUNDER }).pipe(
+                Effect.orElseSucceed(() => null),
+              );
               return [stopped, dry] as const;
             }).pipe(Effect.provide(platform)),
           );
@@ -345,7 +386,9 @@ describe("fabrika move, on the laptop's side", () => {
     expect(readdirSync(home)).not.toContain(CONNECTION_FILE);
     // The hash the dry run printed is the one the seal checks.
     const db = server();
-    const done = await run(Effect.flatMap(readLaptop(file), (rows) => copyInto(rows)).pipe(Effect.provide(target(db))));
+    const done = await run(
+      Effect.flatMap(readLaptop(file), (rows) => copyInto(rows)).pipe(Effect.provide(target(db))),
+    );
     expect(done.hash).toBe(r.hash);
     expect(fileHash(home)).toBe(before);
   });

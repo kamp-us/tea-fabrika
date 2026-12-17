@@ -2,6 +2,7 @@ import { defineMachine, type Sub } from "@demlik/tea";
 import type { DraftRun } from "@kampus/fabrika-old/agents/claude";
 import { createDraft, type DraftMsg } from "@kampus/fabrika-old/agents/claude";
 import { Schema } from "effect";
+
 import { type CheckChange, checkChange, matcherFor } from "../../codeowners.ts";
 import { createRefineLoop, type Refining, refiningOf } from "../../combos.ts";
 import { act, type Check, intentOf, keptAct } from "../../primitives.ts";
@@ -113,7 +114,9 @@ export const examProblems: Check<ExamWritten, ExamBrief> = (written, brief) => {
   const asked = new Set(brief.changes.map((c) => c.path));
   const wrote = new Set(written.files.map((f) => f.path));
   return [
-    ...written.files.flatMap((f) => (asked.has(f.path) ? [] : [`\`${f.path}\` is not a change this plan lists.`])),
+    ...written.files.flatMap((f) =>
+      asked.has(f.path) ? [] : [`\`${f.path}\` is not a change this plan lists.`],
+    ),
     ...brief.changes.flatMap((c) =>
       wrote.has(c.path) ? [] : [`\`${c.path}\` is listed, and you did not hand it back.`],
     ),
@@ -297,7 +300,9 @@ export const exam = defineMachine({
 
       const at = { ask: m.ask, key: m.key };
       const guard = checkChange(m.ask.changes.map((c) => c.path));
-      return guard === null ? end(at, { kind: "skip", why: "no_rules_change" }) : writing(at, guard);
+      return guard === null
+        ? end(at, { kind: "skip", why: "no_rules_change" })
+        : writing(at, guard);
     },
     resume: (s): Step => (s.phase === "landing" ? [s, [s.asked]] : stay(s)),
     exam_write_tool: (s): Step => stay(s),
@@ -311,7 +316,8 @@ export const exam = defineMachine({
             { pr: m.value.pr, head: m.value.head, files: s.guard },
           )
         : stay(s),
-    exam_land_err: (s): Step => (s.phase === "landing" ? end(s, { kind: "stuck", why: "land_failed" }) : stay(s)),
+    exam_land_err: (s): Step =>
+      s.phase === "landing" ? end(s, { kind: "stuck", why: "land_failed" }) : stay(s),
   },
   subs: [examSub],
 });

@@ -51,9 +51,16 @@ export const input = <const T extends string, S extends Schema.Top>(type: T, ite
  *
  * @category errors
  */
-export class TooBig extends Schema.TaggedError<TooBig>()("TooBig", { index: Schema.Int, bytes: Schema.Int }) {}
+export class TooBig extends Schema.TaggedError<TooBig>()("TooBig", {
+  index: Schema.Int,
+  bytes: Schema.Int,
+}) {}
 
-type Send = { readonly id: string; readonly type: string; readonly items: ReadonlyArray<Schema.Json> };
+type Send = {
+  readonly id: string;
+  readonly type: string;
+  readonly items: ReadonlyArray<Schema.Json>;
+};
 
 type Chunk = typeof Chunk.Type;
 
@@ -71,7 +78,10 @@ const bytes = (value: unknown): number => encoder.encode(JSON.stringify(value)).
  *
  * @category constructors
  */
-export const cut = (send: Send, size: number): Result.Result<Arr.NonEmptyReadonlyArray<Chunk>, TooBig> => {
+export const cut = (
+  send: Send,
+  size: number,
+): Result.Result<Arr.NonEmptyReadonlyArray<Chunk>, TooBig> => {
   const letter = (items: ReadonlyArray<Schema.Json>, seq: number, last: boolean): Chunk => ({
     _tag: send.type,
     items,
@@ -82,7 +92,10 @@ export const cut = (send: Send, size: number): Result.Result<Arr.NonEmptyReadonl
   const end = send.items.length;
 
   /** The chunk at `seq` that starts at item `from` and takes as many items as fit, and where it stops. */
-  const take = (from: number, seq: number): Result.Result<{ readonly chunk: Chunk; readonly to: number }, TooBig> => {
+  const take = (
+    from: number,
+    seq: number,
+  ): Result.Result<{ readonly chunk: Chunk; readonly to: number }, TooBig> => {
     // A letter's bytes are its own fields, each item, and a comma between two items. It is the
     // send's last only when it takes the final item, and `true` is a byte shorter than `false`.
     const fields = { last: bytes(letter([], seq, true)), other: bytes(letter([], seq, false)) };
@@ -105,7 +118,9 @@ export const cut = (send: Send, size: number): Result.Result<Arr.NonEmptyReadonl
     }
 
     // Nothing fit: the next item alone is over the size, or an empty send's own fields are.
-    return Result.fail(new TooBig({ index: from, bytes: weigh(Math.min(from + 1, end), sizes[from] ?? 0) }));
+    return Result.fail(
+      new TooBig({ index: from, bytes: weigh(Math.min(from + 1, end), sizes[from] ?? 0) }),
+    );
   };
 
   const first = take(0, 0);
@@ -147,7 +162,10 @@ export const join = (chunks: ReadonlyArray<Chunk>): Option.Option<ReadonlyArray<
     id !== undefined &&
     Arr.every(
       chunks,
-      (chunk, n) => chunk.part.id === id && chunk.part.seq === n && chunk.part.last === (n === chunks.length - 1),
+      (chunk, n) =>
+        chunk.part.id === id &&
+        chunk.part.seq === n &&
+        chunk.part.last === (n === chunks.length - 1),
     );
 
   return whole ? Option.some(Arr.flatMap(chunks, (chunk) => chunk.items)) : Option.none();

@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   YES,
   type Ran,
@@ -111,7 +113,9 @@ describe("a lane, whole", () => {
     expect(read, said).toBeDefined();
     const theirs = String(read?.head);
     const fresh = String(read?.to);
-    expect(remoteGit(ran.remote, "log", "-1", "--format=%s", theirs), said).toBe("A person's change");
+    expect(remoteGit(ran.remote, "log", "-1", "--format=%s", theirs), said).toBe(
+      "A person's change",
+    );
     expect(fresh, said).toMatch(/^[0-9a-f]{40}$/);
     expect(fresh).not.toBe(theirs);
     // Its checks there were green, so only the review's standing keeps it from pushing.
@@ -148,9 +152,13 @@ describe("a lane, whole", () => {
     /** Whether `head`, in the lane's own clone, holds main's moved file. */
     const takesMainIn = ({ dir }: Where, head: string) => {
       try {
-        execFileSync("git", ["-C", join(dir, "home", "work", "clone"), "cat-file", "-e", `${head}:${ELSEWHERE.path}`], {
-          stdio: "pipe",
-        });
+        execFileSync(
+          "git",
+          ["-C", join(dir, "home", "work", "clone"), "cat-file", "-e", `${head}:${ELSEWHERE.path}`],
+          {
+            stdio: "pipe",
+          },
+        );
         return true;
       } catch {
         return false;

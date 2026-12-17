@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
+
 import type { TableView } from "../program/person.ts";
-import { ANSI, ONE_SCREEN, paint, plain, type Table, tableLines, tableOf, widthOf } from "./table.ts";
+import {
+  ANSI,
+  ONE_SCREEN,
+  paint,
+  plain,
+  type Table,
+  tableLines,
+  tableOf,
+  widthOf,
+} from "./table.ts";
 
 // The table printer: one view, a few rows, laid out at a width and drawn plain or in color.
 
@@ -19,7 +29,8 @@ const view: TableView<Row, "#" | "Title" | "Runs"> = {
     { header: "Title", cell: (r) => r.title },
     {
       header: "Runs",
-      cell: (r) => (r.status === "running" ? { text: `running ${r.runs}`, tone: "accent" } : String(r.runs)),
+      cell: (r) =>
+        r.status === "running" ? { text: `running ${r.runs}`, tone: "accent" } : String(r.runs),
       align: "right",
       muted: true,
     },
@@ -113,10 +124,14 @@ describe("the table printer", () => {
   });
 
   it("keeps a cell to one line, and no text can draw on the screen", () => {
-    const table = tableOf(view, [{ n: 1, title: "two\nlines \x1b[2Jand\tmore", runs: 0, status: "finished" }], {
-      all: false,
-      typed: "experiments",
-    });
+    const table = tableOf(
+      view,
+      [{ n: 1, title: "two\nlines \x1b[2Jand\tmore", runs: 0, status: "finished" }],
+      {
+        all: false,
+        typed: "experiments",
+      },
+    );
     expect(table.rows[0]?.[1]?.text).toBe("two lines \u{fffd}[2Jand more");
   });
 

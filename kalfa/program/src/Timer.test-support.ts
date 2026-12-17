@@ -3,6 +3,7 @@
 // (g) the child kinds of `Process.layerMemory`.
 import { Arbitrary, Clock, Context, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
+
 import { Journal } from "./Journal.ts";
 import { between, pick } from "./laws/support.test-support.ts";
 import {
@@ -58,7 +59,9 @@ export const firedLabels = (lab: Lab): ReadonlyArray<number | string> => {
 // ---- (a) good whens and (b) bad whens
 
 /** One of the arbitraries, each as likely. */
-export const oneOf = <A>(...choices: ReadonlyArray<Arbitrary.Arbitrary<A>>): Arbitrary.Arbitrary<A> =>
+export const oneOf = <A>(
+  ...choices: ReadonlyArray<Arbitrary.Arbitrary<A>>
+): Arbitrary.Arbitrary<A> =>
   between(0, choices.length - 1).pipe(
     Arbitrary.flatMap((index) => {
       const found = choices[index];
@@ -221,7 +224,9 @@ export const plan = (script: Script, zero: number): ReadonlyArray<Planned> => {
     const firedSet = new Set(before.fired);
     const live = before.left.map((timer) => timer.label);
     const everCanceled = planned.flatMap((one) =>
-      one.end === "ok" ? one.calls.flatMap((call) => (call._tag === "cancel" ? [call.label] : [])) : [],
+      one.end === "ok"
+        ? one.calls.flatMap((call) => (call._tag === "cancel" ? [call.label] : []))
+        : [],
     );
     const now = zero + planned.reduce((sum, one) => sum + one.move, 0);
     const calls: Array<Call> = [];
@@ -236,7 +241,10 @@ export const plan = (script: Script, zero: number): ReadonlyArray<Planned> => {
         calls.push({
           _tag: "start",
           label,
-          when: call.form === "millis" ? { _tag: "millis", n: call.n } : { _tag: "utc", at: now + call.n },
+          when:
+            call.form === "millis"
+              ? { _tag: "millis", n: call.n }
+              : { _tag: "utc", at: now + call.n },
         });
       } else {
         const choices = {
@@ -246,7 +254,8 @@ export const plan = (script: Script, zero: number): ReadonlyArray<Planned> => {
           canceled: everCanceled,
           never: [],
         }[call.target];
-        const label = choices.length === 0 ? NEVER + call.pick : (choices[call.pick % choices.length] ?? NEVER);
+        const label =
+          choices.length === 0 ? NEVER + call.pick : (choices[call.pick % choices.length] ?? NEVER);
 
         calls.push({ _tag: "cancel", label });
       }

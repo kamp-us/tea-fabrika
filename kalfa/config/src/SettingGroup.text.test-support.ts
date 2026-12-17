@@ -11,6 +11,7 @@ import * as SchemaRepresentation from "effect/SchemaRepresentation";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
+
 import { Setting, SettingGroup } from "./index.ts";
 import { check, version } from "./internal/check.ts";
 import { shown } from "./internal/place.ts";
@@ -29,7 +30,9 @@ type Json = typeof Schema.Json.Type;
 
 const clean = Schema.makeFilter(
   (text: string) =>
-    !["person", "instance", "config", "watch", "debounce", "home", "version"].some((word) => text.includes(word)),
+    !["person", "instance", "config", "watch", "debounce", "home", "version"].some((word) =>
+      text.includes(word),
+    ),
 );
 
 const Word = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]{3,7}$/u), clean);
@@ -54,11 +57,16 @@ const Line = Schema.String.check(
 const isText = Schema.is(Schema.String);
 
 const field = (name: string) =>
-  (name.split(".").at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
+  (name.split(".").at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) =>
+    letter.toUpperCase(),
+  );
 
 /** The environment variable that sets a setting: `DEMO_INSTANCE_PORT`. */
 export const variable = (app: string, name: string) =>
-  [app.toUpperCase(), ...name.split(".").map((word) => word.replace(/-/gu, "_").toUpperCase())].join("_");
+  [
+    app.toUpperCase(),
+    ...name.split(".").map((word) => word.replace(/-/gu, "_").toUpperCase()),
+  ].join("_");
 
 export const TextDraw = Schema.Struct({
   app: Word,
@@ -87,7 +95,8 @@ export type TextDraw = typeof TextDraw.Type;
 
 export const pick = (draw: TextDraw, n: number): number => draw.picks[n % draw.picks.length] ?? 0;
 
-export const number = (draw: TextDraw, n: number): number => draw.numbers[n % draw.numbers.length] ?? 4100;
+export const number = (draw: TextDraw, n: number): number =>
+  draw.numbers[n % draw.numbers.length] ?? 4100;
 
 export const word = (draw: TextDraw, n: number): string => draw.words[n % draw.words.length] ?? "w";
 
@@ -97,7 +106,12 @@ export const namesFor = (draw: TextDraw): ReadonlyArray<string> => {
   const [k0, k1, k2, k3] = draw.keys;
   const shared = (draw.picks[0] ?? 0) % 2 === 0;
 
-  return [`${t0}.${k0}`, `${shared ? t0 : t1}.${k1}`, `${t2}.${k2}`, `${t3}.${draw.words[3] ?? "sub"}.${k3}`];
+  return [
+    `${t0}.${k0}`,
+    `${shared ? t0 : t1}.${k1}`,
+    `${t2}.${k2}`,
+    `${t3}.${draw.words[3] ?? "sub"}.${k3}`,
+  ];
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -225,7 +239,17 @@ const Pairing = Schema.Struct({ a: Schema.optionalKey(Schema.Int) });
 const Letters = Schema.String.check(Schema.isPattern(/^[a-z]+$/u));
 
 /** The defaults of a text setting that push a code span: backticks, a run of them, a bar, a quote, and the empty text. */
-export const TEXTS: ReadonlyArray<string> = ["a`b", "``", "`lead", "trail`", "p|q", "`|`", 'say "hi"', "", "雪\t1"];
+export const TEXTS: ReadonlyArray<string> = [
+  "a`b",
+  "``",
+  "`lead",
+  "trail`",
+  "p|q",
+  "`|`",
+  'say "hi"',
+  "",
+  "雪\t1",
+];
 
 const described = (spec: Spec) => Setting.withDescription(spec.description);
 
@@ -247,27 +271,47 @@ const declare = (spec: Spec): Setting.Any => {
     case "int":
       return marked(
         spec,
-        Setting.make(spec.name, Port).pipe(Setting.withDefault(18787), described(spec), scoped(spec)),
+        Setting.make(spec.name, Port).pipe(
+          Setting.withDefault(18787),
+          described(spec),
+          scoped(spec),
+        ),
       );
     case "literal":
       return marked(
         spec,
-        Setting.make(spec.name, Rule).pipe(Setting.withDefault("people"), described(spec), scoped(spec)),
+        Setting.make(spec.name, Rule).pipe(
+          Setting.withDefault("people"),
+          described(spec),
+          scoped(spec),
+        ),
       );
     case "pattern":
       return marked(
         spec,
-        Setting.make(spec.name, Letters).pipe(Setting.withDefault("abc"), described(spec), scoped(spec)),
+        Setting.make(spec.name, Letters).pipe(
+          Setting.withDefault("abc"),
+          described(spec),
+          scoped(spec),
+        ),
       );
     case "branded":
       return marked(
         spec,
-        Setting.make(spec.name, Slug).pipe(Setting.withDefault(Slug.make("slug")), described(spec), scoped(spec)),
+        Setting.make(spec.name, Slug).pipe(
+          Setting.withDefault(Slug.make("slug")),
+          described(spec),
+          scoped(spec),
+        ),
       );
     case "record":
       return marked(
         spec,
-        Setting.make(spec.name, Pairing).pipe(Setting.withDefault({ a: 90 }), described(spec), scoped(spec)),
+        Setting.make(spec.name, Pairing).pipe(
+          Setting.withDefault({ a: 90 }),
+          described(spec),
+          scoped(spec),
+        ),
       );
     case "array":
       return marked(
@@ -283,16 +327,19 @@ const declare = (spec: Spec): Setting.Any => {
     case "nonempty":
       return marked(
         spec,
-        Setting.make(spec.name, Schema.NonEmptyString).pipe(Setting.withDefault("x"), described(spec), scoped(spec)),
+        Setting.make(spec.name, Schema.NonEmptyString).pipe(
+          Setting.withDefault("x"),
+          described(spec),
+          scoped(spec),
+        ),
       );
     case "codepoints":
       return marked(
         spec,
-        Setting.make(spec.name, Schema.String.check(Schema.isMinCodePoints(2), Schema.isMaxCodePoints(8))).pipe(
-          Setting.withDefault("ab"),
-          described(spec),
-          scoped(spec),
-        ),
+        Setting.make(
+          spec.name,
+          Schema.String.check(Schema.isMinCodePoints(2), Schema.isMaxCodePoints(8)),
+        ).pipe(Setting.withDefault("ab"), described(spec), scoped(spec)),
       );
     case "arrmin":
       return marked(
@@ -324,11 +371,10 @@ const declare = (spec: Spec): Setting.Any => {
     case "props":
       return marked(
         spec,
-        Setting.make(spec.name, Schema.Record(Schema.String, Schema.Int).check(Schema.isMinProperties(1))).pipe(
-          Setting.withDefault({ x: 1 }),
-          described(spec),
-          scoped(spec),
-        ),
+        Setting.make(
+          spec.name,
+          Schema.Record(Schema.String, Schema.Int).check(Schema.isMinProperties(1)),
+        ).pipe(Setting.withDefault({ x: 1 }), described(spec), scoped(spec)),
       );
     case "grouped":
       return marked(
@@ -613,7 +659,10 @@ export const documents = (
   const live = specs.some((spec) => spec.live);
   const key = `${app}-version`;
 
-  const filled = own.reduce<Tree>((tree, spec, n) => put(tree, spec.name, validValue(draw, spec, n)), {});
+  const filled = own.reduce<Tree>(
+    (tree, spec, n) => put(tree, spec.name, validValue(draw, spec, n)),
+    {},
+  );
 
   const docs: Array<Doc> = [
     { id: "valid", value: filled, accepted: true },
@@ -621,27 +670,47 @@ export const documents = (
     { id: "unknown", value: put(filled, "zzzz", 1), accepted: false },
     {
       id: "unknown",
-      value: put(own[0] === undefined ? {} : filled, `${(own[0]?.name ?? "zzzz.yy").split(".")[0]}.zzzz`, 1),
+      value: put(
+        own[0] === undefined ? {} : filled,
+        `${(own[0]?.name ?? "zzzz.yy").split(".")[0]}.zzzz`,
+        1,
+      ),
       accepted: false,
     },
   ];
 
   if (first !== undefined) {
-    docs.push({ id: "refused", value: put({}, first.name, refusedValue(draw, first)), accepted: false });
+    docs.push({
+      id: "refused",
+      value: put({}, first.name, refusedValue(draw, first)),
+      accepted: false,
+    });
     docs.push({ id: "table-for-value", value: put({}, first.name, { zz: "q" }), accepted: false });
-    docs.push({ id: "value-for-table", value: put({}, first.name.split(".")[0] ?? "x", 1), accepted: false });
+    docs.push({
+      id: "value-for-table",
+      value: put({}, first.name.split(".")[0] ?? "x", 1),
+      accepted: false,
+    });
   }
 
   const outside = others[0];
 
   if (outside !== undefined) {
-    docs.push({ id: "scope", value: put({}, outside.name, validValue(draw, outside, 0)), accepted: false });
+    docs.push({
+      id: "scope",
+      value: put({}, outside.name, validValue(draw, outside, 0)),
+      accepted: false,
+    });
   }
 
   const record = own.find((spec) => spec.kind === "record");
 
   if (record !== undefined) {
-    docs.push({ id: "excess-in-record", value: put({}, record.name, { a: 1, zz: 2 }), accepted: false });
+    docs.push({
+      id: "excess-in-record",
+      value: put({}, record.name, { a: 1, zz: 2 }),
+      accepted: false,
+    });
   }
 
   if (file === "repo") {
@@ -694,17 +763,24 @@ export const startAccepts = (group: Group, file: Setting.File, value: Tree) => {
 
   const strict = { app: group.app, settings: watched(group.settings), others: "refuse" } as const;
 
-  return check(strict, file, loaded, names).pipe(Effect.match({ onSuccess: () => true, onFailure: () => false }));
+  return check(strict, file, loaded, names).pipe(
+    Effect.match({ onSuccess: () => true, onFailure: () => false }),
+  );
 };
 
-const parsed = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
+const parsed = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
+);
 
 /** The schema text read back by Effect's own JSON Schema reader, with the patterns applied. */
 export const editorFor = (text: string): Schema.Codec<unknown, unknown> =>
   // SAFETY: a schema read back from JSON Schema decodes JSON values to JSON values and needs no service.
-  SchemaRepresentation.fromJsonSchemaDocument(EffectJsonSchema.fromSchemaDraft2020_12(parsed(text)), {
-    patterns: "apply",
-  }) as Schema.Codec<unknown, unknown>;
+  SchemaRepresentation.fromJsonSchemaDocument(
+    EffectJsonSchema.fromSchemaDraft2020_12(parsed(text)),
+    {
+      patterns: "apply",
+    },
+  ) as Schema.Codec<unknown, unknown>;
 
 export const editorAccepts = (editor: Schema.Codec<unknown, unknown>, value: unknown): boolean =>
   Result.isSuccess(Schema.decodeUnknownResult(editor)(value, { onExcessProperty: "error" }));
@@ -713,13 +789,20 @@ export const editorAccepts = (editor: Schema.Codec<unknown, unknown>, value: unk
 // The schema text read back
 // ---------------------------------------------------------------------------------------------
 
-export const readJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
+export const readJson = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
+);
 
 const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Json));
 
-const target = (document: Readonly<Record<string, Json>>, ref: string): Readonly<Record<string, Json>> => {
+const target = (
+  document: Readonly<Record<string, Json>>,
+  ref: string,
+): Readonly<Record<string, Json>> => {
   const prefix = "#/$defs/";
-  const name = decodeURIComponent(ref.slice(prefix.length)).replaceAll("~1", "/").replaceAll("~0", "~");
+  const name = decodeURIComponent(ref.slice(prefix.length))
+    .replaceAll("~1", "/")
+    .replaceAll("~0", "~");
   const defs = document.$defs;
   const found = isRecord(defs) ? defs[name] : undefined;
 
@@ -733,13 +816,18 @@ const resolve = (
 ): Record<string, Json> => {
   const { $ref, allOf, ...own } = node;
   const below = isText($ref) ? resolve(document, target(document, $ref)) : {};
-  const parts = Array.isArray(allOf) ? allOf.flatMap((part) => (isRecord(part) ? [resolve(document, part)] : [])) : [];
+  const parts = Array.isArray(allOf)
+    ? allOf.flatMap((part) => (isRecord(part) ? [resolve(document, part)] : []))
+    : [];
 
   return Object.assign({}, below, ...parts, own);
 };
 
 /** The node a dotted name has in a schema document, followed through its references, or none. */
-export const leafAt = (document: Readonly<Record<string, Json>>, name: string): Option.Option<Record<string, Json>> =>
+export const leafAt = (
+  document: Readonly<Record<string, Json>>,
+  name: string,
+): Option.Option<Record<string, Json>> =>
   name.split(".").reduce<Option.Option<Record<string, Json>>>((node, word) => {
     if (Option.isNone(node)) {
       return node;
@@ -752,7 +840,10 @@ export const leafAt = (document: Readonly<Record<string, Json>>, name: string): 
   }, Option.some(document));
 
 /** The node of a top-level key, as the repo's `<app>-version`. */
-export const topAt = (document: Readonly<Record<string, Json>>, key: string): Option.Option<Record<string, Json>> => {
+export const topAt = (
+  document: Readonly<Record<string, Json>>,
+  key: string,
+): Option.Option<Record<string, Json>> => {
   const properties = document.properties;
   const found = isRecord(properties) ? properties[key] : undefined;
 
@@ -823,7 +914,13 @@ export const sectionsFor = (text: string): ReadonlyArray<Section> => {
 
   for (const node of fromMarkdown(text, GFM).children satisfies ReadonlyArray<Node>) {
     if (node.type === "heading") {
-      sections.push({ name: codes(node).join(""), paragraph: "", paragraphs: 0, rows: {}, tables: 0 });
+      sections.push({
+        name: codes(node).join(""),
+        paragraph: "",
+        paragraphs: 0,
+        rows: {},
+        tables: 0,
+      });
       continue;
     }
 
@@ -878,7 +975,9 @@ export type DurationClass =
 const UNITS = ["nano", "micro", "milli", "second", "minute", "hour", "day", "week"];
 
 /** The texts of each class, from the drawn numbers: every unit in the singular and the plural, decimals, a negative, `Infinity`, and near misses. */
-export const durations = (draw: TextDraw): ReadonlyArray<{ readonly id: DurationClass; readonly text: string }> => {
+export const durations = (
+  draw: TextDraw,
+): ReadonlyArray<{ readonly id: DurationClass; readonly text: string }> => {
   const n = number(draw, 0);
   const unit = UNITS[pick(draw, 1) % UNITS.length] ?? "milli";
   const plural = pick(draw, 2) % 2 === 0 ? "s" : "";
@@ -938,15 +1037,29 @@ export const lone = (draw: TextDraw): Spec => ({
 // ---------------------------------------------------------------------------------------------
 
 /** One setting whose schema has no exact JSON Schema form: a text length counts UTF-16 units where JSON Schema counts code points, a lowercase text and a pattern with no `u` flag have no form, and a bare filter none either. */
-export const LOOSE: ReadonlyArray<{ readonly label: string; readonly schema: Schema.Codec<string, string> }> = [
-  { label: "a text of at least two characters", schema: Schema.String.check(Schema.isMinLength(2)) },
-  { label: "a text of at most eight characters", schema: Schema.String.check(Schema.isMaxLength(8)) },
+export const LOOSE: ReadonlyArray<{
+  readonly label: string;
+  readonly schema: Schema.Codec<string, string>;
+}> = [
+  {
+    label: "a text of at least two characters",
+    schema: Schema.String.check(Schema.isMinLength(2)),
+  },
+  {
+    label: "a text of at most eight characters",
+    schema: Schema.String.check(Schema.isMaxLength(8)),
+  },
   { label: "a text between bounds", schema: Schema.String.check(Schema.isBetweenLength(2, 8)) },
   { label: "a lowercase text", schema: Schema.String.check(Schema.isLowercased()) },
   { label: "a pattern without the u flag", schema: Schema.String.check(Schema.isPattern(/^a$/)) },
-  { label: "a bare filter", schema: Schema.String.check(Schema.makeFilter((text: string) => text.length > 0)) },
+  {
+    label: "a bare filter",
+    schema: Schema.String.check(Schema.makeFilter((text: string) => text.length > 0)),
+  },
 ];
 
 /** A required setting of a schema. */
 export const looseSetting = (name: string, schema: Schema.Codec<string, string>) =>
-  Setting.make(name, schema).pipe(Setting.withDescription("A setting with no exact JSON Schema form."));
+  Setting.make(name, schema).pipe(
+    Setting.withDescription("A setting with no exact JSON Schema form."),
+  );

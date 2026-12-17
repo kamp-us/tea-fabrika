@@ -83,10 +83,12 @@ setting: both are ordering rules, not choices for repositories. No new data, sch
 
 ```ts
 // Sketch of the changed edges; the existing fold, seat, spans, and retry bodies stay in place.
-const readsReady: Deferred.Deferred<void> = yield* Deferred.make<void>();
-const requestsReady: Deferred.Deferred<void> = yield* Deferred.make<void>();
+const readsReady: Deferred.Deferred<void> = yield * Deferred.make<void>();
+const requestsReady: Deferred.Deferred<void> = yield * Deferred.make<void>();
 const openReads = Deferred.succeed(readsReady, undefined).pipe(Effect.asVoid);
-const openRequestsAndReads = Deferred.succeed(requestsReady, undefined).pipe(Effect.andThen(openReads));
+const openRequestsAndReads = Deferred.succeed(requestsReady, undefined).pipe(
+  Effect.andThen(openReads),
+);
 
 // In rounds(beforeStart: Effect.Effect<void> = Effect.void), on the existing append-success path:
 //   for each work from applying the kept Seated:
@@ -128,13 +130,13 @@ existing three cases and their assertions; the new scenes below are part of C16 
 Re-run C4/C5 (expected revisions and start after a kept seat), C12 (restart order), C13 (including same choice,
 competing choices and conflict bound 1), C14/C15 (heal and retry), S3 (span) and `CI.start-recovery.test.ts`.
 
-| C16 behavior | Kind | Cases | Plant: wrong product rule that turns it red |
-|---|---|---|---|
-| No-list startup does not release while the first `Seated` append is held. After it lands and the host has entered but not answered `start`, the layer is built and `get` returns A as `Running` and B as `Waiting` with a slot still free. Only A's seat is in the Ledger. No `list`; use the exact build, commit and jobs, and start each seat once in this one copy. | test | 1 | Move the read signal before rounds or before append success: layer is built while the append is held. Remove it or place it after `startSeated`: no layer or read while `start` is held. |
-| Same-layer request has no host call or fact until all startup rounds settle. While both first and second starts are held in turn, the high-class late request is still suspended. After release it answers with its build id, waiting. Ledger seats and host calls are A then B; their appends have the heads they read. | test | 1 | Signal both gates on the first seat or drop request's wait: the late request writes early and can take the second slot. Drop the request signal on normal completion: the late request never answers. |
-| When startup cannot keep a seat, no host start occurs. The warning and normal catch-up return release the layer and requests; the unseated build still reads `Waiting`. A new request can complete after the fault is cleared, without any pass retry to open the gate. | test | 2 | Move the normal completion signal into the successful seat path only: neither the layer nor a new request can complete on this startup round failure. |
-| A clean empty stream does not publish the service ahead of the initial fold and idle rounds; once they return, the first request answers as before. | test | 3 | Unconditionally open readiness before the first rounds or at reader join: the layer builds while the no-work round's read is held. |
-| Old paths still build and let both a request and a read answer under the original C16 conditions, without a retry first. | test (retained) | C16 existing list fails, list hangs, initial read fails | Drop pre-list release of either gate: list-held case red. Drop typed failure release of either gate: read-failure case red. |
+| C16 behavior                                                                                                                                                                                                                                                                                                                                                           | Kind            | Cases                                                   | Plant: wrong product rule that turns it red                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No-list startup does not release while the first `Seated` append is held. After it lands and the host has entered but not answered `start`, the layer is built and `get` returns A as `Running` and B as `Waiting` with a slot still free. Only A's seat is in the Ledger. No `list`; use the exact build, commit and jobs, and start each seat once in this one copy. | test            | 1                                                       | Move the read signal before rounds or before append success: layer is built while the append is held. Remove it or place it after `startSeated`: no layer or read while `start` is held.              |
+| Same-layer request has no host call or fact until all startup rounds settle. While both first and second starts are held in turn, the high-class late request is still suspended. After release it answers with its build id, waiting. Ledger seats and host calls are A then B; their appends have the heads they read.                                               | test            | 1                                                       | Signal both gates on the first seat or drop request's wait: the late request writes early and can take the second slot. Drop the request signal on normal completion: the late request never answers. |
+| When startup cannot keep a seat, no host start occurs. The warning and normal catch-up return release the layer and requests; the unseated build still reads `Waiting`. A new request can complete after the fault is cleared, without any pass retry to open the gate.                                                                                                | test            | 2                                                       | Move the normal completion signal into the successful seat path only: neither the layer nor a new request can complete on this startup round failure.                                                 |
+| A clean empty stream does not publish the service ahead of the initial fold and idle rounds; once they return, the first request answers as before.                                                                                                                                                                                                                    | test            | 3                                                       | Unconditionally open readiness before the first rounds or at reader join: the layer builds while the no-work round's read is held.                                                                    |
+| Old paths still build and let both a request and a read answer under the original C16 conditions, without a retry first.                                                                                                                                                                                                                                               | test (retained) | C16 existing list fails, list hangs, initial read fails | Drop pre-list release of either gate: list-held case red. Drop typed failure release of either gate: read-failure case red.                                                                           |
 
 ### Scenes and synchronization
 
@@ -169,12 +171,12 @@ processes, wall sleeps or long waits. No integration test is needed: the `BuildH
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---:|
-| `kalfa/ci/src/CI.ts` | Separate read and request readiness, connect the post-seat dispatch edge, preserve old edges and update their comment | 15 to 30 |
-| `kalfa/ci/src/CI.catchup.test.ts` | C16 assertions for held startup work, empty and round failure; retain original cases | 0 |
-| `kalfa/ci/src/CI.catchup.test-support.ts` | In-memory holds and runnable checkpoints for all C16 scenes | 0 |
-| `kalfa/ci/README.md` | Explain the core startup boundaries without promising host completion or early request liveness | 0 (about 6 prose) |
+| File                                      | Change                                                                                                                | Product lines expected |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------: |
+| `kalfa/ci/src/CI.ts`                      | Separate read and request readiness, connect the post-seat dispatch edge, preserve old edges and update their comment |               15 to 30 |
+| `kalfa/ci/src/CI.catchup.test.ts`         | C16 assertions for held startup work, empty and round failure; retain original cases                                  |                      0 |
+| `kalfa/ci/src/CI.catchup.test-support.ts` | In-memory holds and runnable checkpoints for all C16 scenes                                                           |                      0 |
+| `kalfa/ci/README.md`                      | Explain the core startup boundaries without promising host completion or early request liveness                       |      0 (about 6 prose) |
 
 ## Size
 

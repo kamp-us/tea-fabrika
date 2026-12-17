@@ -4,12 +4,13 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Exit } from "effect";
 import * as fc from "fast-check";
-import { ROWS, text } from "./ratchet.test-support.ts";
 
+import { ROWS, text } from "./ratchet.test-support.ts";
 import { added, judge, LISTS } from "./ratchet.ts";
 
 /** A lint row's key, as the ratchet reads it. */
-const lintKey = (r: { file: string; rule: string; code: string }) => JSON.stringify([r.file, r.rule, r.code]);
+const lintKey = (r: { file: string; rule: string; code: string }) =>
+  JSON.stringify([r.file, r.rule, r.code]);
 
 const runs = { seed: 119120, numRuns: 100 };
 
@@ -19,7 +20,8 @@ const [NEXT, AGENTS, DEAD] = LISTS as [(typeof LISTS)[0], (typeof LISTS)[0], (ty
 const answer = (list: (typeof LISTS)[0], base: string | null, head: string | null) =>
   Effect.runSync(judge(list, base, head));
 
-const deadKey = (r: { scope: string; kind: string; id: string }) => JSON.stringify([r.scope, r.kind, r.id]);
+const deadKey = (r: { scope: string; kind: string; id: string }) =>
+  JSON.stringify([r.scope, r.kind, r.id]);
 
 // Five letters, so a key is often repeated and the counting matters.
 const key = fc.constantFrom("a", "b", "c", "d", "e");
@@ -110,7 +112,10 @@ describe("row identity follows each reader (L2)", () => {
             rows: [deadKey(moved[i]!)],
           });
           const reworded = Arr.map(order, (r) => ({ ...r, reason: r.reason + suffix }));
-          expect(answer(DEAD, text(rows), text(reworded))).toEqual({ _tag: "done", file: DEAD.file });
+          expect(answer(DEAD, text(rows), text(reworded))).toEqual({
+            _tag: "done",
+            file: DEAD.file,
+          });
         },
       ),
       runs,
@@ -159,14 +164,16 @@ describe("a renamed file keeps its rows (L5)", () => {
   it("L5: rows whose file was renamed are not added; a further row, in any file, still is", () => {
     fc.assert(
       fc.property(
-        fc.uniqueArray(lintRow, { minLength: 1, maxLength: 6, selector: (r) => r.file }).chain((rows) =>
-          fc.record({
-            rows: fc.constant(rows),
-            renamed: fc.subarray(Arr.map(rows, (r) => r.file)),
-            extra: lintRow,
-            list: fc.constantFrom(NEXT, AGENTS),
-          }),
-        ),
+        fc
+          .uniqueArray(lintRow, { minLength: 1, maxLength: 6, selector: (r) => r.file })
+          .chain((rows) =>
+            fc.record({
+              rows: fc.constant(rows),
+              renamed: fc.subarray(Arr.map(rows, (r) => r.file)),
+              extra: lintRow,
+              list: fc.constantFrom(NEXT, AGENTS),
+            }),
+          ),
         ({ rows, renamed, extra, list }) => {
           const renames = new Map(Arr.map(renamed, (file) => [file, `${file}.integration`]));
           const head = Arr.map(rows, (r) => ({ ...r, file: renames.get(r.file) ?? r.file }));

@@ -33,7 +33,9 @@ request has the same source and target, and `NoSuchBranch` when either branch do
 ```ts
 const closeWithNote = (id: ChangeRequest.ChangeRequestId) =>
   Effect.gen(function* () {
-    const note = yield* Schema.decodeUnknownEffect(Comment.Text)("Closing: the typo was fixed elsewhere.");
+    const note = yield* Schema.decodeUnknownEffect(Comment.Text)(
+      "Closing: the typo was fixed elsewhere.",
+    );
     return yield* ChangeRequests.close(id, note); // Closed
   });
 ```

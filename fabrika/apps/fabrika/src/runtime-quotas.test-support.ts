@@ -62,7 +62,9 @@ export const View = Schema.Struct({ view: Model });
 /** A built program's table row: its hash is the SHA-256 of its source, as the builder's is. */
 const built = (source: string) =>
   Effect.runPromise(
-    Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(source))).pipe(
+    Digest.Digest.use((digest) =>
+      digest.digestHex(Digest.sha256, new TextEncoder().encode(source)),
+    ).pipe(
       Effect.map((hash) => ({ hash, source })),
       Effect.provide(Digest.layerWebCrypto),
     ),

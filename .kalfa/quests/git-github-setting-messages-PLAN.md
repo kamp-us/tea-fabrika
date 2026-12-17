@@ -33,9 +33,13 @@ that stop on main. Effect's formatter can already show them directly; neither ne
 ```ts
 // Sketch: these are the only changed filter annotations, in their existing order.
 // kalfa/git/src/Settings.ts, local DurationText
-{ message: `Expected ${RULE}.` }
+{
+  message: `Expected ${RULE}.`;
+}
 // kalfa/github/src/Settings.ts, ApiUrl
-{ message: `Expected ${ADDRESS}.` }
+{
+  message: `Expected ${ADDRESS}.`;
+}
 ```
 
 - **Keep git's local `DurationText` (99%).** The [chief of staff ruling](https://github.com/kamp-us/tea-fabrika/issues/3051#issuecomment-7310515807)
@@ -73,10 +77,10 @@ These are output tests, not lint or type checks. Use fixed vectors: each is a st
 review, and that pattern uses the same declared sentence for every refusal. C2 and GitHub's S1 and A1 to A4 already
 exercise classes of accepted and refused values. Neither output law needs a generator or a host-only test.
 
-| Law | Kind | Input and expected output | Plant that turns it red | File |
-| --- | --- | --- | --- | --- |
-| GDM1: git's duration check says the complete rule | test | Decode `"0 seconds"` separately through each of `Limits.fields.time`, `.remote`, `.kill`, and `.stale`. Each fails with exactly the duration message below. Reading the fields directly isolates the shared pattern from the limit checks on the whole record. | Remove the stop from `Expected ${RULE}.`; all four messages end at `digits`. Remove the declared message and the formatter uses its fallback instead. | `kalfa/git/src/Settings.test.ts` |
-| GAM1: GitHub's API address check says the complete rule | test | Decode `"http://example.test"` through `GitHubSettings.apiUrl.schema`. It fails with exactly the URL message traced above. | Remove the stop from `Expected ${ADDRESS}.`; the message ends at `com`. Remove the declared message and the formatter uses its fallback instead. | `kalfa/github/src/Settings.test.ts` |
+| Law                                                     | Kind | Input and expected output                                                                                                                                                                                                                                      | Plant that turns it red                                                                                                                               | File                                |
+| ------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| GDM1: git's duration check says the complete rule       | test | Decode `"0 seconds"` separately through each of `Limits.fields.time`, `.remote`, `.kill`, and `.stale`. Each fails with exactly the duration message below. Reading the fields directly isolates the shared pattern from the limit checks on the whole record. | Remove the stop from `Expected ${RULE}.`; all four messages end at `digits`. Remove the declared message and the formatter uses its fallback instead. | `kalfa/git/src/Settings.test.ts`    |
+| GAM1: GitHub's API address check says the complete rule | test | Decode `"http://example.test"` through `GitHubSettings.apiUrl.schema`. It fails with exactly the URL message traced above.                                                                                                                                     | Remove the stop from `Expected ${ADDRESS}.`; the message ends at `com`. Remove the declared message and the formatter uses its fallback instead.      | `kalfa/github/src/Settings.test.ts` |
 
 GDM1's expected message (one line):
 
@@ -96,12 +100,12 @@ Keep K1 unchanged and green in `kalfa/git/src/Package.test.ts`. No new package c
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/git/src/Settings.ts` | Finish local `DurationText`'s filter message. | 1 |
-| `kalfa/github/src/Settings.ts` | Finish `ApiUrl`'s filter message. | 1 |
-| `kalfa/git/src/Settings.test.ts` | Add GDM1, about 20 test lines. | 0 |
-| `kalfa/github/src/Settings.test.ts` | Add GAM1, about 12 test lines. | 0 |
+| File                                | Change                                        | Product lines expected |
+| ----------------------------------- | --------------------------------------------- | ---------------------- |
+| `kalfa/git/src/Settings.ts`         | Finish local `DurationText`'s filter message. | 1                      |
+| `kalfa/github/src/Settings.ts`      | Finish `ApiUrl`'s filter message.             | 1                      |
+| `kalfa/git/src/Settings.test.ts`    | Add GDM1, about 20 test lines.                | 0                      |
+| `kalfa/github/src/Settings.test.ts` | Add GAM1, about 12 test lines.                | 0                      |
 
 ## Size
 

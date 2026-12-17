@@ -11,12 +11,12 @@ import * as Exit from "effect/Exit";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
-
-import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { property } from "../Testing.test-support.ts";
 import * as Declarations from "./Declarations.ts";
 
@@ -38,7 +38,11 @@ export const law = <A>(
 ) => {
   const parameters = { numRuns: runs, ...(examples === undefined ? {} : { examples }) };
   it.effect(name, () =>
-    property(arbitrary, (value: A) => check(value).pipe(Effect.provide(Digest.layerWebCrypto)), parameters),
+    property(
+      arbitrary,
+      (value: A) => check(value).pipe(Effect.provide(Digest.layerWebCrypto)),
+      parameters,
+    ),
   );
 };
 
@@ -89,7 +93,10 @@ export const originFault = (kind: (typeof originKinds)[number]): fc.Arbitrary<Or
 
 export const changeOrigin = (value: Input, fault: OriginFault): Input => ({
   ...value,
-  settings: { ...value.settings, origins: { ...value.settings.origins, [fault.path]: fault.origin } },
+  settings: {
+    ...value.settings,
+    origins: { ...value.settings.origins, [fault.path]: fault.origin },
+  },
 });
 
 export interface Input {
@@ -97,7 +104,11 @@ export interface Input {
   readonly start: string;
   readonly build: string;
   readonly repo: { readonly revision: string } | null;
-  readonly founding: { readonly person: string; readonly founder: string; readonly window: string | null };
+  readonly founding: {
+    readonly person: string;
+    readonly founder: string;
+    readonly window: string | null;
+  };
   readonly name: string;
   readonly origin?: {
     readonly by: string;
@@ -120,7 +131,9 @@ const defaults = {
   values: Rec.fromEntries(
     Rec.toEntries(Declarations.all.settings).map(([key, d]) => [key, d.default]),
   ) as Config.Success<typeof Declarations.all>,
-  origins: Rec.fromEntries(Declarations.all.declarations.map((d) => [d.path, Origin.cases.default.make({})])),
+  origins: Rec.fromEntries(
+    Declarations.all.declarations.map((d) => [d.path, Origin.cases.default.make({})]),
+  ),
 };
 
 /** Declared values a fixture sets in place of their defaults, by each setting's key. */
@@ -235,15 +248,24 @@ export const corrupt = (value: Input, choice: number, secret = "invalid") => {
     { ...value, settings: { ...snapshot, values: { ...snapshot.values, unexpected: secret } } },
     {
       ...value,
-      settings: { ...snapshot, origins: { ...snapshot.origins, unexpected: Origin.cases.default.make({}) } },
+      settings: {
+        ...snapshot,
+        origins: { ...snapshot.origins, unexpected: Origin.cases.default.make({}) },
+      },
     },
-    { ...value, settings: { ...snapshot, values: { ...snapshot.values, "instance.port": secret } } },
+    {
+      ...value,
+      settings: { ...snapshot, values: { ...snapshot.values, "instance.port": secret } },
+    },
     { ...value, settings: { ...snapshot, hash: `${snapshot.hash}0` } },
     {
       ...value,
       settings: {
         ...snapshot,
-        values: { ...snapshot.values, "instance.port": value.settings.values["instance.port"] === 1 ? 2 : 1 },
+        values: {
+          ...snapshot.values,
+          "instance.port": value.settings.values["instance.port"] === 1 ? 2 : 1,
+        },
       },
     },
     { ...value, port: 18800 },
@@ -279,7 +301,11 @@ export const exclude = (output: unknown, secret: string) => {
       }
 
       if (ArrayBuffer.isView(value)) {
-        visit(new TextDecoder().decode(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)));
+        visit(
+          new TextDecoder().decode(
+            new Uint8Array(value.buffer, value.byteOffset, value.byteLength),
+          ),
+        );
       }
 
       for (const [key, item] of Arr.isArray(value)
@@ -351,7 +377,11 @@ export interface Driver {
   readonly read: (start: string) => Effect.Effect<Saved, unknown>;
   readonly entries: Effect.Effect<ReadonlyArray<Saved>, unknown>;
   readonly loseReply: (work: Effect.Effect<Saved, unknown>) => Effect.Effect<Saved, unknown>;
-  readonly counts: () => { readonly reads: number; readonly appends: number; readonly consumers: number };
+  readonly counts: () => {
+    readonly reads: number;
+    readonly appends: number;
+    readonly consumers: number;
+  };
 }
 
 /**
@@ -373,7 +403,9 @@ export const suite = <E>(open: Effect.Effect<Driver, E, Scope.Scope>, runs = 100
               .map((ms) => DateTime.formatIso(DateTime.makeUnsafe(ms))),
             seen: fc.nat(),
             parent: fc.option(
-              fc.integer({ min: 1, max: 1_000_000 }).map((id) => `in-process_${Str.repeat(26)("0")}-${id}`),
+              fc
+                .integer({ min: 1, max: 1_000_000 })
+                .map((id) => `in-process_${Str.repeat(26)("0")}-${id}`),
               { nil: null },
             ),
             traceId: fc.uuid().map((id) => Str.replaceAll("-", "")(id)),
@@ -404,7 +436,9 @@ export const suite = <E>(open: Effect.Effect<Driver, E, Scope.Scope>, runs = 100
                   origin: {
                     ...origin,
                     seen: Math.min(origin.seen, saved.size),
-                    sentAt: DateTime.formatIso(DateTime.makeUnsafe(Date.parse(origin.sentAt) + index + 1)),
+                    sentAt: DateTime.formatIso(
+                      DateTime.makeUnsafe(Date.parse(origin.sentAt) + index + 1),
+                    ),
                   },
                 });
                 continue;
@@ -415,12 +449,18 @@ export const suite = <E>(open: Effect.Effect<Driver, E, Scope.Scope>, runs = 100
                   ? inputs.filter((value) => saved.has(value.start))
                   : inputs;
 
-              const current = Option.getOrThrow(Option.fromUndefinedOr(selected[choice % selected.length]));
+              const current = Option.getOrThrow(
+                Option.fromUndefinedOr(selected[choice % selected.length]),
+              );
               const before = driver.counts();
               const absent = !saved.has(current.start);
 
               if (move === "conflict") {
-                const different = yield* input({ ...first, start: current.start, build: `${current.build}-different` });
+                const different = yield* input({
+                  ...first,
+                  start: current.start,
+                  build: `${current.build}-different`,
+                });
                 expect(Exit.isFailure(yield* Effect.exit(driver.record(different)))).toBe(true);
                 expect(yield* driver.read(current.start)).toEqual(saved.get(current.start));
 
@@ -439,7 +479,8 @@ export const suite = <E>(open: Effect.Effect<Driver, E, Scope.Scope>, runs = 100
                         ),
                         Match.when(
                           "traceId",
-                          () => `${original.traceId[0] === "0" ? "1" : "0"}${Str.slice(1)(original.traceId)}`,
+                          () =>
+                            `${original.traceId[0] === "0" ? "1" : "0"}${Str.slice(1)(original.traceId)}`,
                         ),
                         Match.when("sentAt", () =>
                           DateTime.formatIso(DateTime.makeUnsafe(Date.parse(original.sentAt) + 1)),
@@ -454,13 +495,21 @@ export const suite = <E>(open: Effect.Effect<Driver, E, Scope.Scope>, runs = 100
                 }
               } else {
                 if (move === "lost") {
-                  expect(Exit.isFailure(yield* Effect.exit(driver.loseReply(driver.record(current))))).toBe(true);
+                  expect(
+                    Exit.isFailure(yield* Effect.exit(driver.loseReply(driver.record(current)))),
+                  ).toBe(true);
                 }
 
                 const receipts =
                   move === "concurrent"
-                    ? yield* Effect.forEach([current, current, current], driver.record, { concurrency: "unbounded" })
-                    : [yield* move === "read" ? driver.read(current.start) : driver.record(current)];
+                    ? yield* Effect.forEach([current, current, current], driver.record, {
+                        concurrency: "unbounded",
+                      })
+                    : [
+                        yield* move === "read"
+                          ? driver.read(current.start)
+                          : driver.record(current),
+                      ];
 
                 for (const receipt of receipts) {
                   expect(receipt).toMatchObject({
@@ -468,7 +517,11 @@ export const suite = <E>(open: Effect.Effect<Driver, E, Scope.Scope>, runs = 100
                     build: current.build,
                     repo: current.repo,
                     settings: current.settings,
-                    entry: { ...current.origin, id: current.start, stream: `settings/instance/${current.start}` },
+                    entry: {
+                      ...current.origin,
+                      id: current.start,
+                      stream: `settings/instance/${current.start}`,
+                    },
                   });
 
                   if (saved.has(current.start)) {

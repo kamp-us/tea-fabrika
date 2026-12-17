@@ -2,6 +2,7 @@
  * Schemas for a sender's gateway budget and its decision.
  */
 import * as Schema from "effect/Schema";
+
 import { gatewayLimit, gatewayWindow } from "../settings/Declarations.ts";
 
 /**
@@ -18,7 +19,9 @@ export const Policy = Schema.Struct({ limit: gatewayLimit.schema, window: gatewa
  */
 export type Policy = typeof Policy.Type;
 
-const Positive = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
+const Positive = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+);
 
 /**
  * Schema for one attempt's result. Refusals do not consume more saved budget.

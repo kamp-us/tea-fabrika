@@ -7,8 +7,8 @@ lives in memory or on the Ledger. Processes have names, pids, links, monitors, t
 one process through its view.
 
 ```ts
-import { Effect, Schema, Stream } from "effect";
 import { Journal, Program, State } from "@kalfa/program";
+import { Effect, Schema, Stream } from "effect";
 
 const Add = Schema.TaggedStruct("add", { n: Schema.Finite });
 
@@ -49,13 +49,13 @@ npm install --save-dev @cloudflare/workers-types
 
 ## Entry points meant for outside use
 
-| Import | What it gives |
-| --- | --- |
-| `@kalfa/program` | `Program`, `State`, `Journal`, `Tool`, `Process` and `Supervisor`: programs, states, the journal service and the memory journal, tools, processes and their timers, and the Supervisor's records. |
-| `@kalfa/program/ledger` | `InboxLedger`, `JournalLedger`, `ProcessLedger` and `SupervisorLedger`: the inbox, the journal, the processes and the records on the Ledger. |
-| `@kalfa/program/memory` | `SupervisorMemory`: the Supervisor's records kept in memory. |
-| `@kalfa/program/view` | A view of a program, a page's loop, the output entries, and the inbox admission. A page can import it. |
-| `@kalfa/program/cloudflare` | `RunnerObject` and `start`: the runner, a Durable Object that hosts processes, one place per object, and sleeps between wakes. |
+| Import                      | What it gives                                                                                                                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@kalfa/program`            | `Program`, `State`, `Journal`, `Tool`, `Process` and `Supervisor`: programs, states, the journal service and the memory journal, tools, processes and their timers, and the Supervisor's records. |
+| `@kalfa/program/ledger`     | `InboxLedger`, `JournalLedger`, `ProcessLedger` and `SupervisorLedger`: the inbox, the journal, the processes and the records on the Ledger.                                                      |
+| `@kalfa/program/memory`     | `SupervisorMemory`: the Supervisor's records kept in memory.                                                                                                                                      |
+| `@kalfa/program/view`       | A view of a program, a page's loop, the output entries, and the inbox admission. A page can import it.                                                                                            |
+| `@kalfa/program/cloudflare` | `RunnerObject` and `start`: the runner, a Durable Object that hosts processes, one place per object, and sleeps between wakes.                                                                    |
 
 `@kalfa/program/package.json` is exported for tools that read the manifest. `internal/` and the test files are
 private.

@@ -50,6 +50,7 @@ import {
   type Scope,
   Stream,
 } from "effect";
+
 import { type Inputs, type Program, start } from "../program/program.ts";
 import type { Input } from "../program/shape.ts";
 import { traceOf } from "../program/trace.ts";
@@ -64,7 +65,15 @@ import {
 } from "./host-machine.ts";
 import { backoff, journalStore, lastStateOf, type WriteNote } from "./journal.ts";
 import { leaderOf } from "./leader.ts";
-import { type Inbox, Ledger, type LedgerUnreachable, type NewEvent, type Over, type Row, streams } from "./ledger.ts";
+import {
+  type Inbox,
+  Ledger,
+  type LedgerUnreachable,
+  type NewEvent,
+  type Over,
+  type Row,
+  streams,
+} from "./ledger.ts";
 import type { Cost, ExitReason, Limits, Signal } from "./rules.ts";
 import { type Meter, meter, tail } from "./tail.ts";
 
@@ -151,7 +160,13 @@ const deliver = (
 export const cast = (name: string, id: string, body: unknown, writer: string) =>
   Effect.gen(function* () {
     const ledger = yield* Ledger;
-    return yield* deliver(ledger, streams(name).inbox, id, { kind: "cast", writer, data: body }, undefined);
+    return yield* deliver(
+      ledger,
+      streams(name).inbox,
+      id,
+      { kind: "cast", writer, data: body },
+      undefined,
+    );
   });
 
 /**
@@ -259,7 +274,10 @@ export class Self extends Context.Service<
     /** Its own inbox: the reply-to it hands out. */
     readonly inbox: Inbox;
     /** Reads, open to all. The program writes only through `run`, `send` and the calls below. */
-    readonly reads: Pick<Ledger["Service"], "read" | "readStream" | "readLast" | "lease" | "processInfo">;
+    readonly reads: Pick<
+      Ledger["Service"],
+      "read" | "readStream" | "readLast" | "lease" | "processInfo"
+    >;
     /**
      * One message into `to`, fenced on this program's own lease, under the message id `id`. With
      * no answer it is sent again under the same id, with no limit on tries (151), until the
@@ -281,7 +299,11 @@ export class Self extends Context.Service<
      * OTP's `supervisor:start_child`, and the restart of a child that is down at `after`. 102:
      * `limits`, the child's own, kept from its first start (a pod spec's `resources.limits`).
      */
-    readonly startChild: (child: string, after: number | null, limits?: Limits) => Effect.Effect<Starting>;
+    readonly startChild: (
+      child: string,
+      after: number | null,
+      limits?: Limits,
+    ) => Effect.Effect<Starting>;
     /**
      * 102: admission before a turn: hold `cost`, an upper bound on what turn `turn` may spend,
      * against every limit up the tree. One hold per turn per lease: a resend is `dup`, and the
@@ -370,7 +392,14 @@ export type HostEvent =
 // ---------------------------------------------------------------- serve
 
 /** A program a host can serve: no machines of its own to keep, and an `inbox` input of envelopes. */
-type Servable<I extends Inputs, E, R> = Program<Record<never, never>, I, any, Record<never, never>, E, R>;
+type Servable<I extends Inputs, E, R> = Program<
+  Record<never, never>,
+  I,
+  any,
+  Record<never, never>,
+  E,
+  R
+>;
 
 export interface ServeOptions<P> {
   /** The registered name. Someone registers it first: `Ledger.register`, or its parent's `startChild`. */
@@ -458,7 +487,9 @@ const isLeaseLoss = (cause: Cause.Cause<unknown>): boolean => {
  * Serve `program` under `name` until the scope closes. Returns once the host machine is up; the
  * program runs whenever this host holds the name's lease.
  */
-export const serve = <I extends Inputs & { readonly inbox: Input<any> }, E, R>(o: ServeOptions<Servable<I, E, R>>) =>
+export const serve = <I extends Inputs & { readonly inbox: Input<any> }, E, R>(
+  o: ServeOptions<Servable<I, E, R>>,
+) =>
   Effect.gen(function* () {
     const ledger = yield* Ledger;
     const { name, holder } = o;
@@ -502,10 +533,12 @@ export const serve = <I extends Inputs & { readonly inbox: Input<any> }, E, R>(o
         }
 
         if (e._tag !== "Stale") {
-          const answer = e._tag === "UnknownName" ? "unknown" : e._tag === "Denied" ? "denied" : "unreachable";
+          const answer =
+            e._tag === "UnknownName" ? "unknown" : e._tag === "Denied" ? "denied" : "unreachable";
           say({ ev: "claim", answer, fence: null, incarnation: null });
           // A name nobody registered (yet): wait a lease's length, not `retryMs`.
-          const failed: HostMsg = answer === "unknown" ? { type: "held", waitMs: ttlMs } : { type: "claim_failed" };
+          const failed: HostMsg =
+            answer === "unknown" ? { type: "held", waitMs: ttlMs } : { type: "claim_failed" };
           return failed;
         }
 
@@ -530,7 +563,8 @@ export const serve = <I extends Inputs & { readonly inbox: Input<any> }, E, R>(o
         const tag = r.failure._tag;
         const answer = tag === "LeaseLost" ? "lost" : tag === "Cancelled" ? "stop" : "unknown";
         say({ ev: "renew", fence, answer });
-        const said: HostMsg = answer === "unknown" ? { type: "renew_unknown", fence } : { type: "renew_lost", fence };
+        const said: HostMsg =
+          answer === "unknown" ? { type: "renew_unknown", fence } : { type: "renew_lost", fence };
         return said;
       });
 
@@ -580,7 +614,9 @@ export const serve = <I extends Inputs & { readonly inbox: Input<any> }, E, R>(o
     const leaseClock = (fence: number, at: number): Stream.Stream<HostMsg> =>
       Stream.fromEffect(
         Effect.sleep(Duration.millis(Math.max(0, at - Date.now()))).pipe(
-          Effect.andThen(Effect.sync(() => say({ ev: "lease_end", fence, until: at - graceMs, graceMs }))),
+          Effect.andThen(
+            Effect.sync(() => say({ ev: "lease_end", fence, until: at - graceMs, graceMs })),
+          ),
           Effect.andThen(
             graceMs > 0
               ? Effect.logWarning(
@@ -602,7 +638,8 @@ export const serve = <I extends Inputs & { readonly inbox: Input<any> }, E, R>(o
       monitor: (ref: string, target: string) =>
         answered(
           ledger.monitor(fence, ref, target),
-          (m): Monitoring => (m.incarnation === null ? { how: "noproc" } : { how: "on", incarnation: m.incarnation }),
+          (m): Monitoring =>
+            m.incarnation === null ? { how: "noproc" } : { how: "on", incarnation: m.incarnation },
           (): Monitoring => ({ how: "fenced" }),
           { how: "unreachable" } satisfies Monitoring,
         ),
@@ -829,10 +866,11 @@ export const serve = <I extends Inputs & { readonly inbox: Input<any> }, E, R>(o
                           : Effect.void,
                       ),
                     );
-            yield* tail(ledger, { stream: S.inbox, fromRev: first.cursor, meter: meters.inbox }).pipe(
-              Stream.runForEach(hand),
-              Effect.forkScoped,
-            );
+            yield* tail(ledger, {
+              stream: S.inbox,
+              fromRev: first.cursor,
+              meter: meters.inbox,
+            }).pipe(Stream.runForEach(hand), Effect.forkScoped);
           }
 
           const how = first.kind === "ended" ? first.how : yield* r.ended;
@@ -851,7 +889,9 @@ export const serve = <I extends Inputs & { readonly inbox: Input<any> }, E, R>(o
               return null;
             }
 
-            const next = yield* ledger.readStream(S.inbox, cursor, dead.size + 1).pipe(Effect.orElseSucceed(() => []));
+            const next = yield* ledger
+              .readStream(S.inbox, cursor, dead.size + 1)
+              .pipe(Effect.orElseSucceed(() => []));
             return next.find((row) => !dead.has(row.rev))?.rev ?? null;
           });
           const end: ProgramEnd =
@@ -861,11 +901,19 @@ export const serve = <I extends Inputs & { readonly inbox: Input<any> }, E, R>(o
                 ? { how: "stopped" }
                 : refused || isLeaseLoss(how.cause)
                   ? { how: "lost" }
-                  : { how: "crashed", why: String(how.cause).slice(0, 300), suspect: yield* suspect };
+                  : {
+                      how: "crashed",
+                      why: String(how.cause).slice(0, 300),
+                      suspect: yield* suspect,
+                    };
           say({ ev: "program", phase: "ended", fence, ...end });
           yield* Queue.offer(out, { type: "program_ended", fence, ...end });
           return yield* Effect.never;
-        }).pipe(Effect.onInterrupt(() => Effect.sync(() => say({ ev: "program", phase: "stopped", fence })))),
+        }).pipe(
+          Effect.onInterrupt(() =>
+            Effect.sync(() => say({ ev: "program", phase: "stopped", fence })),
+          ),
+        ),
       );
 
     // ------------------------------------------------------------ the machine

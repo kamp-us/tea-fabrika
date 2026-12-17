@@ -1,4 +1,5 @@
 import { structuralHash } from "@demlik/tea";
+
 import { planOf, taskId, ticketId } from "../../ids.ts";
 import {
   type ChildEnd,
@@ -161,7 +162,9 @@ function answersOf(
     case "lane_read":
       return [
         { label: "read", before: w, msg: readLane.ok(cmd, viewOf(w), 0) },
-        ...(errors ? [{ label: "read refused", before: w, msg: readLane.err(cmd, UNKNOWN, 0) }] : []),
+        ...(errors
+          ? [{ label: "read refused", before: w, msg: readLane.err(cmd, UNKNOWN, 0) }]
+          : []),
       ];
     case "lane_start":
       return [
@@ -173,12 +176,16 @@ function answersOf(
           },
           msg: startChild.ok(cmd, { started: true }, 0),
         },
-        ...(errors ? [{ label: `${cmd.child} not started`, before: w, msg: startChild.err(cmd, UNKNOWN, 0) }] : []),
+        ...(errors
+          ? [{ label: `${cmd.child} not started`, before: w, msg: startChild.err(cmd, UNKNOWN, 0) }]
+          : []),
       ];
     case "lane_note":
       return [
         { label: "noted", before: w, msg: noteRound.ok(cmd, {}, 0) },
-        ...(errors ? [{ label: "note refused", before: w, msg: noteRound.err(cmd, UNKNOWN, 0) }] : []),
+        ...(errors
+          ? [{ label: "note refused", before: w, msg: noteRound.err(cmd, UNKNOWN, 0) }]
+          : []),
       ];
     case "lane_open":
       return [
@@ -205,7 +212,11 @@ function movesOf(w: Hosted, o: HostedOptions): Move<Hosted>[] {
     out.push({ label, lane: 0, touches: ["lane"], fair, rare: false, next });
 
   if (!w.booted) {
-    move("the host starts the lane", "boot", stepLane({ ...w, booted: true }, { type: "start", lane: LANE, job: JOB }));
+    move(
+      "the host starts the lane",
+      "boot",
+      stepLane({ ...w, booted: true }, { type: "start", lane: LANE, job: JOB }),
+    );
     return out;
   }
 
@@ -242,7 +253,11 @@ function movesOf(w: Hosted, o: HostedOptions): Move<Hosted>[] {
     } else if (!child.told)
     // The host's EXIT to the parent. The lane traps it; today nothing reads it.
     {
-      move(`EXIT of ${child.name} reaches the lane`, `exit ${child.name}`, setChild(w, { ...child, told: true }));
+      move(
+        `EXIT of ${child.name} reaches the lane`,
+        `exit ${child.name}`,
+        setChild(w, { ...child, told: true }),
+      );
     }
   }
 

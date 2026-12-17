@@ -11,6 +11,7 @@
 import { Setting, type SettingGroup } from "@kalfa/config";
 import * as JsonSchema from "@kalfa/config/JsonSchema";
 import { Array as Arr, Effect, Schema, SchemaIssue, SchemaTransformation } from "effect";
+
 import { JobName, PriorityClass } from "./Build.ts";
 import { Job } from "./Fact.ts";
 
@@ -19,14 +20,18 @@ import { Job } from "./Fact.ts";
  *
  * @category models
  */
-export const Classes = Schema.NonEmptyArray(PriorityClass).check(Schema.isUnique({ expected: "each class once" }));
+export const Classes = Schema.NonEmptyArray(PriorityClass).check(
+  Schema.isUnique({ expected: "each class once" }),
+);
 
 /**
  * Schema for how many builds run at once: a whole number from 1.
  *
  * @category models
  */
-export const SlotCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(Schema.brand("@kalfa/ci/SlotCount"));
+export const SlotCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+  Schema.brand("@kalfa/ci/SlotCount"),
+);
 
 export type SlotCount = typeof SlotCount.Type;
 
@@ -43,9 +48,12 @@ const atLeastOneCounts = JsonSchema.rule<Readonly<Record<string, typeof JobEntry
 
 // The list the app reads: each name once. A table never breaks it; a list built by hand and encoded can, and is refused rather than losing a job.
 const JobList = Schema.NonEmptyArray(Job).check(
-  Schema.makeFilter((jobs: ReadonlyArray<Job>) => new Set(jobs.map((job) => job.name)).size === jobs.length, {
-    expected: "each job name once",
-  }),
+  Schema.makeFilter(
+    (jobs: ReadonlyArray<Job>) => new Set(jobs.map((job) => job.name)).size === jobs.length,
+    {
+      expected: "each job name once",
+    },
+  ),
 );
 
 /** The jobs as the `ci.jobs` table writes them: each name once, as a table can only hold it, and at least one that counts. */
@@ -69,10 +77,15 @@ export const Jobs = JobTable.pipe(
       decode: (table, options) =>
         Arr.match(Object.entries(table), {
           // Never taken: the table's own check refuses an empty table before it is read as a list.
-          onEmpty: () => Effect.fail(new SchemaIssue.InvalidValue({ expected: "at least one job" }, table, options)),
-          onNonEmpty: (entries) => Effect.succeed(Arr.map(entries, ([name, { counts }]) => ({ name, counts }))),
+          onEmpty: () =>
+            Effect.fail(
+              new SchemaIssue.InvalidValue({ expected: "at least one job" }, table, options),
+            ),
+          onNonEmpty: (entries) =>
+            Effect.succeed(Arr.map(entries, ([name, { counts }]) => ({ name, counts }))),
         }),
-      encode: (jobs) => Effect.succeed(Object.fromEntries(jobs.map((job) => [job.name, { counts: job.counts }]))),
+      encode: (jobs) =>
+        Effect.succeed(Object.fromEntries(jobs.map((job) => [job.name, { counts: job.counts }]))),
     }),
   ),
 ).annotate({
@@ -98,7 +111,11 @@ export type ConflictLimit = typeof ConflictLimit.Type;
  * @category settings
  */
 export const classes = Setting.make("ci.classes", Classes).pipe(
-  Setting.withDefault([PriorityClass.make("fix"), PriorityClass.make("main"), PriorityClass.make("normal")]),
+  Setting.withDefault([
+    PriorityClass.make("fix"),
+    PriorityClass.make("main"),
+    PriorityClass.make("normal"),
+  ]),
   Setting.withDescription(
     "The priority classes, highest first: a waiting build of a higher class is seated before one of a lower class.",
   ),
@@ -149,4 +166,7 @@ export const all = [classes, slots, jobs, conflicts] as const;
  *
  * @category models
  */
-export type Values = Pick<SettingGroup.Values<typeof all>, "classes" | "slots" | "jobs" | "conflicts">;
+export type Values = Pick<
+  SettingGroup.Values<typeof all>,
+  "classes" | "slots" | "jobs" | "conflicts"
+>;

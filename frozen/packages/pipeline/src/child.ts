@@ -27,7 +27,8 @@ export interface ChildOptions {
   readonly forceKillAfter?: Duration.Input;
 }
 
-const text = (stream: Stream.Stream<Uint8Array, unknown>) => stream.pipe(Stream.decodeText(), Stream.mkString);
+const text = (stream: Stream.Stream<Uint8Array, unknown>) =>
+  stream.pipe(Stream.decodeText(), Stream.mkString);
 
 /** Run `file` with `args` to its end. */
 export const runChild = (
@@ -45,9 +46,12 @@ export const runChild = (
         ...(options.forceKillAfter === undefined ? {} : { forceKillAfter: options.forceKillAfter }),
       }),
     );
-    const [out, err, code] = yield* Effect.all([text(handle.stdout), text(handle.stderr), handle.exitCode], {
-      concurrency: "unbounded",
-    });
+    const [out, err, code] = yield* Effect.all(
+      [text(handle.stdout), text(handle.stderr), handle.exitCode],
+      {
+        concurrency: "unbounded",
+      },
+    );
     return { code: Number(code), out, err };
   }).pipe(
     Effect.scoped,

@@ -92,7 +92,9 @@ export type Loaded = {
   readonly stepper: Stepper;
   readonly execution: Execution;
   readonly declaration: Declaration;
-  readonly handler: (cmd: string) => Option.Option<(cmd: unknown) => Effect.Effect<Outcome<unknown, unknown>, unknown>>;
+  readonly handler: (
+    cmd: string,
+  ) => Option.Option<(cmd: unknown) => Effect.Effect<Outcome<unknown, unknown>, unknown>>;
 };
 
 /** The one Cmd that only the chaos program may run. */
@@ -136,7 +138,9 @@ export class ProgramLoader extends Context.Service<
             }
 
             const loaded = yield* Effect.fromResult(stepper(programs[name])).pipe(
-              Effect.mapError((cause) => new ProgramDown({ reason: "load", error: "ProgramDown", cause })),
+              Effect.mapError(
+                (cause) => new ProgramDown({ reason: "load", error: "ProgramDown", cause }),
+              ),
             );
 
             return {
@@ -145,10 +149,15 @@ export class ProgramLoader extends Context.Service<
               declaration: {
                 name: loaded.program.name,
                 v: loaded.program.state.v,
-                ...(loaded.program.maxDeliveries === undefined ? {} : { maxDeliveries: loaded.program.maxDeliveries }),
+                ...(loaded.program.maxDeliveries === undefined
+                  ? {}
+                  : { maxDeliveries: loaded.program.maxDeliveries }),
                 ...(loaded.program.policy === undefined ? {} : { policy: loaded.program.policy }),
                 writes: Rec.fromEntries(
-                  Arr.map(Rec.toEntries(loaded.program.writes), ([name, p]) => [name, { personOnly: p.personOnly }]),
+                  Arr.map(Rec.toEntries(loaded.program.writes), ([name, p]) => [
+                    name,
+                    { personOnly: p.personOnly },
+                  ]),
                 ),
                 inputs: Rec.fromEntries(
                   Arr.map(Rec.toEntries(loaded.program.inputs), ([name, p]) => [
@@ -162,11 +171,17 @@ export class ProgramLoader extends Context.Service<
                 const owner = CHAOS_ONLY[cmd];
                 const run = Rec.has(handlers, cmd) ? handlers[cmd] : undefined;
 
-                if (run === undefined || BUILT_IN.has(cmd) || (owner !== undefined && owner !== name)) {
+                if (
+                  run === undefined ||
+                  BUILT_IN.has(cmd) ||
+                  (owner !== undefined && owner !== name)
+                ) {
                   return Option.none();
                 }
 
-                return Option.some((value: unknown) => run(value).pipe(Effect.provideContext(context)));
+                return Option.some((value: unknown) =>
+                  run(value).pipe(Effect.provideContext(context)),
+                );
               },
             };
           }),
@@ -204,7 +219,11 @@ export class CheckedWriter extends Context.Service<
       stream: string,
       event: Event,
     ) => Effect.Effect<Appended, LedgerError | SessionManagerError | SigningRefused | NotGranted>;
-    readonly own: (id: string, stream: string, event: Event) => Effect.Effect<Appended, LedgerError | SigningRefused>;
+    readonly own: (
+      id: string,
+      stream: string,
+      event: Event,
+    ) => Effect.Effect<Appended, LedgerError | SigningRefused>;
   }
 >()("@kampus/libfabrika/runtime/Entry.CheckedWriter") {}
 
@@ -223,9 +242,10 @@ export {
  *
  * @category services
  */
-export class Alarm extends Context.Service<Alarm, { readonly set: (at: number | null) => Effect.Effect<void> }>()(
-  "@kampus/libfabrika/runtime/Entry.Alarm",
-) {}
+export class Alarm extends Context.Service<
+  Alarm,
+  { readonly set: (at: number | null) => Effect.Effect<void> }
+>()("@kampus/libfabrika/runtime/Entry.Alarm") {}
 
 /**
  * Service that sends the process's ended spans on to its JobRecord, with its services captured at
@@ -237,13 +257,14 @@ export class Recording extends Context.Service<
   Recording,
   { readonly flush: Effect.Effect<unknown, LedgerError | SinkError> }
 >()("@kampus/libfabrika/runtime/Entry.Recording") {
-  static readonly layer: Layer.Layer<Recording, never, SpanSink | RecordManager | Archive> = Layer.effect(
-    Recording,
-    Effect.gen(function* () {
-      const sink = yield* SpanSink;
-      const context = yield* Effect.context<RecordManager | Archive>();
+  static readonly layer: Layer.Layer<Recording, never, SpanSink | RecordManager | Archive> =
+    Layer.effect(
+      Recording,
+      Effect.gen(function* () {
+        const sink = yield* SpanSink;
+        const context = yield* Effect.context<RecordManager | Archive>();
 
-      return { flush: sink.flush.pipe(Effect.provideContext(context)) };
-    }),
-  );
+        return { flush: sink.flush.pipe(Effect.provideContext(context)) };
+      }),
+    );
 }

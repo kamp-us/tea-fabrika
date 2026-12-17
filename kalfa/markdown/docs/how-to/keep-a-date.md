@@ -13,7 +13,10 @@ import { Effect, Schema } from "effect";
 
 const Task = Schema.toCodecJson(Schema.Struct({ due: Schema.Date }));
 
-const written = Frontmatter.write({ data: { due: new Date("2026-12-01T00:00:00Z") }, body: "" }, Task);
+const written = Frontmatter.write(
+  { data: { due: new Date("2026-12-01T00:00:00Z") }, body: "" },
+  Task,
+);
 // Result.succeed("---\ndue: 2026-12-01T00:00:00.000Z\n---\n")
 
 const due = Frontmatter.read("---\ndue: 2026-12-01T00:00:00.000Z\n---\n", Task).pipe(

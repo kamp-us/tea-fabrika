@@ -8,13 +8,16 @@ runs over the memory pair runs over a real WebSocket unchanged.
 Install `@effect/platform-node` at Effect's version, and provide its WebSocket Layer with the format:
 
 ```ts
-import { Effect, Schema, Stream } from "effect";
 import { NodeSocket } from "@effect/platform-node";
 import { Format, Transport } from "@kalfa/transport";
+import { Effect, Schema, Stream } from "effect";
 
 const Progress = Schema.TaggedStruct("Progress", { done: Schema.Int, of: Schema.Int });
 
-const program = Stream.make(Progress.make({ done: 1, of: 2 }), Progress.make({ done: 2, of: 2 })).pipe(
+const program = Stream.make(
+  Progress.make({ done: 1, of: 2 }),
+  Progress.make({ done: 2, of: 2 }),
+).pipe(
   Transport.encode(Progress),
   Transport.socket,
   Transport.decode(Progress),
@@ -37,7 +40,13 @@ socket it returns, so the stream uses the same connection and never dials again:
 
 ```ts
 const session = Effect.gen(function* () {
-  const connected = yield* Transport.connect({ versions: [1], features: [], challenge: Challenge, hello, answer: SignIn });
+  const connected = yield* Transport.connect({
+    versions: [1],
+    features: [],
+    challenge: Challenge,
+    hello,
+    answer: SignIn,
+  });
 
   yield* values.pipe(
     Transport.encode(Progress),
@@ -46,7 +55,10 @@ const session = Effect.gen(function* () {
     Stream.runForEach((progress) => Effect.log(progress)),
     Effect.provideService(Socket.Socket, connected.socket),
   );
-}).pipe(Effect.scoped, Effect.provide([NodeSocket.layerWebSocket("wss://example.test/socket"), Format.layerJsonRpc]));
+}).pipe(
+  Effect.scoped,
+  Effect.provide([NodeSocket.layerWebSocket("wss://example.test/socket"), Format.layerJsonRpc]),
+);
 ```
 
 The chain reads first the frames that came in with the answer, then the rest. Acquiring `connected.socket`'s reader a

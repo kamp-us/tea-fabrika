@@ -63,7 +63,14 @@ export function demoFacts(): readonly Fact[] {
       })),
     );
   const rulings: Fact[] = RULINGS.map(({ ruling }) => ({ type: "ruling_needed", ...ruling }));
-  return [...planned, ...approved(CHANGED), ...revised, ...approved(STUCK), ...reviewed, ...rulings];
+  return [
+    ...planned,
+    ...approved(CHANGED),
+    ...revised,
+    ...approved(STUCK),
+    ...reviewed,
+    ...rulings,
+  ];
 }
 
 /** The demo's facts as ledger entries, numbered from 1: what `memoryLedger` starts from. */

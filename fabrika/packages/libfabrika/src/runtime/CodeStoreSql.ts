@@ -2,12 +2,16 @@
  * The SQL layer for `CodeStore`: one `code` table of hash and source, made on first use.
  */
 import { Effect, Layer, Option, Schema } from "effect";
+
 import type { Sql } from "../Sql.ts";
 import { BuiltProgram } from "./Built.ts";
 import { BadRow, CodeStore, CodeStoreError, Storage } from "./CodeStore.ts";
 
 const stored = <A>(step: () => A) =>
-  Effect.try({ try: step, catch: (cause) => new CodeStoreError({ reason: new Storage({ cause }) }) });
+  Effect.try({
+    try: step,
+    catch: (cause) => new CodeStoreError({ reason: new Storage({ cause }) }),
+  });
 
 /**
  * Layer that provides `CodeStore` over the given SQL handle.

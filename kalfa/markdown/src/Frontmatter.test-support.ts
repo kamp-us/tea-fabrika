@@ -8,9 +8,16 @@
 import { Arbitrary, Result, Schema } from "effect";
 import * as JsonSchema from "effect/JsonSchema";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
+
 import * as Frontmatter from "./Frontmatter.ts";
 
-export type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json };
+export type Json =
+  | null
+  | boolean
+  | number
+  | string
+  | ReadonlyArray<Json>
+  | { readonly [key: string]: Json };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Seeds and texts
@@ -22,10 +29,13 @@ const Seed = Schema.Struct({ noise: Schema.String.check(Schema.isMaxLength(8)), 
 export type Seed = typeof Seed.Type;
 
 /** Six seeds: one run's whole supply of randomness for texts. */
-export const seeds: Arbitrary.Arbitrary<ReadonlyArray<Seed>> = Arbitrary.array(Arbitrary.schema(Seed), {
-  minLength: 6,
-  maxLength: 6,
-});
+export const seeds: Arbitrary.Arbitrary<ReadonlyArray<Seed>> = Arbitrary.array(
+  Arbitrary.schema(Seed),
+  {
+    minLength: 6,
+    maxLength: 6,
+  },
+);
 
 export const at = (list: ReadonlyArray<string>, n: number): string => list[n % list.length] ?? "";
 
@@ -105,9 +115,9 @@ export const CONTROLS = [
   BOM,
 ];
 
-export const LETTERS = [0xe9, 0x15f, 0x130, 0x131, 0x3b1, 0x436, 0x8bbe, 0xfffd, 0x1f600, 0x10ffff, 0xd800, 0xdc00].map(
-  code,
-);
+export const LETTERS = [
+  0xe9, 0x15f, 0x130, 0x131, 0x3b1, 0x436, 0x8bbe, 0xfffd, 0x1f600, 0x10ffff, 0xd800, 0xdc00,
+].map(code);
 
 const MARKS = [
   "---",
@@ -240,7 +250,8 @@ export const TEXT_GROUPS: ReadonlyArray<TextGroup> = [
   group(
     "j",
     ["word ".repeat(40), "word ".repeat(1000), "x".repeat(200), "x".repeat(5000)],
-    (seed) => (seed.b % 2 === 0 ? "word ".repeat(40 + (seed.a % 960)) : "x".repeat(200 + (seed.a % 4800))),
+    (seed) =>
+      seed.b % 2 === 0 ? "word ".repeat(40 + (seed.a % 960)) : "x".repeat(200 + (seed.a % 4800)),
     (text) => text.length >= 200,
   ),
 ];
@@ -263,7 +274,8 @@ export const KEY_GROUPS: ReadonlyArray<TextGroup> = [
     id: "m",
     // Two keys that differ only in letter case or whitespace must meet in one map, so nothing here is random.
     pool: () => PAIRS,
-    reached: (pool) => pool.includes("Key") && pool.includes("key") && pool.includes("a b") && pool.includes("a  b"),
+    reached: (pool) =>
+      pool.includes("Key") && pool.includes("key") && pool.includes("a b") && pool.includes("a  b"),
   },
 ];
 
@@ -319,7 +331,11 @@ type Skeleton =
   | { readonly kind: "list"; readonly items: ReadonlyArray<Skeleton> }
   | {
       readonly kind: "map";
-      readonly entries: ReadonlyArray<{ readonly k: number; readonly v: Skeleton; readonly reuse: boolean }>;
+      readonly entries: ReadonlyArray<{
+        readonly k: number;
+        readonly v: Skeleton;
+        readonly reuse: boolean;
+      }>;
     };
 
 const leaf: Arbitrary.Arbitrary<Skeleton> = Arbitrary.schema(
@@ -332,9 +348,12 @@ const leaf: Arbitrary.Arbitrary<Skeleton> = Arbitrary.schema(
 );
 
 const entries = (inner: Arbitrary.Arbitrary<Skeleton>, width: number) =>
-  Arbitrary.array(Arbitrary.all({ k: Arbitrary.schema(Pick), v: inner, reuse: Arbitrary.schema(Schema.Boolean) }), {
-    maxLength: width,
-  });
+  Arbitrary.array(
+    Arbitrary.all({ k: Arbitrary.schema(Pick), v: inner, reuse: Arbitrary.schema(Schema.Boolean) }),
+    {
+      maxLength: width,
+    },
+  );
 
 // Depth `depth` below the top map, each level narrower than the one above.
 const level = (depth: number, width: number): Arbitrary.Arbitrary<Skeleton> => {
@@ -349,7 +368,10 @@ const level = (depth: number, width: number): Arbitrary.Arbitrary<Skeleton> => {
     items,
   }));
 
-  const map = Arbitrary.map(entries(inner, width), (items): Skeleton => ({ kind: "map", entries: items }));
+  const map = Arbitrary.map(entries(inner, width), (items): Skeleton => ({
+    kind: "map",
+    entries: items,
+  }));
 
   return Arbitrary.flatMap(Arbitrary.schema(Schema.Literals(["leaf", "list", "map"])), (pick) => {
     if (pick === "leaf") {
@@ -372,7 +394,10 @@ const realizeEntries = (items: Entries, pools: Pools): Record<string, Json> => {
     const previous = made.at(-1);
 
     // `reuse` puts the same object at two keys, which yaml would write as an anchor unless told not to.
-    made.push([key(pools, entry.k), entry.reuse && previous !== undefined ? previous[1] : realize(entry.v, pools)]);
+    made.push([
+      key(pools, entry.k),
+      entry.reuse && previous !== undefined ? previous[1] : realize(entry.v, pools),
+    ]);
   }
 
   return Object.fromEntries(made);
@@ -400,7 +425,9 @@ const realize = (skeleton: Skeleton, pools: Pools): Json => {
 /** What every variant's data holds besides the drawn entries, so groups (n) to (s) are in every one. */
 const structure = (pools: Pools): Record<string, Json> => {
   const shared = { [key(pools, 0)]: [key(pools, 1), text(pools, 1)], [key(pools, 2)]: {} };
-  const deep = { [key(pools, 0)]: { [key(pools, 1)]: { [key(pools, 2)]: { [key(pools, 3)]: text(pools, 3) } } } };
+  const deep = {
+    [key(pools, 0)]: { [key(pools, 1)]: { [key(pools, 2)]: { [key(pools, 3)]: text(pools, 3) } } },
+  };
 
   return {
     "t:null": null,
@@ -408,7 +435,11 @@ const structure = (pools: Pools): Record<string, Json> => {
     "t:false": false,
     "t:numbers": NUMBERS,
     "t:empty": [[], {}, [[]], [[[]]], [{}], [[], []]],
-    "t:lists": [[[[text(pools, 0)]]], [{ [key(pools, 0)]: [] }, {}], [null, true, 1, text(pools, 1), [], {}]],
+    "t:lists": [
+      [[[text(pools, 0)]]],
+      [{ [key(pools, 0)]: [] }, {}],
+      [null, true, 1, text(pools, 1), [], {}],
+    ],
     "t:maps": deep,
     "t:sharedA": shared,
     "t:sharedB": shared,
@@ -433,7 +464,11 @@ export const jsonReached = (data: Record<string, Json>): ReadonlyArray<string> =
     reached.push("n");
   }
 
-  if (Array.isArray(numbers) && numbers.length === NUMBERS.length && numbers.some((n) => Object.is(n, -0))) {
+  if (
+    Array.isArray(numbers) &&
+    numbers.length === NUMBERS.length &&
+    numbers.some((n) => Object.is(n, -0))
+  ) {
     reached.push("o");
   }
 
@@ -542,7 +577,9 @@ export const reachedBy = (variant: Variant): boolean => {
     return true;
   }
 
-  return KEY_GROUPS.includes(found) ? found.reached(variant.pools.keys) : found.reached(variant.pools.texts);
+  return KEY_GROUPS.includes(found)
+    ? found.reached(variant.pools.keys)
+    : found.reached(variant.pools.texts);
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -565,7 +602,9 @@ const CountSkeleton = Schema.Struct({
   when: Schema.Int.check(Schema.isBetween({ minimum: -8.64e15, maximum: 8.64e15 })),
 });
 
-const RecordSkeleton = Schema.Array(Schema.Struct({ k: Pick, v: Schema.Array(Schema.Array(Pick)) }));
+const RecordSkeleton = Schema.Array(
+  Schema.Struct({ k: Pick, v: Schema.Array(Schema.Array(Pick)) }),
+);
 
 /** One run: everything a law may draw. A law takes what it needs and ignores the rest. */
 export interface Run {
@@ -606,7 +645,9 @@ export const S2 = Schema.Struct({
 export const S3 = Schema.Struct({ count: Schema.FiniteFromString, label: Schema.String });
 
 /** S3's second half: a Date in the data and its ISO text in the file, through `Schema.toCodecJson`. */
-export const S3Date = Schema.toCodecJson(Schema.Struct({ when: Schema.Date, label: Schema.String }));
+export const S3Date = Schema.toCodecJson(
+  Schema.Struct({ when: Schema.Date, label: Schema.String }),
+);
 
 /** S4, a record of text keys to lists of lists of text. */
 export const S4 = Schema.Record(Schema.String, Schema.Array(Schema.Array(Schema.String)));
@@ -704,7 +745,20 @@ export const fenceFree = (texts: ReadonlyArray<string>): string =>
     .map((line) => `${line}\n`)
     .join("");
 
-const NEARLY = ["--- ", " ---", "----", "--", "---x", "--- # c", "---\t", `${BOM}---`, "***", "+++", "...", "- - -"];
+const NEARLY = [
+  "--- ",
+  " ---",
+  "----",
+  "--",
+  "---x",
+  "--- # c",
+  "---\t",
+  `${BOM}---`,
+  "***",
+  "+++",
+  "...",
+  "- - -",
+];
 
 /** Files with no frontmatter, by group (w) to (z). */
 export const bareFiles = (
@@ -725,7 +779,9 @@ export const bareFiles = (
     { group: "x", text: `---\n${fenceFree(texts)}${fenceFree([at(texts, 1)]).slice(0, -1)}` },
     ...["", "---", "---\n", "---\r\n"].map((t) => ({ group: "y", text: t })),
     ...mixedTexts(drawn).map((t) => ({ group: "z", text: unfenced(t) })),
-    ...TEXT_GROUPS.flatMap((g) => g.pool(drawn, true).map((t) => ({ group: "z", text: unfenced(t) }))),
+    ...TEXT_GROUPS.flatMap((g) =>
+      g.pool(drawn, true).map((t) => ({ group: "z", text: unfenced(t) })),
+    ),
   ];
 };
 
@@ -756,7 +812,12 @@ export const BROKEN: ReadonlyArray<Broken> = [
   { name: "a key indented past its sibling", lines: ["x: 1", "  b: 2"], at: undefined, minGood: 0 },
   { name: "a %YAML line", lines: ["%YAML 1.1", "a: 1"], at: undefined, minGood: 0 },
   { name: "a second document after ...", lines: ["...", "b: 2"], at: undefined, minGood: 0 },
-  { name: "a second document after a start marker", lines: ["--- ", "b: 2"], at: undefined, minGood: 1 },
+  {
+    name: "a second document after a start marker",
+    lines: ["--- ", "b: 2"],
+    at: undefined,
+    minGood: 1,
+  },
 ];
 
 // Every key the cases of BROKEN, UNREAD and `nested` write, which a line of data must not repeat: a repeated key is a syntax
@@ -767,7 +828,11 @@ const CASE_KEYS = new Set(["", "a", "b", "c", "d", "e", "x", "1", "true", "n1", 
  * `count` entries of `data` starting at `start`, as the YAML lines `write` makes of them: the lines of a file that is good
  * so far. An entry whose key a case writes is left out.
  */
-export const dataLines = (data: Record<string, Json>, start: number, count: number): ReadonlyArray<string> => {
+export const dataLines = (
+  data: Record<string, Json>,
+  start: number,
+  count: number,
+): ReadonlyArray<string> => {
   const entries = Object.entries(data).filter(([name]) => !CASE_KEYS.has(name));
   const from = entries.length === 0 ? 0 : start % entries.length;
   const chosen = Object.fromEntries(entries.slice(from, from + count));
@@ -834,7 +899,15 @@ export const nested = (
     ? [...around, ...lines]
     : [...around, `n${depth}:`, ...nested(depth - 1, lines, around).map((line) => `  ${line}`)];
 
-const REFUSED_FIELDS = ["number", "status", "decided", "supersedes", "tags", "draft", "meta"] as const;
+const REFUSED_FIELDS = [
+  "number",
+  "status",
+  "decided",
+  "supersedes",
+  "tags",
+  "draft",
+  "meta",
+] as const;
 
 type Field = (typeof REFUSED_FIELDS)[number];
 
@@ -868,12 +941,32 @@ export const refusedFiles = (
   return {
     valid: lines("number", valid.number),
     broken: [
-      { name: "text where an integer is wanted", field: "number", lines: lines("number", [`number: "${number}"`]) },
+      {
+        name: "text where an integer is wanted",
+        field: "number",
+        lines: lines("number", [`number: "${number}"`]),
+      },
       { name: "an integer below 1", field: "number", lines: lines("number", ["number: 0"]) },
-      { name: "a literal outside the three", field: "status", lines: lines("status", ["status: Accepted"]) },
-      { name: "a number where text is wanted", field: "decided", lines: lines("decided", [`decided: ${number}`]) },
-      { name: "a number in a list of text", field: "tags", lines: lines("tags", [`tags: [${number}]`]) },
-      ...REFUSED_FIELDS.map((field) => ({ name: `${field} missing`, field, lines: without(field) })),
+      {
+        name: "a literal outside the three",
+        field: "status",
+        lines: lines("status", ["status: Accepted"]),
+      },
+      {
+        name: "a number where text is wanted",
+        field: "decided",
+        lines: lines("decided", [`decided: ${number}`]),
+      },
+      {
+        name: "a number in a list of text",
+        field: "tags",
+        lines: lines("tags", [`tags: [${number}]`]),
+      },
+      ...REFUSED_FIELDS.map((field) => ({
+        name: `${field} missing`,
+        field,
+        lines: without(field),
+      })),
     ],
   };
 };

@@ -107,12 +107,12 @@ with the same `name` and `message`, and with enhanced error serialization (on by
 **Why this fits the ledger.** `wire.ts` already writes every answer as an `Exit` through `Schema.toCodecJson`, so each
 answer is plain JSON, and the object's calls never throw on purpose (`LedgerObject.ts`, the doc of `serve`). So:
 
-| Call      | Today (Alchemy)                 | Plain object                                  |
-| --------- | ------------------------------- | --------------------------------------------- |
-| `append`  | `Effect<unknown, unknown>`      | `Promise<unknown>` (the encoded `Appended`)   |
-| `wait`    | `Effect<unknown, unknown>`      | `Promise<unknown>` (the encoded `Waited`)     |
-| `read`    | `Stream<unknown, unknown>`      | `ReadableStream<Uint8Array>` of JSON lines    |
-| `streams` | `Stream<unknown, unknown>`      | `ReadableStream<Uint8Array>` of JSON lines    |
+| Call      | Today (Alchemy)            | Plain object                                |
+| --------- | -------------------------- | ------------------------------------------- |
+| `append`  | `Effect<unknown, unknown>` | `Promise<unknown>` (the encoded `Appended`) |
+| `wait`    | `Effect<unknown, unknown>` | `Promise<unknown>` (the encoded `Waited`)   |
+| `read`    | `Stream<unknown, unknown>` | `ReadableStream<Uint8Array>` of JSON lines  |
+| `streams` | `Stream<unknown, unknown>` | `ReadableStream<Uint8Array>` of JSON lines  |
 
 A thrown error then only means the call itself broke (the object reset, the network, an overload), which `Stub.ts`
 already maps to `Unreachable`. The object's class would run the Effect side with `Effect.runPromise` for `append` and

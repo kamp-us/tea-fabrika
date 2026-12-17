@@ -7,8 +7,10 @@
  * The repo's root is the nearest folder at or above the folder it is called in that holds `.git`, and `kalfa` reads the `package.json` of the nearest package between the two. Every subcommand starts in the root, and is told the folder `kalfa` was called in. A `kalfa` that is not the one the repo installed hands the run to that one, with the same arguments, and ends with its exit code; `--skip-infer` as the first argument, or `KALFA_SKIP_INFER` set, runs this copy instead. Both variables, and `KALFA_HERE` that a deferred copy is started with, are taken out of the environment once read, so a `kalfa` that a subcommand starts finds its own folders. The exit code is `main`'s, and an exit that is not a success ends 2. Both standard streams are written out before the process exits: Effect's `runMain` calls `process.exit` at once for a code that is not 0, and a pipe may still hold output that has not been read. A reader that closes early, as in `kalfa --help | head -n 1`, is the reader's business: the write to its closed pipe is ignored and the run keeps its own exit code. Any other error of a standard stream ends the run as a failure.
  */
 import { findPackageJSON } from "node:module"; // edge: the folder this copy runs from, as Node itself resolves it
+
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Effect, Exit, Layer, Predicate } from "effect";
+
 import { decide, own, route } from "./internal/copy.ts";
 import { entry } from "./internal/entry.ts";
 import { layerNode, Packages } from "./internal/packages.ts";
@@ -60,7 +62,8 @@ if (import.meta.main) {
   NodeRuntime.runMain(Effect.provide(program, platform), {
     disableErrorReporting: true,
     teardown: (exit, onExit) => {
-      const code = Exit.isSuccess(exit) && Predicate.isNumber(exit.value) && !broken ? exit.value : 2;
+      const code =
+        Exit.isSuccess(exit) && Predicate.isNumber(exit.value) && !broken ? exit.value : 2;
 
       // An empty write ends when everything before it is written, so each callback runs after that stream is whole.
       process.stdout.write("", () => process.stderr.write("", () => onExit(code)));

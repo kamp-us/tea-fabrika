@@ -3,6 +3,7 @@
  * platform alarm. The journal on the Ledger stays the truth; a row holds what a wake needs to find the journal again, and two hints.
  */
 import { Effect, Option, Schema } from "effect";
+
 import { Name, Pid } from "../../internal/schemas.ts";
 
 /** An inbox revision a row counts from: 0 before the first entry. */
@@ -71,14 +72,17 @@ const decodeRow = Schema.decodeUnknownOption(codec);
 /** A stored value as a row, or a defect that names its key: bad bytes are never read as no row. */
 const read = (key: string, value: unknown): Effect.Effect<Row> =>
   Option.match(decodeRow(value), {
-    onNone: () => Effect.die(new Error(`the runner's row ${key} does not read as a hosted process`)),
+    onNone: () =>
+      Effect.die(new Error(`the runner's row ${key} does not read as a hosted process`)),
     onSome: Effect.succeed,
   });
 
 /** The rows of the KV storage `kv`, by name. */
 export const rowsOn = (kv: Kv) => ({
   /** Every row, in name order. */
-  all: Effect.suspend(() => Effect.forEach([...kv.list({ prefix: PREFIX })], ([key, value]) => read(key, value))),
+  all: Effect.suspend(() =>
+    Effect.forEach([...kv.list({ prefix: PREFIX })], ([key, value]) => read(key, value)),
+  ),
   /** The row of one name, or none. */
   of: (name: Name): Effect.Effect<Option.Option<Row>> =>
     Effect.suspend(() => {
@@ -87,6 +91,8 @@ export const rowsOn = (kv: Kv) => ({
 
       return value === undefined ? Effect.succeedNone : Effect.asSome(read(key, value));
     }),
-  put: (row: Row): Effect.Effect<void> => Effect.sync(() => kv.put(keyOf(row.process), encodeRow(row))),
-  delete: (name: Name): Effect.Effect<void> => Effect.asVoid(Effect.sync(() => kv.delete(keyOf(name)))),
+  put: (row: Row): Effect.Effect<void> =>
+    Effect.sync(() => kv.put(keyOf(row.process), encodeRow(row))),
+  delete: (name: Name): Effect.Effect<void> =>
+    Effect.asVoid(Effect.sync(() => kv.delete(keyOf(name)))),
 });

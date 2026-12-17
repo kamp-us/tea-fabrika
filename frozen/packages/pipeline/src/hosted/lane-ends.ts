@@ -31,6 +31,7 @@ import {
 } from "@kampus/fabrika-old";
 import { Arbitrary, Clock, Duration, Effect, Exit, Layer, Schedule, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
+
 import { plans86b } from "../asks/cases.ts";
 import type { Fact } from "../asks/ledger.ts";
 import { ensureName, memoryLedger } from "../asks/ledger.ts";
@@ -143,7 +144,9 @@ const fixedChild =
 
       return yield* row;
     });
-    const decodeRow = Schema.decodeUnknownExit(Schema.fromJsonString(Schema.Struct({ outcome: Schema.Unknown })));
+    const decodeRow = Schema.decodeUnknownExit(
+      Schema.fromJsonString(Schema.Struct({ outcome: Schema.Unknown })),
+    );
     return Stream.fromEffect(
       look.pipe(
         Effect.repeat({ until: (r) => r !== undefined, schedule: EVERY }),
@@ -189,7 +192,10 @@ export interface ChildPlan {
   readonly after: Effect.Effect<void>;
 }
 
-const childProgram = (planOf: (name: string) => ChildPlan, ended: (name: string, at: number) => void) =>
+const childProgram = (
+  planOf: (name: string) => ChildPlan,
+  ended: (name: string, at: number) => void,
+) =>
   defineProgram({
     name: "stand-in-child",
     description: "A lane's child that writes its outcome row, or not, then exits.",
@@ -251,7 +257,14 @@ export interface Case {
 
 /** The world a case runs in: one approved plan on a fresh memory ledger, under the TestClock. */
 export const worldOf = () =>
-  Layer.mergeAll(memoryLedger(plan.facts).layer, outside, work, noFaults, nodeServices, TestClock.layer());
+  Layer.mergeAll(
+    memoryLedger(plan.facts).layer,
+    outside,
+    work,
+    noFaults,
+    nodeServices,
+    TestClock.layer(),
+  );
 
 /** The lane every case runs: the plan's. */
 export const LANE = laneOf(plan.id);
@@ -271,8 +284,12 @@ export const startLane = (
     yield* cast(LANE, "job", job, HOLDER);
     const timing = { holder: HOLDER, ttlMs: TTL_MS, renewEveryMs: TTL_MS / 4 };
     const say = () => {};
-    yield* serve({ name: LANE, program: hostedStage(laneOfVariant(variant), say), ...timing }).pipe(Effect.orDie);
-    yield* serveChildren(LANE, (child) => serve({ name: child, program, ...timing }).pipe(Effect.orDie));
+    yield* serve({ name: LANE, program: hostedStage(laneOfVariant(variant), say), ...timing }).pipe(
+      Effect.orDie,
+    );
+    yield* serveChildren(LANE, (child) =>
+      serve({ name: child, program, ...timing }).pipe(Effect.orDie),
+    );
   });
 
 /** One tick of the case's clock: 50 ms of virtual time, then room for every fiber to run. */
@@ -293,7 +310,8 @@ const SETTLE_TICKS = 20;
  * Run one lane whose children end as `endings` says, in the order the lane starts them, until the
  * lane writes its outcome row or `limitMs` of virtual time pass with every child it started ended.
  */
-export const runCase = (o: Case): Effect.Effect<Seen> => caseIn(o).pipe(Effect.scoped, Effect.provide(worldOf()));
+export const runCase = (o: Case): Effect.Effect<Seen> =>
+  caseIn(o).pipe(Effect.scoped, Effect.provide(worldOf()));
 
 /**
  * `runCase`, and the whole ledger log at its end, in the ledger's own order (experiment 139). The

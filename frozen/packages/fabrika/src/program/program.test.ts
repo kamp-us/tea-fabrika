@@ -1,9 +1,11 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
+
 import { defineMachine } from "@demlik/tea";
 import { run as runMachine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Context, Deferred, Effect, Fiber, Layer, Schema, Stream } from "effect";
+
 import { ear } from "./ear.ts";
 import { WINDOW } from "./outbox.ts";
 import {
@@ -39,7 +41,11 @@ class Clock extends Context.Service<Clock, { readonly now: () => number }>()("To
 
 /** The toy's one machine: how many names it has greeted. */
 const tally = defineMachine({
-  types: { model: {} as { readonly greeted: number }, msg: {} as { type: "greeted" }, ctx: undefined },
+  types: {
+    model: {} as { readonly greeted: number },
+    msg: {} as { type: "greeted" },
+    ctx: undefined,
+  },
   cmds: [],
   init: (loaded) => [loaded ?? { greeted: 0 }, []],
   update: { greeted: (s) => [{ greeted: s.greeted + 1 }, []] },
@@ -97,7 +103,10 @@ const quiet = { salute: "hello", loud: false } as const;
 
 /** Whether the run is still going a moment from now. */
 const stillRunning = (run: AnyRun) =>
-  Effect.raceFirst(run.ended.pipe(Effect.as(false)), Effect.sleep("20 millis").pipe(Effect.as(true)));
+  Effect.raceFirst(
+    run.ended.pipe(Effect.as(false)),
+    Effect.sleep("20 millis").pipe(Effect.as(true)),
+  );
 
 /** Start the greeter in a scope with its clock and `listeners`, and hand what the starter holds to `body`. */
 const withGreeter = <A, E>(
@@ -121,16 +130,18 @@ describe("a running program", () => {
   it("is told names one after another, over time, its listeners hear each answer in order, and it keeps running until it is stopped", async () => {
     const counts = ear<number>();
     const greetings = ear<unknown>();
-    const seen = await withGreeter({ count: counts.hear, greeting: greetings.hear }, ({ run, stop }) =>
-      Effect.gen(function* () {
-        const first = yield* tell(run, "name", "ada");
-        const one = yield* counts.upTo(1);
-        const later = [yield* tell(run, "name", "alan"), yield* tell(run, "name", "grace")];
-        const all = yield* counts.upTo(3);
-        const running = yield* stillRunning(run);
-        const ended = yield* stop;
-        return { first, one, later, all, running, ended, after: yield* tell(run, "name", "lin") };
-      }),
+    const seen = await withGreeter(
+      { count: counts.hear, greeting: greetings.hear },
+      ({ run, stop }) =>
+        Effect.gen(function* () {
+          const first = yield* tell(run, "name", "ada");
+          const one = yield* counts.upTo(1);
+          const later = [yield* tell(run, "name", "alan"), yield* tell(run, "name", "grace")];
+          const all = yield* counts.upTo(3);
+          const running = yield* stillRunning(run);
+          const ended = yield* stop;
+          return { first, one, later, all, running, ended, after: yield* tell(run, "name", "lin") };
+        }),
     );
 
     expect(seen).toEqual({
@@ -151,9 +162,17 @@ describe("a running program", () => {
 
   it("tell answers at once: bad_shape for a value its input refuses, no_cell for a name it has no input for", async () => {
     const words = await withGreeter({}, ({ run }) =>
-      Effect.all([tell(run, "name", "Alan"), run.tell("colour", "red"), run.tell("name", 7), run.tell("name", "ada")], {
-        concurrency: 1,
-      }),
+      Effect.all(
+        [
+          tell(run, "name", "Alan"),
+          run.tell("colour", "red"),
+          run.tell("name", 7),
+          run.tell("name", "ada"),
+        ],
+        {
+          concurrency: 1,
+        },
+      ),
     );
     expect(words).toEqual(["bad_shape", "no_cell", "bad_shape", "queued"]);
   });
@@ -231,7 +250,11 @@ describe("a running program", () => {
     const heard = ear<number>();
     const kept = await Effect.runPromise(
       Effect.gen(function* () {
-        const started = yield* start(many, {}, { each: (v) => heard.hear(refs.push(new WeakRef(v))) });
+        const started = yield* start(
+          many,
+          {},
+          { each: (v) => heard.hear(refs.push(new WeakRef(v))) },
+        );
 
         if (started.kind !== "running") {
           return null;
@@ -326,9 +349,13 @@ describe("closing an input, like the end of stdin", () => {
     const counts = ear<number>();
     const seen = await withGreeter({ count: counts.hear }, ({ run, close }) =>
       Effect.gen(function* () {
-        const told = yield* Effect.forEach(["ada", "alan", "grace"], (name) => tell(run, "name", name), {
-          concurrency: 1,
-        });
+        const told = yield* Effect.forEach(
+          ["ada", "alan", "grace"],
+          (name) => tell(run, "name", name),
+          {
+            concurrency: 1,
+          },
+        );
         close("name");
         const afterClose = yield* tell(run, "name", "lin");
         close("name");
@@ -502,7 +529,12 @@ describe("pipe: one program's output into another's input", () => {
           return null;
         }
 
-        const source = yield* pipe({ program: lines, flags: { lines: sent } }, "line", target, "line");
+        const source = yield* pipe(
+          { program: lines, flags: { lines: sent } },
+          "line",
+          target,
+          "line",
+        );
 
         if (source.kind !== "running") {
           return null;
@@ -512,8 +544,9 @@ describe("pipe: one program's output into another's input", () => {
         return { from, to: yield* target.run.ended, said: said.values };
       }).pipe(Effect.scoped),
     );
-  const why = (ended: { readonly kind: string; readonly cause?: Cause.Cause<unknown> } | undefined) =>
-    ended?.cause === undefined ? "" : String(Cause.squash(ended.cause));
+  const why = (
+    ended: { readonly kind: string; readonly cause?: Cause.Cause<unknown> } | undefined,
+  ) => (ended?.cause === undefined ? "" : String(Cause.squash(ended.cause)));
 
   it("each value flows through, and when the upstream ends the downstream input closes and it ends on its own", async () => {
     const seen = await piped(echo, ["one", "two", "three"]);
@@ -539,15 +572,25 @@ describe("pipe: one program's output into another's input", () => {
         }
 
         target.close("line");
-        const source = yield* pipe({ program: lines, flags: { lines: ["one"] } }, "line", target, "line");
+        const source = yield* pipe(
+          { program: lines, flags: { lines: ["one"] } },
+          "line",
+          target,
+          "line",
+        );
         return source.kind === "running" ? yield* source.run.ended : null;
       }).pipe(Effect.scoped),
     );
     expect(closedFirst?.kind).toBe("failed");
-    expect(why(closedFirst ?? undefined)).toMatch(/lines sent line down a pipe that answered closed/);
+    expect(why(closedFirst ?? undefined)).toMatch(
+      /lines sent line down a pipe that answered closed/,
+    );
 
     // Fit cannot see a pattern (Effect 4.0.0 leaves it out of JSON Schema), so the tell is what catches it.
-    const small = defineProgram({ ...echo, inputs: { line: input(Word, "A word in small letters.") } });
+    const small = defineProgram({
+      ...echo,
+      inputs: { line: input(Word, "A word in small letters.") },
+    });
     const refused = await piped(small, ["ok", "LOUD", "never"]);
     expect(why(refused?.from)).toMatch(/lines sent line down a pipe that answered bad_shape/);
     // The value before the refused one went through; the downstream ended once its input closed.
@@ -700,57 +743,61 @@ describe("pipe into an input that acks (experiment 75d)", () => {
       }),
   );
 
-  it.live("into an input that does not ack, the sender never waits on the receiver: a pipe as before", () =>
-    Effect.gen(function* () {
-      let sent = 0;
-      const counts = defineProgram({
-        name: "counts",
-        description: "Sends 0, 1, 2, ... then ends.",
-        inputs: {},
-        outputs: { n: output(Schema.Int, "A number.") },
-        main: ({ send }) =>
-          Effect.forEach(
-            Array.from({ length: 4 * WINDOW }, (_, i) => i),
-            (i) => send("n", i).pipe(Effect.andThen(Effect.sync(() => sent++))),
-            { discard: true, concurrency: 1 },
-          ),
-      });
-      const go = Effect.runSync(Deferred.make<void>());
-      const got: number[] = [];
-      const late = defineProgram({
-        name: "late",
-        description: "Reads numbers once it is let go.",
-        inputs: { n: input(Schema.Int, "A number.") },
-        outputs: {},
-        main: ({ serve }) =>
-          Deferred.await(go).pipe(Effect.andThen(serve({ n: (n) => Effect.sync(() => got.push(n)) }))),
-      });
-      const seen = yield* Effect.gen(function* () {
-        const target = yield* start(late, {});
+  it.live(
+    "into an input that does not ack, the sender never waits on the receiver: a pipe as before",
+    () =>
+      Effect.gen(function* () {
+        let sent = 0;
+        const counts = defineProgram({
+          name: "counts",
+          description: "Sends 0, 1, 2, ... then ends.",
+          inputs: {},
+          outputs: { n: output(Schema.Int, "A number.") },
+          main: ({ send }) =>
+            Effect.forEach(
+              Array.from({ length: 4 * WINDOW }, (_, i) => i),
+              (i) => send("n", i).pipe(Effect.andThen(Effect.sync(() => sent++))),
+              { discard: true, concurrency: 1 },
+            ),
+        });
+        const go = Effect.runSync(Deferred.make<void>());
+        const got: number[] = [];
+        const late = defineProgram({
+          name: "late",
+          description: "Reads numbers once it is let go.",
+          inputs: { n: input(Schema.Int, "A number.") },
+          outputs: {},
+          main: ({ serve }) =>
+            Deferred.await(go).pipe(
+              Effect.andThen(serve({ n: (n) => Effect.sync(() => got.push(n)) })),
+            ),
+        });
+        const seen = yield* Effect.gen(function* () {
+          const target = yield* start(late, {});
 
-        if (target.kind !== "running") {
-          return null;
-        }
+          if (target.kind !== "running") {
+            return null;
+          }
 
-        const source = yield* pipe({ program: counts, flags: {} }, "n", target, "n");
+          const source = yield* pipe({ program: counts, flags: {} }, "n", target, "n");
 
-        if (source.kind !== "running") {
-          return null;
-        }
+          if (source.kind !== "running") {
+            return null;
+          }
 
-        const from = yield* source.run.ended;
-        const before = got.length;
-        yield* Deferred.succeed(go, undefined);
-        return { from, sent, before, to: yield* target.run.ended };
-      }).pipe(Effect.scoped);
-      expect(seen).toEqual({
-        from: { kind: "ended", unread: {} },
-        sent: 4 * WINDOW,
-        before: 0,
-        to: { kind: "ended", unread: {} },
-      });
-      expect(got).toHaveLength(4 * WINDOW);
-    }),
+          const from = yield* source.run.ended;
+          const before = got.length;
+          yield* Deferred.succeed(go, undefined);
+          return { from, sent, before, to: yield* target.run.ended };
+        }).pipe(Effect.scoped);
+        expect(seen).toEqual({
+          from: { kind: "ended", unread: {} },
+          sent: 4 * WINDOW,
+          before: 0,
+          to: { kind: "ended", unread: {} },
+        });
+        expect(got).toHaveLength(4 * WINDOW);
+      }),
   );
 });
 
@@ -971,12 +1018,19 @@ describe("call: a program run like a command", () => {
   it("tells its inputs, closes them, waits for its end and answers every value it sent, in order", async () => {
     const others: number[] = [];
     const called = await Effect.runPromise(
-      call(adder, { by: 10 }, { told: { n: [1, 2, 3, 4, 5] }, listeners: { sum: (s) => others.push(s) } }),
+      call(
+        adder,
+        { by: 10 },
+        { told: { n: [1, 2, 3, 4, 5] }, listeners: { sum: (s) => others.push(s) } },
+      ),
     );
     expect(called).toEqual({
       kind: "called",
       ended: { kind: "ended", unread: {} },
-      heard: [...[11, 12, 13, 14, 15].map((value) => ({ name: "sum", value })), { name: "count", value: 5 }],
+      heard: [
+        ...[11, 12, 13, 14, 15].map((value) => ({ name: "sum", value })),
+        { name: "count", value: 5 },
+      ],
     });
     expect(others).toEqual([11, 12, 13, 14, 15]);
   });
@@ -1001,7 +1055,9 @@ describe("call: a program run like a command", () => {
       outputs: {},
       main: () => Effect.never,
     });
-    const called = await Effect.runPromise(call(forever, {}, { stopOn: Effect.sleep("20 millis") }));
+    const called = await Effect.runPromise(
+      call(forever, {}, { stopOn: Effect.sleep("20 millis") }),
+    );
     expect(called.kind === "called" && called.ended.kind).toBe("stopped");
   });
 

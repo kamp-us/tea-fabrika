@@ -1,8 +1,16 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { Deferred, Effect, Exit } from "effect";
 import { expect, it } from "vitest";
 
@@ -14,14 +22,19 @@ interface Life {
   readonly exited: Effect.Effect<number | null>;
 }
 
-const kill = (life: Life) => Effect.sync(() => life.child.kill("SIGKILL")).pipe(Effect.andThen(life.exited));
+const kill = (life: Life) =>
+  Effect.sync(() => life.child.kill("SIGKILL")).pipe(Effect.andThen(life.exited));
 
 const life = (home: string, folder: string, line: string) =>
   Effect.acquireRelease(
     Effect.sync((): Life => {
-      const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", HOST, home, folder, line], {
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const child = spawn(
+        process.execPath,
+        ["--disable-warning=ExperimentalWarning", HOST, home, folder, line],
+        {
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
       let output = "";
       child.stdout!.on("data", (chunk) => {
         output += String(chunk);

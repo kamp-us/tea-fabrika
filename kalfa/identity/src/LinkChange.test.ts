@@ -2,11 +2,19 @@
 // `read` and, signed validly by D, by `apply`. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
+
 import * as Change from "./Change.ts";
 import { answer, contextFor, kept, N, sceneTexture, signText } from "./History.test-support.ts";
 import * as Ids from "./Ids.ts";
 import { SEED } from "./Keys.test-support.ts";
-import { accountOf, badBodies, drawnOf, linkedText, linkScene, linkTexture } from "./Links.test-support.ts";
+import {
+  accountOf,
+  badBodies,
+  drawnOf,
+  linkedText,
+  linkScene,
+  linkTexture,
+} from "./Links.test-support.ts";
 
 const LINKED = `{"_tag":"linked","project":"p1","account":{"site":"github","id":583231}}\n`;
 
@@ -40,7 +48,9 @@ it.effect.prop(
           const read = Change.read(text);
 
           expect(Result.isSuccess(read), `${text}: reads`).toBe(true);
-          expect(Result.map(read, Change.text), `${text}: writes back`).toEqual(Result.succeed(text));
+          expect(Result.map(read, Change.text), `${text}: writes back`).toEqual(
+            Result.succeed(text),
+          );
           expect(Result.getOrUndefined(read), `${text}: the change`).toEqual({
             _tag: "linked",
             project: ctx.project,
@@ -66,9 +76,10 @@ it.effect.prop(
 
       for (const site of s.drawn.sites) {
         for (const { note, body } of badBodies(s.ctx.project, site, s.drawn.ids[2])) {
-          expect(answer(s.project.apply(kept(signText(body, s.ctx.world(N.D)), s.at))), `${note}: apply`).toBe(
-            "NotAChange",
-          );
+          expect(
+            answer(s.project.apply(kept(signText(body, s.ctx.world(N.D)), s.at))),
+            `${note}: apply`,
+          ).toBe("NotAChange");
         }
       }
     }),

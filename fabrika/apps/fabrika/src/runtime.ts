@@ -11,8 +11,8 @@ import {
 } from "@kampus/libfabrika/workers/runtime";
 import { Effect, Layer, Predicate, Schema } from "effect";
 import { RateLimiter } from "effect/persistence";
-
 import { programs } from "virtual:fabrika-built";
+
 import { Gateway } from "./door.ts";
 
 export { projectTasksLayer } from "@kampus/libfabrika/workers/runtime";
@@ -78,7 +78,9 @@ export const projectRuntime = (ctx: DurableObjectState, env: Env) =>
                 raw: [],
                 personOnly: [],
                 name: (m) =>
-                  Predicate.isObjectOrArray(m) && Predicate.hasProperty(m, "_tag") && Predicate.isString(m._tag)
+                  Predicate.isObjectOrArray(m) &&
+                  Predicate.hasProperty(m, "_tag") &&
+                  Predicate.isString(m._tag)
                     ? m._tag
                     : undefined,
               },
@@ -86,7 +88,12 @@ export const projectRuntime = (ctx: DurableObjectState, env: Env) =>
             }).pipe(
               Layer.provide(
                 RateLimiter.layer.pipe(
-                  Layer.provide(RateLimiterSql.layer(options.sql, { build: config.build, policy: config.rateLimit })),
+                  Layer.provide(
+                    RateLimiterSql.layer(options.sql, {
+                      build: config.build,
+                      policy: config.rateLimit,
+                    }),
+                  ),
                 ),
               ),
             ),

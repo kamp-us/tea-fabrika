@@ -2,6 +2,7 @@ import { applyCell } from "@demlik/tea";
 import { ATTR } from "@kampus/fabrika-old";
 import { noSpend } from "@kampus/fabrika-old/agents/claude";
 import { describe, expect, it } from "vitest";
+
 import { gatherPack, type Review, type ReviewCmd, review } from "./review/machine.ts";
 import type { Ran } from "./review/reviewer.ts";
 import { WHOLE } from "./review/scripted.ts";
@@ -25,7 +26,12 @@ function reviewing(): Review {
 describe("a review's span, at its end", () => {
   it("a form code refused on every try says why, in the Check's words, and what both tries cost", () => {
     const refused = { rows: [], findings: [], skipped: [] };
-    const [again] = step(reviewing(), { type: "review_reviewed", ...at(1), form: refused, ran: RAN });
+    const [again] = step(reviewing(), {
+      type: "review_reviewed",
+      ...at(1),
+      form: refused,
+      ran: RAN,
+    });
     const [over] = step(again, { type: "review_reviewed", ...at(2), form: refused, ran: RAN });
     const tags = reviewDrawing("review", WHOLE.pr).tags?.(over) ?? {};
     expect(tags[ATTR.outcome]).toBe("stuck:draft_failed");
@@ -51,7 +57,12 @@ describe("a review's span, at its end", () => {
       findings: [],
       skipped: [],
     };
-    const [over] = step(reviewing(), { type: "review_reviewed", ...at(1), form: passing, ran: RAN });
+    const [over] = step(reviewing(), {
+      type: "review_reviewed",
+      ...at(1),
+      form: passing,
+      ran: RAN,
+    });
     const tags = reviewDrawing("review", WHOLE.pr).tags?.(over) ?? {};
     expect(tags[ATTR.outcome]).toBe("done");
     expect(ATTR.problems in tags).toBe(false);

@@ -85,7 +85,11 @@ export interface Connection {
     servers?: readonly acp.McpServer[],
   ) => Effect.Effect<Opened, AcpFailed>;
   /** Set a config option by its category (`model`, `thought_level`, `mode`). Answers the options as they stand after. */
-  readonly configure: (session: Opened, category: string, value: string) => Effect.Effect<Opened, AcpFailed>;
+  readonly configure: (
+    session: Opened,
+    category: string,
+    value: string,
+  ) => Effect.Effect<Opened, AcpFailed>;
   readonly prompt: (session: string, text: string) => Effect.Effect<acp.PromptResponse, AcpFailed>;
   readonly cancel: (session: string) => Effect.Effect<void, AcpFailed>;
   /** The last of what the harness wrote on stderr: for a failure's message, never shown on its own. */
@@ -156,7 +160,9 @@ export const connect = (
           env: { ...harness.env },
           extendEnv: false,
           forceKillAfter: "3 seconds",
-          ...(harness.lifeline === true ? { additionalFds: { fd3: { type: "input" as const } } } : {}),
+          ...(harness.lifeline === true
+            ? { additionalFds: { fd3: { type: "input" as const } } }
+            : {}),
         }),
       )
       .pipe(Effect.mapError(failed("spawn")));
@@ -219,7 +225,9 @@ export const connect = (
               resolve(response);
             };
             // A turn cancelled while it waits answers `cancelled`, as ACP asks of a client.
-            ctx.signal.addEventListener("abort", () => answer({ outcome: { outcome: "cancelled" } }));
+            ctx.signal.addEventListener("abort", () =>
+              answer({ outcome: { outcome: "cancelled" } }),
+            );
             heard({ kind: "ask", ask: { id: `ask-${asks}`, request: ctx.params, answer } });
           }),
       );
@@ -245,7 +253,9 @@ export const connect = (
         },
         clientInfo: { name: "tea-fabrika", version: "0" },
       }),
-    ).pipe(Effect.mapError((e) => ({ ...e, message: `${e.message}${tail === "" ? "" : `\n${tail}`}` })));
+    ).pipe(
+      Effect.mapError((e) => ({ ...e, message: `${e.message}${tail === "" ? "" : `\n${tail}`}` })),
+    );
 
     const can = (how: "load" | "resume") =>
       how === "load"
@@ -262,18 +272,21 @@ export const connect = (
 
       if (how === "new") {
         return call("session/new", () =>
-          agent.request<acp.NewSessionResponse, acp.NewSessionRequest>(acp.methods.agent.session.new, base),
+          agent.request<acp.NewSessionResponse, acp.NewSessionRequest>(
+            acp.methods.agent.session.new,
+            base,
+          ),
         ).pipe(Effect.map((r) => openedOf(r.sessionId, r)));
       }
 
       const sessionId = id ?? "";
       return how === "load"
-        ? call("session/load", () => agent.request(acp.methods.agent.session.load, { ...base, sessionId })).pipe(
-            Effect.map((r) => openedOf(sessionId, r)),
-          )
-        : call("session/resume", () => agent.request(acp.methods.agent.session.resume, { ...base, sessionId })).pipe(
-            Effect.map((r) => openedOf(sessionId, r)),
-          );
+        ? call("session/load", () =>
+            agent.request(acp.methods.agent.session.load, { ...base, sessionId }),
+          ).pipe(Effect.map((r) => openedOf(sessionId, r)))
+        : call("session/resume", () =>
+            agent.request(acp.methods.agent.session.resume, { ...base, sessionId }),
+          ).pipe(Effect.map((r) => openedOf(sessionId, r)));
     };
 
     const configure: Connection["configure"] = (session, category, value) =>
@@ -326,7 +339,9 @@ export const connect = (
           }),
         ),
       cancel: (session) =>
-        call("session/cancel", () => agent.notify(acp.methods.agent.session.cancel, { sessionId: session })),
+        call("session/cancel", () =>
+          agent.notify(acp.methods.agent.session.cancel, { sessionId: session }),
+        ),
       stderr: () => tail,
     };
   });

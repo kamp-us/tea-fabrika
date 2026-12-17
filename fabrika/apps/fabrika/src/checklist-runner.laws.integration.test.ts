@@ -7,7 +7,15 @@
 import { NodeServices } from "@effect/platform-node";
 import type { checklist } from "@kampus/checklist";
 import * as RunnerTest from "@kampus/checklist/RunnerTest";
-import { Alarm, CheckedWriter, Id, ProgramLoader, ProgramRunner, Recording, WatcherManager } from "@kampus/libfabrika";
+import {
+  Alarm,
+  CheckedWriter,
+  Id,
+  ProgramLoader,
+  ProgramRunner,
+  Recording,
+  WatcherManager,
+} from "@kampus/libfabrika";
 import { Writer } from "@kampus/libfabrika/access/SessionManager";
 import { Doorbell } from "@kampus/libfabrika/ledger/Ledger";
 import * as LedgerSql from "@kampus/libfabrika/ledger/LedgerSql";
@@ -57,7 +65,10 @@ const managerLayer = (sql: Sql) =>
     {
       by: BRAIN,
       owner: Owner.cases.brain.make({}),
-      recipient: Recipient.cases.client.make({ client: "brain", session: "process_0000000000e008000000000003" }),
+      recipient: Recipient.cases.client.make({
+        client: "brain",
+        session: "process_0000000000e008000000000003",
+      }),
     },
     nextProcess,
   ).pipe(Layer.provide(LedgerTransactionSql.layer(sql).pipe(Layer.provide(quiet))));
@@ -129,12 +140,16 @@ const session = (
           ProcessStore.layer(store, { process }),
           checked,
           Layer.succeed(WatcherManager, { publish: () => Effect.void }),
-          Layer.succeed(Alarm, { set: (at: number | null) => Effect.sync(() => void alarms.push(at)) }),
+          Layer.succeed(Alarm, {
+            set: (at: number | null) => Effect.sync(() => void alarms.push(at)),
+          }),
           Layer.succeed(Recording, { flush: Effect.void }),
         ).pipe(
           Layer.provideMerge(
             Mailbox.layer.pipe(
-              Layer.provideMerge(LedgerSql.layer(ledger, { reader: "checklist-law" }).pipe(Layer.provide(quiet))),
+              Layer.provideMerge(
+                LedgerSql.layer(ledger, { reader: "checklist-law" }).pipe(Layer.provide(quiet)),
+              ),
             ),
           ),
         ),
@@ -155,7 +170,9 @@ const open: RunnerTest.Open = Effect.gen(function* () {
 
   return {
     start: (program: typeof checklist, alarms: Array<number | null>) =>
-      Effect.flatMap(session(files, alarms, program), (layer) => ProgramRunner.pipe(Effect.provide(layer))),
+      Effect.flatMap(session(files, alarms, program), (layer) =>
+        ProgramRunner.pipe(Effect.provide(layer)),
+      ),
     person,
     agent,
     key: (writer: unknown) => (writer === agent ? agent.key : person.key),
@@ -164,7 +181,9 @@ const open: RunnerTest.Open = Effect.gen(function* () {
         Mailbox.use((m) => Stream.runCollect(m.read(NAME, 0))).pipe(
           Effect.provide(
             Mailbox.layer.pipe(
-              Layer.provide(LedgerSql.layer(sql, { reader: "checklist-law" }).pipe(Layer.provide(quiet))),
+              Layer.provide(
+                LedgerSql.layer(sql, { reader: "checklist-law" }).pipe(Layer.provide(quiet)),
+              ),
             ),
           ),
           Effect.map((all) => Array.from(all, ({ id, m, by, sentAt }) => ({ id, m, by, sentAt }))),
@@ -181,9 +200,9 @@ let restarts = 0;
 const fresh = Effect.promise(
   () =>
     // SAFETY: the URL is @kampus/checklist's own module, with only a query added to load it fresh.
-    import(/* @vite-ignore */ `${import.meta.resolve("@kampus/checklist")}?restart=${++restarts}`) as Promise<
-      typeof import("@kampus/checklist")
-    >,
+    import(
+      /* @vite-ignore */ `${import.meta.resolve("@kampus/checklist")}?restart=${++restarts}`
+    ) as Promise<typeof import("@kampus/checklist")>,
 ).pipe(Effect.map((m) => m.checklist));
 
 RunnerTest.suite(open, fresh);

@@ -29,7 +29,8 @@ export const split = (bytes: Uint8Array): ReadonlyArray<Uint8Array> => {
  *
  * @internal
  */
-export const isBinary = (bytes: Uint8Array): boolean => bytes.subarray(0, BINARY_WINDOW).includes(0);
+export const isBinary = (bytes: Uint8Array): boolean =>
+  bytes.subarray(0, BINARY_WINDOW).includes(0);
 
 /**
  * One run of changed lines: the lines removed from the first text and the lines added in the second, each with where it starts, counting from 0. A block with nothing removed holds where the first text takes the added lines.
@@ -88,7 +89,8 @@ const middle = (
 
   for (let d = 0; d <= most; d++) {
     for (let k = -d; k <= d; k += 2) {
-      const down = k === -d || (k !== d && (forward[here + k - 1] ?? 0) < (forward[here + k + 1] ?? 0));
+      const down =
+        k === -d || (k !== d && (forward[here + k - 1] ?? 0) < (forward[here + k + 1] ?? 0));
       const fromX = down ? (forward[here + k + 1] ?? 0) : (forward[here + k - 1] ?? 0) + 1;
       const fromY = fromX - k;
       let x = fromX;
@@ -101,13 +103,19 @@ const middle = (
 
       forward[here + k] = x;
 
-      if (odd && k >= delta - (d - 1) && k <= delta + (d - 1) && x + (reverse[here + delta - k] ?? 0) >= n) {
+      if (
+        odd &&
+        k >= delta - (d - 1) &&
+        k <= delta + (d - 1) &&
+        x + (reverse[here + delta - k] ?? 0) >= n
+      ) {
         return { fromX, fromY, toX: x, toY: y };
       }
     }
 
     for (let k = -d; k <= d; k += 2) {
-      const down = k === -d || (k !== d && (reverse[here + k - 1] ?? 0) < (reverse[here + k + 1] ?? 0));
+      const down =
+        k === -d || (k !== d && (reverse[here + k - 1] ?? 0) < (reverse[here + k + 1] ?? 0));
       const fromX = down ? (reverse[here + k + 1] ?? 0) : (reverse[here + k - 1] ?? 0) + 1;
       const fromY = fromX - k;
       let x = fromX;

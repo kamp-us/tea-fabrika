@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
 import { Arbitrary, Cause, Context, DateTime, Effect, Exit, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
+
 import { Journal, Process, Program, State } from "./index.ts";
 import { deliverEncoded } from "./internal/delivery.ts";
 import { labelled } from "./internal/Labelled.test-support.ts";
@@ -67,7 +68,9 @@ it.effect.prop(
       for (const one of seen) {
         expect(one.args.label, `${one.body} read the label`).toBe(drawn.label);
         expect(DateTime.isDateTime(one.args.since), `${one.body} read a DateTime`).toBe(true);
-        expect(DateTime.toEpochMillis(one.args.since), `${one.body} read the time`).toBe(drawn.since);
+        expect(DateTime.toEpochMillis(one.args.since), `${one.body} read the time`).toBe(
+          drawn.since,
+        );
       }
     }),
   check(30),
@@ -124,11 +127,14 @@ const oneOf = <A>(choices: ReadonlyArray<Arbitrary.Arbitrary<A>>): Arbitrary.Arb
 const moves: Arbitrary.Arbitrary<ReadonlyArray<Move>> = Arbitrary.array(
   oneOf([
     Arbitrary.map(between(1, 9), (n): Move => ({ _tag: "plain", n })),
-    Arbitrary.map(Arbitrary.all({ n: between(1, 9), revision: between(1, 40) }), ({ n, revision }): Move => ({
-      _tag: "inbox",
-      n,
-      revision,
-    })),
+    Arbitrary.map(
+      Arbitrary.all({ n: between(1, 9), revision: between(1, 40) }),
+      ({ n, revision }): Move => ({
+        _tag: "inbox",
+        n,
+        revision,
+      }),
+    ),
     Arbitrary.map(between(0, 500), (after): Move => ({ _tag: "arm", after })),
     Arbitrary.map(between(0, 600), (millis): Move => ({ _tag: "advance", millis })),
   ]),
@@ -138,10 +144,16 @@ const moves: Arbitrary.Arbitrary<ReadonlyArray<Move>> = Arbitrary.array(
 const unavailable = (reason: ProgramUnavailable["reason"]) => new ProgramUnavailable({ reason });
 
 /** The program's own parts, as the runner hands them to `bootLife`. */
-const partsOf = Effect.promise(() => import("./internal/parts.ts")).pipe(Effect.map((module) => module.partsOf(adder)));
+const partsOf = Effect.promise(() => import("./internal/parts.ts")).pipe(
+  Effect.map((module) => module.partsOf(adder)),
+);
 
 /** Each move, given to the life in order: a message as one step, an advance as the clock moving and the due timers firing. */
-const play = (life: Effect.Success<ReturnType<typeof bootLife>>, script: ReadonlyArray<Move>, label: string) =>
+const play = (
+  life: Effect.Success<ReturnType<typeof bootLife>>,
+  script: ReadonlyArray<Move>,
+  label: string,
+) =>
   Effect.gen(function* () {
     const cursors: Array<number> = [];
     let index = 0;
@@ -155,7 +167,10 @@ const play = (life: Effect.Success<ReturnType<typeof bootLife>>, script: Readonl
           break;
         case "inbox":
           yield* life.handle(
-            deliverEncoded({ _tag: "add", n: move.n }, { id: `${label}-${index}`, metadata: {}, inbox: move.revision }),
+            deliverEncoded(
+              { _tag: "add", n: move.n },
+              { id: `${label}-${index}`, metadata: {}, inbox: move.revision },
+            ),
           );
           break;
         case "arm":
@@ -203,16 +218,19 @@ it.effect.prop(
 
       const plainEntries = yield* entriesOf(ledger, "journal/adder");
 
-      expect(JSON.stringify(plainEntries.map((entry) => entry.body)), "a plain run never writes the key").not.toContain(
-        '"inbox"',
-      );
+      expect(
+        JSON.stringify(plainEntries.map((entry) => entry.body)),
+        "a plain run never writes the key",
+      ).not.toContain('"inbox"');
 
       const before = yield* Effect.scoped(
         Effect.gen(function* () {
           const opened = yield* Effect.flatMap(Journal, (service) => service.open("adder")).pipe(
             Effect.provide(journal),
           );
-          const life = yield* closed(bootLife(adderParts, parts, opened, { self, ready: Effect.void }));
+          const life = yield* closed(
+            bootLife(adderParts, parts, opened, { self, ready: Effect.void }),
+          );
 
           return life.cursor();
         }),
@@ -222,24 +240,33 @@ it.effect.prop(
 
       const opened = yield* openLedgerJournal(ledger, "adder:1", "open-1", 5, unavailable);
       const cursors = yield* Effect.scoped(
-        Effect.flatMap(closed(bootLife(adderParts, parts, opened, { self, ready: Effect.void })), (life) =>
-          closed(play(life, script, "m1")),
+        Effect.flatMap(
+          closed(bootLife(adderParts, parts, opened, { self, ready: Effect.void })),
+          (life) => closed(play(life, script, "m1")),
         ),
       );
 
-      expect(cursors, "the largest revision taken, after every move").toEqual(expectedCursors(script));
-
-      const again = yield* Effect.scoped(
-        Effect.map(closed(bootLife(adderParts, parts, opened, { self, ready: Effect.void })), (life) => life.cursor()),
+      expect(cursors, "the largest revision taken, after every move").toEqual(
+        expectedCursors(script),
       );
 
-      expect(again, "a new life reads the cursor back from the journal").toBe(expectedCursors(script).at(-1));
+      const again = yield* Effect.scoped(
+        Effect.map(
+          closed(bootLife(adderParts, parts, opened, { self, ready: Effect.void })),
+          (life) => life.cursor(),
+        ),
+      );
+
+      expect(again, "a new life reads the cursor back from the journal").toBe(
+        expectedCursors(script).at(-1),
+      );
     }).pipe(Effect.scoped),
   check(30),
 );
 
 /** The types of a journal stream's entries, in order. */
-const typesOf = (entries: ReadonlyArray<{ readonly type: string }>) => entries.map((entry) => entry.type);
+const typesOf = (entries: ReadonlyArray<{ readonly type: string }>) =>
+  entries.map((entry) => entry.type);
 
 // JO1. Plant: mint a fresh id on every open in `openOn` (a reopen appends `opened` again, and the older open is taken over).
 it.effect.prop(
@@ -277,13 +304,15 @@ it.effect.prop(
       const adderParts = yield* partsOf;
       const exit = yield* Effect.exit(
         Effect.scoped(
-          Effect.flatMap(closed(bootLife(adderParts, parts, place, { self, ready: Effect.void })), (life) =>
-            closed(
-              Effect.forEach(
-                Array.from({ length: saves }, (_, index) => index + 1),
-                (n) => life.handle(Add.make({ n })),
+          Effect.flatMap(
+            closed(bootLife(adderParts, parts, place, { self, ready: Effect.void })),
+            (life) =>
+              closed(
+                Effect.forEach(
+                  Array.from({ length: saves }, (_, index) => index + 1),
+                  (n) => life.handle(Add.make({ n })),
+                ),
               ),
-            ),
           ),
         ),
       );
@@ -298,13 +327,19 @@ it.effect.prop(
           after.filter((entry) => entry.type === "message"),
           "and writes nothing",
         ).toEqual([]);
-        expect(after.at(-1)?.id, "the newer open is the last open").toBe(EntryId.make(`opened:${opens + 1}`));
+        expect(after.at(-1)?.id, "the newer open is the last open").toBe(
+          EntryId.make(`opened:${opens + 1}`),
+        );
       } else {
         expect(Exit.isSuccess(exit), "the reopened newest open owns the journal").toBe(true);
-        expect(after.filter((entry) => entry.type === "confirmed").length, "every step confirmed").toBe(saves);
-        expect(typesOf(after).filter((type) => type === "opened").length, "and no open beside the first ones").toBe(
-          opens,
-        );
+        expect(
+          after.filter((entry) => entry.type === "confirmed").length,
+          "every step confirmed",
+        ).toBe(saves);
+        expect(
+          typesOf(after).filter((type) => type === "opened").length,
+          "and no open beside the first ones",
+        ).toBe(opens);
       }
 
       // A reopen of an older id the log holds appends nothing either: it is that open, which a newer one took over.
@@ -312,7 +347,9 @@ it.effect.prop(
         const count = (yield* entriesOf(ledger, stream)).length;
 
         yield* openLedgerJournal(ledger, "jo:1", chosen, 5, unavailable);
-        expect((yield* entriesOf(ledger, stream)).length, "an older held id appends nothing").toBe(count);
+        expect((yield* entriesOf(ledger, stream)).length, "an older held id appends nothing").toBe(
+          count,
+        );
       }
     }).pipe(Effect.scoped),
   check(30),

@@ -2,6 +2,7 @@ import { defineWindow, type TileProps, type WindowProps } from "@kampus/libfabri
 import { Button, Checkbox, Input } from "@manti-ui/react";
 import { Array as Arr } from "effect";
 import { useId } from "react";
+
 import { ChecklistMsg, checklist, checklistView } from "./program.ts";
 import { TileMsg, tile } from "./tile.ts";
 
@@ -26,7 +27,11 @@ const ChecklistWindow = ({ data, press, tile: own, send, refusal }: Props) => {
                 checked={item.state === "checked"}
                 aria-label={item.name}
                 onCheckedChange={() =>
-                  press(ChecklistMsg.cases[item.state === "checked" ? "uncheck" : "check"].make({ name: item.name }))
+                  press(
+                    ChecklistMsg.cases[item.state === "checked" ? "uncheck" : "check"].make({
+                      name: item.name,
+                    }),
+                  )
                 }
               >
                 <span className="checklist-name">{item.name}</span>
@@ -56,7 +61,9 @@ const ChecklistWindow = ({ data, press, tile: own, send, refusal }: Props) => {
           aria-label={checklist.inputs.add.description}
           maxLength={80}
           value={own.draft}
-          aria-describedby={refusal !== undefined && refusal !== null && refusal !== "" ? description : undefined}
+          aria-describedby={
+            refusal !== undefined && refusal !== null && refusal !== "" ? description : undefined
+          }
           onChange={(event) => send(TileMsg.cases.typed.make({ text: event.target.value }))}
         />
         <p id={description} className="checklist-refusal">
@@ -69,7 +76,9 @@ const ChecklistWindow = ({ data, press, tile: own, send, refusal }: Props) => {
 
 const refused = (m: typeof checklist.machine.msg.Type, reason: string): string => {
   if (m._tag !== "timer" && (reason === "missing" || (reason === "taken" && m._tag === "add"))) {
-    return reason === "taken" ? `"${m.name}" is already on the list.` : `"${m.name}" is not on the list any more.`;
+    return reason === "taken"
+      ? `"${m.name}" is already on the list.`
+      : `"${m.name}" is not on the list any more.`;
   }
 
   return /^[a-z_]{1,40}$/.test(reason) ? `Not done (${reason}).` : "Not done.";

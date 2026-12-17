@@ -4,6 +4,7 @@ import { JevReceipts } from "@kampus/pipeline/jev-live";
 import { Jev } from "@kampus/pipeline/services";
 import { Context, Effect, FileSystem, Layer, Option, Path } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { HOST_CAP, hostJev, JEV_KEY_FILE } from "./jev.ts";
 
 // The host's Jev is on only when its home holds a key file. No call is made here.

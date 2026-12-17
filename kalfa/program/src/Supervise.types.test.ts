@@ -4,12 +4,16 @@
 // error fails `tsc` as an unused directive. Every refusal is one line, so the directive sits on the line the compiler blames. The programs are made up.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Schedule, Schema, Stream, Layer } from "effect";
+
 import { Journal, Process, Program, State, Supervisor } from "./index.ts";
 import { SupervisorMemory } from "./SupervisorMemory.ts";
 
 const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
 
-class InitRefused extends Schema.TaggedError<InitRefused, { readonly brand: unique symbol }>()("InitRefused", {}) {}
+class InitRefused extends Schema.TaggedError<InitRefused, { readonly brand: unique symbol }>()(
+  "InitRefused",
+  {},
+) {}
 
 class Oops extends Schema.TaggedError<Oops, { readonly brand: unique symbol }>()("Oops", {}) {}
 
@@ -105,7 +109,9 @@ const finalTypes = () => {
 // ST3. Plant: type `restart` as `Schedule<unknown, unknown, unknown, RS>`, and the string line compiles.
 const scheduleTypes = () => {
   const fits = Program.supervise(counter, { restart: Schedule.spaced("1 second") });
-  const both = Program.supervise(counter, { restart: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(3)]) });
+  const both = Program.supervise(counter, {
+    restart: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(3)]),
+  });
   const byString = Schedule.recurs(3).pipe(Schedule.setInputType<string>());
   const canFail = Schedule.recurs(3).pipe(Schedule.tap(() => Effect.fail(new Oops())));
 
@@ -134,18 +140,26 @@ it("ST3 type: the restart Schedule takes a defect's Cause: a Schedule of any inp
 
 // O11. Plant: leave `TakenOver` out of `Entry`, and the record line is red; let `Process.Down`'s reason hold `taken_over`, and the down line is red.
 const takeoverTypes = () => {
-  expectTypeOf<(typeof Supervisor.Entry.Type)["_tag"]>().toEqualTypeOf<"restart" | "stop" | "taken_over">();
-  expectTypeOf<Extract<typeof Supervisor.Entry.Type, { readonly _tag: "taken_over" }>>().toEqualTypeOf<
-    typeof Supervisor.TakenOver.Type
+  expectTypeOf<(typeof Supervisor.Entry.Type)["_tag"]>().toEqualTypeOf<
+    "restart" | "stop" | "taken_over"
   >();
-  expectTypeOf<Pick<typeof Journal.TakenOver.Type, "_tag" | "key" | "open" | "newest">>().toEqualTypeOf<{
+  expectTypeOf<
+    Extract<typeof Supervisor.Entry.Type, { readonly _tag: "taken_over" }>
+  >().toEqualTypeOf<typeof Supervisor.TakenOver.Type>();
+  expectTypeOf<
+    Pick<typeof Journal.TakenOver.Type, "_tag" | "key" | "open" | "newest">
+  >().toEqualTypeOf<{
     readonly _tag: "TakenOver";
     readonly key: string;
     readonly open: number;
     readonly newest: number;
   }>();
-  expectTypeOf<Extract<(typeof Process.Down.Type)["reason"], { readonly _tag: "taken_over" }>>().toEqualTypeOf<never>();
-  expectTypeOf<Extract<typeof Process.ExitReason.Type, { readonly _tag: "taken_over" }>>().not.toEqualTypeOf<never>();
+  expectTypeOf<
+    Extract<(typeof Process.Down.Type)["reason"], { readonly _tag: "taken_over" }>
+  >().toEqualTypeOf<never>();
+  expectTypeOf<
+    Extract<typeof Process.ExitReason.Type, { readonly _tag: "taken_over" }>
+  >().not.toEqualTypeOf<never>();
 };
 
 it("O11 type: a Supervisor record is restart, stop or taken_over; Journal.TakenOver names its key, its open and the newest open; a down message's reason never says taken_over, while an exit reason may", () => {

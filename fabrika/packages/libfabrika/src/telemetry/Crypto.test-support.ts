@@ -73,7 +73,9 @@ export const rejecting = (failure: unknown) => {
     return Promise.reject(failure);
   };
 
-  const crypto = Stub.make<Crypto>(unexpected, { subtle: Stub.make<Subtle>(unexpected, { digest }) });
+  const crypto = Stub.make<Crypto>(unexpected, {
+    subtle: Stub.make<Subtle>(unexpected, { digest }),
+  });
 
   return { asked, crypto };
 };

@@ -25,7 +25,10 @@ import { type OnMain, ReadyToMerge } from "./ready.ts";
 export type Door = { readonly write: ReadyToMerge } | { readonly stale: string };
 
 /** The same for a straight merge: a proof tested on the main tip, or why not. `behind`: main moved on since the head left it. */
-export type MergeDoor = { readonly write: OnMain } | { readonly stale: string } | { readonly behind: Main };
+export type MergeDoor =
+  | { readonly write: OnMain }
+  | { readonly stale: string }
+  | { readonly behind: Main };
 
 /**
  * The write the machine asked for, against the facts as they are now. It goes

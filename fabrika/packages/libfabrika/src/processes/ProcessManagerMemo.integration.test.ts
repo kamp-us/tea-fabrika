@@ -8,6 +8,7 @@ import * as Match from "effect/Match";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as fc from "fast-check";
+
 import { Ledger } from "../ledger/Ledger.ts";
 import { LedgerTransaction } from "../ledger/LedgerTransaction.ts";
 import { type Entry, lineFor } from "../ledger/Log.ts";
@@ -68,24 +69,32 @@ const ref = fc.nat({ max: REFS.length - 1 });
 const fcCall: fc.Arbitrary<Call> = fc.oneof(
   { weight: 3, arbitrary: fc.record({ call: fc.constant("first" as const), n }) },
   { weight: 3, arbitrary: fc.record({ call: fc.constant("again" as const), n }) },
-  { weight: 3, arbitrary: fc.record({ call: fc.constant("exit" as const), n, reason: fcExitReason }) },
+  {
+    weight: 3,
+    arbitrary: fc.record({ call: fc.constant("exit" as const), n, reason: fcExitReason }),
+  },
   { weight: 2, arbitrary: fc.record({ call: fc.constant("monitor" as const), n, ref }) },
   { weight: 1, arbitrary: fc.record({ call: fc.constant("demonitor" as const), ref }) },
-  { weight: 1, arbitrary: fc.record({ call: fc.constant("down" as const), n, crashes: fc.nat({ max: 9 }) }) },
+  {
+    weight: 1,
+    arbitrary: fc.record({ call: fc.constant("down" as const), n, crashes: fc.nat({ max: 9 }) }),
+  },
   { weight: 3, arbitrary: fc.record({ call: fc.constant("status" as const), n }) },
   { weight: 2, arbitrary: fc.record({ call: fc.constant("isLive" as const), n }) },
   { weight: 1, arbitrary: fc.record({ call: fc.constant("resolve" as const), n }) },
   { weight: 1, arbitrary: fc.constant({ call: "info" as const }) },
 );
 
-const fcHistory = (minLength: number, maxLength: number) => fc.array(fcCall, { minLength, maxLength, size: "max" });
+const fcHistory = (minLength: number, maxLength: number) =>
+  fc.array(fcCall, { minLength, maxLength, size: "max" });
 
 /** What the history did so far, as the long-lived manager answered it: placed processes and the live ones. */
 type World = { readonly placed: Map<string, string>; readonly live: Set<string> };
 
 const world = (): World => ({ placed: new Map(), live: new Set() });
 
-const anyProcess = (state: World, n: number): string => [...state.placed.keys(), NEVER][n % (state.placed.size + 1)]!;
+const anyProcess = (state: World, n: number): string =>
+  [...state.placed.keys(), NEVER][n % (state.placed.size + 1)]!;
 
 const among = (choices: ReadonlyArray<string>, n: number, fallback: string): string =>
   n % 8 === 7 || choices.length === 0 ? fallback : choices[n % choices.length]!;
@@ -99,13 +108,17 @@ type Aimed = { readonly step: Call; readonly name: string; readonly process: str
 const aim = (step: Call, state: World): Aimed => {
   const ended = [...state.placed.keys()].filter((process) => !state.live.has(process));
   const free = NAMES.filter((name) => ![...state.placed.values()].includes(name));
-  const restartable = NAMES.filter((name) => newest(state, name) !== NEVER && !state.live.has(newest(state, name)));
+  const restartable = NAMES.filter(
+    (name) => newest(state, name) !== NEVER && !state.live.has(newest(state, name)),
+  );
   const registered = NAMES.filter((name) => !free.includes(name));
   const n = "n" in step ? step.n : 0;
 
   const name = Match.value(step.call).pipe(
     Match.when("first", () => among(free, n, NAMES[n % NAMES.length]!)),
-    Match.when("again", () => among(restartable, n, among(registered, n, NAMES[n % NAMES.length]!))),
+    Match.when("again", () =>
+      among(restartable, n, among(registered, n, NAMES[n % NAMES.length]!)),
+    ),
     Match.orElse(() => among(registered, n, NAMES[n % NAMES.length]!)),
   );
 
@@ -159,7 +172,9 @@ const answer = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<Answer> =>
 
     const error: unknown = Cause.squash(exit.cause);
 
-    return { refused: Predicate.isObjectOrArray(error) && "reason" in error ? error.reason : error };
+    return {
+      refused: Predicate.isObjectOrArray(error) && "reason" in error ? error.reason : error,
+    };
   });
 
 /** One call on whichever manager is in context. */
@@ -190,7 +205,11 @@ const run = ({ step, name, process }: Aimed) =>
         return yield* answer(processes.demonitor(REFS[step.ref]!, from()));
       case "down":
         return yield* answer(
-          processes.down(process, { reason: "step", crashes: step.crashes, until: 1000 } satisfies DownPolicy, from()),
+          processes.down(
+            process,
+            { reason: "step", crashes: step.crashes, until: 1000 } satisfies DownPolicy,
+            from(),
+          ),
         );
       case "status":
         return yield* answer(processes.status(name));
@@ -224,7 +243,8 @@ const sweep = (state: World) =>
 const fresh = (store: Storage, next = ids().next) => manager(store, brain(), next);
 
 /** The ledger as data, without the referee's wall clock, which differs between two stores. */
-const rows = (store: Storage) => store.rows().map(({ arrivedAt: _arrivedAt, ...row }: Entry) => row);
+const rows = (store: Storage) =>
+  store.rows().map(({ arrivedAt: _arrivedAt, ...row }: Entry) => row);
 
 /** A brain line, as the manager writes one. */
 const line = (event: Parameters<typeof lineFor>[1]) =>
@@ -242,122 +262,157 @@ const check = <A, E, R>(arb: fc.Arbitrary<A>, law: (a: A) => Effect.Effect<void,
   });
 
 describe("T753 L16 quest: a long-lived ProcessManager answers as a fresh one", () => {
-  it.effect("every call over a generated history answers the same as a freshly built manager's", () =>
-    check(fcHistory(4, 30), (calls) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          // `left` is the ledger the long-lived manager writes, reads interleaved with writes. `twin`
-          // gets the same calls, each from a manager built for that one call, with the same process ids.
-          const left = storage();
-          const twin = storage();
-          const twinIds = ids(...PLACEABLE);
-          const long = yield* Layer.build(manager(left, brain(), ids(...PLACEABLE).next));
-          const state = world();
-
-          for (const [at, step] of calls.entries()) {
-            const aimed = aim(step, state);
-            const kept = yield* run(aimed).pipe(Effect.provideContext(long));
-            const built = yield* run(aimed).pipe(Effect.provide(fresh(twin, twinIds.next)));
-            expect(kept, `call ${at}, ${step.call}: long-lived and fresh managers answer the same`).toEqual(built);
-
-            // A read is asked again of a manager built fresh over the long-lived one's own ledger.
-            if (step.call === "status" || step.call === "isLive" || step.call === "resolve" || step.call === "info") {
-              const over = yield* run(aimed).pipe(Effect.provide(fresh(left)));
-              expect(kept, `call ${at}, ${step.call}: same ledger, fresh fold`).toEqual(over);
-            }
-
-            note(state, aimed, kept);
-          }
-
-          expect(rows(left), "both ledgers hold the same lines").toEqual(rows(twin));
-          const kept = yield* sweep(state).pipe(Effect.provideContext(long));
-          expect(kept, "every read at the end").toEqual(yield* sweep(state).pipe(Effect.provide(fresh(left))));
-        }),
-      ),
-    ),
-  );
-
-  it.effect("a turn that folds after its own append and then rolls back leaves no stale table", () =>
-    check(
-      fc.tuple(fcHistory(0, 12), fc.constantFrom("registers" as const, "ends" as const, "refused" as const)),
-      ([calls, turn]) =>
+  it.effect(
+    "every call over a generated history answers the same as a freshly built manager's",
+    () =>
+      check(fcHistory(4, 30), (calls) =>
         Effect.scoped(
           Effect.gen(function* () {
+            // `left` is the ledger the long-lived manager writes, reads interleaved with writes. `twin`
+            // gets the same calls, each from a manager built for that one call, with the same process ids.
             const left = storage();
+            const twin = storage();
+            const twinIds = ids(...PLACEABLE);
             const long = yield* Layer.build(manager(left, brain(), ids(...PLACEABLE).next));
             const state = world();
 
-            for (const step of calls) {
+            for (const [at, step] of calls.entries()) {
               const aimed = aim(step, state);
-              note(state, aimed, yield* run(aimed).pipe(Effect.provideContext(long)));
+              const kept = yield* run(aimed).pipe(Effect.provideContext(long));
+              const built = yield* run(aimed).pipe(Effect.provide(fresh(twin, twinIds.next)));
+              expect(
+                kept,
+                `call ${at}, ${step.call}: long-lived and fresh managers answer the same`,
+              ).toEqual(built);
+
+              // A read is asked again of a manager built fresh over the long-lived one's own ledger.
+              if (
+                step.call === "status" ||
+                step.call === "isLive" ||
+                step.call === "resolve" ||
+                step.call === "info"
+              ) {
+                const over = yield* run(aimed).pipe(Effect.provide(fresh(left)));
+                expect(kept, `call ${at}, ${step.call}: same ledger, fresh fold`).toEqual(over);
+              }
+
+              note(state, aimed, kept);
             }
 
-            const live = [...state.live][0];
-
-            if (turn === "refused") {
-              // A checked call's own turn: `exit` appends `exited`, then its DOWN to the watcher is
-              // refused, because another writer holds that letter's id, and the turn rolls back.
-              const rolled = yield* Effect.gen(function* () {
-                const processes = yield* ProcessManager;
-                const { process } = yield* processes.start(first(`start:${WATCHED}`, WATCHED), from());
-                state.placed.set(process, WATCHED);
-                yield* processes.monitor("ref-b", process, from());
-                const to = brain().recipient;
-                yield* Ledger.use((ledger) =>
-                  ledger.append(
-                    clientInbox(to.client),
-                    signalId(to, "ref-b", 1),
-                    lineFor(from({ by: CLIENT, parent: null }), { _tag: "send", m: { held: true } }),
-                  ),
-                );
-
-                return yield* answer(processes.exit(process, KILL, from()));
-              }).pipe(Effect.provideContext(long));
-
-              expect(rolled, "the exit's turn rolled back").toEqual({ refused: "refused" });
-            } else {
-              // A turn appends a new name's start, or ends a live process, folds, then throws.
-              const rolled = yield* Effect.gen(function* () {
-                const tx = yield* LedgerTransaction;
-                const processes = yield* ProcessManager;
-
-                return yield* Effect.exit(
-                  tx.transact((ledger) => {
-                    if (turn === "registers" || live === undefined) {
-                      const owner = Owner.cases.brain.make({});
-                      ledger.append(
-                        ProcessTable.stream,
-                        JSON.stringify(["registered", GHOST]),
-                        line(ProcessEvent.cases.registered.make({ name: GHOST, program: CODE.program, owner })),
-                      );
-                      ledger.append(
-                        ProcessTable.events(GHOST),
-                        `start:${GHOST}`,
-                        line(ProcessEvent.cases.started.make({ process: NEVER, name: GHOST, ...CODE })),
-                      );
-                    } else {
-                      ledger.append(
-                        ProcessTable.events(state.placed.get(live)!),
-                        JSON.stringify(["exited", live]),
-                        line(ProcessEvent.cases.exited.make({ process: live, reason: KILL })),
-                      );
-                    }
-
-                    processes.table(ledger);
-                    throw new Error("planted: the turn rolls back after its fold");
-                  }),
-                );
-              }).pipe(Effect.provideContext(long));
-
-              expect(Exit.isFailure(rolled), "the turn rolled back").toBe(true);
-            }
-
+            expect(rows(left), "both ledgers hold the same lines").toEqual(rows(twin));
             const kept = yield* sweep(state).pipe(Effect.provideContext(long));
-            expect(kept, "every read after the rollback").toEqual(
+            expect(kept, "every read at the end").toEqual(
               yield* sweep(state).pipe(Effect.provide(fresh(left))),
             );
           }),
         ),
-    ),
+      ),
+  );
+
+  it.effect(
+    "a turn that folds after its own append and then rolls back leaves no stale table",
+    () =>
+      check(
+        fc.tuple(
+          fcHistory(0, 12),
+          fc.constantFrom("registers" as const, "ends" as const, "refused" as const),
+        ),
+        ([calls, turn]) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const left = storage();
+              const long = yield* Layer.build(manager(left, brain(), ids(...PLACEABLE).next));
+              const state = world();
+
+              for (const step of calls) {
+                const aimed = aim(step, state);
+                note(state, aimed, yield* run(aimed).pipe(Effect.provideContext(long)));
+              }
+
+              const live = [...state.live][0];
+
+              if (turn === "refused") {
+                // A checked call's own turn: `exit` appends `exited`, then its DOWN to the watcher is
+                // refused, because another writer holds that letter's id, and the turn rolls back.
+                const rolled = yield* Effect.gen(function* () {
+                  const processes = yield* ProcessManager;
+                  const { process } = yield* processes.start(
+                    first(`start:${WATCHED}`, WATCHED),
+                    from(),
+                  );
+                  state.placed.set(process, WATCHED);
+                  yield* processes.monitor("ref-b", process, from());
+                  const to = brain().recipient;
+                  yield* Ledger.use((ledger) =>
+                    ledger.append(
+                      clientInbox(to.client),
+                      signalId(to, "ref-b", 1),
+                      lineFor(from({ by: CLIENT, parent: null }), {
+                        _tag: "send",
+                        m: { held: true },
+                      }),
+                    ),
+                  );
+
+                  return yield* answer(processes.exit(process, KILL, from()));
+                }).pipe(Effect.provideContext(long));
+
+                expect(rolled, "the exit's turn rolled back").toEqual({ refused: "refused" });
+              } else {
+                // A turn appends a new name's start, or ends a live process, folds, then throws.
+                const rolled = yield* Effect.gen(function* () {
+                  const tx = yield* LedgerTransaction;
+                  const processes = yield* ProcessManager;
+
+                  return yield* Effect.exit(
+                    tx.transact((ledger) => {
+                      if (turn === "registers" || live === undefined) {
+                        const owner = Owner.cases.brain.make({});
+                        ledger.append(
+                          ProcessTable.stream,
+                          JSON.stringify(["registered", GHOST]),
+                          line(
+                            ProcessEvent.cases.registered.make({
+                              name: GHOST,
+                              program: CODE.program,
+                              owner,
+                            }),
+                          ),
+                        );
+                        ledger.append(
+                          ProcessTable.events(GHOST),
+                          `start:${GHOST}`,
+                          line(
+                            ProcessEvent.cases.started.make({
+                              process: NEVER,
+                              name: GHOST,
+                              ...CODE,
+                            }),
+                          ),
+                        );
+                      } else {
+                        ledger.append(
+                          ProcessTable.events(state.placed.get(live)!),
+                          JSON.stringify(["exited", live]),
+                          line(ProcessEvent.cases.exited.make({ process: live, reason: KILL })),
+                        );
+                      }
+
+                      processes.table(ledger);
+                      throw new Error("planted: the turn rolls back after its fold");
+                    }),
+                  );
+                }).pipe(Effect.provideContext(long));
+
+                expect(Exit.isFailure(rolled), "the turn rolled back").toBe(true);
+              }
+
+              const kept = yield* sweep(state).pipe(Effect.provideContext(long));
+              expect(kept, "every read after the rollback").toEqual(
+                yield* sweep(state).pipe(Effect.provide(fresh(left))),
+              );
+            }),
+          ),
+      ),
   );
 });

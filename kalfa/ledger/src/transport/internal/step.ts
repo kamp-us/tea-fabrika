@@ -3,6 +3,7 @@
  * the step over a socket, and the Ledger object's class performs it in its gateway's frame handler, so the two cannot drift.
  */
 import { Clock, Effect, Exit, Option, Result, type Schema } from "effect";
+
 import type { Answer, Call, Log, Refd, Sent } from "./wire.ts";
 
 /**
@@ -28,7 +29,9 @@ export interface Readers {
 /** The answer a value with a `ref` that is no call gets: one defect naming the call, of the kind of answer its tag asks for. */
 const misshapen = (ref: number, tag: string | undefined): Answer => {
   const died = Exit.die(
-    new Error(`${tag === undefined ? "call" : tag.toLowerCase()}: the call is not the wire's shape`),
+    new Error(
+      `${tag === undefined ? "call" : tag.toLowerCase()}: the call is not the wire's shape`,
+    ),
   );
 
   return tag === "Append"

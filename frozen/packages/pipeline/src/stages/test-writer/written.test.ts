@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { writer } from "./brief.ts";
 import { testsOf } from "./checked.ts";
 import { ASK, GOOD, pid, TAKEN } from "./scripted.ts";
@@ -37,7 +38,12 @@ describe("the Check on the writer's draft", () => {
   it("refuses a path that leaves the repository, or a file written twice", () => {
     const bad: Written = {
       ...GOOD,
-      files: [...GOOD.files, ...GOOD.files, { path: "../x.test.ts", text: "" }, { path: "/etc/x.test.ts", text: "" }],
+      files: [
+        ...GOOD.files,
+        ...GOOD.files,
+        { path: "../x.test.ts", text: "" },
+        { path: "/etc/x.test.ts", text: "" },
+      ],
     };
     expect(check(bad)).toEqual([
       "`packages/pipeline/src/hosted/lane-ends.test.ts` is written twice. Hand each file back once.",
@@ -56,10 +62,12 @@ describe("the Check on the writer's draft", () => {
     expect(check({ ...GOOD, answers: [one] })).toEqual([
       "p2 has no answer. Write its test, or say why none can check it.",
     ]);
-    expect(check({ ...GOOD, answers: [one, one, two] })).toEqual(["p1 has 2 answers. Give it one."]);
-    expect(check({ ...GOOD, answers: [one, two, { property: pid("p9"), kind: "cannot", why: "?" }] })).toEqual([
-      "p9 is not a Property of this plan.",
+    expect(check({ ...GOOD, answers: [one, one, two] })).toEqual([
+      "p1 has 2 answers. Give it one.",
     ]);
+    expect(
+      check({ ...GOOD, answers: [one, two, { property: pid("p9"), kind: "cannot", why: "?" }] }),
+    ).toEqual(["p9 is not a Property of this plan."]);
     expect(check({ ...GOOD, answers: [{ ...one, file: "elsewhere.test.ts" }, two] })).toEqual([
       "p1's test is in `elsewhere.test.ts`, which is not among the files you wrote.",
     ]);

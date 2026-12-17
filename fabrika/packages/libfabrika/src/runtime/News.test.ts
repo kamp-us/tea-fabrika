@@ -12,6 +12,7 @@
 // drawn from the whole Schemas beside them.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
+
 import { News, Published, Update } from "./News.ts";
 
 const published = Arbitrary.schema(Published);
@@ -42,19 +43,30 @@ it.effect.prop(
       for (const one of [whole, patch]) {
         const back = yield* again(News, News.cases.view.make({ update: one }));
         expect(News.guards.view(back), "a view stays a view").toBe(true);
-        expect(back, "a view's update keeps its pid and every field").toEqual(News.cases.view.make({ update: one }));
+        expect(back, "a view's update keeps its pid and every field").toEqual(
+          News.cases.view.make({ update: one }),
+        );
         expect(
-          News.match(back, { close: () => [], granted: () => [], view: ({ update }) => Object.keys(update) }),
+          News.match(back, {
+            close: () => [],
+            granted: () => [],
+            view: ({ update }) => Object.keys(update),
+          }),
           "the update that came back holds a pid",
         ).toContain("pid");
       }
 
       for (const one of [whole, patch, published]) {
         expect(yield* again(Published, one), "Published decodes what it encodes").toEqual(one);
-        expect(Object.hasOwn(yield* again(Published, one), "pid"), "a Published holds a pid").toBe(true);
+        expect(Object.hasOwn(yield* again(Published, one), "pid"), "a Published holds a pid").toBe(
+          true,
+        );
         // The same value read as an Update is the update alone.
         const { pid: _, ...alone } = one;
-        expect(yield* Schema.decodeUnknownEffect(Update)(one), "a Published read as an Update").toEqual(alone);
+        expect(
+          yield* Schema.decodeUnknownEffect(Update)(one),
+          "a Published read as an Update",
+        ).toEqual(alone);
       }
 
       expect(yield* again(Update, update), "Update decodes what it encodes").toEqual(update);

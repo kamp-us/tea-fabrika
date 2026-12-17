@@ -9,11 +9,18 @@ import { Schema } from "effect";
 
 /** What a refusal is made of, by reason: only a reason that reads an entry names its field and its subpath. */
 type Fields =
-  | { readonly reason: "no-manifest" | "bad-manifest" | "not-installed"; readonly packages: ReadonlyArray<string> }
+  | {
+      readonly reason: "no-manifest" | "bad-manifest" | "not-installed";
+      readonly packages: ReadonlyArray<string>;
+    }
   // Two stores are named by two packages, so there is no one field or subpath to name.
   | { readonly reason: "two-stores"; readonly packages: ReadonlyArray<string> }
   // A `kalfa` field that is not an object has no field of its own to name.
-  | { readonly reason: "bad-field"; readonly packages: ReadonlyArray<string>; readonly field?: "cli" | "spans" }
+  | {
+      readonly reason: "bad-field";
+      readonly packages: ReadonlyArray<string>;
+      readonly field?: "cli" | "spans";
+    }
   | {
       readonly reason: "not-exported";
       readonly packages: ReadonlyArray<string>;

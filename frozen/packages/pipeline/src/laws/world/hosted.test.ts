@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { type Hosted, type HostedOptions, hostedWorld, laneOver, notWaitingOnAChild } from "./hosted.ts";
+
+import {
+  type Hosted,
+  type HostedOptions,
+  hostedWorld,
+  laneOver,
+  notWaitingOnAChild,
+} from "./hosted.ts";
 import { type Safety, search } from "./search.ts";
 
 // The hosted lane's world (experiment 115). Today's wiring breaks both laws below: a child that
@@ -38,7 +45,8 @@ describe("the hosted lane's world", () => {
     const done = reaches("done", (w) => w.lane.phase === "over" && w.lane.outcome.kind === "done");
     const missing = reaches(
       "no row",
-      (w) => w.lane.phase === "over" && w.lane.report.problems.some((p) => p.endsWith("no_outcome")),
+      (w) =>
+        w.lane.phase === "over" && w.lane.report.problems.some((p) => p.endsWith("no_outcome")),
     );
     const r = search(hostedWorld(FIXED), { laws: [done, missing], depth: 400 });
     expect(r.broken.map((b) => b.law).sort()).toEqual(["done", "no row"]);

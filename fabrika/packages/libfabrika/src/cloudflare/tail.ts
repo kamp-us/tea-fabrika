@@ -9,6 +9,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
 import { causeClass } from "../telemetry/Trace.ts";
 import { isolateUsage, ProcessClient, rejected } from "./platform.ts";
 import { processStub, type Env } from "./runtime.ts";
@@ -18,7 +19,11 @@ import { processStub, type Env } from "./runtime.ts";
  *
  * @category schemas
  */
-export const Props = Schema.Struct({ project: Schema.String, name: Schema.String, process: Schema.String });
+export const Props = Schema.Struct({
+  project: Schema.String,
+  name: Schema.String,
+  process: Schema.String,
+});
 
 /**
  * Binds the tail to the name and process being loaded, including a successor.
@@ -51,7 +56,9 @@ export const tail = Effect.fnUntraced(function* (
     yield* ProcessClient.make(stub).usage(rows);
   });
 
-  yield* work.pipe(Effect.catchCause((cause) => Effect.logError(causeClass(Cause.map(cause, rejected)))));
+  yield* work.pipe(
+    Effect.catchCause((cause) => Effect.logError(causeClass(Cause.map(cause, rejected)))),
+  );
 });
 
 /**
@@ -59,8 +66,14 @@ export const tail = Effect.fnUntraced(function* (
  *
  * @category combinators
  */
-export const receive = (env: Pick<Env, "PROCESS">, props: unknown, items: Parameters<typeof tail>[2]) =>
-  Schema.decodeUnknownEffect(Props)(props).pipe(Effect.flatMap((checked) => tail(env, checked, items)));
+export const receive = (
+  env: Pick<Env, "PROCESS">,
+  props: unknown,
+  items: Parameters<typeof tail>[2],
+) =>
+  Schema.decodeUnknownEffect(Props)(props).pipe(
+    Effect.flatMap((checked) => tail(env, checked, items)),
+  );
 
 /**
  * Reads each tail invocation's props and bindings from Alchemy's live services.

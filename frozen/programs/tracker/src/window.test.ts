@@ -1,6 +1,7 @@
 import type { Suggested } from "@kampus/pipeline/tickets/area";
 import type { Entry } from "@kampus/pipeline/tickets/ticket";
 import { describe, expect, it } from "vitest";
+
 // made up: `firstAreasOf` exported from the window, for this test; today it is the window's own.
 import { agentOf, firstAreasOf, whenOf } from "./window.tsx";
 
@@ -17,8 +18,12 @@ describe("who", () => {
     ...(whose === undefined ? {} : { whose }),
   });
   it("says whose agent it is, by the person's name on this ledger, or their id", () => {
-    expect(agentOf(row({ kind: "agent", id: "old-host", for: "github:7" }, "alice"))).toBe("alice's agent");
-    expect(agentOf(row({ kind: "agent", id: "old-host", for: "github:7" }))).toBe("github:7's agent");
+    expect(agentOf(row({ kind: "agent", id: "old-host", for: "github:7" }, "alice"))).toBe(
+      "alice's agent",
+    );
+    expect(agentOf(row({ kind: "agent", id: "old-host", for: "github:7" }))).toBe(
+      "github:7's agent",
+    );
   });
   it("says only agent for a row from before the door, and nothing for a person", () => {
     expect(agentOf(row({ kind: "agent", id: "review" }))).toBe("agent");
@@ -60,7 +65,9 @@ describe("the first areas Enter makes", () => {
   });
 
   it("names a folder by its last part", () => {
-    expect(firstAreasOf(shown, new Set(["fabrika"]), "")).toEqual([{ name: "fabrika", suggested: fabrika }]);
+    expect(firstAreasOf(shown, new Set(["fabrika"]), "")).toEqual([
+      { name: "fabrika", suggested: fabrika },
+    ]);
   });
 
   it("add the typed name, trimmed, with no suggestion", () => {
@@ -71,8 +78,12 @@ describe("the first areas Enter makes", () => {
   });
 
   it("leave out a typed name a ticked one has, in any case, and a blank one", () => {
-    expect(firstAreasOf(shown, new Set(["lane"]), "LANE")).toEqual([{ name: "lane", suggested: lane }]);
-    expect(firstAreasOf(shown, new Set(["lane"]), "   ")).toEqual([{ name: "lane", suggested: lane }]);
+    expect(firstAreasOf(shown, new Set(["lane"]), "LANE")).toEqual([
+      { name: "lane", suggested: lane },
+    ]);
+    expect(firstAreasOf(shown, new Set(["lane"]), "   ")).toEqual([
+      { name: "lane", suggested: lane },
+    ]);
   });
 
   it("are nothing when nothing is ticked or typed, so Enter makes nothing", () => {

@@ -22,11 +22,13 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+
 import { tsgo_exports } from "@demlik/code-graph/dist/chunk-3EVT6XKY.js";
 import { isGone, TsgoServerExited } from "@demlik/code-graph/dist/tsgo-exit.js";
 import { runsFor } from "@kampus/vitest";
 import fc from "fast-check";
 import { expect, it, onTestFinished } from "vitest";
+
 import {
   fdsClosed,
   type HeldFd,
@@ -53,7 +55,12 @@ const plant = (): string => {
   const files = {
     "package.json": JSON.stringify({ name: "plant", private: true }),
     "tsconfig.json": JSON.stringify({
-      compilerOptions: { strict: true, module: "nodenext", allowImportingTsExtensions: true, noEmit: true },
+      compilerOptions: {
+        strict: true,
+        module: "nodenext",
+        allowImportingTsExtensions: true,
+        noEmit: true,
+      },
       include: ["src/**/*.ts"],
     }),
     "node-kinds.json": readFileSync(join(ROOT, "node-kinds.json"), "utf8"),
@@ -76,7 +83,9 @@ const plant = (): string => {
  */
 const openSession = () => {
   const root = plant();
-  const { value: session, fds } = pipesOpenedBy(() => tsgo_exports.openTypeSession(join(root, "tsconfig.json")));
+  const { value: session, fds } = pipesOpenedBy(() =>
+    tsgo_exports.openTypeSession(join(root, "tsconfig.json")),
+  );
   onTestFinished(() => {
     try {
       session.close();
@@ -91,7 +100,8 @@ const openSession = () => {
     throw new Error(`no tsgo server runs with --cwd ${root}`);
   }
 
-  const program = () => session.program({ rootFiles: [join(root, "src", "a.ts")], includeConfigFiles: true });
+  const program = () =>
+    session.program({ rootFiles: [join(root, "src", "a.ts")], includeConfigFiles: true });
 
   return { session, pid, program, root, fds };
 };
@@ -217,7 +227,11 @@ type Freed = "free" | "taken";
  * there are none.
  */
 const killAndFree = async (
-  { pid, root, fds }: { readonly pid: number; readonly root: string; readonly fds: ReadonlyArray<HeldFd> },
+  {
+    pid,
+    root,
+    fds,
+  }: { readonly pid: number; readonly root: string; readonly fds: ReadonlyArray<HeldFd> },
   freed: Freed,
 ): Promise<() => ReadonlyArray<number>> => {
   expect(fds).toHaveLength(2);
@@ -306,7 +320,11 @@ it("L4 the CLI, its server killed at any request, prints the one SIGKILL line, e
   fc.assert(
     fc.property(deaths, ({ at, side }) => {
       rmSync(killed, { force: true });
-      const run = cli(root, { TSGO_KILL_AT: String(at), TSGO_KILL_SIDE: side, TSGO_KILLED_TO: killed });
+      const run = cli(root, {
+        TSGO_KILL_AT: String(at),
+        TSGO_KILL_SIDE: side,
+        TSGO_KILLED_TO: killed,
+      });
 
       expect(existsSync(killed)).toBe(true);
       expect(run.status).toBe(2);

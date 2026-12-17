@@ -101,13 +101,13 @@ App's JWT and the token ask included, and the same answers `layer` takes reply.
 
 ## Types
 
-| Name                 | What it is                                                                                     |
-| -------------------- | ---------------------------------------------------------------------------------------------- |
-| `Asked<Op>`          | What `answer`'s `f` is handed: `params`, `query` and `payload`, as encoded.                    |
-| `Answered<Op, S>`    | What `f` may answer with status `S`: part of the description's answer, or `undefined` for a status with no body. |
-| `StatusOption<Op>`   | `answer`'s status option: required when 200 is not one of the route's 2xx statuses.            |
-| `Status4xx`          | A status from 400 to 499.                                                                      |
-| `Answer`             | One REST answer: the route text it covers, and its `reply`.                                    |
-| `GraphQLAnswer`      | One GraphQL answer: the operation's name, kind and document, and its `reply`.                  |
-| `App`                | `{ appId, publicKey }`: the App whose JWTs `httpClient` takes.                                 |
-| `Client`             | What `httpClient` gives: `layer` and `sent()`.                                                 |
+| Name               | What it is                                                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `Asked<Op>`        | What `answer`'s `f` is handed: `params`, `query` and `payload`, as encoded.                                      |
+| `Answered<Op, S>`  | What `f` may answer with status `S`: part of the description's answer, or `undefined` for a status with no body. |
+| `StatusOption<Op>` | `answer`'s status option: required when 200 is not one of the route's 2xx statuses.                              |
+| `Status4xx`        | A status from 400 to 499.                                                                                        |
+| `Answer`           | One REST answer: the route text it covers, and its `reply`.                                                      |
+| `GraphQLAnswer`    | One GraphQL answer: the operation's name, kind and document, and its `reply`.                                    |
+| `App`              | `{ appId, publicKey }`: the App whose JWTs `httpClient` takes.                                                   |
+| `Client`           | What `httpClient` gives: `layer` and `sent()`.                                                                   |

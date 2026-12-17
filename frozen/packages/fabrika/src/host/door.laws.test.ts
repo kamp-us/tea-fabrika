@@ -1,12 +1,14 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import { arbMsg, arbRecordMsg, type MsgArbitraryTable } from "@demlik/tea/pbt";
 import { Effect, Exit, Layer, Logger, ManagedRuntime, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import type { DoorConfig, Stamp } from "./door.ts";
 import * as realDoor from "./door.ts";
 import * as realGitHub from "./keys-github.ts";
@@ -49,7 +51,12 @@ type Mod = Pick<
   Pick<typeof realKeys, "Keys" | "KeysUnreachable" | "layerNobody"> &
   Pick<
     typeof realGitHub,
-    "layerGitHub" | "KEYS_CACHE_MS" | "KEYS_FAIL_MS" | "LIMIT_WAIT_MS" | "limitWait" | "TOKEN_REFUSED"
+    | "layerGitHub"
+    | "KEYS_CACHE_MS"
+    | "KEYS_FAIL_MS"
+    | "LIMIT_WAIT_MS"
+    | "limitWait"
+    | "TOKEN_REFUSED"
   >;
 
 const real: Mod = { ...realDoor, ...realWriter, ...realKeys, ...realGitHub };
@@ -135,7 +142,10 @@ const NS = "fabrika-ledger";
 type Key = { readonly line: string; readonly sign: (text: string) => Promise<string> };
 
 const newKey = async (): Promise<Key> => {
-  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
   const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
   return { line: keyLineOf(raw), sign: (text) => sign(text, NS, pair.privateKey, raw) };
 };
@@ -278,7 +288,9 @@ const sharedWorld = (mod: Mod, o: { founder?: string; sessionMs?: number } = {})
   const ref: { door: InstanceType<Mod["Door"]> | null } = { door: null };
   const knownNow = (id: string): boolean => {
     const m = ref.door?.members();
-    return m !== undefined && (m.members.has(id) || m.invited.has(id) || (!m.founded && id === founder));
+    return (
+      m !== undefined && (m.members.has(id) || m.invited.has(id) || (!m.founded && id === founder))
+    );
   };
   const door = new mod.Door(db, config, fakeKeys(mod, w, knownNow), { now: () => clock.t });
   ref.door = door;
@@ -321,10 +333,15 @@ const mustOk = <T>(r: { ok: true; value: T } | { ok: false; status: number; why:
 
 const loginWith = (W: World, name: string, key: Key, object = "demo") => {
   const c = W.door.challenge(addressOf(W, object));
-  return key.sign(mustOk(c).text).then((signature) => W.door.login({ name, challenge: mustOk(c).text, signature }));
+  return key
+    .sign(mustOk(c).text)
+    .then((signature) => W.door.login({ name, challenge: mustOk(c).text, signature }));
 };
 
-const agentLogin = async (W: World, o: { object?: string; grant: string; by: Key; signer: Key }) => {
+const agentLogin = async (
+  W: World,
+  o: { object?: string; grant: string; by: Key; signer: Key },
+) => {
   const address = addressOf(W, o.object ?? "demo");
   const c = W.door.challenge(address);
   const text = mustOk(c).text;
@@ -337,7 +354,8 @@ const agentLogin = async (W: World, o: { object?: string; grant: string; by: Key
 };
 
 /** How many sessions the door has stored, live or not. */
-const sessionCount = (W: World): number => Number(W.db.all("SELECT COUNT(*) AS n FROM door_sessions")[0]?.n);
+const sessionCount = (W: World): number =>
+  Number(W.db.all("SELECT COUNT(*) AS n FROM door_sessions")[0]?.n);
 
 const ensure = (cond: boolean, msg: string): void => {
   if (!cond) {
@@ -450,9 +468,15 @@ const writerIsStamp: Law = {
     );
     ensure(!named.ok && named.status === 400, "an append that names its writer was not refused");
     const old = mod.trustedArgs("register", ["t", "user:github:1"], who);
-    ensure(!old.ok && old.status === 400, "a register with an extra writer argument was not refused");
+    ensure(
+      !old.ok && old.status === 400,
+      "a register with an extra writer argument was not refused",
+    );
     const oldCancel = mod.trustedArgs("cancel", ["t", "user:github:1"], who);
-    ensure(!oldCancel.ok && oldCancel.status === 400, "a cancel with an extra writer was not refused");
+    ensure(
+      !oldCancel.ok && oldCancel.status === 400,
+      "a cancel with an extra writer was not refused",
+    );
   },
 };
 
@@ -507,7 +531,10 @@ const personOnly: Law = {
     ensure(refuses("cancel", ["t"], agent), "an agent's cancel was not refused");
     ensure(refuses("setLimits", ["t", { usd: 1 }], agent), "an agent's setLimits was not refused");
     ensure(refuses(...redrive(agent)), "an agent's redrive was not refused");
-    ensure(refuses("append", [mod.MEMBERS, "any", { kind: "x", data: {} }, null], agent), "an agent wrote under door/");
+    ensure(
+      refuses("append", [mod.MEMBERS, "any", { kind: "x", data: {} }, null], agent),
+      "an agent wrote under door/",
+    );
     ensure(refuses("register", ["door/x"], agent), "an agent registered under door/");
     // A person may cancel, set limits and redrive, but may not write under door/ either.
     ensure(mod.trustedArgs("cancel", ["t"], person).ok, "a person's cancel was refused");
@@ -518,7 +545,10 @@ const personOnly: Law = {
     );
     ensure(refuses("register", ["door/x"], person), "a person registered under door/");
     // A read of a door stream is allowed for anyone.
-    ensure(mod.trustedArgs("read", [0, 10, mod.MEMBERS], agent).ok, "an agent could not read door/");
+    ensure(
+      mod.trustedArgs("read", [0, 10, mod.MEMBERS], agent).ok,
+      "an agent could not read door/",
+    );
     // Invite and remove are refused from an agent's session.
     const W = sharedWorld(mod);
     const inv = await W.door.invite(agent, "bob");
@@ -603,7 +633,8 @@ const challengeOnce: Law = {
         const t2 = mustOk(c2).text;
         W.clock.t += within;
         ensure(
-          (await W.door.login({ name: "alice", challenge: t2, signature: await key(0).sign(t2) })).ok,
+          (await W.door.login({ name: "alice", challenge: t2, signature: await key(0).sign(t2) }))
+            .ok,
           "a challenge in time was refused",
         );
         // Ended after five minutes.
@@ -688,7 +719,10 @@ const removeEndsSessions: Law = {
     });
     const bobAgent = mustOk(await agentLogin(W, { grant, by: key(1), signer: key(2) }));
     ensure((await W.door.who(bob.token)).ok, "bob's session should be live before removal");
-    ensure((await W.door.who(bobAgent.token)).ok, "bob's agent session should be live before removal");
+    ensure(
+      (await W.door.who(bobAgent.token)).ok,
+      "bob's agent session should be live before removal",
+    );
     ensure(W.door.remove(alice.who, "github:8").ok, "removing bob was refused");
     ensure(!(await W.door.who(bob.token)).ok, "a removed member's session did not end");
     ensure(!(await W.door.who(bobAgent.token)).ok, "a removed member's agent session did not end");
@@ -707,7 +741,10 @@ const noCredential: Law = {
         const g1 = await W.door.who(null);
         const g2 = await W.door.who(Redacted.make(""));
         ensure(!g1.ok && g1.status === 401, "a shared door did not answer 401 to no credential");
-        ensure(!g2.ok && g2.status === 401, "a shared door did not answer 401 to an empty credential");
+        ensure(
+          !g2.ok && g2.status === 401,
+          "a shared door did not answer 401 to an empty credential",
+        );
         const local = localDoor(mod, "owner", await realDoor.hashOf(Redacted.make("secret")));
         const l1 = await local.who(null);
         ensure(!l1.ok && l1.status === 401, "a local door did not answer 401 to no credential");
@@ -732,7 +769,9 @@ const listedKeys: Law = {
   run: async (mod) => {
     await fc.assert(
       fc.asyncProperty(
-        fc.integer({ min: 2, max: 4 }).chain((n) => fc.tuple(fc.constant(n), fc.nat({ max: n - 1 }))),
+        fc
+          .integer({ min: 2, max: 4 })
+          .chain((n) => fc.tuple(fc.constant(n), fc.nat({ max: n - 1 }))),
         async ([n, gone]) => {
           const W = sharedWorld(mod);
           const keys = Array.from({ length: n }, (_, i) => key(i));
@@ -824,7 +863,11 @@ const fakeGitHub = (o: { refuse?: "token" | "all" } = {}) => {
 };
 
 /** `layerGitHub` over a fake GitHub's fetch. */
-const githubLayer = (mod: Mod, gh: ReturnType<typeof fakeGitHub>, o: Parameters<Mod["layerGitHub"]>[0]) =>
+const githubLayer = (
+  mod: Mod,
+  gh: ReturnType<typeof fakeGitHub>,
+  o: Parameters<Mod["layerGitHub"]>[0],
+) =>
   mod
     .layerGitHub(o)
     .pipe(
@@ -861,7 +904,10 @@ const githubCache: Law = {
           );
           const alice = (keys: string[]) => ({ id: "github:7", name: "alice", keys });
           const both = ["ssh-ed25519 AAAA1", "ssh-ed25519 AAAA2"];
-          ensure(eq(got.first, [alice(both), alice(both)]), `GitHub's first answers were ${JSON.stringify(got.first)}`);
+          ensure(
+            eq(got.first, [alice(both), alice(both)]),
+            `GitHub's first answers were ${JSON.stringify(got.first)}`,
+          );
           ensure(
             eq(got.later, [alice(["ssh-ed25519 AAAA2"]), alice(["ssh-ed25519 AAAA2"])]),
             `a key taken off on GitHub was still listed ${ttl + extra} ms later, past the cache of ${ttl}`,
@@ -924,12 +970,18 @@ const writerReads: Law = {
     await fc.assert(
       fc.property(token, token, (id, person) => {
         ensure(eq(mod.writerOf(`user:${id}`), { kind: "user", id }), `user:${id} did not read`);
-        ensure(eq(mod.writerOf(`agent:${id}`), { kind: "agent", id }), `old agent:${id} did not read`);
+        ensure(
+          eq(mod.writerOf(`agent:${id}`), { kind: "agent", id }),
+          `old agent:${id} did not read`,
+        );
         ensure(
           eq(mod.writerOf(`agent:${id} for:${person}`), { kind: "agent", id, for: person }),
           `agent:${id} for:${person} did not read`,
         );
-        ensure(mod.writerOf(`agent:${id} for:`) === null, `agent:${id} for: (empty) read as a writer`);
+        ensure(
+          mod.writerOf(`agent:${id} for:`) === null,
+          `agent:${id} for: (empty) read as a writer`,
+        );
         ensure(
           eq(mod.writerOf(mod.writerText({ kind: "user", id })), { kind: "user", id }),
           "a user did not round-trip",
@@ -956,11 +1008,15 @@ const personKinds: Law = {
   name: "an agent's session never stores a person's answer, and a person's identical one lands as them",
   run: async (mod) => {
     // The input the first door (5c2a411) let through.
-    const first = mod.trustedArgs("append", ["pipeline/ticket/x/facts", "any", { kind: "answered", data: {} }, null], {
-      kind: "agent",
-      id: "triage",
-      for: "github:7",
-    });
+    const first = mod.trustedArgs(
+      "append",
+      ["pipeline/ticket/x/facts", "any", { kind: "answered", data: {} }, null],
+      {
+        kind: "agent",
+        id: "triage",
+        for: "github:7",
+      },
+    );
     ensure(!first.ok && first.status === 403, "an agent's answered in a lane's facts was let in");
     const owner = fc.constantFrom("pipeline/ticket/x", "pipeline/plan/o/r#7", "t", "a:1/b");
     const id = fc.constantFrom(null, "answered:x", "a1", "plan:o/r#7@1");
@@ -973,10 +1029,14 @@ const personKinds: Law = {
     const fence = fc.option(fc.nat({ max: 1000 }), { nil: null });
     await fc.assert(
       fc.property(owner, where, fence, id, data, agentStamp, (name, tail, f, i, d, agent) => {
-        const event = i === null ? { kind: "answered", data: d } : { kind: "answered", data: d, id: i };
+        const event =
+          i === null ? { kind: "answered", data: d } : { kind: "answered", data: d, id: i };
         // In any stream, under any fence: refused.
         const anywhere = mod.trustedArgs("append", [`${name}/${tail}`, "any", event, f], agent);
-        ensure(!anywhere.ok && anywhere.status === 403, `an agent's answered was let in at ${name}/${tail}`);
+        ensure(
+          !anywhere.ok && anywhere.status === 403,
+          `an agent's answered was let in at ${name}/${tail}`,
+        );
         // In the one stream that takes an unfenced append, the ledger keeps nothing of the
         // agent's, and the person's identical append lands as them.
         const { db } = openDb(":memory:");
@@ -984,7 +1044,14 @@ const personKinds: Law = {
         const person: Stamp = { kind: "user", id: agent.for };
         // The ledger's time, which no step here depends on: the driver takes it as an input.
         const now = 0;
-        dispatch(db, rules.RULES, 0, now, "register", mustOk(mod.trustedArgs("register", [name], person)));
+        dispatch(
+          db,
+          rules.RULES,
+          0,
+          now,
+          "register",
+          mustOk(mod.trustedArgs("register", [name], person)),
+        );
         const inbox = `${name}/inbox`;
         const a = mod.trustedArgs("append", [inbox, "any", event, null], agent);
 
@@ -992,13 +1059,18 @@ const personKinds: Law = {
           dispatch(db, rules.RULES, 0, now, "append", a.value);
         }
 
-        ensure(rules.readStream(db, inbox).length === 0, `an agent's answered was stored in ${inbox}`);
+        ensure(
+          rules.readStream(db, inbox).length === 0,
+          `an agent's answered was stored in ${inbox}`,
+        );
         const p = mustOk(mod.trustedArgs("append", [inbox, "any", event, null], person));
         const res = dispatch(db, rules.RULES, 0, now, "append", p) as { ok: boolean };
         ensure(res.ok, `a person's answered did not land in ${inbox}`);
         const rows = rules.readStream(db, inbox);
         ensure(
-          rows.length === 1 && rows[0]?.kind === "answered" && rows[0]?.writer === `user:${agent.for}`,
+          rows.length === 1 &&
+            rows[0]?.kind === "answered" &&
+            rows[0]?.writer === `user:${agent.for}`,
           `a person's answered was not stored as them: ${JSON.stringify(rows)}`,
         );
       }),
@@ -1123,7 +1195,11 @@ const arbOp: fc.Arbitrary<Op> = fc.oneof(
   fc.record({ type: fc.constant("self" as const), who: personIx }),
   fc.record({ type: fc.constant("agent" as const), as: nameIx, key: fc.nat({ max: 4 }) }),
   fc.record({ type: fc.constant("invite" as const), by: fc.nat({ max: 3 }), name: nameIx }),
-  fc.record({ type: fc.constant("remove" as const), by: fc.nat({ max: 3 }), who: fc.nat({ max: 7 }) }),
+  fc.record({
+    type: fc.constant("remove" as const),
+    by: fc.nat({ max: 3 }),
+    who: fc.nat({ max: 7 }),
+  }),
   fc.record({ type: fc.constant("rename" as const), who: personIx, to: nameIx }),
 );
 
@@ -1265,15 +1341,21 @@ const strangersAskNothing: Law = {
 const oneRefusal: Law = {
   name: "every failed login with a well-formed name and signature gives the same status and why",
   run: async (mod) => {
-    const tries = fc.array(fc.tuple(fc.constantFrom(...NAMES, "x-1", "Carol"), fc.nat({ max: 4 })), {
-      maxLength: 6,
-    });
+    const tries = fc.array(
+      fc.tuple(fc.constantFrom(...NAMES, "x-1", "Carol"), fc.nat({ max: 4 })),
+      {
+        maxLength: 6,
+      },
+    );
     await fc.assert(
       fc.asyncProperty(arbRun, tries, async (ops, more) => {
         const W = peopleWorld(mod);
         await runOps(W, ops);
         // Every name with a key listed for nobody, then random names and keys.
-        const all: (readonly [string, number])[] = [...NAMES.map((n) => [n, NOBODY_KEY] as const), ...more];
+        const all: (readonly [string, number])[] = [
+          ...NAMES.map((n) => [n, NOBODY_KEY] as const),
+          ...more,
+        ];
         const answers = new Set<string>();
 
         for (const [n, k] of all) {
@@ -1430,7 +1512,10 @@ const otherIdIs502: Law = {
             continue;
           }
 
-          ensure(unavailable(mod, r), `${n} on another id's answer was not UNAVAILABLE: ${JSON.stringify(r)}`);
+          ensure(
+            unavailable(mod, r),
+            `${n} on another id's answer was not UNAVAILABLE: ${JSON.stringify(r)}`,
+          );
           ensure(sessionCount(W) === sessions, `${n} opened a session on another id's answer`);
           ensure(
             rules.readStream(W.db, mod.MEMBERS).length === facts,
@@ -1461,7 +1546,11 @@ const tokenRetry: Law = {
           const gh = fakeGitHub({ refuse });
           gh.users.set("alice", { id: 7, keys: ["ssh-ed25519 AAAA1"] });
           const logs: string[] = [];
-          const layer = githubLayer(mod, gh, withToken ? { cacheMs: 0, token: Redacted.make(token) } : { cacheMs: 0 });
+          const layer = githubLayer(
+            mod,
+            gh,
+            withToken ? { cacheMs: 0, token: Redacted.make(token) } : { cacheMs: 0 },
+          );
           const exit = await Effect.runPromiseExit(
             mod.Keys.use((k) => (q === "of" ? k.of("alice") : k.byId("github:7"))).pipe(
               Effect.provide(layer),
@@ -1470,7 +1559,10 @@ const tokenRetry: Law = {
           );
           // Refused only with a token: GitHub never sees one without it, and answers.
           const wantOk = refuse === "token";
-          ensure(Exit.isSuccess(exit) === wantOk, `${q} ended ${Exit.isSuccess(exit) ? "well" : "badly"}`);
+          ensure(
+            Exit.isSuccess(exit) === wantOk,
+            `${q} ended ${Exit.isSuccess(exit) ? "well" : "badly"}`,
+          );
           const paths = [...new Set(gh.asked.map((a) => a.path))];
           ensure(paths.length > 0, "GitHub was not asked");
           const bearer = `Bearer ${token}`;
@@ -1524,10 +1616,15 @@ const arbFolk = fc
   .chain((ns) =>
     fc.tuple(
       fc.constant(ns),
-      fc.array(fc.constantFrom("github", "gl", "kc"), { minLength: ns.length, maxLength: ns.length }),
+      fc.array(fc.constantFrom("github", "gl", "kc"), {
+        minLength: ns.length,
+        maxLength: ns.length,
+      }),
     ),
   )
-  .map(([ns, services]) => ns.map((n, i) => ({ name: `m${n}-z`, id: `${services[i]}:${n * 7 + 13}q`, key: i })));
+  .map(([ns, services]) =>
+    ns.map((n, i) => ({ name: `m${n}-z`, id: `${services[i]}:${n * 7 + 13}q`, key: i })),
+  );
 
 /** One step of law 22's runs. `as` picks a typed name: a person's, in some case, or a stranger's. */
 type Step =
@@ -1552,9 +1649,21 @@ const arbStep: fc.Arbitrary<Step> = fc.oneof(
     upper: fc.boolean(),
     key: fc.nat({ max: 6 }),
   }),
-  fc.record({ type: fc.constant("invite" as const), by: fc.nat({ max: 4 }), as: fc.nat({ max: 7 }) }),
-  fc.record({ type: fc.constant("remove" as const), by: fc.nat({ max: 4 }), who: fc.nat({ max: 9 }) }),
-  fc.record({ type: fc.constant("rename" as const), who: fc.nat({ max: 4 }), to: fc.nat({ max: 99 }) }),
+  fc.record({
+    type: fc.constant("invite" as const),
+    by: fc.nat({ max: 4 }),
+    as: fc.nat({ max: 7 }),
+  }),
+  fc.record({
+    type: fc.constant("remove" as const),
+    by: fc.nat({ max: 4 }),
+    who: fc.nat({ max: 9 }),
+  }),
+  fc.record({
+    type: fc.constant("rename" as const),
+    who: fc.nat({ max: 4 }),
+    to: fc.nat({ max: 99 }),
+  }),
   fc.record({
     type: fc.constant("down" as const),
     ids: fc.array(fc.boolean(), { minLength: 5, maxLength: 5 }),
@@ -1625,7 +1734,11 @@ const refusalsNameNobody: Law = {
               const off = [...members, ...m.invited.keys()];
 
               if (members.length > 0) {
-                keep("", W.door.remove({ kind: "user", id: at(members, s.by) }, at(off, s.who)), logs);
+                keep(
+                  "",
+                  W.door.remove({ kind: "user", id: at(members, s.by) }, at(off, s.who)),
+                  logs,
+                );
               }
             } else if (s.type === "rename") {
               const p = at(folk, s.who);
@@ -1651,12 +1764,20 @@ const refusalsNameNobody: Law = {
             const shown = `${JSON.stringify(r)} (ids ${[...ids]}, names ${[...names]})`;
 
             if (r.status === 502) {
-              ensure(r.why === mod.UNAVAILABLE && r.logged, `a 502 was not UNAVAILABLE, logged: ${shown}`);
+              ensure(
+                r.why === mod.UNAVAILABLE && r.logged,
+                `a 502 was not UNAVAILABLE, logged: ${shown}`,
+              );
             }
 
             const text =
-              r.typed === "" ? r.why.toLowerCase() : r.why.toLowerCase().split(r.typed.toLowerCase()).join("");
-            ensure(![...ids].some((id) => text.includes(id.toLowerCase())), `a refusal names an id: ${shown}`);
+              r.typed === ""
+                ? r.why.toLowerCase()
+                : r.why.toLowerCase().split(r.typed.toLowerCase()).join("");
+            ensure(
+              ![...ids].some((id) => text.includes(id.toLowerCase())),
+              `a refusal names an id: ${shown}`,
+            );
             ensure(
               ![...names].some((n) => text.includes(n.toLowerCase())),
               `a refusal names someone the request did not type: ${shown}`,
@@ -1680,7 +1801,11 @@ const SAYS: readonly Says[] = ["proves", "other-key", "nobody", "down", "lies"];
  * an answer with another id); else `NOT_PROVEN`.
  */
 const provenModel = (says: readonly Says[]): "in" | "unavailable" | "not-proven" =>
-  says.includes("proves") ? "in" : says.some((s) => s === "down" || s === "lies") ? "unavailable" : "not-proven";
+  says.includes("proves")
+    ? "in"
+    : says.some((s) => s === "down" || s === "lies")
+      ? "unavailable"
+      : "not-proven";
 
 /**
  * 23. A login by a name several people here go by (members and open invites, in any case) answers as
@@ -1745,7 +1870,10 @@ const provenAsModel: Law = {
         const shown = `${JSON.stringify(cands)} answered ${JSON.stringify(r)}, the model says ${want}`;
 
         if (want === "in") {
-          ensure(r.ok && provers.includes(r.value.who.kind === "user" ? r.value.who.id : ""), shown);
+          ensure(
+            r.ok && provers.includes(r.value.who.kind === "user" ? r.value.who.id : ""),
+            shown,
+          );
         } else {
           ensure(
             want === "unavailable"
@@ -1849,7 +1977,10 @@ const limitSilence: Law = {
           { cacheMs: 0, failMs: 0 },
           Effect.gen(function* () {
             gh.state.refusal = { status: lim.status, headers: limitHeaders(lim) };
-            ensure((yield* answerOf(mod, first)) === "KeysUnreachable", "the refusal was not a failure");
+            ensure(
+              (yield* answerOf(mod, first)) === "KeysUnreachable",
+              "the refusal was not a failure",
+            );
             gh.state.refusal = null;
             const sent = gh.asked.length;
 
@@ -1895,7 +2026,9 @@ const arbHeader = fc.oneof(
     "",
     "soon",
   ),
-  fc.integer({ min: 1, max: 10 * 365 * 24 * 3600 }).map((s) => new Date(T0 + s * 1000).toUTCString()),
+  fc
+    .integer({ min: 1, max: 10 * 365 * 24 * 3600 })
+    .map((s) => new Date(T0 + s * 1000).toUTCString()),
   fc.stringMatching(/^[ -~]{0,16}$/),
 );
 
@@ -1908,7 +2041,13 @@ const arbForged = fc
     },
     { requiredKeys: [] },
   )
-  .map((h) => Object.fromEntries(Object.entries(h).filter(([, v]) => v !== undefined)) as Record<string, string>);
+  .map(
+    (h) =>
+      Object.fromEntries(Object.entries(h).filter(([, v]) => v !== undefined)) as Record<
+        string,
+        string
+      >,
+  );
 
 /**
  * 25. GitHub's wait is never over an hour, whatever the headers say: forged far resets, far dates,
@@ -1919,28 +2058,37 @@ const limitCapped: Law = {
   name: "GitHub's wait is never over an hour, whatever the headers say",
   run: async (mod) => {
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(403, 429), arbForged, arbQ, arbQ, async (status, headers, first, last) => {
-        const w = mod.limitWait(status, headers, T0);
-        ensure(w === null || (w >= 0 && w <= mod.LIMIT_WAIT_MS), `limitWait gave ${w} for ${JSON.stringify(headers)}`);
-        const gh = ghPeople();
-        await onTestClock(
-          mod,
-          gh,
-          { cacheMs: 0, failMs: 0 },
-          Effect.gen(function* () {
-            gh.state.refusal = { status, headers };
-            yield* answerOf(mod, first);
-            gh.state.refusal = null;
-            const sent = gh.asked.length;
-            yield* TestClock.setTime(T0 + mod.LIMIT_WAIT_MS);
-            const a = yield* answerOf(mod, last);
-            ensure(
-              a.startsWith("keys") && gh.asked.length > sent,
-              `an hour after ${status} ${JSON.stringify(headers)}, ${last.q} ${last.arg} answered ${a}`,
-            );
-          }),
-        );
-      }),
+      fc.asyncProperty(
+        fc.constantFrom(403, 429),
+        arbForged,
+        arbQ,
+        arbQ,
+        async (status, headers, first, last) => {
+          const w = mod.limitWait(status, headers, T0);
+          ensure(
+            w === null || (w >= 0 && w <= mod.LIMIT_WAIT_MS),
+            `limitWait gave ${w} for ${JSON.stringify(headers)}`,
+          );
+          const gh = ghPeople();
+          await onTestClock(
+            mod,
+            gh,
+            { cacheMs: 0, failMs: 0 },
+            Effect.gen(function* () {
+              gh.state.refusal = { status, headers };
+              yield* answerOf(mod, first);
+              gh.state.refusal = null;
+              const sent = gh.asked.length;
+              yield* TestClock.setTime(T0 + mod.LIMIT_WAIT_MS);
+              const a = yield* answerOf(mod, last);
+              ensure(
+                a.startsWith("keys") && gh.asked.length > sent,
+                `an hour after ${status} ${JSON.stringify(headers)}, ${last.q} ${last.arg} answered ${a}`,
+              );
+            }),
+          );
+        },
+      ),
       { numRuns: 80, seed: 7 },
     );
   },
@@ -1969,7 +2117,10 @@ const keptExactly: Law = {
             }
 
             const was = yield* answerOf(mod, q);
-            ensure(fails ? was === "KeysUnreachable" : was.startsWith("keys"), `the first answer was ${was}`);
+            ensure(
+              fails ? was === "KeysUnreachable" : was.startsWith("keys"),
+              `the first answer was ${was}`,
+            );
             // GitHub changes its answer: it is up again, and every key is new.
             gh.state.refusal = null;
 
@@ -1988,7 +2139,10 @@ const keptExactly: Law = {
 
             yield* TestClock.setTime(T0 + ttl);
             const fresh = yield* answerOf(mod, q);
-            ensure(fresh.includes("BBBB") && gh.asked.length > sent, `kept past its time: ${shown}, answered ${fresh}`);
+            ensure(
+              fresh.includes("BBBB") && gh.asked.length > sent,
+              `kept past its time: ${shown}, answered ${fresh}`,
+            );
           }),
         );
       }),
@@ -2065,9 +2219,30 @@ const waitOfSecs = (s: string) => {
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
-const WEEKDAYS_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+const WEEKDAYS_LONG = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
 
 const two = (n: number) => String(n).padStart(2, "0");
 
@@ -2152,35 +2327,47 @@ type Parts = typeof arbParts extends fc.Arbitrary<infer T> ? T : never;
 const BENDS: readonly ((p: Parts) => string)[] = [
   // IMF-fixdate with its weekday, its zone, its time, its seconds or its comma dropped.
   (p) => `${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
-  (p) => `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)}`,
+  (p) =>
+    `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)}`,
   (p) => `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} GMT`,
   (p) => `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year}`,
   (p) => `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)} GMT`,
-  (p) => `${WEEKDAYS[p.wd]} ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
+  (p) =>
+    `${WEEKDAYS[p.wd]} ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
   // Another zone, a lower-case zone or month, a one-digit day, a two-digit year, a long weekday.
-  (p) => `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} UTC`,
-  (p) => `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} +0000`,
-  (p) => `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} gmt`,
+  (p) =>
+    `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} UTC`,
+  (p) =>
+    `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} +0000`,
+  (p) =>
+    `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} gmt`,
   (p) =>
     `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]?.toLowerCase()} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
-  (p) => `${WEEKDAYS[p.wd]}, ${p.day % 9 || 1} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
+  (p) =>
+    `${WEEKDAYS[p.wd]}, ${p.day % 9 || 1} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
   (p) =>
     `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${two(p.year % 100)} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
-  (p) => `${WEEKDAYS_LONG[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
+  (p) =>
+    `${WEEKDAYS_LONG[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
   // rfc850-date with a four-digit year or a short weekday; asctime with one space before a
   // one-digit day, or with a zone.
-  (p) => `${WEEKDAYS_LONG[p.wd]}, ${two(p.day)}-${MONTHS[p.mon]}-${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
+  (p) =>
+    `${WEEKDAYS_LONG[p.wd]}, ${two(p.day)}-${MONTHS[p.mon]}-${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
   (p) =>
     `${WEEKDAYS[p.wd]}, ${two(p.day)}-${MONTHS[p.mon]}-${two(p.year % 100)} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
-  (p) => `${WEEKDAYS[p.wd]} ${MONTHS[p.mon]} ${p.day % 9 || 1} ${two(p.h)}:${two(p.m)}:${two(p.s)} ${p.year}`,
+  (p) =>
+    `${WEEKDAYS[p.wd]} ${MONTHS[p.mon]} ${p.day % 9 || 1} ${two(p.h)}:${two(p.m)}:${two(p.s)} ${p.year}`,
   (p) =>
     `${WEEKDAYS[p.wd]} ${MONTHS[p.mon]} ${String(p.day).padStart(2, " ")} ${two(p.h)}:${two(p.m)}:${two(p.s)} ${p.year} GMT`,
   // Out of range: day 32, 30 February, hour 24, minute 60, second 61.
   (p) => `${WEEKDAYS[p.wd]}, 32 ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
   (p) => `${WEEKDAYS[p.wd]}, 30 Feb ${p.year} ${two(p.h)}:${two(p.m)}:${two(p.s)} GMT`,
-  (p) => `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} 24:${two(p.m)}:${two(p.s)} GMT`,
-  (p) => `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:60:${two(p.s)} GMT`,
-  (p) => `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:61 GMT`,
+  (p) =>
+    `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} 24:${two(p.m)}:${two(p.s)} GMT`,
+  (p) =>
+    `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:60:${two(p.s)} GMT`,
+  (p) =>
+    `${WEEKDAYS[p.wd]}, ${two(p.day)} ${MONTHS[p.mon]} ${p.year} ${two(p.h)}:${two(p.m)}:61 GMT`,
 ];
 
 const digits = fc.stringMatching(/^[0-9]{1,6}$/);
@@ -2236,7 +2423,9 @@ const arbJunk: fc.Arbitrary<string> = fc.oneof(
       ),
     ),
   // HTTP-dates bent out of shape.
-  fc.tuple(arbParts, fc.nat({ max: BENDS.length - 1 })).map(([p, i]) => (BENDS[i] ?? BENDS[0])?.(p) ?? ""),
+  fc
+    .tuple(arbParts, fc.nat({ max: BENDS.length - 1 }))
+    .map(([p, i]) => (BENDS[i] ?? BENDS[0])?.(p) ?? ""),
 );
 
 /** A wait as text, for a message. */
@@ -2272,7 +2461,10 @@ const junkIsNoHeader: Law = {
           const withIt = { ...without, [slot]: junk };
           const a = mod.limitWait(status, withIt, T0);
           const b = mod.limitWait(status, without, T0);
-          ensure(a === b, `${JSON.stringify(withIt)} waits ${shownWait(a)}, and without ${slot} ${shownWait(b)}`);
+          ensure(
+            a === b,
+            `${JSON.stringify(withIt)} waits ${shownWait(a)}, and without ${slot} ${shownWait(b)}`,
+          );
           // Through the Layer, with only the bad header: no wait.
           const alone =
             slot === "retry-after"
@@ -2307,7 +2499,9 @@ const junkIsNoHeader: Law = {
 const arbSecsText = fc.oneof(
   fc.nat({ max: 7200 }).map(String),
   fc.nat().map(String),
-  fc.tuple(fc.integer({ min: 1, max: 4 }), fc.nat({ max: 7200 })).map(([z, n]) => "0".repeat(z) + n),
+  fc
+    .tuple(fc.integer({ min: 1, max: 4 }), fc.nat({ max: 7200 }))
+    .map(([z, n]) => "0".repeat(z) + n),
   fc.integer({ min: 11, max: 400 }).map((n) => "9".repeat(n)),
   fc.constantFrom("0", "1", "2027", "3599", "3600", "3601", "9999999999", "99999999999"),
 );
@@ -2342,7 +2536,10 @@ const digitsWait: Law = {
             "x-ratelimit-reset": at,
           };
           const b = mod.limitWait(status, r, T0);
-          ensure(b === waitOfSecs(reset), `${JSON.stringify(r)} waits ${shownWait(b)}, want ${waitOfSecs(reset)} ms`);
+          ensure(
+            b === waitOfSecs(reset),
+            `${JSON.stringify(r)} waits ${shownWait(b)}, want ${waitOfSecs(reset)} ms`,
+          );
         },
       ),
       { numRuns: 300, seed: 7 },
@@ -2424,7 +2621,10 @@ const pastNoWait: Law = {
                   }
                 : { "retry-after": httpDateText(at, form) };
             const w = mod.limitWait(status, headers, T0);
-            ensure(w === 0, `in ${zone}, ${JSON.stringify(headers)} waits ${shownWait(w)}, want 0 ms`);
+            ensure(
+              w === 0,
+              `in ${zone}, ${JSON.stringify(headers)} waits ${shownWait(w)}, want 0 ms`,
+            );
             const gh = ghPeople();
             await onTestClock(
               mod,
@@ -2502,7 +2702,10 @@ const twoDigitYear: Law = {
     await fc.assert(
       fc.property(
         fc
-          .oneof(fc.nat({ max: 99 }), fc.constantFrom(LINE_YY - 1, LINE_YY + 1, THIS_YEAR % 100, (THIS_YEAR - 1) % 100))
+          .oneof(
+            fc.nat({ max: 99 }),
+            fc.constantFrom(LINE_YY - 1, LINE_YY + 1, THIS_YEAR % 100, (THIS_YEAR - 1) % 100),
+          )
           .filter((yy) => yy !== LINE_YY),
         arbParts,
         (yy, p) => checkRfc850(mod, yy, p),
@@ -2591,30 +2794,49 @@ const broken = async (mod: Mod): Promise<readonly string[]> => {
 /** Each plant edits a copy of one file. None touches the real code. */
 const PLANTS: Record<string, () => Promise<Mod>> = {
   // The door stamps a fixed writer instead of the credential's.
-  fixedWriter: () => plant("door", "letIn([...args, stampText(who)])", 'letIn([...args, "user:owner"])'),
+  fixedWriter: () =>
+    plant("door", "letIn([...args, stampText(who)])", 'letIn([...args, "user:owner"])'),
   // An agent is allowed to cancel.
   agentCancels: () =>
-    plant("door", "cancel: { arity: 1, person: true, build: withWriter },", "cancel: {arity: 1, build: withWriter},"),
+    plant(
+      "door",
+      "cancel: { arity: 1, person: true, build: withWriter },",
+      "cancel: {arity: 1, build: withWriter},",
+    ),
   // The door/ guard is dropped, so anyone may write under door/.
   writesUnderDoor: () =>
-    plant("door", 'if (!shape.read && args.some((a) => typeof a === "string" && isDoorStream(a)))', "if (false)"),
+    plant(
+      "door",
+      'if (!shape.read && args.some((a) => typeof a === "string" && isDoorStream(a)))',
+      "if (false)",
+    ),
   // An agent is allowed to invite.
   agentInvites: () =>
-    plant("door", 'if (by.kind !== "user") {\n      return refuse(403, "only a person invites");\n    }', ""),
+    plant(
+      "door",
+      'if (by.kind !== "user") {\n      return refuse(403, "only a person invites");\n    }',
+      "",
+    ),
   // An agent session takes its grant's end, ignoring the person's session.
   longAgent: () => plant("door", "Math.min(g.expires, live)", "g.expires"),
   // A spent challenge is not deleted, so it works again.
-  challengeReused: () => plant("door", 'this.#db.all("DELETE FROM door_challenges WHERE nonce = ?", nonce);', ""),
+  challengeReused: () =>
+    plant("door", 'this.#db.all("DELETE FROM door_challenges WHERE nonce = ?", nonce);', ""),
   // A login goes by the name: it asks who has the name now, takes that id, and joins whoever an
   // invite's name matches.
   bindsToLogin: () =>
-    plant("door", "(k) => k.byId(id),\n        (s) => s.id === id,", "(k) => k.of(name),\n\t\t\t\t() => true,", [
-      ["return letIn({ id, name: as });", "return letIn({id: s.id, name: as});"],
+    plant(
+      "door",
+      "(k) => k.byId(id),\n        (s) => s.id === id,",
+      "(k) => k.of(name),\n\t\t\t\t() => true,",
       [
-        'else if (m.invited.has(id)) {\n        this.#fact(me, "joined", { id, name });\n      }',
-        'else if (m.invited.has(id) || [...m.invited.values()].includes(name)) this.#fact(me, "joined", {id, name});',
+        ["return letIn({ id, name: as });", "return letIn({id: s.id, name: as});"],
+        [
+          'else if (m.invited.has(id)) {\n        this.#fact(me, "joined", { id, name });\n      }',
+          'else if (m.invited.has(id) || [...m.invited.values()].includes(name)) this.#fact(me, "joined", {id, name});',
+        ],
       ],
-    ]),
+    ),
   // The last member can be removed.
   removesLast: () =>
     plant(
@@ -2672,9 +2894,11 @@ const PLANTS: Record<string, () => Promise<Mod>> = {
       'return Option.getOrNull(decode({kind, id, for: rest.slice("for:".length)}));',
     ),
   // The person-only kinds guard is gone: an agent's `answered` lands.
-  agentAnswers: () => plant("door", 'if (who.kind !== "user" && isPersonKind(e.kind))', "if (false)"),
+  agentAnswers: () =>
+    plant("door", 'if (who.kind !== "user" && isPersonKind(e.kind))', "if (false)"),
   // The keys service's id is taken as it comes, "@" and all.
-  anyIdTaken: () => plant("door", "s === null || (isPersonId(s.id) && ok(s))", "s === null || ok(s)"),
+  anyIdTaken: () =>
+    plant("door", "s === null || (isPersonId(s.id) && ok(s))", "s === null || ok(s)"),
   // An unreachable keys service reads as nobody by that name.
   unreachableIsNobody: () =>
     plant(
@@ -2712,19 +2936,32 @@ const PLANTS: Record<string, () => Promise<Mod>> = {
     ),
   // The typed name is held to the name the keys service gives now, not the one the ledger knows.
   goesByNewName: () =>
-    plant("door", "const as = known.find((k) => k.id === id)?.name ?? s.name;", "const as = s.name;"),
+    plant(
+      "door",
+      "const as = known.find((k) => k.id === id)?.name ?? s.name;",
+      "const as = s.name;",
+    ),
   // The keys service's answer is taken for the id asked about, whatever id it gives.
   takesOtherId: () => plant("door", "(s) => s.id === id,", "() => true,"),
   // A token GitHub refuses is never asked without.
-  noRetry: () => plant("keys-github", "if (res.status === 401 && o.token !== undefined) {", "if (false) {"),
+  noRetry: () =>
+    plant("keys-github", "if (res.status === 401 && o.token !== undefined) {", "if (false) {"),
   // A 401 is asked again even when no token was sent.
   retriesWithoutToken: () =>
-    plant("keys-github", "if (res.status === 401 && o.token !== undefined) {", "if (res.status === 401) {"),
+    plant(
+      "keys-github",
+      "if (res.status === 401 && o.token !== undefined) {",
+      "if (res.status === 401) {",
+    ),
 
   // Round 3.
   // The 502 says who it could not ask about.
   unavailableSaysWho: () =>
-    plant("door", "Effect.as(refuse(502, UNAVAILABLE)),", 'Effect.as(refuse(502, UNAVAILABLE + " (" + about + ")")),'),
+    plant(
+      "door",
+      "Effect.as(refuse(502, UNAVAILABLE)),",
+      'Effect.as(refuse(502, UNAVAILABLE + " (" + about + ")")),',
+    ),
   // The 401 says which ids it asked about.
   notProvenSaysIds: () =>
     plant(
@@ -2735,9 +2972,15 @@ const PLANTS: Record<string, () => Promise<Mod>> = {
   // The first question that fails ends the login: the others are not asked.
   failStopsOthers: () => plant("door", "failed = asked;\n        continue;", "return asked;"),
   // A failed question with no proof reads as not proven.
-  failIsNotProven: () => plant("door", "return failed ?? refuse(401, NOT_PROVEN);", "return refuse(401, NOT_PROVEN);"),
+  failIsNotProven: () =>
+    plant("door", "return failed ?? refuse(401, NOT_PROVEN);", "return refuse(401, NOT_PROVEN);"),
   // Only the first person known by the name is asked about.
-  firstIdOnly: () => plant("door", "for (const id of new Set(ids)) {", "for (const id of new Set(ids.slice(0, 1))) {"),
+  firstIdOnly: () =>
+    plant(
+      "door",
+      "for (const id of new Set(ids)) {",
+      "for (const id of new Set(ids.slice(0, 1))) {",
+    ),
   // A spent limit starts no wait.
   limitIgnored: () =>
     plant(
@@ -2753,10 +2996,15 @@ const PLANTS: Record<string, () => Promise<Mod>> = {
       'if (path.startsWith("/user/") && (yield* Clock.currentTimeMillis) < until)',
     ),
   // The wait is as long as the headers say, with no cap.
-  limitUncapped: () => plant("keys-github", "Math.min(Math.max(at - now, 0), LIMIT_WAIT_MS)", "Math.max(at - now, 0)"),
+  limitUncapped: () =>
+    plant("keys-github", "Math.min(Math.max(at - now, 0), LIMIT_WAIT_MS)", "Math.max(at - now, 0)"),
   // A failure is kept as long as an answer.
   failKeptAsAnswer: () =>
-    plant("keys-github", "Duration.millis(Exit.isSuccess(exit) ? ms : failMs),", "Duration.millis(ms),"),
+    plant(
+      "keys-github",
+      "Duration.millis(Exit.isSuccess(exit) ? ms : failMs),",
+      "Duration.millis(ms),",
+    ),
   // Everything is kept one ms too long.
   keptOneMsLong: () =>
     plant(
@@ -2766,12 +3014,20 @@ const PLANTS: Record<string, () => Promise<Mod>> = {
     ),
   // `failMs: 0` reads as the default: a failure is kept 30 seconds.
   failZeroKept: () =>
-    plant("keys-github", "Math.max(o.failMs ?? KEYS_FAIL_MS, 0)", "Math.max(o.failMs || KEYS_FAIL_MS, 0)"),
+    plant(
+      "keys-github",
+      "Math.max(o.failMs ?? KEYS_FAIL_MS, 0)",
+      "Math.max(o.failMs || KEYS_FAIL_MS, 0)",
+    ),
 
   // Round 4.
   // The wait's own refusal is kept `failMs`, like GitHub's: the bug 366c50b fixed.
   waitKeptFailMs: () =>
-    plant("keys-github", 'Option.exists(Exit.findErrorOption(exit), (e) => e._tag === "Spent")', "false"),
+    plant(
+      "keys-github",
+      'Option.exists(Exit.findErrorOption(exit), (e) => e._tag === "Spent")',
+      "false",
+    ),
   // `retry-after` is read by `Date.parse`, as before 366c50b: "1.5" or "-5" reads as a date.
   looseDate: () =>
     plant(
@@ -2780,7 +3036,8 @@ const PLANTS: Record<string, () => Promise<Mod>> = {
       '((after !== "" && !Number.isNaN(Date.parse(after)) ? Date.parse(after) : null) ??',
     ),
   // `x-ratelimit-reset` is read as any number: "1.5", "-5" or "1e9".
-  looseReset: () => plant("keys-github", "/^[0-9]+$/.test(reset)", 'reset !== "" && !Number.isNaN(Number(reset))'),
+  looseReset: () =>
+    plant("keys-github", "/^[0-9]+$/.test(reset)", 'reset !== "" && !Number.isNaN(Number(reset))'),
   // Spaces inside `retry-after` are dropped: "1 0" reads as 10 seconds.
   spacesDropped: () =>
     plant(
@@ -2789,7 +3046,8 @@ const PLANTS: Record<string, () => Promise<Mod>> = {
       'const after = (headers["retry-after"]?.trim() ?? "").replace(/^([0-9]+)\\s+([0-9]+)$/, "$1$2");',
     ),
   // Delay-seconds of more than ten digits are no number, as before 366c50b.
-  tenDigitsOnly: () => plant("keys-github", "/^[0-9]+$/.test(after)", "/^[0-9]{1,10}$/.test(after)"),
+  tenDigitsOnly: () =>
+    plant("keys-github", "/^[0-9]+$/.test(after)", "/^[0-9]{1,10}$/.test(after)"),
   // Delay-seconds read as ms.
   secondsAsMs: () => plant("keys-github", "now + Number(after) * 1000", "now + Number(after)"),
   // A two-digit year is 19xx.
@@ -2800,7 +3058,12 @@ const PLANTS: Record<string, () => Promise<Mod>> = {
       "const next = 1900 + Number(yy);",
     ),
   // The line drawn at sixty years, not fifty.
-  sixtyYears: () => plant("keys-github", "line.setUTCFullYear(thisYear + 50);", "line.setUTCFullYear(thisYear + 60);"),
+  sixtyYears: () =>
+    plant(
+      "keys-github",
+      "line.setUTCFullYear(thisYear + 50);",
+      "line.setUTCFullYear(thisYear + 60);",
+    ),
   // An asctime date, which names no zone, is read in the machine's zone, as `Date.parse` reads it.
   asctimeLocal: () =>
     plant(
@@ -2809,7 +3072,8 @@ const PLANTS: Record<string, () => Promise<Mod>> = {
       'return new Date(mon + " " + d.trim() + ", " + y + " " + h + ":" + m + ":" + sec).getTime();',
     ),
   // asctime dates are not read.
-  noAsctime: () => plant("keys-github", "const asc = ASCTIME.exec(s);", 'const asc = ASCTIME.exec("");'),
+  noAsctime: () =>
+    plant("keys-github", "const asc = ASCTIME.exec(s);", 'const asc = ASCTIME.exec("");'),
   // A date in the past waits as long as it is ago.
   pastWaits: () =>
     plant(
@@ -2824,15 +3088,18 @@ describe("the door's laws", () => {
     await law.run(real);
   });
 
-  it.each(BUGS.map(([law, how]) => [law.name, law, how] as const))("known bug: %s", async (_, law, how) => {
-    // fast-check keeps the law's own error as the cause of its own.
-    const e = await law.run(real).then(
-      () => null,
-      (x: unknown) => x,
-    );
-    expect(e).toBeInstanceOf(Error);
-    expect(String((e as Error).cause ?? e)).toMatch(how);
-  });
+  it.each(BUGS.map(([law, how]) => [law.name, law, how] as const))(
+    "known bug: %s",
+    async (_, law, how) => {
+      // fast-check keeps the law's own error as the cause of its own.
+      const e = await law.run(real).then(
+        () => null,
+        (x: unknown) => x,
+      );
+      expect(e).toBeInstanceOf(Error);
+      expect(String((e as Error).cause ?? e)).toMatch(how);
+    },
+  );
 
   // The exact laws each plant breaks, in the order of `LAWS`.
   const CAUGHT: Record<string, readonly Law[]> = {
@@ -2862,7 +3129,13 @@ describe("the door's laws", () => {
     takesOtherId: [otherIdIs502, provenAsModel],
     noRetry: [tokenRetry],
     retriesWithoutToken: [tokenRetry],
-    unavailableSaysWho: [idChecked, keysUnreachable, otherIdIs502, refusalsNameNobody, provenAsModel],
+    unavailableSaysWho: [
+      idChecked,
+      keysUnreachable,
+      otherIdIs502,
+      refusalsNameNobody,
+      provenAsModel,
+    ],
     notProvenSaysIds: [oneRefusal, refusalsNameNobody, provenAsModel],
     failStopsOthers: [provenAsModel],
     failIsNotProven: [keysUnreachable, otherIdIs502, provenAsModel],
@@ -2888,9 +3161,12 @@ describe("the door's laws", () => {
 
   // One test per plant, so each has the normal time limit and a failure names its plant. All the
   // plants in one test took 163 s on CI and needed a 240 s limit of their own.
-  it.each(Object.entries(PLANTS))("the planted mistake %s fails only the laws it should", async (name, make) => {
-    expect(await broken(await make())).toEqual((CAUGHT[name] ?? []).map((law) => law.name));
-  });
+  it.each(Object.entries(PLANTS))(
+    "the planted mistake %s fails only the laws it should",
+    async (name, make) => {
+      expect(await broken(await make())).toEqual((CAUGHT[name] ?? []).map((law) => law.name));
+    },
+  );
 
   // Every plant has its list, and every law is caught by at least one plant: each plant's test
   // above checks that it breaks exactly its list, so the lists are what the plants break.

@@ -13,21 +13,29 @@ interface Move {
   readonly label: string;
   /** What a refused step answers: `false` from `Reflect`, or a thrown `TypeError` from `Object.assign`. */
   readonly refused: Answered;
-  readonly run: (target: object, forged: Readonly<Record<string, unknown>>) => ReadonlyArray<Answered>;
+  readonly run: (
+    target: object,
+    forged: Readonly<Record<string, unknown>>,
+  ) => ReadonlyArray<Answered>;
 }
 
 export const MOVES: ReadonlyArray<Move> = [
   {
     label: "(r1) Reflect.set of each own key",
     refused: false,
-    run: (target, forged) => Object.entries(forged).map(([key, value]) => Reflect.set(target, key, value)),
+    run: (target, forged) =>
+      Object.entries(forged).map(([key, value]) => Reflect.set(target, key, value)),
   },
   {
     label: "(r2) Reflect.defineProperty of each own key as a getter",
     refused: false,
     run: (target, forged) =>
       Object.entries(forged).map(([key, value]) =>
-        Reflect.defineProperty(target, key, { get: () => value, enumerable: true, configurable: true }),
+        Reflect.defineProperty(target, key, {
+          get: () => value,
+          enumerable: true,
+          configurable: true,
+        }),
       ),
   },
   {
@@ -69,12 +77,16 @@ export const MOVES: ReadonlyArray<Move> = [
 
 /** What a target held before a move: each own key's descriptor, in order, and its prototype. */
 interface Held {
-  readonly descriptors: ReadonlyArray<readonly [key: PropertyKey, descriptor: PropertyDescriptor | undefined]>;
+  readonly descriptors: ReadonlyArray<
+    readonly [key: PropertyKey, descriptor: PropertyDescriptor | undefined]
+  >;
   readonly prototype: object | null;
 }
 
 const heldOf = (target: object): Held => ({
-  descriptors: Reflect.ownKeys(target).map((key) => [key, Reflect.getOwnPropertyDescriptor(target, key)] as const),
+  descriptors: Reflect.ownKeys(target).map(
+    (key) => [key, Reflect.getOwnPropertyDescriptor(target, key)] as const,
+  ),
   prototype: Reflect.getPrototypeOf(target),
 });
 
@@ -117,23 +129,34 @@ export const tampered = <E, R>(
       Effect.gen(function* () {
         const answers = move.run(target, forged);
 
-        expect(answers, `${label}, ${move.label}: every step is refused`).toEqual(answers.map(() => move.refused));
-        expect(Object.isFrozen(target), `${label}, ${move.label}: the target is frozen`).toBe(true);
-        expect(Reflect.ownKeys(target), `${label}, ${move.label}: its own keys are the ones before`).toEqual(
-          held.descriptors.map(([key]) => key),
+        expect(answers, `${label}, ${move.label}: every step is refused`).toEqual(
+          answers.map(() => move.refused),
         );
+        expect(Object.isFrozen(target), `${label}, ${move.label}: the target is frozen`).toBe(true);
+        expect(
+          Reflect.ownKeys(target),
+          `${label}, ${move.label}: its own keys are the ones before`,
+        ).toEqual(held.descriptors.map(([key]) => key));
 
         for (const [key, was] of held.descriptors) {
           const now = Reflect.getOwnPropertyDescriptor(target, key);
 
-          expect(now?.value, `${label}, ${move.label}: ${String(key)} holds what it held`).toBe(was?.value);
-          expect(now?.writable, `${label}, ${move.label}: ${String(key)} is not writable`).toBe(false);
-          expect(now?.configurable, `${label}, ${move.label}: ${String(key)} is not configurable`).toBe(false);
+          expect(now?.value, `${label}, ${move.label}: ${String(key)} holds what it held`).toBe(
+            was?.value,
+          );
+          expect(now?.writable, `${label}, ${move.label}: ${String(key)} is not writable`).toBe(
+            false,
+          );
+          expect(
+            now?.configurable,
+            `${label}, ${move.label}: ${String(key)} is not configurable`,
+          ).toBe(false);
         }
 
-        expect(Reflect.getPrototypeOf(target), `${label}, ${move.label}: its prototype is the expected one`).toBe(
-          prototype,
-        );
+        expect(
+          Reflect.getPrototypeOf(target),
+          `${label}, ${move.label}: its prototype is the expected one`,
+        ).toBe(prototype);
 
         yield* after;
       }),

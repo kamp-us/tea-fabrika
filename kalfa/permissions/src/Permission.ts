@@ -9,6 +9,7 @@
  * value, so an app can check, record the decision, then run the step.
  */
 import { Context, Effect } from "effect";
+
 import { Denied, type PermissionsUnavailable } from "./Errors.ts";
 import { type Literal, recall } from "./internal/declare.ts";
 import { holds } from "./internal/walk.ts";
@@ -22,11 +23,12 @@ import { RelationshipStore } from "./Store.ts";
  *
  * @category permissions
  */
-export interface Permission<Self, Id extends string, S extends string, On extends string> extends Context.ServiceClass<
+export interface Permission<
   Self,
-  Id,
-  Proof<Self>
-> {
+  Id extends string,
+  S extends string,
+  On extends string,
+> extends Context.ServiceClass<Self, Id, Proof<Self>> {
   /** Checks that `subject` holds the permission on `object`: a proof, or `Denied`. Its span is `permissions.check`. */
   readonly check: (
     subject: Reference.Reference<S>,
@@ -65,7 +67,12 @@ const taken = new Set<string>();
  */
 export const Permission =
   <Self = never>() =>
-  <const Id extends string, T extends Types, const On extends keyof T & string, const P extends T[On]["permissions"]>(
+  <
+    const Id extends string,
+    T extends Types,
+    const On extends keyof T & string,
+    const P extends T[On]["permissions"],
+  >(
     id: Key<Self, Id>,
     config: { readonly model: Model<T>; readonly on: Literal<On>; readonly permission: Literal<P> },
   ): Permission<Self, Key<Self, Id>, keyof T & string, On> => {
@@ -133,7 +140,9 @@ export const Permission =
     const guard =
       (subject: string, object: string) =>
       <A, E, R>(step: Effect.Effect<A, E, R>) =>
-        Effect.flatMap(proving(subject, object), (proof) => Effect.provideService(step, Class, proof));
+        Effect.flatMap(proving(subject, object), (proof) =>
+          Effect.provideService(step, Class, proof),
+        );
 
     const provide =
       (proof: Proof<Self>) =>

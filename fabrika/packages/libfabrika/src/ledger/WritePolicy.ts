@@ -6,6 +6,7 @@
 import * as Context from "effect/Context";
 import type * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import type { Entry } from "./Log.ts";
 
 /**

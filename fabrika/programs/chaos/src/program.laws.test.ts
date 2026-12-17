@@ -9,6 +9,7 @@ import { syncTest } from "@kampus/libfabrika/testing";
 import { Array as Arr, String as Str, Result, Schema, type Types } from "effect";
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
+
 import { chaos } from "./program.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -32,11 +33,15 @@ type Model = typeof Fabrika.ChaosMachine.Model.Type;
 type Msg = typeof Fabrika.ChaosMachine.Msg.Type;
 
 type Command = ReturnType<
-  typeof Fabrika.ChaosMachine.now | typeof Fabrika.ChaosMachine.fire | typeof Fabrika.ChaosMachine.inspect
+  | typeof Fabrika.ChaosMachine.now
+  | typeof Fabrika.ChaosMachine.fire
+  | typeof Fabrika.ChaosMachine.inspect
 >;
 
 const id = (n: number) =>
-  Schema.decodeSync(Fabrika.Chaos.ExperimentId)(`chaos_0000000000e008${Str.padStart(12, "0")(n.toString(16))}`);
+  Schema.decodeSync(Fabrika.Chaos.ExperimentId)(
+    `chaos_0000000000e008${Str.padStart(12, "0")(n.toString(16))}`,
+  );
 
 const process = Schema.decodeSync(Fabrika.Id.Process)("process_0000000000e008000000000000");
 
@@ -58,7 +63,9 @@ const starts = fc.record({
       name: `checklist:${n}`,
       client: `client:${n}`,
       key: `public:${n}`,
-      process: Schema.decodeSync(Fabrika.Id.Process)(`process_0000000000e008${Str.padStart(12, "0")(n.toString(16))}`),
+      process: Schema.decodeSync(Fabrika.Id.Process)(
+        `process_0000000000e008${Str.padStart(12, "0")(n.toString(16))}`,
+      ),
     }),
   ),
   most: fc.integer({ min: 1, max: 12 }),
@@ -100,7 +107,9 @@ const guided = (chaos: ChaosProgram) =>
     {
       outside: {
         start: starts.map((start) => ({ ...Tag.cases.start.make({}), ...start })),
-        timer: fc.integer({ min: 0, max: 1_000_000 }).map((at) => ({ ...Tag.cases.timer.make({}), at })),
+        timer: fc
+          .integer({ min: 0, max: 1_000_000 })
+          .map((at) => ({ ...Tag.cases.timer.make({}), at })),
         stop: fc.constant(Tag.cases.stop.make({})),
       },
       answers: {
@@ -108,7 +117,10 @@ const guided = (chaos: ChaosProgram) =>
           draw: fc.integer({ min: 0, max: 1_000_000 }),
           make: (cmd, at) => Fabrika.ChaosMachine.now.ok(cmd, at, at),
         },
-        fire: { draw: fc.constant(fired), make: (cmd, value) => Fabrika.ChaosMachine.fire.ok(cmd, value, 1_000_000) },
+        fire: {
+          draw: fc.constant(fired),
+          make: (cmd, value) => Fabrika.ChaosMachine.fire.ok(cmd, value, 1_000_000),
+        },
         inspect: {
           draw: fc.constant(report),
           make: (cmd, value) => Fabrika.ChaosMachine.inspect.ok(cmd, value, 1_000_000),
@@ -129,7 +141,11 @@ const completed = (
   let [model] = chaos.machine.init(saved, {});
   const msgs: Array<Msg> = [];
   const commands: Array<Command> = [];
-  const ticks: Array<{ readonly at: number; readonly cmds: ReadonlyArray<Command>; readonly model: Model }> = [];
+  const ticks: Array<{
+    readonly at: number;
+    readonly cmds: ReadonlyArray<Command>;
+    readonly model: Model;
+  }> = [];
 
   const step = (msg: Msg) => {
     msgs.push(msg);
@@ -176,14 +192,22 @@ const completed = (
 
 it("brands and public Model/Msg schemas stay exact through the program", () => {
   expectTypeOf<Model>().toEqualTypeOf<typeof chaos.state.schema.Type>();
-  expectTypeOf<Types.ExtractTag<Msg, "start">["id"]>().toEqualTypeOf<typeof Fabrika.Chaos.ExperimentId.Type>();
-  expectTypeOf<typeof Fabrika.Incoming.Type.envelope.id>().toEqualTypeOf<typeof Fabrika.Id.Input.Type>();
+  expectTypeOf<Types.ExtractTag<Msg, "start">["id"]>().toEqualTypeOf<
+    typeof Fabrika.Chaos.ExperimentId.Type
+  >();
+  expectTypeOf<typeof Fabrika.Incoming.Type.envelope.id>().toEqualTypeOf<
+    typeof Fabrika.Id.Input.Type
+  >();
   // Slice 1's ProcessId is still a checked string, pending the shared ID conversion.
   expectTypeOf<Types.ExtractTag<Msg, "start">["target"]>().toEqualTypeOf<Fabrika.Chaos.Target>();
   fc.assert(
     fc.property(starts, (start) => {
-      expect(Schema.is(Fabrika.ChaosMachine.Msg)({ ...Tag.cases.start.make({}), ...start })).toBe(true);
-      expect(Schema.is(Fabrika.ChaosMachine.Msg)({ ...Tag.cases.start.make({}), ...start, id: process })).toBe(false);
+      expect(Schema.is(Fabrika.ChaosMachine.Msg)({ ...Tag.cases.start.make({}), ...start })).toBe(
+        true,
+      );
+      expect(
+        Schema.is(Fabrika.ChaosMachine.Msg)({ ...Tag.cases.start.make({}), ...start, id: process }),
+      ).toBe(false);
     }),
     options,
   );
@@ -191,24 +215,29 @@ it("brands and public Model/Msg schemas stay exact through the program", () => {
 
 it("same seed/version/target draws the same bounded faults after every saved cut", () => {
   fc.assert(
-    fc.property(starts, fc.array(fc.nat({ max: 10000 }), { minLength: 1, maxLength: 12 }), (start, late) => {
-      const a = completed(chaos, start, late);
-      const b = completed(chaos, { ...start, id: id(20000) }, Arr.reverse(late));
-      const faults = (cs: ReadonlyArray<Command>) => Arr.flatMap(cs, (cmd) => (cmd._tag === "fire" ? [cmd.fault] : []));
-      expect(faults(a.commands)).toHaveLength(start.most);
-      expect(faults(a.commands)).toEqual(faults(b.commands));
-      syncTest(
-        chaos.machine,
-        {},
-        {
-          msgs: a.msgs,
-          encode: Schema.encodeSync(chaos.state.schema),
-          decode: Schema.decodeUnknownSync(chaos.state.schema),
-          equals: (x, y) => JSON.stringify(x) === JSON.stringify(y),
-          seed: SEED,
-        },
-      );
-    }),
+    fc.property(
+      starts,
+      fc.array(fc.nat({ max: 10000 }), { minLength: 1, maxLength: 12 }),
+      (start, late) => {
+        const a = completed(chaos, start, late);
+        const b = completed(chaos, { ...start, id: id(20000) }, Arr.reverse(late));
+        const faults = (cs: ReadonlyArray<Command>) =>
+          Arr.flatMap(cs, (cmd) => (cmd._tag === "fire" ? [cmd.fault] : []));
+        expect(faults(a.commands)).toHaveLength(start.most);
+        expect(faults(a.commands)).toEqual(faults(b.commands));
+        syncTest(
+          chaos.machine,
+          {},
+          {
+            msgs: a.msgs,
+            encode: Schema.encodeSync(chaos.state.schema),
+            decode: Schema.decodeUnknownSync(chaos.state.schema),
+            equals: (x, y) => JSON.stringify(x) === JSON.stringify(y),
+            seed: SEED,
+          },
+        );
+      },
+    ),
     options,
   );
 });
@@ -222,7 +251,9 @@ it("cap, actual-turn gap, one fault per timer, pure wake and answered terminatio
       const before = json(next);
       expect(chaos.wake(structuredClone(next))).toBe(chaos.wake(next));
       expect(json(next), "wake leaves saved control state alone").toBe(before);
-      expect(Arr.filter(cmds, (cmd) => cmd._tag === "fire").length).toBeLessThanOrEqual(msg._tag === "timer" ? 1 : 0);
+      expect(Arr.filter(cmds, (cmd) => cmd._tag === "fire").length).toBeLessThanOrEqual(
+        msg._tag === "timer" ? 1 : 0,
+      );
 
       if (msg._tag === "timer") {
         const due = chaos.wake(prev);
@@ -243,74 +274,95 @@ it("cap, actual-turn gap, one fault per timer, pure wake and answered terminatio
     options,
   );
   fc.assert(
-    fc.property(starts, fc.array(fc.nat({ max: 50000 }), { minLength: 1, maxLength: 20 }), (start, late) => {
-      const run = completed(chaos, start, late);
-      const firings = Arr.filter(run.ticks, (t) => Arr.some(t.cmds, (cmd) => cmd._tag === "fire"));
-      expect(firings).toHaveLength(start.most);
+    fc.property(
+      starts,
+      fc.array(fc.nat({ max: 50000 }), { minLength: 1, maxLength: 20 }),
+      (start, late) => {
+        const run = completed(chaos, start, late);
+        const firings = Arr.filter(run.ticks, (t) =>
+          Arr.some(t.cmds, (cmd) => cmd._tag === "fire"),
+        );
+        expect(firings).toHaveLength(start.most);
 
-      for (let n = 1; n < firings.length; n++) {
-        expect((firings[n]?.at ?? 0) - (firings[n - 1]?.at ?? 0)).toBeGreaterThanOrEqual(start.gap);
-      }
+        for (let n = 1; n < firings.length; n++) {
+          expect((firings[n]?.at ?? 0) - (firings[n - 1]?.at ?? 0)).toBeGreaterThanOrEqual(
+            start.gap,
+          );
+        }
 
-      expect(Arr.filter(run.commands, (cmd) => cmd._tag === "inspect")).toHaveLength(1);
-      expect(run.model.phase._tag).toBe("done");
-      expect(chaos.wake(run.model)).toBeNull();
-    }),
+        expect(Arr.filter(run.commands, (cmd) => cmd._tag === "inspect")).toHaveLength(1);
+        expect(run.model.phase._tag).toBe("done");
+        expect(chaos.wake(run.model)).toBeNull();
+      },
+    ),
     options,
   );
 });
 
 it("stop wins at every reached cut and late, duplicate or unrelated replies emit no new work", () => {
   fc.assert(
-    fc.property(starts, fc.array(fc.nat({ max: 1000 }), { minLength: 1, maxLength: 10 }), (start, late) => {
-      const run = completed(chaos, start, late);
-      let [model] = chaos.machine.init(null, {});
+    fc.property(
+      starts,
+      fc.array(fc.nat({ max: 1000 }), { minLength: 1, maxLength: 10 }),
+      (start, late) => {
+        const run = completed(chaos, start, late);
+        let [model] = chaos.machine.init(null, {});
 
-      for (let cut = 0; cut <= run.msgs.length; cut++) {
-        const [stopped, out] = applyCell(chaos.machine, model, Tag.cases.stop.make({}));
-        expect(out).toEqual([]);
-        expect(chaos.wake(stopped)).toBeNull();
-        const replies = Arr.filter(run.msgs, (m) => Str.endsWith("_ok")(m._tag) || Str.endsWith("_err")(m._tag));
+        for (let cut = 0; cut <= run.msgs.length; cut++) {
+          const [stopped, out] = applyCell(chaos.machine, model, Tag.cases.stop.make({}));
+          expect(out).toEqual([]);
+          expect(chaos.wake(stopped)).toBeNull();
+          const replies = Arr.filter(
+            run.msgs,
+            (m) => Str.endsWith("_ok")(m._tag) || Str.endsWith("_err")(m._tag),
+          );
 
-        const tail = arbMsgSequence(
-          fc.constantFrom<Msg>({ ...Tag.cases.timer.make({}), at: 10_000_000 }, Tag.cases.stop.make({}), ...replies),
-          { minLength: 10, maxLength: 20 },
-        );
+          const tail = arbMsgSequence(
+            fc.constantFrom<Msg>(
+              { ...Tag.cases.timer.make({}), at: 10_000_000 },
+              Tag.cases.stop.make({}),
+              ...replies,
+            ),
+            { minLength: 10, maxLength: 20 },
+          );
 
-        // Each cut is reached by folding the real machine; the tail names its actual old Cmds.
-        fc.assert(
-          fc.property(tail, (msgs) => {
-            let current = stopped;
+          // Each cut is reached by folding the real machine; the tail names its actual old Cmds.
+          fc.assert(
+            fc.property(tail, (msgs) => {
+              let current = stopped;
 
-            for (const msg of msgs) {
-              const [next, cmds] = applyCell(chaos.machine, current, msg);
-              expect(cmds).toEqual([]);
-              expect(chaos.wake(next)).toBeNull();
+              for (const msg of msgs) {
+                const [next, cmds] = applyCell(chaos.machine, current, msg);
+                expect(cmds).toEqual([]);
+                expect(chaos.wake(next)).toBeNull();
 
-              if (
-                current.phase._tag === "stopped" &&
-                (msg._tag === "fire_ok" || msg._tag === "fire_err") &&
-                msg.cmd.id === current.phase.start.id &&
-                Arr.some(current.phase.asked, (asked) => asked.ordinal === msg.cmd.ordinal) &&
-                !Arr.some(current.phase.answers, (did) => did.ordinal === msg.cmd.ordinal)
-              ) {
-                expect(next.phase).toMatchObject({
-                  answers: expect.arrayContaining([expect.objectContaining({ ordinal: msg.cmd.ordinal, at: msg.at })]),
-                });
+                if (
+                  current.phase._tag === "stopped" &&
+                  (msg._tag === "fire_ok" || msg._tag === "fire_err") &&
+                  msg.cmd.id === current.phase.start.id &&
+                  Arr.some(current.phase.asked, (asked) => asked.ordinal === msg.cmd.ordinal) &&
+                  !Arr.some(current.phase.answers, (did) => did.ordinal === msg.cmd.ordinal)
+                ) {
+                  expect(next.phase).toMatchObject({
+                    answers: expect.arrayContaining([
+                      expect.objectContaining({ ordinal: msg.cmd.ordinal, at: msg.at }),
+                    ]),
+                  });
+                }
+
+                current = next;
               }
+            }),
+            { seed: SEED, numRuns: 1 },
+          );
+          const next = run.msgs[cut];
 
-              current = next;
-            }
-          }),
-          { seed: SEED, numRuns: 1 },
-        );
-        const next = run.msgs[cut];
-
-        if (next !== undefined) {
-          [model] = applyCell(chaos.machine, model, next);
+          if (next !== undefined) {
+            [model] = applyCell(chaos.machine, model, next);
+          }
         }
-      }
-    }),
+      },
+    ),
     options,
   );
 });
@@ -441,7 +493,11 @@ it("the public stepper refuses a second active start without saving it", () => {
       }
 
       const before = JSON.stringify(first.model);
-      const second = pure.step(first.model, { ...Tag.cases.start.make({}), ...start, id: id(40000) });
+      const second = pure.step(first.model, {
+        ...Tag.cases.start.make({}),
+        ...start,
+        id: id(40000),
+      });
       expect(second._tag).toBe("refused");
       expect(JSON.stringify(first.model)).toBe(before);
     }),

@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Ref } from "effect";
+
 import { Ledger, readFacts, sendFact } from "../asks/ledger.ts";
 import { bookOf, firstTaskOf, foldLedger, planFor } from "../asks/rules.ts";
 import { type Owner, type TicketId, taskId } from "../ids.ts";
@@ -84,7 +85,9 @@ export function heldOf(book: Book): Held | null {
 /** The rows of a judgement whose criterion the review read in the book's own words for that version. Pure. */
 export function kept(book: Book, judgement: Judgement): readonly Row[] {
   return judgement.rows.filter((row) => {
-    const read = judgement.criteria.find((c) => c.id === row.criterion && c.version === row.version);
+    const read = judgement.criteria.find(
+      (c) => c.id === row.criterion && c.version === row.version,
+    );
     const words = historyOf(book, row.criterion)?.wordings.find((w) => w.version === row.version);
     return read !== undefined && words !== undefined && words.text === read.text;
   });
@@ -139,7 +142,9 @@ export function memoryRecord(books: ReadonlyMap<TicketId, Book> = new Map()) {
   const layer = Layer.succeed(CriteriaRecord, {
     read: (ticket) => Ref.get(ref).pipe(Effect.map((all) => heldOf(all.get(ticket) ?? EMPTY))),
     judged: (ticket, judgement) =>
-      Ref.update(ref, (all) => new Map(all).set(ticket, followedThenKept(all.get(ticket) ?? EMPTY, judgement))),
+      Ref.update(ref, (all) =>
+        new Map(all).set(ticket, followedThenKept(all.get(ticket) ?? EMPTY, judgement)),
+      ),
   });
   return {
     layer,

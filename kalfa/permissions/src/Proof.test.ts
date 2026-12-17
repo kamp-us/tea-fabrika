@@ -2,6 +2,7 @@
 // request. A draw's model, seed and checks are plain data (`Permissions.test-support.ts`); a forged proof is handed through `provide`, which takes any value.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit } from "effect";
+
 import {
   checkCase,
   checkTextures,
@@ -38,7 +39,11 @@ it.effect.prop(
           expect(proof.object, `${probe.id}: the checked reference`).toBe(probe.object);
           expect(proof.subject, "the checked subject").toBe(probe.subject);
           expect(proof.permission, "the checked permission").toBe(probe.permission);
-          expect(Object.keys(proof).toSorted(), "its own keys").toEqual(["object", "permission", "subject"]);
+          expect(Object.keys(proof).toSorted(), "its own keys").toEqual([
+            "object",
+            "permission",
+            "subject",
+          ]);
           expect(
             descriptor !== undefined && "value" in descriptor && descriptor.enumerable,
             "`object` is a plain data field",
@@ -69,14 +74,19 @@ it.effect.prop(
       const reached = new Set<string>();
 
       yield* Effect.gen(function* () {
-        for (const probe of made.probes.filter((each) => oracle(made.types, made.facts, each)).slice(0, 4)) {
+        for (const probe of made.probes
+          .filter((each) => oracle(made.types, made.facts, each))
+          .slice(0, 4)) {
           const klass = classFor(made.model, probe.objectType, probe.permission);
           const other = classFor(made.model, probe.objectType, probe.permission);
           const real = yield* klass.check(probe.subject, probe.object);
           const another = yield* other.check(probe.subject, probe.object);
 
           const forgeries: ReadonlyArray<readonly [string, Seal]> = [
-            [FORGED[0], { subject: probe.subject, permission: probe.permission, object: probe.object }],
+            [
+              FORGED[0],
+              { subject: probe.subject, permission: probe.permission, object: probe.object },
+            ],
             [FORGED[1], { ...real }],
             [FORGED[2], another],
           ];
@@ -115,12 +125,17 @@ it.effect.prop(
           }).pipe(klass.provide(real), Effect.exit);
 
           expect(Exit.isSuccess(taken), "a real proof of the class is provided").toBe(true);
-          expect(Exit.isSuccess(taken) && taken.value === real, "the step reads that very proof").toBe(true);
+          expect(
+            Exit.isSuccess(taken) && taken.value === real,
+            "the step reads that very proof",
+          ).toBe(true);
           expect(ran.count, "and the step runs once").toBe(1);
         }
       }).pipe(Effect.provide(memory(made.model, made.facts)));
 
-      expect([...reached].toSorted(), "every class of forged proof was reached").toEqual([...FORGED].toSorted());
+      expect([...reached].toSorted(), "every class of forged proof was reached").toEqual(
+        [...FORGED].toSorted(),
+      );
     }),
   check(200),
 );

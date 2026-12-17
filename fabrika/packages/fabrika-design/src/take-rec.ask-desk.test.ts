@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { ratio } from "./build/contrast.ts";
 import { dark, light } from "./theme-colors.ts";
 
@@ -226,22 +228,30 @@ const takeRec = (look: Look, state: State, css = mantiCss): { fg: string; bg: st
 describe("law 23: Take rec's label reads 4.5:1 on its own background", () => {
   it("in every ask-box state, in both looks, from the real tokens", () => {
     fc.assert(
-      fc.property(fc.constantFrom<Look>("light", "dark"), fc.constantFrom(...STATES), (look, state) => {
-        const { fg, bg } = takeRec(look, state);
-        const got = ratio(fg, bg);
-        expect(got, `${state}, ${look}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
-      }),
+      fc.property(
+        fc.constantFrom<Look>("light", "dark"),
+        fc.constantFrom(...STATES),
+        (look, state) => {
+          const { fg, bg } = takeRec(look, state);
+          const got = ratio(fg, bg);
+          expect(got, `${state}, ${look}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+        },
+      ),
       { numRuns: 200 },
     );
   });
 
   it("plant: a fill lightened 40% or more toward white under the white label is caught by the same ratio", () => {
     fc.assert(
-      fc.property(fc.constantFrom<Look>("light", "dark"), fc.integer({ min: 40, max: 60 }), (look, pale) => {
-        const t = LOOKS[look];
-        const bg = mix(t["turn-fill"], 100 - pale, "#ffffff");
-        expect(ratio(t["on-turn"], bg)).toBeLessThan(4.5);
-      }),
+      fc.property(
+        fc.constantFrom<Look>("light", "dark"),
+        fc.integer({ min: 40, max: 60 }),
+        (look, pale) => {
+          const t = LOOKS[look];
+          const bg = mix(t["turn-fill"], 100 - pale, "#ffffff");
+          expect(ratio(t["on-turn"], bg)).toBeLessThan(4.5);
+        },
+      ),
     );
   });
 

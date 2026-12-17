@@ -6,6 +6,7 @@
  * A patch id is comparable only with ids the same adapter gave. `/process` takes its ids from git's own `patch-id` and `/memory` hashes the change itself, so the two never match. A diff holds each changed file with the lines added and removed, and the lines are git's in `/process` and the memory adapter's own in `/memory`.
  */
 import { Schema } from "effect";
+
 import { OBJECT_ID } from "./internal/object.ts";
 import * as Tree from "./Tree.ts";
 
@@ -18,7 +19,9 @@ import * as Tree from "./Tree.ts";
  *
  * @category models
  */
-export const PatchId = Schema.String.check(Schema.isPattern(OBJECT_ID)).pipe(Schema.brand("@kalfa/git/PatchId"));
+export const PatchId = Schema.String.check(Schema.isPattern(OBJECT_ID)).pipe(
+  Schema.brand("@kalfa/git/PatchId"),
+);
 
 export type PatchId = typeof PatchId.Type;
 
@@ -73,14 +76,22 @@ export type Content = typeof Content.Type;
  *
  * @category models
  */
-export const New = Schema.TaggedStruct("New", { path: Tree.Path, after: Tree.Entry, content: Content });
+export const New = Schema.TaggedStruct("New", {
+  path: Tree.Path,
+  after: Tree.Entry,
+  content: Content,
+});
 
 /**
  * Schema for a file the first commit has and the second lacks.
  *
  * @category models
  */
-export const Deleted = Schema.TaggedStruct("Deleted", { path: Tree.Path, before: Tree.Entry, content: Content });
+export const Deleted = Schema.TaggedStruct("Deleted", {
+  path: Tree.Path,
+  before: Tree.Entry,
+  content: Content,
+});
 
 /**
  * Schema for a file both commits have, with another mode or other bytes. A file that changes kind (a file made a link) is one `Modified` entry, with every old line removed and every new line added.

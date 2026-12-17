@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
+
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Effect, FileSystem, Path } from "effect";
 import { describe, expect, it } from "vitest";
+
 import {
   BUILD_GO_GONE,
   CHECKS_WITHIN,
@@ -24,11 +26,15 @@ import {
 /** The settings `text` makes, or why it is refused. */
 const read = (text: string): Promise<Settings | string> =>
   Effect.runPromise(
-    settingsFrom(text).pipe(Effect.match({ onSuccess: (settings) => settings, onFailure: (error) => error.why })),
+    settingsFrom(text).pipe(
+      Effect.match({ onSuccess: (settings) => settings, onFailure: (error) => error.why }),
+    ),
   );
 
 /** Run `effect` in a fresh folder of its own, on the real file system. */
-const inFolder = <A, E>(effect: (folder: string) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>) =>
+const inFolder = <A, E>(
+  effect: (folder: string) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
+) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -47,7 +53,9 @@ describe("fabrika.toml", () => {
     });
 
     it("a .fabrika.jsonc with no new file is refused with one line that says to move it", () => {
-      expect(JSONC_MOVED).toBe(".fabrika.jsonc moved to [review] in .fabrika/fabrika.toml: move it there");
+      expect(JSONC_MOVED).toBe(
+        ".fabrika.jsonc moved to [review] in .fabrika/fabrika.toml: move it there",
+      );
     });
   });
 
@@ -246,12 +254,15 @@ describe("fabrika.toml", () => {
       });
     });
 
-    it.each(["'no'", "3"])("[build] send_back = %s, not true or false, is refused, naming its key", async (value) => {
-      const got = await read(`[build]\nsend_back = ${value}`);
-      expect(got).toBeTypeOf("string");
-      expect(got).toContain("build.send_back: ");
-      expect(got).not.toContain("no such key");
-    });
+    it.each(["'no'", "3"])(
+      "[build] send_back = %s, not true or false, is refused, naming its key",
+      async (value) => {
+        const got = await read(`[build]\nsend_back = ${value}`);
+        expect(got).toBeTypeOf("string");
+        expect(got).toContain("build.send_back: ");
+        expect(got).not.toContain("no such key");
+      },
+    );
   });
 
   describe("[format]: the repository's formatter", () => {
@@ -269,7 +280,10 @@ describe("fabrika.toml", () => {
       ['[format]\nrun = ["node", "fmt.mjs", "{files}", "{files}"]', "{files} once"],
       ['[format]\nrun = ["{files}"]', "{files} once"],
       ['[format]\nrun = ["node", "--files={files}"]', "{files} once"],
-      ['[format]\nrun = ["node", "fmt.mjs", "{files}"]\ncheck = ["x"]', "format.check: no such key"],
+      [
+        '[format]\nrun = ["node", "fmt.mjs", "{files}"]\ncheck = ["x"]',
+        "format.check: no such key",
+      ],
     ])("refuses %s, saying %s", async (text, says) => {
       const got = await read(text);
       expect(got).toBeTypeOf("string");
@@ -278,8 +292,20 @@ describe("fabrika.toml", () => {
 
     it("{files} becomes each path, each led by ./ so none reads as an option or a pattern", () => {
       expect(
-        formatCommand(["node", "fmt.mjs", "{files}", "--quiet"], ["src/a.ts", "-b.ts", "c d.ts", "!e.ts", "./f.ts"]),
-      ).toEqual(["node", "fmt.mjs", "./src/a.ts", "./-b.ts", "./c d.ts", "./!e.ts", "./f.ts", "--quiet"]);
+        formatCommand(
+          ["node", "fmt.mjs", "{files}", "--quiet"],
+          ["src/a.ts", "-b.ts", "c d.ts", "!e.ts", "./f.ts"],
+        ),
+      ).toEqual([
+        "node",
+        "fmt.mjs",
+        "./src/a.ts",
+        "./-b.ts",
+        "./c d.ts",
+        "./!e.ts",
+        "./f.ts",
+        "--quiet",
+      ]);
     });
   });
 
@@ -308,7 +334,9 @@ describe("fabrika.toml", () => {
     });
 
     it("both keys: their values, as written", () => {
-      expect(reviewRules('[review]\ngoverned = [".github/", "AGENTS.md"]\nui = ["apps/web/src/"]\n')).toEqual({
+      expect(
+        reviewRules('[review]\ngoverned = [".github/", "AGENTS.md"]\nui = ["apps/web/src/"]\n'),
+      ).toEqual({
         governed: [".github/", "AGENTS.md"],
         ui: ["apps/web/src/"],
       });
@@ -424,7 +452,9 @@ describe("fabrika.toml", () => {
     });
 
     it("outside any repository, the folder itself", async () => {
-      const got = await inFolder((folder) => Effect.map(repoOf(folder), (repo) => ({ repo, folder })));
+      const got = await inFolder((folder) =>
+        Effect.map(repoOf(folder), (repo) => ({ repo, folder })),
+      );
       expect(got.repo).toBe(got.folder);
     });
   });

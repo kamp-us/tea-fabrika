@@ -1,4 +1,5 @@
 import { join } from "node:path";
+
 import {
   Clock,
   Data,
@@ -15,6 +16,7 @@ import {
   Result,
   Stream,
 } from "effect";
+
 import type { Launch } from "../launch.ts";
 
 // The one reader of the person's settings folder: keybindings.toml now (desk/keymap.ts), and
@@ -105,24 +107,37 @@ const settle =
     Stream.unwrap(
       Effect.gen(function* () {
         const queue = yield* Stream.toQueue(
-          hints.pipe(Stream.mapEffect((hint) => Effect.map(Clock.currentTimeMillis, (at) => ({ ...hint, at })))),
+          hints.pipe(
+            Stream.mapEffect((hint) =>
+              Effect.map(Clock.currentTimeMillis, (at) => ({ ...hint, at })),
+            ),
+          ),
           { capacity: "unbounded" },
         );
         return Stream.fromEffectRepeat(
           Effect.gen(function* () {
             const first = yield* Queue.take(queue);
-            let window = { said: first.said, stamp: first.stamp, by: first.by, end: first.at + SETTLE_MS };
+            let window = {
+              said: first.said,
+              stamp: first.stamp,
+              by: first.by,
+              end: first.at + SETTLE_MS,
+            };
 
             while (true) {
               const now = yield* Clock.currentTimeMillis;
-              const hint = yield* Queue.take(queue).pipe(Effect.timeoutOption(Math.max(0, window.end - now)));
+              const hint = yield* Queue.take(queue).pipe(
+                Effect.timeoutOption(Math.max(0, window.end - now)),
+              );
 
               if (Option.isSome(hint)) {
                 window = {
                   said: hint.value.said,
                   stamp: hint.value.stamp,
                   by: window.by === "watch" || hint.value.by === "watch" ? "watch" : "poll",
-                  end: Equal.equals(window.said, hint.value.said) ? window.end : hint.value.at + SETTLE_MS,
+                  end: Equal.equals(window.said, hint.value.said)
+                    ? window.end
+                    : hint.value.at + SETTLE_MS,
                 };
               } else {
                 const seen = yield* read;
@@ -131,7 +146,11 @@ const settle =
                   return { ...seen, by: window.by };
                 }
 
-                window = { ...seen, by: window.by, end: (yield* Clock.currentTimeMillis) + SETTLE_MS };
+                window = {
+                  ...seen,
+                  by: window.by,
+                  end: (yield* Clock.currentTimeMillis) + SETTLE_MS,
+                };
               }
             }
           }),
@@ -139,7 +158,9 @@ const settle =
       }),
     );
 
-type Decode<A> = (text: string) => Result.Result<A, { readonly line: number; readonly why: string }>;
+type Decode<A> = (
+  text: string,
+) => Result.Result<A, { readonly line: number; readonly why: string }>;
 
 /**
  * An answer for each burst of saves to the file `name` in `folder`, even when its text is what the
@@ -167,9 +188,13 @@ export const settingsSaves = <A>(
         .pipe(
           Effect.catch((error) =>
             error.reason._tag === "NotFound" ||
-            (error.cause instanceof Error && "code" in error.cause && error.cause.code === "ENOTDIR")
+            (error.cause instanceof Error &&
+              "code" in error.cause &&
+              error.cause.code === "ENOTDIR")
               ? Effect.succeed(null)
-              : Effect.succeed(Setting.refused({ line: 1, why: `it could not be read: ${saidOf(error)}` })),
+              : Effect.succeed(
+                  Setting.refused({ line: 1, why: `it could not be read: ${saidOf(error)}` }),
+                ),
           ),
         );
       const answer = (said: string | null | Setting<never>): Setting<A> => {
@@ -210,21 +235,28 @@ export const settingsSaves = <A>(
       const fresh = (now: Seen<string | null | Setting<never>>) =>
         Effect.map(
           Ref.get(last),
-          (was) => was === undefined || !Equal.equals(now.said, was.said) || now.stamp !== was.stamp,
+          (was) =>
+            was === undefined || !Equal.equals(now.said, was.said) || now.stamp !== was.stamp,
         );
       const say = (seen: Seen<string | null | Setting<never>>, by: Heard | "start") =>
         Ref.set(last, seen).pipe(
-          Effect.andThen(Effect.logInfo("settings_heard").pipe(Effect.annotateLogs({ file: name, by }))),
+          Effect.andThen(
+            Effect.logInfo("settings_heard").pipe(Effect.annotateLogs({ file: name, by })),
+          ),
           Effect.as(seen.said),
         );
       const heard = fs.watch(folder).pipe(
         Stream.filter((event) => path.basename(event.path) === name),
         Stream.mapEffect(() => Effect.map(read, (seen) => ({ ...seen, by: "watch" as const }))),
         Stream.concat(
-          Stream.fromEffect(Effect.logWarning(`fabrika host: the watch on ${folder} ended`)).pipe(Stream.drain),
+          Stream.fromEffect(Effect.logWarning(`fabrika host: the watch on ${folder} ended`)).pipe(
+            Stream.drain,
+          ),
         ),
         Stream.catchCause((cause) =>
-          Stream.fromEffect(Effect.logWarning(`fabrika host: the watch on ${folder} ended`, cause)).pipe(Stream.drain),
+          Stream.fromEffect(
+            Effect.logWarning(`fabrika host: the watch on ${folder} ended`, cause),
+          ).pipe(Stream.drain),
         ),
       );
       const polled = Stream.tick(POLL).pipe(
@@ -233,7 +265,9 @@ export const settingsSaves = <A>(
         Stream.map((seen) => ({ ...seen, by: "poll" as const })),
       );
       const saves = Stream.merge(heard, polled).pipe(settle(read), Stream.filterEffect(fresh));
-      const first = Stream.fromEffect(Effect.map(read, (seen) => ({ ...seen, by: "start" as const })));
+      const first = Stream.fromEffect(
+        Effect.map(read, (seen) => ({ ...seen, by: "start" as const })),
+      );
       return Stream.concat(first, saves).pipe(
         Stream.mapEffect(({ by, ...seen }) => say(seen, by)),
         Stream.map(answer),

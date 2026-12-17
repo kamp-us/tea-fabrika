@@ -10,10 +10,10 @@ name, so the new run opens the old one's journal, `journal/counter`. It reads wh
 step that had no end, and goes on from there:
 
 ```ts
-import { Cause, Effect, Exit, Fiber, Queue, Schema, Stream } from "effect";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Journal, Program, State } from "@kalfa/program";
 import { JournalLedger } from "@kalfa/program/ledger";
+import { Cause, Effect, Exit, Fiber, Queue, Schema, Stream } from "effect";
 
 const Add = Schema.TaggedStruct("add", { n: Schema.Finite });
 const Total = State.make("total", { schema: Schema.Finite, defaultValue: () => 0 });

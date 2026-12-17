@@ -11,12 +11,12 @@ It needs `@kalfa/github`, an optional peer. No route, Schema or error of the cli
 
 ## Exports
 
-| Export | Is |
-|---|---|
-| `layer(settings)` | `Layer<CodeHost \| CommitWriter \| CommentWriter \| OpenWriter \| CloseWriter \| PostCheckWriter, never, GitHub>`, sent with the `GitHub` service's own login. |
-| `grants(grantSettings, options?)` | `Layer<AccessGrants, never, GitHub>`, over a `GitHub` service logged in as the App. |
-| `granted(grant, settings)` | The same services as `layer`, sent with one grant's secret. |
-| `repositoryVariables(grant)` | `Layer<RepositoryVariables, never, GitHub>`, sent with one grant's secret. |
+| Export                            | Is                                                                                                                                                             |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `layer(settings)`                 | `Layer<CodeHost \| CommitWriter \| CommentWriter \| OpenWriter \| CloseWriter \| PostCheckWriter, never, GitHub>`, sent with the `GitHub` service's own login. |
+| `grants(grantSettings, options?)` | `Layer<AccessGrants, never, GitHub>`, over a `GitHub` service logged in as the App.                                                                            |
+| `granted(grant, settings)`        | The same services as `layer`, sent with one grant's secret.                                                                                                    |
+| `repositoryVariables(grant)`      | `Layer<RepositoryVariables, never, GitHub>`, sent with one grant's secret.                                                                                     |
 
 `layer` works with any login: a person's token, an App's installation, or `@kalfa/github/test`'s fake.
 
@@ -35,13 +35,13 @@ It needs `@kalfa/github`, an optional peer. No route, Schema or error of the cli
   fork) is a source whose repository is none, and a `null` `user`, or GitHub's `ghost` account, is the ghost. Only the
   exact login `ghost` is that account; `ghost-7` is an account. The answer is decoded by the core's own Schemas.
 
-| GitHub | Change request |
-|---|---|
-| `open`, not merged, `draft: true` | `Draft` |
-| `open`, not merged, `draft: false` or no `draft` key | `Open` |
-| `closed`, `merged_at` null | `Closed` (a closed draft too; a `merge_commit_sha` alone is GitHub's test merge) |
-| `closed`, `merged_at` set | `Merged`, merged as `merge_commit_sha` |
-| `open`, `merged_at` set | `HostUnreadable`: GitHub never sends it |
+| GitHub                                               | Change request                                                                   |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `open`, not merged, `draft: true`                    | `Draft`                                                                          |
+| `open`, not merged, `draft: false` or no `draft` key | `Open`                                                                           |
+| `closed`, `merged_at` null                           | `Closed` (a closed draft too; a `merge_commit_sha` alone is GitHub's test merge) |
+| `closed`, `merged_at` set                            | `Merged`, merged as `merge_commit_sha`                                           |
+| `open`, `merged_at` set                              | `HostUnreadable`: GitHub never sends it                                          |
 
 ## Reviews and checks
 
@@ -52,13 +52,13 @@ It needs `@kalfa/github`, an optional peer. No route, Schema or error of the cli
   `GET /repos/{owner}/{repo}/commits/{ref}/check-runs` with `filter=all`. Every status page and run must be for the
   asked commit.
 
-| GitHub | Check state |
-|---|---|
-| a pending run, `action_required`, a pending status | `Pending` |
-| `success` | `Passed` |
-| `failure`, `timed_out`, a status `error` | `Failed` |
-| `neutral`, `skipped`, `cancelled`, `stale` | `None` |
-| anything else | the read fails |
+| GitHub                                             | Check state    |
+| -------------------------------------------------- | -------------- |
+| a pending run, `action_required`, a pending status | `Pending`      |
+| `success`                                          | `Passed`       |
+| `failure`, `timed_out`, a status `error`           | `Failed`       |
+| `neutral`, `skipped`, `cancelled`, `stale`         | `None`         |
+| anything else                                      | the read fails |
 
 - All three routes follow GitHub's links and ask for 100 rows a page. `codehost.list.most` counts reviews, or check
   candidates across both check routes before folding by name. Paging stops at one past the limit, and the read fails
@@ -135,24 +135,24 @@ names: `GET .../pulls/{pull_number}` for a change request, `GET .../issues/{issu
 route answers 404 for an issue's number, so after that 404 the check reads the issues route too. The check costs one
 more request, two on that refusal. The answer's `id` and `html_url` are the comment's id and link.
 
-| Step | Client answer | Code hosting |
-|---|---|---|
-| check | 2xx, the same number, no `pull_request` on an issue | go on to post |
-| check | 2xx with `pull_request` (asked an issue) | `HostRefused` `kind`, nothing posted |
-| check | 2xx of another number | `HostRefused` `moved`, nothing posted |
-| check of a change request | 404, then the issues route answers an issue of the same number | `HostRefused` `kind`, nothing posted |
-| check of a change request | 404, then the issues route answers anything else, a 404 or a 410 | `HostRefused` `missing`, nothing posted |
-| check | a rate limit, `ServerError`, `Unavailable` | `HostUnavailable` |
-| check | `ClientError` 401, `Undecodable` input | `HostRefused` `login` |
-| check | `ClientError` 404 (of an issue) or 410 | `HostRefused` `missing` |
-| check | any other `ClientError` | `HostRefused` `denied` |
-| check | `Undecodable` answer | `HostUnreadable` |
-| post | 201 that reads as a `Comment` | the comment |
-| post | a rate limit; `Unavailable` that never left | `HostUnavailable` |
-| post | `ClientError` 401, `Undecodable` input | `HostRefused` `login` |
-| post | any other `ClientError` (403 locked, 404, 410, 422 blank or too long) | `HostRefused` `denied` |
-| check or post | `LoginFailed`: nothing was sent | as on a read |
-| post | `ServerError`; `Unavailable` that left; `Undecodable` answer; a 201 whose `id` or `html_url` is no comment's | `WriteMayHaveApplied` |
+| Step                      | Client answer                                                                                                | Code hosting                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
+| check                     | 2xx, the same number, no `pull_request` on an issue                                                          | go on to post                           |
+| check                     | 2xx with `pull_request` (asked an issue)                                                                     | `HostRefused` `kind`, nothing posted    |
+| check                     | 2xx of another number                                                                                        | `HostRefused` `moved`, nothing posted   |
+| check of a change request | 404, then the issues route answers an issue of the same number                                               | `HostRefused` `kind`, nothing posted    |
+| check of a change request | 404, then the issues route answers anything else, a 404 or a 410                                             | `HostRefused` `missing`, nothing posted |
+| check                     | a rate limit, `ServerError`, `Unavailable`                                                                   | `HostUnavailable`                       |
+| check                     | `ClientError` 401, `Undecodable` input                                                                       | `HostRefused` `login`                   |
+| check                     | `ClientError` 404 (of an issue) or 410                                                                       | `HostRefused` `missing`                 |
+| check                     | any other `ClientError`                                                                                      | `HostRefused` `denied`                  |
+| check                     | `Undecodable` answer                                                                                         | `HostUnreadable`                        |
+| post                      | 201 that reads as a `Comment`                                                                                | the comment                             |
+| post                      | a rate limit; `Unavailable` that never left                                                                  | `HostUnavailable`                       |
+| post                      | `ClientError` 401, `Undecodable` input                                                                       | `HostRefused` `login`                   |
+| post                      | any other `ClientError` (403 locked, 404, 410, 422 blank or too long)                                        | `HostRefused` `denied`                  |
+| check or post             | `LoginFailed`: nothing was sent                                                                              | as on a read                            |
+| post                      | `ServerError`; `Unavailable` that left; `Undecodable` answer; a 201 whose `id` or `html_url` is no comment's | `WriteMayHaveApplied`                   |
 
 ## Host commits
 
@@ -179,23 +179,23 @@ every page, then `POST /repos/{owner}/{repo}/git/refs`. Of the refs that answer,
 the first by code points that is a folder of it or below it is `RefInTheWay`. A name that only starts with the same text
 (`bx` beside `b`) is not in the way. `{ref}` is sent as `encodeURIComponent` writes it, slashes included.
 
-| Step | Client answer | Code hosting |
-|---|---|---|
-| any | a rate limit | `HostUnavailable` |
-| parent read | 404 | `NoSuchCommit` |
-| branch read | 404 | `RefMoved` |
-| any | `ClientError` 401, `Undecodable` input | `HostRefused` `login` |
-| a read | `ClientError` 404 or 410 | `HostRefused` `missing` |
-| a read | any other `ClientError` | `HostRefused` `denied` |
-| an object post | any other `ClientError` (404 included: GitHub's answer for a workflow file) | `HostRefused` `denied` |
-| a read or an object post | `ServerError`, `Unavailable` | `HostUnavailable` |
-| a read or an object post | `Undecodable` answer, or an answer this side refuses | `HostUnreadable` |
-| ref write | 422, read again | `RefMoved` or `RefInTheWay` when the read says so, else `HostRefused` `denied` (a rule or a protection) |
-| ref write, read again after a 422 | an answer it cannot read | `HostUnreadable` |
-| ref write | any other `ClientError` | `HostRefused` `denied` |
-| ref write | `ServerError`; `Unavailable` that left; `Undecodable` answer; an answer at another commit | `WriteMayHaveApplied` |
-| any | `LoginFailed`: nothing was sent | as on a read |
-| commit post or ref write | a 4xx for a file under `.github/workflows/`, with no `workflows` permission | `HostRefused` `denied`, nothing moved |
+| Step                              | Client answer                                                                             | Code hosting                                                                                            |
+| --------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| any                               | a rate limit                                                                              | `HostUnavailable`                                                                                       |
+| parent read                       | 404                                                                                       | `NoSuchCommit`                                                                                          |
+| branch read                       | 404                                                                                       | `RefMoved`                                                                                              |
+| any                               | `ClientError` 401, `Undecodable` input                                                    | `HostRefused` `login`                                                                                   |
+| a read                            | `ClientError` 404 or 410                                                                  | `HostRefused` `missing`                                                                                 |
+| a read                            | any other `ClientError`                                                                   | `HostRefused` `denied`                                                                                  |
+| an object post                    | any other `ClientError` (404 included: GitHub's answer for a workflow file)               | `HostRefused` `denied`                                                                                  |
+| a read or an object post          | `ServerError`, `Unavailable`                                                              | `HostUnavailable`                                                                                       |
+| a read or an object post          | `Undecodable` answer, or an answer this side refuses                                      | `HostUnreadable`                                                                                        |
+| ref write                         | 422, read again                                                                           | `RefMoved` or `RefInTheWay` when the read says so, else `HostRefused` `denied` (a rule or a protection) |
+| ref write, read again after a 422 | an answer it cannot read                                                                  | `HostUnreadable`                                                                                        |
+| ref write                         | any other `ClientError`                                                                   | `HostRefused` `denied`                                                                                  |
+| ref write                         | `ServerError`; `Unavailable` that left; `Undecodable` answer; an answer at another commit | `WriteMayHaveApplied`                                                                                   |
+| any                               | `LoginFailed`: nothing was sent                                                           | as on a read                                                                                            |
+| commit post or ref write          | a 4xx for a file under `.github/workflows/`, with no `workflows` permission               | `HostRefused` `denied`, nothing moved                                                                   |
 
 A failure before the ref write is never `WriteMayHaveApplied`: a blob, folder or commit no ref points at cannot be
 reached, and a retry makes the same ones again. An answer this side refuses is a folder GitHub cut (`truncated`), an
@@ -215,17 +215,17 @@ fail `HostUnreadable` when an untimed run and a legacy status share a name and d
 
 ## Read failures
 
-| Client failure | Code hosting error |
-|---|---|
-| `RateLimited`, `ServerError` (5xx), `Unavailable` | `HostUnavailable` |
-| `ClientError` 401 | `HostRefused` `login` |
-| `ClientError` 404 | none on the one change request read and the one issue read, and no comments on one issue's comment read; `HostRefused` `missing` on every other read, host settings and lists included (a missing repository and a hidden one look the same) |
-| `ClientError` 410 | none on the one issue read, and no comments on one issue's comment read; `HostRefused` `missing` on every other read |
-| any other `ClientError` | `HostRefused` `denied` |
-| `Undecodable` answer | `HostUnreadable` |
-| `Undecodable` input (a token no header can carry) | `HostRefused` `login` |
-| `LoginFailed` over a `ServerError` or `Unavailable` | `HostUnavailable` |
-| `LoginFailed` over any other cause (a key that cannot sign, a refused key or App id) | `HostRefused` `login` |
+| Client failure                                                                       | Code hosting error                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RateLimited`, `ServerError` (5xx), `Unavailable`                                    | `HostUnavailable`                                                                                                                                                                                                                            |
+| `ClientError` 401                                                                    | `HostRefused` `login`                                                                                                                                                                                                                        |
+| `ClientError` 404                                                                    | none on the one change request read and the one issue read, and no comments on one issue's comment read; `HostRefused` `missing` on every other read, host settings and lists included (a missing repository and a hidden one look the same) |
+| `ClientError` 410                                                                    | none on the one issue read, and no comments on one issue's comment read; `HostRefused` `missing` on every other read                                                                                                                         |
+| any other `ClientError`                                                              | `HostRefused` `denied`                                                                                                                                                                                                                       |
+| `Undecodable` answer                                                                 | `HostUnreadable`                                                                                                                                                                                                                             |
+| `Undecodable` input (a token no header can carry)                                    | `HostRefused` `login`                                                                                                                                                                                                                        |
+| `LoginFailed` over a `ServerError` or `Unavailable`                                  | `HostUnavailable`                                                                                                                                                                                                                            |
+| `LoginFailed` over any other cause (a key that cannot sign, a refused key or App id) | `HostRefused` `login`                                                                                                                                                                                                                        |
 
 Every error the layer makes from a client failure holds that very `GitHubError` or `RateLimited` as its hidden cause.
 One made from an answer the core's Schemas refuse holds its `SchemaError`. A check of the core holds none.
@@ -245,39 +245,39 @@ token cannot sign as the App, and the first grant over one dies. Each ask sends,
 
 What each action needs, by GitHub's permission names (a `write` includes the `read`):
 
-| Action | GitHub permissions |
-|---|---|
-| `read` | `contents`, `pull_requests`, `issues`, `checks`, `statuses`: read |
-| `push` | `contents`: write |
-| `open`, `close` | `pull_requests`: write |
-| `postCheck` | `checks`, `statuses`: write |
-| `comment` | `issues`: write |
-| `putRefRule`, `putHostSettings` | `administration`: write |
-| `putRepositoryVariable` | `variables`: write |
+| Action                          | GitHub permissions                                                |
+| ------------------------------- | ----------------------------------------------------------------- |
+| `read`                          | `contents`, `pull_requests`, `issues`, `checks`, `statuses`: read |
+| `push`                          | `contents`: write                                                 |
+| `open`, `close`                 | `pull_requests`: write                                            |
+| `postCheck`                     | `checks`, `statuses`: write                                       |
+| `comment`                       | `issues`: write                                                   |
+| `putRefRule`, `putHostSettings` | `administration`: write                                           |
+| `putRepositoryVariable`         | `variables`: write                                                |
 
 `contents: write` does not open `.github/workflows/`: GitHub asks for `workflows: write` there, which no action names.
 
 `grants.gives` is every action the ask's permissions cover, so some asks give more than they name:
 
-| The ask holds | GitHub also gives | The app must allow |
-|---|---|---|
-| `open` or `close`, not both | the other | both |
-| `putRefRule` or `putHostSettings`, not both | the other | both |
-| `push`, `open` or `close`, `comment` and `postCheck`, without `read` | `read` | `read` too |
+| The ask holds                                                        | GitHub also gives | The app must allow |
+| -------------------------------------------------------------------- | ----------------- | ------------------ |
+| `open` or `close`, not both                                          | the other         | both               |
+| `putRefRule` or `putHostSettings`, not both                          | the other         | both               |
+| `push`, `open` or `close`, `comment` and `postCheck`, without `read` | `read`            | `read` too         |
 
 How the answer is read:
 
-| GitHub answers | The grant |
-|---|---|
-| `token` | the secret, Redacted from the first read |
-| `expires_at` | the host's expiry |
-| `permissions`, less `metadata: read` | the actions, by the table above |
-| `permissions` absent, not a record of GitHub's levels, or a permission no action names | `HostUnreadable`, nothing given |
-| `repositories` | each `full_name`, as GitHub wrote it; the core refuses any list but the asked path alone |
-| one `full_name` that is the asked path but for letter case | `HostRefused` `letter_case` |
-| no `repositories`, `repository_selection: "all"` | `"all"`, which the core refuses |
-| no `repositories`, any other selection | `HostUnreadable` |
-| the bot user's `id` and `login` | the account |
+| GitHub answers                                                                         | The grant                                                                                |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `token`                                                                                | the secret, Redacted from the first read                                                 |
+| `expires_at`                                                                           | the host's expiry                                                                        |
+| `permissions`, less `metadata: read`                                                   | the actions, by the table above                                                          |
+| `permissions` absent, not a record of GitHub's levels, or a permission no action names | `HostUnreadable`, nothing given                                                          |
+| `repositories`                                                                         | each `full_name`, as GitHub wrote it; the core refuses any list but the asked path alone |
+| one `full_name` that is the asked path but for letter case                             | `HostRefused` `letter_case`                                                              |
+| no `repositories`, `repository_selection: "all"`                                       | `"all"`, which the core refuses                                                          |
+| no `repositories`, any other selection                                                 | `HostUnreadable`                                                                         |
+| the bot user's `id` and `login`                                                        | the account                                                                              |
 
 A failure at any step reads as a read's does: a 404 (no installation) is `missing`, a 422 (a permission the
 installation lacks) and a 403 are `denied`, a 401 is `login`; a rate limit, a 5xx and no answer are `HostUnavailable`.
@@ -289,11 +289,11 @@ whose other fields do not is `HostUnreadable`, and its token is revoked. An inte
 
 `grants(settings, options)` takes three options, each for one narrow ask:
 
-| Option | The only ask | The token must hold |
-|---|---|---|
-| `exactComment` | `comment` | `issues: write` |
+| Option              | The only ask       | The token must hold    |
+| ------------------- | ------------------ | ---------------------- |
+| `exactComment`      | `comment`          | `issues: write`        |
 | `exactPullRequests` | `open` and `close` | `pull_requests: write` |
-| `exactPush` | `push` | `contents: write` |
+| `exactPush`         | `push`             | `contents: write`      |
 
 Each needs a 201 answer, selected repositories, no `single_file`, and that permission alone, with only `metadata: read`
 beside it. Any other ask is `HostRefused` `grant`, and a token that fails the check is revoked before the caller gets
@@ -305,16 +305,16 @@ a grant. An ask of `putRepositoryVariable` must be that action alone, and its to
 `layer` sent with one grant's secret, on every request, pages included. Each call is checked against the grant, as
 exact text, at the instant it is asked:
 
-| Call | Needs |
-|---|---|
-| a read, issue comments included | `read` |
-| a host commit | `push` |
-| a comment on an issue | `comment` |
-| a comment on a change request | `read` and `comment` |
-| opening a change request | `open` |
-| closing a change request, with or without a note | `close` |
-| a Draft and Open list for one known source | `open` is enough |
-| posting a check | `postCheck` |
+| Call                                             | Needs                |
+| ------------------------------------------------ | -------------------- |
+| a read, issue comments included                  | `read`               |
+| a host commit                                    | `push`               |
+| a comment on an issue                            | `comment`            |
+| a comment on a change request                    | `read` and `comment` |
+| opening a change request                         | `open`               |
+| closing a change request, with or without a note | `close`              |
+| a Draft and Open list for one known source       | `open` is enough     |
+| posting a check                                  | `postCheck`          |
 
 A grant that does not open the call fails `HostRefused` `grant`, and one that has expired `HostRefused` `expired`;
 nothing is sent. A list read checks once, before its first page. A grant that ends while later pages are asked gets

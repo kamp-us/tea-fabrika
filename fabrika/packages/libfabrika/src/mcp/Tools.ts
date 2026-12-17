@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import * as Program from "../runtime/Program.ts";
 
 /**
@@ -59,7 +60,13 @@ export type Call = typeof Call.Type;
  * @category errors
  */
 export class ToolsError extends Schema.TaggedError<ToolsError>()("ToolsError", {
-  reason: Schema.Literals(["name_clash", "name_too_long", "no_port_schema", "not_tagged", "unsupported_schema"]),
+  reason: Schema.Literals([
+    "name_clash",
+    "name_too_long",
+    "no_port_schema",
+    "not_tagged",
+    "unsupported_schema",
+  ]),
   tool: Schema.String,
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
@@ -84,9 +91,19 @@ const MemberShape = Schema.Struct({
   required: Schema.Array(Schema.String),
 });
 
-const Tag = Schema.Struct({ type: Schema.Literal("string"), enum: Schema.NonEmptyArray(Schema.String) });
+const Tag = Schema.Struct({
+  type: Schema.Literal("string"),
+  enum: Schema.NonEmptyArray(Schema.String),
+});
 
-const MEMBER = new Set(["type", "properties", "required", "additionalProperties", "title", "description"]);
+const MEMBER = new Set([
+  "type",
+  "properties",
+  "required",
+  "additionalProperties",
+  "title",
+  "description",
+]);
 
 const JOIN = new Set(["anyOf", "oneOf", "title", "description"]);
 
@@ -94,7 +111,8 @@ const REF = new Set(["$ref", "title", "description"]);
 
 const prefix = "#/$defs/";
 
-const refName = (ref: string) => ref.slice(prefix.length).replaceAll("~1", "/").replaceAll("~0", "~");
+const refName = (ref: string) =>
+  ref.slice(prefix.length).replaceAll("~1", "/").replaceAll("~0", "~");
 
 const alternatives = <A>(
   node: unknown,
@@ -121,13 +139,19 @@ const alternatives = <A>(
   const joined = node.anyOf ?? node.oneOf;
 
   if (Array.isArray(joined)) {
-    if (!Object.keys(node).every((key) => JOIN.has(key)) || (node.anyOf !== undefined && node.oneOf !== undefined)) {
+    if (
+      !Object.keys(node).every((key) => JOIN.has(key)) ||
+      (node.anyOf !== undefined && node.oneOf !== undefined)
+    ) {
       return Result.fail("unsupported_schema");
     }
 
     return joined.length === 0
       ? Result.fail("not_tagged")
-      : Result.map(Result.all(joined.map((child) => alternatives(child, defs, leaf, seen))), (all) => all.flat());
+      : Result.map(
+          Result.all(joined.map((child) => alternatives(child, defs, leaf, seen))),
+          (all) => all.flat(),
+        );
   }
 
   return leaf(node);
@@ -144,7 +168,9 @@ const members = (node: unknown, defs: JsonSchema.Definitions) =>
     const tag = alternatives<string>(shape.success.properties._tag, defs, (node) => {
       const decoded = Schema.decodeUnknownResult(Tag)(node);
 
-      return Result.isFailure(decoded) ? Result.fail("not_tagged") : Result.succeed(decoded.success.enum);
+      return Result.isFailure(decoded)
+        ? Result.fail("not_tagged")
+        : Result.succeed(decoded.success.enum);
     });
 
     if (Result.isFailure(tag)) {
@@ -161,7 +187,10 @@ const members = (node: unknown, defs: JsonSchema.Definitions) =>
     return Result.succeed([{ ...node, ...shape.success, tags: tag.success }]);
   });
 
-const value = (all: ReadonlyArray<Member>, key: string): Result.Result<JsonSchema.JsonSchema, Reason> => {
+const value = (
+  all: ReadonlyArray<Member>,
+  key: string,
+): Result.Result<JsonSchema.JsonSchema, Reason> => {
   const mine = all
     .filter((member) => member.tags.includes(key))
     .map((member) => {
@@ -193,7 +222,10 @@ const references = (node: unknown): ReadonlyArray<string> => {
     return [];
   }
 
-  return [...(Predicate.isString(node.$ref) ? [node.$ref] : []), ...Object.values(node).flatMap(references)];
+  return [
+    ...(Predicate.isString(node.$ref) ? [node.$ref] : []),
+    ...Object.values(node).flatMap(references),
+  ];
 };
 
 const definitions = (schema: JsonSchema.JsonSchema, defs: JsonSchema.Definitions) => {
@@ -248,9 +280,13 @@ const named = (node: unknown, member = false): boolean => {
   const all: ReadonlyArray<unknown> = Array.isArray(node.allOf) ? node.allOf : [];
 
   const tuple =
-    Array.isArray(node.prefixItems) && Predicate.isNumber(node.maxItems) && node.maxItems <= node.prefixItems.length;
+    Array.isArray(node.prefixItems) &&
+    Predicate.isNumber(node.maxItems) &&
+    node.maxItems <= node.prefixItems.length;
 
-  const rest = [node, ...all].some((part) => Predicate.isObject(part) && Object.hasOwn(part, "additionalProperties"));
+  const rest = [node, ...all].some(
+    (part) => Predicate.isObject(part) && Object.hasOwn(part, "additionalProperties"),
+  );
 
   if (
     (!member && !NAMED.some((key) => Object.hasOwn(node, key))) ||
@@ -269,14 +305,18 @@ const named = (node: unknown, member = false): boolean => {
     .filter(Predicate.isObject)
     .flatMap((held) => Object.values(held));
 
-  return [...children, ...keyed].every((held) => named(held)) && all.every((part) => named(part, true));
+  return (
+    [...children, ...keyed].every((held) => named(held)) && all.every((part) => named(part, true))
+  );
 };
 
 const inputSchema = (program: AnyProgram, key: string, input: Program.Input, name: string) => {
   const document = Result.try({
     try: () =>
       Schema.toJsonSchemaDocument(
-        Program.Input.isAnyOf(["read"])(input) ? Schema.Struct({ value: input.schema }) : program.msg,
+        Program.Input.isAnyOf(["read"])(input)
+          ? Schema.Struct({ value: input.schema })
+          : program.msg,
         closed,
       ),
     catch: (cause) => new ToolsError({ reason: "unsupported_schema", tool: name, cause }),
@@ -324,7 +364,14 @@ const ports = (programs: ReadonlyArray<AnyProgram>): ReadonlyArray<Port> =>
     Object.entries(program.inputs).flatMap(([key, input]) =>
       Program.Input.isAnyOf(["write"])(input) && input.personOnly
         ? []
-        : [{ program, key, input, name: `${program.name.slice(program.name.lastIndexOf("/") + 1)}_${key}` }],
+        : [
+            {
+              program,
+              key,
+              input,
+              name: `${program.name.slice(program.name.lastIndexOf("/") + 1)}_${key}`,
+            },
+          ],
     ),
   );
 
@@ -337,7 +384,9 @@ const portTool = ({ program, key, input, name }: Port): Result.Result<Tool, Tool
           name,
           description: input.description,
           inputSchema: Schema.decodeUnknownSync(Schema.Json)(listed),
-          ...(Program.Input.isAnyOf(["read"])(input) ? { annotations: { readOnlyHint: true as const } } : {}),
+          ...(Program.Input.isAnyOf(["read"])(input)
+            ? { annotations: { readOnlyHint: true as const } }
+            : {}),
         }),
       catch: (cause) => new ToolsError({ reason: "unsupported_schema", tool: name, cause }),
     }),
@@ -354,7 +403,9 @@ const programTools = Function.memoize((program: AnyProgram) =>
 const ps = Tool.make({
   name: "ps",
   description: "List the running processes.",
-  inputSchema: Schema.decodeUnknownSync(Schema.Json)(Schema.toJsonSchemaDocument(PsArguments, closed).schema),
+  inputSchema: Schema.decodeUnknownSync(Schema.Json)(
+    Schema.toJsonSchemaDocument(PsArguments, closed).schema,
+  ),
   annotations: { readOnlyHint: true },
 });
 
@@ -369,7 +420,9 @@ const ps = Tool.make({
  *
  * @category getters
  */
-export const list = (programs: ReadonlyArray<AnyProgram>): Result.Result<ReadonlyArray<Tool>, ToolsError> => {
+export const list = (
+  programs: ReadonlyArray<AnyProgram>,
+): Result.Result<ReadonlyArray<Tool>, ToolsError> => {
   const tools = [ps];
   const names = new Set([ps.name]);
 
@@ -443,7 +496,9 @@ export const read = (programs: ReadonlyArray<AnyProgram>, name: string, args: un
     }
 
     if (Program.Input.isAnyOf(["read"])(input)) {
-      const query = Schema.encodeUnknownResult(Schema.toCodecJson(input.schema))(value.success.value);
+      const query = Schema.encodeUnknownResult(Schema.toCodecJson(input.schema))(
+        value.success.value,
+      );
 
       return Result.isFailure(query)
         ? refused({ reason: "bad_input" })

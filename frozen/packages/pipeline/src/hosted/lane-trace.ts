@@ -25,7 +25,16 @@
 
 import { Ledger, type Row } from "@kampus/fabrika-old";
 import { Deferred, Effect, Exit, Schema } from "effect";
-import { type ChildPlan, LANE, LIMIT_MS, startLane, tick, type Variant, worldOf } from "./lane-ends.ts";
+
+import {
+  type ChildPlan,
+  LANE,
+  LIMIT_MS,
+  startLane,
+  tick,
+  type Variant,
+  worldOf,
+} from "./lane-ends.ts";
 
 export const Proc = Schema.Literals(["none", "up", "down"]);
 export type Proc = typeof Proc.Type;
@@ -43,7 +52,16 @@ export const SpecState = Schema.Struct({
 });
 export type SpecState = typeof SpecState.Type;
 
-export type Act = "Start" | "WriteRow" | "End" | "Deliver" | "SeeRow" | "SeeExit" | "Exit" | "Ended" | "TooMany";
+export type Act =
+  | "Start"
+  | "WriteRow"
+  | "End"
+  | "Deliver"
+  | "SeeRow"
+  | "SeeExit"
+  | "Exit"
+  | "Ended"
+  | "TooMany";
 
 /** One step of a run: the action it names, for which child, the ledger row, the state after. */
 export interface Step {
@@ -67,7 +85,8 @@ export const initOf = (n: number): SpecState => ({
   seen: Array.from({ length: n }, () => false),
 });
 
-const put = <A>(xs: readonly A[], k: number, x: A): readonly A[] => xs.map((y, i) => (i === k - 1 ? x : y));
+const put = <A>(xs: readonly A[], k: number, x: A): readonly A[] =>
+  xs.map((y, i) => (i === k - 1 ? x : y));
 
 /** A row's data, as much of it as the mapping reads; a row that does not decode says nothing. */
 const reader =
@@ -77,14 +96,20 @@ const reader =
     return Exit.isSuccess(r) ? r.value : null;
   };
 
-const parentOf = reader(Schema.decodeUnknownExit(Schema.fromJsonString(Schema.Struct({ parent: Schema.String }))));
+const parentOf = reader(
+  Schema.decodeUnknownExit(Schema.fromJsonString(Schema.Struct({ parent: Schema.String }))),
+);
 
-const fromOf = reader(Schema.decodeUnknownExit(Schema.fromJsonString(Schema.Struct({ from: Schema.String }))));
+const fromOf = reader(
+  Schema.decodeUnknownExit(Schema.fromJsonString(Schema.Struct({ from: Schema.String }))),
+);
 
 const outcomeOf = reader(
   Schema.decodeUnknownExit(
     Schema.fromJsonString(
-      Schema.Struct({ outcome: Schema.Struct({ outcome: Schema.Struct({ kind: Schema.String }) }) }),
+      Schema.Struct({
+        outcome: Schema.Struct({ outcome: Schema.Struct({ kind: Schema.String }) }),
+      }),
     ),
   ),
 );
@@ -97,7 +122,9 @@ const savedOf = reader(
         state: Schema.Struct({
           phase: Schema.String,
           child: Schema.optional(Schema.String),
-          report: Schema.optional(Schema.Struct({ problems: Schema.optional(Schema.Array(Schema.String)) })),
+          report: Schema.optional(
+            Schema.Struct({ problems: Schema.optional(Schema.Array(Schema.String)) }),
+          ),
         }),
       }),
     ),
@@ -105,7 +132,8 @@ const savedOf = reader(
 );
 
 /** What a child's outcome row says: `done`, or anything else, which the lane counts as stuck. */
-const kindOf = (data: string): Kind => (outcomeOf(data)?.outcome.outcome.kind === "done" ? "done" : "stuck");
+const kindOf = (data: string): Kind =>
+  outcomeOf(data)?.outcome.outcome.kind === "done" ? "done" : "stuck";
 
 /** One run's ledger log as the spec's steps, for a spec of N children. Pure. */
 export const stepsOf = (log: readonly Row[], n: number, lane: string = LANE): readonly Step[] => {
@@ -133,7 +161,11 @@ export const stepsOf = (log: readonly Row[], n: number, lane: string = LANE): re
       } else {
         step("Start", k, r.pos, { ...s, lane: "running", cur: k, proc: put(s.proc, k, "up") });
       }
-    } else if (r.kind === "outcome" && r.stream.endsWith("/outcome") && r.stream !== `${lane}/outcome`) {
+    } else if (
+      r.kind === "outcome" &&
+      r.stream.endsWith("/outcome") &&
+      r.stream !== `${lane}/outcome`
+    ) {
       const k = placeOf(r.stream.slice(0, -"/outcome".length));
 
       if (k > 0) {
@@ -212,7 +244,11 @@ export interface Script {
 export interface Driven {
   readonly log: readonly Row[];
   readonly steps: readonly Step[];
-  readonly stalled: { readonly before: number; readonly wanted: number; readonly had: number } | null;
+  readonly stalled: {
+    readonly before: number;
+    readonly wanted: number;
+    readonly had: number;
+  } | null;
 }
 
 /**
@@ -240,7 +276,10 @@ export const driveCase = (o: {
     }
 
     const named = new Set(o.script.pushes.map((p) => p.k));
-    const gates = new Map<number, { write: Deferred.Deferred<void>; exit: Deferred.Deferred<void> }>();
+    const gates = new Map<
+      number,
+      { write: Deferred.Deferred<void>; exit: Deferred.Deferred<void> }
+    >();
 
     for (const k of named) {
       gates.set(k, { write: yield* Deferred.make<void>(), exit: yield* Deferred.make<void>() });

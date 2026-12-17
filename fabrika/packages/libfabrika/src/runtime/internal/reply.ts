@@ -2,6 +2,7 @@
 // (Tier 1, P13). Insert-only: the first reply remembered stays, and a later one changes nothing.
 import { Machine } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import { InputId } from "../../Id.ts";
 import { Refusal } from "../Program.ts";
 
@@ -35,6 +36,9 @@ export const reply = Machine.make({
   cmds: [],
   init: (saved) => [saved ?? Model.cases.empty.make({}), []],
   update: {
-    remember: (s, m) => [s._tag === "empty" ? Model.cases.remembered.make({ reply: m.reply }) : s, []],
+    remember: (s, m) => [
+      s._tag === "empty" ? Model.cases.remembered.make({ reply: m.reply }) : s,
+      [],
+    ],
   },
 });

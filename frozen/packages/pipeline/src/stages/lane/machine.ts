@@ -1,5 +1,6 @@
 import { defineMachine, type Sub } from "@demlik/tea";
 import { Schema } from "effect";
+
 import { Owner, PLAN, PlanId, TaskId, TicketId } from "../../ids.ts";
 import { act, gather, intentOf, listen } from "../../primitives.ts";
 import { inert } from "../build/body.ts";
@@ -128,7 +129,8 @@ export const offsetOf = (child: string): number => {
 };
 
 /** The settings one step's agent runs on: its own when the job names one, else the shared ones. Pure. */
-export const agentFor = (job: LaneJob, step: LaneStep): Settings => job.agents?.[step] ?? job.settings;
+export const agentFor = (job: LaneJob, step: LaneStep): Settings =>
+  job.agents?.[step] ?? job.settings;
 
 /** The job a child is started on. Pure. */
 export function jobFor(lane: string, job: LaneJob, f: Flow): unknown {
@@ -149,16 +151,35 @@ export function jobFor(lane: string, job: LaneJob, f: Flow): unknown {
       }
 
       if (f.step === "build") {
-        return { plan: job.plan, task: f.task, round: f.round, open: f.open, ...agent("build"), at };
+        return {
+          plan: job.plan,
+          task: f.task,
+          round: f.round,
+          open: f.open,
+          ...agent("build"),
+          at,
+        };
       }
 
-      return { plan: job.plan, task: f.task, head: f.head, rubrics: job.rubrics, ...agent("review") };
+      return {
+        plan: job.plan,
+        task: f.task,
+        head: f.head,
+        rubrics: job.rubrics,
+        ...agent("review"),
+      };
     case "final":
       if (f.step === "catchup") {
         return { plan: job.plan, drop: null, ...agent("build"), at };
       }
 
-      return { plan: job.plan, task: "plan", head: f.head, rubrics: job.rubrics, ...agent("review") };
+      return {
+        plan: job.plan,
+        task: "plan",
+        head: f.head,
+        rubrics: job.rubrics,
+        ...agent("review"),
+      };
   }
 }
 
@@ -224,7 +245,10 @@ type PlannedCmd = ReturnType<typeof notePlan>;
 export type LaneCmd = ReadCmd | StartCmd | NoteCmd | OpenCmd | PlannedCmd;
 
 export type ChildSub = Sub<"lane_child", { readonly child: string }>;
-export type OwnerSub = Sub<"lane_owner", { readonly plan: PlanId; readonly asks: readonly string[] }>;
+export type OwnerSub = Sub<
+  "lane_owner",
+  { readonly plan: PlanId; readonly asks: readonly string[] }
+>;
 export type LaneSub = ChildSub | OwnerSub;
 
 export const LaneReport = Schema.Struct({
@@ -301,7 +325,11 @@ const stuckOf = (f: Flow) => {
     case "plan":
       return "plan_failed";
     default:
-      return f.step === "catchup" ? "catchup_failed" : f.step === "build" ? "build_failed" : "review_failed";
+      return f.step === "catchup"
+        ? "catchup_failed"
+        : f.step === "build"
+          ? "build_failed"
+          : "review_failed";
   }
 };
 
@@ -311,10 +339,15 @@ const stuckOf = (f: Flow) => {
  * from a "Fixes #2" a planner wrote. Pure.
  */
 export const prBody = (v: LaneView): string =>
-  [inert(v.summary.trim()), "", ...v.tickets.map((t) => `Closes #${t.slice(t.indexOf("#") + 1)}`)].join("\n");
+  [
+    inert(v.summary.trim()),
+    "",
+    ...v.tickets.map((t) => `Closes #${t.slice(t.indexOf("#") + 1)}`),
+  ].join("\n");
 
 /** How many a review left open, as the stall rule counts them. */
-const openCount = (end: ChildEnd) => (end.outcome.kind === "done" ? 0 : Math.max(1, end.open?.length ?? 1));
+const openCount = (end: ChildEnd) =>
+  end.outcome.kind === "done" ? 0 : Math.max(1, end.open?.length ?? 1);
 
 /** Count a child's end for the stall rule, in the list `task` names, then read again. */
 const note = (s: Held, task: Owner, f: Flow, open: number): Step => {
@@ -329,7 +362,9 @@ const note = (s: Held, task: Owner, f: Flow, open: number): Step => {
   return [{ ...held(s), phase: "noting", asked }, [asked]];
 };
 
-export const childSub = listen("lane_child", (s: Lane) => (s.phase === "running" ? { child: s.child } : null));
+export const childSub = listen("lane_child", (s: Lane) =>
+  s.phase === "running" ? { child: s.child } : null,
+);
 
 export const ownerSub = listen("lane_owner", (s: Lane) =>
   s.phase === "waiting" ? { plan: s.job.plan, asks: s.asks } : null,
@@ -343,7 +378,10 @@ function afterChild(s: Held, f: Flow, end: ChildEnd): Step {
   // with work left open, which the stall rule counts and takes to the owner, a task's or a last
   // review's alike. Any other stuck child stops the lane.
   const unseen =
-    (f.flow === "round" || f.flow === "final") && f.step === "review" && kind === "stuck" && why === "unseen";
+    (f.flow === "round" || f.flow === "final") &&
+    f.step === "review" &&
+    kind === "stuck" &&
+    why === "unseen";
 
   if (kind === "stuck" && !unseen) {
     return over(s, { kind: "stuck", why: stuckOf(f) }, [`${childOf(s.lane, f)}: ${why}`]);
@@ -399,7 +437,8 @@ export const lane = defineMachine({
   init: (loaded) => [loaded ?? { phase: "idle" }, []],
   subs: [childSub, ownerSub],
   update: {
-    start: (s, m): Step => (s.phase === "idle" ? read({ lane: m.lane, job: m.job, at: START, pr: null }) : stay(s)),
+    start: (s, m): Step =>
+      s.phase === "idle" ? read({ lane: m.lane, job: m.job, at: START, pr: null }) : stay(s),
     resume: (s): Step =>
       s.phase === "reading" ||
       s.phase === "starting" ||
@@ -453,7 +492,10 @@ export const lane = defineMachine({
             { flow: "final", round: n.round, step: "catchup", head: v.head },
           );
         case "ship":
-          return start({ ...s, at: { ...s.at, ships: n.run } }, { flow: "ship", run: n.run, pr: n.pr });
+          return start(
+            { ...s, at: { ...s.at, ships: n.run } },
+            { flow: "ship", run: n.run, pr: n.pr },
+          );
         case "open": {
           // `met` is never true without a head.
           const head = v.head ?? "";
@@ -468,14 +510,17 @@ export const lane = defineMachine({
         }
       }
     },
-    lane_read_err: (s): Step => (s.phase === "reading" ? over(s, { kind: "stuck", why: "read_failed" }) : stay(s)),
+    lane_read_err: (s): Step =>
+      s.phase === "reading" ? over(s, { kind: "stuck", why: "read_failed" }) : stay(s),
     lane_start_ok: (s): Step =>
       s.phase === "starting"
         ? [{ ...held(s), phase: "running", flow: s.flow, child: childOf(s.lane, s.flow) }, []]
         : stay(s),
     lane_start_err: (s): Step =>
       s.phase === "starting"
-        ? over(s, { kind: "stuck", why: stuckOf(s.flow) }, [`${childOf(s.lane, s.flow)} did not start`])
+        ? over(s, { kind: "stuck", why: stuckOf(s.flow) }, [
+            `${childOf(s.lane, s.flow)} did not start`,
+          ])
         : stay(s),
     child_over: (s, m): Step =>
       s.phase === "running" && m.child === s.child ? afterChild(held(s), s.flow, m.end) : stay(s),
@@ -487,9 +532,12 @@ export const lane = defineMachine({
           ])
         : stay(s),
     lane_note_ok: (s): Step => (s.phase === "noting" ? read(s) : stay(s)),
-    lane_note_err: (s): Step => (s.phase === "noting" ? over(s, { kind: "stuck", why: "read_failed" }) : stay(s)),
-    lane_open_ok: (s, m): Step => (s.phase === "opening" ? read({ ...s, pr: m.value.url }) : stay(s)),
-    lane_open_err: (s): Step => (s.phase === "opening" ? over(s, { kind: "stuck", why: "open_failed" }) : stay(s)),
+    lane_note_err: (s): Step =>
+      s.phase === "noting" ? over(s, { kind: "stuck", why: "read_failed" }) : stay(s),
+    lane_open_ok: (s, m): Step =>
+      s.phase === "opening" ? read({ ...s, pr: m.value.url }) : stay(s),
+    lane_open_err: (s): Step =>
+      s.phase === "opening" ? over(s, { kind: "stuck", why: "open_failed" }) : stay(s),
     owner_moved: (s): Step => (s.phase === "waiting" ? read(s) : stay(s)),
   },
 });

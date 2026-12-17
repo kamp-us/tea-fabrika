@@ -4,8 +4,10 @@
 // (tsdown.config.ts) and the layer rules, not here.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
+
 import * as AccessGrant from "./AccessGrant.ts";
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
@@ -63,72 +65,73 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
 // entry point to the manifest with no row here.
 it("K3 scenario: every entry point of the manifest gives exactly its own names, the root's CodeHost the reading service, the writer tags, repository variables, and make, Write only the constructors, and the internal write file the write classes, Write and writerOf, and no reader", () => {
   // scenario: a module's export list is one fixed value; no generated input says what a module exports.
-  const entries: Readonly<Record<string, readonly [module: object, names: ReadonlyArray<string>]>> = {
-    ".": [
-      Codehost,
-      [
-        "AccessGrant",
-        "Author",
-        "ChangeRequest",
-        "ChangeRequests",
-        "Check",
-        "CodeHost",
-        "Comment",
-        "Errors",
-        "HostAccount",
-        "HostCommit",
-        "HostSettings",
-        "Issue",
-        "Read",
-        "RepositoryPath",
-        "Review",
-        "Settings",
-        "Write",
+  const entries: Readonly<Record<string, readonly [module: object, names: ReadonlyArray<string>]>> =
+    {
+      ".": [
+        Codehost,
+        [
+          "AccessGrant",
+          "Author",
+          "ChangeRequest",
+          "ChangeRequests",
+          "Check",
+          "CodeHost",
+          "Comment",
+          "Errors",
+          "HostAccount",
+          "HostCommit",
+          "HostSettings",
+          "Issue",
+          "Read",
+          "RepositoryPath",
+          "Review",
+          "Settings",
+          "Write",
+        ],
       ],
-    ],
-    "./memory": [
-      MemoryHostEntry,
-      [
-        "BadHost",
-        "MemoryHost",
-        "Unclear",
-        "add",
-        "addComment",
-        "addReview",
-        "answer",
-        "answerGrants",
-        "change",
-        "changeComment",
-        "changeIssue",
-        "clear",
-        "closes",
-        "comment",
-        "commit",
-        "dismissReview",
-        "empty",
-        "fail",
-        "failGrants",
-        "file",
-        "get",
-        "give",
-        "grantAs",
-        "grants",
-        "handOut",
-        "hold",
-        "hostSettings",
-        "install",
-        "layer",
-        "markMerged",
-        "point",
-        "revoke",
-        "setCheck",
-        "setHostSettings",
-        "trouble",
-        "update",
-        "watch",
+      "./memory": [
+        MemoryHostEntry,
+        [
+          "BadHost",
+          "MemoryHost",
+          "Unclear",
+          "add",
+          "addComment",
+          "addReview",
+          "answer",
+          "answerGrants",
+          "change",
+          "changeComment",
+          "changeIssue",
+          "clear",
+          "closes",
+          "comment",
+          "commit",
+          "dismissReview",
+          "empty",
+          "fail",
+          "failGrants",
+          "file",
+          "get",
+          "give",
+          "grantAs",
+          "grants",
+          "handOut",
+          "hold",
+          "hostSettings",
+          "install",
+          "layer",
+          "markMerged",
+          "point",
+          "revoke",
+          "setCheck",
+          "setHostSettings",
+          "trouble",
+          "update",
+          "watch",
+        ],
       ],
-    ],
-  };
+    };
 
   // `/github` is checked by K4 in `github/CodeHostGitHub.test.ts`: the core's tests do not import the GitHub adapter.
   expect(
@@ -139,7 +142,10 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
   ).toEqual([...Object.keys(entries), "./github"].toSorted());
 
   for (const [entry, [module, names]] of Object.entries(entries)) {
-    expect(Object.keys(module).toSorted(), `${entry}: exactly its own names, and no writer`).toEqual(names.toSorted());
+    expect(
+      Object.keys(module).toSorted(),
+      `${entry}: exactly its own names, and no writer`,
+    ).toEqual(names.toSorted());
   }
 
   expect(
@@ -157,14 +163,32 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
       "make",
     ].toSorted(),
   );
-  expect(Object.keys(Codehost.Write).toSorted(), "the root's Write: the class alone").toEqual(["Write"]);
-  expect(Object.keys(InternalWrite).toSorted(), "the internal write file: no reader of what a value holds").toEqual(
-    ["CloseWrite", "CommentWrite", "CommitWrite", "OpenWrite", "PostCheckWrite", "Write", "writerOf"].toSorted(),
+  expect(Object.keys(Codehost.Write).toSorted(), "the root's Write: the class alone").toEqual([
+    "Write",
+  ]);
+  expect(
+    Object.keys(InternalWrite).toSorted(),
+    "the internal write file: no reader of what a value holds",
+  ).toEqual(
+    [
+      "CloseWrite",
+      "CommentWrite",
+      "CommitWrite",
+      "OpenWrite",
+      "PostCheckWrite",
+      "Write",
+      "writerOf",
+    ].toSorted(),
   );
 });
 
 it("CR8 scenario: the change request calls expose only their ask and three operations", () => {
-  expect(Object.keys(Codehost.ChangeRequests).toSorted()).toEqual(["OpenAsk", "close", "open", "openOrFind"]);
+  expect(Object.keys(Codehost.ChangeRequests).toSorted()).toEqual([
+    "OpenAsk",
+    "close",
+    "open",
+    "openOrFind",
+  ]);
   expect(Codehost.ChangeRequests.OpenAsk).toBe(ChangeRequest.OpenAsk);
 });
 

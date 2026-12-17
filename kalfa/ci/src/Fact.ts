@@ -10,6 +10,7 @@
 import { CommitId } from "@kalfa/git/CommitId";
 import { child, type Entry, EntryName, type EntryId, type NewEntry } from "@kalfa/ledger";
 import { Match, Result, Schema } from "effect";
+
 import { BuildId, Canceler, JobName, PriorityClass, Report, RequestId } from "./Build.ts";
 
 /**
@@ -26,7 +27,10 @@ const requested = {
   commit: CommitId,
   class: PriorityClass,
   jobs: Schema.NonEmptyArray(Job).check(
-    Schema.makeFilter((jobs: ReadonlyArray<Job>) => jobs.some((job) => job.counts) || "at least one job that counts"),
+    Schema.makeFilter(
+      (jobs: ReadonlyArray<Job>) =>
+        jobs.some((job) => job.counts) || "at least one job that counts",
+    ),
   ),
 };
 
@@ -79,10 +83,19 @@ const ENDED = EntryName.make("ended");
 
 // An entry as CI keeps each fact: the fact's tag as its type, and the rest of the fact as its body, in JSON.
 const Kept = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("Requested"), body: Schema.toCodecJson(Schema.Struct(requested)) }),
-  Schema.Struct({ type: Schema.Literal("Seated"), body: Schema.toCodecJson(Schema.Struct(seated)) }),
+  Schema.Struct({
+    type: Schema.Literal("Requested"),
+    body: Schema.toCodecJson(Schema.Struct(requested)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("Seated"),
+    body: Schema.toCodecJson(Schema.Struct(seated)),
+  }),
   Schema.Struct({ type: Schema.Literal("Ended"), body: Schema.toCodecJson(Schema.Struct(ended)) }),
-  Schema.Struct({ type: Schema.Literal("Canceled"), body: Schema.toCodecJson(Schema.Struct(canceled)) }),
+  Schema.Struct({
+    type: Schema.Literal("Canceled"),
+    body: Schema.toCodecJson(Schema.Struct(canceled)),
+  }),
 ]);
 
 const encodeKept = Schema.encodeSync(Kept);
@@ -92,19 +105,26 @@ const encodeKept = Schema.encodeSync(Kept);
  *
  * @category conversions
  */
-export const toEntry: (fact: Fact) => { readonly id: EntryId; readonly entry: NewEntry } = Match.type<Fact>().pipe(
-  Match.tag("Requested", (fact) => ({ id: fact.request, entry: encodeKept({ type: fact._tag, body: fact }) })),
-  Match.tag("Seated", (fact) => ({
-    id: child(SEATED, fact.build),
-    entry: encodeKept({ type: fact._tag, body: fact }),
-  })),
-  Match.tag("Ended", (fact) => ({ id: child(ENDED, fact.build), entry: encodeKept({ type: fact._tag, body: fact }) })),
-  Match.tag("Canceled", (fact) => ({
-    id: child(ENDED, fact.build),
-    entry: encodeKept({ type: fact._tag, body: fact }),
-  })),
-  Match.exhaustive,
-);
+export const toEntry: (fact: Fact) => { readonly id: EntryId; readonly entry: NewEntry } =
+  Match.type<Fact>().pipe(
+    Match.tag("Requested", (fact) => ({
+      id: fact.request,
+      entry: encodeKept({ type: fact._tag, body: fact }),
+    })),
+    Match.tag("Seated", (fact) => ({
+      id: child(SEATED, fact.build),
+      entry: encodeKept({ type: fact._tag, body: fact }),
+    })),
+    Match.tag("Ended", (fact) => ({
+      id: child(ENDED, fact.build),
+      entry: encodeKept({ type: fact._tag, body: fact }),
+    })),
+    Match.tag("Canceled", (fact) => ({
+      id: child(ENDED, fact.build),
+      entry: encodeKept({ type: fact._tag, body: fact }),
+    })),
+    Match.exhaustive,
+  );
 
 const toFact = Match.type<typeof Kept.Type>().pipe(
   Match.discriminator("type")("Requested", ({ body }): Fact => Requested.make(body)),
@@ -131,4 +151,7 @@ const decodeRead = Schema.decodeUnknownResult(Read);
  * @category conversions
  */
 export const fromEntry = (entry: Entry): Result.Result<Fact, Schema.SchemaError> =>
-  Result.map(decodeRead({ id: entry.id, kept: { type: entry.type, body: entry.body } }), ({ kept }) => toFact(kept));
+  Result.map(
+    decodeRead({ id: entry.id, kept: { type: entry.type, body: entry.body } }),
+    ({ kept }) => toFact(kept),
+  );

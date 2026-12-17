@@ -10,6 +10,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
+
 import * as RepositoryOpenTest from "../settings/RepositoryOpenTest.ts";
 import * as RepositoriesGit from "./RepositoriesGit.ts";
 
@@ -24,10 +25,10 @@ export const runs = { seed: 119120, numRuns: 200 };
 // slowly as a laptop, and the true counts would leave L1, L2 and L5 too little headroom there.
 export const gitCommandBudget = 10;
 
-class FixtureGitFailed extends Schema.TaggedError<FixtureGitFailed, { readonly brand: unique symbol }>()(
-  "FixtureGitFailed",
-  { message: Schema.String },
-) {}
+class FixtureGitFailed extends Schema.TaggedError<
+  FixtureGitFailed,
+  { readonly brand: unique symbol }
+>()("FixtureGitFailed", { message: Schema.String }) {}
 
 export const git = Effect.fnUntraced(function* (cwd: string, args: ReadonlyArray<string>) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -81,10 +82,19 @@ export const fixture = Effect.fnUntraced(function* (format: "sha1" | "sha256", b
     person = path.join(root, "person");
 
   yield* fs.makeDirectory(person);
-  yield* git(root, ["init", "--bare", `--object-format=${format}`, `--initial-branch=${branch}`, origin]);
+  yield* git(root, [
+    "init",
+    "--bare",
+    `--object-format=${format}`,
+    `--initial-branch=${branch}`,
+    origin,
+  ]);
   yield* git(root, ["init", `--object-format=${format}`, `--initial-branch=${branch}`, seed]);
   yield* fs.makeDirectory(path.join(seed, ".fabrika"));
-  yield* fs.writeFileString(path.join(seed, ".fabrika/fabrika.toml"), 'fabrika-version = "0.0.0"\n');
+  yield* fs.writeFileString(
+    path.join(seed, ".fabrika/fabrika.toml"),
+    'fabrika-version = "0.0.0"\n',
+  );
   yield* fs.writeFileString(path.join(seed, "source.txt"), "committed source");
   yield* git(seed, ["add", "."]);
   yield* git(seed, ["commit", "-m", "fixture"]);

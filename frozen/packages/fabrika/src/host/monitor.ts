@@ -30,6 +30,7 @@
 // `min(maxRetryMs, retryMs * 2^(n-1))`, gRPC's connection backoff without the jitter (the reducer
 // is pure; jitter would have to come in as data). A monitor that lands ends the row.
 import { Duration, Effect, Schema, Stream } from "effect";
+
 import type { DownMessage } from "./ledger.ts";
 
 export interface MonitorSettings {
@@ -94,7 +95,11 @@ export type MonitorMsg =
   | ({ readonly type: "down"; readonly rev: number } & DownMessage)
   | { readonly type: "retry_due"; readonly ref: string };
 
-export type MonitorCmd = { readonly type: "monitor"; readonly ref: string; readonly target: string };
+export type MonitorCmd = {
+  readonly type: "monitor";
+  readonly ref: string;
+  readonly target: string;
+};
 
 export type MonitorOutcome =
   /**
@@ -218,7 +223,10 @@ export const update =
           return {
             monitors: read,
             cmds: [],
-            outcome: m.reason === "noproc" ? { kind: "noproc", ...down } : { kind: "down", missed: 0, ...down },
+            outcome:
+              m.reason === "noproc"
+                ? { kind: "noproc", ...down }
+                : { kind: "down", missed: 0, ...down },
           };
         }
 
@@ -231,7 +239,9 @@ export const update =
             monitors: swap(read, w, watch),
             cmds: [],
             outcome:
-              from === null ? { kind: "noproc", ...down } : { kind: "gap", target: w.target, from, to: m.incarnation },
+              from === null
+                ? { kind: "noproc", ...down }
+                : { kind: "gap", target: w.target, from, to: m.incarnation },
           };
         }
 
@@ -265,7 +275,9 @@ export const endedOf = (o: MonitorOutcome) =>
 export type Retry = { readonly ref: string; readonly at: number };
 
 export const retriesOf = (s: Monitors): readonly Retry[] =>
-  s.watches.flatMap((w) => (w.status === "waiting" && w.due !== null ? [{ ref: refOf(w), at: w.due }] : []));
+  s.watches.flatMap((w) =>
+    w.status === "waiting" && w.due !== null ? [{ ref: refOf(w), at: w.due }] : [],
+  );
 
 /** The retries Sub's runner: one `retry_due` per retry, at its time. Times are absolute. */
 export const retries = (list: readonly Retry[]): Stream.Stream<MonitorMsg> =>

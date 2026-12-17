@@ -44,8 +44,8 @@ import * as Socket from "effect/socket/Socket";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
+
 import * as Id from "../Id.ts";
 import { ClientKey, ClientKeyError } from "../transport/ClientKey.ts";
 import { ClientRow, ClientRows, ClientRowsError, ErrorClass } from "../transport/ClientRows.ts";
@@ -56,9 +56,12 @@ import { MemorySocket } from "./WindowStart.test-support.ts";
 import { start } from "./WindowStart.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
@@ -100,7 +103,10 @@ const list = (n: number) => ({
   left: n,
 });
 
-const window = windowMachineFor({ decode: () => Schema.decodeUnknownSync(ListView), tile: () => undefined });
+const window = windowMachineFor({
+  decode: () => Schema.decodeUnknownSync(ListView),
+  tile: () => undefined,
+});
 
 /** Every Cmd the window's update hands the start. */
 type WindowCmd = ReturnType<typeof window.init>[1][number];
@@ -262,7 +268,13 @@ const peer = (script: Script, pong: () => void = () => {}, nonce = (n: number) =
     } else if (frame.method === "ledger.read") {
       result({
         entries: [
-          { _tag: "started", by: "brain", body: { process: script.pid ?? PID, name: "checklist:1" }, rev: 1, pos: 1 },
+          {
+            _tag: "started",
+            by: "brain",
+            body: { process: script.pid ?? PID, name: "checklist:1" },
+            rev: 1,
+            pos: 1,
+          },
         ],
       });
     } else if (frame.method === "view.open" && script.open) {
@@ -325,7 +337,10 @@ const peer = (script: Script, pong: () => void = () => {}, nonce = (n: number) =
 };
 
 /** WebCrypto refused to make or export the test key: the test's own failure, never the product's. */
-class TestKeyError extends Schema.TaggedError<TestKeyError, { readonly brand: unique symbol }>()("TestKeyError", {}) {}
+class TestKeyError extends Schema.TaggedError<TestKeyError, { readonly brand: unique symbol }>()(
+  "TestKeyError",
+  {},
+) {}
 
 /** A constructor's refusal, as a browser's `new WebSocket` throws one: a DOMException of a platform class. */
 const refuse = (message: string, name: string): never => {
@@ -346,7 +361,10 @@ const identity = Effect.gen(function* () {
     }),
   );
 
-  const field = (bytes: Uint8Array) => [...new Uint8Array(new Uint32Array([bytes.length]).buffer).reverse(), ...bytes];
+  const field = (bytes: Uint8Array) => [
+    ...new Uint8Array(new Uint32Array([bytes.length]).buffer).reverse(),
+    ...bytes,
+  ];
   const blob = new Uint8Array([...field(new TextEncoder().encode("ssh-ed25519")), ...field(raw)]);
   const line = Schema.decodeSync(KeyLine)(`ssh-ed25519 ${btoa(String.fromCharCode(...blob))}`);
 
@@ -434,9 +452,13 @@ const retryTiming = (list: ReadonlyArray<Choice>, seed: number, seen: Map<number
 
     const started = clock.currentTimeMillisUnsafe();
 
-    const booting = yield* start({ tiles, window, build: BUILD, origin: ORIGIN, client: BROWSER }).pipe(
-      Effect.provide(layers),
-    );
+    const booting = yield* start({
+      tiles,
+      window,
+      build: BUILD,
+      origin: ORIGIN,
+      client: BROWSER,
+    }).pipe(Effect.provide(layers));
 
     const run = yield* booting.ready;
     yield* run.idle();
@@ -493,9 +515,13 @@ describe("L2: retry jitter in the dial", () => {
         const seen = new Map<number, Set<number>>();
         yield* promised(() =>
           fc.assert(
-            fc.asyncProperty(fc.array(choice, { minLength: 1, maxLength: 40 }), fc.integer(), async (list, seed) => {
-              await Effect.runPromise(retryTiming(list, seed, seen));
-            }),
+            fc.asyncProperty(
+              fc.array(choice, { minLength: 1, maxLength: 40 }),
+              fc.integer(),
+              async (list, seed) => {
+                await Effect.runPromise(retryTiming(list, seed, seen));
+              },
+            ),
             { seed: SEED, numRuns: 100 },
           ),
         );
@@ -511,15 +537,20 @@ describe("L10: real runtime progress", () => {
       plan: Schema.Struct({
         open: Schema.Boolean,
         waiting: Schema.Boolean,
-        moves: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))).check(
-          Schema.isMinLength(20),
-          Schema.isMaxLength(60),
-        ),
+        moves: Schema.Array(
+          Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 })),
+        ).check(Schema.isMinLength(20), Schema.isMaxLength(60)),
       }),
     },
     ({ plan }) =>
       Effect.gen(function* () {
-        const script: Script = { pong: true, open: plan.open, waiting: plan.waiting, send: false, junk: [] };
+        const script: Script = {
+          pong: true,
+          open: plan.open,
+          waiting: plan.waiting,
+          send: false,
+          junk: [],
+        };
         const clock = yield* Clock.Clock;
         let lastPong = clock.currentTimeMillisUnsafe();
 
@@ -528,12 +559,17 @@ describe("L10: real runtime progress", () => {
         });
 
         const rows: Array<ClientRow> = [];
-        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) => Scope.close(scope, Exit.void));
-
-        const booting = yield* start({ tiles, window, build: BUILD, origin: ORIGIN, client: BROWSER }).pipe(
-          Effect.provide(services(door.socket, rows)),
-          Scope.provide(scope),
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
         );
+
+        const booting = yield* start({
+          tiles,
+          window,
+          build: BUILD,
+          origin: ORIGIN,
+          client: BROWSER,
+        }).pipe(Effect.provide(services(door.socket, rows)), Scope.provide(scope));
 
         const run = yield* booting.ready;
 
@@ -553,12 +589,20 @@ describe("L10: real runtime progress", () => {
               yield* idleNow;
             } else {
               script.waiting = false;
-              door.message({ jsonrpc: "2.0", method: "client.granted", params: { nonce: "grant_nonce" } });
+              door.message({
+                jsonrpc: "2.0",
+                method: "client.granted",
+                params: { nonce: "grant_nonce" },
+              });
               yield* door.tick(500);
             }
           } else if (state.link._tag === "online") {
-            const open = Option.getOrUndefined(Arr.findFirst(state.tiles, (t) => t.reach._tag === "open"));
-            const opening = Option.getOrUndefined(Arr.findFirst(state.flight, (f) => f.call._tag === "open"));
+            const open = Option.getOrUndefined(
+              Arr.findFirst(state.tiles, (t) => t.reach._tag === "open"),
+            );
+            const opening = Option.getOrUndefined(
+              Arr.findFirst(state.flight, (f) => f.call._tag === "open"),
+            );
 
             if (open !== undefined && pick % 3 !== 0) {
               yield* run.dispatch({ ...press, tile: open.id });
@@ -605,7 +649,10 @@ describe("L10: real runtime progress", () => {
         script.pong = false;
         const link = run.getState().link;
 
-        while (clock.currentTimeMillisUnsafe() < lastPong + 10_000 && run.getState().link._tag === "online") {
+        while (
+          clock.currentTimeMillisUnsafe() < lastPong + 10_000 &&
+          run.getState().link._tag === "online"
+        ) {
           yield* door.tick(500);
         }
 
@@ -629,14 +676,20 @@ describe("L10: real runtime progress", () => {
         // L11: closing the owner must stop the runtime itself, not just its page.
         expect(door.resources.sockets, "the real run acquired a socket").toBeGreaterThan(0);
         expect(door.resources.streams, "the socket Sub consumed its events").toBeGreaterThan(0);
-        expect(door.resources.released, "every acquired socket was released").toBe(door.resources.sockets);
-        expect(door.resources.ended, "every socket event stream ended").toBe(door.resources.streams);
+        expect(door.resources.released, "every acquired socket was released").toBe(
+          door.resources.sockets,
+        );
+        expect(door.resources.ended, "every socket event stream ended").toBe(
+          door.resources.streams,
+        );
         const stopped = run.getState();
         const outputs = { dials: door.dials.length, sent: door.sent.length, rows: rows.length };
         // Outlive both the beat and the retry cap. A surviving timer or Sub would do work.
         yield* door.tick(60_000);
         expect(run.getState(), "no timer folds after the owner closes").toEqual(stopped);
-        expect({ dials: door.dials.length, sent: door.sent.length, rows: rows.length }).toEqual(outputs);
+        expect({ dials: door.dials.length, sent: door.sent.length, rows: rows.length }).toEqual(
+          outputs,
+        );
         expect(
           door.message({
             jsonrpc: "2.0",
@@ -665,7 +718,13 @@ describe("L9: failure classes through the real runtime", () => {
       },
       ({ error, skip, moves }) =>
         Effect.gen(function* () {
-          const script: Script = { pong: true, open: true, send: true, waiting: operation === "claim", junk: [] };
+          const script: Script = {
+            pong: true,
+            open: true,
+            send: true,
+            waiting: operation === "claim",
+            junk: [],
+          };
           const door = peer(script);
           const normalSocket = yield* Socket.WebSocketConstructor.pipe(Effect.provide(door.socket));
           const key = yield* identity;
@@ -720,7 +779,10 @@ describe("L9: failure classes through the real runtime", () => {
                 Effect.suspend(() => {
                   rows.push(row);
 
-                  if (operation === "record" && (row.record._tag === "failure" || writes++ === skip)) {
+                  if (
+                    operation === "record" &&
+                    (row.record._tag === "failure" || writes++ === skip)
+                  ) {
                     injected++;
                     failedRecord ??= row.record;
 
@@ -733,9 +795,13 @@ describe("L9: failure classes through the real runtime", () => {
             Id.Generator.layer,
           );
 
-          const booting = yield* start({ tiles, window, build: BUILD, origin: ORIGIN, client: BROWSER }).pipe(
-            Effect.provide(provided),
-          );
+          const booting = yield* start({
+            tiles,
+            window,
+            build: BUILD,
+            origin: ORIGIN,
+            client: BROWSER,
+          }).pipe(Effect.provide(provided));
 
           const run = yield* booting.ready;
 
@@ -745,9 +811,15 @@ describe("L9: failure classes through the real runtime", () => {
 
             if (state.link._tag === "waiting_grant") {
               script.waiting = false;
-              door.message({ jsonrpc: "2.0", method: "client.granted", params: { nonce: `grant_${pick}` } });
+              door.message({
+                jsonrpc: "2.0",
+                method: "client.granted",
+                params: { nonce: `grant_${pick}` },
+              });
             } else if (state.link._tag === "online") {
-              const open = Option.getOrUndefined(Arr.findFirst(state.tiles, (tile) => tile.reach._tag === "open"));
+              const open = Option.getOrUndefined(
+                Arr.findFirst(state.tiles, (tile) => tile.reach._tag === "open"),
+              );
 
               if (open !== undefined) {
                 yield* run.dispatch({
@@ -762,7 +834,10 @@ describe("L9: failure classes through the real runtime", () => {
           yield* door.tick(1);
           yield* run.idle();
           expect(injected, "the real service reached the failing operation").toBeGreaterThan(0);
-          const failures = Arr.filter(rows, (row) => row.record._tag === "failure" && row.record.op === op);
+          const failures = Arr.filter(
+            rows,
+            (row) => row.record._tag === "failure" && row.record.op === op,
+          );
           expect(
             Arr.map(failures, (row) => row.record),
             "one attempt keeps the original platform class",
@@ -777,7 +852,9 @@ describe("L9: failure classes through the real runtime", () => {
           expect(new Set(Arr.map(rows, (row) => row.tab)).size).toBe(1);
 
           if (operation === "record") {
-            expect(failedRecord?._tag, "a normal row failed before its failure row").not.toBe("failure");
+            expect(failedRecord?._tag, "a normal row failed before its failure row").not.toBe(
+              "failure",
+            );
             expect(injected, "the failed failure row is attempted once and never retries").toBe(2);
             expect(run.getState().link._tag, "row storage cannot stop the window").toBe("online");
           }
@@ -796,7 +873,10 @@ describe("L12: wire formats are refused as typed values", () => {
         const openAnswer = { ...Tag.cases.open_ok.make({}), id: 1, dial: 1, ms: 0 };
 
         for (const value of [{}, { rev: "one", view: list(1) }, { rev: 1 }]) {
-          expect(Schema.is(window.msg)({ ...openAnswer, value }), "an invalid open_ok.value passed").toBe(false);
+          expect(
+            Schema.is(window.msg)({ ...openAnswer, value }),
+            "an invalid open_ok.value passed",
+          ).toBe(false);
         }
 
         const script: Script = {
@@ -805,7 +885,8 @@ describe("L12: wire formats are refused as typed values", () => {
           send: true,
           junk: [
             // JSON-RPC 2.0 answers as the door sends them, with a wrong shape, an unknown id or no frame.
-            () => JSON.stringify({ jsonrpc: "2.0", id: 999_999, result: { rev: 5, view: list(5) } }),
+            () =>
+              JSON.stringify({ jsonrpc: "2.0", id: 999_999, result: { rev: 5, view: list(5) } }),
             () =>
               JSON.stringify({
                 jsonrpc: "2.0",
@@ -829,12 +910,17 @@ describe("L12: wire formats are refused as typed values", () => {
         };
 
         const door = peer(script);
-        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) => Scope.close(scope, Exit.void));
-
-        const booting = yield* start({ tiles, window, build: BUILD, origin: ORIGIN, client: BROWSER }).pipe(
-          Effect.provide(services(door.socket, [])),
-          Scope.provide(scope),
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
         );
+
+        const booting = yield* start({
+          tiles,
+          window,
+          build: BUILD,
+          origin: ORIGIN,
+          client: BROWSER,
+        }).pipe(Effect.provide(services(door.socket, [])), Scope.provide(scope));
 
         const run = yield* booting.ready;
 
@@ -856,8 +942,14 @@ describe("L12: wire formats are refused as typed values", () => {
         // The open's answer arrives malformed: an empty struct, then a view of the wrong type.
         door.message({ jsonrpc: "2.0", id: opened?.id ?? null, result: {} });
         yield* door.tick(500);
-        expect(run.getState().flight, "a malformed open answer settled a flight").toEqual(beforeMalformed.flight);
-        door.message({ jsonrpc: "2.0", id: opened?.id ?? null, result: { rev: 1, view: { items: "one", left: 1 } } });
+        expect(run.getState().flight, "a malformed open answer settled a flight").toEqual(
+          beforeMalformed.flight,
+        );
+        door.message({
+          jsonrpc: "2.0",
+          id: opened?.id ?? null,
+          result: { rev: 1, view: { items: "one", left: 1 } },
+        });
         yield* door.tick(500);
         expect(run.getState().client.views, "nothing malformed was installed").toEqual({});
         // The run still folds: a well-formed notice with its pid installs.
@@ -885,7 +977,10 @@ describe("L12: wire formats are refused as typed values", () => {
         door.message({ jsonrpc: "2.0", id, result: { _tag: "refused" } });
         door.message({ jsonrpc: "2.0", id, result: { _tag: "refused", reason: 7 } });
         yield* door.tick(500);
-        expect(run.getState().client.pending, "a malformed refusal removed the letter").toHaveLength(1);
+        expect(
+          run.getState().client.pending,
+          "a malformed refusal removed the letter",
+        ).toHaveLength(1);
         expect(Arr.map(run.getState().tiles, (t) => t.refusal)).toEqual([null]);
         expect(run.getState().link._tag).toBe("online");
         yield* Scope.close(scope, Exit.void);
@@ -897,7 +992,9 @@ describe("L12: wire formats are refused as typed values", () => {
 
 /** The link's socket dial, as the window's model says. */
 const socketDialIn = (link: { readonly _tag: string; readonly dial?: number }): number | null =>
-  link._tag === "dialing" || link._tag === "waiting_grant" || link._tag === "online" ? (link.dial ?? null) : null;
+  link._tag === "dialing" || link._tag === "waiting_grant" || link._tag === "online"
+    ? (link.dial ?? null)
+    : null;
 
 /** One thing the door, the network or a person does next. A move whose state does not allow it is skipped. */
 const Act = Schema.Union([
@@ -913,7 +1010,9 @@ const Act = Schema.Union([
   }),
   Schema.TaggedStruct("throw", {}),
   Schema.TaggedStruct("again", {}),
-  Schema.TaggedStruct("wait", { ms: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20_000 })) }),
+  Schema.TaggedStruct("wait", {
+    ms: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20_000 })),
+  }),
   // A beat that names a past dial while a newer one is open: the scripted window below answers it
   // with a ping and a write for that past dial, which only that dial's own writer may take.
   Schema.TaggedStruct("stale", {}),
@@ -923,9 +1022,16 @@ const Act = Schema.Union([
 ]);
 
 /** The number id of a call the start wrote, read from the text it sent. */
-const callId = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ id: Schema.Finite })));
+const callId = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ id: Schema.Finite })),
+);
 
-type FrameMsg = { readonly _tag: "frame"; readonly dial: number; readonly text: string; readonly ms?: number };
+type FrameMsg = {
+  readonly _tag: "frame";
+  readonly dial: number;
+  readonly text: string;
+  readonly ms?: number;
+};
 
 /** The id of the scripted window's write for a past dial, past any id the real window names. */
 const STALE = 1_000_000;
@@ -957,7 +1063,10 @@ const scripted = (
       beat: (s, m) =>
         socketDialIn(s.link) === m.dial
           ? real.beat(s, m)
-          : [s, [ping({ dial: m.dial }), write({ call: { _tag: "knock" }, id: STALE, dial: m.dial })]],
+          : [
+              s,
+              [ping({ dial: m.dial }), write({ call: { _tag: "knock" }, id: STALE, dial: m.dial })],
+            ],
       ping_ok: (s, m) => {
         kept(m);
 
@@ -1004,13 +1113,19 @@ describe("P18 L4: one dial is one constructed socket, one reader and one writer"
       Effect.gen(function* () {
         const key = yield* identity;
         const rows: Array<ClientRow> = [];
-        const made: Array<{ readonly ws: MemorySocket; readonly dial: number | null; sentBefore: number | null }> = [];
+        const made: Array<{
+          readonly ws: MemorySocket;
+          readonly dial: number | null;
+          sentBefore: number | null;
+        }> = [];
         const answers: Array<{ readonly _tag: string; readonly dial: number }> = [];
         const frames: Array<FrameMsg> = [];
         // The call ids the door has answered, per socket.
         const replied = new Map<MemorySocket, Set<number>>();
 
-        let read: () => { readonly link: { readonly _tag: string; readonly dial?: number } } = () => ({
+        let read: () => {
+          readonly link: { readonly _tag: string; readonly dial?: number };
+        } = () => ({
           link: { _tag: "dialing", dial: 1 },
         });
 
@@ -1072,11 +1187,15 @@ describe("P18 L4: one dial is one constructed socket, one reader and one writer"
             claimPersist: Effect.succeed(false),
             persist: Effect.succeed(true),
           }),
-          Layer.succeed(ClientRows, { put: (row: ClientRow) => Effect.sync(() => void rows.push(row)) }),
+          Layer.succeed(ClientRows, {
+            put: (row: ClientRow) => Effect.sync(() => void rows.push(row)),
+          }),
           Id.Generator.layer,
         );
 
-        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) => Scope.close(scope, Exit.void));
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
 
         const booting = yield* start({
           tiles,
@@ -1105,21 +1224,37 @@ describe("P18 L4: one dial is one constructed socket, one reader and one writer"
           const dial = socketDialIn(state.link);
           const ws = live();
           let closed: { readonly dial: number; readonly code: number } | null = null;
-          let stale: { readonly dial: number; readonly newer: MemorySocket; readonly before: number } | null = null;
-          let probe: { readonly ids: ReadonlyArray<number>; readonly first: ReadonlyArray<FrameMsg> } | null = null;
-          const past = Option.getOrUndefined(Arr.findFirst(made, (m) => m.dial !== null && m.dial !== dial));
+          let stale: {
+            readonly dial: number;
+            readonly newer: MemorySocket;
+            readonly before: number;
+          } | null = null;
+          let probe: {
+            readonly ids: ReadonlyArray<number>;
+            readonly first: ReadonlyArray<FrameMsg>;
+          } | null = null;
+          const past = Option.getOrUndefined(
+            Arr.findFirst(made, (m) => m.dial !== null && m.dial !== dial),
+          );
 
           if (act._tag === "open" && ws !== undefined && ws.readyState === 0) {
             ws.open();
             owed++;
-            ws.receive(Formatter.formatJson({ jsonrpc: "2.0", method: "challenge", params: { nonce: "n" } }));
+            ws.receive(
+              Formatter.formatJson({ jsonrpc: "2.0", method: "challenge", params: { nonce: "n" } }),
+            );
           } else if (act._tag === "admit" && state.link._tag === "dialing" && dial !== null) {
             yield* run.dispatch({ ...Tag.cases.admitted.make({}), dial, ping: 30_000, ms: 0 });
           } else if (act._tag === "beat" && state.link._tag === "online" && dial !== null) {
             yield* run.dispatch({ ...Tag.cases.beat.make({}), dial });
           } else if (act._tag === "frame" && ws?.readyState === 1) {
             ws.receive(act.text);
-          } else if (act._tag === "close" && ws !== undefined && ws.readyState < 2 && dial !== null) {
+          } else if (
+            act._tag === "close" &&
+            ws !== undefined &&
+            ws.readyState < 2 &&
+            dial !== null
+          ) {
             closed = { dial, code: act.code };
             ws.drop(act.code);
             lower();
@@ -1142,7 +1277,13 @@ describe("P18 L4: one dial is one constructed socket, one reader and one writer"
             if (ws.readyState === 0) {
               ws.open();
               owed++;
-              ws.receive(Formatter.formatJson({ jsonrpc: "2.0", method: "challenge", params: { nonce: "n" } }));
+              ws.receive(
+                Formatter.formatJson({
+                  jsonrpc: "2.0",
+                  method: "challenge",
+                  params: { nonce: "n" },
+                }),
+              );
               yield* settle;
             }
 
@@ -1176,7 +1317,9 @@ describe("P18 L4: one dial is one constructed socket, one reader and one writer"
           // Every Cmd finishes: a write or ping on a dial with no open writer fails at once.
           const idle = yield* Effect.forkChild(run.idle());
           yield* settle;
-          expect(idle.pollUnsafe() !== undefined, `after ${act._tag} a Cmd is still waiting`).toBe(true);
+          expect(idle.pollUnsafe() !== undefined, `after ${act._tag} a Cmd is still waiting`).toBe(
+            true,
+          );
           yield* Fiber.interrupt(idle);
           const after = run.getState();
           const current = socketDialIn(after.link);
@@ -1190,13 +1333,18 @@ describe("P18 L4: one dial is one constructed socket, one reader and one writer"
             expect(m.ws.readers, `dial ${m.dial} has more than one reader`).toBeLessThanOrEqual(1);
 
             if (m.sentBefore !== null) {
-              expect(m.ws.sent.length, `dial ${m.dial} took a write after a newer dial`).toBe(m.sentBefore);
+              expect(m.ws.sent.length, `dial ${m.dial} took a write after a newer dial`).toBe(
+                m.sentBefore,
+              );
             }
 
             if (m.dial !== current) {
               const left = leftOn(m.ws);
               expect(left.readers, `dial ${m.dial}'s reader outlived it`).toEqual([0, 0, 0, 0]);
-              expect(left.guards, `dial ${m.dial} has more than Effect's one error guard`).toBeLessThanOrEqual(1);
+              expect(
+                left.guards,
+                `dial ${m.dial} has more than Effect's one error guard`,
+              ).toBeLessThanOrEqual(1);
             }
           }
 
@@ -1206,7 +1354,10 @@ describe("P18 L4: one dial is one constructed socket, one reader and one writer"
               { ...Tag.cases.ping_err.make({}), dial: stale.dial },
               { ...Tag.cases.write_err.make({}), dial: stale.dial },
             ]);
-            expect(stale.newer.sent.slice(stale.before), "the newer dial took a past dial's bytes").toEqual([]);
+            expect(
+              stale.newer.sent.slice(stale.before),
+              "the newer dial took a past dial's bytes",
+            ).toEqual([]);
           }
 
           // A written call's time lives until its answer: the first answer is timed, and once every
@@ -1224,9 +1375,10 @@ describe("P18 L4: one dial is one constructed socket, one reader and one writer"
           }
 
           if (closed !== null) {
-            const connect = Arr.filter(rows, (r) => r.record._tag === "connect" && r.record.dial === closed.dial).at(
-              -1,
-            );
+            const connect = Arr.filter(
+              rows,
+              (r) => r.record._tag === "connect" && r.record.dial === closed.dial,
+            ).at(-1);
 
             expect(connect?.record, `close ${closed.code} on dial ${closed.dial}`).toMatchObject({
               _tag: "connect",
@@ -1236,13 +1388,17 @@ describe("P18 L4: one dial is one constructed socket, one reader and one writer"
           }
 
           if (thrown !== null) {
-            const failures = Arr.filter(rows, (r) => r.record._tag === "failure" && r.record.op === "connect");
+            const failures = Arr.filter(
+              rows,
+              (r) => r.record._tag === "failure" && r.record.op === "connect",
+            );
             expect(failures.length, "the throw left no failure row").toBeGreaterThan(0);
             const failure = failures.at(-1)!.record;
             expect(failure._tag === "failure" && Schema.is(ErrorClass)(failure.error)).toBe(true);
             expect(
-              Option.getOrUndefined(Arr.findFirst(rows, (r) => r.record._tag === "connect" && r.record.dial === thrown))
-                ?.record,
+              Option.getOrUndefined(
+                Arr.findFirst(rows, (r) => r.record._tag === "connect" && r.record.dial === thrown),
+              )?.record,
               "the throw did not close its dial with 1006",
             ).toMatchObject({ result: "closed", code: 1006 });
             thrown = null;
@@ -1254,8 +1410,13 @@ describe("P18 L4: one dial is one constructed socket, one reader and one writer"
 
         for (const m of made) {
           const left = leftOn(m.ws);
-          expect(left.readers, `dial ${m.dial} kept a listener past the scope`).toEqual([0, 0, 0, 0]);
-          expect(left.guards, `dial ${m.dial} has more than Effect's one error guard`).toBeLessThanOrEqual(1);
+          expect(left.readers, `dial ${m.dial} kept a listener past the scope`).toEqual([
+            0, 0, 0, 0,
+          ]);
+          expect(
+            left.guards,
+            `dial ${m.dial} has more than Effect's one error guard`,
+          ).toBeLessThanOrEqual(1);
         }
 
         const refused = yield* run.dispatch(press).pipe(Effect.flip);
@@ -1319,7 +1480,11 @@ describe("P18 L5 [secrets]: no row, span, URL or failure holds a secret", () => 
                 params: { pid: PID, type: "whole", rev: 1, view: list(1), note: s.frame },
               }),
             () =>
-              JSON.stringify({ jsonrpc: "2.0", id: 999_999, error: { message: s.frame, data: { reason: s.frame } } }),
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: 999_999,
+                error: { message: s.frame, data: { reason: s.frame } },
+              }),
           ],
         };
 
@@ -1357,17 +1522,23 @@ describe("P18 L5 [secrets]: no row, span, URL or failure holds a secret", () => 
             claimPersist: Effect.succeed(false),
             persist: Effect.succeed(true),
           }),
-          Layer.succeed(ClientRows, { put: (row: ClientRow) => Effect.sync(() => void rows.push(row)) }),
+          Layer.succeed(ClientRows, {
+            put: (row: ClientRow) => Effect.sync(() => void rows.push(row)),
+          }),
           Id.Generator.layer,
         );
 
-        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) => Scope.close(scope, Exit.void));
-
-        const booting = yield* start({ tiles, window, build: BUILD, origin: ORIGIN, client: BROWSER }).pipe(
-          Effect.provide(layers),
-          Scope.provide(scope),
-          Effect.withTracer(tracer),
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
         );
+
+        const booting = yield* start({
+          tiles,
+          window,
+          build: BUILD,
+          origin: ORIGIN,
+          client: BROWSER,
+        }).pipe(Effect.provide(layers), Scope.provide(scope), Effect.withTracer(tracer));
 
         const run = yield* booting.ready;
 
@@ -1398,7 +1569,11 @@ describe("P18 L5 [secrets]: no row, span, URL or failure holds a secret", () => 
 
         expect(run.getState().link._tag, "the third dial went online").toBe("online");
         // The walk's last frame carries a secret too, so a copy of only the last frame shows.
-        door.message({ jsonrpc: "2.0", method: "view.patch", params: { pid: PID, type: "patch", note: s.frame } });
+        door.message({
+          jsonrpc: "2.0",
+          method: "view.patch",
+          params: { pid: PID, type: "patch", note: s.frame },
+        });
         yield* door.tick(0);
         yield* Scope.close(scope, Exit.void);
 
@@ -1413,7 +1588,9 @@ describe("P18 L5 [secrets]: no row, span, URL or failure holds a secret", () => 
         const tab = String(paramsIn(hello?.params).tab ?? "");
         expect(signed.length, "the hello was signed").toBeGreaterThan(0);
         expect(
-          Arr.some(door.sent, (t) => Arr.some(forms(s.body), (form) => Function.pipe(t, Str.includes(form)))),
+          Arr.some(door.sent, (t) =>
+            Arr.some(forms(s.body), (form) => Function.pipe(t, Str.includes(form))),
+          ),
           "the press reached the door",
         ).toBe(true);
         // Every span the start made is its own, a `Span` with a name: an external one is a parent
@@ -1450,7 +1627,9 @@ describe("P18 L5 [secrets]: no row, span, URL or failure holds a secret", () => 
         ).toBeGreaterThanOrEqual(3);
 
         for (const url of urls) {
-          expect(url).toBe(`${ws}/client/${encodeURIComponent(key.fingerprint)}/${encodeURIComponent(tab)}`);
+          expect(url).toBe(
+            `${ws}/client/${encodeURIComponent(key.fingerprint)}/${encodeURIComponent(tab)}`,
+          );
         }
 
         expect(
@@ -1490,7 +1669,9 @@ const recorded = (writes: Array<ReturnType<typeof write>>): typeof window => {
     ...window,
     // SAFETY: each Msg type keeps its own key, and `step` takes any WindowMsg and
     // answers the machine's own step, as every cell of `window.update` does.
-    update: Rec.fromEntries(Arr.map(Rec.keys(window.update), (type) => [type, step])) as typeof window.update,
+    update: Rec.fromEntries(
+      Arr.map(Rec.keys(window.update), (type) => [type, step]),
+    ) as typeof window.update,
   };
 };
 
@@ -1503,7 +1684,9 @@ describe("P18 slice 2: the start's wire for wait and monitor", () => {
         const script: Script = { pong: true, open: false, send: false, junk: [], pid };
         const door = peer(script);
         const writes: Array<ReturnType<typeof write>> = [];
-        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) => Scope.close(scope, Exit.void));
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
 
         const booting = yield* start({
           tiles,
@@ -1583,7 +1766,9 @@ describe("Desk S2a L10: a start with the tezgah option", () => {
     ({ person, workspace }) =>
       Effect.gen(function* () {
         const door = peer({ pong: true, open: true, send: true, junk: [], person });
-        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) => Scope.close(scope, Exit.void));
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
 
         const booting = yield* start({
           tiles,
@@ -1611,10 +1796,13 @@ describe("Desk S2a L10: a start with the tezgah option", () => {
           (frame) => String(paramsIn(frame.params).stream),
         );
 
-        expect(streams[0], "L10: the first read is the person's tezgah").toMatch(/^processes\/tezgah:/);
-        expect(streams, "L10: a window with the tezgah option reads none of the given tiles").not.toContain(
-          "processes/checklist:1",
+        expect(streams[0], "L10: the first read is the person's tezgah").toMatch(
+          /^processes\/tezgah:/,
         );
+        expect(
+          streams,
+          "L10: a window with the tezgah option reads none of the given tiles",
+        ).not.toContain("processes/checklist:1");
         const owner = byStream.get(streams[0] ?? "");
         expect(owner ?? person, `L10: ${streams[0]} is one person's tezgah`).toBe(person);
         byStream.set(streams[0] ?? "", person);

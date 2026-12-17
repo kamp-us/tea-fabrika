@@ -14,6 +14,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
@@ -22,6 +23,7 @@ import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { inputParents, processId } from "../Id.test-support.ts";
 import * as Id from "../Id.ts";
 import * as RevFront from "../Rev.ts";
@@ -112,7 +114,11 @@ const onReferee = (sql: Store) =>
   Layer.unwrap(sql.pipe(Effect.map((sql) => RefereeSql.layer(sql).pipe(Layer.provide(quiet)))));
 
 const onLedger = (sql: Store) =>
-  Layer.unwrap(sql.pipe(Effect.map((sql) => LedgerSql.layer(sql, { reader: READER }).pipe(Layer.provide(quiet)))));
+  Layer.unwrap(
+    sql.pipe(
+      Effect.map((sql) => LedgerSql.layer(sql, { reader: READER }).pipe(Layer.provide(quiet))),
+    ),
+  );
 
 const full: Line = {
   by: "SHA256:writer-a",
@@ -143,9 +149,13 @@ const handIn = (lines: ReadonlyArray<unknown>) =>
   Effect.gen(function* () {
     const referee = yield* Referee;
 
-    const answers = yield* Effect.forEach(lines, (line, i) => referee.append("notes:1", `w-${i + 1}`, line), {
-      concurrency: 1,
-    });
+    const answers = yield* Effect.forEach(
+      lines,
+      (line, i) => referee.append("notes:1", `w-${i + 1}`, line),
+      {
+        concurrency: 1,
+      },
+    );
 
     const entries = yield* referee.read("notes:1", 0, READER);
 
@@ -205,10 +215,16 @@ describe("p92, every entry has every field: the type", () => {
     expectTypeOf<typeof ParentText.Type>().toEqualTypeOf<string | InputId>();
 
     // P17a's input schema and parent reader expose the brand. No other data export does.
-    type Gives<T> = T extends (...args: never) => infer R ? R : T extends { readonly Type: infer A } ? A : never;
+    type Gives<T> = T extends (...args: never) => infer R
+      ? R
+      : T extends { readonly Type: infer A }
+        ? A
+        : never;
 
     type MakesInputId = {
-      [K in keyof typeof data]: [Extract<Gives<(typeof data)[K]>, InputId>] extends [never] ? never : K;
+      [K in keyof typeof data]: [Extract<Gives<(typeof data)[K]>, InputId>] extends [never]
+        ? never
+        : K;
     }[keyof typeof data];
 
     expectTypeOf<MakesInputId>().toEqualTypeOf<"InputId" | "ParentText">();
@@ -226,12 +242,14 @@ describe("p92, every entry has every field: at the referee", () => {
     }).pipe(Effect.provide(onReferee(fresh()))),
   );
 
-  it.effect.each(["by", "for", "build", "_tag"])("a line with an empty `%s` is refused bad_line", (key) =>
-    Effect.gen(function* () {
-      const { answers, entries } = yield* handIn([{ ...json(), [key]: "" }]);
-      expect(answers).toEqual([refused("bad_line")]);
-      expect(entries).toEqual([]);
-    }).pipe(Effect.provide(onReferee(fresh()))),
+  it.effect.each(["by", "for", "build", "_tag"])(
+    "a line with an empty `%s` is refused bad_line",
+    (key) =>
+      Effect.gen(function* () {
+        const { answers, entries } = yield* handIn([{ ...json(), [key]: "" }]);
+        expect(answers).toEqual([refused("bad_line")]);
+        expect(entries).toEqual([]);
+      }).pipe(Effect.provide(onReferee(fresh()))),
   );
 
   it.effect.each(["arrivedAt", "rev", "pos", "id", "stream", "color"])(
@@ -240,7 +258,9 @@ describe("p92, every entry has every field: at the referee", () => {
       Effect.gen(function* () {
         const { answers, entries } = yield* handIn([{ ...json(), [key]: 7 }, json()]);
         expect(answers).toEqual([refused("bad_line"), { _tag: "placed", rev: 1, pos: 1 }]);
-        expect(Arr.map(entries, (entry) => [entry.id, entry.rev, entry.pos])).toEqual([["w-2", 1, 1]]);
+        expect(Arr.map(entries, (entry) => [entry.id, entry.rev, entry.pos])).toEqual([
+          ["w-2", 1, 1],
+        ]);
       }).pipe(Effect.provide(onReferee(fresh()))),
   );
 
@@ -266,84 +286,100 @@ describe("p92, every entry has every field: at the referee", () => {
     }).pipe(Effect.provide(onReferee(fresh()))),
   );
 
-  it.effect("every entry read back has all its fields, and rev, pos and arrivedAt are the referee's", () =>
-    Effect.gen(function* () {
-      const ledger = yield* Ledger;
-      yield* ledger.append("notes:1", "w-1", full);
-      yield* ledger.append("notes:2", "w-2", { ...full, parent: goodParent });
-      yield* ledger.append("notes:1", "w-3", { ...full, seen: 2 });
-      const entries = yield* Stream.runCollect(ledger.read("notes:1", 0));
-      expect(Arr.map(entries, (entry) => Rec.keys(entry).sort())).toEqual([ENTRY_KEYS, ENTRY_KEYS]);
-      expect(Arr.map(entries, (entry) => [entry.id, entry.stream, entry.rev, entry.pos])).toEqual([
-        ["w-1", "notes:1", 1, 1],
-        ["w-3", "notes:1", 3, 2],
-      ]);
-      expect(Arr.map(entries, (entry) => entry.arrivedAt)).toEqual([expect.any(Number), expect.any(Number)]);
-      expect(entries[1]).toMatchObject({ ...full, seen: 2 });
-    }).pipe(Effect.provide(onLedger(fresh()))),
-  );
-
-  it.effect("a line whose row would pass 2,000,000 bytes is refused too_big, as workerd would", () =>
-    Effect.gen(function* () {
-      const big = Str.repeat(2_000_001)("x");
-      const near = Str.repeat(1_900_000)("x");
-
-      const { answers, entries } = yield* handIn([
-        { ...json(), body: { note: big } },
-        { ...json(), body: { note: near } },
-      ]);
-
-      expect(answers).toEqual([refused("too_big"), { _tag: "placed", rev: 1, pos: 1 }]);
-      expect(Arr.map(entries, (entry) => entry.id)).toEqual(["w-2"]);
-    }).pipe(Effect.provide(onReferee(fresh()))),
-  );
-
-  it.effect("a row of exactly 2,000,000 UTF-8 bytes is placed, and one byte more is refused too_big", () =>
-    Effect.gen(function* () {
-      // The row's bytes: its texts as UTF-8 (stream, id, by, for, sentAt, parent, traceId, build, _tag) and
-      // the body as JSON; numbers are not counted. handIn's ids, w-1 and w-2, are the same length.
-      const encoder = new TextEncoder();
-
-      const rowBytes = (line: Line): number =>
-        Arr.reduce(
+  it.effect(
+    "every entry read back has all its fields, and rev, pos and arrivedAt are the referee's",
+    () =>
+      Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        yield* ledger.append("notes:1", "w-1", full);
+        yield* ledger.append("notes:2", "w-2", { ...full, parent: goodParent });
+        yield* ledger.append("notes:1", "w-3", { ...full, seen: 2 });
+        const entries = yield* Stream.runCollect(ledger.read("notes:1", 0));
+        expect(Arr.map(entries, (entry) => Rec.keys(entry).sort())).toEqual([
+          ENTRY_KEYS,
+          ENTRY_KEYS,
+        ]);
+        expect(Arr.map(entries, (entry) => [entry.id, entry.stream, entry.rev, entry.pos])).toEqual(
           [
-            "notes:1",
-            "w-1",
-            line.by,
-            line.for,
-            line.sentAt,
-            line.parent ?? "",
-            line.traceId,
-            line.build,
-            line._tag,
-            JSON.stringify(line.body),
+            ["w-1", "notes:1", 1, 1],
+            ["w-3", "notes:1", 3, 2],
           ],
-          0,
-          (n, text) => n + encoder.encode(text).length,
         );
+        expect(Arr.map(entries, (entry) => entry.arrivedAt)).toEqual([
+          expect.any(Number),
+          expect.any(Number),
+        ]);
+        expect(entries[1]).toMatchObject({ ...full, seen: 2 });
+      }).pipe(Effect.provide(onLedger(fresh()))),
+  );
 
-      // A thousand two-byte letters, so a count of characters instead of bytes misses the limit.
-      const WIDE = Str.repeat(1_000)("ü");
+  it.effect(
+    "a line whose row would pass 2,000,000 bytes is refused too_big, as workerd would",
+    () =>
+      Effect.gen(function* () {
+        const big = Str.repeat(2_000_001)("x");
+        const near = Str.repeat(1_900_000)("x");
 
-      const sized = (total: number): Line => {
-        const rest = total - rowBytes({ ...full, body: { note: WIDE } });
+        const { answers, entries } = yield* handIn([
+          { ...json(), body: { note: big } },
+          { ...json(), body: { note: near } },
+        ]);
 
-        return { ...full, body: { note: WIDE + Str.repeat(rest)("x") } };
-      };
+        expect(answers).toEqual([refused("too_big"), { _tag: "placed", rev: 1, pos: 1 }]);
+        expect(Arr.map(entries, (entry) => entry.id)).toEqual(["w-2"]);
+      }).pipe(Effect.provide(onReferee(fresh()))),
+  );
 
-      const atLimit = sized(2_000_000);
-      const overLimit = sized(2_000_001);
-      expect([rowBytes(atLimit), rowBytes(overLimit)]).toEqual([2_000_000, 2_000_001]);
-      const { answers, entries } = yield* handIn([overLimit, atLimit]);
-      expect(answers).toEqual([refused("too_big"), { _tag: "placed", rev: 1, pos: 1 }]);
-      expect(Arr.map(entries, (entry) => entry.id)).toEqual(["w-2"]);
-    }).pipe(Effect.provide(onReferee(fresh()))),
+  it.effect(
+    "a row of exactly 2,000,000 UTF-8 bytes is placed, and one byte more is refused too_big",
+    () =>
+      Effect.gen(function* () {
+        // The row's bytes: its texts as UTF-8 (stream, id, by, for, sentAt, parent, traceId, build, _tag) and
+        // the body as JSON; numbers are not counted. handIn's ids, w-1 and w-2, are the same length.
+        const encoder = new TextEncoder();
+
+        const rowBytes = (line: Line): number =>
+          Arr.reduce(
+            [
+              "notes:1",
+              "w-1",
+              line.by,
+              line.for,
+              line.sentAt,
+              line.parent ?? "",
+              line.traceId,
+              line.build,
+              line._tag,
+              JSON.stringify(line.body),
+            ],
+            0,
+            (n, text) => n + encoder.encode(text).length,
+          );
+
+        // A thousand two-byte letters, so a count of characters instead of bytes misses the limit.
+        const WIDE = Str.repeat(1_000)("ü");
+
+        const sized = (total: number): Line => {
+          const rest = total - rowBytes({ ...full, body: { note: WIDE } });
+
+          return { ...full, body: { note: WIDE + Str.repeat(rest)("x") } };
+        };
+
+        const atLimit = sized(2_000_000);
+        const overLimit = sized(2_000_001);
+        expect([rowBytes(atLimit), rowBytes(overLimit)]).toEqual([2_000_000, 2_000_001]);
+        const { answers, entries } = yield* handIn([overLimit, atLimit]);
+        expect(answers).toEqual([refused("too_big"), { _tag: "placed", rev: 1, pos: 1 }]);
+        expect(Arr.map(entries, (entry) => entry.id)).toEqual(["w-2"]);
+      }).pipe(Effect.provide(onReferee(fresh()))),
   );
 
   it.effect("sentAt never decides: any text the writer sent is placed and read back as sent", () =>
     Effect.gen(function* () {
       const sent = ["", "yesterday, around nine", "2099-01-01T00:00:00Z", "1970-01-01T00:00:00Z"];
-      const { answers, entries } = yield* handIn(Arr.map(sent, (sentAt) => ({ ...json(), sentAt })));
+      const { answers, entries } = yield* handIn(
+        Arr.map(sent, (sentAt) => ({ ...json(), sentAt })),
+      );
       expect(Arr.map(answers, (answer) => answer._tag)).toEqual(Arr.map(sent, () => "placed"));
       expect(Arr.map(entries, (entry) => entry.sentAt)).toEqual(sent);
     }).pipe(Effect.provide(onReferee(fresh()))),
@@ -382,18 +418,23 @@ describe("p68, an entry keeps its parent", () => {
     }).pipe(Effect.provide(onLedger(fresh()))),
   );
 
-  it.effect("p68b, old eight-hex parents and malformed TypeID parents are refused bad_parent and write nothing", () =>
-    Effect.gen(function* () {
-      const bad = badParents(goodParent);
+  it.effect(
+    "p68b, old eight-hex parents and malformed TypeID parents are refused bad_parent and write nothing",
+    () =>
+      Effect.gen(function* () {
+        const bad = badParents(goodParent);
 
-      const { answers, entries } = yield* handIn([
-        ...Arr.map(bad, (parent) => ({ ...json(), parent })),
-        { ...json(), parent: goodParent },
-      ]);
+        const { answers, entries } = yield* handIn([
+          ...Arr.map(bad, (parent) => ({ ...json(), parent })),
+          { ...json(), parent: goodParent },
+        ]);
 
-      expect(answers).toEqual([...Arr.map(bad, () => refused("bad_parent")), { _tag: "placed", rev: 1, pos: 1 }]);
-      expect(Arr.map(entries, (entry) => entry.parent)).toEqual([goodParent]);
-    }).pipe(Effect.provide(onReferee(fresh()))),
+        expect(answers).toEqual([
+          ...Arr.map(bad, () => refused("bad_parent")),
+          { _tag: "placed", rev: 1, pos: 1 },
+        ]);
+        expect(Arr.map(entries, (entry) => entry.parent)).toEqual([goodParent]);
+      }).pipe(Effect.provide(onReferee(fresh()))),
   );
 
   it("for any text, the referee places it as a parent exactly when it has the form (fast-check)", () => {
@@ -403,7 +444,9 @@ describe("p68, an entry keeps its parent", () => {
       fc.asyncProperty(fc.array(text, { minLength: 1, maxLength: 8 }), (texts) =>
         Effect.runPromise(
           Effect.gen(function* () {
-            const { answers, entries } = yield* handIn(Arr.map(texts, (parent) => ({ ...json(), parent })));
+            const { answers, entries } = yield* handIn(
+              Arr.map(texts, (parent) => ({ ...json(), parent })),
+            );
             expect(Arr.map(answers, (answer) => answer._tag === "placed")).toEqual(
               Arr.map(texts, (parent) => PARENT.test(parent)),
             );

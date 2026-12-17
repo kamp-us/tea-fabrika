@@ -8,6 +8,7 @@
 // Texts reuse the pools Frontmatter's generators built (line breaks, controls, letters past ASCII, lone surrogates, U+FEFF).
 import { Arbitrary, Option, Result, Schema } from "effect";
 import type { Nodes, Parents, Root } from "mdast";
+
 import * as Base from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
 import type * as Markdown from "./Markdown.ts";
@@ -40,8 +41,10 @@ export const run: Arbitrary.Arbitrary<Run> = Arbitrary.all({
 });
 
 /** The class ids that a law has checked and that are not all there yet. */
-export const unreached = (seen: ReadonlySet<string>, required: ReadonlyArray<string>): ReadonlyArray<string> =>
-  required.filter((id) => !seen.has(id));
+export const unreached = (
+  seen: ReadonlySet<string>,
+  required: ReadonlyArray<string>,
+): ReadonlyArray<string> => required.filter((id) => !seen.has(id));
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Words and pieces
@@ -120,19 +123,30 @@ export const BLOCKS: NonEmpty<Block> = [
   { name: "thematic break", text: "***", types: ["thematicBreak"] },
   { name: "html", text: "<div>\nhi\n</div>", types: ["html"] },
   { name: "definition", text: '[ref]: http://x.y "t"', types: ["definition"] },
-  { name: "footnote", text: "see[^1] it\n\n[^1]: note", types: ["footnoteReference", "footnoteDefinition"] },
-  { name: "table", text: "| a | b\\|c |\n|:-|-:|\n| 1 | 2 |", types: ["table", "tableRow", "tableCell"] },
+  {
+    name: "footnote",
+    text: "see[^1] it\n\n[^1]: note",
+    types: ["footnoteReference", "footnoteDefinition"],
+  },
+  {
+    name: "table",
+    text: "| a | b\\|c |\n|:-|-:|\n| 1 | 2 |",
+    types: ["table", "tableRow", "tableCell"],
+  },
   { name: "fenced", text: "```js\n# not a heading\n```", types: ["code"] },
   { name: "indented", text: "\tindented code", types: ["code"] },
 ];
 
-const blockText = (blocks: ReadonlyArray<Block>): string => blocks.map((block) => block.text).join("\n\n");
+const blockText = (blocks: ReadonlyArray<Block>): string =>
+  blocks.map((block) => block.text).join("\n\n");
 
 /** Every block, in an order where each stands apart from its neighbors, so each gives the part it is named for. */
 export const FULL_BODY: string = `${blockText(BLOCKS)}\n`;
 
 /** The node types `FULL_BODY` must give. */
-export const FULL_TYPES: ReadonlyArray<string> = [...new Set(BLOCKS.flatMap((block) => block.types))];
+export const FULL_TYPES: ReadonlyArray<string> = [
+  ...new Set(BLOCKS.flatMap((block) => block.types)),
+];
 
 /** The drawn blocks, joined by one blank line, or by one line break when a pick says so (a block may then touch the next). */
 const drawnBlocks = (run: Run, blocks: ReadonlyArray<Block> = BLOCKS): string => {
@@ -188,7 +202,9 @@ const fromJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObjec
 
 /** The document as JSON with every `position` removed, so two documents compare by what they hold and not by where it sits. */
 export const withoutPosition = (document: Root): typeof Schema.JsonObject.Type =>
-  fromJson(JSON.stringify(document, (key, value: Base.Json) => (key === "position" ? undefined : value)));
+  fromJson(
+    JSON.stringify(document, (key, value: Base.Json) => (key === "position" ? undefined : value)),
+  );
 
 export const runs = (count: number) => ({ arbitrary: { runs: count } });
 
@@ -234,11 +250,14 @@ export const locate = (text: string, offset: number): Place => {
 /** The line endings in a text, each of `\n`, `\r\n` and a lone `\r` counted once. */
 export const endings = (text: string): number => locate(text, text.length).line - 1;
 
-const pointText = (point: Point): string => `${point.line}:${point.column}:${point.offset ?? "none"}`;
+const pointText = (point: Point): string =>
+  `${point.line}:${point.column}:${point.offset ?? "none"}`;
 
 // Whether the part's last line is an underline of `=` or `-` marks, as a setext heading's is (a block quote or a list item may lead it).
 const isSetext = (text: string, position: Root["position"]): boolean => {
-  const lines = text.slice(position?.start.offset ?? 0, position?.end.offset ?? 0).split(/\r\n|\n|\r/u);
+  const lines = text
+    .slice(position?.start.offset ?? 0, position?.end.offset ?? 0)
+    .split(/\r\n|\n|\r/u);
 
   return /^[ \t>]*(?:=+|-+)[ \t]*$/u.test(lines.at(-1) ?? "");
 };
@@ -381,12 +400,16 @@ const CHECKS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 const checkBodies = (run: Run): ReadonlyArray<AnyBody> => {
-  const drawn: ReadonlyArray<AnyBody> = CHECKS.flatMap(([text, check], i): ReadonlyArray<AnyBody> => {
-    const word = drawnWord(run, i);
-    const body = `${word}\n\n${text} ${word}\n`;
+  const drawn: ReadonlyArray<AnyBody> = CHECKS.flatMap(
+    ([text, check], i): ReadonlyArray<AnyBody> => {
+      const word = drawnWord(run, i);
+      const body = `${word}\n\n${text} ${word}\n`;
 
-    return [{ cls: "b", name: `check ${i} after a word`, body, holds: body.includes(check), check }];
-  });
+      return [
+        { cls: "b", name: `check ${i} after a word`, body, holds: body.includes(check), check },
+      ];
+    },
+  );
 
   return [
     ...CHECKS.map(([text, check], i): AnyBody => ({
@@ -412,14 +435,24 @@ const literalBodies = (run: Run): ReadonlyArray<AnyBody> => [
     body: `see ${text} now ${drawnWord(run, i)}`,
     holds: true,
   })),
-  ...UNPOSITIONED.map((text): AnyBody => ({ cls: "c", name: `link literal ${text}`, body: text, holds: true })),
+  ...UNPOSITIONED.map((text): AnyBody => ({
+    cls: "c",
+    name: `link literal ${text}`,
+    body: text,
+    holds: true,
+  })),
   ...UNPOSITIONED.map((text, i): AnyBody => ({
     cls: "c",
     name: `link literal ${text} after a word`,
     body: `${drawnWord(run, i)}\n\n${text}\n`,
     holds: true,
   })),
-  { cls: "c", name: "all link literals", body: [...LINKED, ...UNPOSITIONED].join("\n\n"), holds: true },
+  {
+    cls: "c",
+    name: "all link literals",
+    body: [...LINKED, ...UNPOSITIONED].join("\n\n"),
+    holds: true,
+  },
 ];
 
 const DEFINITION_HEADINGS: ReadonlyArray<readonly [string, string]> = [
@@ -490,9 +523,12 @@ const placed = (run: Run, part: string): string => {
   const middle = Math.floor(run.blocks.length / 2);
   const before = { ...run, blocks: run.blocks.slice(0, middle) };
   const after = { ...run, blocks: run.blocks.slice(middle) };
-  const apart = (r: Run): string => r.blocks.map((i) => (CONTEXT[i % CONTEXT.length] ?? BLOCKS[0]).text).join("\n\n");
+  const apart = (r: Run): string =>
+    r.blocks.map((i) => (CONTEXT[i % CONTEXT.length] ?? BLOCKS[0]).text).join("\n\n");
 
-  return [apart(before), "between", part, "between", apart(after)].filter((text) => text !== "").join("\n\n");
+  return [apart(before), "between", part, "between", apart(after)]
+    .filter((text) => text !== "")
+    .join("\n\n");
 };
 
 const pair = (run: Run, cls: string, name: string, a: string, b: string): TypedPair => ({
@@ -530,7 +566,11 @@ const emphasisPairs = (run: Run): ReadonlyArray<TypedPair> =>
     ),
   );
 
-const items = (run: Run): ReadonlyArray<string> => [drawnWord(run, 0), drawnWord(run, 1), drawnWord(run, 2)];
+const items = (run: Run): ReadonlyArray<string> => [
+  drawnWord(run, 0),
+  drawnWord(run, 1),
+  drawnWord(run, 2),
+];
 
 const listPairs = (run: Run): ReadonlyArray<TypedPair> => {
   const markers: ReadonlyArray<readonly [string, string]> = [
@@ -563,7 +603,9 @@ const headingPairs = (run: Run): ReadonlyArray<TypedPair> => {
   const word = drawnWord(run, 3);
 
   return [
-    ...range(1, 9).map((n) => pair(run, "g", `level one, underline of ${n}`, `# ${word}`, `${word}\n${"=".repeat(n)}`)),
+    ...range(1, 9).map((n) =>
+      pair(run, "g", `level one, underline of ${n}`, `# ${word}`, `${word}\n${"=".repeat(n)}`),
+    ),
     ...range(1, 9).map((n) =>
       pair(run, "g", `level two, underline of ${n}`, `## ${word}`, `${word}\n${"-".repeat(n)}`),
     ),
@@ -574,7 +616,12 @@ const headingPairs = (run: Run): ReadonlyArray<TypedPair> => {
 };
 
 // The lines of a code block: none blank first or last, a blank, a deeper indent and a tab inside.
-const CODE_LINES: NonEmpty<ReadonlyArray<string>> = [["a"], ["a", "b"], ["# T", "", "T"], ["x", "  y", "\tz"]];
+const CODE_LINES: NonEmpty<ReadonlyArray<string>> = [
+  ["a"],
+  ["a", "b"],
+  ["# T", "", "T"],
+  ["x", "  y", "\tz"],
+];
 
 const codePairs = (run: Run): ReadonlyArray<TypedPair> =>
   CODE_LINES.flatMap((lines, i) => {
@@ -698,7 +745,10 @@ const indentedBodies = (run: Run): ReadonlyArray<CodeBody> =>
   );
 
 /** M4's bodies: classes (i) and (j). */
-export const codeBodies = (run: Run): ReadonlyArray<CodeBody> => [...fencedBodies(run), ...indentedBodies(run)];
+export const codeBodies = (run: Run): ReadonlyArray<CodeBody> => [
+  ...fencedBodies(run),
+  ...indentedBodies(run),
+];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // M5: the first level-one heading
@@ -730,7 +780,12 @@ const plainTitle = (run: Run): Title => {
 
 // A title with bold, inline code and a link in it.
 const richTitle = (run: Run): Title => {
-  const [one, two, three, four] = [drawnWord(run, 0), drawnWord(run, 1), drawnWord(run, 2), drawnWord(run, 3)];
+  const [one, two, three, four] = [
+    drawnWord(run, 0),
+    drawnWord(run, 1),
+    drawnWord(run, 2),
+    drawnWord(run, 3),
+  ];
 
   return {
     source: `${one} **${two}** \`${three}\` [${four}](http://x.y) end`,
@@ -870,8 +925,12 @@ export const PLACED_REQUIRED: ReadonlyArray<string> = ["d", "n", "o", "p"];
 const BAR_LF = "---\n";
 
 // A start from class (n): what stands before the body. `cut` says how `Frontmatter.split` must cut it.
-const starts = (run: Run): ReadonlyArray<{ readonly name: string; readonly text: string; readonly cut: boolean }> => {
-  const written = Result.getOrThrow(Frontmatter.write({ data: { a: 1, b: drawnWord(run, 5) }, body: "" }, Base.S1));
+const starts = (
+  run: Run,
+): ReadonlyArray<{ readonly name: string; readonly text: string; readonly cut: boolean }> => {
+  const written = Result.getOrThrow(
+    Frontmatter.write({ data: { a: 1, b: drawnWord(run, 5) }, body: "" }, Base.S1),
+  );
 
   return [
     { name: "written", text: written, cut: true },
@@ -900,12 +959,17 @@ const placedFile = (
     file,
     body: split.body,
     // A file with frontmatter is cut after its closing fence, one without keeps all of it as the body.
-    holds: start.cut ? split.body === body && Option.isSome(split.frontmatter) : split.body === file,
+    holds: start.cut
+      ? split.body === body && Option.isSome(split.frontmatter)
+      : split.body === file,
   };
 };
 
 // A file of class (p) holds what it says only when the body the split gives starts with U+FEFF.
-const withBom = (file: PlacedFile): PlacedFile => ({ ...file, holds: file.holds && file.body.startsWith(Base.BOM) });
+const withBom = (file: PlacedFile): PlacedFile => ({
+  ...file,
+  holds: file.holds && file.body.startsWith(Base.BOM),
+});
 
 // The same body with each line ending turned into one of `\n`, `\r\n` or a lone `\r`, by a rule.
 const withEndings = (body: string, rule: (i: number) => string): string => {
@@ -948,7 +1012,12 @@ export const placedFiles = (run: Run): ReadonlyArray<PlacedFile> => {
     ),
     placedFile("o", "no final line ending", lead, FULL_BODY.replace(/\n$/u, "")),
     placedFile("o", "an empty first line", lead, `\n${FULL_BODY}`),
-    placedFile("o", "an empty first line, CRLF", lead, `\r\n${withEndings(FULL_BODY, () => "\r\n")}`),
+    placedFile(
+      "o",
+      "an empty first line, CRLF",
+      lead,
+      `\r\n${withEndings(FULL_BODY, () => "\r\n")}`,
+    ),
     ...all
       .filter((start) => start.cut || start.text === "")
       .flatMap((start) =>

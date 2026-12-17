@@ -9,6 +9,7 @@
  * requested or pending says nothing yet: CI already holds the build as running from its own admit.
  */
 import { Array as Arr, DateTime, Option } from "effect";
+
 import type { BuildId, JobName, JobVerdict } from "../Build.ts";
 import { type HostBuild, HostCanceled, HostEnded, HostRunning } from "../BuildHost.ts";
 import type { Annotation, Job, Run } from "./Routes.ts";
@@ -62,7 +63,9 @@ const failedBeforeCancel = (job: Job): boolean => {
   const steps = job.steps ?? [];
   const cancel = steps.findIndex((step) => step.conclusion === "cancelled");
 
-  return (cancel === -1 ? steps : steps.slice(0, cancel)).some((step) => step.conclusion === "failure");
+  return (cancel === -1 ? steps : steps.slice(0, cancel)).some(
+    (step) => step.conclusion === "failure",
+  );
 };
 
 /** Whether a canceled run was red before it was canceled, so it is an ending (the plan's D3). */
@@ -73,11 +76,16 @@ const endedRed = (jobs: ReadonlyArray<Job>, late: ReadonlySet<number>): boolean 
     some.flatMap((job) => (job.completed_at === null ? [] : [job.completed_at]));
 
   const firstCancel = Arr.reduce(endedAt(canceled), Option.none<DateTime.Utc>(), (first, at) =>
-    Option.some(Option.match(first, { onNone: () => at, onSome: (earlier) => DateTime.min(earlier, at) })),
+    Option.some(
+      Option.match(first, { onNone: () => at, onSome: (earlier) => DateTime.min(earlier, at) }),
+    ),
   );
 
   const failedFirst = endedAt(jobs.filter((job) => job.conclusion === "failure")).some((at) =>
-    Option.match(firstCancel, { onNone: () => true, onSome: (cancel) => DateTime.isLessThan(at, cancel) }),
+    Option.match(firstCancel, {
+      onNone: () => true,
+      onSome: (cancel) => DateTime.isLessThan(at, cancel),
+    }),
   );
 
   return failedFirst || canceled.some((job) => late.has(job.id) || failedBeforeCancel(job));
@@ -114,7 +122,9 @@ export const hostBuild = (input: {
   switch (run.conclusion) {
     case "success":
     case "failure":
-      return Option.some(new HostEnded({ build, at, jobs: jobReport(jobs, asked, input.timedOut) }));
+      return Option.some(
+        new HostEnded({ build, at, jobs: jobReport(jobs, asked, input.timedOut) }),
+      );
     case "cancelled":
       return Option.some(
         endedRed(jobs, input.timedOut)
@@ -124,7 +134,11 @@ export const hostBuild = (input: {
     default:
       // Any other ending (`timed_out`, `startup_failure`, `action_required`, `neutral`, `skipped`, `stale`) ran no job to its verdict.
       return Option.some(
-        new HostEnded({ build, at, jobs: Object.fromEntries(asked.map((name) => [name, "failed" as const])) }),
+        new HostEnded({
+          build,
+          at,
+          jobs: Object.fromEntries(asked.map((name) => [name, "failed" as const])),
+        }),
       );
   }
 };

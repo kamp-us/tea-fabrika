@@ -22,7 +22,10 @@ declare const WebSocketRequestResponsePair: typeof cf.WebSocketRequestResponsePa
  *
  * @category models
  */
-export type HeldSocket = Pick<cf.WebSocket, "send" | "close" | "serializeAttachment" | "deserializeAttachment">;
+export type HeldSocket = Pick<
+  cf.WebSocket,
+  "send" | "close" | "serializeAttachment" | "deserializeAttachment"
+>;
 
 /**
  * The service that accepts a socket the object may sleep with, finds the sockets it holds, and sets the object's auto-response.
@@ -36,7 +39,9 @@ export type HeldSocket = Pick<cf.WebSocket, "send" | "close" | "serializeAttachm
 export class Hibernation extends Context.Service<
   Hibernation,
   {
-    readonly upgrade: (tags: ReadonlyArray<string>) => Effect.Effect<readonly [cf.Response, HeldSocket]>;
+    readonly upgrade: (
+      tags: ReadonlyArray<string>,
+    ) => Effect.Effect<readonly [cf.Response, HeldSocket]>;
     readonly find: (tag: string) => Effect.Effect<ReadonlyArray<HeldSocket>>;
     /** The object's auto-response: a text message equal to `request` is answered with `response` by the platform. */
     readonly autoRespond: (request: string, response: string) => Effect.Effect<void>;
@@ -50,7 +55,10 @@ export class Hibernation extends Context.Service<
    * `upgrade` makes a `WebSocketPair`, hands its server end to `ctx.acceptWebSocket` with the tags, and gives a `101` response holding the client end. A `ctx` that refuses the socket (the platform's limit of sockets for one object, or of tags: read in order, any entry once 10 distinct are held, a repeat too, or one over 256 bytes) throws, and `upgrade` dies. It makes one span, `transport.upgrade`. `find` is `ctx.getWebSockets(tag)`, which lists a socket until its close or error event has run, so a socket it gives may be closing. `autoRespond` calls `ctx.setWebSocketAutoResponse`, which replaces any pair set before; a text of more than 2,048 characters throws, and it dies.
    */
   static readonly layer = (
-    state: Pick<cf.DurableObjectState, "acceptWebSocket" | "getWebSockets" | "setWebSocketAutoResponse">,
+    state: Pick<
+      cf.DurableObjectState,
+      "acceptWebSocket" | "getWebSockets" | "setWebSocketAutoResponse"
+    >,
   ): Layer.Layer<Hibernation> =>
     Layer.succeed(
       Hibernation,

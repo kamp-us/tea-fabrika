@@ -7,6 +7,7 @@
  * text, so a change has one text: no spaces, no other key order, no extra key, exactly one line feed.
  */
 import { Result, Schema } from "effect";
+
 import { OutsideAccount } from "./Accounts.ts";
 import { AgentId, AgentName, HumanId, KeyId, ProjectId, Revision } from "./Ids.ts";
 import { Brings, OwnKind } from "./Key.ts";
@@ -79,7 +80,9 @@ export const Accepted = Schema.TaggedStruct("accepted", {
   kind: OwnKind,
   sheet: Schema.optionalKey(KeyId),
   inviteSignature: Schema.Uint8ArrayFromBase64Url.check(
-    Schema.makeFilter<Uint8Array>((bytes) => bytes.length === 64 || "a signature is exactly 64 bytes"),
+    Schema.makeFilter<Uint8Array>(
+      (bytes) => bytes.length === 64 || "a signature is exactly 64 bytes",
+    ),
   ),
 });
 
@@ -102,7 +105,11 @@ export const Added = Schema.TaggedStruct("added", {
  *
  * @category models
  */
-export const Rotated = Schema.TaggedStruct("rotated", { project: ProjectId, key: KeyId, next: KeyId });
+export const Rotated = Schema.TaggedStruct("rotated", {
+  project: ProjectId,
+  key: KeyId,
+  next: KeyId,
+});
 
 /**
  * A key of kind `human` summons one agent that acts for the signer's human and holds no key. The id is the summoner's own; it is never used again.
@@ -124,7 +131,10 @@ export const Left = Schema.TaggedStruct("left", { project: ProjectId, agent: Age
  *
  * @category models
  */
-export const Linked = Schema.TaggedStruct("linked", { project: ProjectId, account: OutsideAccount });
+export const Linked = Schema.TaggedStruct("linked", {
+  project: ProjectId,
+  account: OutsideAccount,
+});
 
 /**
  * Every change.

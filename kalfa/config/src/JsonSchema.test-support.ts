@@ -8,6 +8,7 @@
  */
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { ConfigProvider, Effect, Layer, Schema, SchemaAST } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import * as JsonSchema from "./JsonSchema.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
@@ -59,7 +60,9 @@ export const RuleDraw = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (draw) =>
-      draw.key !== draw.other && new Set(draw.jobs).size === draw.jobs.length && !draw.words.includes(draw.word),
+      draw.key !== draw.other &&
+      new Set(draw.jobs).size === draw.jobs.length &&
+      !draw.words.includes(draw.word),
   ),
 );
 
@@ -75,7 +78,10 @@ const ASTRAL = ["😀", "𝄞", "🐳", "𐍈", "🀄", "𠀋"];
 
 /** A text of `n` code points built from astral characters, so its JavaScript length is `2n`. */
 const astral = (draw: RuleDraw, n: number) =>
-  Array.from({ length: n }, (_, at) => ASTRAL[(pick(draw, at + 1) + at) % ASTRAL.length] ?? "😀").join("");
+  Array.from(
+    { length: n },
+    (_, at) => ASTRAL[(pick(draw, at + 1) + at) % ASTRAL.length] ?? "😀",
+  ).join("");
 
 /** A text of `n` ASCII letters. */
 const ascii = (draw: RuleDraw, n: number) => draw.word.repeat(n).slice(0, n).padEnd(n, "a");
@@ -129,8 +135,18 @@ export const rules = (draw: RuleDraw): ReadonlyArray<Rule> => {
       expected: "at least one job that counts",
       values: [
         { label: "no job", value: {}, accepted: false, typed: true },
-        { label: "none counts", value: table(draw.jobs, () => false), accepted: false, typed: true },
-        { label: "one counts", value: table(draw.jobs, (at) => at === one), accepted: true, typed: true },
+        {
+          label: "none counts",
+          value: table(draw.jobs, () => false),
+          accepted: false,
+          typed: true,
+        },
+        {
+          label: "one counts",
+          value: table(draw.jobs, (at) => at === one),
+          accepted: true,
+          typed: true,
+        },
         { label: "all count", value: table(draw.jobs, () => true), accepted: true, typed: true },
         { label: "the wrong type", value: [draw.word], accepted: false, typed: false },
       ],
@@ -156,12 +172,21 @@ export const rules = (draw: RuleDraw): ReadonlyArray<Rule> => {
     {
       id: "string",
       schema: Schema.String.check(
-        JsonSchema.rule<string>("string", { maxLength: n }, { expected: `at most ${n} characters` }),
+        JsonSchema.rule<string>(
+          "string",
+          { maxLength: n },
+          { expected: `at most ${n} characters` },
+        ),
       ),
       expected: `at most ${n} characters`,
       values: [
         { label: "n astral code points", value: astral(draw, n), accepted: true, typed: true },
-        { label: "n + 1 astral code points", value: astral(draw, n + 1), accepted: false, typed: true },
+        {
+          label: "n + 1 astral code points",
+          value: astral(draw, n + 1),
+          accepted: false,
+          typed: true,
+        },
         { label: "n ASCII letters", value: ascii(draw, n), accepted: true, typed: true },
         { label: "n + 1 ASCII letters", value: ascii(draw, n + 1), accepted: false, typed: true },
         { label: "the wrong type", value: n, accepted: false, typed: false },
@@ -169,15 +194,27 @@ export const rules = (draw: RuleDraw): ReadonlyArray<Rule> => {
     },
     {
       id: "number",
-      schema: Schema.Finite.check(JsonSchema.rule<number>("number", { multipleOf: 0.5 }, { expected: "a half" })),
+      schema: Schema.Finite.check(
+        JsonSchema.rule<number>("number", { multipleOf: 0.5 }, { expected: "a half" }),
+      ),
       expected: "a half",
       values: [
         { label: "zero", value: 0, accepted: true, typed: true },
         ...draw.wholes.flatMap((whole) => [
           { label: `the half ${whole / 2}`, value: whole / 2, accepted: true, typed: true },
-          { label: `the non-half ${whole / 2 + 0.25}`, value: whole / 2 + 0.25, accepted: false, typed: true },
+          {
+            label: `the non-half ${whole / 2 + 0.25}`,
+            value: whole / 2 + 0.25,
+            accepted: false,
+            typed: true,
+          },
         ]),
-        { label: "a negative non-half", value: -Math.abs(draw.wholes[0] ?? 1) - 0.75, accepted: false, typed: true },
+        {
+          label: "a negative non-half",
+          value: -Math.abs(draw.wholes[0] ?? 1) - 0.75,
+          accepted: false,
+          typed: true,
+        },
         { label: "the wrong type", value: `${n}`, accepted: false, typed: false },
       ],
     },
@@ -222,13 +259,17 @@ export const CLAIM_CLASSES: ReadonlyArray<ClaimClass> = [
 const Job = Schema.Struct({ name: Schema.String, counts: Schema.Boolean });
 
 /** The hand claims of (c): each a check with a form nobody checked against it. */
-export const claims = (): ReadonlyArray<{ readonly id: ClaimClass; readonly schema: PlainCodec }> => [
+export const claims = (): ReadonlyArray<{
+  readonly id: ClaimClass;
+  readonly schema: PlainCodec;
+}> => [
   {
     // The ticket's lie: "each name once" claimed as `uniqueItems`, which compares whole items.
     id: "lie",
     schema: Schema.Array(Job).check(
       Schema.makeFilter(
-        (jobs: ReadonlyArray<typeof Job.Type>) => new Set(jobs.map((job) => job.name)).size === jobs.length,
+        (jobs: ReadonlyArray<typeof Job.Type>) =>
+          new Set(jobs.map((job) => job.name)).size === jobs.length,
         { expected: "each job name once", toJsonSchema: () => ({ uniqueItems: true }) },
       ),
     ),
@@ -236,27 +277,36 @@ export const claims = (): ReadonlyArray<{ readonly id: ClaimClass; readonly sche
   {
     id: "string",
     schema: Schema.String.check(
-      Schema.makeFilter((text: string) => text.length > 1, { toJsonSchema: () => ({ minLength: 2 }) }),
+      Schema.makeFilter((text: string) => text.length > 1, {
+        toJsonSchema: () => ({ minLength: 2 }),
+      }),
     ),
   },
   {
     id: "number",
     schema: Schema.Finite.check(
-      Schema.makeFilter((value: number) => value > 0, { toJsonSchema: () => ({ exclusiveMinimum: 0 }) }),
+      Schema.makeFilter((value: number) => value > 0, {
+        toJsonSchema: () => ({ exclusiveMinimum: 0 }),
+      }),
     ),
   },
   {
     id: "array",
     schema: Schema.Array(Schema.String).check(
-      Schema.makeFilter((items: ReadonlyArray<string>) => items.length > 0, { toJsonSchema: () => ({ minItems: 1 }) }),
+      Schema.makeFilter((items: ReadonlyArray<string>) => items.length > 0, {
+        toJsonSchema: () => ({ minItems: 1 }),
+      }),
     ),
   },
   {
     id: "record",
     schema: Schema.Record(Schema.String, Schema.String).check(
-      Schema.makeFilter((record: Readonly<Record<string, string>>) => Object.keys(record).length > 0, {
-        toJsonSchema: () => ({ minProperties: 1 }),
-      }),
+      Schema.makeFilter(
+        (record: Readonly<Record<string, string>>) => Object.keys(record).length > 0,
+        {
+          toJsonSchema: () => ({ minProperties: 1 }),
+        },
+      ),
     ),
   },
   {
@@ -274,7 +324,9 @@ export const claims = (): ReadonlyArray<{ readonly id: ClaimClass; readonly sche
     schema: Schema.String.check(
       Schema.makeFilterGroup([
         Schema.isMinLength(1),
-        Schema.makeFilter((text: string) => text !== "x", { toJsonSchema: () => ({ not: { const: "x" } }) }),
+        Schema.makeFilter((text: string) => text !== "x", {
+          toJsonSchema: () => ({ not: { const: "x" } }),
+        }),
       ]),
     ),
   },
@@ -283,8 +335,12 @@ export const claims = (): ReadonlyArray<{ readonly id: ClaimClass; readonly sche
     id: "own-id",
     schema: Schema.Array(Job).check(
       Schema.makeFilter(
-        (jobs: ReadonlyArray<typeof Job.Type>) => new Set(jobs.map((job) => job.name)).size === jobs.length,
-        { representation: { id: "mine", payload: null }, toJsonSchema: () => ({ uniqueItems: true }) },
+        (jobs: ReadonlyArray<typeof Job.Type>) =>
+          new Set(jobs.map((job) => job.name)).size === jobs.length,
+        {
+          representation: { id: "mine", payload: null },
+          toJsonSchema: () => ({ uniqueItems: true }),
+        },
       ),
     ),
   },
@@ -310,7 +366,9 @@ export const claims = (): ReadonlyArray<{ readonly id: ClaimClass; readonly sche
     // A rule on a number, which a file holds as text when it is not finite.
     id: "rule-on-json-encoded-number",
     // @effect-diagnostics-next-line schemaNumber:off -- a number that may not be finite is the case: a file holds it as text
-    schema: Schema.Number.check(JsonSchema.rule<number>("number", { multipleOf: 0.5 }, { expected: "a half" })),
+    schema: Schema.Number.check(
+      JsonSchema.rule<number>("number", { multipleOf: 0.5 }, { expected: "a half" }),
+    ),
   },
   {
     // A rule on a struct whose field is decoded from text behind `Schema.suspend`.
@@ -350,7 +408,11 @@ export const ruledTree = (draw: RuleDraw): Schema.Codec<Tree> =>
     name: Schema.String,
     kids: Schema.Array(Schema.suspend((): Schema.Codec<Tree> => TreeSchema)),
   }).check(
-    JsonSchema.rule<Tree>("object", { properties: { name: { minLength: 1 } } }, { expected: `a named ${draw.word}` }),
+    JsonSchema.rule<Tree>(
+      "object",
+      { properties: { name: { minLength: 1 } } },
+      { expected: `a named ${draw.word}` },
+    ),
   );
 
 // ---------------------------------------------------------------------------------------------
@@ -359,14 +421,24 @@ export const ruledTree = (draw: RuleDraw): Schema.Codec<Tree> =>
 
 export type PointerClass = "$ref" | "$dynamicRef" | "$id" | "$anchor" | "$defs";
 
-export const POINTER_CLASSES: ReadonlyArray<PointerClass> = ["$ref", "$dynamicRef", "$id", "$anchor", "$defs"];
+export const POINTER_CLASSES: ReadonlyArray<PointerClass> = [
+  "$ref",
+  "$dynamicRef",
+  "$id",
+  "$anchor",
+  "$defs",
+];
 
 /** Each key of (g) in a text rule's form, at its top (`nested` false) or under `not`. */
 export const pointing = (
   draw: RuleDraw,
   nested: boolean,
-): ReadonlyArray<{ readonly id: PointerClass; readonly form: Readonly<Record<string, unknown>> }> => {
-  const at = (form: Readonly<Record<string, unknown>>) => (nested ? { not: { maxLength: 0, ...form } } : form);
+): ReadonlyArray<{
+  readonly id: PointerClass;
+  readonly form: Readonly<Record<string, unknown>>;
+}> => {
+  const at = (form: Readonly<Record<string, unknown>>) =>
+    nested ? { not: { maxLength: 0, ...form } } : form;
   const anchor = `a${draw.word}`;
 
   return [
@@ -380,10 +452,21 @@ export const pointing = (
 
 export type PlaceClass = "top" | "field" | "items" | "values" | "live" | "beside";
 
-export const PLACE_CLASSES: ReadonlyArray<PlaceClass> = ["top", "field", "items", "values", "live", "beside"];
+export const PLACE_CLASSES: ReadonlyArray<PlaceClass> = [
+  "top",
+  "field",
+  "items",
+  "values",
+  "live",
+  "beside",
+];
 
 /** The settings that hold `schema` at a place of (d), both files may set each. */
-export const placed = (draw: RuleDraw, place: PlaceClass, schema: PlainCodec): ReadonlyArray<Setting.Any> => {
+export const placed = (
+  draw: RuleDraw,
+  place: PlaceClass,
+  schema: PlainCodec,
+): ReadonlyArray<Setting.Any> => {
   const name = `${draw.table}.${draw.key}`;
   const described = Setting.withDescription("A setting a law places a check in.");
 
@@ -400,9 +483,10 @@ export const placed = (draw: RuleDraw, place: PlaceClass, schema: PlainCodec): R
       return [Setting.live(Setting.make(name, schema).pipe(described))];
     case "beside":
       return [
-        Setting.make(`${draw.table}.${draw.other}`, Schema.Finite.check(Schema.isGreaterThan(0))).pipe(
-          Setting.withDescription("A setting with an exact form."),
-        ),
+        Setting.make(
+          `${draw.table}.${draw.other}`,
+          Schema.Finite.check(Schema.isGreaterThan(0)),
+        ).pipe(Setting.withDescription("A setting with an exact form.")),
         Setting.make(name, schema).pipe(described),
       ];
   }
@@ -427,9 +511,24 @@ export const pool = (draw: RuleDraw, node: Node): ReadonlyArray<Plain> => {
         n,
       ];
     case "array":
-      return [[], [1], [1, 1], [1, 2, 3], [3, 2, 1, 0], draw.wholes, [...draw.wholes, ...draw.wholes], "list"];
+      return [
+        [],
+        [1],
+        [1, 1],
+        [1, 2, 3],
+        [3, 2, 1, 0],
+        draw.wholes,
+        [...draw.wholes, ...draw.wholes],
+        "list",
+      ];
     case "record":
-      return [{}, { a: 1 }, { a: 1, b: 2 }, Object.fromEntries(draw.words.map((word, at) => [word, at])), [1]];
+      return [
+        {},
+        { a: 1 },
+        { a: 1, b: 2 },
+        Object.fromEntries(draw.words.map((word, at) => [word, at])),
+        [1],
+      ];
     case "number":
       return [
         0,
@@ -476,16 +575,33 @@ export const EFFECT_CHECK_CLASSES: ReadonlyArray<EffectCheckClass> = [
 export const effectChecks = (
   draw: RuleDraw,
   grouped: boolean,
-): ReadonlyArray<{ readonly id: EffectCheckClass; readonly node: Node; readonly schema: PlainCodec }> => {
+): ReadonlyArray<{
+  readonly id: EffectCheckClass;
+  readonly node: Node;
+  readonly schema: PlainCodec;
+}> => {
   const n = bound(draw);
-  const own = <T>(check: SchemaAST.Check<T>): SchemaAST.Check<T> => (grouped ? Schema.makeFilterGroup([check]) : check);
+  const own = <T>(check: SchemaAST.Check<T>): SchemaAST.Check<T> =>
+    grouped ? Schema.makeFilterGroup([check]) : check;
   const Ints = Schema.Array(Schema.Int);
 
   return [
     { id: "minLength", node: "string", schema: Schema.String.check(own(Schema.isMinLength(1))) },
-    { id: "maxCodePoints", node: "string", schema: Schema.String.check(own(Schema.isMaxCodePoints(n))) },
-    { id: "betweenCodePoints", node: "string", schema: Schema.String.check(own(Schema.isBetweenCodePoints(1, n))) },
-    { id: "pattern", node: "string", schema: Schema.String.check(own(Schema.isPattern(/^[a-z]*$/u))) },
+    {
+      id: "maxCodePoints",
+      node: "string",
+      schema: Schema.String.check(own(Schema.isMaxCodePoints(n))),
+    },
+    {
+      id: "betweenCodePoints",
+      node: "string",
+      schema: Schema.String.check(own(Schema.isBetweenCodePoints(1, n))),
+    },
+    {
+      id: "pattern",
+      node: "string",
+      schema: Schema.String.check(own(Schema.isPattern(/^[a-z]*$/u))),
+    },
     { id: "unique", node: "array", schema: Ints.check(own(Schema.isUnique())) },
     { id: "minItems", node: "array", schema: Ints.check(own(Schema.isMinLength(1))) },
     { id: "maxItems", node: "array", schema: Ints.check(own(Schema.isMaxLength(3))) },
@@ -494,13 +610,23 @@ export const effectChecks = (
       node: "record",
       schema: Schema.Record(Schema.String, Schema.Int).check(own(Schema.isMinProperties(1))),
     },
-    { id: "greaterThan", node: "number", schema: Schema.Finite.check(own(Schema.isGreaterThan(0))) },
-    { id: "multipleOf", node: "number", schema: Schema.Finite.check(own(Schema.isMultipleOf(0.5))) },
+    {
+      id: "greaterThan",
+      node: "number",
+      schema: Schema.Finite.check(own(Schema.isGreaterThan(0))),
+    },
+    {
+      id: "multipleOf",
+      node: "number",
+      schema: Schema.Finite.check(own(Schema.isMultipleOf(0.5))),
+    },
     { id: "int32", node: "number", schema: Schema.Finite.check(own(Schema.isInt32())) },
     {
       id: "group",
       node: "array",
-      schema: Ints.check(own(Schema.makeFilterGroup([Schema.isMinLength(1), Schema.isMaxLength(3)]))),
+      schema: Ints.check(
+        own(Schema.makeFilterGroup([Schema.isMinLength(1), Schema.isMaxLength(3)])),
+      ),
     },
   ];
 };
@@ -509,7 +635,11 @@ export const effectChecks = (
 // (f) rules on a node of another type
 // ---------------------------------------------------------------------------------------------
 
-export type MisplacedClass = "string-on-number" | "string-on-array" | "string-on-record" | "object-on-string";
+export type MisplacedClass =
+  | "string-on-number"
+  | "string-on-array"
+  | "string-on-record"
+  | "object-on-string";
 
 export const MISPLACED_CLASSES: ReadonlyArray<MisplacedClass> = [
   "string-on-number",
@@ -522,8 +652,16 @@ export const MISPLACED_CLASSES: ReadonlyArray<MisplacedClass> = [
 export const misplaced = (
   draw: RuleDraw,
 ): ReadonlyArray<{ readonly id: MisplacedClass; readonly schema: PlainCodec }> => {
-  const text = JsonSchema.rule<unknown>("string", { maxLength: bound(draw) }, { expected: "a short text" });
-  const object = JsonSchema.rule<unknown>("object", { minProperties: 1 }, { expected: "a table with a key" });
+  const text = JsonSchema.rule<unknown>(
+    "string",
+    { maxLength: bound(draw) },
+    { expected: "a short text" },
+  );
+  const object = JsonSchema.rule<unknown>(
+    "object",
+    { minProperties: 1 },
+    { expected: "a table with a key" },
+  );
 
   return [
     { id: "string-on-number", schema: Schema.Finite.check(text) },
@@ -544,9 +682,13 @@ export const groupOf = (draw: RuleDraw, schema: PlainCodec) =>
   SettingGroup.make(draw.app, ...placed(draw, "top", schema));
 
 /** A file's document that sets the one setting to `value`. */
-export const documentOf = (draw: RuleDraw, value: Plain) => ({ [draw.table]: { [draw.key]: value } });
+export const documentOf = (draw: RuleDraw, value: Plain) => ({
+  [draw.table]: { [draw.key]: value },
+});
 
-const readJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)));
+const readJson = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 
 /** The editor: ajv's 2020-12 validator compiled from a written schema text. */
 export const editorFor = (text: string): ((value: unknown) => boolean) => {
@@ -587,4 +729,6 @@ export const startedWith = (
         ),
       ),
     ),
-  ).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one" } }))));
+  ).pipe(
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one" } }))),
+  );

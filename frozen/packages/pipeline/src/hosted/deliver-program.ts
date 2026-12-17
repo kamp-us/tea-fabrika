@@ -10,6 +10,7 @@ import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { defineProgram, flag, input, output } from "@kampus/fabrika-old";
 import { hostEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Duration, Effect, Layer, Random, Schema } from "effect";
+
 import { gitHubCodeHost } from "../code-host-github.ts";
 import type { LocalCheck } from "../code-host-local.ts";
 import { planOf, readTicketId } from "../ids.ts";
@@ -43,9 +44,15 @@ const AGENTS = LaneJob.fields.agents.schema;
 const Ended = Schema.Struct({ name: Schema.Literals(LANE_NAMES), outcome: LaneOutcome });
 
 const FLAGS = {
-  rubrics: flag(Schema.String, "The folder the reviews' rubric texts are read from: code.md, doc.md, skill.md."),
+  rubrics: flag(
+    Schema.String,
+    "The folder the reviews' rubric texts are read from: code.md, doc.md, skill.md.",
+  ),
   model: flag(Schema.String, "The model an agent of the lane runs on, when agents names none."),
-  effort: flag(Schema.Literals(EFFORTS), "How hard an agent of the lane thinks, when agents names none."),
+  effort: flag(
+    Schema.Literals(EFFORTS),
+    "How hard an agent of the lane thinks, when agents names none.",
+  ),
   budget: flag(
     Schema.Finite.check(Schema.isGreaterThan(0)),
     "The dollars one agent run may cost before it is stopped, when agents names none.",
@@ -62,7 +69,8 @@ const FLAGS = {
 };
 
 /** The most one agent run of the lane may cost, whichever step it is: what a turn holds before it starts. */
-const mostOneRun = (job: LaneJob): number => Math.max(...LANE_STEPS.map((step) => agentFor(job, step).budget));
+const mostOneRun = (job: LaneJob): number =>
+  Math.max(...LANE_STEPS.map((step) => agentFor(job, step).budget));
 
 export const deliverProgram = defineProgram({
   name: "deliver",

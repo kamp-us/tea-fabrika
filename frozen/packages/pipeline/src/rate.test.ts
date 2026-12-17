@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { pass } from "./combos.ts";
 import {
   countedAs,
@@ -106,7 +107,11 @@ describe("who wrote a rating", () => {
   });
 
   it("hands on only users' ratings, each with the user its row names", () => {
-    const rows = [byAgent("f-1", "fix"), by("user:second")("f-1", "noise"), by("ledger")("f-2", "fix")];
+    const rows = [
+      byAgent("f-1", "fix"),
+      by("user:second")("f-1", "noise"),
+      by("ledger")("f-2", "fix"),
+    ];
     expect(userRatings(facts(rows))).toEqual([
       { by: { kind: "user", id: "second" }, rating: { finding: "f-1", says: "noise" } },
     ]);
@@ -148,7 +153,11 @@ describe("the count per rule", () => {
   ];
 
   it("counts fix, noise and not yet for each rule, a finding listed twice once", () => {
-    const tally = tallyOf(findings, facts([rated("a", "fix"), rated("d", "fix")], ["b"]), () => "noise");
+    const tally = tallyOf(
+      findings,
+      facts([rated("a", "fix"), rated("d", "fix")], ["b"]),
+      () => "noise",
+    );
     expect(tally).toEqual({
       scope: { fix: 1, noise: 1, open: 1 },
       survived: { fix: 1, noise: 0, open: 0 },
@@ -168,19 +177,26 @@ describe("the count per rule", () => {
   });
 
   // A rule's name is the check's word, so it may be a name every object has.
-  it.each(["constructor", "toString", "__proto__"])("counts a rule named %s from zero, under its own name", (rule) => {
-    const tally = tallyOf(
-      [
-        { id: "a", rule },
-        { id: "b", rule },
-      ],
-      facts([rated("a", "fix")]),
-      () => "open",
-    );
-    expect(Object.keys(tally)).toEqual([rule]);
-    expect(Object.getPrototypeOf(tally)).toBe(Object.prototype);
-    expect(Object.hasOwn(tally, rule) ? tally[rule] : null).toEqual({ fix: 1, noise: 0, open: 1 });
-  });
+  it.each(["constructor", "toString", "__proto__"])(
+    "counts a rule named %s from zero, under its own name",
+    (rule) => {
+      const tally = tallyOf(
+        [
+          { id: "a", rule },
+          { id: "b", rule },
+        ],
+        facts([rated("a", "fix")]),
+        () => "open",
+      );
+      expect(Object.keys(tally)).toEqual([rule]);
+      expect(Object.getPrototypeOf(tally)).toBe(Object.prototype);
+      expect(Object.hasOwn(tally, rule) ? tally[rule] : null).toEqual({
+        fix: 1,
+        noise: 0,
+        open: 1,
+      });
+    },
+  );
 
   it("counts every distinct finding exactly once", () => {
     const finding = fc.record({

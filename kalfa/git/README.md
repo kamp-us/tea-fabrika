@@ -14,7 +14,12 @@ const adopt = Effect.gen(function* () {
   const repo = yield* Repository.Repository;
   const [tip] = yield* repo.readRefs(main); // [{ name, commit }], or [] when there is no main
   if (tip === undefined) return;
-  const commit = yield* CommitEdit.commitEdit({ parent: tip.commit, changes, message: "Use port 4000\n", author });
+  const commit = yield* CommitEdit.commitEdit({
+    parent: tip.commit,
+    changes,
+    message: "Use port 4000\n",
+    author,
+  });
   yield* repo.moveRef({ ref: main, from: Option.some(tip.commit), to: commit.id }); // RefMoved if main moved meanwhile
 });
 ```
@@ -37,16 +42,16 @@ The other entry points need nothing more.
 
 ## Entry points meant for outside use
 
-| Import | What it gives |
-|---|---|
-| `@kalfa/git/Repository` | The `Repository` service, its errors and the `Edit` type. |
+| Import                                                     | What it gives                                                                                                                         |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `@kalfa/git/Repository`                                    | The `Repository` service, its errors and the `Edit` type.                                                                             |
 | `@kalfa/git/CommitId`, `/Ref`, `/Commit`, `/Tree`, `/Diff` | The values the calls take and answer: commit ids, ref and branch names, commits and signatures, paths and modes, diffs and patch ids. |
-| `@kalfa/git/CommitEdit` | `commitEdit`, which commits an edit, and `check`, which refuses the paths git refuses, for another host. |
-| `@kalfa/git/MergeCommit` | `mergeCommit`, which writes a merge commit. |
-| `@kalfa/git/Remote`, `/Credentials` | What a fetch reads from, and the credential service it asks. |
-| `@kalfa/git/Settings` | The limits and the committer every adapter takes. |
-| `@kalfa/git/process` | The adapter that runs the git binary on a bare repository. |
-| `@kalfa/git/memory` | The adapter that holds a repository in memory, for tests. |
+| `@kalfa/git/CommitEdit`                                    | `commitEdit`, which commits an edit, and `check`, which refuses the paths git refuses, for another host.                              |
+| `@kalfa/git/MergeCommit`                                   | `mergeCommit`, which writes a merge commit.                                                                                           |
+| `@kalfa/git/Remote`, `/Credentials`                        | What a fetch reads from, and the credential service it asks.                                                                          |
+| `@kalfa/git/Settings`                                      | The limits and the committer every adapter takes.                                                                                     |
+| `@kalfa/git/process`                                       | The adapter that runs the git binary on a bare repository.                                                                            |
+| `@kalfa/git/memory`                                        | The adapter that holds a repository in memory, for tests.                                                                             |
 
 The laws every adapter passes are not published. `internal/` and test files are private.
 

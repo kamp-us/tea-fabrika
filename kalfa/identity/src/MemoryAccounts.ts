@@ -11,6 +11,7 @@
  * before. It goes through `Accounts.make`, as every adapter does. It imports no kalfa package.
  */
 import { Context, Effect, Layer, Option, Redacted, Ref, Stream } from "effect";
+
 import { Accounts, type Authorizing } from "./Accounts.ts";
 import type { Scripted } from "./AccountsTest.ts";
 import { AccountsUnavailable, NotAuthorized } from "./Errors.ts";
@@ -50,13 +51,18 @@ export const accounts = (site: Site): Layer.Layer<Accounts | MemorySite> =>
       const script = (answer: Scripted) =>
         Ref.update(held, (now) => ({
           queue: [...now.queue, answer],
-          tokens: answer._tag === "authorize" ? new Map([...now.tokens, [answer.token, answer.id]]) : now.tokens,
+          tokens:
+            answer._tag === "authorize"
+              ? new Map([...now.tokens, [answer.token, answer.id]])
+              : now.tokens,
         }));
 
       const next = Ref.modify(held, (now): readonly [Option.Option<Scripted>, Held] => {
         const [first, ...rest] = now.queue;
 
-        return first === undefined ? [Option.none(), now] : [Option.some(first), { ...now, queue: rest }];
+        return first === undefined
+          ? [Option.none(), now]
+          : [Option.some(first), { ...now, queue: rest }];
       });
 
       const show: Authorizing = { _tag: "show", code: Redacted.make(CODE), address: ADDRESS };
@@ -66,18 +72,27 @@ export const accounts = (site: Site): Layer.Layer<Accounts | MemorySite> =>
         Effect.flatMap(Ref.get(held), (now) =>
           Option.match(Option.fromNullishOr(now.tokens.get(token)), {
             onNone: () => Effect.die(new Error("the memory site handed out no such token")),
-            onSome: (id): Effect.Effect<Authorizing> => Effect.succeed({ _tag: "authorized", account: { site, id } }),
+            onSome: (id): Effect.Effect<Authorizing> =>
+              Effect.succeed({ _tag: "authorized", account: { site, id } }),
           }),
         );
 
-      const answered = (answer: Scripted): Stream.Stream<Authorizing, NotAuthorized | AccountsUnavailable> => {
+      const answered = (
+        answer: Scripted,
+      ): Stream.Stream<Authorizing, NotAuthorized | AccountsUnavailable> => {
         switch (answer._tag) {
           case "authorize":
             return Stream.concat(Stream.succeed(show), Stream.fromEffect(accountFor(answer.token)));
           case "deny":
-            return Stream.concat(Stream.succeed(show), Stream.fail(new NotAuthorized({ site, reason: "denied" })));
+            return Stream.concat(
+              Stream.succeed(show),
+              Stream.fail(new NotAuthorized({ site, reason: "denied" })),
+            );
           case "expire":
-            return Stream.concat(Stream.succeed(show), Stream.fail(new NotAuthorized({ site, reason: "expired" })));
+            return Stream.concat(
+              Stream.succeed(show),
+              Stream.fail(new NotAuthorized({ site, reason: "expired" })),
+            );
           case "unreachable":
             return Stream.fail(new AccountsUnavailable({ site, reason: "unreachable" }));
           case "rateLimited":

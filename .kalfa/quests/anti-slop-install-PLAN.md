@@ -143,14 +143,14 @@ vendor/anti-slop/
     override and no second copy of that package.
 - **How each check treats their files.** Their source is neither linted, formatted nor edited.
 
-  | Check | What it does with `vendor/**` | What pull request 1 changes |
-  |---|---|---|
-  | oxlint | would fire 722 times | `"vendor/**"` in `ignorePatterns` of `.oxlintrc.json` |
-  | oxfmt, in `pnpm format` and `pnpm lint` | would rewrite 58 files | `"vendor/**"` in `ignorePatterns` of `.oxfmtrc.json` |
-  | the unused-export check, layers, boundaries, reach | pass as they are (run with the folder present) | nothing |
-  | typecheck and vitest | do not reach the folder | nothing |
-  | the leak check | passes on all of their text | nothing: it reads their files like any added text |
-  | the unchanged check (law L1) | new | see Laws |
+  | Check                                              | What it does with `vendor/**`                  | What pull request 1 changes                           |
+  | -------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------- |
+  | oxlint                                             | would fire 722 times                           | `"vendor/**"` in `ignorePatterns` of `.oxlintrc.json` |
+  | oxfmt, in `pnpm format` and `pnpm lint`            | would rewrite 58 files                         | `"vendor/**"` in `ignorePatterns` of `.oxfmtrc.json`  |
+  | the unused-export check, layers, boundaries, reach | pass as they are (run with the folder present) | nothing                                               |
+  | typecheck and vitest                               | do not reach the folder                        | nothing                                               |
+  | the leak check                                     | passes on all of their text                    | nothing: it reads their files like any added text     |
+  | the unchanged check (law L1)                       | new                                            | see Laws                                              |
 
 - **An ignore line for `vendor/**` is not a list of broken code**. It names a class of files
   our rules do not apply to: code we do not own and may not edit. The same two files already ignore
@@ -253,44 +253,44 @@ Each cell is product hits, then test hits, from one run of the plugin's eight ru
 is `no-manual-tagged-type`. The rows named "lead scripts" and "CI scripts" are the `.agents/` tree
 and the scripts folder under `.github/`.
 
-| Folder | ternary | cast | unknown parameter | unknown return | typeof | tag value | tag type | spacing |
-|---|---|---|---|---|---|---|---|---|
-| lead scripts | 4/8 | 32/102 | 9/7 | 2/0 | 23/2 | 3/133 | 0/1 | 774/1105 |
-| CI scripts | 2/4 | 2/76 | 14/2 | 1/3 | 77/8 | 14/25 | 2/0 | 165/301 |
-| oxlint-plugins | 6/4 | 21/17 | 19/7 | 3/3 | 64/5 | 17/5 | 8/3 | 290/458 |
-| libfabrika, files outside a module | 0/0 | 1/0 | 3/7 | 1/0 | 0/2 | 0/4 | 0/0 | 66/94 |
-| libfabrika access | 0/0 | 0/1 | 0/3 | 0/1 | 0/4 | 0/89 | 0/11 | 50/177 |
-| libfabrika ci | 0/2 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/20 |
-| libfabrika codehost | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/20 |
-| libfabrika coordination | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 20/0 |
-| libfabrika desktop | 0/0 | 2/5 | 0/2 | 0/0 | 0/0 | 0/10 | 0/1 | 68/91 |
-| libfabrika ledger | 0/0 | 1/2 | 5/3 | 4/2 | 6/7 | 3/58 | 1/0 | 60/235 |
-| libfabrika packs | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 23/71 |
-| libfabrika permissions | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 15/43 |
-| libfabrika presence | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/2 | 0/0 | 9/20 |
-| libfabrika repositories | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 3/3 |
-| libfabrika schedules | 0/0 | 1/0 | 0/0 | 0/0 | 1/0 | 0/7 | 0/0 | 1/5 |
-| libfabrika settings | 0/6 | 0/26 | 15/13 | 3/3 | 2/9 | 0/22 | 0/0 | 66/238 |
-| libfabrika tasks | 0/1 | 0/15 | 0/0 | 0/2 | 0/0 | 0/0 | 0/0 | 27/122 |
-| libfabrika telemetry | 0/0 | 0/4 | 5/1 | 1/0 | 7/7 | 0/56 | 0/2 | 107/192 |
-| libfabrika tezgah | 1/2 | 0/5 | 0/1 | 0/0 | 3/13 | 0/0 | 0/0 | 24/35 |
-| libfabrika transport | 0/2 | 0/9 | 3/8 | 0/3 | 1/17 | 0/47 | 0/16 | 109/253 |
-| tuval package | 2/0 | 1/10 | 3/1 | 0/0 | 8/9 | 0/1 | 0/1 | 73/36 |
-| vitest package | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/1 |
-| program chaos | 0/0 | 0/0 | 0/13 | 0/0 | 0/0 | 0/0 | 0/0 | 0/72 |
-| program checklist | 0/0 | 0/0 | 0/7 | 0/6 | 0/1 | 0/14 | 0/4 | 8/82 |
-| program counter | 0/0 | 0/1 | 0/4 | 0/1 | 0/2 | 0/6 | 0/1 | 1/38 |
-| program inbox | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/1 | 0/0 | 1/9 |
-| program pipeline | 3/4 | 0/5 | 1/8 | 0/2 | 0/5 | 0/15 | 0/4 | 41/203 |
-| program tezgah | 0/0 | 1/5 | 0/6 | 0/0 | 0/6 | 0/26 | 0/4 | 11/50 |
-| busy: libfabrika runtime | 2/25 | 7/119 | 109/139 | 23/27 | 23/57 | 0/319 | 0/36 | 375/1544 |
-| busy: libfabrika processes | 0/8 | 1/63 | 5/8 | 0/8 | 3/13 | 0/110 | 0/5 | 139/629 |
-| busy: libfabrika cloudflare | 1/8 | 11/84 | 68/41 | 4/6 | 10/6 | 0/84 | 0/1 | 272/605 |
-| busy: libfabrika gateway | 0/5 | 2/1 | 15/9 | 0/1 | 6/3 | 0/32 | 0/6 | 196/248 |
-| busy: libfabrika node | 0/10 | 3/59 | 4/48 | 1/5 | 7/24 | 0/151 | 0/18 | 338/1099 |
-| busy: libfabrika client | 2/16 | 6/153 | 10/23 | 1/2 | 0/37 | 0/126 | 0/24 | 215/474 |
-| busy: the app | 2/15 | 5/128 | 7/141 | 1/19 | 8/89 | 0/548 | 0/10 | 198/2882 |
-| All | 25/120 | 97/890 | 295/502 | 45/94 | 249/326 | 37/1891 | 11/148 | 3745/11455 |
+| Folder                             | ternary | cast   | unknown parameter | unknown return | typeof  | tag value | tag type | spacing    |
+| ---------------------------------- | ------- | ------ | ----------------- | -------------- | ------- | --------- | -------- | ---------- |
+| lead scripts                       | 4/8     | 32/102 | 9/7               | 2/0            | 23/2    | 3/133     | 0/1      | 774/1105   |
+| CI scripts                         | 2/4     | 2/76   | 14/2              | 1/3            | 77/8    | 14/25     | 2/0      | 165/301    |
+| oxlint-plugins                     | 6/4     | 21/17  | 19/7              | 3/3            | 64/5    | 17/5      | 8/3      | 290/458    |
+| libfabrika, files outside a module | 0/0     | 1/0    | 3/7               | 1/0            | 0/2     | 0/4       | 0/0      | 66/94      |
+| libfabrika access                  | 0/0     | 0/1    | 0/3               | 0/1            | 0/4     | 0/89      | 0/11     | 50/177     |
+| libfabrika ci                      | 0/2     | 0/0    | 0/0               | 0/0            | 0/0     | 0/0       | 0/0      | 0/20       |
+| libfabrika codehost                | 0/0     | 0/0    | 0/0               | 0/0            | 0/0     | 0/0       | 0/0      | 0/20       |
+| libfabrika coordination            | 0/0     | 0/0    | 0/0               | 0/0            | 0/0     | 0/0       | 0/0      | 20/0       |
+| libfabrika desktop                 | 0/0     | 2/5    | 0/2               | 0/0            | 0/0     | 0/10      | 0/1      | 68/91      |
+| libfabrika ledger                  | 0/0     | 1/2    | 5/3               | 4/2            | 6/7     | 3/58      | 1/0      | 60/235     |
+| libfabrika packs                   | 0/0     | 0/0    | 0/0               | 0/0            | 0/0     | 0/0       | 0/0      | 23/71      |
+| libfabrika permissions             | 0/0     | 0/0    | 0/0               | 0/0            | 0/0     | 0/0       | 0/0      | 15/43      |
+| libfabrika presence                | 0/0     | 0/0    | 0/0               | 0/0            | 0/0     | 0/2       | 0/0      | 9/20       |
+| libfabrika repositories            | 0/0     | 0/0    | 0/0               | 0/0            | 0/0     | 0/0       | 0/0      | 3/3        |
+| libfabrika schedules               | 0/0     | 1/0    | 0/0               | 0/0            | 1/0     | 0/7       | 0/0      | 1/5        |
+| libfabrika settings                | 0/6     | 0/26   | 15/13             | 3/3            | 2/9     | 0/22      | 0/0      | 66/238     |
+| libfabrika tasks                   | 0/1     | 0/15   | 0/0               | 0/2            | 0/0     | 0/0       | 0/0      | 27/122     |
+| libfabrika telemetry               | 0/0     | 0/4    | 5/1               | 1/0            | 7/7     | 0/56      | 0/2      | 107/192    |
+| libfabrika tezgah                  | 1/2     | 0/5    | 0/1               | 0/0            | 3/13    | 0/0       | 0/0      | 24/35      |
+| libfabrika transport               | 0/2     | 0/9    | 3/8               | 0/3            | 1/17    | 0/47      | 0/16     | 109/253    |
+| tuval package                      | 2/0     | 1/10   | 3/1               | 0/0            | 8/9     | 0/1       | 0/1      | 73/36      |
+| vitest package                     | 0/0     | 0/0    | 0/0               | 0/0            | 0/0     | 0/0       | 0/0      | 0/1        |
+| program chaos                      | 0/0     | 0/0    | 0/13              | 0/0            | 0/0     | 0/0       | 0/0      | 0/72       |
+| program checklist                  | 0/0     | 0/0    | 0/7               | 0/6            | 0/1     | 0/14      | 0/4      | 8/82       |
+| program counter                    | 0/0     | 0/1    | 0/4               | 0/1            | 0/2     | 0/6       | 0/1      | 1/38       |
+| program inbox                      | 0/0     | 0/0    | 0/0               | 0/0            | 0/0     | 0/1       | 0/0      | 1/9        |
+| program pipeline                   | 3/4     | 0/5    | 1/8               | 0/2            | 0/5     | 0/15      | 0/4      | 41/203     |
+| program tezgah                     | 0/0     | 1/5    | 0/6               | 0/0            | 0/6     | 0/26      | 0/4      | 11/50      |
+| busy: libfabrika runtime           | 2/25    | 7/119  | 109/139           | 23/27          | 23/57   | 0/319     | 0/36     | 375/1544   |
+| busy: libfabrika processes         | 0/8     | 1/63   | 5/8               | 0/8            | 3/13    | 0/110     | 0/5      | 139/629    |
+| busy: libfabrika cloudflare        | 1/8     | 11/84  | 68/41             | 4/6            | 10/6    | 0/84      | 0/1      | 272/605    |
+| busy: libfabrika gateway           | 0/5     | 2/1    | 15/9              | 0/1            | 6/3     | 0/32      | 0/6      | 196/248    |
+| busy: libfabrika node              | 0/10    | 3/59   | 4/48              | 1/5            | 7/24    | 0/151     | 0/18     | 338/1099   |
+| busy: libfabrika client            | 2/16    | 6/153  | 10/23             | 1/2            | 0/37    | 0/126     | 0/24     | 215/474    |
+| busy: the app                      | 2/15    | 5/128  | 7/141             | 1/19           | 8/89    | 0/548     | 0/10     | 198/2882   |
+| All                                | 25/120  | 97/890 | 295/502           | 45/94          | 249/326 | 37/1891   | 11/148   | 3745/11455 |
 
 - **Against the decision drafts.** Ternary (145), cast (987), unknown returns (139) and typeof (575)
   match the drafts' numbers exactly. Unknown parameters: 253 in `next/` product code, as ticket
@@ -428,13 +428,13 @@ Read at the branch heads on 2026-11-15: 0563 at `358a67468`, 0558 at `492809e85`
 
 The lint rules are the exam, so each taken rule is seen to fail through the real config.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| L1, the vendored folder is the pinned commit: the tree id of `vendor/anti-slop/src` at HEAD equals `tree` in `pin.json`, and the folder has no uncommitted change. In a small git tree of its own, as `exact-versions.test.ts` does: a copy with one byte changed, one file added or one file removed is refused, and an untouched copy passes. 20 runs | test | fc.constantFrom: change a byte, add a file, remove a file, change `tree` | make the check read `pin.json` only: every edit passes, L1 red | oxlint-plugins/vendored.test.ts |
-| L2, each of the eight taken rules fires through the repository's own config: for a rule and a folder on its list, a planted file with one refused line gets that rule's code on that line, and a taken line beside it gets none. One oxlint run for all plants | test | scenario: one refused and one taken line per rule, from the plugin's own README examples | drop the second `jsPlugins` entry: the two tag rules' plants load no rule, L2 red | oxlint-plugins/anti-slop.test.ts |
-| L3, a rule holds only where its block lists the folder: the same refused line planted in a folder not on the rule's list gets no diagnostic of that rule, and no rule of the two plugins outside the eight is named anywhere in the config | test | scenario: the eight rules against the config's own lists, read from `.oxlintrc.json` | name a taken rule in the root `rules`: it fires in an unlisted folder, L3 red | oxlint-plugins/anti-slop.test.ts |
-| L4, the zero lock: given the folders, each rule's list and the hits per folder, the check names exactly the folders with no hit that are not listed; a listed glob that is not a folder of the scope or one of its four whole-scope globs is refused. 100 runs | test | fc.record: fc.uniqueArray of folder names, a subset on the list, fc.nat hits per folder | answer "nothing to add" for every input: L4 red | oxlint-plugins/anti-slop.test.ts |
-| L5, no block for a taken rule says `"off"` or `"warn"` | test | scenario: every override of `.oxlintrc.json` that names a rule with the `anti-slop` prefix | add `{ "files": ["next/**"], "rules": { "anti-slop/no-runtime-typeof": "off" } }`: L5 red | oxlint-plugins/anti-slop.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                     | Kind (lint, type or test?) | Generator                                                                                  | Plant                                                                                     | Where                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- | -------------------------------- |
+| L1, the vendored folder is the pinned commit: the tree id of `vendor/anti-slop/src` at HEAD equals `tree` in `pin.json`, and the folder has no uncommitted change. In a small git tree of its own, as `exact-versions.test.ts` does: a copy with one byte changed, one file added or one file removed is refused, and an untouched copy passes. 20 runs | test                       | fc.constantFrom: change a byte, add a file, remove a file, change `tree`                   | make the check read `pin.json` only: every edit passes, L1 red                            | oxlint-plugins/vendored.test.ts  |
+| L2, each of the eight taken rules fires through the repository's own config: for a rule and a folder on its list, a planted file with one refused line gets that rule's code on that line, and a taken line beside it gets none. One oxlint run for all plants                                                                                          | test                       | scenario: one refused and one taken line per rule, from the plugin's own README examples   | drop the second `jsPlugins` entry: the two tag rules' plants load no rule, L2 red         | oxlint-plugins/anti-slop.test.ts |
+| L3, a rule holds only where its block lists the folder: the same refused line planted in a folder not on the rule's list gets no diagnostic of that rule, and no rule of the two plugins outside the eight is named anywhere in the config                                                                                                              | test                       | scenario: the eight rules against the config's own lists, read from `.oxlintrc.json`       | name a taken rule in the root `rules`: it fires in an unlisted folder, L3 red             | oxlint-plugins/anti-slop.test.ts |
+| L4, the zero lock: given the folders, each rule's list and the hits per folder, the check names exactly the folders with no hit that are not listed; a listed glob that is not a folder of the scope or one of its four whole-scope globs is refused. 100 runs                                                                                          | test                       | fc.record: fc.uniqueArray of folder names, a subset on the list, fc.nat hits per folder    | answer "nothing to add" for every input: L4 red                                           | oxlint-plugins/anti-slop.test.ts |
+| L5, no block for a taken rule says `"off"` or `"warn"`                                                                                                                                                                                                                                                                                                  | test                       | scenario: every override of `.oxlintrc.json` that names a rule with the `anti-slop` prefix | add `{ "files": ["next/**"], "rules": { "anti-slop/no-runtime-typeof": "off" } }`: L5 red | oxlint-plugins/anti-slop.test.ts |
 
 - L1's real-repo half, the check on this repository's own folder, runs in every `pnpm lint`. Its
   plant: change one character in a file under `vendor/anti-slop/src`, and `pnpm lint` fails with
@@ -443,7 +443,6 @@ The lint rules are the exam, so each taken rule is seen to fail through the real
   tests spawn oxlint and git, as `plants.test.ts` and `exact-versions.test.ts` already do in the
   tooling project.
 - No secret is near this work.
-
 
 ## Amendment, 2026-11-15: what the tests step found
 
@@ -473,6 +472,7 @@ The lint rules are the exam, so each taken rule is seen to fail through the real
   and L2, L3 and the zero lock cover them. **Law L7, test:** the config loads `anti-slop` and
   `anti-slop-effect` only from their vendored paths. Plant: point one entry at an edited copy under
   another folder. Where: `oxlint-plugins/anti-slop.test.ts`.
+
 ## Files
 
 Pull request 1 only. The lint rules, their config and everything under `oxlint-plugins/` are exam
@@ -480,28 +480,28 @@ paths, so the tests step writes them. Their source in `vendor/` is the exam's ru
 step brings it in, and `exam-paths.json` gains `vendor/**`, so no build step can ever edit a rule.
 That leaves the build one docs row, and the job of showing the tree green under the new config.
 
-| File | Owner | Product lines expected | What |
-|---|---|---|---|
-| vendor/anti-slop/src | tests | tests | new: the fork's `src/` at the pinned commit, brought in with `git archive` or a plain copy, never typed or edited. 70 files, about 11,000 lines of theirs |
-| vendor/anti-slop/LICENSE | tests | tests | new: the fork's `LICENSE` at that commit |
-| vendor/anti-slop/pin.json | tests | tests | new: `repository`, `commit`, `tree` |
-| exam-paths.json | tests | tests | one row: `vendor/**`, the lint rules we take as they ship |
-| package.json | tests | tests | the root gains `"@oxlint/plugins": "catalog:"` in `devDependencies` |
-| pnpm-lock.yaml | tests | tests | what that one line writes |
-| .oxlintrc.json | tests | tests | the two `jsPlugins` entries, `"vendor/**"` in `ignorePatterns`, and eight blocks at the end of `overrides`, each with its `0/0` folders. About 90 lines |
-| .oxfmtrc.json | tests | tests | `"vendor/**"` in `ignorePatterns` |
-| oxlint-plugins/vendored.ts | tests | tests | new: the unchanged check, with its doc block. About 40 lines |
-| oxlint-plugins/anti-slop.ts | tests | tests | new: the eight rule names, the scope's folders, and the zero-lock function. About 80 lines |
-| oxlint-plugins/lint.ts | tests | tests | a whole run calls both checks. About 25 lines |
-| oxlint-plugins/vendored.test.ts | tests | tests | new: L1 |
-| oxlint-plugins/anti-slop.test.ts | tests | tests | new: L2 to L5 |
-| oxlint-plugins/README.md | tests | tests | a section: the vendored plugin, the pin, how a rule goes on in a folder, how an update arrives |
-| oxlint-plugins/advice.test.ts oxlint-plugins/plants.test.ts oxlint-plugins/prefer-schema-arbitrary.test.ts oxlint-plugins/program-package-layout.test.ts | tests | tests | each temp repo that copies the real config gains a `vendor/` link (amendment) |
-| next/apps/fabrika/src/exam/plant.ts next/apps/fabrika/src/exam/one-store-hook.integration.test.ts | tests | tests | the same `vendor/` link in their temp repos (amendment) |
-| next/apps/fabrika/src/exam/commits.test.ts | tests | tests | the pinned bytes of `exam-paths.json` gain the `vendor/**` row (amendment) |
-| oxlint-plugins/advice.ts oxlint-plugins/index.ts pnpm-workspace.yaml | tests | tests | read for this plan, not changed |
-| oxlint-plugins/ oxlint-plugins/** .github/ | tests | tests | named in this plan as folders of the scope; pull request 1 changes no file in them beyond the rows above |
-| next/AGENTS.md | build | docs | "What lint holds" gains one row that points at the README section |
+| File                                                                                                                                                     | Owner | Product lines expected | What                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| vendor/anti-slop/src                                                                                                                                     | tests | tests                  | new: the fork's `src/` at the pinned commit, brought in with `git archive` or a plain copy, never typed or edited. 70 files, about 11,000 lines of theirs |
+| vendor/anti-slop/LICENSE                                                                                                                                 | tests | tests                  | new: the fork's `LICENSE` at that commit                                                                                                                  |
+| vendor/anti-slop/pin.json                                                                                                                                | tests | tests                  | new: `repository`, `commit`, `tree`                                                                                                                       |
+| exam-paths.json                                                                                                                                          | tests | tests                  | one row: `vendor/**`, the lint rules we take as they ship                                                                                                 |
+| package.json                                                                                                                                             | tests | tests                  | the root gains `"@oxlint/plugins": "catalog:"` in `devDependencies`                                                                                       |
+| pnpm-lock.yaml                                                                                                                                           | tests | tests                  | what that one line writes                                                                                                                                 |
+| .oxlintrc.json                                                                                                                                           | tests | tests                  | the two `jsPlugins` entries, `"vendor/**"` in `ignorePatterns`, and eight blocks at the end of `overrides`, each with its `0/0` folders. About 90 lines   |
+| .oxfmtrc.json                                                                                                                                            | tests | tests                  | `"vendor/**"` in `ignorePatterns`                                                                                                                         |
+| oxlint-plugins/vendored.ts                                                                                                                               | tests | tests                  | new: the unchanged check, with its doc block. About 40 lines                                                                                              |
+| oxlint-plugins/anti-slop.ts                                                                                                                              | tests | tests                  | new: the eight rule names, the scope's folders, and the zero-lock function. About 80 lines                                                                |
+| oxlint-plugins/lint.ts                                                                                                                                   | tests | tests                  | a whole run calls both checks. About 25 lines                                                                                                             |
+| oxlint-plugins/vendored.test.ts                                                                                                                          | tests | tests                  | new: L1                                                                                                                                                   |
+| oxlint-plugins/anti-slop.test.ts                                                                                                                         | tests | tests                  | new: L2 to L5                                                                                                                                             |
+| oxlint-plugins/README.md                                                                                                                                 | tests | tests                  | a section: the vendored plugin, the pin, how a rule goes on in a folder, how an update arrives                                                            |
+| oxlint-plugins/advice.test.ts oxlint-plugins/plants.test.ts oxlint-plugins/prefer-schema-arbitrary.test.ts oxlint-plugins/program-package-layout.test.ts | tests | tests                  | each temp repo that copies the real config gains a `vendor/` link (amendment)                                                                             |
+| next/apps/fabrika/src/exam/plant.ts next/apps/fabrika/src/exam/one-store-hook.integration.test.ts                                                        | tests | tests                  | the same `vendor/` link in their temp repos (amendment)                                                                                                   |
+| next/apps/fabrika/src/exam/commits.test.ts                                                                                                               | tests | tests                  | the pinned bytes of `exam-paths.json` gain the `vendor/**` row (amendment)                                                                                |
+| oxlint-plugins/advice.ts oxlint-plugins/index.ts pnpm-workspace.yaml                                                                                     | tests | tests                  | read for this plan, not changed                                                                                                                           |
+| oxlint-plugins/ oxlint-plugins/** .github/                                                                                                               | tests | tests                  | named in this plan as folders of the scope; pull request 1 changes no file in them beyond the rows above                                                  |
+| next/AGENTS.md                                                                                                                                           | build | docs                   | "What lint holds" gains one row that points at the README section                                                                                         |
 
 `AGENTS.md` at the root is not changed: its Checks section already points at
 `oxlint-plugins/README.md`.
@@ -589,5 +589,19 @@ The install route was the owner's one call, and he made it on 2026-11-15.
 ## Findings
 
 ```json
-{"_tag":"finding","id":"2026-11-15-publish-takes-a-flag-as-a-branch","date":"2026-11-15","by":"plan","model":"claude-fable-5-2","rule":"bug","location":{"path":".agents/skills/lead/scripts/publish.ts","line":45},"says":"Today's lead tooling: publish.ts reads its first argument as the branch name without checking it, so a flag such as --help is pushed to origin as a branch of that name before the pull request step refuses.","proof":"Run in a worktree at this head: `node .agents/skills/lead/scripts/publish.ts --help` printed `publish: refused: gh pr create exited 1: pull request create failed: GraphQL: No commits between main and --help (createPullRequest)`, and `git ls-remote origin` then listed `refs/heads/--help` at this head. The stray branch was deleted the same minute.","cost":"A mistyped call leaves a junk branch on the public remote, and the tool's one line reads as a refusal though the push went through.","head":"ca4444777b622f9e599d6eeb128de7c374aefb2d","ticket":null,"pr":null}
+{
+  "_tag": "finding",
+  "id": "2026-11-15-publish-takes-a-flag-as-a-branch",
+  "date": "2026-11-15",
+  "by": "plan",
+  "model": "claude-fable-5-2",
+  "rule": "bug",
+  "location": { "path": ".agents/skills/lead/scripts/publish.ts", "line": 45 },
+  "says": "Today's lead tooling: publish.ts reads its first argument as the branch name without checking it, so a flag such as --help is pushed to origin as a branch of that name before the pull request step refuses.",
+  "proof": "Run in a worktree at this head: `node .agents/skills/lead/scripts/publish.ts --help` printed `publish: refused: gh pr create exited 1: pull request create failed: GraphQL: No commits between main and --help (createPullRequest)`, and `git ls-remote origin` then listed `refs/heads/--help` at this head. The stray branch was deleted the same minute.",
+  "cost": "A mistyped call leaves a junk branch on the public remote, and the tool's one line reads as a refusal though the push went through.",
+  "head": "ca4444777b622f9e599d6eeb128de7c374aefb2d",
+  "ticket": null,
+  "pr": null
+}
 ```

@@ -1,5 +1,6 @@
 import type { Sub } from "@demlik/tea";
 import { Clock, Effect, Stream } from "effect";
+
 import type { DraftMsg, DraftRun, Spend } from "../claude/draft.ts";
 import type { Agents, Ended, Turn } from "./turn.ts";
 
@@ -25,7 +26,11 @@ const spendOf = <A>(ended: Ended<A> | null, minutes: number): Spend => ({
 });
 
 export const agentRunner =
-  <N extends string, O>(name: N, agents: typeof Agents.Service, turnOf: (run: DraftRun) => Turn<O>) =>
+  <N extends string, O>(
+    name: N,
+    agents: typeof Agents.Service,
+    turnOf: (run: DraftRun) => Turn<O>,
+  ) =>
   (sub: Sub<N, DraftRun>): Stream.Stream<DraftMsg<N, O>> => {
     const run = sub.deps;
     const { key, id } = run;
@@ -62,7 +67,10 @@ export const agentRunner =
                       session: run.session.id,
                       spend,
                     } as DraftMsg<N, O>)
-                  : ({ type: `${name}_failed`, key, id, error: heard.stop, spend } as DraftMsg<N, O>),
+                  : ({ type: `${name}_failed`, key, id, error: heard.stop, spend } as DraftMsg<
+                      N,
+                      O
+                    >),
               ];
             }),
           ),

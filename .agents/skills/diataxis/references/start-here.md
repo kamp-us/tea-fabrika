@@ -23,12 +23,12 @@ The framework uses two axes:
 
 ## The Compass Table
 
-| Content Type | Informs | Serves | Category |
-|---|---|---|---|
-| Tutorials | Action | Skill acquisition | Learning by doing |
-| How-to guides | Action | Skill application | Practical work |
-| Reference | Cognition | Skill application | Information lookup |
-| Explanation | Cognition | Skill acquisition | Understanding context |
+| Content Type  | Informs   | Serves            | Category              |
+| ------------- | --------- | ----------------- | --------------------- |
+| Tutorials     | Action    | Skill acquisition | Learning by doing     |
+| How-to guides | Action    | Skill application | Practical work        |
+| Reference     | Cognition | Skill application | Information lookup    |
+| Explanation   | Cognition | Skill acquisition | Understanding context |
 
 ## Practical Workflow
 

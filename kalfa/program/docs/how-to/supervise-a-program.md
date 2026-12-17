@@ -9,9 +9,9 @@ and each stop.
 each error:
 
 ```ts
-import { Effect, Schedule, Schema, Stream } from "effect";
 import { Journal, Program, State } from "@kalfa/program";
 import { SupervisorMemory } from "@kalfa/program/memory";
+import { Effect, Schedule, Schema, Stream } from "effect";
 
 const Add = Schema.TaggedStruct("add", { n: Schema.Finite });
 const Total = State.make("total", { schema: Schema.Finite, defaultValue: () => 0 });
@@ -51,7 +51,10 @@ const run = Effect.gen(function* () {
 
   const restarts = records.filter((record) => record._tag === "restart");
 
-  console.log(shown, restarts.map((record) => `${record._tag} ${record.restarts} ${record.reason.class}`));
+  console.log(
+    shown,
+    restarts.map((record) => `${record._tag} ${record.restarts} ${record.reason.class}`),
+  );
 }).pipe(Effect.provide(Journal.layerMemory), Effect.provide(SupervisorMemory.layer));
 
 Effect.runPromise(run);

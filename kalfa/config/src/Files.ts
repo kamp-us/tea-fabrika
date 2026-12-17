@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as Str from "effect/String";
+
 import type { App } from "./App.ts";
 import * as Codec from "./Codec.ts";
 import { at, distance, leaf, lineAt, type Path, same, shape } from "./internal/document.ts";
@@ -27,14 +28,14 @@ import type { TomlDocument } from "./Toml.ts";
  *
  * @category errors
  */
-export class SettingsError extends Schema.TaggedError<SettingsError, { readonly brand: unique symbol }>()(
-  "SettingsError",
-  {
-    reason: Schema.Literals(["version", "syntax", "unknown", "scope", "invalid", "read"]),
-    message: Schema.String,
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {}
+export class SettingsError extends Schema.TaggedError<
+  SettingsError,
+  { readonly brand: unique symbol }
+>()("SettingsError", {
+  reason: Schema.Literals(["version", "syntax", "unknown", "scope", "invalid", "read"]),
+  message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {}
 
 /**
  * The closing sentence of every settings message: "The instance did not start."
@@ -87,14 +88,20 @@ export const refused = (location: string, d: Declaration, shown: string) => {
 };
 
 /** The Struct a file is decoded with: every table and leaf optional. */
-const struct = (declarations: ReadonlyArray<Declaration>, depth: number): Schema.Codec<unknown, unknown> =>
+const struct = (
+  declarations: ReadonlyArray<Declaration>,
+  depth: number,
+): Schema.Codec<unknown, unknown> =>
   Schema.Struct(
     Rec.fromEntries(
       [...new Set(declarations.flatMap((d) => d.segments[depth] ?? []))].map((key) => {
         const below = declarations.filter((d) => d.segments[depth] === key);
         const own = below.find((d) => d.segments.length === depth + 1);
 
-        return [key, Schema.optionalKey(own === undefined ? struct(below, depth + 1) : Codec.file(own))];
+        return [
+          key,
+          Schema.optionalKey(own === undefined ? struct(below, depth + 1) : Codec.file(own)),
+        ];
       }),
     ),
   );
@@ -112,8 +119,13 @@ const struct = (declarations: ReadonlyArray<Declaration>, depth: number): Schema
  *
  * @category constructors
  */
-export const schema = <A>(group: Setting.Group<A>, file: Setting.File): Schema.Codec<unknown, unknown> => {
-  const own = group.declarations.filter((d) => d.scope.includes(file)).sort((a, b) => (a.path < b.path ? -1 : 1));
+export const schema = <A>(
+  group: Setting.Group<A>,
+  file: Setting.File,
+): Schema.Codec<unknown, unknown> => {
+  const own = group.declarations
+    .filter((d) => d.scope.includes(file))
+    .sort((a, b) => (a.path < b.path ? -1 : 1));
 
   return own.length === 0 ? Schema.Record(Schema.String, Schema.Never) : struct(own, 0);
 };
@@ -127,7 +139,9 @@ const explain = (
   issue: SchemaIssue.Issue,
 ) => {
   const place = files[file];
-  const path = (SchemaIssue.makeFormatterStandardSchemaV1()(issue).issues[0]?.path ?? []).map(String);
+  const path = (SchemaIssue.makeFormatterStandardSchemaV1()(issue).issues[0]?.path ?? []).map(
+    String,
+  );
   const own = declarations.filter((d) => d.scope.includes(file));
 
   if (own.some((d) => under(d, path))) {
@@ -234,6 +248,8 @@ export const validate = Effect.fnUntraced(function* <A>(
   for (const file of ["repo", "person"] as const) {
     yield* Schema.decodeUnknownEffect(schema(group, file))(files[file].document.value, {
       onExcessProperty: "error",
-    }).pipe(Effect.mapError((error) => explain(group.app, group.declarations, files, file, error.issue)));
+    }).pipe(
+      Effect.mapError((error) => explain(group.app, group.declarations, files, file, error.issue)),
+    );
   }
 });

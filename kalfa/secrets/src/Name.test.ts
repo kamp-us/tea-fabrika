@@ -2,6 +2,7 @@
 // a route or a declaration is refused before anything reads a store. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Option, Schema } from "effect";
+
 import * as Name from "./Name.ts";
 import {
   ACCEPTED_NAME_CLASSES,
@@ -44,14 +45,21 @@ it.effect.prop(
       expect(refused.at(-1)?.text.length, "the shortest name that is too long is 257").toBe(257);
 
       for (const each of accepted) {
-        expect(takes(Name.SecretName, each.text), `${each.id}: ${each.text.slice(0, 40)} is a name`).toBe(true);
-        expect(Schema.decodeUnknownSync(Name.SecretName)(each.text), `${each.id}: the name is its text`).toBe(
-          each.text,
-        );
+        expect(
+          takes(Name.SecretName, each.text),
+          `${each.id}: ${each.text.slice(0, 40)} is a name`,
+        ).toBe(true);
+        expect(
+          Schema.decodeUnknownSync(Name.SecretName)(each.text),
+          `${each.id}: the name is its text`,
+        ).toBe(each.text);
       }
 
       for (const each of refused) {
-        expect(takes(Name.SecretName, each.text), `${each.id}: ${each.text.slice(0, 40)} is no name`).toBe(false);
+        expect(
+          takes(Name.SecretName, each.text),
+          `${each.id}: ${each.text.slice(0, 40)} is no name`,
+        ).toBe(false);
       }
 
       for (const id of acceptedStoreIds(texture)) {
@@ -59,7 +67,9 @@ it.effect.prop(
       }
 
       for (const each of refusedStoreIds(texture)) {
-        expect(takes(Name.StoreId, each.text), `${each.id}: ${each.text} is no store id`).toBe(false);
+        expect(takes(Name.StoreId, each.text), `${each.id}: ${each.text} is no store id`).toBe(
+          false,
+        );
       }
 
       for (const version of acceptedVersions(texture)) {
@@ -93,14 +103,16 @@ it.effect.prop(
         texture.segments.map((each, at) => (at === index ? "a".repeat(length) : each)).join("/");
 
       for (const length of [PART_LIMIT, PART_LIMIT + 1, drawn.length]) {
-        expect(takes(Name.SecretName, named(length)), `a part of ${length} characters, at ${index}`).toBe(
-          length <= PART_LIMIT,
-        );
+        expect(
+          takes(Name.SecretName, named(length)),
+          `a part of ${length} characters, at ${index}`,
+        ).toBe(length <= PART_LIMIT);
       }
 
-      expect(Arr.getUnsafe(texture.segments, index).length, "the drawn parts are short").toBeLessThanOrEqual(
-        PART_LIMIT,
-      );
+      expect(
+        Arr.getUnsafe(texture.segments, index).length,
+        "the drawn parts are short",
+      ).toBeLessThanOrEqual(PART_LIMIT);
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );

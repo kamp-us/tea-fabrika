@@ -7,14 +7,14 @@ import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import * as MonitorsTest from "../processes/MonitorsTest.ts";
 
 /** A folder in a scope: the scope removes it. */
-const folder = FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "watch-" })).pipe(
-  Effect.provide(NodeServices.layer),
-  Effect.orDie,
-);
+const folder = FileSystem.FileSystem.use((fs) =>
+  fs.makeTempDirectoryScoped({ prefix: "watch-" }),
+).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
 
 /** One database file, opened in the scope and closed with it. */
 const store = Effect.gen(function* () {

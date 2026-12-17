@@ -37,11 +37,16 @@ const handlers = serve({
 | `decode` | A saved note the schema no longer reads, such as after you changed the schema.               |
 
 ```ts
-yield* connection.save(note).pipe(
-  Effect.catchTag("NoteError", (error) =>
-    error.reason === "write" ? connection.close(CloseCode.make(4001), CloseReason.make("note too large")) : Effect.die(error),
-  ),
-);
+yield *
+  connection
+    .save(note)
+    .pipe(
+      Effect.catchTag("NoteError", (error) =>
+        error.reason === "write"
+          ? connection.close(CloseCode.make(4001), CloseReason.make("note too large"))
+          : Effect.die(error),
+      ),
+    );
 ```
 
 A failure you leave unhandled closes the connection with 1011, as any failing handler does.

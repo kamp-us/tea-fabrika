@@ -1,5 +1,6 @@
 import { Ci, CodeHost } from "@kampus/libfabrika";
 import { Schema } from "effect";
+
 import { Kind } from "./Change.ts";
 
 export const Ref = Schema.NonEmptyString;

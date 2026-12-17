@@ -3,6 +3,7 @@ import type { MsgOf } from "@kampus/fabrika-old";
 import type { AreaEntry } from "@kampus/pipeline/tickets/area";
 import type { Entry } from "@kampus/pipeline/tickets/ticket";
 import { describe, expect, it } from "vitest";
+
 import { folders, load, save, shownOf, statusOf, type Tracker, tracker } from "./machine.ts";
 import type { Write } from "./ticket.ts";
 
@@ -105,7 +106,10 @@ describe("the first open, with no area on the ledger (a6)", () => {
       { kind: "make_area", name: "app" },
       { kind: "make_area", name: "desk" },
     ];
-    const s = steps(loaded(0, LANE), ...writes.map((write, i): Msg => ({ type: "write", id: `w${i}`, write })));
+    const s = steps(
+      loaded(0, LANE),
+      ...writes.map((write, i): Msg => ({ type: "write", id: `w${i}`, write })),
+    );
     expect(s.state.saving.map((w) => w.write)).toEqual(writes);
     // One at a time, the first ticked first.
     const saves = s.cmds.filter((c) => c.type === "save");
@@ -129,7 +133,12 @@ describe("the first open, with no area on the ledger (a6)", () => {
     const skipped = steps(loaded(0, LANE), SKIP);
     expect(onboardingOf(skipped.state)).toBeNull();
     expect(skipped.cmds).toEqual(steps(loaded(0, LANE)).cmds);
-    const later = steps(loaded(0, LANE), SKIP, { type: "moved" }, loaded(4, [filed(5, 5, "Lane: one more")]));
+    const later = steps(
+      loaded(0, LANE),
+      SKIP,
+      { type: "moved" },
+      loaded(4, [filed(5, 5, "Lane: one more")]),
+    );
     expect(onboardingOf(later.state)).toBeNull();
     expect(later.state.areas.live.size).toBe(0);
   });
@@ -139,13 +148,16 @@ describe("the first open, with no area on the ledger (a6)", () => {
 const foldersOk = (list: readonly string[]): Msg => folders.ok(folders({}), { folders: list }, 0);
 const foldersErr: Msg = folders.err(folders({}), { _tag: "unreachable", why: "no network" }, 0);
 
-const foldersAsked = (msgs: readonly Msg[]) => steps(...msgs).cmds.filter((c) => c.type === "folders");
+const foldersAsked = (msgs: readonly Msg[]) =>
+  steps(...msgs).cmds.filter((c) => c.type === "folders");
 
 describe("the onboarding step's folders (round 1b)", () => {
   it("asks for the folders once, the first time the step shows", () => {
     expect(foldersAsked([])).toEqual([]);
     expect(foldersAsked([loaded(0, LANE)])).toHaveLength(1);
-    expect(foldersAsked([loaded(0, LANE), { type: "moved" }, loaded(4, [filed(5, 5, "Lane: more")])])).toHaveLength(1);
+    expect(
+      foldersAsked([loaded(0, LANE), { type: "moved" }, loaded(4, [filed(5, 5, "Lane: more")])]),
+    ).toHaveLength(1);
   });
 
   it("does not ask when the ledger already has an area", () => {
@@ -180,7 +192,11 @@ describe("a name typed in the onboarding step (round 1b)", () => {
     expect(s.cmds.filter((c) => c.type === "save")).toEqual([
       expect.objectContaining({ id: "t1", write: typed("lane work") }),
     ]);
-    const back = steps(loaded(0, []), { type: "moved" }, loaded(0, [], [made(1, 1, "lane work")])).state;
+    const back = steps(
+      loaded(0, []),
+      { type: "moved" },
+      loaded(0, [], [made(1, 1, "lane work")]),
+    ).state;
     expect([...back.areas.live]).toEqual([[1, "lane work"]]);
   });
 
@@ -272,12 +288,18 @@ describe("an area write refused in the machine", () => {
 // it goes out at once, with no load in between.
 describe("an area this tracker just made (read your own writes)", () => {
   const write = (id: string, w: Write): Msg => ({ type: "write", id, write: w });
-  const landed = (id: string, w: Write, area: number): Msg => save.ok(save({ id, write: w, next: 5 }), { area }, 0);
+  const landed = (id: string, w: Write, area: number): Msg =>
+    save.ok(save({ id, write: w, next: 5 }), { area }, 0);
 
   it("takes a rename of it right after its save answers, before any load", () => {
     const lane = typed("lane");
     const renamed: Write = { kind: "rename_area", area: 1, name: "lane work" };
-    const s = steps(loaded(0, LANE), write("w0", lane), landed("w0", lane, 1), write("w1", renamed));
+    const s = steps(
+      loaded(0, LANE),
+      write("w0", lane),
+      landed("w0", lane, 1),
+      write("w1", renamed),
+    );
     expect(s.state.failed).toBeNull();
     expect(s.state.saving).toEqual([{ id: "w1", write: renamed }]);
     expect(s.cmds.filter((c) => c.type === "save").map((c) => c.id)).toEqual(["w0", "w1"]);
@@ -313,7 +335,8 @@ describe("an area this tracker just made (read your own writes)", () => {
 describe("this tracker's own area writes, pending until a load reads them back", () => {
   const other = { kind: "user", id: "other" } as const;
   const ask = (id: string, w: Write): Msg => ({ type: "write", id, write: w });
-  const answered = (id: string, w: Write, area: number): Msg => save.ok(save({ id, write: w, next: 5 }), { area }, 0);
+  const answered = (id: string, w: Write, area: number): Msg =>
+    save.ok(save({ id, write: w, next: 5 }), { area }, 0);
   const renamedRow = (pos: number, by: AreaEntry["by"], name: string): AreaEntry => ({
     pos,
     by,
@@ -419,7 +442,12 @@ describe("this tracker's own area writes, pending until a load reads them back",
     const BROKEN = "row 5 on the areas: its data is not an area fact";
 
     it("is pending no more after the load sent once its save answered, and is not shown", () => {
-      const s = steps(loaded(0, LANE), ask("w1", lane), answered("w1", lane, 1), loadedBroken(4, [BROKEN], 5)).state;
+      const s = steps(
+        loaded(0, LANE),
+        ask("w1", lane),
+        answered("w1", lane, 1),
+        loadedBroken(4, [BROKEN], 5),
+      ).state;
       expect(statusOf(s)).toBe("4 open, 0 closed");
       expect(s.problems).toContain(BROKEN);
       expect(s.pending).toEqual([]);
@@ -429,7 +457,12 @@ describe("this tracker's own area writes, pending until a load reads them back",
       const before = [loaded(0, LANE), ask("w1", lane), { type: "moved" } as const];
       const half = steps(...before, answered("w1", lane, 1), loaded(4, [], [])).state;
       expect(statusOf(half)).toBe("4 open, 0 closed; areas: lane");
-      const whole = steps(...before, answered("w1", lane, 1), loaded(4, [], []), loadedBroken(4, [BROKEN], 5)).state;
+      const whole = steps(
+        ...before,
+        answered("w1", lane, 1),
+        loaded(4, [], []),
+        loadedBroken(4, [BROKEN], 5),
+      ).state;
       expect(statusOf(whole)).toBe("4 open, 0 closed");
       expect(half.pending).toEqual([{ _tag: "area_made", area: 1, name: "lane" }]);
       expect(whole.pending).toEqual([]);

@@ -31,8 +31,8 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
+
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import { LedgerTransaction, type LedgerTurn } from "../ledger/LedgerTransaction.ts";
@@ -100,12 +100,20 @@ const senderFrom = (holder: "founder" | "other", as: "person" | "agent") => {
 /** The owner row the brain writes at boot. */
 const OWNER: Relation.Change = {
   id: "owner",
-  row: Relation.Row.cases.related.make({ subject: subjectFor(FOUNDER), relation: "owner", object: FABRIKA }),
+  row: Relation.Row.cases.related.make({
+    subject: subjectFor(FOUNDER),
+    relation: "owner",
+    object: FABRIKA,
+  }),
 };
 
 const otherRow = (role: "member" | "admin"): Relation.Change => ({
   id: `other-${role}`,
-  row: Relation.Row.cases.related.make({ subject: subjectFor(OTHER), relation: role, object: FABRIKA }),
+  row: Relation.Row.cases.related.make({
+    subject: subjectFor(OTHER),
+    relation: role,
+    object: FABRIKA,
+  }),
 });
 
 const WRITER = {
@@ -131,7 +139,11 @@ const from = (parent: string | null): From => ({
 const quiet = Layer.succeed(Doorbell, { ring: () => Effect.void });
 
 /** An input the test delivered, as the gateway keeps it. */
-type Input = { readonly process: string; readonly sender: Sender; state: "live" | "removed" | "ended" };
+type Input = {
+  readonly process: string;
+  readonly sender: Sender;
+  state: "live" | "removed" | "ended";
+};
 
 /** The gateway's answer, from the inputs the test delivered: none unless the input was delivered to that process. */
 const gateway = (inputs: ReadonlyMap<string, Input>) =>
@@ -171,14 +183,17 @@ const stack = (
 
       return LedgerTransaction.of({
         transact: <A>(step: (turn: LedgerTurn) => A) =>
-          Effect.suspend(() => (gate.current === undefined ? Effect.void : gate.current(gate.turns++))).pipe(
-            Effect.andThen(real.transact(step)),
-          ),
+          Effect.suspend(() =>
+            gate.current === undefined ? Effect.void : gate.current(gate.turns++),
+          ).pipe(Effect.andThen(real.transact(step))),
       });
     }),
   ).pipe(Layer.provide(tx));
 
-  const data = Layer.merge(LedgerSql.layer(sql, { reader: "connection:test" }).pipe(Layer.provide(quiet)), gated);
+  const data = Layer.merge(
+    LedgerSql.layer(sql, { reader: "connection:test" }).pipe(Layer.provide(quiet)),
+    gated,
+  );
 
   return ChildrenLedger.layer({ grants, fabrika: FABRIKA }).pipe(
     Layer.provideMerge(
@@ -186,7 +201,10 @@ const stack = (
         {
           owner: Owner.cases.brain.make({}),
           // SAFETY: PIDS in Process.test-support.ts holds 40 ids, so its last one, at index 39, is there.
-          recipient: Recipient.cases.client.make({ client: "window-a", session: PIDS[39] as string }),
+          recipient: Recipient.cases.client.make({
+            client: "window-a",
+            session: PIDS[39] as string,
+          }),
           by: BRAIN,
         },
         next,
@@ -200,7 +218,9 @@ const stack = (
 /** Every row of every table, so "nothing was written" covers whatever table a start might use. */
 const snapshot = (sql: Sql): Record<string, ReadonlyArray<Record<string, SqlValue>>> => {
   const tables = sql
-    .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .exec(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
     .map((row) => String(row.name));
 
   return Rec.fromEntries(tables.map((table) => [table, sql.exec(`SELECT * FROM "${table}"`)]));
@@ -252,7 +272,10 @@ const world = Effect.fnUntraced(function* (
   for (const [name, program] of BOOT) {
     const placed = yield* run(
       ProcessManager.use((p) =>
-        p.start(Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: HASH } }), from(null)),
+        p.start(
+          Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: HASH } }),
+          from(null),
+        ),
       ),
     ).pipe(Effect.orDie);
 
@@ -260,7 +283,8 @@ const world = Effect.fnUntraced(function* (
   }
 
   let n = 0;
-  const start = (child: Child, said: From) => run(Children.use((c) => c.start(child, said))).pipe(Effect.exit);
+  const start = (child: Child, said: From) =>
+    run(Children.use((c) => c.start(child, said))).pipe(Effect.exit);
 
   /** The `started` line the brain wrote for `name` at `id`, read from the store's own rows. */
   const startedLine = (name: string, id: string) =>
@@ -304,7 +328,9 @@ const granted = (grants: ReadonlyArray<typeof StartGrant.Type>, source: string, 
 
 /** A refusal keeps its shape (L13): `ChildrenError`, the reason, no cause, and a span that says the reason. */
 const refused = (w: World, answer: Answer, before: ReturnType<typeof snapshot>, label: string) => {
-  const error = Exit.isFailure(answer) ? Option.getOrUndefined(Cause.findErrorOption(answer.cause)) : undefined;
+  const error = Exit.isFailure(answer)
+    ? Option.getOrUndefined(Cause.findErrorOption(answer.cause))
+    : undefined;
   expect(error, `${label}: refused`).toBeInstanceOf(ChildrenError);
   expect(error, label).toMatchObject({ reason: "forbidden" });
   expect(
@@ -313,22 +339,29 @@ const refused = (w: World, answer: Answer, before: ReturnType<typeof snapshot>, 
   ).toBeUndefined();
   expect(snapshot(w.sql), `L13: ${label}: a refusal writes nothing`).toEqual(before);
   const span = w.spans.findLast((s) => s.name === "children.start");
-  expect(span?.attributes.get("fab.children.reason"), `L13: ${label}: the span says the reason`).toBe("forbidden");
+  expect(
+    span?.attributes.get("fab.children.reason"),
+    `L13: ${label}: the span says the reason`,
+  ).toBe("forbidden");
 };
 
 const startedFresh = (answer: Answer, label: string) => {
-  expect(Exit.isSuccess(answer), `${label}; got ${Exit.isFailure(answer) ? Cause.pretty(answer.cause) : ""}`).toBe(
-    true,
-  );
+  expect(
+    Exit.isSuccess(answer),
+    `${label}; got ${Exit.isFailure(answer) ? Cause.pretty(answer.cause) : ""}`,
+  ).toBe(true);
   expect(Exit.isSuccess(answer) ? answer.value._tag : undefined, label).toBe("started");
 };
 
 const encodeSender = Schema.encodeSync(Sender);
 
-const Grants = fc.uniqueArray(fc.record({ source: fc.constantFrom(...PROGRAMS), to: fc.constantFrom(...PROGRAMS) }), {
-  maxLength: 4,
-  selector: (g) => `${g.source}>${g.to}`,
-});
+const Grants = fc.uniqueArray(
+  fc.record({ source: fc.constantFrom(...PROGRAMS), to: fc.constantFrom(...PROGRAMS) }),
+  {
+    maxLength: 4,
+    selector: (g) => `${g.source}>${g.to}`,
+  },
+);
 
 /** The relations a case starts with: the owner row or not, and the other person's role. */
 const Roles = fc.record({ owner: fc.boolean(), other: fc.constantFrom("none", "member", "admin") });
@@ -389,7 +422,8 @@ const recordedFor = (c: SenderCase): Sender | undefined => {
 };
 
 /** The row that lets a person start, written only while the requester is started and removed after. */
-const lift = (holder: "founder" | "other"): Relation.Change => (holder === "founder" ? OWNER : otherRow("member"));
+const lift = (holder: "founder" | "other"): Relation.Change =>
+  holder === "founder" ? OWNER : otherRow("member");
 
 /**
  * The requester of a sender's case: a boot process, or a process a member's input started. That member
@@ -416,11 +450,18 @@ const requesterFor = (w: World, c: SenderCase) =>
     startedFresh(placed, "L10: a member's input starts the requester");
     const recorded = encodeSender(member);
     const line = yield* w.startedLine(middle.name, middle.id);
-    expect(line?.body, "L10: the requester's started line records its member").toMatchObject({ member: recorded });
+    expect(line?.body, "L10: the requester's started line records its member").toMatchObject({
+      member: recorded,
+    });
 
     if (lifted) {
       const { subject, relation, object } = lift(holder).row;
-      yield* w.write([{ id: `drop-${holder}`, row: Relation.Row.cases.unrelated.make({ subject, relation, object }) }]);
+      yield* w.write([
+        {
+          id: `drop-${holder}`,
+          row: Relation.Row.cases.unrelated.make({ subject, relation, object }),
+        },
+      ]);
     }
 
     return {
@@ -448,7 +489,10 @@ const senderLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
     if (holds(c.roles, c.holder)) {
       startedFresh(answer, `L10: ${label} starts, whatever StartGrant says`);
       const line = yield* w.startedLine(child.name, child.id);
-      expect(line?.body, `L14: ${label}: the started line names the sender as member`).toMatchObject({
+      expect(
+        line?.body,
+        `L14: ${label}: the started line names the sender as member`,
+      ).toMatchObject({
         member: encodeSender(sender),
       });
     } else {
@@ -482,7 +526,8 @@ const noSenderLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       c.requester,
     );
 
-    const parent = c.cause === "null" ? null : w.deliver(elsewhere.process, senderFrom("founder", "person"));
+    const parent =
+      c.cause === "null" ? null : w.deliver(elsewhere.process, senderFrom("founder", "person"));
     const child = w.fresh(c.program, requester.process, false);
     const before = snapshot(w.sql);
     const answer = yield* w.start(child, from(parent));
@@ -532,9 +577,17 @@ const removedLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
     const again = yield* w.start(child, from(parent));
 
     if (first !== undefined && Exit.isSuccess(first)) {
-      expect(again, "L12: a retry of a saved start id answers its started after the removal").toEqual(first);
+      expect(
+        again,
+        "L12: a retry of a saved start id answers its started after the removal",
+      ).toEqual(first);
     } else {
-      refused(w, again, before, `L12: a removed ${c.as} key with a grant ${requesterName[1]} -> ${c.program}`);
+      refused(
+        w,
+        again,
+        before,
+        `L12: a removed ${c.as} key with a grant ${requesterName[1]} -> ${c.program}`,
+      );
     }
   });
 
@@ -573,7 +626,10 @@ const ownerLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             startedFresh(placed, "L20: a member's input starts the requester");
             const recorded = encodeSender(sender);
             const line = yield* w.startedLine(middle.name, middle.id);
-            expect(line?.body, "L20: the requester's started line records its member").toMatchObject({
+            expect(
+              line?.body,
+              "L20: the requester's started line records its member",
+            ).toMatchObject({
               member: recorded,
             });
 
@@ -589,7 +645,11 @@ const ownerLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       yield* w.write([
         {
           id: `remove-${relation}`,
-          row: Relation.Row.cases.unrelated.make({ subject: subjectFor(subject), relation, object: FABRIKA }),
+          row: Relation.Row.cases.unrelated.make({
+            subject: subjectFor(subject),
+            relation,
+            object: FABRIKA,
+          }),
         },
       ]);
     }
@@ -599,12 +659,14 @@ const ownerLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       c.requester,
     );
 
-    const parent = c.cause === "null" ? null : w.deliver(elsewhere.process, senderFrom("founder", "person"));
+    const parent =
+      c.cause === "null" ? null : w.deliver(elsewhere.process, senderFrom("founder", "person"));
     const child = w.fresh(c.program, requester.process, false);
     const before = snapshot(w.sql);
     const answer = yield* w.start(child, from(parent));
     const label = `L20: member ${c.member}${c.removed ? " (removed)" : ""}, ${requester.program} -> ${c.program}, grants ${Formatter.format(c.grants)}`;
-    const allowed = c.member === "none" ? granted(c.grants, requester.program, c.program) : !c.removed;
+    const allowed =
+      c.member === "none" ? granted(c.grants, requester.program, c.program) : !c.removed;
 
     if (allowed) {
       startedFresh(answer, label);
@@ -616,7 +678,10 @@ const ownerLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           `${label}: with no recorded member, the started line has no member`,
         ).not.toHaveProperty("member");
       } else {
-        expect(line?.body, `${label}: the started line records the member it was checked against`).toMatchObject({
+        expect(
+          line?.body,
+          `${label}: the started line records the member it was checked against`,
+        ).toMatchObject({
           member: requester.recorded,
         });
       }
@@ -638,7 +703,9 @@ const prop = <A>(
     () =>
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
-        const property = fc.asyncProperty(arbitrary, (c) => Effect.runPromiseWith(context)(Effect.scoped(law(c))));
+        const property = fc.asyncProperty(arbitrary, (c) =>
+          Effect.runPromiseWith(context)(Effect.scoped(law(c))),
+        );
         const checks = { seed: SEED, numRuns, endOnFailure: true, examples: [...examples] };
         yield* Effect.promise(() => fc.assert(property, checks));
       }),
@@ -658,14 +725,20 @@ const raced = (open: Effect.Effect<Store, never, Scope.Scope>) =>
     // The look turn is the start's first; hold the next one, so the write turn comes after the removal.
     w.gate.turns = 0;
     w.gate.current = (turn) =>
-      turn === 1 ? Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(release))) : Effect.void;
+      turn === 1
+        ? Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(release)))
+        : Effect.void;
     const fiber = yield* Effect.forkChild(w.start(child, from(parent)));
     yield* Deferred.await(reached).pipe(Effect.timeout("10 seconds"), Effect.orDie);
     w.gate.current = undefined;
     yield* w.write([
       {
         id: "remove-owner",
-        row: Relation.Row.cases.unrelated.make({ subject: subjectFor(FOUNDER), relation: "owner", object: FABRIKA }),
+        row: Relation.Row.cases.unrelated.make({
+          subject: subjectFor(FOUNDER),
+          relation: "owner",
+          object: FABRIKA,
+        }),
       },
     ]);
     yield* Deferred.succeed(release, undefined);
@@ -719,7 +792,8 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
     prop(
       "L14: a sender's start names that sender as member, and a start with no sender and no recorded member has none",
       fc.tuple(SenderCase, NoSenderCase),
-      ([withSender, without]) => Effect.andThen(senderLaw(open)(withSender), noSenderLaw(open)(without)),
+      ([withSender, without]) =>
+        Effect.andThen(senderLaw(open)(withSender), noSenderLaw(open)(without)),
       100,
     );
     // Plant: the no-sender rule ignores the recorded owner (ChildrenLedger.ts). Plant: the start
@@ -747,7 +821,8 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
 
     // scenario: L15. The race is one path, not a space to walk: the gate holds the start after its
     // look turn, the memory store removes the owner, and the gate opens. Plant: drop the guard from `place`.
-    it.effect("scenario: L15: a relation removed between the look turn and the write turn refuses the start", () =>
-      Effect.scoped(raced(open)),
+    it.effect(
+      "scenario: L15: a relation removed between the look turn and the write turn refuses the start",
+      () => Effect.scoped(raced(open)),
     );
   });

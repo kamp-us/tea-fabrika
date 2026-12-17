@@ -1,8 +1,15 @@
 // A16 and A17 (ticket 3040): GitHub settings explain what to fix without changing what start or the editor accepts.
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Predicate, Result, Schema } from "effect";
+
 import { BranchPrefix } from "./Branch.ts";
-import { badPrefixes, goodPrefixes, settingsTexture, started, toToml } from "./Settings.test-support.ts";
+import {
+  badPrefixes,
+  goodPrefixes,
+  settingsTexture,
+  started,
+  toToml,
+} from "./Settings.test-support.ts";
 import { Workflow } from "./Settings.ts";
 
 // The rules before the wording changed, independent of the schemas under test.
@@ -16,7 +23,9 @@ const refusedWorkflows = (file: string) => [
   ".yml",
   "",
   // A drawn stem can already end in .yml or .yaml, so end the extensionless case with X.
-  ...["foo.yml", file].flatMap((stem) => [".json", ".YAML", "X"].map((suffix) => `${stem}${suffix}`)),
+  ...["foo.yml", file].flatMap((stem) =>
+    [".json", ".YAML", "X"].map((suffix) => `${stem}${suffix}`),
+  ),
   // (w3) Bad stem or path, with the right suffix.
   ...["/check", " a", "é"].map((end) => `${file}${end}.yml`),
   "dir/check.yaml",
@@ -69,14 +78,21 @@ for (const rule of rules) {
     ({ drawn }) =>
       Effect.gen(function* () {
         const key = `ci.github.${rule.key}`;
-        const values = rule.key === "workflow" ? refusedWorkflows(drawn.file) : refusedPrefixes(drawn.branch.part);
+        const values =
+          rule.key === "workflow"
+            ? refusedWorkflows(drawn.file)
+            : refusedPrefixes(drawn.branch.part);
 
         for (const value of values) {
           const file =
-            rule.key === "workflow" ? { workflow: value } : { workflow: "check.yaml", "branch-prefix": value };
+            rule.key === "workflow"
+              ? { workflow: value }
+              : { workflow: "check.yaml", "branch-prefix": value };
           const exit = yield* started(toToml(file));
           const label = `${key}: ${JSON.stringify(value)}`;
-          const error = Exit.isFailure(exit) ? Result.getOrUndefined(Cause.findError(exit.cause)) : undefined;
+          const error = Exit.isFailure(exit)
+            ? Result.getOrUndefined(Cause.findError(exit.cause))
+            : undefined;
 
           expect(error, label).toMatchObject({
             _tag: "SettingsError",
@@ -89,7 +105,12 @@ for (const rule of rules) {
             expect(error?.fault, label).toContain(advice);
           }
 
-          for (const hidden of ["RegExp", rule.pattern.source, "Its schema names no rule.", rule.notEchoed]) {
+          for (const hidden of [
+            "RegExp",
+            rule.pattern.source,
+            "Its schema names no rule.",
+            rule.notEchoed,
+          ]) {
             expect(error?.fault, label).not.toContain(hidden);
           }
         }
@@ -108,8 +129,20 @@ it.effect.prop(
   ({ drawn }) =>
     Effect.sync(() => {
       // (w1) Both suffixes and a stem made of just a dot; (p1) one or more parts, with no length limit.
-      const workflows = [`${drawn.file}.yml`, `${drawn.file}.yaml`, "A0_.-z.yml", "check.yaml", "..yml"];
-      const prefixes = [...goodPrefixes(drawn.branch), "A0/-b", "-", "a".repeat(201), drawn.branch.over];
+      const workflows = [
+        `${drawn.file}.yml`,
+        `${drawn.file}.yaml`,
+        "A0_.-z.yml",
+        "check.yaml",
+        "..yml",
+      ];
+      const prefixes = [
+        ...goodPrefixes(drawn.branch),
+        "A0/-b",
+        "-",
+        "a".repeat(201),
+        drawn.branch.over,
+      ];
 
       for (const value of [...workflows, ...refusedWorkflows(drawn.file), ...nonText]) {
         expect(isWorkflow(value), `Workflow: ${JSON.stringify(value)}`).toBe(
@@ -123,8 +156,12 @@ it.effect.prop(
         );
       }
 
-      expect(Schema.toJsonSchemaDocument(Workflow).schema).toMatchObject({ pattern: WORKFLOW_PATTERN.source });
-      expect(Schema.toJsonSchemaDocument(BranchPrefix).schema).toMatchObject({ pattern: PREFIX_PATTERN.source });
+      expect(Schema.toJsonSchemaDocument(Workflow).schema).toMatchObject({
+        pattern: WORKFLOW_PATTERN.source,
+      });
+      expect(Schema.toJsonSchemaDocument(BranchPrefix).schema).toMatchObject({
+        pattern: PREFIX_PATTERN.source,
+      });
     }),
   { arbitrary: { runs: 100 } },
 );

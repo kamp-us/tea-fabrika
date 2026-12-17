@@ -1,5 +1,6 @@
 import { globSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createVitest, type Vitest } from "vitest/node";
 
@@ -24,18 +25,27 @@ const BY_HAND = new Set(["kalfa/codehost"]);
 const scripts = (folder: string): Readonly<Record<string, string>> => {
   const manifest: unknown = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
   const found =
-    typeof manifest === "object" && manifest !== null && "scripts" in manifest ? manifest.scripts : undefined;
+    typeof manifest === "object" && manifest !== null && "scripts" in manifest
+      ? manifest.scripts
+      : undefined;
   return typeof found === "object" && found !== null ? (found as Record<string, string>) : {};
 };
 
 /** The package's integration files as the disk holds them, the independent side of IS2. */
 const onDisk = (folder: string): ReadonlyArray<string> =>
-  globSync("**/*.integration.test.*", { cwd: folder, exclude: (path) => path.includes("node_modules") })
+  globSync("**/*.integration.test.*", {
+    cwd: folder,
+    exclude: (path) => path.includes("node_modules"),
+  })
     .filter((file) => INTEGRATION.test(file))
     .toSorted();
 
 const listed = async (folder: string, config: string, filters: ReadonlyArray<string> = []) => {
-  const vitest = await createVitest("test", { root: folder, config: join(folder, config), watch: false });
+  const vitest = await createVitest("test", {
+    root: folder,
+    config: join(folder, config),
+    watch: false,
+  });
   try {
     const specs = await vitest.globTestSpecifications([...filters]);
     return [...new Set(specs.map((spec) => relative(folder, spec.moduleId)))].toSorted();
@@ -54,7 +64,10 @@ afterAll(() => root.close());
 const split = () =>
   root.projects
     .map((project) => ({ project, folder: project.config.root }))
-    .filter(({ folder }) => folder !== repo && !PLAIN.has(relative(repo, folder)) && onDisk(folder).length > 0);
+    .filter(
+      ({ folder }) =>
+        folder !== repo && !PLAIN.has(relative(repo, folder)) && onDisk(folder).length > 0,
+    );
 
 it("IS1: no project of a package that holds an integration file collects an integration file, run bare or given a folder that holds one", async () => {
   const checked = split();

@@ -17,16 +17,16 @@ failure) and the Shared names, `kalfa/GLOSSARY.md`. New words are under "New nam
 // The whole idea, a sketch. Names read in effect 4.1.3 and @alchemy.run/cloudflare 2.0.0-beta.85; nothing type-checked.
 
 // In the Ledger object: a wait from another object answers at once, Ready or Parked. Parked leaves one row, nothing running.
-const answer = yield* parked.wait("program-p1", "program/p1/inbox", Revision.make(4))
+const answer = yield * parked.wait("program-p1", "program/p1/inbox", Revision.make(4));
 //    ^ { _tag: "Ready", revision: 6 }   or   { _tag: "Parked" }
 
 // Later, an append to program/p1/inbox is kept. After it commits, the object takes the row out and hands one wake to
 // the app's Waker, in the background: the append answers Placed without waiting on it, and a failed wake is dropped.
-Waker.layer((reader, call) => Effect.tryPromise(() => env.PROGRAMS.getByName(reader).woken(call)))
+Waker.layer((reader, call) => Effect.tryPromise(() => env.PROGRAMS.getByName(reader).woken(call)));
 
 // In the reader's object: its class passes the wake on, and the stub's plain `wait` asks the Ledger again.
-woken = (call: unknown) => reader.woken(call)          // Reader.layer("program-p1") built once per object
-const revision = yield* ledger.wait("program/p1/inbox", Revision.make(4))   // RemoteLedger, through the stub: plain wait
+woken = (call: unknown) => reader.woken(call); // Reader.layer("program-p1") built once per object
+const revision = yield * ledger.wait("program/p1/inbox", Revision.make(4)); // RemoteLedger, through the stub: plain wait
 ```
 
 ## Doubts, at the top
@@ -121,21 +121,29 @@ Every block is a sketch. Names follow the ticket (`Waker`, ready, parked) and th
 
 ```ts
 // kalfa/ledger/src/cloudflare/Parked.ts (new)
-import { Context, type Effect, Schema } from "effect"
-import { Revision } from "../Entry.ts"
-import type { Failure } from "../Errors.ts"
+import { Context, type Effect, Schema } from "effect";
+
+import { Revision } from "../Entry.ts";
+import type { Failure } from "../Errors.ts";
 
 /** What a wait in the Ledger object answers at once: the stream is past `after`, or the wait is parked. */
 export const Waited = Schema.Union([
   Schema.TaggedStruct("Ready", { revision: Revision }),
   Schema.TaggedStruct("Parked", {}),
-])
-export type Waited = typeof Waited.Type
+]);
+export type Waited = typeof Waited.Type;
 
 /** A wait that never holds anything running in the Ledger object. `reader` is who the wake goes to. */
-export class ParkedWaits extends Context.Service<ParkedWaits, {
-  readonly wait: (reader: string, stream: string, after: Revision) => Effect.Effect<Waited, Failure>
-}>()("@kalfa/ledger/cloudflare/ParkedWaits") {}
+export class ParkedWaits extends Context.Service<
+  ParkedWaits,
+  {
+    readonly wait: (
+      reader: string,
+      stream: string,
+      after: Revision,
+    ) => Effect.Effect<Waited, Failure>;
+  }
+>()("@kalfa/ledger/cloudflare/ParkedWaits") {}
 ```
 
 ```ts
@@ -199,8 +207,12 @@ export const stub: (
 ### The wire (`internal/wire.ts`, changed: about 10 lines)
 
 ```ts
-export const WaitCall = Schema.Struct({ stream: Schema.String, after: Schema.Int, reader: Schema.String })  // + reader
-export const Waited = Schema.toCodecJson(Schema.Exit(Parked.Waited, Failure, defect))   // was Exit<Option<Revision>>
+export const WaitCall = Schema.Struct({
+  stream: Schema.String,
+  after: Schema.Int,
+  reader: Schema.String,
+}); // + reader
+export const Waited = Schema.toCodecJson(Schema.Exit(Parked.Waited, Failure, defect)); // was Exit<Option<Revision>>
 ```
 
 `WakeCall` lives in `Waker.ts`, since it is the app's call to its own reader class, not a Ledger call.
@@ -266,15 +278,19 @@ The call returns at once, either way.
 ```ts
 // a sketch of the loop, inside the one `ledger.wait` client span
 for (;;) {
-  const woke = yield* Effect.scoped(Effect.gen(function* () {
-    const next = yield* reader.next(stream)                  // subscribe BEFORE the call, so no wake is lost
-    const sent = yield* call.wait({ stream, after, reader: reader.name })
-    const answer = yield* yield* decodeWaited(sent)
-    if (answer._tag === "Ready") return Option.some(answer.revision)
-    yield* Effect.raceFirst(next, Effect.sleep(recheck))     // a wake, or the reader's own timer
-    return Option.none()
-  }))
-  if (Option.isSome(woke)) return woke.value                 // a wake is a hint: the loop asks again
+  const woke =
+    yield *
+    Effect.scoped(
+      Effect.gen(function* () {
+        const next = yield* reader.next(stream); // subscribe BEFORE the call, so no wake is lost
+        const sent = yield* call.wait({ stream, after, reader: reader.name });
+        const answer = yield* yield* decodeWaited(sent);
+        if (answer._tag === "Ready") return Option.some(answer.revision);
+        yield* Effect.raceFirst(next, Effect.sleep(recheck)); // a wake, or the reader's own timer
+        return Option.none();
+      }),
+    );
+  if (Option.isSome(woke)) return woke.value; // a wake is a hint: the loop asks again
 }
 ```
 
@@ -358,37 +374,37 @@ Electron.
 
 ### The Ledger object (`src/cloudflare/Parked.test.ts`, new)
 
-| Id | Law | Kind | Inputs | Plant |
-| --- | --- | --- | --- | --- |
-| P1 | A wait answers `Ready` with the head exactly when the head is past `after`, and `Parked` otherwise; a `Parked` answer leaves exactly one row for its reader and stream, a `Ready` one leaves none. Two parks of one reader on one stream keep the lower `after`. | test | (a), 100 runs | Compare with `>=` (a wait at the head answers `Ready`); keep `excluded.after` in the upsert (the later `after` wins, P4's lower wait is never woken). |
-| P2 | The served `wait` call returns at once: with the stand-in's clock stopped (`TestClock`, never moved), every served wait ends, and the channel's `running()` is 0 after each. | test | (a), 100 runs | Today's served wait: `ledger.wait(...)` with `Effect.timeoutOption(turn)` (the call does not end while the clock stands; `running()` is 1). |
-| P3 | A parked wait outlives the object's memory: park, close the layer's scope, build the layer again on the same stand-in storage (with a new Waker), then append past it: the new Waker gets exactly that wake. | test | (a), (g), 100 runs | Keep parks in a `Map` in the layer, not in a table (no wake after a rebuild). |
-| P4 | Each parked reader and stream gets exactly one wake, at the first write that kept an entry on that stream past its `after`, with the head after that write; a write that kept nothing, or kept entries only on other streams, wakes nobody; a second write wakes nobody until the reader parks again. An admission's own append to a parked stream wakes it, and the step's appends wake only when the transaction kept them. | test | (a), (b), 100 runs | Delete rows with `stream LIKE ? \|\| '%'` (a write to `a/bc` wakes `a/b`); compare `h.revision >= p.after`; leave the row in place after a wake (two wakes); sweep before the write (an admission's charge never wakes). |
-| P5 | A wake runs only after its entry is kept: each wake's Waker reads the stand-in's rows and finds the entry it was woken for. With a storage break armed in the write, no wake goes out and the parked row is kept; with a break armed in the sweep, the write answers as it would without one, and one `ledger.wake` span says the sweep's failure. | test | (a), (b), (d), 100 runs | Sweep inside the write's own `transactionSync` and hand the wakes out from inside it (a break at `commit` sends a wake for an entry not kept); let the sweep's failure reach the append (`StorageFailed` from a write that was kept). |
-| P6 | A failed wake is dropped: for every Waker texture of (c) that a stand-in can make, the write's `Exit` equals the same write's `Exit` on a Ledger object with no parked wait, it ends within 1 second of live time, later reads and waits answer the same, and the failure shows only in its `ledger.wake` span (`error.type` the error's tag, `_OTHER` for a defect or a throw, `TimeoutError` for a timeout). | test | (a), (b), (c), 50 runs | `yield*` each wake inside the wrapper, before the answer (the hang texture holds the append; the failing ones fail it). Drop the `yieldNow` (the synchronous throw texture reaches the append's stack). |
-| P7 | The Waker's timeout is read: with a drawn timeout of 1 to 60 seconds and a `send` that never answers, the wake's span ends with `error.type` of the timeout at exactly that time on the `TestClock`, and not before. | test | drawn timeout, 30 runs | Ignore `options.timeout` and use the default. |
-| P8 | Spans. A served wait makes one `ledger.wait` span with `messaging.system.name`, `messaging.operation.name` `wait`, `kalfa.ledger.after`, `messaging.destination.name` (a name only), `kalfa.ledger.reader`, `kalfa.ledger.answer` (`ready` or `parked`) and `kalfa.ledger.revision` when ready. Each wake makes one `ledger.wake` span with `messaging.system.name`, `messaging.operation.name` `wake`, `kalfa.ledger.reader`, `messaging.destination.name` and `kalfa.ledger.revision`, in the trace of the call that wrote. No span holds a body, metadata, an entry type or a slot (2082's needles). With the tracer off, a park, a write and its wakes make no span. | test | (a), (b), (c), 50 runs | One span for all of a write's wakes; put the entry's type on the wake span; start the wake with `Effect.withSpan` under a new root (a trace of its own). |
-| P9 | Guards. A served wait whose reader is no name, or whose call is not the wire's shape, dies naming the call; an `after` that is no revision dies naming `after`; a stream no append would take answers `Parked` and leaves no row; none of them changes what a later read or wait answers. | test | (f) | Take `Schema.String` for the reader with no name check (a row with reader `""` is kept). |
-| O1, O5 | 2088's laws, kept: `onStandIn` provides a Waker that records wakes; O5's served wait answers are `Exit<Waited>`. | test | as 2088's | as 2088's. |
+| Id     | Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Kind | Inputs                  | Plant                                                                                                                                                                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1     | A wait answers `Ready` with the head exactly when the head is past `after`, and `Parked` otherwise; a `Parked` answer leaves exactly one row for its reader and stream, a `Ready` one leaves none. Two parks of one reader on one stream keep the lower `after`.                                                                                                                                                                                                                                                                                                                                                                                                         | test | (a), 100 runs           | Compare with `>=` (a wait at the head answers `Ready`); keep `excluded.after` in the upsert (the later `after` wins, P4's lower wait is never woken).                                                                                 |
+| P2     | The served `wait` call returns at once: with the stand-in's clock stopped (`TestClock`, never moved), every served wait ends, and the channel's `running()` is 0 after each.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | test | (a), 100 runs           | Today's served wait: `ledger.wait(...)` with `Effect.timeoutOption(turn)` (the call does not end while the clock stands; `running()` is 1).                                                                                           |
+| P3     | A parked wait outlives the object's memory: park, close the layer's scope, build the layer again on the same stand-in storage (with a new Waker), then append past it: the new Waker gets exactly that wake.                                                                                                                                                                                                                                                                                                                                                                                                                                                             | test | (a), (g), 100 runs      | Keep parks in a `Map` in the layer, not in a table (no wake after a rebuild).                                                                                                                                                         |
+| P4     | Each parked reader and stream gets exactly one wake, at the first write that kept an entry on that stream past its `after`, with the head after that write; a write that kept nothing, or kept entries only on other streams, wakes nobody; a second write wakes nobody until the reader parks again. An admission's own append to a parked stream wakes it, and the step's appends wake only when the transaction kept them.                                                                                                                                                                                                                                            | test | (a), (b), 100 runs      | Delete rows with `stream LIKE ? \|\| '%'` (a write to `a/bc` wakes `a/b`); compare `h.revision >= p.after`; leave the row in place after a wake (two wakes); sweep before the write (an admission's charge never wakes).              |
+| P5     | A wake runs only after its entry is kept: each wake's Waker reads the stand-in's rows and finds the entry it was woken for. With a storage break armed in the write, no wake goes out and the parked row is kept; with a break armed in the sweep, the write answers as it would without one, and one `ledger.wake` span says the sweep's failure.                                                                                                                                                                                                                                                                                                                       | test | (a), (b), (d), 100 runs | Sweep inside the write's own `transactionSync` and hand the wakes out from inside it (a break at `commit` sends a wake for an entry not kept); let the sweep's failure reach the append (`StorageFailed` from a write that was kept). |
+| P6     | A failed wake is dropped: for every Waker texture of (c) that a stand-in can make, the write's `Exit` equals the same write's `Exit` on a Ledger object with no parked wait, it ends within 1 second of live time, later reads and waits answer the same, and the failure shows only in its `ledger.wake` span (`error.type` the error's tag, `_OTHER` for a defect or a throw, `TimeoutError` for a timeout).                                                                                                                                                                                                                                                           | test | (a), (b), (c), 50 runs  | `yield*` each wake inside the wrapper, before the answer (the hang texture holds the append; the failing ones fail it). Drop the `yieldNow` (the synchronous throw texture reaches the append's stack).                               |
+| P7     | The Waker's timeout is read: with a drawn timeout of 1 to 60 seconds and a `send` that never answers, the wake's span ends with `error.type` of the timeout at exactly that time on the `TestClock`, and not before.                                                                                                                                                                                                                                                                                                                                                                                                                                                     | test | drawn timeout, 30 runs  | Ignore `options.timeout` and use the default.                                                                                                                                                                                         |
+| P8     | Spans. A served wait makes one `ledger.wait` span with `messaging.system.name`, `messaging.operation.name` `wait`, `kalfa.ledger.after`, `messaging.destination.name` (a name only), `kalfa.ledger.reader`, `kalfa.ledger.answer` (`ready` or `parked`) and `kalfa.ledger.revision` when ready. Each wake makes one `ledger.wake` span with `messaging.system.name`, `messaging.operation.name` `wake`, `kalfa.ledger.reader`, `messaging.destination.name` and `kalfa.ledger.revision`, in the trace of the call that wrote. No span holds a body, metadata, an entry type or a slot (2082's needles). With the tracer off, a park, a write and its wakes make no span. | test | (a), (b), (c), 50 runs  | One span for all of a write's wakes; put the entry's type on the wake span; start the wake with `Effect.withSpan` under a new root (a trace of its own).                                                                              |
+| P9     | Guards. A served wait whose reader is no name, or whose call is not the wire's shape, dies naming the call; an `after` that is no revision dies naming `after`; a stream no append would take answers `Parked` and leaves no row; none of them changes what a later read or wait answers.                                                                                                                                                                                                                                                                                                                                                                                | test | (f)                     | Take `Schema.String` for the reader with no name check (a row with reader `""` is kept).                                                                                                                                              |
+| O1, O5 | 2088's laws, kept: `onStandIn` provides a Waker that records wakes; O5's served wait answers are `Exit<Waited>`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | test | as 2088's               | as 2088's.                                                                                                                                                                                                                            |
 
 ### The stub and the reader (`src/cloudflare/StubWait.test.ts`, new; `Stub.test.ts` amended)
 
-| Id | Law | Kind | Inputs | Plant |
-| --- | --- | --- | --- | --- |
-| K1 | The wait laws W1 to W5 (`LedgerTest.waits`) pass through the stub over the channel, with the stand-in's Waker reaching each stub's `Reader` through `structuredClone`, and a recheck of 1 hour, so only a wake can end a wait. (S1 amended.) | test | the suite's own, 100 runs | The stub ignores `reader.next` and waits only for its recheck (W2 runs past its time). |
-| K2 | No wake is lost between the park and its answer: with the `Parked` answer held back until the wake was handed to the reader, the wait still answers with the 1-hour recheck. | test | (h), 50 runs | Subscribe after the call answered (the held-back case waits an hour). |
-| K3 | A missed wake is caught by the recheck: with a Waker that drops every wake, a wait answers once the `TestClock` passes a drawn recheck of 1 to 120 seconds after the write, not before, with one more `wait` call than parks. | test | drawn recheck, (c) dropping, 30 runs | Ignore `options.recheck` and use the default. |
-| K4 | A wake is a hint: for every (e) call a `Reader` gets, `woken` never fails or dies; a wait woken by a call for its stream asks the Ledger again and answers only a revision past its `after` and at most the head; a forged revision is never answered; junk and other streams' wakes end no wait. | test | (e), 100 runs | Answer the wake's own revision when it is past `after` (a forged revision is answered). |
-| K5 | The stub's `ParkedWaits.wait` answers what the object's answers, for each (a) case, and as every stub call does: an answer that does not decode fails `BadRow`, a call that never reached the object `Unreachable`. It sends exactly one call and never waits. | test | (a), 2088's (b), (c), 100 runs | Decode `Parked` as `Ready` with revision 0. |
-| K6 | `Reader.layer` with a name of (f) dies naming `reader`; with a good name it builds. | test | (f) | Accept `""`. |
-| S2, S3, S7 | 2088's laws, amended: S2's wait carries `Parked` answers before its `Ready`; S7's one client span covers every call of a wait, parked ones included. | test | as 2088's | as 2088's. |
+| Id         | Law                                                                                                                                                                                                                                                                                               | Kind | Inputs                               | Plant                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------ | --------------------------------------------------------------------------------------- |
+| K1         | The wait laws W1 to W5 (`LedgerTest.waits`) pass through the stub over the channel, with the stand-in's Waker reaching each stub's `Reader` through `structuredClone`, and a recheck of 1 hour, so only a wake can end a wait. (S1 amended.)                                                      | test | the suite's own, 100 runs            | The stub ignores `reader.next` and waits only for its recheck (W2 runs past its time).  |
+| K2         | No wake is lost between the park and its answer: with the `Parked` answer held back until the wake was handed to the reader, the wait still answers with the 1-hour recheck.                                                                                                                      | test | (h), 50 runs                         | Subscribe after the call answered (the held-back case waits an hour).                   |
+| K3         | A missed wake is caught by the recheck: with a Waker that drops every wake, a wait answers once the `TestClock` passes a drawn recheck of 1 to 120 seconds after the write, not before, with one more `wait` call than parks.                                                                     | test | drawn recheck, (c) dropping, 30 runs | Ignore `options.recheck` and use the default.                                           |
+| K4         | A wake is a hint: for every (e) call a `Reader` gets, `woken` never fails or dies; a wait woken by a call for its stream asks the Ledger again and answers only a revision past its `after` and at most the head; a forged revision is never answered; junk and other streams' wakes end no wait. | test | (e), 100 runs                        | Answer the wake's own revision when it is past `after` (a forged revision is answered). |
+| K5         | The stub's `ParkedWaits.wait` answers what the object's answers, for each (a) case, and as every stub call does: an answer that does not decode fails `BadRow`, a call that never reached the object `Unreachable`. It sends exactly one call and never waits.                                    | test | (a), 2088's (b), (c), 100 runs       | Decode `Parked` as `Ready` with revision 0.                                             |
+| K6         | `Reader.layer` with a name of (f) dies naming `reader`; with a good name it builds.                                                                                                                                                                                                               | test | (f)                                  | Accept `""`.                                                                            |
+| S2, S3, S7 | 2088's laws, amended: S2's wait carries `Parked` answers before its `Ready`; S7's one client span covers every call of a wait, parked ones included.                                                                                                                                              | test | as 2088's                            | as 2088's.                                                                              |
 
 ### Types (`src/cloudflare/Cloudflare.types.test.ts`, C1 amended)
 
-| Id | Law | Kind | Plant |
-| --- | --- | --- | --- |
-| C1 | `stub` returns `Layer<RemoteLedger \| ParkedWaits, never, Reader>`; `layer`'s requirements include `Waker`; `Calls["wait"]`'s call has `reader`; `Waited`'s tags are exactly `"Ready" \| "Parked"`. | type | Make `stub`'s requirement `never` with an optional reader; add a third `Waited` case. |
-| C9 | The core (`src/index.ts`) exports none of `Waited`, `ParkedWaits`, `Waker`, `Reader`: ready and parked are `/cloudflare`'s words only. | type | Re-export `Waited` from `src/index.ts`. |
+| Id  | Law                                                                                                                                                                                                 | Kind | Plant                                                                                 |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------- |
+| C1  | `stub` returns `Layer<RemoteLedger \| ParkedWaits, never, Reader>`; `layer`'s requirements include `Waker`; `Calls["wait"]`'s call has `reader`; `Waited`'s tags are exactly `"Ready" \| "Parked"`. | type | Make `stub`'s requirement `never` with an optional reader; add a third `Waited` case. |
+| C9  | The core (`src/index.ts`) exports none of `Waited`, `ParkedWaits`, `Waker`, `Reader`: ready and parked are `/cloudflare`'s words only.                                                              | type | Re-export `Waited` from `src/index.ts`.                                               |
 
 ### On workerd (`Laws.integration.test.ts`, amended)
 
@@ -397,11 +413,11 @@ The fixture Worker (`ledger-worker.test-support.ts`) gains: a `Waker.layer` in `
 `woken` method; `woken` on `Hanger` (never answers) and `Spinner` (spins its rounds); every stub in `Callers` with a
 recheck of 1 hour.
 
-| Id | Law | Kind | Plant |
-| --- | --- | --- | --- |
-| C2 | The suites through the stub inside workerd, `waits` included, now with parked waits and a 1-hour recheck: every wait ends by a wake that crossed two real object calls. | test (existing, through new fixture) | The fixture's Waker sends to a namespace no reader is in (W2 runs past its time). |
-| C7 | 2088's failing-class test, run again with a wait parked on the stream by a reader of each failing class (a Thrower, a Hanger and a Spinner) and by one `Callers` reader: an append past them answers `Placed` in under 2 seconds (logged as an `R FACT` line), and the `Callers` reader's wait still ends. | test (existing, extended) | `yield*` the wakes inside the append in the wrapper (the Hanger's wake holds the append). |
-| C8 | A parked wait leaves the call: through a `Callers` stub, `ParkedWaits.wait` on an empty stream answers `Parked` in under 1 second, and a later append from another `Callers` object wakes a stub `wait` parked from the first within 5 seconds. Both times are logged as `R FACT` lines. | test (new) | Today's served wait (the call holds, so `Parked` never answers; the wait answers only at its 20-second turn). |
+| Id  | Law                                                                                                                                                                                                                                                                                                        | Kind                                 | Plant                                                                                                         |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| C2  | The suites through the stub inside workerd, `waits` included, now with parked waits and a 1-hour recheck: every wait ends by a wake that crossed two real object calls.                                                                                                                                    | test (existing, through new fixture) | The fixture's Waker sends to a namespace no reader is in (W2 runs past its time).                             |
+| C7  | 2088's failing-class test, run again with a wait parked on the stream by a reader of each failing class (a Thrower, a Hanger and a Spinner) and by one `Callers` reader: an append past them answers `Placed` in under 2 seconds (logged as an `R FACT` line), and the `Callers` reader's wait still ends. | test (existing, extended)            | `yield*` the wakes inside the append in the wrapper (the Hanger's wake holds the append).                     |
+| C8  | A parked wait leaves the call: through a `Callers` stub, `ParkedWaits.wait` on an empty stream answers `Parked` in under 1 second, and a later append from another `Callers` object wakes a stub `wait` parked from the first within 5 seconds. Both times are logged as `R FACT` lines.                   | test (new)                           | Today's served wait (the call holds, so `Parked` never answers; the wait answers only at its 20-second turn). |
 
 No law shows the object really hibernating: the local runtime does not let a test see that. P2 and P3 show the
 object holds nothing and loses nothing when its memory goes, which is what hibernation needs.
@@ -432,27 +448,27 @@ the same comments as today's), `fabrika/no-effect-run-outside-edge` (the only ru
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/ledger/src/cloudflare/Parked.ts` | new: `Waited`, `ParkedWaits` | 40 |
-| `kalfa/ledger/src/cloudflare/Waker.ts` | new: `Wake`, `WakeCall`, `Waker`, `layer` with its timeout | 60 |
-| `kalfa/ledger/src/cloudflare/Reader.ts` | new: `Reader`, `layer` (a `PubSub` of stream names), `woken`, `next` | 60 |
-| `kalfa/ledger/src/cloudflare/internal/parking.ts` | new: the table, `wait` (park), the sweep, `wrap`, the wake span | 160 |
-| `kalfa/ledger/src/cloudflare/LedgerObject.ts` | `layer` builds parking over the database, wraps the Ledger, gives `ParkedWaits`, needs `Waker`; `serve`'s `wait` parks; `TURN` and `serveTurning` deleted | +30, -20 |
-| `kalfa/ledger/src/cloudflare/Stub.ts` | `wait`'s loop with `Reader` and `recheck`; `ParkedWaits` over the call; the layer needs `Reader` | +55, -10 |
-| `kalfa/ledger/src/cloudflare/internal/wire.ts` | `WaitCall.reader`; `Waited` is `Exit<Waited>` | +5, -3 |
-| `kalfa/ledger/src/cloudflare/index.ts` | exports the new names; the doc names parked waits and the Waker | +8 |
-| `kalfa/ledger/src/internal/spans.ts` | `reader` attribute, `wakeStart` | +10 |
-| `kalfa/ledger/src/cloudflare/Parked.test.ts` | new: P1 to P9 | tests only |
-| `kalfa/ledger/src/cloudflare/StubWait.test.ts` | new: K2 to K6 | tests only |
-| `kalfa/ledger/src/cloudflare/Stub.test.ts` | S1 (K1), S2, S3, S7 amended; `Reader` provided | tests only |
-| `kalfa/ledger/src/cloudflare/Object.test.ts` | `onStandIn` provides a recording Waker; O5's wait answers | tests only, about 15 lines |
-| `kalfa/ledger/src/cloudflare/{Storage,Channel,Answers}.test-support.ts` | the stand-in records `waitUntil` promises and reads `ledger_parked`; the channel routes wakes to readers and can hold an answer back (h); `waitTurns` becomes parked answers | tests only |
-| `kalfa/ledger/src/cloudflare/Cloudflare.types.test.ts` | C1 amended, C9 | tests only |
-| `kalfa/ledger/src/cloudflare/ledger-worker.test-support.ts` | the Waker, `Reader` and `woken` methods, recheck 1 hour | tests only, about 40 lines |
-| `kalfa/ledger/src/cloudflare/Laws.integration.test.ts` | C7 extended, C8 | tests only |
-| `kalfa/ledger/README.md` | "The Ledger on Cloudflare": the class provides a Waker, a reader class has `woken`, the stub needs a `Reader`; the "Waits and lists" bullet on turns | prose |
-| `kalfa/ledger/GLOSSARY.md` | the new names below | prose |
+| File                                                                    | Change                                                                                                                                                                       | Product lines expected     |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `kalfa/ledger/src/cloudflare/Parked.ts`                                 | new: `Waited`, `ParkedWaits`                                                                                                                                                 | 40                         |
+| `kalfa/ledger/src/cloudflare/Waker.ts`                                  | new: `Wake`, `WakeCall`, `Waker`, `layer` with its timeout                                                                                                                   | 60                         |
+| `kalfa/ledger/src/cloudflare/Reader.ts`                                 | new: `Reader`, `layer` (a `PubSub` of stream names), `woken`, `next`                                                                                                         | 60                         |
+| `kalfa/ledger/src/cloudflare/internal/parking.ts`                       | new: the table, `wait` (park), the sweep, `wrap`, the wake span                                                                                                              | 160                        |
+| `kalfa/ledger/src/cloudflare/LedgerObject.ts`                           | `layer` builds parking over the database, wraps the Ledger, gives `ParkedWaits`, needs `Waker`; `serve`'s `wait` parks; `TURN` and `serveTurning` deleted                    | +30, -20                   |
+| `kalfa/ledger/src/cloudflare/Stub.ts`                                   | `wait`'s loop with `Reader` and `recheck`; `ParkedWaits` over the call; the layer needs `Reader`                                                                             | +55, -10                   |
+| `kalfa/ledger/src/cloudflare/internal/wire.ts`                          | `WaitCall.reader`; `Waited` is `Exit<Waited>`                                                                                                                                | +5, -3                     |
+| `kalfa/ledger/src/cloudflare/index.ts`                                  | exports the new names; the doc names parked waits and the Waker                                                                                                              | +8                         |
+| `kalfa/ledger/src/internal/spans.ts`                                    | `reader` attribute, `wakeStart`                                                                                                                                              | +10                        |
+| `kalfa/ledger/src/cloudflare/Parked.test.ts`                            | new: P1 to P9                                                                                                                                                                | tests only                 |
+| `kalfa/ledger/src/cloudflare/StubWait.test.ts`                          | new: K2 to K6                                                                                                                                                                | tests only                 |
+| `kalfa/ledger/src/cloudflare/Stub.test.ts`                              | S1 (K1), S2, S3, S7 amended; `Reader` provided                                                                                                                               | tests only                 |
+| `kalfa/ledger/src/cloudflare/Object.test.ts`                            | `onStandIn` provides a recording Waker; O5's wait answers                                                                                                                    | tests only, about 15 lines |
+| `kalfa/ledger/src/cloudflare/{Storage,Channel,Answers}.test-support.ts` | the stand-in records `waitUntil` promises and reads `ledger_parked`; the channel routes wakes to readers and can hold an answer back (h); `waitTurns` becomes parked answers | tests only                 |
+| `kalfa/ledger/src/cloudflare/Cloudflare.types.test.ts`                  | C1 amended, C9                                                                                                                                                               | tests only                 |
+| `kalfa/ledger/src/cloudflare/ledger-worker.test-support.ts`             | the Waker, `Reader` and `woken` methods, recheck 1 hour                                                                                                                      | tests only, about 40 lines |
+| `kalfa/ledger/src/cloudflare/Laws.integration.test.ts`                  | C7 extended, C8                                                                                                                                                              | tests only                 |
+| `kalfa/ledger/README.md`                                                | "The Ledger on Cloudflare": the class provides a Waker, a reader class has `woken`, the stub needs a `Reader`; the "Waits and lists" bullet on turns                         | prose                      |
+| `kalfa/ledger/GLOSSARY.md`                                              | the new names below                                                                                                                                                          | prose                      |
 
 About 400 product lines added, 35 removed. No new dependency: `PubSub`, `Effect.raceFirst`, `Effect.timeout` are
 effect 4.1.3's. `package.json` does not change.
@@ -493,19 +509,19 @@ For `kalfa/ledger/GLOSSARY.md`, under "New names":
 
 - Doubts 1 to 4 above (70% to 75%).
 - 5. **The woken stub asks the Ledger again and never answers the wake's revision.** 85%. Mesa's hint rule and issue
-  1876. Cost: one more object call per woken wait.
+  6. Cost: one more object call per woken wait.
 - 6. **No alarm, no retry of a failed wake, no expiry of parked rows.** 85%. Rule 2 of 1876: a wake is a hint, and the
-  reader's recheck is its catch-up. An alarm would be a timer in the Ledger object, which this ticket removes. A dead
-  reader's row is cleared by the next append to its stream, at the cost of one dropped wake.
+     reader's recheck is its catch-up. An alarm would be a timer in the Ledger object, which this ticket removes. A dead
+     reader's row is cleared by the next append to its stream, at the cost of one dropped wake.
 - 7. **The stub gives `ParkedWaits` too.** 80%. 2146's runner must park without holding a fiber, which plain `wait`
-  cannot. It is one call and one decode beside the existing four.
+     cannot. It is one call and one decode beside the existing four.
 - 8. **New laws in new files** (`Parked.test.ts`, `StubWait.test.ts`), so 3221's edits to `Object.test.ts` and
-  `Stub.test.ts` meet only a few changed lines. 90%.
+     `Stub.test.ts` meet only a few changed lines. 90%.
 - 9. **A reader name is any name a stream may have** (`Checks.isName`), with no length cap. 80%. The Ledger only stores
-  and hands it back; the app's Waker gives it meaning.
+     and hands it back; the app's Waker gives it meaning.
 - 10. **`serveTurning` and `TURN` go.** 90%. Nothing holds a wait in the object any more; the recheck is the stub's.
 - 11. **`Waker.layer` hands the reader's class a `WakeCall` it encodes, and `Reader.woken` decodes it.** 85%. The same
-  split as `stub` and `serve`: the app's class only passes data through.
+      split as `stub` and `serve`: the app's class only passes data through.
 
 ## Validation
 

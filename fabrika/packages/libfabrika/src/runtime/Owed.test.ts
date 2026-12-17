@@ -31,13 +31,20 @@ import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Cause, Effect, Exit, Match, Predicate, Result, Schema, Scope, type Types } from "effect";
 
-const Model = Schema.Struct({ started: Schema.Array(Schema.Int), settled: Schema.Array(Schema.String) });
+const Model = Schema.Struct({
+  started: Schema.Array(Schema.Int),
+  settled: Schema.Array(Schema.String),
+});
 
 const Msg = Schema.TaggedUnion({ start: { value: Schema.Int } });
 
 const Unavailable = Schema.TaggedStruct("unavailable", {});
 
-const job = Cmd.make("job", { input: Schema.Struct({ value: Schema.Int }), ok: Schema.Int, err: ["unavailable"] });
+const job = Cmd.make("job", {
+  input: Schema.Struct({ value: Schema.Int }),
+  ok: Schema.Int,
+  err: ["unavailable"],
+});
 
 const Job = Schema.TaggedStruct("job", { value: Schema.Int });
 
@@ -45,7 +52,11 @@ const Job = Schema.TaggedStruct("job", { value: Schema.Int });
 const Logged = Schema.Union([
   Msg.cases.start,
   Schema.TaggedStruct("job_ok", { cmd: Job, value: Schema.Int, at: Schema.Number }),
-  Schema.TaggedStruct("job_err", { cmd: Job, error: Schema.Struct({ _tag: Schema.String }), at: Schema.Number }),
+  Schema.TaggedStruct("job_err", {
+    cmd: Job,
+    error: Schema.Struct({ _tag: Schema.String }),
+    at: Schema.Number,
+  }),
 ]);
 
 /** tea's store reads a schema through `safeParse`; this reads an Effect Schema that way. */
@@ -65,7 +76,10 @@ const machine = Machine.make({
   update: {
     start: (s, m) => [{ ...s, started: [...s.started, m.value] }, [job({ value: m.value })]],
     job_ok: (s, m) => [{ ...s, settled: [...s.settled, `ok:${m.cmd.value}:${m.value}`] }, []],
-    job_err: (s, m) => [{ ...s, settled: [...s.settled, `err:${m.cmd.value}:${m.error._tag}`] }, []],
+    job_err: (s, m) => [
+      { ...s, settled: [...s.settled, `err:${m.cmd.value}:${m.error._tag}`] },
+      [],
+    ],
   },
 });
 
@@ -100,16 +114,23 @@ interface Handed {
 }
 
 /** A promise the law waits on rejected: the law's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise of tea's store or journal inside the law's Effect. */
 const promised = <A>(run: () => PromiseLike<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => TestFailure.make({ cause }) });
 
 const storeOn = (journal: ReturnType<typeof memoryJournal>) =>
-  eventSourcedStore(journal, { state: teaSchema(Model), message: teaSchema(Logged), command: teaSchema(Job) });
+  eventSourcedStore(journal, {
+    state: teaSchema(Model),
+    message: teaSchema(Logged),
+    command: teaSchema(Job),
+  });
 
 /** One start of the engine on `store`, in a scope of its own, run until it is idle. */
 const boot = (
@@ -146,7 +167,10 @@ class World {
   started: Started | undefined;
 
   /** The handler: a `done` job answers its value times ten, an `owed` one answers `owed()`. */
-  readonly handle = (cmd: { readonly value: number }, ctx: unknown): Effect.Effect<number | Owed> => {
+  readonly handle = (
+    cmd: { readonly value: number },
+    ctx: unknown,
+  ): Effect.Effect<number | Owed> => {
     const id = deliveryIdOf(ctx);
     expect(id, "a logged call carries its delivery id").toBeTypeOf("number");
     this.handed.push({ id: id ?? -1, value: cmd.value });
@@ -212,7 +236,11 @@ const ids = (list: ReadonlyArray<{ readonly id: number }>) => list.map(({ id }) 
 const refusals = (exit: Exit.Exit<void, unknown>): ReadonlyArray<unknown> =>
   Exit.isFailure(exit)
     ? exit.cause.reasons.flatMap((reason) => {
-        const thrown = Cause.isDieReason(reason) ? reason.defect : Cause.isFailReason(reason) ? reason.error : null;
+        const thrown = Cause.isDieReason(reason)
+          ? reason.defect
+          : Cause.isFailReason(reason)
+            ? reason.error
+            : null;
 
         return Predicate.hasProperty(thrown, "cause") && Predicate.hasProperty(thrown.cause, "_tag")
           ? [thrown.cause._tag]
@@ -228,7 +256,9 @@ const start = (m: Expected, w: World, ending: "done" | "owed") =>
     const value = m.next++;
     w.plan.set(value, ending);
     const before = w.handed.length;
-    expect(Exit.isSuccess(yield* w.send(w.live.dispatch(Msg.cases.start.make({ value }))))).toBe(true);
+    expect(Exit.isSuccess(yield* w.send(w.live.dispatch(Msg.cases.start.make({ value }))))).toBe(
+      true,
+    );
     const fresh = w.handed.slice(before);
     expect(
       fresh.map((h) => h.value),
@@ -252,9 +282,10 @@ const restart = (m: Expected, w: World) =>
     w.store = storeOn(w.journal);
     const before = w.handed.length;
     yield* w.boot();
-    expect(w.handed.slice(before), "P1: the next start hands each owed job out again, with its first id").toEqual(
-      m.owed,
-    );
+    expect(
+      w.handed.slice(before),
+      "P1: the next start hands each owed job out again, with its first id",
+    ).toEqual(m.owed);
     expect(ids(yield* w.surviving())).toEqual(ids(m.owed));
     expect(w.live.getState().settled).toEqual(m.settled);
 
@@ -267,7 +298,11 @@ const restart = (m: Expected, w: World) =>
     }
   });
 
-const answer = (m: Expected, w: World, { pick, err, value, at }: Types.ExtractTag<Move, "answer">) =>
+const answer = (
+  m: Expected,
+  w: World,
+  { pick, err, value, at }: Types.ExtractTag<Move, "answer">,
+) =>
   Effect.gen(function* () {
     const entry = m.owed[pick % m.owed.length]!;
     const persisted = (yield* w.surviving()).find((d) => d.id === entry.id);
@@ -303,9 +338,10 @@ const again = (m: Expected, w: World, { pick, err, value, at }: Types.ExtractTag
     const before = yield* w.records();
     const cmd = job({ value: entry.value });
     const reply = err ? job.err(cmd, Unavailable.make({}), at) : job.ok(cmd, value, at);
-    expect(Exit.isSuccess(yield* w.send(w.live.dispatch(reply, { answerTo: entry.id }))), "P2: a repeat resolves").toBe(
-      true,
-    );
+    expect(
+      Exit.isSuccess(yield* w.send(w.live.dispatch(reply, { answerTo: entry.id }))),
+      "P2: a repeat resolves",
+    ).toBe(true);
     expect(yield* w.records(), "P2: a repeat answer writes nothing").toEqual(before);
     expect(w.live.getState().settled, "P2: a repeat answer folds nothing").toEqual(m.settled);
     reached.add(entry.cold ? "repeat after restart" : "repeat");
@@ -316,7 +352,9 @@ const stranger = (m: Expected, w: World, offset: number) =>
     const id = Math.max(0, ...ids(w.handed)) + 1 + offset;
     const before = yield* w.records();
     const exit = yield* w.send(w.live.dispatch(job.ok(job({ value: 0 }), 1, 1), { answerTo: id }));
-    expect(refusals(exit), "P2: an id never owed is refused as unknown_answer").toEqual(["unknown_answer"]);
+    expect(refusals(exit), "P2: an id never owed is refused as unknown_answer").toEqual([
+      "unknown_answer",
+    ]);
     expect(yield* w.records(), "P2: a refused answer writes nothing").toEqual(before);
     expect(w.live.getState().settled).toEqual(m.settled);
     reached.add("refused");
@@ -359,7 +397,14 @@ describe("P1 and P2 the patched tea hands owed work out again and takes its answ
 
   // Coverage: the walks above must reach each case at least once, or the law proved less than it says.
   it("scenario: P1 and P2's generated walks reached an owed job, a second hand-out, an answer, a repeat in the same start and after a restart, and a refusal", () => {
-    for (const name of ["owed", "handed again", "answered", "repeat", "repeat after restart", "refused"]) {
+    for (const name of [
+      "owed",
+      "handed again",
+      "answered",
+      "repeat",
+      "repeat after restart",
+      "refused",
+    ]) {
       expect(reached, `no run reached: ${name}`).toContain(name);
     }
   });

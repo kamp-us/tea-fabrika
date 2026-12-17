@@ -8,6 +8,7 @@
  * the private key lives only in the closure of the signer it answers, so it is in no value Identity makes. Neither the words nor the label are on a span.
  */
 import { Effect, Redacted, Result, Schema } from "effect";
+
 import { WordsRefused } from "./Errors.ts";
 import { fromPublicKey, type KeyId } from "./Ids.ts";
 import { publicKeyFrom, sign } from "./internal/ed25519.ts";
@@ -44,7 +45,9 @@ const keyOf = (privateKey: Uint8Array): KeyId => fromPublicKey(publicKeyFrom(pri
  *
  * @category constructors
  */
-export const make: (label: Label) => Effect.Effect<Sheet> = Effect.fn("identity.sheet")(function* (label: Label) {
+export const make: (label: Label) => Effect.Effect<Sheet> = Effect.fn("identity.sheet")(function* (
+  label: Label,
+) {
   const bytes = draw();
   const key = keyOf(seed(bytes, label));
 

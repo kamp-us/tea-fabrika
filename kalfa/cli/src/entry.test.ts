@@ -8,8 +8,10 @@
 // - `KALFA_HERE` is the run folder, resolved against the current folder, unless it is missing or empty: then the run folder is
 //   the current folder.
 import { posix } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
+
 import { entry } from "./internal/entry.ts";
 
 const check = { arbitrary: { seed: 119120, runs: 100 } };
@@ -50,7 +52,10 @@ it.prop(
       ...(skip === "missing" ? {} : { KALFA_SKIP_INFER: skip === "empty" ? "" : "1" }),
       ...(here === "missing"
         ? {}
-        : { KALFA_HERE: here === "empty" ? "" : "relative" in here ? here.relative : `/${here.absolute}` }),
+        : {
+            KALFA_HERE:
+              here === "empty" ? "" : "relative" in here ? here.relative : `/${here.absolute}`,
+          }),
     };
 
     const folder = `/work/${cwd}`;

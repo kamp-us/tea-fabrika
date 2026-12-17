@@ -47,12 +47,12 @@ can pick the plain way; then law G4 below reads each group file's text instead.
 
 One group is a set of laws that runs in one file. The four groups, named for what their laws claim:
 
-| Group | Laws | What they claim | Measured s |
-|---|---|---|---|
-| `charges` | Q5, Q16, Q8 | what a write is charged: exact bytes, no recovery room for ordinary work, and a fault when the recovery reserve runs out | 19.4 |
-| `full` | Q17, Q7, pinned Q7 | a program at its cap: an admitted step settles once, and a full program still records failure and cleanup | 22.0 |
-| `replay` | Q18, pinned Q18 | accepted history replays under exhausted windows | 26.7 |
-| `timers` | Q19, pinned Q19 | quota-refused timers keep saved work and land later | 15.1 |
+| Group     | Laws               | What they claim                                                                                                          | Measured s |
+| --------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| `charges` | Q5, Q16, Q8        | what a write is charged: exact bytes, no recovery room for ordinary work, and a fault when the recovery reserve runs out | 19.4       |
+| `full`    | Q17, Q7, pinned Q7 | a program at its cap: an admitted step settles once, and a full program still records failure and cleanup                | 22.0       |
+| `replay`  | Q18, pinned Q18    | accepted history replays under exhausted windows                                                                         | 26.7       |
+| `timers`  | Q19, pinned Q19    | quota-refused timers keep saved work and land later                                                                      | 15.1       |
 
 `next/packages/libfabrika/src/runtime/QuotaRunnerTest.ts`, sketch. Every law's body, inputs, `runs` and seed stay exactly
 as they are; only where each `it` sits moves.
@@ -108,7 +108,11 @@ its history follows. Its last line, `QuotaRunnerTest.suite(open);`, goes, `open`
 import * as Path from "node:path";
 
 /** A group file's name, `QuotaRunner.<group>.test.ts`: decoding it gives the group, and refuses any other name. */
-export const File = Schema.TemplateLiteralParser(["QuotaRunner.", Schema.Literals(QuotaRunnerTest.groups), ".test.ts"]);
+export const File = Schema.TemplateLiteralParser([
+  "QuotaRunner.",
+  Schema.Literals(QuotaRunnerTest.groups),
+  ".test.ts",
+]);
 
 /** Runs the group the calling file is named for. A file named for no group throws when it loads, so its run is red. */
 export const run = (file: string) => {
@@ -153,13 +157,13 @@ red. Law G4 is red too, because the folder then holds no `replay` file.
 
 ## Laws
 
-| Id | Kind | Law | Generated inputs | Plant (the wrong code that turns it red) |
-|---|---|---|---|---|
-| G1 | type, `src/node/QuotaRunnerGroups.test.ts` | `suite`'s group is exactly `"charges" \| "full" \| "replay" \| "timers"`: `expectTypeOf<Parameters<typeof QuotaRunnerTest.suite>[1]>().toEqualTypeOf<…>()`. An unknown group, a plain `string` and no group at all do not compile. | No: a type has no input to draw. | `suite = (open: Open, group?: Group)` (the type gains `undefined`), or `group: string`: `pnpm typecheck` is red. |
-| G2 | type, `QuotaRunnerTest.ts` itself | `laws` `satisfies Record<Group, (open: Open) => void>`: each group has its laws, and there is no group outside the list. | No: as G1. | Drop the `timers:` key from `laws`, or add a `spare:` key: `pnpm typecheck` is red. |
-| G3 | test, built into Vitest | A group whose function registers no law fails its file: `No test found in suite P34c runner quota laws: <group>`. | No: Vitest's own rule, checked once by the plant. | Empty `laws.timers`'s body (move its two laws into `replay`): `QuotaRunner.timers.test.ts` is red. |
-| G4 | test, `src/node/QuotaRunnerGroups.test.ts` | Every group has exactly one file. The names in `src/node/` that start `QuotaRunner.` and end `.test.ts` are each a `File` (so the old `QuotaRunner.test.ts` coming back is red too) (decode succeeds), and their groups, sorted, equal `groups`, sorted. Reads the folder with `readdirSync(import.meta.dirname)`; imports no group file, so it runs in about a millisecond. | No: the input is the one real folder. Each class that matters is a plant here: a missing file, a misnamed file, an extra group. | Delete `QuotaRunner.timers.test.ts`: red (`timers` has no file). Rename it `QuotaRunner.timer.test.ts`: red (not a `File`). Add `"spare"` to `groups` with a `spare` key in `laws`: red (no file). |
-| G5 | build step, not committed | The ten law names are unchanged and each runs once: a JSON run of the four group files lists exactly the ten names below, each once, all passing. | No: a one-time comparison with main. | Leave pinned Q19 out of `laws.timers`'s body: nine names, red. |
+| Id  | Kind                                       | Law                                                                                                                                                                                                                                                                                                                                                                          | Generated inputs                                                                                                                | Plant (the wrong code that turns it red)                                                                                                                                                           |
+| --- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | type, `src/node/QuotaRunnerGroups.test.ts` | `suite`'s group is exactly `"charges" \| "full" \| "replay" \| "timers"`: `expectTypeOf<Parameters<typeof QuotaRunnerTest.suite>[1]>().toEqualTypeOf<…>()`. An unknown group, a plain `string` and no group at all do not compile.                                                                                                                                           | No: a type has no input to draw.                                                                                                | `suite = (open: Open, group?: Group)` (the type gains `undefined`), or `group: string`: `pnpm typecheck` is red.                                                                                   |
+| G2  | type, `QuotaRunnerTest.ts` itself          | `laws` `satisfies Record<Group, (open: Open) => void>`: each group has its laws, and there is no group outside the list.                                                                                                                                                                                                                                                     | No: as G1.                                                                                                                      | Drop the `timers:` key from `laws`, or add a `spare:` key: `pnpm typecheck` is red.                                                                                                                |
+| G3  | test, built into Vitest                    | A group whose function registers no law fails its file: `No test found in suite P34c runner quota laws: <group>`.                                                                                                                                                                                                                                                            | No: Vitest's own rule, checked once by the plant.                                                                               | Empty `laws.timers`'s body (move its two laws into `replay`): `QuotaRunner.timers.test.ts` is red.                                                                                                 |
+| G4  | test, `src/node/QuotaRunnerGroups.test.ts` | Every group has exactly one file. The names in `src/node/` that start `QuotaRunner.` and end `.test.ts` are each a `File` (so the old `QuotaRunner.test.ts` coming back is red too) (decode succeeds), and their groups, sorted, equal `groups`, sorted. Reads the folder with `readdirSync(import.meta.dirname)`; imports no group file, so it runs in about a millisecond. | No: the input is the one real folder. Each class that matters is a plant here: a missing file, a misnamed file, an extra group. | Delete `QuotaRunner.timers.test.ts`: red (`timers` has no file). Rename it `QuotaRunner.timer.test.ts`: red (not a `File`). Add `"spare"` to `groups` with a `spare` key in `laws`: red (no file). |
+| G5  | build step, not committed                  | The ten law names are unchanged and each runs once: a JSON run of the four group files lists exactly the ten names below, each once, all passing.                                                                                                                                                                                                                            | No: a one-time comparison with main.                                                                                            | Leave pinned Q19 out of `laws.timers`'s body: nine names, red.                                                                                                                                     |
 
 Why G4 is a test and not a lint rule: lint looks at the files that exist, one at a time, and the loss G4 guards against is
 a file that does not exist. Checking a set of files against a list is a fact about the folder, and only a run can see it.
@@ -185,15 +189,15 @@ No `## Generators` section: no law here draws inputs. The quota laws keep their 
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `next/packages/libfabrika/src/runtime/QuotaRunnerTest.ts` | `groups`, `Group`, `Open`, `laws` by group, `suite(open, group)`; law bodies moved, not changed | 0 (test code); about +20 lines, the rest re-indented |
-| `next/packages/libfabrika/src/node/QuotaRunner.test.ts` → `QuotaRunner.test-support.ts` | `git mv`; export `open`; add `File` and `run`; drop the `suite(open)` call | 0; about +15 |
-| `next/packages/libfabrika/src/node/QuotaRunner.charges.test.ts` | new, the two lines above | 0; 4 |
-| `next/packages/libfabrika/src/node/QuotaRunner.full.test.ts` | new | 0; 4 |
-| `next/packages/libfabrika/src/node/QuotaRunner.replay.test.ts` | new | 0; 4 |
-| `next/packages/libfabrika/src/node/QuotaRunner.timers.test.ts` | new | 0; 4 |
-| `next/packages/libfabrika/src/node/QuotaRunnerGroups.test.ts` | new: G1 and G4 | 0; about 30 |
+| File                                                                                    | Change                                                                                          | Product lines expected                               |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `next/packages/libfabrika/src/runtime/QuotaRunnerTest.ts`                               | `groups`, `Group`, `Open`, `laws` by group, `suite(open, group)`; law bodies moved, not changed | 0 (test code); about +20 lines, the rest re-indented |
+| `next/packages/libfabrika/src/node/QuotaRunner.test.ts` → `QuotaRunner.test-support.ts` | `git mv`; export `open`; add `File` and `run`; drop the `suite(open)` call                      | 0; about +15                                         |
+| `next/packages/libfabrika/src/node/QuotaRunner.charges.test.ts`                         | new, the two lines above                                                                        | 0; 4                                                 |
+| `next/packages/libfabrika/src/node/QuotaRunner.full.test.ts`                            | new                                                                                             | 0; 4                                                 |
+| `next/packages/libfabrika/src/node/QuotaRunner.replay.test.ts`                          | new                                                                                             | 0; 4                                                 |
+| `next/packages/libfabrika/src/node/QuotaRunner.timers.test.ts`                          | new                                                                                             | 0; 4                                                 |
+| `next/packages/libfabrika/src/node/QuotaRunnerGroups.test.ts`                           | new: G1 and G4                                                                                  | 0; about 30                                          |
 
 No product code changes. No `layer-rules.json` change: every new file is under `src/node`, whose row (line 52) already
 covers `QuotaRunner.test.ts`'s imports. Nothing in `kalfa/git`, `kalfa/ledger`, `kalfa/codehost`, `kalfa/github`,

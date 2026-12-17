@@ -14,8 +14,8 @@ import * as Arr from "effect/Array";
 import * as Function from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { type Executor, type Request, Result, State } from "../Task.ts";
 import {
   CAPABILITIES,
@@ -182,7 +182,10 @@ const able = (request: Request, cell: Cell, base: Executor): Executor => ({
 });
 
 const near = (execution: string, variant: number): string =>
-  choose([`${execution}x`, Function.pipe(execution, Str.slice(0, -1)) || "e", `other-${execution}`], variant);
+  choose(
+    [`${execution}x`, Function.pipe(execution, Str.slice(0, -1)) || "e", `other-${execution}`],
+    variant,
+  );
 
 type Expect = { readonly answer: "accepted" | "repeated" | "refused"; readonly reason?: string };
 
@@ -203,7 +206,11 @@ const play = (world: World, tape: Tape, cell: Cell, move: Move): readonly [Msg, 
       ];
     case "early": {
       const msgs: ReadonlyArray<Msg> = [
-        { ...Tag.cases.take.make({}), executor: able(request, cell, base), execution: cell.execution },
+        {
+          ...Tag.cases.take.make({}),
+          executor: able(request, cell, base),
+          execution: cell.execution,
+        },
         { ...Tag.cases.start.make({}), execution: cell.execution },
         { ...Tag.cases.finish.make({}), execution: cell.execution, result: cell.result },
       ];
@@ -214,7 +221,11 @@ const play = (world: World, tape: Tape, cell: Cell, move: Move): readonly [Msg, 
     case "request_equal":
       return [{ ...Tag.cases.request.make({}), request: copied(request) }, world, same];
     case "request_changed": {
-      const changed = changedRequest(request, cell.variant, choose(tape.requests, cell.variant + 1));
+      const changed = changedRequest(
+        request,
+        cell.variant,
+        choose(tape.requests, cell.variant + 1),
+      );
 
       return [{ ...Tag.cases.request.make({}), request: changed }, world, refuse("conflict")];
     }
@@ -234,7 +245,11 @@ const play = (world: World, tape: Tape, cell: Cell, move: Move): readonly [Msg, 
       // The take reply was lost: the same key on a new connection proposes a new identity, and keeps the first.
       const executor = able(request, cell, base);
 
-      return [{ ...Tag.cases.take.make({}), executor, execution: near(execution, cell.variant) }, world, same];
+      return [
+        { ...Tag.cases.take.make({}), executor, execution: near(execution, cell.variant) },
+        world,
+        same,
+      ];
     }
 
     case "take_other": {
@@ -245,14 +260,25 @@ const play = (world: World, tape: Tape, cell: Cell, move: Move): readonly [Msg, 
 
       const executor = { ...able(request, cell, base), key, has: [...CAPABILITIES] };
 
-      return [{ ...Tag.cases.take.make({}), executor, execution: cell.execution }, world, refuse("not_target")];
+      return [
+        { ...Tag.cases.take.make({}), executor, execution: cell.execution },
+        world,
+        refuse("not_target"),
+      ];
     }
 
     case "take_lacking": {
       const missing = choose(request.needs, cell.variant);
-      const executor = { ...able(request, cell, base), has: Arr.filter(CAPABILITIES, (c) => c !== missing) };
+      const executor = {
+        ...able(request, cell, base),
+        has: Arr.filter(CAPABILITIES, (c) => c !== missing),
+      };
 
-      return [{ ...Tag.cases.take.make({}), executor, execution: cell.execution }, world, refuse("lacks_capability")];
+      return [
+        { ...Tag.cases.take.make({}), executor, execution: cell.execution },
+        world,
+        refuse("lacks_capability"),
+      ];
     }
 
     case "out_of_order": {
@@ -285,23 +311,39 @@ const play = (world: World, tape: Tape, cell: Cell, move: Move): readonly [Msg, 
     case "finish_ok": {
       const next = { ...world, phase: "finished" as const, result: cell.result };
 
-      return [{ ...Tag.cases.finish.make({}), execution, result: copied(cell.result) }, next, { answer: "accepted" }];
+      return [
+        { ...Tag.cases.finish.make({}), execution, result: copied(cell.result) },
+        next,
+        { answer: "accepted" },
+      ];
     }
 
     case "finish_equal":
-      return [{ ...Tag.cases.finish.make({}), execution, result: copied(world.result ?? cell.result) }, world, same];
+      return [
+        { ...Tag.cases.finish.make({}), execution, result: copied(world.result ?? cell.result) },
+        world,
+        same,
+      ];
     case "finish_other": {
       const other =
         JSON.stringify(cell.result) === JSON.stringify(world.result)
           ? Result.cases.exited.make({ code: 1, version: `${JSON.stringify(cell.result)}-other` })
           : cell.result;
 
-      return [{ ...Tag.cases.finish.make({}), execution, result: other }, world, refuse("conflict")];
+      return [
+        { ...Tag.cases.finish.make({}), execution, result: other },
+        world,
+        refuse("conflict"),
+      ];
     }
 
     case "finish_wrong":
       return [
-        { ...Tag.cases.finish.make({}), execution: near(execution, cell.variant), result: cell.result },
+        {
+          ...Tag.cases.finish.make({}),
+          execution: near(execution, cell.variant),
+          result: cell.result,
+        },
         world,
         refuse("wrong_execution"),
       ];
@@ -309,18 +351,28 @@ const play = (world: World, tape: Tape, cell: Cell, move: Move): readonly [Msg, 
       const collection = { process: request.process, letter: `${request.id}/answer` };
       const next = { ...world, phase: "collected" as const, collection };
 
-      return [{ ...Tag.cases.collect.make({}), collection: copied(collection) }, next, { answer: "accepted" }];
+      return [
+        { ...Tag.cases.collect.make({}), collection: copied(collection) },
+        next,
+        { answer: "accepted" },
+      ];
     }
 
     case "collect_again":
       return [
-        { ...Tag.cases.collect.make({}), collection: copied(world.collection ?? { process: "", letter: "" }) },
+        {
+          ...Tag.cases.collect.make({}),
+          collection: copied(world.collection ?? { process: "", letter: "" }),
+        },
         world,
         same,
       ];
     case "collect_conflict": {
       // The same process names another letter: one result goes in one answer letter.
-      const collection = { process: request.process, letter: `${request.id}/answer/${cell.letter}` };
+      const collection = {
+        process: request.process,
+        letter: `${request.id}/answer/${cell.letter}`,
+      };
 
       return [{ ...Tag.cases.collect.make({}), collection }, world, refuse("conflict")];
     }
@@ -377,7 +429,9 @@ const law = (name: string, moves: ReadonlyArray<Move>, required: ReadonlyArray<D
           expect(model.answer._tag, `${move}: the answer`).toBe(answer.answer);
 
           if (answer.reason !== undefined) {
-            expect(model.answer, `${move}: the refusal's reason`).toMatchObject({ reason: answer.reason });
+            expect(model.answer, `${move}: the refusal's reason`).toMatchObject({
+              reason: answer.reason,
+            });
           }
 
           if (answer.answer === "accepted") {
@@ -390,7 +444,10 @@ const law = (name: string, moves: ReadonlyArray<Move>, required: ReadonlyArray<D
           expect(model.state, `${move}: the state the plan's table gives`).toEqual(expected(world));
           // L7 on every prefix: folding only the committed events from a fresh init is the same task.
           const replayed = Arr.reduce(accepted, init(), step);
-          expect(replayed.state, `${move}: the committed events fold back to the same task`).toEqual(model.state);
+          expect(
+            replayed.state,
+            `${move}: the committed events fold back to the same task`,
+          ).toEqual(model.state);
         }
       }),
       RUNS,
@@ -465,7 +522,16 @@ describe("P39 slice 1: the task machine", () => {
   );
   law(
     "J1: collect is legal only in finished, once, by the requesting process, and collected never leads back to execution",
-    [...LIFE, ...COLLECT, "take_again", "start_again", "start_wrong", "finish_equal", "finish_other", "finish_wrong"],
+    [
+      ...LIFE,
+      ...COLLECT,
+      "take_again",
+      "start_again",
+      "start_wrong",
+      "finish_equal",
+      "finish_other",
+      "finish_wrong",
+    ],
     [
       "collect_ok@finished",
       "collect_again@collected",

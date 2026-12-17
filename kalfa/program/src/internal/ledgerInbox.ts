@@ -11,8 +11,19 @@ import {
   type RemoteLedger,
   Revision,
 } from "@kalfa/ledger";
-import { Cause, type Duration, Effect, ErrorReporter, Exit, Option, Queue, Schema, Stream } from "effect";
+import {
+  Cause,
+  type Duration,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Option,
+  Queue,
+  Schema,
+  Stream,
+} from "effect";
 import { Base64Url } from "effect/encoding";
+
 import { LiveNameAdmission } from "../InboxLedger.ts";
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import { deliverEncoded } from "./delivery.ts";
@@ -42,7 +53,9 @@ const NAME_LIMIT = 209;
  */
 const entryIdOf = (options: CallOptions): Effect.Effect<EntryId> => {
   if (!Schema.is(EntryId)(options.id)) {
-    return Effect.die(new Error(`a send's id must be a Ledger entry id, and ${JSON.stringify(options.id)} is not`));
+    return Effect.die(
+      new Error(`a send's id must be a Ledger entry id, and ${JSON.stringify(options.id)} is not`),
+    );
   }
 
   const key = EntryId.make(options.id);
@@ -62,8 +75,12 @@ const entryIdOf = (options: CallOptions): Effect.Effect<EntryId> => {
 };
 
 /** Waits for the stream to grow past `after`, or for `recheck` to pass, whichever comes first. */
-const waitOrRecheck = (ledger: RemoteLedger["Service"], stream: string, after: Revision, recheck: Duration.Duration) =>
-  Effect.asVoid(Effect.timeoutOption(ledger.wait(stream, after), recheck));
+const waitOrRecheck = (
+  ledger: RemoteLedger["Service"],
+  stream: string,
+  after: Revision,
+  recheck: Duration.Duration,
+) => Effect.asVoid(Effect.timeoutOption(ledger.wait(stream, after), recheck));
 
 const isFailure = Schema.is(Failure);
 
@@ -85,7 +102,9 @@ export const sendOn =
     Effect.gen(function* () {
       if (!isJson(message)) {
         return yield* Effect.die(
-          new Error(`a message sent on the ledger must be JSON: the message to ${name} has a value with no JSON form`),
+          new Error(
+            `a message sent on the ledger must be JSON: the message to ${name} has a value with no JSON form`,
+          ),
         );
       }
 
@@ -139,11 +158,15 @@ export const sendOn =
           Effect.as("kept" as const),
           Effect.catch((error) => {
             if (isRefused(error) && error.admission === LiveNameAdmission.key) {
-              return Effect.succeed(error.reason === "down" ? ("down" as const) : ("gone" as const));
+              return Effect.succeed(
+                error.reason === "down" ? ("down" as const) : ("gone" as const),
+              );
             }
 
             if (isReused(error)) {
-              return Effect.die(new Error(`the send ${id} to ${inbox} was sent before with another message`));
+              return Effect.die(
+                new Error(`the send ${id} to ${inbox} was sent before with another message`),
+              );
             }
 
             return Effect.die(isFailure(error) ? new ProgramUnavailable({ reason: error }) : error);

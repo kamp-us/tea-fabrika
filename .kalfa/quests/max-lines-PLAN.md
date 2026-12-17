@@ -13,8 +13,11 @@ triage comment narrowed it. The review-skill item stays on the ticket, so this p
     // Today's version (0002): frozen, nothing builds on it, it goes away job by job. Not split.
     { "files": ["apps/fabrika/e2e.ts"], "rules": { "max-lines": ["error", 3563] } },
     // next/, kalfa/ and CI tooling: split when next touched (0098).
-    { "files": ["next/apps/fabrika/src/door.integration.test.ts"], "rules": { "max-lines": ["error", 6365] } }
-  ]
+    {
+      "files": ["next/apps/fabrika/src/door.integration.test.ts"],
+      "rules": { "max-lines": ["error", 6365] },
+    },
+  ],
 }
 ```
 
@@ -50,8 +53,7 @@ p99 2,191. Largest `*.config.*` file: 109 lines.
   kalfa 34, `.github/ci` 2); 103 of the 131 are tests or test support.
   Against 1,500: 52 entries, a list about 40% as long, but 79 files between 1,000 and 1,500 would be free to grow to
   1,500 unseen, and 0098 already wants shared test support split "past a few hundred lines". The rule's job is to
-  stop growth, so the lower limit does more of it. Cost: about 210 config lines after `pnpm format` versus about
-  85. Lower than 1,000 (say 700, p90) lists about 250 files, more list than rule.
+  stop growth, so the lower limit does more of it. Cost: about 210 config lines after `pnpm format` versus about 85. Lower than 1,000 (say 700, p90) lists about 250 files, more list than rule.
 - **Count every line** (no `skipBlankLines`, no `skipComments`): the number then matches `wc -l` and the rule's own
   message, so a cap is easy to check by hand. One line, my call.
 - **Rule name `max-lines`, bare.** oxlint resolves it to `eslint/max-lines`, and the shorter name keeps more rows on
@@ -91,12 +93,12 @@ Maximum allowed is 6365." with `--deny-warnings` on, so `pnpm lint:oxlint` exits
 
 No test file: the lint rule is the line, and its proofs run by hand once, pasted into the pull request body.
 
-| #   | Law                                                     | Kind | Plant (the wrong config that turns it red)                                  |
-| --- | ------------------------------------------------------- | ---- | --------------------------------------------------------------------------- |
-| L1  | A new file over 1,000 lines fails `pnpm lint:oxlint`    | lint | root `max` raised to 2000, or the rule left out: (b) and (c) pass           |
-| L2  | A listed file grown by one line fails                   | lint | an entry capped at size plus one, or set `"off"`: (d) passes                |
-| L3  | A file beside a listed one, not listed, obeys 1,000     | lint | an entry written as a folder glob (`kalfa/git/src/*.ts`): (e) passes        |
-| L4  | Main passes                                             | lint | a cap one below a file's size, or a missed file: `pnpm lint:oxlint` fails on main |
+| #   | Law                                                  | Kind | Plant (the wrong config that turns it red)                                        |
+| --- | ---------------------------------------------------- | ---- | --------------------------------------------------------------------------------- |
+| L1  | A new file over 1,000 lines fails `pnpm lint:oxlint` | lint | root `max` raised to 2000, or the rule left out: (b) and (c) pass                 |
+| L2  | A listed file grown by one line fails                | lint | an entry capped at size plus one, or set `"off"`: (d) passes                      |
+| L3  | A file beside a listed one, not listed, obeys 1,000  | lint | an entry written as a folder glob (`kalfa/git/src/*.ts`): (e) passes              |
+| L4  | Main passes                                          | lint | a cap one below a file's size, or a missed file: `pnpm lint:oxlint` fails on main |
 
 Not generated inputs: the classes below are few and fixed, and the rule's count is oxlint's own, so a handful of
 planted files covers them.
@@ -126,10 +128,10 @@ pnpm lint           # the whole lint, format check of .oxlintrc.json included
 
 ## Files
 
-| File                            | Change                                           | Product lines expected |
-| ------------------------------- | ------------------------------------------------ | ---------------------- |
-| `.oxlintrc.json`                | root rule, two group comments, 131 override rows | 0 (about 210 config lines) |
-| `.kalfa/quests/max-lines-PLAN.md` | this plan                                      | 0                      |
+| File                              | Change                                           | Product lines expected     |
+| --------------------------------- | ------------------------------------------------ | -------------------------- |
+| `.oxlintrc.json`                  | root rule, two group comments, 131 override rows | 0 (about 210 config lines) |
+| `.kalfa/quests/max-lines-PLAN.md` | this plan                                        | 0                          |
 
 ## Size
 

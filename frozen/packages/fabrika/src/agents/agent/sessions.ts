@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Option, Schema } from "effect";
+
 import type { Sessions } from "./turn.ts";
 
 // Our session ids, mapped to each maker's (./turn.ts). A stage names its
@@ -11,7 +12,9 @@ import type { Sessions } from "./turn.ts";
 // Once only: a session never moves to another maker's id or provider.
 
 /** In memory, for a test or one process. */
-export const memorySessions = (): Sessions & { readonly all: () => ReadonlyMap<string, unknown> } => {
+export const memorySessions = (): Sessions & {
+  readonly all: () => ReadonlyMap<string, unknown>;
+} => {
   const map = new Map<string, { provider: string; own: string }>();
   return {
     get: (session) => Effect.sync(() => map.get(session) ?? null),

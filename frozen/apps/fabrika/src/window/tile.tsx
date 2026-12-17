@@ -1,4 +1,5 @@
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
+
 import type { Open } from "../desk/desk.ts";
 import type { Keys } from "../desk/keymap.ts";
 import { type LayoutNode, type Line, lineOf, type TileNode, tiles } from "../desk/layout/index.ts";
@@ -42,7 +43,8 @@ const pipeOf = (node: LayoutNode): Line | null => {
 };
 
 /** The color a line is drawn in: its tint's place in the six. */
-const colorOf = (line: Line | null): Pipe | undefined => (line === null ? undefined : PIPES[line.tint]);
+const colorOf = (line: Line | null): Pipe | undefined =>
+  line === null ? undefined : PIPES[line.tint];
 
 /** The desk's agents' tiles, by agent: the tile each agent's lines run in. */
 type Agents = Open["agents"];
@@ -52,11 +54,14 @@ const agentIn = (agents: Agents, tile: string): string | undefined =>
   Object.keys(agents).find((agent) => agents[agent] === tile);
 
 /** A tile's word with its agent's name before it, when it is an agent's tile. */
-const owned = (word: string, agent: string | undefined): string => (agent === undefined ? word : `${agent} · ${word}`);
+const owned = (word: string, agent: string | undefined): string =>
+  agent === undefined ? word : `${agent} · ${word}`;
 
 /** What a strip calls a node: its tile's program, or its tiles' programs in order. */
 const nameOf = (node: LayoutNode, agents: Agents): string =>
-  [...tiles(node)].map((tile) => owned(tile.shows.run?.program ?? "tsh", agentIn(agents, tile.id))).join(" · ");
+  [...tiles(node)]
+    .map((tile) => owned(tile.shows.run?.program ?? "tsh", agentIn(agents, tile.id)))
+    .join(" · ");
 
 /** A press that takes no focus: the desk gives focus to a tile, and the page follows it. */
 const noFocus = (e: ReactPointerEvent) => e.preventDefault();
@@ -146,7 +151,9 @@ export function Tile(props: {
         <span className="name">{owned(tileWord(tile, props.tickets), agent)}</span>
         {/* The question itself is on the status bar too, where tmux asks it; the tile it is
 				    for says so as well, so an eye on the tile does not miss it. */}
-        {state !== null && <span className={state.asking ? "state asking" : "state"}>{state.words}</span>}
+        {state !== null && (
+          <span className={state.asking ? "state asking" : "state"}>{state.words}</span>
+        )}
         <span className="tid">{tile.id}</span>
       </header>
       {props.children}

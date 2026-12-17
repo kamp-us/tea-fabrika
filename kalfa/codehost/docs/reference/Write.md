@@ -8,22 +8,22 @@ modules of `@kalfa/codehost`'s root.
 
 The constructors, frozen:
 
-| Constructor | Makes | Runs through |
-|---|---|---|
-| `commit(ask: HostCommit.HostCommit)` | `Write<"commit">` | `CodeHost.CommitWriter` |
-| `comment(on: Comment.Target, text: Comment.Text)` | `Write<"comment">` | `CodeHost.CommentWriter` |
-| `open(repository, ask: ChangeRequest.OpenAsk)` | `Write<"open">` | `CodeHost.OpenWriter` |
-| `close(id, note?: Comment.Text)` | `Write<"close">` | `CodeHost.CloseWriter` |
+| Constructor                                            | Makes                | Runs through               |
+| ------------------------------------------------------ | -------------------- | -------------------------- |
+| `commit(ask: HostCommit.HostCommit)`                   | `Write<"commit">`    | `CodeHost.CommitWriter`    |
+| `comment(on: Comment.Target, text: Comment.Text)`      | `Write<"comment">`   | `CodeHost.CommentWriter`   |
+| `open(repository, ask: ChangeRequest.OpenAsk)`         | `Write<"open">`      | `CodeHost.OpenWriter`      |
+| `close(id, note?: Comment.Text)`                       | `Write<"close">`     | `CodeHost.CloseWriter`     |
 | `postCheck(repository, commit, post: Check.CheckPost)` | `Write<"postCheck">` | `CodeHost.PostCheckWriter` |
 
 A write holds its own copy of its ask, read once through the kind's Schema, so an ask the Schema refuses throws. It is
 frozen when made. Its members:
 
-| Member | Is |
-|---|---|
-| `name` | The kind, a `Write.Name`. |
-| `attributes` | The span attributes of the ask, a `Write.Attributes`. |
-| `answered(answer)` | The span attributes of an answer. |
+| Member             | Is                                                    |
+| ------------------ | ----------------------------------------------------- |
+| `name`             | The kind, a `Write.Name`.                             |
+| `attributes`       | The span attributes of the ask, a `Write.Attributes`. |
+| `answered(answer)` | The span attributes of an answer.                     |
 
 None of the three holds a path, a message, comment text, a check name or file content.
 
@@ -31,13 +31,13 @@ None of the three holds a path, a message, comment text, a check name or file co
 
 Every write can fail `WriteError`: `HostUnavailable`, `HostRefused` or `WriteMayHaveApplied` ([errors](errors.md)).
 
-| Kind | Answers | Also fails |
-|---|---|---|
-| `"commit"` | `CommitId` | `NoSuchCommit`, `NotAFile`, `PathInTheWay`, `NoChange`, `RefMoved`, `RefInTheWay`, `HostUnreadable` |
-| `"comment"` | `Comment.Posted` | `HostUnreadable` |
-| `"open"` | `ChangeRequest.Draft \| ChangeRequest.Open` | `AlreadyOpen`, `NoSuchBranch` |
-| `"close"` | `ChangeRequest.Closed` | `NoSuchChangeRequest`, `ChangeRequestEnded` |
-| `"postCheck"` | `Check.Check` | `NoSuchCommit` |
+| Kind          | Answers                                     | Also fails                                                                                          |
+| ------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `"commit"`    | `CommitId`                                  | `NoSuchCommit`, `NotAFile`, `PathInTheWay`, `NoChange`, `RefMoved`, `RefInTheWay`, `HostUnreadable` |
+| `"comment"`   | `Comment.Posted`                            | `HostUnreadable`                                                                                    |
+| `"open"`      | `ChangeRequest.Draft \| ChangeRequest.Open` | `AlreadyOpen`, `NoSuchBranch`                                                                       |
+| `"close"`     | `ChangeRequest.Closed`                      | `NoSuchChangeRequest`, `ChangeRequestEnded`                                                         |
+| `"postCheck"` | `Check.Check`                               | `NoSuchCommit`                                                                                      |
 
 The types: `Write.Name` is the kinds; `Write.Answer<K>` and `Write.Failure<K>` give a kind's answer and its own
 failures; `Write.Writer<K>` is `{ write: (write: Write<K>) => Effect<Answer<K>, Failure<K> | WriteError> }`.
@@ -74,11 +74,11 @@ link only; [`Read.issueComments`](Read.md#the-reads) gives the whole comment.
 
 ## `ChangeRequests`
 
-| Call | Answers | Fails | Needs |
-|---|---|---|---|
-| `open(repository, ask)` | `Draft \| Open` | `OpenError`: `WriteError`, `AlreadyOpen`, `NoSuchBranch` | `OpenWriter` |
-| `close(id, note?)` | `Closed` | `CloseError`: `WriteError`, `NoSuchChangeRequest`, `ChangeRequestEnded` | `CloseWriter` |
-| `openOrFind(repository, ask)` | `Draft \| Open` | `ReadError`, `WriteError`, `NoSuchBranch` | `CodeHost`, `OpenWriter` |
+| Call                          | Answers         | Fails                                                                   | Needs                    |
+| ----------------------------- | --------------- | ----------------------------------------------------------------------- | ------------------------ |
+| `open(repository, ask)`       | `Draft \| Open` | `OpenError`: `WriteError`, `AlreadyOpen`, `NoSuchBranch`                | `OpenWriter`             |
+| `close(id, note?)`            | `Closed`        | `CloseError`: `WriteError`, `NoSuchChangeRequest`, `ChangeRequestEnded` | `CloseWriter`            |
+| `openOrFind(repository, ask)` | `Draft \| Open` | `ReadError`, `WriteError`, `NoSuchBranch`                               | `CodeHost`, `OpenWriter` |
 
 - `ChangeRequests.OpenAsk` is `ChangeRequest.OpenAsk`: `{ source: { repository, name }, target, title, description,
   draft }`.

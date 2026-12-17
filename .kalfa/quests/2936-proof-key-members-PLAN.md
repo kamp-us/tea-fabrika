@@ -121,7 +121,13 @@ type Less = [never, 0, 1, 2, 3];
 /** `Path` when `V` is a key whose service a grant reads as a proof: any `Context.Key` whose service is a `Proof`, and not `never` or `any`. */
 type KeyHere<V, Path extends string> =
   V extends Context.Key<unknown, infer S>
-    ? [S] extends [never] ? never : IsAny<S> extends true ? never : [S] extends [AccessGrant.Proof] ? Path : never
+    ? [S] extends [never]
+      ? never
+      : IsAny<S> extends true
+        ? never
+        : [S] extends [AccessGrant.Proof]
+          ? Path
+          : never
     : never;
 
 /** The path of one key of a value: its name, or `[symbol]`. */
@@ -131,17 +137,19 @@ type Step<Path extends string, K> = K extends string | number ? `${Path}.${K}` :
 type PathsBelow<V, Path extends string, D> =
   IsAny<V> extends true
     ? never
-    :
-        | KeyHere<V, Path>
-        | ([D] extends [never]
-            ? never
-            :
-                | (V extends (...args: any) => infer R ? PathsBelow<R, `${Path}()`, Less[D & number]> : never)
-                | (V extends object ? Members<V, Path, Less[D & number], keyof V> : never));
+    : | KeyHere<V, Path>
+      | ([D] extends [never]
+          ? never
+          : | (V extends (...args: any) => infer R
+                ? PathsBelow<R, `${Path}()`, Less[D & number]>
+                : never)
+            | (V extends object ? Members<V, Path, Less[D & number], keyof V> : never));
 
 // A distributive conditional over the keys, not a mapped type: a mapped type over a tuple such as `ACTIONS` keeps it a
 // tuple, and indexing that by `keyof` drags in the array's methods as junk paths.
-type Members<V, Path extends string, D, K> = K extends keyof V ? PathsBelow<V[K], Step<Path, K>, D> : never;
+type Members<V, Path extends string, D, K> = K extends keyof V
+  ? PathsBelow<V[K], Step<Path, K>, D>
+  : never;
 
 /** Every path in a module to a proof key, four steps below each export. */
 type ProofKeyPaths<M> = Members<M, "", 4, keyof M>; // paths start with ".": the builder may trim it
@@ -174,8 +182,17 @@ The two T7 lines, a sketch:
 ```ts
 // The walk itself, over fixtures that hang a reader every way the plan names: it finds each, and only those.
 expectTypeOf<ProofKeyPaths<Fixtures>>().toEqualTypeOf<
-  | ".f()" | ".u()" | ".o().key" | ".h.read()" | ".s.key()" | ".e.key()" | ".v.key()"
-  | ".p.key()" | ".i.prototype.leak()" | ".g.key" | ".y.[symbol]()"
+  | ".f()"
+  | ".u()"
+  | ".o().key"
+  | ".h.read()"
+  | ".s.key()"
+  | ".e.key()"
+  | ".v.key()"
+  | ".p.key()"
+  | ".i.prototype.leak()"
+  | ".g.key"
+  | ".y.[symbol]()"
 >();
 expectTypeOf<ProofKeyPaths<LookAlikes>>().toEqualTypeOf<never>();
 
@@ -266,12 +283,12 @@ line, each a place a reader could hang. Each id appears in a plant below.
 
 ## Laws
 
-| Law | Kind | Generated inputs | Plant (product change that turns it red) |
-| --- | --- | --- | --- |
-| **T7, the walk over fixtures**: `ProofKeyPaths<Fixtures>` is exactly the eleven paths of (f) to (y); `ProofKeyPaths<LookAlikes>` is `never` (n) | type | No: types have no inputs; the fixtures are the classes | None in product code: this line keeps the module line from passing by finding nothing. Seen red by hand on the walk: drop the function branch (f), (u), (o) go missing; drop the symbol case (y) goes missing; drop the `any` guard (n) gives paths; drop the `never` guard (n) gives `.sn` |
-| **T7, the module**: `ProofKeyPaths<typeof AccessGrant>` is `never` | type | No, as above | In `AccessGrant.ts`: (s) `static key = readProof` on `AccessGrant`; (e) the same on `Given`, then on `Asked`; (v) the same on `AccessGrants`; (p) `export const object = Object.assign(<P extends string>(r: P) => ..., { key: readProof })`; (i) a method `leak<I>(ask: Ask<I>) { return readProof(ask); }` on `AccessGrant`; (o) `static parts = <I>(ask: Ask<I>) => ({ key: readProof(ask) })` on `Given`; (u) `static keyFor = (ask: Ask<unknown>): Context.Key<unknown, Proof> => readProof(ask)` on `Asked`; (g) a static getter that hands out the reader, `static get read() { return readProof; }` on `Given`; (i)+(o) a method on `AccessGrant` that returns `{ key: readProof(ask) }`, the step-4 path `.AccessGrant.prototype.leak().key`; (y) `static [Symbol.for("kalfa.proof")] = readProof` on `Given`; (f) retype `exactly` into a reader; (h) `static internals = { read: readProof }` on `AccessGrant`. Each turns the line red and names its path |
-| **T7, as on main**: the export-name list, `Ask`'s keys and statics, the `@ts-expect-error` lines | type | No | As on main (a new export; a public member or static on `Ask`; ...). Unchanged |
-| Every run-time law of `@kalfa/codehost` | test | As today | No change: no product line moves |
+| Law                                                                                                                                             | Kind | Generated inputs                                       | Plant (product change that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **T7, the walk over fixtures**: `ProofKeyPaths<Fixtures>` is exactly the eleven paths of (f) to (y); `ProofKeyPaths<LookAlikes>` is `never` (n) | type | No: types have no inputs; the fixtures are the classes | None in product code: this line keeps the module line from passing by finding nothing. Seen red by hand on the walk: drop the function branch (f), (u), (o) go missing; drop the symbol case (y) goes missing; drop the `any` guard (n) gives paths; drop the `never` guard (n) gives `.sn`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| **T7, the module**: `ProofKeyPaths<typeof AccessGrant>` is `never`                                                                              | type | No, as above                                           | In `AccessGrant.ts`: (s) `static key = readProof` on `AccessGrant`; (e) the same on `Given`, then on `Asked`; (v) the same on `AccessGrants`; (p) `export const object = Object.assign(<P extends string>(r: P) => ..., { key: readProof })`; (i) a method `leak<I>(ask: Ask<I>) { return readProof(ask); }` on `AccessGrant`; (o) `static parts = <I>(ask: Ask<I>) => ({ key: readProof(ask) })` on `Given`; (u) `static keyFor = (ask: Ask<unknown>): Context.Key<unknown, Proof> => readProof(ask)` on `Asked`; (g) a static getter that hands out the reader, `static get read() { return readProof; }` on `Given`; (i)+(o) a method on `AccessGrant` that returns `{ key: readProof(ask) }`, the step-4 path `.AccessGrant.prototype.leak().key`; (y) `static [Symbol.for("kalfa.proof")] = readProof` on `Given`; (f) retype `exactly` into a reader; (h) `static internals = { read: readProof }` on `AccessGrant`. Each turns the line red and names its path |
+| **T7, as on main**: the export-name list, `Ask`'s keys and statics, the `@ts-expect-error` lines                                                | type | No                                                     | As on main (a new export; a public member or static on `Ask`; ...). Unchanged                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Every run-time law of `@kalfa/codehost`                                                                                                         | test | As today                                               | No change: no product line moves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Lint, type or test? Type. A lint rule would have to know which values carry a proof key, which is type information
 oxlint's own rules do not read; and the check is about one file's exports, which `tsc` already sees whole. A run-time
@@ -282,8 +299,8 @@ once, sees the module line go red with the right path, and undoes it.
 
 ## Files
 
-| File | What changes | Product lines expected |
-| --- | --- | --- |
+| File                                           | What changes                                                                                                                                                                                                                                                                                      | Product lines expected         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | `kalfa/codehost/src/AccessGrant.types.test.ts` | `ProofReaders` replaced by `IsAny`, `Less`, `KeyHere`, `Step`, `PathsBelow`, `Members`, `ProofKeyPaths`; the fixtures (two small Effect classes, `Fixtures`, `LookAlikes`); in T7 the `ProofReaders` line becomes the three lines above; the plant comment and the `it` title name the new plants | 0 (about +80 / -12 test lines) |
 
 Not changed: `AccessGrant.ts`, `AccessGrant.test-support.ts`, `AccessGrant.test.ts`, `README.md`, `GLOSSARY.md`,
@@ -332,7 +349,7 @@ No new domain word. `ProofKeyPaths` is a test-only type name.
 
 None for the owner. Every call picks how the law does what the ticket's "Done when" says. For the lead:
 
-- Also catch a member that *fills* the proof (returns an `Effect` with the key provided)? My lean: no, own ticket if
+- Also catch a member that _fills_ the proof (returns an `Effect` with the key provided)? My lean: no, own ticket if
   wanted (70%).
 - Option 2 (own statics pinned by name against a twin) on top? My lean: no (75%).
 

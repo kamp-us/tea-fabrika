@@ -24,6 +24,7 @@ import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
 import * as TestDiagnostics from "@kalfa/diagnostics/TestDiagnostics";
 import { runsFor } from "@kampus/vitest";
 import { ConfigProvider, Effect, Exit, Option, Schema, Layer } from "effect";
+
 import {
   BAD_IDS,
   badPlaces,
@@ -108,8 +109,14 @@ it.effect.prop(
 
         const placed = isPlaced(one);
 
-        expect(Option.isSome(carried), `(${one.id}) carries a diagnostic exactly when it has a place`).toBe(placed);
-        expect(Object.hasOwn(error, "place"), `(${one.id}) holds a place key exactly when it has a place`).toBe(placed);
+        expect(
+          Option.isSome(carried),
+          `(${one.id}) carries a diagnostic exactly when it has a place`,
+        ).toBe(placed);
+        expect(
+          Object.hasOwn(error, "place"),
+          `(${one.id}) holds a place key exactly when it has a place`,
+        ).toBe(placed);
         expect(error.place === undefined, `(${one.id}) no place when it has none`).toBe(!placed);
         reach.mark(one.id);
       }
@@ -152,7 +159,13 @@ it.effect.prop(
         }).pipe(Effect.provide(TestDiagnostics.layer));
 
         expect(reported, `(${one.id}) one item, as the plan says it`).toEqual([
-          { code: wanted.code, severity: "error", message: one.fault, place: error.place, hint: wanted.hint },
+          {
+            code: wanted.code,
+            severity: "error",
+            message: one.fault,
+            place: error.place,
+            hint: wanted.hint,
+          },
         ]);
         reach.mark(one.id);
       }
@@ -228,11 +241,21 @@ it.effect.prop(
       for (const one of badPlaces(draw)) {
         // SAFETY: none, on purpose. The cast is the law: `Place`'s `path` is a plain `string` in the type, so a place that is bad only in its text compiles, and the constructor must refuse it when it runs.
         const bad = () =>
-          new SettingGroup.SettingsError({ reason: "invalid", fault: "f", closing: "c", place: one.bad as never });
+          new SettingGroup.SettingsError({
+            reason: "invalid",
+            fault: "f",
+            closing: "c",
+            place: one.bad as never,
+          });
 
         expect(bad, `(${one.id}) the bad place is refused`).toThrow();
 
-        const kept = new SettingGroup.SettingsError({ reason: "invalid", fault: "f", closing: "c", place: one.good });
+        const kept = new SettingGroup.SettingsError({
+          reason: "invalid",
+          fault: "f",
+          closing: "c",
+          place: one.good,
+        });
 
         expect(kept.place, `(${one.id}) the good twin is kept`).toStrictEqual(one.good);
         reach.mark(one.id);
@@ -286,7 +309,9 @@ it.effect.prop(
       }
 
       const { cause } = observed.exit;
-      const defects = cause.reasons.flatMap((reason) => (reason._tag === "Die" ? [reason.defect] : []));
+      const defects = cause.reasons.flatMap((reason) =>
+        reason._tag === "Die" ? [reason.defect] : [],
+      );
 
       expect(cause.reasons, "one defect and nothing beside it").toHaveLength(1);
       expect(defects, "the one failure is a defect").toHaveLength(1);
@@ -333,7 +358,9 @@ const startOn = (setting: Setting.Any, text: string, value: unknown) => {
     Effect.provide(
       SettingGroup.layer(group, { version: "1.0.0", repo: "/work" }).pipe(
         Layer.provideMerge(MemoryFiles.layer({ files: { "/work/.aa/aa.toml": `${text}\n` } })),
-        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one" } }))),
+        Layer.provideMerge(
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one" } })),
+        ),
       ),
     ),
   );
@@ -348,9 +375,13 @@ const spanless = (id: (typeof SPANLESS_IDS)[number], seed: number) => {
 
   switch (id) {
     case "table":
-      return startOn(Setting.make("a.b", Schema.Struct({ k: Schema.Finite })).pipe(DESCRIBED), `a.b.k = ${seed}`, {
-        k: seed,
-      });
+      return startOn(
+        Setting.make("a.b", Schema.Struct({ k: Schema.Finite })).pipe(DESCRIBED),
+        `a.b.k = ${seed}`,
+        {
+          k: seed,
+        },
+      );
     case "record":
       return startOn(
         Setting.make("a.b", Schema.Record(Schema.String, Schema.Finite)).pipe(DESCRIBED),
@@ -381,7 +412,9 @@ it.effect.prop(
 
         const read = yield* spanless(id, seed);
 
-        expect(Object.values(read.values), `(${id}) the value the file holds`).toStrictEqual([read.value]);
+        expect(Object.values(read.values), `(${id}) the value the file holds`).toStrictEqual([
+          read.value,
+        ]);
         expect(
           Object.values(read.origins).map((origin) => origin._tag),
           `(${id}) it came from the file`,

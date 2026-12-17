@@ -1,6 +1,7 @@
 import { memoryStorage, openJobs } from "@kampus/fabrika-old";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { jobLines } from "./job-lines.ts";
 
 // The host's wait for a job's end (`ended`), as the `stop` tool waits for it (host/serve.ts,
@@ -29,7 +30,9 @@ const withJob = Effect.gen(function* () {
   /** Job 1 ends stopped, as t1's tsh and tile say it: it leaves the table, then the tile tells its end. */
   const end = Effect.gen(function* () {
     yield* jobs.table.dispatch({ type: "stage_ended", run: RUN, how: "stopped" });
-    lines.news("t1").ended({ n: 1, text: "counter &", how: "stopped", since: 0, at: 1, foreground: false });
+    lines
+      .news("t1")
+      .ended({ n: 1, text: "counter &", how: "stopped", since: 0, at: 1, foreground: false });
   });
   return { lines, end };
 });

@@ -7,6 +7,7 @@
 // `Busy`, which the body catches and goes on (u). A job may end with a typed error after its uses (e), and one use may fail with `Busy` and an
 // interrupt on its first run (i), which keeps nothing.
 import { Arbitrary, Context, Deferred, Effect, Option, Schema, Stream } from "effect";
+
 import { logOf } from "../internal/journal.ts";
 import type { Opened } from "../Journal.ts";
 import * as Program from "../Program.ts";
@@ -27,7 +28,9 @@ class Halted extends Schema.TaggedError<Halted, { readonly brand: unique symbol 
 }) {}
 
 /** What one use ended with, as the laws compare it: a success's value in its JSON form, or the typed error. */
-type Outcome = { readonly _tag: "ok"; readonly value: unknown } | { readonly _tag: "busy"; readonly at: number };
+type Outcome =
+  | { readonly _tag: "ok"; readonly value: unknown }
+  | { readonly _tag: "busy"; readonly at: number };
 
 /**
  * The outside world the tools write to, kept outside every journal. Its entries follow the Ledger's rule: the same key with the same body
@@ -159,7 +162,12 @@ const CountTool = Tool.make("Count", {
 });
 
 /** What a `Stamp` use is told: which use it is, a time to add to, and whether to wait for the gate first (c). */
-const StampParams = Schema.Struct({ job: Schema.Int, index: Schema.Int, base: Schema.Int, hold: Schema.Boolean });
+const StampParams = Schema.Struct({
+  job: Schema.Int,
+  index: Schema.Int,
+  base: Schema.Int,
+  hold: Schema.Boolean,
+});
 
 /** A tool whose success is a date: its plain encoded form is a `Date`, which is not JSON. */
 const StampTool = Tool.make("Stamp", {
@@ -266,7 +274,10 @@ const stampGiven = (job: Job, index: number): typeof StampParams.Type => ({
 });
 
 /** What a job's use, as the job names it, is given: its tool's name and its parameters in their JSON form. */
-export const givenAt = (job: Job, index: number): { readonly tool: string; readonly params: unknown } | undefined => {
+export const givenAt = (
+  job: Job,
+  index: number,
+): { readonly tool: string; readonly params: unknown } | undefined => {
   const use = job.uses[index];
 
   if (use === undefined) {
@@ -274,8 +285,14 @@ export const givenAt = (job: Job, index: number): { readonly tool: string; reado
   }
 
   return use.tool === "stamp"
-    ? { tool: StampTool.name, params: Schema.encodeSync(Schema.toCodecJson(StampParams))(stampGiven(job, index)) }
-    : { tool: CountTool.name, params: Schema.encodeSync(Schema.toCodecJson(CountParams))(countGiven(job, index, use)) };
+    ? {
+        tool: StampTool.name,
+        params: Schema.encodeSync(Schema.toCodecJson(StampParams))(stampGiven(job, index)),
+      }
+    : {
+        tool: CountTool.name,
+        params: Schema.encodeSync(Schema.toCodecJson(CountParams))(countGiven(job, index, use)),
+      };
 };
 
 /** One use, as the body runs it: the tool the job names, or the one the second life swaps in, its outcome caught. */
@@ -360,10 +377,14 @@ const work = (desk: Desk, job: Job) =>
     const numbers = job.uses.flatMap((use, index) => {
       const outcome = got[index];
 
-      return use.tool === "count" && outcome?._tag === "ok" && typeof outcome.value === "number" ? [outcome.value] : [];
+      return use.tool === "count" && outcome?._tag === "ok" && typeof outcome.value === "number"
+        ? [outcome.value]
+        : [];
     });
     const stamps = got.flatMap((outcome) =>
-      outcome !== undefined && outcome._tag === "ok" && typeof outcome.value === "string" ? [outcome.value] : [],
+      outcome !== undefined && outcome._tag === "ok" && typeof outcome.value === "string"
+        ? [outcome.value]
+        : [],
     );
     const last = stamps.at(-1);
 
@@ -379,7 +400,8 @@ const work = (desk: Desk, job: Job) =>
   });
 
 /** The program the tool laws run: each job's body runs its uses. It shows nothing. */
-const using = (desk: Desk, name = "using") => Program.make(name).pipe(Program.inputs(Job, (job) => work(desk, job)));
+const using = (desk: Desk, name = "using") =>
+  Program.make(name).pipe(Program.inputs(Job, (job) => work(desk, job)));
 
 /** The tool program's run call over a `Far`: the outside service is provided, so only the journal is left. */
 export const runOf =
@@ -391,7 +413,13 @@ const useOf: Arbitrary.Arbitrary<Use> = Arbitrary.all({
   tool: pick(["count", "count", "stamp"] as const),
   value: between(-9, 9),
   busy: pick([false, false, true]),
-}).pipe(Arbitrary.map((drawn) => ({ ...drawn, busy: drawn.tool === "count" && drawn.busy, dieOnce: false })));
+}).pipe(
+  Arbitrary.map((drawn) => ({
+    ...drawn,
+    busy: drawn.tool === "count" && drawn.busy,
+    dieOnce: false,
+  })),
+);
 
 /** One drawn run of the tool laws. */
 interface ToolDraw {
@@ -422,7 +450,9 @@ export const toolDraws: Arbitrary.Arbitrary<ToolDraw> = Arbitrary.all({
 export const jobsOf = (draw: ToolDraw) => {
   const first = draw.before.map((uses, index) => Job.make({ id: index, uses, side: false }));
   const k = Job.make({ id: first.length, uses: draw.uses, side: draw.side });
-  const next = draw.later.map((uses, index) => Job.make({ id: k.id + 1 + index, uses, side: false }));
+  const next = draw.later.map((uses, index) =>
+    Job.make({ id: k.id + 1 + index, uses, side: false }),
+  );
   const j = Math.min(draw.cut, draw.uses.length);
   const j2 = draw.again > 0 && j + draw.again <= draw.uses.length ? j + draw.again : undefined;
 
@@ -430,7 +460,8 @@ export const jobsOf = (draw: ToolDraw) => {
 };
 
 /** The key `execute` saw for a use, by job and use index. */
-export const keyAt = (far: Far, job: number, index: number): string | undefined => far.keys.get(`${job}/${index}`);
+export const keyAt = (far: Far, job: number, index: number): string | undefined =>
+  far.keys.get(`${job}/${index}`);
 
 /** What a use's first `execute` answered, from the outside world alone: no engine, no journal. */
 const firstOutcome = (far: Far, job: Job, index: number): Outcome | undefined => {
@@ -462,7 +493,9 @@ export const gotBy = (desk: Desk, job: number): ReadonlyArray<ReadonlyArray<Outc
 /** The count a plain fold of the jobs gives: every number a `Count` use's first `execute` answered with a success. */
 export const countAfter = (far: Far, jobs: ReadonlyArray<Job>): number =>
   jobs
-    .flatMap((job) => firstOutcomes(far, job).map((outcome, index) => [job.uses[index], outcome] as const))
+    .flatMap((job) =>
+      firstOutcomes(far, job).map((outcome, index) => [job.uses[index], outcome] as const),
+    )
     .reduce(
       (sum, [use, outcome]) =>
         use?.tool === "count" && outcome?._tag === "ok" && typeof outcome.value === "number"
@@ -547,7 +580,9 @@ export const toolLives = (opened: Opened, draw: ToolDraw, options: ToolOptions =
       }
 
       // Busy on every run, so a run after the first ends as the first would have without the interrupt.
-      return index === options.interruptAt ? { ...use, tool: "count", busy: true, interruptOnce: true } : use;
+      return index === options.interruptAt
+        ? { ...use, tool: "count", busy: true, interruptOnce: true }
+        : use;
     });
     // A busy first use must answer before the cut, so it does not run beside another, which a cut after one answer would leave waiting.
     const drawn = jobsOf(
@@ -556,7 +591,8 @@ export const toolLives = (opened: Opened, draw: ToolDraw, options: ToolOptions =
         : { ...draw, uses: dying },
     );
     const ids = options.ids ?? ((job: Job) => jobId(job.id));
-    const hand = (jobs: ReadonlyArray<Job>) => jobs.map((job) => Program.deliver(job, { id: ids(job) }));
+    const hand = (jobs: ReadonlyArray<Job>) =>
+      jobs.map((job) => Program.deliver(job, { id: ids(job) }));
     const traced = options.traced ?? [];
 
     desk.cuts.set(`${drawn.k.id}/1`, drawn.j);

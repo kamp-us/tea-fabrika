@@ -1,8 +1,17 @@
-import { Denied, Ledger, type Row, Stale, streams, type Writer, writerOf } from "@kampus/fabrika-old";
+import {
+  Denied,
+  Ledger,
+  type Row,
+  Stale,
+  streams,
+  type Writer,
+  writerOf,
+} from "@kampus/fabrika-old";
 import { memoryService } from "@kampus/fabrika-old/memory";
 import { AREAS, type AreaEntry, areasOf } from "@kampus/pipeline/tickets/area";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { tracker } from "./index.ts";
 import { Author, loadCell, saveCell } from "./ledger.ts";
 import type { load, save } from "./machine.ts";
@@ -56,7 +65,10 @@ const entriesOf = (rows: readonly Row[]): readonly AreaEntry[] =>
 /** The `area_made` facts on the stream, by number: what each made, and who. */
 const madeOn = (rows: readonly Row[]) =>
   rows
-    .map((row) => ({ row, fact: JSON.parse(row.data) as { _tag: string; area: number; name: string } }))
+    .map((row) => ({
+      row,
+      fact: JSON.parse(row.data) as { _tag: string; area: number; name: string },
+    }))
     .filter(({ fact }) => fact._tag === "area_made")
     .map(({ row, fact }) => [fact.area, fact.name, row.writer] as const)
     .sort(([a], [b]) => a - b);
@@ -130,7 +142,9 @@ describe("an area write on a ledger with no door (a3)", () => {
 
   it("gives an agent no tool for any of the three: each input is a person's only", () => {
     expect(
-      [tracker.inputs.make_area, tracker.inputs.rename_area, tracker.inputs.merge_area].map((i) => i.personOnly),
+      [tracker.inputs.make_area, tracker.inputs.rename_area, tracker.inputs.merge_area].map(
+        (i) => i.personOnly,
+      ),
     ).toEqual([true, true, true]);
   });
 });
@@ -189,7 +203,9 @@ describe("a typed name", () => {
     const rows = await Effect.runPromise(
       saved(ledger, OWNER, "t1", make("lane work")).pipe(Effect.andThen(rowsOn(ledger))),
     );
-    expect(rows.map((r) => JSON.parse(r.data))).toStrictEqual([{ _tag: "area_made", area: 1, name: "lane work" }]);
+    expect(rows.map((r) => JSON.parse(r.data))).toStrictEqual([
+      { _tag: "area_made", area: 1, name: "lane work" },
+    ]);
   });
 
   it("is refused when a live area has it, in any case, says which, and nothing lands", async () => {
@@ -216,21 +232,26 @@ describe("a ticked suggestion, saved", () => {
   it.each([
     ["the titles' word", { _tag: "titles", word: "lane", tickets: 21 } as const],
     ["a folder", { _tag: "folder", path: "apps/fabrika" } as const],
-  ])("keeps %s on the row as `suggested`, and the load reads it back whole", async (_, suggested) => {
-    const ledger = memoryService();
-    const write: Write = { kind: "make_area", name: "lane", suggested };
-    const { rows, read } = await Effect.runPromise(
-      Effect.gen(function* () {
-        yield* saved(ledger, OWNER, "w1", write);
-        return { rows: yield* rowsOn(ledger), read: yield* loaded(ledger) };
-      }),
-    );
-    // What the person was shown and took is written once, at the save: lost here, it is lost for good.
-    expect(rows.map((r) => JSON.parse(r.data))).toStrictEqual([
-      { _tag: "area_made", area: 1, name: "lane", suggested },
-    ]);
-    expect(read.areas.map((e) => e.fact)).toStrictEqual([{ _tag: "area_made", area: 1, name: "lane", suggested }]);
-  });
+  ])(
+    "keeps %s on the row as `suggested`, and the load reads it back whole",
+    async (_, suggested) => {
+      const ledger = memoryService();
+      const write: Write = { kind: "make_area", name: "lane", suggested };
+      const { rows, read } = await Effect.runPromise(
+        Effect.gen(function* () {
+          yield* saved(ledger, OWNER, "w1", write);
+          return { rows: yield* rowsOn(ledger), read: yield* loaded(ledger) };
+        }),
+      );
+      // What the person was shown and took is written once, at the save: lost here, it is lost for good.
+      expect(rows.map((r) => JSON.parse(r.data))).toStrictEqual([
+        { _tag: "area_made", area: 1, name: "lane", suggested },
+      ]);
+      expect(read.areas.map((e) => e.fact)).toStrictEqual([
+        { _tag: "area_made", area: 1, name: "lane", suggested },
+      ]);
+    },
+  );
 });
 
 describe("what an area save answers", () => {
@@ -289,7 +310,11 @@ describe("a load of many areas", () => {
       }),
     );
     expect(read.load.areas).toHaveLength(501);
-    expect(read.load.areas.at(-1)?.fact).toEqual({ _tag: "area_made", area: 501, name: "area 501" });
+    expect(read.load.areas.at(-1)?.fact).toEqual({
+      _tag: "area_made",
+      area: 501,
+      name: "area 501",
+    });
     expect(read.load.last).toBe(read.last);
     expect(areasOf(read.load.areas).areas.live.size).toBe(501);
   });
@@ -330,7 +355,9 @@ describe("a row on the areas that does not read", () => {
       }),
     );
     expect(seen.answer).toEqual({ area: 1 });
-    expect(seen.read.areas.map((e) => e.fact)).toEqual([{ _tag: "area_made", area: 1, name: "lane" }]);
+    expect(seen.read.areas.map((e) => e.fact)).toEqual([
+      { _tag: "area_made", area: 1, name: "lane" },
+    ]);
   });
 });
 
@@ -350,9 +377,12 @@ describe("two people make an area at once (a4)", () => {
     const ledger = memoryService();
     const rows = await Effect.runPromise(
       Effect.gen(function* () {
-        yield* Effect.all([saved(ledger, OWNER, "a1", make("pipeline")), saved(ledger, SECOND, "b1", make("app"))], {
-          concurrency: "unbounded",
-        });
+        yield* Effect.all(
+          [saved(ledger, OWNER, "a1", make("pipeline")), saved(ledger, SECOND, "b1", make("app"))],
+          {
+            concurrency: "unbounded",
+          },
+        );
         return yield* rowsOn(ledger);
       }),
     );

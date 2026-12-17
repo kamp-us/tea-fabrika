@@ -7,14 +7,25 @@
 // `HOME`, the tracked files (every file of the disk under the root) and the host `Command.runWith` asks for.
 import * as Subcommand from "@kalfa/cli/Subcommand";
 import { Arbitrary, ConfigProvider, Effect, FileSystem, Layer, Path } from "effect";
-import { type Disk, fileSystem, HOME, type KindText, pick, ROOT, WORDS } from "./Records.files.test-support.ts";
+
+import {
+  type Disk,
+  fileSystem,
+  HOME,
+  type KindText,
+  pick,
+  ROOT,
+  WORDS,
+} from "./Records.files.test-support.ts";
 import { host } from "./Records.test-support.ts";
 import { Tracked } from "./Tracked.ts";
 
 /** `Path` with relative paths from the repo root. */
 const rooted = Layer.effect(
   Path.Path,
-  Effect.map(Path.Path, (path) => Path.make({ ...path, resolve: (...segments) => path.resolve(ROOT, ...segments) })),
+  Effect.map(Path.Path, (path) =>
+    Path.make({ ...path, resolve: (...segments) => path.resolve(ROOT, ...segments) }),
+  ),
 ).pipe(Layer.provide(Path.layer));
 
 const byCodeUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -63,7 +74,9 @@ const yamlQuote = (text: string) =>
         return character;
       }
 
-      return point > 0xffff ? `\\U${point.toString(16).padStart(8, "0")}` : `\\u${point.toString(16).padStart(4, "0")}`;
+      return point > 0xffff
+        ? `\\U${point.toString(16).padStart(8, "0")}`
+        : `\\u${point.toString(16).padStart(4, "0")}`;
     })
     .join("")}"`;
 
@@ -74,9 +87,20 @@ export const withSummary = (kind: KindText, summary: string) =>
     : `---\ntitle: a record\n${kind.summary}: ${yamlQuote(summary)}\n---\n\n# A title\n\nA body.\n`;
 
 /** (d) The ways a record has no summary, by kind: a field kind's and a heading kind's. */
-export const FIELD_FAULTS = ["no field", "blank field", "spaces field", "number field", "no frontmatter"] as const;
+export const FIELD_FAULTS = [
+  "no field",
+  "blank field",
+  "spaces field",
+  "number field",
+  "no frontmatter",
+] as const;
 
-export const HEADING_FAULTS = ["no heading", "heading in a code block", "level-two heading", "empty file"] as const;
+export const HEADING_FAULTS = [
+  "no heading",
+  "heading in a code block",
+  "level-two heading",
+  "empty file",
+] as const;
 
 type Fault = (typeof FIELD_FAULTS)[number] | (typeof HEADING_FAULTS)[number];
 
@@ -114,7 +138,19 @@ export const withoutSummary = (kind: KindText, fault: Fault): string => {
 // ---- generators
 
 /** (b) The characters that could break a line or rewrite a terminal, and the one that undoes the escape. */
-const UNSAFE = ["\t", "\n", "\r", "\\", "\u001b", "\u0007", "\u2028", "\u2029", "\u200b", "\u{1F375}", '"'] as const;
+const UNSAFE = [
+  "\t",
+  "\n",
+  "\r",
+  "\\",
+  "\u001b",
+  "\u0007",
+  "\u2028",
+  "\u2029",
+  "\u200b",
+  "\u{1F375}",
+  '"',
+] as const;
 
 /** (b) Text that starts and ends with a plain word, so it is trimmed and not blank, with unsafe characters inside. */
 export const unsafeText = Arbitrary.all({
@@ -131,7 +167,16 @@ export const unsafeStem = Arbitrary.all({
 }).pipe(Arbitrary.map(({ first, bit, last }) => `${first}${bit}${last}`));
 
 /** (c) Where a file sits under a kind's folder, and whether it is a record. */
-const SHAPES = ["top", "one down", "two down", "three down", "top README", "nested README", "png", "txt"] as const;
+const SHAPES = [
+  "top",
+  "one down",
+  "two down",
+  "three down",
+  "top README",
+  "nested README",
+  "png",
+  "txt",
+] as const;
 
 export const placeOf = (
   shape: (typeof SHAPES)[number],
@@ -169,7 +214,11 @@ export const shapes = Arbitrary.array(
 /** (e) The ways a name is no kind's: another word, a kind's name with its first letter in capitals, or one letter dropped. */
 export const UNKNOWN = ["another word", "capital", "a letter dropped"] as const;
 
-export const unknownName = (names: ReadonlyArray<string>, how: (typeof UNKNOWN)[number], other: string) => {
+export const unknownName = (
+  names: ReadonlyArray<string>,
+  how: (typeof UNKNOWN)[number],
+  other: string,
+) => {
   const name = names[0] ?? other;
 
   switch (how) {

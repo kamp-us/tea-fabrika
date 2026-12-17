@@ -3,11 +3,20 @@
 // over the memory log that fail on one call; a cause is a drawn text that is never shown.
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Redacted, Schema, Stream } from "effect";
+
 import { IdentityUnavailable } from "./Errors.ts";
 import { sceneTexture, submittedFor } from "./History.test-support.ts";
 import { Revision } from "./Ids.ts";
 import { between, idText, SEED } from "./Keys.test-support.ts";
-import { CALLS, counts, FAILURE_TAGS, failingLog, failures, serviceOver, unavailability } from "./Log.test-support.ts";
+import {
+  CALLS,
+  counts,
+  FAILURE_TAGS,
+  failingLog,
+  failures,
+  serviceOver,
+  unavailability,
+} from "./Log.test-support.ts";
 
 const ZERO = Revision.make(0);
 
@@ -35,7 +44,9 @@ it.effect.prop(
       for (const { tag, failure } of failures(text)) {
         for (const call of CALLS) {
           for (const route of REACHES[call]) {
-            const { inner, membership } = yield* serviceOver((log) => failingLog(log, call, failure, counts()));
+            const { inner, membership } = yield* serviceOver((log) =>
+              failingLog(log, call, failure, counts()),
+            );
             const exit = yield* Effect.exit(
               route === "view"
                 ? membership.view
@@ -48,7 +59,9 @@ it.effect.prop(
 
             expect(error?.reason, `${where}: the reason is the Ledger's own error`).toBe(failure);
             expect(error?.cause, `${where}: the cause is that same value`).toBe(failure);
-            expect(error?.message, `${where}: the message names the tag`).toBe(`identity could not be read: ${tag}`);
+            expect(error?.message, `${where}: the message names the tag`).toBe(
+              `identity could not be read: ${tag}`,
+            );
             expect(yield* inner.read(ZERO), `${where}: nothing is kept`).toEqual([]);
             seen.add(`${tag} ${call}`);
           }
@@ -80,8 +93,12 @@ it.effect.prop(
           Effect.exit,
         );
 
-        expect(Exit.isSuccess(exit) && exit.value, `${tag}: how the caller ends`).toBe(bad ? "stopped" : "answered");
-        expect(reads.read, `${tag}: a bad row is read once, the others until they answer`).toBe(bad ? 1 : times + 1);
+        expect(Exit.isSuccess(exit) && exit.value, `${tag}: how the caller ends`).toBe(
+          bad ? "stopped" : "answered",
+        );
+        expect(reads.read, `${tag}: a bad row is read once, the others until they answer`).toBe(
+          bad ? 1 : times + 1,
+        );
       }
     }),
   { arbitrary: { runs: 30, seed: SEED } },
@@ -100,7 +117,10 @@ it.effect.prop(
         const written = JSON.stringify(Schema.encodeUnknownSync(Json)(error));
         const back = Schema.decodeUnknownSync(Json)(JSON.parse(written));
 
-        expect(JSON.parse(written), `${tag}: the tag, the reason's tag and the placeholder`).toEqual({
+        expect(
+          JSON.parse(written),
+          `${tag}: the tag, the reason's tag and the placeholder`,
+        ).toEqual({
           _tag: "IdentityUnavailable",
           reason: { _tag: tag, cause: "<redacted>" },
         });
@@ -108,7 +128,10 @@ it.effect.prop(
         expect(back._tag, `${tag}: read back`).toBe("IdentityUnavailable");
         expect(back.reason._tag, `${tag}: with its reason`).toBe(tag);
         expect(Redacted.isRedacted(back.reason.cause), `${tag}: and a hidden cause`).toBe(true);
-        expect(Cause.pretty(Cause.fail(error)).includes(text), `${tag}: no rendering shows it`).toBe(false);
+        expect(
+          Cause.pretty(Cause.fail(error)).includes(text),
+          `${tag}: no rendering shows it`,
+        ).toBe(false);
       }
     }),
   { arbitrary: { runs: 50, seed: SEED } },

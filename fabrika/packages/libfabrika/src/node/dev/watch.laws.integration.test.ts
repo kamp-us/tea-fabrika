@@ -14,7 +14,6 @@
 // These start real file watchers. A sandbox that refuses file events (macOS without FSEvents in a
 // box) builds once and never sees a save: L10 and L18's save-driven runs then wait for the lead.
 import { NodeServices } from "@effect/platform-node";
-
 import { it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as Arr from "effect/Array";
@@ -35,31 +34,34 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
 import { type Expression, parseSync, type SpreadElement, Visitor } from "oxc-parser";
 import { assert, describe, expect, vi } from "vitest";
 import { expectTypeOf } from "vitest";
+
 import { hash } from "../../runtime/Built.ts";
 import type * as Dev from "./dev.ts";
 import { watchPrograms } from "./watch.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => TestFailure.make({ cause }) });
 
-class NotificationError extends Schema.TaggedError<NotificationError, { readonly brand: unique symbol }>()(
-  "NotificationError",
-  {
-    message: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {}
+class NotificationError extends Schema.TaggedError<
+  NotificationError,
+  { readonly brand: unique symbol }
+>()("NotificationError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 const SEED = 119120;
 
@@ -73,7 +75,12 @@ const ROOT = new URL("../../../../../../", import.meta.url).pathname;
  * without polling and know which watcher made it.
  */
 const opened = vi.hoisted(() => {
-  type Watcher = { closed: boolean; repeat: Effect.Effect<void>; ends: number; changes: Array<string> };
+  type Watcher = {
+    closed: boolean;
+    repeat: Effect.Effect<void>;
+    ends: number;
+    changes: Array<string>;
+  };
 
   return {
     watchers: Array.of<Watcher>(),
@@ -147,13 +154,19 @@ vi.mock("rolldown", async (original) => {
                 Effect.tryPromise({
                   try: () => Promise.resolve(deliver(notification)),
                   catch: (cause: unknown) =>
-                    NotificationError.make({ message: "the repeated Rolldown notification failed", cause }),
+                    NotificationError.make({
+                      message: "the repeated Rolldown notification failed",
+                      cause,
+                    }),
                 }).pipe(Effect.orDie),
               { discard: true, concurrency: 1 },
             );
           }
 
-          if ((event.code === "BUNDLE_END" || event.code === "ERROR") && event.result !== undefined) {
+          if (
+            (event.code === "BUNDLE_END" || event.code === "ERROR") &&
+            event.result !== undefined
+          ) {
             const result = { code: event.code, closed: false };
             opened.results.push(result);
             const done = event.result.close.bind(event.result);
@@ -191,10 +204,14 @@ type InstallShape = {
 expectTypeOf<Install>().toEqualTypeOf<InstallShape>();
 
 // L20 (type): the install answer is a closed union a caller must match whole.
-expectTypeOf<Effect.Success<ReturnType<Options["install"]>>["_tag"]>().toEqualTypeOf<"same" | "failed" | "loaded">();
+expectTypeOf<Effect.Success<ReturnType<Options["install"]>>["_tag"]>().toEqualTypeOf<
+  "same" | "failed" | "loaded"
+>();
 
 // The handle `startDev` answers installs over its control socket in the watcher's own shape.
-expectTypeOf<Effect.Success<ReturnType<typeof Dev.startDev>>["install"]>().toEqualTypeOf<Options["install"]>();
+expectTypeOf<Effect.Success<ReturnType<typeof Dev.startDev>>["install"]>().toEqualTypeOf<
+  Options["install"]
+>();
 
 /** Two fixture programs and a module both import, in a fresh folder given back with its scope. */
 const fixture = Effect.gen(function* () {
@@ -205,7 +222,10 @@ const fixture = Effect.gen(function* () {
   yield* fs.makeDirectory(path.join(home, "node_modules/@p15"), { recursive: true });
 
   for (const dep of ["effect", "@demlik", "@kampus", "@alchemy.run"]) {
-    yield* fs.symlink(path.join(ROOT, "fabrika/apps/fabrika/node_modules", dep), path.join(home, "node_modules", dep));
+    yield* fs.symlink(
+      path.join(ROOT, "fabrika/apps/fabrika/node_modules", dep),
+      path.join(home, "node_modules", dep),
+    );
   }
 
   yield* fs.makeDirectory(path.join(home, "shared"), { recursive: true });
@@ -220,7 +240,11 @@ const fixture = Effect.gen(function* () {
     yield* fs.symlink(pkg, path.join(home, "node_modules/@p15", short));
     yield* fs.writeFileString(
       path.join(pkg, "package.json"),
-      Formatter.formatJson({ name: `@p15/${short}`, type: "module", exports: { ".": "./program.ts" } }),
+      Formatter.formatJson({
+        name: `@p15/${short}`,
+        type: "module",
+        exports: { ".": "./program.ts" },
+      }),
     );
     yield* fs.writeFileString(path.join(pkg, "own.ts"), "export const own = 0;\n");
     yield* fs.writeFileString(
@@ -254,14 +278,20 @@ const fixtureValue = (source: string) => {
 
   const top = new Set(
     parsed.program.body.flatMap((statement) =>
-      statement.type === "ExpressionStatement" && statement.expression.type === "AssignmentExpression"
+      statement.type === "ExpressionStatement" &&
+      statement.expression.type === "AssignmentExpression"
         ? [statement.expression]
         : [],
     ),
   );
 
   const assignments: Array<{ right: Expression; nested: boolean }> = [];
-  const declarations: Array<{ name: string; init: Expression | null; nested: boolean; grouped: boolean }> = [];
+  const declarations: Array<{
+    name: string;
+    init: Expression | null;
+    nested: boolean;
+    grouped: boolean;
+  }> = [];
   let shadowed = false;
   let writes = 0;
   let depth = 0;
@@ -342,7 +372,9 @@ const fixtureValue = (source: string) => {
         left.type === "MemberExpression" &&
         left.object.type === "Identifier" &&
         left.object.name === "globalThis" &&
-        ((!left.computed && left.property.type === "Identifier" && left.property.name === "__p15") ||
+        ((!left.computed &&
+          left.property.type === "Identifier" &&
+          left.property.name === "__p15") ||
           (left.computed && left.property.type === "Literal" && left.property.value === "__p15") ||
           (left.computed &&
             left.property.type === "TemplateLiteral" &&
@@ -369,7 +401,9 @@ const fixtureValue = (source: string) => {
         : "other";
 
   const number = (node: Expression | SpreadElement | null | undefined) =>
-    node?.type === "Literal" && typeof node.value === "number" && Number.isFinite(node.value) ? node.value : null;
+    node?.type === "Literal" && typeof node.value === "number" && Number.isFinite(node.value)
+      ? node.value
+      : null;
 
   return {
     errors: parsed.errors.length,
@@ -378,7 +412,9 @@ const fixtureValue = (source: string) => {
       const own = right.type === "ArrayExpression" ? right.elements[1] : undefined;
 
       const bindings =
-        own?.type === "Identifier" ? declarations.filter((declaration) => declaration.name === own.name) : [];
+        own?.type === "Identifier"
+          ? declarations.filter((declaration) => declaration.name === own.name)
+          : [];
 
       return {
         right: kind(right),
@@ -457,7 +493,9 @@ describe("P15 slice 1: the watcher", () => {
         // One save of each move runs before the random tail: three seeded runs at the fast depth drew no
         // compiler move, so the reach check below failed while every rebuild was fine
         // (field/findings/2026-11-15-watch-l17-misses-compiler-move.json).
-        const each = Arr.map(moves, (move): [Save] => [{ program: 0, sentinel: "AAAAAAAAAAAA", move, repeats: 1 }]);
+        const each = Arr.map(moves, (move): [Save] => [
+          { program: 0, sentinel: "AAAAAAAAAAAA", move, repeats: 1 },
+        ]);
         yield* promised(() =>
           fc.assert(
             fc.asyncProperty(Save, (save) =>
@@ -506,7 +544,8 @@ describe("P15 slice 1: the watcher", () => {
 
                     const installs: Array<Install> = [];
                     const failures: Array<Failed> = [];
-                    const answers = yield* Queue.unbounded<Stream.Success<ReturnType<typeof watchPrograms>>>();
+                    const answers =
+                      yield* Queue.unbounded<Stream.Success<ReturnType<typeof watchPrograms>>>();
                     const firstWatcher = opened.watchers.length;
                     const running = new Map<string, string>();
                     yield* Effect.forkScoped(
@@ -521,7 +560,9 @@ describe("P15 slice 1: the watcher", () => {
                               const same = running.get(code.program) === code.hash;
                               running.set(code.program, code.hash);
 
-                              return same ? { _tag: "same" as const } : { _tag: "loaded" as const, processes: [] };
+                              return same
+                                ? { _tag: "same" as const }
+                                : { _tag: "loaded" as const, processes: [] };
                             }),
                           failed: (fact) =>
                             Effect.sync(() => {
@@ -541,14 +582,17 @@ describe("P15 slice 1: the watcher", () => {
                     // reports the write above after the watcher starts. The plan lets a repeated event
                     // rebuild and absorbs it as `same`, so the first span is the answer's, and the count
                     // of rebuilds that changed anything is checked below, once every repeat has ended.
-                    const rebuilds = () => Arr.filter(spans, (span) => span.name === "watch.rebuild");
+                    const rebuilds = () =>
+                      Arr.filter(spans, (span) => span.name === "watch.rebuild");
                     const span = rebuilds()[0];
                     assert(span !== undefined, "the answered rebuild recorded its span");
                     expect(span.status._tag).toBe("Ended");
                     expect(span.attributes.get("program")).toBe(selected.name);
                     expect(span.attributes.get("outcome")).toBe(answer._tag);
                     expect(span.attributes.get("bytes")).toBe(
-                      installs[0] === undefined ? 0 : new TextEncoder().encode(installs[0].source).byteLength,
+                      installs[0] === undefined
+                        ? 0
+                        : new TextEncoder().encode(installs[0].source).byteLength,
                     );
                     expect(span.attributes.get("ms")).toEqual(expect.any(Number));
                     expect(Number(span.attributes.get("ms"))).toBeGreaterThanOrEqual(0);
@@ -584,7 +628,10 @@ describe("P15 slice 1: the watcher", () => {
                       ).toHaveLength(move === "fit" ? 0 : 1);
 
                       for (const notification of repeated) {
-                        expect(notification, "unchanged file bytes produced a second change or failure").toMatchObject({
+                        expect(
+                          notification,
+                          "unchanged file bytes produced a second change or failure",
+                        ).toMatchObject({
                           _tag: "same",
                         });
                       }
@@ -592,16 +639,23 @@ describe("P15 slice 1: the watcher", () => {
 
                     yield* Effect.sleep("20 millis").pipe(
                       Effect.repeat({
-                        until: () => Arr.every(rebuilds(), (rebuild) => rebuild.status._tag === "Ended"),
+                        until: () =>
+                          Arr.every(rebuilds(), (rebuild) => rebuild.status._tag === "Ended"),
                       }),
                       Effect.timeoutOrElse({
                         duration: "10 seconds",
                         orElse: () => Effect.die(new Error("a repeated rebuild never ended")),
                       }),
                     );
-                    expect(rebuilds().length, "the repeated notifications reached the watcher").toBeGreaterThan(1);
                     expect(
-                      Arr.filter(rebuilds(), (rebuild) => rebuild.attributes.get("outcome") !== "same"),
+                      rebuilds().length,
+                      "the repeated notifications reached the watcher",
+                    ).toBeGreaterThan(1);
+                    expect(
+                      Arr.filter(
+                        rebuilds(),
+                        (rebuild) => rebuild.attributes.get("outcome") !== "same",
+                      ),
                       "one save records exactly one rebuild that changed or failed; every repeat records `same`",
                     ).toEqual([span]);
 
@@ -615,7 +669,12 @@ describe("P15 slice 1: the watcher", () => {
                 ).pipe(Effect.provide(NodeServices.layer)),
               ),
             ),
-            { seed: SEED, numRuns: runsFor({ fast: 3, full: 20 }), endOnFailure: true, examples: each },
+            {
+              seed: SEED,
+              numRuns: runsFor({ fast: 3, full: 20 }),
+              endOnFailure: true,
+              examples: each,
+            },
           ),
         );
         expect(seen).toEqual(new Set(["fit", "syntax", "compiler"]));
@@ -627,7 +686,11 @@ describe("P15 slice 1: the watcher", () => {
   const saveWalk = Effect.fnUntraced(function* (options: {
     readonly program: number;
     readonly edits: number;
-    readonly next: (broken: boolean) => { move: "edit" | "syntax" | "fix"; value: number; sentinel: string };
+    readonly next: (broken: boolean) => {
+      move: "edit" | "syntax" | "fix";
+      value: number;
+      sentinel: string;
+    };
     readonly seen: Set<string>;
     readonly hold: boolean;
   }) {
@@ -683,11 +746,19 @@ describe("P15 slice 1: the watcher", () => {
     const duplicate = Effect.fnUntraced(function* (answer: Reply) {
       expect(answer.program).toBe(selected.name);
       expect(answer).toMatchObject({ _tag: "same" });
-      expect(answer.hash !== null && installs.has(answer.hash), "same names a previously loaded hash").toBe(true);
+      expect(
+        answer.hash !== null && installs.has(answer.hash),
+        "same names a previously loaded hash",
+      ).toBe(true);
       const code = yield* Queue.take(b.installs).pipe(Effect.timeout("3 seconds"));
       const loaded = installs.get(answer.hash ?? "");
       assert(loaded !== undefined, "the duplicate has an earlier successful install");
-      expect(code).toMatchObject({ program: loaded.program, hash: loaded.hash, source: loaded.source, from: "watch" });
+      expect(code).toMatchObject({
+        program: loaded.program,
+        hash: loaded.hash,
+        source: loaded.source,
+        from: "watch",
+      });
       checked.add(answer);
     });
 
@@ -726,13 +797,17 @@ describe("P15 slice 1: the watcher", () => {
         }
 
         expect(answer.program).toBe(selected.name);
-        expect(answer).toMatchObject(syntax ? { _tag: "failed", reason: "bundle", hash: null } : { _tag: "loaded" });
+        expect(answer).toMatchObject(
+          syntax ? { _tag: "failed", reason: "bundle", hash: null } : { _tag: "loaded" },
+        );
         checked.add(answer);
         let bytes = 0;
         yield* Match.value(answer).pipe(
           Match.tag("loaded", (loaded) =>
             Effect.gen(function* () {
-              expect(installs.has(loaded.hash), "a distinct save changes the installed hash").toBe(false);
+              expect(installs.has(loaded.hash), "a distinct save changes the installed hash").toBe(
+                false,
+              );
               const code = yield* Queue.take(b.installs);
               expect(code).toMatchObject({
                 program: selected.name,
@@ -841,7 +916,9 @@ describe("P15 slice 1: the watcher", () => {
           yield* Effect.scoped(
             Effect.gen(function* () {
               if (gate) {
-                yield* Effect.acquireRelease(Effect.void, () => Deferred.succeed(release, undefined));
+                yield* Effect.acquireRelease(Effect.void, () =>
+                  Deferred.succeed(release, undefined),
+                );
                 yield* Queue.offer(gates, { held, release });
                 yield* opened.watchers[firstWatcher]!.repeat;
                 const answer = yield* Deferred.await(held).pipe(Effect.timeout("3 seconds"));
@@ -863,11 +940,14 @@ describe("P15 slice 1: the watcher", () => {
               yield* receiveChange(edit.value, broken).pipe(
                 Effect.timeoutOrElse({
                   duration: "3 seconds",
-                  orElse: () => Effect.die(new Error("the watcher did not report the saved module's rebuild")),
+                  orElse: () =>
+                    Effect.die(new Error("the watcher did not report the saved module's rebuild")),
                 }),
               );
               expect(
-                opened.results.slice(results).some((result) => result.code === (broken ? "ERROR" : "BUNDLE_END")),
+                opened.results
+                  .slice(results)
+                  .some((result) => result.code === (broken ? "ERROR" : "BUNDLE_END")),
               ).toBe(true);
               expect(opened.results.slice(firstResult).every((result) => result.closed)).toBe(true);
 
@@ -889,7 +969,10 @@ describe("P15 slice 1: the watcher", () => {
                 yield* duplicate(answer);
               }
 
-              expect(yield* Queue.clear(b.failures), "unchanged failures write no additional fact").toEqual([]);
+              expect(
+                yield* Queue.clear(b.failures),
+                "unchanged failures write no additional fact",
+              ).toEqual([]);
               options.seen.add(edit.move);
             }),
           );
@@ -909,7 +992,9 @@ describe("P15 slice 1: the watcher", () => {
       }
     }
 
-    const normal = spans.filter((span) => span.status._tag === "Ended" && Exit.isSuccess(span.status.exit));
+    const normal = spans.filter(
+      (span) => span.status._tag === "Ended" && Exit.isSuccess(span.status.exit),
+    );
     expect(
       normal.every((span) => checkedSpans.has(span)),
       "every normally completed rebuild is checked",
@@ -918,7 +1003,9 @@ describe("P15 slice 1: the watcher", () => {
       replies.every((reply) => checked.has(reply)),
       "every delivered reply is checked",
     ).toBe(true);
-    expect(replies.filter((reply) => reply._tag !== "same").map((reply) => reply._tag)).toEqual(required);
+    expect(replies.filter((reply) => reply._tag !== "same").map((reply) => reply._tag)).toEqual(
+      required,
+    );
     expect(changedSpans.map((span) => span.attributes.get("outcome"))).toEqual(required);
     expect(failures).toHaveLength(required.filter((outcome) => outcome === "failed").length);
     expect(yield* Queue.clear(b.failures)).toEqual([]);
@@ -931,7 +1018,11 @@ describe("P15 slice 1: the watcher", () => {
       ...spans.map((span) => JSON.stringify([...span.attributes])),
     ]) {
       for (const forbidden of [home, ...sentinels]) {
-        for (const form of [forbidden, JSON.stringify(forbidden).slice(1, -1), encodeURIComponent(forbidden)]) {
+        for (const form of [
+          forbidden,
+          JSON.stringify(forbidden).slice(1, -1),
+          encodeURIComponent(forbidden),
+        ]) {
           expect(output.includes(form), "a rebuild output copied private input").toBe(false);
         }
       }
@@ -954,7 +1045,9 @@ describe("P15 slice 1: the watcher", () => {
               seen,
               hold: true,
               next: (broken) => {
-                const moves: ReadonlyArray<"fix" | "syntax" | "edit"> = broken ? ["fix", "syntax"] : ["edit", "syntax"];
+                const moves: ReadonlyArray<"fix" | "syntax" | "edit"> = broken
+                  ? ["fix", "syntax"]
+                  : ["edit", "syntax"];
                 const move = moves[g(fc.nat, { max: moves.length - 1 })]!;
                 value += g(fc.integer, { min: 1, max: 99 });
 
@@ -986,7 +1079,11 @@ describe("P15 slice 1: the watcher", () => {
               next: () => {
                 value++;
 
-                return { move: value === edits && syntax ? "syntax" : "edit", value, sentinel: "AAAAAAAAAAAA" };
+                return {
+                  move: value === edits && syntax ? "syntax" : "edit",
+                  value,
+                  sentinel: "AAAAAAAAAAAA",
+                };
               },
             }),
           ).pipe(Effect.provide(NodeServices.layer)),
@@ -1028,7 +1125,9 @@ describe("P15 slice 1: the watcher", () => {
 
   // L10a-L10d. Every install is a change or a repeat, and no wait in L10 has a clock: an owed change
   // is due by the end of a counted rebuild, and `settle` waits on a count of delivered cycles.
-  const accountedWalk = Effect.fnUntraced(function* (walk: (world: World) => Effect.Effect<void, never, Scope.Scope>) {
+  const accountedWalk = Effect.fnUntraced(function* (
+    walk: (world: World) => Effect.Effect<void, never, Scope.Scope>,
+  ) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const { home, reaches, programs } = yield* fixture;
@@ -1046,7 +1145,11 @@ describe("P15 slice 1: the watcher", () => {
     // Each rebuild's start position, its program once it ends, and how many installs it made.
     const position = new WeakMap<Tracer.Span, number>();
     const made = new WeakMap<Tracer.Span, number>();
-    const rebuilds: Array<{ readonly at: number; readonly program: unknown; readonly installs: number }> = [];
+    const rebuilds: Array<{
+      readonly at: number;
+      readonly program: unknown;
+      readonly installs: number;
+    }> = [];
     // Per case watcher, the number of rebuilds started when each of its `change` reports came.
     const reportedAt: Array<Array<number>> = [];
     const running = new Map<string, string>();
@@ -1148,7 +1251,10 @@ describe("P15 slice 1: the watcher", () => {
 
       // The `Ended` case's exit, held in an object: a bare `Exit` here would widen to its `Effect` supertype.
       const exit = () =>
-        Match.valueTags(seen.span.status, { Started: () => undefined, Ended: (status) => ({ exit: status.exit }) });
+        Match.valueTags(seen.span.status, {
+          Started: () => undefined,
+          Ended: (status) => ({ exit: status.exit }),
+        });
 
       yield* until(() => exit() !== undefined);
       const finished = exit();
@@ -1159,9 +1265,10 @@ describe("P15 slice 1: the watcher", () => {
       }
 
       expect(Exit.isSuccess(finished.exit), "the install's rebuild completed normally").toBe(true);
-      expect(seen.span.attributes.get("program"), "an install runs in its own program's rebuild").toBe(
-        seen.code.program,
-      );
+      expect(
+        seen.span.attributes.get("program"),
+        "an install runs in its own program's rebuild",
+      ).toBe(seen.code.program);
       expect(seen.span.attributes.get("outcome")).toBe(outcome);
     });
 
@@ -1172,7 +1279,10 @@ describe("P15 slice 1: the watcher", () => {
       // L10c: a repeat. Rolldown notified again, and the bytes did not change.
       if (before !== undefined && code.hash === before) {
         expect(code.from, "a repeat comes from the watcher").toBe("watch");
-        expect(yield* hash(code.source), "a repeat carries its program's last change, byte for byte").toBe(before);
+        expect(
+          yield* hash(code.source),
+          "a repeat carries its program's last change, byte for byte",
+        ).toBe(before);
         yield* inOwnRebuild(seen, "same");
         accounted.set(code, "repeat");
         repeats.set(code.program, (repeats.get(code.program) ?? 0) + 1);
@@ -1181,12 +1291,18 @@ describe("P15 slice 1: the watcher", () => {
       }
 
       // L10a and L10b: the one change a boot or a save owes this program.
-      expect(pending.has(code.program), "only a program the save reaches installs a changed hash").toBe(true);
+      expect(
+        pending.has(code.program),
+        "only a program the save reaches installs a changed hash",
+      ).toBe(true);
       expect(code.from, "the first install is the boot's, every later one the watcher's").toBe(
         before === undefined ? "boot" : "watch",
       );
       expect(code.hash).toBe(yield* hash(code.source));
-      expect(fixtureValue(code.source), "the changed install carries the saved values").toMatchObject({
+      expect(
+        fixtureValue(code.source),
+        "the changed install carries the saved values",
+      ).toMatchObject({
         errors: 0,
         assignments: 1,
         facts: [{ values: want(code.program) }],
@@ -1219,7 +1335,8 @@ describe("P15 slice 1: the watcher", () => {
 
             const first = Arr.findFirst(
               rebuilds.slice(0, known),
-              (rebuild) => after !== undefined && rebuild.program === program && rebuild.at >= after,
+              (rebuild) =>
+                after !== undefined && rebuild.program === program && rebuild.at >= after,
             );
 
             if (Option.isSome(first)) {
@@ -1246,7 +1363,9 @@ describe("P15 slice 1: the watcher", () => {
     // rebuilds, read before the delivered count, never exceeds it. A cut rebuild counts too.
     const outnumbered = () => {
       const rebuilds = started;
-      expect(rebuilds, "rebuilds never outnumber delivered Rolldown cycles").toBeLessThanOrEqual(delivered());
+      expect(rebuilds, "rebuilds never outnumber delivered Rolldown cycles").toBeLessThanOrEqual(
+        delivered(),
+      );
     };
 
     // Settled: every Rolldown cycle delivered so far has an ended rebuild. A count, not a quiet time.
@@ -1274,7 +1393,9 @@ describe("P15 slice 1: the watcher", () => {
             ? "unused"
             : "own";
 
-        yield* Effect.orDie(fs.writeFileString(path.join(home, file), `export const ${name} = ${value};\n`));
+        yield* Effect.orDie(
+          fs.writeFileString(path.join(home, file), `export const ${name} = ${value};\n`),
+        );
       });
 
     const owe = (file: string) =>
@@ -1312,7 +1433,10 @@ describe("P15 slice 1: the watcher", () => {
       ),
       hold: (program) =>
         Effect.gen(function* () {
-          const gate = { held: yield* Deferred.make<Install>(), release: yield* Deferred.make<void>() };
+          const gate = {
+            held: yield* Deferred.make<Install>(),
+            release: yield* Deferred.make<void>(),
+          };
           yield* Effect.addFinalizer(() => Deferred.succeed(gate.release, undefined));
           gates.set(program, gate);
 
@@ -1416,7 +1540,10 @@ describe("P15 slice 1: the watcher", () => {
                         // A file from the current set, and an edit: a new value, so the bytes change.
                         const files = Rec.keys(world.reaches);
                         const file = files[g(fc.nat, { max: files.length - 1 })]!;
-                        yield* world.save(file, world.value(file) + g(fc.integer, { min: 1, max: 99 }));
+                        yield* world.save(
+                          file,
+                          world.value(file) + g(fc.integer, { min: 1, max: 99 }),
+                        );
 
                         seen.add(
                           Match.value(world.reaches[file]!.length).pipe(
@@ -1456,8 +1583,14 @@ describe("P15 slice 1: the watcher", () => {
             Effect.gen(function* () {
               yield* world.repeat;
               yield* world.settle;
-              expect(world.repeats("p15/one"), "program one repeated its boot install").toBeGreaterThanOrEqual(1);
-              expect(world.repeats("p15/two"), "program two repeated its boot install").toBeGreaterThanOrEqual(1);
+              expect(
+                world.repeats("p15/one"),
+                "program one repeated its boot install",
+              ).toBeGreaterThanOrEqual(1);
+              expect(
+                world.repeats("p15/two"),
+                "program two repeated its boot install",
+              ).toBeGreaterThanOrEqual(1);
             }),
           // 2. A repeat inside an own save: program two, which the save does not reach, installs unchanged code.
           (world) =>
@@ -1466,9 +1599,10 @@ describe("P15 slice 1: the watcher", () => {
               yield* world.write("programs/one/own.ts", 37);
               yield* world.repeat;
               yield* world.owe("programs/one/own.ts");
-              expect(world.repeats("p15/two"), "the unreached program repeated inside the save").toBeGreaterThan(
-                before,
-              );
+              expect(
+                world.repeats("p15/two"),
+                "the unreached program repeated inside the save",
+              ).toBeGreaterThan(before);
             }),
           // 3. A repeat inside an outside save: both programs install unchanged code while the save owes nothing.
           (world) =>
@@ -1478,8 +1612,14 @@ describe("P15 slice 1: the watcher", () => {
               yield* world.write("shared/unused.ts", 41);
               yield* world.repeat;
               yield* world.owe("shared/unused.ts");
-              expect(world.repeats("p15/one"), "program one repeated inside the outside save").toBeGreaterThan(one);
-              expect(world.repeats("p15/two"), "program two repeated inside the outside save").toBeGreaterThan(two);
+              expect(
+                world.repeats("p15/one"),
+                "program one repeated inside the outside save",
+              ).toBeGreaterThan(one);
+              expect(
+                world.repeats("p15/two"),
+                "program two repeated inside the outside save",
+              ).toBeGreaterThan(two);
             }),
           // 4. A held repeat released after the write: it is accounted as a repeat and pays nothing.
           (world) =>
@@ -1495,8 +1635,12 @@ describe("P15 slice 1: the watcher", () => {
               yield* world.write("programs/one/own.ts", 53);
               yield* gate.release;
               yield* world.owe("programs/one/own.ts");
-              expect(world.accounted(held), "the held unchanged install is a repeat").toBe("repeat");
-              expect(world.last("p15/one"), "the save's own change paid what it owed").not.toBe(boot);
+              expect(world.accounted(held), "the held unchanged install is a repeat").toBe(
+                "repeat",
+              );
+              expect(world.last("p15/one"), "the save's own change paid what it owed").not.toBe(
+                boot,
+              );
             }),
         ];
 
@@ -1534,7 +1678,9 @@ describe("P15 slice 1: the watcher", () => {
                       let events = 0;
 
                       const count = <A, E>(work: Effect.Effect<A, E>) =>
-                        Effect.tap(work, () => (++events >= cut ? Deferred.succeed(reached, undefined) : Effect.void));
+                        Effect.tap(work, () =>
+                          ++events >= cut ? Deferred.succeed(reached, undefined) : Effect.void,
+                        );
 
                       const run = yield* Effect.forkScoped(
                         Stream.runDrain(
@@ -1557,8 +1703,13 @@ describe("P15 slice 1: the watcher", () => {
 
                         if (broken) {
                           // A save that does not parse: Rolldown answers ERROR, with a result to close.
-                          yield* fs.writeFileString(path.join(home, "shared/shared.ts"), "export const shared = ;\n");
-                          const failure = yield* Queue.take(b.failures).pipe(Effect.timeoutOption(3000));
+                          yield* fs.writeFileString(
+                            path.join(home, "shared/shared.ts"),
+                            "export const shared = ;\n",
+                          );
+                          const failure = yield* Queue.take(b.failures).pipe(
+                            Effect.timeoutOption(3000),
+                          );
                           expect(
                             Option.isSome(failure),
                             "the real watcher must reach the syntax failure before interruption",
@@ -1583,7 +1734,10 @@ describe("P15 slice 1: the watcher", () => {
                     }),
                   );
                   // The scope is closed: everything Rolldown opened for the run is closed.
-                  expect(opened.watchers.length, "the run opened a watcher per program").toBeGreaterThan(0);
+                  expect(
+                    opened.watchers.length,
+                    "the run opened a watcher per program",
+                  ).toBeGreaterThan(0);
                   expect(
                     Arr.filter(opened.watchers, (w) => !w.closed),
                     "watchers left open",

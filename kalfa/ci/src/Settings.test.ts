@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { SettingGroup } from "@kalfa/config";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { Cause, Effect, Exit, Option, Result, Schema } from "effect";
+
 import {
   acceptedJobs,
   acceptedSettings,
@@ -43,12 +44,10 @@ it.effect.prop(
   { drawn: settingsTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
-      expect(Settings.all.map((each) => each.name).toSorted(), "the four settings, in the group").toEqual([
-        "ci.classes",
-        "ci.conflicts",
-        "ci.jobs",
-        "ci.slots",
-      ]);
+      expect(
+        Settings.all.map((each) => each.name).toSorted(),
+        "the four settings, in the group",
+      ).toEqual(["ci.classes", "ci.conflicts", "ci.jobs", "ci.slots"]);
 
       for (const setting of Settings.all) {
         expect(setting.description.length, `${setting.name} has a description`).toBeGreaterThan(0);
@@ -67,7 +66,10 @@ it.effect.prop(
         const exit = yield* started(toToml(accepted.value));
 
         expect(Exit.isSuccess(exit), `${accepted.label} is taken`).toBe(true);
-        expect(Exit.isSuccess(exit) ? exit.value : undefined, `${accepted.label} is read back as written`).toEqual({
+        expect(
+          Exit.isSuccess(exit) ? exit.value : undefined,
+          `${accepted.label} is read back as written`,
+        ).toEqual({
           ...accepted.value,
           jobs: tableOrder(accepted.value.jobs),
         });
@@ -75,14 +77,14 @@ it.effect.prop(
         if (accepted.label === NUMBERED && Exit.isSuccess(exit)) {
           const names = exit.value.jobs.map((job): string => job.name);
 
-          expect(names.indexOf("7"), "7, an array index, comes before the names as written").toBeLessThan(
-            names.indexOf("constructor"),
-          );
-          expect(names.slice(-3), "07 and 4294967295 are no array index and keep their written place").toEqual([
-            "constructor",
-            "07",
-            "4294967295",
-          ]);
+          expect(
+            names.indexOf("7"),
+            "7, an array index, comes before the names as written",
+          ).toBeLessThan(names.indexOf("constructor"));
+          expect(
+            names.slice(-3),
+            "07 and 4294967295 are no array index and keep their written place",
+          ).toEqual(["constructor", "07", "4294967295"]);
         }
       }
 
@@ -125,10 +127,14 @@ it.effect.prop(
 /** Whether the setting takes a value as a file's JSON form holds it, with a key no schema names refused, as the start reads it. */
 const takes = (value: unknown): boolean =>
   Result.isSuccess(
-    Schema.decodeUnknownResult(Schema.toCodecJson(Settings.jobs.schema))(value, { onExcessProperty: "error" }),
+    Schema.decodeUnknownResult(Schema.toCodecJson(Settings.jobs.schema))(value, {
+      onExcessProperty: "error",
+    }),
   );
 
-const readJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)));
+const readJson = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 
 // A11. Plants: make "at least one counts" a bare filter with no form: `jsonSchema` throws, red; write the rule's form as `{ minProperties: 1 }`:
 // ajv takes (b)'s table with none that counts, red; keep today's list with two bare filters: `jsonSchema` throws, red.
@@ -157,9 +163,10 @@ it.effect.prop(
         const editor = new Ajv2020({ strict: false }).compile(readJson(written()));
 
         for (const each of cases) {
-          expect(editor({ ci: { jobs: each.value } }), `${file}: ${each.label}: ${JSON.stringify(each.value)}`).toBe(
-            takes(each.value),
-          );
+          expect(
+            editor({ ci: { jobs: each.value } }),
+            `${file}: ${each.label}: ${JSON.stringify(each.value)}`,
+          ).toBe(takes(each.value));
         }
       }
     }),
@@ -178,9 +185,10 @@ it.effect.prop(
         const jobs = tableOrder(accepted.value.jobs);
         const encoded = encode(jobs);
 
-        expect(Result.isSuccess(encoded) ? encoded.success : undefined, `${accepted.label}: its table`).toEqual(
-          toTable(jobs),
-        );
+        expect(
+          Result.isSuccess(encoded) ? encoded.success : undefined,
+          `${accepted.label}: its table`,
+        ).toEqual(toTable(jobs));
       }
 
       for (const twin of twinJobs(drawn)) {
@@ -215,8 +223,12 @@ it.effect.prop(
         expect(fault, `${refused.label} names a rule`).not.toContain(NO_RULE);
 
         if (refused.key === "ci.jobs") {
-          expect(fault, `${refused.label} says what ci.jobs is`).toContain("ci.jobs is not a table of jobs");
-          expect(fault, `${refused.label} shows a name with a dot quoted`).toContain('"lint.fast" = {');
+          expect(fault, `${refused.label} says what ci.jobs is`).toContain(
+            "ci.jobs is not a table of jobs",
+          );
+          expect(fault, `${refused.label} shows a name with a dot quoted`).toContain(
+            '"lint.fast" = {',
+          );
         }
       }
     }),

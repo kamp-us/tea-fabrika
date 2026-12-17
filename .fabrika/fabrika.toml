@@ -8,9 +8,20 @@ install = ["pnpm", "install", "--frozen-lockfile"]
 # green. `{out}`: where vitest writes its JSON report, which names each test that fails, for the
 # builder. The builder is told them without the report.
 checks = [
-	["nice", "-n", "15", "pnpm", "typecheck"],
-	["nice", "-n", "15", "pnpm", "lint"],
-	["nice", "-n", "15", "pnpm", "exec", "vitest", "run", "--maxWorkers=3", "--reporter=json", "--outputFile={out}"],
+  ["nice", "-n", "15", "pnpm", "typecheck"],
+  ["nice", "-n", "15", "pnpm", "lint"],
+  [
+    "nice",
+    "-n",
+    "15",
+    "pnpm",
+    "exec",
+    "vitest",
+    "run",
+    "--maxWorkers=3",
+    "--reporter=json",
+    "--outputFile={out}",
+  ],
 ]
 # Each check may run this many seconds, then it is stopped and the checks did not run. Twice the
 # slowest full test run measured here, about 20 minutes: CI shard "test (3)", 2026-11-02.
@@ -24,7 +35,18 @@ run = ["node_modules/.bin/vitest", "run", "--maxWorkers=3", "--reporter=json", "
 
 [mutation]
 # `{out}`: where vitest writes its JSON report, which names each test that fails, for the builder.
-tests = ["nice", "-n", "15", "pnpm", "exec", "vitest", "run", "--maxWorkers=3", "--reporter=json", "--outputFile={out}"]
+tests = [
+  "nice",
+  "-n",
+  "15",
+  "pnpm",
+  "exec",
+  "vitest",
+  "run",
+  "--maxWorkers=3",
+  "--reporter=json",
+  "--outputFile={out}",
+]
 typecheck = ["nice", "-n", "15", "pnpm", "typecheck"]
 
 [format]

@@ -1,4 +1,5 @@
 import { type Effect, Schema } from "effect";
+
 import type { Body, Message } from "./step.ts";
 import type { Policy } from "./supervise.ts";
 
@@ -45,7 +46,11 @@ interface Runnable {
 const supervisedRegistry = new WeakMap<object, Runnable>();
 
 /** Notes a supervised program's parts and restart policy, under the supervised program itself. No combinator reads them; a start does. */
-export const registerSupervised = <P extends object>(program: P, parts: Parts, policy: Policy): P => {
+export const registerSupervised = <P extends object>(
+  program: P,
+  parts: Parts,
+  policy: Policy,
+): P => {
   supervisedRegistry.set(program, { parts, policy });
 
   return program;
@@ -73,6 +78,7 @@ export const messagesOf = (parts: Parts) => {
   return {
     save: (message: Message): Effect.Effect<Schema.Json, unknown, unknown> =>
       Schema.encodeUnknownEffect(codec)(message),
-    read: (json: Schema.Json): Effect.Effect<Message, unknown, unknown> => Schema.decodeUnknownEffect(codec)(json),
+    read: (json: Schema.Json): Effect.Effect<Message, unknown, unknown> =>
+      Schema.decodeUnknownEffect(codec)(json),
   };
 };

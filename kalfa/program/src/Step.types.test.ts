@@ -6,6 +6,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Layer, Schema, Stream } from "effect";
 import { HttpClient } from "effect/http";
+
 import { Journal, Program, State } from "./index.ts";
 
 const Refresh = Schema.TaggedStruct("refresh", {});
@@ -67,8 +68,12 @@ const stepTypes = () => {
     Effect.provide(Journal.layerMemory.pipe(Layer.provideMerge(silent))),
   );
 
-  expectTypeOf<Stream.Services<typeof stream>>().toEqualTypeOf<Source | HttpClient.HttpClient | Journal>();
-  expectTypeOf<Stream.Services<typeof asEffect>>().toEqualTypeOf<Source | HttpClient.HttpClient | Journal>();
+  expectTypeOf<Stream.Services<typeof stream>>().toEqualTypeOf<
+    Source | HttpClient.HttpClient | Journal
+  >();
+  expectTypeOf<Stream.Services<typeof asEffect>>().toEqualTypeOf<
+    Source | HttpClient.HttpClient | Journal
+  >();
   expectTypeOf<Effect.Services<typeof provided>>().toEqualTypeOf<never>();
 };
 
@@ -132,8 +137,14 @@ const withFunction = { call: () => 1 };
 const deliveryTypes = () => {
   const delivered = Program.deliver(Refresh.make({}), { id: step.id, metadata: step.metadata });
   const metadataOnly = Program.deliver(Refresh.make({}), { metadata: {} });
-  const mixed = input.pipe(Stream.map((message) => (message._tag === "refresh" ? delivered : metadataOnly)));
-  const both: Stream.Stream<typeof Refresh.Type | Program.Delivery<typeof Refresh.Type>, Torn, Source> = mixed;
+  const mixed = input.pipe(
+    Stream.map((message) => (message._tag === "refresh" ? delivered : metadataOnly)),
+  );
+  const both: Stream.Stream<
+    typeof Refresh.Type | Program.Delivery<typeof Refresh.Type>,
+    Torn,
+    Source
+  > = mixed;
   const plain = input.pipe(board());
   const fed = both.pipe(board());
 

@@ -1,5 +1,17 @@
-import { Cause, Deferred, Duration, Effect, Exit, Fiber, Logger, Option, type Scope, Stream } from "effect";
+import {
+  Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Logger,
+  Option,
+  type Scope,
+  Stream,
+} from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 import { ear } from "../../program/ear.ts";
 import { type Ended, MailboxFull } from "../../program/program.ts";
 import { memoryStorage } from "../../program/storage.ts";
@@ -112,7 +124,10 @@ const PERSON = "user:owner";
 
 const hosted = <A, E>(body: Effect.Effect<A, E, SummonManager | SummonedNow | Scope.Scope>) =>
   Effect.runPromise(
-    body.pipe(Effect.scoped, Effect.provide(summonManager({ storage: memoryStorage(), folder: "/repo" }))),
+    body.pipe(
+      Effect.scoped,
+      Effect.provide(summonManager({ storage: memoryStorage(), folder: "/repo" })),
+    ),
   );
 
 const summon = (agent = "fake", settings: readonly string[] = []) =>
@@ -165,7 +180,10 @@ describe("the manager reads ACP's state", () => {
         yield* summon();
         const manager = yield* SummonManager;
         yield* manager.cancel("scout");
-        return { cancelled: current().cancelled, states: (yield* manager.list).map((a) => a.state) };
+        return {
+          cancelled: current().cancelled,
+          states: (yield* manager.list).map((a) => a.state),
+        };
       }),
     );
     expect(seen).toEqual({ cancelled: 0, states: ["idle"] });
@@ -177,7 +195,9 @@ describe("the manager reads ACP's state", () => {
         yield* summon();
         current().hold = true;
         const manager = yield* SummonManager;
-        const fiber = yield* manager.turn("scout", "hello", null).pipe(Stream.runDrain, Effect.forkChild);
+        const fiber = yield* manager
+          .turn("scout", "hello", null)
+          .pipe(Stream.runDrain, Effect.forkChild);
 
         while (current().turn === 0) {
           yield* Effect.sleep("5 millis");
@@ -199,28 +219,33 @@ describe("the manager reads ACP's state", () => {
     expect(seen.cancelled).toBe(0);
   });
 
-  it.each(["allowed", "refused"] as const)("forwards an ACP ask answered %s by its id", async (answer) => {
-    const news = await hosted(
-      Effect.gen(function* () {
-        yield* summon();
-        const t = yield* turning;
-        current().outputs.ask({ ask: "edit-a", title: "Write a.txt", answer: "waiting" });
-        current().outputs.ask({ ask: "edit-a", title: "Write a.txt", answer });
-        finish();
-        yield* Fiber.join(t.fiber);
-        return t.news.filter((n) => n._tag === "ask" || n._tag === "answered");
-      }),
-    );
-    expect(news).toEqual([
-      { _tag: "ask", ask: "edit-a", title: "Write a.txt" },
-      { _tag: "answered", ask: "edit-a", allow: answer === "allowed" },
-    ]);
-  });
+  it.each(["allowed", "refused"] as const)(
+    "forwards an ACP ask answered %s by its id",
+    async (answer) => {
+      const news = await hosted(
+        Effect.gen(function* () {
+          yield* summon();
+          const t = yield* turning;
+          current().outputs.ask({ ask: "edit-a", title: "Write a.txt", answer: "waiting" });
+          current().outputs.ask({ ask: "edit-a", title: "Write a.txt", answer });
+          finish();
+          yield* Fiber.join(t.fiber);
+          return t.news.filter((n) => n._tag === "ask" || n._tag === "answered");
+        }),
+      );
+      expect(news).toEqual([
+        { _tag: "ask", ask: "edit-a", title: "Write a.txt" },
+        { _tag: "answered", ask: "edit-a", allow: answer === "allowed" },
+      ]);
+    },
+  );
 
   // Review 2, finding 6, today's version. The ACP mailbox took a prompt, but its told
   // acknowledgement has not arrived. Ctrl-C must still send session/cancel to that run.
   it("T237-R2-6: Ctrl-C after prompt acceptance and before told cancels the unseen ACP turn", async () => {
-    const program = await vi.importActual<typeof import("../../program/program.ts")>("../../program/program.ts");
+    const program = await vi.importActual<typeof import("../../program/program.ts")>(
+      "../../program/program.ts",
+    );
     const seen = await hosted(
       Effect.gen(function* () {
         yield* summon();
@@ -251,7 +276,9 @@ describe("the manager reads ACP's state", () => {
       }),
     );
     expect.soft(seen.cancelled, "ACP accepted the prompt but received no cancellation").toBe(1);
-    expect(seen.result).toContainEqual(expect.objectContaining({ name: "scout", stop: "cancelled" }));
+    expect(seen.result).toContainEqual(
+      expect.objectContaining({ name: "scout", stop: "cancelled" }),
+    );
   });
 
   // Plan: a down agent reports why; the foreground turn ends and gives the prompt back.
@@ -313,7 +340,9 @@ describe("the manager reads ACP's state", () => {
         return { cancelled, next };
       }),
     );
-    expect(Option.isSome(seen.cancelled), "the cancel still waits on a harness that is gone").toBe(true);
+    expect(Option.isSome(seen.cancelled), "the cancel still waits on a harness that is gone").toBe(
+      true,
+    );
     expect(seen.next.why).toContain("scout is down: ");
   });
 
@@ -370,7 +399,11 @@ describe("the manager reads ACP's state", () => {
 
   it("starts codex read-only in the person's repository", async () => {
     await hosted(summon("codex"));
-    expect(current().flags).toMatchObject({ mode: "read-only", folder: "/repo", permissions: "ask" });
+    expect(current().flags).toMatchObject({
+      mode: "read-only",
+      folder: "/repo",
+      permissions: "ask",
+    });
   });
 
   it("publishes summoned names and offers for the window and completion", async () => {

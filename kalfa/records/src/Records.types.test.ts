@@ -8,6 +8,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { SettingGroup } from "@kalfa/config";
 import type { Effect, FileSystem, Layer, Option, Path } from "effect";
+
 import type { RecordKind, Summary } from "./RecordKind.ts";
 import { type Record, Records, type UnknownKind } from "./Records.ts";
 
@@ -15,7 +16,9 @@ it("L1 type: `kinds` is an Effect of the kinds with no error and no services, `l
   type Service = Records["Service"];
 
   expectTypeOf<Service["kinds"]>().toEqualTypeOf<Effect.Effect<ReadonlyArray<RecordKind>>>();
-  expectTypeOf<Service["list"]>().toEqualTypeOf<(kind: string) => Effect.Effect<ReadonlyArray<Record>, UnknownKind>>();
+  expectTypeOf<Service["list"]>().toEqualTypeOf<
+    (kind: string) => Effect.Effect<ReadonlyArray<Record>, UnknownKind>
+  >();
   expectTypeOf<RecordKind["summary"]>().toEqualTypeOf<Option.Option<string>>();
   expectTypeOf<Record["summary"]>().toEqualTypeOf<Option.Option<Summary>>();
 });

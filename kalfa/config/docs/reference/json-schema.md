@@ -15,10 +15,10 @@ rule<T>(type: JsonSchema.Type, form: JsonSchema, annotations: RuleAnnotations): 
 A check written as JSON Schema. The start runs `form` with ajv, and the editor's JSON Schema holds the same `form`, so
 both take exactly the same values. Pass it to a schema's `.check(...)`.
 
-| Argument | Is |
-|---|---|
-| `type` | The JSON type of the node the check sits on. |
-| `form` | The JSON Schema keywords of the rule, as `{ minProperties: 1 }`. |
+| Argument      | Is                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `type`        | The JSON type of the node the check sits on.                                                                                                                       |
+| `form`        | The JSON Schema keywords of the rule, as `{ minProperties: 1 }`.                                                                                                   |
 | `annotations` | Effect's filter annotations, with `expected` required: what the rule wants, which an `invalid` message names. `toJsonSchema` and `representation` cannot be given. |
 
 - The form is compiled when the rule is made, so a form ajv refuses throws at import.
@@ -28,7 +28,7 @@ both take exactly the same values. Pass it to a schema's `.check(...)`.
 
 ## Types
 
-| Type | Is |
-|---|---|
-| `Type` | `"string" \| "number" \| "array" \| "object"`. |
+| Type              | Is                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------ |
+| `Type`            | `"string" \| "number" \| "array" \| "object"`.                                                   |
 | `RuleAnnotations` | Effect's filter annotations, with `expected: string`, and no `toJsonSchema` or `representation`. |

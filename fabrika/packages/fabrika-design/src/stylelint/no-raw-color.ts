@@ -1,4 +1,5 @@
 import valueParser from "postcss-value-parser";
+
 import { generated, media, plugin } from "./css-support.ts";
 
 // CSS Color 4 named colors, https://www.w3.org/TR/css-color-4/#named-colors.
@@ -17,7 +18,9 @@ mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyro
 navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred
 papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown
 salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen
-steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen`.split(/\s+/),
+steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen`.split(
+    /\s+/,
+  ),
 );
 
 // Includes deprecated names, which remain system colors rather than design tokens.
@@ -30,12 +33,14 @@ menu menutext scrollbar threeddarkshadow threedface threedhighlight threedlights
 window windowframe windowtext`.split(/\s+/),
 );
 
-const functions = /^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color|color-mix|device-cmyk|light-dark)$/i;
+const functions =
+  /^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color|color-mix|device-cmyk|light-dark)$/i;
 
 const colorProperty =
   /^(?:color|.+-color|background(?:-.+)?|border(?:-.+)?|outline(?:-.+)?|(?:box|text)-shadow|fill|stroke(?:-.+)?|column-rule|text-(?:decoration|emphasis|stroke))$/i;
 
-const colorFunction = /^(?:(?:repeating-)?(?:linear|radial|conic)-gradient|drop-shadow|image|cross-fade|light-dark)$/i;
+const colorFunction =
+  /^(?:(?:repeating-)?(?:linear|radial|conic)-gradient|drop-shadow|image|cross-fade|light-dark)$/i;
 
 export default plugin("no-raw-color", (root, fire) => {
   root.walkDecls((decl) => {
@@ -43,7 +48,9 @@ export default plugin("no-raw-color", (root, fire) => {
       return;
     }
 
-    const named = decl.prop.startsWith("--") || colorProperty.test(decl.prop.replace(/^-(?:webkit|moz|ms|o)-/i, ""));
+    const named =
+      decl.prop.startsWith("--") ||
+      colorProperty.test(decl.prop.replace(/^-(?:webkit|moz|ms|o)-/i, ""));
     const forced = media(decl, "forced-colors", "active");
     let raw = false;
 

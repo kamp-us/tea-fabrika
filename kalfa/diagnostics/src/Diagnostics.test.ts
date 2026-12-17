@@ -3,6 +3,7 @@
 // laws D5 to D7 and D17.
 import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Exit, Option } from "effect";
+
 import {
   badHeld,
   between,
@@ -34,7 +35,8 @@ import * as Diagnostic from "./Diagnostic.ts";
 import * as Diagnostics from "./Diagnostics.ts";
 import * as TestDiagnostics from "./TestDiagnostics.ts";
 
-const declare = (code: string): Diagnostic.Declared => Diagnostic.make(code, { explain: "A long text." });
+const declare = (code: string): Diagnostic.Declared =>
+  Diagnostic.make(code, { explain: "A long text." });
 
 const reportAll = (items: ReadonlyArray<Item>) =>
   Effect.forEach(items, ({ code, fields }) => Diagnostics.report(declare(code), fields), {
@@ -43,19 +45,26 @@ const reportAll = (items: ReadonlyArray<Item>) =>
   });
 
 // What the test Layer should have collected for these items: each one's code and fields, in order.
-const expected = (items: ReadonlyArray<Item>) => items.map(({ code, fields }) => ({ code, ...fields }));
+const expected = (items: ReadonlyArray<Item>) =>
+  items.map(({ code, fields }) => ({ code, ...fields }));
 
 // Reports the items under a fresh test Layer and reads back what it collected.
 const collected = (items: ReadonlyArray<Item>) =>
-  reportAll(items).pipe(Effect.andThen(TestDiagnostics.reported), Effect.provide(TestDiagnostics.layer));
+  reportAll(items).pipe(
+    Effect.andThen(TestDiagnostics.reported),
+    Effect.provide(TestDiagnostics.layer),
+  );
 
 // Up to four things, from a pool of three codes so a code repeats, each once or twice in a row so a whole
 // report repeats too.
 const items: Arbitrary.Arbitrary<ReadonlyArray<Item>> = Arbitrary.all({
   pool: Arbitrary.all([goodCode, goodCode, goodCode]),
-  entries: Arbitrary.array(Arbitrary.all({ which: between(0, 2), fields: goodFields, times: between(1, 2) }), {
-    maxLength: 4,
-  }),
+  entries: Arbitrary.array(
+    Arbitrary.all({ which: between(0, 2), fields: goodFields, times: between(1, 2) }),
+    {
+      maxLength: 4,
+    },
+  ),
 }).pipe(
   Arbitrary.map(({ pool, entries }) =>
     entries.flatMap(({ which, fields, times }) =>
@@ -70,7 +79,9 @@ const pair = Arbitrary.all({ code: goodCode, first: goodFields, second: goodFiel
 // One item for each kind of odd good field: the message and hint into each kind of text, and the place into each
 // class of each of the four kinds.
 const oddItems = Arbitrary.all({ code: goodCode, drawn: goodFieldsAndParts }).pipe(
-  Arbitrary.map(({ code, drawn }): ReadonlyArray<Item> => fieldVariants(drawn).map((fields) => ({ code, fields }))),
+  Arbitrary.map(({ code, drawn }): ReadonlyArray<Item> =>
+    fieldVariants(drawn).map((fields) => ({ code, fields })),
+  ),
 );
 
 // D5. Plant: keep only the last report, or drop a report that repeats the one before it; drop `line` from a home
@@ -135,7 +146,9 @@ const withABadOne = Arbitrary.all({
 describe("D6, bad fields die and report nothing", () => {
   it.effect.prop(
     "a report with a blank message or hint, or a bad place of any kind, dies with a SchemaError and collects nothing",
-    { bad: Arbitrary.all({ code: goodCode, fields: goodFields, blanks: blank, parts: placeParts }) },
+    {
+      bad: Arbitrary.all({ code: goodCode, fields: goodFields, blanks: blank, parts: placeParts }),
+    },
     ({ bad }) =>
       Effect.gen(function* () {
         // Each run tries every kind of bad fields, one after the other, each under its own Layer and with nothing
@@ -160,7 +173,10 @@ describe("D6, bad fields die and report nothing", () => {
     ({ shape }) =>
       Effect.gen(function* () {
         // Every eighth odd good report, so each run holds a spread of kinds and classes without a long list.
-        const good = [...shape.odd.filter((_, index) => index % 8 === shape.spot % 8), ...shape.list];
+        const good = [
+          ...shape.odd.filter((_, index) => index % 8 === shape.spot % 8),
+          ...shape.list,
+        ];
         // The reports before the spot: those up to a drawn spot, and then all of them.
         const befores = [good.slice(0, shape.spot % (good.length + 1)), good];
         // One bad case per run, drawn from every kind of bad fields.
@@ -188,7 +204,9 @@ describe("D7, each build starts empty", () => {
       Effect.gen(function* () {
         const seenByFirst = yield* collected(first);
 
-        const startOfSecond = yield* TestDiagnostics.reported.pipe(Effect.provide(TestDiagnostics.layer));
+        const startOfSecond = yield* TestDiagnostics.reported.pipe(
+          Effect.provide(TestDiagnostics.layer),
+        );
 
         const seenBySecond = yield* collected(second);
 
@@ -310,7 +328,10 @@ describe("D30, carried, then reported", () => {
         // Every kind of bad fields in every run, each carried alone, the class of carrier turning with it: the reports
         // before are the next law's job.
         for (const [index, { name, held }] of badHeld(run.bad).entries()) {
-          const carrier = Arr.getUnsafe(carriers(declared, { ...held, severity: run.bad.fields.severity }), index % 3);
+          const carrier = Arr.getUnsafe(
+            carriers(declared, { ...held, severity: run.bad.fields.severity }),
+            index % 3,
+          );
           const handled = yield* observedCarried([carrier.value]);
 
           expect(diedOfSchemaError(handled.exit), name).toBe(true);
@@ -345,7 +366,9 @@ describe("D30, carried, then reported", () => {
 
           expect(diedOfSchemaError(handled.exit), `${name}, ${carrier.name}`).toBe(true);
           // The reports before the spot stay, and the bad one is not among them.
-          expect(handled.reported, `${name}, ${carrier.name}`).toEqual(before.flatMap(({ reports }) => reports));
+          expect(handled.reported, `${name}, ${carrier.name}`).toEqual(
+            before.flatMap(({ reports }) => reports),
+          );
         }
       }),
     { arbitrary: { seed: SEED, runs: 100 } },

@@ -1,5 +1,6 @@
 import { hash, TraceId, type ProgramCommand } from "@kampus/fabrika-old";
 import { Effect, Option, Schema } from "effect";
+
 import { QuestionId } from "../ids.ts";
 
 /** The most a question may say on its one line. */
@@ -48,13 +49,21 @@ export type AskCommand = typeof AskCommand.Type;
 
 export const ASK_COMMANDS = {
   rec: { send: { type: "do", value: AskCommand.cases.rec.make({}) }, keys: "y", label: "Take rec" },
-  not: { send: { type: "do", value: AskCommand.cases.not.make({}) }, keys: "n", label: "Not the rec" },
+  not: {
+    send: { type: "do", value: AskCommand.cases.not.make({}) },
+    keys: "n",
+    label: "Not the rec",
+  },
   picks: {
     send: { type: "do", value: AskCommand.cases.picks.make({}) },
     keys: "o",
     label: "Every pick",
   },
-  later: { send: { type: "do", value: AskCommand.cases.later.make({}) }, keys: "h", label: "Later" },
+  later: {
+    send: { type: "do", value: AskCommand.cases.later.make({}) },
+    keys: "h",
+    label: "Later",
+  },
 } as const satisfies Record<AskCommand["_tag"], ProgramCommand<{ type: "do"; value: AskCommand }>>;
 
 const DisplayRec = Schema.Union([Rec, Schema.TaggedStruct("hidden", {})]);
@@ -222,7 +231,10 @@ export const sealAsk = (input: unknown, policy?: { seed: number }) =>
       picks: draft.picks,
       ticket: draft.ticket,
       evidence: draft.evidence,
-      rec: draft.rec._tag === "pick" && blind.hidden ? Schema.TaggedStruct("hidden", {}).make({}) : draft.rec,
+      rec:
+        draft.rec._tag === "pick" && blind.hidden
+          ? Schema.TaggedStruct("hidden", {}).make({})
+          : draft.rec,
     };
     return Asked.make({
       type: "asked",
@@ -272,5 +284,7 @@ export const answerOf = (raw: unknown, input: unknown): { pick: string; note: st
     return rec._tag !== "pick" ? { pick: answer.pick, note: answer.note ?? "" } : null;
   }
 
-  return rec._tag === "pick" && rec.pick !== answer.pick ? { pick: answer.pick, note: answer.note } : null;
+  return rec._tag === "pick" && rec.pick !== answer.pick
+    ? { pick: answer.pick, note: answer.note }
+    : null;
 };

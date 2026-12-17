@@ -1,9 +1,11 @@
 // P36, fabrika/: 0138 applies the email addition and its drops in one Access fold.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Schema from "effect/Schema";
+
 import { admitted } from "./Access.ts";
 import type { Access, Add, Signed, MemberEvent } from "./Access.ts";
 import * as AccessFold from "./AccessFold.ts";
@@ -11,9 +13,19 @@ import * as Text from "./Text.ts";
 
 const EPOCH = 1_800_000_000_000;
 
-const PURE = { arbitrary: { seed: 119120, runs: 100, size: 40, maxDiscards: 500, maxShrinks: 200, concurrency: 1 } };
+const PURE = {
+  arbitrary: {
+    seed: 119120,
+    runs: 100,
+    size: 40,
+    maxDiscards: 500,
+    maxShrinks: 200,
+    concurrency: 1,
+  },
+};
 
-const integer = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+const integer = (minimum: number, maximum: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 const Flow = Schema.Struct({
   live: integer(1, 4),
@@ -21,9 +33,9 @@ const Flow = Schema.Struct({
   skew: integer(-604800000, 604800000),
   label: Schema.String.check(Schema.isMaxLength(64)),
   location: Schema.String.check(Schema.isMaxLength(128)),
-  capabilities: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))).check(
-    Schema.isMaxLength(4),
-  ),
+  capabilities: Schema.Array(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16)),
+  ).check(Schema.isMaxLength(4)),
   old: Schema.Literals(["lost", "kept"]),
 });
 
@@ -35,7 +47,11 @@ const MembershipFlow = VerificationFlow;
 
 const AuthorityFlow = VerificationFlow;
 
-type Row = { readonly fact: unknown; readonly arrivedAt: number | null; readonly parent: string | null };
+type Row = {
+  readonly fact: unknown;
+  readonly arrivedAt: number | null;
+  readonly parent: string | null;
+};
 
 const PERSON = "person_01m6v5270hf3c8x2q7w9z4k5mn";
 
@@ -144,13 +160,18 @@ const started = (ctx: { readonly skip: (note?: string) => never }): void => {
 const access = () => ({ admitted });
 
 // A name P36 has not built yet reads as undefined: the law that calls it fails there.
-const exported = <A>(module: object, name: string): A => Object.getOwnPropertyDescriptor(module, name)?.value;
+const exported = <A>(module: object, name: string): A =>
+  Object.getOwnPropertyDescriptor(module, name)?.value;
 
-const fold = (): { readonly foldAccessEntries: (rows: ReadonlyArray<Row>, ledger: string) => Access } => ({
+const fold = (): {
+  readonly foldAccessEntries: (rows: ReadonlyArray<Row>, ledger: string) => Access;
+} => ({
   foldAccessEntries: exported(AccessFold, "foldAccessEntries"),
 });
 
-const domain = (): { readonly verifiedText: (fact: ReturnType<typeof verification>) => string } => ({
+const domain = (): {
+  readonly verifiedText: (fact: ReturnType<typeof verification>) => string;
+} => ({
   verifiedText: exported(Text, "verifiedText"),
 });
 
@@ -292,7 +313,10 @@ it.prop(
     ];
 
     for (const fact of forbidden) {
-      const members = fold().foldAccessEntries([...rows, { fact, arrivedAt: EPOCH, parent: null }], LEDGER);
+      const members = fold().foldAccessEntries(
+        [...rows, { fact, arrivedAt: EPOCH, parent: null }],
+        LEDGER,
+      );
       expect(members).toEqual(baseline);
     }
   },
@@ -409,7 +433,10 @@ it.prop(
         signed: signed(signer),
       };
 
-      const after = fold().foldAccessEntries([...rows, { fact: revoke, arrivedAt: EPOCH + 2, parent: null }], LEDGER);
+      const after = fold().foldAccessEntries(
+        [...rows, { fact: revoke, arrivedAt: EPOCH + 2, parent: null }],
+        LEDGER,
+      );
 
       for (const key of ["new-window-0", "new-agent"]) {
         expect("as" in access().admitted(after, key)).toBe(signer === EMAIL);

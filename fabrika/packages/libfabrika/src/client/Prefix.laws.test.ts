@@ -42,11 +42,17 @@ import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import type { Binding } from "../runtime/Program.ts";
 import * as Layout from "../tezgah/Layout.ts";
-import { type Dir, type TezgahView, type Tile, type TileId, Workspace } from "../tezgah/Workspace.ts";
+import {
+  type Dir,
+  type TezgahView,
+  type Tile,
+  type TileId,
+  Workspace,
+} from "../tezgah/Workspace.ts";
 import * as Keys from "./Keys.ts";
 import { Prefix } from "./Prefix.ts";
 import { type WindowModel, type WindowMsg, windowMachineFor } from "./WindowMachine.ts";
@@ -94,15 +100,29 @@ const PERSON = typeId("person", 41);
 
 const TEZGAH_PID = "process_of_tezgah";
 
-const ADMITTED = { version: 1, ping: 5_000, identity: { key: "SHA256:k", person: PERSON, as: "window" } };
+const ADMITTED = {
+  version: 1,
+  ping: 5_000,
+  identity: { key: "SHA256:k", person: PERSON, as: "window" },
+};
 
 const rpc = (body: object) => JSON.stringify({ jsonrpc: "2.0", ...body });
 
 /** tezgah's default rows for this slice, as `fabrika/programs/tezgah/src/commands.ts` ships them. The
  *  library may not import a program, so the laws hand the window the same rows themselves. */
 const ROWS: ReadonlyArray<Binding> = [
-  { does: "tezgah.split_right", keys: ["<prefix>%", "<prefix>|"], word: "split right", label: "Split right" },
-  { does: "tezgah.split_down", keys: ['<prefix>"', "<prefix>-"], word: "split down", label: "Split down" },
+  {
+    does: "tezgah.split_right",
+    keys: ["<prefix>%", "<prefix>|"],
+    word: "split right",
+    label: "Split right",
+  },
+  {
+    does: "tezgah.split_down",
+    keys: ['<prefix>"', "<prefix>-"],
+    word: "split down",
+    label: "Split down",
+  },
   { does: "tezgah.close", keys: ["<prefix>x"], word: "close", label: "Close tile" },
 ];
 
@@ -243,7 +263,10 @@ const drain = (world: World, i: number) => {
     const w = world.wins[i]!;
 
     const flight = Option.getOrUndefined(
-      Arr.findFirst(w.s.flight, (f) => f.call._tag !== "send" && !w.answered.has(`${f.dial} ${f.id}`)),
+      Arr.findFirst(
+        w.s.flight,
+        (f) => f.call._tag !== "send" && !w.answered.has(`${f.dial} ${f.id}`),
+      ),
     );
 
     if (flight !== undefined) {
@@ -252,7 +275,9 @@ const drain = (world: World, i: number) => {
 
       if (flight.call._tag === "read") {
         const name = Function.pipe(flight.call.stream, Str.replace(/^processes\//, ""));
-        const process = Function.pipe(name, Str.startsWith("tezgah:")) ? TEZGAH_PID : `process_of_${name}`;
+        const process = Function.pipe(name, Str.startsWith("tezgah:"))
+          ? TEZGAH_PID
+          : `process_of_${name}`;
         // SAFETY: this flight is a read, and read_ok is its write's id and dial, an array of entries and ms.
         step(world, i, {
           ...Tag.cases.read_ok.make({}),
@@ -271,7 +296,12 @@ const drain = (world: World, i: number) => {
         } as WindowMsg);
       } else if (flight.call._tag === "open") {
         // SAFETY: this flight is an open, and open_ok's value is `{rev, view}` with a JSON view.
-        step(world, i, { ...Tag.cases.open_ok.make({}), ...on, value: { rev: 0, view: {} }, ms: 1 } as WindowMsg);
+        step(world, i, {
+          ...Tag.cases.open_ok.make({}),
+          ...on,
+          value: { rev: 0, view: {} },
+          ms: 1,
+        } as WindowMsg);
       } else {
         // SAFETY: sends are left out above, and the window's other calls here are
         // knocks: knock_ok is its id, dial, a null value and ms.
@@ -282,12 +312,17 @@ const drain = (world: World, i: number) => {
     }
 
     const cmd = Option.getOrUndefined(
-      Arr.findFirst(w.waiting, (c) => ["now", "record", "write", "persist", "ping", "mint"].includes(c._tag)),
+      Arr.findFirst(w.waiting, (c) =>
+        ["now", "record", "write", "persist", "ping", "mint"].includes(c._tag),
+      ),
     );
 
     if (cmd !== undefined) {
       const value = Match.value(cmd._tag).pipe(
-        Match.when("now", () => ({ letter: `letter_${++world.letters}`, sentAt: "2026-11-14T00:00:00.000Z" })),
+        Match.when("now", () => ({
+          letter: `letter_${++world.letters}`,
+          sentAt: "2026-11-14T00:00:00.000Z",
+        })),
         Match.when("mint", () => ({ tile: typeId("tile", 5_000 + ++world.minted) })),
         Match.when("persist", () => true),
         Match.orElse(() => null),
@@ -344,7 +379,9 @@ const online = (world: World, i: number) => {
     text: rpc({ method: "challenge", params: { nonce: `n0nce${i}` } }),
     at: 1,
   } as WindowMsg);
-  const hello = Option.getOrUndefined(Arr.findFirst(world.wins[i]!.waiting, (c) => c._tag === "hello"));
+  const hello = Option.getOrUndefined(
+    Arr.findFirst(world.wins[i]!.waiting, (c) => c._tag === "hello"),
+  );
 
   if (hello !== undefined) {
     // SAFETY: `hello` is the hello Cmd the window handed out, whose ok value is null.
@@ -363,7 +400,10 @@ const online = (world: World, i: number) => {
 
 /** A workspace of `count` tiles split by `cuts`, focus on the tile `focus` picks; tile 1 shows the
  *  boot list's `checklist:1`, every other tile a process tezgah started. */
-const desk = (cuts: ReadonlyArray<{ readonly at: number; readonly down: boolean }>, focus: number): TezgahView => {
+const desk = (
+  cuts: ReadonlyArray<{ readonly at: number; readonly down: boolean }>,
+  focus: number,
+): TezgahView => {
   // SAFETY: `typeId` spells a canonical TypeID with the `tile` prefix, which is what TileId decodes.
   const first = typeId("tile", 1) as TileId;
 
@@ -387,7 +427,10 @@ const desk = (cuts: ReadonlyArray<{ readonly at: number; readonly down: boolean 
 
   const on = Layout.order(w.layout)[focus % Layout.order(w.layout).length]!;
 
-  return { workspaces: [{ ...w, focus: on, recent: [on, ...Arr.filter(w.recent, (t) => t !== on)] }], tiles };
+  return {
+    workspaces: [{ ...w, focus: on, recent: [on, ...Arr.filter(w.recent, (t) => t !== on)] }],
+    tiles,
+  };
 };
 
 /** A world of `count` windows of one person on workspace 1 of `view`, each online with every tile
@@ -462,7 +505,11 @@ const tilesIn = (node: Workspace["layout"]): ReadonlyArray<string> =>
   Predicate.isString(node) ? [node] : Arr.flatMap(node.parts, (p) => tilesIn(p.inner));
 
 /** Each open tile's drawn size under amendment 13 when `strips` are strips. */
-const drawnWith = (w: Workspace, size: Size, strips: ReadonlySet<string>): ReadonlyMap<string, Size> => {
+const drawnWith = (
+  w: Workspace,
+  size: Size,
+  strips: ReadonlySet<string>,
+): ReadonlyMap<string, Size> => {
   const out = new Map<string, Size>();
 
   const walk = (node: Workspace["layout"], box: Size): void => {
@@ -476,22 +523,37 @@ const drawnWith = (w: Workspace, size: Size, strips: ReadonlySet<string>): Reado
     const left = (row ? box.width : box.height) - (node.parts.length - 1) * GAP;
     const fixed = Arr.map(node.parts, (p) => Arr.every(tilesIn(p.inner), (t) => strips.has(t)));
     const has = left - Arr.filter(fixed, (f) => f).length * ACROSS[node.dir];
-    const total = Arr.reduce(node.parts, 0, (sum, p, i) => (fixed[i] === true ? sum : sum + p.percent));
+    const total = Arr.reduce(node.parts, 0, (sum, p, i) =>
+      fixed[i] === true ? sum : sum + p.percent,
+    );
     const lead = Arr.findFirstIndex(node.parts, (p) => tilesIn(p.inner).includes(w.focus));
-    let shares = Arr.map(node.parts, (p, i) => (fixed[i] === true ? ACROSS[node.dir] : (has * p.percent) / total));
+    let shares = Arr.map(node.parts, (p, i) =>
+      fixed[i] === true ? ACROSS[node.dir] : (has * p.percent) / total,
+    );
     const least = Math.min(row ? SMALLEST.width : SMALLEST.height, has);
 
     if (Option.isSome(lead) && shares[lead.value]! < least) {
       const at = lead.value;
       const rest = total - node.parts[at]!.percent;
       shares = Arr.map(node.parts, (p, i) =>
-        i === at ? least : fixed[i] === true ? ACROSS[node.dir] : rest > 0 ? ((has - least) * p.percent) / rest : 0,
+        i === at
+          ? least
+          : fixed[i] === true
+            ? ACROSS[node.dir]
+            : rest > 0
+              ? ((has - least) * p.percent) / rest
+              : 0,
       );
     }
 
     for (const [i, p] of node.parts.entries()) {
       if (fixed[i] !== true || Predicate.isString(p.inner)) {
-        walk(p.inner, row ? { width: shares[i]!, height: box.height } : { width: box.width, height: shares[i]! });
+        walk(
+          p.inner,
+          row
+            ? { width: shares[i]!, height: box.height }
+            : { width: box.width, height: shares[i]! },
+        );
       }
     }
   };
@@ -512,7 +574,8 @@ const foldedAt = (w: Workspace, size: Size) => {
     const open = Arr.filter([...boxes], ([t]) => !strips.has(t) && t !== w.focus);
     close ||= Arr.some(
       open,
-      ([, r]) => Math.abs(r.width - SMALLEST.width) <= 0.5 || Math.abs(r.height - SMALLEST.height) <= 0.5,
+      ([, r]) =>
+        Math.abs(r.width - SMALLEST.width) <= 0.5 || Math.abs(r.height - SMALLEST.height) <= 0.5,
     );
 
     const due = Arr.map(
@@ -538,11 +601,15 @@ const splitRoom = (view: TezgahView, at: TileId, dir: Dir, size: Size) => {
   const before = foldedAt(space, size);
   const after = foldedAt(Layout.split(space, at, dir, FRESH), size);
 
-  return { fits: Arr.every([...after.strips], (t) => before.strips.has(t)), close: before.close || after.close };
+  return {
+    fits: Arr.every([...after.strips], (t) => before.strips.has(t)),
+    close: before.close || after.close,
+  };
 };
 
 /** Whether a split of `at` in `dir` folds no tile at once in the area `size`. */
-const fits = (view: TezgahView, at: TileId, dir: Dir, size: Size) => splitRoom(view, at, dir, size).fits;
+const fits = (view: TezgahView, at: TileId, dir: Dir, size: Size) =>
+  splitRoom(view, at, dir, size).fits;
 
 const KEYS = [PREFIX, "%", '"', "|", "-", "x", "y", "n", "escape", "a", "enter", "o"] as const;
 
@@ -552,10 +619,13 @@ describe("L13: the prefix arms only the window it was pressed in", () => {
     const counts = { armed: 0, commands: 0, crossed: 0 };
     fc.assert(
       fc.property(
-        fc.array(fc.record({ win: fc.integer({ min: 0, max: 1 }), key: fc.constantFrom(...KEYS) }), {
-          minLength: 1,
-          maxLength: 40,
-        }),
+        fc.array(
+          fc.record({ win: fc.integer({ min: 0, max: 1 }), key: fc.constantFrom(...KEYS) }),
+          {
+            minLength: 1,
+            maxLength: 40,
+          },
+        ),
         (events) => {
           const w = world(desk([], 0), 2);
 
@@ -564,22 +634,30 @@ describe("L13: the prefix arms only the window it was pressed in", () => {
             const other = w.wins[1 - e.win]!;
             const before = prefix(me.s);
             const otherBefore = prefix(other.s);
-            expect(Schema.is(Prefix)(before), "L13: the window's prefix is the Prefix machine's Model").toBe(true);
+            expect(
+              Schema.is(Prefix)(before),
+              "L13: the window's prefix is the Prefix machine's Model",
+            ).toBe(true);
             const focus = focused(w);
             const shownBefore = w.view;
             const { cmds, sent } = press(w, e.win, e.key);
             const after = prefix(me.s);
-            expect(Schema.is(Prefix)(after), "L13: the prefix stays the Prefix machine's Model").toBe(true);
-            expect(prefix(other.s), `L13: ${e.key} in window ${e.win} leaves the other window's prefix`).toEqual(
-              otherBefore,
-            );
+            expect(
+              Schema.is(Prefix)(after),
+              "L13: the prefix stays the Prefix machine's Model",
+            ).toBe(true);
+            expect(
+              prefix(other.s),
+              `L13: ${e.key} in window ${e.win} leaves the other window's prefix`,
+            ).toEqual(otherBefore);
             counts.crossed += sent.length > 0 ? 1 : 0;
 
             const split = SPLITS[e.key];
             const closing = e.key === "x";
 
             const child =
-              Option.getOrUndefined(Arr.findFirst(shownBefore.tiles, (t) => t.id === focus))?.child === true;
+              Option.getOrUndefined(Arr.findFirst(shownBefore.tiles, (t) => t.id === focus))
+                ?.child === true;
 
             const several = Layout.order(shownBefore.workspaces[0]!.layout).length > 1;
 
@@ -591,12 +669,15 @@ describe("L13: the prefix arms only the window it was pressed in", () => {
             }
 
             const known =
-              (before._tag === "armed" && (split !== undefined || (closing && !(child && several)))) ||
+              (before._tag === "armed" &&
+                (split !== undefined || (closing && !(child && several)))) ||
               (before._tag === "asking" && e.key === "y");
 
             if (before._tag === "idle" && e.key === PREFIX) {
               counts.armed++;
-              expect(after._tag, "L13: the prefix key arms the window it was pressed in").toBe("armed");
+              expect(after._tag, "L13: the prefix key arms the window it was pressed in").toBe(
+                "armed",
+              );
             }
 
             if (!known) {
@@ -607,16 +688,27 @@ describe("L13: the prefix arms only the window it was pressed in", () => {
                 ),
                 `L13: ${e.key} with the prefix ${before._tag} hands out only records`,
               ).toEqual([]);
-              expect(sent, `L13: ${e.key} with the prefix ${before._tag} sends nothing`).toEqual([]);
+              expect(sent, `L13: ${e.key} with the prefix ${before._tag} sends nothing`).toEqual(
+                [],
+              );
               continue;
             }
 
             expect(after._tag, `L13: ${e.key} finishes the command and disarms`).toBe("idle");
-            expect(sent.length, `L13: ${e.key} resolves to at most one command`).toBeLessThanOrEqual(1);
+            expect(
+              sent.length,
+              `L13: ${e.key} resolves to at most one command`,
+            ).toBeLessThanOrEqual(1);
 
-            if (split !== undefined && fits(shownBefore, focus, split.dir, { width: 1440, height: 868 })) {
+            if (
+              split !== undefined &&
+              fits(shownBefore, focus, split.dir, { width: 1440, height: 868 })
+            ) {
               counts.commands++;
-              expect(dids(sent), `L13: ${e.key} after the prefix is one ${split.does}`).toMatchObject([
+              expect(
+                dids(sent),
+                `L13: ${e.key} after the prefix is one ${split.does}`,
+              ).toMatchObject([
                 { ...Tag.cases.did.make({}), does: split.does, from: focus, via: { _tag: "key" } },
               ]);
               expect(
@@ -637,26 +729,41 @@ describe("L13: the prefix arms only the window it was pressed in", () => {
 
 describe("L14: the keys after the prefix (the window's half)", () => {
   it("L14: the prefix again, Escape and an unbound key after the prefix disarm and send nothing", () => {
-    const unbound = [PREFIX, "escape", "a", "o", ";", "y", "n", "enter", "ctrl+x", "shift+x", "q"] as const;
+    const unbound = [
+      PREFIX,
+      "escape",
+      "a",
+      "o",
+      ";",
+      "y",
+      "n",
+      "enter",
+      "ctrl+x",
+      "shift+x",
+      "q",
+    ] as const;
     fc.assert(
-      fc.property(fc.array(fc.constantFrom(...unbound), { minLength: 1, maxLength: 12 }), (keys) => {
-        const w = world(desk([{ at: 0, down: false }], 1), 1);
+      fc.property(
+        fc.array(fc.constantFrom(...unbound), { minLength: 1, maxLength: 12 }),
+        (keys) => {
+          const w = world(desk([{ at: 0, down: false }], 1), 1);
 
-        for (const key of keys) {
-          press(w, 0, PREFIX);
-          expect(prefix(w.wins[0]!.s)._tag, "L14: the prefix arms").toBe("armed");
-          const { cmds, sent } = press(w, 0, key);
-          expect(prefix(w.wins[0]!.s)._tag, `L14: ${key} after the prefix disarms`).toBe("idle");
-          expect(sent, `L14: ${key} after the prefix sends nothing`).toEqual([]);
-          expect(
-            Arr.map(
-              Arr.filter(cmds, (c) => c._tag !== "record"),
-              (c) => c._tag,
-            ),
-            `L14: ${key} after the prefix hands out only records`,
-          ).toEqual([]);
-        }
-      }),
+          for (const key of keys) {
+            press(w, 0, PREFIX);
+            expect(prefix(w.wins[0]!.s)._tag, "L14: the prefix arms").toBe("armed");
+            const { cmds, sent } = press(w, 0, key);
+            expect(prefix(w.wins[0]!.s)._tag, `L14: ${key} after the prefix disarms`).toBe("idle");
+            expect(sent, `L14: ${key} after the prefix sends nothing`).toEqual([]);
+            expect(
+              Arr.map(
+                Arr.filter(cmds, (c) => c._tag !== "record"),
+                (c) => c._tag,
+              ),
+              `L14: ${key} after the prefix hands out only records`,
+            ).toEqual([]);
+          }
+        },
+      ),
       { seed: SEED, numRuns: 200 },
     );
   });
@@ -680,10 +787,12 @@ describe("L17: a close of a tezgah child asks y/n", () => {
           press(w, 0, PREFIX);
           const asked = press(w, 0, "x");
           expect(asked.sent, "L17: the ask sends nothing").toEqual([]);
-          expect(prefix(w.wins[0]!.s), "L17: the window asks about the focused tile").toMatchObject({
-            _tag: "asking",
-            tile: focus,
-          });
+          expect(prefix(w.wins[0]!.s), "L17: the window asks about the focused tile").toMatchObject(
+            {
+              _tag: "asking",
+              tile: focus,
+            },
+          );
 
           const sent = Arr.flatMap(keys, (key) => press(w, 0, key).sent);
           const closes = Arr.filter(dids(sent), (d) => d.does === "tezgah.close");
@@ -691,7 +800,12 @@ describe("L17: a close of a tezgah child asks y/n", () => {
           if (keys[0] === "y") {
             seen.y++;
             expect(closes, "L17: y sends one close of the asked tile").toMatchObject([
-              { ...Tag.cases.did.make({}), does: "tezgah.close", from: focus, via: { _tag: "key" } },
+              {
+                ...Tag.cases.did.make({}),
+                does: "tezgah.close",
+                from: focus,
+                via: { _tag: "key" },
+              },
             ]);
           } else {
             seen.no++;
@@ -711,21 +825,26 @@ describe("L17: a close of a tezgah child asks y/n", () => {
 
   it("L17: C-b x on a tile tezgah did not start closes it at once, with no ask", () => {
     fc.assert(
-      fc.property(fc.array(fc.record({ at: fc.nat(), down: fc.boolean() }), { minLength: 1, maxLength: 3 }), (cuts) => {
-        const view = desk(cuts, 0);
-        const w = world(view, 1);
-        const focus = focused(w);
-        expect(
-          Option.getOrThrow(Arr.findFirst(view.tiles, (t) => t.id === focus)).child,
-          "the boot list's tile is focused",
-        ).toBe(false);
-        press(w, 0, PREFIX);
-        const { sent } = press(w, 0, "x");
-        expect(prefix(w.wins[0]!.s)._tag, "L17: no ask for a tile tezgah did not start").toBe("idle");
-        expect(dids(sent), "L17: one close of the focused tile").toMatchObject([
-          { ...Tag.cases.did.make({}), does: "tezgah.close", from: focus, via: { _tag: "key" } },
-        ]);
-      }),
+      fc.property(
+        fc.array(fc.record({ at: fc.nat(), down: fc.boolean() }), { minLength: 1, maxLength: 3 }),
+        (cuts) => {
+          const view = desk(cuts, 0);
+          const w = world(view, 1);
+          const focus = focused(w);
+          expect(
+            Option.getOrThrow(Arr.findFirst(view.tiles, (t) => t.id === focus)).child,
+            "the boot list's tile is focused",
+          ).toBe(false);
+          press(w, 0, PREFIX);
+          const { sent } = press(w, 0, "x");
+          expect(prefix(w.wins[0]!.s)._tag, "L17: no ask for a tile tezgah did not start").toBe(
+            "idle",
+          );
+          expect(dids(sent), "L17: one close of the focused tile").toMatchObject([
+            { ...Tag.cases.did.make({}), does: "tezgah.close", from: focus, via: { _tag: "key" } },
+          ]);
+        },
+      ),
       { seed: SEED, numRuns: 100 },
     );
   });
@@ -739,7 +858,10 @@ describe("L18: a split with no room is refused in the window", () => {
         fc.record({
           width: fc.integer({ min: 200, max: 2_600 }),
           height: fc.integer({ min: 150, max: 1_700 }),
-          cuts: fc.array(fc.record({ at: fc.nat(), down: fc.boolean() }), { minLength: 0, maxLength: 5 }),
+          cuts: fc.array(fc.record({ at: fc.nat(), down: fc.boolean() }), {
+            minLength: 0,
+            maxLength: 5,
+          }),
           focus: fc.nat(),
           key: fc.constantFrom("%", '"', "|", "-"),
         }),
@@ -760,9 +882,10 @@ describe("L18: a split with no room is refused in the window", () => {
           if (fits(view, at, split.dir, size)) {
             seen.sent++;
             seen.folded += folded ? 1 : 0;
-            expect(dids(sent), `L18: a split with room at ${width}x${height} is sent`).toMatchObject([
-              { ...Tag.cases.did.make({}), does: split.does, from: at },
-            ]);
+            expect(
+              dids(sent),
+              `L18: a split with room at ${width}x${height} is sent`,
+            ).toMatchObject([{ ...Tag.cases.did.make({}), does: split.does, from: at }]);
 
             return;
           }
@@ -776,7 +899,10 @@ describe("L18: a split with no room is refused in the window", () => {
             ),
             "L18: a refused split mints nothing",
           ).toEqual([]);
-          expect(polite(w.wins[0]!.s), "L18: the refusal is said politely, naming the tile").toEqual({
+          expect(
+            polite(w.wins[0]!.s),
+            "L18: the refusal is said politely, naming the tile",
+          ).toEqual({
             _tag: "no_room",
             tile: at,
           });
@@ -786,7 +912,10 @@ describe("L18: a split with no room is refused in the window", () => {
     );
     expect(seen.refused, "L18: the walks refuse splits").toBeGreaterThan(0);
     expect(seen.sent, "L18: the walks send splits").toBeGreaterThan(0);
-    expect(seen.folded, "L18: the walks send splits from a window that already folds a tile").toBeGreaterThan(0);
+    expect(
+      seen.folded,
+      "L18: the walks send splits from a window that already folds a tile",
+    ).toBeGreaterThan(0);
   });
 
   it("L18: at the floor's edge, one tile's split is taken exactly when its drawn halves, one gap between them, reach 220x120", () => {
@@ -796,13 +925,19 @@ describe("L18: a split with no room is refused in the window", () => {
     const Edge = fc.oneof(
       fc.record({
         key: fc.constantFrom("%", "|"),
-        width: fc.integer({ min: 2 * SMALLEST.width + GAP - 12, max: 2 * SMALLEST.width + GAP + 12 }),
+        width: fc.integer({
+          min: 2 * SMALLEST.width + GAP - 12,
+          max: 2 * SMALLEST.width + GAP + 12,
+        }),
         height: fc.integer({ min: SMALLEST.height, max: 1_700 }),
       }),
       fc.record({
         key: fc.constantFrom('"', "-"),
         width: fc.integer({ min: SMALLEST.width, max: 2_600 }),
-        height: fc.integer({ min: 2 * SMALLEST.height + GAP - 12, max: 2 * SMALLEST.height + GAP + 12 }),
+        height: fc.integer({
+          min: 2 * SMALLEST.height + GAP - 12,
+          max: 2 * SMALLEST.height + GAP + 12,
+        }),
       }),
     );
 
@@ -823,9 +958,10 @@ describe("L18: a split with no room is refused in the window", () => {
           dids(sent).length,
           `L18: ${c.key} in a ${c.width}x${c.height} area is ${taken ? "taken" : "refused"}`,
         ).toBe(taken ? 1 : 0);
-        expect(polite(w.wins[0]!.s), `L18: ${c.width}x${c.height} says the refusal, or nothing`).toEqual(
-          taken ? null : { _tag: "no_room", tile: at },
-        );
+        expect(
+          polite(w.wins[0]!.s),
+          `L18: ${c.width}x${c.height} says the refusal, or nothing`,
+        ).toEqual(taken ? null : { _tag: "no_room", tile: at });
       }),
       {
         seed: SEED,
@@ -869,7 +1005,8 @@ const keysIn = (v: unknown): ReadonlyArray<string> =>
 
 /** How many tiles a window of `size` draws as strips, by the plan's rule written here: every tile
  *  but the focused one drawn under 220x120. */
-const stripCount = (view: TezgahView, size: Size) => foldedAt(view.workspaces[0]!, size).strips.size;
+const stripCount = (view: TezgahView, size: Size) =>
+  foldedAt(view.workspaces[0]!, size).strips.size;
 
 describe("Desk S4 L32: a split's letter never carries a fold", () => {
   it("L32 (the split path): in a window whose size folds some of its tiles, every letter its keys send tezgah, a split or a close, carries only did's keys and nothing about folds or strips", () => {
@@ -879,7 +1016,10 @@ describe("Desk S4 L32: a split's letter never carries a fold", () => {
         fc.record({
           width: fc.integer({ min: 480, max: 1_600 }),
           height: fc.integer({ min: 300, max: 1_000 }),
-          cuts: fc.array(fc.record({ at: fc.nat(), down: fc.boolean() }), { minLength: 1, maxLength: 6 }),
+          cuts: fc.array(fc.record({ at: fc.nat(), down: fc.boolean() }), {
+            minLength: 1,
+            maxLength: 6,
+          }),
           focus: fc.nat(),
           keys: fc.array(fc.constantFrom(PREFIX, PREFIX, "%", '"', "|", "-", "x", "y"), {
             minLength: 2,
@@ -914,6 +1054,9 @@ describe("Desk S4 L32: a split's letter never carries a fold", () => {
       { seed: SEED, numRuns: 200 },
     );
     expect(seen.splits, "L32: the walks send splits").toBeGreaterThan(0);
-    expect(seen.folded, "L32: the walks send splits from a window that folds some of its tiles").toBeGreaterThan(0);
+    expect(
+      seen.folded,
+      "L32: the walks send splits from a window that folds some of its tiles",
+    ).toBeGreaterThan(0);
   });
 });

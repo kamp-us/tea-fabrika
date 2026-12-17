@@ -5,9 +5,9 @@ Plancheck-Version: 3
 
 This is `next/`, the pipeline program and the two scripted test layers it reads from libfabrika,
 plus our lint config and its plant test. Today's app is not touched. It builds
- (no `vi.mock`, `vi.doMock`, `vi.spyOn` or
+(no `vi.mock`, `vi.doMock`, `vi.spyOn` or
 `vi.stubEnv`, held by `vitest/no-restricted-vi-methods`) and
- (a `Recorder` is the one way to watch
+(a `Recorder` is the one way to watch
 calls), and (amendment 2026-11-15)
 for its tea patch (demlik's decisions and patterns read first), with the Recorder as it landed (`next/packages/vitest/src/Recorder.ts`) and the folder row of
 [the Recorder plan's Size section](./recorder-PLAN.md#size): "`programs/pipeline`: 1 `spyOn` on
@@ -16,14 +16,21 @@ for its tea patch (demlik's decisions and patterns read first), with the Recorde
 ```ts
 // The whole idea, a sketch, not compiled.
 // Before: QueueRunnerTest.ts:424, the S2 secrets law spies on the global console.
-vi.spyOn(console, method).mockImplementation((...args) => { logs.push(text(args)); });
-expect(h.host.calls().filter((c) => c.method === "merge").map((c) => c.change)).toEqual([1, 2, 3]);
+vi.spyOn(console, method).mockImplementation((...args) => {
+  logs.push(text(args));
+});
+expect(
+  h.host
+    .calls()
+    .filter((c) => c.method === "merge")
+    .map((c) => c.change),
+).toEqual([1, 2, 3]);
 
 // After: Effect's own TestConsole stands in for the Console reference, and the Recorder keeps
 // the code host's calls, typed to CodeHost's own parameters.
 Effect.provide(Layer.mergeAll(Logger.layer([logger]), TestConsole.layer));
-const lines = [...(yield* TestConsole.logLines), ...(yield* TestConsole.errorLines)];
-expect((yield* h.host.calls("merge")).map(([change]) => change)).toEqual([1, 2, 3]);
+const lines = [...(yield * TestConsole.logLines), ...(yield * TestConsole.errorLines)];
+expect((yield * h.host.calls("merge")).map(([change]) => change)).toEqual([1, 2, 3]);
 ```
 
 ## Doubts, read these first
@@ -58,6 +65,7 @@ expect((yield* h.host.calls("merge")).map(([change]) => change)).toEqual([1, 2, 
   [Effect-TS/effect#10665](https://github.com/Effect-TS/effect/issues/10665), `TestConsole` has no
   `warnLines`. `errorLines` is already in effect 4.1.3, so the Effect patch adds `warnLines`, and
   `infoLines` and `debugLines` beside it, and never `errorLines`.
+
 - **Whether `CodeHostTest.layer` can hand its stateful fake to `Recorder.layer` as it is (85%).**
   `Recorder.layer` takes the implementation as a value, while today's fake makes its state inside
   `Layer.effectContext(Effect.sync(...))`. The lean wraps the whole build in `Layer.unwrap`, the same
@@ -94,13 +102,13 @@ listed in full, a build that changes nothing included (see "Steps").
 
 At `f7169af`, with `nice -n 19 rg -n` over `next/programs/pipeline`, one match per call:
 
-| Pattern | Matches | Where |
-|---|---|---|
-| `vi.fn(` | 0 | |
-| `toHaveBeenCalled*` | 0 | |
-| `vi.spyOn(` | 1 | `next/programs/pipeline/src/QueueRunnerTest.ts:424`, once per method of five (`log`, `info`, `warn`, `error`, `debug`) |
-| `vi.mock(`, `vi.doMock(`, `vi.stubEnv(` | 0 | |
-| hand call log read | 6 reads | `h.host.calls()` at `RunnerTest.ts:133,151,153` and `QueueRunnerTest.ts:294,360,366,379` (four in the queue suite); the log is `CodeHostTest.Control.calls`, `next/packages/libfabrika/src/codehost/CodeHostTest.ts:49` |
+| Pattern                                 | Matches | Where                                                                                                                                                                                                                   |
+| --------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vi.fn(`                                | 0       |                                                                                                                                                                                                                         |
+| `toHaveBeenCalled*`                     | 0       |                                                                                                                                                                                                                         |
+| `vi.spyOn(`                             | 1       | `next/programs/pipeline/src/QueueRunnerTest.ts:424`, once per method of five (`log`, `info`, `warn`, `error`, `debug`)                                                                                                  |
+| `vi.mock(`, `vi.doMock(`, `vi.stubEnv(` | 0       |                                                                                                                                                                                                                         |
+| hand call log read                      | 6 reads | `h.host.calls()` at `RunnerTest.ts:133,151,153` and `QueueRunnerTest.ts:294,360,366,379` (four in the queue suite); the log is `CodeHostTest.Control.calls`, `next/packages/libfabrika/src/codehost/CodeHostTest.ts:49` |
 
 Not a call log, and kept: `CiTest.Control.starts` (`next/packages/libfabrika/src/ci/CiTest.ts:35`),
 read at `QueueRunnerTest.ts:349,358,367`. It is the fake CI's state, the commits whose start the CI
@@ -173,7 +181,10 @@ export const layer = (
         update: (change, head) => failure("update").pipe(Effect.andThen(/* as today */)),
         merge: (change, head) => failure("merge").pipe(Effect.andThen(/* as today */)),
       });
-      return Layer.merge(Recorder.layer(CodeHost, host), Layer.succeed(Control, { put, main, fail, crashMerge, read }));
+      return Layer.merge(
+        Recorder.layer(CodeHost, host),
+        Layer.succeed(Control, { put, main, fail, crashMerge, read }),
+      );
     }),
   );
 ```
@@ -222,29 +233,30 @@ the `CodeHost` type, which the pipeline package already depends on.
 
 ```ts
 // next/programs/pipeline/src/QueueRunnerTest.ts, S2. The five spies and their acquireRelease go.
-yield* Effect.gen(function* () {
-  const h = yield* driver.open(Redacted.make(value.text));
-  const inspect = Effect.gen(function* () {
-    const s = yield* h.snapshot;
-    // Amended 2026-11-15: every method the spy read, warn, info and debug through the patched readers.
-    const printed = [
-      ...(yield* TestConsole.logLines),
-      ...(yield* TestConsole.errorLines),
-      ...(yield* TestConsole.warnLines),
-      ...(yield* TestConsole.infoLines),
-      ...(yield* TestConsole.debugLines),
-    ];
-    driver.unleaked(
-      [/* the same records as today */, ...capture.text(), ...logs, ...printed.map(line)],
-      [value.text, value.token],
-    );
-    return s;
-  });
-  // ... unchanged
-}).pipe(
-  Effect.withTracer(capture.tracer),
-  Effect.provide(Layer.merge(Logger.layer([logger]), TestConsole.layer)),
-);
+yield *
+  Effect.gen(function* () {
+    const h = yield* driver.open(Redacted.make(value.text));
+    const inspect = Effect.gen(function* () {
+      const s = yield* h.snapshot;
+      // Amended 2026-11-15: every method the spy read, warn, info and debug through the patched readers.
+      const printed = [
+        ...(yield* TestConsole.logLines),
+        ...(yield* TestConsole.errorLines),
+        ...(yield* TestConsole.warnLines),
+        ...(yield* TestConsole.infoLines),
+        ...(yield* TestConsole.debugLines),
+      ];
+      driver.unleaked(
+        [/* the same records as today */, ...capture.text(), ...logs, ...printed.map(line)],
+        [value.text, value.token],
+      );
+      return s;
+    });
+    // ... unchanged
+  }).pipe(
+    Effect.withTracer(capture.tracer),
+    Effect.provide(Layer.merge(Logger.layer([logger]), TestConsole.layer)),
+  );
 ```
 
 `line` is today's own text of one argument, `${String(arg)} ${JSON.stringify(arg)}`, kept so the law
@@ -284,6 +296,7 @@ What was read first, in the installed `@demlik/tea` 0.25.0 `dist/`, with today's
   warnings into `OnError` would hit the default sink's rethrow branch and end a host that passed
   no sink: the `OnError` route is ruled out, and the host-set hook stays the shape. A host that
   passes `onError` already receives the discard notice there.
+
 - demlik's
   [0007](../../../.kalfa/decisions/0007-otp-supervision-per-program.md)
   says tea owns no dependency injection. A module-level hook a host sets is a plain function, not a
@@ -306,7 +319,9 @@ let warn: Warn = (message, cause) => console.warn(message, cause);
 export const setWarn = (next: Warn): (() => void) => {
   const before = warn;
   warn = next;
-  return () => { warn = before; };
+  return () => {
+    warn = before;
+  };
 };
 // at each of the seven sites:
 warn(`@demlik/tea: a run's ${what} listener threw`, err); // was console.warn(...)
@@ -315,10 +330,15 @@ warn(`@demlik/tea: a run's ${what} listener threw`, err); // was console.warn(..
 ```ts
 // next/programs/pipeline/src/QueueRunnerTest.ts, S2, beside TestConsole (a sketch)
 const teaWarnings: Array<string> = [];
-yield* Effect.acquireRelease(
-  Effect.sync(() => setWarn((message, cause) => { teaWarnings.push(line(message), line(cause)); })),
-  (restore) => Effect.sync(restore),
-);
+yield *
+  Effect.acquireRelease(
+    Effect.sync(() =>
+      setWarn((message, cause) => {
+        teaWarnings.push(line(message), line(cause));
+      }),
+    ),
+    (restore) => Effect.sync(restore),
+  );
 // inspect: [...printed.map(line), ...teaWarnings] join the leak check's records
 ```
 
@@ -351,10 +371,10 @@ yield* Effect.acquireRelease(
         "doMock": "Give the code a service and provide a test layer.",
         "spyOn": "Put the call behind a service and watch it with Recorder.layer from @kampus/vitest.",
         "stubEnv": "Read through Config and provide a ConfigProvider layer.",
-        "fn": "Watch the call with Recorder.layer from @kampus/vitest."
-      }
-    ]
-  }
+        "fn": "Watch the call with Recorder.layer from @kampus/vitest.",
+      },
+    ],
+  },
 }
 ```
 
@@ -380,7 +400,7 @@ block bans, each with the same message as that member's entry in the vitest rule
 `no-restricted-properties` matches the member access `vi.spyOn` itself, so it refuses the call
 with another call chained on; the vitest rule keeps what only it sees, such as `v.spyOn` after
 `import { vi as v }`. Both are trusted rules, as
- asks, and no rule of ours is
+asks, and no rule of ours is
 written. The upstream issue is [oxc#29656](https://github.com/oxc-project/oxc/issues/29656),
 filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
 `no-restricted-properties` half stays until oxc fixes it.
@@ -391,17 +411,37 @@ filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
   "files": ["next/programs/pipeline/**"],
   "rules": {
     // Kept on as it is: the same members, with the same messages as below.
-    "vitest/no-restricted-vi-methods": ["error", { /* fn, mock, doMock, spyOn, stubEnv */ }],
+    "vitest/no-restricted-vi-methods": ["error", {/* fn, mock, doMock, spyOn, stubEnv */}],
     "eslint/no-restricted-properties": [
       "error",
       // Written out again, since an override replaces options: the `JSON.parse` entry and the four Reflect entries (`Reflect.get`, `Reflect.set`, `Reflect.has`, `globalThis.Reflect`), of the Reflect ban's error block.
-      { "object": "vi", "property": "fn", "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder." },
-      { "object": "vi", "property": "mock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "doMock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "spyOn", "message": "Put the call behind a service and record it with a Recorder." },
-      { "object": "vi", "property": "stubEnv", "message": "Read through Config and provide a ConfigProvider layer." }
-    ]
-  }
+      {
+        "object": "vi",
+        "property": "fn",
+        "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "mock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "doMock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "spyOn",
+        "message": "Put the call behind a service and record it with a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "stubEnv",
+        "message": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+  },
 }
 ```
 
@@ -453,16 +493,16 @@ check. Keep a fast-check input only with an explicit nearby 0411 reason for unsu
 or an edge case. Set the shared seed 119120 once in package setup, never on a law, and verify
 that moving a runner keeps the same first failing case.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| L1. Node's M1 (amendment 2026-11-15, ruling 2): every folder the mock ban block lists refuses `vi.spyOn`, `vi.mock`, `vi.doMock`, `vi.stubEnv` and `vi.fn`, also after `import { vi as v }` and as `vi["spyOn"]`, and the record of what it misses (`V.vi.spyOn` after a namespace import, `const { spyOn } = vi`) stays exactly as the rule does today; these lines are node's shared `VI_METHODS` set | lint | scenario: the repo's own config read by `--print-config`, and one planted file per listed glob, as the Reflect ban's L1 | delete `next/programs/pipeline/**` from the block: its planted file is not refused, L1 red. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | oxlint-plugins/plants.test.ts, oxlint-plugins/builtin-plants.ts |
-| L2. No `vi.*` mock, spy, stub or fn in `next/programs/pipeline` | lint | lint | put back `vi.spyOn(console, "log")` in `QueueRunnerTest.ts`: `vitest/no-restricted-vi-methods` red | next/programs/pipeline/src/QueueRunnerTest.ts |
-| L3. [secrets] S2 keeps its bound: a secret in a scripted fault reaches no letter, saved row, model, view, span, logger line or console line, with the same run count and seed | test | Effect Arbitrary: tapes | make a pipeline handler write the fault's cause with `Console.error`: S2 red. Default runs | next/programs/pipeline/src/QueueRunnerTest.ts |
-| L4. [secrets] S2's console check reads what the console got: a planted `Console.log` of the secret inside the run turns it red, as the spy did; and (amendment 2026-11-15, ruling 4) so does a planted `Console.warn`, `Console.info` or `Console.debug`, each read by its own patched reader | test | Effect Arbitrary: tapes | drop `TestConsole.layer` from the provide, so the planted line goes to the global console unseen: L4 red; drop `warnLines`, `infoLines` or `debugLines` from `printed`: that method's plant is red | next/programs/pipeline/src/QueueRunnerTest.ts |
-| L5. The runner suites keep their merge counts: R2 one merge, R3 one merge before the retry and two after, Q1 merges 1, 2, 3 in order, QR2 no merge of change 2, QR3 at least three updates of change 2 | test | scenario: the suites' own scripted walks, unchanged | hand `Recorder.layer` a host whose `merge` is put back to the raw fake after the wrap, so merges go unrecorded: R2, R3 and Q1 red | next/programs/pipeline/src/RunnerTest.ts, next/programs/pipeline/src/QueueRunnerTest.ts |
-| L6. The code host contract C1 and the handler fault law still hold on the watched fake | test | fc.commands: C1's own commands, seed 119120, 100 runs | make the fake's `failure` skip its fault queue: the handler fault law red. Default runs | next/packages/libfabrika/src/codehost/CodeHost.test.ts, next/programs/pipeline/src/handlers.test.ts |
-| L7. `h.host.calls` takes only a method of `CodeHost` and answers its own args | type | type | widen `calls`' parameter to `string`: a `@ts-expect-error` on `calls("mrege")` goes unused, red in a typecheck | next/programs/pipeline/src/RunnerTest.ts |
-| L8. [secrets] S2 sees tea's own warnings: a secret in a tea warning (a run listener that throws with the secret in its message, inside the run) reaches the leak check, and with no hook set tea still writes to `console.warn` (amendment 2026-11-16) | test | Effect Arbitrary: tapes | drop the `setWarn` acquire from S2, so the planted warning goes to the global console unseen: L8 red; and a patch whose default is a no-op: the default-output half red | next/programs/pipeline/src/QueueRunnerTest.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                     | Kind (lint, type or test?) | Generator                                                                                                               | Plant                                                                                                                                                                                                                                                                                                                                     | Where                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| L1. Node's M1 (amendment 2026-11-15, ruling 2): every folder the mock ban block lists refuses `vi.spyOn`, `vi.mock`, `vi.doMock`, `vi.stubEnv` and `vi.fn`, also after `import { vi as v }` and as `vi["spyOn"]`, and the record of what it misses (`V.vi.spyOn` after a namespace import, `const { spyOn } = vi`) stays exactly as the rule does today; these lines are node's shared `VI_METHODS` set | lint                       | scenario: the repo's own config read by `--print-config`, and one planted file per listed glob, as the Reflect ban's L1 | delete `next/programs/pipeline/**` from the block: its planted file is not refused, L1 red. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | oxlint-plugins/plants.test.ts, oxlint-plugins/builtin-plants.ts                                     |
+| L2. No `vi.*` mock, spy, stub or fn in `next/programs/pipeline`                                                                                                                                                                                                                                                                                                                                         | lint                       | lint                                                                                                                    | put back `vi.spyOn(console, "log")` in `QueueRunnerTest.ts`: `vitest/no-restricted-vi-methods` red                                                                                                                                                                                                                                        | next/programs/pipeline/src/QueueRunnerTest.ts                                                       |
+| L3. [secrets] S2 keeps its bound: a secret in a scripted fault reaches no letter, saved row, model, view, span, logger line or console line, with the same run count and seed                                                                                                                                                                                                                           | test                       | Effect Arbitrary: tapes                                                                                                 | make a pipeline handler write the fault's cause with `Console.error`: S2 red. Default runs                                                                                                                                                                                                                                                | next/programs/pipeline/src/QueueRunnerTest.ts                                                       |
+| L4. [secrets] S2's console check reads what the console got: a planted `Console.log` of the secret inside the run turns it red, as the spy did; and (amendment 2026-11-15, ruling 4) so does a planted `Console.warn`, `Console.info` or `Console.debug`, each read by its own patched reader                                                                                                           | test                       | Effect Arbitrary: tapes                                                                                                 | drop `TestConsole.layer` from the provide, so the planted line goes to the global console unseen: L4 red; drop `warnLines`, `infoLines` or `debugLines` from `printed`: that method's plant is red                                                                                                                                        | next/programs/pipeline/src/QueueRunnerTest.ts                                                       |
+| L5. The runner suites keep their merge counts: R2 one merge, R3 one merge before the retry and two after, Q1 merges 1, 2, 3 in order, QR2 no merge of change 2, QR3 at least three updates of change 2                                                                                                                                                                                                  | test                       | scenario: the suites' own scripted walks, unchanged                                                                     | hand `Recorder.layer` a host whose `merge` is put back to the raw fake after the wrap, so merges go unrecorded: R2, R3 and Q1 red                                                                                                                                                                                                         | next/programs/pipeline/src/RunnerTest.ts, next/programs/pipeline/src/QueueRunnerTest.ts             |
+| L6. The code host contract C1 and the handler fault law still hold on the watched fake                                                                                                                                                                                                                                                                                                                  | test                       | fc.commands: C1's own commands, seed 119120, 100 runs                                                                   | make the fake's `failure` skip its fault queue: the handler fault law red. Default runs                                                                                                                                                                                                                                                   | next/packages/libfabrika/src/codehost/CodeHost.test.ts, next/programs/pipeline/src/handlers.test.ts |
+| L7. `h.host.calls` takes only a method of `CodeHost` and answers its own args                                                                                                                                                                                                                                                                                                                           | type                       | type                                                                                                                    | widen `calls`' parameter to `string`: a `@ts-expect-error` on `calls("mrege")` goes unused, red in a typecheck                                                                                                                                                                                                                            | next/programs/pipeline/src/RunnerTest.ts                                                            |
+| L8. [secrets] S2 sees tea's own warnings: a secret in a tea warning (a run listener that throws with the secret in its message, inside the run) reaches the leak check, and with no hook set tea still writes to `console.warn` (amendment 2026-11-16)                                                                                                                                                  | test                       | Effect Arbitrary: tapes                                                                                                 | drop the `setWarn` acquire from S2, so the planted warning goes to the global console unseen: L8 red; and a patch whose default is a no-op: the default-output half red                                                                                                                                                                   | next/programs/pipeline/src/QueueRunnerTest.ts                                                       |
 
 - L3 and L5 rewrite existing laws. Every value the old law compared is still compared: the same
   merge counts and the same secret outputs. The reviewer runs the loosening check.
@@ -478,29 +518,29 @@ that moving a runner keeps the same first failing case.
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/codehost/CodeHostTest.ts | tests | tests | built on `Recorder.layer` inside `Layer.unwrap`; `Call` and `Control.calls` go; `Method` is `Recorder.Method<CodeHost["Service"]>` |
-| next/programs/pipeline/src/RunnerTest.ts | tests | tests | `World.host.calls` takes a method and answers an Effect; three reads move; L7 |
-| next/programs/pipeline/src/QueueRunnerTest.ts | tests | tests | the same for four reads; S2 drops `vi` and its five spies for `TestConsole`; L4 |
-| next/programs/pipeline/src/node/runner.laws.integration.test.ts | tests | tests | `host.calls` answered with `Recorder.calls(CodeHost, method)` provided `services` |
-| next/programs/pipeline/src/node/queue.laws.integration.test.ts | tests | tests | the same |
-| .oxlintrc.json | tests | tests | the mock ban's first block, for `next/programs/pipeline/**` |
-| oxlint-plugins/builtin-plants.ts | tests | tests | `VI_METHODS`, the planted lines L1 runs, each with `true` or `false`; and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half |
-| oxlint-plugins/plants.test.ts | tests | tests | L1, beside the Reflect ban's L1, reading the block by its rule |
-| next/packages/libfabrika/src/codehost/CodeHost.test.ts | tests | tests | unchanged; run, since its contract suite takes the wider layer (L6) |
-| next/programs/pipeline/src/handlers.test.ts | tests | tests | unchanged; run, since it merges the wider layer (L6) |
-| next/packages/libfabrika/src/ci/CiTest.ts | tests | tests | unchanged: `starts` is the fake's state and stays |
-| next/programs/pipeline/tsconfig.json | tests | tests | unchanged; the project the narrow type count reads |
-| field/runs/2026-11-15-mock-pipeline-tests1.json | tests | docs | the tests step's run row |
-| patches/@demlik__tea@0.27.0.patch | tests | 30 | new (amendment 2026-11-15; first written as an extension of the 0.25.0 patch on 2026-11-16): tea 0.27.0's seven `console.warn` sites go through a `warn` a host sets, in `dist/` and the `.d.ts`, made with `pnpm patch`; an exam path, so the tests step writes it |
-| patches/@demlik__tea@0.25.0.patch | tests | 0 | not touched (amendment 2026-11-15): today's version's patch |
-| patches/effect@4.1.3.patch | tests | 12 | amendment 2026-11-15, only if no earlier slice of the sweep added them: `infoLines` and `debugLines` beside app-e2e's `warnLines` |
-| patches/effect | tests | tests | the Effect patch's name as pnpm writes it; the one file above |
-| scripts/effect-testconsole.test.ts | tests | tests | with the readers above: their law, beside app-e2e's L3 |
-| patches/ | tests | none | amendment 2026-11-16: the folder of the patches above; no other file in it changes |
-| pnpm-workspace.yaml | tests | 2 | amendment 2026-11-15: a new `patchedDependencies` row for `@demlik/tea@0.27.0`, with the new upstream issue's link beside it |
-| pnpm-lock.yaml | tests | lockfile | amendment 2026-11-16: the patch hash, written by `pnpm patch-commit` |
+| File                                                            | Owner | Product lines expected | Change                                                                                                                                                                                                                                                              |
+| --------------------------------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/codehost/CodeHostTest.ts           | tests | tests                  | built on `Recorder.layer` inside `Layer.unwrap`; `Call` and `Control.calls` go; `Method` is `Recorder.Method<CodeHost["Service"]>`                                                                                                                                  |
+| next/programs/pipeline/src/RunnerTest.ts                        | tests | tests                  | `World.host.calls` takes a method and answers an Effect; three reads move; L7                                                                                                                                                                                       |
+| next/programs/pipeline/src/QueueRunnerTest.ts                   | tests | tests                  | the same for four reads; S2 drops `vi` and its five spies for `TestConsole`; L4                                                                                                                                                                                     |
+| next/programs/pipeline/src/node/runner.laws.integration.test.ts | tests | tests                  | `host.calls` answered with `Recorder.calls(CodeHost, method)` provided `services`                                                                                                                                                                                   |
+| next/programs/pipeline/src/node/queue.laws.integration.test.ts  | tests | tests                  | the same                                                                                                                                                                                                                                                            |
+| .oxlintrc.json                                                  | tests | tests                  | the mock ban's first block, for `next/programs/pipeline/**`                                                                                                                                                                                                         |
+| oxlint-plugins/builtin-plants.ts                                | tests | tests                  | `VI_METHODS`, the planted lines L1 runs, each with `true` or `false`; and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half                                                                                                      |
+| oxlint-plugins/plants.test.ts                                   | tests | tests                  | L1, beside the Reflect ban's L1, reading the block by its rule                                                                                                                                                                                                      |
+| next/packages/libfabrika/src/codehost/CodeHost.test.ts          | tests | tests                  | unchanged; run, since its contract suite takes the wider layer (L6)                                                                                                                                                                                                 |
+| next/programs/pipeline/src/handlers.test.ts                     | tests | tests                  | unchanged; run, since it merges the wider layer (L6)                                                                                                                                                                                                                |
+| next/packages/libfabrika/src/ci/CiTest.ts                       | tests | tests                  | unchanged: `starts` is the fake's state and stays                                                                                                                                                                                                                   |
+| next/programs/pipeline/tsconfig.json                            | tests | tests                  | unchanged; the project the narrow type count reads                                                                                                                                                                                                                  |
+| field/runs/2026-11-15-mock-pipeline-tests1.json                 | tests | docs                   | the tests step's run row                                                                                                                                                                                                                                            |
+| patches/@demlik__tea@0.27.0.patch                               | tests | 30                     | new (amendment 2026-11-15; first written as an extension of the 0.25.0 patch on 2026-11-16): tea 0.27.0's seven `console.warn` sites go through a `warn` a host sets, in `dist/` and the `.d.ts`, made with `pnpm patch`; an exam path, so the tests step writes it |
+| patches/@demlik__tea@0.25.0.patch                               | tests | 0                      | not touched (amendment 2026-11-15): today's version's patch                                                                                                                                                                                                         |
+| patches/effect@4.1.3.patch                                      | tests | 12                     | amendment 2026-11-15, only if no earlier slice of the sweep added them: `infoLines` and `debugLines` beside app-e2e's `warnLines`                                                                                                                                   |
+| patches/effect                                                  | tests | tests                  | the Effect patch's name as pnpm writes it; the one file above                                                                                                                                                                                                       |
+| scripts/effect-testconsole.test.ts                              | tests | tests                  | with the readers above: their law, beside app-e2e's L3                                                                                                                                                                                                              |
+| patches/                                                        | tests | none                   | amendment 2026-11-16: the folder of the patches above; no other file in it changes                                                                                                                                                                                  |
+| pnpm-workspace.yaml                                             | tests | 2                      | amendment 2026-11-15: a new `patchedDependencies` row for `@demlik/tea@0.27.0`, with the new upstream issue's link beside it                                                                                                                                        |
+| pnpm-lock.yaml                                                  | tests | lockfile               | amendment 2026-11-16: the patch hash, written by `pnpm patch-commit`                                                                                                                                                                                                |
 
 - No product file changes, so the build step has nothing to make green unless the review sends
   work back; the tests step reports `build_needed: no` when lint is green. (Amendment 2026-11-15,

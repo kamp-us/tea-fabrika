@@ -2,6 +2,7 @@
 // or read only as far as a list's limit. A command's stderr is kept to a number of bytes, cut at a whole character.
 import { Duration, Effect, Fiber, Sink, Stream } from "effect";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
+
 import * as Repository from "../Repository.ts";
 import type * as Settings from "../Settings.ts";
 import { fit, joined, PAST_THE_CUT, readText } from "./bytes.ts";
@@ -34,8 +35,9 @@ const start = (path: string): ReadonlyArray<string> => [
  *
  * @internal
  */
-export const unavailable = (reason: Repository.GitUnavailable["reason"]): Repository.GitUnavailable =>
-  new Repository.GitUnavailable({ reason });
+export const unavailable = (
+  reason: Repository.GitUnavailable["reason"],
+): Repository.GitUnavailable => new Repository.GitUnavailable({ reason });
 
 /**
  * What one command ended with: its exit code, its stdout whole, and the first bytes of its stderr as text.
@@ -53,7 +55,10 @@ export interface Output {
  *
  * @internal
  */
-export type Run = (args: ReadonlyArray<string>, input?: Uint8Array) => Effect.Effect<Output, Repository.GitUnavailable>;
+export type Run = (
+  args: ReadonlyArray<string>,
+  input?: Uint8Array,
+) => Effect.Effect<Output, Repository.GitUnavailable>;
 
 /**
  * A command whose stdout is read only until it holds one entry more than `entries` entries of `diff-tree -z`, and then it
@@ -115,9 +120,11 @@ export const firstBytes =
 export const firstText =
   (most: number): Keep =>
   (stream) =>
-    Stream.runFold(stream, (): Firsts => ({ chunks: [], size: 0 }), firstBytes(most + PAST_THE_CUT)).pipe(
-      Effect.map((firsts) => fit(readText(joined(firsts.chunks)), most)),
-    );
+    Stream.runFold(
+      stream,
+      (): Firsts => ({ chunks: [], size: 0 }),
+      firstBytes(most + PAST_THE_CUT),
+    ).pipe(Effect.map((firsts) => fit(readText(joined(firsts.chunks)), most)));
 
 // A child in the caller's scope: it never outlives the call, and a time limit that interrupts the call ends it.
 const child = (
@@ -136,7 +143,8 @@ const child = (
         env,
         forceKillAfter: kill,
         stdin: input === undefined ? "ignore" : Stream.make(input),
-        additionalFds: fd3 === undefined ? undefined : { fd3: { type: "input", stream: Stream.make(fd3) } },
+        additionalFds:
+          fd3 === undefined ? undefined : { fd3: { type: "input", stream: Stream.make(fd3) } },
       }),
     )
     .pipe(Effect.mapError((cause) => unavailable(new Repository.NotStarted({ cause }))));
@@ -263,15 +271,18 @@ export const lister = (
 
         const errors = yield* Effect.forkScoped(firstText(settings.limits.bytes)(handle.stderr));
 
-        const seen = yield* handle.stdout.pipe(Stream.run(firstEntries(entries)), Effect.mapError(unreadable));
+        const seen = yield* handle.stdout.pipe(
+          Stream.run(firstEntries(entries)),
+          Effect.mapError(unreadable),
+        );
 
         if (full(entries)(seen)) {
           return yield* new Repository.TooMany({ limit: "files", most: entries });
         }
 
-        const [stderr, code] = yield* Effect.all([Fiber.join(errors), handle.exitCode], { concurrency: 2 }).pipe(
-          Effect.mapError(unreadable),
-        );
+        const [stderr, code] = yield* Effect.all([Fiber.join(errors), handle.exitCode], {
+          concurrency: 2,
+        }).pipe(Effect.mapError(unreadable));
 
         return { code, stdout: joined(seen.chunks), stderr };
       }),

@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   NUMBER,
   YES,
@@ -53,7 +55,9 @@ describe("the exam's pull request", () => {
     const ran = await lane({ title: RULES, picks: YES, fake: { answers: { review: [FAILS_E1] } } });
     const said = ran.lines.join("\n");
     expect(ran.lines.at(-1), said).toContain("ended: done");
-    const heads = ran.facts.filter((f) => f.type === "ended" && f.stage === "exam").map((f) => pullHead(f));
+    const heads = ran.facts
+      .filter((f) => f.type === "ended" && f.stage === "exam")
+      .map((f) => pullHead(f));
     expect(heads, said).toHaveLength(2);
     const [first = "", second = ""] = heads;
     expect(descends(ran.remote, first, second), "the redo adds to the exam branch").toBe(true);
@@ -73,22 +77,33 @@ describe("the exam's pull request", () => {
     expect(lines, `one line names the kept ref\n${said}`).toHaveLength(1);
     const line = lines[0] ?? "";
     expect.soft(line, "the line names the person's commit").toContain(pushed.slice(0, 7));
-    expect.soft(line, "the line does not name the lane's older head").not.toContain(old.slice(0, 7));
+    expect
+      .soft(line, "the line does not name the lane's older head")
+      .not.toContain(old.slice(0, 7));
     const ref = refIn(line);
     expect(ref, line).toMatch(/^refs\/kept\/./);
     let tip: string | null = null;
 
     try {
-      tip = execFileSync("git", ["--git-dir", ran.remote, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
-        encoding: "utf8",
-        stdio: "pipe",
-      }).trim();
+      tip = execFileSync(
+        "git",
+        ["--git-dir", ran.remote, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`],
+        {
+          encoding: "utf8",
+          stdio: "pipe",
+        },
+      ).trim();
     } catch {
       // Not on the remote.
     }
 
     expect.soft(tip, `${ref} is on the remote`).not.toBeNull();
-    expect.soft(descends(ran.remote, pushed, tip ?? ""), `${ref} on the remote holds the person's commit`).toBe(true);
+    expect
+      .soft(
+        descends(ran.remote, pushed, tip ?? ""),
+        `${ref} on the remote holds the person's commit`,
+      )
+      .toBe(true);
   };
 
   it("a person pushes to the exam branch after its review read it, then ship's conflicts at the exam's merge: the redo on main keeps the person's commit under a kept ref on the remote, and the ticket line names that commit", async () => {
@@ -115,12 +130,15 @@ describe("the exam's pull request", () => {
     const old = pullHead(ends[refused]);
     expect(old, said).toMatch(/^[0-9a-f]{40}$/);
     expect(pushed, said).toMatch(/^[0-9a-f]{40}$/);
-    expect(descends(ran.remote, old, pushed), "the person pushed on top of the exam head").toBe(true);
+    expect(descends(ran.remote, old, pushed), "the person pushed on top of the exam head").toBe(
+      true,
+    );
     const head = pullHead(ends.slice(refused).find((f) => f.stage === "exam"));
     expect(head, said).toMatch(/^[0-9a-f]{40}$/);
-    expect(descends(ran.remote, pushed, head), "the redo replaced the branch with the person's commit on it").toBe(
-      false,
-    );
+    expect(
+      descends(ran.remote, pushed, head),
+      "the redo replaced the branch with the person's commit on it",
+    ).toBe(false);
     keptOnRemote(ran, pushed, old, said);
   });
 
@@ -141,19 +159,23 @@ describe("the exam's pull request", () => {
     const said = ran.lines.join("\n");
     const ends = ran.facts.filter((f) => f.type === "ended");
     const refused = ends.findIndex(
-      (f) => f.stage === "exam_review" && (f.outcome as { readonly why?: string }).why === "conflicts",
+      (f) =>
+        f.stage === "exam_review" && (f.outcome as { readonly why?: string }).why === "conflicts",
     );
     expect(refused, said).toBeGreaterThan(-1);
     const old = pullHead(ends[refused]);
     expect(old, said).toMatch(/^[0-9a-f]{40}$/);
     const pushed = exams(ran)[2]?.pushed ?? "";
     expect(pushed, said).toMatch(/^[0-9a-f]{40}$/);
-    expect(descends(ran.remote, old, pushed), "the person pushed on top of the exam head").toBe(true);
+    expect(descends(ran.remote, old, pushed), "the person pushed on top of the exam head").toBe(
+      true,
+    );
     const head = pullHead(ends.slice(refused).find((f) => f.stage === "exam"));
     expect(head, said).toMatch(/^[0-9a-f]{40}$/);
-    expect(descends(ran.remote, pushed, head), "the redo replaced the branch with the person's commit on it").toBe(
-      false,
-    );
+    expect(
+      descends(ran.remote, pushed, head),
+      "the redo replaced the branch with the person's commit on it",
+    ).toBe(false);
     keptOnRemote(ran, pushed, old, said);
   });
 
@@ -187,7 +209,9 @@ describe("the exam's pull request", () => {
     const old = pullHead(ends[sent]);
     expect(old, said).toMatch(/^[0-9a-f]{40}$/);
     expect(pushed, said).toMatch(/^[0-9a-f]{40}$/);
-    expect(descends(ran.remote, old, pushed), "the person pushed on top of the exam head").toBe(true);
+    expect(descends(ran.remote, old, pushed), "the person pushed on top of the exam head").toBe(
+      true,
+    );
     const head = pullHead(ends.slice(sent).find((f) => f.stage === "exam"));
     expect(head, said).toMatch(/^[0-9a-f]{40}$/);
     const onTop = descends(ran.remote, pushed, head);

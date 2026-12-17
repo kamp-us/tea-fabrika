@@ -40,7 +40,9 @@ export const dotted = (node: Node): string | null => {
 
 /** The written name of a call that carries no type arguments and no `?.`: `Effect.all`, `tell`. */
 export const plainCall = (node: Node): string | null =>
-  node.type === "CallExpression" && !node.optional && node.typeArguments == null ? dotted(node.callee) : null;
+  node.type === "CallExpression" && !node.optional && node.typeArguments == null
+    ? dotted(node.callee)
+    : null;
 
 /** A plain member on the left of a write: `a.b = 1`, `a.b++`, `[a.b] = c`, `for (a.b of c)`. */
 const isWritten = (node: Node): boolean => {
@@ -104,10 +106,16 @@ export const pathIn = (context: Context): string => {
 };
 
 /** The import an identifier is bound to: its source and the name it imports (`*` for a namespace). `null` for anything that is not an import. */
-export const imported = (variable: Variable | undefined): { readonly from: string; readonly name: string } | null => {
+export const imported = (
+  variable: Variable | undefined,
+): { readonly from: string; readonly name: string } | null => {
   const def = variable?.defs[0];
 
-  if (def === undefined || def.type !== "ImportBinding" || def.parent?.type !== "ImportDeclaration") {
+  if (
+    def === undefined ||
+    def.type !== "ImportBinding" ||
+    def.parent?.type !== "ImportDeclaration"
+  ) {
     return null;
   }
 
@@ -119,7 +127,10 @@ export const imported = (variable: Variable | undefined): { readonly from: strin
   }
 
   if (spec.type === "ImportSpecifier") {
-    return { from, name: spec.imported.type === "Identifier" ? spec.imported.name : String(spec.imported.value) };
+    return {
+      from,
+      name: spec.imported.type === "Identifier" ? spec.imported.name : String(spec.imported.value),
+    };
   }
 
   return null;

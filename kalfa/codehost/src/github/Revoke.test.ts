@@ -8,6 +8,7 @@
 import { expect, it } from "@effect/vitest";
 import type * as GitHub from "@kalfa/github";
 import { Cause, DateTime, Duration, Effect, Exit, Option, Redacted, Result } from "effect";
+
 import {
   askOf,
   GRANT_REACHED,
@@ -38,9 +39,13 @@ const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 /** The revoke attributes of the grant's span: `revoked`, and the error's tag when the revoke failed. */
 const revokeSaid = (
-  spans: ReadonlyArray<{ readonly name: string; readonly attributes: ReadonlyMap<string, unknown> }>,
+  spans: ReadonlyArray<{
+    readonly name: string;
+    readonly attributes: ReadonlyMap<string, unknown>;
+  }>,
 ) => {
-  const attributes = spans.find((span) => span.name === "codehost.grant")?.attributes ?? new Map<string, unknown>();
+  const attributes =
+    spans.find((span) => span.name === "codehost.grant")?.attributes ?? new Map<string, unknown>();
 
   return Object.fromEntries(
     ["kalfa.codehost.grant.revoked", "kalfa.codehost.grant.revoke.error"].flatMap((key) =>
@@ -92,7 +97,10 @@ it.effect.prop(
         "(w): the revoke goes with the very token GitHub gave, no params, no body",
       ).toEqual([handed[0], {}, undefined]);
       expect(handed.length, "(w): one token handed out").toBe(1);
-      expect(refused.now.revoked.map(Redacted.value), "(w): GitHub takes that token no more").toEqual(handed);
+      expect(
+        refused.now.revoked.map(Redacted.value),
+        "(w): GitHub takes that token no more",
+      ).toEqual(handed);
       expect(revokeSaid(refused.spans), "(w): the span says revoked").toEqual({
         "kalfa.codehost.grant.revoked": "true",
       });
@@ -100,7 +108,8 @@ it.effect.prop(
       // (pt): every failure after the token step. Each is run with the revoke answered, and those of the token answer and the bot user with the
       // revoke broken too, by one drawn failure of it.
       const ask = askOf(world, world.asks.b);
-      const unnamed = ["members", "secrets", "workflows", "a_new_permission"][drawn.add % 4] ?? "secrets";
+      const unnamed =
+        ["members", "secrets", "workflows", "a_new_permission"][drawn.add % 4] ?? "secrets";
       const revokeFailures = stepFailures(REVOKE_ROUTE, until);
       const breaking = revokeFailures[drawn.drop % revokeFailures.length];
 
@@ -109,11 +118,21 @@ it.effect.prop(
       }
 
       const after: ReadonlyArray<
-        readonly [label: string, how: Parameters<typeof grantWith>[3], expected: string, cause: string | undefined]
+        readonly [
+          label: string,
+          how: Parameters<typeof grantWith>[3],
+          expected: string,
+          cause: string | undefined,
+        ]
       > = [
         [
           "(k4) a permission no action names",
-          { token: (written) => ({ ...written, permissions: { ...permissionsOf(written), [unnamed]: "read" } }) },
+          {
+            token: (written) => ({
+              ...written,
+              permissions: { ...permissionsOf(written), [unnamed]: "read" },
+            }),
+          },
           "HostUnreadable",
           undefined,
         ],
@@ -122,16 +141,28 @@ it.effect.prop(
           {
             token: (written) => ({
               ...written,
-              permissions: Object.fromEntries(Object.keys(permissionsOf(written)).map((name) => [name, "none"])),
+              permissions: Object.fromEntries(
+                Object.keys(permissionsOf(written)).map((name) => [name, "none"]),
+              ),
             }),
           },
           "HostUnreadable",
           undefined,
         ],
-        ["(k6) no permissions", { token: (written) => without(written, ["permissions"]) }, "HostUnreadable", undefined],
+        [
+          "(k6) no permissions",
+          { token: (written) => without(written, ["permissions"]) },
+          "HostUnreadable",
+          undefined,
+        ],
         [
           "(k9) the path in another letter case",
-          { token: (written) => ({ ...written, repositories: [{ id: 1, name: "x", full_name: world.folded }] }) },
+          {
+            token: (written) => ({
+              ...written,
+              repositories: [{ id: 1, name: "x", full_name: world.folded }],
+            }),
+          },
           "HostRefused letter_case",
           undefined,
         ],
@@ -180,7 +211,12 @@ it.effect.prop(
         ],
         [
           "(ud7) a repository whose id is text",
-          { token: (written) => ({ ...written, repositories: [{ id: "1", name: "x", full_name: world.folded }] }) },
+          {
+            token: (written) => ({
+              ...written,
+              repositories: [{ id: "1", name: "x", full_name: world.folded }],
+            }),
+          },
           "HostUnreadable",
           "Undecodable",
         ],
@@ -221,12 +257,21 @@ it.effect.prop(
           run.now.sent.filter((request) => request.route === REVOKE_ROUTE).map(sentWith),
           `${label}: one revoke, with that token`,
         ).toEqual(tokens);
-        expect(revokeSaid(run.spans), `${label}: the adapter's own revoke is on no grant span`).toEqual({});
+        expect(
+          revokeSaid(run.spans),
+          `${label}: the adapter's own revoke is on no grant span`,
+        ).toEqual({});
 
         if (how?.broken === undefined) {
-          const broken = yield* grantWith(world, ask, true, { ...how, broken: [REVOKE_ROUTE, breaking.broken] });
+          const broken = yield* grantWith(world, ask, true, {
+            ...how,
+            broken: [REVOKE_ROUTE, breaking.broken],
+          });
 
-          expect(seen(broken.answer), `${label} with the revoke ${breaking.label}: the error as before`).toBe(expected);
+          expect(
+            seen(broken.answer),
+            `${label} with the revoke ${breaking.label}: the error as before`,
+          ).toBe(expected);
           expect(
             broken.now.sent.map((request) => request.route).at(-1),
             `${label} with the revoke ${breaking.label}: the revoke was sent`,
@@ -250,11 +295,16 @@ it.effect.prop(
       }
 
       // (ut): a token that is not text. The call fails before any token is read, so there is none to send.
-      const textless: ReadonlyArray<readonly [label: string, token: (written: TokenJson) => unknown]> = [
+      const textless: ReadonlyArray<
+        readonly [label: string, token: (written: TokenJson) => unknown]
+      > = [
         ["(ut1) token absent", (written) => without(written, ["token"])],
         ["(ut2) token a number", (written) => ({ ...written, token: 7 })],
         ["(ut3) token null", (written) => ({ ...written, token: null })],
-        ["(ut4) token an object holding the token", (written) => ({ ...written, token: { held: written.token } })],
+        [
+          "(ut4) token an object holding the token",
+          (written) => ({ ...written, token: { held: written.token } }),
+        ],
       ];
 
       for (const [label, token] of textless) {
@@ -273,7 +323,10 @@ it.effect.prop(
       for (const failure of revokeFailures) {
         reached.add("(rt)");
         const label = `(rt) ${failure.label}`;
-        const run = yield* grantWith(world, one, false, { ...wide, broken: [REVOKE_ROUTE, failure.broken] });
+        const run = yield* grantWith(world, one, false, {
+          ...wide,
+          broken: [REVOKE_ROUTE, failure.broken],
+        });
         const done = failure.label === "(f3) 401" || failure.label === "(f9) an unreadable answer";
 
         expect(seen(run.answer), `${label}: the refusal as before`).toBe("GrantRefused wider");
@@ -344,16 +397,32 @@ it.effect.prop(
       const ask = askOf(world, world.asks.b);
       const outside = legacyActions.filter((action) => !leastOpened(ask.actions).includes(action));
       const extra = outside[drawn.add % Math.max(outside.length, 1)];
-      const seeds: ReadonlyArray<readonly [label: string, seed: Parameters<typeof grantInterrupted>[4]]> = [
+      const seeds: ReadonlyArray<
+        readonly [label: string, seed: Parameters<typeof grantInterrupted>[4]]
+      > = [
         ["exact", {}],
-        ...(extra === undefined ? [] : [["(w)", { opens: Option.some([...ask.actions, extra]) }] as const]),
+        ...(extra === undefined
+          ? []
+          : [["(w)", { opens: Option.some([...ask.actions, extra]) }] as const]),
       ];
       const half = Duration.toMillis(Duration.divideUnsafe(SLOW, 2));
       const routes: ReadonlyArray<
-        readonly [label: string, route: string, sent: ReadonlyArray<string>, tokens: number, ended: number]
+        readonly [
+          label: string,
+          route: string,
+          sent: ReadonlyArray<string>,
+          tokens: number,
+          ended: number,
+        ]
       > = [
         ["(s1) the installation step slow", STEPS[0], [STEPS[0]], 0, half],
-        ["(s2) the token request slow", TOKEN_ROUTE, [STEPS[0], TOKEN_ROUTE, REVOKE_ROUTE], 1, Duration.toMillis(SLOW)],
+        [
+          "(s2) the token request slow",
+          TOKEN_ROUTE,
+          [STEPS[0], TOKEN_ROUTE, REVOKE_ROUTE],
+          1,
+          Duration.toMillis(SLOW),
+        ],
         ["(s3) the bot step slow", USER_ROUTE, [...STEPS, REVOKE_ROUTE], 1, half],
       ];
 
@@ -375,7 +444,9 @@ it.effect.prop(
               `${label}: the requests sent, in order`,
             ).toEqual(sent);
             expect(handed.length, `${label}: the tokens GitHub handed out`).toBe(tokens);
-            expect(run.now.revoked.map(Redacted.value), `${label}: each of them revoked`).toEqual(handed);
+            expect(run.now.revoked.map(Redacted.value), `${label}: each of them revoked`).toEqual(
+              handed,
+            );
             expect(
               run.now.sent.filter((request) => request.route === REVOKE_ROUTE).map(sentWith),
               `${label}: one revoke for each, sent with that very token`,

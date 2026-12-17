@@ -57,9 +57,7 @@ The saves the re-arming stand-in saw with `abandon` before init:
  *  First it abandons any attempt a failed call of this runner left open, as `step` does.
  *  The journal takes the init attempt, under the letter `<pid>/init`, only once init has thrown,
  *  so a load whose init returns leaves the journal's counts as they were. */
-const booted = (
-  init: Effect.Effect<Step, ProgramDown>,
-): Effect.Effect<Step, RunnerFailure> =>
+const booted = (init: Effect.Effect<Step, ProgramDown>): Effect.Effect<Step, RunnerFailure> =>
   abandon.pipe(Effect.andThen(init), Effect.catchIf(/* unchanged */));
 
 // step (now :1316-1324): the inline abandon becomes the helper, the same two effects.
@@ -68,12 +66,7 @@ if (supervision !== null) {
   // a reopened runner has already captured its interruption in ensure.
   yield * abandon;
   const { at } = yield * (yield * coordinator).status(process.name);
-  yield *
-    complete(
-      SupervisorMsg.cases.begin.make({
-        /* unchanged */
-      }),
-    );
+  yield * complete(SupervisorMsg.cases.begin.make({/* unchanged */}));
 }
 ```
 

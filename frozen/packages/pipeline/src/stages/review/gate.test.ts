@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { nameOf } from "../outcome.ts";
 import { reviewGate } from "./gate.ts";
 import { isReviewName, REVIEW_NAMES, ReviewOutcome } from "./outcome.ts";
@@ -10,7 +11,10 @@ import { WHOLE } from "./scripted.ts";
 // (`WHOLE`, in `scripted.ts`), and one thing wrong with it per row.
 
 const RED: Pack["checks"] = { state: "red", required: [{ name: "build", state: "red" }] };
-const PENDING: Pack["checks"] = { state: "pending", required: [{ name: "build", state: "pending" }] };
+const PENDING: Pack["checks"] = {
+  state: "pending",
+  required: [{ name: "build", state: "pending" }],
+};
 
 /** What the gate answers, as one word: an outcome's name, `go`, or `wait`. */
 const answer = (pack: Pack) => {
@@ -55,11 +59,21 @@ describe("the check before the reviewer", () => {
     ["the ticket has no acceptance criteria", { criteria: [] }, "stuck:no_criteria"],
     [
       "a rubric is not in the folder",
-      { rubrics: [WHOLE.rubrics[0] as Pack["rubrics"][number], { kind: "review-doc", text: null }] },
+      {
+        rubrics: [WHOLE.rubrics[0] as Pack["rubrics"][number], { kind: "review-doc", text: null }],
+      },
       "stuck:rubric_unknown",
     ],
-    ["a rubric was never read", { rubrics: [WHOLE.rubrics[0] as Pack["rubrics"][number]] }, "stuck:rubric_unknown"],
-    ["the checks could not be read whole", { checks: { state: "unknown", required: [] } }, "stuck:checks_unknown"],
+    [
+      "a rubric was never read",
+      { rubrics: [WHOLE.rubrics[0] as Pack["rubrics"][number]] },
+      "stuck:rubric_unknown",
+    ],
+    [
+      "the checks could not be read whole",
+      { checks: { state: "unknown", required: [] } },
+      "stuck:checks_unknown",
+    ],
     ["a required check is still running", { checks: PENDING }, "wait"],
   ])("stops when %s", (_name, wrong, expected) => {
     expect(answer({ ...WHOLE, ...wrong })).toBe(expected);
@@ -67,7 +81,9 @@ describe("the check before the reviewer", () => {
 
   it("does not read the state on a replay: a merged pull request is what a replay is for", () => {
     expect(answer({ ...WHOLE, replay: true, state: "merged" })).toBe("go");
-    expect(answer({ ...WHOLE, replay: true, state: "closed", checks: RED })).toBe("send:builder:checks_red");
+    expect(answer({ ...WHOLE, replay: true, state: "closed", checks: RED })).toBe(
+      "send:builder:checks_red",
+    );
   });
 
   it("puts red before everything a reviewer needs, so a red head goes back whatever else is missing", () => {

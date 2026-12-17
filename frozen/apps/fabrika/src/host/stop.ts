@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Predicate, Schedule, Schema } from "effect";
+
 import { Project } from "../project.ts";
 import { type HostPaths, reach } from "./socket.ts";
 
@@ -37,7 +38,9 @@ const codeOf = (e: unknown) => (Predicate.hasProperty(e, "code") ? String(e.code
 const send = (pid: number, signal: NodeJS.Signals | 0) =>
   Effect.try({ try: () => process.kill(pid, signal), catch: codeOf }).pipe(
     Effect.as("sent" as const),
-    Effect.catch((code) => (code === "ESRCH" ? Effect.succeed("gone" as const) : Effect.fail(code))),
+    Effect.catch((code) =>
+      code === "ESRCH" ? Effect.succeed("gone" as const) : Effect.fail(code),
+    ),
   );
 
 /** Stop the host on `home`; a project's host is named by its own `paths` (project.ts). */
@@ -62,7 +65,10 @@ export const stopHost = (home: string, at?: HostPaths) =>
     }
 
     const told = yield* send(pid, "SIGTERM").pipe(
-      Effect.mapError((code) => new NotStopped({ why: `the host's pid ${pid} could not be told to stop: ${code}` })),
+      Effect.mapError(
+        (code) =>
+          new NotStopped({ why: `the host's pid ${pid} could not be told to stop: ${code}` }),
+      ),
     );
 
     if (told === "gone") {
@@ -74,7 +80,10 @@ export const stopHost = (home: string, at?: HostPaths) =>
       Effect.repeat({ schedule: Schedule.spaced("50 millis"), until: (r) => r === "gone" }),
       Effect.timeoutOrElse({
         duration: EXIT_WITHIN,
-        orElse: () => Effect.fail(new NotStopped({ why: `the host's pid ${pid} still runs ${EXIT_WITHIN} on` })),
+        orElse: () =>
+          Effect.fail(
+            new NotStopped({ why: `the host's pid ${pid} still runs ${EXIT_WITHIN} on` }),
+          ),
       }),
     );
     return "stopped" as const;

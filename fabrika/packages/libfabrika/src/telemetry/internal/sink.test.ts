@@ -5,6 +5,7 @@
 import { applyCell } from "@demlik/tea";
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { Arbitrary, Schema } from "effect";
+
 import { Chain, Measurements, SpanRow } from "../Trace.ts";
 import { machine } from "./sink.ts";
 
@@ -53,7 +54,17 @@ const contracts = (span: Ended, checked: number) => {
   // @ts-expect-error no failed flag beside the case to contradict it
   const flagged: Model = { _tag: "clean", checked, failed: true };
 
-  return [holding, reported, clean, failed, emptyHolding, emptyReported, heldClean, heldFailed, flagged];
+  return [
+    holding,
+    reported,
+    clean,
+    failed,
+    emptyHolding,
+    emptyReported,
+    heldClean,
+    heldFailed,
+    flagged,
+  ];
 };
 
 const Nat = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }));
@@ -187,7 +198,8 @@ describe("T705, the span sink's machine", () => {
   );
 
   it.prop(
-    "every failure is reported by a flush, held spans block every flush, and a commit keeps an " + "unreported failure",
+    "every failure is reported by a flush, held spans block every flush, and a commit keeps an " +
+      "unreported failure",
     { walk: Walk },
     ({ walk: { pool, draws } }) => {
       for (const { before, msg, after, was, now } of walk(pool, draws)) {
@@ -199,8 +211,12 @@ describe("T705, the span sink's machine", () => {
 
         const pending = now.held.length > 0 || now.unreported;
         expect(after._tag === "clean", `clean after ${msg._tag}`).toBe(!pending);
-        expect(after._tag === "failed", `failed after ${msg._tag}`).toBe(now.held.length === 0 && now.unreported);
-        expect(after._tag === "reported", `reported after ${msg._tag}`).toBe(now.held.length > 0 && !now.unreported);
+        expect(after._tag === "failed", `failed after ${msg._tag}`).toBe(
+          now.held.length === 0 && now.unreported,
+        );
+        expect(after._tag === "reported", `reported after ${msg._tag}`).toBe(
+          now.held.length > 0 && !now.unreported,
+        );
       }
     },
     props,
@@ -211,7 +227,9 @@ describe("T705, the span sink's machine", () => {
     { walk: Walk },
     ({ walk: { pool, draws } }) => {
       for (const { msg, after, now } of walk(pool, draws)) {
-        expect(after.checked, `checked after ${JSON.stringify({ ...msg, more: [] })}`).toBe(now.checked);
+        expect(after.checked, `checked after ${JSON.stringify({ ...msg, more: [] })}`).toBe(
+          now.checked,
+        );
       }
     },
     props,

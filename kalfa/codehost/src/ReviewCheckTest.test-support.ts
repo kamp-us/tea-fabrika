@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { Effect, type Layer, Option } from "effect";
+
 import { hostErrors, SEED, withMost } from "./CodeHost.test-support.ts";
 import type { SuiteOptions } from "./CodeHostTest.test-support.ts";
 import {
@@ -12,23 +13,45 @@ import {
   type Review,
   type Settings,
 } from "./index.ts";
-import { check, checksOf, plainChecks, plainReviews, reviewCheckScene, reviewsOf } from "./ReviewCheck.test-support.ts";
+import {
+  check,
+  checksOf,
+  plainChecks,
+  plainReviews,
+  reviewCheckScene,
+  reviewsOf,
+} from "./ReviewCheck.test-support.ts";
 
 export interface ReviewCheckSeed {
   readonly changeRequests: ReadonlyArray<ChangeRequest.ChangeRequest>;
-  readonly commits: ReadonlyArray<{ readonly repository: RepositoryPath.RepositoryPath; readonly commit: CommitId }>;
+  readonly commits: ReadonlyArray<{
+    readonly repository: RepositoryPath.RepositoryPath;
+    readonly commit: CommitId;
+  }>;
 }
 
 export interface ReviewCheckSubject<R> {
-  readonly host: (seed: ReviewCheckSeed, settings: Settings.Values) => Layer.Layer<CodeHost.CodeHost | R>;
-  readonly addReview: (id: ChangeRequest.ChangeRequestId, review: Review.Review) => Effect.Effect<void, never, R>;
-  readonly dismissReview: (id: ChangeRequest.ChangeRequestId, index: number) => Effect.Effect<void, never, R>;
+  readonly host: (
+    seed: ReviewCheckSeed,
+    settings: Settings.Values,
+  ) => Layer.Layer<CodeHost.CodeHost | R>;
+  readonly addReview: (
+    id: ChangeRequest.ChangeRequestId,
+    review: Review.Review,
+  ) => Effect.Effect<void, never, R>;
+  readonly dismissReview: (
+    id: ChangeRequest.ChangeRequestId,
+    index: number,
+  ) => Effect.Effect<void, never, R>;
   readonly setCheck: (
     repository: RepositoryPath.RepositoryPath,
     commit: CommitId,
     check: Check.Check,
   ) => Effect.Effect<void, never, R>;
-  readonly fail: (name: "reviews" | "checks", error: Option.Option<Errors.ReadError>) => Effect.Effect<void, never, R>;
+  readonly fail: (
+    name: "reviews" | "checks",
+    error: Option.Option<Errors.ReadError>,
+  ) => Effect.Effect<void, never, R>;
 }
 
 export const REVIEW_CHECK_LAWS = ["RC1", "RC2", "RC3", "RC4", "RC5", "RC6"] as const;
@@ -54,15 +77,20 @@ export const reviewCheckSuite = <R>(
           expect(beside.number).not.toBe(id.number);
           expect(beside.repository).toBe(id.repository);
           expect(
-            seed.changeRequests.find((each) => each.id.number === id.number && each.id.repository === id.repository)
-              ?.newest,
+            seed.changeRequests.find(
+              (each) => each.id.number === id.number && each.id.repository === id.repository,
+            )?.newest,
           ).toBe(head);
           expect(request.commit).not.toBe(head);
           expect(
-            seed.commits.some((each) => each.repository === id.repository && each.commit === forkReview.commit),
+            seed.commits.some(
+              (each) => each.repository === id.repository && each.commit === forkReview.commit,
+            ),
           ).toBe(false);
           expect(
-            seed.commits.some((each) => each.repository === across.repository && each.commit === forkReview.commit),
+            seed.commits.some(
+              (each) => each.repository === across.repository && each.commit === forkReview.commit,
+            ),
           ).toBe(true);
           expect((yield* reviewsOf(id)).reviews).toEqual([]);
           yield* subject.addReview(across, approval);
@@ -70,8 +98,12 @@ export const reviewCheckSuite = <R>(
           const ordered = [approval, request, replaced, forkReview];
           for (const row of ordered) yield* subject.addReview(id, row);
           expect(plainReviews((yield* reviewsOf(id)).reviews)).toEqual(plainReviews(ordered));
-          expect(plainReviews((yield* reviewsOf(across)).reviews)).toEqual(plainReviews([approval]));
-          expect(plainReviews((yield* reviewsOf(beside)).reviews)).toEqual(plainReviews([replaced]));
+          expect(plainReviews((yield* reviewsOf(across)).reviews)).toEqual(
+            plainReviews([approval]),
+          );
+          expect(plainReviews((yield* reviewsOf(beside)).reviews)).toEqual(
+            plainReviews([replaced]),
+          );
           yield* done("RC1");
         }).pipe(Effect.provide(subject.host(world.seed, withMost(10)))),
       run,
@@ -83,7 +115,9 @@ export const reviewCheckSuite = <R>(
       ({ world }) =>
         Effect.gen(function* () {
           const { id, request, approval, replaced, equalCommit } = world;
-          const newest = reviewsOf(id).pipe(Effect.map((list) => plainReviews(list.newestPerReviewer())));
+          const newest = reviewsOf(id).pipe(
+            Effect.map((list) => plainReviews(list.newestPerReviewer())),
+          );
           expect(request.reviewer.name).toBe(approval.reviewer.name);
           expect(request.reviewer.id).toBeLessThan(approval.reviewer.id);
           expect(String(request.reviewer.id) > String(approval.reviewer.id)).toBe(true);
@@ -125,7 +159,9 @@ export const reviewCheckSuite = <R>(
       ({ world }) =>
         Effect.gen(function* () {
           const { repository, other, head, earlier, marker } = world;
-          const read = checksOf(repository, head).pipe(Effect.map((set) => plainChecks(set.checks)));
+          const read = checksOf(repository, head).pipe(
+            Effect.map((set) => plainChecks(set.checks)),
+          );
           const neighbor = check(`z ${marker}`, "Failed");
           const across = check(`A ${marker}`, "Failed");
           const beside = check(`A ${marker}`, "Pending");
@@ -140,7 +176,9 @@ export const reviewCheckSuite = <R>(
             expect(yield* read).toEqual(plainChecks([current, neighbor]));
           }
           expect(plainChecks((yield* checksOf(other, head)).checks)).toEqual(plainChecks([across]));
-          expect(plainChecks((yield* checksOf(repository, earlier)).checks)).toEqual(plainChecks([beside]));
+          expect(plainChecks((yield* checksOf(repository, earlier)).checks)).toEqual(
+            plainChecks([beside]),
+          );
           yield* done("RC3");
         }).pipe(Effect.provide(subject.host(world.seed, withMost(2)))),
       run,
@@ -167,7 +205,13 @@ export const reviewCheckSuite = <R>(
           expect(failed.name).not.toBe(passed.name);
           for (const row of stored) yield* subject.setCheck(repository, head, row);
           const set = yield* checksOf(repository, head);
-          expect(set.tally([])).toEqual({ passed: [], failed: [], pending: [], none: [], missing: [] });
+          expect(set.tally([])).toEqual({
+            passed: [],
+            failed: [],
+            pending: [],
+            none: [],
+            missing: [],
+          });
           expect(
             set.tally([
               anotherPass.name,
@@ -215,7 +259,8 @@ export const reviewCheckSuite = <R>(
           yield* subject.addReview(id, request);
           yield* subject.setCheck(repository, head, check(`${marker}:${most}`, "Passed"));
           for (const name of ["reviews", "checks"] as const) {
-            const error = name === "reviews" ? yield* Effect.flip(readReviews) : yield* Effect.flip(readChecks);
+            const error =
+              name === "reviews" ? yield* Effect.flip(readReviews) : yield* Effect.flip(readChecks);
             expect(error).toMatchObject({ _tag: "TooMany", most });
           }
           yield* done("RC5");
@@ -233,7 +278,9 @@ export const reviewCheckSuite = <R>(
           yield* subject.addReview(id, request);
           yield* subject.setCheck(repository, head, row);
           const assertReviews = reviewsOf(id).pipe(
-            Effect.map((list) => expect(plainReviews(list.reviews)).toEqual(plainReviews([request]))),
+            Effect.map((list) =>
+              expect(plainReviews(list.reviews)).toEqual(plainReviews([request])),
+            ),
           );
           const assertChecks = checksOf(repository, head).pipe(
             Effect.map((set) => expect(plainChecks(set.checks)).toEqual(plainChecks([row]))),

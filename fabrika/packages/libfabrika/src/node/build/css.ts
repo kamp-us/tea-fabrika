@@ -15,8 +15,8 @@ import * as Function from "effect/Function";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Str from "effect/String";
-
 import { bundleAsync, transform } from "lightningcss";
+
 import { BuildError } from "../../runtime/Built.ts";
 
 /** A reference to a scheme (`https:`, `data:`), a host (`//`) or a fragment is not a local file. */
@@ -50,7 +50,11 @@ const refusal = (cause: unknown) => {
     return BuildError.make({ reason: "bundle", message: "stylesheet has a broken url()", cause });
   }
 
-  return BuildError.make({ reason: "bundle", message: `stylesheet has a broken @import: ${message}`, cause });
+  return BuildError.make({
+    reason: "bundle",
+    message: `stylesheet has a broken @import: ${message}`,
+    cause,
+  });
 };
 
 // lightningcss reports a rule's start as a 0-based line and a 1-based UTF-16 column, and counts
@@ -72,7 +76,9 @@ const offsets = (text: string) => {
 // 1.33.0 gives `layer: null` both for no layer and for a bare `layer`, so the import's own raw text
 // is printed alone, where the printer writes the url as one string and keeps the bare keyword.
 const bareLayer = (rule: string) =>
-  /^@import "(?:[^"\\]|\\.)*" layer[ ;]/.test(decode(transform({ filename: "import.css", code: encode(rule) }).code));
+  /^@import "(?:[^"\\]|\\.)*" layer[ ;]/.test(
+    decode(transform({ filename: "import.css", code: encode(rule) }).code),
+  );
 
 // lightningcss's own parse of one file, with each rule's start and each import's start. Its visitor
 // stops the parse only by throwing; `check` runs this inside Effect.try, which takes the throw.
@@ -188,9 +194,13 @@ export const inlineStylesheet = Effect.fn("build.css")(function* (file: string) 
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const edges = new Map<string, Set<string>>();
   // A resolver's failure reaches the bundler as an Error with our message; `refusal` reads it back.
-  const plain = (error: { readonly message?: string | undefined }) => new Error(error.message ?? "");
+  const plain = (error: { readonly message?: string | undefined }) =>
+    new Error(error.message ?? "");
 
-  const found = (specifier: string, from: string): Effect.Effect<string | { external: string }, Error> =>
+  const found = (
+    specifier: string,
+    from: string,
+  ): Effect.Effect<string | { external: string }, Error> =>
     remote(specifier)
       ? Effect.succeed({ external: specifier })
       : fs.realPath(path.resolve(path.dirname(from), specifier)).pipe(
@@ -212,7 +222,8 @@ export const inlineStylesheet = Effect.fn("build.css")(function* (file: string) 
     filename: yield* fs.realPath(file).pipe(Effect.mapError(refusal)),
     errorRecovery: false,
     resolver: {
-      resolve: (specifier: string, from: string) => Effect.runPromiseWith(context)(found(specifier, from)),
+      resolve: (specifier: string, from: string) =>
+        Effect.runPromiseWith(context)(found(specifier, from)),
       read: (target: string) => Effect.runPromiseWith(context)(checked(target)),
     },
   };

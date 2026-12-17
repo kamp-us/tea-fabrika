@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
 import { LedgerError } from "../ledger/Ledger.ts";
 import { Appended, lineFor } from "../ledger/Log.ts";
 import { QuotaRefused } from "../ledger/WritePolicy.ts";
@@ -29,7 +30,11 @@ const Send = Schema.TaggedStruct("send", { m: Schema.Json });
  *
  * @category layers
  */
-export const project = <E>(sql: Sql, brain: string, settings: Effect.Effect<{ readonly values: Values }, E>) =>
+export const project = <E>(
+  sql: Sql,
+  brain: string,
+  settings: Effect.Effect<{ readonly values: Values }, E>,
+) =>
   Layer.effectContext(
     Effect.flatMap(settings, ({ values }) =>
       Layer.build(QuotasSql.layer(sql, { brain, limits: QuotaSettings.limits(values) })).pipe(
@@ -45,9 +50,14 @@ export const project = <E>(sql: Sql, brain: string, settings: Effect.Effect<{ re
  *
  * @category constructors
  */
-export const process = (sql: Sql, name: string, values: Values): Effect.Effect<Accounting, QuotasError> =>
+export const process = (
+  sql: Sql,
+  name: string,
+  values: Values,
+): Effect.Effect<Accounting, QuotasError> =>
   Effect.try({
-    try: () => QuotasSql.accounting(sql, { name, limits: QuotaSettings.limits(values).recovery.process }),
+    try: () =>
+      QuotasSql.accounting(sql, { name, limits: QuotaSettings.limits(values).recovery.process }),
     catch: (cause) => new QuotasError({ reason: new Storage({ cause }) }),
   });
 
@@ -129,7 +139,10 @@ export const runtimeAppend = <A, E, R>(
  *
  * @category combinators
  */
-export const own = <A, E, R>(process: string, work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+export const own = <A, E, R>(
+  process: string,
+  work: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
   Effect.flatMap(Effect.serviceOption(Quotas), (quotas) =>
     Option.isSome(quotas) ? quotas.value.own(process, work) : work,
   );
@@ -141,7 +154,10 @@ export const own = <A, E, R>(process: string, work: Effect.Effect<A, E, R>): Eff
  *
  * @category combinators
  */
-export const ownWrite = <E, R>(process: string, work: Effect.Effect<Appended, E, R>): Effect.Effect<Appended, E, R> =>
+export const ownWrite = <E, R>(
+  process: string,
+  work: Effect.Effect<Appended, E, R>,
+): Effect.Effect<Appended, E, R> =>
   own(process, work).pipe(
     Effect.catchIf(
       (error) => error instanceof LedgerError && error.cause instanceof QuotaRefused,

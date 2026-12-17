@@ -21,9 +21,9 @@ import type * as Digest from "effect/crypto/Digest";
  *
  * @category models
  */
-export const AskerName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u)).pipe(
-  Schema.brand("fabrikalfa/AskerName"),
-);
+export const AskerName = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u),
+).pipe(Schema.brand("fabrikalfa/AskerName"));
 
 export type AskerName = typeof AskerName.Type;
 
@@ -97,7 +97,8 @@ export const askers = Setting.make(
   Schema.Array(Asker).check(
     Schema.makeFilter(
       (list: ReadonlyArray<Asker>) =>
-        new Set(list.map((asker) => asker.name)).size === list.length || "Expected askers of different names",
+        new Set(list.map((asker) => asker.name)).size === list.length ||
+        "Expected askers of different names",
     ),
   ),
 ).pipe(
@@ -114,7 +115,9 @@ export const askers = Setting.make(
  * @category settings
  */
 export const relationships = Setting.make("relationships", Schema.Array(Row)).pipe(
-  Setting.withDescription("Who holds which relation on what: each row a subject, a relation and an object."),
+  Setting.withDescription(
+    "Who holds which relation on what: each row a subject, a relation and an object.",
+  ),
   Setting.files(["repo"]),
   Setting.fileOnly,
 );
@@ -146,14 +149,13 @@ export type Values = Effect.Success<typeof group>;
  *
  * @category settings
  */
-export const snapshot: Effect.Effect<string, never, Effect.Services<typeof group> | Digest.Digest> = Stream.runHead(
-  SettingGroup.snapshots(group),
-).pipe(
-  // The group's snapshots always start with the one now.
-  Effect.flatMap((first) => Effect.fromOption(first)),
-  Effect.orDie,
-  Effect.map((first) => JSON.stringify(first)),
-);
+export const snapshot: Effect.Effect<string, never, Effect.Services<typeof group> | Digest.Digest> =
+  Stream.runHead(SettingGroup.snapshots(group)).pipe(
+    // The group's snapshots always start with the one now.
+    Effect.flatMap((first) => Effect.fromOption(first)),
+    Effect.orDie,
+    Effect.map((first) => JSON.stringify(first)),
+  );
 
 const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 

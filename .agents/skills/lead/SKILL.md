@@ -107,4 +107,3 @@ never written as the owner's answer. A real design call waits for the owner.
 Every ticket is a GitHub issue on this repo, as `.kalfa/issue-tracker.md` says. Post 2 to 5 plain lines with full
 URLs when a step starts, on a finding that matters, when blocked, and when done. Something wrong outside your task is
 a finding with proof; the lead files it the same day.
-

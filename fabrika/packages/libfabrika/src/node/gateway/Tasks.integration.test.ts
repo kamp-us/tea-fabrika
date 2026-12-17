@@ -3,11 +3,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as RateLimiter from "effect/persistence/RateLimiter";
 import * as ScopedRef from "effect/ScopedRef";
+
 import * as ClientManagerLedger from "../../access/ClientManagerLedger.ts";
 import { Gateway } from "../../gateway/Gateway.ts";
 import * as RateLimiterSql from "../../gateway/RateLimiterSql.ts";
@@ -55,7 +57,8 @@ const open = Effect.gen(function* () {
   const rings: Array<{ readonly to: string; readonly stream: string; readonly rev: number }> = [];
 
   const bell = Layer.succeed(Doorbell, {
-    ring: (to: string, stream: string, rev: number) => Effect.sync(() => void rings.push({ to, stream, rev })),
+    ring: (to: string, stream: string, rev: number) =>
+      Effect.sync(() => void rings.push({ to, stream, rev })),
   });
 
   const gateway: TestSuite.Store["gateway"] = (options) => {
@@ -76,7 +79,9 @@ const open = Effect.gen(function* () {
       Archive.memory,
       Id.Generator.layer,
       RateLimiter.layer.pipe(
-        Layer.provide(RateLimiterSql.layer(sql, { build: options.build, policy: options.rateLimit })),
+        Layer.provide(
+          RateLimiterSql.layer(sql, { build: options.build, policy: options.rateLimit }),
+        ),
       ),
     );
 

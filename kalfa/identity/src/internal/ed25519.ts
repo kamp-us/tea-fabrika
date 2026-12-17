@@ -19,7 +19,11 @@ export const isKey = (bytes: Uint8Array): boolean => {
 };
 
 /** Whether a signature checks against a public key over these bytes, by the strict rule. */
-export const verifies = (signature: Uint8Array, bytes: Uint8Array, publicKey: Uint8Array): boolean => {
+export const verifies = (
+  signature: Uint8Array,
+  bytes: Uint8Array,
+  publicKey: Uint8Array,
+): boolean => {
   try {
     return ed25519.verify(signature, bytes, publicKey, { zip215: false });
   } catch {

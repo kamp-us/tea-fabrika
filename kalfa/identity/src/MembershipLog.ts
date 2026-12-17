@@ -9,6 +9,7 @@
  * `Membership` ever meets it.
  */
 import { Context, Schema, type Effect } from "effect";
+
 import type { ChangeRefused, IdentityUnavailable } from "./Errors.ts";
 import { Revision } from "./Ids.ts";
 import type { Kept } from "./Kept.ts";
@@ -18,10 +19,10 @@ import type { Kept } from "./Kept.ts";
  *
  * @category refusals
  */
-export class RevisionConflict extends Schema.TaggedError<RevisionConflict, { readonly brand: unique symbol }>()(
-  "RevisionConflict",
-  { expected: Revision, actual: Revision },
-) {}
+export class RevisionConflict extends Schema.TaggedError<
+  RevisionConflict,
+  { readonly brand: unique symbol }
+>()("RevisionConflict", { expected: Revision, actual: Revision }) {}
 
 /**
  * Where a project's accepted changes are kept, in order, one per revision.

@@ -2,6 +2,7 @@
 // key of every kind, a window already out, an open invite of h1, an own-invite key and a new human's key and sheet waiting.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Option, Result } from "effect";
+
 import { answer, keysFor, keysHeld, sceneTexture, signedMove } from "./History.test-support.ts";
 import { Kept } from "./Kept.ts";
 import { State } from "./Key.ts";
@@ -24,7 +25,11 @@ import {
 import { validProof } from "./SignIn.test-support.ts";
 import * as SignIn from "./SignIn.ts";
 
-const texture = Arbitrary.all({ scene: sceneTexture, t0: between(0, 1_000_000_000_000), challenge: bytes(32) });
+const texture = Arbitrary.all({
+  scene: sceneTexture,
+  t0: between(0, 1_000_000_000_000),
+  challenge: bytes(32),
+});
 
 /** Each probe's answer, the model's, and whether the project is the very value it was. */
 const probed = (probe: XProbe) => {
@@ -49,8 +54,17 @@ const taken = (fixture: RFixture, move: RotateMove): Project => {
 };
 
 /** What a sign-in with the key of a number answers on a project: the sender, or the refusal's tag. */
-const signIn = (fixture: RFixture, project: Project, n: number, challenge: SignIn.Challenge): unknown => {
-  const checked = SignIn.check(project, validProof(fixture.ctx.world(n), project.id, challenge), challenge);
+const signIn = (
+  fixture: RFixture,
+  project: Project,
+  n: number,
+  challenge: SignIn.Challenge,
+): unknown => {
+  const checked = SignIn.check(
+    project,
+    validProof(fixture.ctx.world(n), project.id, challenge),
+    challenge,
+  );
 
   return Result.isSuccess(checked) ? checked.success : checked.failure._tag;
 };
@@ -65,8 +79,10 @@ const landed = (
   note: string,
 ) => {
   const key = (n: number) => fixture.ctx.world(n).key;
-  const old = before.key(key(move.key)).pipe(Option.getOrUndefined) ?? expect.fail(`${note}: the old key`);
-  const oldSender = before.sender(old.id).pipe(Option.getOrUndefined) ?? expect.fail(`${note}: the old sender`);
+  const old =
+    before.key(key(move.key)).pipe(Option.getOrUndefined) ?? expect.fail(`${note}: the old key`);
+  const oldSender =
+    before.sender(old.id).pipe(Option.getOrUndefined) ?? expect.fail(`${note}: the old sender`);
 
   expect(
     after.key(old.id).pipe(
@@ -75,7 +91,10 @@ const landed = (
     ),
     `${note}: the old key is rotated to the next`,
   ).toEqual(State.cases.rotated.make({ next: key(move.next) }));
-  expect(after.keys.at(-1), `${note}: the next key is in, last, with the old key's kind, human and origin`).toEqual({
+  expect(
+    after.keys.at(-1),
+    `${note}: the next key is in, last, with the old key's kind, human and origin`,
+  ).toEqual({
     id: key(move.next),
     kind: old.kind,
     human: old.human,
@@ -91,13 +110,17 @@ const landed = (
   }
 
   for (const [index, each] of before.humans.entries()) {
-    expect(after.humans[index], `${note}: the human ${each.id} is the very value it was`).toBe(each);
+    expect(after.humans[index], `${note}: the human ${each.id} is the very value it was`).toBe(
+      each,
+    );
   }
 
   expect(after.humans.length, `${note}: no human more`).toBe(before.humans.length);
 
   for (const [index, each] of before.invites.entries()) {
-    expect(after.invites[index], `${note}: the invite ${each.id} is the very value it was`).toBe(each);
+    expect(after.invites[index], `${note}: the invite ${each.id} is the very value it was`).toBe(
+      each,
+    );
   }
 
   expect(after.invites.length, `${note}: no invite more`).toBe(before.invites.length);
@@ -113,17 +136,27 @@ const landed = (
           key: after.agents[index]?.key,
         },
         `${note}: the agent keeps its place, id and name, with the next key`,
-      ).toEqual({ id: each.id, name: each.name, human: each.human, key: Option.some(key(move.next)) });
+      ).toEqual({
+        id: each.id,
+        name: each.name,
+        human: each.human,
+        key: Option.some(key(move.next)),
+      });
     } else {
-      expect(after.agents[index], `${note}: the agent ${each.id} is the very value it was`).toBe(each);
+      expect(after.agents[index], `${note}: the agent ${each.id} is the very value it was`).toBe(
+        each,
+      );
     }
   }
 
-  expect(after.sender(key(move.next)), `${note}: the next key gets the old key's sender, with its own key`).toEqual(
-    Option.some({ ...oldSender, key: key(move.next) }),
-  );
+  expect(
+    after.sender(key(move.next)),
+    `${note}: the next key gets the old key's sender, with its own key`,
+  ).toEqual(Option.some({ ...oldSender, key: key(move.next) }));
   expect(Option.isNone(after.sender(old.id)), `${note}: the old key gets no sender`).toBe(true);
-  expect(signIn(fixture, after, move.key, challenge), `${note}: the old key's sign-in`).toBe("SignInRefused");
+  expect(signIn(fixture, after, move.key, challenge), `${note}: the old key's sign-in`).toBe(
+    "SignInRefused",
+  );
   expect(signIn(fixture, after, move.next, challenge), `${note}: the next key's sign-in`).toEqual({
     ...oldSender,
     key: key(move.next),
@@ -132,7 +165,12 @@ const landed = (
     answer(
       after.apply(
         new Kept({
-          signed: signedMove(fixture.ctx, { _: "grant", signer: move.key, target: 7000, kind: "window" }),
+          signed: signedMove(fixture.ctx, {
+            _: "grant",
+            signer: move.key,
+            target: 7000,
+            kind: "window",
+          }),
           keptAt: fixture.at,
         }),
       ),
@@ -156,7 +194,9 @@ it.effect.prop(
       expect(rotates.length, "(o1) every kind that rotates").toBe(4);
 
       for (const { note, move } of rotates) {
-        expect(verdictOf(judgeX(s.state, move, s.at)), `(o1) ${note}: the model takes it`).toBe("ok");
+        expect(verdictOf(judgeX(s.state, move, s.at)), `(o1) ${note}: the model takes it`).toBe(
+          "ok",
+        );
         landed(s, s.project, taken(s, move), move, challenge, `(o1) ${note}`);
       }
 
@@ -169,7 +209,14 @@ it.effect.prop(
         ),
         "the chain's first rotate",
       ).toBe("rotated");
-      landed(first, first.project, taken(first, move), move, challenge, "(o1) the chain's second rotate");
+      landed(
+        first,
+        first.project,
+        taken(first, move),
+        move,
+        challenge,
+        "(o1) the chain's second rotate",
+      );
       expect(
         keysHeld(taken(first, move))
           .slice(0, -1)

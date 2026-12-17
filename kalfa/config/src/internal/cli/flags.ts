@@ -5,6 +5,7 @@ import * as Command from "effect/cli/Command";
 import * as CommandSpec from "effect/cli/CommandSpec";
 import * as Flag from "effect/cli/Flag";
 import * as Option from "effect/Option";
+
 import type * as Setting from "../../Declaration.ts";
 import type { Text } from "../flags.ts";
 
@@ -29,10 +30,15 @@ export const make = (settings: ReadonlyArray<Setting.Any>): Readonly<Record<stri
       .filter((s) => !s.fileOnly)
       .map((s) => {
         if (reserved.has(s.name)) {
-          throw new Error(`Settings cannot be declared: ${s.name} is a flag Effect's command line keeps for itself.`);
+          throw new Error(
+            `Settings cannot be declared: ${s.name} is a flag Effect's command line keeps for itself.`,
+          );
         }
 
-        return [s.name, Flag.String(s.name).pipe(Flag.withDescription(s.description), Flag.optional)];
+        return [
+          s.name,
+          Flag.String(s.name).pipe(Flag.withDescription(s.description), Flag.optional),
+        ];
       }),
   );
 };

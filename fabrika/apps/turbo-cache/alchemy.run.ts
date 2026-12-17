@@ -3,6 +3,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Alchemy from "alchemy";
 import { Effect } from "effect";
+
 import { Worker } from "./src/worker.ts";
 
 export default Alchemy.Stack(

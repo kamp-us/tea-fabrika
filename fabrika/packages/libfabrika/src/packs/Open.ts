@@ -4,6 +4,7 @@
 import { applyCell } from "@demlik/tea";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
+
 import { machine, Msg as OpenMsg } from "./internal/open.ts";
 
 /**

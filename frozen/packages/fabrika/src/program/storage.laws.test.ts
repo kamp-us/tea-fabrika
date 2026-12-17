@@ -12,6 +12,7 @@ import { Cause, Effect, Exit, Layer, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { call, defineProgram, kind, type MsgOf } from "./program.ts";
 import { type Handle, StateRefused, type Storage, storageOf } from "./storage.ts";
 
@@ -79,9 +80,17 @@ const tray = defineMachine({
       }
 
       const [next, ...rest] = s.items;
-      return [next === undefined ? { phase: "empty" } : { ...s, top: next, items: rest, left: s.top.name }, []];
+      return [
+        next === undefined
+          ? { phase: "empty" }
+          : { ...s, top: next, items: rest, left: s.top.name },
+        [],
+      ];
     },
-    note: (s, m) => [s.phase === "empty" ? s : { ...s, notes: { ...s.notes, [m.key]: m.text } }, []],
+    note: (s, m) => [
+      s.phase === "empty" ? s : { ...s, notes: { ...s.notes, [m.key]: m.text } },
+      [],
+    ],
   },
 });
 
@@ -107,7 +116,9 @@ const snapshot = (bytes: ReadonlyMap<string, string>) => new Map(bytes);
 /** The bytes of one machine run: its two slots. */
 const runBytes = (bytes: ReadonlyMap<string, string>, run: string, machine: string, id: string) =>
   [...bytes].filter(([key]) =>
-    key.startsWith(`run/${encodeURIComponent(run)}/machine/${encodeURIComponent(machine)}/${encodeURIComponent(id)}/`),
+    key.startsWith(
+      `run/${encodeURIComponent(run)}/machine/${encodeURIComponent(machine)}/${encodeURIComponent(id)}/`,
+    ),
   );
 
 const go = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);
@@ -123,8 +134,12 @@ const settled = <A>(promise: Promise<A>) =>
     }),
   );
 
-const isRefusal = (migrated: unknown): migrated is { readonly _tag: "refusal"; readonly reason: string } =>
-  typeof migrated === "object" && migrated !== null && (migrated as { _tag?: unknown })._tag === "refusal";
+const isRefusal = (
+  migrated: unknown,
+): migrated is { readonly _tag: "refusal"; readonly reason: string } =>
+  typeof migrated === "object" &&
+  migrated !== null &&
+  (migrated as { _tag?: unknown })._tag === "refusal";
 
 // ---------------------------------------------------------------- generators
 
@@ -158,7 +173,11 @@ const excess = fc.record({
  * `t` with one more key, where the schema names none: on the state itself, on its top item, or on
  * one of its items. `at` picks the place among those the state has.
  */
-const withExcess = (t: Tray, at: number, extra: { readonly key: string; readonly value: unknown }) => {
+const withExcess = (
+  t: Tray,
+  at: number,
+  extra: { readonly key: string; readonly value: unknown },
+) => {
   if (t.phase === "empty") {
     return { ...t, [extra.key]: extra.value };
   }
@@ -214,7 +233,9 @@ describe("a save is encoded by its schema, strictly", () => {
           expect(snapshot(bytes)).toEqual(was);
           const next = await go(open().open(RUN, null));
           expect(await go(next.read(MACHINE, "t", Tray))).toEqual(before);
-          expect(next.found.machines).toEqual(before === null ? [] : [{ machine: MACHINE, id: "t" }]);
+          expect(next.found.machines).toEqual(
+            before === null ? [] : [{ machine: MACHINE, id: "t" }],
+          );
         },
       ),
       OPTS,
@@ -321,7 +342,12 @@ describe("read, migrate and list agree on every stored value", () => {
 /** One write to the index: a tray saved, older code's tray saved, or a run cleared, of the tray or of another machine. */
 type Write =
   | { readonly do: "save"; readonly machine: string; readonly id: string; readonly state: Tray }
-  | { readonly do: "older"; readonly machine: string; readonly id: string; readonly state: OlderTray }
+  | {
+      readonly do: "older";
+      readonly machine: string;
+      readonly id: string;
+      readonly state: OlderTray;
+    }
   | { readonly do: "clear"; readonly machine: string; readonly id: string };
 
 const id$ = fc.constantFrom("a", "b", "c/1", "d e", "é", "older");
@@ -356,46 +382,51 @@ describe("list shows every run", () => {
   it("every run of the machine kept and not cleared is listed once, kept with its state or refused, and a refused one hides no other, in this process and in the next", async () => {
     let mixed = 0;
     await fc.assert(
-      fc.asyncProperty(fc.array(write$, { maxLength: 14 }), fc.boolean(), async (writes, restart) => {
-        const { open } = place();
-        const storage = open();
-        const handle = await go(storage.open(RUN, null));
-        const model = new Map<string, Write>();
+      fc.asyncProperty(
+        fc.array(write$, { maxLength: 14 }),
+        fc.boolean(),
+        async (writes, restart) => {
+          const { open } = place();
+          const storage = open();
+          const handle = await go(storage.open(RUN, null));
+          const model = new Map<string, Write>();
 
-        for (const w of writes) {
-          if (w.do === "clear") {
-            await go(handle.clear(w.machine, w.id));
-          } else if (w.do === "save") {
-            await handle.store(w.machine, w.id, Tray).save(w.state);
-          } else {
-            await handle.store(w.machine, w.id, OlderTray).save(w.state);
+          for (const w of writes) {
+            if (w.do === "clear") {
+              await go(handle.clear(w.machine, w.id));
+            } else if (w.do === "save") {
+              await handle.store(w.machine, w.id, Tray).save(w.state);
+            } else {
+              await handle.store(w.machine, w.id, OlderTray).save(w.state);
+            }
+
+            if (w.machine !== MACHINE) {
+              continue;
+            }
+
+            if (w.do === "clear") {
+              model.delete(w.id);
+            } else {
+              model.set(w.id, w);
+            }
           }
 
-          if (w.machine !== MACHINE) {
-            continue;
+          const reader: Handle = restart ? await go(open().open(RUN, null)) : handle;
+          const listed = await go(reader.list(MACHINE, Tray));
+          const want = [...model.values()].map((w) =>
+            w.do === "save"
+              ? { kind: "kept", id: w.id, state: w.state }
+              : { kind: "refused", id: w.id, why: expect.any(String) },
+          );
+          const byId = (a: { readonly id: string }, b: { readonly id: string }) =>
+            a.id.localeCompare(b.id);
+          expect([...listed].sort(byId)).toEqual(want.sort(byId));
+
+          if (listed.some((l) => l.kind === "kept") && listed.some((l) => l.kind === "refused")) {
+            mixed += 1;
           }
-
-          if (w.do === "clear") {
-            model.delete(w.id);
-          } else {
-            model.set(w.id, w);
-          }
-        }
-
-        const reader: Handle = restart ? await go(open().open(RUN, null)) : handle;
-        const listed = await go(reader.list(MACHINE, Tray));
-        const want = [...model.values()].map((w) =>
-          w.do === "save"
-            ? { kind: "kept", id: w.id, state: w.state }
-            : { kind: "refused", id: w.id, why: expect.any(String) },
-        );
-        const byId = (a: { readonly id: string }, b: { readonly id: string }) => a.id.localeCompare(b.id);
-        expect([...listed].sort(byId)).toEqual(want.sort(byId));
-
-        if (listed.some((l) => l.kind === "kept") && listed.some((l) => l.kind === "refused")) {
-          mixed += 1;
-        }
-      }),
+        },
+      ),
       OPTS,
     );
     // Lists with refused and kept runs side by side, where one could hide another.
@@ -500,11 +531,15 @@ describe("refused bytes are never booted and never written over", () => {
               break;
             case "read": {
               const read = await exitOf(handle.read(MACHINE, "old", Tray));
-              expect(Exit.isFailure(read) && Cause.squash(read.cause) instanceof StateRefused).toBe(true);
+              expect(Exit.isFailure(read) && Cause.squash(read.cause) instanceof StateRefused).toBe(
+                true,
+              );
               break;
             }
             case "list":
-              expect((await go(handle.list(MACHINE, Tray))).find((l) => l.id === "old")?.kind).toBe("refused");
+              expect((await go(handle.list(MACHINE, Tray))).find((l) => l.id === "old")?.kind).toBe(
+                "refused",
+              );
               break;
             case "load": {
               const store = handle.store(MACHINE, "old", Tray);
@@ -568,7 +603,20 @@ describe("refused bytes are never booted and never written over", () => {
       FEW,
     );
     expect([...tried].sort()).toEqual(
-      ["boot", "clear", "close", "end", "list", "load", "read", "reopen", "restart", "save", "sent", "start"].sort(),
+      [
+        "boot",
+        "clear",
+        "close",
+        "end",
+        "list",
+        "load",
+        "read",
+        "reopen",
+        "restart",
+        "save",
+        "sent",
+        "start",
+      ].sort(),
     );
   });
 
@@ -589,7 +637,9 @@ describe("refused bytes are never booted and never written over", () => {
         }),
       ),
     );
-    expect(booted.filter((b) => b !== null && Exit.isFailure(decodeTray(b)))).toEqual([{ phase: "holding", count: 2 }]);
+    expect(booted.filter((b) => b !== null && Exit.isFailure(decodeTray(b)))).toEqual([
+      { phase: "holding", count: 2 },
+    ]);
   });
 });
 
@@ -641,6 +691,8 @@ describe("the toy's own states", () => {
   });
 
   it("the law is seen to fail on a planted mistake: a tray that keeps a whole Msg in its state dies at its first save", async () => {
-    await expect(keepsEvery(keepsTheMsg)).rejects.toThrow('Counterexample: [[{"type":"put","name":"cup","n":0}]]');
+    await expect(keepsEvery(keepsTheMsg)).rejects.toThrow(
+      'Counterexample: [[{"type":"put","name":"cup","n":0}]]',
+    );
   });
 });

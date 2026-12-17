@@ -2,6 +2,7 @@
  * The `Ledger` in any object but the project's: the project's stub, across an object call (0095).
  */
 import { Effect, Layer, Schema } from "effect";
+
 import { short } from "../telemetry/Trace.ts";
 import { pages } from "./internal/ledgerPages.ts";
 import { STREAM, tag } from "./internal/ledgerTrace.ts";
@@ -20,7 +21,10 @@ import { Appended, Entry, Waited } from "./Log.ts";
  *
  * @category layers
  */
-export const layer = (stub: LedgerCalls, caller: { readonly reader: string }): Layer.Layer<Ledger> => {
+export const layer = (
+  stub: LedgerCalls,
+  caller: { readonly reader: string },
+): Layer.Layer<Ledger> => {
   const call = Effect.fn("ledger.call")(function* <A, M extends keyof LedgerCalls>(
     name: M,
     stream: string,
@@ -48,7 +52,8 @@ export const layer = (stub: LedgerCalls, caller: { readonly reader: string }): L
 
   return Layer.succeed(Ledger, {
     append: (stream, id, line) => call("append", stream, Appended, stream, id, line),
-    read: (stream, after) => pages(after, (from) => call("read", stream, page, stream, from, caller.reader)),
+    read: (stream, after) =>
+      pages(after, (from) => call("read", stream, page, stream, from, caller.reader)),
     wait: (stream, after) => call("wait", stream, Waited, stream, after, caller.reader),
   });
 };

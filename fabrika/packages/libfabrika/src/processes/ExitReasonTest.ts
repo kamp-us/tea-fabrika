@@ -14,8 +14,8 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { Ledger } from "../ledger/Ledger.ts";
 import { type Entry, valueFor } from "../ledger/Log.ts";
 import type { Sql } from "../Sql.ts";
@@ -47,10 +47,18 @@ type Caller = ReturnType<typeof watcher>;
 
 /** What the fold knows, from its own moves only: never read back from the product. */
 type World = {
-  readonly names: Array<{ readonly name: string; process: string; live: boolean; restarts: number }>;
+  readonly names: Array<{
+    readonly name: string;
+    process: string;
+    live: boolean;
+    restarts: number;
+  }>;
   readonly exits: Map<string, ExitReason>;
   /** Every watch by its key: who is told, about which process, and whether it still waits. */
-  readonly watches: Map<string, { readonly to: typeof Recipient.Type; readonly target: string; live: boolean }>;
+  readonly watches: Map<
+    string,
+    { readonly to: typeof Recipient.Type; readonly target: string; live: boolean }
+  >;
   /** Each DOWN the fold expects, by its recipient's key and ref. */
   readonly downs: Map<string, unknown>;
   pids: number;
@@ -64,7 +72,8 @@ const toKey = (to: typeof Recipient.Type): string =>
 
 /** Structural equality, field by field, as the ledger keeps a reason. */
 const same = (a: ExitReason, b: ExitReason): boolean =>
-  a._tag === b._tag && (a._tag !== "crashed" || (b._tag === "crashed" && a.phase === b.phase && a.error === b.error));
+  a._tag === b._tag &&
+  (a._tag !== "crashed" || (b._tag === "crashed" && a.phase === b.phase && a.error === b.error));
 
 /** One tape cell: which move, which target, the reason and one invalid copy of it. */
 const Cell = fc.record({
@@ -158,7 +167,11 @@ const facts = Effect.fnUntraced(function* (sql: Sql, world: World) {
 });
 
 /** A typed refusal: a ProcessError, with `reason` when the law names one. */
-const refused = (answer: Result.Result<unknown, unknown>, message: string, reason?: ProcessError["reason"]) => {
+const refused = (
+  answer: Result.Result<unknown, unknown>,
+  message: string,
+  reason?: ProcessError["reason"],
+) => {
   const failure = Result.isFailure(answer) ? answer.failure : answer;
   expect(failure, message).toBeInstanceOf(ProcessError);
   expect(failure, message).toMatchObject(reason === undefined ? {} : { reason });
@@ -183,7 +196,9 @@ const check = (rows: ReadonlyArray<Entry>, world: World) => {
       Result.isSuccess(decodeExit(reason)),
       `a committed exit holds a valid fixed reason: ${JSON.stringify(reason)}`,
     ).toBe(true);
-    expect(reason, "the reason read back equals the one the exit was given").toEqual(world.exits.get(process));
+    expect(reason, "the reason read back equals the one the exit was given").toEqual(
+      world.exits.get(process),
+    );
   }
 
   const downs = rows.filter((row) => row._tag === "send" && row.by === BRAIN);
@@ -191,7 +206,9 @@ const check = (rows: ReadonlyArray<Entry>, world: World) => {
 
   for (const row of downs) {
     // SAFETY: a brain `send` row here is a down message, whose body `m` holds ref, recipient and reason.
-    const { m } = valueFor(row) as { m: { ref: string; to: typeof Recipient.Type; reason: unknown } };
+    const { m } = valueFor(row) as {
+      m: { ref: string; to: typeof Recipient.Type; reason: unknown };
+    };
     expect(
       Result.isSuccess(decodeDown(m.reason)),
       `a DOWN holds an exit reason or noproc: ${JSON.stringify(m.reason)}`,
@@ -267,21 +284,37 @@ const possible = (world: World, moves: ReadonlyArray<Move>): ReadonlyArray<Move>
  * Folds one tape through the real manager on one store. Each cell reads the world the fold has
  * reached and picks a move that is possible there; the oracle checks every prefix.
  */
-const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArray<Move>, done: Set<Move>) =>
+const walk = (
+  open: Effect.Effect<Store, never, Scope.Scope>,
+  moves: ReadonlyArray<Move>,
+  done: Set<Move>,
+) =>
   Effect.fnUntraced(function* (tape: ReadonlyArray<Step>) {
     const store = yield* open;
     const { sql, fault } = cutting(store.sql);
     const next = ids(...PIDS);
-    const world: World = { names: [], exits: new Map(), watches: new Map(), downs: new Map(), pids: 0, refs: 0 };
+    const world: World = {
+      names: [],
+      exits: new Map(),
+      watches: new Map(),
+      downs: new Map(),
+      pids: 0,
+      refs: 0,
+    };
 
-    const as = <A, E>(caller: Caller, call: (p: ProcessManager["Service"]) => Effect.Effect<A, E>) =>
+    const as = <A, E>(
+      caller: Caller,
+      call: (p: ProcessManager["Service"]) => Effect.Effect<A, E>,
+    ) =>
       ProcessManager.use(call).pipe(Effect.provide(layer(sql, caller, next.next)), Effect.result);
 
     /** The writes one exit of `process` makes: its exit, a DOWN per live watch on it, a cancel per watch it holds. */
     const writes = (process: string) => {
       const watches = [...world.watches.values()].filter((w) => w.live);
       const inbound = watches.filter((w) => w.target === process).length;
-      const outbound = watches.filter((w) => w.to._tag === "process" && w.to.process === process).length;
+      const outbound = watches.filter(
+        (w) => w.to._tag === "process" && w.to.process === process,
+      ).length;
 
       return 1 + inbound + outbound;
     };
@@ -299,7 +332,10 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
       switch (move) {
         case "start":
         case "restart": {
-          const slot = move === "start" ? world.names.length : world.names.indexOf(choose(ended(world), step.pick));
+          const slot =
+            move === "start"
+              ? world.names.length
+              : world.names.indexOf(choose(ended(world), step.pick));
           const { name, request } = startRequest(world, slot);
           const answer = yield* as(brain(), (p) => p.start(request, from()));
           expect(Result.isSuccess(answer), "a start the world allows is placed").toBe(true);
@@ -324,7 +360,10 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
               ? choose(live(world), step.pick).process
               : choose([...world.exits.keys(), choose(PIDS, PIDS.length - 1)], step.pick);
 
-          const watchers = [CLIENT, ...live(world).map((n) => Recipient.cases.process.make({ process: n.process }))];
+          const watchers = [
+            CLIENT,
+            ...live(world).map((n) => Recipient.cases.process.make({ process: n.process })),
+          ];
           const to = choose(watchers, step.cut);
           const ref = `watch:${++world.refs}`;
           const caller = to._tag === "client" ? brain() : watcher(to.process);
@@ -359,7 +398,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
 
         case "exit": {
           const target = choose(live(world), step.pick);
-          const answer = yield* as(brain(), (p) => p.exit(target.process, copied(step.reason), from()));
+          const answer = yield* as(brain(), (p) =>
+            p.exit(target.process, copied(step.reason), from()),
+          );
           expect(Result.isSuccess(answer), "an exit with a valid reason commits").toBe(true);
           target.live = false;
           world.exits.set(target.process, step.reason);
@@ -384,10 +425,14 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
         case "retry_other": {
           const [process, reason] = choose([...world.exits.entries()], step.pick);
           const sent = move === "retry_equal" ? copied(reason) : step.other;
-          const answer = yield* as(brain(), (p) => p.exit(process, sent, from({ parent: null, for: "retry-person" })));
+          const answer = yield* as(brain(), (p) =>
+            p.exit(process, sent, from({ parent: null, for: "retry-person" })),
+          );
 
           if (same(sent, reason)) {
-            expect(Result.isSuccess(answer), "an equal retry answers as the first exit did").toBe(true);
+            expect(Result.isSuccess(answer), "an equal retry answers as the first exit did").toBe(
+              true,
+            );
           } else {
             refused(answer, "a different reason for an ended process is refused", "ended");
           }
@@ -399,9 +444,14 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
         case "bad": {
           const target = choose(live(world), step.pick);
           // SAFETY: `step.bad` is an invalid exit reason on purpose, so the law sees `exit` refuse it.
-          const answer = yield* as(brain(), (p) => p.exit(target.process, step.bad as ExitReason, from()));
+          const answer = yield* as(brain(), (p) =>
+            p.exit(target.process, step.bad as ExitReason, from()),
+          );
           refused(answer, `invalid input is refused: ${Formatter.format(step.bad)}`, "bad_text");
-          expect(yield* facts(sql, world), "a refused exit leaves every lifecycle fact as it was").toEqual(before);
+          expect(
+            yield* facts(sql, world),
+            "a refused exit leaves every lifecycle fact as it was",
+          ).toEqual(before);
           const still = yield* as(brain(), (p) => p.isLive(target.process));
           expect(Result.getOrThrow(still), "the process still lives").toBe(true);
           break;
@@ -444,7 +494,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
 
         const downs = Result.isSuccess(letters)
           ? [...letters.success].flatMap(({ m }) =>
-              Predicate.isObject(m) && Predicate.hasProperty(m, "_tag") && m._tag === "DOWN" ? [m] : [],
+              Predicate.isObject(m) && Predicate.hasProperty(m, "_tag") && m._tag === "DOWN"
+                ? [m]
+                : [],
             )
           : [];
 
@@ -471,8 +523,14 @@ const prop = (
         const context = yield* Effect.context<never>();
         const done = new Set<Move>();
         const law = walk(open, moves, done);
-        const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
-        const checks = { seed: 119120, numRuns: runsFor({ fast: 10, full: 40 }), includeErrorInReport: true };
+        const property = fc.asyncProperty(Tape, (tape) =>
+          Effect.runPromiseWith(context)(Effect.scoped(law(tape))),
+        );
+        const checks = {
+          seed: 119120,
+          numRuns: runsFor({ fast: 10, full: 40 }),
+          includeErrorInReport: true,
+        };
         yield* Effect.promise(() => fc.assert(property, checks));
         // An empty flow cannot pass: every move the law is about ran at least once.
         expect([...done].sort()).toEqual(expect.arrayContaining([...required].sort()));

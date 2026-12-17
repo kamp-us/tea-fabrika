@@ -1,5 +1,6 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { property } from "../../../../fixtures/ask-desk/property.ts";
 import { decodeKeys, programCommandOn } from "./keymap.ts";
 
@@ -34,7 +35,10 @@ describe("ask desk P14: scoped and configurable keys", () => {
           ? { type: "do", value: { _tag: "rec" } }
           : undefined,
       );
-      expect(command(keys.success, "ask", "y", focus)).toEqual({ type: "do", value: { _tag: "rec" } });
+      expect(command(keys.success, "ask", "y", focus)).toEqual({
+        type: "do",
+        value: { _tag: "rec" },
+      });
 
       for (const state of [
         { ...focus, focused: false },
@@ -68,7 +72,10 @@ describe("ask desk P14: scoped and configurable keys", () => {
     }
 
     const focus = { focused: true, typing: false, prefix: false, platform: false };
-    expect(command(keys.success, "ask", "r", focus)).toEqual({ type: "do", value: { _tag: "rec" } });
+    expect(command(keys.success, "ask", "r", focus)).toEqual({
+      type: "do",
+      value: { _tag: "rec" },
+    });
     expect(command(keys.success, "ask", "y", focus)).toBeUndefined();
     expect(command(keys.success, "ask", "n", focus)).toBeUndefined();
   });

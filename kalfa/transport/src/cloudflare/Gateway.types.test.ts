@@ -4,8 +4,19 @@ import type * as cf from "@cloudflare/workers-types";
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Layer, ManagedRuntime, Schema } from "effect";
 import type { Option, Redacted } from "effect";
+
 import type { Format, FormatError } from "../index.ts";
-import { CloseCode, CloseReason, ConnectionId, Gateway, Hibernation, NoteError, serve, Tag, Target } from "./index.ts";
+import {
+  CloseCode,
+  CloseReason,
+  ConnectionId,
+  Gateway,
+  Hibernation,
+  NoteError,
+  serve,
+  Tag,
+  Target,
+} from "./index.ts";
 import type { Connection, HeldSocket } from "./index.ts";
 
 class Needs extends Context.Service<Needs, string>()("@kalfa/transport/cloudflare/test/Needs") {}
@@ -15,7 +26,10 @@ class Other extends Context.Service<Other, string>()("@kalfa/transport/cloudflar
 /** Uses effects a type law builds and never runs. */
 const keep = (..._effects: ReadonlyArray<unknown>): void => undefined;
 
-class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "Refused",
+  {},
+) {}
 
 // D4a. Plant: type a slot's socket as `Attached`: the class's call with its own `ws` fails; give `upgrade` `HttpServerResponse`: the
 // class's `fetch` return fails; widen `HeldSocket` to the whole `cf.WebSocket`: the plain-object line fails.
@@ -27,18 +41,29 @@ const mounts = (
 ) => {
   // An app's own class: it extends the platform's class, holds one runtime, and each of its four methods passes its own arguments to a slot.
   class Chat extends Base<Record<never, never>> {
-    readonly gateway = ManagedRuntime.make(handlers.pipe(Layer.provide(Hibernation.layer(this.ctx))));
+    readonly gateway = ManagedRuntime.make(
+      handlers.pipe(Layer.provide(Hibernation.layer(this.ctx))),
+    );
 
     override fetch(_request: cf.Request): Promise<cf.Response> {
       return this.gateway.runPromise(Gateway.use((gateway) => gateway.upgrade()));
     }
 
     override webSocketMessage(ws: cf.WebSocket, message: string | ArrayBuffer): Promise<void> {
-      return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketMessage(ws, message)));
+      return this.gateway.runPromise(
+        Gateway.use((gateway) => gateway.webSocketMessage(ws, message)),
+      );
     }
 
-    override webSocketClose(ws: cf.WebSocket, code: number, reason: string, wasClean: boolean): Promise<void> {
-      return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)));
+    override webSocketClose(
+      ws: cf.WebSocket,
+      code: number,
+      reason: string,
+      wasClean: boolean,
+    ): Promise<void> {
+      return this.gateway.runPromise(
+        Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)),
+      );
     }
 
     override webSocketError(ws: cf.WebSocket, error: unknown): Promise<void> {
@@ -58,11 +83,15 @@ const mounts = (
   // pair. Plant: ask for the whole `DurableObjectState` (this line red).
   expectTypeOf(Hibernation.layer)
     .parameter(0)
-    .toEqualTypeOf<Pick<cf.DurableObjectState, "acceptWebSocket" | "getWebSockets" | "setWebSocketAutoResponse">>();
+    .toEqualTypeOf<
+      Pick<cf.DurableObjectState, "acceptWebSocket" | "getWebSockets" | "setWebSocketAutoResponse">
+    >();
   expectTypeOf<Hibernation["Service"]["autoRespond"]>().toEqualTypeOf<
     (request: string, response: string) => Effect.Effect<void>
   >();
-  expectTypeOf<ReturnType<Gateway["Service"]["upgrade"]>>().toEqualTypeOf<Effect.Effect<cf.Response>>();
+  expectTypeOf<ReturnType<Gateway["Service"]["upgrade"]>>().toEqualTypeOf<
+    Effect.Effect<cf.Response>
+  >();
 
   return [Chat, raw satisfies HeldSocket];
 };
@@ -115,10 +144,14 @@ const handlerTypes = () => {
     closed: () => Effect.asVoid(Effect.andThen(Other, Effect.fail("closed"))),
   });
 
-  expectTypeOf(joined).toEqualTypeOf<Layer.Layer<Gateway, never, Hibernation | Format | Needs | Other>>();
+  expectTypeOf(joined).toEqualTypeOf<
+    Layer.Layer<Gateway, never, Hibernation | Format | Needs | Other>
+  >();
 
   // Explicit type arguments: the schema, the handlers' error and their needs.
-  const explicit = serve<typeof Schema.Never, Refused, Needs>({ frame: () => Effect.asVoid(Needs) });
+  const explicit = serve<typeof Schema.Never, Refused, Needs>({
+    frame: () => Effect.asVoid(Needs),
+  });
 
   expectTypeOf(explicit).toEqualTypeOf<Layer.Layer<Gateway, never, Hibernation | Format | Needs>>();
 
@@ -138,7 +171,10 @@ const noteTypes = (
 ) => {
   const Challenge = Schema.Struct({ nonce: Schema.String });
 
-  const Event = Schema.TaggedUnion({ seen: { count: Schema.Int }, gone: { reason: Schema.String } });
+  const Event = Schema.TaggedUnion({
+    seen: { count: Schema.Int },
+    gone: { reason: Schema.String },
+  });
 
   // No `note` key: `Connection<never>`, whose note is always `None` and into which nothing can be saved.
   const none = serve({
@@ -164,7 +200,9 @@ const noteTypes = (
       expectTypeOf(connection.note).toEqualTypeOf<
         Effect.Effect<Option.Option<{ readonly nonce: string }>, NoteError>
       >();
-      expectTypeOf(connection.save({ nonce: "n-1" })).toEqualTypeOf<Effect.Effect<void, NoteError>>();
+      expectTypeOf(connection.save({ nonce: "n-1" })).toEqualTypeOf<
+        Effect.Effect<void, NoteError>
+      >();
       // @ts-expect-error a number is no nonce
       keep(connection.save({ nonce: 1 }));
 
@@ -193,7 +231,10 @@ const noteTypes = (
   expectTypeOf(encoding).toEqualTypeOf<Layer.Layer<Gateway, never, Hibernation | Format | Other>>();
 
   // Explicit type arguments.
-  const explicit = serve<typeof Challenge, never, never>({ note: Challenge, frame: () => Effect.void });
+  const explicit = serve<typeof Challenge, never, never>({
+    note: Challenge,
+    frame: () => Effect.void,
+  });
 
   expectTypeOf(explicit).toEqualTypeOf<Layer.Layer<Gateway, never, Hibernation | Format>>();
 
@@ -288,9 +329,15 @@ const pushTypes = (
   const toId = Target.cases.connection.make({ id });
 
   // A push gives nothing back, fails only with a FormatError, and needs what its schema needs to encode.
-  expectTypeOf(gateway.push(toTag, Value, { n: 1 })).toEqualTypeOf<Effect.Effect<void, FormatError>>();
-  expectTypeOf(gateway.push(toId, Value, { n: 1 })).toEqualTypeOf<Effect.Effect<void, FormatError>>();
-  expectTypeOf(gateway.push(toTag, needsEncoding, "a")).toEqualTypeOf<Effect.Effect<void, FormatError, Other>>();
+  expectTypeOf(gateway.push(toTag, Value, { n: 1 })).toEqualTypeOf<
+    Effect.Effect<void, FormatError>
+  >();
+  expectTypeOf(gateway.push(toId, Value, { n: 1 })).toEqualTypeOf<
+    Effect.Effect<void, FormatError>
+  >();
+  expectTypeOf(gateway.push(toTag, needsEncoding, "a")).toEqualTypeOf<
+    Effect.Effect<void, FormatError, Other>
+  >();
   // @ts-expect-error the value is the schema's type
   keep(gateway.push(toTag, Value, { n: "1" }));
   // @ts-expect-error a plain string is no Target

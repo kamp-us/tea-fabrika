@@ -21,12 +21,12 @@ Schema and type. `"error"` or `"warning"`. An error fails the subcommand; a warn
 
 Schema and type. Where a diagnostic points: one of four kinds, told apart by `_tag`.
 
-| `_tag`        | Fields                                | Text form from `formatPlace`         |
-| ------------- | ------------------------------------- | ------------------------------------ |
-| `repo`        | `path`, optional `line` and `column`  | `path`, `path:line`, `path:line:col` |
-| `home`        | `path`, optional `line` and `column`  | `path`, `path:line`, `path:line:col` |
-| `environment` | `name`                                | `environment variable NAME`          |
-| `flag`        | `name`                                | `flag --name`                        |
+| `_tag`        | Fields                               | Text form from `formatPlace`         |
+| ------------- | ------------------------------------ | ------------------------------------ |
+| `repo`        | `path`, optional `line` and `column` | `path`, `path:line`, `path:line:col` |
+| `home`        | `path`, optional `line` and `column` | `path`, `path:line`, `path:line:col` |
+| `environment` | `name`                               | `environment variable NAME`          |
+| `flag`        | `name`                               | `flag --name`                        |
 
 ```ts
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
@@ -92,13 +92,13 @@ nothing is escaped. It reads nothing, prints nothing and runs no Effect.
 
 Schema and type. One reported diagnostic: all five fields are required.
 
-| Field      | Type       | Rule                                       |
-| ---------- | ---------- | ------------------------------------------ |
-| `code`     | `Code`     | A code, as [Code](#code) says.             |
-| `severity` | `Severity` | `"error"` or `"warning"`.                  |
-| `message`  | `string`   | Not empty and not only whitespace.         |
-| `place`    | `Place`    | A place, as [Place](#place) says.          |
-| `hint`     | `string`   | Not empty and not only whitespace.         |
+| Field      | Type       | Rule                               |
+| ---------- | ---------- | ---------------------------------- |
+| `code`     | `Code`     | A code, as [Code](#code) says.     |
+| `severity` | `Severity` | `"error"` or `"warning"`.          |
+| `message`  | `string`   | Not empty and not only whitespace. |
+| `place`    | `Place`    | A place, as [Place](#place) says.  |
+| `hint`     | `string`   | Not empty and not only whitespace. |
 
 ## Declared
 
@@ -125,7 +125,8 @@ Declares a code with its long text.
 
 ```ts
 export const UnknownSetting = Diagnostic.make("config/unknown-setting", {
-  explain: "A settings file names a setting that no app declares. Check the spelling against the settings reference.",
+  explain:
+    "A settings file names a setting that no app declares. Check the spelling against the settings reference.",
 });
 ```
 
@@ -133,10 +134,10 @@ export const UnknownSetting = Diagnostic.make("config/unknown-setting", {
 
 Interface. A carried diagnostic, made only by [`carry`](#carry), that a typed error holds under the key `diagnostic`.
 
-| Field      | Type                                                    | Meaning                                    |
-| ---------- | ------------------------------------------------------- | ------------------------------------------ |
-| `declared` | `Declared`                                              | The declared code.                         |
-| `fields`   | `{ message, place, hint }` and `severity: "error"`      | The fields as given, unchecked.            |
+| Field      | Type                                               | Meaning                         |
+| ---------- | -------------------------------------------------- | ------------------------------- |
+| `declared` | `Declared`                                         | The declared code.              |
+| `fields`   | `{ message, place, hint }` and `severity: "error"` | The fields as given, unchecked. |
 
 `fields` fits [`Diagnostics.Fields`](./Diagnostics.md#fields), so it passes straight to `report`.
 

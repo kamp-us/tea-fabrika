@@ -2,6 +2,7 @@ import { applyCell } from "@demlik/tea";
 import type { MsgOf } from "@kampus/fabrika-old";
 import type { Entry, Fact } from "@kampus/pipeline/tickets/ticket";
 import { describe, expect, it } from "vitest";
+
 import { property, ticketNumber } from "../../../fixtures/ask-desk/property.ts";
 import {
   type Asks,
@@ -27,13 +28,15 @@ const NOON = new Date(2026, 9, 30, 12).getTime();
 
 type Msg = MsgOf<typeof asksMachine>;
 type Load = ReturnType<typeof load>;
-const step = (s: Asks, m: Msg): readonly [Asks, readonly Load[]] => applyCell<Asks, Msg, Load>(asksMachine, s, m);
+const step = (s: Asks, m: Msg): readonly [Asks, readonly Load[]] =>
+  applyCell<Asks, Msg, Load>(asksMachine, s, m);
 
 /** Facts as the ledger would hold them, a minute apart from noon, on the tickets named. */
 const entriesOf = (...facts: readonly (readonly [number, Entry["by"], Fact])[]): Entry[] =>
   facts.map(([ticket, by, fact], i) => ({ pos: i + 1, ticket, by, at: NOON + i * MINUTE, fact }));
 
-const filed = (ticket: number, title: string) => [ticket, owner, { type: "filed", title, body: "" }] as const;
+const filed = (ticket: number, title: string) =>
+  [ticket, owner, { type: "filed", title, body: "" }] as const;
 
 const asked = (ticket: number, ask: string, what: string) =>
   [ticket, agent("plan"), { type: "asked", ask, what, picks: ["yes", "no"] }] as const;
@@ -42,7 +45,11 @@ const answered = (ticket: number, ask: string) =>
   [ticket, owner, { type: "answered", ask, pick: "yes", note: "" }] as const;
 
 const started = (ticket: number, run: string) =>
-  [ticket, agent("build"), { type: "started", run, stage: "build", task: "t-1", log: null }] as const;
+  [
+    ticket,
+    agent("build"),
+    { type: "started", run, stage: "build", task: "t-1", log: null },
+  ] as const;
 
 const ended = (ticket: number, run: string, outcome: Extract<Fact, { type: "ended" }>["outcome"]) =>
   [
@@ -114,11 +121,14 @@ describe("the asks", () => {
     "marks every ask seen once the list opens, and a newer one comes unseen",
     { offset: ticketNumber },
     ({ offset }) => {
-      const [seen] = step(loaded(facts.map((e) => ({ ...e, at: e.at + offset }))), { type: "seen" });
+      const [seen] = step(loaded(facts.map((e) => ({ ...e, at: e.at + offset }))), {
+        type: "seen",
+      });
       expect(asksNow(seen).asks.every((a) => a.seen)).toBe(true);
-      const more = entriesOf(...facts.map((e) => [e.ticket, e.by, e.fact] as const), asked(11, "a-2", "merge?")).map(
-        (e) => ({ ...e, at: e.at + offset }),
-      );
+      const more = entriesOf(
+        ...facts.map((e) => [e.ticket, e.by, e.fact] as const),
+        asked(11, "a-2", "merge?"),
+      ).map((e) => ({ ...e, at: e.at + offset }));
       const [busy, cmds] = step(seen, { type: "moved" });
       const cmd = cmds[0];
 
@@ -126,7 +136,10 @@ describe("the asks", () => {
         throw new Error("news asks for a load");
       }
 
-      const [read] = step(busy, load.ok(cmd, { entries: more.slice(facts.length), last: more.length }, 0));
+      const [read] = step(
+        busy,
+        load.ok(cmd, { entries: more.slice(facts.length), last: more.length }, 0),
+      );
       const now = asksNow(read);
       expect(now.asks.map((a) => [a.key, a.seen])).toEqual([
         ["7/a-1", true],

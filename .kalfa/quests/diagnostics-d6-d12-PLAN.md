@@ -22,9 +22,13 @@ one law into a new file plus the script.
 //   D6b one drawn bad case, both befores: dies, and the befores are all that is collected.
 // D12 today: fs.readDirectory(root, { recursive: true }), minus node_modules and dist by name.
 // D12 after: the files git lists in the package folder, tracked or new, never ignored.
-const listed = yield* spawner.string(
-  ChildProcess.make("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root }),
-);
+const listed =
+  yield *
+  spawner.string(
+    ChildProcess.make("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+      cwd: root,
+    }),
+  );
 const files = listed.split("\0").filter((file) => file !== "");
 ```
 
@@ -91,7 +95,9 @@ const files = listed.split("\0").filter((file) => file !== "");
 describe("D6, bad fields die and report nothing", () => {
   it.effect.prop(
     "a report with a blank message or hint, or a bad place of any kind, dies with a SchemaError and collects nothing",
-    { bad: Arbitrary.all({ code: goodCode, fields: goodFields, blanks: blank, parts: placeParts }) },
+    {
+      bad: Arbitrary.all({ code: goodCode, fields: goodFields, blanks: blank, parts: placeParts }),
+    },
     ({ bad }) =>
       Effect.gen(function* () {
         for (const { name, fields } of badFields(bad)) {
@@ -111,7 +117,10 @@ describe("D6, bad fields die and report nothing", () => {
     { shape: withABadOne }, // gains `which: between(0, 1000000)`, the bad case this run tries
     ({ shape }) =>
       Effect.gen(function* () {
-        const good = [...shape.odd.filter((_, index) => index % 8 === shape.spot % 8), ...shape.list];
+        const good = [
+          ...shape.odd.filter((_, index) => index % 8 === shape.spot % 8),
+          ...shape.list,
+        ];
         const befores = [good.slice(0, shape.spot % (good.length + 1)), good];
         const bads = badFields({ fields: shape.fields, blanks: shape.blanks, parts: shape.parts });
         const { name, fields } = Arr.getUnsafe(bads, shape.which % bads.length);
@@ -223,11 +232,11 @@ word, so the law is green where today it names the log.
 
 ## Laws
 
-| Law | Kind | Inputs | Plant, and how it turns red | File |
-| --- | --- | --- | --- | --- |
-| D6, bad fields die and report nothing: each bad case of (a) and (b), reported with nothing before it, dies with a SchemaError and no typed failure, and the Layer collects nothing. 100 runs | test | Effect Arbitrary: code, good fields, a drawn blank, place parts | append the report before the decode: `reported` is `[bad]`, red; `Effect.orDie` swapped for a typed fail: `diedOfSchemaError` is false, red; only space, tab and `\n` count as blank: the no-break space hint of (a) is collected, red; drop the first-part rule from `isRepoPath`: the repo place that starts with `~/` in (b) is collected, red | kalfa/diagnostics/src/Diagnostics.test.ts |
-| D6, the reports before: under each cut of (c), one drawn bad case dies with a SchemaError and the Layer holds exactly the good reports before it, in order. 100 runs | test | Effect Arbitrary: `withABadOne` plus `which` | a D2, D3, D18, D19 or D20 plant that refuses a kind of odd good report: that report dies first, so `reported` is short of `expected(before)`, red (D5 is red too); clear the Layer's list when a report dies: `reported` is `[]`, red | kalfa/diagnostics/src/Diagnostics.test.ts |
-| D12, no file of the package names this repo: no file git lists in the package folder (tracked, or new and not ignored) holds a forbidden word in any case, the list holds `package.json` and `src/Diagnostic.ts`, and no ignored folder (k) | test | scenario: the package's files at head; no generated input says what a file holds | write the repo's name into the README: the README is in the failure, red; into a new file under `src` not yet added: that file is in the failure, red; drop `--exclude-standard`: (k)'s files are listed, red; run git outside the checkout (`cwd` the system temp folder): the list is empty and lacks `package.json`, red | kalfa/diagnostics/src/Package.test.ts |
+| Law                                                                                                                                                                                                                                         | Kind | Inputs                                                                           | Plant, and how it turns red                                                                                                                                                                                                                                                                                                                       | File                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| D6, bad fields die and report nothing: each bad case of (a) and (b), reported with nothing before it, dies with a SchemaError and no typed failure, and the Layer collects nothing. 100 runs                                                | test | Effect Arbitrary: code, good fields, a drawn blank, place parts                  | append the report before the decode: `reported` is `[bad]`, red; `Effect.orDie` swapped for a typed fail: `diedOfSchemaError` is false, red; only space, tab and `\n` count as blank: the no-break space hint of (a) is collected, red; drop the first-part rule from `isRepoPath`: the repo place that starts with `~/` in (b) is collected, red | kalfa/diagnostics/src/Diagnostics.test.ts |
+| D6, the reports before: under each cut of (c), one drawn bad case dies with a SchemaError and the Layer holds exactly the good reports before it, in order. 100 runs                                                                        | test | Effect Arbitrary: `withABadOne` plus `which`                                     | a D2, D3, D18, D19 or D20 plant that refuses a kind of odd good report: that report dies first, so `reported` is short of `expected(before)`, red (D5 is red too); clear the Layer's list when a report dies: `reported` is `[]`, red                                                                                                             | kalfa/diagnostics/src/Diagnostics.test.ts |
+| D12, no file of the package names this repo: no file git lists in the package folder (tracked, or new and not ignored) holds a forbidden word in any case, the list holds `package.json` and `src/Diagnostic.ts`, and no ignored folder (k) | test | scenario: the package's files at head; no generated input says what a file holds | write the repo's name into the README: the README is in the failure, red; into a new file under `src` not yet added: that file is in the failure, red; drop `--exclude-standard`: (k)'s files are listed, red; run git outside the checkout (`cwd` the system temp folder): the list is empty and lacks `package.json`, red                       | kalfa/diagnostics/src/Package.test.ts     |
 
 Lint, type or test: each is a test. D6 checks what `report` does at run time; D12 checks file contents, which no
 lint rule or type reads. No law is host-only: D6 runs in memory, and D12 reads the checkout and asks git about it
@@ -235,10 +244,10 @@ lint rule or type reads. No law is host-only: D6 runs in memory, and D12 reads t
 
 ## Files
 
-| File | Kind | Product lines expected | What changes |
-| --- | --- | --- | --- |
-| kalfa/diagnostics/src/Diagnostics.test.ts | tests | 0 | D6 becomes two props under one describe; `withABadOne` gains `which`; the plant comments split with them. About 25 lines |
-| kalfa/diagnostics/src/Package.test.ts | tests | 0 | D12 lists files with git; the `node_modules`/`dist` filter goes; the `node_modules` guard line; the opening comment. About 20 lines |
+| File                                      | Kind  | Product lines expected | What changes                                                                                                                        |
+| ----------------------------------------- | ----- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/diagnostics/src/Diagnostics.test.ts | tests | 0                      | D6 becomes two props under one describe; `withABadOne` gains `which`; the plant comments split with them. About 25 lines            |
+| kalfa/diagnostics/src/Package.test.ts     | tests | 0                      | D12 lists files with git; the `node_modules`/`dist` filter goes; the `node_modules` guard line; the opening comment. About 20 lines |
 
 No product file, script, config, dependency or timeout changes. `ChildProcessSpawner` comes from `effect`, already
 a dev dependency, and `NodeServices.layer` is already provided to D12.

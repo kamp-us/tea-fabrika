@@ -6,6 +6,7 @@
  * connection when the scope closes, and a reopen is Effect's own `ScopedRef.set`.
  */
 import { DatabaseSync } from "node:sqlite"; // edge: Effect SQL has no synchronous SQLite handle, and the stores under test take node:sqlite's
+
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -16,13 +17,13 @@ import type * as Scope from "effect/Scope";
  *
  * @category errors
  */
-export class TestDatabaseError extends Schema.TaggedError<TestDatabaseError, { readonly brand: unique symbol }>()(
-  "TestDatabaseError",
-  {
-    file: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {}
+export class TestDatabaseError extends Schema.TaggedError<
+  TestDatabaseError,
+  { readonly brand: unique symbol }
+>()("TestDatabaseError", {
+  file: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 const close = (db: DatabaseSync): Effect.Effect<void> =>
   Effect.sync(() => {

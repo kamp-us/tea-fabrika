@@ -5,11 +5,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as ScopedRef from "effect/ScopedRef";
+
 import * as Id from "../../Id.ts";
 import { Doorbell } from "../../ledger/Ledger.ts";
 import * as LedgerSql from "../../ledger/LedgerSql.ts";
@@ -52,7 +54,9 @@ const databases = Effect.gen(function* () {
   const held = new Map<string, ScopedRef.ScopedRef<{ db: DatabaseSync; sql: Sql }>>();
 
   const connect = (part: string) =>
-    TestDatabase.make(join(path, `${part}.db`)).pipe(Effect.map((db) => ({ db, sql: nodeSql(db) })));
+    TestDatabase.make(join(path, `${part}.db`)).pipe(
+      Effect.map((db) => ({ db, sql: nodeSql(db) })),
+    );
 
   const handle = (part: string) => {
     const found = held.get(part);
@@ -97,9 +101,15 @@ const databases = Effect.gen(function* () {
 });
 
 RunnerHandsTest.suite(
-  Effect.map(databases, ({ sql, reopen }) => ({ sql, reopen, tasks }) satisfies RunnerHandsTest.Store),
+  Effect.map(
+    databases,
+    ({ sql, reopen }) => ({ sql, reopen, tasks }) satisfies RunnerHandsTest.Store,
+  ),
 );
 
 HandsTasksTest.suite(
-  Effect.map(databases, ({ sql, reopen }) => ({ tasks: tasks(sql("tasks")), reopen }) satisfies HandsTasksTest.Store),
+  Effect.map(
+    databases,
+    ({ sql, reopen }) => ({ tasks: tasks(sql("tasks")), reopen }) satisfies HandsTasksTest.Store,
+  ),
 );

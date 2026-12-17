@@ -2,7 +2,18 @@
 // from drawn values, (b) answers that do not decode, each built by hand from an encoded (a) value and broken at one place past every check before it, and
 // (j) a body of (a)'s lines cut into chunks at every kind of edge. Each law applies, to each drawn value, one value made for every class, so every class is
 // reached in every run.
-import { Arbitrary, Array as Arr, Cause, Exit, Option, Predicate, Redacted, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Cause,
+  Exit,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
+
 import { type Entry, Placed, Position, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import * as Errors from "../Errors.ts";
@@ -33,13 +44,18 @@ export const answerTexture = Arbitrary.all({
 type AnswerTexture = typeof answerTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** The secret a failure's cause holds: it must never cross. */
-const secretOf = (texture: AnswerTexture): string => `${texture.secret.core}${texture.secret.tail.join("")}`;
+const secretOf = (texture: AnswerTexture): string =>
+  `${texture.secret.core}${texture.secret.tail.join("")}`;
 
 /** Each failure, with the secret as its hidden cause. */
 const failures = (texture: AnswerTexture): ReadonlyArray<Errors.Failure> => {
   const cause = Redacted.make(new Error(`storage said ${secretOf(texture)}`));
 
-  return [new Errors.Unreachable({ cause }), new Errors.BadRow({ cause }), new Errors.StorageFailed({ cause })];
+  return [
+    new Errors.Unreachable({ cause }),
+    new Errors.BadRow({ cause }),
+    new Errors.StorageFailed({ cause }),
+  ];
 };
 
 /** (a) for an append: a `Placed`, each refusal (a `BadEntry` for each part), each failure, and a defect. */
@@ -49,15 +65,29 @@ export const appendAnswers = (
   {
     id: "a Placed",
     value: Exit.succeed(
-      Placed.make({ revision: Revision.make(texture.revision), position: Position.make(texture.position) }),
+      Placed.make({
+        revision: Revision.make(texture.revision),
+        position: Position.make(texture.position),
+      }),
     ),
   },
-  ...PARTS.map((part) => ({ id: `BadEntry ${part}`, value: Exit.fail(new Errors.BadEntry({ part })) })),
+  ...PARTS.map((part) => ({
+    id: `BadEntry ${part}`,
+    value: Exit.fail(new Errors.BadEntry({ part })),
+  })),
   { id: "IdReused", value: Exit.fail(new Errors.IdReused({})) },
-  { id: "TooBig", value: Exit.fail(new Errors.TooBig({ bytes: texture.bytes, limit: texture.limit })) },
+  {
+    id: "TooBig",
+    value: Exit.fail(new Errors.TooBig({ bytes: texture.bytes, limit: texture.limit })),
+  },
   {
     id: "AdmissionRefused",
-    value: Exit.fail(new Errors.AdmissionRefused({ admission: `@app/${texture.word}`, reason: `no ${texture.word}` })),
+    value: Exit.fail(
+      new Errors.AdmissionRefused({
+        admission: `@app/${texture.word}`,
+        reason: `no ${texture.word}`,
+      }),
+    ),
   },
   {
     id: "RevisionConflict",
@@ -109,7 +139,8 @@ const encodeName = Schema.encodeSync(Name);
 const encodeWaited = Schema.encodeSync(Waited);
 
 /** An append's answer as the wire writes it. */
-export const appended = (exit: Exit.Exit<Placed, Errors.Refusal | Errors.Failure>): unknown => encodeAppended(exit);
+export const appended = (exit: Exit.Exit<Placed, Errors.Refusal | Errors.Failure>): unknown =>
+  encodeAppended(exit);
 
 /** A read's lines as the wire writes them: each entry, then the end. */
 export const readLines = (texture: AnswerTexture, end: End): ReadonlyArray<unknown> => {
@@ -158,11 +189,21 @@ export const comparedAnswer = (exit: Exit.Exit<unknown, unknown>): string => {
 
 /** (b) for an append: each passes every check before the one it breaks. */
 export const junkAppends = (texture: AnswerTexture): ReadonlyArray<Drawn<unknown>> => {
-  const placed = { _tag: "Success", value: { _tag: "Placed", revision: texture.revision, position: texture.position } };
+  const placed = {
+    _tag: "Success",
+    value: { _tag: "Placed", revision: texture.revision, position: texture.position },
+  };
   const conflict = {
     _tag: "Failure",
     cause: [
-      { _tag: "Fail", error: { _tag: "RevisionConflict", expected: texture.revision - 1, actual: texture.revision } },
+      {
+        _tag: "Fail",
+        error: {
+          _tag: "RevisionConflict",
+          expected: texture.revision - 1,
+          actual: texture.revision,
+        },
+      },
     ],
   };
 
@@ -170,8 +211,14 @@ export const junkAppends = (texture: AnswerTexture): ReadonlyArray<Drawn<unknown
     { id: "not an object", value: texture.revision },
     { id: "an object with no _tag", value: { value: placed.value } },
     { id: "an Exit tag that is neither", value: { ...placed, _tag: "Maybe" } },
-    { id: "a Placed with revision -1", value: { ...placed, value: { ...placed.value, revision: -1 } } },
-    { id: "a Placed with revision 1.5", value: { ...placed, value: { ...placed.value, revision: 1.5 } } },
+    {
+      id: "a Placed with revision -1",
+      value: { ...placed, value: { ...placed.value, revision: -1 } },
+    },
+    {
+      id: "a Placed with revision 1.5",
+      value: { ...placed, value: { ...placed.value, revision: 1.5 } },
+    },
     {
       id: "an error with a tag outside the union",
       value: { ...conflict, cause: [{ _tag: "Fail", error: { _tag: "NoSuchError" } }] },
@@ -190,8 +237,14 @@ export const junkAppends = (texture: AnswerTexture): ReadonlyArray<Drawn<unknown
       id: "a failure that is only an interrupt",
       value: { _tag: "Failure", cause: [{ _tag: "Interrupt", fiberId: 7 }] },
     },
-    { id: "a failure with two errors", value: { _tag: "Failure", cause: [unreachable, unreachable] } },
-    { id: "a failure with an error and a defect", value: { _tag: "Failure", cause: [unreachable, died] } },
+    {
+      id: "a failure with two errors",
+      value: { _tag: "Failure", cause: [unreachable, unreachable] },
+    },
+    {
+      id: "a failure with an error and a defect",
+      value: { _tag: "Failure", cause: [unreachable, died] },
+    },
     {
       id: "a failure with an error and an interrupt",
       value: { _tag: "Failure", cause: [unreachable, { _tag: "Interrupt", fiberId: 7 }] },
@@ -210,7 +263,10 @@ export const junkLines = (texture: AnswerTexture): ReadonlyArray<Drawn<ReadonlyA
   const [entry] = entriesOf({ ...texture, entries: 1 });
 
   return [
-    { id: "an entry with an empty type", value: [{ _tag: "Success", value: { ...entry, type: "" } }] },
+    {
+      id: "an entry with an empty type",
+      value: [{ _tag: "Success", value: { ...entry, type: "" } }],
+    },
     { id: "an entry whose id is no id", value: [{ _tag: "Success", value: { ...entry, id: "" } }] },
     { id: "a line that is no Exit", value: [{ entry }] },
   ];
@@ -243,8 +299,14 @@ export const wideLines = (texture: AnswerTexture, end: End) => {
     last === undefined ? [] : [encode(last)];
 
   return {
-    read: [...wideEntries(texture).map((entry) => encodeLine(Exit.succeed(entry))), ...ending(encodeLine)],
-    streams: [...wideNames(texture).map((name) => encodeName(Exit.succeed(name))), ...ending(encodeName)],
+    read: [
+      ...wideEntries(texture).map((entry) => encodeLine(Exit.succeed(entry))),
+      ...ending(encodeLine),
+    ],
+    streams: [
+      ...wideNames(texture).map((name) => encodeName(Exit.succeed(name))),
+      ...ending(encodeName),
+    ],
   };
 };
 
@@ -276,12 +338,14 @@ export const chunked = (
         return [];
       case "inside each wide character":
         // A byte 0b10xxxxxx continues a character: cutting before it splits that character.
-        return Arr.range(0, bytes.length - 1).filter((at) => ((bytes[at] ?? 0) & 0b1100_0000) === 0b1000_0000);
+        return Arr.range(0, bytes.length - 1).filter(
+          (at) => ((bytes[at] ?? 0) & 0b1100_0000) === 0b1000_0000,
+        );
     }
   })();
-  const edges = [...new Set([0, ...offsets.filter((at) => at > 0 && at < bytes.length), bytes.length])].toSorted(
-    (a, b) => a - b,
-  );
+  const edges = [
+    ...new Set([0, ...offsets.filter((at) => at > 0 && at < bytes.length), bytes.length]),
+  ].toSorted((a, b) => a - b);
 
   return edges.slice(1).map((end, at) => bytes.slice(edges[at], end));
 };

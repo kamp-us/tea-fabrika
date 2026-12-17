@@ -1,7 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  globSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
 import { expect, it, onTestFinished } from "vitest";
 
 // No tsconfig program reaches kalfa/quality's sources through the root file vitest.config.ts.
@@ -40,7 +49,10 @@ const scanFolders = (root: string): string[] =>
         exclude: (path) => path === "node_modules" || path.endsWith("/node_modules"),
       })
         .filter(
-          (file) => !file.startsWith("fixtures/") && !file.includes("/fixtures/") && !file.startsWith("kalfa/quality/"),
+          (file) =>
+            !file.startsWith("fixtures/") &&
+            !file.includes("/fixtures/") &&
+            !file.startsWith("kalfa/quality/"),
         )
         .filter((file) => ROOT_IMPORT.test(readFileSync(join(root, file), "utf8")))
         .flatMap((file) => tsconfigOf(root, file) ?? []),
@@ -112,7 +124,10 @@ it("scenario: a relative root import is found and only its quality source reach 
   expect(allowed.stdout).toContain(`\n${qualityFile}\n   ${packageReason}\n`);
   expect(rootReaches(allowed.stdout)).toEqual([]);
 
-  writeFileSync(join(scratch, "vitest.config.ts"), `export { base } from ${JSON.stringify(`./${qualityFile}`)};\n`);
+  writeFileSync(
+    join(scratch, "vitest.config.ts"),
+    `export { base } from ${JSON.stringify(`./${qualityFile}`)};\n`,
+  );
 
   const reached = explainFiles(scratch, "matching");
   expect(reached.status, reached.stdout + reached.stderr).toBe(0);
@@ -124,6 +139,9 @@ it("scenario: a relative root import is found and only its quality source reach 
 
 const FOLDERS = scanFolders(root);
 
-it.each(FOLDERS)("scenario: the %s program reaches no kalfa/quality source through a root file", (folder) => {
-  expect(rootReaches(explainFiles(root, folder).stdout), `${folder}'s program`).toEqual([]);
-});
+it.each(FOLDERS)(
+  "scenario: the %s program reaches no kalfa/quality source through a root file",
+  (folder) => {
+    expect(rootReaches(explainFiles(root, folder).stdout), `${folder}'s program`).toEqual([]);
+  },
+);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { homeOf, linesOf, sourceOf } from "./launch.ts";
 import { begin, find, keyOf, keysIn, type Search, shown, step } from "./search.ts";
 
@@ -18,7 +19,9 @@ describe("Ctrl-R", () => {
 
   it("finds the newest line with the query, and an older one on Ctrl-R again", () => {
     const s = keys(begin, "h", "e", "l");
-    expect(s.kind === "searching" && shown(history, s.search)).toBe("(reverse-i-search)`hel': say --text hello");
+    expect(s.kind === "searching" && shown(history, s.search)).toBe(
+      "(reverse-i-search)`hel': say --text hello",
+    );
     const again = keys(begin, "h", "e", "l", "\x12");
     expect(again.kind === "searching" && again.search.at).toBe(2);
   });
@@ -36,12 +39,19 @@ describe("Ctrl-R", () => {
       run: false,
       replay: "\x1b[D",
     });
-    expect(keys(begin, "s", "\x1b")).toEqual({ kind: "done", line: null, run: false, replay: null });
+    expect(keys(begin, "s", "\x1b")).toEqual({
+      kind: "done",
+      line: null,
+      run: false,
+      replay: null,
+    });
   });
 
   it("says when nothing matches, and shrinks the query on Backspace", () => {
     const none = keys(begin, "z");
-    expect(none.kind === "searching" && shown(history, none.search)).toBe("(failing reverse-i-search)`z': ");
+    expect(none.kind === "searching" && shown(history, none.search)).toBe(
+      "(failing reverse-i-search)`z': ",
+    );
     const back = keys(begin, "z", "\x7f", "s");
     expect(back.kind === "searching" && back.search.at).toBe(0);
     expect(find(history, "", 0)).toBe(-1);

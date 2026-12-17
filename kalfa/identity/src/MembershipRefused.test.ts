@@ -2,6 +2,7 @@
 // nothing, its view the very value, no project published and no retry. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Predicate, Result, Stream } from "effect";
+
 import { ChangeRefused } from "./Errors.ts";
 import { bookStep, emptyBook, sceneTexture, submittedFor } from "./History.test-support.ts";
 import { Revision } from "./Ids.ts";
@@ -60,14 +61,22 @@ it.effect.prop(
         }
 
         refused += 1;
-        const failure = Exit.isFailure(exit) ? Result.getOrUndefined(Cause.findError(exit.cause)) : undefined;
+        const failure = Exit.isFailure(exit)
+          ? Result.getOrUndefined(Cause.findError(exit.cause))
+          : undefined;
 
-        expect(Predicate.isTagged(failure, "ChangeRefused") && failure.reason, `value ${index}: NotAdmitted`).toBe(
-          "NotAdmitted",
-        );
+        expect(
+          Predicate.isTagged(failure, "ChangeRefused") && failure.reason,
+          `value ${index}: NotAdmitted`,
+        ).toBe("NotAdmitted");
         expect(appends - count, `value ${index}: one append, no retry`).toBe(1);
-        expect((yield* inner.read(Revision.make(0))).length, `value ${index}: nothing kept`).toBe(kept);
-        expect(Option.getOrUndefined(yield* membership.view), `value ${index}: view is the very value`).toBe(before);
+        expect((yield* inner.read(Revision.make(0))).length, `value ${index}: nothing kept`).toBe(
+          kept,
+        );
+        expect(
+          Option.getOrUndefined(yield* membership.view),
+          `value ${index}: view is the very value`,
+        ).toBe(before);
       }
 
       for (let turn = 0; turn < 50; turn++) {
@@ -78,7 +87,10 @@ it.effect.prop(
         seen.map((project) => project.revision),
         "a subscriber got one project per kept change",
       ).toEqual(Array.from({ length: book.head }, (_, at) => at + 1));
-      expect(refused > 0 || keptCount < 2, "a refused append is reached whenever two values are kept").toBe(true);
+      expect(
+        refused > 0 || keptCount < 2,
+        "a refused append is reached whenever two values are kept",
+      ).toBe(true);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
 );

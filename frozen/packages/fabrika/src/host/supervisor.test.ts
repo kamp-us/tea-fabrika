@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { Duration, Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { defineProgram } from "../program/program.ts";
 import { input } from "../program/shape.ts";
 import { cast, envelope, type HostEvent, Self, savedState, serve } from "./host.ts";
@@ -49,13 +50,21 @@ const child = defineProgram({
   main: ({ serve }) =>
     Effect.gen(function* () {
       const self = yield* Self;
-      const handle = yield* self.run(counter, { schema: Count, cursor: (s) => s.cursor }, { ctx: undefined });
+      const handle = yield* self.run(
+        counter,
+        { schema: Count, cursor: (s) => s.cursor },
+        { ctx: undefined },
+      );
       const machine = yield* handle.ready;
       yield* serve({
         inbox: (e) =>
           machine
             .dispatch({ type: "inc", rev: e.rev, poison: e.body.poison === true })
-            .pipe(Effect.andThen(e.body.crashAfter === true ? Effect.die("planted defect") : Effect.void)),
+            .pipe(
+              Effect.andThen(
+                e.body.crashAfter === true ? Effect.die("planted defect") : Effect.void,
+              ),
+            ),
       });
     }).pipe(Effect.scoped),
 });

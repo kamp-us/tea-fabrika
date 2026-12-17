@@ -1,5 +1,6 @@
 import { CommitId } from "@kalfa/git/CommitId";
 import { Schema } from "effect";
+
 import { HostAccount } from "./HostAccount.ts";
 
 const fields = {
@@ -8,13 +9,16 @@ const fields = {
 };
 
 /** An account approves the change request at the commit it reviewed. */
-export class Approve extends Schema.TaggedClass<Approve, { readonly brand: unique symbol }>()("Approve", fields) {}
-
-/** An account asks for changes at the commit it reviewed. */
-export class AskForChanges extends Schema.TaggedClass<AskForChanges, { readonly brand: unique symbol }>()(
-  "AskForChanges",
+export class Approve extends Schema.TaggedClass<Approve, { readonly brand: unique symbol }>()(
+  "Approve",
   fields,
 ) {}
+
+/** An account asks for changes at the commit it reviewed. */
+export class AskForChanges extends Schema.TaggedClass<
+  AskForChanges,
+  { readonly brand: unique symbol }
+>()("AskForChanges", fields) {}
 
 /** An answered review, not a note or a dismissed answer. */
 export const Review = Schema.Union([Approve, AskForChanges]).pipe(Schema.toTaggedUnion("_tag"));

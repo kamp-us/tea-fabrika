@@ -26,9 +26,12 @@ import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
@@ -104,7 +107,11 @@ const Note = fc.option(
 
 /** Four names per run, the 1 and 80 character edges among them. */
 const Pool = fc.uniqueArray(
-  fc.oneof(fc.string({ minLength: 1, maxLength: 80 }), fc.constant("x"), fc.constant(Str.repeat(80)("n"))),
+  fc.oneof(
+    fc.string({ minLength: 1, maxLength: 80 }),
+    fc.constant("x"),
+    fc.constant(Str.repeat(80)("n")),
+  ),
   { minLength: 4, maxLength: 4 },
 );
 
@@ -127,7 +134,8 @@ const Move = fc.record({
 
 type Move = typeof Move extends fc.Arbitrary<infer A> ? A : never;
 
-const at = <A>(items: ReadonlyArray<A>, i: number): A | undefined => items[i % Math.max(items.length, 1)];
+const at = <A>(items: ReadonlyArray<A>, i: number): A | undefined =>
+  items[i % Math.max(items.length, 1)];
 
 /** The next move, read off the model reached: a move that has nothing to act on is a timer. */
 const choose = (m: Model, names: ReadonlyArray<string>, move: Move, clock: number): Msg => {
@@ -147,7 +155,11 @@ const choose = (m: Model, names: ReadonlyArray<string>, move: Move, clock: numbe
   );
 
   const wakes = Arr.flatMap(m.items, (i) => (i.state._tag === "open" ? [i.state.since + DAY] : []));
-  const wake = Arr.some(m.items, (i) => i.state._tag === "new") ? 0 : wakes.length > 0 ? Math.min(...wakes) : clock;
+  const wake = Arr.some(m.items, (i) => i.state._tag === "new")
+    ? 0
+    : wakes.length > 0
+      ? Math.min(...wakes)
+      : clock;
 
   const timer: Msg = {
     ...Tag.cases.timer.make({}),
@@ -171,7 +183,9 @@ const choose = (m: Model, names: ReadonlyArray<string>, move: Move, clock: numbe
     case 2:
       return fresh === undefined ? timer : { ...Tag.cases.add.make({}), name: fresh };
     case 3:
-      return name === undefined || fresh === undefined ? timer : { ...Tag.cases.rename.make({}), name, to: fresh };
+      return name === undefined || fresh === undefined
+        ? timer
+        : { ...Tag.cases.rename.make({}), name, to: fresh };
     case 4:
       return name === undefined ? timer : { ...Tag.cases.remove.make({}), name };
     case 5:
@@ -231,7 +245,9 @@ const expected = (prev: Model, msg: Msg): ReadonlyArray<Item> => {
       );
     case "uncheck":
       return Arr.map(prev.items, (i) =>
-        i.name === msg.name && i.state._tag === "checked" ? { name: i.name, state: { _tag: "new" } } : i,
+        i.name === msg.name && i.state._tag === "checked"
+          ? { name: i.name, state: { _tag: "new" } }
+          : i,
       );
     case "timer":
       return Arr.map(prev.items, (i) =>
@@ -273,10 +289,17 @@ const reached = (machine: ChecklistMachine) =>
     const name =
       here.length === 0
         ? any
-        : fc.oneof({ arbitrary: fc.constantFrom(...here), weight: 3 }, { arbitrary: any, weight: 1 });
+        : fc.oneof(
+            { arbitrary: fc.constantFrom(...here), weight: 3 },
+            { arbitrary: any, weight: 1 },
+          );
 
     return fc
-      .record({ kind: fc.constantFrom("add", "rename", "remove", "check", "uncheck"), name, to: any })
+      .record({
+        kind: fc.constantFrom("add", "rename", "remove", "check", "uncheck"),
+        name,
+        to: any,
+      })
       .map(({ kind, name, to }): { model: Model; msg: Fresh } => ({
         model,
         msg: Match.value(kind).pipe(
@@ -327,10 +350,20 @@ const Broken = fc.constantFrom(
 /** A Msg one field outside the plan's shape, on an otherwise good `check` or `rename`. */
 const Bad = fc.oneof(
   fc.constantFrom("", Str.repeat(81)("x")).map((name) => ({ ...Tag.cases.check.make({}), name })),
-  fc.constantFrom("", Str.repeat(81)("x")).map((to) => ({ ...Tag.cases.rename.make({}), name: "a", to })),
-  fc.constantFrom("", Str.repeat(MOST + 1)("x")).map((note) => ({ ...Tag.cases.check.make({}), name: "a", note })),
   fc
-    .oneof(fc.integer(), fc.boolean(), fc.constant(null), fc.array(fc.string(), { maxLength: 2 }), fc.object())
+    .constantFrom("", Str.repeat(81)("x"))
+    .map((to) => ({ ...Tag.cases.rename.make({}), name: "a", to })),
+  fc
+    .constantFrom("", Str.repeat(MOST + 1)("x"))
+    .map((note) => ({ ...Tag.cases.check.make({}), name: "a", note })),
+  fc
+    .oneof(
+      fc.integer(),
+      fc.boolean(),
+      fc.constant(null),
+      fc.array(fc.string(), { maxLength: 2 }),
+      fc.object(),
+    )
     .map((note) => ({ ...Tag.cases.check.make({}), name: "a", note })),
   fc
     .string({ minLength: 1, maxLength: 12 })
@@ -381,48 +414,52 @@ describe("ticket 806 the checklist's laws", () => {
     }),
   );
 
-  it.live("L3: refuse says taken exactly when the new name exists, missing exactly when the named item does not", () =>
-    Effect.gen(function* () {
-      const { checklist } = yield* promised(() => load());
-      fc.assert(
-        fc.property(reached(checklist.machine), ({ model, msg }) => {
-          expect(checklist.refuse(model, msg)?.reason ?? null).toBe(reason(model, msg));
-        }),
-        { seed: SEED, numRuns: RUNS },
-      );
-    }),
+  it.live(
+    "L3: refuse says taken exactly when the new name exists, missing exactly when the named item does not",
+    () =>
+      Effect.gen(function* () {
+        const { checklist } = yield* promised(() => load());
+        fc.assert(
+          fc.property(reached(checklist.machine), ({ model, msg }) => {
+            expect(checklist.refuse(model, msg)?.reason ?? null).toBe(reason(model, msg));
+          }),
+          { seed: SEED, numRuns: RUNS },
+        );
+      }),
   );
 
-  it.live("L4: a refused Msg leaves the model, view and Cmds as they were, through the stepper", () =>
-    Effect.gen(function* () {
-      const { checklist } = yield* promised(() => load());
-      const loaded = stepper(checklist);
-      expect(Result.isSuccess(loaded)).toBe(true);
-      const p = Result.getOrThrow(loaded);
-      const encode = Schema.encodeSync(checklist.state.schema);
-      fc.assert(
-        fc.property(reached(checklist.machine), ({ model, msg }) => {
-          const saved = encode(model);
-          const before = JSON.stringify(saved);
-          const step = p.step(saved, msg);
-          const no = reason(model, msg);
-          const [next] = applyCell(checklist.machine, model, msg);
-          expect(step).toEqual(
-            no === null
-              ? {
-                  _tag: "stepped",
-                  model: encode(next),
-                  view: checklist.view.select(next),
-                  cmds: [],
-                  wake: checklist.wake(next),
-                }
-              : { _tag: "refused", reason: no },
-          );
-          expect(JSON.stringify(saved), "a step never edits the model it was given").toBe(before);
-        }),
-        { seed: SEED, numRuns: RUNS },
-      );
-    }),
+  it.live(
+    "L4: a refused Msg leaves the model, view and Cmds as they were, through the stepper",
+    () =>
+      Effect.gen(function* () {
+        const { checklist } = yield* promised(() => load());
+        const loaded = stepper(checklist);
+        expect(Result.isSuccess(loaded)).toBe(true);
+        const p = Result.getOrThrow(loaded);
+        const encode = Schema.encodeSync(checklist.state.schema);
+        fc.assert(
+          fc.property(reached(checklist.machine), ({ model, msg }) => {
+            const saved = encode(model);
+            const before = JSON.stringify(saved);
+            const step = p.step(saved, msg);
+            const no = reason(model, msg);
+            const [next] = applyCell(checklist.machine, model, msg);
+            expect(step).toEqual(
+              no === null
+                ? {
+                    _tag: "stepped",
+                    model: encode(next),
+                    view: checklist.view.select(next),
+                    cmds: [],
+                    wake: checklist.wake(next),
+                  }
+                : { _tag: "refused", reason: no },
+            );
+            expect(JSON.stringify(saved), "a step never edits the model it was given").toBe(before);
+          }),
+          { seed: SEED, numRuns: RUNS },
+        );
+      }),
   );
 
   it.live("L5: wake is 0 while any item is new, else the oldest open since + LATE, else null", () =>
@@ -434,7 +471,9 @@ describe("ticket 806 the checklist's laws", () => {
         {},
         walked(checklistMachine).map((w) => w.msgs),
         ({ next }) => {
-          const since = Arr.flatMap(next.items, (i) => (i.state._tag === "open" ? [i.state.since] : []));
+          const since = Arr.flatMap(next.items, (i) =>
+            i.state._tag === "open" ? [i.state.since] : [],
+          );
 
           const want = Arr.some(next.items, (i) => i.state._tag === "new")
             ? 0
@@ -463,7 +502,9 @@ describe("ticket 806 the checklist's laws", () => {
               asked: fc.integer(),
             })
             .map(({ pick, offset, asked }) => {
-              const open = Arr.flatMap(w.model.items, (i) => (i.state._tag === "open" ? [i.state.since] : []));
+              const open = Arr.flatMap(w.model.items, (i) =>
+                i.state._tag === "open" ? [i.state.since] : [],
+              );
               const since = at(open, pick) ?? w.clock;
 
               return { model: w.model, arrivedAt: since + DAY + offset, asked };
@@ -479,7 +520,9 @@ describe("ticket 806 the checklist's laws", () => {
             });
 
             for (const [n, item] of model.items.entries()) {
-              const now = Option.getOrUndefined(Arr.findFirst(next.items, (i) => i.name === item.name))?.state;
+              const now = Option.getOrUndefined(
+                Arr.findFirst(next.items, (i) => i.name === item.name),
+              )?.state;
               const s = item.state;
               expect(now, `item ${n} after a timer at ${time}`).toEqual(
                 s._tag === "new"
@@ -529,32 +572,37 @@ describe("ticket 806 the checklist's laws", () => {
       }),
   );
 
-  it.live("L8: finished is a Done exactly when there is an item and all are checked, and it decodes by Done", () =>
-    Effect.gen(function* () {
-      const { checklistMachine, finished, Done } = yield* promised(() => load());
-      const roundTrip = (d: typeof Done.Type) => Schema.decodeSync(Done)(Schema.encodeUnknownSync(Done)(d));
-      propertyInvariant(
-        checklistMachine,
-        {},
-        walked(checklistMachine).map((w) => w.msgs),
-        ({ next }) => {
-          const done = next.items.length > 0 && Arr.every(next.items, (i) => i.state._tag === "checked");
-          const out = finished(next);
+  it.live(
+    "L8: finished is a Done exactly when there is an item and all are checked, and it decodes by Done",
+    () =>
+      Effect.gen(function* () {
+        const { checklistMachine, finished, Done } = yield* promised(() => load());
+        const roundTrip = (d: typeof Done.Type) =>
+          Schema.decodeSync(Done)(Schema.encodeUnknownSync(Done)(d));
+        propertyInvariant(
+          checklistMachine,
+          {},
+          walked(checklistMachine).map((w) => w.msgs),
+          ({ next }) => {
+            const done =
+              next.items.length > 0 && Arr.every(next.items, (i) => i.state._tag === "checked");
+            const out = finished(next);
 
-          if (!done) {
-            return out === null || "finished before every item was checked";
-          }
+            if (!done) {
+              return out === null || "finished before every item was checked";
+            }
 
-          return (
-            (out !== null &&
-              JSON.stringify(roundTrip(out)) === JSON.stringify(out) &&
-              JSON.stringify([...out.items].sort()) === JSON.stringify(Arr.map(next.items, (i) => i.name).sort())) ||
-            `not finished, or not a Done of every item: ${JSON.stringify(out)}`
-          );
-        },
-        { seed: SEED, numRuns: RUNS },
-      );
-    }),
+            return (
+              (out !== null &&
+                JSON.stringify(roundTrip(out)) === JSON.stringify(out) &&
+                JSON.stringify([...out.items].sort()) ===
+                  JSON.stringify(Arr.map(next.items, (i) => i.name).sort())) ||
+              `not finished, or not a Done of every item: ${JSON.stringify(out)}`
+            );
+          },
+          { seed: SEED, numRuns: RUNS },
+        );
+      }),
   );
 
   it.live(
@@ -570,7 +618,9 @@ describe("ticket 806 the checklist's laws", () => {
             for (const { model, record } of folded(checklist.machine, msgs)) {
               const view = checklist.view.select(model);
               expect(view.items, "the view's items are the record's").toEqual(shownBy(record));
-              expect(port.answer(view), "the items query answers the record's").toEqual(shownBy(record));
+              expect(port.answer(view), "the items query answers the record's").toEqual(
+                shownBy(record),
+              );
             }
           }),
           { seed: SEED, numRuns: RUNS },
@@ -584,7 +634,8 @@ describe("ticket 806 the checklist's laws", () => {
       Effect.gen(function* () {
         const { checklist } = yield* promised(() => load());
         const model = checklist.state.schema;
-        const roundTrip = (m: Model) => Schema.decodeUnknownSync(model)(Schema.encodeSync(model)(m));
+        const roundTrip = (m: Model) =>
+          Schema.decodeUnknownSync(model)(Schema.encodeSync(model)(m));
         const decodes = flow(Schema.decodeUnknownResult(model), Result.isSuccess);
         expect(checklist.state.v).toBe(1);
         fc.assert(
@@ -597,7 +648,9 @@ describe("ticket 806 the checklist's laws", () => {
                 record.items.length === 0 ? [{ name: "x", state: { _tag: "new" } }] : record.items;
 
               const wrong = Arr.map(items, (i, n) => (n === pick % items.length ? broken(i) : i));
-              expect(decodes({ items: wrong }), `a model with ${JSON.stringify(wrong)}`).toBe(false);
+              expect(decodes({ items: wrong }), `a model with ${JSON.stringify(wrong)}`).toBe(
+                false,
+              );
             }
 
             for (const msg of msgs) {
@@ -611,7 +664,10 @@ describe("ticket 806 the checklist's laws", () => {
           // pinned: main's saved shape, `note: NullOr(String)` with no length checks (plan, L14): an
           // empty note and one past `MOST` still decode, so the saved state needs no upgrade and stays v 1.
           const saved = { items: [{ name: "x", state: { _tag: "checked", note } }] };
-          expect(Schema.decodeSync(model)(saved), `a saved note of ${note?.length ?? "null"}`).toEqual(saved);
+          expect(
+            Schema.decodeSync(model)(saved),
+            `a saved note of ${note?.length ?? "null"}`,
+          ).toEqual(saved);
         }
       }),
   );

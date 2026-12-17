@@ -91,8 +91,8 @@ traced or tested alone, and every piece may touch every `let`.
 
 ## Decision
 
- rule 8 (`internal/`) and rule 9 (split move-only);
- for state that decides what is
+rule 8 (`internal/`) and rule 9 (split move-only);
+for state that decides what is
 legal; `Effect.fn` for one named
 span per piece.
 

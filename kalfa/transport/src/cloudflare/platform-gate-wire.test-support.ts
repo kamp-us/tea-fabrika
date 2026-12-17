@@ -2,6 +2,7 @@
 // real workerd alike: what a client tells the raw probe gateway (`PlatformLaws.test-support.ts`), and what the gateway answers and reports.
 // The raw probe of R0 (`platform-wire.test-support.ts`) is another thing: it is a Durable Object with no gateway.
 import { Schema } from "effect";
+
 import { Attachment } from "./platform-wire.test-support.ts";
 
 /**
@@ -42,7 +43,11 @@ export const GateCommand = Schema.TaggedUnion({
 export const GateReport = Schema.TaggedUnion({
   Reply: { wake: Schema.String, seq: Schema.Int, active: Schema.Int, body: Schema.Json },
   Upgraded: { wake: Schema.String, options: Schema.NullOr(Schema.Json) },
-  ClosedByServer: { wake: Schema.String, sent: Schema.NullOr(Schema.String), attachment: Attachment },
+  ClosedByServer: {
+    wake: Schema.String,
+    sent: Schema.NullOr(Schema.String),
+    attachment: Attachment,
+  },
   CloseEvent: {
     wake: Schema.String,
     code: Schema.Int,

@@ -10,6 +10,7 @@
  * it writes `<redacted>` and reads back empty, so no storage error's text leaves the app.
  */
 import { Schema } from "effect";
+
 import { Entry, NewEntry, Placed, Revision } from "../../Entry.ts";
 import { EmptyTypes, Failure, Refusal } from "../../Errors.ts";
 
@@ -48,7 +49,11 @@ const Wait = Schema.TaggedStruct("Wait", { ref: Ref, stream: Schema.String, afte
 const Streams = Schema.TaggedStruct("Streams", { ref: Ref, prefix: Schema.String });
 
 /** Every entry of the stream past `after`, then each new one, answered by `Line`s that never end, and by `Ended` only when it fails. */
-const Follow = Schema.TaggedStruct("Follow", { ref: Ref, stream: Schema.String, after: Schema.Int });
+const Follow = Schema.TaggedStruct("Follow", {
+  ref: Ref,
+  stream: Schema.String,
+  after: Schema.Int,
+});
 
 /** Stops the call of this `ref`. A `ref` that runs no call is ignored. */
 const Interrupt = Schema.TaggedStruct("Interrupt", { ref: Ref });
@@ -73,7 +78,10 @@ const Appended = Schema.TaggedStruct("Appended", {
   exit: Schema.Exit(Placed, Schema.Union([...Refusal.members, ...Failure.members]), defect),
 });
 
-const Waited = Schema.TaggedStruct("Waited", { ref: Ref, exit: Schema.Exit(Revision, Failure, defect) });
+const Waited = Schema.TaggedStruct("Waited", {
+  ref: Ref,
+  exit: Schema.Exit(Revision, Failure, defect),
+});
 
 const Line = Schema.TaggedStruct("Line", { ref: Ref, entry: Entry });
 

@@ -43,25 +43,25 @@ is under Findings.
 
 CI run https://github.com/kamp-us/tea-fabrika/actions/runs/46429736307, integration job, this file (11 laws, 307.0 s):
 
-| Law | s | Builds a law run | s per build |
-| --- | ---: | --- | ---: |
-| generated build attempts | 154.1 | 36 real + 16 slow failures (full depth) | 2.96 |
-| Compiler plant: calling compile without check | 31.9 | 3 runs x (1 good + 3 refused) = 12 | 2.66 |
-| Compiler plant: checking transformed files | 28.9 | 3 x (1 + 2) = 9 | 3.22 |
-| discovery keeps program TSX | 20.9 | 3 x (1 + 1) = 6 | 3.48 |
-| default discovery checks a view | 17.4 | 3 x (1 + 1) = 6 | 2.90 |
-| every reachable TSX input passes the Compiler check (x3) | 12.1, 12.1, 11.8 | 3 x (1 + 1) = 6 each | 2.0 |
-| sealed program plant | 9.8 | 3 x 1, plus a small Rolldown check | about 3.2 |
-| Compiler ledger rows use the same repo-relative paths | 8.0 | 3 x 1 | 2.65 |
-| discovery plant | under 1 | glob fails in about 1 ms | |
+| Law                                                      |                s | Builds a law run                        | s per build |
+| -------------------------------------------------------- | ---------------: | --------------------------------------- | ----------: |
+| generated build attempts                                 |            154.1 | 36 real + 16 slow failures (full depth) |        2.96 |
+| Compiler plant: calling compile without check            |             31.9 | 3 runs x (1 good + 3 refused) = 12      |        2.66 |
+| Compiler plant: checking transformed files               |             28.9 | 3 x (1 + 2) = 9                         |        3.22 |
+| discovery keeps program TSX                              |             20.9 | 3 x (1 + 1) = 6                         |        3.48 |
+| default discovery checks a view                          |             17.4 | 3 x (1 + 1) = 6                         |        2.90 |
+| every reachable TSX input passes the Compiler check (x3) | 12.1, 12.1, 11.8 | 3 x (1 + 1) = 6 each                    |         2.0 |
+| sealed program plant                                     |              9.8 | 3 x 1, plus a small Rolldown check      |   about 3.2 |
+| Compiler ledger rows use the same repo-relative paths    |              8.0 | 3 x 1                                   |        2.65 |
+| discovery plant                                          |          under 1 | glob fails in about 1 ms                |             |
 
 The walk's picks, counted by running the law's own generator (`fc.array(fc.nat(), { minLength: 1, maxLength: 3 })`,
 seed 119120) in a scratch script with the law's move rule, no build:
 
 | Depth | Runs | (a) first pick | (b) later build | (c) glob | (d) writeFileString | (e) compiler |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fast | 3 | 3 | 0 | 2 | 2 | 1 |
-| full | 30 | 30 | 6 | 6 | 9 | 7 |
+| ----- | ---: | -------------: | --------------: | -------: | ------------------: | -----------: |
+| fast  |    3 |              3 |               0 |        2 |                   2 |            1 |
+| full  |   30 |             30 |               6 |        6 |                   9 |            7 |
 
 So at full depth 30 of 36 successful builds are first picks, all with the same input. (d) and (e) cost a whole build
 each (see Findings); (c) fails before any bundle.
@@ -198,7 +198,12 @@ const lawAfter = <S>(
     );
   });
 
-const law = (name: string, check: (input: Input) => Promise<void>) => lawAfter(name, async () => undefined, (_, input) => check(input));
+const law = (name: string, check: (input: Input) => Promise<void>) =>
+  lawAfter(
+    name,
+    async () => undefined,
+    (_, input) => check(input),
+  );
 ```
 
 The sealed law's setup builds into a scoped temp folder (`Effect.scoped` with `fs.makeTempDirectoryScoped`, released
@@ -227,12 +232,12 @@ of three times; no law claims anything about them changing between runs.
 
 All are the existing laws, reshaped; no new law title. "Test" means the same Vitest file.
 
-| Id | Law | Kind | Inputs | Plant that turns it red |
-| --- | --- | --- | --- | --- |
-| L1 | The tab checks hold on a real build: page and script in the tables, their types and hashes, the page loads `/window.js`, no `node:` import, three styles with the design tokens second. | test | the shared build each law run, and (b) | In libfabrika's `page()`, drop one `<style>`: red at the shared build (today: at run 1's first pick). At full depth also red at a (b) pick. |
-| L2 | Each run's first pick starts from the shared build's whole publication: the shared folder holds only `dist`, the copy's snapshot equals it, and the copy's `brain.mjs` hashes to the build's `build`. | test | (a) | Comment out the `fs.remove(pending, ...)` in `publish`'s `ensuring`: a `.fabrika-build-*` folder stays beside `out`, red. Test-side: copy an empty folder, red on the snapshot check. |
-| L3 | A failure keeps `out` byte-equal to the last good output, starting from the copy. | test | (c), (d), (e) | (c) the app's `build` turns a glob failure into `[]`: the build succeeds, red. (d) `publish` removes `out` before writing `pending`: red. (e) move `check(files, ledger)` after `publish`: red. All three plants are today's and still land. |
-| L4 | The sealed law: one real build's tables hold, and each run's copy of the counter's source bundles for a browser and exports `default`. | test | names `view`, `ez092`, `h504` | `bundlePrograms` drops the program module's `export default`: no chunk exports `default`, red on every run. In the setup, `build` answering `programs: {}` turns "at least one program" red once. |
+| Id  | Law                                                                                                                                                                                                   | Kind | Inputs                                 | Plant that turns it red                                                                                                                                                                                                                      |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1  | The tab checks hold on a real build: page and script in the tables, their types and hashes, the page loads `/window.js`, no `node:` import, three styles with the design tokens second.               | test | the shared build each law run, and (b) | In libfabrika's `page()`, drop one `<style>`: red at the shared build (today: at run 1's first pick). At full depth also red at a (b) pick.                                                                                                  |
+| L2  | Each run's first pick starts from the shared build's whole publication: the shared folder holds only `dist`, the copy's snapshot equals it, and the copy's `brain.mjs` hashes to the build's `build`. | test | (a)                                    | Comment out the `fs.remove(pending, ...)` in `publish`'s `ensuring`: a `.fabrika-build-*` folder stays beside `out`, red. Test-side: copy an empty folder, red on the snapshot check.                                                        |
+| L3  | A failure keeps `out` byte-equal to the last good output, starting from the copy.                                                                                                                     | test | (c), (d), (e)                          | (c) the app's `build` turns a glob failure into `[]`: the build succeeds, red. (d) `publish` removes `out` before writing `pending`: red. (e) move `check(files, ledger)` after `publish`: red. All three plants are today's and still land. |
+| L4  | The sealed law: one real build's tables hold, and each run's copy of the counter's source bundles for a browser and exports `default`.                                                                | test | names `view`, `ez092`, `h504`          | `bundlePrograms` drops the program module's `export default`: no chunk exports `default`, red on every run. In the setup, `build` answering `programs: {}` turns "at least one program" red once.                                            |
 
 Each law uses generated input except L2's "shared folder holds only `dist`", which is a fixed fact of one build and
 needs none.
@@ -249,10 +254,10 @@ All unchanged; listed so each class is named in a plant.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | ---: |
-| `next/apps/fabrika/src/build.integration.test.ts` | Slice 1: the walk's shared build, `holdsTheTab`, the copy and its checks. Slice 2: `lawAfter`, the sealed law split into setup and per-run check. | 0 |
-| `.kalfa/quests/2891-build-law-one-build-PLAN.md` | This plan. | 0 |
+| File                                              | Change                                                                                                                                            | Product lines expected |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------: |
+| `next/apps/fabrika/src/build.integration.test.ts` | Slice 1: the walk's shared build, `holdsTheTab`, the copy and its checks. Slice 2: `lawAfter`, the sealed law split into setup and per-run check. |                      0 |
+| `.kalfa/quests/2891-build-law-one-build-PLAN.md`  | This plan.                                                                                                                                        |                      0 |
 
 No glossary word: "shared build" is a test-local name, not a domain word. Not touched: `next/apps/fabrika/src/instance.ts`,
 `next/packages/libfabrika/src/node/dev/dev.ts`.

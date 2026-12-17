@@ -2,14 +2,14 @@
 import { Machine } from "@demlik/tea/effect";
 import { Stub } from "@kampus/vitest";
 import { Effect, Layer, Schema, type Scope, Stream } from "effect";
-
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
 import * as Base64Url from "effect/encoding/Base64Url";
-
+import * as Formatter from "effect/Formatter";
 import * as fc from "fast-check";
 import { expect, vi } from "vitest";
+
 import { InputId } from "../Id.ts";
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
@@ -22,8 +22,6 @@ import * as StartsTest from "../settings/StartsTest.ts";
 import type { Sql } from "../Sql.ts";
 import * as PublicKey from "../transport/PublicKey.ts";
 import { writeSshsig } from "../transport/Sshsig.ts";
-
-import * as Formatter from "effect/Formatter";
 import { programBox } from "./box.ts";
 import { ProjectService, projectLayer, type ProjectOptions } from "./runtime.ts";
 import { Props, receive } from "./tail.ts";
@@ -100,7 +98,10 @@ const projectWalk = Effect.fnUntraced(function* (
 ) {
   const digest = yield* Digest.Digest;
   const signature = yield* Signature.Signature;
-  const CODE = { hash: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(SOURCE)), source: SOURCE };
+  const CODE = {
+    hash: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(SOURCE)),
+    source: SOURCE,
+  };
   const sql = yield* harness.open;
 
   const ledger = yield* Ledger.pipe(
@@ -133,7 +134,9 @@ const projectWalk = Effect.fnUntraced(function* (
     msg: message,
     view: { data: Model, select: (s: typeof Model.Type) => s },
     refuse: () => null,
-    inputs: { add: Input.cases.write.make({ schema: message, description: "Add", personOnly: false }) },
+    inputs: {
+      add: Input.cases.write.make({ schema: message, description: "Add", personOnly: false }),
+    },
     outputs: {},
     writes: {},
     wake: () => null,
@@ -181,7 +184,8 @@ const projectWalk = Effect.fnUntraced(function* (
   });
 
   const loads = new Map<string, unknown>();
-  const reported: Array<{ object: string; rows: ReadonlyArray<typeof IsolateUsage.Usage.Type> }> = [];
+  const reported: Array<{ object: string; rows: ReadonlyArray<typeof IsolateUsage.Usage.Type> }> =
+    [];
 
   const env = harness.environment(
     box,
@@ -260,7 +264,11 @@ const projectWalk = Effect.fnUntraced(function* (
 
   for (const [n, entropy] of tape.entries()) {
     const moves =
-      history.length === 0 ? ["valid"] : selector === "plain" ? ["valid", "unknown", "retry"] : ["valid", "retry"];
+      history.length === 0
+        ? ["valid"]
+        : selector === "plain"
+          ? ["valid", "unknown", "retry"]
+          : ["valid", "retry"];
 
     const move = nth(moves, entropy);
     reached.add(move);
@@ -270,7 +278,9 @@ const projectWalk = Effect.fnUntraced(function* (
     const m =
       prior?.m ??
       (move === "unknown"
-        ? Schema.TaggedStruct(`unknown-${accepted}`, { body: Schema.String }).make({ body: `BODY-${entropy}-${n}` })
+        ? Schema.TaggedStruct(`unknown-${accepted}`, { body: Schema.String }).make({
+            body: `BODY-${entropy}-${n}`,
+          })
         : selector === "plain"
           ? Msg.make({ n: accepted + 1 })
           : WireAdd.make({ n: accepted + 1, body: `BODY-${entropy}-${n}/雪\n` }));
@@ -286,9 +296,9 @@ const projectWalk = Effect.fnUntraced(function* (
     if (usage) {
       const key = `${CODE.hash}/${project.boot.process}`;
 
-      const loaded = yield* Schema.decodeUnknownEffect(Schema.Struct({ tails: Schema.Array(Schema.Unknown) }))(
-        loads.get(key),
-      );
+      const loaded = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ tails: Schema.Array(Schema.Unknown) }),
+      )(loads.get(key));
 
       expect(loaded.tails).toHaveLength(1);
       const props = yield* Schema.decodeUnknownEffect(Props)(bound.get(loaded.tails[0]));
@@ -330,7 +340,10 @@ const projectWalk = Effect.fnUntraced(function* (
 
     if (selector !== "plain") {
       const binding = yield* Schema.decodeUnknownEffect(Schema.Struct({ id: InputId }))(
-        sql.exec("SELECT id FROM gateway_bindings WHERE letter=?", `${project.boot.process}/${letter}`)[0],
+        sql.exec(
+          "SELECT id FROM gateway_bindings WHERE letter=?",
+          `${project.boot.process}/${letter}`,
+        )[0],
       );
 
       const rows = (yield* Stream.runCollect(ledger.read("gateway/inputs", 0))).filter(
@@ -348,7 +361,11 @@ const projectWalk = Effect.fnUntraced(function* (
           expect(recorded.input).toEqual(
             selector === "default"
               ? Tag.cases.add.make({})
-              : { ...Tag.cases.add.make({}), n: Schema.decodeUnknownSync(WireAdd)(m).n, parent: binding.id },
+              : {
+                  ...Tag.cases.add.make({}),
+                  n: Schema.decodeUnknownSync(WireAdd)(m).n,
+                  parent: binding.id,
+                },
           );
         }
 

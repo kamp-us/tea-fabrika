@@ -13,6 +13,7 @@
 //   Stream with `LedgerError` `bad_row`.
 // - No Layer fails when it is built.
 import { DatabaseSync } from "node:sqlite";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as Effect from "effect/Effect";
@@ -22,6 +23,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { processId, processIds } from "../Id.test-support.ts";
 import { Doorbell, Ledger, LedgerError } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
@@ -74,7 +76,8 @@ const quiet = Layer.succeed(Doorbell, { ring: () => Effect.void });
 const onSql = (sql: Sql) => LedgerSql.layer(sql, { reader: READER }).pipe(Layer.provide(quiet));
 
 /** A Mailbox and the Ledger beneath it, so a test can read and write the log beside it. */
-const mail = () => Layer.unwrap(fresh.pipe(Effect.map((sql) => Mailbox.layer.pipe(Layer.provideMerge(onSql(sql))))));
+const mail = () =>
+  Layer.unwrap(fresh.pipe(Effect.map((sql) => Mailbox.layer.pipe(Layer.provideMerge(onSql(sql))))));
 
 const from = (over: Partial<From> = {}): From => ({
   by: "SHA256:t2",
@@ -90,9 +93,11 @@ const from = (over: Partial<From> = {}): From => ({
 const send = (to: string, id: string, m: unknown, over: Partial<From> = {}) =>
   Mailbox.use((mailbox) => mailbox.send(to, id, m, from(over)));
 
-const receive = (name: string, after = 0) => Mailbox.use((mailbox) => Stream.runCollect(mailbox.receive(name, after)));
+const receive = (name: string, after = 0) =>
+  Mailbox.use((mailbox) => Stream.runCollect(mailbox.receive(name, after)));
 
-const inbox = (name: string) => Ledger.use((ledger) => Stream.runCollect(ledger.read(`${name}/inbox`, 0)));
+const inbox = (name: string) =>
+  Ledger.use((ledger) => Stream.runCollect(ledger.read(`${name}/inbox`, 0)));
 
 /** A line straight into the log, as another writer would put it. */
 const raw = (stream: string, id: string, over: Partial<Line>) =>
@@ -111,7 +116,11 @@ const raw = (stream: string, id: string, over: Partial<Line>) =>
     }),
   );
 
-const check = <A, E, R>(arb: fc.Arbitrary<A>, examples: NoInfer<A>[], law: (a: A) => Effect.Effect<void, E, R>) =>
+const check = <A, E, R>(
+  arb: fc.Arbitrary<A>,
+  examples: NoInfer<A>[],
+  law: (a: A) => Effect.Effect<void, E, R>,
+) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<R>();
     yield* Effect.promise(() =>
@@ -169,7 +178,9 @@ describe("P33, only the owning runner writes its answers", () => {
         ] as const) {
           for (const id of [`${pid}/${step}/${count}/answer`, `${pid}/due/${count}`]) {
             const answer = yield* send(to, id, m);
-            expect(answer._tag, "runner writes only its own inbox and process").toBe(allowed ? "placed" : "refused");
+            expect(answer._tag, "runner writes only its own inbox and process").toBe(
+              allowed ? "placed" : "refused",
+            );
 
             if (!allowed) {
               expect(answer).toEqual({ _tag: "refused", reason: "forbidden" });
@@ -274,22 +285,26 @@ describe("p21, send", () => {
     ),
   );
 
-  it.effect("a resend gets the first placing and writes nothing; another m under that id is refused", () =>
-    check(
-      fc.tuple(json, json).filter(([a, b]) => JSON.stringify(a) !== JSON.stringify(b)),
-      [[Tag.cases.save.make({}), Tag.cases.delete.make({})]],
-      ([saved, changed]) =>
-        Effect.gen(function* () {
-          const first = yield* send("notes:1", LETTER, saved);
-          yield* send("notes:1", "letter_other", saved);
-          expect(yield* send("notes:1", LETTER, saved, { sentAt: "later", seen: 2 })).toEqual(first);
-          expect(yield* send("notes:1", LETTER, changed)).toEqual({
-            _tag: "refused",
-            reason: "id_reused",
-          });
-          expect((yield* inbox("notes:1")).length).toBe(2);
-        }).pipe(Effect.provide(mail())),
-    ),
+  it.effect(
+    "a resend gets the first placing and writes nothing; another m under that id is refused",
+    () =>
+      check(
+        fc.tuple(json, json).filter(([a, b]) => JSON.stringify(a) !== JSON.stringify(b)),
+        [[Tag.cases.save.make({}), Tag.cases.delete.make({})]],
+        ([saved, changed]) =>
+          Effect.gen(function* () {
+            const first = yield* send("notes:1", LETTER, saved);
+            yield* send("notes:1", "letter_other", saved);
+            expect(yield* send("notes:1", LETTER, saved, { sentAt: "later", seen: 2 })).toEqual(
+              first,
+            );
+            expect(yield* send("notes:1", LETTER, changed)).toEqual({
+              _tag: "refused",
+              reason: "id_reused",
+            });
+            expect((yield* inbox("notes:1")).length).toBe(2);
+          }).pipe(Effect.provide(mail())),
+      ),
   );
 
   it.effect("passes the ledger's refusals up as they are", () =>
@@ -315,50 +330,55 @@ describe("p21, send", () => {
 
 describe("p21, receive", () => {
   it.effect("plant, parent or traceId dropped: each Letter is its entry, field for field", () =>
-    check(fc.tuple(json, json), [[{ ...Tag.cases.save.make({}), value: 1 }, [1, "two", null]]], ([a, b]) =>
-      Effect.gen(function* () {
-        yield* send("notes:1", "letter_a", a);
-        yield* raw("other", "x-1", { _tag: "saved" });
-        yield* send("notes:1", "letter_b", b, {
-          by: "SHA256:g1",
-          for: P,
-          parent: null,
-          traceId: OTHER_TRACE,
-          sentAt: "1",
-        });
-        const letters: ReadonlyArray<Letter> = yield* receive("notes:1");
-        expect(letters).toEqual([
-          {
-            id: "letter_a",
-            m: a,
-            by: "SHA256:t2",
-            for: P,
-            sentAt: SENT,
-            parent: PARENT,
-            traceId: TRACE,
-            rev: 1,
-            pos: 1,
-          },
-          {
-            id: "letter_b",
-            m: b,
+    check(
+      fc.tuple(json, json),
+      [[{ ...Tag.cases.save.make({}), value: 1 }, [1, "two", null]]],
+      ([a, b]) =>
+        Effect.gen(function* () {
+          yield* send("notes:1", "letter_a", a);
+          yield* raw("other", "x-1", { _tag: "saved" });
+          yield* send("notes:1", "letter_b", b, {
             by: "SHA256:g1",
             for: P,
-            sentAt: "1",
             parent: null,
             traceId: OTHER_TRACE,
-            rev: 3,
-            pos: 2,
-          },
-        ]);
-      }).pipe(Effect.provide(mail())),
+            sentAt: "1",
+          });
+          const letters: ReadonlyArray<Letter> = yield* receive("notes:1");
+          expect(letters).toEqual([
+            {
+              id: "letter_a",
+              m: a,
+              by: "SHA256:t2",
+              for: P,
+              sentAt: SENT,
+              parent: PARENT,
+              traceId: TRACE,
+              rev: 1,
+              pos: 1,
+            },
+            {
+              id: "letter_b",
+              m: b,
+              by: "SHA256:g1",
+              for: P,
+              sentAt: "1",
+              parent: null,
+              traceId: OTHER_TRACE,
+              rev: 3,
+              pos: 2,
+            },
+          ]);
+        }).pipe(Effect.provide(mail())),
     ),
   );
 
   it.effect("gives only the letters past after, a log rev", () =>
     check(fc.array(json, { minLength: 3, maxLength: 30 }), [[1, 2, 3]], (messages) =>
       Effect.gen(function* () {
-        const names = messages.map((_, i) => (i < 3 ? ["letter_a", "letter_b", "letter_c"][i]! : `letter_${i}`));
+        const names = messages.map((_, i) =>
+          i < 3 ? ["letter_a", "letter_b", "letter_c"][i]! : `letter_${i}`,
+        );
 
         for (const [i, m] of messages.entries()) {
           yield* send("notes:1", names[i]!, m);
@@ -383,19 +403,21 @@ describe("p21, receive", () => {
     ),
   );
 
-  it.effect("plant, an unknown tag that ends the Stream: it is skipped, kept, and the letters after it come", () =>
-    check(
-      fc.string({ minLength: 1 }).filter((tag) => tag !== "send"),
-      ["exit"],
-      (tag) =>
-        Effect.gen(function* () {
-          yield* send("notes:1", "letter_a", 1);
-          yield* raw("notes:1/inbox", "x-1", { _tag: tag, body: { reason: "normal" } });
-          yield* send("notes:1", "letter_b", 2);
-          expect((yield* receive("notes:1")).map((l) => l.id)).toEqual(["letter_a", "letter_b"]);
-          expect((yield* inbox("notes:1")).map((e) => e._tag)).toEqual(["send", tag, "send"]);
-        }).pipe(Effect.provide(mail())),
-    ),
+  it.effect(
+    "plant, an unknown tag that ends the Stream: it is skipped, kept, and the letters after it come",
+    () =>
+      check(
+        fc.string({ minLength: 1 }).filter((tag) => tag !== "send"),
+        ["exit"],
+        (tag) =>
+          Effect.gen(function* () {
+            yield* send("notes:1", "letter_a", 1);
+            yield* raw("notes:1/inbox", "x-1", { _tag: tag, body: { reason: "normal" } });
+            yield* send("notes:1", "letter_b", 2);
+            expect((yield* receive("notes:1")).map((l) => l.id)).toEqual(["letter_a", "letter_b"]);
+            expect((yield* inbox("notes:1")).map((e) => e._tag)).toEqual(["send", tag, "send"]);
+          }).pipe(Effect.provide(mail())),
+      ),
   );
 
   it.effect("a send line whose body has no m fails the Stream with bad_row", () =>
@@ -437,7 +459,12 @@ describe("p21, receive", () => {
     const sendArb = fc.record({
       to: fc.constantFrom("notes:1", "notes:2"),
       id: fc.constantFrom("letter_a", "letter_b", "letter_c", "letter_d", "letter_e"),
-      m: fc.oneof(fc.integer(), fc.string({ maxLength: 5 }), fc.constant(null), fc.record({ n: fc.nat() })),
+      m: fc.oneof(
+        fc.integer(),
+        fc.string({ maxLength: 5 }),
+        fc.constant(null),
+        fc.record({ n: fc.nat() }),
+      ),
     });
 
     return fc.assert(
@@ -450,8 +477,11 @@ describe("p21, receive", () => {
               const answer = yield* send(to, id, m);
               const box = want.get(to) ?? [];
               const known = box.find((l) => l.id === id);
-              const same = known !== undefined && Formatter.formatJson(known.m) === Formatter.formatJson(m);
-              expect(answer._tag, `${to} ${id}`).toBe(known === undefined || same ? "placed" : "refused");
+              const same =
+                known !== undefined && Formatter.formatJson(known.m) === Formatter.formatJson(m);
+              expect(answer._tag, `${to} ${id}`).toBe(
+                known === undefined || same ? "placed" : "refused",
+              );
 
               if (known === undefined) {
                 want.set(to, [...box, { id, m }]);
@@ -473,18 +503,20 @@ describe("p21, receive", () => {
 });
 
 describe("p21, no Layer fails at build", () => {
-  it.effect("a Mailbox over a Ledger that always fails builds, and each call fails with its error", () =>
-    check(json, [1], (m) => {
-      const broken = Layer.succeed(Ledger, {
-        append: () => Effect.fail(new LedgerError({ reason: "unreachable" })),
-        read: () => Stream.fail(new LedgerError({ reason: "unreachable" })),
-        wait: () => Effect.fail(new LedgerError({ reason: "unreachable" })),
-      });
+  it.effect(
+    "a Mailbox over a Ledger that always fails builds, and each call fails with its error",
+    () =>
+      check(json, [1], (m) => {
+        const broken = Layer.succeed(Ledger, {
+          append: () => Effect.fail(new LedgerError({ reason: "unreachable" })),
+          read: () => Stream.fail(new LedgerError({ reason: "unreachable" })),
+          wait: () => Effect.fail(new LedgerError({ reason: "unreachable" })),
+        });
 
-      return Effect.gen(function* () {
-        expect((yield* Effect.flip(send("notes:1", LETTER, m))).reason).toBe("unreachable");
-        expect((yield* Effect.flip(receive("notes:1"))).reason).toBe("unreachable");
-      }).pipe(Effect.provide(Mailbox.layer.pipe(Layer.provide(broken))));
-    }),
+        return Effect.gen(function* () {
+          expect((yield* Effect.flip(send("notes:1", LETTER, m))).reason).toBe("unreachable");
+          expect((yield* Effect.flip(receive("notes:1"))).reason).toBe("unreachable");
+        }).pipe(Effect.provide(Mailbox.layer.pipe(Layer.provide(broken))));
+      }),
   );
 });

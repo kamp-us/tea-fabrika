@@ -12,6 +12,7 @@
 import { assertType, describe, expectTypeOf, it } from "@effect/vitest";
 import type * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
+
 import type * as Recorder from "./Recorder.ts";
 import { Full, type Shelf, type ShelfId } from "./Shelf.test-support.ts";
 
@@ -150,15 +151,21 @@ describe("the Recorder's types follow the service's own interface (0579)", () =>
 
     type Stray = Counting & { readonly nope: Service["count"] };
 
-    type Options<K extends keyof Service> = NonNullable<Parameters<typeof Recorder.layer<Shelf, Service, K>>[2]>;
+    type Options<K extends keyof Service> = NonNullable<
+      Parameters<typeof Recorder.layer<Shelf, Service, K>>[2]
+    >;
 
     // A method impl gives may fail.
     assertType<Options<keyof Putting>>({ fails: { put: full } });
     // @ts-expect-error R17: put is left out of impl, so naming it in fails does not compile
     assertType<Options<keyof Counting>>({ fails: { put: full } });
     // The same, when fails is a value typed for every method.
-    expectTypeOf<{ readonly fails: Recorder.Fails<Service> }>().not.toExtend<Options<keyof Counting>>();
-    expectTypeOf<Putting>().toExtend<Parameters<typeof Recorder.layer<Shelf, Service, keyof Putting>>[1]>();
+    expectTypeOf<{ readonly fails: Recorder.Fails<Service> }>().not.toExtend<
+      Options<keyof Counting>
+    >();
+    expectTypeOf<Putting>().toExtend<
+      Parameters<typeof Recorder.layer<Shelf, Service, keyof Putting>>[1]
+    >();
 
     // @ts-expect-error R17: nope is no member of Shelf, so impl may not give it
     type _Stray = typeof Recorder.layer<Shelf, Service, keyof Stray>;

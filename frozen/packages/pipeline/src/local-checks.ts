@@ -1,6 +1,7 @@
 import { hostEnv, runEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Effect, FileSystem, Path, Ref, Semaphore, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import { apply, checksAt, lastAt, NONE, type Ran, type Runs } from "./check-runs.ts";
 import { type Exited, runChild, runLow } from "./child.ts";
 import { prOf } from "./code-host-github.ts";
@@ -63,13 +64,26 @@ const SHIP_OF: { readonly [S in Checks["state"]]: PrFacts["checks"] } = {
 };
 
 /** Worst first: the first state any side is in is the state of both. */
-const SHIP_WORST = ["red", "stuck", "pending", "green"] as const satisfies readonly PrFacts["checks"][];
+const SHIP_WORST = [
+  "red",
+  "stuck",
+  "pending",
+  "green",
+] as const satisfies readonly PrFacts["checks"][];
 
-const CHANGE_WORST = ["red", "unknown", "pending", "green"] as const satisfies readonly Checks["state"][];
+const CHANGE_WORST = [
+  "red",
+  "unknown",
+  "pending",
+  "green",
+] as const satisfies readonly Checks["state"][];
 
 /** GitHub's checks state and the local run's, as one, for the ship gate. `github: null`: not counted. Pure. */
 export function shipChecksOf(github: PrFacts["checks"] | null, local: Checks): PrFacts["checks"] {
-  const states: readonly PrFacts["checks"][] = [SHIP_OF[local.state], ...(github === null ? [] : [github])];
+  const states: readonly PrFacts["checks"][] = [
+    SHIP_OF[local.state],
+    ...(github === null ? [] : [github]),
+  ];
   return SHIP_WORST.find((state) => states.includes(state)) ?? SHIP_OF[local.state];
 }
 
@@ -99,15 +113,19 @@ export const withLocalChecks = (
     const lock = yield* Semaphore.make(1);
     const on = <A, E>(effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner>) =>
       Effect.provideService(effect, ChildProcessSpawner.ChildProcessSpawner, spawner);
-    const names = [...(settings.install.length > 0 ? [INSTALL] : []), ...settings.checks.map((check) => check.name)];
+    const names = [
+      ...(settings.install.length > 0 ? [INSTALL] : []),
+      ...settings.checks.map((check) => check.name),
+    ];
     const counted = settings.github !== "none";
 
-    const ok = (ran: Exited): Effect.Effect<string, Failed> => (ran.code === 0 ? Effect.succeed(ran.out) : failed);
+    const ok = (ran: Exited): Effect.Effect<string, Failed> =>
+      ran.code === 0 ? Effect.succeed(ran.out) : failed;
     /** git in the clone: it fetches, so it needs gh's login, and runs none of the repository's code. */
     const gitHost = (args: readonly string[]) =>
-      on(runLow("git", [...GIT_FIRST, ...args], { env: { ...hostEnv(), GIT_TERMINAL_PROMPT: "0" } })).pipe(
-        Effect.flatMap(ok),
-      );
+      on(
+        runLow("git", [...GIT_FIRST, ...args], { env: { ...hostEnv(), GIT_TERMINAL_PROMPT: "0" } }),
+      ).pipe(Effect.flatMap(ok));
     const gitIn = (dir: string, args: readonly string[]) =>
       on(
         runChild("git", [...GIT_FIRST, "-C", dir, ...args], {
@@ -115,7 +133,9 @@ export const withLocalChecks = (
         }),
       ).pipe(Effect.flatMap(ok));
     const commitOf = (dir: string) =>
-      gitIn(dir, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).pipe(Effect.map((out) => out.trim()));
+      gitIn(dir, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).pipe(
+        Effect.map((out) => out.trim()),
+      );
     /** One command in the copy, under `runEnv`: green when it answers 0. */
     const runIn = (copy: string, command: readonly string[]) => {
       const [program, ...args] = command;
@@ -137,7 +157,9 @@ export const withLocalChecks = (
         }
 
         const clone = cloneIn(settings.work, at);
-        const there = yield* fs.exists(path.join(clone, ".git")).pipe(Effect.orElseSucceed(() => false));
+        const there = yield* fs
+          .exists(path.join(clone, ".git"))
+          .pipe(Effect.orElseSucceed(() => false));
 
         if (!there) {
           yield* fs
@@ -158,12 +180,15 @@ export const withLocalChecks = (
           .makeTempDirectoryScoped({ prefix: "fabrika-checks-" })
           .pipe(Effect.mapError(() => ({ _tag: "unknown" as const })));
         const copy = path.join(dir, "at");
-        yield* Effect.acquireRelease(gitIn(clone, ["worktree", "add", "--detach", "--quiet", copy, head]), () =>
-          gitIn(clone, ["worktree", "remove", "--force", copy]).pipe(Effect.ignore),
+        yield* Effect.acquireRelease(
+          gitIn(clone, ["worktree", "add", "--detach", "--quiet", copy, head]),
+          () => gitIn(clone, ["worktree", "remove", "--force", copy]).pipe(Effect.ignore),
         );
         const before = yield* commitOf(copy);
         const installed =
-          settings.install.length === 0 ? [] : [{ name: INSTALL, state: yield* runIn(copy, settings.install) }];
+          settings.install.length === 0
+            ? []
+            : [{ name: INSTALL, state: yield* runIn(copy, settings.install) }];
         // A copy whose install failed runs no check: each is red, never left pending.
         const results = [
           ...installed,
@@ -195,7 +220,8 @@ export const withLocalChecks = (
           yield* Ref.update(ref, (runs) => apply(runs, { type: "ran", ...ran }));
         }),
       );
-    const localAt = (head: string) => Effect.map(Ref.get(ref), (runs) => checksAt(runs, head, names));
+    const localAt = (head: string) =>
+      Effect.map(Ref.get(ref), (runs) => checksAt(runs, head, names));
 
     const host: CodeHost["Service"] = {
       // Local checks change nothing in the list of open pull requests.
@@ -214,7 +240,9 @@ export const withLocalChecks = (
         }),
       checksSettled: (pr, head, after) =>
         Stream.fromEffect(settle(pr, head)).pipe(
-          Stream.flatMap(() => (counted ? inner.checksSettled(pr, head, after) : Stream.succeed(undefined))),
+          Stream.flatMap(() =>
+            counted ? inner.checksSettled(pr, head, after) : Stream.succeed(undefined),
+          ),
         ),
       leftQueue: inner.leftQueue,
     };

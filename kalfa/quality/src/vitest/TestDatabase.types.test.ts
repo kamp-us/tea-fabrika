@@ -5,6 +5,7 @@
 // give `make` a `TestDatabaseError` (red: its return type is no longer `Effect<DatabaseSync, never,
 // Scope>`).
 import type { DatabaseSync } from "node:sqlite";
+
 import { expectTypeOf, it } from "@effect/vitest";
 import type * as Vitest from "@kalfa/quality/vitest";
 import type * as TestDatabase from "@kalfa/quality/vitest/TestDatabase";
@@ -14,7 +15,9 @@ import type * as Scope from "effect/Scope";
 
 it("type: make gives DatabaseSync with no error, open gives TestDatabaseError, and the package hands out no Sql", () => {
   expectTypeOf<Parameters<typeof TestDatabase.make>>().toEqualTypeOf<[file: string]>();
-  expectTypeOf<ReturnType<typeof TestDatabase.make>>().toEqualTypeOf<Effect.Effect<DatabaseSync, never, Scope.Scope>>();
+  expectTypeOf<ReturnType<typeof TestDatabase.make>>().toEqualTypeOf<
+    Effect.Effect<DatabaseSync, never, Scope.Scope>
+  >();
   expectTypeOf<Parameters<typeof TestDatabase.open>>().toEqualTypeOf<
     [file: string, options?: TestDatabase.Options | undefined]
   >();

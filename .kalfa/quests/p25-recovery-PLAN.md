@@ -94,15 +94,15 @@ letter is a data contract. A test's source prerequisite is not a user preference
 Keep the original laws and regression cases. The rows below describe the recovery, not a replacement
 for the original plan. Existing seeds, run counts, policy assertions and refusal behavior stay.
 
-| Law | Kind | Plant | Generator |
-|---|---|---|---|
-| T1/T2, P1-P5: ordering, hidden ports, exact port schemas, strict calls, alternatives, codecs and reached definitions; 300 runs | test | Expose a hidden port, drop a member or attach an unrelated definition | Effect Arbitrary: Forms.Declaration |
-| T3: names fit and whole-list failures name the tool; 200 runs | test | Truncate a name or keep the first clash | Effect Arbitrary: Name |
-| A-Wire W1/W2/W3: JSON letters reach update unchanged in meaning and old letters still fold; 300 runs | test | Restore raw decoding in admits or stepper, or raw encoding in Tools | Effect Arbitrary: Wire.Sent |
-| A-Closed W4: open nested values fail, closed nested values list and reject wrong values; 200 runs | test | Skip an allOf or array child, or refuse every port | Effect Arbitrary: Forms.Odd |
-| T4: typed port fields, checked Program arguments and the tagged Call union | type | Widen the port value to unknown and require the compile-time assertion to fail | type |
-| T5: MCP accepts its contracts and refuses gateway and platform imports under main's rules | lint | Import gateway/Gateway or node:fs from Tools; prove red and restore | lint |
-| Policy presence controls: only Methods.ts activates policy; failed and partial bindings throw; existing options and default runs | test | Restore the MCP directory trigger, swallow a failed load, omit install from required operations | Effect Arbitrary: Schema.Record |
+| Law                                                                                                                              | Kind | Plant                                                                                           | Generator                           |
+| -------------------------------------------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------- | ----------------------------------- |
+| T1/T2, P1-P5: ordering, hidden ports, exact port schemas, strict calls, alternatives, codecs and reached definitions; 300 runs   | test | Expose a hidden port, drop a member or attach an unrelated definition                           | Effect Arbitrary: Forms.Declaration |
+| T3: names fit and whole-list failures name the tool; 200 runs                                                                    | test | Truncate a name or keep the first clash                                                         | Effect Arbitrary: Name              |
+| A-Wire W1/W2/W3: JSON letters reach update unchanged in meaning and old letters still fold; 300 runs                             | test | Restore raw decoding in admits or stepper, or raw encoding in Tools                             | Effect Arbitrary: Wire.Sent         |
+| A-Closed W4: open nested values fail, closed nested values list and reject wrong values; 200 runs                                | test | Skip an allOf or array child, or refuse every port                                              | Effect Arbitrary: Forms.Odd         |
+| T4: typed port fields, checked Program arguments and the tagged Call union                                                       | type | Widen the port value to unknown and require the compile-time assertion to fail                  | type                                |
+| T5: MCP accepts its contracts and refuses gateway and platform imports under main's rules                                        | lint | Import gateway/Gateway or node:fs from Tools; prove red and restore                             | lint                                |
+| Policy presence controls: only Methods.ts activates policy; failed and partial bindings throw; existing options and default runs | test | Restore the MCP directory trigger, swallow a failed load, omit install from required operations | Effect Arbitrary: Schema.Record     |
 
 The final presence generator is Schema.Record of the listed slice paths to Boolean, plus bounded
 error text. It covers empty, complete unrelated and drawn path sets, failed imports, each missing
@@ -112,30 +112,30 @@ operation and the missing parked-wait Effect. It uses the existing seed and opti
 
 Ownership below carries forward the approved recovery. It grants no new product work.
 
-| File | Owner | Product lines expected | Work |
-|---|---|---|---|
-| `next/packages/libfabrika/src/mcp/Tools.ts` | build | 429 | Retain listing, decoding and JSON encoding. |
-| `next/packages/libfabrika/src/runtime/Program.ts` | build | 83 | Keep typed port helper and JSON decoder with main behavior. |
-| `next/packages/libfabrika/src/runtime/Execution.ts` | build | 8 | Keep admission through the JSON codec. |
-| `next/packages/libfabrika/src/runtime/WireTest.ts` | tests | tests | Shared JSON round-trip fixtures and generators. |
-| `next/packages/libfabrika/src/mcp/Tools.test.ts` | tests | tests | Preserve all 47 current tests. |
-| `next/packages/libfabrika/src/mcp/Tools.types.test.ts` | tests | tests | Retain assertions and obtain actual compiler/type-plant proof. |
-| `next/packages/libfabrika/src/runtime/Program.test.ts` | tests | tests | Preserve A-Wire and main's laws together. |
-| `next/apps/fabrika/src/exam/agents.test.ts` | tests | tests | Per-law bindings, real Tools and checklist assertion. |
-| `next/apps/fabrika/src/exam/agent-may.test.ts` | tests | tests | Methods.ts applicability and generated binding controls. |
-| `next/apps/fabrika/src/exam/layers.integration.test.ts` | tests | tests | Preserve main's laws and add T5. |
-| `layer-rules.json` | tests | tests | Exact-main resolution, no net change. |
-| `.oxlintrc.json` | tests | tests | Four added registration/enforcement lines, no severity change. |
-| `next/packages/libfabrika/package.json` | lead | 0 | MCP export group and approved test-only Ajv dependency. |
-| `pnpm-workspace.yaml` | tests | tests | Approved Ajv catalog entry. |
-| `pnpm-lock.yaml` | tests | tests | Matching catalog/importer entries, no new package version. |
-| `docs/plan/quests/p25-recovery-PLAN.md` | lead | docs | Publish the reviewed amendment. |
-| `docs/plan/README.md` | lead | docs | Current P25 code-half status and next move. |
-| `docs/plan/tier-1.md` | lead | docs | Keep P25 open. |
-| `docs/plan/tier-1-detail.md` | lead | docs | Separate the library code from the experiment and later slices. |
-| `.glossary/TERMS.md` | lead | docs | Only terms introduced by the shipped code half. |
-| `field/runs/*p25*.json` | lead | docs | Supported historical rows and actual new work. |
-| `field/notes/*p25*.json` | lead | docs | A new recovery and missing-proof note. |
+| File                                                    | Owner | Product lines expected | Work                                                            |
+| ------------------------------------------------------- | ----- | ---------------------- | --------------------------------------------------------------- |
+| `next/packages/libfabrika/src/mcp/Tools.ts`             | build | 429                    | Retain listing, decoding and JSON encoding.                     |
+| `next/packages/libfabrika/src/runtime/Program.ts`       | build | 83                     | Keep typed port helper and JSON decoder with main behavior.     |
+| `next/packages/libfabrika/src/runtime/Execution.ts`     | build | 8                      | Keep admission through the JSON codec.                          |
+| `next/packages/libfabrika/src/runtime/WireTest.ts`      | tests | tests                  | Shared JSON round-trip fixtures and generators.                 |
+| `next/packages/libfabrika/src/mcp/Tools.test.ts`        | tests | tests                  | Preserve all 47 current tests.                                  |
+| `next/packages/libfabrika/src/mcp/Tools.types.test.ts`  | tests | tests                  | Retain assertions and obtain actual compiler/type-plant proof.  |
+| `next/packages/libfabrika/src/runtime/Program.test.ts`  | tests | tests                  | Preserve A-Wire and main's laws together.                       |
+| `next/apps/fabrika/src/exam/agents.test.ts`             | tests | tests                  | Per-law bindings, real Tools and checklist assertion.           |
+| `next/apps/fabrika/src/exam/agent-may.test.ts`          | tests | tests                  | Methods.ts applicability and generated binding controls.        |
+| `next/apps/fabrika/src/exam/layers.integration.test.ts` | tests | tests                  | Preserve main's laws and add T5.                                |
+| `layer-rules.json`                                      | tests | tests                  | Exact-main resolution, no net change.                           |
+| `.oxlintrc.json`                                        | tests | tests                  | Four added registration/enforcement lines, no severity change.  |
+| `next/packages/libfabrika/package.json`                 | lead  | 0                      | MCP export group and approved test-only Ajv dependency.         |
+| `pnpm-workspace.yaml`                                   | tests | tests                  | Approved Ajv catalog entry.                                     |
+| `pnpm-lock.yaml`                                        | tests | tests                  | Matching catalog/importer entries, no new package version.      |
+| `docs/plan/quests/p25-recovery-PLAN.md`                 | lead  | docs                   | Publish the reviewed amendment.                                 |
+| `docs/plan/README.md`                                   | lead  | docs                   | Current P25 code-half status and next move.                     |
+| `docs/plan/tier-1.md`                                   | lead  | docs                   | Keep P25 open.                                                  |
+| `docs/plan/tier-1-detail.md`                            | lead  | docs                   | Separate the library code from the experiment and later slices. |
+| `.glossary/TERMS.md`                                    | lead  | docs                   | Only terms introduced by the shipped code half.                 |
+| `field/runs/*p25*.json`                                 | lead  | docs                   | Supported historical rows and actual new work.                  |
+| `field/notes/*p25*.json`                                | lead  | docs                   | A new recovery and missing-proof note.                          |
 
 ## Existing tools
 
@@ -153,17 +153,17 @@ Ownership below carries forward the approved recovery. It grants no new product 
 
 The tests worker reports the following checks for the combined tree at the read head:
 
-| Check | Reported result |
-|---|---|
-| Tools.test.ts | 47 passed |
-| Tools.types.test.ts | 1 runtime check passed; compiler assertions unproved |
-| Program.test.ts | 46 passed, including W1/W3 and main's monitor/DOWN laws |
-| agents.test.ts | 7 passed, 4 later-slice laws pending |
-| agent-may.test.ts | 10 passed, 1 slice-2 policy law pending because Methods.ts is absent |
-| Total for those five safe files | 111 passed, 5 pending |
-| Final Schema presence plants | 3 red, each restored byte-exact; restored suite passed |
-| Post-merge format and lint | Passed; lint 18 of 18 parts |
-| Post-merge advice-list check against the main parent | All three lists passed |
+| Check                                                | Reported result                                                      |
+| ---------------------------------------------------- | -------------------------------------------------------------------- |
+| Tools.test.ts                                        | 47 passed                                                            |
+| Tools.types.test.ts                                  | 1 runtime check passed; compiler assertions unproved                 |
+| Program.test.ts                                      | 46 passed, including W1/W3 and main's monitor/DOWN laws              |
+| agents.test.ts                                       | 7 passed, 4 later-slice laws pending                                 |
+| agent-may.test.ts                                    | 10 passed, 1 slice-2 policy law pending because Methods.ts is absent |
+| Total for those five safe files                      | 111 passed, 5 pending                                                |
+| Final Schema presence plants                         | 3 red, each restored byte-exact; restored suite passed               |
+| Post-merge format and lint                           | Passed; lint 18 of 18 parts                                          |
+| Post-merge advice-list check against the main parent | All three lists passed                                               |
 
 The three actual final plants restored the directory trigger, swallowed a failed binding load,
 and omitted install from required operation checks. Each made the final Schema presence law fail.

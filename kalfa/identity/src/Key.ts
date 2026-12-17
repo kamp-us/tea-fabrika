@@ -3,6 +3,7 @@
  * an agent of a project, keyed or summoned; and a human's link to an account on another site.
  */
 import { type Array as Arr, type Option, Schema } from "effect";
+
 import type { OutsideAccount } from "./Accounts.ts";
 import { type AgentId, type AgentName, type HumanId, KeyId } from "./Ids.ts";
 
@@ -11,7 +12,15 @@ import { type AgentId, type AgentName, type HumanId, KeyId } from "./Ids.ts";
  *
  * @category models
  */
-export const Kind = Schema.Literals(["human", "window", "agent", "hands", "command", "passkey", "recovery"]);
+export const Kind = Schema.Literals([
+  "human",
+  "window",
+  "agent",
+  "hands",
+  "command",
+  "passkey",
+  "recovery",
+]);
 
 export type Kind = typeof Kind.Type;
 
@@ -21,7 +30,11 @@ export type Kind = typeof Kind.Type;
  *
  * @category models
  */
-export const Origin = Schema.TaggedUnion({ created: {}, granted: { grantedBy: KeyId }, added: { addedBy: KeyId } });
+export const Origin = Schema.TaggedUnion({
+  created: {},
+  granted: { grantedBy: KeyId },
+  added: { addedBy: KeyId },
+});
 
 export type Origin = typeof Origin.Type;
 

@@ -6,6 +6,7 @@
 /// <reference path="./cloudflare-workers.d.ts" />
 import type * as cf from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
+
 import type { Calls, LedgerClass, Sockets } from "../LedgerObject.ts";
 
 /**
@@ -13,7 +14,9 @@ import type { Calls, LedgerClass, Sockets } from "../LedgerObject.ts";
  * for the object's life. A `start` that throws throws from the constructor, so the object refuses to start. Each is a prototype method, since Workers RPC
  * calls a class's methods and never its instance fields, and the platform calls the slots the same way; the class has no other public member.
  */
-export const objectClass = <Env>(start: (ctx: cf.DurableObjectState, env: Env) => Calls & Sockets): LedgerClass<Env> =>
+export const objectClass = <Env>(
+  start: (ctx: cf.DurableObjectState, env: Env) => Calls & Sockets,
+): LedgerClass<Env> =>
   class extends DurableObject<Env> {
     readonly #calls: Calls & Sockets;
 

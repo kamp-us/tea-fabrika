@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import * as catchup from "./catchup.ts";
 import { explore, type Law, type Update, type World } from "./explore.ts";
 import * as lane from "./lane.ts";
@@ -16,7 +17,8 @@ const caught = <S, M extends { readonly type: string }, C>(
 ): readonly string[] => explore({ init, update, world, laws, depth }).broken.map((b) => b.law);
 
 describe("plan task", () => {
-  const run = (update: typeof task.taskStep) => caught(task.taskInit, update, task.taskWorld(), task.taskLaws(), 6);
+  const run = (update: typeof task.taskStep) =>
+    caught(task.taskInit, update, task.taskWorld(), task.taskLaws(), 6);
 
   it("holds on the machine", () => {
     expect(run(task.taskStep)).toEqual([]);
@@ -74,7 +76,9 @@ describe("plan lane", () => {
 
   it("catches a child's name that leaves out its round", () => {
     const world = lane.laneWorld({ views: ["a task not done"] });
-    expect(run(lane.forgetsTheRound, world, 14)).toContain("a child's name always means the same job");
+    expect(run(lane.forgetsTheRound, world, 14)).toContain(
+      "a child's name always means the same job",
+    );
   });
 
   it("catches a fixed cap put back: the lane stops at round 2 on its own count", () => {
@@ -167,6 +171,8 @@ describe("plan lane, with the desk", () => {
 
   it("catches last reviews the stall rule never counts: the flat list runs on past its ask", () => {
     const run = lane.withTheDesk(lane.forgetsTheLastReviews, { finals: [2, 2, 2, 2, 2] });
-    expect(laws(run)).toContain("a list the stall rule asks the owner on starts no child until the owner answers");
+    expect(laws(run)).toContain(
+      "a list the stall rule asks the owner on starts no child until the owner answers",
+    );
   });
 });

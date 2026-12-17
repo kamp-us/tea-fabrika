@@ -23,6 +23,7 @@ import {
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import {
   granted,
   grantSettings,
@@ -50,7 +51,13 @@ type Level = "read" | "write";
 
 /** What each action needs of GitHub, by GitHub's permission names, as the plan's table says. */
 const TABLE: Readonly<Record<Action, Readonly<Record<string, Level>>>> = {
-  read: { contents: "read", pull_requests: "read", issues: "read", checks: "read", statuses: "read" },
+  read: {
+    contents: "read",
+    pull_requests: "read",
+    issues: "read",
+    checks: "read",
+    statuses: "read",
+  },
   push: { contents: "write" },
   open: { pull_requests: "write" },
   close: { pull_requests: "write" },
@@ -81,11 +88,14 @@ export const tableNeeds = (actions: ReadonlyArray<Action>): Readonly<Record<stri
 /** The actions these permissions open by the test's table: each whose every need is held at its level or higher. */
 export const tableOpened = (permissions: Readonly<Record<string, string>>): ReadonlyArray<Action> =>
   AccessGrant.ACTIONS.filter((action) =>
-    Object.entries(TABLE[action]).every(([name, level]) => (RANK[permissions[name] ?? ""] ?? 0) >= (RANK[level] ?? 0)),
+    Object.entries(TABLE[action]).every(
+      ([name, level]) => (RANK[permissions[name] ?? ""] ?? 0) >= (RANK[level] ?? 0),
+    ),
   );
 
 /** The least GitHub opens for an ask: what the permissions it sends open. */
-export const leastOpened = (actions: ReadonlyArray<Action>): ReadonlyArray<Action> => tableOpened(tableNeeds(actions));
+export const leastOpened = (actions: ReadonlyArray<Action>): ReadonlyArray<Action> =>
+  tableOpened(tableNeeds(actions));
 
 /** Every subset of `ACTIONS`, all 512, each in the order of `ACTIONS`. */
 export const SUBSETS: ReadonlyArray<ReadonlyArray<Action>> = Array.from(
@@ -109,7 +119,13 @@ export const addedByRows = (actions: ReadonlyArray<Action>): ReadonlyArray<Actio
     added.add(has("putRefRule") ? "putHostSettings" : "putRefRule");
   }
 
-  if (!has("read") && has("push") && (has("open") || has("close")) && has("comment") && has("postCheck")) {
+  if (
+    !has("read") &&
+    has("push") &&
+    (has("open") || has("close")) &&
+    has("comment") &&
+    has("postCheck")
+  ) {
     added.add("read");
   }
 
@@ -137,7 +153,11 @@ export interface TokenJson {
   readonly expires_at: string;
   readonly permissions?: unknown;
   readonly repository_selection?: unknown;
-  readonly repositories?: ReadonlyArray<{ readonly id: number; readonly name: string; readonly full_name: string }>;
+  readonly repositories?: ReadonlyArray<{
+    readonly id: number;
+    readonly name: string;
+    readonly full_name: string;
+  }>;
 }
 
 /** A client failure the fake gives at one route in place of its answer: a reply GitHub sent, or a failure of the service. */
@@ -162,7 +182,9 @@ interface Faked {
 }
 
 /** The cell the fake answers from, and its controls. */
-class Granting extends Context.Service<Granting, Ref.Ref<Faked>>()("@kalfa/codehost/github/test/Granting") {}
+class Granting extends Context.Service<Granting, Ref.Ref<Faked>>()(
+  "@kalfa/codehost/github/test/Granting",
+) {}
 
 /** The installation id GitHub gives a repository: the same for the same path in any letter case. */
 export const installationOf = (path: string): number => (Hash.string(path.toLowerCase()) >>> 1) + 1;
@@ -185,9 +207,12 @@ const NO_CONTENT: GitHub.Reply = { status: 204, headers: {}, body: "" };
 /** The token a request was sent with, when it is one GitHub handed out and has not ended. */
 const liveToken = (now: Faked, request: GitHub.Request): Option.Option<string> => {
   const token = request.auth._tag === "Token" ? Redacted.value(request.auth.token) : undefined;
-  const has = (list: ReadonlyArray<Redacted.Redacted<string>>) => list.some((each) => Redacted.value(each) === token);
+  const has = (list: ReadonlyArray<Redacted.Redacted<string>>) =>
+    list.some((each) => Redacted.value(each) === token);
 
-  return token !== undefined && has(now.handed) && !has(now.revoked) ? Option.some(token) : Option.none();
+  return token !== undefined && has(now.handed) && !has(now.revoked)
+    ? Option.some(token)
+    : Option.none();
 };
 
 /** A new token, its own each time: two random whole numbers in base 36. */
@@ -198,14 +223,18 @@ const newToken: Effect.Effect<string> = Effect.map(
 
 /** The permissions a token request asked for, read off its body. */
 const askedPermissions = (body: unknown): Readonly<Record<string, string>> =>
-  Schema.decodeUnknownOption(Schema.Struct({ permissions: Schema.Record(Schema.String, Schema.String) }))(body).pipe(
+  Schema.decodeUnknownOption(
+    Schema.Struct({ permissions: Schema.Record(Schema.String, Schema.String) }),
+  )(body).pipe(
     Option.map((each) => each.permissions),
     Option.getOrElse(() => ({})),
   );
 
 /** The installed path a request names, found in any letter case, as GitHub finds a repository. */
 const installedAt = (now: Faked, path: string): Option.Option<RepositoryPath> =>
-  Option.fromNullishOr(now.seed.installed.find((each) => each.toLowerCase() === path.toLowerCase()));
+  Option.fromNullishOr(
+    now.seed.installed.find((each) => each.toLowerCase() === path.toLowerCase()),
+  );
 
 const answer = (
   now: Faked,
@@ -224,7 +253,14 @@ const answer = (
       return Option.match(installedAt(now, path), {
         onNone: () => [NOT_FOUND, now] as const,
         onSome: (installed) =>
-          [reply(200, { id: installationOf(installed), app_slug: SLUG, target_type: "Organization" }), now] as const,
+          [
+            reply(200, {
+              id: installationOf(installed),
+              app_slug: SLUG,
+              target_type: "Organization",
+            }),
+            now,
+          ] as const,
       });
     }
     case TOKEN_ROUTE: {
@@ -263,11 +299,18 @@ const answer = (
         permissions: { ...permissions, metadata: "read" },
         repository_selection: "selected",
         repositories: [
-          { id: installationOf(installed), name: installed.slice(installed.indexOf("/") + 1), full_name: installed },
+          {
+            id: installationOf(installed),
+            name: installed.slice(installed.indexOf("/") + 1),
+            full_name: installed,
+          },
         ],
       };
 
-      return [reply(now.tokenStatus, now.token(written)), { ...now, handed: [...now.handed, Redacted.make(token)] }];
+      return [
+        reply(now.tokenStatus, now.token(written)),
+        { ...now, handed: [...now.handed, Redacted.make(token)] },
+      ];
     }
     case USER_ROUTE: {
       if (Option.isNone(liveToken(now, request))) {
@@ -282,7 +325,8 @@ const answer = (
     case REVOKE_ROUTE: {
       return Option.match(liveToken(now, request), {
         onNone: () => [BAD_CREDENTIALS, now] as const,
-        onSome: (token) => [NO_CONTENT, { ...now, revoked: [...now.revoked, Redacted.make(token)] }] as const,
+        onSome: (token) =>
+          [NO_CONTENT, { ...now, revoked: [...now.revoked, Redacted.make(token)] }] as const,
       });
     }
     default:
@@ -298,7 +342,11 @@ const POLL = Duration.seconds(30);
  */
 const asGitHub = (request: GitHub.Request, reply: GitHub.Reply) =>
   GitHub.GitHub.use((github) => github.send(request)).pipe(
-    Effect.provide(GitHubTest.layer([{ route: request.route, reply: () => reply }], { longestWait: "0 seconds" })),
+    Effect.provide(
+      GitHubTest.layer([{ route: request.route, reply: () => reply }], {
+        longestWait: "0 seconds",
+      }),
+    ),
   );
 
 /** A `GitHub` service that answers from the cell, keeps each request it is sent, and gives a broken route's failure in its place. */
@@ -311,14 +359,21 @@ const fake: Layer.Layer<GitHub.GitHub, never, Granting> = Layer.effect(
           Effect.gen(function* () {
             const at = yield* DateTime.now;
             const token = yield* newToken;
-            const now = yield* Ref.updateAndGet(cell, (held) => ({ ...held, sent: [...held.sent, request] }));
+            const now = yield* Ref.updateAndGet(cell, (held) => ({
+              ...held,
+              sent: [...held.sent, request],
+            }));
             const broken = Option.filter(now.broken, ([route]) => route === request.route);
 
             if (Option.isSome(broken)) {
               const [, how] = broken.value;
 
               return how._tag === "Reply"
-                ? yield* asGitHub(request, { status: how.status, headers: JSON_HEADERS, body: how.body })
+                ? yield* asGitHub(request, {
+                    status: how.status,
+                    headers: JSON_HEADERS,
+                    body: how.body,
+                  })
                 : yield* Effect.fail(how.error);
             }
 
@@ -365,7 +420,10 @@ export const grantsOn = (
   how: Partial<Pick<Faked, "token" | "tokenStatus" | "broken" | "slow">> = {},
   options?: Parameters<typeof CodeHostGitHub.grants>[1],
 ): Layer.Layer<AccessGrant.AccessGrants | Granting> =>
-  CodeHostGitHub.grants(settings, options).pipe(Layer.provide(fake), Layer.provideMerge(cellOf(seed, how)));
+  CodeHostGitHub.grants(settings, options).pipe(
+    Layer.provide(fake),
+    Layer.provideMerge(cellOf(seed, how)),
+  );
 
 /** What the fake holds now. */
 const held: Effect.Effect<Faked, never, Granting> = Granting.use(Ref.get);
@@ -383,7 +441,10 @@ export const grantSubject: CodeHostTest.GrantSubject<Granting> = {
 // ---------------------------------------------------------------------------------------------------------
 
 /** A seed of a world: installed on the asked repository, as the world's account, opening what is asked, for twice its `lasts`, with these changes. */
-const seedOf = (world: GrantWorld, how: Partial<CodeHostTest.GrantSeed> = {}): CodeHostTest.GrantSeed => ({
+const seedOf = (
+  world: GrantWorld,
+  how: Partial<CodeHostTest.GrantSeed> = {},
+): CodeHostTest.GrantSeed => ({
   installed: [world.repository],
   account: { id: world.account.id, name: world.account.name },
   opens: Option.none(),
@@ -456,13 +517,18 @@ export const grantInterrupted = (
     const exit = yield* interruptGrant(timed, Duration.divideUnsafe(slow[1], 2), slow[1]);
 
     return { exit, ended, now: yield* held };
-  }).pipe(Effect.provide(grantsOn(seedOf(world, seed), grantSettings(world, wider), { slow: Option.some(slow) })));
+  }).pipe(
+    Effect.provide(
+      grantsOn(seedOf(world, seed), grantSettings(world, wider), { slow: Option.some(slow) }),
+    ),
+  );
 
 /** What a grant's answer was, in one line: a grant of its actions, a refusal with its reason, or a failure's tag. */
 export const seen = (answer: Result.Result<AccessGrant.AccessGrant, { readonly _tag: string }>) =>
   Result.isSuccess(answer)
     ? `a grant of [${answer.success.given.actions.join(", ")}]`
-    : (Predicate.isTagged(answer.failure, "GrantRefused") || Predicate.isTagged(answer.failure, "HostRefused")) &&
+    : (Predicate.isTagged(answer.failure, "GrantRefused") ||
+          Predicate.isTagged(answer.failure, "HostRefused")) &&
         Predicate.hasProperty(answer.failure, "reason")
       ? `${answer.failure._tag} ${String(answer.failure.reason)}`
       : answer.failure._tag;
@@ -477,7 +543,9 @@ export const permissionsOf = (written: TokenJson): Readonly<Record<string, strin
 
 /** The client failure an error holds as its hidden cause. */
 export const causeOf = (error: unknown): unknown =>
-  Predicate.hasProperty(error, "cause") && Redacted.isRedacted(error.cause) ? Redacted.value(error.cause) : undefined;
+  Predicate.hasProperty(error, "cause") && Redacted.isRedacted(error.cause)
+    ? Redacted.value(error.cause)
+    : undefined;
 
 /** The reason of a client failure, or `RateLimited`. */
 export const reasonOf = (failure: unknown): string | undefined =>
@@ -497,9 +565,18 @@ export const reasonOf = (failure: unknown): string | undefined =>
 interface StepFailure {
   readonly label: string;
   readonly broken: Broken;
-  readonly expected: "HostUnavailable" | `HostRefused ${Errors.HostRefused["reason"]}` | "HostUnreadable";
+  readonly expected:
+    | "HostUnavailable"
+    | `HostRefused ${Errors.HostRefused["reason"]}`
+    | "HostUnreadable";
   /** The reason the hidden cause holds, or `RateLimited` for a rate limit. */
-  readonly cause: "ClientError" | "ServerError" | "Unavailable" | "Undecodable" | "LoginFailed" | "RateLimited";
+  readonly cause:
+    | "ClientError"
+    | "ServerError"
+    | "Unavailable"
+    | "Undecodable"
+    | "LoginFailed"
+    | "RateLimited";
 }
 
 const fails = (operation: string, reason: GitHub.GitHubError["reason"]): Broken => ({
@@ -507,7 +584,11 @@ const fails = (operation: string, reason: GitHub.GitHubError["reason"]): Broken 
   error: new GitHub.GitHubError({ operation, reason }),
 });
 
-const replies = (status: number, value: unknown): Broken => ({ _tag: "Reply", status, body: JSON.stringify(value) });
+const replies = (status: number, value: unknown): Broken => ({
+  _tag: "Reply",
+  status,
+  body: JSON.stringify(value),
+});
 
 /** (f1) to (f9) at one route: every class of the plan's failure table. */
 export const stepFailures = (route: string, until: DateTime.Utc): ReadonlyArray<StepFailure> => [
@@ -519,7 +600,9 @@ export const stepFailures = (route: string, until: DateTime.Utc): ReadonlyArray<
   },
   {
     label: "(f2) 422",
-    broken: replies(422, { message: "The permissions requested are not granted to this installation." }),
+    broken: replies(422, {
+      message: "The permissions requested are not granted to this installation.",
+    }),
     expected: "HostRefused denied",
     cause: "ClientError",
   },
@@ -542,17 +625,33 @@ export const stepFailures = (route: string, until: DateTime.Utc): ReadonlyArray<
     expected: "HostUnavailable",
     cause: "RateLimited",
   },
-  { label: "(f4) 500", broken: replies(500, {}), expected: "HostUnavailable", cause: "ServerError" },
-  { label: "(f4) 503", broken: replies(503, {}), expected: "HostUnavailable", cause: "ServerError" },
+  {
+    label: "(f4) 500",
+    broken: replies(500, {}),
+    expected: "HostUnavailable",
+    cause: "ServerError",
+  },
+  {
+    label: "(f4) 503",
+    broken: replies(503, {}),
+    expected: "HostUnavailable",
+    cause: "ServerError",
+  },
   {
     label: "(f5) Unavailable",
-    broken: fails(route, new GitHub.Unavailable({ mayHaveApplied: false, cause: new Error("socket hang up") })),
+    broken: fails(
+      route,
+      new GitHub.Unavailable({ mayHaveApplied: false, cause: new Error("socket hang up") }),
+    ),
     expected: "HostUnavailable",
     cause: "Unavailable",
   },
   {
     label: "(f6) RateLimited",
-    broken: { _tag: "Fails", error: new GitHub.RateLimited({ operation: route, until, limit: "primary" }) },
+    broken: {
+      _tag: "Fails",
+      error: new GitHub.RateLimited({ operation: route, until, limit: "primary" }),
+    },
     expected: "HostUnavailable",
     cause: "RateLimited",
   },
@@ -560,7 +659,10 @@ export const stepFailures = (route: string, until: DateTime.Utc): ReadonlyArray<
     label: "(f7) LoginFailed over KeyRefused",
     broken: fails(
       route,
-      new GitHub.LoginFailed({ login: "app", cause: new GitHub.KeyRefused({ message: "only PKCS#8 is taken" }) }),
+      new GitHub.LoginFailed({
+        login: "app",
+        cause: new GitHub.KeyRefused({ message: "only PKCS#8 is taken" }),
+      }),
     ),
     expected: "HostRefused login",
     cause: "LoginFailed",
@@ -569,7 +671,10 @@ export const stepFailures = (route: string, until: DateTime.Utc): ReadonlyArray<
     label: "(f8) LoginFailed over a 5xx",
     broken: fails(
       route,
-      new GitHub.LoginFailed({ login: "app", cause: new GitHub.ServerError({ status: 502, mayHaveApplied: false }) }),
+      new GitHub.LoginFailed({
+        login: "app",
+        cause: new GitHub.ServerError({ status: 502, mayHaveApplied: false }),
+      }),
     ),
     expected: "HostUnavailable",
     cause: "LoginFailed",
@@ -605,7 +710,10 @@ export const grantOf = (
     {
       give: () =>
         Effect.succeed({
-          account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(4242), name: "a-test-app[bot]" }),
+          account: new HostAccount.HostAccount({
+            id: HostAccount.AccountId.make(4242),
+            name: "a-test-app[bot]",
+          }),
           repositories: [repository],
           actions,
           expires,
@@ -619,13 +727,16 @@ export const grantOf = (
   const [first = "read", ...rest] = actions;
   const ask = AccessGrant.ask(repository, [first, ...rest], { proof: GrantProof });
 
-  return service
-    .grant(ask)
-    .pipe(
-      Effect.provideService(GrantProof, { object: AccessGrant.object(repository), actions: ask.actions }),
-      Effect.orDie,
-    );
+  return service.grant(ask).pipe(
+    Effect.provideService(GrantProof, {
+      object: AccessGrant.object(repository),
+      actions: ask.actions,
+    }),
+    Effect.orDie,
+  );
 };
 
 /** The proof key the stand-in grants are asked with. */
-class GrantProof extends Context.Service<GrantProof, AccessGrant.Proof>()("@kalfa/codehost/github/test/GrantProof") {}
+class GrantProof extends Context.Service<GrantProof, AccessGrant.Proof>()(
+  "@kalfa/codehost/github/test/GrantProof",
+) {}

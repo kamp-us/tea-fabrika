@@ -1,8 +1,18 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
+
 import { Schema } from "effect";
+
 import { assemble } from "./Input.ts";
 
 const rulesFile = "boundary-rules.json";
@@ -56,12 +66,17 @@ function readText(edge: Edge, path: string) {
   try {
     return edge.read(path);
   } catch (cause) {
-    throw new Error(`${path}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    throw new Error(`${path}: ${cause instanceof Error ? cause.message : String(cause)}`, {
+      cause,
+    });
   }
 }
 
 function discover(edge: Edge, cwd: string) {
-  const result = edge.command("pnpm", ["list", "--recursive", "--depth", "-1", "--json"], { cwd, stdio: "pipe" });
+  const result = edge.command("pnpm", ["list", "--recursive", "--depth", "-1", "--json"], {
+    cwd,
+    stdio: "pipe",
+  });
   if (result.error || result.status !== 0) {
     throw new Error(
       `pnpm list (${cwd}): ${result.error?.message ?? result.signal ?? result.status}: ${result.stderr ?? ""}`,
@@ -71,7 +86,10 @@ function discover(edge: Edge, cwd: string) {
   try {
     projects = readProjects(result.stdout);
   } catch (cause) {
-    throw new Error(`pnpm list (${cwd}): ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    throw new Error(
+      `pnpm list (${cwd}): ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    );
   }
   const names = new Set<string>();
   const dirs = new Set<string>();
@@ -86,7 +104,9 @@ function discover(edge: Edge, cwd: string) {
       isAbsolute(rel) ||
       edge.realpath(path) !== path
     ) {
-      throw new Error(`pnpm list: ${name} has a noncanonical or outside workspace directory ${path}`);
+      throw new Error(
+        `pnpm list: ${name} has a noncanonical or outside workspace directory ${path}`,
+      );
     }
     if (names.has(name) || dirs.has(path))
       throw new Error(`pnpm list: duplicate workspace name or directory: ${name} (${path})`);
@@ -113,12 +133,18 @@ export function runBoundaries(cwd: string, edge = nodeEdge): number {
     try {
       const input = join(scratch, rulesFile);
       edge.write(input, JSON.stringify(rules));
-      const result = edge.command("code-graph", [".", "--boundaries", "--ci", "--boundary-rules", input], {
-        cwd: root,
-        stdio: "inherit",
-      });
+      const result = edge.command(
+        "code-graph",
+        [".", "--boundaries", "--ci", "--boundary-rules", input],
+        {
+          cwd: root,
+          stdio: "inherit",
+        },
+      );
       if (result.error || result.status === null) {
-        throw new Error(`code-graph: ${result.error?.message ?? result.signal ?? "missing exit status"}`);
+        throw new Error(
+          `code-graph: ${result.error?.message ?? result.signal ?? "missing exit status"}`,
+        );
       }
       return result.status;
     } finally {
@@ -132,6 +158,8 @@ export function runBoundaries(cwd: string, edge = nodeEdge): number {
 
 /** The nearest folder at or above `from` that holds a pnpm-workspace.yaml: the workspace whose rules this checks. */
 const workspaceRoot = (from: string): string =>
-  existsSync(join(from, "pnpm-workspace.yaml")) || dirname(from) === from ? from : workspaceRoot(dirname(from));
+  existsSync(join(from, "pnpm-workspace.yaml")) || dirname(from) === from
+    ? from
+    : workspaceRoot(dirname(from));
 
 if (import.meta.main) process.exitCode = runBoundaries(workspaceRoot(process.cwd()));

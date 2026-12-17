@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { type AskId, askId, planOf, taskId, ticketId, ticketOf } from "../ids.ts";
 import { changedLines } from "../stages/plan/lines.ts";
 import { revisionOfDraft } from "../stages/plan/plan.ts";
@@ -76,7 +77,14 @@ describe("plan approvals: the six 86b plans", () => {
     const asks = only(desk.open(), "plan");
     expect(asks.map((a) => numberOf(a.plan))).toEqual(["367", "393", "490", "504", "565", "579"]);
     expect(asks.map((a) => a.data.questions.length)).toEqual([1, 3, 0, 2, 1, 1]);
-    expect(asks.map((a) => a.problems.length > 0)).toEqual([false, false, false, true, false, false]);
+    expect(asks.map((a) => a.problems.length > 0)).toEqual([
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+    ]);
     expect(asks.every((a) => a.version === 1 && a.since === null)).toBe(true);
     expect(asks.map((a) => a.at)).toEqual([1, 2, 3, 4, 5, 6]);
   });
@@ -92,7 +100,9 @@ describe("plan approvals: the six 86b plans", () => {
         to: "Opt-in: B4 does not count by default.",
       }).next,
     ).toEqual({ do: "replan", line: "q1", to: "Opt-in: B4 does not count by default." });
-    expect(desk.answer(a504!.id, { kind: "no", why: "not now: the Check could not pass it" }).next).toEqual({
+    expect(
+      desk.answer(a504!.id, { kind: "no", why: "not now: the Check could not pass it" }).next,
+    ).toEqual({
       do: "close",
       why: "not now: the Check could not pass it",
     });
@@ -146,7 +156,9 @@ describe("plan approvals: the six 86b plans", () => {
         .filter((a) => a.plan === a393.plan)
         .map((a) => a.version),
     ).toEqual([2]);
-    expect(desk.answer(a393.id, { kind: "approve" }).problem).toBe("a newer version of this plan is waiting instead");
+    expect(desk.answer(a393.id, { kind: "approve" }).problem).toBe(
+      "a newer version of this plan is waiting instead",
+    );
   });
 
   it("a ticket sort folded in waits for the next version, which covers it; the plan closes it", () => {
@@ -187,7 +199,8 @@ describe("a stuck task", () => {
     }
 
     const a367 = plans[0]!;
-    const review = (open: number) => desk.add({ type: "reviewed", plan: a367.plan, task: T1, open });
+    const review = (open: number) =>
+      desk.add({ type: "reviewed", plan: a367.plan, task: T1, open });
     return { desk, plan: a367.plan, review };
   };
 
@@ -257,7 +270,10 @@ describe("a stuck task", () => {
     }
 
     const [stuck] = only(desk.open(), "stuck");
-    expect(desk.answer(stuck!.id, { kind: "remove" }).next).toEqual({ do: "remove_task", task: T1 });
+    expect(desk.answer(stuck!.id, { kind: "remove" }).next).toEqual({
+      do: "remove_task",
+      task: T1,
+    });
 
     for (const open of [3, 3, 3, 3]) {
       review(open);
@@ -275,7 +291,9 @@ describe("a stuck task", () => {
 
     expect(desk.open()).toEqual([]);
     review(2);
-    expect(only(desk.open(), "stuck")).toMatchObject([{ task: T1, why: "no_progress", time: 1, open: [1, 2, 1, 2] }]);
+    expect(only(desk.open(), "stuck")).toMatchObject([
+      { task: T1, why: "no_progress", time: 1, open: [1, 2, 1, 2] },
+    ]);
   });
 
   it("a list that reached 0 starts the count fully over: 0, then 1, 1 is one stall", () => {
@@ -447,7 +465,9 @@ describe("answers the core refuses, keeping nothing", () => {
     const desk = book(planned());
     const [first] = desk.open();
     desk.answer(first!.id, { kind: "approve" });
-    expect(desk.answer(first!.id, { kind: "no", why: "changed my mind" }).problem).toBe("this ask is already answered");
+    expect(desk.answer(first!.id, { kind: "no", why: "changed my mind" }).problem).toBe(
+      "this ask is already answered",
+    );
   });
 });
 
@@ -473,7 +493,8 @@ describe("a build, held by whoever holds builds", () => {
     question: "Is this right?",
     attachments: shots,
   };
-  const ready = (desk: ReturnType<typeof book>) => readyBuilds(foldLedger(desk.entries)).map((b) => b.build);
+  const ready = (desk: ReturnType<typeof book>) =>
+    readyBuilds(foldLedger(desk.entries)).map((b) => b.build);
 
   it("held by nobody, it is ready at once; held by one, only once that one is heard", () => {
     expect(ready(book([...planned(), built(0)]))).toEqual([1]);
@@ -490,7 +511,9 @@ describe("a build, held by whoever holds builds", () => {
     const [ask] = only(desk.open(), "check");
     expect(ask).toMatchObject({ build: 1, by: "ui", attachments: shots });
     expect(ready(desk)).toEqual([]);
-    expect(desk.answer(ask!.id, { kind: "approve" }).problem).toBe("a check ask takes yes, no, not approve");
+    expect(desk.answer(ask!.id, { kind: "approve" }).problem).toBe(
+      "a check ask takes yes, no, not approve",
+    );
     expect(desk.answer(ask!.id, { kind: "yes" }).next).toEqual({ do: "ship", task: T1, build: 1 });
     expect(ready(desk)).toEqual([1]);
   });
@@ -498,7 +521,9 @@ describe("a build, held by whoever holds builds", () => {
   it("no, with a note: it never ships, the note is a new criterion, the next build is build 2", () => {
     const desk = book([...planned(), built(1), check]);
     const [ask] = only(desk.open(), "check");
-    expect(desk.answer(ask!.id, { kind: "no", why: " The empty state says nothing " }).next).toEqual({
+    expect(
+      desk.answer(ask!.id, { kind: "no", why: " The empty state says nothing " }).next,
+    ).toEqual({
       do: "rebuild",
       task: T1,
       criterion: "The empty state says nothing",

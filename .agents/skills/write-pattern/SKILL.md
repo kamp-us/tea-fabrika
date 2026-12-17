@@ -33,12 +33,12 @@ flowchart TD
 
 Four places sit next to each other, and material often arrives in the wrong one's clothes:
 
-| Place | Holds |
-|---|---|
-| `.kalfa/patterns/` | how the code is shaped now |
-| `.kalfa/decisions/` | why, and its history |
-| `.kalfa/glossary/GLOSSARY-MAP.md` and each context's `GLOSSARY.md` | what a word means |
-| `experiments/` and `field/` | what was measured, on a date |
+| Place                                                              | Holds                        |
+| ------------------------------------------------------------------ | ---------------------------- |
+| `.kalfa/patterns/`                                                 | how the code is shaped now   |
+| `.kalfa/decisions/`                                                | why, and its history         |
+| `.kalfa/glossary/GLOSSARY-MAP.md` and each context's `GLOSSARY.md` | what a word means            |
+| `experiments/` and `field/`                                        | what was measured, on a date |
 
 The mix-up that really happens is **the why**. A pattern doc that argues why a choice was made has
 swallowed a decision, and the swallowed copy is the one that rots: the decision file is kept, your
@@ -131,7 +131,7 @@ tree. Check it, but do not treat it as a dead pointer.
 **The source is the authority and the doc is the claim.** When they disagree, the doc is wrong. That
 holds most of all in a re-ground: the doc you are fixing is the least trustworthy thing you will read,
 since you were sent to correct it. Read the shape out of the code and the tests first (a test that
-exercises the shape *is* the worked example, cleaned up), then check the old prose against what you
+exercises the shape _is_ the worked example, cleaned up), then check the old prose against what you
 found. Reading the doc first anchors you to the claim you are meant to test.
 
 Every rule, default and anti-pattern points at a real file with `path:line`. If you cannot point at
@@ -216,12 +216,12 @@ The Mermaid rules, which diagram fits which idea and what breaks on GitHub are i
 
 ## End as exactly one of these
 
-| Result | What happened |
-|---|---|
-| **recorded** | a new doc exists with its frontmatter; not committed |
-| **re-grounded** | an existing doc now matches its source; edits not committed |
-| **declined** | below the bar, or a why already carried at its one home; name which; nothing written |
-| **routed** | another place owns it, named; nothing written here |
+| Result          | What happened                                                                        |
+| --------------- | ------------------------------------------------------------------------------------ |
+| **recorded**    | a new doc exists with its frontmatter; not committed                                 |
+| **re-grounded** | an existing doc now matches its source; edits not committed                          |
+| **declined**    | below the bar, or a why already carried at its one home; name which; nothing written |
+| **routed**      | another place owns it, named; nothing written here                                   |
 
 Report the result, the doc's path, and for a re-ground what changed and which `path:line` proved it.
 

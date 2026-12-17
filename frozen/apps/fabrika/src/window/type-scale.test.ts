@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 // The type scale means what its names say: --fs-body is 13px, in every window and popover. It was
@@ -16,19 +17,24 @@ const RESET = readFileSync(join(import.meta.dirname, "manti-reset.css"), "utf8")
  * The design package's tokens (P31): the scale, and Manti's tokens set from it, so Manti's parts
  * draw their text from it. Found by its name, as the build finds it.
  */
-const TOKENS = readFileSync(fileURLToPath(import.meta.resolve("@kampus/fabrika-design/tokens.css")), "utf8");
+const TOKENS = readFileSync(
+  fileURLToPath(import.meta.resolve("@kampus/fabrika-design/tokens.css")),
+  "utf8",
+);
 
 /** Each innermost rule of a stylesheet: its selector and its declarations, comments gone. */
 const rulesOf = (css: string) =>
-  [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector = "", body = ""]) => ({
-    selector: selector.trim().replace(/\s+/g, " "),
-    says: new Map(
-      body
-        .split(";")
-        .map((d) => d.split(":").map((s) => s.trim()))
-        .filter((d): d is [string, string] => d.length === 2 && d[0] !== ""),
-    ),
-  }));
+  [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(
+    ([, selector = "", body = ""]) => ({
+      selector: selector.trim().replace(/\s+/g, " "),
+      says: new Map(
+        body
+          .split(";")
+          .map((d) => d.split(":").map((s) => s.trim()))
+          .filter((d): d is [string, string] => d.length === 2 && d[0] !== ""),
+      ),
+    }),
+  );
 
 /** A font size in px, given the root's: `13px`, or `0.8125rem` against the root. */
 const pxOf = (size: string, root: number): number => {

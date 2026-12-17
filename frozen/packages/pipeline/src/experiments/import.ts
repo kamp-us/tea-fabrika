@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from "effect";
+
 import { Title } from "../tickets/ticket.ts";
 import {
   byNumber,
@@ -231,7 +232,9 @@ const numbers = (value: Json, depth: number): [string[], number][] => {
 /** Whether a value holds a number anywhere, lists too. */
 const anyNumber = (value: Json): boolean =>
   typeof value === "number" ||
-  (Array.isArray(value) ? value.some(anyNumber) : isObject(value) && Object.values(value).some(anyNumber));
+  (Array.isArray(value)
+    ? value.some(anyNumber)
+    : isObject(value) && Object.values(value).some(anyNumber));
 
 /** Every key name in a value whose value is a number and whose name matches, lists too. */
 const namesMatching = (value: Json, test: RegExp, into: Set<string>): void => {
@@ -284,7 +287,10 @@ const itemName = (o: { readonly [k: string]: Json }, i: number): string => {
   for (const k of NAMES) {
     const v = o[k];
 
-    if ((typeof v === "string" && v !== "" && !/[\r\n]/.test(v) && v.length <= 200) || typeof v === "number") {
+    if (
+      (typeof v === "string" && v !== "" && !/[\r\n]/.test(v) && v.length <= 200) ||
+      typeof v === "number"
+    ) {
       return String(v);
     }
   }
@@ -347,7 +353,9 @@ const readResult = (json: Json) => {
       : null;
   const params: Record<string, unknown> = isObject(json)
     ? Object.fromEntries(
-        Object.entries(json).filter(([, v]) => typeof v === "boolean" || (typeof v === "string" && v.length <= 200)),
+        Object.entries(json).filter(
+          ([, v]) => typeof v === "boolean" || (typeof v === "string" && v.length <= 200),
+        ),
       )
     : {};
   return { metrics, cut, cases, usd, tokens, params };
@@ -422,7 +430,9 @@ export function transform(files: {
       return n === undefined ? [] : [{ n, text: s.text }];
     })
     .sort((a, b) => byNumber(a.n, b.n));
-  const writers = (name: string) => [...new Set(scripts.filter((s) => s.text.includes(name)).map((s) => s.n))];
+  const writers = (name: string) => [
+    ...new Set(scripts.filter((s) => s.text.includes(name)).map((s) => s.n)),
+  ];
 
   const costNames: Record<string, number> = {};
   const tokenNames: Record<string, number> = {};
@@ -481,7 +491,8 @@ export function transform(files: {
       c.manyScripts++;
     }
 
-    const n = prefix !== undefined && experiments.has(prefix) ? prefix : (byIndex ?? prefix ?? byScript[0]);
+    const n =
+      prefix !== undefined && experiments.has(prefix) ? prefix : (byIndex ?? prefix ?? byScript[0]);
 
     if (n === undefined) {
       c.unplaced++;
@@ -490,7 +501,11 @@ export function transform(files: {
 
     if (!experiments.has(n)) {
       c.noWriteUp++;
-      experiments.set(n, { n, title: `Results ${file.name.replace(/\.json$/, "")}`, writeUp: null });
+      experiments.set(n, {
+        n,
+        title: `Results ${file.name.replace(/\.json$/, "")}`,
+        writeUp: null,
+      });
     }
 
     for (const [names, test] of [

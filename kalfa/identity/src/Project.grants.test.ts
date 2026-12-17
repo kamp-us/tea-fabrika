@@ -1,6 +1,7 @@
 // G1 and G2: what a grant makes and when a key, agent id or name can be granted.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option } from "effect";
+
 import {
   agentFor,
   agentsFor,
@@ -68,15 +69,19 @@ it.effect.prop(
 
       // (m): a key that is in. (n): a key that is out.
       for (const n of livesIn(fixture.model)) {
-        expect(answer(project.apply(kept(signedMove(ctx, grant(N.D, n))))), `(m) key ${n} is in: KeyKnown`).toBe(
-          "KeyKnown",
-        );
+        expect(
+          answer(project.apply(kept(signedMove(ctx, grant(N.D, n))))),
+          `(m) key ${n} is in: KeyKnown`,
+        ).toBe("KeyKnown");
       }
 
-      for (const n of fixture.model.rows.filter((row) => row.out !== undefined).map((row) => row.n)) {
-        expect(answer(project.apply(kept(signedMove(ctx, grant(N.L, n))))), `(n) key ${n} is out: KeyKnown`).toBe(
-          "KeyKnown",
-        );
+      for (const n of fixture.model.rows
+        .filter((row) => row.out !== undefined)
+        .map((row) => row.n)) {
+        expect(
+          answer(project.apply(kept(signedMove(ctx, grant(N.L, n))))),
+          `(n) key ${n} is out: KeyKnown`,
+        ).toBe("KeyKnown");
       }
     }),
   { arbitrary: { runs: 50, seed: SEED } },
@@ -108,14 +113,26 @@ it.effect.prop(
         const agent = move.agent ?? agentFor(move.target);
 
         expect(answer(next), `${label}: taken`).toBe("ok");
-        expect(agentsHeld(succeeded(next)), `${label}: the agent is last, the others as they were`).toEqual([
+        expect(
+          agentsHeld(succeeded(next)),
+          `${label}: the agent is last, the others as they were`,
+        ).toEqual([
           ...agentsHeld(project),
-          { id: agent.id, name: agent.name, human: ctx.human, key: Option.some(pair(move.target).key) },
+          {
+            id: agent.id,
+            name: agent.name,
+            human: ctx.human,
+            key: Option.some(pair(move.target).key),
+          },
         ]);
-        expect(keysHeld(succeeded(next)).at(-1)?.id, `${label}: and its key is in`).toBe(pair(move.target).key);
+        expect(keysHeld(succeeded(next)).at(-1)?.id, `${label}: and its key is in`).toBe(
+          pair(move.target).key,
+        );
       };
 
-      expect(agentsHeld(project), "the fixture's agents: A, in, and R2, out").toEqual(agentsFor(ctx, fixture.model));
+      expect(agentsHeld(project), "the fixture's agents: A, in, and R2, out").toEqual(
+        agentsFor(ctx, fixture.model),
+      );
       expect(agentsHeld(project).length, "two agents").toBe(2);
 
       // A fresh agent, granted by the device and by a second human key, with the scene's drawn id and name, and with a fresh one.
@@ -136,7 +153,10 @@ it.effect.prop(
           ).toBe(verdict.reason);
         }
 
-        lands(agentGrant(signer, 610 + signer, { id: id("f"), name: name("f") }), `key ${signer} grants a fresh agent`);
+        lands(
+          agentGrant(signer, 610 + signer, { id: id("f"), name: name("f") }),
+          `key ${signer} grants a fresh agent`,
+        );
       }
 
       // (n1): A's id, A in; R2's id, R2 out.
@@ -145,14 +165,22 @@ it.effect.prop(
         ["out", N.R2],
       ] as const) {
         expect(
-          answer(project.apply(kept(signedMove(ctx, agentGrant(N.D, 620, { id: agentFor(n).id, name: name("n1") }))))),
+          answer(
+            project.apply(
+              kept(signedMove(ctx, agentGrant(N.D, 620, { id: agentFor(n).id, name: name("n1") }))),
+            ),
+          ),
           `(n1) the id of an agent whose key is ${label}`,
         ).toBe("AgentKnown");
       }
 
       // (n2): A's name, A in.
       expect(
-        answer(project.apply(kept(signedMove(ctx, agentGrant(N.L, 621, { id: id("n2"), name: agentFor(N.A).name }))))),
+        answer(
+          project.apply(
+            kept(signedMove(ctx, agentGrant(N.L, 621, { id: id("n2"), name: agentFor(N.A).name }))),
+          ),
+        ),
         "(n2) the name of an agent whose key is in",
       ).toBe("NameTaken");
 
@@ -164,18 +192,28 @@ it.effect.prop(
 
       // (n4): an agent field that does not fit the kind, signed validly by the device.
       for (const { id: label, body } of misnamed(ctx, 623)) {
-        expect(answer(project.apply(kept(signText(body, pair(N.D))))), `(n4) ${label}`).toBe("NotAChange");
+        expect(answer(project.apply(kept(signText(body, pair(N.D))))), `(n4) ${label}`).toBe(
+          "NotAChange",
+        );
       }
 
       // A revoke of A frees its name, and never its id.
       const freed = succeeded(project.apply(kept(signedMove(ctx, revoke(N.D, N.A)))));
 
       expect(
-        answer(freed.apply(kept(signedMove(ctx, agentGrant(N.D, 624, { id: id("n5"), name: agentFor(N.A).name }))))),
+        answer(
+          freed.apply(
+            kept(signedMove(ctx, agentGrant(N.D, 624, { id: id("n5"), name: agentFor(N.A).name }))),
+          ),
+        ),
         "A's name, once A is out",
       ).toBe("ok");
       expect(
-        answer(freed.apply(kept(signedMove(ctx, agentGrant(N.D, 625, { id: agentFor(N.A).id, name: name("n5") }))))),
+        answer(
+          freed.apply(
+            kept(signedMove(ctx, agentGrant(N.D, 625, { id: agentFor(N.A).id, name: name("n5") }))),
+          ),
+        ),
         "A's id, once A is out",
       ).toBe("AgentKnown");
     }),

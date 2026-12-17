@@ -5,6 +5,7 @@
 import type { RelationshipStore } from "@kalfa/permissions";
 import * as MemoryStore from "@kalfa/permissions/memory";
 import type { Layer } from "effect";
+
 import { model } from "./Model.ts";
 import type { Row } from "./Settings.ts";
 
@@ -13,4 +14,5 @@ import type { Row } from "./Settings.ts";
  *
  * @category layers
  */
-export const layer = (rows: ReadonlyArray<Row>): Layer.Layer<RelationshipStore> => MemoryStore.layer(model, rows);
+export const layer = (rows: ReadonlyArray<Row>): Layer.Layer<RelationshipStore> =>
+  MemoryStore.layer(model, rows);

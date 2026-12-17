@@ -8,6 +8,7 @@
 import { Effect, Function, Option, Predicate, Schema, SchemaTransformation } from "effect";
 import type { Duration, Scope } from "effect";
 import { Socket } from "effect/socket";
+
 import type { Format, FormatError } from "./Format.ts";
 import type { Frame } from "./Frame.ts";
 import * as Connection from "./internal/connection.ts";
@@ -37,10 +38,10 @@ const Ping = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
  *
  * @category errors
  */
-export class NoSharedVersion extends Schema.TaggedError<NoSharedVersion, { readonly brand: unique symbol }>()(
-  "NoSharedVersion",
-  { client: Schema.Array(Schema.Int), gateway: Schema.Array(Schema.Int) },
-) {}
+export class NoSharedVersion extends Schema.TaggedError<
+  NoSharedVersion,
+  { readonly brand: unique symbol }
+>()("NoSharedVersion", { client: Schema.Array(Schema.Int), gateway: Schema.Array(Schema.Int) }) {}
 
 /**
  * What `connect` gives back: the version the gateway picked, its ping interval, the app's answer, and the open socket.
@@ -94,7 +95,9 @@ type AnswerCase<A extends Schema.Top> = ReturnType<
 // Each app schema's hello and answer schemas, built on its first use and held only while the app holds its schema: a new schema is a
 // new AST, which misses Effect's compile cache, and an app may make schemas at run time.
 const helloValues = Function.memoize((proof: Schema.Top) => helloValue(proof));
-const answerValues = Function.memoize((answer: Schema.Top) => Schema.Union([answerCase(answer), NoSharedVersion]));
+const answerValues = Function.memoize((answer: Schema.Top) =>
+  Schema.Union([answerCase(answer), NoSharedVersion]),
+);
 
 // The one cast in each: the cache cannot carry each key's type, and the value was built from this very key.
 const HelloValue = <H extends Schema.Top>(proof: H) => helloValues(proof) as HelloValue<H>;
@@ -103,7 +106,10 @@ const AnswerValue = <A extends Schema.Top>(answer: A) =>
   answerValues(answer) as Schema.Union<readonly [AnswerCase<A>, typeof NoSharedVersion]>;
 
 // The highest version in both lists, when there is one.
-const pick = (client: ReadonlyArray<number>, gateway: ReadonlyArray<number>): Option.Option<number> =>
+const pick = (
+  client: ReadonlyArray<number>,
+  gateway: ReadonlyArray<number>,
+): Option.Option<number> =>
   Option.fromNullishOr(
     client
       .filter((version) => gateway.includes(version))
@@ -113,7 +119,11 @@ const pick = (client: ReadonlyArray<number>, gateway: ReadonlyArray<number>): Op
       ),
   );
 
-const describe = (version: number, versions: ReadonlyArray<number>, features: ReadonlyArray<string>) =>
+const describe = (
+  version: number,
+  versions: ReadonlyArray<number>,
+  features: ReadonlyArray<string>,
+) =>
   Effect.annotateCurrentSpan({
     "kalfa.transport.version": version,
     "kalfa.transport.versions": versions,
@@ -147,7 +157,13 @@ export const connect = Effect.fn("transport.connect")(function* <
 }): Effect.fn.Return<
   Connected<A["Type"]>,
   NoSharedVersion | Socket.SocketError | FormatError | Stalled | E,
-  Socket.Socket | Format | Scope.Scope | R | C["DecodingServices"] | H["EncodingServices"] | A["DecodingServices"]
+  | Socket.Socket
+  | Format
+  | Scope.Scope
+  | R
+  | C["DecodingServices"]
+  | H["EncodingServices"]
+  | A["DecodingServices"]
 > {
   const connection = yield* Connection.open(yield* Socket.Socket);
   const wait = yield* ConnectWait;
@@ -155,7 +171,10 @@ export const connect = Effect.fn("transport.connect")(function* <
   // The read of one of the gateway's frames, which fails with `Stalled` when the frame has not come within the wait. The wait starts with
   // the read, so the app's `make` never counts against it.
   const within = (waiting: "challenge" | "answer") =>
-    Effect.timeoutOrElse(connection.next, { duration: wait, orElse: () => Effect.fail(new Stalled({ waiting })) });
+    Effect.timeoutOrElse(connection.next, {
+      duration: wait,
+      orElse: () => Effect.fail(new Stalled({ waiting })),
+    });
   // Whether the failure is the app's own, from `make`: it closes with 1000, Transport's own refusals with 4000 and the error's name as the reason.
   let theirs = false;
 
@@ -184,7 +203,9 @@ export const connect = Effect.fn("transport.connect")(function* <
     }).pipe(Effect.withSpan("transport.connect.hello"));
 
     return yield* Effect.gen(function* () {
-      const { value } = yield* receive("answer")(AnswerValue(options.answer))(yield* within("answer"));
+      const { value } = yield* receive("answer")(AnswerValue(options.answer))(
+        yield* within("answer"),
+      );
 
       if (Schema.is(NoSharedVersion)(value)) {
         return yield* value;
@@ -205,7 +226,9 @@ export const connect = Effect.fn("transport.connect")(function* <
     }).pipe(Effect.withSpan("transport.connect.answer"));
   }).pipe(
     Effect.tapError((error) =>
-      !theirs && isRefusal(error) ? connection.close(Connection.REFUSED, error._tag) : connection.close(1000),
+      !theirs && isRefusal(error)
+        ? connection.close(Connection.REFUSED, error._tag)
+        : connection.close(1000),
     ),
   );
 
@@ -241,7 +264,11 @@ export const accept = <H extends Schema.Top>(options: {
 }) =>
   Effect.fn("transport.accept")(function* (
     frame: Frame,
-  ): Effect.fn.Return<Hello<H["Type"]>, NoSharedVersion | FormatError, Format | H["DecodingServices"]> {
+  ): Effect.fn.Return<
+    Hello<H["Type"]>,
+    NoSharedVersion | FormatError,
+    Format | H["DecodingServices"]
+  > {
     const { value } = yield* receive("hello")(HelloValue(options.hello))(frame);
     const version = pick(value.versions, options.versions);
 
@@ -263,7 +290,9 @@ export const answer = <A extends Schema.Top>(schema: A) =>
   Effect.fn("transport.answer")(function* (
     reply: Answer<A["Type"]> | NoSharedVersion,
   ): Effect.fn.Return<Frame, FormatError, Format | A["EncodingServices"]> {
-    const value = Schema.is(NoSharedVersion)(reply) ? reply : AnswerValue(schema).members[0].make(reply);
+    const value = Schema.is(NoSharedVersion)(reply)
+      ? reply
+      : AnswerValue(schema).members[0].make(reply);
 
     return yield* send("answer")(AnswerValue(schema))({ value, trace: Option.none() });
   });

@@ -7,6 +7,7 @@
  */
 import type { Option } from "effect";
 import { Context, Effect, Layer, Schema } from "effect";
+
 import * as Remote from "./Remote.ts";
 
 // One line of well-formed text: no CR, LF or NUL, since git reads the first line of what a helper prints, and no lone surrogate, which git is handed as U+FFFD, so that the text it
@@ -22,7 +23,9 @@ const Line = Schema.String.check(Schema.isPattern(/^[^\r\n\0\p{Cs}]*$/u));
  *
  * @category models
  */
-export class Credential extends Schema.Class<Credential, { readonly brand: unique symbol }>("@kalfa/git/Credential")({
+export class Credential extends Schema.Class<Credential, { readonly brand: unique symbol }>(
+  "@kalfa/git/Credential",
+)({
   username: Line,
   password: Schema.Redacted(Line, { disallowJsonEncode: true }),
 }) {}
@@ -36,10 +39,10 @@ export class Credential extends Schema.Class<Credential, { readonly brand: uniqu
  *
  * @category errors
  */
-export class NoCredential extends Schema.TaggedError<NoCredential, { readonly brand: unique symbol }>()(
-  "NoCredential",
-  { url: Remote.Url },
-) {}
+export class NoCredential extends Schema.TaggedError<
+  NoCredential,
+  { readonly brand: unique symbol }
+>()("NoCredential", { url: Remote.Url }) {}
 
 /**
  * The slot: asked once on every fetch, with the URL git will use. `none` answers that no credential is needed.
@@ -56,4 +59,6 @@ export class Credentials extends Context.Service<
  *
  * @category layers
  */
-export const none: Layer.Layer<Credentials> = Layer.succeed(Credentials)({ ask: () => Effect.succeedNone });
+export const none: Layer.Layer<Credentials> = Layer.succeed(Credentials)({
+  ask: () => Effect.succeedNone,
+});

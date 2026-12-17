@@ -11,7 +11,16 @@
 // A test holding the binding calls the same methods (`inside.ts`).
 import { DurableObject } from "cloudflare:workers";
 import { Exit, Schema } from "effect";
-import { callJob, type Heads, KEYFRAME, keepSpans, migrateJob, stepBytes, TABLES } from "./job-rules.ts";
+
+import {
+  callJob,
+  type Heads,
+  KEYFRAME,
+  keepSpans,
+  migrateJob,
+  stepBytes,
+  TABLES,
+} from "./job-rules.ts";
 import type { SpanRow } from "./otlp.ts";
 import type * as L from "./rules.ts";
 import { JobCall } from "./traces.ts";
@@ -82,7 +91,9 @@ export class JobRecord extends DurableObject {
   /** Every row of every table, as text: what a law reads to see that no secret was written. */
   async dump(name: string): Promise<string> {
     this.mine(name);
-    return JSON.stringify(Object.fromEntries(TABLES.map((t) => [t, this.db.all(`SELECT * FROM ${t}`)])));
+    return JSON.stringify(
+      Object.fromEntries(TABLES.map((t) => [t, this.db.all(`SELECT * FROM ${t}`)])),
+    );
   }
 
   /** What the steps table holds, in bytes: what experiment 166 measures. */

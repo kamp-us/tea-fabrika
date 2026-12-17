@@ -1,6 +1,7 @@
 import { type Options, type Query, query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { DepKeyedSub, Sub } from "@demlik/tea";
 import { Effect, Option, Queue, Schema, Stream } from "effect";
+
 import { agentEnv } from "./env.ts";
 import { startRefusal } from "./rules.ts";
 import { jsonSchema, type Reads, reader } from "./schema.ts";
@@ -85,7 +86,10 @@ export type DraftMsg<N extends string, O> = DraftTool<N> | DraftFinished<N, O> |
  * Either way the agent is handed it as JSON Schema and its answer is read
  * against it; ./schema.ts does both.
  */
-export function createDraft<const N extends string, O>(config: { readonly name: N; readonly output: Reads<O> }) {
+export function createDraft<const N extends string, O>(config: {
+  readonly name: N;
+  readonly output: Reads<O>;
+}) {
   const { name, output } = config;
   const read = reader(output);
   /** `read` on a text taken as JSON. Nothing at all, where parsing it throws. */
@@ -108,7 +112,10 @@ export function createDraft<const N extends string, O>(config: { readonly name: 
     readonly cache_read_input_tokens?: number | null;
   };
   const total = (u: Usage) =>
-    u.input_tokens + u.output_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+    u.input_tokens +
+    u.output_tokens +
+    (u.cache_creation_input_tokens ?? 0) +
+    (u.cache_read_input_tokens ?? 0);
 
   const spendOf = (m: Extract<SDKMessage, { type: "result" }>, context: number): Spend => ({
     costUsd: m.total_cost_usd,
@@ -120,7 +127,9 @@ export function createDraft<const N extends string, O>(config: { readonly name: 
 
   /** The size of the top conversation as one of its turns reports it, or `null` for any other message. */
   const contextOf = (message: SDKMessage): number | null =>
-    message.type === "assistant" && message.parent_tool_use_id === null ? total(message.message.usage as Usage) : null;
+    message.type === "assistant" && message.parent_tool_use_id === null
+      ? total(message.message.usage as Usage)
+      : null;
 
   /**
    * The Msgs one SDK message carries. Only the top conversation's tool calls
@@ -179,7 +188,8 @@ export function createDraft<const N extends string, O>(config: { readonly name: 
       return direct.value;
     }
 
-    const objects = typeof text === "string" ? [...text.matchAll(/\{[^{}]*\}/g)].map((m) => m[0]) : [];
+    const objects =
+      typeof text === "string" ? [...text.matchAll(/\{[^{}]*\}/g)].map((m) => m[0]) : [];
 
     for (const candidate of objects.reverse()) {
       // Not JSON, or not the answer's shape: try the one before it.
@@ -224,7 +234,11 @@ const ANSWER_TOOL = "StructuredOutput";
  * `opened`: the tools the run serves itself, from a server in its own
  * process (the review machine's `file_note`). They are the run's choice too.
  */
-export function extraTools(named: Options["tools"], listed: readonly string[], opened: readonly string[] = []): number {
+export function extraTools(
+  named: Options["tools"],
+  listed: readonly string[],
+  opened: readonly string[] = [],
+): number {
   if (!Array.isArray(named)) {
     return 0;
   }
@@ -311,7 +325,9 @@ export const sdkRunner =
               // Options that name no environment would hand the agent this process's whole one.
               env: named.env ?? agentEnv(),
               ...(run.agent === null ? {} : { agent: run.agent }),
-              ...(run.session.continues ? { resume: run.session.id } : { sessionId: run.session.id }),
+              ...(run.session.continues
+                ? { resume: run.session.id }
+                : { sessionId: run.session.id }),
               outputFormat: { type: "json_schema", schema: draft.schema },
             },
           });
@@ -332,7 +348,9 @@ export const sdkRunner =
               for await (const m of q) {
                 more.seen?.(run, m);
                 const extra =
-                  m.type === "system" && m.subtype === "init" ? extraTools(named.tools, m.tools, more.opened) : 0;
+                  m.type === "system" && m.subtype === "init"
+                    ? extraTools(named.tools, m.tools, more.opened)
+                    : 0;
 
                 if (extra > 0) {
                   // The run is over, as after a result: nothing is left to interrupt, and what the SDK throws on the way out is no news.
@@ -374,7 +392,10 @@ export const sdkRunner =
             live.on = false;
 
             if (!live.result) {
-              await Promise.race([q.interrupt().catch(() => undefined), new Promise((r) => setTimeout(r, 10_000))]);
+              await Promise.race([
+                q.interrupt().catch(() => undefined),
+                new Promise((r) => setTimeout(r, 10_000)),
+              ]);
               await Promise.race([loop, new Promise((r) => setTimeout(r, 30_000))]);
             }
 

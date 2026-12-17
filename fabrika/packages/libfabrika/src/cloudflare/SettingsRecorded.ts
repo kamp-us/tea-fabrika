@@ -3,6 +3,7 @@
  */
 import { Effect, Layer } from "effect";
 import { Digest } from "effect/crypto";
+
 import { RecordedStart } from "../settings/RecordedStart.ts";
 import type * as Start from "../settings/Start.ts";
 import { Decode, Starts, StartsError } from "../settings/Starts.ts";
@@ -34,9 +35,10 @@ export const layer = (input: Start.Input) =>
       const starts = yield* Starts;
       const receipt = yield* starts.record(checked.input);
 
-      const saved = yield* SettingsInput.receipt(receipt, { ...checked.input, settings: checked.snapshot }).pipe(
-        Effect.mapError((cause) => new StartsError({ reason: new Decode({ cause }) })),
-      );
+      const saved = yield* SettingsInput.receipt(receipt, {
+        ...checked.input,
+        settings: checked.snapshot,
+      }).pipe(Effect.mapError((cause) => new StartsError({ reason: new Decode({ cause }) })));
 
       return { ...checked, receipt: saved };
     }).pipe(Effect.provide(Digest.layerWebCrypto)),

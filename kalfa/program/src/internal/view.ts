@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { DeliveryId } from "../Step.ts";
 import type { Parts } from "./parts.ts";
 
@@ -22,10 +23,16 @@ export const inputCodec = <In>(parts: Parts): Schema.Codec<In, Schema.Json> | un
   parts.input === undefined ? undefined : jsonOf<In>(parts.input);
 
 /** A step's output, on the pane's output stream: the delivery ids it answers and the output's JSON form. Ledger `type`: `shown`. */
-export const Shown = Schema.TaggedStruct("shown", { answers: Schema.Array(DeliveryId), value: Schema.Json });
+export const Shown = Schema.TaggedStruct("shown", {
+  answers: Schema.Array(DeliveryId),
+  value: Schema.Json,
+});
 
 /** A step that failed with a typed error: the delivery id it answers and the error's tag. Ledger `type`: `refused`. */
-export const Refused = Schema.TaggedStruct("refused", { answers: DeliveryId, error: Schema.String });
+export const Refused = Schema.TaggedStruct("refused", {
+  answers: DeliveryId,
+  error: Schema.String,
+});
 
 /** One entry of a pane's output stream: `shown` or `refused`. The view entry reads them, and the Cloudflare runner writes them. */
 export const OutputEntry = Schema.Union([Shown, Refused]);

@@ -22,6 +22,7 @@ import {
   type Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import {
   answerOf,
   askOf,
@@ -72,7 +73,11 @@ const grantOnStandIn = (
 
     yield* TestClock.setTime(DateTime.toEpochMillis(world.start));
     const { answer: exit, spans } = yield* traced(
-      Effect.exit(service.grant(ask).pipe(proven(options.object ?? ask.object, options.actions ?? gives(ask.actions)))),
+      Effect.exit(
+        service
+          .grant(ask)
+          .pipe(proven(options.object ?? ask.object, options.actions ?? gives(ask.actions))),
+      ),
     );
     const grants = spans.filter((span) => span.name === "codehost.grant");
 
@@ -83,37 +88,54 @@ const grantOnStandIn = (
 
 /** The keys of a span's attributes that are codehost's, in order. */
 const codehostKeys = (span: Tracer.NativeSpan | undefined): ReadonlyArray<string> =>
-  [...(span?.attributes.keys() ?? [])].filter((key) => key.startsWith("kalfa.codehost.")).toSorted();
+  [...(span?.attributes.keys() ?? [])]
+    .filter((key) => key.startsWith("kalfa.codehost."))
+    .toSorted();
 
 /** The keys every grant past the proof names: the repository, the asked actions and what the host gives. */
-const BASE_KEYS = ["kalfa.codehost.grant.asked", "kalfa.codehost.grant.gives", "kalfa.codehost.repository"];
+const BASE_KEYS = [
+  "kalfa.codehost.grant.asked",
+  "kalfa.codehost.grant.gives",
+  "kalfa.codehost.repository",
+];
 
 /**
  * (x) A look-alike of this ask: a plain object made with `Ask`'s prototype that names the sibling, so it passes `instanceof` but has no proof key.
  * Not a real ask, on purpose: the fault the law plants.
  */
-const lookAlike = (world: GrantWorld, ask: AccessGrant.Ask<StandInProof>): AccessGrant.Ask<StandInProof> =>
+const lookAlike = (
+  world: GrantWorld,
+  ask: AccessGrant.Ask<StandInProof>,
+): AccessGrant.Ask<StandInProof> =>
   Object.assign(Object.create(AccessGrant.Ask.prototype), {
     repository: world.sibling,
     actions: ask.actions,
     object: AccessGrant.object(world.sibling),
-    attributes: { "kalfa.codehost.repository": world.sibling, "kalfa.codehost.grant.asked": ask.actions },
+    attributes: {
+      "kalfa.codehost.repository": world.sibling,
+      "kalfa.codehost.grant.asked": ask.actions,
+    },
   });
 
 const reasonOf = (exit: Exit.Exit<AccessGrant.AccessGrant, Errors.GrantError>) => {
   const failure = failureOf(exit);
 
-  return failure !== undefined && failure._tag === "GrantRefused" ? failure.reason : (failure?._tag ?? "a grant");
+  return failure !== undefined && failure._tag === "GrantRefused"
+    ? failure.reason
+    : (failure?._tag ?? "a grant");
 };
 
 /** What a refusal kept of the host's answer, as plain data, or none for anything but a refusal. */
 const answeredOf = (exit: Exit.Exit<AccessGrant.AccessGrant, Errors.GrantError>) => {
   const failure = failureOf(exit);
 
-  return failure !== undefined && failure._tag === "GrantRefused" ? plainAnswer(failure.answered) : undefined;
+  return failure !== undefined && failure._tag === "GrantRefused"
+    ? plainAnswer(failure.answered)
+    : undefined;
 };
 
-const exactly = (world: GrantWorld, each: AskCase) => () => Effect.succeed(answerOf(world, each.actions, later(world)));
+const exactly = (world: GrantWorld, each: AskCase) => () =>
+  Effect.succeed(answerOf(world, each.actions, later(world)));
 
 // G5. Plant: compare with `startsWith` ((p5) red); compare lowercased ((p3) red); compare only after the colon ((p4) red); call `give` before the check;
 // check the proof's actions against the ask, not against what the host gives ((p6) coarse red); skip the actions check ((p6) red); annotate the span
@@ -148,7 +170,10 @@ it.effect.prop(
         for (const trouble of grantTroubles()) {
           const failed = yield* grantOnStandIn(world, ask, { answer: () => Effect.fail(trouble) });
 
-          expect(failureOf(failed.exit), `${each.label} (f) ${trouble._tag}: the host's error`).toBe(trouble);
+          expect(
+            failureOf(failed.exit),
+            `${each.label} (f) ${trouble._tag}: the host's error`,
+          ).toBe(trouble);
           expect(
             failed.keys,
             `${each.label} (f) ${trouble._tag}: the span names the ask and what the host gives`,
@@ -176,7 +201,9 @@ it.effect.prop(
 
           if (Exit.isFailure(wrong.exit)) {
             expect(Cause.hasDies(wrong.exit.cause), `${each.label} ${label}: a defect`).toBe(true);
-            expect(Cause.hasFails(wrong.exit.cause), `${each.label} ${label}: no typed error`).toBe(false);
+            expect(Cause.hasFails(wrong.exit.cause), `${each.label} ${label}: no typed error`).toBe(
+              false,
+            );
 
             const message = String(Cause.squash(wrong.exit.cause));
 
@@ -187,7 +214,9 @@ it.effect.prop(
           }
 
           expect(wrong.calls.asked, `${each.label} ${label}: give is never called`).toEqual([]);
-          expect(wrong.keys, `${each.label} ${label}: the span names nothing of the ask`).toEqual([]);
+          expect(wrong.keys, `${each.label} ${label}: the span names nothing of the ask`).toEqual(
+            [],
+          );
         }
 
         // (p6): the right object, and actions that leave out one of what the host gives: on an exact host one asked action, on a coarse
@@ -207,7 +236,11 @@ it.effect.prop(
 
         for (const [label, asked, gives, missing] of short) {
           const actions = gives(asked.actions).filter((action) => action !== missing);
-          const seen = yield* grantOnStandIn(world, asked, { gives, actions, answer: exactly(world, each) });
+          const seen = yield* grantOnStandIn(world, asked, {
+            gives,
+            actions,
+            answer: exactly(world, each),
+          });
 
           expect(Exit.isFailure(seen.exit), `${label}: no grant`).toBe(true);
 
@@ -259,7 +292,10 @@ it.effect.prop(
       for (const [label, these] of repositories) {
         for (const wider of [false, true]) {
           const answer = answerOf(world, each.actions, later(world), these);
-          const seen = yield* grantOnStandIn(world, ask, { wider, answer: () => Effect.succeed(answer) });
+          const seen = yield* grantOnStandIn(world, ask, {
+            wider,
+            answer: () => Effect.succeed(answer),
+          });
 
           expect(reasonOf(seen.exit), `${label} wider ${wider}`).toBe("repositories");
           expect(
@@ -272,7 +308,9 @@ it.effect.prop(
       const twice: ReadonlyArray<readonly [string, AccessGrant.Answer, string]> = [
         [
           "(r1) with (w), the actions as the host wrote them",
-          answerOf(world, [...answers.w].toReversed().concat(answers.w), later(world), [world.sibling]),
+          answerOf(world, [...answers.w].toReversed().concat(answers.w), later(world), [
+            world.sibling,
+          ]),
           "repositories",
         ],
         ["(nw) narrower and wider", answerOf(world, answers.nw, later(world)), "narrower"],
@@ -283,9 +321,10 @@ it.effect.prop(
         const seen = yield* grantOnStandIn(world, ask, { answer: () => Effect.succeed(answer) });
 
         expect(reasonOf(seen.exit), label).toBe(reason);
-        expect(answeredOf(seen.exit), `${label}: the refusal keeps the whole answer but its secret`).toEqual(
-          plainAnswer(answer),
-        );
+        expect(
+          answeredOf(seen.exit),
+          `${label}: the refusal keeps the whole answer but its secret`,
+        ).toEqual(plainAnswer(answer));
       }
     }),
   RUNS,
@@ -312,18 +351,23 @@ it.effect.prop(
 
       const slow = Duration.millis(drawn.slow);
       const seen = yield* grantOnStandIn(world, ask, {
-        answer: () => Effect.as(TestClock.adjust(slow), answerOf(world, each.actions, later(world))),
+        answer: () =>
+          Effect.as(TestClock.adjust(slow), answerOf(world, each.actions, later(world))),
       });
 
       const expires = DateTime.addDuration(world.start, world.lasts);
 
       if (Duration.isLessThan(slow, world.lasts)) {
         expect(
-          Exit.isSuccess(seen.exit) ? DateTime.toEpochMillis(seen.exit.value.given.expires) : reasonOf(seen.exit),
+          Exit.isSuccess(seen.exit)
+            ? DateTime.toEpochMillis(seen.exit.value.given.expires)
+            : reasonOf(seen.exit),
           "a slow answer: the expiry counts from before give",
         ).toBe(DateTime.toEpochMillis(expires));
       } else {
-        expect(reasonOf(seen.exit), "an answer slower than lasts: already out of time").toBe("expired");
+        expect(reasonOf(seen.exit), "an answer slower than lasts: already out of time").toBe(
+          "expired",
+        );
       }
     }),
   RUNS,
@@ -375,7 +419,10 @@ it.effect.prop(
 
           const message = String(Cause.squash(seen.exit.cause));
 
-          expect(message.includes("gives"), `${label}: the defect is about what the host gives`).toBe(true);
+          expect(
+            message.includes("gives"),
+            `${label}: the defect is about what the host gives`,
+          ).toBe(true);
           expect(message.includes(world.sibling), `${label}: before the proof is read`).toBe(false);
         }
 
@@ -396,8 +443,13 @@ it.effect.prop(
       const world = grantWorld(drawn);
       expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
-      const coarse = AccessGrant.ask(world.repository, ["open", world.scene.one], { proof: StandInProof });
-      const asks = [...[world.asks.a, world.asks.b, world.asks.c].map((each) => askOf(world, each)), coarse];
+      const coarse = AccessGrant.ask(world.repository, ["open", world.scene.one], {
+        proof: StandInProof,
+      });
+      const asks = [
+        ...[world.asks.a, world.asks.b, world.asks.c].map((each) => askOf(world, each)),
+        coarse,
+      ];
       const reached = new Set<string>();
 
       for (const ask of asks) {
@@ -406,19 +458,26 @@ it.effect.prop(
         const extra = outside[drawn.add % Math.max(outside.length, 1)];
         const dropped = ask.actions[drawn.drop % ask.actions.length];
         const label = `[${ask.actions.join(", ")}]`;
-        const cases: ReadonlyArray<readonly [string, ReadonlyArray<AccessGrant.Action>, boolean, string]> = [
-          ...[false, true].map((wider) => ["(g)", gives, wider, `a grant of [${gives.join(", ")}]`] as const),
+        const cases: ReadonlyArray<
+          readonly [string, ReadonlyArray<AccessGrant.Action>, boolean, string]
+        > = [
+          ...[false, true].map(
+            (wider) => ["(g)", gives, wider, `a grant of [${gives.join(", ")}]`] as const,
+          ),
           ...(gives.length === ask.actions.length
             ? []
             : [false, true].map(
-                (wider) => ["(l)", ask.actions, wider, `a grant of [${ask.actions.join(", ")}]`] as const,
+                (wider) =>
+                  ["(l)", ask.actions, wider, `a grant of [${ask.actions.join(", ")}]`] as const,
               )),
           ...(extra === undefined
             ? []
             : [
                 [
                   "(w)",
-                  AccessGrant.ACTIONS.filter((action) => gives.includes(action) || action === extra),
+                  AccessGrant.ACTIONS.filter(
+                    (action) => gives.includes(action) || action === extra,
+                  ),
                   false,
                   "wider",
                 ] as const,
@@ -441,18 +500,29 @@ it.effect.prop(
           expect(got, `${label} ${kind} wider ${wider}`).toBe(expected);
 
           if (Exit.isSuccess(seen.exit)) {
-            expect(seen.exit.value.given.gives, `${label} ${kind}: given.gives is what the host gives`).toEqual(gives);
+            expect(
+              seen.exit.value.given.gives,
+              `${label} ${kind}: given.gives is what the host gives`,
+            ).toEqual(gives);
           }
 
           const failure = failureOf(seen.exit);
 
           if (failure !== undefined && failure._tag === "GrantRefused") {
-            expect(failure.gives, `${label} ${kind}: the refusal holds what the host gives`).toEqual(gives);
+            expect(
+              failure.gives,
+              `${label} ${kind}: the refusal holds what the host gives`,
+            ).toEqual(gives);
           }
         }
       }
 
-      expect([...reached].toSorted(), "every class is reached").toEqual(["(g)", "(l)", "(n)", "(w)"]);
+      expect([...reached].toSorted(), "every class is reached").toEqual([
+        "(g)",
+        "(l)",
+        "(n)",
+        "(w)",
+      ]);
     }),
   RUNS,
 );
@@ -494,20 +564,34 @@ it.prop(
             const refusal = grant.refusal(repository, action, at);
             const label = `${each.label}, ${repository}, ${action}, ${when}`;
 
-            reached.add(expected === "grant" ? "(q1)" : expected === "expired" ? (opensIt ? "(q2)" : "(q3)") : "opens");
+            reached.add(
+              expected === "grant"
+                ? "(q1)"
+                : expected === "expired"
+                  ? opensIt
+                    ? "(q2)"
+                    : "(q3)"
+                  : "opens",
+            );
             expect(
               Option.getOrElse(refusal, () => "none"),
               `${label}: the reason`,
             ).toBe(expected);
-            expect(grant.opens(repository, action, at), `${label}: opens exactly when no refusal`).toBe(
-              Option.isNone(refusal),
-            );
+            expect(
+              grant.opens(repository, action, at),
+              `${label}: opens exactly when no refusal`,
+            ).toBe(Option.isNone(refusal));
           }
         }
       }
     }
 
-    expect([...reached].toSorted(), "every class was reached").toEqual(["(q1)", "(q2)", "(q3)", "opens"]);
+    expect([...reached].toSorted(), "every class was reached").toEqual([
+      "(q1)",
+      "(q2)",
+      "(q3)",
+      "opens",
+    ]);
   },
   RUNS,
 );
@@ -534,7 +618,8 @@ it.prop(
       "putRepositoryVariable",
     ]);
 
-    const decodes = (value: unknown) => Result.isSuccess(Schema.decodeUnknownResult(AccessGrant.Actions)(value));
+    const decodes = (value: unknown) =>
+      Result.isSuccess(Schema.decodeUnknownResult(AccessGrant.Actions)(value));
 
     for (const each of [world.asks.a, world.asks.b, world.asks.c]) {
       const ask = askOf(world, each);
@@ -543,7 +628,9 @@ it.prop(
         AccessGrant.ACTIONS.filter((action) => each.drawn.includes(action)),
       );
       expect(decodes(ask.actions), `${each.label}: Actions takes the ordered list`).toBe(true);
-      expect(AccessGrant.exactly(ask.actions), `${each.label}: exactly gives the ask back`).toEqual(ask.actions);
+      expect(AccessGrant.exactly(ask.actions), `${each.label}: exactly gives the ask back`).toEqual(
+        ask.actions,
+      );
       expect(ask.object, `${each.label}: the ask's object`).toBe(`repository:${world.repository}`);
       expect(ask.attributes, `${each.label}: the ask's attributes, with no proof`).toEqual({
         "kalfa.codehost.repository": world.repository,
@@ -553,11 +640,16 @@ it.prop(
       const [first, ...rest] = each.actions;
 
       if (first !== undefined) {
-        expect(decodes([first, ...each.actions]), `${each.label}: Actions refuses a repeat`).toBe(false);
+        expect(decodes([first, ...each.actions]), `${each.label}: Actions refuses a repeat`).toBe(
+          false,
+        );
       }
 
       if (rest.length > 0) {
-        expect(decodes([...each.actions].toReversed()), `${each.label}: Actions refuses another order`).toBe(false);
+        expect(
+          decodes([...each.actions].toReversed()),
+          `${each.label}: Actions refuses another order`,
+        ).toBe(false);
       }
 
       // Read as JSON, a list with a repeat or in another order is refused too, never put right.
@@ -567,11 +659,16 @@ it.prop(
       expect(readsJson(each.actions), `${each.label}: JSON takes the ordered list`).toBe(true);
 
       if (first !== undefined) {
-        expect(readsJson([first, ...each.actions]), `${each.label}: JSON refuses a repeat`).toBe(false);
+        expect(readsJson([first, ...each.actions]), `${each.label}: JSON refuses a repeat`).toBe(
+          false,
+        );
       }
 
       if (rest.length > 0) {
-        expect(readsJson([...each.actions].toReversed()), `${each.label}: JSON refuses another order`).toBe(false);
+        expect(
+          readsJson([...each.actions].toReversed()),
+          `${each.label}: JSON refuses another order`,
+        ).toBe(false);
       }
     }
 
@@ -581,9 +678,10 @@ it.prop(
     const refusesTyped = (label: string, value: unknown) => {
       const exit = Schema.decodeUnknownExit(AccessGrant.Actions)(value);
 
-      expect(Exit.isFailure(exit) && !Cause.hasDies(exit.cause), `${label}: a typed refusal, never a defect`).toBe(
-        true,
-      );
+      expect(
+        Exit.isFailure(exit) && !Cause.hasDies(exit.cause),
+        `${label}: a typed refusal, never a defect`,
+      ).toBe(true);
     };
     const drawnList = world.asks.b.actions;
 
@@ -605,16 +703,26 @@ it.prop(
       Schema.toJsonSchemaDocument(AccessGrant.Actions),
       "Actions' JSON Schema: a non-empty array of the nine actions, as before it was a declaration",
     ).toEqual(
-      Schema.toJsonSchemaDocument(Schema.Array(Schema.Literals(AccessGrant.ACTIONS)).check(Schema.isMinLength(1))),
+      Schema.toJsonSchemaDocument(
+        Schema.Array(Schema.Literals(AccessGrant.ACTIONS)).check(Schema.isMinLength(1)),
+      ),
     );
     expect(decodes(["push", "postCheck"]), "push comes before postCheck").toBe(true);
-    expect(AccessGrant.object(world.repository), "the object, byte for byte").toBe(`repository:${world.repository}`);
-    expect(AccessGrant.object(world.folded), "and in the other case, as written").toBe(`repository:${world.folded}`);
+    expect(AccessGrant.object(world.repository), "the object, byte for byte").toBe(
+      `repository:${world.repository}`,
+    );
+    expect(AccessGrant.object(world.folded), "and in the other case, as written").toBe(
+      `repository:${world.folded}`,
+    );
 
     const actions = Schema.decodeSync(AccessGrant.Actions)(world.asks.b.actions);
 
     /** A value written as JSON and read back, and whether it and a second one made alike are equal to it by fields. */
-    const roundTrip = <S extends Schema.Codec<unknown, unknown>>(label: string, schema: S, make: () => S["Type"]) => {
+    const roundTrip = <S extends Schema.Codec<unknown, unknown>>(
+      label: string,
+      schema: S,
+      make: () => S["Type"],
+    ) => {
       const codec = Schema.toCodecJson(schema);
       const value = make();
       const json: unknown = JSON.parse(JSON.stringify(Schema.encodeUnknownSync(codec)(value)));
@@ -628,7 +736,11 @@ it.prop(
       return json;
     };
 
-    roundTrip("Asked", AccessGrant.Asked, () => new AccessGrant.Asked({ repository: world.repository, actions }));
+    roundTrip(
+      "Asked",
+      AccessGrant.Asked,
+      () => new AccessGrant.Asked({ repository: world.repository, actions }),
+    );
     roundTrip(
       "GrantRefused",
       Errors.GrantRefused,
@@ -675,7 +787,9 @@ it.prop(
     });
     expect(
       Object.keys(
-        Predicate.isObject(refused) && Predicate.isObject(refused["answered"]) ? refused["answered"] : {},
+        Predicate.isObject(refused) && Predicate.isObject(refused["answered"])
+          ? refused["answered"]
+          : {},
       ).toSorted(),
       "and no other field",
     ).toEqual(["account", "actions", "expires", "repositories"]);
@@ -713,16 +827,17 @@ it.prop(
     for (const each of [world.asks.a, world.asks.b, world.asks.c]) {
       const ask = askOf(world, each);
 
-      expect(Reflect.ownKeys(ask).map(String).toSorted(), `${each.label}: the ask's own keys`).toEqual([
-        "actions",
-        "attributes",
-        "object",
-        "repository",
-      ]);
-      expect(Reflect.ownKeys(Object.getPrototypeOf(ask)), `${each.label}: its prototype's keys`).toEqual([
-        "constructor",
-      ]);
-      expect(Object.values(ask), `${each.label}: no own value is the proof key`).not.toContain(StandInProof);
+      expect(
+        Reflect.ownKeys(ask).map(String).toSorted(),
+        `${each.label}: the ask's own keys`,
+      ).toEqual(["actions", "attributes", "object", "repository"]);
+      expect(
+        Reflect.ownKeys(Object.getPrototypeOf(ask)),
+        `${each.label}: its prototype's keys`,
+      ).toEqual(["constructor"]);
+      expect(Object.values(ask), `${each.label}: no own value is the proof key`).not.toContain(
+        StandInProof,
+      );
     }
   },
   RUNS,
@@ -734,11 +849,17 @@ it.effect(
   "V11 drawn actions and records: Actions draws its own values, each one it accepts, reaching every length 1 to 8 and every action, and Asked and Given each draw values their own Schema accepts",
   () =>
     Effect.gen(function* () {
-      const drawn = yield* Arbitrary.sampleEffect(Arbitrary.schema(AccessGrant.Actions), { count: 500, seed: SEED });
+      const drawn = yield* Arbitrary.sampleEffect(Arbitrary.schema(AccessGrant.Actions), {
+        count: 500,
+        seed: SEED,
+      });
       const isActions = Schema.is(AccessGrant.Actions);
 
       for (const actions of drawn) {
-        expect(isActions(actions), `${JSON.stringify(actions)}: Actions accepts what it draws`).toBe(true);
+        expect(
+          isActions(actions),
+          `${JSON.stringify(actions)}: Actions accepts what it draws`,
+        ).toBe(true);
       }
 
       expect(new Set(drawn.map((actions) => actions.length)), "every length 1 to 8").toEqual(
@@ -746,8 +867,14 @@ it.effect(
       );
       expect(new Set(drawn.flat()), "every action").toEqual(new Set(AccessGrant.ACTIONS));
 
-      const asked = yield* Arbitrary.sampleEffect(Arbitrary.schema(AccessGrant.Asked), { count: 200, seed: SEED });
-      const given = yield* Arbitrary.sampleEffect(Arbitrary.schema(AccessGrant.Given), { count: 200, seed: SEED });
+      const asked = yield* Arbitrary.sampleEffect(Arbitrary.schema(AccessGrant.Asked), {
+        count: 200,
+        seed: SEED,
+      });
+      const given = yield* Arbitrary.sampleEffect(Arbitrary.schema(AccessGrant.Given), {
+        count: 200,
+        seed: SEED,
+      });
 
       expect(asked.length, "Asked: every draw").toBe(200);
       expect(given.length, "Given: every draw").toBe(200);

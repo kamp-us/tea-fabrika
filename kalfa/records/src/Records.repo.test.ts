@@ -1,9 +1,11 @@
 // L14 of the Records service (ticket 2268, .kalfa/quests/records-service-2268-PLAN.md): the service on this repo, read
 // from the real files on Node. It reads the whole `.kalfa/` folder, so it is a repo test, and `pnpm check` runs it.
 import { join } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer, Option } from "effect";
+
 import { type Record, Records } from "./Records.ts";
 
 const repo = join(import.meta.dirname, "../../..");
@@ -12,7 +14,9 @@ const layer = Records.layer({ version: "0.0.0", repo }).pipe(
   Layer.provide(
     Layer.mergeAll(
       NodeServices.layer,
-      ConfigProvider.layer(ConfigProvider.fromUnknown({ KALFA_HOME: join(repo, ".kalfa", "no-home") })),
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({ KALFA_HOME: join(repo, ".kalfa", "no-home") }),
+      ),
     ),
   ),
 );
@@ -45,7 +49,10 @@ it.effect(
       }
 
       const quests = new Map(
-        (lists.get("quests") ?? []).map((record) => [record.path, Option.getOrUndefined(record.summary)]),
+        (lists.get("quests") ?? []).map((record) => [
+          record.path,
+          Option.getOrUndefined(record.summary),
+        ]),
       );
 
       expect(quests.get(".kalfa/quests/2829-codehost-test-cleanups-PLAN.md")).toBe(

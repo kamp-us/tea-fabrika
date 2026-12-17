@@ -4,6 +4,7 @@ import { memoryTraces } from "@tea-fabrika/trace/memory";
 import { Author, PullRequests } from "@tea-fabrika/tracker";
 import { Context, Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { gridOf } from "./editor/grid.ts";
 import { memoryHistory, sharedHistory } from "./editor/history.ts";
 import type { AgentSessions } from "./host/agent-session.ts";
@@ -16,7 +17,16 @@ import { RESET, type Screen } from "./tsh.ts";
 // is told, what each tile's terminal shows, and what is in the host's table.
 
 /** The ledger's calls that write, by name: a watched ledger counts each. */
-const WRITES = new Set(["register", "append", "send", "claim", "renew", "cancel", "exit", "monitor"]);
+const WRITES = new Set([
+  "register",
+  "append",
+  "send",
+  "claim",
+  "renew",
+  "cancel",
+  "exit",
+  "monitor",
+]);
 
 /** A ledger in memory that keeps the name of every call made to it that writes. */
 const watched = () => {
@@ -115,9 +125,12 @@ const desk = (storage = memoryStorage(), more: { readonly sessionFor?: AgentSess
     const prompts = (tile: string, n: number) =>
       until(`${tile}'s prompt ${n}`, () => {
         const all = rows(tile);
-        return all.filter((r) => r.startsWith("tsh$")).length >= n && all.at(-1) === "tsh$" ? all : undefined;
+        return all.filter((r) => r.startsWith("tsh$")).length >= n && all.at(-1) === "tsh$"
+          ? all
+          : undefined;
       });
-    const heard = (check: (m: TileNews) => boolean) => until("a message for the desk", () => told.find(check));
+    const heard = (check: (m: TileNews) => boolean) =>
+      until("a message for the desk", () => told.find(check));
     return {
       tiles,
       told,
@@ -165,7 +178,9 @@ describe("the tiles", { timeout: 20_000 }, () => {
     ]);
     // Each tile is told only of the jobs it started: t1's one, t2's one.
     expect(
-      seen.told.flatMap((m) => (m.type === "jobs" && m.tile === "t1" ? m.jobs.running.map((j) => j.n) : [])),
+      seen.told.flatMap((m) =>
+        m.type === "jobs" && m.tile === "t1" ? m.jobs.running.map((j) => j.n) : [],
+      ),
     ).not.toContain(2);
     // `&` is a job in the background, as in bash: no tile opens, and nothing covers one.
     expect(seen.told.map((m) => m.type).filter((t) => t !== "jobs")).toEqual([]);
@@ -184,7 +199,11 @@ describe("the tiles", { timeout: 20_000 }, () => {
         return { covered, views: [...d.views] };
       }).pipe(Effect.scoped),
     );
-    expect(seen.covered).toMatchObject({ type: "covered", tile: "t1", runs: [{ program: "counter" }] });
+    expect(seen.covered).toMatchObject({
+      type: "covered",
+      tile: "t1",
+      runs: [{ program: "counter" }],
+    });
     expect(seen.views).toHaveLength(1);
   });
 
@@ -201,7 +220,11 @@ describe("the tiles", { timeout: 20_000 }, () => {
         return { covered, over, gone: d.gone };
       }).pipe(Effect.scoped),
     );
-    expect(seen.covered).toMatchObject({ type: "covered", tile: "t1", runs: [{ program: "counter" }] });
+    expect(seen.covered).toMatchObject({
+      type: "covered",
+      tile: "t1",
+      runs: [{ program: "counter" }],
+    });
     const run = seen.covered.type === "covered" ? seen.covered.runs[0].id : "";
     expect(seen.over).toEqual({ type: "over", run });
     expect(seen.gone).toEqual([`run:${run}`]);
@@ -284,7 +307,9 @@ describe("the tiles", { timeout: 20_000 }, () => {
     // t1's counter still covers t1: it is not over, and its port is still there.
     expect(seen.told).not.toContainEqual({ type: "over", run });
     const t1 = seen.told.filter((m) => m.type === "jobs" && m.tile === "t1").at(-1);
-    expect(t1?.type === "jobs" ? t1.jobs.running.map((j) => [j.n, j.text]) : []).toEqual([[1, "counter"]]);
+    expect(t1?.type === "jobs" ? t1.jobs.running.map((j) => [j.n, j.text]) : []).toEqual([
+      [1, "counter"],
+    ]);
     expect(seen.gone).not.toContain(`run:${run}`);
   });
 
@@ -381,7 +406,9 @@ describe("the tiles", { timeout: 20_000 }, () => {
         const d = yield* desk(storage);
         yield* d.tiles.open("t1");
         yield* d.tiles.open("t2");
-        const row = yield* d.until("the earlier job", () => d.rows("t1").find((r) => r.startsWith("tsh: 1 job")));
+        const row = yield* d.until("the earlier job", () =>
+          d.rows("t1").find((r) => r.startsWith("tsh: 1 job")),
+        );
         const fresh = yield* d.prompts("t2", 1);
         const before = { table: d.table(), owners: d.owners() };
         d.type("t2", "jobs\r");
@@ -410,9 +437,13 @@ describe("the tiles", { timeout: 20_000 }, () => {
           yield* d.tiles.open("t1");
           yield* d.tiles.open("t2");
           d.type("t1", "counter &\r");
-          yield* d.heard((m) => m.type === "jobs" && m.tile === "t1" && m.jobs.running.length === 1);
+          yield* d.heard(
+            (m) => m.type === "jobs" && m.tile === "t1" && m.jobs.running.length === 1,
+          );
           d.type("t2", "tally &\r");
-          yield* d.heard((m) => m.type === "jobs" && m.tile === "t2" && m.jobs.running.length === 1);
+          yield* d.heard(
+            (m) => m.type === "jobs" && m.tile === "t2" && m.jobs.running.length === 1,
+          );
         }).pipe(Effect.scoped);
         const d = yield* desk(storage);
         yield* d.tiles.open("t1");
@@ -502,7 +533,9 @@ describe("an agent's tile", { timeout: 20_000 }, () => {
         const sessionFor: AgentSessions = () => Effect.fail(new ConnectFailed({ why }));
         const d = yield* desk(memoryStorage(), { sessionFor });
         yield* d.tiles.open("t2", "claude");
-        const shown = yield* d.until("the why on t2", () => d.rows("t2").find((r) => r.includes("no room")));
+        const shown = yield* d.until("the why on t2", () =>
+          d.rows("t2").find((r) => r.includes("no room")),
+        );
         const refused = yield* d.tiles.line("t2", "tally &").pipe(Effect.flip);
         // The person's own tile is the person's, as before.
         yield* d.tiles.open("t1");
@@ -588,7 +621,9 @@ describe("an agent's tile: what the mutation step found untested", { timeout: 20
         return { shown: d.shown("t2"), typed, asked };
       }).pipe(Effect.scoped),
     );
-    expect(seen.shown).toEqual([{ type: "write", data: `${RESET}claude's tile could not start:\r\n${why}\r\n` }]);
+    expect(seen.shown).toEqual([
+      { type: "write", data: `${RESET}claude's tile could not start:\r\n${why}\r\n` },
+    ]);
     expect(seen.typed).toEqual({ kind: "refused", why: `claude's tile could not start: ${why}` });
     expect(seen.asked).toBe(1);
   });

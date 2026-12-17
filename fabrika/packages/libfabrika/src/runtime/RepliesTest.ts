@@ -20,8 +20,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
-
 import { expectTypeOf } from "vitest";
+
 import type { Sql } from "../Sql.ts";
 import type * as Module from "./Replies.ts";
 import { Replies } from "./Replies.ts";
@@ -42,7 +42,9 @@ type Reply = Module.Reply;
 
 expectTypeOf<Effect.Error<ReturnType<Service["reply"]>>>().toEqualTypeOf<Module.RepliesError>();
 
-expectTypeOf<Effect.Error<ReturnType<Service["rememberReply"]>>>().toEqualTypeOf<Module.RepliesError>();
+expectTypeOf<
+  Effect.Error<ReturnType<Service["rememberReply"]>>
+>().toEqualTypeOf<Module.RepliesError>();
 
 expectTypeOf<Effect.Success<ReturnType<Service["reply"]>>>().toEqualTypeOf<Reply | null>();
 
@@ -93,20 +95,27 @@ const forms = (secret: string): ReadonlyArray<string> => [
  *  that looks after every move. */
 export const unleaked = (outputs: ReadonlyArray<string>, secrets: ReadonlyArray<string>) => {
   const leaks = Arr.flatMap(secrets, forms);
-  const leaked = Arr.filter(outputs, (output) => Arr.some(leaks, (form) => Str.includes(form)(output)));
+  const leaked = Arr.filter(outputs, (output) =>
+    Arr.some(leaks, (form) => Str.includes(form)(output)),
+  );
   // The outputs go in the message: a property law prints the message and not the diff.
   expect(leaked, `input text leaked: ${Arr.join(leaked, "\n")}`).toEqual([]);
 };
 
 /** Made-up input text with a quote, a space, a slash and a non-ASCII letter, so its three forms
  *  differ. Its core is upper case, which no other generated text here uses. */
-export const sentinel = Arbitrary.array(Arbitrary.schema(Schema.Literals([..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"])), {
-  minLength: 10,
-  maxLength: 10,
-}).pipe(Arbitrary.map((core) => `BODY${Arr.join(core, "")} "x"/ü`));
+export const sentinel = Arbitrary.array(
+  Arbitrary.schema(Schema.Literals([..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"])),
+  {
+    minLength: 10,
+    maxLength: 10,
+  },
+).pipe(Arbitrary.map((core) => `BODY${Arr.join(core, "")} "x"/ü`));
 
 /** Entropy a walk reads against its state. */
-export const nat = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 })));
+export const nat = Arbitrary.schema(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 })),
+);
 
 /** Text of these characters, as long as asked. */
 export const text = (chars: string, maxLength: number) =>
@@ -136,9 +145,15 @@ export const capture = () => {
     Arr.join(
       [
         span.name,
-        JSON.stringify([...span.attributes], (_, value) => (Predicate.isBigInt(value) ? value.toString() : value)),
-        JSON.stringify(span.events, (_, value) => (Predicate.isBigInt(value) ? value.toString() : value)),
-        span.status._tag === "Ended" && Exit.isFailure(span.status.exit) ? Cause.pretty(span.status.exit.cause) : "",
+        JSON.stringify([...span.attributes], (_, value) =>
+          Predicate.isBigInt(value) ? value.toString() : value,
+        ),
+        JSON.stringify(span.events, (_, value) =>
+          Predicate.isBigInt(value) ? value.toString() : value,
+        ),
+        span.status._tag === "Ended" && Exit.isFailure(span.status.exit)
+          ? Cause.pretty(span.status.exit.cause)
+          : "",
       ],
       "\n",
     );
@@ -185,10 +200,15 @@ const faulty = (sql: Sql, control: Control): Sql => ({
 });
 
 /** Every table and row of the database, as text, for retained-row and body checks. */
-const dump = (sql: Sql): ReadonlyArray<{ readonly table: string; readonly row: Record<string, unknown> }> =>
+const dump = (
+  sql: Sql,
+): ReadonlyArray<{ readonly table: string; readonly row: Record<string, unknown> }> =>
   Arr.flatMap(
-    sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"),
-    ({ name }) => Arr.map(sql.exec(`SELECT * FROM "${String(name)}"`), (row) => ({ table: String(name), row })),
+    sql.exec(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    ),
+    ({ name }) =>
+      Arr.map(sql.exec(`SELECT * FROM "${String(name)}"`), (row) => ({ table: String(name), row })),
   );
 
 const NAMES = ["notes:1", "notes:2", "counter:1"] as const;
@@ -202,7 +222,9 @@ const lower = text("abcdefghijklmnopqrstuvwxyz0123456789:_-", 12);
 /** One move's entropy. Which move it is, and its parameters, are read against the walk's state. */
 const char = Arbitrary.schema(Schema.Literals([...ALPHABET]));
 
-const small = Arbitrary.schema(Schema.UndefinedOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))));
+const small = Arbitrary.schema(
+  Schema.UndefinedOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))),
+);
 
 const Step = Arbitrary.all({
   pick: nat,
@@ -272,7 +294,10 @@ const refusedWith = Effect.fnUntraced(function* <A>(
   reason: Module.RepliesError["reason"],
 ) {
   const exit = yield* Effect.exit(effect);
-  expect(Exit.isFailure(exit), `expected a ${reason} failure, got ${Formatter.formatJson(exit)}`).toBe(true);
+  expect(
+    Exit.isFailure(exit),
+    `expected a ${reason} failure, got ${Formatter.formatJson(exit)}`,
+  ).toBe(true);
 
   if (Exit.isSuccess(exit)) {
     return null;
@@ -325,7 +350,10 @@ const walk = (
 
     const unseen = (step: Step, n: number): { name: string; id: string } => {
       // Half the time, a letter already stored under another registered name.
-      const known = Arr.filter([...first.values()], (r) => !first.has(key(nth(NAMES, step.kind), r.id)));
+      const known = Arr.filter(
+        [...first.values()],
+        (r) => !first.has(key(nth(NAMES, step.kind), r.id)),
+      );
       const reuse = step.kind % 2 === 0 ? known[step.pick % Math.max(known.length, 1)] : undefined;
       const name = nth(NAMES, step.kind);
 
@@ -340,7 +368,9 @@ const walk = (
       const good = Arr.filter([...first.entries()], ([k]) => !corrupt.has(k));
 
       const moves = Arr.filter(enabled, (move) =>
-        move === "repeat" || move === "read" || move === "corrupt" || move === "accepted" ? good.length > 0 : true,
+        move === "repeat" || move === "read" || move === "corrupt" || move === "accepted"
+          ? good.length > 0
+          : true,
       );
 
       const move = nth(moves, step.pick);
@@ -363,7 +393,9 @@ const walk = (
         const [, stored] = chosen;
         expect(yield* service.reply(stored.name, stored.id)).toEqual(stored);
         // The same letter under a registered name that holds no reply for it.
-        const other = Option.getOrUndefined(Arr.findFirst(NAMES, (name) => !first.has(key(name, stored.id))));
+        const other = Option.getOrUndefined(
+          Arr.findFirst(NAMES, (name) => !first.has(key(name, stored.id))),
+        );
 
         if (other !== undefined) {
           expect(yield* service.reply(other, stored.id)).toBeNull();
@@ -404,7 +436,9 @@ const walk = (
 
         expect(located, "one stored JSON value holds the reply").toHaveLength(1);
         // SAFETY: the expect above failed the law unless exactly one location was found.
-        const [{ table, column, value }] = located as [{ table: string; column: string; value: string }];
+        const [{ table, column, value }] = located as [
+          { table: string; column: string; value: string },
+        ];
 
         const json = yield* Schema.decodeUnknownEffect(
           Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
@@ -419,7 +453,9 @@ const walk = (
           Match.when("json", () => `${Str.slice(0, -1)(value)}${secret}`),
           Match.when("missing", () =>
             Formatter.formatJson(
-              Rec.fromEntries(Arr.filter(Rec.toEntries(json), ([f]) => f !== fields[n % fields.length])),
+              Rec.fromEntries(
+                Arr.filter(Rec.toEntries(json), ([f]) => f !== fields[n % fields.length]),
+              ),
             ),
           ),
           Match.when("key", () =>
@@ -430,10 +466,16 @@ const walk = (
           ),
           Match.when("typed", () => Formatter.formatJson({ ...json, by: { text: secret } })),
           Match.when("accepted", () =>
-            Formatter.formatJson({ ...json, answer: Wrong.cases.accepted.make({ rev: n + 1, pos: n + 1 }) }),
+            Formatter.formatJson({
+              ...json,
+              answer: Wrong.cases.accepted.make({ rev: n + 1, pos: n + 1 }),
+            }),
           ),
           Match.orElse(() =>
-            Formatter.formatJson({ ...json, answer: Wrong.cases.refused.make({ reason: { text: secret } }) }),
+            Formatter.formatJson({
+              ...json,
+              answer: Wrong.cases.refused.make({ reason: { text: secret } }),
+            }),
           ),
         );
 
@@ -478,26 +520,29 @@ const walk = (
 
 /** One law: a property over generated walks with these moves, each walk in its own scope. */
 const law = (name: string, database: Database, enabled: ReadonlyArray<Move>) =>
-  it.live.prop(name, [Walk], ([steps]) => Effect.scoped(walk(database, enabled, steps, capture())), {
-    timeout: 120_000,
-    arbitrary: { seed: SEED, runs: RUNS },
-  });
+  it.live.prop(
+    name,
+    [Walk],
+    ([steps]) => Effect.scoped(walk(database, enabled, steps, capture())),
+    {
+      timeout: 120_000,
+      arbitrary: { seed: SEED, runs: RUNS },
+    },
+  );
 
 export const suite = (database: Database) =>
   describe("P13 Replies", () => {
-    law("R1: the first reply wins under each registered name and letter, and names stay separate", database, [
-      "fresh",
-      "repeat",
-      "read",
-    ]);
+    law(
+      "R1: the first reply wins under each registered name and letter, and names stay separate",
+      database,
+      ["fresh", "repeat", "read"],
+    );
     law("R2: replies survive every reopen", database, ["fresh", "repeat", "read", "reopen"]);
-    law("R4: a write that cannot commit fails, keeps nothing and keeps every earlier reply", database, [
-      "fresh",
-      "read",
-      "fault",
-      "full",
-      "reopen",
-    ]);
+    law(
+      "R4: a write that cannot commit fails, keeps nothing and keeps every earlier reply",
+      database,
+      ["fresh", "read", "fault", "full", "reopen"],
+    );
     law("R5: corrupt stored JSON and fields fail visibly as bad_row and remain stored", database, [
       "fresh",
       "read",

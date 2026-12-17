@@ -2,14 +2,8 @@
   "name": "@kalfa/quality",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "Our testing, linting, formatting and type-check settings, one subpath per tool: /vitest, the test helpers (the test depth, the Recorder, the Stub, the test database, and the shared test settings a Vitest config merges), /oxlint, the Effect lint rules an oxlint config loads as one plugin, /oxfmt, the shared formatter settings a repo's oxfmt.config.ts spreads, and /tsconfig, the TypeScript base every package's tsconfig extends.",
-  "scripts": {
-    "lint:boundaries": "node src/boundaries/bin.ts",
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
-    "typecheck": "tsc --noEmit -p ."
-  },
+  "type": "module",
   "exports": {
     "./tsconfig": "./tsconfig.base.json",
     "./vitest": "./src/vitest/index.ts",
@@ -18,8 +12,27 @@
     "./oxfmt": "./src/oxfmt/index.ts",
     "./package.json": "./package.json"
   },
+  "scripts": {
+    "lint:boundaries": "node src/boundaries/bin.ts",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
   "dependencies": {
     "yaml": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@oxlint/plugins": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "fast-check": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "playwright": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "peerDependencies": {
     "@oxlint/plugins": "catalog:",
@@ -45,19 +58,6 @@
     "vitest": {
       "optional": true
     }
-  },
-  "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "@effect/vitest": "catalog:",
-    "@oxlint/plugins": "catalog:",
-    "@types/node": "catalog:",
-    "effect": "catalog:",
-    "fast-check": "catalog:",
-    "oxfmt": "catalog:",
-    "oxlint": "catalog:",
-    "playwright": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
   },
   "engines": {
     "node": ">=26"

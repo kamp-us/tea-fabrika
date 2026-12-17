@@ -1,7 +1,17 @@
 // What a runner of the laws of fetch gives, `FetchSubject`, and the values the laws share: the remote's names and a
 // slot that records what it is asked. Part of the laws of fetch; Fetch.test-support.ts re-exports what `RepositoryTest.FetchTest` gives.
 
-import { Effect, Deferred, type Scope, Schema, Predicate, Layer, Option, Ref as Cell } from "effect";
+import {
+  Effect,
+  Deferred,
+  type Scope,
+  Schema,
+  Predicate,
+  Layer,
+  Option,
+  Ref as Cell,
+} from "effect";
+
 import type * as CommitId from "./CommitId.ts";
 import * as Credentials from "./Credentials.ts";
 import type { History } from "./History.test-support.ts";
@@ -24,17 +34,19 @@ export interface Gate {
 }
 
 /** A gate, and the step the held fetch runs: it says it is there, and waits to be opened. */
-export const holdGate: Effect.Effect<{ readonly gate: Gate; readonly hold: Effect.Effect<void> }> = Effect.gen(
-  function* () {
+export const holdGate: Effect.Effect<{ readonly gate: Gate; readonly hold: Effect.Effect<void> }> =
+  Effect.gen(function* () {
     const reached = yield* Deferred.make<void>();
     const opened = yield* Deferred.make<void>();
 
     return {
-      gate: { reached: Deferred.await(reached), open: Effect.asVoid(Deferred.succeed(opened, undefined)) },
+      gate: {
+        reached: Deferred.await(reached),
+        open: Effect.asVoid(Deferred.succeed(opened, undefined)),
+      },
       hold: Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(opened)),
     };
-  },
-);
+  });
 
 /** A local repository that fetches from a remote, and what the laws may look at. */
 export interface FetchSeeded {
@@ -93,7 +105,8 @@ export const ORIGIN = nameFrom("origin");
 export const NOWHERE = nameFrom("nowhere");
 
 /** The text of a `Url` remote's URL. */
-export const remoteText = (remote: Remote.Remote): string => (Predicate.isTagged(remote, "Url") ? remote.url : "");
+export const remoteText = (remote: Remote.Remote): string =>
+  Predicate.isTagged(remote, "Url") ? remote.url : "";
 
 /** A slot that records each URL it is asked about, and then answers with `answer`, or fails. */
 export interface Recorder {
@@ -101,7 +114,9 @@ export interface Recorder {
   readonly asked: Effect.Effect<ReadonlyArray<string>>;
 }
 
-export const recorder = (answer: Option.Option<Credentials.Credential> | "fails"): Effect.Effect<Recorder> =>
+export const recorder = (
+  answer: Option.Option<Credentials.Credential> | "fails",
+): Effect.Effect<Recorder> =>
   Effect.gen(function* () {
     const seen = yield* Cell.make<ReadonlyArray<string>>([]);
 
@@ -110,7 +125,9 @@ export const recorder = (answer: Option.Option<Credentials.Credential> | "fails"
         ask: (url) =>
           Effect.andThen(
             Cell.update(seen, (all) => [...all, url]),
-            answer === "fails" ? Effect.fail(new Credentials.NoCredential({ url })) : Effect.succeed(answer),
+            answer === "fails"
+              ? Effect.fail(new Credentials.NoCredential({ url }))
+              : Effect.succeed(answer),
           ),
       }),
       asked: Cell.get(seen),

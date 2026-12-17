@@ -7,6 +7,7 @@
  */
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import type { Duration } from "effect";
+
 import type { Format } from "./Format.ts";
 import type { Frame } from "./Frame.ts";
 import { CONNECT_WAIT } from "./internal/defaults.ts";
@@ -21,9 +22,12 @@ import { send } from "./internal/message.ts";
  *
  * @category errors
  */
-export class Stalled extends Schema.TaggedError<Stalled, { readonly brand: unique symbol }>()("Stalled", {
-  waiting: Schema.Literals(["challenge", "answer", "pong"]),
-}) {}
+export class Stalled extends Schema.TaggedError<Stalled, { readonly brand: unique symbol }>()(
+  "Stalled",
+  {
+    waiting: Schema.Literals(["challenge", "answer", "pong"]),
+  },
+) {}
 
 /**
  * How long `connect` waits for each of the gateway's frames, the challenge and then the answer: 10 seconds unless the app provides its own.
@@ -34,9 +38,12 @@ export class Stalled extends Schema.TaggedError<Stalled, { readonly brand: uniqu
  *
  * @category services
  */
-export class ConnectWait extends Context.Reference<Duration.Duration>("@kalfa/transport/ConnectWait", {
-  defaultValue: () => Schema.decodeSync(Schema.DurationFromString)(CONNECT_WAIT),
-}) {
+export class ConnectWait extends Context.Reference<Duration.Duration>(
+  "@kalfa/transport/ConnectWait",
+  {
+    defaultValue: () => Schema.decodeSync(Schema.DurationFromString)(CONNECT_WAIT),
+  },
+) {
   /**
    * Layer that sets the wait, as an app does from its `transport.connect-wait` setting.
    */
@@ -56,7 +63,11 @@ const fixed = (method: "ping" | "pong") =>
  *
  * @category gateway
  */
-export const pingFrames: Effect.Effect<{ readonly ping: Frame; readonly pong: Frame }, never, Format> = Effect.all({
+export const pingFrames: Effect.Effect<
+  { readonly ping: Frame; readonly pong: Frame },
+  never,
+  Format
+> = Effect.all({
   ping: fixed("ping"),
   pong: fixed("pong"),
 });

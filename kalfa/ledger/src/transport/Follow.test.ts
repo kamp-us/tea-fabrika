@@ -17,6 +17,7 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import { draw } from "../Draw.test-support.ts";
 import { type Entry, Placed, Position, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -34,15 +35,22 @@ import {
 } from "../Ledger.test-support.ts";
 import type { RemoteLedger } from "../Ledger.ts";
 import type { Answer, Sent } from "./internal/wire.ts";
-import { answerValue, asSent, CLOSE_CODES, commandOver, rawEnd, type RawEnd } from "./Wire.test-support.ts";
+import {
+  answerValue,
+  asSent,
+  CLOSE_CODES,
+  commandOver,
+  rawEnd,
+  type RawEnd,
+} from "./Wire.test-support.ts";
 
 /** The runs of the drawn laws here. */
 /** How long a law waits for a follow that must give or end: one that stalls runs past it and fails the law. */
 const NO_HANG = "2 seconds";
 
 /** The command's half over one end of a new pair, and a stand-in app end on the other, its opening read, for the scope. */
-const standIn: Effect.Effect<{ ledger: RemoteLedger["Service"]; app: RawEnd }, never, Scope.Scope> = Effect.gen(
-  function* () {
+const standIn: Effect.Effect<{ ledger: RemoteLedger["Service"]; app: RawEnd }, never, Scope.Scope> =
+  Effect.gen(function* () {
     const [client, gateway] = yield* MemorySocket.pair;
     const app = yield* rawEnd(gateway);
     const ledger = yield* Effect.orDie(commandOver(client, "app"));
@@ -51,12 +59,13 @@ const standIn: Effect.Effect<{ ledger: RemoteLedger["Service"]; app: RawEnd }, n
     yield* Effect.orDie(app.next);
 
     return { ledger, app };
-  },
-);
+  });
 
 /** Every value the command's half sent after its opening, as the wire reads them: a value that is no `Sent` is kept as `none`. */
 const sentAfterOpening = (app: RawEnd): ReadonlyArray<Option.Option<Sent>> =>
-  app.received.map((each) => asSent(each.value)).filter((each) => !Option.exists(each, (sent) => sent._tag === "Open"));
+  app.received
+    .map((each) => asSent(each.value))
+    .filter((each) => !Option.exists(each, (sent) => sent._tag === "Open"));
 
 /** The next value the command's half sends, within `within` on the live clock: none when nothing came. */
 const nextSent = (app: RawEnd, within: Duration.Input) =>
@@ -70,7 +79,9 @@ const nextSent = (app: RawEnd, within: Duration.Input) =>
 /** The `Follow` the command's half sent: its ref, stream and after. */
 const followOf = (sent: Option.Option<Sent>) =>
   Option.flatMap(sent, (value) =>
-    value._tag === "Follow" ? Option.some({ ref: value.ref, stream: value.stream, after: value.after }) : Option.none(),
+    value._tag === "Follow"
+      ? Option.some({ ref: value.ref, stream: value.stream, after: value.after })
+      : Option.none(),
   );
 
 /** The entry of `stream` at `revision`, valid on the wire. */
@@ -99,7 +110,12 @@ const disorderTexture = Arbitrary.all({
   count: between(3, 12),
   word: textBetween(NAME_CHARS, 1, 8),
   lines: Arbitrary.array(
-    Arbitrary.all({ key: between(0, 1_000), twice: between(0, 3), late: between(0, 3), lost: between(0, 4) }),
+    Arbitrary.all({
+      key: between(0, 1_000),
+      twice: between(0, 3),
+      late: between(0, 3),
+      lost: between(0, 4),
+    }),
     { minLength: 12, maxLength: 12 },
   ),
 });
@@ -192,7 +208,9 @@ it.live.prop(
               const again = followOf(yield* nextSent(app, "1 hour"));
 
               if (Option.isSome(again)) {
-                for (const revision of upTo(texture.after + texture.count).filter((each) => each > again.value.after)) {
+                for (const revision of upTo(texture.after + texture.count).filter(
+                  (each) => each > again.value.after,
+                )) {
                   yield* app.send(answerValue(lineOf(ref, stream, revision)));
                 }
               }
@@ -210,12 +228,18 @@ it.live.prop(
         ).toEqual(Option.some(upTo(texture.count).map((offset) => texture.after + offset)));
 
         const sent = sentAfterOpening(app).slice(1);
-        const interrupts = sent.filter((each) => Option.exists(each, (value) => value._tag === "Interrupt"));
+        const interrupts = sent.filter((each) =>
+          Option.exists(each, (value) => value._tag === "Interrupt"),
+        );
 
         expect(
-          sent.filter((each) => !Option.exists(each, (value) => value._tag === "Interrupt")).map(followOf),
+          sent
+            .filter((each) => !Option.exists(each, (value) => value._tag === "Interrupt"))
+            .map(followOf),
           "one Follow per gap, under the same ref, from the last revision given, and no other frame",
-        ).toEqual(reasksFor(lines, texture.after).map((after) => Option.some({ ref, stream, after })));
+        ).toEqual(
+          reasksFor(lines, texture.after).map((after) => Option.some({ ref, stream, after })),
+        );
         expect(interrupts.length, "at most the one Interrupt of its stop").toBeLessThanOrEqual(1);
       }),
     ),
@@ -235,7 +259,11 @@ const wrongTexture = Arbitrary.all({
 const failures = (word: string): ReadonlyArray<Errors.Failure> => {
   const cause = Redacted.make(new Error(`storage said ${word}-secret`));
 
-  return [new Errors.Unreachable({ cause }), new Errors.BadRow({ cause }), new Errors.StorageFailed({ cause })];
+  return [
+    new Errors.Unreachable({ cause }),
+    new Errors.BadRow({ cause }),
+    new Errors.StorageFailed({ cause }),
+  ];
 };
 
 /** (i): each answer for the follow's ref that no follow gets, and what the follow must then end with: `BadRow`, a failure's own tag, or a defect. */
@@ -245,19 +273,33 @@ const wrongAnswers = (
   next: number,
   word: string,
 ): ReadonlyArray<{ readonly id: string; readonly answer: Answer; readonly end: string }> => [
-  { id: "a Line of the next revision for another stream", answer: lineOf(ref, `${stream}x`, next), end: "BadRow" },
-  { id: "a Waited", answer: { _tag: "Waited", ref, exit: Exit.succeed(Revision.make(next)) } as const, end: "BadRow" },
+  {
+    id: "a Line of the next revision for another stream",
+    answer: lineOf(ref, `${stream}x`, next),
+    end: "BadRow",
+  },
+  {
+    id: "a Waited",
+    answer: { _tag: "Waited", ref, exit: Exit.succeed(Revision.make(next)) } as const,
+    end: "BadRow",
+  },
   {
     id: "an Appended",
     answer: {
       _tag: "Appended",
       ref,
-      exit: Exit.succeed(Placed.make({ revision: Revision.make(next), position: Position.make(next) })),
+      exit: Exit.succeed(
+        Placed.make({ revision: Revision.make(next), position: Position.make(next) }),
+      ),
     } as const,
     end: "BadRow",
   },
   { id: "a Name", answer: { _tag: "Name", ref, name: stream } as const, end: "BadRow" },
-  { id: "an Ended with success", answer: { _tag: "Ended", ref, exit: Exit.void } as const, end: "BadRow" },
+  {
+    id: "an Ended with success",
+    answer: { _tag: "Ended", ref, exit: Exit.void } as const,
+    end: "BadRow",
+  },
   {
     id: "an Ended with EmptyTypes",
     answer: { _tag: "Ended", ref, exit: Exit.fail(new Errors.EmptyTypes({})) } as const,
@@ -317,7 +359,9 @@ it.live.prop(
 
             const exit = yield* Effect.timeoutOption(Fiber.join(following), NO_HANG);
 
-            expect(Option.map(exit, answerKind), `${wrong.id}: how the follow ends`).toEqual(Option.some(wrong.end));
+            expect(Option.map(exit, answerKind), `${wrong.id}: how the follow ends`).toEqual(
+              Option.some(wrong.end),
+            );
             expect(given, `${wrong.id}: the lines before it were given`).toEqual(
               upTo(texture.before).map((offset) => texture.after + offset),
             );
@@ -346,7 +390,9 @@ const endedAs = (fiber: Fiber.Fiber<Exit.Exit<void, unknown>>): Option.Option<st
   );
 
 /** Lets the memory pair's fibers run, with the test clock still. */
-const letRun = Effect.forEach(Array.from({ length: 200 }), () => Effect.yieldNow, { discard: true });
+const letRun = Effect.forEach(Array.from({ length: 200 }), () => Effect.yieldNow, {
+  discard: true,
+});
 
 // J3. Plant: no Interrupt when a follow is stopped (none is sent); a recheck on follows, as a wait has (a frame is sent within the idle hour); send a
 // Follow for a stream name no append would take.
@@ -358,11 +404,15 @@ it.effect.prop(
       Effect.gen(function* () {
         const { ledger, app } = yield* standIn;
         const stream = `f/${texture.word}`;
-        const stopped = yield* Effect.forkChild(Stream.runDrain(followRaw(ledger, stream, texture.after)));
+        const stopped = yield* Effect.forkChild(
+          Stream.runDrain(followRaw(ledger, stream, texture.after)),
+        );
 
         yield* letRun;
 
-        const asked = followOf(Option.flatMap(Option.fromNullishOr(app.received.at(-1)), (each) => asSent(each.value)));
+        const asked = followOf(
+          Option.flatMap(Option.fromNullishOr(app.received.at(-1)), (each) => asSent(each.value)),
+        );
 
         expect(Option.isSome(asked), "the follow is sent").toBe(true);
 
@@ -387,35 +437,49 @@ it.effect.prop(
         // Stopped: one Interrupt of its ref.
         yield* Fiber.interrupt(stopped);
         yield* letRun;
-        expect(sentAfterOpening(app).slice(1), "stopping it sends one Interrupt of its ref, and nothing else").toEqual([
-          Option.some({ _tag: "Interrupt", ref }),
-        ]);
+        expect(
+          sentAfterOpening(app).slice(1),
+          "stopping it sends one Interrupt of its ref, and nothing else",
+        ).toEqual([Option.some({ _tag: "Interrupt", ref })]);
 
         // A refused name and a bad after send nothing.
         const quiet = yield* Effect.forEach(
           [
-            ...refusedStreams(texture.shape).map((each) => followRaw(ledger, each.value, texture.after)),
+            ...refusedStreams(texture.shape).map((each) =>
+              followRaw(ledger, each.value, texture.after),
+            ),
             ...BAD_AFTERS.map((after) => followRaw(ledger, stream, after)),
           ],
           (follow) => Effect.forkChild(Stream.runDrain(follow)),
         );
 
         yield* letRun;
-        expect(app.received.length, "a follow of a refused name or from a bad after sends nothing").toBe(before + 1);
+        expect(
+          app.received.length,
+          "a follow of a refused name or from a bad after sends nothing",
+        ).toBe(before + 1);
         yield* Effect.forEach(quiet, Fiber.interrupt, { discard: true });
 
         // The connection goes: the open follow fails Unreachable, and a later one fails at once.
-        const open = yield* Effect.forkChild(Effect.exit(Stream.runDrain(followRaw(ledger, stream, texture.after))));
+        const open = yield* Effect.forkChild(
+          Effect.exit(Stream.runDrain(followRaw(ledger, stream, texture.after))),
+        );
 
         yield* letRun;
         yield* app.close(Arr.getUnsafe(CLOSE_CODES, texture.code));
         yield* letRun;
-        expect(endedAs(open), "the open follow fails Unreachable").toEqual(Option.some("Unreachable"));
+        expect(endedAs(open), "the open follow fails Unreachable").toEqual(
+          Option.some("Unreachable"),
+        );
 
-        const later = yield* Effect.forkChild(Effect.exit(Stream.runDrain(followRaw(ledger, stream, texture.after))));
+        const later = yield* Effect.forkChild(
+          Effect.exit(Stream.runDrain(followRaw(ledger, stream, texture.after))),
+        );
 
         yield* letRun;
-        expect(endedAs(later), "a later follow fails Unreachable at once").toEqual(Option.some("Unreachable"));
+        expect(endedAs(later), "a later follow fails Unreachable at once").toEqual(
+          Option.some("Unreachable"),
+        );
       }),
     ),
   draw({ fast: 3, full: 50 }, 120_000),

@@ -19,9 +19,10 @@ other road is a law (test) that reads source, which is a custom lint rule in dis
 // The whole idea, as a sketch. A fixture starts a child only through its suite root, which notes the pid
 // before it hands the child back and drops the note only after the child has stopped. Lint bans every other
 // way to start a process or make a temp folder in the fixture files, so skipping the note cannot be written.
-const root = yield* SuiteRoot.provided;
-const home = yield* root.folder("t664-dev-"); // already the only home maker
-const child = yield* root.spawn(process.execPath, [devTs, "--instance.port", String(port)], { env, cwd });
+const root = yield * SuiteRoot.provided;
+const home = yield * root.folder("t664-dev-"); // already the only home maker
+const child =
+  yield * root.spawn(process.execPath, [devTs, "--instance.port", String(port)], { env, cwd });
 // .oxlintrc.json, for the three fixture files: no node:child_process, no effect/process, no mkdtemp, no
 // tmpdir, no makeTempDirectory(Scoped).
 ```
@@ -50,11 +51,11 @@ const child = yield* root.spawn(process.execPath, [devTs, "--instance.port", Str
 
 The rule, as the brief puts it: lint is the line if a built-in oxlint rule can hold it; otherwise a law.
 
-| Clause | Can built-in lint hold it? | So |
-| --- | --- | --- |
-| A fixture makes no home outside the suite root | Mostly. Ban the temp makers: `mkdtemp`, `mkdtempSync` (`fs`, `node:fs`, `fs/promises`, `node:fs/promises`), `tmpdir` (`os`, `node:os`) by `no-restricted-imports`; `makeTempDirectory`, `makeTempDirectoryScoped` (Effect's `FileSystem`) by `no-restricted-properties`. Escape: a literal `"/tmp/x"` given to `mkdirSync`. oxlint 1.90 has no `no-restricted-syntax` (checked in `node_modules/oxlint/configuration_schema.json`), so no built-in rule sees a string. | lint |
-| A fixture notes every child it starts | Not by itself: no built-in rule sees a missing call. Yes once the note cannot be skipped: ban `node:child_process`, `child_process` and `effect/process` in these files, and give them `SuiteRoot.spawn`, which notes. | lint + `SuiteRoot.spawn` + R6 |
-| `SuiteRoot.spawn` notes before it returns and forgets only after the stop | No: order in time across a scope. | test (R6) |
+| Clause                                                                    | Can built-in lint hold it?                                                                                                                                                                                                                                                                                                                                                                                                                                             | So                            |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| A fixture makes no home outside the suite root                            | Mostly. Ban the temp makers: `mkdtemp`, `mkdtempSync` (`fs`, `node:fs`, `fs/promises`, `node:fs/promises`), `tmpdir` (`os`, `node:os`) by `no-restricted-imports`; `makeTempDirectory`, `makeTempDirectoryScoped` (Effect's `FileSystem`) by `no-restricted-properties`. Escape: a literal `"/tmp/x"` given to `mkdirSync`. oxlint 1.90 has no `no-restricted-syntax` (checked in `node_modules/oxlint/configuration_schema.json`), so no built-in rule sees a string. | lint                          |
+| A fixture notes every child it starts                                     | Not by itself: no built-in rule sees a missing call. Yes once the note cannot be skipped: ban `node:child_process`, `child_process` and `effect/process` in these files, and give them `SuiteRoot.spawn`, which notes.                                                                                                                                                                                                                                                 | lint + `SuiteRoot.spawn` + R6 |
+| `SuiteRoot.spawn` notes before it returns and forgets only after the stop | No: order in time across a scope.                                                                                                                                                                                                                                                                                                                                                                                                                                      | test (R6)                     |
 
 A test that parses the three files with oxc-parser would hold the same thing, but it is a check on the shape of code,
 which [the design reference](../guidelines/practice/designing.md) ("Checks a plan picks") says is lint;
@@ -92,9 +93,12 @@ this box.
 ```ts
 import { Duration, Effect, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
 import { GRACE } from "./suite-root.sweep.ts"; // now exported: 5 s, above dev.ts's own 3 s group grace
 
-export class SuiteRoot extends Schema.Class<SuiteRoot, { readonly brand: unique symbol }>("SuiteRoot")({ /* as now */ }) {
+export class SuiteRoot extends Schema.Class<SuiteRoot, { readonly brand: unique symbol }>(
+  "SuiteRoot",
+)({/* as now */}) {
   // from, provided, folder, note, forget: as now.
 
   /** Starts `command` as a child noted in this root, so main Vitest's sweep ends it if this worker is killed.
@@ -142,25 +146,41 @@ export class SuiteRoot extends Schema.Class<SuiteRoot, { readonly brand: unique 
   "files": [
     "next/apps/fabrika/e2e/p14.test-support.ts",
     "next/apps/fabrika/e2e/one-file.visual.test.ts",
-    "next/apps/fabrika/src/settings-start.integration.test.ts"
+    "next/apps/fabrika/src/settings-start.integration.test.ts",
   ],
   "rules": {
-    "no-restricted-imports": ["error", { "paths": [
-      { "name": "node:child_process", "message": "Start a child with SuiteRoot.spawn, which notes it for the sweep." },
-      { "name": "child_process", "message": "…same…" },
-      { "name": "effect/process", "message": "…same…" },
-      { "name": "node:fs", "importNames": ["mkdtemp", "mkdtempSync"], "message": "Make a home with SuiteRoot.folder, inside the suite root." },
-      { "name": "fs", "importNames": ["mkdtemp", "mkdtempSync"], "message": "…same…" },
-      { "name": "node:fs/promises", "importNames": ["mkdtemp"], "message": "…same…" },
-      { "name": "fs/promises", "importNames": ["mkdtemp"], "message": "…same…" },
-      { "name": "node:os", "importNames": ["tmpdir"], "message": "…same…" },
-      { "name": "os", "importNames": ["tmpdir"], "message": "…same…" }
-    ] }],
-    "no-restricted-properties": ["error",
-      { "property": "makeTempDirectory", "message": "Make a home with SuiteRoot.folder, inside the suite root." },
-      { "property": "makeTempDirectoryScoped", "message": "…same…" }
-    ]
-  }
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "node:child_process",
+            "message": "Start a child with SuiteRoot.spawn, which notes it for the sweep.",
+          },
+          { "name": "child_process", "message": "…same…" },
+          { "name": "effect/process", "message": "…same…" },
+          {
+            "name": "node:fs",
+            "importNames": ["mkdtemp", "mkdtempSync"],
+            "message": "Make a home with SuiteRoot.folder, inside the suite root.",
+          },
+          { "name": "fs", "importNames": ["mkdtemp", "mkdtempSync"], "message": "…same…" },
+          { "name": "node:fs/promises", "importNames": ["mkdtemp"], "message": "…same…" },
+          { "name": "fs/promises", "importNames": ["mkdtemp"], "message": "…same…" },
+          { "name": "node:os", "importNames": ["tmpdir"], "message": "…same…" },
+          { "name": "os", "importNames": ["tmpdir"], "message": "…same…" },
+        ],
+      },
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "property": "makeTempDirectory",
+        "message": "Make a home with SuiteRoot.folder, inside the suite root.",
+      },
+      { "property": "makeTempDirectoryScoped", "message": "…same…" },
+    ],
+  },
 }
 ```
 
@@ -215,11 +235,11 @@ Each message is written out in full in the file; "…same…" is only this sketc
 R1 to R4 (`e2e/suite-root.integration.test.ts`, `e2e/suite-root.test.ts`) and the pinned visual laws in
 `e2e/resources.laws.visual.test.ts` stay as they are.
 
-| Id | Law (file) | Kind | Inputs | Plant in product code that turns it red |
-| --- | --- | --- | --- | --- |
-| R5 | No fixture file starts a process or makes a temp folder except through the suite root (`.oxlintrc.json`, the new block) | lint | none: lint reads the files whole; a plant per escape stands in for generated input | (p1) `dev()` back to `fs.makeTempDirectory({ prefix: "t664-dev-" })`, the review's plant; (p2) `dev()` back to `ChildProcess.make` with the note deleted; (p3) `devServer` back to node's `spawn`; (p4) P16's `mkdtempSync("/tmp/fh.")`, today's line; (p5) a home at `join(tmpdir(), "x")`; (p6) `await import("node:child_process")`; (p7) the block moved before the test override |
-| R6 | `SuiteRoot.spawn` notes the pid before it returns, keeps the note while the stop runs, forgets it only after the stop ends, stops with the sweep's `GRACE`, and writes no note when the spawn fails (`e2e/suite-root.test.ts`) | test | generated (a) to (e) | (a) the note forked, or written after `return`; (b) `forget` before `kill`; (c) `forget` only on a kill that succeeded, so an already-exited child stays noted; (d) the note written before the spawn; (e) one shared pid note, or `forget` dropping every note; (a) `forceKillAfter: "3 seconds"` |
-| R7 | scenario: a real `node -e` child started by `SuiteRoot.spawn` in a root made by the real `setup` is noted by its OS pid while it runs, and after the scope closes it has exited by SIGTERM and its note is gone (`e2e/suite-root.integration.test.ts`) | test | one scenario: R6 holds the classes on the stand-in; this shows the stand-in's pid is the real one | `spawn` notes `process.pid` or a counter in place of `child.pid`; `spawn`'s release does not stop the child |
+| Id  | Law (file)                                                                                                                                                                                                                                             | Kind | Inputs                                                                                            | Plant in product code that turns it red                                                                                                                                                                                                                                                                                                                                               |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R5  | No fixture file starts a process or makes a temp folder except through the suite root (`.oxlintrc.json`, the new block)                                                                                                                                | lint | none: lint reads the files whole; a plant per escape stands in for generated input                | (p1) `dev()` back to `fs.makeTempDirectory({ prefix: "t664-dev-" })`, the review's plant; (p2) `dev()` back to `ChildProcess.make` with the note deleted; (p3) `devServer` back to node's `spawn`; (p4) P16's `mkdtempSync("/tmp/fh.")`, today's line; (p5) a home at `join(tmpdir(), "x")`; (p6) `await import("node:child_process")`; (p7) the block moved before the test override |
+| R6  | `SuiteRoot.spawn` notes the pid before it returns, keeps the note while the stop runs, forgets it only after the stop ends, stops with the sweep's `GRACE`, and writes no note when the spawn fails (`e2e/suite-root.test.ts`)                         | test | generated (a) to (e)                                                                              | (a) the note forked, or written after `return`; (b) `forget` before `kill`; (c) `forget` only on a kill that succeeded, so an already-exited child stays noted; (d) the note written before the spawn; (e) one shared pid note, or `forget` dropping every note; (a) `forceKillAfter: "3 seconds"`                                                                                    |
+| R7  | scenario: a real `node -e` child started by `SuiteRoot.spawn` in a root made by the real `setup` is noted by its OS pid while it runs, and after the scope closes it has exited by SIGTERM and its note is gone (`e2e/suite-root.integration.test.ts`) | test | one scenario: R6 holds the classes on the stand-in; this shows the stand-in's pid is the real one | `spawn` notes `process.pid` or a counter in place of `child.pid`; `spawn`'s release does not stop the child                                                                                                                                                                                                                                                                           |
 
 **R5's plants, probed.** On this box, a scratch copy of `.oxlintrc.json` with the block above, run as
 `oxlint --disable-nested-config -c <scratch>` on the three files: 6 hits today (`one-file.visual.test.ts:11`,
@@ -259,16 +279,16 @@ never does, (b) reaches the order check that (a) passes through too fast to see,
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `.oxlintrc.json` | new override block, last in `overrides` | about 30 (config) |
-| `next/apps/fabrika/e2e/suite-root.sweep.ts` | export `GRACE` | 1 |
-| `next/apps/fabrika/e2e/suite-root.test-support.ts` | `spawn`, its imports | about 25 (43 now) |
-| `next/apps/fabrika/e2e/p14.test-support.ts` | `devServer`, `homeWithCredential`, `grant`, `remove` onto `root.spawn`; drop node `stop` and two imports | about -35 / +30 (830 now) |
-| `next/apps/fabrika/e2e/one-file.visual.test.ts` | P16 home through `root.folder`; drop `mkdtempSync` | about +2 (571 now) |
-| `next/apps/fabrika/src/settings-start.integration.test.ts` | `dev()` onto `root.spawn`; homes at 68 and 305 through `root.folder`; drop `effect/process` | about -12 / +6 (604 now) |
-| `next/apps/fabrika/e2e/suite-root.test.ts` | R6 and its stand-in | 0 (about +90 test) |
-| `next/apps/fabrika/e2e/suite-root.integration.test.ts` | R7 | 0 (about +25 test) |
+| File                                                       | Change                                                                                                   | Product lines expected    |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `.oxlintrc.json`                                           | new override block, last in `overrides`                                                                  | about 30 (config)         |
+| `next/apps/fabrika/e2e/suite-root.sweep.ts`                | export `GRACE`                                                                                           | 1                         |
+| `next/apps/fabrika/e2e/suite-root.test-support.ts`         | `spawn`, its imports                                                                                     | about 25 (43 now)         |
+| `next/apps/fabrika/e2e/p14.test-support.ts`                | `devServer`, `homeWithCredential`, `grant`, `remove` onto `root.spawn`; drop node `stop` and two imports | about -35 / +30 (830 now) |
+| `next/apps/fabrika/e2e/one-file.visual.test.ts`            | P16 home through `root.folder`; drop `mkdtempSync`                                                       | about +2 (571 now)        |
+| `next/apps/fabrika/src/settings-start.integration.test.ts` | `dev()` onto `root.spawn`; homes at 68 and 305 through `root.folder`; drop `effect/process`              | about -12 / +6 (604 now)  |
+| `next/apps/fabrika/e2e/suite-root.test.ts`                 | R6 and its stand-in                                                                                      | 0 (about +90 test)        |
+| `next/apps/fabrika/e2e/suite-root.integration.test.ts`     | R7                                                                                                       | 0 (about +25 test)        |
 
 No file nears 1,000 lines.
 

@@ -13,6 +13,7 @@ import type * as Path from "effect/Path";
 import type * as KeyValueStore from "effect/persistence/KeyValueStore";
 import type * as PlatformError from "effect/PlatformError";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
 import type { Commands } from "../../client/Commands.ts";
 import type { Command, Result } from "../../tasks/Task.ts";
 import type { ClientKey, ClientKeyError, Identity } from "../../transport/ClientKey.ts";
@@ -32,15 +33,26 @@ it("type: T2 the three node layers supply Commands, ClientKey and KeyValueStore 
   expectTypeOf<Layer.Success<KeyLayer>>().toEqualTypeOf<ClientKey>();
   expectTypeOf<Layer.Success<JournalLayer>>().toEqualTypeOf<KeyValueStore.KeyValueStore>();
   // No PlatformError is left in a layer's own failure.
-  expectTypeOf<Extract<Layer.Error<CommandsLayer>, PlatformError.PlatformError>>().toEqualTypeOf<never>();
-  expectTypeOf<Extract<Layer.Error<KeyLayer>, PlatformError.PlatformError>>().toEqualTypeOf<never>();
-  expectTypeOf<Extract<Layer.Error<JournalLayer>, PlatformError.PlatformError>>().toEqualTypeOf<never>();
+  expectTypeOf<
+    Extract<Layer.Error<CommandsLayer>, PlatformError.PlatformError>
+  >().toEqualTypeOf<never>();
+  expectTypeOf<
+    Extract<Layer.Error<KeyLayer>, PlatformError.PlatformError>
+  >().toEqualTypeOf<never>();
+  expectTypeOf<
+    Extract<Layer.Error<JournalLayer>, PlatformError.PlatformError>
+  >().toEqualTypeOf<never>();
   // What each needs is Effect's own platform services, and nothing else: the journal file names
   // node:sqlite itself, at its one marked edge.
   expectTypeOf<
-    Exclude<Layer.Services<CommandsLayer>, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>
+    Exclude<
+      Layer.Services<CommandsLayer>,
+      ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+    >
   >().toEqualTypeOf<never>();
-  expectTypeOf<Exclude<Layer.Services<KeyLayer>, FileSystem.FileSystem | Path.Path>>().toEqualTypeOf<never>();
+  expectTypeOf<
+    Exclude<Layer.Services<KeyLayer>, FileSystem.FileSystem | Path.Path>
+  >().toEqualTypeOf<never>();
   expectTypeOf<Layer.Services<JournalLayer>>().toEqualTypeOf<never>();
   // The two contracts the layers keep, as 4a and the transport wrote them: a command never fails,
   // and the key's calls fail only with the key's own error.
@@ -54,6 +66,10 @@ it("type: T2 the three node layers supply Commands, ClientKey and KeyValueStore 
     readonly persist: Effect.Effect<boolean, "unsupported" | "failed">;
   }>();
   // Both layers take their file as an option, never a setting of their own.
-  expectTypeOf<Parameters<typeof KeyFile.layer>>().toEqualTypeOf<[options: { readonly file: string }]>();
-  expectTypeOf<Parameters<typeof JournalSqlite.layer>>().toEqualTypeOf<[options: { readonly file: string }]>();
+  expectTypeOf<Parameters<typeof KeyFile.layer>>().toEqualTypeOf<
+    [options: { readonly file: string }]
+  >();
+  expectTypeOf<Parameters<typeof JournalSqlite.layer>>().toEqualTypeOf<
+    [options: { readonly file: string }]
+  >();
 });

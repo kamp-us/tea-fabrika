@@ -39,6 +39,7 @@ import {
   stopOf,
   superviseWith,
 } from "@kampus/fabrika-old";
+
 import {
   broke,
   explore,
@@ -175,7 +176,9 @@ export function hostLaws(view: HostView = VIEW): readonly Law<Host, HostMsg, Hos
         const on = view.program(next);
         return on === null || on.fence === now
           ? now
-          : broke(`the program runs under fence ${on.fence}; the last claim won was ${now ?? "none"}`);
+          : broke(
+              `the program runs under fence ${on.fence}; the last claim won was ${now ?? "none"}`,
+            );
       },
     ),
     law<Host, HostMsg, HostCmd>("losing the lease stops the program", ({ prev, msg, next }) => {
@@ -204,7 +207,9 @@ export function hostLaws(view: HostView = VIEW): readonly Law<Host, HostMsg, Hos
         (own && msg.type === "lease_due" && msg.until >= end);
       const keeps =
         own &&
-        (msg.type === "renew_unknown" || msg.type === "seen_expiry" || (msg.type === "lease_due" && msg.until < end));
+        (msg.type === "renew_unknown" ||
+          msg.type === "seen_expiry" ||
+          (msg.type === "lease_due" && msg.until < end));
 
       if (stops && runs) {
         return `after ${showHostMsg(msg)} the program still runs under fence ${prev.fence}`;
@@ -240,26 +245,37 @@ export function hostLaws(view: HostView = VIEW): readonly Law<Host, HostMsg, Hos
         ? null
         : `renews fence ${bad.type === "renew" ? bad.fence : "?"} while ${held === null ? prev.phase : `holding ${held}`}`;
     }),
-    law<Host, HostMsg, HostCmd>("it claims only while it holds nothing and the name is not down", ({ prev, cmds }) =>
-      prev.phase !== "watching" && prev.phase !== "claiming" && cmds.some((c) => c.type === "claim")
-        ? `claims while ${prev.phase}`
-        : null,
+    law<Host, HostMsg, HostCmd>(
+      "it claims only while it holds nothing and the name is not down",
+      ({ prev, cmds }) =>
+        prev.phase !== "watching" &&
+        prev.phase !== "claiming" &&
+        cmds.some((c) => c.type === "claim")
+          ? `claims while ${prev.phase}`
+          : null,
     ),
-    law<Host, HostMsg, HostCmd>("word about another fence changes nothing", ({ prev, msg, next, cmds }) => {
-      const fence = fenceOf(msg);
+    law<Host, HostMsg, HostCmd>(
+      "word about another fence changes nothing",
+      ({ prev, msg, next, cmds }) => {
+        const fence = fenceOf(msg);
 
-      if (prev.phase !== "owning" || fence === null || fence === prev.fence) {
-        return null;
-      }
+        if (prev.phase !== "owning" || fence === null || fence === prev.fence) {
+          return null;
+        }
 
-      if (msg.type === "seen_claim" && fence > prev.fence) {
-        return null;
-      }
+        if (msg.type === "seen_claim" && fence > prev.fence) {
+          return null;
+        }
 
-      return next === prev && cmds.length === 0 ? null : `${msg.type} ${fence} moved the owner of fence ${prev.fence}`;
-    }),
+        return next === prev && cmds.length === 0
+          ? null
+          : `${msg.type} ${fence} moved the owner of fence ${prev.fence}`;
+      },
+    ),
     law<Host, HostMsg, HostCmd>("while the program runs, the lease is renewed", ({ next }) =>
-      view.program(next) !== null && !view.renewing(next) ? "the program runs and no renew clock is set" : null,
+      view.program(next) !== null && !view.renewing(next)
+        ? "the program runs and no renew clock is set"
+        : null,
     ),
     // 99: exits, down, and the incarnation.
     watched<Host, HostMsg, HostCmd, number | null>(
@@ -270,7 +286,9 @@ export function hostLaws(view: HostView = VIEW): readonly Law<Host, HostMsg, Hos
         const on = view.program(next);
         return on === null || on.incarnation === now
           ? now
-          : broke(`the program runs as incarnation ${on.incarnation}; the claim gave ${now ?? "none"}`);
+          : broke(
+              `the program runs as incarnation ${on.incarnation}; the claim gave ${now ?? "none"}`,
+            );
       },
     ),
     law<Host, HostMsg, HostCmd>("nothing runs while exiting or down", ({ next }) =>
@@ -295,23 +313,28 @@ export function hostLaws(view: HostView = VIEW): readonly Law<Host, HostMsg, Hos
           : `exits fence ${exit.fence} on ${msg.type} while ${prev.phase}`;
       },
     ),
-    law<Host, HostMsg, HostCmd>("a program that lost its lease or was stopped is not an exit", ({ msg, cmds }) =>
-      msg.type === "program_ended" &&
-      (msg.how === "lost" || msg.how === "stopped") &&
-      cmds.some((c) => c.type === "exit")
-        ? `a program that ended ${msg.how} exits the name`
-        : null,
+    law<Host, HostMsg, HostCmd>(
+      "a program that lost its lease or was stopped is not an exit",
+      ({ msg, cmds }) =>
+        msg.type === "program_ended" &&
+        (msg.how === "lost" || msg.how === "stopped") &&
+        cmds.some((c) => c.type === "exit")
+          ? `a program that ended ${msg.how} exits the name`
+          : null,
     ),
-    law<Host, HostMsg, HostCmd>("a crash exits `crash`, a return exits `normal`", ({ msg, cmds }) => {
-      const exit = cmds.find((c) => c.type === "exit");
+    law<Host, HostMsg, HostCmd>(
+      "a crash exits `crash`, a return exits `normal`",
+      ({ msg, cmds }) => {
+        const exit = cmds.find((c) => c.type === "exit");
 
-      if (exit === undefined || msg.type !== "program_ended") {
-        return null;
-      }
+        if (exit === undefined || msg.type !== "program_ended") {
+          return null;
+        }
 
-      const want = msg.how === "crashed" ? "crash" : msg.how === "ended" ? "normal" : null;
-      return exit.reason === want ? null : `ended ${msg.how}, exits ${exit.reason}`;
-    }),
+        const want = msg.how === "crashed" ? "crash" : msg.how === "ended" ? "normal" : null;
+        return exit.reason === want ? null : `ended ${msg.how}, exits ${exit.reason}`;
+      },
+    ),
     law<Host, HostMsg, HostCmd>("a due renew is sent while exiting too", ({ prev, msg, cmds }) =>
       prev.phase === "exiting" &&
       msg.type === "renew_due" &&
@@ -321,20 +344,29 @@ export function hostLaws(view: HostView = VIEW): readonly Law<Host, HostMsg, Hos
         ? "the lease is not renewed while the exit is in flight"
         : null,
     ),
-    law<Host, HostMsg, HostCmd>("while exiting, the exit's own answer decides, not a renew's", ({ prev, msg, next }) =>
-      prev.phase === "exiting" && msg.type === "renew_lost" && next.phase !== "exiting"
-        ? `a renew that heard lost ended the exit in flight (now ${next.phase})`
-        : null,
+    law<Host, HostMsg, HostCmd>(
+      "while exiting, the exit's own answer decides, not a renew's",
+      ({ prev, msg, next }) =>
+        prev.phase === "exiting" && msg.type === "renew_lost" && next.phase !== "exiting"
+          ? `a renew that heard lost ended the exit in flight (now ${next.phase})`
+          : null,
     ),
     law<Host, HostMsg, HostCmd>("a landed exit leaves it down", ({ prev, msg, next }) =>
-      prev.phase === "exiting" && msg.type === "exited" && msg.fence === prev.fence && next.phase !== "down"
+      prev.phase === "exiting" &&
+      msg.type === "exited" &&
+      msg.fence === prev.fence &&
+      next.phase !== "down"
         ? `after its exit landed it is ${next.phase}`
         : null,
     ),
-    law<Host, HostMsg, HostCmd>("down wakes only on a restart after its exit", ({ prev, msg, next }) =>
-      prev.phase === "down" && next.phase !== "down" && !(msg.type === "seen_restart" && msg.pos > prev.pos)
-        ? `down at ${prev.pos} woke on ${showHostMsg(msg)}`
-        : null,
+    law<Host, HostMsg, HostCmd>(
+      "down wakes only on a restart after its exit",
+      ({ prev, msg, next }) =>
+        prev.phase === "down" &&
+        next.phase !== "down" &&
+        !(msg.type === "seen_restart" && msg.pos > prev.pos)
+          ? `down at ${prev.pos} woke on ${showHostMsg(msg)}`
+          : null,
     ),
   ];
 }
@@ -389,7 +421,9 @@ export const HOST_PLANTED: readonly {
     name: "claims while owning (94)",
     law: "it claims only while it holds nothing and the name is not down",
     update: (s, m) =>
-      s.phase === "owning" && m.type === "seen_expiry" && m.fence !== s.fence ? [s, [{ type: "claim" }]] : real(s, m),
+      s.phase === "owning" && m.type === "seen_expiry" && m.fence !== s.fence
+        ? [s, [{ type: "claim" }]]
+        : real(s, m),
   },
   {
     name: "stale word stops (94)",
@@ -414,7 +448,9 @@ export const HOST_PLANTED: readonly {
     name: "a late renew answer moves the lease end back (98)",
     law: "the lease clock never runs backwards",
     update: (s, m) =>
-      s.phase === "owning" && m.type === "renewed" && m.fence === s.fence ? [{ ...s, until: m.until }, []] : real(s, m),
+      s.phase === "owning" && m.type === "renewed" && m.fence === s.fence
+        ? [{ ...s, until: m.until }, []]
+        : real(s, m),
   },
   {
     name: "the lease clock waits for the program to start (98)",
@@ -442,7 +478,9 @@ export const HOST_PLANTED: readonly {
     view: {
       ...VIEW,
       program: (s) =>
-        s.phase === "owning" || s.phase === "exiting" ? { fence: s.fence, incarnation: s.incarnation } : null,
+        s.phase === "owning" || s.phase === "exiting"
+          ? { fence: s.fence, incarnation: s.incarnation }
+          : null,
     },
   },
   {
@@ -500,13 +538,17 @@ export const HOST_PLANTED: readonly {
     name: "a stale restart wakes a down name (99)",
     law: "down wakes only on a restart after its exit",
     update: (s, m) =>
-      s.phase === "down" && m.type === "seen_restart" ? [{ phase: "watching", waitMs: 0, tries: 0 }, []] : real(s, m),
+      s.phase === "down" && m.type === "seen_restart"
+        ? [{ phase: "watching", waitMs: 0, tries: 0 }, []]
+        : real(s, m),
   },
   {
     name: "claims while down (99)",
     law: "it claims only while it holds nothing and the name is not down",
     update: (s, m) =>
-      s.phase === "down" && m.type === "seen_restart" && m.pos <= s.pos ? [s, [{ type: "claim" }]] : real(s, m),
+      s.phase === "down" && m.type === "seen_restart" && m.pos <= s.pos
+        ? [s, [{ type: "claim" }]]
+        : real(s, m),
   },
 ];
 
@@ -522,7 +564,9 @@ export interface Caller {
   readonly called: readonly string[];
 }
 
-export type CallerMsg = { readonly type: "call"; readonly id: string; readonly req: number } | CallMsg<string>;
+export type CallerMsg =
+  | { readonly type: "call"; readonly id: string; readonly req: number }
+  | CallMsg<string>;
 
 type CallerCmd = CallCmd<number>;
 
@@ -577,7 +621,9 @@ export function callerLaws(): readonly Law<Caller, CallerMsg, CallerCmd>[] {
         }
 
         const id = next.last.id;
-        return answered.includes(id) ? broke(`${id} answered a second time`) : [...answered, id].sort();
+        return answered.includes(id)
+          ? broke(`${id} answered a second time`)
+          : [...answered, id].sort();
       },
     ),
     law<Caller, CallerMsg, CallerCmd>(
@@ -590,42 +636,54 @@ export function callerLaws(): readonly Law<Caller, CallerMsg, CallerCmd>[] {
         return bad === undefined ? null : `sends ${bad.id} try ${bad.tries} req ${bad.req}`;
       },
     ),
-    law<Caller, CallerMsg, CallerCmd>("a reply at or behind the cursor changes nothing", ({ prev, msg, next, cmds }) =>
-      msg.type === "reply" &&
-      msg.rev <= prev.calls.cursor &&
-      (next.calls !== prev.calls || cmds.length > 0 || next.last !== null)
-        ? `reply ${msg.id} at rev ${msg.rev}, cursor ${prev.calls.cursor}, changed the calls`
-        : null,
+    law<Caller, CallerMsg, CallerCmd>(
+      "a reply at or behind the cursor changes nothing",
+      ({ prev, msg, next, cmds }) =>
+        msg.type === "reply" &&
+        msg.rev <= prev.calls.cursor &&
+        (next.calls !== prev.calls || cmds.length > 0 || next.last !== null)
+          ? `reply ${msg.id} at rev ${msg.rev}, cursor ${prev.calls.cursor}, changed the calls`
+          : null,
     ),
-    law<Caller, CallerMsg, CallerCmd>("a reply for no pending call answers nothing", ({ prev, msg, next }) =>
-      msg.type === "reply" && pendingOf(prev, msg.id) === undefined && next.last?.kind === "answered"
-        ? `reply ${msg.id} answered a call that was not pending`
-        : null,
+    law<Caller, CallerMsg, CallerCmd>(
+      "a reply for no pending call answers nothing",
+      ({ prev, msg, next }) =>
+        msg.type === "reply" &&
+        pendingOf(prev, msg.id) === undefined &&
+        next.last?.kind === "answered"
+          ? `reply ${msg.id} answered a call that was not pending`
+          : null,
     ),
-    law<Caller, CallerMsg, CallerCmd>("a call that timed out is sent again under its own id", ({ prev, msg, cmds }) => {
-      if (msg.type !== "timed_out") {
-        return null;
-      }
+    law<Caller, CallerMsg, CallerCmd>(
+      "a call that timed out is sent again under its own id",
+      ({ prev, msg, cmds }) => {
+        if (msg.type !== "timed_out") {
+          return null;
+        }
 
-      const p = pendingOf(prev, msg.id);
+        const p = pendingOf(prev, msg.id);
 
-      if (p === undefined || p.tries !== msg.tries || p.due === null) {
-        return null;
-      }
+        if (p === undefined || p.tries !== msg.tries || p.due === null) {
+          return null;
+        }
 
-      return cmds.some((c) => c.id === p.id && c.tries === p.tries + 1)
-        ? null
-        : `${p.id} timed out at try ${p.tries} and was not sent again under its id`;
-    }),
-    law<Caller, CallerMsg, CallerCmd>("resume sends every pending call again", ({ prev, msg, cmds }) => {
-      if (msg.type !== "resume") {
-        return null;
-      }
+        return cmds.some((c) => c.id === p.id && c.tries === p.tries + 1)
+          ? null
+          : `${p.id} timed out at try ${p.tries} and was not sent again under its id`;
+      },
+    ),
+    law<Caller, CallerMsg, CallerCmd>(
+      "resume sends every pending call again",
+      ({ prev, msg, cmds }) => {
+        if (msg.type !== "resume") {
+          return null;
+        }
 
-      const want = prev.calls.pending.map((p) => p.id).sort();
-      const got = cmds.map((c) => c.id).sort();
-      return want.join() === got.join() ? null : `resume sent ${got.join()} of ${want.join()}`;
-    }),
+        const want = prev.calls.pending.map((p) => p.id).sort();
+        const got = cmds.map((c) => c.id).sort();
+        return want.join() === got.join() ? null : `resume sent ${got.join()} of ${want.join()}`;
+      },
+    ),
     law<Caller, CallerMsg, CallerCmd>("a call is answered with its own request", ({ next }) =>
       next.last?.kind === "answered" && REQ[next.last.id] !== next.last.req
         ? `${next.last.id} answered with req ${next.last.req}`
@@ -791,7 +849,9 @@ export function supervisorWorld(): World<SupervisorState, SupervisorMsg, never> 
     outside: (s) => {
       const begins: SupervisorMsg[] = [
         { type: "begin", incarnation: 1, parent: "p" },
-        ...(s.incarnation >= 1 ? [{ type: "begin" as const, incarnation: s.incarnation + 1, parent: "p" }] : []),
+        ...(s.incarnation >= 1
+          ? [{ type: "begin" as const, incarnation: s.incarnation + 1, parent: "p" }]
+          : []),
       ];
 
       if (s.incarnation === 0) {
@@ -957,7 +1017,11 @@ const freshExit = (s: SupervisorState, m: SupervisorMsg) => {
 };
 
 const freshParent = (s: SupervisorState, m: SupervisorMsg) =>
-  m.type === "exit" && m.rev > s.cursor && m.to === s.incarnation && s.phase === "running" && m.from === s.parent;
+  m.type === "exit" &&
+  m.rev > s.cursor &&
+  m.to === s.incarnation &&
+  s.phase === "running" &&
+  m.from === s.parent;
 
 /** A restart this step made: which child, the exit it answers, and how long that run lived. */
 const restartOf = (prev: SupervisorState, msg: SupervisorMsg, next: SupervisorState) => {
@@ -1035,28 +1099,36 @@ export function supervisorLaws(strategy: Strategy): readonly SupLaw[] {
       if (
         next.phase !== "running" &&
         next.children.some(
-          (c) => c.run.is === "starting" || (c.run.is === "stopping" && c.run.afterStop.do === "restart"),
+          (c) =>
+            c.run.is === "starting" ||
+            (c.run.is === "stopping" && c.run.afterStop.do === "restart"),
         )
       ) {
         return "a start is still in the state after giving up";
       }
 
       if (prev.phase !== "running" && next.phase === "running") {
-        return msg.type === "begin" && msg.incarnation !== prev.incarnation ? null : `woke on ${msg.type}`;
+        return msg.type === "begin" && msg.incarnation !== prev.incarnation
+          ? null
+          : `woke on ${msg.type}`;
       }
 
       return null;
     }),
     l("it exits only once every child is stopped", ({ next }) => {
       const left = next.children.find((c) => c.run.is !== "stopped");
-      return next.phase === "shutdown" && left !== undefined ? `exited with ${left.name} ${left.run.is}` : null;
+      return next.phase === "shutdown" && left !== undefined
+        ? `exited with ${left.name} ${left.run.is}`
+        : null;
     }),
     l("a temporary child is never started again", ({ prev, msg, next }) => {
       if (msg.type === "begin") {
         return null;
       }
 
-      const again = next.children.find((c) => specRestart(c.name) === "temporary" && newStart(prev, next, c.name));
+      const again = next.children.find(
+        (c) => specRestart(c.name) === "temporary" && newStart(prev, next, c.name),
+      );
       return again === undefined ? null : `temporary ${again.name} started again on ${msg.type}`;
     }),
     l("a transient child is started again only after a crash or a kill", ({ prev, msg, next }) => {
@@ -1141,21 +1213,28 @@ export function supervisorLaws(strategy: Strategy): readonly SupLaw[] {
 
       return null;
     }),
-    l("a start sent before a group restart caught it is not kept running", ({ prev, msg, next }) => {
-      if (msg.type !== "started") {
-        return null;
-      }
+    l(
+      "a start sent before a group restart caught it is not kept running",
+      ({ prev, msg, next }) => {
+        if (msg.type !== "started") {
+          return null;
+        }
 
-      const run = childOf(prev, msg.name)?.run;
+        const run = childOf(prev, msg.name)?.run;
 
-      if (run?.is !== "starting" || msg.generation >= run.generation || prev.phase !== "running") {
-        return null;
-      }
+        if (
+          run?.is !== "starting" ||
+          msg.generation >= run.generation ||
+          prev.phase !== "running"
+        ) {
+          return null;
+        }
 
-      return childOf(next, msg.name)?.run.is === "up"
-        ? `${msg.name} started in generation ${msg.generation}, caught in generation ${run.generation}, and is kept`
-        : null;
-    }),
+        return childOf(next, msg.name)?.run.is === "up"
+          ? `${msg.name} started in generation ${msg.generation}, caught in generation ${run.generation}, and is kept`
+          : null;
+      },
+    ),
     l("a restart waits between minMs and maxMs after the exit", ({ prev, msg, next }) => {
       const r = restartOf(prev, msg, next);
       const s = r === null ? undefined : startOf(next, r.name);
@@ -1189,8 +1268,14 @@ export function supervisorLaws(strategy: Strategy): readonly SupLaw[] {
           return broke(`${r.name} ran ${r.lived} ms and still waits ${wait} ms`);
         }
 
-        if (r.lived < b.resetAfterMs && before !== undefined && wait < Math.min(b.maxMs, 2 * before)) {
-          return broke(`${r.name} crashed again after ${r.lived} ms; waits ${wait}, then ${before}`);
+        if (
+          r.lived < b.resetAfterMs &&
+          before !== undefined &&
+          wait < Math.min(b.maxMs, 2 * before)
+        ) {
+          return broke(
+            `${r.name} crashed again after ${r.lived} ms; waits ${wait}, then ${before}`,
+          );
         }
 
         return { ...last, [r.name]: wait };
@@ -1272,7 +1357,8 @@ export function supervisorLaws(strategy: Strategy): readonly SupLaw[] {
       }
 
       const c = childOf(prev, msg.from);
-      const stale = msg.to !== prev.incarnation || (c !== undefined && msg.incarnation < c.incarnation);
+      const stale =
+        msg.to !== prev.incarnation || (c !== undefined && msg.incarnation < c.incarnation);
       return stale && !sameExceptCursor(prev, next)
         ? `EXIT of ${msg.from} at ${msg.incarnation} for run ${msg.to} (known ${c?.incarnation}, run ${prev.incarnation}) changed the state`
         : null;
@@ -1288,7 +1374,9 @@ export function supervisorLaws(strategy: Strategy): readonly SupLaw[] {
       }
 
       const want = spec.children.map((c) => `${c.name}:null`).join();
-      const got = next.children.map((c) => `${c.name}:${c.run.is === "starting" ? c.run.after : c.run.is}`).join();
+      const got = next.children
+        .map((c) => `${c.name}:${c.run.is === "starting" ? c.run.after : c.run.is}`)
+        .join();
       return want === got && next.restarts.length === 0 && next.phase === "running"
         ? null
         : `started ${got}, restarts ${next.restarts.length}, ${next.phase}`;
@@ -1306,28 +1394,37 @@ export function supervisorLaws(strategy: Strategy): readonly SupLaw[] {
       return null;
     }),
     // 102: limits.
-    l("a limit exit is never started again and never counts toward intensity", ({ prev, msg, next }) => {
-      const name = msg.type === "exit" ? msg.from : msg.type === "started" ? msg.name : null;
-      const ended = msg.type === "exit" ? msg : msg.type === "started" ? startOf(prev, msg.name)?.held : null;
+    l(
+      "a limit exit is never started again and never counts toward intensity",
+      ({ prev, msg, next }) => {
+        const name = msg.type === "exit" ? msg.from : msg.type === "started" ? msg.name : null;
+        const ended =
+          msg.type === "exit" ? msg : msg.type === "started" ? startOf(prev, msg.name)?.held : null;
 
-      if (name === null || ended === null || ended === undefined || !isLimitReason(ended.reason)) {
+        if (
+          name === null ||
+          ended === null ||
+          ended === undefined ||
+          !isLimitReason(ended.reason)
+        ) {
+          return null;
+        }
+
+        if (newStart(prev, next, name)) {
+          return `${name} ended ${ended.reason} and starts again`;
+        }
+
+        if (next.restarted > prev.restarted) {
+          return `${name}'s ${ended.reason} counted as a restart`;
+        }
+
+        if (prev.phase === "running" && next.phase !== "running" && !freshParent(prev, msg)) {
+          return `gave up on ${name}'s ${ended.reason}`;
+        }
+
         return null;
-      }
-
-      if (newStart(prev, next, name)) {
-        return `${name} ended ${ended.reason} and starts again`;
-      }
-
-      if (next.restarted > prev.restarted) {
-        return `${name}'s ${ended.reason} counted as a restart`;
-      }
-
-      if (prev.phase === "running" && next.phase !== "running" && !freshParent(prev, msg)) {
-        return `gave up on ${name}'s ${ended.reason}`;
-      }
-
-      return null;
-    }),
+      },
+    ),
     l(
       "a start a limit refused: a new child is answered and dropped; a known one waits for room, or stays stopped",
       ({ prev, msg, next }) => {
@@ -1346,7 +1443,9 @@ export function supervisorLaws(strategy: Strategy): readonly SupLaw[] {
         const error = msg.over.kind === "children" ? "max_children" : `limit:${msg.over.kind}`;
         const waiting = prev.waiting.filter((w) => w.name === c.name && w.until === "started");
         const told = waiting.every((w) =>
-          next.outbox.some((o) => o.id === w.id && !o.res.ok && "error" in o.res && o.res.error === error),
+          next.outbox.some(
+            (o) => o.id === w.id && !o.res.ok && "error" in o.res && o.res.error === error,
+          ),
         );
 
         if (fresh) {
@@ -1371,7 +1470,8 @@ const aroundSup =
   (f: (s: SupervisorState, m: SupervisorMsg) => SupervisorState | null): SupStep =>
   (s, m) => [f(s, m) ?? sup1(s, m), []];
 
-const withSpec = (change: Partial<SupervisorSpec>): SupStep => supOf({ ...supSpec("one_for_one"), ...change });
+const withSpec = (change: Partial<SupervisorSpec>): SupStep =>
+  supOf({ ...supSpec("one_for_one"), ...change });
 
 const mapChildren = (s: SupervisorState, f: (c: Child) => Child): SupervisorState => ({
   ...s,
@@ -1401,7 +1501,9 @@ export const SUPERVISOR_PLANTED: readonly {
     name: "ignores its parent's EXIT",
     law: "a parent's EXIT stops it",
     strategy: "one_for_one",
-    update: aroundSup((s, m) => (freshParent(s, m) && m.type === "exit" ? { ...s, cursor: m.rev } : null)),
+    update: aroundSup((s, m) =>
+      freshParent(s, m) && m.type === "exit" ? { ...s, cursor: m.rev } : null,
+    ),
   },
   {
     name: "starts its children again after giving up",
@@ -1431,7 +1533,10 @@ export const SUPERVISOR_PLANTED: readonly {
     law: "a temporary child is never started again",
     strategy: "one_for_one",
     update: withSpec({
-      children: supSpec("one_for_one").children.map((c) => ({ ...c, restart: "permanent" as const })),
+      children: supSpec("one_for_one").children.map((c) => ({
+        ...c,
+        restart: "permanent" as const,
+      })),
     }),
   },
   {
@@ -1497,7 +1602,13 @@ export const SUPERVISOR_PLANTED: readonly {
     update: (s, m) => {
       const all = superviseWith(SUP, supSpec("one_for_all"));
       const run = m.type === "started" ? childOf(s, m.name)?.run : undefined;
-      return [all(s, m.type === "started" && run?.is === "starting" ? { ...m, generation: run.generation } : m), []];
+      return [
+        all(
+          s,
+          m.type === "started" && run?.is === "starting" ? { ...m, generation: run.generation } : m,
+        ),
+        [],
+      ];
     },
   },
   {
@@ -1527,7 +1638,9 @@ export const SUPERVISOR_PLANTED: readonly {
     strategy: "one_for_one",
     update: aroundSup((s, m) => {
       const caller = m.type === "request" ? m.caller : null;
-      return caller === null ? null : sup1({ ...s, answered: s.answered.filter((a) => a.id !== caller.id) }, m);
+      return caller === null
+        ? null
+        : sup1({ ...s, answered: s.answered.filter((a) => a.id !== caller.id) }, m);
     }),
   },
   {
@@ -1577,7 +1690,9 @@ export const SUPERVISOR_PLANTED: readonly {
     name: "reads an old EXIT again",
     law: "a message at or behind the cursor changes nothing",
     strategy: "one_for_one",
-    update: aroundSup((s, m) => (m.type === "exit" && m.rev <= s.cursor ? sup1({ ...s, cursor: m.rev - 1 }, m) : null)),
+    update: aroundSup((s, m) =>
+      m.type === "exit" && m.rev <= s.cursor ? sup1({ ...s, cursor: m.rev - 1 }, m) : null,
+    ),
   },
   {
     name: "a restart of the supervisor keeps the old restart list",
@@ -1601,7 +1716,9 @@ export const SUPERVISOR_PLANTED: readonly {
       }
 
       return mapChildren(sup1(s, m), (c) =>
-        c.run.is === "starting" && c.run.after === m.incarnation ? { ...c, run: { ...c.run, after: null } } : c,
+        c.run.is === "starting" && c.run.after === m.incarnation
+          ? { ...c, run: { ...c.run, after: null } }
+          : c,
       );
     }),
   },
@@ -1752,18 +1869,30 @@ export function watcherLaws(): readonly Law<Watcher, MonitorMsg, MonitorCmd>[] {
   const l = (name: string, check: Parameters<typeof law<Watcher, MonitorMsg, MonitorCmd>>[1]): W =>
     law<Watcher, MonitorMsg, MonitorCmd>(name, check);
   return [
-    watched<Watcher, MonitorMsg, MonitorCmd, readonly string[]>("no death is reported twice", [], (seen, { next }) => {
-      const ended = endedOf(next.last);
+    watched<Watcher, MonitorMsg, MonitorCmd, readonly string[]>(
+      "no death is reported twice",
+      [],
+      (seen, { next }) => {
+        const ended = endedOf(next.last);
 
-      if (ended === null) {
-        return seen;
-      }
+        if (ended === null) {
+          return seen;
+        }
 
-      const deaths = Array.from({ length: ended.to - ended.from + 1 }, (_, i) => `${ended.target}@${ended.from + i}`);
-      const twice = deaths.find((d) => seen.includes(d));
-      return twice === undefined ? [...seen, ...deaths].sort() : broke(`${twice} reported twice`);
-    }),
-    watched<Watcher, MonitorMsg, MonitorCmd, { readonly proved: Proved; readonly seen: readonly string[] }>(
+        const deaths = Array.from(
+          { length: ended.to - ended.from + 1 },
+          (_, i) => `${ended.target}@${ended.from + i}`,
+        );
+        const twice = deaths.find((d) => seen.includes(d));
+        return twice === undefined ? [...seen, ...deaths].sort() : broke(`${twice} reported twice`);
+      },
+    ),
+    watched<
+      Watcher,
+      MonitorMsg,
+      MonitorCmd,
+      { readonly proved: Proved; readonly seen: readonly string[] }
+    >(
       "every death proved since watching began is reported",
       { proved: {}, seen: [] },
       (mem, { prev, msg, next }) => {
@@ -1774,7 +1903,10 @@ export function watcherLaws(): readonly Law<Watcher, MonitorMsg, MonitorCmd>[] {
             ? mem.seen
             : [
                 ...mem.seen,
-                ...Array.from({ length: ended.to - ended.from + 1 }, (_, i) => `${ended.target}@${ended.from + i}`),
+                ...Array.from(
+                  { length: ended.to - ended.from + 1 },
+                  (_, i) => `${ended.target}@${ended.from + i}`,
+                ),
               ].sort();
 
         for (const [target, p] of Object.entries(proved)) {
@@ -1801,7 +1933,9 @@ export function watcherLaws(): readonly Law<Watcher, MonitorMsg, MonitorCmd>[] {
         : `reported ${ended.target}@${ended.from}..${ended.to} on ${msg.type}`;
     }),
     l("a noproc is never a death", ({ next }) =>
-      next.last?.kind === "down" && next.last.reason === "noproc" ? "a noproc counted as a death" : null,
+      next.last?.kind === "down" && next.last.reason === "noproc"
+        ? "a noproc counted as a death"
+        : null,
     ),
     l("after a death it monitors again, under a new ref", ({ prev, msg, cmds }) => {
       if (msg.type !== "down" || msg.rev <= prev.monitors.cursor || msg.reason === "noproc") {
@@ -2017,7 +2151,10 @@ export const WATCHER_PLANTED: readonly {
     name: "99's fixed re-arm: a name that stays down is asked every retryMs",
     law: "a name that stays down is asked again later each time, up to maxRetryMs",
     update: (s, m) => {
-      const r = monitorUpdate({ retryMs: WATCH_RETRY.retryMs, maxRetryMs: WATCH_RETRY.retryMs })(s.monitors, m);
+      const r = monitorUpdate({ retryMs: WATCH_RETRY.retryMs, maxRetryMs: WATCH_RETRY.retryMs })(
+        s.monitors,
+        m,
+      );
       return [{ monitors: r.monitors, last: r.outcome }, r.cmds];
     },
   },
@@ -2154,7 +2291,9 @@ export function checkSupervisor(depth = 5): Checked {
     ms: runs.reduce((n, x) => n + x.r.ms, 0),
     laws: supervisorLaws("one_for_one").map((x) => x.name),
     broken: Object.fromEntries(
-      runs.flatMap((x) => x.r.broken.map((b) => [`${x.strategy}: ${b.law}`, pathText(b.path, showMsg)])),
+      runs.flatMap((x) =>
+        x.r.broken.map((b) => [`${x.strategy}: ${b.law}`, pathText(b.path, showMsg)]),
+      ),
     ),
     planted: SUPERVISOR_PLANTED.map((p) => {
       const found = explore({
@@ -2175,7 +2314,16 @@ export function checkSupervisor(depth = 5): Checked {
 }
 
 export const checkMonitors = (depth = 6): Checked =>
-  checkOf("monitor", watcherInit, watcherStep, watcherWorld, watcherLaws, WATCHER_PLANTED, showMsg, depth);
+  checkOf(
+    "monitor",
+    watcherInit,
+    watcherStep,
+    watcherWorld,
+    watcherLaws,
+    WATCHER_PLANTED,
+    showMsg,
+    depth,
+  );
 
 export function checkCalls(depth = 7): Checked {
   const laws = callerLaws();

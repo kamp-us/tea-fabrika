@@ -12,10 +12,10 @@
 // moment the flake needed, with no timing to hope for.
 import { runsFor } from "@kampus/vitest";
 import { Array as Arr, Effect, Formatter, Option, Predicate } from "effect";
-
 import * as fc from "fast-check";
 import type { Page } from "playwright";
 import { describe, expect, it } from "vitest";
+
 import { browser, profile, suite } from "./p14.test-support.ts";
 import { drawn, foldDrawn, regionName, stripName } from "./tezgah.test-support.ts";
 
@@ -59,7 +59,8 @@ const html = ({ regions, strips }: Drawing) => {
 
   const buttons = Arr.map(
     Arr.range(regions + 1, regions + strips),
-    (n) => `<button aria-label="${stripName(tile(n))}" style="flex:0 0 22px;height:120px"></button>`,
+    (n) =>
+      `<button aria-label="${stripName(tile(n))}" style="flex:0 0 22px;height:120px"></button>`,
   );
 
   return `<!doctype html><main style="display:flex;gap:4px;padding:4px;width:640px">${Arr.join(
@@ -70,13 +71,19 @@ const html = ({ regions, strips }: Drawing) => {
 
 const names = ({ regions, strips }: Drawing) => ({
   regions: Arr.map(Arr.range(1, regions), (n) => regionName({ program: "fabrika/checklist", n })),
-  strips: Arr.map(Arr.range(regions + 1, regions + strips), (n) => stripName({ program: "fabrika/checklist", n })),
+  strips: Arr.map(Arr.range(regions + 1, regions + strips), (n) =>
+    stripName({ program: "fabrika/checklist", n }),
+  ),
 });
 
 /** `target`, as every read the helper makes on it finishes: after the `n`th one, `then(n)` runs. A
  *  call on the page or on a locator it hands out that returns a Promise counts as one read; one that
  *  returns a locator is wrapped again. Nothing else about the page changes. */
-const counting = <T extends object>(target: T, then: (n: number) => Promise<void>, seen: { n: number }): T =>
+const counting = <T extends object>(
+  target: T,
+  then: (n: number) => Promise<void>,
+  seen: { n: number },
+): T =>
   new Proxy(target, {
     get: (t, key) => {
       const value = Predicate.hasProperty(t, key) ? t[key] : undefined;
@@ -104,13 +111,18 @@ const counting = <T extends object>(target: T, then: (n: number) => Promise<void
 /** Removes the part named `name` from the page, if it is still there. */
 const remove = (page: Page, name: string) =>
   page.evaluate((label) => {
-    const el = [...document.querySelectorAll("[aria-label]")].find((e) => e.getAttribute("aria-label") === label);
+    const el = [...document.querySelectorAll("[aria-label]")].find(
+      (e) => e.getAttribute("aria-label") === label,
+    );
     el?.remove();
 
     return el !== undefined;
   }, name);
 
-const drawing = fc.record({ regions: fc.integer({ min: 2, max: 6 }), strips: fc.integer({ min: 1, max: 4 }) });
+const drawing = fc.record({
+  regions: fc.integer({ min: 2, max: 6 }),
+  strips: fc.integer({ min: 1, max: 4 }),
+});
 
 const leaving = fc.record({
   part: fc.constantFrom("region" as const, "strip" as const),
@@ -170,7 +182,10 @@ describe("T1: the tezgah helpers' reads never wait", () => {
                                   remove(page, l.name).then((went) => {
                                     if (went) {
                                       gone.add(l.name);
-                                      fired.set(`${read} ${l.part}`, (fired.get(`${read} ${l.part}`) ?? 0) + 1);
+                                      fired.set(
+                                        `${read} ${l.part}`,
+                                        (fired.get(`${read} ${l.part}`) ?? 0) + 1,
+                                      );
                                     }
                                   }),
                               ),
@@ -179,7 +194,9 @@ describe("T1: the tezgah helpers' reads never wait", () => {
                         );
 
                         const timed = yield* (
-                          read === "drawn" ? Effect.map(drawn(spied), (d) => ({ ...d, strips: [] })) : foldDrawn(spied)
+                          read === "drawn"
+                            ? Effect.map(drawn(spied), (d) => ({ ...d, strips: [] }))
+                            : foldDrawn(spied)
                         ).pipe(Effect.timeoutOption(`${WITHIN} millis`));
 
                         expect(
@@ -188,11 +205,16 @@ describe("T1: the tezgah helpers' reads never wait", () => {
                         ).toBe(true);
 
                         const got = Option.getOrThrow(timed);
-                        const kept = (all: ReadonlyArray<string>) => Arr.filter(all, (n) => !gone.has(n));
+                        const kept = (all: ReadonlyArray<string>) =>
+                          Arr.filter(all, (n) => !gone.has(n));
 
                         const lists: ReadonlyArray<Listed> = [
                           { label: "regions", all: held.regions, back: got.regions },
-                          { label: "strips", all: read === "foldDrawn" ? held.strips : [], back: got.strips },
+                          {
+                            label: "strips",
+                            all: read === "foldDrawn" ? held.strips : [],
+                            back: got.strips,
+                          },
                         ];
 
                         for (const { label, all, back } of lists) {
@@ -207,7 +229,10 @@ describe("T1: the tezgah helpers' reads never wait", () => {
                             `${label} that never left are all named: ${Formatter.format(said)}`,
                           ).toBe(true);
                           expect(
-                            Arr.every(back, (r) => r.box !== null && r.box.width > 0 && r.box.height > 0),
+                            Arr.every(
+                              back,
+                              (r) => r.box !== null && r.box.width > 0 && r.box.height > 0,
+                            ),
                             `each of the ${label} named has its box: ${Formatter.format(back)}`,
                           ).toBe(true);
                         }
@@ -224,7 +249,10 @@ describe("T1: the tezgah helpers' reads never wait", () => {
 
           // The law reached what it is about: parts that left in the middle of each read.
           for (const part of ["drawn region", "foldDrawn region", "foldDrawn strip"]) {
-            expect(fired.get(part) ?? 0, `a ${part} left during a read in some run`).toBeGreaterThan(0);
+            expect(
+              fired.get(part) ?? 0,
+              `a ${part} left during a read in some run`,
+            ).toBeGreaterThan(0);
           }
         }),
         context,

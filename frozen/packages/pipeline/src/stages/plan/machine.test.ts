@@ -1,8 +1,17 @@
 import { applyCell } from "@demlik/tea";
 import { noSpend, type Spend } from "@kampus/fabrika-old/agents/claude";
 import { describe, expect, it } from "vitest";
+
 import { sentBack } from "../../refine.ts";
-import { MAX_RESTARTS, type PlanCmd, type PlanState, plan, readFacts, readTicket, runSub } from "./machine.ts";
+import {
+  MAX_RESTARTS,
+  type PlanCmd,
+  type PlanState,
+  plan,
+  readFacts,
+  readTicket,
+  runSub,
+} from "./machine.ts";
 import type { PlanDraft as Plan } from "./plan.ts";
 import type { PlanTicket, Settings } from "./services.ts";
 
@@ -56,7 +65,9 @@ const good: Plan = {
 
 const coded: Plan = {
   ...good,
-  tasks: [{ ...good.tasks[0]!, criteria: [{ ...good.tasks[0]!.criteria[0]!, when: "startSpan gets 1" }] }],
+  tasks: [
+    { ...good.tasks[0]!, criteria: [{ ...good.tasks[0]!.criteria[0]!, when: "startSpan gets 1" }] },
+  ],
 };
 
 /** From idle to the planner's first draft, with facts gathered or not, and the names a user meets. */
@@ -65,7 +76,11 @@ function drafting(facts: string | null, tries = 3, names: readonly string[] = []
     { phase: "idle" },
     { type: "start", ask: { ticket: URL, tries }, settings: SETTINGS, key: "k" },
   );
-  const [gathering, [gather]] = step(reading, { type: readTicket.okType, cmd: read, value: TICKET });
+  const [gathering, [gather]] = step(reading, {
+    type: readTicket.okType,
+    cmd: read,
+    value: TICKET,
+  });
   return facts === null
     ? step(gathering, { type: readFacts.errType, cmd: gather, error: { _tag: "unknown" } })[0]
     : step(gathering, { type: readFacts.okType, cmd: gather, value: { text: facts, names } })[0];
@@ -111,7 +126,13 @@ describe("the plan machine", () => {
     expect(over).toMatchObject({
       phase: "over",
       outcome: { kind: "done", part: false },
-      report: { plan: good, tries: 1, facts: true, problems: [], spend: { costUsd: 0.3, turns: 3 } },
+      report: {
+        plan: good,
+        tries: 1,
+        facts: true,
+        problems: [],
+        spend: { costUsd: 0.3, turns: 3 },
+      },
     });
   });
 
@@ -191,9 +212,15 @@ describe("the plan machine", () => {
       { type: "start", ask: { ticket: URL, tries: 3 }, settings: SETTINGS, key: "k" },
     );
     expect(
-      step(reading, { type: readTicket.okType, cmd: read, value: { ...TICKET, state: "closed" } })[0],
+      step(reading, {
+        type: readTicket.okType,
+        cmd: read,
+        value: { ...TICKET, state: "closed" },
+      })[0],
     ).toMatchObject({ outcome: { kind: "skip", why: "closed" } });
-    expect(step(reading, { type: readTicket.errType, cmd: read, error: { _tag: "unknown" } })[0]).toMatchObject({
+    expect(
+      step(reading, { type: readTicket.errType, cmd: read, error: { _tag: "unknown" } })[0],
+    ).toMatchObject({
       outcome: { kind: "stuck", why: "read_failed" },
     });
   });

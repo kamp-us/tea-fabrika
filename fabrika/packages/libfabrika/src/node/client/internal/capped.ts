@@ -11,7 +11,11 @@ import * as Str from "effect/String";
 import { Result } from "../../../tasks/Task.ts";
 
 /** What one child has printed so far: its stdout's chunks in order, and each stream's byte count. */
-type Printed = { readonly out: ReadonlyArray<Uint8Array>; readonly outBytes: number; readonly errBytes: number };
+type Printed = {
+  readonly out: ReadonlyArray<Uint8Array>;
+  readonly outBytes: number;
+  readonly errBytes: number;
+};
 
 const nothing: Printed = { out: [], outBytes: 0, errBytes: 0 };
 
@@ -19,7 +23,11 @@ type Chunk = { readonly out: boolean; readonly bytes: Uint8Array };
 
 const add = (printed: Printed, chunk: Chunk): Printed =>
   chunk.out
-    ? { ...printed, out: [...printed.out, chunk.bytes], outBytes: printed.outBytes + chunk.bytes.length }
+    ? {
+        ...printed,
+        out: [...printed.out, chunk.bytes],
+        outBytes: printed.outBytes + chunk.bytes.length,
+      }
     : { ...printed, errBytes: printed.errBytes + chunk.bytes.length };
 
 const joined = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
@@ -38,7 +46,9 @@ const utf8 = new TextDecoder("utf-8", { fatal: true });
 /** stdout as UTF-8 with one trailing newline dropped, or "" when it is not UTF-8. */
 const version = (chunks: ReadonlyArray<Uint8Array>) =>
   Effect.try(() => utf8.decode(joined(chunks))).pipe(
-    Effect.map((text) => (Function.pipe(text, Str.endsWith("\n")) ? Function.pipe(text, Str.slice(0, -1)) : text)),
+    Effect.map((text) =>
+      Function.pipe(text, Str.endsWith("\n")) ? Function.pipe(text, Str.slice(0, -1)) : text,
+    ),
     Effect.orElseSucceed(() => ""),
   );
 
@@ -69,7 +79,11 @@ export const capped = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const handle = yield* spawner.spawn(
         // A child that ignores the stop signal is killed outright two seconds later.
-        ChildProcess.make(argv[0], [...argv[1]], { env: { ...env }, extendEnv: false, forceKillAfter: "2 seconds" }),
+        ChildProcess.make(argv[0], [...argv[1]], {
+          env: { ...env },
+          extendEnv: false,
+          forceKillAfter: "2 seconds",
+        }),
       );
 
       const last = yield* Stream.merge(
@@ -89,10 +103,16 @@ export const capped = Effect.fnUntraced(function* (
 
       const code = yield* handle.exitCode;
 
-      return { printed, result: Result.cases.exited.make({ code, version: yield* version(printed.out) }) };
+      return {
+        printed,
+        result: Result.cases.exited.make({ code, version: yield* version(printed.out) }),
+      };
     }),
   ).pipe(
-    Effect.orElseSucceed(() => ({ printed: nothing, result: Result.cases.failed.make({ reason: "spawn_failed" }) })),
+    Effect.orElseSucceed(() => ({
+      printed: nothing,
+      result: Result.cases.failed.make({ reason: "spawn_failed" }),
+    })),
   );
 
   const ended = yield* Clock.currentTimeMillis;

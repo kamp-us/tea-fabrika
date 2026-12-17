@@ -3,6 +3,7 @@
 // Every generator is an Effect Arbitrary, so the package needs no fast-check. Each law applies, to each value it draws, one value
 // made from it for every class the plan names, so every class is reached in every run and no run can pass on less.
 import { isDeepStrictEqual } from "node:util";
+
 import { assert, expect } from "@effect/vitest";
 import {
   Arbitrary,
@@ -27,6 +28,7 @@ import {
   Tracer,
 } from "effect";
 import { Socket } from "effect/socket";
+
 import { Format, FormatError, NoSharedVersion, TraceState, Transport } from "./index.ts";
 import type { Frame } from "./index.ts";
 import * as MemorySocket from "./MemorySocket.ts";
@@ -41,7 +43,9 @@ type Json = typeof Schema.Json.Type;
 
 /** A whole number from `minimum` to `maximum`, never `-0`: Effect's JSON codec writes `-0` as `0`, so it never comes back. */
 export const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
-  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum }))).pipe(Arbitrary.map((n) => n + 0));
+  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum }))).pipe(
+    Arbitrary.map((n) => n + 0),
+  );
 
 /** One of the choices. */
 export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
@@ -50,9 +54,10 @@ export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A>
 const LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789".split("");
 
 /** A made-up word of letters and digits: it holds no mark a format or a URL treats as its own. */
-export const word: Arbitrary.Arbitrary<string> = Arbitrary.array(pick(LETTERS), { minLength: 3, maxLength: 10 }).pipe(
-  Arbitrary.map((letters) => letters.join("")),
-);
+export const word: Arbitrary.Arbitrary<string> = Arbitrary.array(pick(LETTERS), {
+  minLength: 3,
+  maxLength: 10,
+}).pipe(Arbitrary.map((letters) => letters.join("")));
 
 /** The marks of class (a): quotes, a backslash, CR and LF, U+2028 and U+2029, letters past ASCII, an emoji, a lone surrogate. */
 const MARKS = [
@@ -82,7 +87,11 @@ const piece: Arbitrary.Arbitrary<string> = Arbitrary.all({
   mark: pick(MARKS),
   control: between(0, 31),
   word,
-}).pipe(Arbitrary.map((each) => Arr.getUnsafe([each.mark, String.fromCharCode(each.control), each.word], each.kind)));
+}).pipe(
+  Arbitrary.map((each) =>
+    Arr.getUnsafe([each.mark, String.fromCharCode(each.control), each.word], each.kind),
+  ),
+);
 
 /** A text with quotes, backslashes, line breaks, control characters, letters past ASCII, an emoji and a lone surrogate in it. */
 export const awkwardText: Arbitrary.Arbitrary<string> = Arbitrary.all({
@@ -120,12 +129,15 @@ export type Message = typeof Message.Type;
 /** A message, from Effect's own Arbitrary for `Message`; a `-0` is made `0`, since Effect's JSON codec does not keep it. */
 export const message: Arbitrary.Arbitrary<Message> = Arbitrary.schema(Message).pipe(
   Arbitrary.map((each) =>
-    Predicate.isTagged(each, "Progress") ? Progress.make({ done: each.done + 0, total: each.total + 0 }) : each,
+    Predicate.isTagged(each, "Progress")
+      ? Progress.make({ done: each.done + 0, total: each.total + 0 })
+      : each,
   ),
 );
 
 /** A progress message made from two numbers: used where a value must be told from another by its content. */
-export const progressMessage = (done: number, total = 100): Message => Progress.make({ done, total });
+export const progressMessage = (done: number, total = 100): Message =>
+  Progress.make({ done, total });
 
 export const textMessage = (text: string): Message => Text.make({ text });
 
@@ -291,7 +303,10 @@ interface Loose {
   readonly value: unknown;
 }
 
-export const looseValues = (each: { readonly other: string; readonly n: number }): ReadonlyArray<Loose> => {
+export const looseValues = (each: {
+  readonly other: string;
+  readonly n: number;
+}): ReadonlyArray<Loose> => {
   const cycle: Record<string, unknown> = { [each.other]: each.n };
   cycle.self = cycle;
 
@@ -307,7 +322,9 @@ export const looseValues = (each: { readonly other: string; readonly n: number }
 // ---- (f) to (k): the frames `decode` reads
 
 /** What frames decode to: the JSON text of a frame, as a record. A law reads a frame through it, never with a bare parse. */
-export const parsed = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)));
+export const parsed = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 
 /** A record, as a frame's `params` is. */
 export const recordFrom = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown));
@@ -352,7 +369,12 @@ export const refusedFrames = (each: {
   const good = notification("value", each.body);
   const cut = 1 + (each.cut % (good.length - 1));
 
-  const refused = (klass: Refused["klass"], name: string, frame: Frame, reason: Refused["reason"]): Refused => ({
+  const refused = (
+    klass: Refused["klass"],
+    name: string,
+    frame: Frame,
+    reason: Refused["reason"],
+  ): Refused => ({
     klass,
     name,
     frame,
@@ -360,7 +382,12 @@ export const refusedFrames = (each: {
   });
 
   const wrapped = (...members: ReadonlyArray<readonly [string, Json]>) =>
-    JSON.stringify({ jsonrpc: "2.0", method: "value", params: { value: each.body }, ...Object.fromEntries(members) });
+    JSON.stringify({
+      jsonrpc: "2.0",
+      method: "value",
+      params: { value: each.body },
+      ...Object.fromEntries(members),
+    });
 
   return [
     refused("f", "f: empty", "", "text"),
@@ -377,17 +404,42 @@ export const refusedFrames = (each: {
     refused("g", "g: true", "true", "message"),
     refused("g", "g: a string", JSON.stringify(each.other), "message"),
     refused("g", "g: an empty object", "{}", "message"),
-    refused("g", "g: no jsonrpc", JSON.stringify({ method: "value", params: { value: each.body } }), "message"),
+    refused(
+      "g",
+      "g: no jsonrpc",
+      JSON.stringify({ method: "value", params: { value: each.body } }),
+      "message",
+    ),
     refused("g", "g: jsonrpc 1.0", wrapped(["jsonrpc", "1.0"]), "message"),
     refused("g", "g: jsonrpc a number", wrapped(["jsonrpc", 2]), "message"),
     refused("g", "g: a method that is a number", wrapped(["method", each.n]), "message"),
     refused("g", "g: a method that is null", wrapped(["method", null]), "message"),
     refused("g", "g: a method that is an object", wrapped(["method", { value: 1 }]), "message"),
-    refused("h", "h: an id that is a number", notification("value", each.body, { id: each.n }), "message"),
-    refused("h", "h: an id that is a text", notification("value", each.body, { id: each.other }), "message"),
-    refused("h", "h: an id that is null", notification("value", each.body, { id: null }), "message"),
+    refused(
+      "h",
+      "h: an id that is a number",
+      notification("value", each.body, { id: each.n }),
+      "message",
+    ),
+    refused(
+      "h",
+      "h: an id that is a text",
+      notification("value", each.body, { id: each.other }),
+      "message",
+    ),
+    refused(
+      "h",
+      "h: an id that is null",
+      notification("value", each.body, { id: null }),
+      "message",
+    ),
     refused("h", "h: a result", notification("value", each.body, { result: each.n }), "message"),
-    refused("h", "h: a result that is null", notification("value", each.body, { result: null }), "message"),
+    refused(
+      "h",
+      "h: a result that is null",
+      notification("value", each.body, { result: null }),
+      "message",
+    ),
     refused(
       "h",
       "h: an error",
@@ -400,7 +452,12 @@ export const refusedFrames = (each: {
     refused("i", "i: params null", wrapped(["params", null]), "message"),
     refused("i", "i: params empty", wrapped(["params", {}]), "message"),
     refused("i", "i: params with only a _meta", wrapped(["params", { _meta: {} }]), "message"),
-    refused("i", "i: params under another name", wrapped(["params", { values: each.body }]), "message"),
+    refused(
+      "i",
+      "i: params under another name",
+      wrapped(["params", { values: each.body }]),
+      "message",
+    ),
     refused("j", "j: challenge", notification("challenge", each.body), "method"),
     refused("j", "j: hello", notification("hello", each.body), "method"),
     refused("j", "j: ping", notification("ping", each.body), "method"),
@@ -414,11 +471,19 @@ export const refusedFrames = (each: {
       WIRE_FRAME.replace(JSON.stringify(WIRE._tag), JSON.stringify(each.other)),
       "value",
     ),
-    refused("k", "k: a word for a number", notification("value", { ...WIRE, done: each.other }), "value"),
+    refused(
+      "k",
+      "k: a word for a number",
+      notification("value", { ...WIRE, done: each.other }),
+      "value",
+    ),
     refused(
       "k",
       "k: a missing field",
-      notification("value", Object.fromEntries(Object.entries(WIRE).filter(([key]) => key !== "total"))),
+      notification(
+        "value",
+        Object.fromEntries(Object.entries(WIRE).filter(([key]) => key !== "total")),
+      ),
       "value",
     ),
     refused("k", "k: null", notification("value", null), "value"),
@@ -482,7 +547,8 @@ export const traceSeed: Arbitrary.Arbitrary<TraceSeed> = Arbitrary.all({
 });
 
 /** A tracestate of `length` printable characters: made of a made-up word, padded with a letter. */
-const paddedState = (state: string, length: number): string => `a=${state}`.padEnd(length, "z").slice(0, length);
+const paddedState = (state: string, length: number): string =>
+  `a=${state}`.padEnd(length, "z").slice(0, length);
 
 export const validTraces = (each: TraceSeed): ReadonlyArray<WrittenTrace> => {
   const make = (
@@ -541,7 +607,8 @@ interface Meta {
 }
 
 /** The upper-case form of a hex id that differs from it: an id of digits alone gets a capital letter in front. */
-const shouted = (id: string): string => (/^[0-9]+$/u.test(id) ? `A${id.slice(1)}` : id.toUpperCase());
+const shouted = (id: string): string =>
+  /^[0-9]+$/u.test(id) ? `A${id.slice(1)}` : id.toUpperCase();
 
 /** `_meta` values (m) the reader must call no trace, and never an error. */
 export const brokenMetas = (each: TraceSeed): ReadonlyArray<Meta> => {
@@ -550,7 +617,10 @@ export const brokenMetas = (each: TraceSeed): ReadonlyArray<Meta> => {
   return [
     { name: BROKEN_TRACE_CLASSES[0], meta: { traceparent: `01-${trace}-${span}-01` } },
     { name: BROKEN_TRACE_CLASSES[1], meta: { traceparent: `ff-${trace}-${span}-01` } },
-    { name: BROKEN_TRACE_CLASSES[2], meta: { traceparent: `00-${trace}-${span}-01-${each.short}` } },
+    {
+      name: BROKEN_TRACE_CLASSES[2],
+      meta: { traceparent: `00-${trace}-${span}-01-${each.short}` },
+    },
     { name: BROKEN_TRACE_CLASSES[3], meta: { traceparent: `00-${shouted(trace)}-${span}-01` } },
     { name: BROKEN_TRACE_CLASSES[4], meta: { traceparent: `00-${trace}-${shouted(span)}-01` } },
     { name: BROKEN_TRACE_CLASSES[5], meta: { traceparent: `00-${"0".repeat(32)}-${span}-01` } },
@@ -589,10 +659,17 @@ export const droppedStates = (each: TraceSeed): ReadonlyArray<Dropped> => {
       meta: { traceparent: `01-${each.trace}-${each.span}-01`, tracestate: each.state },
       kept: false,
     },
-    { name: STATE_CLASSES[2], meta: { traceparent: good, tracestate: paddedState(each.state, 513) }, kept: true },
+    {
+      name: STATE_CLASSES[2],
+      meta: { traceparent: good, tracestate: paddedState(each.state, 513) },
+      kept: true,
+    },
     {
       name: STATE_CLASSES[3],
-      meta: { traceparent: good, tracestate: `${each.state}${String.fromCharCode(7)}${each.state}` },
+      meta: {
+        traceparent: good,
+        tracestate: `${each.state}${String.fromCharCode(7)}${each.state}`,
+      },
       kept: true,
     },
     { name: STATE_CLASSES[4], meta: { traceparent: good, tracestate: "" }, kept: true },
@@ -629,7 +706,11 @@ const replacedAt = (text: string, at: number, mark: string): string => {
 
 /** Spans to write that no reader would accept: the writer writes no trace key for any of them. */
 export const unwritableTraces = (each: TraceSeed): ReadonlyArray<WrittenTrace> => {
-  const make = (name: (typeof UNWRITABLE_CLASSES)[number], traceId: string, spanId: string): WrittenTrace => ({
+  const make = (
+    name: (typeof UNWRITABLE_CLASSES)[number],
+    traceId: string,
+    spanId: string,
+  ): WrittenTrace => ({
     name,
     traceId,
     spanId,
@@ -808,8 +889,18 @@ export const bothWays = (left: ReadonlyArray<unknown>, right: ReadonlyArray<unkn
 
     return yield* Effect.all(
       [
-        end({ socket: near, send: Stream.fromIterable(left), expected: right.length, chain: through(Message) }),
-        end({ socket: far, send: Stream.fromIterable(right), expected: left.length, chain: through(Message) }),
+        end({
+          socket: near,
+          send: Stream.fromIterable(left),
+          expected: right.length,
+          chain: through(Message),
+        }),
+        end({
+          socket: far,
+          send: Stream.fromIterable(right),
+          expected: left.length,
+          chain: through(Message),
+        }),
       ],
       { concurrency: "unbounded" },
     );
@@ -831,7 +922,12 @@ export const echoed = (schema: Plain, values: ReadonlyArray<unknown>) =>
 
     const [got] = yield* Effect.all(
       [
-        end({ socket: left, send: Stream.fromIterable(values), expected: values.length, chain: through(schema) }),
+        end({
+          socket: left,
+          send: Stream.fromIterable(values),
+          expected: values.length,
+          chain: through(schema),
+        }),
         end({
           socket: right,
           send: box.stream,
@@ -917,7 +1013,9 @@ export const spanText = (span: Tracer.Span): string => {
     Predicate.isTagged(status, "Ended") && Exit.isFailure(status.exit)
       ? [
           Cause.pretty(status.exit.cause),
-          ...Cause.prettyErrors(status.exit.cause).map((error) => `${error.message}\n${error.stack ?? ""}`),
+          ...Cause.prettyErrors(status.exit.cause).map(
+            (error) => `${error.message}\n${error.stack ?? ""}`,
+          ),
         ]
       : [];
 
@@ -1003,14 +1101,20 @@ export const SignInAnswer = Schema.Union([Admitted, Waiting, Refused]);
 export type SignInAnswer = typeof SignInAnswer.Type;
 
 /** The app's own failure while it makes a proof. */
-class AppFailure extends Schema.TaggedError<AppFailure, { readonly brand: unique symbol }>()("AppFailure", {
-  word: Schema.String,
-}) {}
+class AppFailure extends Schema.TaggedError<AppFailure, { readonly brand: unique symbol }>()(
+  "AppFailure",
+  {
+    word: Schema.String,
+  },
+) {}
 
 /** A failure of a stage the caller wrote, that must come out of a chain as it went in. */
-export class StageError extends Schema.TaggedError<StageError, { readonly brand: unique symbol }>()("StageError", {
-  word: Schema.String,
-}) {}
+export class StageError extends Schema.TaggedError<StageError, { readonly brand: unique symbol }>()(
+  "StageError",
+  {
+    word: Schema.String,
+  },
+) {}
 
 /** An app as the laws use it: its two schemas, how it makes a proof from a challenge, and how it checks a proof. */
 interface App {
@@ -1036,8 +1140,11 @@ const makeApp = <C, P>(options: {
     challenge: options.challenge,
     proof: options.proof,
     make: (challenge) =>
-      isChallenge(challenge) ? Effect.succeed(options.make(challenge)) : Effect.die("not the app's challenge"),
-    valid: (proof, challenge) => isProof(proof) && isChallenge(challenge) && options.valid(proof, challenge),
+      isChallenge(challenge)
+        ? Effect.succeed(options.make(challenge))
+        : Effect.die("not the app's challenge"),
+    valid: (proof, challenge) =>
+      isProof(proof) && isChallenge(challenge) && options.valid(proof, challenge),
   };
 };
 
@@ -1045,10 +1152,14 @@ const makeApp = <C, P>(options: {
 const KEY = "ed25519:AAAA";
 
 /** The proof the test app makes for a nonce. */
-export const signed = (nonce: string): typeof Proof.Type => ({ key: KEY, signature: `${KEY}/${nonce}` });
+export const signed = (nonce: string): typeof Proof.Type => ({
+  key: KEY,
+  signature: `${KEY}/${nonce}`,
+});
 
 /** A challenge of the test app. */
-export const challengeFrom = (nonce: string): typeof Challenge.Type => Challenge.make({ nonce: Nonce.make(nonce) });
+export const challengeFrom = (nonce: string): typeof Challenge.Type =>
+  Challenge.make({ nonce: Nonce.make(nonce) });
 
 /** The sign-in app of the plan's sketch: a nonce, and a proof made from it. */
 export const signInApp: App = makeApp({
@@ -1067,7 +1178,11 @@ const failingApp = (word: string): App => ({
 });
 
 /** An app whose challenge is a value of one of the classes (a) to (d): the proof holds the challenge as its signature. */
-const classApp = (klass: { readonly id: string; readonly name: string; readonly schema: Plain }): App =>
+const classApp = (klass: {
+  readonly id: string;
+  readonly name: string;
+  readonly schema: Plain;
+}): App =>
   makeApp({
     name: klass.name,
     challenge: klass.schema,
@@ -1112,7 +1227,9 @@ export const newSeen = (): Seen => ({
 /** The far end's own tools: read one frame, send frames as one batch, close. */
 interface Far {
   readonly read: Effect.Effect<Frame, Socket.SocketError>;
-  readonly send: (frames: readonly [Frame, ...Array<Frame>]) => Effect.Effect<void, Socket.SocketError>;
+  readonly send: (
+    frames: readonly [Frame, ...Array<Frame>],
+  ) => Effect.Effect<void, Socket.SocketError>;
   readonly close: (code: number, reason?: string) => Effect.Effect<void, Socket.SocketError>;
 }
 
@@ -1161,7 +1278,11 @@ const noted = (seen: Seen) => (cause: Cause.Cause<unknown>) =>
   });
 
 /** Runs a program on the far end of a socket, then reads on until the connection ends, so the close it ended with is seen. */
-export const serveFar = (program: Program, socket: Socket.Socket, seen: Seen): Effect.Effect<void, never, Format> =>
+export const serveFar = (
+  program: Program,
+  socket: Socket.Socket,
+  seen: Seen,
+): Effect.Effect<void, never, Format> =>
   Effect.gen(function* () {
     const far = yield* farEnd(socket, seen);
     yield* program(far, seen).pipe(Effect.catchCause(noted(seen)));
@@ -1185,7 +1306,9 @@ export interface Harness {
   /** The client's socket. */
   readonly client: Layer.Layer<Socket.Socket>;
   /** Runs an effect and fails when it does not end. */
-  readonly within: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E | Cause.TimeoutError, R>;
+  readonly within: <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | Cause.TimeoutError, R>;
 }
 
 /** A far end that does nothing but read to the end of its connection. */
@@ -1208,8 +1331,8 @@ export const mustEnd = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<
  * A client socket that dials like a real one: each reader acquisition makes a new memory pair, serves its far end with the next
  * program, and counts one dial. The writer writes to the connection of the latest acquisition.
  */
-export const dialing: Effect.Effect<Harness & { readonly socket: Socket.Socket }, never, Format> = Effect.gen(
-  function* () {
+export const dialing: Effect.Effect<Harness & { readonly socket: Socket.Socket }, never, Format> =
+  Effect.gen(function* () {
     const format = yield* Format;
     const world: World = { acquisitions: 0, connections: [] };
     const programs: Array<Program> = [];
@@ -1246,13 +1369,13 @@ export const dialing: Effect.Effect<Harness & { readonly socket: Socket.Socket }
       client: Layer.succeed(Socket.Socket, socket),
       within: mustEnd,
     };
-  },
-);
+  });
 
 // ---- the programs a far end runs
 
 /** The frame of a message. */
-const frameFrom = (value: Message) => Effect.map(framesFrom(Message, [value]), (frames) => frames[0] ?? "");
+const frameFrom = (value: Message) =>
+  Effect.map(framesFrom(Message, [value]), (frames) => frames[0] ?? "");
 
 /** The challenge frame the test app's schema accepts, written by hand. */
 export const goodChallenge = (nonce: string): Frame => notification("challenge", { nonce });
@@ -1328,7 +1451,9 @@ export const honest =
       yield* far.send([yield* Transport.challenge(each.app.challenge)(each.challenge)]);
       seen.challenges += 1;
 
-      const hello = yield* Transport.accept({ versions: each.versions, hello: each.app.proof })(yield* far.read);
+      const hello = yield* Transport.accept({ versions: each.versions, hello: each.app.proof })(
+        yield* far.read,
+      );
 
       const reply: SignInAnswer = each.app.valid(hello.proof, each.challenge)
         ? each.answer
@@ -1340,7 +1465,9 @@ export const honest =
         answer: reply,
       });
 
-      const batch = yield* Effect.forEach(each.batch, (value) => frameFrom(value), { concurrency: 1 });
+      const batch = yield* Effect.forEach(each.batch, (value) => frameFrom(value), {
+        concurrency: 1,
+      });
       yield* far.send([answered, ...batch]);
 
       for (const value of each.later) {
@@ -1349,7 +1476,10 @@ export const honest =
 
       // It reads what the client sends, then closes, or sends one last value so the client knows all of it arrived: a chain that
       // ended on the last value it read could end before its own last write.
-      yield* Effect.forEach(Array.from({ length: each.reads }), () => far.read, { discard: true, concurrency: 1 });
+      yield* Effect.forEach(Array.from({ length: each.reads }), () => far.read, {
+        discard: true,
+        concurrency: 1,
+      });
 
       if (each.closes === "after reading") {
         yield* far.close(1000);
@@ -1463,7 +1593,10 @@ export interface ConnectionCase {
   readonly name: string;
   readonly app: App;
   readonly challenge: Plain["Type"];
-  readonly client: { readonly versions: ReadonlyArray<number>; readonly features: ReadonlyArray<string> };
+  readonly client: {
+    readonly versions: ReadonlyArray<number>;
+    readonly features: ReadonlyArray<string>;
+  };
   readonly gateway: Pick<Honest, "versions" | "ping" | "answer">;
   /** The version the pick gives. */
   readonly picked: number;
@@ -1482,14 +1615,22 @@ export const connectionCases = (draw: HelloDraw): ReadonlyArray<ConnectionCase> 
   const sharing = versionLists(draw.pool).filter(({ id }) => id === "n");
   const answers = answersFrom(draw.text);
 
-  const challenges: ReadonlyArray<{ readonly app: App; readonly challenge: Plain["Type"]; readonly name: string }> = [
+  const challenges: ReadonlyArray<{
+    readonly app: App;
+    readonly challenge: Plain["Type"];
+    readonly name: string;
+  }> = [
     {
       app: signInApp,
       challenge: challengeFrom(`${draw.nonce}${draw.text}`),
       name: "r: the sign-in app with an awkward nonce",
     },
     ...valueClasses(draw.seeds).flatMap((klass) =>
-      klass.values.map((challenge) => ({ app: classApp(klass), challenge, name: `r: ${klass.name}` })),
+      klass.values.map((challenge) => ({
+        app: classApp(klass),
+        challenge,
+        name: `r: ${klass.name}`,
+      })),
     ),
   ];
 
@@ -1583,7 +1724,9 @@ export const runHello = (harness: Harness, each: HelloCase) =>
     yield* harness.serve(gatewayOf(each, [], 0));
 
     const made: Array<unknown> = [];
-    const connected = yield* harness.within(connectOf(each, made).pipe(Effect.scoped, Effect.provide(harness.client)));
+    const connected = yield* harness.within(
+      connectOf(each, made).pipe(Effect.scoped, Effect.provide(harness.client)),
+    );
     const seen = yield* servedAfter(harness, before, each.name);
 
     const outcome: HelloOutcome = {
@@ -1632,7 +1775,10 @@ export const runCase = (harness: Harness, each: ConnectionCase) =>
           socket: connected.socket,
           send: Stream.fromIterable(each.sent),
           // The client's chain ends on the last value of the gateway, or, when the gateway closes first, on its close.
-          expected: each.first === "client" ? each.batch.length + each.later.length + 1 : Number.MAX_SAFE_INTEGER,
+          expected:
+            each.first === "client"
+              ? each.batch.length + each.later.length + 1
+              : Number.MAX_SAFE_INTEGER,
           chain: through(Message),
         });
 
@@ -1649,7 +1795,10 @@ export const runCase = (harness: Harness, each: ConnectionCase) =>
       ping: run.connected.ping,
       answer: run.connected.answer,
       made,
-      read: Schema.decodeUnknownSync(Schema.Array(Message))(run.read).slice(0, each.batch.length + each.later.length),
+      read: Schema.decodeUnknownSync(Schema.Array(Message))(run.read).slice(
+        0,
+        each.batch.length + each.later.length,
+      ),
       gatewayRead,
       seen,
       dials: harness.world.acquisitions - before.dials,
@@ -1664,7 +1813,11 @@ export const runCase = (harness: Harness, each: ConnectionCase) =>
 /** What a failed `connect` must come to. */
 type Expected =
   | { readonly kind: "format"; readonly reason: FormatError["reason"] }
-  | { readonly kind: "noShared"; readonly client: ReadonlyArray<number>; readonly gateway: ReadonlyArray<number> }
+  | {
+      readonly kind: "noShared";
+      readonly client: ReadonlyArray<number>;
+      readonly gateway: ReadonlyArray<number>;
+    }
   | { readonly kind: "app"; readonly error: AppFailure };
 
 /** One connection that fails, and how. */
@@ -1672,7 +1825,10 @@ interface Handshake {
   readonly id: string;
   readonly name: string;
   readonly app: App;
-  readonly client: { readonly versions: ReadonlyArray<number>; readonly features: ReadonlyArray<string> };
+  readonly client: {
+    readonly versions: ReadonlyArray<number>;
+    readonly features: ReadonlyArray<string>;
+  };
   readonly program: Program;
   readonly expected: Expected;
   /** The steps of `connect` that are reached, in order. */
@@ -1741,13 +1897,20 @@ export const handshakes = (draw: HelloDraw): ReadonlyArray<Handshake> => {
       "answer",
       wire(
         tag,
-        Object.fromEntries(Object.entries(value).filter((entry): entry is [string, Json] => entry[1] !== undefined)),
+        Object.fromEntries(
+          Object.entries(value).filter((entry): entry is [string, Json] => entry[1] !== undefined),
+        ),
       ),
     );
   };
 
   // The far end sends this frame first and nothing more: no hello is read.
-  const first = (id: string, name: (typeof HANDSHAKE_CLASSES)[number], frame: Frame, reason: FormatError["reason"]) =>
+  const first = (
+    id: string,
+    name: (typeof HANDSHAKE_CLASSES)[number],
+    frame: Frame,
+    reason: FormatError["reason"],
+  ) =>
     ({
       id,
       name,
@@ -1786,7 +1949,12 @@ export const handshakes = (draw: HelloDraw): ReadonlyArray<Handshake> => {
   return [
     first("a", HANDSHAKE_CLASSES[0], `~${draw.nonce}`, "text"),
     first("a", HANDSHAKE_CLASSES[1], `[${good}]`, "message"),
-    first("a", HANDSHAKE_CLASSES[2], notification("challenge", { nonce: draw.nonce }, { id: 1 }), "message"),
+    first(
+      "a",
+      HANDSHAKE_CLASSES[2],
+      notification("challenge", { nonce: draw.nonce }, { id: 1 }),
+      "message",
+    ),
     first("b", HANDSHAKE_CLASSES[3], notification("value", { nonce: draw.nonce }), "method"),
     first("b", HANDSHAKE_CLASSES[4], notification("hello", { nonce: draw.nonce }), "method"),
     first("b", HANDSHAKE_CLASSES[5], notification("answer", { nonce: draw.nonce }), "method"),
@@ -1876,7 +2044,10 @@ interface Attempt {
 /** Tries `connect` against a far end program on a dialing stand-in, and gives what the far end saw while the scope was still open. */
 export const attempt = (each: {
   readonly app: App;
-  readonly client: { readonly versions: ReadonlyArray<number>; readonly features: ReadonlyArray<string> };
+  readonly client: {
+    readonly versions: ReadonlyArray<number>;
+    readonly features: ReadonlyArray<string>;
+  };
   readonly program: Program;
 }) =>
   Effect.gen(function* () {
@@ -1949,7 +2120,11 @@ export const readerFailure = (when: "before the challenge" | "after the hello", 
 
           return when === "after the hello" && pulls === 1
             ? Effect.succeed([goodChallenge(nonce)])
-            : Effect.fail(new Socket.SocketError({ reason: new Socket.SocketReadError({ cause: "the line broke" }) }));
+            : Effect.fail(
+                new Socket.SocketError({
+                  reason: new Socket.SocketReadError({ cause: "the line broke" }),
+                }),
+              );
         }),
         upgrade: Socket.SocketUpgradeError.unsupported,
       }),
@@ -1972,7 +2147,10 @@ export const readerFailure = (when: "before the challenge" | "after the hello", 
         versions: [1],
         features: [],
         challenge: signInApp.challenge,
-        hello: { schema: signInApp.proof, make: (challenge: Plain["Type"]) => signInApp.make(challenge) },
+        hello: {
+          schema: signInApp.proof,
+          make: (challenge: Plain["Type"]) => signInApp.make(challenge),
+        },
         answer: SignInAnswer,
       }).pipe(Effect.provideService(Socket.Socket, socket), Scope.provide(scope)),
       TURNS,
@@ -2007,26 +2185,39 @@ export const checkFailed = (each: Handshake, run: Attempt) => {
     case "noShared":
       expect(
         Option.map(error, (value) =>
-          Schema.is(NoSharedVersion)(value) ? { client: value.client, gateway: value.gateway } : value,
+          Schema.is(NoSharedVersion)(value)
+            ? { client: value.client, gateway: value.gateway }
+            : value,
         ),
         `${each.name}: no version is shared`,
       ).toEqual(Option.some({ client: expected.client, gateway: expected.gateway }));
       break;
     case "app":
-      assert.deepStrictEqual(Option.getOrUndefined(error), expected.error, `${each.name}: the app's own error`);
+      assert.deepStrictEqual(
+        Option.getOrUndefined(error),
+        expected.error,
+        `${each.name}: the app's own error`,
+      );
       break;
   }
 
-  expect(run.made.length, `${each.name}: make is called once for each step past the challenge`).toBe(
-    each.steps.includes("hello") ? 1 : 0,
-  );
-  expect(run.seen.errors, `${each.name}: the far end failed on nothing of its own`).toEqual([]);
-  expect(run.seen.frames.length, `${each.name}: the far end reads a hello frame only when one was sent`).toBe(
-    each.hello ? 1 : 0,
-  );
-  expect(run.closedEarly, `${each.name}: the connection is closed before the caller's scope ends`).toBe(true);
   expect(
-    Option.map(run.seen.close, ({ code }) => (code >= REFUSED.low && code <= REFUSED.high ? "refused" : code)),
+    run.made.length,
+    `${each.name}: make is called once for each step past the challenge`,
+  ).toBe(each.steps.includes("hello") ? 1 : 0);
+  expect(run.seen.errors, `${each.name}: the far end failed on nothing of its own`).toEqual([]);
+  expect(
+    run.seen.frames.length,
+    `${each.name}: the far end reads a hello frame only when one was sent`,
+  ).toBe(each.hello ? 1 : 0);
+  expect(
+    run.closedEarly,
+    `${each.name}: the connection is closed before the caller's scope ends`,
+  ).toBe(true);
+  expect(
+    Option.map(run.seen.close, ({ code }) =>
+      code >= REFUSED.low && code <= REFUSED.high ? "refused" : code,
+    ),
     `${each.name}: the close code`,
   ).toEqual(Option.some(each.close));
 };
@@ -2052,21 +2243,25 @@ export const unwritableHellos = (draw: HelloDraw): ReadonlyArray<Handshake> => {
     close: "refused",
   } as const;
 
-  const versions = [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY].map((bad, index): Handshake => ({
-    ...base,
-    id: "e",
-    name: VERSION_CLASSES[index] ?? "e",
-    app: signInApp,
-    client: { versions: [p0, bad], features: draw.features },
-  }));
+  const versions = [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY].map(
+    (bad, index): Handshake => ({
+      ...base,
+      id: "e",
+      name: VERSION_CLASSES[index] ?? "e",
+      app: signInApp,
+      client: { versions: [p0, bad], features: draw.features },
+    }),
+  );
 
-  const proofs = looseValues({ other: draw.nonce, n: draw.ping }).map(({ value }, index): Handshake => ({
-    ...base,
-    id: "f",
-    name: PROOF_CLASSES[index] ?? "f",
-    app: { ...looseApp, make: () => Effect.succeed(value) },
-    client: { versions: [p0], features: draw.features },
-  }));
+  const proofs = looseValues({ other: draw.nonce, n: draw.ping }).map(
+    ({ value }, index): Handshake => ({
+      ...base,
+      id: "f",
+      name: PROOF_CLASSES[index] ?? "f",
+      app: { ...looseApp, make: () => Effect.succeed(value) },
+      client: { versions: [p0], features: draw.features },
+    }),
+  );
 
   return [...versions, ...proofs];
 };
@@ -2102,7 +2297,10 @@ export const HELLO_CLASSES = [
 ] as const;
 
 /** The value of a hello that fits, with a proof of the test app. */
-export const helloValue = (draw: HelloDraw, changes: Readonly<Record<string, Json | undefined>> = {}) => {
+export const helloValue = (
+  draw: HelloDraw,
+  changes: Readonly<Record<string, Json | undefined>> = {},
+) => {
   const [p0 = 1] = draw.pool;
 
   const value: Record<string, Json | undefined> = {
@@ -2112,7 +2310,9 @@ export const helloValue = (draw: HelloDraw, changes: Readonly<Record<string, Jso
     ...changes,
   };
 
-  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, Json] => entry[1] !== undefined));
+  return Object.fromEntries(
+    Object.entries(value).filter((entry): entry is [string, Json] => entry[1] !== undefined),
+  );
 };
 
 export const hellos = (draw: HelloDraw): ReadonlyArray<HelloFrame> => {
@@ -2130,8 +2330,10 @@ export const hellos = (draw: HelloDraw): ReadonlyArray<HelloFrame> => {
     reason,
   });
 
-  const value = (name: (typeof HELLO_CLASSES)[number], changes: Readonly<Record<string, Json | undefined>>) =>
-    make("q", name, notification("hello", helloValue(draw, changes)), "value");
+  const value = (
+    name: (typeof HELLO_CLASSES)[number],
+    changes: Readonly<Record<string, Json | undefined>>,
+  ) => make("q", name, notification("hello", helloValue(draw, changes)), "value");
 
   const { features: _features, ...withoutFeatures } = helloValue(draw);
 
@@ -2149,7 +2351,12 @@ export const hellos = (draw: HelloDraw): ReadonlyArray<HelloFrame> => {
     value(HELLO_CLASSES[10], { versions: [1.5] }),
     value(HELLO_CLASSES[11], { versions: ["1"] }),
     value(HELLO_CLASSES[12], { features: [draw.ping] }),
-    make("q", HELLO_CLASSES[13], notification("hello", { ...withoutFeatures, has: draw.features }), "value"),
+    make(
+      "q",
+      HELLO_CLASSES[13],
+      notification("hello", { ...withoutFeatures, has: draw.features }),
+      "value",
+    ),
     value(HELLO_CLASSES[14], { proof: { key: draw.ping } }),
     value(HELLO_CLASSES[15], { proof: undefined }),
   ];
@@ -2158,7 +2365,12 @@ export const hellos = (draw: HelloDraw): ReadonlyArray<HelloFrame> => {
 // ---- (s): the pings a gateway cannot write
 
 /** The names of the classes (s) of pings, in order. */
-export const PING_CLASSES = ["s: zero", "s: a negative", "s: infinity", "s: a fraction of a millisecond"] as const;
+export const PING_CLASSES = [
+  "s: zero",
+  "s: a negative",
+  "s: infinity",
+  "s: a fraction of a millisecond",
+] as const;
 
 export const unwritablePings = (
   draw: HelloDraw,
@@ -2181,7 +2393,9 @@ export const holds = Schema.decodeUnknownSync(
 
 /** The value of a frame of one of the hello's methods, written by the package, as plain data. */
 export const valueFrom = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ method: Schema.String, params: Schema.Struct({ value: Schema.Json }) })),
+  Schema.fromJsonString(
+    Schema.Struct({ method: Schema.String, params: Schema.Struct({ value: Schema.Json }) }),
+  ),
 );
 
 // ---- what a connection that succeeded must show: the assertions of H1, H6 and O1, shared with the real socket's W2
@@ -2224,7 +2438,11 @@ export const checkWhole = (each: HelloCase, out: HelloOutcome) => {
 
 /** H6: the chain reads the frames of the answer's batch first, then the later ones, none lost and none twice, and the gateway reads what the client sent. */
 export const checkOrder = (each: ConnectionCase, out: CaseOutcome) => {
-  assert.deepStrictEqual(out.read, [...each.batch, ...each.later], `${each.name}: the values the chain read, in order`);
+  assert.deepStrictEqual(
+    out.read,
+    [...each.batch, ...each.later],
+    `${each.name}: the values the chain read, in order`,
+  );
   assert.deepStrictEqual(
     out.gatewayRead,
     [...each.sent].slice(0, out.gatewayRead.length),

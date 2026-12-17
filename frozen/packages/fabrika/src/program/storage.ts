@@ -14,6 +14,7 @@ import {
   Semaphore,
 } from "effect";
 import { KeyValueStore } from "effect/persistence";
+
 import { holdsSecret } from "./secrets.ts";
 
 // Where a program's runs keep what must outlive the process. The starter hands
@@ -136,7 +137,8 @@ const Kept = Schema.Struct({
 });
 type Kept = typeof Kept.Type;
 
-const publicOf = ({ opened: _opened, name: _name, outbox: _outbox, ...record }: Kept): RunRecord => record;
+const publicOf = ({ opened: _opened, name: _name, outbox: _outbox, ...record }: Kept): RunRecord =>
+  record;
 
 /** A newer open holds the run: this handle's write failed, and nothing was written. */
 export class Stale extends Schema.TaggedError<Stale>()("Stale", {
@@ -217,9 +219,16 @@ export interface Handle {
    */
   store<S>(machine: string, id: string, state: StateSchema<S>): Store<S>;
   /** Every machine run of one machine the index lists, each with its state or why its schema refused it. */
-  list<S>(machine: string, state: StateSchema<S>): Effect.Effect<readonly Listed<S>[], StorageFailed>;
+  list<S>(
+    machine: string,
+    state: StateSchema<S>,
+  ): Effect.Effect<readonly Listed<S>[], StorageFailed>;
   /** One machine run's state, read by its id alone. `null`: none is kept. One its schema refuses fails `StateRefused`. */
-  read<S>(machine: string, id: string, state: StateSchema<S>): Effect.Effect<S | null, StorageFailed | StateRefused>;
+  read<S>(
+    machine: string,
+    id: string,
+    state: StateSchema<S>,
+  ): Effect.Effect<S | null, StorageFailed | StateRefused>;
   /** Drop one machine run: its parent is done with it. Clearing one that is not kept changes nothing. */
   clear(machine: string, id: string): Effect.Effect<void, StorageFailed>;
   /** Mark an input closed. Kept before it returns. */
@@ -342,9 +351,13 @@ const through = <S>(state: StateSchema<S>, machine: string, id: string) => {
     },
     decode: (
       raw: unknown,
-    ): { readonly fits: true; readonly state: S } | { readonly fits: false; readonly why: string } => {
+    ):
+      | { readonly fits: true; readonly state: S }
+      | { readonly fits: false; readonly why: string } => {
       const exit = decode(raw);
-      return Exit.isSuccess(exit) ? { fits: true, state: exit.value } : { fits: false, why: wordsOf(exit.cause) };
+      return Exit.isSuccess(exit)
+        ? { fits: true, state: exit.value }
+        : { fits: false, why: wordsOf(exit.cause) };
     },
   };
 };
@@ -359,7 +372,10 @@ const promised = <A>(effect: Effect.Effect<A, StorageFailed>): Promise<A> =>
  * A storage over one `KeyValueStore`. `kv`: how to reach it; asked once per
  * call. `steps`: where each machine step goes, for a storage that keeps them.
  */
-function storageOn(kv: Effect.Effect<KeyValueStore.KeyValueStore, StorageBroken>, steps: StepLog | undefined): Storage {
+function storageOn(
+  kv: Effect.Effect<KeyValueStore.KeyValueStore, StorageBroken>,
+  steps: StepLog | undefined,
+): Storage {
   // Every write of this storage, through every handle it opened, one at a time: in one process
   // the fence's check and the write it guards are one step.
   const lock = Semaphore.makeUnsafe(1);
@@ -392,7 +408,9 @@ function storageOn(kv: Effect.Effect<KeyValueStore.KeyValueStore, StorageBroken>
     );
 
   const read = (key: string) =>
-    Effect.all([get(key, 0), get(key, 1)], { concurrency: 1 }).pipe(Effect.map(([a, b]) => newer(a, b)));
+    Effect.all([get(key, 0), get(key, 1)], { concurrency: 1 }).pipe(
+      Effect.map(([a, b]) => newer(a, b)),
+    );
 
   /** Write over the slot that does not hold `now`, the newest value. Answers the new newest. */
   const write = (key: string, body: string, opened: number, now: Newest | null) => {
@@ -444,7 +462,10 @@ function storageOn(kv: Effect.Effect<KeyValueStore.KeyValueStore, StorageBroken>
     });
 
   const parse = (body: string) =>
-    Effect.try({ try: () => JSON.parse(body) as unknown, catch: broken("a kept state is not JSON") });
+    Effect.try({
+      try: () => JSON.parse(body) as unknown,
+      catch: broken("a kept state is not JSON"),
+    });
 
   const handleOf = (first: Kept, last: RunStatus): Handle => {
     const { run, opened, name } = first;
@@ -521,7 +542,8 @@ function storageOn(kv: Effect.Effect<KeyValueStore.KeyValueStore, StorageBroken>
         const schema = through(state, machine, id);
         return {
           load: () => promised(readRaw(machine, id)),
-          save: (s) => promised(Effect.flatMap(schema.encode(s), (kept) => save(machine, id, kept))),
+          save: (s) =>
+            promised(Effect.flatMap(schema.encode(s), (kept) => save(machine, id, kept))),
           migrate: (raw) => {
             if (raw === null || raw === undefined) {
               return null;
@@ -551,7 +573,9 @@ function storageOn(kv: Effect.Effect<KeyValueStore.KeyValueStore, StorageBroken>
             // One run that does not fit is shown as refused; the others are read all the same.
             const read = through(state, machine, m.id).decode(raw);
             out.push(
-              read.fits ? { kind: "kept", id: m.id, state: read.state } : { kind: "refused", id: m.id, why: read.why },
+              read.fits
+                ? { kind: "kept", id: m.id, state: read.state }
+                : { kind: "refused", id: m.id, why: read.why },
             );
           }
 
@@ -633,9 +657,12 @@ function storageOn(kv: Effect.Effect<KeyValueStore.KeyValueStore, StorageBroken>
     };
   };
 
-  const randomName = Effect.all([Random.nextIntBetween(0, 0xffffffff), Random.nextIntBetween(0, 0xffffffff)], {
-    concurrency: 1,
-  }).pipe(Effect.map((ns) => ns.map((n) => n.toString(16).padStart(8, "0")).join("")));
+  const randomName = Effect.all(
+    [Random.nextIntBetween(0, 0xffffffff), Random.nextIntBetween(0, 0xffffffff)],
+    {
+      concurrency: 1,
+    },
+  ).pipe(Effect.map((ns) => ns.map((n) => n.toString(16).padStart(8, "0")).join("")));
 
   return {
     open: (run, flags) =>
@@ -664,7 +691,8 @@ function storageOn(kv: Effect.Effect<KeyValueStore.KeyValueStore, StorageBroken>
         yield* write(recordKey(run), JSON.stringify(record), record.opened, before?.now ?? null);
         return handleOf(record, before?.record.status ?? "running");
       }).pipe(one),
-    record: (run) => readRecord(run).pipe(Effect.map((found) => (found === null ? null : publicOf(found.record)))),
+    record: (run) =>
+      readRecord(run).pipe(Effect.map((found) => (found === null ? null : publicOf(found.record)))),
     remove: (run) =>
       Effect.gen(function* () {
         const found = yield* readRecord(run);
@@ -685,7 +713,10 @@ function storageOn(kv: Effect.Effect<KeyValueStore.KeyValueStore, StorageBroken>
  * step goes, when this storage keeps them (a job's record does); left out,
  * its handles have no `step`.
  */
-export function storageOf<E>(layer: Layer.Layer<KeyValueStore.KeyValueStore, E>, steps?: StepLog): Storage {
+export function storageOf<E>(
+  layer: Layer.Layer<KeyValueStore.KeyValueStore, E>,
+  steps?: StepLog,
+): Storage {
   const scope = Scope.makeUnsafe();
   const built = Layer.buildWithScope(layer, scope).pipe(
     Effect.map((context) => Context.get(context, KeyValueStore.KeyValueStore)),
@@ -700,7 +731,8 @@ export function storageOf<E>(layer: Layer.Layer<KeyValueStore.KeyValueStore, E>,
  * kills a run and starts it again sees only what was saved, never a live
  * object. `steps`: where each machine step goes, if anywhere.
  */
-export const memoryStorage = (steps?: StepLog): Storage => storageOf(KeyValueStore.layerMemory, steps);
+export const memoryStorage = (steps?: StepLog): Storage =>
+  storageOf(KeyValueStore.layerMemory, steps);
 
 /**
  * A storage in a folder, through `fileSystem`: one file per slot, its name
@@ -708,5 +740,12 @@ export const memoryStorage = (steps?: StepLog): Storage => storageOf(KeyValueSto
  * browser, with no change here. `steps`: where each machine step goes, as
  * `storageOf` takes it; a host hands its jobs' records here (../host/records.ts).
  */
-export const folderStorage = (dir: string, fileSystem: Layer.Layer<FileSystem.FileSystem>, steps?: StepLog) =>
-  storageOf(KeyValueStore.layerFileSystem(dir).pipe(Layer.provide(fileSystem), Layer.provide(Path.layer)), steps);
+export const folderStorage = (
+  dir: string,
+  fileSystem: Layer.Layer<FileSystem.FileSystem>,
+  steps?: StepLog,
+) =>
+  storageOf(
+    KeyValueStore.layerFileSystem(dir).pipe(Layer.provide(fileSystem), Layer.provide(Path.layer)),
+    steps,
+  );

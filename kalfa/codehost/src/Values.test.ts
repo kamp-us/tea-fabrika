@@ -2,7 +2,19 @@
 // no field may have, the ask of a host commit, a comment's values, the hidden cause of an error, a refusal's reason, and that every drawn repository path is a Permissions reference (V12). They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
 // names the classes it needs, so a class dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Effect, Equal, Hash, HashMap, Option, Predicate, Redacted, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Effect,
+  Equal,
+  Hash,
+  HashMap,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
+
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
@@ -84,11 +96,16 @@ it.prop(
       const result = decodesPath(text);
 
       expect(Result.isSuccess(result), `${label} is accepted: ${JSON.stringify(text)}`).toBe(true);
-      expect(Result.getOrUndefined(result), `${label}: kept as written, letter case and all`).toBe(text);
+      expect(Result.getOrUndefined(result), `${label}: kept as written, letter case and all`).toBe(
+        text,
+      );
     }
 
     for (const [label, text] of pathRefused(part)) {
-      expect(Result.isFailure(decodesPath(text)), `${label} is refused: ${JSON.stringify(text)}`).toBe(true);
+      expect(
+        Result.isFailure(decodesPath(text)),
+        `${label} is refused: ${JSON.stringify(text)}`,
+      ).toBe(true);
     }
 
     // The whole of each class, not a few members: every Unicode Cc character (U+0080 to U+009F too), every White_Space character and the
@@ -98,9 +115,10 @@ it.prop(
     expect(WHITE_SPACE, "the whole of White_Space reaches past ASCII").toEqual(
       expect.arrayContaining([" ", "\u00A0", "\u0085", "\u2028", "\u2029", "\u3000"]),
     );
-    expect(REFERENCE_REFUSED, "what a Permissions reference id refuses reaches past White_Space").toEqual(
-      expect.arrayContaining([" ", "\u00A0", "\u3000", "\uFEFF", "#", ":"]),
-    );
+    expect(
+      REFERENCE_REFUSED,
+      "what a Permissions reference id refuses reaches past White_Space",
+    ).toEqual(expect.arrayContaining([" ", "\u00A0", "\u3000", "\uFEFF", "#", ":"]));
 
     const whole = pathRefusedWhole(part, place);
 
@@ -110,7 +128,10 @@ it.prop(
     ).toBe(true);
 
     for (const [label, text] of whole) {
-      expect(Result.isFailure(decodesPath(text)), `${label} is refused: ${JSON.stringify(text)}`).toBe(true);
+      expect(
+        Result.isFailure(decodesPath(text)),
+        `${label} is refused: ${JSON.stringify(text)}`,
+      ).toBe(true);
     }
   },
   RUNS,
@@ -135,7 +156,14 @@ it.prop(
 
       expect(Result.isSuccess(decode(value)), `${place} takes ${value}`).toBe(true);
 
-      for (const bad of [0, -value, value + 0.5, String(value), Number.NaN, Number.POSITIVE_INFINITY]) {
+      for (const bad of [
+        0,
+        -value,
+        value + 0.5,
+        String(value),
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+      ]) {
         expect(Result.isFailure(decode(bad)), `${place} refuses ${String(bad)}`).toBe(true);
       }
     }
@@ -152,7 +180,9 @@ it.prop(
 
     const keyed = HashMap.make([one, "held"]);
 
-    expect(Option.getOrUndefined(HashMap.get(keyed, same)), "an equal id finds the key").toBe("held");
+    expect(Option.getOrUndefined(HashMap.get(keyed, same)), "an equal id finds the key").toBe(
+      "held",
+    );
     expect(Option.isNone(HashMap.get(keyed, elsewhere)), "another repository does not").toBe(true);
     expect(Option.isNone(HashMap.get(keyed, another)), "another number does not").toBe(true);
   },
@@ -163,7 +193,9 @@ const hostAccount = (id: HostAccount.HostAccount["id"], name: string) =>
   new HostAccount.HostAccount({ id: accountId(id), name });
 
 /** Another class with the same fields as a host account: its value holds the same id, and is no host account. */
-class Lookalike extends Schema.Class<Lookalike, { readonly brand: unique symbol }>("@kalfa/codehost/test/Lookalike")({
+class Lookalike extends Schema.Class<Lookalike, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/test/Lookalike",
+)({
   id: HostAccount.AccountId,
   name: Schema.String,
 }) {
@@ -195,7 +227,10 @@ it.prop(
     expect(Equal.equals(b, a), "both ways").toBe(true);
     expect(c.name, "one name").toBe(d.name);
     expect(Equal.equals(c, d), "two ids are two accounts, though the name is one").toBe(false);
-    expect(Equal.equals(a, hostAccount(a.id, a.name)), "and an account is equal to its own copy").toBe(true);
+    expect(
+      Equal.equals(a, hostAccount(a.id, a.name)),
+      "and an account is equal to its own copy",
+    ).toBe(true);
     expect(HashMap.has(HashMap.make([a, 1]), b), "an equal account is the same key").toBe(true);
     expect(HashMap.has(HashMap.make([c, 1]), d), "and another id is another key").toBe(false);
 
@@ -231,25 +266,38 @@ it.prop(
       expect(decoded._tag, "its tag is kept").toBe(held._tag);
       expect(plain(decoded), "its fields are kept, whole").toEqual(plain(held));
       expect(Equal.equals(decoded, held), "and it is equal to the original").toBe(true);
-      expect(held.source.ref, "the full ref of the source branch").toBe(`refs/heads/${held.source.name}`);
-      expect(decoded.source.repository, "the source's own repository is kept").toEqual(held.source.repository);
+      expect(held.source.ref, "the full ref of the source branch").toBe(
+        `refs/heads/${held.source.name}`,
+      );
+      expect(decoded.source.repository, "the source's own repository is kept").toEqual(
+        held.source.repository,
+      );
       expect(encoded.source.repository, "a gone source repository encodes as null").toBe(
         Option.getOrNull(held.source.repository),
       );
-      expect(encoded.author, "an author encodes as exactly its account, and the ghost as exactly its tag").toEqual(
+      expect(
+        encoded.author,
+        "an author encodes as exactly its account, and the ghost as exactly its tag",
+      ).toEqual(
         Author.Author.match(held.author, {
-          Account: ({ account }) => ({ _tag: "Account", account: { id: account.id, name: account.name } }),
+          Account: ({ account }) => ({
+            _tag: "Account",
+            account: { id: account.id, name: account.name },
+          }),
           Ghost: () => ({ _tag: "Ghost" }),
         }),
       );
-      expect(Option.isNone(decoded.source.repository), "a gone source repository decodes to none").toBe(
-        Option.isNone(held.source.repository),
-      );
+      expect(
+        Option.isNone(decoded.source.repository),
+        "a gone source repository decodes to none",
+      ).toBe(Option.isNone(held.source.repository));
       expect(decoded.author._tag, "an author decodes to its own case").toBe(held.author._tag);
       expect(Equal.equals(decoded.author, held.author), "and is equal to it").toBe(true);
 
       if (Predicate.isTagged(held, "Merged") && Predicate.isTagged(decoded, "Merged")) {
-        expect(Object.keys(encoded), "the commit it was merged as is in the encoding").toContain("mergedAs");
+        expect(Object.keys(encoded), "the commit it was merged as is in the encoding").toContain(
+          "mergedAs",
+        );
         expect(decoded.mergedAs, "the commit it was merged as is kept").toBe(held.mergedAs);
         expect(decoded.mergedAs, "and it is the one the host gave").toBe(`b${drawn.hexes[1]}`);
         expect(decoded.mergedAs, "and it is not the newest commit").not.toBe(decoded.newest);
@@ -258,15 +306,21 @@ it.prop(
       }
     }
 
-    expect([...tags].toSorted(), "every class was held").toEqual(["Closed", "Draft", "Merged", "Open"]);
+    expect([...tags].toSorted(), "every class was held").toEqual([
+      "Closed",
+      "Draft",
+      "Merged",
+      "Open",
+    ]);
 
     const fork = world.held.find((each) =>
       Option.exists(each.source.repository, (path) => path !== each.id.repository),
     );
 
-    expect(fork?.source.repository, "a fork's source is in another repository than its target").toEqual(
-      Option.some(world.other),
-    );
+    expect(
+      fork?.source.repository,
+      "a fork's source is in another repository than its target",
+    ).toEqual(Option.some(world.other));
     expect(fork?.id.repository, "whose id is in the repository").toBe(world.repository);
   },
   RUNS,
@@ -284,10 +338,13 @@ it.prop(
     const world = worldFrom(drawn);
     expect(reached(world), "the generator reaches every class").toBe(REACHED);
 
-    const tags = (["Draft", "Open", "Merged", "Closed"] as const).filter((_, index) => (mask & (1 << index)) !== 0);
+    const tags = (["Draft", "Open", "Merged", "Closed"] as const).filter(
+      (_, index) => (mask & (1 << index)) !== 0,
+    );
     const [first, ...rest] = tags;
 
-    const drawnStates = first === undefined ? [] : [new ChangeRequest.Filter({ states: [first, ...rest] })];
+    const drawnStates =
+      first === undefined ? [] : [new ChangeRequest.Filter({ states: [first, ...rest] })];
     const sources = [...new Set(world.held.map((each) => each.source))];
     const authors = [...new Set(world.held.map((each) => each.author))];
 
@@ -297,13 +354,17 @@ it.prop(
       ...sources.flatMap((source) => [
         new ChangeRequest.Filter({ source }),
         ...drawnStates.map((each) =>
-          each.states === undefined ? each : new ChangeRequest.Filter({ states: each.states, source }),
+          each.states === undefined
+            ? each
+            : new ChangeRequest.Filter({ states: each.states, source }),
         ),
       ]),
       ...authors.flatMap((author) => [
         new ChangeRequest.Filter({ author }),
         ...drawnStates.map((each) =>
-          each.states === undefined ? each : new ChangeRequest.Filter({ states: each.states, author }),
+          each.states === undefined
+            ? each
+            : new ChangeRequest.Filter({ states: each.states, author }),
         ),
       ]),
     ];
@@ -368,7 +429,10 @@ it("V6 scenario: no field of any exported schema of the core, at any depth, is n
   expect(schemas.length, "the walk finds the schemas").toBeGreaterThan(10);
 
   const fields = schemas.flatMap(({ place, value }) =>
-    propertyNames(readJson(JSON.stringify(Schema.toJsonSchemaDocument(value)))).map((field) => ({ place, field })),
+    propertyNames(readJson(JSON.stringify(Schema.toJsonSchemaDocument(value)))).map((field) => ({
+      place,
+      field,
+    })),
   );
 
   const names = new Set(fields.map((each) => each.field));
@@ -419,7 +483,9 @@ it.prop(
       expect(Result.isSuccess(decoded), `${ask.on._tag}: decodes what it encodes`).toBe(true);
 
       if (Result.isSuccess(decoded)) {
-        expect(plainAsk(decoded.success), "every field, bytes and message exactly").toEqual(plainAsk(ask));
+        expect(plainAsk(decoded.success), "every field, bytes and message exactly").toEqual(
+          plainAsk(ask),
+        );
         expect(decoded.success.message, "the message, byte for byte").toBe(world.message);
       }
     }
@@ -461,10 +527,17 @@ it.prop(
     expect(
       blankTexts(blank).map(([label]) => label),
       "the generator reaches every blank class",
-    ).toEqual(["(k1) the empty text", "(k2) spaces, tabs and line breaks only", "(k3) white space past ASCII only"]);
+    ).toEqual([
+      "(k1) the empty text",
+      "(k2) spaces, tabs and line breaks only",
+      "(k3) white space past ASCII only",
+    ]);
 
     for (const [label, blankText] of blankTexts(blank)) {
-      expect(Result.isFailure(decodesText(blankText)), `${label} is refused: ${JSON.stringify(blankText)}`).toBe(true);
+      expect(
+        Result.isFailure(decodesText(blankText)),
+        `${label} is refused: ${JSON.stringify(blankText)}`,
+      ).toBe(true);
     }
 
     for (const [label, kept] of [
@@ -503,7 +576,10 @@ it.prop(
     ];
 
     for (const [link, taken] of links) {
-      expect(Result.isSuccess(Schema.decodeUnknownResult(Comment.Link)(link)), `${JSON.stringify(link)}`).toBe(taken);
+      expect(
+        Result.isSuccess(Schema.decodeUnknownResult(Comment.Link)(link)),
+        `${JSON.stringify(link)}`,
+      ).toBe(taken);
     }
 
     // A target keeps its kind through JSON, though both kinds hold the same fields.
@@ -513,34 +589,45 @@ it.prop(
       );
 
       expect(read?._tag, `${each.label}: the kind is kept`).toBe(each.on._tag);
-      expect(read !== undefined && Equal.equals(read, each.on), `${each.label}: and it is equal`).toBe(true);
+      expect(
+        read !== undefined && Equal.equals(read, each.on),
+        `${each.label}: and it is equal`,
+      ).toBe(true);
     }
 
     const comment = new Comment.Posted({
       id: Schema.decodeSync(Comment.CommentId)(drawn.id),
-      link: Schema.decodeSync(Comment.Link)(`https://github.com/${world.here}/issues/1#issuecomment-${drawn.id}`),
+      link: Schema.decodeSync(Comment.Link)(
+        `https://github.com/${world.here}/issues/1#issuecomment-${drawn.id}`,
+      ),
     });
     const issue = issueId(world.here, drawn.base.number + 10);
 
     expect(
-      Result.map(Schema.decodeUnknownResult(PostedJson)(Schema.encodeSync(PostedJson)(comment)), (each) =>
-        Equal.equals(each, comment),
+      Result.map(
+        Schema.decodeUnknownResult(PostedJson)(Schema.encodeSync(PostedJson)(comment)),
+        (each) => Equal.equals(each, comment),
       ),
       "a posted comment",
     ).toEqual(Result.succeed(true));
     expect(
-      Result.map(Schema.decodeUnknownResult(IssueIdJson)(Schema.encodeSync(IssueIdJson)(issue)), (each) =>
-        Equal.equals(each, issue),
+      Result.map(
+        Schema.decodeUnknownResult(IssueIdJson)(Schema.encodeSync(IssueIdJson)(issue)),
+        (each) => Equal.equals(each, issue),
       ),
       "an issue id",
     ).toEqual(Result.succeed(true));
     expect(
-      Equal.equals(new Issue.IssueId({ repository: issue.repository, number: issue.number }), issue),
+      Equal.equals(
+        new Issue.IssueId({ repository: issue.repository, number: issue.number }),
+        issue,
+      ),
       "two issue ids of the same fields are equal",
     ).toBe(true);
-    expect(Hash.hash(new Issue.IssueId({ repository: issue.repository, number: issue.number })), "and hash alike").toBe(
-      Hash.hash(issue),
-    );
+    expect(
+      Hash.hash(new Issue.IssueId({ repository: issue.repository, number: issue.number })),
+      "and hash alike",
+    ).toBe(Hash.hash(issue));
   },
   RUNS,
 );
@@ -550,14 +637,26 @@ type Hiding = { readonly cause?: Redacted.Redacted<unknown> };
 
 /** Each error that takes a hidden cause: its Schema, how to make one, and the fields it writes besides its tag and cause. */
 const HIDDEN = [
-  { schema: Errors.HostUnavailable, make: (hiding: Hiding) => new Errors.HostUnavailable(hiding), own: {} },
+  {
+    schema: Errors.HostUnavailable,
+    make: (hiding: Hiding) => new Errors.HostUnavailable(hiding),
+    own: {},
+  },
   {
     schema: Errors.HostRefused,
     make: (hiding: Hiding) => new Errors.HostRefused({ reason: "denied", ...hiding }),
     own: { reason: "denied" },
   },
-  { schema: Errors.HostUnreadable, make: (hiding: Hiding) => new Errors.HostUnreadable(hiding), own: {} },
-  { schema: Errors.WriteMayHaveApplied, make: (hiding: Hiding) => new Errors.WriteMayHaveApplied(hiding), own: {} },
+  {
+    schema: Errors.HostUnreadable,
+    make: (hiding: Hiding) => new Errors.HostUnreadable(hiding),
+    own: {},
+  },
+  {
+    schema: Errors.WriteMayHaveApplied,
+    make: (hiding: Hiding) => new Errors.WriteMayHaveApplied(hiding),
+    own: {},
+  },
 ] as const;
 
 // E1. Plant: `cause: Schema.optional(Schema.Defect())` (the mark in JSON, red).
@@ -574,20 +673,27 @@ it.prop(
       const bare = make({});
       const tag = bare._tag;
 
-      expect(Schema.encodeUnknownSync(codec)(hidden), `${tag}: a hidden cause is written as <redacted>`).toEqual({
+      expect(
+        Schema.encodeUnknownSync(codec)(hidden),
+        `${tag}: a hidden cause is written as <redacted>`,
+      ).toEqual({
         _tag: tag,
         ...own,
         cause: "<redacted>",
       });
-      expect(Schema.encodeUnknownSync(codec)(bare), `${tag}: no cause, no key`).toEqual({ _tag: tag, ...own });
+      expect(Schema.encodeUnknownSync(codec)(bare), `${tag}: no cause, no key`).toEqual({
+        _tag: tag,
+        ...own,
+      });
       expect(
         JSON.stringify(Schema.encodeUnknownSync(codec)(hidden)),
         `${tag}: the JSON holds no word of it`,
       ).not.toContain(mark);
       expect(String(hidden), `${tag}: and its text holds none`).not.toContain(mark);
-      expect(hidden.cause === undefined ? undefined : Redacted.value(hidden.cause), `${tag}: read on purpose`).toBe(
-        raw,
-      );
+      expect(
+        hidden.cause === undefined ? undefined : Redacted.value(hidden.cause),
+        `${tag}: read on purpose`,
+      ).toBe(raw);
       expect(
         Result.isFailure(Schema.decodeUnknownResult(schema)({ _tag: tag, ...own, cause: raw })),
         `${tag}: a raw Error is no cause`,
@@ -620,7 +726,10 @@ it.prop(
 
     for (const reason of reasons) {
       const bare = new Errors.HostRefused({ reason });
-      const hidden = new Errors.HostRefused({ reason, cause: Redacted.make(new Error(`${mark} ${reason}`)) });
+      const hidden = new Errors.HostRefused({
+        reason,
+        cause: Redacted.make(new Error(`${mark} ${reason}`)),
+      });
 
       for (const [label, error, json] of [
         ["no cause", bare, { _tag: "HostRefused", reason }],
@@ -629,9 +738,16 @@ it.prop(
         const written = Schema.encodeSync(codec)(error);
         const back = reads(JSON.parse(JSON.stringify(written)));
 
-        expect(written, `${reason}, ${label}: exactly its tag, its reason and its cause`).toEqual(json);
-        expect(JSON.stringify(written), `${reason}, ${label}: no word of the cause`).not.toContain(mark);
-        expect(Result.isSuccess(back) ? back.success.reason : "unread", `${reason}, ${label}: reads back`).toBe(reason);
+        expect(written, `${reason}, ${label}: exactly its tag, its reason and its cause`).toEqual(
+          json,
+        );
+        expect(JSON.stringify(written), `${reason}, ${label}: no word of the cause`).not.toContain(
+          mark,
+        );
+        expect(
+          Result.isSuccess(back) ? back.success.reason : "unread",
+          `${reason}, ${label}: reads back`,
+        ).toBe(reason);
       }
 
       expect(
@@ -667,9 +783,10 @@ it.effect(
 
         expect(Result.getOrUndefined(decodesPath(path)), `${label}: decodes as written`).toBe(path);
         expect(object.startsWith("repository:"), `${label}: the object's type`).toBe(true);
-        expect(REFERENCE_ID.test(object.slice("repository:".length)), `${label}: a Permissions reference id`).toBe(
-          true,
-        );
+        expect(
+          REFERENCE_ID.test(object.slice("repository:".length)),
+          `${label}: a Permissions reference id`,
+        ).toBe(true);
 
         const parts = path.split("/");
 

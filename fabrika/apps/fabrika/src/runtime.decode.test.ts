@@ -7,9 +7,9 @@ import * as StartsTest from "@kampus/libfabrika/settings/StartsTest";
 import { settings as readSettings } from "@kampus/libfabrika/workers/runtime";
 import { Effect, Exit, Formatter, Layer, Predicate, Result } from "effect";
 import { Digest } from "effect/crypto";
-
 import * as fc from "fast-check";
 import { assert, describe, expect, it, vi } from "vitest";
+
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { projectRuntime, settings as decodeSettings } from "./runtime.ts";
 
@@ -48,7 +48,8 @@ const settings = {
   build: "b",
 };
 
-const decode = (env: unknown): ReturnType<typeof decodeSettings> => Reflect.apply(decodeSettings, undefined, [env]);
+const decode = (env: unknown): ReturnType<typeof decodeSettings> =>
+  Reflect.apply(decodeSettings, undefined, [env]);
 
 StartsTest.law(
   "T753 L3 the app reads the shared snapshot and derives its port",
@@ -59,7 +60,9 @@ StartsTest.law(
       const config = yield* decode({ INSTANCE: Formatter.formatJson(input) });
       expect(config.port).toBe(recipe.port);
       expect(config.build).toBe(recipe.build);
-      const bad = yield* Effect.exit(decode({ INSTANCE: Formatter.formatJson(StartsTest.corrupt(input, 6)) }));
+      const bad = yield* Effect.exit(
+        decode({ INSTANCE: Formatter.formatJson(StartsTest.corrupt(input, 6)) }),
+      );
       expect(Exit.isFailure(bad)).toBe(true);
     }).pipe(Effect.provide(Digest.layerWebCrypto)),
 );
@@ -69,7 +72,10 @@ const composedName = async (): Promise<(m: unknown) => string | undefined> => {
   const ctx: unknown = { id: { name: "project-a" } };
   const input = await Effect.runPromise(RecordWireTest.settingsFixture(settings));
   const env = { INSTANCE: JSON.stringify(input) };
-  const runtime: ReturnType<typeof projectRuntime> = Reflect.apply(projectRuntime, undefined, [ctx, env]);
+  const runtime: ReturnType<typeof projectRuntime> = Reflect.apply(projectRuntime, undefined, [
+    ctx,
+    env,
+  ]);
   await runtime.runPromise(Effect.void);
   await runtime.dispose();
   const project = held.project.at(-1);
@@ -84,7 +90,9 @@ const composedName = async (): Promise<(m: unknown) => string | undefined> => {
   ]);
 
   await Effect.runPromise(
-    built.pipe(Effect.provideService(RecordedStart, { ...checked, receipt: StartsTest.receipt(input) })),
+    built.pipe(
+      Effect.provideService(RecordedStart, { ...checked, receipt: StartsTest.receipt(input) }),
+    ),
   );
   const options = held.door.at(-1);
   const inputs = Predicate.hasProperty(options, "inputs") ? options.inputs : undefined;
@@ -121,9 +129,12 @@ const Message = fc.record({
     { arbitrary: fc.constant(""), weight: 2 },
     { arbitrary: fc.constantFrom<unknown>(7, null, undefined, {}, "absent"), weight: 2 },
   ),
-  extra: fc.option(fc.dictionary(fc.string({ maxLength: 3 }), fc.jsonValue({ maxDepth: 1 }), { maxKeys: 2 }), {
-    nil: undefined,
-  }),
+  extra: fc.option(
+    fc.dictionary(fc.string({ maxLength: 3 }), fc.jsonValue({ maxDepth: 1 }), { maxKeys: 2 }),
+    {
+      nil: undefined,
+    },
+  ),
   proxy: fc.boolean(),
   throwOn: fc.constantFrom("none", "none", "has", "get"),
 });
@@ -204,7 +215,9 @@ describe("T737 D7 the app's message-name callback equals its old guard, fabrika/
       fc.property(Message, (r) => {
         const old = answer(oldName, r);
         expect(answer(name, r)).toEqual(old);
-        seen.add(`${r.container}:${old.name === undefined ? "none" : old.name === "thrown" ? "thrown" : "named"}`);
+        seen.add(
+          `${r.container}:${old.name === undefined ? "none" : old.name === "thrown" ? "thrown" : "named"}`,
+        );
       }),
       { seed: 119120, numRuns: 1_000 },
     );

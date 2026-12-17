@@ -8,6 +8,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Predicate, Queue, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
+
 import { between, failure, SEED } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import {
@@ -98,9 +99,18 @@ describe("L1, an App login", () => {
 
         expect(rest, "nothing more is sent").toEqual([]);
         expect(check?.route, "the check").toBe(APP_ROUTE);
-        expect(isAppJwt(tokenOf(check), draw.appId, pair.publicPem), "the check goes as the App").toBe(true);
-        expect(isAppJwt(tokenOf(login), draw.appId, pair.publicPem), "p: a login route goes as the App").toBe(true);
-        expect(isAppJwt(tokenOf(asApp), draw.appId, pair.publicPem), "p: an app route goes as the App").toBe(true);
+        expect(
+          isAppJwt(tokenOf(check), draw.appId, pair.publicPem),
+          "the check goes as the App",
+        ).toBe(true);
+        expect(
+          isAppJwt(tokenOf(login), draw.appId, pair.publicPem),
+          "p: a login route goes as the App",
+        ).toBe(true);
+        expect(
+          isAppJwt(tokenOf(asApp), draw.appId, pair.publicPem),
+          "p: an app route goes as the App",
+        ).toBe(true);
         expect(none?.auth._tag, "p: a none route goes with nobody").toBe("None");
         expect(tokenOf(given), "p: a per-call token goes as given").toBe(perCall);
       }),
@@ -130,9 +140,17 @@ describe("L2, an installation login", () => {
 
         expect(rest, "nothing more is sent").toEqual([]);
         expect(check?.route, "the check is the token ask").toBe(TOKEN_ROUTE);
-        expect(isAppJwt(tokenOf(check), draw.appId, pair.publicPem), "the token ask goes as the App").toBe(true);
-        expect(tokenOf(login), "p: a login route goes with the installation token").toBe(issuedToken(draw.appId, 0));
-        expect(isAppJwt(tokenOf(asApp), draw.appId, pair.publicPem), "p: an app route goes as the App").toBe(true);
+        expect(
+          isAppJwt(tokenOf(check), draw.appId, pair.publicPem),
+          "the token ask goes as the App",
+        ).toBe(true);
+        expect(tokenOf(login), "p: a login route goes with the installation token").toBe(
+          issuedToken(draw.appId, 0),
+        );
+        expect(
+          isAppJwt(tokenOf(asApp), draw.appId, pair.publicPem),
+          "p: an app route goes as the App",
+        ).toBe(true);
         expect(none?.auth._tag, "p: a none route goes with nobody").toBe("None");
         expect(tokenOf(given), "p: a per-call token goes as given").toBe(perCall);
       }),
@@ -165,7 +183,9 @@ describe("L3, the token ask", () => {
           expect(ask?.params, `${each.name}: the installation`).toEqual({
             installation_id: String(draw.installationId),
           });
-          expect(ask?.path, `${each.name}: the path`).toBe(`/app/installations/${draw.installationId}/access_tokens`);
+          expect(ask?.path, `${each.name}: the path`).toBe(
+            `/app/installations/${draw.installationId}/access_tokens`,
+          );
           expect(ask?.body, `${each.name}: exactly what was asked`).toStrictEqual({
             ...(each.repositories === undefined ? {} : { repositories: [...each.repositories] }),
             ...(each.permissions === undefined ? {} : { permissions: { ...each.permissions } }),
@@ -212,7 +232,11 @@ describe("L4, the client keeps no token", () => {
 
             const run = yield* moveTo(0).pipe(
               Effect.andThen(
-                observe(installation(draw, pair.privatePem), { appId: draw.appId, publicPem: pair.publicPem }, calls),
+                observe(
+                  installation(draw, pair.privatePem),
+                  { appId: draw.appId, publicPem: pair.publicPem },
+                  calls,
+                ),
               ),
             );
 
@@ -223,9 +247,10 @@ describe("L4, the client keeps no token", () => {
             expect(Exit.isSuccess(run.exit), each.name).toBe(true);
             expect(asks, `${each.name}: asks`).toHaveLength(each.over ? 2 : 1);
             expect(repos, `${each.name}: six calls`).toHaveLength(6);
-            expect(repos.map(tokenOf), `${each.name}: each call carries the token of the last ask`).toEqual(
-              Array.from({ length: 6 }, () => expected),
-            );
+            expect(
+              repos.map(tokenOf),
+              `${each.name}: each call carries the token of the last ask`,
+            ).toEqual(Array.from({ length: 6 }, () => expected));
           }
 
           // Five at once on a login whose window is over: one ask among them all.
@@ -277,9 +302,15 @@ describe("L5, the login is checked when it is made", () => {
 
         // A login that passes: one request, the check, before anything is called.
         const appOk = yield* observe(app(draw, pair.privatePem), known, Effect.void);
-        const installationOk = yield* observe(installation(draw, pair.privatePem), known, Effect.void);
+        const installationOk = yield* observe(
+          installation(draw, pair.privatePem),
+          known,
+          Effect.void,
+        );
 
-        expect(Exit.isSuccess(appOk.exit) && Exit.isSuccess(installationOk.exit), "both pass").toBe(true);
+        expect(Exit.isSuccess(appOk.exit) && Exit.isSuccess(installationOk.exit), "both pass").toBe(
+          true,
+        );
         expect(
           appOk.seen.map((request) => request.route),
           "the App: one GET /app",
@@ -294,8 +325,14 @@ describe("L5, the login is checked when it is made", () => {
         // (r) Each answer GitHub may give at the check, for each login.
         for (const each of refusals(marker)) {
           const cases = [
-            { login: "installation", made: installation(draw, pair.privatePem), route: TOKEN_ROUTE },
-            ...(each.tokenOnly === true ? [] : [{ login: "app", made: app(draw, pair.privatePem), route: APP_ROUTE }]),
+            {
+              login: "installation",
+              made: installation(draw, pair.privatePem),
+              route: TOKEN_ROUTE,
+            },
+            ...(each.tokenOnly === true
+              ? []
+              : [{ login: "app", made: app(draw, pair.privatePem), route: APP_ROUTE }]),
           ] as const;
 
           for (const one of cases) {
@@ -332,7 +369,11 @@ describe("L5, the login is checked when it is made", () => {
 
         // (i) A wrong App id and (o) a key of another pair: both reach GitHub's own check, which answers 401.
         for (const each of [
-          { name: "i: a wrong App id", appId: draw.appId === 10_000_000 ? 1 : draw.appId + 1, key: pair.privatePem },
+          {
+            name: "i: a wrong App id",
+            appId: draw.appId === 10_000_000 ? 1 : draw.appId + 1,
+            key: pair.privatePem,
+          },
           { name: "o: another pair's key", appId: draw.appId, key: otherKey(draw.key).privatePem },
         ]) {
           const logins = [
@@ -408,19 +449,25 @@ describe("L5b, a token ask that fails at a later call", () => {
                     appId: draw.appId,
                     publicPem: pair.publicPem,
                     tokenReply: (index) => each.tokenReply(index) ?? tokenOk(draw.appId, index),
-                    unanswered: (route, index) => each.unanswered && route === TOKEN_ROUTE && index === 1,
+                    unanswered: (route, index) =>
+                      each.unanswered && route === TOKEN_ROUTE && index === 1,
                   },
                   program,
                 ),
               ),
             );
 
-            expect(Exit.isSuccess(run.exit), `${each.name}: the login and the next call succeed`).toBe(true);
+            expect(
+              Exit.isSuccess(run.exit),
+              `${each.name}: the login and the next call succeed`,
+            ).toBe(true);
 
             if (Exit.isSuccess(run.exit)) {
               const failed = loginFailed(failure(run.exit.value.failed));
 
-              expect(failed?.operation, `${each.name}: names the caller's route`).toBe(GetRepo.route);
+              expect(failed?.operation, `${each.name}: names the caller's route`).toBe(
+                GetRepo.route,
+              );
               expect(failed?.reason.login, each.name).toBe("installation");
               expect(failed === undefined ? undefined : causeOf(failed.reason), each.name).toEqual({
                 tag: each.reason,
@@ -428,16 +475,20 @@ describe("L5b, a token ask that fails at a later call", () => {
               });
 
               if (each.reason === "Undecodable") {
-                expect(Predicate.hasProperty(failed?.reason.cause, "cause"), `${each.name}: no failure under it`).toBe(
-                  false,
-                );
+                expect(
+                  Predicate.hasProperty(failed?.reason.cause, "cause"),
+                  `${each.name}: no failure under it`,
+                ).toBe(false);
               }
 
               // The failed ask is not kept: the next call asks again, and goes with the token that ask gave.
               const asks = run.seen.filter((request) => request.route === TOKEN_ROUTE);
               const repos = run.seen.filter((request) => request.route === GetRepo.route);
 
-              expect(asks, `${each.name}: the login's ask, the failed one, and one more`).toHaveLength(3);
+              expect(
+                asks,
+                `${each.name}: the login's ask, the failed one, and one more`,
+              ).toHaveLength(3);
               expect(repos.map(tokenOf), `${each.name}: only the next call is sent`).toEqual([
                 each.unanswered ? issuedToken(draw.appId, 1) : issuedToken(draw.appId, 2),
               ]);
@@ -556,7 +607,11 @@ describe("L7, no secret shows", () => {
             GitHub.call(FindInstallation, { params: REPO }),
           ]);
 
-          const runs: Array<{ readonly name: string; readonly key: string; readonly run: Run<unknown, unknown> }> = [
+          const runs: Array<{
+            readonly name: string;
+            readonly key: string;
+            readonly run: Run<unknown, unknown>;
+          }> = [
             {
               name: "a success, as an installation",
               key: pair.privatePem,
@@ -570,7 +625,11 @@ describe("L7, no secret shows", () => {
             {
               name: "o: another pair's key",
               key: otherKey(draw.key).privatePem,
-              run: yield* observe(installation(draw, otherKey(draw.key).privatePem), known, program),
+              run: yield* observe(
+                installation(draw, otherKey(draw.key).privatePem),
+                known,
+                program,
+              ),
             },
           ];
 
@@ -587,7 +646,11 @@ describe("L7, no secret shows", () => {
           }
 
           for (const each of badKeys(marker)) {
-            runs.push({ name: each.name, key: each.key, run: yield* observe(app(draw, each.key), known, program) });
+            runs.push({
+              name: each.name,
+              key: each.key,
+              run: yield* observe(app(draw, each.key), known, program),
+            });
           }
 
           // Our clock two minutes fast: every JWT request is refused for its time, then sent again on GitHub's clock.
@@ -631,9 +694,16 @@ describe("L7, no secret shows", () => {
                           ...known,
                           sent,
                           routeReply: (route, index) =>
-                            route === GetRepo.route && index < each.answers ? BAD_CREDENTIALS : undefined,
+                            route === GetRepo.route && index < each.answers
+                              ? BAD_CREDENTIALS
+                              : undefined,
                         },
-                        driven(sent, GetRepo.route, Effect.void, GitHub.call(GetRepo, { params: REPO })),
+                        driven(
+                          sent,
+                          GetRepo.route,
+                          Effect.void,
+                          GitHub.call(GetRepo, { params: REPO }),
+                        ),
                       ),
                     ),
                   );
@@ -657,7 +727,11 @@ describe("L7, no secret shows", () => {
 
           for (const each of runs) {
             const sent = each.run.seen.map(tokenOf);
-            const secrets = secretsOf(each.key, sent, [issuedToken(draw.appId, 0), `ghs_${marker}`, marker]);
+            const secrets = secretsOf(each.key, sent, [
+              issuedToken(draw.appId, 0),
+              `ghs_${marker}`,
+              marker,
+            ]);
             const texts = shown(each.run);
 
             expect(
@@ -712,7 +786,11 @@ interface Place {
 }
 
 /** (j) Each place a JWT goes, every run, with both clocks `shift` ms after `START` and after the refresh. */
-const jwtPlaces = (asApp: Login.App, asInstallation: Login.Installation, shift = 0): ReadonlyArray<Place> => [
+const jwtPlaces = (
+  asApp: Login.App,
+  asInstallation: Login.Installation,
+  shift = 0,
+): ReadonlyArray<Place> => [
   {
     name: "j: GET /app at build",
     login: asApp,
@@ -734,7 +812,9 @@ const jwtPlaces = (asApp: Login.App, asInstallation: Login.Installation, shift =
   {
     name: "j: a token ask at a refresh",
     login: asInstallation,
-    program: bothTo(61 * MINUTE + shift).pipe(Effect.andThen(GitHub.call(GetRepo, { params: REPO }))),
+    program: bothTo(61 * MINUTE + shift).pipe(
+      Effect.andThen(GitHub.call(GetRepo, { params: REPO })),
+    ),
     route: TOKEN_ROUTE,
     index: 1,
     signedAt: 61 * MINUTE + shift,
@@ -769,7 +849,12 @@ const jwtPlaces = (asApp: Login.App, asInstallation: Login.Installation, shift =
 describe("L9, a JWT GitHub refuses for its time", () => {
   it.effect.prop(
     "a JWT request GitHub refuses with a skew text and a readable date is sent exactly once more, with a JWT that verifies, whose iss is the App id, whose iat is GitHub's now less 30 and whose exp is iat plus 600, and the call succeeds with kalfa.github.skew on its span; with no or an unreadable date, a 401 not about time, or a request sent with a token, it is sent once and fails with GitHub's 401; a resend refused again is not sent a third time; within the edges, one send",
-    { draw: drawn, fast: between(-86_400, -31), slow: between(570, 86_400), within: between(-30, 569) },
+    {
+      draw: drawn,
+      fast: between(-86_400, -31),
+      slow: between(570, 86_400),
+      within: between(-30, 569),
+    },
     ({ draw, fast, slow, within }) =>
       atStart(
         Effect.gen(function* () {
@@ -780,8 +865,18 @@ describe("L9, a JWT GitHub refuses for its time", () => {
           // (c) and (m): GitHub's clock from ours, each class and edge every run, with each skew text GitHub sends.
           const clocks = [
             { name: "c: ours fast, the iat text", offset: fast, says: "iat", refused: true },
-            { name: "c: ours fast, the too far text", offset: fast, says: "exp-far", refused: true },
-            { name: "c: ours slow, the numeric value text", offset: slow, says: "iat", refused: true },
+            {
+              name: "c: ours fast, the too far text",
+              offset: fast,
+              says: "exp-far",
+              refused: true,
+            },
+            {
+              name: "c: ours slow, the numeric value text",
+              offset: slow,
+              says: "iat",
+              refused: true,
+            },
             { name: "c: the edge -31", offset: -31, says: "iat", refused: true },
             { name: "c: the edge 570", offset: 570, says: "iat", refused: true },
             { name: "c: within", offset: within, says: "iat", refused: false },
@@ -790,7 +885,9 @@ describe("L9, a JWT GitHub refuses for its time", () => {
           ] as const;
 
           const once = (place: Place, options: Partial<FakeOptions>, from = 0) =>
-            bothTo(from).pipe(Effect.andThen(observe(place.login, { ...known, ...options }, place.program)));
+            bothTo(from).pipe(
+              Effect.andThen(observe(place.login, { ...known, ...options }, place.program)),
+            );
 
           for (const place of places) {
             const sentTo = <A, E>(run: Run<A, E>) =>
@@ -799,16 +896,23 @@ describe("L9, a JWT GitHub refuses for its time", () => {
             /** GitHub's clock is off by `first` for the place's request, and by `then` for the ones after it. */
             const off = (first: number, then: number, says: "iat" | "exp-far" = "iat") => ({
               offset: (route: string, index: number) =>
-                route !== place.route || index < place.index ? 0 : index === place.index ? first : then,
+                route !== place.route || index < place.index
+                  ? 0
+                  : index === place.index
+                    ? first
+                    : then,
               says,
             });
 
             /** The place's request gets `reply` in place of the fake's own. */
-            const answered = (reply: ReturnType<typeof refusedWith>) => (route: string, index: number) =>
-              route === place.route && index === place.index ? reply : undefined;
+            const answered =
+              (reply: ReturnType<typeof refusedWith>) => (route: string, index: number) =>
+                route === place.route && index === place.index ? reply : undefined;
 
             for (const clock of clocks) {
-              const run = yield* once(place, { github: off(clock.offset, clock.offset, clock.says) });
+              const run = yield* once(place, {
+                github: off(clock.offset, clock.offset, clock.says),
+              });
               const label = `${place.name}, ${clock.name}`;
               const sends = sentTo(run);
 
@@ -825,7 +929,12 @@ describe("L9, a JWT GitHub refuses for its time", () => {
                 expect(
                   jwt === undefined
                     ? undefined
-                    : { verified: jwt.verified, iss: jwt.claims.iss, iat: jwt.claims.iat, exp: jwt.claims.exp },
+                    : {
+                        verified: jwt.verified,
+                        iss: jwt.claims.iss,
+                        iat: jwt.claims.iat,
+                        exp: jwt.claims.exp,
+                      },
                   `${label}: the resend's JWT`,
                 ).toEqual({ verified: true, iss: draw.appId, iat, exp: iat + 600 });
               }
@@ -838,7 +947,11 @@ describe("L9, a JWT GitHub refuses for its time", () => {
               readonly sends: number;
               readonly skew?: number;
             }> = [
-              { name: "d: no date", options: { github: off(fast, fast), date: "absent" }, sends: 1 },
+              {
+                name: "d: no date",
+                options: { github: off(fast, fast), date: "absent" },
+                sends: 1,
+              },
               {
                 name: "d: a date that does not read",
                 options: { github: off(fast, fast), date: "unreadable" },
@@ -846,10 +959,16 @@ describe("L9, a JWT GitHub refuses for its time", () => {
               },
               {
                 name: "q: A JSON web token could not be decoded",
-                options: { routeReply: answered(refusedWith("A JSON web token could not be decoded")) },
+                options: {
+                  routeReply: answered(refusedWith("A JSON web token could not be decoded")),
+                },
                 sends: 1,
               },
-              { name: "q: Bad credentials", options: { routeReply: answered(BAD_CREDENTIALS) }, sends: 1 },
+              {
+                name: "q: Bad credentials",
+                options: { routeReply: answered(BAD_CREDENTIALS) },
+                sends: 1,
+              },
               {
                 name: "g: ours fast, refused again",
                 options: { github: off(fast, fast - 1000) },
@@ -885,13 +1004,21 @@ describe("L9, a JWT GitHub refuses for its time", () => {
               routeReply: answered(refusedWith(`GitHub says: ${SKEW_TEXTS.iat}, and so on.`)),
             });
 
-            expect(Exit.isSuccess(inSentence.exit), `${place.name}, q: in a sentence, succeeds`).toBe(true);
+            expect(
+              Exit.isSuccess(inSentence.exit),
+              `${place.name}, q: in a sentence, succeeds`,
+            ).toBe(true);
             expect(sentTo(inSentence), `${place.name}, q: in a sentence, sends`).toHaveLength(2);
-            expect(attributeOf(inSentence, SKEW), `${place.name}, q: in a sentence, the skew`).toEqual([0]);
+            expect(
+              attributeOf(inSentence, SKEW),
+              `${place.name}, q: in a sentence, the skew`,
+            ).toEqual([0]);
 
             // (q) A skew text at any status of 400 or more is one, as `@octokit/request` throws for each: sent once more.
             for (const status of [400, 403, 422]) {
-              const run = yield* once(place, { routeReply: answered(refusedWith(SKEW_TEXTS.iat, status)) });
+              const run = yield* once(place, {
+                routeReply: answered(refusedWith(SKEW_TEXTS.iat, status)),
+              });
               const label = `${place.name}, q: a skew text at ${status}`;
 
               expect(Exit.isSuccess(run.exit), `${label}: succeeds`).toBe(true);
@@ -915,14 +1042,27 @@ describe("L9, a JWT GitHub refuses for its time", () => {
               ),
             });
 
-            expect(Exit.isSuccess(answer2xx.exit), `${place.name}, q: a 2xx with a skew text, succeeds`).toBe(true);
-            expect(sentTo(answer2xx), `${place.name}, q: a 2xx with a skew text, sends`).toHaveLength(1);
-            expect(attributeOf(answer2xx, SKEW), `${place.name}, q: a 2xx with a skew text, no skew`).toEqual([]);
+            expect(
+              Exit.isSuccess(answer2xx.exit),
+              `${place.name}, q: a 2xx with a skew text, succeeds`,
+            ).toBe(true);
+            expect(
+              sentTo(answer2xx),
+              `${place.name}, q: a 2xx with a skew text, sends`,
+            ).toHaveLength(1);
+            expect(
+              attributeOf(answer2xx, SKEW),
+              `${place.name}, q: a 2xx with a skew text, no skew`,
+            ).toEqual([]);
           }
 
           // (c) Both clocks 600 ms past a whole second: the difference is taken between whole seconds, each floored, as auth-app's
           // `Date.parse(new Date().toString())` drops the milliseconds, and the resend is signed on that floored second.
-          for (const place of jwtPlaces(app(draw, pair.privatePem), installation(draw, pair.privatePem), 600)) {
+          for (const place of jwtPlaces(
+            app(draw, pair.privatePem),
+            installation(draw, pair.privatePem),
+            600,
+          )) {
             for (const clock of [
               { name: "c: ours fast, at 600 ms", offset: fast },
               { name: "c: ours slow, at 600 ms", offset: slow },
@@ -931,20 +1071,25 @@ describe("L9, a JWT GitHub refuses for its time", () => {
                 place,
                 {
                   github: {
-                    offset: (route, index) => (route === place.route && index >= place.index ? clock.offset : 0),
+                    offset: (route, index) =>
+                      route === place.route && index >= place.index ? clock.offset : 0,
                     says: "iat",
                   },
                 },
                 600,
               );
               const label = `${place.name}, ${clock.name}`;
-              const sends = run.seen.filter((request) => request.route === place.route).slice(place.index);
+              const sends = run.seen
+                .filter((request) => request.route === place.route)
+                .slice(place.index);
               const jwt = readJwt(tokenOf(sends[1]) ?? "", pair.publicPem);
               const iat = Math.floor((START + place.signedAt) / 1000) + clock.offset - 30;
 
               expect(Exit.isSuccess(run.exit), `${label}: succeeds`).toBe(true);
               expect(sends, `${label}: sends`).toHaveLength(2);
-              expect(attributeOf(run, SKEW), `${label}: the skew on the span`).toEqual([clock.offset]);
+              expect(attributeOf(run, SKEW), `${label}: the skew on the span`).toEqual([
+                clock.offset,
+              ]);
               expect(jwt?.claims.iat, `${label}: the resend's iat`).toBe(iat);
             }
           }
@@ -975,7 +1120,8 @@ describe("L9, a JWT GitHub refuses for its time", () => {
                   each.login,
                   {
                     ...known,
-                    routeReply: (route) => (route === GetRepo.route ? refusedWith(SKEW_TEXTS.iat) : undefined),
+                    routeReply: (route) =>
+                      route === GetRepo.route ? refusedWith(SKEW_TEXTS.iat) : undefined,
                   },
                   each.program,
                 ),
@@ -1032,9 +1178,20 @@ describe("L10, a new token's first 401", () => {
               [
                 { name: `h: ${answers}`, answers },
                 { name: "h: always", answers: ALWAYS },
-              ].map((h) => ({ ...e, name: `${e.name}, ${h.name}, l: ${delay} ms`, answers: h.answers, delay })),
+              ].map((h) => ({
+                ...e,
+                name: `${e.name}, ${h.name}, l: ${delay} ms`,
+                answers: h.answers,
+                delay,
+              })),
             ),
-            { name: "l: age 4,500 ms, each reply 600 ms", age: 4500, refresh: false, answers: ALWAYS, delay: 600 },
+            {
+              name: "l: age 4,500 ms, each reply 600 ms",
+              age: 4500,
+              refresh: false,
+              answers: ALWAYS,
+              delay: 600,
+            },
           ];
 
           /** Logs in at START, then runs `program` driven past its waits; each GetRepo request gets `reply` when it gives one. */
@@ -1051,7 +1208,11 @@ describe("L10, a new token's first 401", () => {
 
               return yield* bothTo(0).pipe(
                 Effect.andThen(
-                  observe(login, { ...known, ...options, sent }, driven(sent, route, before, program, count)),
+                  observe(
+                    login,
+                    { ...known, ...options, sent },
+                    driven(sent, route, before, program, count),
+                  ),
                 ),
               );
             });
@@ -1071,8 +1232,12 @@ describe("L10, a new token's first 401", () => {
 
             const from = START + (each.refresh ? 61 * MINUTE : 0);
             const times = replicationTimes(each.age, each.delay, each.answers);
-            const repos = run.seen.flatMap((request, at) => (request.route === GetRepo.route ? [at] : []));
-            const call: Exit.Exit<unknown, unknown> = Exit.isSuccess(run.exit) ? run.exit.value : run.exit;
+            const repos = run.seen.flatMap((request, at) =>
+              request.route === GetRepo.route ? [at] : [],
+            );
+            const call: Exit.Exit<unknown, unknown> = Exit.isSuccess(run.exit)
+              ? run.exit.value
+              : run.exit;
 
             expect(Exit.isSuccess(run.exit), `${each.name}: the login succeeds`).toBe(true);
             expect(
@@ -1114,7 +1279,11 @@ describe("L10, a new token's first 401", () => {
             readonly login: Login.App | Login.Installation;
             readonly options: Partial<FakeOptions>;
             readonly route: string;
-            readonly program: Effect.Effect<unknown, GitHub.GitHubError | GitHub.RateLimited, GitHub.GitHub>;
+            readonly program: Effect.Effect<
+              unknown,
+              GitHub.GitHubError | GitHub.RateLimited,
+              GitHub.GitHub
+            >;
             readonly sends: number;
             readonly ends: { readonly tag: string; readonly status?: number };
           }> = [
@@ -1151,7 +1320,9 @@ describe("L10, a new token's first 401", () => {
             {
               name: "x: an auth: none route",
               login: installation(draw, pair.privatePem),
-              options: { routeReply: (route) => (route === Zen.route ? BAD_CREDENTIALS : undefined) },
+              options: {
+                routeReply: (route) => (route === Zen.route ? BAD_CREDENTIALS : undefined),
+              },
               route: Zen.route,
               program: GitHub.call(Zen, {}),
               sends: 1,
@@ -1160,7 +1331,10 @@ describe("L10, a new token's first 401", () => {
             {
               name: "x: an auth: app route on an installation login",
               login: installation(draw, pair.privatePem),
-              options: { routeReply: (route) => (route === FindInstallation.route ? BAD_CREDENTIALS : undefined) },
+              options: {
+                routeReply: (route) =>
+                  route === FindInstallation.route ? BAD_CREDENTIALS : undefined,
+              },
               route: FindInstallation.route,
               program: GitHub.call(FindInstallation, { params: REPO }),
               sends: 1,
@@ -1178,13 +1352,22 @@ describe("L10, a new token's first 401", () => {
           ];
 
           for (const each of once) {
-            const run = yield* runWith(each.login, each.options, each.route, Effect.void, each.program);
+            const run = yield* runWith(
+              each.login,
+              each.options,
+              each.route,
+              Effect.void,
+              each.program,
+            );
 
             expect(
               run.seen.filter((request) => request.route === each.route),
               `${each.name}: sends`,
             ).toHaveLength(each.sends);
-            expect(refusalOf(Exit.isSuccess(run.exit) ? run.exit.value : run.exit), `${each.name}: ends`).toEqual({
+            expect(
+              refusalOf(Exit.isSuccess(run.exit) ? run.exit.value : run.exit),
+              `${each.name}: ends`,
+            ).toEqual({
               operation: each.route,
               login: undefined,
               status: undefined,
@@ -1198,7 +1381,10 @@ describe("L10, a new token's first 401", () => {
           // (f) Five calls at once, each meeting one 401 at age 0: each sends twice, and none asks for a token.
           const five = yield* runWith(
             installation(draw, pair.privatePem),
-            { routeReply: (route, index) => (route === GetRepo.route && index < 5 ? BAD_CREDENTIALS : undefined) },
+            {
+              routeReply: (route, index) =>
+                route === GetRepo.route && index < 5 ? BAD_CREDENTIALS : undefined,
+            },
             GetRepo.route,
             Effect.void,
             Effect.all(
@@ -1208,7 +1394,10 @@ describe("L10, a new token's first 401", () => {
             5,
           );
 
-          expect(Exit.isSuccess(five.exit) && Exit.isSuccess(five.exit.value), "f: the five succeed").toBe(true);
+          expect(
+            Exit.isSuccess(five.exit) && Exit.isSuccess(five.exit.value),
+            "f: the five succeed",
+          ).toBe(true);
           expect(
             five.seen.flatMap((request, at) =>
               request.route === GetRepo.route ? [(five.at[at] ?? Number.NaN) - START] : [],

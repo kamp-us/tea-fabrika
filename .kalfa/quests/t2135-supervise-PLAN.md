@@ -10,13 +10,15 @@ https://github.com/kamp-us/tea-fabrika/pull/3230) and 2128 (typed errors and def
 (https://github.com/kamp-us/tea-fabrika/pull/3246, open). It lands as one pull request.
 
 ```ts
-// The whole idea. A sketch: nothing was type-checked.
-import { Effect, Schedule, Stream } from "effect";
 import { Journal, Program, Supervisor } from "@kalfa/program";
 import { SupervisorMemory } from "@kalfa/program/memory";
+// The whole idea. A sketch: nothing was type-checked.
+import { Effect, Schedule, Stream } from "effect";
 
 const supervised = counter.pipe(
-  Program.supervise({ restart: Schedule.spaced("1 second").pipe(Schedule.both(Schedule.recurs(3))) }),
+  Program.supervise({
+    restart: Schedule.spaced("1 second").pipe(Schedule.both(Schedule.recurs(3))),
+  }),
 ); // or Program.supervise(counter, { restart })
 
 Stream.make(1, 2, 3).pipe(
@@ -109,7 +111,11 @@ export interface Supervised<Name extends string, Args, In, Out, E, R, I> extends
     ...args: [Args] extends [never] ? [] : [args: Args]
   ): <E2, R2>(
     input: Stream.Stream<In, E2, R2>,
-  ) => Stream.Stream<Out, E2 | InitError<I>, Exclude<R, State.Any | State.Write> | R2 | Journal | Supervisor>;
+  ) => Stream.Stream<
+    Out,
+    E2 | InitError<I>,
+    Exclude<R, State.Any | State.Write> | R2 | Journal | Supervisor
+  >;
 }
 
 /** What `restart` is: the Schedule is handed each defect's Cause, as `Stream.retry`'s is handed each error. */
@@ -118,7 +124,9 @@ export interface SuperviseOptions<RS> {
 }
 
 export const supervise: {
-  <RS>(options: SuperviseOptions<RS>): <Name extends string, Args, In, Out, E, R, I>(
+  <RS>(
+    options: SuperviseOptions<RS>,
+  ): <Name extends string, Args, In, Out, E, R, I>(
     self: Program<Name, Args, In, Out, E, R, I>,
   ) => Supervised<Name, Args, In, Out, E, R | RS, I>;
   <Name extends string, Args, In, Out, E, R, I, RS>(
@@ -136,17 +144,17 @@ export const Defect = Schema.TaggedStruct("defect", { class: Schema.String });
 
 /** The restart policy started the process again. */
 export const Restart = Schema.TaggedStruct("restart", {
-  program: Schema.String,      // the program's name; 2136 adds the process name and the pid
-  restarts: Schema.Int,        // this restart's number since the last reset: 1, 2, ...
+  program: Schema.String, // the program's name; 2136 adds the process name and the pid
+  restarts: Schema.Int, // this restart's number since the last reset: 1, 2, ...
   reason: Defect,
-  wait: Schema.Int,            // the Schedule's delay before the new life, in milliseconds
-  at: Schema.DateTimeUtc,      // when the life stopped, by the app's Clock
+  wait: Schema.Int, // the Schedule's delay before the new life, in milliseconds
+  at: Schema.DateTimeUtc, // when the life stopped, by the app's Clock
 });
 
 /** The restart policy ran out: the process stops and waits for a person. */
 export const Stop = Schema.TaggedStruct("stop", {
   program: Schema.String,
-  restarts: Schema.Int,        // how many restarts came before it since the last reset
+  restarts: Schema.Int, // how many restarts came before it since the last reset
   reason: Defect,
   at: Schema.DateTimeUtc,
 });
@@ -298,51 +306,51 @@ Each run is drawn with Effect's `Arbitrary` on a fixed seed, as the package's ot
 Every law runs in memory on every pull request. None is host-only. Type laws sit in `Supervise.types.test.ts` in the form
 of `Program.types.test.ts`.
 
-| Law | Kind | Generator | Plant | Where |
-|---|---|---|---|---|
-| ST1, dual: `Program.supervise(p, { restart })` and `p.pipe(Program.supervise({ restart }))` give the same `Supervised` type; its stream's error is the program's (input's and init's), and its requirements add `Supervisor` and the Schedule's own | type | type | leave `Supervisor` out of the stream's requirements: the `Supervisor` line compiles without it, red; keep only the data-last form: the data-first line red | kalfa/program/src/Supervise.types.test.ts |
-| ST2, final: `Program.inputs`, `Program.init`, `Program.outputs` and `Program.supervise` on a `Supervised` value do not compile | type | type | make `Supervised` extend `Program`: the four lines compile, red | kalfa/program/src/Supervise.types.test.ts |
-| ST3, the Schedule's input: a `Schedule.recurs(3)` fits; a Schedule whose input is `string` does not; a Schedule that can fail does not | type | type | type `restart` as `Schedule<unknown, unknown, unknown, RS>`: the string line compiles, red | kalfa/program/src/Supervise.types.test.ts |
-| S1, a restart recovers: for (a) with d at most m, over (b) and (c), the outputs equal `expected` for the same messages with no defect, plus the recovered step's output once; each message's step is confirmed once and none is lost; the states go on from the last confirmed step; init runs once unless init itself died. 200 runs | test | (a) (b) (c) | wrap the run in a retry that runs the input again: (b) red, `1` twice; open a new place per life: the states line red; `Stream.toPull` with no rechunk: (b) red, messages lost; run init on every life: the init line red | kalfa/program/src/Supervise.test.ts |
-| S2, the Schedule ends: for (a) with d past m, the records are m `restart` then one `stop`; the stream fails with the last life's Cause (its reasons equal, the defect the same object); after `TestClock.adjust` of a day, no body runs again and no record is added. 200 runs | test | (a) (c) | fail with `new Error("restarts ran out")`: red; keep the first life's Cause: red where the drawn defects differ per life; after the Schedule ends, start again with a fresh Schedule after a sleep: the day line red | kalfa/program/src/Supervise.test.ts |
-| S3, one process's restarts are its own: for (e), the healthy processes' outputs and records are what they would be alone; the crash-looping one runs out after exactly m restarts, counted alone. 100 runs | test | (e) | make the Schedule's step once in `supervise`, per program: red when two processes of one program run | kalfa/program/src/Supervise.test.ts |
-| S4, a typed error never restarts: for each case of (f), the supervised run's outputs, exit and reporter calls equal the same program's unsupervised run, and no record is written | test | (f) | restart on any failed Cause (`Cause.isFailure`): the typed lines red; restart on the input's defect: that line red; record a stop on a hard stop during the wait: red | kalfa/program/src/Supervise.test.ts |
-| S5, the level above sees it: when the Schedule ends, `Stream.catchCause` around the supervised stream is handed a Cause with `Cause.hasDies` true and the same defect object, and `Effect.exit` of the run is a failure with it. 100 runs | test | (a) (c) | end the stream well after the `stop` record: red; swap the defect for a typed `Stopped` error: red | kalfa/program/src/Supervise.test.ts |
-| S6, the records: for every drawn run, each `restart` record's `program`, `restarts` (1, 2, ...), `wait` (the Schedule's delay) and `at` (the `TestClock` time of the stop) are right, and each `reason` is `{ _tag: "defect", class }` with the class from (i); no record's JSON holds the defect's message; every record decodes with `Entry`. 200 runs | test | (a) (g) (i) | put `String(defect)` in `class`: (i) red; record `wait` as the attempt: (g) red; read `at` after the wait: (g) red | kalfa/program/src/Supervise.test.ts |
-| S7, the restart span: each restart makes one `program.restart` span with `kalfa.program.name`, `kalfa.program.restarts` and `kalfa.program.defect` (the class); it links to the span of the body that died in the life before (a `program.step`, or `program.init` when init died); it holds no message or state value; each life has its own `program.run`. 100 runs | test | (a) (c) (i) | link to the life's `program.run`: red; link to the life's first step: red where k > 1; make no span: red | kalfa/program/src/Supervise.test.ts |
-| S8, the wait: under (g), the next life's first body starts no sooner than the Schedule's delay after the stop, and starts once the `TestClock` passes it. 100 runs | test | (g) | drive the Schedule with `Schedule.toStep` and no sleep: red | kalfa/program/src/Supervise.test.ts |
-| S9, the reset: under (h), the process never runs out and its stream gives `expected`; under (d), it still runs out after exactly m restarts. A run that passes 50 lives fails the law rather than hang. 100 runs | test | (d) (h) | never reset: (h) red; reset when a body ends well: (d) red, the encode case never runs out | kalfa/program/src/Supervise.test.ts |
-| P1, changed: the exports add `"./memory": "./src/SupervisorMemory.ts"`, a file that exists | scenario: the manifest at head | scenario | drop the `./memory` export: red | kalfa/program/src/Package.test.ts |
-| P2, changed: the root exports `Journal`, `Program`, `State` and `Supervisor`; `Program` adds `supervise`; `Supervisor.ts` and `SupervisorMemory.ts` hold none of the engine's words | scenario: the source at head | scenario | leave `Supervisor` out of the root: red | kalfa/program/src/Package.test.ts |
-| P4, the memory entry holds only the Supervisor's records: `@kalfa/program/memory`'s exports are exactly `SupervisorMemory`, and it gives no `Journal` layer | scenario: the entry point at head | scenario | export a memory journal from it too: red | kalfa/program/src/Package.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                   | Kind                              | Generator   | Plant                                                                                                                                                                                                                     | Where                                     |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| ST1, dual: `Program.supervise(p, { restart })` and `p.pipe(Program.supervise({ restart }))` give the same `Supervised` type; its stream's error is the program's (input's and init's), and its requirements add `Supervisor` and the Schedule's own                                                                                                                   | type                              | type        | leave `Supervisor` out of the stream's requirements: the `Supervisor` line compiles without it, red; keep only the data-last form: the data-first line red                                                                | kalfa/program/src/Supervise.types.test.ts |
+| ST2, final: `Program.inputs`, `Program.init`, `Program.outputs` and `Program.supervise` on a `Supervised` value do not compile                                                                                                                                                                                                                                        | type                              | type        | make `Supervised` extend `Program`: the four lines compile, red                                                                                                                                                           | kalfa/program/src/Supervise.types.test.ts |
+| ST3, the Schedule's input: a `Schedule.recurs(3)` fits; a Schedule whose input is `string` does not; a Schedule that can fail does not                                                                                                                                                                                                                                | type                              | type        | type `restart` as `Schedule<unknown, unknown, unknown, RS>`: the string line compiles, red                                                                                                                                | kalfa/program/src/Supervise.types.test.ts |
+| S1, a restart recovers: for (a) with d at most m, over (b) and (c), the outputs equal `expected` for the same messages with no defect, plus the recovered step's output once; each message's step is confirmed once and none is lost; the states go on from the last confirmed step; init runs once unless init itself died. 200 runs                                 | test                              | (a) (b) (c) | wrap the run in a retry that runs the input again: (b) red, `1` twice; open a new place per life: the states line red; `Stream.toPull` with no rechunk: (b) red, messages lost; run init on every life: the init line red | kalfa/program/src/Supervise.test.ts       |
+| S2, the Schedule ends: for (a) with d past m, the records are m `restart` then one `stop`; the stream fails with the last life's Cause (its reasons equal, the defect the same object); after `TestClock.adjust` of a day, no body runs again and no record is added. 200 runs                                                                                        | test                              | (a) (c)     | fail with `new Error("restarts ran out")`: red; keep the first life's Cause: red where the drawn defects differ per life; after the Schedule ends, start again with a fresh Schedule after a sleep: the day line red      | kalfa/program/src/Supervise.test.ts       |
+| S3, one process's restarts are its own: for (e), the healthy processes' outputs and records are what they would be alone; the crash-looping one runs out after exactly m restarts, counted alone. 100 runs                                                                                                                                                            | test                              | (e)         | make the Schedule's step once in `supervise`, per program: red when two processes of one program run                                                                                                                      | kalfa/program/src/Supervise.test.ts       |
+| S4, a typed error never restarts: for each case of (f), the supervised run's outputs, exit and reporter calls equal the same program's unsupervised run, and no record is written                                                                                                                                                                                     | test                              | (f)         | restart on any failed Cause (`Cause.isFailure`): the typed lines red; restart on the input's defect: that line red; record a stop on a hard stop during the wait: red                                                     | kalfa/program/src/Supervise.test.ts       |
+| S5, the level above sees it: when the Schedule ends, `Stream.catchCause` around the supervised stream is handed a Cause with `Cause.hasDies` true and the same defect object, and `Effect.exit` of the run is a failure with it. 100 runs                                                                                                                             | test                              | (a) (c)     | end the stream well after the `stop` record: red; swap the defect for a typed `Stopped` error: red                                                                                                                        | kalfa/program/src/Supervise.test.ts       |
+| S6, the records: for every drawn run, each `restart` record's `program`, `restarts` (1, 2, ...), `wait` (the Schedule's delay) and `at` (the `TestClock` time of the stop) are right, and each `reason` is `{ _tag: "defect", class }` with the class from (i); no record's JSON holds the defect's message; every record decodes with `Entry`. 200 runs              | test                              | (a) (g) (i) | put `String(defect)` in `class`: (i) red; record `wait` as the attempt: (g) red; read `at` after the wait: (g) red                                                                                                        | kalfa/program/src/Supervise.test.ts       |
+| S7, the restart span: each restart makes one `program.restart` span with `kalfa.program.name`, `kalfa.program.restarts` and `kalfa.program.defect` (the class); it links to the span of the body that died in the life before (a `program.step`, or `program.init` when init died); it holds no message or state value; each life has its own `program.run`. 100 runs | test                              | (a) (c) (i) | link to the life's `program.run`: red; link to the life's first step: red where k > 1; make no span: red                                                                                                                  | kalfa/program/src/Supervise.test.ts       |
+| S8, the wait: under (g), the next life's first body starts no sooner than the Schedule's delay after the stop, and starts once the `TestClock` passes it. 100 runs                                                                                                                                                                                                    | test                              | (g)         | drive the Schedule with `Schedule.toStep` and no sleep: red                                                                                                                                                               | kalfa/program/src/Supervise.test.ts       |
+| S9, the reset: under (h), the process never runs out and its stream gives `expected`; under (d), it still runs out after exactly m restarts. A run that passes 50 lives fails the law rather than hang. 100 runs                                                                                                                                                      | test                              | (d) (h)     | never reset: (h) red; reset when a body ends well: (d) red, the encode case never runs out                                                                                                                                | kalfa/program/src/Supervise.test.ts       |
+| P1, changed: the exports add `"./memory": "./src/SupervisorMemory.ts"`, a file that exists                                                                                                                                                                                                                                                                            | scenario: the manifest at head    | scenario    | drop the `./memory` export: red                                                                                                                                                                                           | kalfa/program/src/Package.test.ts         |
+| P2, changed: the root exports `Journal`, `Program`, `State` and `Supervisor`; `Program` adds `supervise`; `Supervisor.ts` and `SupervisorMemory.ts` hold none of the engine's words                                                                                                                                                                                   | scenario: the source at head      | scenario    | leave `Supervisor` out of the root: red                                                                                                                                                                                   | kalfa/program/src/Package.test.ts         |
+| P4, the memory entry holds only the Supervisor's records: `@kalfa/program/memory`'s exports are exactly `SupervisorMemory`, and it gives no `Journal` layer                                                                                                                                                                                                           | scenario: the entry point at head | scenario    | export a memory journal from it too: red                                                                                                                                                                                  | kalfa/program/src/Package.test.ts         |
 
 S1 to S9 use generated runs. P1, P2 and P4 read files at head: no generated input says what a file holds.
 
 ## Acceptance criteria and their laws
 
-| Criterion | Laws |
-|---|---|
-| `Program.supervise` is dual | ST1 |
-| A defect restarts by the Schedule; one program's restarts never count against another's | S1, S3, S8, S9 |
-| When the Schedule ends, no timer starts it again, and the stream fails with the defect's cause | S2 |
-| A supervisor above sees that failure | S5 |
-| Each restart and stop is a record; `@kalfa/program/memory` gives the records and holds nothing else | S6, P1, P4 |
-| A typed error never restarts anything | S4, ST3 |
-| Each restart is a span that links to the stopped run's last step | S7 |
+| Criterion                                                                                           | Laws           |
+| --------------------------------------------------------------------------------------------------- | -------------- |
+| `Program.supervise` is dual                                                                         | ST1            |
+| A defect restarts by the Schedule; one program's restarts never count against another's             | S1, S3, S8, S9 |
+| When the Schedule ends, no timer starts it again, and the stream fails with the defect's cause      | S2             |
+| A supervisor above sees that failure                                                                | S5             |
+| Each restart and stop is a record; `@kalfa/program/memory` gives the records and holds nothing else | S6, P1, P4     |
+| A typed error never restarts anything                                                               | S4, ST3        |
+| Each restart is a span that links to the stopped run's last step                                    | S7             |
 
 ## Working beside 2129 and 2130
 
 Both lanes rewrite the same core files. This lane puts its work in new files and touches shared files by a few lines.
 
-| File | 2129 (#3246) | 2130 (#3243) | This lane |
-|---|---|---|---|
-| `src/internal/process.ts` | `runLife` split out, +135 -65 | arrival mints a delivery, +117 -18 | one word: `export` on `runLife` |
-| `src/internal/parts.ts` | new, `register`, `partsOf`, `given`, `messagesOf` | new, `register`, `partsOf` | none; uses `register` and `partsOf` |
-| `src/Program.ts` | `build` uses `register`, `input` schema | `Step`, `deliver` | adds `Supervised`, `supervise` (about 45 lines, at the end) |
-| `src/index.ts` | module doc | module doc, `Program` line | one export block for `Supervisor` |
-| `package.json` | `./test` export, optional peers | none | `./memory` export |
-| `src/Package.test.ts` | P1, P2 | P2 | P1, P2, new P4 |
-| `README.md`, `GLOSSARY.md` | Recovery, Testing, Confirmed step | Step's delivery | a new Supervise section; Restart, Supervised lines |
+| File                       | 2129 (#3246)                                      | 2130 (#3243)                       | This lane                                                   |
+| -------------------------- | ------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------- |
+| `src/internal/process.ts`  | `runLife` split out, +135 -65                     | arrival mints a delivery, +117 -18 | one word: `export` on `runLife`                             |
+| `src/internal/parts.ts`    | new, `register`, `partsOf`, `given`, `messagesOf` | new, `register`, `partsOf`         | none; uses `register` and `partsOf`                         |
+| `src/Program.ts`           | `build` uses `register`, `input` schema           | `Step`, `deliver`                  | adds `Supervised`, `supervise` (about 45 lines, at the end) |
+| `src/index.ts`             | module doc                                        | module doc, `Program` line         | one export block for `Supervisor`                           |
+| `package.json`             | `./test` export, optional peers                   | none                               | `./memory` export                                           |
+| `src/Package.test.ts`      | P1, P2                                            | P2                                 | P1, P2, new P4                                              |
+| `README.md`, `GLOSSARY.md` | Recovery, Testing, Confirmed step                 | Step's delivery                    | a new Supervise section; Restart, Supervised lines          |
 
 - **Clashes are certain** in `Package.test.ts` (P1's export list and P2's key lists, in all three lanes), `index.ts`,
   `README.md` and `GLOSSARY.md`. Each is a list or a paragraph; whoever lands second merges by hand.
@@ -353,21 +361,21 @@ Both lanes rewrite the same core files. This lane puts its work in new files and
 
 ## Files
 
-| File | Kind | Product lines expected | What |
-|---|---|---|---|
-| kalfa/program/src/internal/supervise.ts | build, new | 150 | one place, the shared input, `watch`, the Schedule driver, records, the restart span |
-| kalfa/program/src/Supervisor.ts | build, new | 60 | `Defect`, `Restart`, `Stop`, `Entry`, the `Supervisor` service |
-| kalfa/program/src/SupervisorMemory.ts | build, new | 35 | `SupervisorMemory` and its `layer` |
-| kalfa/program/src/Program.ts | build | 45 | `Supervised`, `SuperviseOptions`, `supervise` |
-| kalfa/program/src/internal/process.ts | build | 1 | `export` on `runLife` |
-| kalfa/program/src/index.ts | build | 8 | the `Supervisor` export and the module doc |
-| kalfa/program/package.json | build | 1 | the `./memory` export |
-| kalfa/program/README.md | docs | 45 lines of prose | "Supervise", with the example above and the four rules |
-| kalfa/program/GLOSSARY.md | docs | 10 lines of prose | see "New words" |
-| kalfa/program/src/Supervise.test.ts | laws, new | 0 (about 400 test lines) | S1 to S9 |
-| kalfa/program/src/Supervise.types.test.ts | laws, new | 0 (about 110) | ST1 to ST3 |
-| kalfa/program/src/Supervise.test-support.ts | laws, new | 0 (about 250) | the flaky programs, generators (a) to (i), a tracer that keeps links |
-| kalfa/program/src/Package.test.ts | laws | 0 (about 25) | P1, P2, P4 |
+| File                                        | Kind       | Product lines expected   | What                                                                                 |
+| ------------------------------------------- | ---------- | ------------------------ | ------------------------------------------------------------------------------------ |
+| kalfa/program/src/internal/supervise.ts     | build, new | 150                      | one place, the shared input, `watch`, the Schedule driver, records, the restart span |
+| kalfa/program/src/Supervisor.ts             | build, new | 60                       | `Defect`, `Restart`, `Stop`, `Entry`, the `Supervisor` service                       |
+| kalfa/program/src/SupervisorMemory.ts       | build, new | 35                       | `SupervisorMemory` and its `layer`                                                   |
+| kalfa/program/src/Program.ts                | build      | 45                       | `Supervised`, `SuperviseOptions`, `supervise`                                        |
+| kalfa/program/src/internal/process.ts       | build      | 1                        | `export` on `runLife`                                                                |
+| kalfa/program/src/index.ts                  | build      | 8                        | the `Supervisor` export and the module doc                                           |
+| kalfa/program/package.json                  | build      | 1                        | the `./memory` export                                                                |
+| kalfa/program/README.md                     | docs       | 45 lines of prose        | "Supervise", with the example above and the four rules                               |
+| kalfa/program/GLOSSARY.md                   | docs       | 10 lines of prose        | see "New words"                                                                      |
+| kalfa/program/src/Supervise.test.ts         | laws, new  | 0 (about 400 test lines) | S1 to S9                                                                             |
+| kalfa/program/src/Supervise.types.test.ts   | laws, new  | 0 (about 110)            | ST1 to ST3                                                                           |
+| kalfa/program/src/Supervise.test-support.ts | laws, new  | 0 (about 250)            | the flaky programs, generators (a) to (i), a tracer that keeps links                 |
+| kalfa/program/src/Package.test.ts           | laws       | 0 (about 25)             | P1, P2, P4                                                                           |
 
 About 300 product lines in all, and about 800 test lines. A changeset for `@kalfa/program`, as 2130 adds one.
 

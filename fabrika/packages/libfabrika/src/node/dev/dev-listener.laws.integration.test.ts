@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
+
 import { ProcessIdGenerator } from "../../processes/ProcessIdGenerator.ts";
 import { ControlPlugin } from "./ControlPlugin.ts";
 import { bodyText } from "./dev-client.test-support.ts";
@@ -26,11 +27,14 @@ import { startDev } from "./dev.ts";
 // The brain's two settings as these laws start it: 0292's 500 MB mark and OTP's 5 s grace.
 const BRAIN = { memory: 500_000_000, grace: 5000 };
 
-const between = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+const between = (minimum: number, maximum: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 const Exit = Schema.Struct({
   exitCode: Schema.NullOr(between(0, 255)),
-  signal: Schema.NullOr(Schema.Union([Schema.Literals(["SIGTERM", "SIGKILL"]), Schema.Literal(15)])),
+  signal: Schema.NullOr(
+    Schema.Union([Schema.Literals(["SIGTERM", "SIGKILL"]), Schema.Literal(15)]),
+  ),
   stderr: Schema.Literal(""),
 });
 
@@ -84,10 +88,12 @@ type Run = {
 };
 
 const deploy =
-  (first: number, keep: (hook: (event: RuntimeEvent) => void) => void) => (local: Context.Context<never>) =>
+  (first: number, keep: (hook: (event: RuntimeEvent) => void) => void) =>
+  (local: Context.Context<never>) =>
     Effect.gen(function* () {
       const found = Context.getOption(local, ControlPlugin);
-      const plugin = Option.isSome(found) && !Effect.isEffect(found.value) ? found.value : undefined;
+      const plugin =
+        Option.isSome(found) && !Effect.isEffect(found.value) ? found.value : undefined;
 
       if (plugin?.start === undefined) {
         return yield* Effect.die(new Error("the driver's control plugin has no start"));
@@ -101,14 +107,17 @@ const deploy =
 
 const listened = ({ first, tail, listener }: Run) =>
   Effect.gen(function* () {
-    const home = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "k1-listener-" }));
+    const home = yield* FileSystem.FileSystem.use((fs) =>
+      fs.makeTempDirectoryScoped({ prefix: "k1-listener-" }),
+    );
     const all: Array<RuntimeEvent> = [{ type: "start", worker: "listener", pid: first }, ...tail];
     const heard: Array<RuntimeEvent> = [];
     const brain: Array<string> = [];
     // Each value the listener threw, in order.
     const thrown: Array<unknown> = [];
     // Each warning's cause and the name of the span it was logged in.
-    const warnings: Array<{ readonly cause: Cause.Cause<unknown>; readonly span: string | null }> = [];
+    const warnings: Array<{ readonly cause: Cause.Cause<unknown>; readonly span: string | null }> =
+      [];
     let hook: (event: RuntimeEvent) => void = () => {};
 
     const caller = (throws: ReadonlyArray<typeof Thrown.Type | null>) => (event: RuntimeEvent) => {
@@ -125,12 +134,16 @@ const listened = ({ first, tail, listener }: Run) =>
     const provide = <A, E, R>(self: Effect.Effect<A, E, R>) =>
       Listener.match(listener, {
         absent: () => self,
-        provided: ({ throws }) => self.pipe(Effect.provideService(RuntimeLifecycle, caller(throws))),
+        provided: ({ throws }) =>
+          self.pipe(Effect.provideService(RuntimeLifecycle, caller(throws))),
       });
 
     const fetch = async (_url: RequestInfo | URL, options?: RequestInit) => {
       // SAFETY: each control body is the JSON dev.ts's dial writes; a "brain" call carries a BrainEvent as args[0].
-      const call = JSON.parse(bodyText(options)) as { method: string; args: Array<{ _tag: string }> };
+      const call = JSON.parse(bodyText(options)) as {
+        method: string;
+        args: Array<{ _tag: string }>;
+      };
 
       if (call.method === "brain") {
         brain.push(call.args[0]!._tag);
@@ -174,7 +187,9 @@ const listened = ({ first, tail, listener }: Run) =>
       Effect.provide(Logger.layer([logger])),
     );
 
-    expect(heard, "the caller heard each event, in order").toEqual(Listener.guards.absent(listener) ? [] : all);
+    expect(heard, "the caller heard each event, in order").toEqual(
+      Listener.guards.absent(listener) ? [] : all,
+    );
     expect(brain, "the driver's own hook started the brain").toContain("started");
 
     // Each warning records one throw, in order, by the value thrown, so a swallowed throw of any kind is missed.

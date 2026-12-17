@@ -1,7 +1,17 @@
 import { Schema } from "effect";
+
 import { RepoRule } from "../rules.ts";
 import type { ReviewOutcome } from "./outcome.ts";
-import { ChangedFile, Checks, Criterion, Deviations, isTextKind, Kind, type Pack, TextKind } from "./pack.ts";
+import {
+  ChangedFile,
+  Checks,
+  Criterion,
+  Deviations,
+  isTextKind,
+  Kind,
+  type Pack,
+  TextKind,
+} from "./pack.ts";
 
 // The Check before the reviewer: is there anything to review, and is the
 // pack whole. Pure: same pack in, same answer out. A reviewer costs dollars
@@ -49,7 +59,8 @@ export type ReviewGate =
   | { readonly answer: "stop"; readonly outcome: ReviewOutcome };
 
 const stop = (outcome: ReviewOutcome): ReviewGate => ({ answer: "stop", outcome });
-const stuck = (why: Extract<ReviewOutcome, { kind: "stuck" }>["why"]) => stop({ kind: "stuck", why });
+const stuck = (why: Extract<ReviewOutcome, { kind: "stuck" }>["why"]) =>
+  stop({ kind: "stuck", why });
 
 /** Go, wait, or the one reason not to. */
 export function reviewGate(pack: Pack): ReviewGate {

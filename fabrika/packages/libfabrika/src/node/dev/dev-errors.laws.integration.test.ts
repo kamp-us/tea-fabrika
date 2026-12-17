@@ -2,6 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { RuntimeLifecycle } from "@alchemy.run/cloudflare-runtime/core/Runtime";
 import { NodeServices } from "@effect/platform-node";
 import { runsFor } from "@kampus/vitest";
@@ -25,6 +26,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import * as fc from "fast-check";
 import { expect, it, vi } from "vitest";
+
 import { ProcessIdGenerator } from "../../processes/ProcessIdGenerator.ts";
 import { bodyText } from "./dev-client.test-support.ts";
 import { rssLayer } from "./dev.fixture.ts";
@@ -47,7 +49,10 @@ const deploy = (port: number) => (local: Context.Context<never>) =>
   Effect.gen(function* () {
     // SAFETY: the deploy's local context holds one plugin with `sockets`, the control plugin, and it has `start`.
     const plugin = Option.getOrUndefined(
-      Arr.findFirst([...local.mapUnsafe.values()], (value) => Predicate.isObjectOrArray(value) && "sockets" in value),
+      Arr.findFirst(
+        [...local.mapUnsafe.values()],
+        (value) => Predicate.isObjectOrArray(value) && "sockets" in value,
+      ),
     ) as { start: (ports: Record<string, number>) => Effect.Effect<unknown> };
 
     Context.get(local, RuntimeLifecycle)({ type: "start", worker: "errors", pid: 27001 });
@@ -60,7 +65,12 @@ for (const mode of ["offline", "unreachable", "json", "schema", "remote"] as con
       fc.asyncProperty(fc.uuid(), async (id) => {
         const home = mkdtempSync(join(tmpdir(), "p12-err-"));
         vi.stubEnv("FABRIKA_HOME", home);
-        const reason = mode === "json" || mode === "schema" ? "bad_row" : mode === "remote" ? `remote-${id}` : mode;
+        const reason =
+          mode === "json" || mode === "schema"
+            ? "bad_row"
+            : mode === "remote"
+              ? `remote-${id}`
+              : mode;
 
         const fetch = vi.fn<typeof globalThis.fetch>(async () => {
           if (mode === "unreachable") {
@@ -205,7 +215,10 @@ for (const mode of ["exit", "spawn"] as const) {
               ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(27003),
                 exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
-                exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(code) }),
+                exitStatus: Effect.succeed({
+                  _tag: "Exited",
+                  code: ChildProcessSpawner.ExitCode(code),
+                }),
                 isRunning: Effect.succeed(false),
                 kill: () => Effect.void,
                 stdin: Sink.drain,
@@ -224,7 +237,10 @@ for (const mode of ["exit", "spawn"] as const) {
           const exit = await Effect.runPromiseExit(
             Effect.scoped(
               Effect.gen(function* () {
-                yield* startDev({ name: "errors", port: 18787, build: "test", home, ...BRAIN }, deploy(27002));
+                yield* startDev(
+                  { name: "errors", port: 18787, build: "test", home, ...BRAIN },
+                  deploy(27002),
+                );
                 yield* TestClock.adjust("1 second");
               }),
             ).pipe(

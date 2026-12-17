@@ -6,11 +6,22 @@
 // `@kalfa/github/test`'s fake and the package's fake Git Data API.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Layer, Schema } from "effect";
+
 import { SEED } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
-import { COMMENT_REACHED, commentScene, commentWorld, reachedComments } from "../Comment.test-support.ts";
+import {
+  COMMENT_REACHED,
+  commentScene,
+  commentWorld,
+  reachedComments,
+} from "../Comment.test-support.ts";
 import * as Comment from "../Comment.ts";
-import { COMMIT_REACHED, commitScene, commitWorld, reachedCommits } from "../HostCommit.test-support.ts";
+import {
+  COMMIT_REACHED,
+  commitScene,
+  commitWorld,
+  reachedCommits,
+} from "../HostCommit.test-support.ts";
 import { MOVES, tampered } from "../Moves.test-support.ts";
 import * as Write from "../Write.ts";
 import { HOSTS, posts } from "./Apps.test-support.ts";
@@ -31,8 +42,12 @@ for (const host of HOSTS.filter((each) => each.label === "granted")) {
       Effect.gen(function* () {
         const commitWorlds = commitWorld(commits);
         const commentWorlds = commentWorld(comments);
-        expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
-        expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
+        expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(
+          COMMIT_REACHED,
+        );
+        expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(
+          COMMENT_REACHED,
+        );
 
         const commitHost = (yield* host.on(commitWorlds.repository)).layer;
         const commentHost = (yield* host.on(commentWorlds.here)).layer;
@@ -75,14 +90,23 @@ for (const host of HOSTS.filter((each) => each.label === "granted")) {
                 const made = yield* Effect.exit(writer.write(Write.Write.commit(each.ask)));
                 const steps = (yield* held).sent.map((request) => stepOf(request));
 
-                expect(Exit.isSuccess(made), `${place}, ${move.label}: the write after it makes the commit`).toBe(true);
                 expect(
-                  steps.filter((step) => step === "postCommit" || step === "patch" || step === "postRef"),
+                  Exit.isSuccess(made),
+                  `${place}, ${move.label}: the write after it makes the commit`,
+                ).toBe(true);
+                expect(
+                  steps.filter(
+                    (step) => step === "postCommit" || step === "patch" || step === "postRef",
+                  ),
                   `${place}, ${move.label}: on GitHub, once`,
                 ).toEqual(["postCommit", each.ask.on._tag === "OnBranch" ? "patch" : "postRef"]);
               }),
             );
-          }).pipe(Effect.provide(commitHost.pipe(Layer.provideMerge(gitData(seededData(commitWorlds.seed))))));
+          }).pipe(
+            Effect.provide(
+              commitHost.pipe(Layer.provideMerge(gitData(seededData(commitWorlds.seed)))),
+            ),
+          );
 
           // (o7) the host's comment writer, over a fake that answers every target, fresh for this move.
           yield* Effect.gen(function* () {
@@ -95,12 +119,17 @@ for (const host of HOSTS.filter((each) => each.label === "granted")) {
               forgedComments,
               move,
               Effect.gen(function* () {
-                const made = yield* writer.write(Write.Write.comment(target.on, commentWorlds.line));
-
-                expect(yield* posts, `${place}, ${move.label}: the write after it posts once`).toBe(1);
-                expect(made.link, `${place}, ${move.label}: and its answer links the target`).toContain(
-                  `/issues/${target.on.id.number}#`,
+                const made = yield* writer.write(
+                  Write.Write.comment(target.on, commentWorlds.line),
                 );
+
+                expect(yield* posts, `${place}, ${move.label}: the write after it posts once`).toBe(
+                  1,
+                );
+                expect(
+                  made.link,
+                  `${place}, ${move.label}: and its answer links the target`,
+                ).toContain(`/issues/${target.on.id.number}#`);
               }),
             );
           }).pipe(Effect.provide(commentHost.pipe(Layer.provideMerge(recorded(anyTarget(1))))));

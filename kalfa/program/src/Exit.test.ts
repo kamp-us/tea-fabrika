@@ -2,6 +2,7 @@
 // every pull request, over every kind of end the plan names.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Schema } from "effect";
+
 import { classifyExit } from "./internal/exit.ts";
 import { pick } from "./laws/support.test-support.ts";
 
@@ -36,7 +37,15 @@ class Typed extends Schema.TaggedError<Typed, { readonly brand: unique symbol }>
 }) {}
 
 /** How a run ended (plan (g)). */
-const KINDS = ["success", "dieError", "dieOther", "fail", "interrupt", "dieAndInterrupt", "failAndDie"] as const;
+const KINDS = [
+  "success",
+  "dieError",
+  "dieOther",
+  "fail",
+  "interrupt",
+  "dieAndInterrupt",
+  "failAndDie",
+] as const;
 
 type Kind = (typeof KINDS)[number];
 
@@ -54,9 +63,15 @@ const drawExit = (
     case "dieError":
       return { exit: Exit.die(error), want: { _tag: "defect", class: drawn.name } };
     case "dieOther":
-      return { exit: Exit.die(OTHERS[drawn.other]()), want: { _tag: "defect", class: drawn.other } };
+      return {
+        exit: Exit.die(OTHERS[drawn.other]()),
+        want: { _tag: "defect", class: drawn.other },
+      };
     case "fail":
-      return { exit: Exit.fail(new Typed({ message: MARKER })), want: { _tag: "defect", class: "Typed" } };
+      return {
+        exit: Exit.fail(new Typed({ message: MARKER })),
+        want: { _tag: "defect", class: "Typed" },
+      };
     case "interrupt":
       return { exit: Exit.failCause(Cause.interrupt(1)), want: { _tag: "killed" } };
     case "dieAndInterrupt":
@@ -66,7 +81,9 @@ const drawExit = (
       };
     case "failAndDie":
       return {
-        exit: Exit.failCause(Cause.combine(Cause.fail(new Typed({ message: MARKER })), Cause.die(error))),
+        exit: Exit.failCause(
+          Cause.combine(Cause.fail(new Typed({ message: MARKER })), Cause.die(error)),
+        ),
         want: { _tag: "defect", class: drawn.name },
       };
   }

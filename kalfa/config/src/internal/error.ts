@@ -28,7 +28,8 @@ interface Code {
 const codes: Readonly<Record<Placed, Code>> = {
   version: {
     declared: Diagnostic.make("config/version", {
-      explain: "The repo's configuration asks for a newer version of the app than the one that is running.",
+      explain:
+        "The repo's configuration asks for a newer version of the app than the one that is running.",
     }),
     hint: "Install a newer release of the app, or lower the repo's minimum version.",
   },
@@ -46,16 +47,21 @@ const codes: Readonly<Record<Placed, Code>> = {
   },
   scope: {
     declared: Diagnostic.make("config/scope", {
-      explain: "A setting exists, but not in this place: it is another file's, or only a file may set it.",
+      explain:
+        "A setting exists, but not in this place: it is another file's, or only a file may set it.",
     }),
     hint: "Set it in one of the places the message names.",
   },
   invalid: {
-    declared: Diagnostic.make("config/invalid", { explain: "A value is one that the setting's schema refuses." }),
+    declared: Diagnostic.make("config/invalid", {
+      explain: "A value is one that the setting's schema refuses.",
+    }),
     hint: "Give a value that keeps the rule the message names.",
   },
   missing: {
-    declared: Diagnostic.make("config/missing", { explain: "A required setting is set by no source." }),
+    declared: Diagnostic.make("config/missing", {
+      explain: "A required setting is set by no source.",
+    }),
     hint: "Set it in one of the places the message names.",
   },
   read: {
@@ -66,7 +72,8 @@ const codes: Readonly<Record<Placed, Code>> = {
   },
   edit: {
     declared: Diagnostic.make("config/edit", {
-      explain: "An edit cannot be made in this text as one key, or the edited text would change other data.",
+      explain:
+        "An edit cannot be made in this text as one key, or the edited text would change other data.",
     }),
     hint: "Make this change by hand in the file.",
   },
@@ -95,19 +102,19 @@ const opened = ({ path, line }: { readonly path: string; readonly line?: number 
  *
  * @category errors
  */
-export class SettingsError extends Schema.TaggedError<SettingsError, { readonly brand: unique symbol }>()(
-  "SettingsError",
-  {
-    reason: Reason,
-    /** What is wrong: no place and no closing. The diagnostic's message. */
-    fault: Schema.String,
-    /** The sentence that ends the message: `<app> did not start.`, `<file> was not changed.`, and the rest. */
-    closing: Schema.String,
-    /** Where the fault is, of the kind it is. Left out only for a fault with no place. */
-    place: Schema.optionalKey(Diagnostic.Place),
-    cause: Schema.optional(Hidden.Cause),
-  },
-) {
+export class SettingsError extends Schema.TaggedError<
+  SettingsError,
+  { readonly brand: unique symbol }
+>()("SettingsError", {
+  reason: Reason,
+  /** What is wrong: no place and no closing. The diagnostic's message. */
+  fault: Schema.String,
+  /** The sentence that ends the message: `<app> did not start.`, `<file> was not changed.`, and the rest. */
+  closing: Schema.String,
+  /** Where the fault is, of the kind it is. Left out only for a fault with no place. */
+  place: Schema.optionalKey(Diagnostic.Place),
+  cause: Schema.optional(Hidden.Cause),
+}) {
   /** The text a person reads. A file's place opens it, as a variable's or a flag's name opens the fault itself. A missing setting's place says where to fix it, not where it was found, so it opens nothing. */
   override get message(): string {
     const opening =
@@ -131,7 +138,11 @@ export class SettingsError extends Schema.TaggedError<SettingsError, { readonly 
 
     const code = codes[this.reason];
 
-    return Diagnostic.carry(code.declared, { message: this.fault, place: this.place, hint: code.hint });
+    return Diagnostic.carry(code.declared, {
+      message: this.fault,
+      place: this.place,
+      hint: code.hint,
+    });
   }
 }
 
@@ -188,7 +199,11 @@ const because = (cause: PlatformError.PlatformError | ConfigProvider.SourceError
 export const unread = (
   app: string,
   cause: PlatformError.PlatformError | ConfigProvider.SourceError,
-  options: { readonly subject?: string; readonly place?: Diagnostic.Place; readonly closing?: string | undefined } = {},
+  options: {
+    readonly subject?: string;
+    readonly place?: Diagnostic.Place;
+    readonly closing?: string | undefined;
+  } = {},
 ) =>
   stop(
     app,

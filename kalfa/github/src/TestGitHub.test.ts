@@ -2,6 +2,7 @@
 // service's own `send`. It runs in memory: the fake is the whole of the GitHub side. The type laws are in TestGitHub.types.test.ts.
 import { assert, describe, expect, it } from "@effect/vitest";
 import { Cause, Data, Duration, Effect, Exit, Option, Predicate, Redacted, Schema } from "effect";
+
 import type { GetRepo } from "./GitHub.test-support.ts";
 import {
   between,
@@ -71,7 +72,9 @@ describe("C10, the fake", () => {
         const texts = goodTexts(fake.base, fake.length);
 
         // (V) A route whose only 2xx is not 200 answers with the status given, and its text is JSON.
-        const cancel = GitHubTest.layer([GitHubTest.answer(CancelRun, () => ({}), { status: 202 })]);
+        const cancel = GitHubTest.layer([
+          GitHubTest.answer(CancelRun, () => ({}), { status: 202 }),
+        ]);
 
         const cancelled = yield* send(
           makeRequest(CancelRun, { params: { owner, repo, run_id: String(fake.runId) } }),
@@ -80,40 +83,50 @@ describe("C10, the fake", () => {
         expect(cancelled.status, "V: the status given").toBe(202);
         assert.deepStrictEqual(parsed(cancelled.body), {});
 
-        const viaCall = yield* GitHub.call(CancelRun, { params: { owner, repo, run_id: fake.runId } }).pipe(
-          Effect.provide(cancel),
-        );
+        const viaCall = yield* GitHub.call(CancelRun, {
+          params: { owner, repo, run_id: fake.runId },
+        }).pipe(Effect.provide(cancel));
 
         assert.deepStrictEqual(viaCall, {});
 
         // (V) A route with a 201: the status is the one given, f sees the payload the Request carried, and the caller's
         // Schema reads the text.
         const created = GitHubTest.layer([
-          GitHubTest.answer(CreatedIssue, (asked) => ({ number: fake.issueNumber, title: asked.payload.title }), {
-            status: 201,
-          }),
+          GitHubTest.answer(
+            CreatedIssue,
+            (asked) => ({ number: fake.issueNumber, title: asked.payload.title }),
+            {
+              status: 201,
+            },
+          ),
         ]);
 
         for (const title of texts) {
-          const reply = yield* send(makeRequest(CreatedIssue, { params: { owner, repo }, body: { title } })).pipe(
-            Effect.provide(created),
-          );
+          const reply = yield* send(
+            makeRequest(CreatedIssue, { params: { owner, repo }, body: { title } }),
+          ).pipe(Effect.provide(created));
 
           expect(reply.status, `V: 201, ${title}`).toBe(201);
           assert.deepStrictEqual(parsed(reply.body), { number: fake.issueNumber, title });
 
-          const read = yield* GitHub.call(CreatedIssue, { params: { owner, repo }, payload: { title } }).pipe(
-            Effect.provide(created),
-          );
+          const read = yield* GitHub.call(CreatedIssue, {
+            params: { owner, repo },
+            payload: { title },
+          }).pipe(Effect.provide(created));
 
           assert.deepStrictEqual(read, { number: fake.issueNumber, title });
         }
 
         // No status option, a route with a 200: the status is 200.
-        const listed = GitHubTest.layer([GitHubTest.answer(ListCheckRuns, () => ({ check_runs: [] }))]);
+        const listed = GitHubTest.layer([
+          GitHubTest.answer(ListCheckRuns, () => ({ check_runs: [] })),
+        ]);
 
         const empty = yield* send(
-          makeRequest(ListCheckRuns, { params: { owner, repo, ref: "main" }, query: { per_page: fake.perPage } }),
+          makeRequest(ListCheckRuns, {
+            params: { owner, repo, ref: "main" },
+            query: { per_page: fake.perPage },
+          }),
         ).pipe(Effect.provide(listed));
 
         expect(empty.status, "200 without an option").toBe(200);
@@ -172,7 +185,9 @@ describe("C10, the fake", () => {
         }).pipe(
           Effect.provide(
             GitHubTest.layer([
-              GitHubTest.answer(EchoIssue, (heard) => ({ title: heard.payload.title }), { status: 201 }),
+              GitHubTest.answer(EchoIssue, (heard) => ({ title: heard.payload.title }), {
+                status: 201,
+              }),
             ]),
           ),
         );
@@ -249,14 +264,21 @@ describe("C10, the fake", () => {
 
           expect(Exit.isFailure(missed) && Cause.hasDies(missed.cause), "W: a defect").toBe(true);
           expect(failure(missed), "W: no typed failure").toBeUndefined();
-          expect(Exit.isFailure(missed) ? Cause.pretty(missed.cause) : "").toContain(ListCheckRuns.route);
+          expect(Exit.isFailure(missed) ? Cause.pretty(missed.cause) : "").toContain(
+            ListCheckRuns.route,
+          );
         }
 
         // (V) A status with no body: an `f` that gives `undefined` makes an empty body, exactly, and the caller reads it as none.
-        const dispatching = GitHubTest.layer([GitHubTest.answer(Dispatch, () => undefined, { status: 204 })]);
+        const dispatching = GitHubTest.layer([
+          GitHubTest.answer(Dispatch, () => undefined, { status: 204 }),
+        ]);
 
         const dispatched = yield* send(
-          makeRequest(Dispatch, { params: { owner, repo, workflow_id: fake.base }, body: { ref: fake.base } }),
+          makeRequest(Dispatch, {
+            params: { owner, repo, workflow_id: fake.base },
+            body: { ref: fake.base },
+          }),
         ).pipe(Effect.provide(dispatching));
 
         expect(dispatched.status, "V: 204").toBe(204);
@@ -295,7 +317,9 @@ describe("F1, the fake on a text route", () => {
 
           expect(reply.body, `${answer.name}: the text as is`).toBe(body);
           expect(reply.status, answer.name).toBe(200);
-          expect(reply.headers["content-type"], `${answer.name}: plain text`).toBe("text/plain; charset=utf-8");
+          expect(reply.headers["content-type"], `${answer.name}: plain text`).toBe(
+            "text/plain; charset=utf-8",
+          );
 
           const read = yield* GitHub.call(Zen, {}).pipe(Effect.provide(layer));
 
@@ -303,8 +327,12 @@ describe("F1, the fake on a text route", () => {
         }
 
         // A JSON route's value is still written as JSON text.
-        const json = yield* send(makeRequest(ListCheckRuns, { params: { owner: "o", repo: "r", ref: "main" } })).pipe(
-          Effect.provide(GitHubTest.layer([GitHubTest.answer(ListCheckRuns, () => ({ check_runs: [] }))])),
+        const json = yield* send(
+          makeRequest(ListCheckRuns, { params: { owner: "o", repo: "r", ref: "main" } }),
+        ).pipe(
+          Effect.provide(
+            GitHubTest.layer([GitHubTest.answer(ListCheckRuns, () => ({ check_runs: [] }))]),
+          ),
         );
 
         expect(json.body).toBe('{"check_runs":[]}');
@@ -347,13 +375,21 @@ const REPO = { owner: "o", repo: "r" } as const;
 
 const REPO_ANSWER = { id: 1296269, full_name: "o/r", private: false };
 
-const REPO_SHAPE = Schema.Struct({ id: Schema.Int, full_name: Schema.String, private: Schema.Boolean });
+const REPO_SHAPE = Schema.Struct({
+  id: Schema.Int,
+  full_name: Schema.String,
+  private: Schema.Boolean,
+});
 
 /** Typed as `GetRepo`, which sends the login; its value sends nobody. */
-const LyingNone: typeof GetRepo = untyped(GitHub.route(GET_REPO, { auth: "none", success: REPO_SHAPE }));
+const LyingNone: typeof GetRepo = untyped(
+  GitHub.route(GET_REPO, { auth: "none", success: REPO_SHAPE }),
+);
 
 /** Typed as `GetRepo`, which reads JSON into a Struct; its value reads a text. */
-const LyingText: typeof GetRepo = untyped(GitHub.route(GET_REPO, { body: "text", success: Schema.String }));
+const LyingText: typeof GetRepo = untyped(
+  GitHub.route(GET_REPO, { body: "text", success: Schema.String }),
+);
 
 describe("F2, a route that lies about its type", () => {
   it.effect.prop(
@@ -421,8 +457,12 @@ describe("F2, a route that lies about its type", () => {
 
         // A text route whose type says JSON is read as text, and a text that is also JSON stays a text.
         for (const answer of textAnswers(drawn.base, drawn.length)) {
-          const text = GitHubTest.layer([GitHubTest.answer(LyingText, () => untyped(answer.value))]);
-          const got: unknown = yield* GitHub.call(LyingText, { params: REPO }).pipe(Effect.provide(text));
+          const text = GitHubTest.layer([
+            GitHubTest.answer(LyingText, () => untyped(answer.value)),
+          ]);
+          const got: unknown = yield* GitHub.call(LyingText, { params: REPO }).pipe(
+            Effect.provide(text),
+          );
 
           assert.deepStrictEqual(got, answer.value, answer.name);
         }
@@ -437,7 +477,9 @@ describe("F2, a route that lies about its type", () => {
 const linksRead = (header: string | undefined): ReadonlyMap<string, URL> =>
   new Map(
     [...(header ?? "").matchAll(/<([^<>]*)>; rel="([^"]*)"/gu)].flatMap((found) =>
-      found[1] === undefined || found[2] === undefined ? [] : [[found[2], new URL(found[1])] as const],
+      found[1] === undefined || found[2] === undefined
+        ? []
+        : [[found[2], new URL(found[1])] as const],
     ),
   );
 
@@ -484,7 +526,13 @@ describe("F4, the fake's pages", () => {
 
         /** The request for page `number`: the first page with no `page` or with `page: 1`, a later one with its number as a text or a number. */
         const asked = (number: number): GitHub.Request =>
-          askedAs(number === 1 && drawn.perPage % 2 === 0 ? undefined : number % 2 === 0 ? String(number) : number);
+          askedAs(
+            number === 1 && drawn.perPage % 2 === 0
+              ? undefined
+              : number % 2 === 0
+                ? String(number)
+                : number,
+          );
 
         for (let number = 1; number <= total; number++) {
           const reply = yield* send(asked(number)).pipe(Effect.provide(layer));
@@ -517,12 +565,16 @@ describe("F4, the fake's pages", () => {
               : []),
           ]);
 
-          expect([...links.keys()].sort(), `page ${number}: the relation types`).toEqual([...wanted.keys()].sort());
+          expect([...links.keys()].sort(), `page ${number}: the relation types`).toEqual(
+            [...wanted.keys()].sort(),
+          );
 
           for (const [rel, target] of wanted) {
             const url = links.get(rel);
 
-            expect(url?.origin, `page ${number}, ${rel}: GitHub's address`).toBe("https://api.github.com");
+            expect(url?.origin, `page ${number}, ${rel}: GitHub's address`).toBe(
+              "https://api.github.com",
+            );
             expect(url?.pathname, `page ${number}, ${rel}: the request's path`).toBe(
               new URL(`https://api.github.com${path}`).pathname,
             );
@@ -561,7 +613,10 @@ describe("F4, the fake's pages", () => {
         }
 
         // A page that is not a page of the list: past the end, below the first, not whole, not a number, or given twice.
-        const notPages: ReadonlyArray<{ readonly name: string; readonly given: GitHub.QueryValue }> = [
+        const notPages: ReadonlyArray<{
+          readonly name: string;
+          readonly given: GitHub.QueryValue;
+        }> = [
           { name: "m + 1 as a text", given: String(total + 1) },
           { name: "m + 1 as a number", given: total + 1 },
           { name: "far past the end", given: String(total + drawn.perPage) },
@@ -588,7 +643,9 @@ describe("F4, the fake's pages", () => {
         for (const each of notPages) {
           const past = yield* Effect.exit(send(askedAs(each.given)).pipe(Effect.provide(layer)));
 
-          expect(Exit.isFailure(past) && Cause.hasDies(past.cause), `${each.name}: dies`).toBe(true);
+          expect(Exit.isFailure(past) && Cause.hasDies(past.cause), `${each.name}: dies`).toBe(
+            true,
+          );
 
           const said = Exit.isFailure(past)
             ? Cause.prettyErrors(past.cause)
@@ -603,7 +660,9 @@ describe("F4, the fake's pages", () => {
         // A list of one page has no page 2 either.
         const second = yield* Effect.exit(send(askedAs("2")).pipe(Effect.provide(alone)));
 
-        expect(Exit.isFailure(second) && Cause.hasDies(second.cause), "one page: page 2 dies").toBe(true);
+        expect(Exit.isFailure(second) && Cause.hasDies(second.cause), "one page: page 2 dies").toBe(
+          true,
+        );
       }),
     { arbitrary: { seed: SEED, runs: 100 } },
   );

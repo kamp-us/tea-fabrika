@@ -13,12 +13,12 @@ The compass operates as a decision tree with two fundamental questions:
 
 These four combinations yield the four documentation types:
 
-| Content Focus | User Need | Documentation Type |
-|---|---|---|
-| Action | Skill acquisition | Tutorial |
-| Action | Skill application | How-to guide |
-| Cognition | Skill application | Reference |
-| Cognition | Skill acquisition | Explanation |
+| Content Focus | User Need         | Documentation Type |
+| ------------- | ----------------- | ------------------ |
+| Action        | Skill acquisition | Tutorial           |
+| Action        | Skill application | How-to guide       |
+| Cognition     | Skill application | Reference          |
+| Cognition     | Skill acquisition | Explanation        |
 
 ## Practical Application
 
@@ -26,10 +26,10 @@ The compass is particularly effective when you think that you (or even the docum
 
 Authors should use the compass's terminology flexibly, understanding that:
 
-- *Action* means practical steps and doing
-- *Cognition* means theoretical knowledge and thinking
-- *Acquisition* refers to study
-- *Application* refers to work
+- _Action_ means practical steps and doing
+- _Cognition_ means theoretical knowledge and thinking
+- _Acquisition_ refers to study
+- _Application_ refers to work
 
 ## Using the compass
 

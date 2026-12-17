@@ -3,10 +3,13 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Array as Arr, Effect } from "effect";
+
 import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 
-const runs = (fast: number, full: number) => ({ arbitrary: { runs: runsFor({ fast, full }), seed: Law.SEED } });
+const runs = (fast: number, full: number) => ({
+  arbitrary: { runs: runsFor({ fast, full }), seed: Law.SEED },
+});
 
 const draw = Arbitrary.all({
   askers: Law.askers,
@@ -62,7 +65,11 @@ it.effect.prop(
       const asker = Arr.getUnsafe(drawn.askers, 0);
       const body = JSON.stringify(drawn.wanted);
       const post = (authorization: string | undefined) =>
-        World.send(open(drawn), { method: "POST", body, ...(authorization === undefined ? {} : { authorization }) });
+        World.send(open(drawn), {
+          method: "POST",
+          body,
+          ...(authorization === undefined ? {} : { authorization }),
+        });
 
       // (t) Bearer inputs that reach the compare, and the ones that do not.
       for (const [why, authorization] of [
@@ -88,10 +95,17 @@ it.effect.prop(
         ["empty", { ...unset, [asker.binding]: "" }],
         ["63 digits", { ...unset, [asker.binding]: hash.slice(1) }],
         ["uppercase", { ...unset, [asker.binding]: hash.toUpperCase() }],
-        ["first half only", { ...unset, [asker.binding]: `${hash.slice(0, 32)}${offByOne(hash, 40).slice(32)}` }],
+        [
+          "first half only",
+          { ...unset, [asker.binding]: `${hash.slice(0, 32)}${offByOne(hash, 40).slice(32)}` },
+        ],
       ] as const) {
         expectNothing(
-          yield* World.send(open(drawn, env), { method: "POST", body, authorization: `Bearer ${asker.token}` }),
+          yield* World.send(open(drawn, env), {
+            method: "POST",
+            body,
+            authorization: `Bearer ${asker.token}`,
+          }),
           401,
           `hash ${why}`,
         );
@@ -130,7 +144,11 @@ it.effect.prop(
       const authorization = `Bearer ${Arr.getUnsafe(drawn.askers, 0).token}`;
 
       for (const body of NOT_ASKS) {
-        expectNothing(yield* World.send(open(drawn), { method: "POST", authorization, body }), 400, body);
+        expectNothing(
+          yield* World.send(open(drawn), { method: "POST", authorization, body }),
+          400,
+          body,
+        );
       }
 
       const other = yield* World.send(open(drawn), { method, authorization });
@@ -145,7 +163,12 @@ it.effect.prop(
 
       for (const path of ["/grants/", "/grantsx", "/Grants", "/grants/x", "//grants", "/"]) {
         expectNothing(
-          yield* World.send(open(drawn), { method: "POST", path, authorization, body: JSON.stringify(drawn.wanted) }),
+          yield* World.send(open(drawn), {
+            method: "POST",
+            path,
+            authorization,
+            body: JSON.stringify(drawn.wanted),
+          }),
           404,
           path,
         );

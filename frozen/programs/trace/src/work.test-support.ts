@@ -77,7 +77,10 @@ const lengthOf = (x: unknown): number => {
  * the result's length for `concat`, `flat` and `flatMap`, and the result's length per `Array.from`.
  * Throws OverCap once work passes `cap`. Puts every wrapped method back before it returns or throws.
  */
-export const counted = <A>(f: () => A, cap: number): { readonly value: A; readonly work: number } => {
+export const counted = <A>(
+  f: () => A,
+  cap: number,
+): { readonly value: A; readonly work: number } => {
   const saved: { readonly target: object; readonly key: string; readonly method: unknown }[] = [];
   let work = 0;
   let live = false;
@@ -120,7 +123,11 @@ export const counted = <A>(f: () => A, cap: number): { readonly value: A; readon
   }
 
   for (const key of LINEAR) {
-    wrap(Array.prototype, key, GROWS.has(key) ? (before, result) => before + lengthOf(result) : (before) => before);
+    wrap(
+      Array.prototype,
+      key,
+      GROWS.has(key) ? (before, result) => before + lengthOf(result) : (before) => before,
+    );
   }
 
   wrap(Array, "from", (_, result) => lengthOf(result));

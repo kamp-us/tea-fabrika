@@ -1,5 +1,6 @@
 import { Ledger, type Row, streams, type Writer, writerText } from "@kampus/fabrika-old";
 import { Clock, Effect } from "effect";
+
 import {
   type AnswerRefusal,
   type Entry,
@@ -46,7 +47,9 @@ export const saveAnswer = (ticket: number, fact: FactOf<"answered">, author: Wri
   Effect.gen(function* () {
     // A ledger behind the door refuses this too; a ledger in this process does not, so it is here.
     if (!mayWrite(author, fact.type)) {
-      return yield* Effect.fail(refusal(`only a person writes ${fact.type}, and this writer is agent ${author.id}`));
+      return yield* Effect.fail(
+        refusal(`only a person writes ${fact.type}, and this writer is agent ${author.id}`),
+      );
     }
 
     const ledger = yield* Ledger;
@@ -105,5 +108,7 @@ export const saveAnswer = (ticket: number, fact: FactOf<"answered">, author: Wri
       }
     }
 
-    return yield* Effect.fail(refusal("The question kept changing. Try again." satisfies AnswerRefusal));
+    return yield* Effect.fail(
+      refusal("The question kept changing. Try again." satisfies AnswerRefusal),
+    );
   });

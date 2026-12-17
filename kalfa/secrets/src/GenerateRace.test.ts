@@ -3,6 +3,7 @@
 // answers and then waits on a latch, as K9's slots wait on a hold, so a sign of the new version runs while the call that made it is still out.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Deferred, Effect, Fiber, Layer } from "effect";
+
 import {
   declareGenerated,
   facts,
@@ -21,7 +22,9 @@ import { standIn } from "./Signer.test-support.ts";
 
 /** A latch the store's next generate or rotate waits on, once it has answered. */
 interface Gate {
-  armed: { readonly answered: Deferred.Deferred<void>; readonly open: Deferred.Deferred<void> } | undefined;
+  armed:
+    | { readonly answered: Deferred.Deferred<void>; readonly open: Deferred.Deferred<void> }
+    | undefined;
 }
 
 /** The memory store whose third port, when the gate is armed, answers, says so, and waits for the gate to open before it returns. */
@@ -36,7 +39,10 @@ const gatedMemory = (gate: Gate) =>
 
           return armed === undefined
             ? Effect.void
-            : Effect.andThen(Deferred.succeed(armed.answered, undefined), Deferred.await(armed.open));
+            : Effect.andThen(
+                Deferred.succeed(armed.answered, undefined),
+                Deferred.await(armed.open),
+              );
         }),
       ),
     ),
@@ -84,8 +90,11 @@ const drawn = Arbitrary.all({
   algorithm: pick(Signature.all),
 });
 
-const count = (all: ReadonlyArray<{ readonly _tag: string; readonly version: string }>, tag: string, version: string) =>
-  all.filter((fact) => fact._tag === tag && fact.version === version).length;
+const count = (
+  all: ReadonlyArray<{ readonly _tag: string; readonly version: string }>,
+  tag: string,
+  version: string,
+) => all.filter((fact) => fact._tag === tag && fact.version === version).length;
 
 const BYTES = new Uint8Array([7, 7]);
 
@@ -105,7 +114,12 @@ it.effect.prop(
       // (c1) and (c2): the store's call answers and waits; the sign of its version runs, or the call goes first, as drawn.
       for (const call of ["generate", "rotate"] as const) {
         const gate: Gate = { armed: undefined };
-        const deps = Layer.mergeAll(MemoryStore.layer(), stand.layer, MemoryStore.recorder, MemoryStore.publicKeys);
+        const deps = Layer.mergeAll(
+          MemoryStore.layer(),
+          stand.layer,
+          MemoryStore.recorder,
+          MemoryStore.publicKeys,
+        );
 
         yield* Effect.gen(function* () {
           if (call === "rotate") {
@@ -132,20 +146,39 @@ it.effect.prop(
           const made = yield* Fiber.join(running);
           const all = yield* facts;
 
-          expect(signed.version, `${call}, ${texture.first} first: the sign is of the new version`).toBe(made.version);
+          expect(
+            signed.version,
+            `${call}, ${texture.first} first: the sign is of the new version`,
+          ).toBe(made.version);
 
           if (call === "rotate") {
-            expect(count(all, "Rotated", made.version), `${call}, ${texture.first} first: one Rotated`).toBe(1);
+            expect(
+              count(all, "Rotated", made.version),
+              `${call}, ${texture.first} first: one Rotated`,
+            ).toBe(1);
           } else {
-            expect(count(all, "Generated", made.version), `${call}, ${texture.first} first: one Generated`).toBe(1);
-            expect(count(all, "Rotated", made.version), `${call}, ${texture.first} first: no Rotated`).toBe(0);
+            expect(
+              count(all, "Generated", made.version),
+              `${call}, ${texture.first} first: one Generated`,
+            ).toBe(1);
+            expect(
+              count(all, "Rotated", made.version),
+              `${call}, ${texture.first} first: no Rotated`,
+            ).toBe(0);
           }
 
           const kept = (yield* key.publicKeys).map((each) => each.version);
 
-          expect(kept[0], `${call}, ${texture.first} first: the new key is kept, newest first`).toBe(made.version);
-          expect(new Set(kept).size, `${call}, ${texture.first} first: each version once`).toBe(kept.length);
-        }).pipe(Effect.provide(generateEnvironment([gatedMemory(gate)], [key], routesOf([key]), deps)));
+          expect(
+            kept[0],
+            `${call}, ${texture.first} first: the new key is kept, newest first`,
+          ).toBe(made.version);
+          expect(new Set(kept).size, `${call}, ${texture.first} first: each version once`).toBe(
+            kept.length,
+          );
+        }).pipe(
+          Effect.provide(generateEnvironment([gatedMemory(gate)], [key], routesOf([key]), deps)),
+        );
       }
 
       // (c3) the first name's rotate is held inside its own lock, at its keep; the second name's rotate still runs to its end.
@@ -156,7 +189,12 @@ it.effect.prop(
         open: yield* Deferred.make<void>(),
       };
       const twoItems = [...routesOf([key], "first-item"), ...routesOf([other], "second-item")];
-      const deps = Layer.mergeAll(MemoryStore.layer(), stand.layer, MemoryStore.recorder, heldKeeps(hold));
+      const deps = Layer.mergeAll(
+        MemoryStore.layer(),
+        stand.layer,
+        MemoryStore.recorder,
+        heldKeeps(hold),
+      );
 
       yield* Effect.gen(function* () {
         yield* generateAs(key, key.object);
@@ -170,15 +208,18 @@ it.effect.prop(
 
         yield* Effect.repeat(Effect.yieldNow, { times: 200 });
 
-        expect(second.pollUnsafe() !== undefined, "the second name's rotate ends while the first's lock is held").toBe(
-          true,
-        );
+        expect(
+          second.pollUnsafe() !== undefined,
+          "the second name's rotate ends while the first's lock is held",
+        ).toBe(true);
         expect(first.pollUnsafe(), "and the first is still held").toBeUndefined();
 
         yield* Deferred.succeed(hold.open, undefined);
         yield* Fiber.join(first);
         yield* Fiber.join(second);
-      }).pipe(Effect.provide(generateEnvironment([MemoryStore.store], [key, other], twoItems, deps)));
+      }).pipe(
+        Effect.provide(generateEnvironment([MemoryStore.store], [key, other], twoItems, deps)),
+      );
     }),
   { arbitrary: { runs: 100, seed: SEED } },
 );

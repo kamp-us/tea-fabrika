@@ -1,7 +1,14 @@
 // A7: the revision counts accepted changes and cannot be changed by a caller.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
-import { finalFixture, historyFor, kept, sceneTexture, startProject } from "./History.test-support.ts";
+
+import {
+  finalFixture,
+  historyFor,
+  kept,
+  sceneTexture,
+  startProject,
+} from "./History.test-support.ts";
 import { SEED } from "./Keys.test-support.ts";
 
 // A7. Plant: start at 0; skip the count in the revoke path.
@@ -23,7 +30,9 @@ it.effect.prop(
         expect(project.revision, "apply never changes the project it is called on").toBe(before);
 
         if (Result.isSuccess(applied)) {
-          expect(applied.success.revision, `an accepted ${step.move._} is one more`).toBe(before + 1);
+          expect(applied.success.revision, `an accepted ${step.move._} is one more`).toBe(
+            before + 1,
+          );
           project = applied.success;
 
           if (step.move._ === "grant" || step.move._ === "revoke") {
@@ -41,7 +50,9 @@ it.effect.prop(
       // Both paths are reached across the history and the fixture: a grant and a revoke each count once.
       const fixture = finalFixture(scene);
 
-      expect(fixture.project.revision, "the fixture's created, grants and revokes").toBe(fixture.signed.length);
+      expect(fixture.project.revision, "the fixture's created, grants and revokes").toBe(
+        fixture.signed.length,
+      );
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );

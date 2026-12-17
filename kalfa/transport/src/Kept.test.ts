@@ -5,8 +5,20 @@
 // built answer schema is a union whose first member's `answer` is the app's.
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
+
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Array as Arr, Context, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Schema,
+} from "effect";
+
 import type { Attached } from "./cloudflare/internal/attachment.ts";
 import * as Held from "./cloudflare/internal/held.ts";
 import { Format, Transport } from "./index.ts";
@@ -55,7 +67,9 @@ const proofIn = (schema: unknown): Option.Option<unknown> =>
 /** The app's schema inside a built answer schema: a union whose first member is the answer's struct. */
 const answerIn = (schema: unknown): Option.Option<unknown> => {
   const first: unknown =
-    Predicate.hasProperty(schema, "members") && Array.isArray(schema.members) ? schema.members[0] : undefined;
+    Predicate.hasProperty(schema, "members") && Array.isArray(schema.members)
+      ? schema.members[0]
+      : undefined;
 
   return Predicate.hasProperty(first, "fields") && Predicate.hasProperty(first.fields, "answer")
     ? Option.some(first.fields.answer)
@@ -63,7 +77,9 @@ const answerIn = (schema: unknown): Option.Option<unknown> => {
 };
 
 /** A socket's attachment in memory, kept as the platform keeps it: encoded, and cloned. Every schema it is handed goes to `seen`. */
-const attachment = (seen: (schema: unknown) => void): Pick<Attached, "getAttachment" | "setAttachment"> => {
+const attachment = (
+  seen: (schema: unknown) => void,
+): Pick<Attached, "getAttachment" | "setAttachment"> => {
   let kept: unknown = undefined;
 
   return {
@@ -112,7 +128,8 @@ const appSchemas = (draw: Parameters<typeof helloCases>[0]): ReadonlyArray<AppSc
 ];
 
 /** A value in its JSON form under its schema, as a frame holds it. */
-const jsonOf = (each: AppSchema) => Schema.encodeUnknownSync(Schema.toCodecJson(each.schema))(each.value);
+const jsonOf = (each: AppSchema) =>
+  Schema.encodeUnknownSync(Schema.toCodecJson(each.schema))(each.value);
 
 /** The value of a frame's `params`. */
 const frameValue = (frame: string) => recordFrom(parsed(frame).params).value;
@@ -123,7 +140,8 @@ const grouped = () => {
 
   return {
     built,
-    add: (app: unknown, schema: unknown) => built.set(app, (built.get(app) ?? new Set()).add(schema)),
+    add: (app: unknown, schema: unknown) =>
+      built.set(app, (built.get(app) ?? new Set()).add(schema)),
   };
 };
 
@@ -212,7 +230,9 @@ it.effect.prop(
         })
         .filter(([first, second]) => !Schema.is(second.schema)(first.value));
 
-      expect(pairs.length, "pairs whose values do not cross are reached").toBeGreaterThanOrEqual(VALUE_CLASSES.length);
+      expect(pairs.length, "pairs whose values do not cross are reached").toBeGreaterThanOrEqual(
+        VALUE_CLASSES.length,
+      );
 
       for (const pair of pairs) {
         for (const each of pair) {
@@ -237,7 +257,9 @@ it.effect.prop(
             ping: Duration.millis(1),
             answer: each.value,
           });
-          expect(recordFrom(frameValue(frame)).answer, `${each.name}: the answer`).toEqual(jsonOf(each));
+          expect(recordFrom(frameValue(frame)).answer, `${each.name}: the answer`).toEqual(
+            jsonOf(each),
+          );
         }
 
         const sockets = pair.map(() => attachment(() => undefined));
@@ -290,7 +312,9 @@ const useAndDrop = (seeds: Parameters<typeof valueClasses>[0], refs: Array<WeakR
       keep(schema);
 
       yield* Transport.challenge(schema)(value);
-      const proof = Schema.decodeUnknownSync(Schema.Json)(Schema.encodeUnknownSync(Schema.toCodecJson(schema))(value));
+      const proof = Schema.decodeUnknownSync(Schema.Json)(
+        Schema.encodeUnknownSync(Schema.toCodecJson(schema))(value),
+      );
       yield* Transport.accept({ versions: [1], hello: schema })(
         notification("hello", { versions: [1], features: [], proof }),
       );
@@ -320,9 +344,10 @@ it("K3 nothing is kept for an app schema the app dropped: 200 app schemas made, 
   gc();
 
   expect(made, "every app schema is made").toBe(DROPPED);
-  expect(refs.length, "the app schema, its hello, answer and held schemas are each seen").toBeGreaterThanOrEqual(
-    4 * DROPPED,
-  );
+  expect(
+    refs.length,
+    "the app schema, its hello, answer and held schemas are each seen",
+  ).toBeGreaterThanOrEqual(4 * DROPPED);
   expect(refs.filter((ref) => ref.deref() !== undefined).length, "none is kept").toBe(0);
 });
 
@@ -394,5 +419,7 @@ it("K5 a format that lives on keeps nothing for an app schema the app dropped: 2
   expect(made, "every app schema is made").toBe(DROPPED);
   expect(refs.length, "each app schema and its codec are seen").toBe(2 * DROPPED);
   expect(refs.filter((ref) => ref.deref() !== undefined).length, "none is kept").toBe(0);
-  expect(format.codecFor(Proof), "the format is still held and still caches").toBe(format.codecFor(Proof));
+  expect(format.codecFor(Proof), "the format is still held and still caches").toBe(
+    format.codecFor(Proof),
+  );
 });

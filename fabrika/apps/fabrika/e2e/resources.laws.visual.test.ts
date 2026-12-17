@@ -14,10 +14,11 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { join, resolve } from "node:path";
-import { String as Str, Array as Arr, Clock, Effect, Formatter, Schema } from "effect";
 
+import { String as Str, Array as Arr, Clock, Effect, Formatter, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it, type TestContext } from "vitest";
+
 import { suite as scopedSuite } from "./p14.test-support.ts";
 
 const APP = resolve(import.meta.dirname, "..");
@@ -35,11 +36,18 @@ const Row = Schema.Struct({
 
 type Row = typeof Row.Type;
 
-type Fault = { readonly at: string; readonly kind: "setup" | "test" | "hold" | "timeout" | "trace" };
+type Fault = {
+  readonly at: string;
+  readonly kind: "setup" | "test" | "hold" | "timeout" | "trace";
+};
 
 const KINDS = ["setup", "test", "hold", "timeout", "trace"] as const;
 
-type Ended = { readonly code: number | null; readonly signal: NodeJS.Signals | null; readonly ms: number };
+type Ended = {
+  readonly code: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly ms: number;
+};
 
 const rows = (file: string): ReadonlyArray<Row> =>
   existsSync(file)
@@ -62,7 +70,11 @@ type Target = { readonly file: string; readonly test: string; readonly label: st
 
 const ONE_FILE: Target = { file: "one-file.visual.test.ts", test: "S1.5", label: "P14 slice 1" };
 
-const FIRST_WINDOW: Target = { file: "first-window.visual.test.ts", test: "L11", label: "P14 slice 2" };
+const FIRST_WINDOW: Target = {
+  file: "first-window.visual.test.ts",
+  test: "L11",
+  label: "P14 slice 2",
+};
 
 const suite = (trace: string, fault: Fault | undefined, target: Target) =>
   Effect.acquireRelease(
@@ -100,7 +112,9 @@ const suite = (trace: string, fault: Fault | undefined, target: Target) =>
 
       const ended = Effect.callback<Ended>((resume) => {
         child.once("exit", (code, signal) =>
-          resume(Effect.map(Clock.currentTimeMillis, (now) => ({ code, signal, ms: now - started }))),
+          resume(
+            Effect.map(Clock.currentTimeMillis, (now) => ({ code, signal, ms: now - started })),
+          ),
         );
       });
 
@@ -109,7 +123,10 @@ const suite = (trace: string, fault: Fault | undefined, target: Target) =>
     ({ child }) =>
       Effect.sync(() => {
         // Natural exit is checked first. This guard runs only after the observation.
-        for (const pid of [...Arr.flatMap(rows(trace), (row) => (row.pid === undefined ? [] : [row.pid])), child.pid]) {
+        for (const pid of [
+          ...Arr.flatMap(rows(trace), (row) => (row.pid === undefined ? [] : [row.pid])),
+          child.pid,
+        ]) {
           if (pid !== undefined && alive(pid)) {
             process.kill(pid, "SIGKILL");
           }
@@ -226,7 +243,9 @@ const run = (fault: Fault | undefined, signal: NodeJS.Signals, target: Target = 
       const acquired = Arr.flatMap(seen, (r) => (r.acquired === undefined ? [] : [r.acquired]));
       const released = Arr.flatMap(seen, (r) => (r.released === undefined ? [] : [r.released]));
       const label = Formatter.format(fault ?? "plain");
-      expect(acquired.length, `${label}: the child reached its first acquisition`).toBeGreaterThan(0);
+      expect(acquired.length, `${label}: the child reached its first acquisition`).toBeGreaterThan(
+        0,
+      );
 
       if (fault !== undefined) {
         expect(acquired, `${label}: the selected acquisition was reached`).toContain(fault.at);
@@ -240,9 +259,15 @@ const run = (fault: Fault | undefined, signal: NodeJS.Signals, target: Target = 
       }
 
       if (fault === undefined) {
-        expect(end, `${label}: a passing suite exits 0 by itself`).toMatchObject({ code: 0, signal: null });
+        expect(end, `${label}: a passing suite exits 0 by itself`).toMatchObject({
+          code: 0,
+          signal: null,
+        });
       } else if (fault.kind === "hold") {
-        expect(end.code !== null || end.signal !== null, `${label}: an interrupted suite exits`).toBe(true);
+        expect(
+          end.code !== null || end.signal !== null,
+          `${label}: an interrupted suite exits`,
+        ).toBe(true);
       } else {
         expect(end.signal, `${label}: a failing suite exits by itself`).toBeNull();
         expect(end.code, `${label}: a failing suite exits non-zero`).not.toBe(0);
@@ -250,10 +275,15 @@ const run = (fault: Fault | undefined, signal: NodeJS.Signals, target: Target = 
 
       if (fault?.kind !== "hold") {
         // Every acquisition is released, the last acquired first.
-        expect(released, `${label}: every resource released in reverse order`).toEqual([...acquired].reverse());
+        expect(released, `${label}: every resource released in reverse order`).toEqual(
+          [...acquired].reverse(),
+        );
       }
 
-      expect(yield* leftBehind(seen), `${label}: no owned process, listener or home outlives the child`).toEqual({
+      expect(
+        yield* leftBehind(seen),
+        `${label}: no owned process, listener or home outlives the child`,
+      ).toEqual({
         pids: [],
         ports: [],
         homes: [],
@@ -291,7 +321,9 @@ const walk = async (target: Target, context: TestContext) => {
   const kinds = new Set<string>();
 
   const available =
-    target === FIRST_WINDOW ? KINDS : Arr.filter(KINDS, (kind) => kind !== "timeout" && kind !== "trace");
+    target === FIRST_WINDOW
+      ? KINDS
+      : Arr.filter(KINDS, (kind) => kind !== "timeout" && kind !== "trace");
 
   await fc.assert(
     fc.asyncProperty(
@@ -309,10 +341,13 @@ const walk = async (target: Target, context: TestContext) => {
           const pending = Arr.filter(available, (k) => !kinds.has(k));
 
           const kind =
-            pending.length > 0 ? pending[pickKind % pending.length]! : available[pickKind % available.length]!;
+            pending.length > 0
+              ? pending[pickKind % pending.length]!
+              : available[pickKind % available.length]!;
 
           // Only an acquisition the real run reached is a fault point; a test failure comes after all.
-          const at = kind === "test" ? reached[reached.length - 1]! : reached[pick % reached.length]!;
+          const at =
+            kind === "test" ? reached[reached.length - 1]! : reached[pick % reached.length]!;
           kinds.add(kind);
           // SAFETY: the generator above draws only "SIGTERM" or "SIGINT", both NodeJS.Signals.
           await scopedSuite(run({ at, kind }, signal as NodeJS.Signals, target), context);

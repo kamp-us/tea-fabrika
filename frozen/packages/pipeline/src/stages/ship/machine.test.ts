@@ -2,6 +2,7 @@ import { applyCell } from "@demlik/tea";
 import { run } from "@demlik/tea/effect";
 import { Effect, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import type { ShipFacts } from "./facts.ts";
 import {
   type ChecksSub,
@@ -63,7 +64,9 @@ const facts = (patch: Partial<ShipFacts> = {}): ShipFacts => ({
 });
 
 /** The code review, with this verdict at the head. */
-const code = (verdict: "failed" | "missing"): ShipFacts["reviews"] => [{ kind: "review-code", verdict }];
+const code = (verdict: "failed" | "missing"): ShipFacts["reviews"] => [
+  { kind: "review-code", verdict },
+];
 
 const pending = (head = "abc1234") => facts({ head, checks: "pending" });
 const red = (head = "abc1234") => facts({ head, checks: "red" });
@@ -141,7 +144,9 @@ async function drive(script: Script, machine = patient) {
             return answer === "fails"
               ? broke
               : Effect.succeed(
-                  answer === "merged" ? { reading: "merged" as const, commit: MERGE } : { reading: answer },
+                  answer === "merged"
+                    ? { reading: "merged" as const, commit: MERGE }
+                    : { reading: answer },
                 );
           }),
         ship_finish: (cmd: ReturnType<typeof finish>) =>
@@ -192,7 +197,14 @@ async function drive(script: Script, machine = patient) {
   }
 
   const left = { reads, reruns, settles, enqueues, merges };
-  return { outcome: end.outcome, sent, types: sent.map((cmd) => cmd.type), waitedOn, listened, left };
+  return {
+    outcome: end.outcome,
+    sent,
+    types: sent.map((cmd) => cmd.type),
+    waitedOn,
+    listened,
+    left,
+  };
 }
 
 /** Every scripted answer was used: the machine asked for nothing less than the script says. */
@@ -266,7 +278,11 @@ describe("a pull request with nothing in its way", () => {
 
 describe("a stop at the gate ends the run at once", () => {
   it.each<[string, Partial<ShipFacts>, ShipOutcome]>([
-    ["already merged", { state: "merged" }, { kind: "done", part: false, commit: "abc1234", cleanup: "not_run" }],
+    [
+      "already merged",
+      { state: "merged" },
+      { kind: "done", part: false, commit: "abc1234", cleanup: "not_run" },
+    ],
     [
       "already merged, as a part",
       { state: "merged", ticket: PART },
@@ -275,9 +291,21 @@ describe("a stop at the gate ends the run at once", () => {
     ["a closed pull request", { state: "closed" }, { kind: "skip", why: "closed" }],
     ["a draft", { state: "draft" }, { kind: "skip", why: "draft" }],
     ["not ours", { ours: false }, { kind: "skip", why: "not_ours" }],
-    ["conflicts with main", { mergeable: "conflicts" }, { kind: "send", to: "builder", why: "conflicts" }],
-    ["a failed review", { reviews: code("failed") }, { kind: "send", to: "builder", why: "review_failed" }],
-    ["a missing review", { reviews: code("missing") }, { kind: "send", to: "reviewer", why: "no_review" }],
+    [
+      "conflicts with main",
+      { mergeable: "conflicts" },
+      { kind: "send", to: "builder", why: "conflicts" },
+    ],
+    [
+      "a failed review",
+      { reviews: code("failed") },
+      { kind: "send", to: "builder", why: "review_failed" },
+    ],
+    [
+      "a missing review",
+      { reviews: code("missing") },
+      { kind: "send", to: "reviewer", why: "no_review" },
+    ],
     ["reviews nobody could read", { reviews: null }, { kind: "stuck", why: "reviews_unknown" }],
     [
       "a person's open comment",
@@ -290,7 +318,11 @@ describe("a stop at the gate ends the run at once", () => {
       { kind: "send", to: "builder", why: "bot_comment" },
     ],
     ["a missing approval", { approval: "missing" }, { kind: "ask", who: "owner", for: "approval" }],
-    ["an approval nobody could read", { approval: "unknown" }, { kind: "stuck", why: "approval_unknown" }],
+    [
+      "an approval nobody could read",
+      { approval: "unknown" },
+      { kind: "stuck", why: "approval_unknown" },
+    ],
     ["stuck checks", { checks: "stuck" }, { kind: "stuck", why: "checks_stuck" }],
     ["mergeable not known", { mergeable: "unknown" }, { kind: "stuck", why: "merge_unknown" }],
   ])("%s: the one read, and no Cmd after it", async (_name, patch, expected) => {
@@ -376,7 +408,14 @@ describe("red checks are run again once, then the builder", () => {
     });
 
     expect(outcome).toEqual(LANDED);
-    expect(sent).toEqual([READ, READ, rerunOf("abc1234"), READ, enqueueOf("abc1234"), finishOf("abc1234")]);
+    expect(sent).toEqual([
+      READ,
+      READ,
+      rerunOf("abc1234"),
+      READ,
+      enqueueOf("abc1234"),
+      finishOf("abc1234"),
+    ]);
     // The same Listen for the first run of the checks and for the re-run. The second is told which run was started again.
     expect(waitedOn).toEqual([WAIT, { ...AT, after: RERAN }]);
     expect(left).toEqual(NOTHING_LEFT);
@@ -450,7 +489,13 @@ describe("a branch that moves under the enqueue", () => {
     });
 
     expect(outcome).toEqual(LANDED);
-    expect(sent).toEqual([READ, enqueueOf("abc1234"), READ, enqueueOf("def5678"), finishOf("def5678")]);
+    expect(sent).toEqual([
+      READ,
+      enqueueOf("abc1234"),
+      READ,
+      enqueueOf("def5678"),
+      finishOf("def5678"),
+    ]);
     expect(listened).toEqual([{ pr: PR, head: "def5678" }]);
   });
 
@@ -607,7 +652,11 @@ describe("a repository with no merge queue", () => {
   });
 
   it("a merge that breaks: nobody knows whether it merged, so it stops, and nothing tidies up", async () => {
-    const { outcome, sent } = await drive({ facts: [clear], enqueue: ["no_queue"], merge: ["fails"] });
+    const { outcome, sent } = await drive({
+      facts: [clear],
+      enqueue: ["no_queue"],
+      merge: ["fails"],
+    });
 
     expect(outcome).toEqual({ kind: "stuck", why: "merge_failed" });
     expect(sent).toEqual([READ, enqueueOf("abc1234"), mergeOf("abc1234")]);
@@ -700,7 +749,11 @@ describe("a machine is made with its own settings", () => {
 
   it("a run keeps the limits it started with, whatever machine steps it later", () => {
     const hasty = createShip({ waits: { checksMs: 5, queueMs: 6 } });
-    const [reading] = applyCell<Ship, AnyMsg, ShipCmd>(hasty, { phase: "idle" }, { type: "start", pr: PR });
+    const [reading] = applyCell<Ship, AnyMsg, ShipCmd>(
+      hasty,
+      { phase: "idle" },
+      { type: "start", pr: PR },
+    );
     // Saved, and picked up by a machine made with other numbers.
     const [waiting] = applyCell<Ship, AnyMsg, ShipCmd>(patient, reading, {
       type: readShipFacts.okType,
@@ -732,7 +785,13 @@ const going = { ready: READY, landing: "whole" } as const;
 const STATES = {
   idle: { phase: "idle" },
   reading: { phase: "reading", ...sofar, asked: readCmd },
-  rerunning: { phase: "rerunning", ...sofar, head: "abc1234", rerunFor: "abc1234", asked: rerunCmd },
+  rerunning: {
+    phase: "rerunning",
+    ...sofar,
+    head: "abc1234",
+    rerunFor: "abc1234",
+    asked: rerunCmd,
+  },
   waiting: { phase: "waiting", ...sofar, head: "abc1234", after: [], waited: 1 },
   enqueueing: { phase: "enqueueing", ...sofar, ...going, asked: enqueueCmd },
   merging: { phase: "merging", ...sofar, ...going, asked: mergeCmd },
@@ -763,8 +822,14 @@ const MSGS: readonly { readonly msg: AnyMsg; readonly heardIn: Ship["phase"] }[]
     msg: { type: merge.okType, cmd: mergeCmd, value: { reading: "merged", commit: MERGE } },
     heardIn: "merging",
   },
-  { msg: { type: merge.okType, cmd: mergeCmd, value: { reading: "head_moved" } }, heardIn: "merging" },
-  { msg: { type: merge.okType, cmd: mergeCmd, value: { reading: "conflicts" } }, heardIn: "merging" },
+  {
+    msg: { type: merge.okType, cmd: mergeCmd, value: { reading: "head_moved" } },
+    heardIn: "merging",
+  },
+  {
+    msg: { type: merge.okType, cmd: mergeCmd, value: { reading: "conflicts" } },
+    heardIn: "merging",
+  },
   { msg: { type: merge.errType, cmd: mergeCmd, error: failure }, heardIn: "merging" },
   { msg: { type: "ship_queue", ...AT, reading: "landed", commit: MERGE }, heardIn: "queued" },
   { msg: { type: "ship_queue", ...AT, reading: "ejected" }, heardIn: "queued" },
@@ -806,24 +871,34 @@ describe("a Msg that arrives in the wrong phase", () => {
     const other = { pr: "https://github.com/example/repo/pull/8", head: "abc1234" };
 
     expect(step(STATES.waiting, { type: "ship_checks", ...other })).toEqual([STATES.waiting, []]);
-    expect(step(STATES.waiting, { type: "ship_checks_overdue", ...other, wait: 1 })).toEqual([STATES.waiting, []]);
-    expect(step(STATES.queued, { type: "ship_queue", ...other, reading: "landed", commit: MERGE })).toEqual([
+    expect(step(STATES.waiting, { type: "ship_checks_overdue", ...other, wait: 1 })).toEqual([
+      STATES.waiting,
+      [],
+    ]);
+    expect(
+      step(STATES.queued, { type: "ship_queue", ...other, reading: "landed", commit: MERGE }),
+    ).toEqual([STATES.queued, []]);
+    expect(step(STATES.queued, { type: "ship_queue_overdue", ...other })).toEqual([
       STATES.queued,
       [],
     ]);
-    expect(step(STATES.queued, { type: "ship_queue_overdue", ...other })).toEqual([STATES.queued, []]);
   });
 
   it("ignores a Listen's or a clock's word about an older head", () => {
     const older = { pr: PR, head: "0ld0ld0" };
 
     expect(step(STATES.waiting, { type: "ship_checks", ...older })).toEqual([STATES.waiting, []]);
-    expect(step(STATES.waiting, { type: "ship_checks_overdue", ...older, wait: 1 })).toEqual([STATES.waiting, []]);
-    expect(step(STATES.queued, { type: "ship_queue", ...older, reading: "landed", commit: MERGE })).toEqual([
+    expect(step(STATES.waiting, { type: "ship_checks_overdue", ...older, wait: 1 })).toEqual([
+      STATES.waiting,
+      [],
+    ]);
+    expect(
+      step(STATES.queued, { type: "ship_queue", ...older, reading: "landed", commit: MERGE }),
+    ).toEqual([STATES.queued, []]);
+    expect(step(STATES.queued, { type: "ship_queue_overdue", ...older })).toEqual([
       STATES.queued,
       [],
     ]);
-    expect(step(STATES.queued, { type: "ship_queue_overdue", ...older })).toEqual([STATES.queued, []]);
   });
 
   it("ignores the clock of an earlier wait on the same head", () => {
@@ -851,10 +926,21 @@ describe("a Msg that arrives in the wrong phase", () => {
       asked: rerunChecks({ pr: PR, head: "def5678", intent: `ship/${PR}/rerun/def5678` }),
     };
 
-    expect(step(enqueueing, { type: enqueue.okType, cmd: enqueueCmd, value: "head_moved" })).toEqual([enqueueing, []]);
-    expect(step(enqueueing, { type: enqueue.errType, cmd: enqueueCmd, error: failure })).toEqual([enqueueing, []]);
-    expect(step(rerunning, { type: rerunChecks.okType, cmd: rerunCmd, value: RERAN })).toEqual([rerunning, []]);
-    expect(step(rerunning, { type: rerunChecks.errType, cmd: rerunCmd, error: failure })).toEqual([rerunning, []]);
+    expect(
+      step(enqueueing, { type: enqueue.okType, cmd: enqueueCmd, value: "head_moved" }),
+    ).toEqual([enqueueing, []]);
+    expect(step(enqueueing, { type: enqueue.errType, cmd: enqueueCmd, error: failure })).toEqual([
+      enqueueing,
+      [],
+    ]);
+    expect(step(rerunning, { type: rerunChecks.okType, cmd: rerunCmd, value: RERAN })).toEqual([
+      rerunning,
+      [],
+    ]);
+    expect(step(rerunning, { type: rerunChecks.errType, cmd: rerunCmd, error: failure })).toEqual([
+      rerunning,
+      [],
+    ]);
   });
 });
 
@@ -882,10 +968,9 @@ describe("the exact Cmd each step sends", () => {
   });
 
   it("checks still running send nothing: the machine waits, and numbers the wait", () => {
-    expect(step(STATES.reading, { type: readShipFacts.okType, cmd: readCmd, value: pending() })).toEqual([
-      STATES.waiting,
-      [],
-    ]);
+    expect(
+      step(STATES.reading, { type: readShipFacts.okType, cmd: readCmd, value: pending() }),
+    ).toEqual([STATES.waiting, []]);
   });
 
   it("red checks send the re-run of that head, once, and remember the head", () => {
@@ -904,16 +989,15 @@ describe("the exact Cmd each step sends", () => {
       [],
     ]);
     // Red at a new head: a re-run of its own.
-    expect(step(again, { type: readShipFacts.okType, cmd: readCmd, value: red("def5678") })[1]).toEqual([
-      rerunOf("def5678"),
-    ]);
+    expect(
+      step(again, { type: readShipFacts.okType, cmd: readCmd, value: red("def5678") })[1],
+    ).toEqual([rerunOf("def5678")]);
   });
 
   it("a re-run that was taken sends nothing more: the machine waits on the same checks", () => {
-    expect(step(STATES.rerunning, { type: rerunChecks.okType, cmd: rerunCmd, value: RERAN })).toEqual([
-      { ...STATES.waiting, rerunFor: "abc1234", after: RERAN },
-      [],
-    ]);
+    expect(
+      step(STATES.rerunning, { type: rerunChecks.okType, cmd: rerunCmd, value: RERAN }),
+    ).toEqual([{ ...STATES.waiting, rerunFor: "abc1234", after: RERAN }, []]);
   });
 
   it("checks that settled send a fresh read, and keep what the run remembers", () => {
@@ -926,10 +1010,9 @@ describe("the exact Cmd each step sends", () => {
   });
 
   it("queued sends nothing: the machine waits on its Listen", () => {
-    expect(step(STATES.enqueueing, { type: enqueue.okType, cmd: enqueueCmd, value: "queued" })).toEqual([
-      STATES.queued,
-      [],
-    ]);
+    expect(
+      step(STATES.enqueueing, { type: enqueue.okType, cmd: enqueueCmd, value: "queued" }),
+    ).toEqual([STATES.queued, []]);
   });
 
   it("a moved head sends a fresh read and counts the move", () => {
@@ -944,10 +1027,9 @@ describe("the exact Cmd each step sends", () => {
   });
 
   it("landed sends the tidy-up, once", () => {
-    expect(step(STATES.queued, { type: "ship_queue", ...AT, reading: "landed", commit: MERGE })).toEqual([
-      STATES.finishing,
-      [finishOf("abc1234")],
-    ]);
+    expect(
+      step(STATES.queued, { type: "ship_queue", ...AT, reading: "landed", commit: MERGE }),
+    ).toEqual([STATES.finishing, [finishOf("abc1234")]]);
   });
 
   it("a limit reached sends nothing", () => {

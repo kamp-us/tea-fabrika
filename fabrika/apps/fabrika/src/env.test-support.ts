@@ -50,8 +50,10 @@ const changeEnv = (values: Readonly<Record<string, string>>, kept: ReadonlyArray
   });
 
 /** `changeEnv` for the scope: its release puts every saved variable back. */
-export const scopedEnv = (values: Readonly<Record<string, string>>, kept: ReadonlyArray<string> = []) =>
-  Effect.acquireRelease(changeEnv(values, kept), (restore) => Effect.sync(restore));
+export const scopedEnv = (
+  values: Readonly<Record<string, string>>,
+  kept: ReadonlyArray<string> = [],
+) => Effect.acquireRelease(changeEnv(values, kept), (restore) => Effect.sync(restore));
 
 /** For the scope, changes nothing now, and its release puts each of `keys` back as it was. */
 export const keptEnv = (keys: ReadonlyArray<string>) => scopedEnv({}, keys);

@@ -14,13 +14,22 @@ import { heldPort } from "./port.test-support.ts";
 const Failure = Schema.Struct({ reason: Schema.String });
 
 export const settingsFixture = <A extends StartsTest.Fixture>(config: A) => {
-  const { port: _port, person: _person, founder: _founder, window: _window, values: _values, ...rest } = config;
+  const {
+    port: _port,
+    person: _person,
+    founder: _founder,
+    window: _window,
+    values: _values,
+    ...rest
+  } = config;
 
   return StartsTest.fixture(config).pipe(Effect.map((input) => ({ ...rest, ...input })));
 };
 
 // Startup allocates its own identity; direct Worker fixtures still need a complete envelope.
-export const startupFixture = <A extends StartsTest.Fixture & { readonly home: string }>(config: A) =>
+export const startupFixture = <A extends StartsTest.Fixture & { readonly home: string }>(
+  config: A,
+) =>
   settingsFixture(config).pipe(
     Effect.map(({ start: _start, ...input }) => ({
       ...input,

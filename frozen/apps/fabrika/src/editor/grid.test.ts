@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { gridOf } from "./grid.ts";
 
 // The test grid itself: the few things a terminal does that the line editor's tests lean on.

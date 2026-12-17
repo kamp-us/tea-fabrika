@@ -1,5 +1,6 @@
 // A step's walk of a stream, as the laws read one: `tx.read` from a revision, then again after each page's `next`, until it is none (ticket 2900).
 import { Option } from "effect";
+
 import type { Entry, Revision } from "./Entry.ts";
 import type { Page, StepReadOptions, Transaction } from "./Ledger.ts";
 

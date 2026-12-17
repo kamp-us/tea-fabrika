@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
+
 import { defineProgram, end, kind, viewOf } from "./program.ts";
 import { input, output } from "./shape.ts";
 import { type InputMsgOf, readInput, type WindowProps } from "./view.ts";
@@ -10,7 +11,11 @@ import { type InputMsgOf, readInput, type WindowProps } from "./view.ts";
 // own package; this is what the program and a host see of it.
 
 const count = defineMachine({
-  types: { model: {} as { readonly n: number }, msg: {} as { readonly type: "plus" }, ctx: undefined },
+  types: {
+    model: {} as { readonly n: number },
+    msg: {} as { readonly type: "plus" },
+    ctx: undefined,
+  },
   cmds: [],
   init: (loaded) => [loaded ?? { n: 0 }, []],
   update: { plus: (s) => [{ n: s.n + 1 }, []] },
@@ -19,7 +24,9 @@ const count = defineMachine({
 const clicks = defineProgram({
   name: "clicks",
   description: "Counts the presses of plus until done, and says the count.",
-  inputs: { press: input(Schema.Literals(["plus", "done"]), "A press: plus counts one, done ends.") },
+  inputs: {
+    press: input(Schema.Literals(["plus", "done"]), "A press: plus counts one, done ends."),
+  },
   outputs: { total: output(Schema.Int, "The count, at the end.") },
   machines: {
     count: kind({
@@ -36,7 +43,8 @@ const clicks = defineProgram({
     Effect.gen(function* () {
       const counted = yield* machines.count.get("count").start();
       yield* serve({
-        press: (press) => (press === "plus" ? counted.dispatch({ type: "plus" }).pipe(Effect.orDie) : end),
+        press: (press) =>
+          press === "plus" ? counted.dispatch({ type: "plus" }).pipe(Effect.orDie) : end,
       });
       yield* send("total", counted.getState().n);
     }).pipe(Effect.scoped),

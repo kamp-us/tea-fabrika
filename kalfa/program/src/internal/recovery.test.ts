@@ -6,6 +6,7 @@ import type { FencedJournal } from "@demlik/tea/persistence";
 // answer was kept and whose confirmation was lost gets its tools' saved answers when it runs again.
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Option, Schema } from "effect";
+
 import { Program } from "../index.ts";
 import {
   after,
@@ -25,11 +26,22 @@ import {
   shown,
   subject,
 } from "../laws/support.test-support.ts";
-import { firstOutcomes, gotBy, Job, jobId, makeDesk, makeFar, runOf, toolDraws } from "../laws/tools.test-support.ts";
+import {
+  firstOutcomes,
+  gotBy,
+  Job,
+  jobId,
+  makeDesk,
+  makeFar,
+  runOf,
+  toolDraws,
+} from "../laws/tools.test-support.ts";
 import { memoryText } from "./journal.ts";
 
 /** The part of a line of the log this law reads: whether it confirms a delivery. */
-const Line = Schema.fromJsonString(Schema.Struct({ record: Schema.Struct({ _tag: Schema.String }) }));
+const Line = Schema.fromJsonString(
+  Schema.Struct({ record: Schema.Struct({ _tag: Schema.String }) }),
+);
 
 const confirms = (text: string): boolean =>
   Option.exists(Schema.decodeUnknownOption(Line)(text), (line) => line.record._tag === "confirmed");
@@ -50,7 +62,12 @@ const losing = (nth: number): FencedJournal => {
       if (!refused && counted > 0 && seen + counted >= nth) {
         refused = true;
 
-        return Promise.resolve({ _tag: "journal_io", operation: "append", message: "lost", uncertain: false });
+        return Promise.resolve({
+          _tag: "journal_io",
+          operation: "append",
+          message: "lost",
+          uncertain: false,
+        });
       }
 
       seen += counted;
@@ -86,7 +103,9 @@ it.effect.prop(
         first.map((message) => runsOf(world, "counting", message.id)),
         "no earlier body ran again",
       ).toEqual(first.map(() => 1));
-      expect(second.outputs.at(-1), "the second life shows what the first answer gave").toEqual(want);
+      expect(second.outputs.at(-1), "the second life shows what the first answer gave").toEqual(
+        want,
+      );
       expect(yield* kept(opened), "and the place keeps it").toEqual(want);
     }),
   { arbitrary: { runs: 100, seed: SEED } },
@@ -145,12 +164,17 @@ it.effect.prop(
       const one = yield* cut(program, world, opened, [...first, k], undefined, stopped.released);
       const second = yield* live(program, opened, next);
 
-      expect(refusals([...one.heard, ...second.heard]).includes(k.id), "step k's typed error was reported").toBe(true);
+      expect(
+        refusals([...one.heard, ...second.heard]).includes(k.id),
+        "step k's typed error was reported",
+      ).toBe(true);
       expect(
         [...first, k].map((message) => runsOf(world, "counting", message.id)),
         "no body of the first life ran again",
       ).toEqual([...first, k].map(() => 1));
-      expect(second.outputs, "the second life shows only its new steps").toEqual(shown(next, after([...first, k])));
+      expect(second.outputs, "the second life shows only its new steps").toEqual(
+        shown(next, after([...first, k])),
+      );
     }),
   { arbitrary: { runs: 100, seed: SEED } },
 );
@@ -165,8 +189,11 @@ it.effect.prop(
       const far = yield* makeFar;
       const first = draw.before.map((uses, id) => Job.make({ id, uses, side: false }));
       const k = Job.make({ id: first.length, uses: draw.uses, side: false });
-      const next = draw.later.map((uses, index) => Job.make({ id: k.id + 1 + index, uses, side: false }));
-      const hand = (jobs: ReadonlyArray<Job>) => jobs.map((job) => Program.deliver(job, { id: jobId(job.id) }));
+      const next = draw.later.map((uses, index) =>
+        Job.make({ id: k.id + 1 + index, uses, side: false }),
+      );
+      const hand = (jobs: ReadonlyArray<Job>) =>
+        jobs.map((job) => Program.deliver(job, { id: jobId(job.id) }));
       // Every step of the first life is confirmed once, so step k's confirmation is the one after theirs.
       const opened = yield* placeIn(losing(first.length + 1), "journal/lost");
       const run = runOf(desk, far);

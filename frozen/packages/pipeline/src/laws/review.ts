@@ -1,7 +1,14 @@
 import { structuralHash } from "@demlik/tea";
+
 import { type CriterionId, criterionId } from "../ids.ts";
 import { nameOf } from "../stages/outcome.ts";
-import { fileNote, gatherPack, type Review, type ReviewCmd, review } from "../stages/review/machine.ts";
+import {
+  fileNote,
+  gatherPack,
+  type Review,
+  type ReviewCmd,
+  review,
+} from "../stages/review/machine.ts";
 import type { Criterion, Deviations, Pack } from "../stages/review/pack.ts";
 import { noRun, type Settings } from "../stages/review/reviewer.ts";
 import type { Form, Row } from "../stages/review/sheet.ts";
@@ -65,7 +72,13 @@ const packAt = (head: string, checks: Pack["checks"]["state"], deviations: Devia
   rubrics: [{ kind: "review-code", text: "r" }],
 });
 
-const pass = (n: number): Row => ({ id: id(n), grade: "pass", where: [], says: "seen", limit: null });
+const pass = (n: number): Row => ({
+  id: id(n),
+  grade: "pass",
+  where: [],
+  says: "seen",
+  limit: null,
+});
 
 const passOf = (row: Row): Row => ({
   id: row.id,
@@ -98,7 +111,10 @@ export const FORMS: Readonly<Record<string, Form>> = {
     skipped: [],
   },
   "pass with a limit": {
-    rows: [{ id: id(1), grade: "pass", where: [], says: "seen", limit: "except the painted-shut one" }, pass(2)],
+    rows: [
+      { id: id(1), grade: "pass", where: [], says: "seen", limit: "except the painted-shut one" },
+      pass(2),
+    ],
     findings: [],
     skipped: [],
   },
@@ -208,7 +224,9 @@ export function reviewLaws<S extends Review>(): readonly Law<S, Msg, ReviewCmd>[
         );
 
         if (unmet.length > 0) {
-          return broke(`done, and criteria ${unmet.map((c) => c.id).join(", ")} have no pass row in the form`);
+          return broke(
+            `done, and criteria ${unmet.map((c) => c.id).join(", ")} have no pass row in the form`,
+          );
         }
 
         if (msg.form.findings.length > 0) {
@@ -257,24 +275,32 @@ export function reviewLaws<S extends Review>(): readonly Law<S, Msg, ReviewCmd>[
 
       return null;
     }),
-    agree<S, Msg, ReviewCmd>("the builder's text never changes a criterion or the outcome", (step) => {
-      const { msg, prev } = step;
-      const end = decided(step);
+    agree<S, Msg, ReviewCmd>(
+      "the builder's text never changes a criterion or the outcome",
+      (step) => {
+        const { msg, prev } = step;
+        const end = decided(step);
 
-      if (end === null || msg.type !== "review_reviewed" || prev.phase !== "reviewing") {
-        return null;
-      }
+        if (end === null || msg.type !== "review_reviewed" || prev.phase !== "reviewing") {
+          return null;
+        }
 
-      const { deviations, ...rest } = prev.brief;
-      const criteria = criteriaOfEnd(end)
-        .map((c) => `${c.from === "ticket" ? c.id : "added"} "${c.text}" ${c.state}`)
-        .join(", ");
-      return {
-        key: structuralHash({ brief: rest, form: msg.form, tries: prev.tries, limit: prev.limit }),
-        value: `${nameOf(end.outcome)} (${criteria || "no criteria"})`,
-        seen: `with deviations ${deviations.state}, the same form`,
-      };
-    }),
+        const { deviations, ...rest } = prev.brief;
+        const criteria = criteriaOfEnd(end)
+          .map((c) => `${c.from === "ticket" ? c.id : "added"} "${c.text}" ${c.state}`)
+          .join(", ");
+        return {
+          key: structuralHash({
+            brief: rest,
+            form: msg.form,
+            tries: prev.tries,
+            limit: prev.limit,
+          }),
+          value: `${nameOf(end.outcome)} (${criteria || "no criteria"})`,
+          seen: `with deviations ${deviations.state}, the same form`,
+        };
+      },
+    ),
     law<S, Msg, ReviewCmd>("a criterion's id, version and words are the ticket's", (step) => {
       const end = decided(step);
 
@@ -305,8 +331,12 @@ export function reviewLaws<S extends Review>(): readonly Law<S, Msg, ReviewCmd>[
         }
       }
 
-      const missing = ticket.filter((t) => !criteriaOfEnd(end).some((c) => c.from === "ticket" && c.id === t.id));
-      return missing.length > 0 ? `criteria ${missing.map((t) => t.id).join(", ")} were dropped` : null;
+      const missing = ticket.filter(
+        (t) => !criteriaOfEnd(end).some((c) => c.from === "ticket" && c.id === t.id),
+      );
+      return missing.length > 0
+        ? `criteria ${missing.map((t) => t.id).join(", ")} were dropped`
+        : null;
     }),
     law<S, Msg, ReviewCmd>("a pass with a named limit leaves the criterion open", (step) => {
       const end = decided(step);
@@ -318,7 +348,9 @@ export function reviewLaws<S extends Review>(): readonly Law<S, Msg, ReviewCmd>[
       const limited = step.msg.form.rows.flatMap((row) =>
         row.grade === "pass" && row.limit !== null ? [`${row.id} ("${row.limit}")`] : [],
       );
-      return limited.length > 0 ? `done, and criterion ${limited.join(", ")} passed with a limit` : null;
+      return limited.length > 0
+        ? `done, and criterion ${limited.join(", ")} passed with a limit`
+        : null;
     }),
     law<S, Msg, ReviewCmd>("an ended review sends nothing", (step) =>
       step.prev.phase === "over" && step.cmds.length > 0
@@ -336,7 +368,9 @@ export function showReviewMsg(m: Msg): string {
     case "review_pack_ok":
       return `pack at ${m.value.head}: checks ${m.value.checks.state}, deviations ${m.value.deviations.state}`;
     case "review_reviewed": {
-      const name = Object.entries(FORMS).find(([, f]) => structuralHash(f) === structuralHash(m.form))?.[0];
+      const name = Object.entries(FORMS).find(
+        ([, f]) => structuralHash(f) === structuralHash(m.form),
+      )?.[0];
       return `form "${name ?? "?"}" from ${m.head} run ${m.run}`;
     }
     case "review_failed":
@@ -363,7 +397,9 @@ const unseenToPass = (form: Form): Form => ({
 
 /** A criterion nobody could see is taken as met. */
 export const unseenIsMet: Update<Review, Msg, ReviewCmd> = (s, m) =>
-  m.type === "review_reviewed" ? reviewUpdate(s, { ...m, form: unseenToPass(m.form) }) : reviewUpdate(s, m);
+  m.type === "review_reviewed"
+    ? reviewUpdate(s, { ...m, form: unseenToPass(m.form) })
+    : reviewUpdate(s, m);
 
 /** A pass with a named limit is read as a plain pass: the limit is kept as a note, the criterion met. */
 export const limitIsAPass: Update<Review, Msg, ReviewCmd> = (s, m) =>
@@ -372,7 +408,9 @@ export const limitIsAPass: Update<Review, Msg, ReviewCmd> = (s, m) =>
         ...m,
         form: {
           ...m.form,
-          rows: m.form.rows.map((row): Row => (row.grade === "pass" ? { ...row, limit: null } : row)),
+          rows: m.form.rows.map((row): Row =>
+            row.grade === "pass" ? { ...row, limit: null } : row,
+          ),
         },
       })
     : reviewUpdate(s, m);
@@ -385,7 +423,11 @@ export const takesAnyHead: Update<Review, Msg, ReviewCmd> = (s, m) =>
 
 /** A declared deviation excuses a failed row: the "named limit" pass. */
 export const deviationExcuses: Update<Review, Msg, ReviewCmd> = (s, m) => {
-  if (m.type !== "review_reviewed" || s.phase !== "reviewing" || s.brief.deviations.state !== "listed") {
+  if (
+    m.type !== "review_reviewed" ||
+    s.phase !== "reviewing" ||
+    s.brief.deviations.state !== "listed"
+  ) {
     return reviewUpdate(s, m);
   }
 
@@ -406,7 +448,9 @@ export const rewordsFromDeviations: Update<Review, Msg, ReviewCmd> = (s, m) => {
   }
 
   const text = s.brief.deviations.text;
-  const criteria = next.report.criteria.map((c) => (c.from === "ticket" && c.id === id(1) ? { ...c, text } : c));
+  const criteria = next.report.criteria.map((c) =>
+    c.from === "ticket" && c.id === id(1) ? { ...c, text } : c,
+  );
   return [{ ...next, report: { ...next.report, criteria } }, cmds];
 };
 
@@ -418,7 +462,9 @@ export const judgesTheFirstVersion: Update<Review, Msg, ReviewCmd> = (s, m) => {
     return [next, cmds];
   }
 
-  const criteria = next.report.criteria.map((c) => (c.from === "ticket" ? { ...c, version: 1 } : c));
+  const criteria = next.report.criteria.map((c) =>
+    c.from === "ticket" ? { ...c, version: 1 } : c,
+  );
   return [{ ...next, report: { ...next.report, criteria } }, cmds];
 };
 

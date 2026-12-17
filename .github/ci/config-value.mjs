@@ -62,27 +62,33 @@ export const relations = [
   {
     name: "turbo_run_timeout_minutes < turbo_timeout_minutes",
     keys: ["turbo_run_timeout_minutes", "turbo_timeout_minutes"],
-    holds: (value) => (value["turbo_run_timeout_minutes"] ?? 0) < (value["turbo_timeout_minutes"] ?? 0),
+    holds: (value) =>
+      (value["turbo_run_timeout_minutes"] ?? 0) < (value["turbo_timeout_minutes"] ?? 0),
   },
   {
     name: "scheduled_run_timeout_minutes < scheduled_timeout_minutes",
     keys: ["scheduled_run_timeout_minutes", "scheduled_timeout_minutes"],
-    holds: (value) => (value["scheduled_run_timeout_minutes"] ?? 0) < (value["scheduled_timeout_minutes"] ?? 0),
+    holds: (value) =>
+      (value["scheduled_run_timeout_minutes"] ?? 0) < (value["scheduled_timeout_minutes"] ?? 0),
   },
   {
     name: "turbo_times_timeout_minutes < turbo_timeout_minutes",
     keys: ["turbo_times_timeout_minutes", "turbo_timeout_minutes"],
-    holds: (value) => (value["turbo_times_timeout_minutes"] ?? 0) < (value["turbo_timeout_minutes"] ?? 0),
+    holds: (value) =>
+      (value["turbo_times_timeout_minutes"] ?? 0) < (value["turbo_timeout_minutes"] ?? 0),
   },
   {
     name: `turbo_test_concurrency * turbo_test_max_workers <= ${CORES}`,
     keys: ["turbo_test_concurrency", "turbo_test_max_workers"],
-    holds: (value) => (value["turbo_test_concurrency"] ?? 0) * (value["turbo_test_max_workers"] ?? 0) <= CORES,
+    holds: (value) =>
+      (value["turbo_test_concurrency"] ?? 0) * (value["turbo_test_max_workers"] ?? 0) <= CORES,
   },
   {
     name: `turbo_test_job_concurrency * turbo_test_job_max_workers <= ${CORES}`,
     keys: ["turbo_test_job_concurrency", "turbo_test_job_max_workers"],
-    holds: (value) => (value["turbo_test_job_concurrency"] ?? 0) * (value["turbo_test_job_max_workers"] ?? 0) <= CORES,
+    holds: (value) =>
+      (value["turbo_test_job_concurrency"] ?? 0) * (value["turbo_test_job_max_workers"] ?? 0) <=
+      CORES,
   },
 ];
 
@@ -128,7 +134,9 @@ export const resolve = (text) => {
   /** @type {Record<string, unknown>} */
   const given = Object.fromEntries(Object.entries(config));
 
-  const unknown = Object.keys(given).filter((key) => !Object.hasOwn(defaults, key) && !Object.hasOwn(optional, key));
+  const unknown = Object.keys(given).filter(
+    (key) => !Object.hasOwn(defaults, key) && !Object.hasOwn(optional, key),
+  );
 
   if (unknown.length > 0) {
     const safe = unknown.filter((key) => /^[a-z][a-z0-9_]{0,63}$/u.test(key)).sort();
@@ -158,12 +166,15 @@ export const resolve = (text) => {
 
   const bad = Object.entries(optional).find(
     ([key, format]) =>
-      given[key] !== undefined && !(typeof given[key] === "string" && FORMATS[format].test(String(given[key]))),
+      given[key] !== undefined &&
+      !(typeof given[key] === "string" && FORMATS[format].test(String(given[key]))),
   );
 
   if (bad !== undefined) {
     const kind =
-      bad[1] === "url" ? "an https URL of a lowercase host and a plain path alone" : "a slug of a-z, 0-9 and -";
+      bad[1] === "url"
+        ? "an https URL of a lowercase host and a plain path alone"
+        : "a slug of a-z, 0-9 and -";
 
     return { _tag: "refused", error: `CI config holds "${bad[0]}" that is not ${kind}` };
   }
@@ -185,12 +196,15 @@ export const resolve = (text) => {
 
   /** @type {Partial<Record<StringKey, string>>} */
   const strings = Object.fromEntries(
-    Object.keys(optional).flatMap((key) => (given[key] === undefined ? [] : [[key, String(given[key])]])),
+    Object.keys(optional).flatMap((key) =>
+      given[key] === undefined ? [] : [[key, String(given[key])]],
+    ),
   );
 
-  const set = /** @type {(NumberKey | StringKey)[]} */ ([...Object.keys(defaults), ...Object.keys(optional)]).filter(
-    (key) => given[key] !== undefined,
-  );
+  const set = /** @type {(NumberKey | StringKey)[]} */ ([
+    ...Object.keys(defaults),
+    ...Object.keys(optional),
+  ]).filter((key) => given[key] !== undefined);
 
   return { _tag: "resolved", values, strings, set };
 };

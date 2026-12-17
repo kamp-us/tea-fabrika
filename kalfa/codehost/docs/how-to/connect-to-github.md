@@ -19,9 +19,9 @@ Build `@kalfa/github`'s `GitHub` service as
 an App's installation, or `@kalfa/github/test`'s fake.
 
 ```ts
-import { SettingGroup } from "@kalfa/config";
 import { AccessGrant, Settings } from "@kalfa/codehost";
 import * as CodeHostGitHub from "@kalfa/codehost/github";
+import { SettingGroup } from "@kalfa/config";
 import * as GitHub from "@kalfa/github";
 import * as GitHubLive from "@kalfa/github/live";
 import * as GitHubSettings from "@kalfa/github/Settings";
@@ -33,7 +33,12 @@ const App = SettingGroup.make("app", ...GitHubSettings.all, ...Settings.all);
 const host = Layer.unwrap(
   Effect.map(App, (settings) =>
     CodeHostGitHub.layer(settings).pipe(
-      Layer.provide(GitHubLive.layer({ login: new GitHub.Login.Token({ token: Redacted.make(token) }), settings })),
+      Layer.provide(
+        GitHubLive.layer({
+          login: new GitHub.Login.Token({ token: Redacted.make(token) }),
+          settings,
+        }),
+      ),
     ),
   ),
 );
@@ -48,10 +53,14 @@ Ask for grants with `CodeHostGitHub.grants`, over a `GitHub` service logged in a
 `GitHub.Login.Installation`). Then read and write with one grant's secret through `CodeHostGitHub.granted`:
 
 ```ts
-const asApp = GitHubLive.layer({ login: new GitHub.Login.App({ appId, key: Redacted.make(pkcs8Pem) }), settings });
+const asApp = GitHubLive.layer({
+  login: new GitHub.Login.App({ appId, key: Redacted.make(pkcs8Pem) }),
+  settings,
+});
 
 const grants = CodeHostGitHub.grants(settings).pipe(Layer.provide(asApp)); // AccessGrants
-const withGrant = (grant: AccessGrant.AccessGrant) => CodeHostGitHub.granted(grant, settings).pipe(Layer.provide(asApp));
+const withGrant = (grant: AccessGrant.AccessGrant) =>
+  CodeHostGitHub.granted(grant, settings).pipe(Layer.provide(asApp));
 ```
 
 - Under `granted`, each read and write is checked against the grant first. A grant that does not open it fails

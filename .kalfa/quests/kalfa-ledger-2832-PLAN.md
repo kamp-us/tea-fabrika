@@ -21,17 +21,20 @@ changes, so nothing here waits on the owner.
 // The whole idea, a sketch. Calls named here were read in effect 4.1.3; nothing was type-checked.
 const read = (stream, after, options) =>
   Stream.unwrap(checked(stream, after, options)) // the guards and EmptyTypes, as today
-    .pipe(Stream.withSpan("ledger.read", { attributes: Spans.readStart })) // one span, for the stream's whole life
+    .pipe(Stream.withSpan("ledger.read", { attributes: Spans.readStart })); // one span, for the stream's whole life
 
 // inside `checked`, once the guards pass:
 Stream.paginate(start(after), (cursor) =>
   look(book, (draft) => {
-    const head = cursor.head ?? draft.head(stream).revision // the head is read once, with the first page
-    const count = Math.min(size, head - cursor.at) // never past that head
-    const rows = count > 0 ? draft.entries(stream, cursor.at, count) : []
-    return [kept(rows, types), rows.length === 0 || last(rows) >= head ? Option.none() : Option.some(next(rows, head))]
+    const head = cursor.head ?? draft.head(stream).revision; // the head is read once, with the first page
+    const count = Math.min(size, head - cursor.at); // never past that head
+    const rows = count > 0 ? draft.entries(stream, cursor.at, count) : [];
+    return [
+      kept(rows, types),
+      rows.length === 0 || last(rows) >= head ? Option.none() : Option.some(next(rows, head)),
+    ];
   }),
-)
+);
 ```
 
 Words: `kalfa/ledger/GLOSSARY.md` (log, stream, entry, revision, head, read, step, database, Ledger object, stub). One
@@ -99,22 +102,22 @@ Every other call below is over 80%.
 ```ts
 // A sketch.
 /** The most counted bytes one page may hold, by the limit: two rows at the platform's row limit. A guess (D1). */
-export const PAGE_BYTES = 4_000_000
+export const PAGE_BYTES = 4_000_000;
 
 /** The most entries one page holds, whatever the limit: today's referee's PAGE. */
-export const PAGE_MOST = 256
+export const PAGE_MOST = 256;
 
 /** How many entries one page of a read holds under these settings: at least 1, at most PAGE_MOST. */
 export const pageSize = (settings: Settings): number =>
-  Math.min(PAGE_MOST, Math.max(1, Math.floor(PAGE_BYTES / settings.limits.bytes)))
+  Math.min(PAGE_MOST, Math.max(1, Math.floor(PAGE_BYTES / settings.limits.bytes)));
 ```
 
-| `limits.bytes` | page size |
-| --- | --- |
-| 2,000,000 (the default, `ROW_LIMIT`) | 2 |
-| 500,000 | 8 |
-| 15,625 or less | 256 |
-| above 4,000,000 (memory and SQLite allow it) | 1 |
+| `limits.bytes`                               | page size |
+| -------------------------------------------- | --------- |
+| 2,000,000 (the default, `ROW_LIMIT`)         | 2         |
+| 500,000                                      | 8         |
+| 15,625 or less                               | 256       |
+| above 4,000,000 (memory and SQLite allow it) | 1         |
 
 `make` computes it once from the settings it already has (`provider.ts`, `make(book, settings, rules)`).
 
@@ -129,7 +132,7 @@ owner call (`runner-speed-2753-PLAN.md`, question 1).
 // A sketch: only `entries` changes.
 export interface Draft {
   /** At most `count` of the stream's entries after a revision, oldest first, read back. `count` is 1 or more. */
-  readonly entries: (stream: string, after: Revision, count: number) => ReadonlyArray<Entry>
+  readonly entries: (stream: string, after: Revision, count: number) => ReadonlyArray<Entry>;
   // get, head, last, keep, names: unchanged
 }
 ```
@@ -149,18 +152,21 @@ export interface Draft {
 /** Where a read stands: the last revision it took from storage, and the head it stops at once it has one. */
 type Cursor =
   | { readonly _tag: "Start"; readonly at: Revision }
-  | { readonly _tag: "Next"; readonly at: Revision; readonly head: Revision }
+  | { readonly _tag: "Next"; readonly at: Revision; readonly head: Revision };
 
 /** One page, on the draft: the head is read once, with the first page, in the same look. */
 const page = (draft: Draft, stream: string, cursor: Cursor, size: number) => {
-  const head = cursor._tag === "Start" ? draft.head(stream).revision : cursor.head
-  const count = Math.min(size, head - cursor.at)
-  const rows = count > 0 ? draft.entries(stream, cursor.at, count) : []
-  const at = rows.at(-1)?.revision
+  const head = cursor._tag === "Start" ? draft.head(stream).revision : cursor.head;
+  const count = Math.min(size, head - cursor.at);
+  const rows = count > 0 ? draft.entries(stream, cursor.at, count) : [];
+  const at = rows.at(-1)?.revision;
   // The read ends at the head it saw first, or on a page that gave nothing (a row removed outside the ledger).
-  const next = at === undefined || at >= head ? Option.none() : Option.some({ _tag: "Next", at, head } as const)
-  return { rows, next }
-}
+  const next =
+    at === undefined || at >= head
+      ? Option.none()
+      : Option.some({ _tag: "Next", at, head } as const);
+  return { rows, next };
+};
 ```
 
 - `read(stream, after, options)` is `Stream.unwrap` of the guards, then `Stream.withSpan("ledger.read", ...)` around
@@ -225,8 +231,7 @@ caller reads them.
 All in a new `src/laws/pages.ts`, since `Ledger.test-support.ts` is over the file cap and may not grow. `p` is the
 page size under the law's settings, from `pageSize`.
 
-- **(a) a stream's length, by pages.** 0; 1 to `p - 1`; exactly `p`; `p + 1`; `k * p` and `k * p + 1` for `k` of 2 or
-  3.
+- **(a) a stream's length, by pages.** 0; 1 to `p - 1`; exactly `p`; `p + 1`; `k * p` and `k * p + 1` for `k` of 2 or 3.
 - **(b) where the read starts.** `after` of 0; inside the first page; exactly on a page's end (`p`); the head minus
   1; the head; past the head.
 - **(c) the types asked for.** None; a type every entry has; a type that a whole page in the middle lacks (entries
@@ -249,15 +254,15 @@ storage (`Object.test.ts`), the stub over its channel (`Stub.test.ts`) and the s
 (`Laws.integration.test.ts`, C2, which runs in the lead's proof run and main's full run). `L3` runs inside `spans` and
 `L4` inside `transactions`, on the providers that run those today.
 
-| Law | What it says | Kind | Plant (the wrong product rule that turns it red) |
-| --- | --- | --- | --- |
-| L1 | A read gives exactly `wanted(...)`: every entry after `after` of the types asked for, oldest first, each once, over (a) x (b) x (c) x (d). | test, generated | Move the cursor by the last entry given, not the last row taken, so a page with no matching type is read again forever (c); stop after the first page (a, `p + 1`); end on the first page shorter than `p` before the filter, counted after it (a, c); bind `after + 1` in `ENTRIES` (b, an `after` inside a page); slice the memory ledger's page as `slice(after + 1, ...)` (a, d). |
-| L2 | An entry appended between two pages of a read is not in it: the read gives revisions 1 to `p + 1`, never `p + 2`. | test, generated (f) | Read the head on every page; end on a short page with no head bound. Both give `p + 2` on memory and SQLite. Through the stub the caller side may pull ahead, so there the law may stay green under the plant; it must still hold. |
-| L3 | Each read ends exactly one `ledger.read` span, whatever its page count; run to its end, its count is the entries it gave (a, c); stopped after one entry (g), it ends one span, not failed, with a count of at most `p`. | test, generated | Collect every page before giving the first (the count is the whole stream, above `p`); give each page its own `Effect.fn("ledger.read")` (more than one span); set the count from the last page alone (a); keep today's `Effect.fn` span that ends before the stream is pulled (the count is 0). |
-| L4 | A step's `tx.read` of a stream longer than one page gives the whole rest of it, its own appends included. | test, generated (a, b) | Pass the page size as `count` in the step's read (only the first page). |
-| L5 | `pageSize` is at least 1, at most `PAGE_MOST`, and `pageSize * limits.bytes <= PAGE_BYTES` whenever it is above 1, over (e). | test, generated | Drop the `Math.max(1, ...)` (a limit above `PAGE_BYTES` gives 0, and every read gives nothing); drop the cap (a limit of 1 gives 4,000,000). |
-| Q14 | On both SQLite drivers, no `run` during a read answers more rows than `p`, over (a) x (d). A counting port wraps `db.port`. | test, generated | `ENTRIES` with no `LIMIT`, sliced to `count` in the draft. No law that reads answers can see this one: only the port sees the rows. |
-| Q15 | On both drivers, a read whose rows are removed between pages (h) ends, with the entries still there, each once, in order. | test, generated (h) | End only when the cursor reaches the head: the tail case pulls empty pages forever and the law times out; move by `at + count`: the gap case repeats a row. |
+| Law | What it says                                                                                                                                                                                                             | Kind                   | Plant (the wrong product rule that turns it red)                                                                                                                                                                                                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1  | A read gives exactly `wanted(...)`: every entry after `after` of the types asked for, oldest first, each once, over (a) x (b) x (c) x (d).                                                                               | test, generated        | Move the cursor by the last entry given, not the last row taken, so a page with no matching type is read again forever (c); stop after the first page (a, `p + 1`); end on the first page shorter than `p` before the filter, counted after it (a, c); bind `after + 1` in `ENTRIES` (b, an `after` inside a page); slice the memory ledger's page as `slice(after + 1, ...)` (a, d). |
+| L2  | An entry appended between two pages of a read is not in it: the read gives revisions 1 to `p + 1`, never `p + 2`.                                                                                                        | test, generated (f)    | Read the head on every page; end on a short page with no head bound. Both give `p + 2` on memory and SQLite. Through the stub the caller side may pull ahead, so there the law may stay green under the plant; it must still hold.                                                                                                                                                    |
+| L3  | Each read ends exactly one `ledger.read` span, whatever its page count; run to its end, its count is the entries it gave (a, c); stopped after one entry (g), it ends one span, not failed, with a count of at most `p`. | test, generated        | Collect every page before giving the first (the count is the whole stream, above `p`); give each page its own `Effect.fn("ledger.read")` (more than one span); set the count from the last page alone (a); keep today's `Effect.fn` span that ends before the stream is pulled (the count is 0).                                                                                      |
+| L4  | A step's `tx.read` of a stream longer than one page gives the whole rest of it, its own appends included.                                                                                                                | test, generated (a, b) | Pass the page size as `count` in the step's read (only the first page).                                                                                                                                                                                                                                                                                                               |
+| L5  | `pageSize` is at least 1, at most `PAGE_MOST`, and `pageSize * limits.bytes <= PAGE_BYTES` whenever it is above 1, over (e).                                                                                             | test, generated        | Drop the `Math.max(1, ...)` (a limit above `PAGE_BYTES` gives 0, and every read gives nothing); drop the cap (a limit of 1 gives 4,000,000).                                                                                                                                                                                                                                          |
+| Q14 | On both SQLite drivers, no `run` during a read answers more rows than `p`, over (a) x (d). A counting port wraps `db.port`.                                                                                              | test, generated        | `ENTRIES` with no `LIMIT`, sliced to `count` in the draft. No law that reads answers can see this one: only the port sees the rows.                                                                                                                                                                                                                                                   |
+| Q15 | On both drivers, a read whose rows are removed between pages (h) ends, with the entries still there, each once, in order.                                                                                                | test, generated (h)    | End only when the cursor reaches the head: the tail case pulls empty pages forever and the law times out; move by `at + count`: the gap case repeats a row.                                                                                                                                                                                                                           |
 
 Laws that already hold and must stay green with no edit: S2 (one span per read, its count), S3 (no span with the tracer
 off), Q5 and Q12 (a storage failure on a read; their fault points are counted per operation, so a read's second
@@ -275,19 +280,19 @@ stream), and `kalfa/secrets` L7. If S2's drawn streams never reach a second page
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/ledger/src/internal/pages.ts` | new: `PAGE_BYTES`, `PAGE_MOST`, `pageSize` | 25 |
-| `kalfa/ledger/src/internal/provider.ts` | `Draft.entries` takes `count`; `Watch`; `Cursor` and `page`; `take` becomes a paged `read` under `Stream.withSpan`; the step's read asks for `head - after` | about +45, -20 |
-| `kalfa/ledger/src/SqliteLedger.ts` | `ENTRIES` with `LIMIT ?`; the draft binds `count` | 2 |
-| `kalfa/ledger/src/MemoryLedger.ts` | the slice takes `count` | 1 |
-| `kalfa/ledger/src/laws/pages.ts` | new: generators (a) to (g); L1 and L2 (`readPages`), L3 (`readPageSpans`), L4 (`stepPages`) | tests only, about 300 |
-| `kalfa/ledger/src/laws/{suite,spans,transactions}.ts` | each calls its page laws at the end of its group | tests only, 3 each |
-| `kalfa/ledger/src/internal/pages.test.ts` | new: L5 | tests only, about 40 |
-| `kalfa/ledger/src/SqliteLedger.test.ts` | Q14 and Q15, (h); its header names them | tests only, about 110 |
-| `kalfa/ledger/src/{MemoryLedger,SqliteLedger.node,SqliteLedger.better}.test.ts`, `src/cloudflare/{Object,Stub}.test.ts`, `src/cloudflare/Laws.integration.test.ts` | header comments that list the laws each suite carries add L1 to L4 where they list them | comments |
-| `kalfa/ledger/README.md` | the `read` bullet: pages, the head seen first, a failure after entries | prose |
-| `kalfa/ledger/GLOSSARY.md` | **Page** | prose |
+| File                                                                                                                                                               | Change                                                                                                                                                      | Product lines expected |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/ledger/src/internal/pages.ts`                                                                                                                               | new: `PAGE_BYTES`, `PAGE_MOST`, `pageSize`                                                                                                                  | 25                     |
+| `kalfa/ledger/src/internal/provider.ts`                                                                                                                            | `Draft.entries` takes `count`; `Watch`; `Cursor` and `page`; `take` becomes a paged `read` under `Stream.withSpan`; the step's read asks for `head - after` | about +45, -20         |
+| `kalfa/ledger/src/SqliteLedger.ts`                                                                                                                                 | `ENTRIES` with `LIMIT ?`; the draft binds `count`                                                                                                           | 2                      |
+| `kalfa/ledger/src/MemoryLedger.ts`                                                                                                                                 | the slice takes `count`                                                                                                                                     | 1                      |
+| `kalfa/ledger/src/laws/pages.ts`                                                                                                                                   | new: generators (a) to (g); L1 and L2 (`readPages`), L3 (`readPageSpans`), L4 (`stepPages`)                                                                 | tests only, about 300  |
+| `kalfa/ledger/src/laws/{suite,spans,transactions}.ts`                                                                                                              | each calls its page laws at the end of its group                                                                                                            | tests only, 3 each     |
+| `kalfa/ledger/src/internal/pages.test.ts`                                                                                                                          | new: L5                                                                                                                                                     | tests only, about 40   |
+| `kalfa/ledger/src/SqliteLedger.test.ts`                                                                                                                            | Q14 and Q15, (h); its header names them                                                                                                                     | tests only, about 110  |
+| `kalfa/ledger/src/{MemoryLedger,SqliteLedger.node,SqliteLedger.better}.test.ts`, `src/cloudflare/{Object,Stub}.test.ts`, `src/cloudflare/Laws.integration.test.ts` | header comments that list the laws each suite carries add L1 to L4 where they list them                                                                     | comments               |
+| `kalfa/ledger/README.md`                                                                                                                                           | the `read` bullet: pages, the head seen first, a failure after entries                                                                                      | prose                  |
+| `kalfa/ledger/GLOSSARY.md`                                                                                                                                         | **Page**                                                                                                                                                    | prose                  |
 
 No file in `src/cloudflare/` changes but comments. `Ledger.test-support.ts` does not grow.
 

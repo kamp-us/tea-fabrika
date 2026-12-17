@@ -76,7 +76,8 @@ const byFrom = (a: Node, b: Node) => a.from - b.from;
 
 const stepKey = (s: Step) => `step:${JSON.stringify([s.run, s.machine, s.id, s.n])}`;
 
-const machineKey = (run: string, machine: string, id: string) => `machine:${JSON.stringify([run, machine, id])}`;
+const machineKey = (run: string, machine: string, id: string) =>
+  `machine:${JSON.stringify([run, machine, id])}`;
 
 /** How a Msg reads in one line: its type, then each plain field. `{type: "add", n: 2}` is `add 2`. */
 export const msgName = (msg: unknown): string => {
@@ -198,7 +199,8 @@ export const treeOf = (trace: JobTrace): Node => {
   const spanNode = (s: Span): Node => {
     const children = kids.get(s.span) ?? [];
     const run = runOf(s);
-    const owned = run === null ? { nodes: [], used: new Set<string>() } : machinesOf(run, s.service, children);
+    const owned =
+      run === null ? { nodes: [], used: new Set<string>() } : machinesOf(run, s.service, children);
     const turns = children.filter(isTurn);
     const rest = children.filter((c) => !isTurn(c) && !owned.used.has(c.span));
     return {
@@ -207,9 +209,11 @@ export const treeOf = (trace: JobTrace): Node => {
       name: run === null ? s.name : s.service,
       note: run ?? "",
       wrong: s.status === "error" || (run !== null && failed.has(run)),
-      children: [...owned.nodes, ...rest.map(spanNode), ...(turns.length === 0 ? [] : [turnsOf(s, turns)])].toSorted(
-        byFrom,
-      ),
+      children: [
+        ...owned.nodes,
+        ...rest.map(spanNode),
+        ...(turns.length === 0 ? [] : [turnsOf(s, turns)]),
+      ].toSorted(byFrom),
     };
   };
 
@@ -259,7 +263,8 @@ export const treeOf = (trace: JobTrace): Node => {
   }
 
   const children = [...roots.map(spanNode), ...alone].toSorted(byFrom);
-  const from = trace.job?.started ?? (children.length === 0 ? 0 : Math.min(...children.map((c) => c.from)));
+  const from =
+    trace.job?.started ?? (children.length === 0 ? 0 : Math.min(...children.map((c) => c.from)));
   return {
     key: JOB,
     kind: "job",
@@ -285,4 +290,5 @@ export const groupsOf = (root: Node): ReadonlySet<string> =>
   new Set(nodesOf(root).flatMap((n) => (n.children.length > 0 ? [n.key] : [])));
 
 /** The row with `key`, wherever it is. */
-export const findOf = (root: Node, key: string): Node | undefined => nodesOf(root).find((n) => n.key === key);
+export const findOf = (root: Node, key: string): Node | undefined =>
+  nodesOf(root).find((n) => n.key === key);

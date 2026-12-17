@@ -1,7 +1,16 @@
 // The exam command and the build share one Compiler check in libfabrika.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { check, Row } from "@kampus/libfabrika/compiler";
-import { String as Str, pipe, Array as Arr, Console, Effect, FileSystem, Path, Schema } from "effect";
+import {
+  String as Str,
+  pipe,
+  Array as Arr,
+  Console,
+  Effect,
+  FileSystem,
+  Path,
+  Schema,
+} from "effect";
 
 import { sourceFiles } from "../sources.ts";
 
@@ -23,7 +32,9 @@ const lint = Effect.gen(function* () {
   const root = path.resolve(import.meta.dirname, "../../../../..");
 
   const read = (file: string) =>
-    fs.readFileString(path.join(root, file)).pipe(Effect.mapError(() => Unread.make({ path: file })));
+    fs
+      .readFileString(path.join(root, file))
+      .pipe(Effect.mapError(() => Unread.make({ path: file })));
 
   const ledger = yield* read("compiler-ledger.json").pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Row)))),
@@ -47,7 +58,9 @@ const lint = Effect.gen(function* () {
     yield* Console.error(`${f.file}:${f.line} ${f.fn}: ${f.reason}`);
   }
 
-  yield* Console.log(`lint:compiler: ${files.size} files, ${findings.length} findings, ${ledger.length} ledger rows`);
+  yield* Console.log(
+    `lint:compiler: ${files.size} files, ${findings.length} findings, ${ledger.length} ledger rows`,
+  );
 
   if (findings.length > 0) {
     return yield* Refused.make({ findings: findings.length });

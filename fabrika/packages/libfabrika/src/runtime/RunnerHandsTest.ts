@@ -57,8 +57,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { InputId, Writer } from "../coordination/index.ts";
 import { type From, Mailbox } from "../processes/Mailbox.ts";
 import { data as ledger, ids, PIDS } from "../processes/Process.test-support.ts";
@@ -68,7 +68,14 @@ import type { Sql, SqlValue } from "../Sql.ts";
 import { Command, type Task, Result as TaskResult } from "../tasks/Task.ts";
 import { Tasks } from "../tasks/Tasks.ts";
 import { choose, fcFingerprint, fcResult } from "../tasks/TasksTest.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { hands } from "./Hands.ts";
 import { HandsTasks, HandsTasksError } from "./HandsTasks.ts";
 import * as HandsTasksLive from "./HandsTasksLive.ts";
@@ -108,9 +115,16 @@ const OTHER = "other:1";
 // ---------------------------------------------------------------------------------------------
 // The program: it asks the hands on `ask`, counts `poke`, and keeps every answer it folds.
 
-const Answer = Schema.Struct({ ok: Schema.optionalKey(TaskResult), err: Schema.optionalKey(Schema.String) });
+const Answer = Schema.Struct({
+  ok: Schema.optionalKey(TaskResult),
+  err: Schema.optionalKey(Schema.String),
+});
 
-const Model = Schema.Struct({ asked: Schema.Int, pokes: Schema.Int, answers: Schema.Array(Answer) });
+const Model = Schema.Struct({
+  asked: Schema.Int,
+  pokes: Schema.Int,
+  answers: Schema.Array(Answer),
+});
 
 type Model = typeof Model.Type;
 
@@ -126,7 +140,10 @@ const checkMachine = Machine.make({
   cmds: [hands],
   init: (loaded) => [loaded ?? { asked: 0, pokes: 0, answers: [] }, []],
   update: {
-    ask: (s) => [{ ...s, asked: s.asked + 1 }, [hands({ command: Command.cases.git_version.make({}) })]],
+    ask: (s) => [
+      { ...s, asked: s.asked + 1 },
+      [hands({ command: Command.cases.git_version.make({}) })],
+    ],
     poke: (s) => [{ ...s, pokes: s.pokes + 1 }, []],
     hands_ok: (s, m) => [{ ...s, answers: [...s.answers, { ok: m.value }] }, []],
     hands_err: (s, m) => [{ ...s, answers: [...s.answers, { err: m.error._tag }] }, []],
@@ -188,7 +205,12 @@ const inputId = (n: number) => `input_0000000000e008${Str.padStart(12, "0")(n.to
 
 const letter = (n: number, input: unknown): Incoming => ({
   id: `letter-${n}`,
-  envelope: { id: Schema.decodeUnknownSync(InputId)(inputId(n)), by: person, arrivedAt: 1794099600000 + n, input },
+  envelope: {
+    id: Schema.decodeUnknownSync(InputId)(inputId(n)),
+    by: person,
+    arrivedAt: 1794099600000 + n,
+    input,
+  },
   sentAt: "2026-11-15T01:00:00Z",
   seen: 0,
   span: { traceId: TRACE, spanId: "00f067aa0ba902b7" },
@@ -247,10 +269,13 @@ type World = {
   readonly done: Set<string>;
   n: number;
   /** The next ask the Project holds open: it says it arrived, then waits for its release. */
-  gate?: { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> } | undefined;
+  gate?:
+    | { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }
+    | undefined;
 };
 
-const strings = (params: ReadonlyArray<SqlValue>) => Arr.filter(params, (p): p is string => Predicate.isString(p));
+const strings = (params: ReadonlyArray<SqlValue>) =>
+  Arr.filter(params, (p): p is string => Predicate.isString(p));
 
 const WRITE = /^\s*(INSERT|UPDATE|REPLACE|DELETE)\b/i;
 
@@ -417,7 +442,11 @@ const host = Effect.fnUntraced(function* (
 
     const started = yield* ProcessManager.use((p) =>
       p.start(
-        Start.cases.first.make({ id: `boot:${name}`, name, code: { program: checkProgram.name, hash: BUILD } }),
+        Start.cases.first.make({
+          id: `boot:${name}`,
+          name,
+          code: { program: checkProgram.name, hash: BUILD },
+        }),
         brainFrom(),
       ),
     ).pipe(Effect.orDie);
@@ -473,7 +502,10 @@ const host = Effect.fnUntraced(function* (
 
     const runner = ProgramRunner.layer(
       { id: pid, name, program: checkProgram.name, build: BUILD, owner },
-      { recovery: { sql: store.sql(`recovery-${name}`), name, capacity: 1024 ** 3 }, chunk: ANY_CHUNK },
+      {
+        recovery: { sql: store.sql(`recovery-${name}`), name, capacity: 1024 ** 3 },
+        chunk: ANY_CHUNK,
+      },
     ).pipe(Layer.provide(own));
 
     runners.set(name, Context.get(yield* Layer.buildWithScope(runner, scope), ProgramRunner));
@@ -527,7 +559,10 @@ const walk = (
   moves: ReadonlyArray<Move>,
   done: Set<string>,
 ) =>
-  Effect.fnUntraced(function* (tape: { readonly target: string | null; readonly cells: ReadonlyArray<Cell> }) {
+  Effect.fnUntraced(function* (tape: {
+    readonly target: string | null;
+    readonly cells: ReadonlyArray<Cell>;
+  }) {
     const store = yield* open;
     const next = ids(...PIDS);
 
@@ -553,7 +588,8 @@ const walk = (
     let scope = yield* Scope.make();
     let life = yield* host(store, world, names, next.next, scope);
     yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
-    const inContext = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provide(life.context));
+    const inContext = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provide(life.context));
     const runner = (name: string) => life.runners.get(name) ?? expect.fail(`no runner for ${name}`);
 
     const liveProcess = (name: string) =>
@@ -575,12 +611,17 @@ const walk = (
     });
 
     const model = (name: string) =>
-      Effect.map(checkpoint(name), (saved) => Option.getOrNull(decodeModel(saved?.saved.model ?? null)));
+      Effect.map(checkpoint(name), (saved) =>
+        Option.getOrNull(decodeModel(saved?.saved.model ?? null)),
+      );
 
     const dispatched = (name: string) =>
-      Effect.map(checkpoint(name), (saved) => Arr.flatMap(saved?.cmds ?? [], (c) => (isHandsCmd(c) ? [c.id] : [])));
+      Effect.map(checkpoint(name), (saved) =>
+        Arr.flatMap(saved?.cmds ?? [], (c) => (isHandsCmd(c) ? [c.id] : [])),
+      );
 
-    const letters = (name: string) => inContext(Mailbox.use((m) => Stream.runCollect(m.read(name, 0))));
+    const letters = (name: string) =>
+      inContext(Mailbox.use((m) => Stream.runCollect(m.read(name, 0))));
     const task = (id: string) => inContext(Tasks.use((j) => j.read(id)).pipe(Effect.result));
 
     /** What the hands say about each of their calls. */
@@ -602,14 +643,27 @@ const walk = (
     const register = Effect.fnUntraced(function* () {
       for (const name of names) {
         const inbox = yield* letters(name);
-        const answered = Arr.flatMap(inbox, (l) => (Str.endsWith("/answer")(l.id) ? [Str.slice(0, -7)(l.id)] : []));
+        const answered = Arr.flatMap(inbox, (l) =>
+          Str.endsWith("/answer")(l.id) ? [Str.slice(0, -7)(l.id)] : [],
+        );
 
         for (const id of [...(yield* dispatched(name)), ...answered]) {
           if (!world.seen.has(id)) {
             const [process = "", pos = ""] = Str.split(id, "/");
             const made = Option.getOrUndefined(Arr.findFirst(inbox, (l) => l.pos === Number(pos)));
-            const replay = made !== undefined && world.sentBy.has(made.id) && world.sentBy.get(made.id) !== process;
-            world.seen.set(id, { id, process, name, orphan: false, collectedAtEnd: false, letterAtEnd: false, replay });
+            const replay =
+              made !== undefined &&
+              world.sentBy.has(made.id) &&
+              world.sentBy.get(made.id) !== process;
+            world.seen.set(id, {
+              id,
+              process,
+              name,
+              orphan: false,
+              collectedAtEnd: false,
+              letterAtEnd: false,
+              replay,
+            });
           }
         }
       }
@@ -646,7 +700,9 @@ const walk = (
         for (const d of mine) {
           const placed = Arr.filter(all, (l) => l.id === `${d.id}/answer`);
           // L13: one answer letter per Cmd, however often it was asked, woken or finished.
-          expect(placed.length, `${label}: L13 one answer letter for ${d.id}`).toBeLessThanOrEqual(1);
+          expect(placed.length, `${label}: L13 one answer letter for ${d.id}`).toBeLessThanOrEqual(
+            1,
+          );
           const found = yield* task(d.id);
 
           if (Result.isSuccess(found)) {
@@ -656,12 +712,20 @@ const walk = (
               Arr.filter(j.events, (e) => e.event === "requested"),
               `${label}: L12 one request for ${d.id}`,
             ).toHaveLength(1);
-            const request = j.state._tag === "absent" ? expect.fail("a read task has a state") : j.state.request;
+            const request =
+              j.state._tag === "absent" ? expect.fail("a read task has a state") : j.state.request;
             expect(request.id, `${label}: L12 the task's id is the Cmd's`).toBe(d.id);
-            expect(request.process, `${label}: L12 the task names the process that asked`).toBe(d.process);
-            expect(request.target, `${label}: S1 the task targets the person's hands key`).toBe(world.target);
+            expect(request.process, `${label}: L12 the task names the process that asked`).toBe(
+              d.process,
+            );
+            expect(request.target, `${label}: S1 the task targets the person's hands key`).toBe(
+              world.target,
+            );
             d.first ??= Formatter.formatJson(request);
-            expect(Formatter.formatJson(request), `${label}: L12 the request keeps its first bytes`).toBe(d.first);
+            expect(
+              Formatter.formatJson(request),
+              `${label}: L12 the request keeps its first bytes`,
+            ).toBe(d.first);
             expect(
               Arr.filter(j.events, (e) => e.event === "collected").length,
               `${label}: one collect`,
@@ -669,7 +733,10 @@ const walk = (
 
             if (j.state._tag === "collected") {
               // L14: only the process that asked ever takes the result.
-              expect(j.state.collection, `${label}: L14 the asking process collected ${d.id}`).toEqual({
+              expect(
+                j.state.collection,
+                `${label}: L14 the asking process collected ${d.id}`,
+              ).toEqual({
                 process: d.process,
                 letter: `${d.id}/answer`,
               });
@@ -677,7 +744,10 @@ const walk = (
 
             if (d.orphan && !d.collectedAtEnd) {
               // L14: an ended process's result stays saved, and no successor takes it.
-              expect(j.state._tag, `${label}: L14 an ended process's task is never collected`).not.toBe("collected");
+              expect(
+                j.state._tag,
+                `${label}: L14 an ended process's task is never collected`,
+              ).not.toBe("collected");
             }
           }
 
@@ -698,7 +768,10 @@ const walk = (
             const state = yield* phase(d.id);
 
             if (d.result !== undefined) {
-              expect(["finished", "collected"], `${label}: R1 a finished task keeps its result`).toContain(state);
+              expect(
+                ["finished", "collected"],
+                `${label}: R1 a finished task keeps its result`,
+              ).toContain(state);
 
               if (state === "finished" || state === "collected") {
                 done.add("R1:result_kept");
@@ -706,8 +779,13 @@ const walk = (
             }
           } else if (world.target !== null) {
             // R1: once the Cmd is gone, its answer folded and its task is collected by this process.
-            expect(answered, `${label}: R1 a Cmd leaves only once its answer folded (${d.id})`).toBe(true);
-            expect(yield* phase(d.id), `${label}: R1 a delivered task is collected`).toBe("collected");
+            expect(
+              answered,
+              `${label}: R1 a Cmd leaves only once its answer folded (${d.id})`,
+            ).toBe(true);
+            expect(yield* phase(d.id), `${label}: R1 a delivered task is collected`).toBe(
+              "collected",
+            );
           }
         }
 
@@ -724,9 +802,10 @@ const walk = (
           body._tag === "hands_ok" ? { ok: body.value } : { err: body.reason },
         );
 
-        expect(m?.answers ?? [], `${label}: L13/L14 ${name} folded exactly its own answers, once each`).toEqual(
-          expected,
-        );
+        expect(
+          m?.answers ?? [],
+          `${label}: L13/L14 ${name} folded exactly its own answers, once each`,
+        ).toEqual(expected);
 
         for (const { id, body } of delivered) {
           const d = world.seen.get(Str.slice(0, -"/answer".length)(id));
@@ -734,7 +813,9 @@ const walk = (
           if (body._tag === "hands_ok") {
             // The letter carries the typed result the hands saved, and the Cmd it answers.
             expect(body.value, `${label}: the answer is the task's result`).toEqual(d?.result);
-            expect(body.cmd.command, `${label}: the answer echoes its Cmd`).toEqual(Command.cases.git_version.make({}));
+            expect(body.cmd.command, `${label}: the answer echoes its Cmd`).toEqual(
+              Command.cases.git_version.make({}),
+            );
             done.add("delivered");
           } else {
             expect(world.target, `${label}: S1 only an unset hands.target refuses`).toBeNull();
@@ -755,7 +836,10 @@ const walk = (
     for (const cell of tape.cells) {
       const name = choose(names, cell.pick);
       const current = yield* liveProcess(name);
-      const out = Arr.filter([...world.seen.values()], (d) => d.process === current && d.name === name);
+      const out = Arr.filter(
+        [...world.seen.values()],
+        (d) => d.process === current && d.name === name,
+      );
       const phases = new Map<string, string>();
 
       for (const d of out) {
@@ -804,7 +888,10 @@ const walk = (
         case "poke": {
           const before = (yield* model(name))?.pokes ?? 0;
           world.sentBy.set(`letter-${++world.n}`, current);
-          const sent = yield* answers(runner(name).msg(letter(world.n, Msg.cases[move].make({}))), `${name}'s ${move}`);
+          const sent = yield* answers(
+            runner(name).msg(letter(world.n, Msg.cases[move].make({}))),
+            `${name}'s ${move}`,
+          );
 
           if (move === "poke" && Result.isSuccess(sent) && sent.success._tag === "accepted") {
             // L20: a later input steps, whatever hands work this program or another has out.
@@ -819,7 +906,12 @@ const walk = (
           // The hands the person chose take, start and finish one task that is really waiting.
           const d = choose(waiting, cell.pick);
           const by = said(cell);
-          const executor = { key: world.target ?? "", connection: `hands-${world.n}`, has: ["git"], build: by.build };
+          const executor = {
+            key: world.target ?? "",
+            connection: `hands-${world.n}`,
+            has: ["git"],
+            build: by.build,
+          };
           const taken = yield* inContext(Tasks.use((j) => j.take(d.id, executor, by)));
           yield* inContext(Tasks.use((j) => j.started(d.id, taken.execution, by)));
           yield* inContext(Tasks.use((j) => j.finish(d.id, taken.execution, cell.result, by)));
@@ -842,9 +934,15 @@ const walk = (
 
           if (state !== null && state._tag !== "absent" && state._tag !== "requested") {
             const by = said(cell);
-            yield* inContext(Tasks.use((j) => j.finish(d.id, state.assignment.execution, d.result ?? cell.result, by)));
+            yield* inContext(
+              Tasks.use((j) =>
+                j.finish(d.id, state.assignment.execution, d.result ?? cell.result, by),
+              ),
+            );
             yield* answers(runner(d.name).mailed, `${d.name}'s repeated wake`);
-            done.add((yield* dispatched(d.name)).includes(d.id) ? "repeat_finish:out" : "duplicate_wake");
+            done.add(
+              (yield* dispatched(d.name)).includes(d.id) ? "repeat_finish:out" : "duplicate_wake",
+            );
           }
 
           break;
@@ -862,7 +960,10 @@ const walk = (
 
         case "hold": {
           // L20: the Project holds an ask open, and a poke to the same program steps meanwhile.
-          const gate = { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() };
+          const gate = {
+            entered: yield* Deferred.make<void>(),
+            release: yield* Deferred.make<void>(),
+          };
           world.gate = gate;
           world.sentBy.set(`letter-${++world.n}`, current);
           const held = yield* Effect.forkChild(runner(name).msg(letter(world.n, ask)));
@@ -875,12 +976,18 @@ const walk = (
             const poking = yield* Effect.forkChild(runner(name).msg(letter(world.n, poke)));
 
             const stepped = yield* model(name).pipe(
-              Effect.repeat({ schedule: Schedule.spaced("5 millis"), until: (m) => (m?.pokes ?? 0) > before }),
+              Effect.repeat({
+                schedule: Schedule.spaced("5 millis"),
+                until: (m) => (m?.pokes ?? 0) > before,
+              }),
               Effect.timeoutOption(LIMIT),
             );
 
             yield* Deferred.succeed(gate.release, undefined);
-            expect(Option.isSome(stepped), "L20: a poke steps while the Project holds an ask open").toBe(true);
+            expect(
+              Option.isSome(stepped),
+              "L20: a poke steps while the Project holds an ask open",
+            ).toBe(true);
             yield* answers(Fiber.join(poking), `${name}'s poke beside a held ask`);
             done.add("hold:poke_stepped");
           } else {
@@ -916,7 +1023,10 @@ const walk = (
             d.letterAtEnd = Arr.some(inbox, (l) => l.id === `${d.id}/answer`);
           }
 
-          yield* answers(runner(name).restart({ id: `restart-${++world.n}`, build: BUILD }), `${name}'s restart`);
+          yield* answers(
+            runner(name).restart({ id: `restart-${++world.n}`, build: BUILD }),
+            `${name}'s restart`,
+          );
           expect(yield* liveProcess(name), "a restart is a new process").not.toBe(current);
           break;
         }
@@ -931,12 +1041,15 @@ const walk = (
           const successor = yield* liveProcess(d.name);
 
           const stolen = yield* inContext(
-            Tasks.use((j) => j.collected(d.id, { process: successor, letter: `${d.id}/answer` }, said(cell))),
+            Tasks.use((j) =>
+              j.collected(d.id, { process: successor, letter: `${d.id}/answer` }, said(cell)),
+            ),
           ).pipe(Effect.result);
 
-          expect(Result.isFailure(stolen) && stolen.failure.reason, "L14: a collect by the successor is refused").toBe(
-            "wrong_process",
-          );
+          expect(
+            Result.isFailure(stolen) && stolen.failure.reason,
+            "L14: a collect by the successor is refused",
+          ).toBe("wrong_process");
           break;
         }
 
@@ -947,7 +1060,11 @@ const walk = (
           // A raw answer as a client could forge it: the key by its schema, the rest by hand.
           const body =
             cell.pick % 2 === 0
-              ? { ...HandsOk.make({ cmd }), value: yield* Schema.encodeEffect(TaskResult)(cell.other), at: 0 }
+              ? {
+                  ...HandsOk.make({ cmd }),
+                  value: yield* Schema.encodeEffect(TaskResult)(cell.other),
+                  at: 0,
+                }
               : {
                   ...HandsErr.make({ cmd }),
                   error: Schema.TaggedStruct("no_hands", {}).make({}),
@@ -956,8 +1073,14 @@ const walk = (
                 };
 
           const before = yield* model(name);
-          const sent = yield* answers(runner(name).msg(letter(++world.n, body)), `${name}'s forged ${body._tag}`);
-          expect(Result.isSuccess(sent) && sent.success._tag, "B1: a forged hands answer is refused").toBe("refused");
+          const sent = yield* answers(
+            runner(name).msg(letter(++world.n, body)),
+            `${name}'s forged ${body._tag}`,
+          );
+          expect(
+            Result.isSuccess(sent) && sent.success._tag,
+            "B1: a forged hands answer is refused",
+          ).toBe("refused");
           expect(yield* model(name), "B1: a forged hands answer changes nothing").toEqual(before);
           done.add(`forge:${body._tag}`);
           break;
@@ -1003,7 +1126,9 @@ const walk = (
           expect(owed.has(d.id), "S1: a refused Cmd is answered").toBe(false);
         } else if (d.result === undefined) {
           // L12: a lost reply was asked again under the same id; the task waits, and so does its Cmd.
-          expect(state, `L12: ${d.id} reached the Project once the faults cleared`).not.toBe("absent");
+          expect(state, `L12: ${d.id} reached the Project once the faults cleared`).not.toBe(
+            "absent",
+          );
           expect(owed.has(d.id), `L12: a waiting task's Cmd stays dispatched`).toBe(true);
         } else {
           expect(owed.has(d.id), `L13: a finished task's answer folded (${d.id})`).toBe(false);
@@ -1012,7 +1137,9 @@ const walk = (
       }
 
       // L20 and D1: a task that only waits is not owed, so no backoff alarm is left behind.
-      expect(world.alarms.has(name), `${name}: nothing waiting on the hands keeps an alarm`).toBe(false);
+      expect(world.alarms.has(name), `${name}: nothing waiting on the hands keeps an alarm`).toBe(
+        false,
+      );
     }
   });
 
@@ -1057,7 +1184,8 @@ const refusedForGood = (open: Effect.Effect<Store, never, Scope.Scope>, done: Se
     yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
     const life = yield* host(store, world, [CHECK], ids(...PIDS).next, scope);
     const runner = life.runners.get(CHECK) ?? expect.fail("no runner");
-    const inContext = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provide(life.context));
+    const inContext = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provide(life.context));
 
     const process = yield* inContext(
       ProcessManager.use((p) => p.status(CHECK)).pipe(Effect.map((s) => s.state.process)),
@@ -1097,8 +1225,12 @@ const refusedForGood = (open: Effect.Effect<Store, never, Scope.Scope>, done: Se
 
     const checkpoint = yield* saved();
     const m = Option.getOrNull(decodeModel(checkpoint?.saved.model ?? null));
-    expect(m?.answers, "L21: the program folds one hands_err id_reused").toEqual([{ err: "id_reused" }]);
-    expect(m?.pokes, "L21: every later input steps").toBe(Arr.filter(tape.after, (a) => a === "poke").length);
+    expect(m?.answers, "L21: the program folds one hands_err id_reused").toEqual([
+      { err: "id_reused" },
+    ]);
+    expect(m?.pokes, "L21: every later input steps").toBe(
+      Arr.filter(tape.after, (a) => a === "poke").length,
+    );
     expect(
       Arr.filter(checkpoint?.cmds ?? [], (c) => isHandsCmd(c)),
       "L21: the refused Cmd is no longer dispatched",
@@ -1116,12 +1248,14 @@ const refusedForGood = (open: Effect.Effect<Store, never, Scope.Scope>, done: Se
       Arr.map(placed, (l) => [l?._tag, l?.reason]),
       "L21: one answer letter, hands_err id_reused",
     ).toEqual([["hands_err", "id_reused"]]);
-    expect(yield* inContext(Tasks.use((j) => j.read(id))), "L21: the other process's task is left as it was").toEqual(
-      foreign,
-    );
-    expect(foreign.state._tag !== "absent" && foreign.state.request.process, "the task is the other process's").toBe(
-      FOREIGN,
-    );
+    expect(
+      yield* inContext(Tasks.use((j) => j.read(id))),
+      "L21: the other process's task is left as it was",
+    ).toEqual(foreign);
+    expect(
+      foreign.state._tag !== "absent" && foreign.state.request.process,
+      "the task is the other process's",
+    ).toBe(FOREIGN);
   });
 
 const Tape = (target: fc.Arbitrary<string | null>) =>
@@ -1145,7 +1279,9 @@ const prop = (
       const done = new Set<string>();
       const law = walk(open, options.names, options.moves, done);
       const tapes = Tape(options.target ?? fcFingerprint);
-      const property = fc.asyncProperty(tapes, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
+      const property = fc.asyncProperty(tapes, (tape) =>
+        Effect.runPromiseWith(context)(Effect.scoped(law(tape))),
+      );
       const check = { seed: SEED, numRuns: runsFor(options.runs), includeErrorInReport: true };
       yield* Effect.promise(() => fc.assert(property, check));
       // An empty walk cannot pass: every move and every cut the law is about happened at least once.
@@ -1160,7 +1296,17 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       open,
       {
         names: [CHECK],
-        moves: ["ask", "finish", "wake", "due", "lose_before", "lose_after", "cut_checkpoint", "cut_letter", "reopen"],
+        moves: [
+          "ask",
+          "finish",
+          "wake",
+          "due",
+          "lose_before",
+          "lose_after",
+          "cut_checkpoint",
+          "cut_letter",
+          "reopen",
+        ],
         required: [
           "lose_before:fired",
           "lose_after:waiting",
@@ -1178,7 +1324,16 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       open,
       {
         names: [CHECK],
-        moves: ["ask", "finish", "repeat_finish", "wake", "due", "lose_after", "cut_letter", "reopen"],
+        moves: [
+          "ask",
+          "finish",
+          "repeat_finish",
+          "wake",
+          "due",
+          "lose_after",
+          "cut_letter",
+          "reopen",
+        ],
         required: [
           "wake",
           "due",
@@ -1207,7 +1362,13 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       {
         names: [CHECK, OTHER],
         moves: ["ask", "poke", "finish", "wake", "due", "hold", "lose_before"],
-        required: ["poke:while_out", "hold:poke_stepped", "lose_before:fired", "delivered", "refused"],
+        required: [
+          "poke:while_out",
+          "hold:poke_stepped",
+          "lose_before:fired",
+          "delivered",
+          "refused",
+        ],
         runs: { fast: 30, full: 60 },
         target: fc.option(fcFingerprint, { nil: null, freq: 3 }),
       },
@@ -1217,7 +1378,16 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       open,
       {
         names: [CHECK],
-        moves: ["ask", "finish", "wake", "due", "cut_letter", "lose_after", "cut_checkpoint", "reopen"],
+        moves: [
+          "ask",
+          "finish",
+          "wake",
+          "due",
+          "cut_letter",
+          "lose_after",
+          "cut_checkpoint",
+          "reopen",
+        ],
         required: ["R1:result_kept", "cut_letter:fired", "lose_after:finished", "delivered"],
         runs: { fast: 30, full: 100 },
       },
@@ -1231,20 +1401,30 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           const done = new Set<string>();
           const law = refusedForGood(open, done);
           const tapes = fc.record({ target: fcFingerprint, after: After });
-          const property = fc.asyncProperty(tapes, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
-          const check = { seed: SEED, numRuns: runsFor({ fast: 15, full: 40 }), includeErrorInReport: true };
+          const property = fc.asyncProperty(tapes, (tape) =>
+            Effect.runPromiseWith(context)(Effect.scoped(law(tape))),
+          );
+          const check = {
+            seed: SEED,
+            numRuns: runsFor({ fast: 15, full: 40 }),
+            includeErrorInReport: true,
+          };
           yield* Effect.promise(() => fc.assert(property, check));
           // An empty walk cannot pass: the foreign task was really found, and every later move ran.
           expect([...done].sort()).toEqual(["due", "foreign:saved", "poke", "wake"]);
         }),
     );
 
-    prop("B1: a forged hands answer through a client input is refused and never steps the program", open, {
-      names: [CHECK],
-      moves: ["ask", "forge", "finish", "wake", "due"],
-      required: ["forge:hands_ok", "forge:hands_err", "delivered"],
-      runs: { fast: 30, full: 60 },
-    });
+    prop(
+      "B1: a forged hands answer through a client input is refused and never steps the program",
+      open,
+      {
+        names: [CHECK],
+        moves: ["ask", "forge", "finish", "wake", "due"],
+        required: ["forge:hands_ok", "forge:hands_err", "delivered"],
+        runs: { fast: 30, full: 60 },
+      },
+    );
     // Live services: the walk runs on the real clock, as it did before it ran under this test's services.
     it.live("B1: ProgramLoader gives no handler for hands, whatever handlers a host offers", () =>
       Effect.gen(function* () {
@@ -1254,7 +1434,10 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
         const law = Effect.fnUntraced(function* (names: ReadonlyArray<string>) {
           // A handler offered under each name, `hands` among them: a built-in Cmd's is never given.
           const offered = Rec.fromEntries(
-            Arr.map([...names, "hands"], (cmd) => [cmd, () => Effect.die(`B1: the ${cmd} handler ran`)]),
+            Arr.map([...names, "hands"], (cmd) => [
+              cmd,
+              () => Effect.die(`B1: the ${cmd} handler ran`),
+            ]),
           );
 
           const loaded = yield* ProgramLoader.use((l) => l.load(checkProgram.name)).pipe(
@@ -1263,21 +1446,35 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           );
 
           expect(loaded.declaration.cmds, "the program declares hands").toContain("hands");
-          expect(Option.isNone(loaded.handler("hands")), "B1: the loader gives no handler for hands").toBe(true);
+          expect(
+            Option.isNone(loaded.handler("hands")),
+            "B1: the loader gives no handler for hands",
+          ).toBe(true);
           reached.add("hands");
 
           // The loader still gives an ordinary Cmd its handler: the refusal is for built-in Cmds only.
-          for (const cmd of Arr.filter(names, (c) => c !== "hands" && c !== "send" && c !== "fire")) {
-            expect(Option.isSome(loaded.handler(cmd)), `an ordinary Cmd, ${cmd}, keeps its handler`).toBe(true);
+          for (const cmd of Arr.filter(
+            names,
+            (c) => c !== "hands" && c !== "send" && c !== "fire",
+          )) {
+            expect(
+              Option.isSome(loaded.handler(cmd)),
+              `an ordinary Cmd, ${cmd}, keeps its handler`,
+            ).toBe(true);
             reached.add("ordinary");
           }
         });
 
-        const offers = fc.uniqueArray(fc.constantFrom("hands", "send", "write", "fire", "git", "exit"), {
-          maxLength: 5,
-        });
+        const offers = fc.uniqueArray(
+          fc.constantFrom("hands", "send", "write", "fire", "git", "exit"),
+          {
+            maxLength: 5,
+          },
+        );
 
-        const property = fc.asyncProperty(offers, (names) => Effect.runPromiseWith(context)(law(names)));
+        const property = fc.asyncProperty(offers, (names) =>
+          Effect.runPromiseWith(context)(law(names)),
+        );
         yield* Effect.promise(() => fc.assert(property, { seed: SEED, numRuns: 60 }));
         expect([...reached].sort()).toEqual(["hands", "ordinary"]);
       }),

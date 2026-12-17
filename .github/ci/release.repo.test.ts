@@ -1,5 +1,6 @@
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -70,7 +71,10 @@ it("R2: publish.yaml holds no token: id-token on the one job alone, no secret an
   const workflow = read(PUBLISH);
 
   expect(workflow.permissions).toEqual({});
-  expect(workflow.jobs?.["publish"]?.permissions).toEqual({ contents: "read", "id-token": "write" });
+  expect(workflow.jobs?.["publish"]?.permissions).toEqual({
+    contents: "read",
+    "id-token": "write",
+  });
   // The parsed file, comments gone: no value anywhere names a secret or an npm token.
   expect(JSON.stringify(workflow)).not.toMatch(/secrets\.|NODE_AUTH_TOKEN|NPM_TOKEN/);
 
@@ -88,7 +92,8 @@ it("R3: the publish job runs in environment npm, on main alone, one run at a tim
   // Plant: drop `environment`, drop the job's `if`, set `cancel-in-progress: true`, or drop `--no-git-tag`.
   const workflow = read(PUBLISH);
   const job = workflow.jobs?.["publish"];
-  const environment = typeof job?.environment === "string" ? job.environment : job?.environment?.name;
+  const environment =
+    typeof job?.environment === "string" ? job.environment : job?.environment?.name;
 
   expect(environment).toBe("npm");
   expect(job?.if).toBe("github.ref == 'refs/heads/main'");
@@ -121,7 +126,9 @@ it("R5: one step of all workflows runs pkg.pr.new, in check.yaml's release job, 
   expect(found).toHaveLength(1);
   expect(found[0]?.path).toBe(".github/workflows/check.yaml");
   expect(found[0]?.job).toBe("release");
-  expect(found[0]?.step.run?.trim()).toBe("pnpm exec pkg-pr-new publish --pnpm --comment=off './kalfa/*'");
+  expect(found[0]?.step.run?.trim()).toBe(
+    "pnpm exec pkg-pr-new publish --pnpm --comment=off './kalfa/*'",
+  );
   expect(found[0]?.step.if).toBe(
     "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
   );

@@ -23,7 +23,7 @@ Base read: the worktree at `706bac372` (today's main when the lane started). `or
 
 Builds,
 [0020](../../../.kalfa/decisions/0020-programs-meet-by-mail.md),,,
- and
+and
 [brain, hands, window, agent](../../direction/brain-hands-window-agent.md). Row P39 of
 [`docs/plan/tier-1.md`](../tier-1.md), umbrella ticket 714.
 
@@ -126,6 +126,7 @@ These are the lead's, from the brief, and this plan builds them as given:
 // runtime/Hands.ts, new. Like runtime/Send.ts: the Cmd and its input, nothing that runs.
 import { Cmd } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import { Command, Result } from "../jobs/Job.ts";
 
 /** What a program may ask the hands to do: one closed command, never shell text. */
@@ -184,7 +185,12 @@ export class HandsJobsError extends Schema.TaggedError<HandsJobsError>()("HandsJ
 
 export class HandsJobs extends Context.Service<
   HandsJobs,
-  { readonly ask: (ask: typeof Ask.Type, from: From) => Effect.Effect<typeof Reply.Type, HandsJobsError> }
+  {
+    readonly ask: (
+      ask: typeof Ask.Type,
+      from: From,
+    ) => Effect.Effect<typeof Reply.Type, HandsJobsError>;
+  }
 >()("@kampus/libfabrika/runtime/HandsJobs") {}
 ```
 
@@ -193,24 +199,39 @@ export class HandsJobs extends Context.Service<
 ```ts
 // runtime/HandsJobsLive.ts, new, sketch. Runs in the Project, beside its Jobs.
 export const layer = (options: { readonly target: string | null; readonly settings: string }) =>
-  Layer.effect(HandsJobs, Effect.gen(function* () {
-    const jobs = yield* Jobs;
-    return HandsJobs.of({
-      ask: Effect.fn("hands_jobs.ask")(function* (ask, from) {
-        const saved = yield* jobs.read(ask.id).pipe(/* not_found -> null */);
-        if (saved === null) {
-          if (options.target === null) return Reply.cases.refused.make({ reason: "no_hands" });
-          const receipt = yield* jobs.request({ ...requestFor(ask), needs: needs(ask.command),
-            target: options.target, settings: options.settings }, from);
-          return Reply.cases.waiting.make(receipt);
-        }
-        const s = saved.state;
-        if (s._tag !== "finished" && s._tag !== "collected") return Reply.cases.waiting.make(/* requested */);
-        const receipt = yield* jobs.collected(ask.id, { process: ask.process, letter: `${ask.id}/answer` }, from);
-        return Reply.cases.finished.make({ result: s.result, ...receipt });
-      }),
-    });
-  }));
+  Layer.effect(
+    HandsJobs,
+    Effect.gen(function* () {
+      const jobs = yield* Jobs;
+      return HandsJobs.of({
+        ask: Effect.fn("hands_jobs.ask")(function* (ask, from) {
+          const saved = yield* jobs.read(ask.id).pipe(/* not_found -> null */);
+          if (saved === null) {
+            if (options.target === null) return Reply.cases.refused.make({ reason: "no_hands" });
+            const receipt = yield* jobs.request(
+              {
+                ...requestFor(ask),
+                needs: needs(ask.command),
+                target: options.target,
+                settings: options.settings,
+              },
+              from,
+            );
+            return Reply.cases.waiting.make(receipt);
+          }
+          const s = saved.state;
+          if (s._tag !== "finished" && s._tag !== "collected")
+            return Reply.cases.waiting.make(/* requested */);
+          const receipt = yield* jobs.collected(
+            ask.id,
+            { process: ask.process, letter: `${ask.id}/answer` },
+            from,
+          );
+          return Reply.cases.finished.make({ result: s.result, ...receipt });
+        }),
+      });
+    }),
+  );
 ```
 
 Read first, then request: a retry after the person changed `hands.target` reads the saved job and
@@ -267,14 +288,22 @@ const State = Schema.TaggedUnion({
   /** The Project saved the request; no result yet. Not owed: only a wake or a due asks again. */
   waiting: { rev: Rev, arrivedAt: Schema.Int },
   /** A reply settled it; the answer letter is not placed yet. Never saved: the next ask repeats. */
-  result: { answer: Schema.TaggedUnion({ ok: { result: Result }, err: { reason: Schema.Literal("no_hands") } }) },
+  result: {
+    answer: Schema.TaggedUnion({
+      ok: { result: Result },
+      err: { reason: Schema.Literal("no_hands") },
+    }),
+  },
   /** The answer letter is placed. The runner drops the Cmd when that letter folds. */
   answered: { rev: Rev, pos: Rev },
 });
 
 const Msg = Schema.Union([
   Schema.Struct({ type: Schema.Literal("replied"), reply: Reply }),
-  Schema.Struct({ type: Schema.Literal("failed"), reason: Schema.Literals(["storage", "unavailable", "conflict"]) }),
+  Schema.Struct({
+    type: Schema.Literal("failed"),
+    reason: Schema.Literals(["storage", "unavailable", "conflict"]),
+  }),
   Schema.Struct({ type: Schema.Literal("placed"), rev: Rev, pos: Rev }),
 ]);
 
@@ -328,13 +357,13 @@ implementation `cloudflare/mail.ts:43-55` already has, moved into one exported l
 
 ### What talks to what
 
-| Piece | Where | Layer | Imports |
-|---|---|---|---|
-| `hands` Cmd, `HandsJobs` contract, live layer, delivery machine | `runtime/` | 6 | jobs, processes, shared |
-| `collected` event and `needs` | `jobs/` | 4 | ledger, shared |
-| The wake after a finish | `gateway/` | 7 | runtime, jobs |
-| RPC adapter, Project RPC, setting read, wiring | `cloudflare/` | 9 | all of the above |
-| `hands.target` | `settings/` | 2 | shared |
+| Piece                                                           | Where         | Layer | Imports                 |
+| --------------------------------------------------------------- | ------------- | ----- | ----------------------- |
+| `hands` Cmd, `HandsJobs` contract, live layer, delivery machine | `runtime/`    | 6     | jobs, processes, shared |
+| `collected` event and `needs`                                   | `jobs/`       | 4     | ledger, shared          |
+| The wake after a finish                                         | `gateway/`    | 7     | runtime, jobs           |
+| RPC adapter, Project RPC, setting read, wiring                  | `cloudflare/` | 9     | all of the above        |
+| `hands.target`                                                  | `settings/`   | 2     | shared                  |
 
 Every import is allowed by `layer-rules.json` as it stands; no permission widens. `runtime/` still
 never imports `ledger/`.
@@ -392,31 +421,31 @@ Cuts are made with a test layer around `HandsJobs` and `Mailbox` that fails befo
 delegates, and with the runner's existing `fault` option. Each plant runs once, is recorded and is
 undone; no plant is committed.
 
-| Law | Kind | Generator | Plant that must fail | Law lives in | Runs |
-|---|---|---|---|---|---|
-| L12: request submission survives each runner-to-project cut: after any cut and reopen there is one job under the Cmd id, with its first bytes, and the Cmd stays dispatched until answered | test | fc.commands: pick a dispatched hands Cmd and cut before ask, after the request commits with the reply lost, after the reply before the checkpoint, after `collected` before the letter, or after the letter before the fold; then reopen or due; 100 runs | Give the request a fresh id on each retry, or answer `bad_cmd` after a lost reply | `runtime/RunnerHandsTest.ts` | fast, and its file twin on the schedule |
-| L13: one saved result produces one program answer, through duplicate wakes, dues, lost ask replies, lost letter replies and repeated finishes | test | fc.commands: from the current state pick wake, due, lose a reply, repeat a finish or finish a waiting job; 100 runs | Give each delivery a fresh answer id, `<cmd-id>/answer/<n>` | `runtime/RunnerHandsTest.ts` | fast, and its file twin |
-| L14: an old process's result never changes its successor: its model, view and inbox stay as if the job never existed, the job stays finished with its result, and a `collected` by the successor is refused | test | fc.commands: restart a process while hands work is pending, waiting or in flight, then finish the job and wake the name; 100 runs | Route the answer by registered name alone: answer any finished job whose request names this name | `runtime/RunnerHandsTest.ts` | fast, and its file twin |
-| L20: failed or waiting work in one program leaves another responsive, and leaves the same program's later inputs responsive | test | fc.commands: interleave inputs to two live programs while one's ask fails, is refused or waits forever; 60 runs | Hold the command permit while waiting: poll `ask` inside `dispatch` until it answers finished | `runtime/RunnerHandsTest.ts` | fast |
-| R1: the result stays until delivery is confirmed: until the answer letter folds, the job reads `finished` or `collected` with its result and the Cmd stays dispatched; after the fold the Cmd is gone and the job is `collected` by its process | test | fc.commands: finish jobs and cut at each boundary between the finish and the fold; 100 runs | Drop the Cmd from `cmds` when `ask` answers finished, before the letter is placed | `runtime/RunnerHandsTest.ts` | fast, and its file twin |
-| D1: the delivery machine never leaves `answered`, never goes from `waiting` back to `pending`, a failure changes nothing, and only `pending` is owed | test | @demlik/tea/pbt.arbGuidedSequence: Msgs picked from the current state on the real `init` and reducer; 100 runs | Let `failed` move `waiting` back to `pending`, so a waiting job re-arms the backoff | `runtime/internal/handsDelivery.test.ts` | fast |
-| J1: `collect` is legal only in `finished`, once, by the requesting process; `collected` never leads back to execution; `select` never offers it | test | @demlik/tea/pbt.arbGuidedSequence: job Msgs from the current state, with collect by the requester or another process; 100 runs | Accept `collect` in `started`, or let another process collect | `jobs/internal/job.test.ts` and `gateway/JobAccess.test.ts` | fast |
-| J2: a `collected` event survives reopen; an equal retry answers the first receipt; a different collection is refused and writes nothing | test | fc.array: collect and retry over saved finished jobs, with reopen after any commit; 60 runs | Append `collected` without folding first, so a retry writes a second event | `jobs/JobsTest.ts` | file twin only, as the suite runs today |
-| S1: an unset `hands.target` writes no job and answers `refused no_hands`, which the program folds as `hands_err`; a set one is the request's `target`, and the snapshot hash its `settings` | test | fc.record: an optional target key, asks and retries, and a target changed between two asks; 100 runs | Fall back to the first live hands key, or rebuild the request on a retry so a changed target is a `conflict` | `runtime/HandsJobsTest.ts` | fast |
-| W1: an accepted or repeated `jobs.finish` wakes the requester's name after the write turn and before it answers; a failed wake answers `refused unavailable` and leaves the job finished | test | fc.commands: finish, repeat a finish, or fail the wake, from the current job state; 60 runs | Wake only on the first finish, or wake inside the write turn | `gateway/JobsTest.ts` | file twin, as the suite runs today |
-| C1: the Process-side `HandsJobs` over Project RPC turns a lost, failed or undecodable reply into `unavailable`, never a refusal, and decodes a good reply strictly | test | fc.constantFrom: reply cases ok-waiting, ok-finished, refused, transport failure, undecodable, extra field; 60 runs | Map an RPC failure to `refused no_hands` | `cloudflare/hands.test.ts` | fast |
-| B1: no program handler and no client input can produce a `hands` answer: `ProgramLoader` gives no handler for `hands`, and a forged `hands_ok` through `process.send` is refused | test | fc.array: program declarations and inputs that try a handler named `hands` or send a forged answer; 60 runs | Take `hands` out of `BUILT_IN` | `runtime/RunnerHandsTest.ts` | fast |
-| T1: `HandsJobs` speaks its own error and shared names only, never `JobsError` or `LedgerError` | type | type | Put `JobsError` in `ask`'s error channel | `runtime/HandsJobs.types.test.ts` | typecheck |
-| K1: `runtime/` imports jobs and processes, never ledger; transport imports no jobs | lint | lint | Import `ledger/Ledger.ts` in `runtime/HandsJobsLive.ts` | existing `pnpm lint:layers` | lint |
+| Law                                                                                                                                                                                                                                             | Kind | Generator                                                                                                                                                                                                                                                 | Plant that must fail                                                                                         | Law lives in                                                | Runs                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | --------------------------------------- |
+| L12: request submission survives each runner-to-project cut: after any cut and reopen there is one job under the Cmd id, with its first bytes, and the Cmd stays dispatched until answered                                                      | test | fc.commands: pick a dispatched hands Cmd and cut before ask, after the request commits with the reply lost, after the reply before the checkpoint, after `collected` before the letter, or after the letter before the fold; then reopen or due; 100 runs | Give the request a fresh id on each retry, or answer `bad_cmd` after a lost reply                            | `runtime/RunnerHandsTest.ts`                                | fast, and its file twin on the schedule |
+| L13: one saved result produces one program answer, through duplicate wakes, dues, lost ask replies, lost letter replies and repeated finishes                                                                                                   | test | fc.commands: from the current state pick wake, due, lose a reply, repeat a finish or finish a waiting job; 100 runs                                                                                                                                       | Give each delivery a fresh answer id, `<cmd-id>/answer/<n>`                                                  | `runtime/RunnerHandsTest.ts`                                | fast, and its file twin                 |
+| L14: an old process's result never changes its successor: its model, view and inbox stay as if the job never existed, the job stays finished with its result, and a `collected` by the successor is refused                                     | test | fc.commands: restart a process while hands work is pending, waiting or in flight, then finish the job and wake the name; 100 runs                                                                                                                         | Route the answer by registered name alone: answer any finished job whose request names this name             | `runtime/RunnerHandsTest.ts`                                | fast, and its file twin                 |
+| L20: failed or waiting work in one program leaves another responsive, and leaves the same program's later inputs responsive                                                                                                                     | test | fc.commands: interleave inputs to two live programs while one's ask fails, is refused or waits forever; 60 runs                                                                                                                                           | Hold the command permit while waiting: poll `ask` inside `dispatch` until it answers finished                | `runtime/RunnerHandsTest.ts`                                | fast                                    |
+| R1: the result stays until delivery is confirmed: until the answer letter folds, the job reads `finished` or `collected` with its result and the Cmd stays dispatched; after the fold the Cmd is gone and the job is `collected` by its process | test | fc.commands: finish jobs and cut at each boundary between the finish and the fold; 100 runs                                                                                                                                                               | Drop the Cmd from `cmds` when `ask` answers finished, before the letter is placed                            | `runtime/RunnerHandsTest.ts`                                | fast, and its file twin                 |
+| D1: the delivery machine never leaves `answered`, never goes from `waiting` back to `pending`, a failure changes nothing, and only `pending` is owed                                                                                            | test | @demlik/tea/pbt.arbGuidedSequence: Msgs picked from the current state on the real `init` and reducer; 100 runs                                                                                                                                            | Let `failed` move `waiting` back to `pending`, so a waiting job re-arms the backoff                          | `runtime/internal/handsDelivery.test.ts`                    | fast                                    |
+| J1: `collect` is legal only in `finished`, once, by the requesting process; `collected` never leads back to execution; `select` never offers it                                                                                                 | test | @demlik/tea/pbt.arbGuidedSequence: job Msgs from the current state, with collect by the requester or another process; 100 runs                                                                                                                            | Accept `collect` in `started`, or let another process collect                                                | `jobs/internal/job.test.ts` and `gateway/JobAccess.test.ts` | fast                                    |
+| J2: a `collected` event survives reopen; an equal retry answers the first receipt; a different collection is refused and writes nothing                                                                                                         | test | fc.array: collect and retry over saved finished jobs, with reopen after any commit; 60 runs                                                                                                                                                               | Append `collected` without folding first, so a retry writes a second event                                   | `jobs/JobsTest.ts`                                          | file twin only, as the suite runs today |
+| S1: an unset `hands.target` writes no job and answers `refused no_hands`, which the program folds as `hands_err`; a set one is the request's `target`, and the snapshot hash its `settings`                                                     | test | fc.record: an optional target key, asks and retries, and a target changed between two asks; 100 runs                                                                                                                                                      | Fall back to the first live hands key, or rebuild the request on a retry so a changed target is a `conflict` | `runtime/HandsJobsTest.ts`                                  | fast                                    |
+| W1: an accepted or repeated `jobs.finish` wakes the requester's name after the write turn and before it answers; a failed wake answers `refused unavailable` and leaves the job finished                                                        | test | fc.commands: finish, repeat a finish, or fail the wake, from the current job state; 60 runs                                                                                                                                                               | Wake only on the first finish, or wake inside the write turn                                                 | `gateway/JobsTest.ts`                                       | file twin, as the suite runs today      |
+| C1: the Process-side `HandsJobs` over Project RPC turns a lost, failed or undecodable reply into `unavailable`, never a refusal, and decodes a good reply strictly                                                                              | test | fc.constantFrom: reply cases ok-waiting, ok-finished, refused, transport failure, undecodable, extra field; 60 runs                                                                                                                                       | Map an RPC failure to `refused no_hands`                                                                     | `cloudflare/hands.test.ts`                                  | fast                                    |
+| B1: no program handler and no client input can produce a `hands` answer: `ProgramLoader` gives no handler for `hands`, and a forged `hands_ok` through `process.send` is refused                                                                | test | fc.array: program declarations and inputs that try a handler named `hands` or send a forged answer; 60 runs                                                                                                                                               | Take `hands` out of `BUILT_IN`                                                                               | `runtime/RunnerHandsTest.ts`                                | fast                                    |
+| T1: `HandsJobs` speaks its own error and shared names only, never `JobsError` or `LedgerError`                                                                                                                                                  | type | type                                                                                                                                                                                                                                                      | Put `JobsError` in `ask`'s error channel                                                                     | `runtime/HandsJobs.types.test.ts`                           | typecheck                               |
+| K1: `runtime/` imports jobs and processes, never ledger; transport imports no jobs                                                                                                                                                              | lint | lint                                                                                                                                                                                                                                                      | Import `ledger/Ledger.ts` in `runtime/HandsJobsLive.ts`                                                      | existing `pnpm lint:layers`                                 | lint                                    |
 
 The four rules map onto these laws:
 
-| Rule | Law |
-|---|---|
-| The result stays until delivery is confirmed | R1, J2 |
-| A lost reply is delivered again under the same id | L12, L13 |
-| A duplicate never steps the program twice | L13 |
-| An old process's answer never enters its successor | L14, J1 |
+| Rule                                               | Law      |
+| -------------------------------------------------- | -------- |
+| The result stays until delivery is confirmed       | R1, J2   |
+| A lost reply is delivered again under the same id  | L12, L13 |
+| A duplicate never steps the program twice          | L13      |
+| An old process's answer never enters its successor | L14, J1  |
 
 "Fast" means the suite runs on in-memory layers on the merge line: `node:sqlite` at
 `:memory:`, opened and closed in a scope, as `ledger/LedgerTransaction.test.ts:14-18` does. "File
@@ -431,63 +460,63 @@ narrows none.
 
 Product lines count additions and deletions.
 
-| File | Change | Product lines expected | Owner |
-|---|---|---|---|
-| `next/packages/libfabrika/src/runtime/Hands.ts` | New: the `hands` Cmd and its input | 30 | build |
-| `next/packages/libfabrika/src/runtime/HandsJobs.ts` | New: the contract, `Ask`, `Reply`, `HandsJobsError` | 70 | build |
-| `next/packages/libfabrika/src/runtime/HandsJobsLive.ts` | New: read-then-request-or-collect over `Jobs` | 80 | build |
-| `next/packages/libfabrika/src/runtime/internal/handsDelivery.ts` | New: the delivery tea machine | 75 | build |
-| `next/packages/libfabrika/src/runtime/Runner.ts` | `hands` in `HOST`, `hands` key on `Dispatched`, `owesHostCmd`, the dispatch branch, saving `waiting` | 130 | build |
-| `next/packages/libfabrika/src/runtime/Entry.ts` | `hands` joins `BUILT_IN` | 2 | build |
-| `next/packages/libfabrika/src/jobs/Job.ts` | `Collection`, the `collected` state and event, `needs` | 30 | build |
-| `next/packages/libfabrika/src/jobs/Jobs.ts` | `collected` method, `wrong_process` reason | 12 | build |
-| `next/packages/libfabrika/src/jobs/internal/job.ts` | `collect` cell; `collected` answers like `finished` elsewhere | 40 | build |
-| `next/packages/libfabrika/src/jobs/JobsLedger.ts` | `collected` stored case, its Msg, the method | 25 | build |
-| `next/packages/libfabrika/src/gateway/JobAccess.ts` | `select` leaves `collected` out | 3 | build |
-| `next/packages/libfabrika/src/gateway/Jobs.ts` | Return the requester's name after an ok finish | 15 | build |
-| `next/packages/libfabrika/src/gateway/Gateway.ts` | Require `MailWakeups`; wake after the turn, before the answer | 25 | build |
-| `next/packages/libfabrika/src/settings/Declarations.ts` | `hands.target`, joined to `all` | 20 | build |
-| `next/packages/libfabrika/src/cloudflare/hands.ts` | New: Process-side `HandsJobs` over Project RPC | 55 | build |
-| `next/packages/libfabrika/src/cloudflare/mail.ts` | Export the `MailWakeups` layer both mail and the gateway use | 12 | build |
-| `next/packages/libfabrika/src/cloudflare/bindings.ts` | `hands` on the Project binding, its reply schema | 25 | build |
-| `next/packages/libfabrika/src/cloudflare/platform.ts` | `hands` on `ProjectClient` | 6 | build |
-| `next/packages/libfabrika/src/cloudflare/runtime.ts` | Project: `HandsJobsLive` from `RecordedStart`, the `hands` call under `write`, `MailWakeups` for the door; Process: the remote layer | 60 | build |
-| `next/apps/fabrika/src/brain.ts` | One forwarding `hands` method on the Project class, one marked Promise edge | 5 | build |
-| `next/apps/fabrika/person.json` | Regenerated by `settings-generate.ts` | generated | build |
-| `docs/settings-reference.md` | Regenerated by `settings-generate.ts` | generated | build |
-| `next/packages/libfabrika/src/runtime/RunnerHandsTest.ts` | New suite: L12, L13, L14, L20, R1, B1 | tests | tests |
-| `next/packages/libfabrika/src/runtime/HandsJobsTest.ts` | New suite: S1 | tests | tests |
-| `next/packages/libfabrika/src/runtime/internal/handsDelivery.test.ts` | New: D1 | tests | tests |
-| `next/packages/libfabrika/src/runtime/HandsJobs.types.test.ts` | New: T1 | tests | tests |
-| `next/packages/libfabrika/src/node/runtime/RunnerHands.test.ts` | New: runs both suites on `:memory:` | tests | tests |
-| `next/packages/libfabrika/src/node/runtime/RunnerHands.integration.test.ts` | New: runs both suites on files, on the schedule | tests | tests |
-| `next/packages/libfabrika/src/cloudflare/hands.test.ts` | New: C1 | tests | tests |
-| `next/packages/libfabrika/src/jobs/internal/job.test.ts` | Extend: J1 | tests | tests |
-| `next/packages/libfabrika/src/jobs/JobsTest.ts` | Extend: J2 | tests | tests |
-| `next/packages/libfabrika/src/jobs/Job.test.ts` | Extend: the new state and event round-trip | tests | tests |
-| `next/packages/libfabrika/src/jobs/Jobs.types.test.ts` | Extend: `collected` in the contract | tests | tests |
-| `next/packages/libfabrika/src/gateway/JobAccess.test.ts` | Extend: J1's `select` half | tests | tests |
-| `next/packages/libfabrika/src/gateway/JobsTest.ts` | Extend: W1; supply `MailWakeups` | tests | tests |
-| `next/packages/libfabrika/src/node/gateway/Jobs.integration.test.ts` | Supply `MailWakeups` | tests | tests |
-| `next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts` | Supply `MailWakeups`; keep assertions | tests | tests |
-| `next/packages/libfabrika/src/node/RunnerAdmission.integration.test.ts` | Supply `MailWakeups`; keep assertions | tests | tests |
-| `next/apps/fabrika/src/door.integration.test.ts` | Supply `MailWakeups` in its shared settings; keep assertions | tests | tests |
-| `next/apps/fabrika/src/door-recovery.integration.test.ts` | Supply `MailWakeups`; keep assertions | tests | tests |
-| `next/apps/fabrika/src/door-spans.test.ts` | Supply `MailWakeups`; keep assertions | tests | tests |
-| `next/apps/fabrika/src/exam/agent-may.test.ts` | Supply `MailWakeups`; keep assertions | tests | tests |
-| `next/apps/fabrika/src/exam/runner-contract-replay.test.ts` | Supply `MailWakeups`; keep assertions | tests | tests |
-| `next/apps/fabrika/e2e/chaos-revoke.worker.test-support.ts` | Supply `MailWakeups` | tests | tests |
-| `next/packages/libfabrika/src/settings/StartsTest.ts` | The full values list gains `handsTarget` | tests | tests |
-| `next/packages/libfabrika/src/settings/Start.test.ts` | The declared paths list gains `hands.target` | tests | tests |
-| `next/packages/libfabrika/src/cloudflare/SettingsInput.test.ts` | The values it builds gain `handsTarget` | tests | tests |
-| `next/apps/fabrika/src/settings-generated.test.ts` | Read-only: must pass on the regenerated files | 0 | tests |
-| `fixtures/next/port-home`, `fixtures/next/port-home/` | Only if a law decodes its saved `INSTANCE` with the new declarations: regenerate it (see below) | tests | tests |
-| `layer-rules.json` | Read-only import check; no change | 0 | tests |
-| `next/apps/fabrika/src/exam/layers.test.ts` | Read-only boundary check; no change | 0 | tests |
-| `direction/follows/otp.md` | New row: "A call that waits on the hands", same as `gen_server:call`'s ref, differs on blocking and timeout | docs | lead |
-| `.glossary/TERMS.md` | Rows: `hands (Cmd)`, `collected (job)`, `hands.target` | docs | lead |
-| `docs/plan/tier-1.md` | P39: slice 3 landed; row stays open | docs | lead |
-| `docs/plan/README.md` | Where we are now | docs | lead |
+| File                                                                         | Change                                                                                                                               | Product lines expected | Owner |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- | ----- |
+| `next/packages/libfabrika/src/runtime/Hands.ts`                              | New: the `hands` Cmd and its input                                                                                                   | 30                     | build |
+| `next/packages/libfabrika/src/runtime/HandsJobs.ts`                          | New: the contract, `Ask`, `Reply`, `HandsJobsError`                                                                                  | 70                     | build |
+| `next/packages/libfabrika/src/runtime/HandsJobsLive.ts`                      | New: read-then-request-or-collect over `Jobs`                                                                                        | 80                     | build |
+| `next/packages/libfabrika/src/runtime/internal/handsDelivery.ts`             | New: the delivery tea machine                                                                                                        | 75                     | build |
+| `next/packages/libfabrika/src/runtime/Runner.ts`                             | `hands` in `HOST`, `hands` key on `Dispatched`, `owesHostCmd`, the dispatch branch, saving `waiting`                                 | 130                    | build |
+| `next/packages/libfabrika/src/runtime/Entry.ts`                              | `hands` joins `BUILT_IN`                                                                                                             | 2                      | build |
+| `next/packages/libfabrika/src/jobs/Job.ts`                                   | `Collection`, the `collected` state and event, `needs`                                                                               | 30                     | build |
+| `next/packages/libfabrika/src/jobs/Jobs.ts`                                  | `collected` method, `wrong_process` reason                                                                                           | 12                     | build |
+| `next/packages/libfabrika/src/jobs/internal/job.ts`                          | `collect` cell; `collected` answers like `finished` elsewhere                                                                        | 40                     | build |
+| `next/packages/libfabrika/src/jobs/JobsLedger.ts`                            | `collected` stored case, its Msg, the method                                                                                         | 25                     | build |
+| `next/packages/libfabrika/src/gateway/JobAccess.ts`                          | `select` leaves `collected` out                                                                                                      | 3                      | build |
+| `next/packages/libfabrika/src/gateway/Jobs.ts`                               | Return the requester's name after an ok finish                                                                                       | 15                     | build |
+| `next/packages/libfabrika/src/gateway/Gateway.ts`                            | Require `MailWakeups`; wake after the turn, before the answer                                                                        | 25                     | build |
+| `next/packages/libfabrika/src/settings/Declarations.ts`                      | `hands.target`, joined to `all`                                                                                                      | 20                     | build |
+| `next/packages/libfabrika/src/cloudflare/hands.ts`                           | New: Process-side `HandsJobs` over Project RPC                                                                                       | 55                     | build |
+| `next/packages/libfabrika/src/cloudflare/mail.ts`                            | Export the `MailWakeups` layer both mail and the gateway use                                                                         | 12                     | build |
+| `next/packages/libfabrika/src/cloudflare/bindings.ts`                        | `hands` on the Project binding, its reply schema                                                                                     | 25                     | build |
+| `next/packages/libfabrika/src/cloudflare/platform.ts`                        | `hands` on `ProjectClient`                                                                                                           | 6                      | build |
+| `next/packages/libfabrika/src/cloudflare/runtime.ts`                         | Project: `HandsJobsLive` from `RecordedStart`, the `hands` call under `write`, `MailWakeups` for the door; Process: the remote layer | 60                     | build |
+| `next/apps/fabrika/src/brain.ts`                                             | One forwarding `hands` method on the Project class, one marked Promise edge                                                          | 5                      | build |
+| `next/apps/fabrika/person.json`                                              | Regenerated by `settings-generate.ts`                                                                                                | generated              | build |
+| `docs/settings-reference.md`                                                 | Regenerated by `settings-generate.ts`                                                                                                | generated              | build |
+| `next/packages/libfabrika/src/runtime/RunnerHandsTest.ts`                    | New suite: L12, L13, L14, L20, R1, B1                                                                                                | tests                  | tests |
+| `next/packages/libfabrika/src/runtime/HandsJobsTest.ts`                      | New suite: S1                                                                                                                        | tests                  | tests |
+| `next/packages/libfabrika/src/runtime/internal/handsDelivery.test.ts`        | New: D1                                                                                                                              | tests                  | tests |
+| `next/packages/libfabrika/src/runtime/HandsJobs.types.test.ts`               | New: T1                                                                                                                              | tests                  | tests |
+| `next/packages/libfabrika/src/node/runtime/RunnerHands.test.ts`              | New: runs both suites on `:memory:`                                                                                                  | tests                  | tests |
+| `next/packages/libfabrika/src/node/runtime/RunnerHands.integration.test.ts`  | New: runs both suites on files, on the schedule                                                                                      | tests                  | tests |
+| `next/packages/libfabrika/src/cloudflare/hands.test.ts`                      | New: C1                                                                                                                              | tests                  | tests |
+| `next/packages/libfabrika/src/jobs/internal/job.test.ts`                     | Extend: J1                                                                                                                           | tests                  | tests |
+| `next/packages/libfabrika/src/jobs/JobsTest.ts`                              | Extend: J2                                                                                                                           | tests                  | tests |
+| `next/packages/libfabrika/src/jobs/Job.test.ts`                              | Extend: the new state and event round-trip                                                                                           | tests                  | tests |
+| `next/packages/libfabrika/src/jobs/Jobs.types.test.ts`                       | Extend: `collected` in the contract                                                                                                  | tests                  | tests |
+| `next/packages/libfabrika/src/gateway/JobAccess.test.ts`                     | Extend: J1's `select` half                                                                                                           | tests                  | tests |
+| `next/packages/libfabrika/src/gateway/JobsTest.ts`                           | Extend: W1; supply `MailWakeups`                                                                                                     | tests                  | tests |
+| `next/packages/libfabrika/src/node/gateway/Jobs.integration.test.ts`         | Supply `MailWakeups`                                                                                                                 | tests                  | tests |
+| `next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts` | Supply `MailWakeups`; keep assertions                                                                                                | tests                  | tests |
+| `next/packages/libfabrika/src/node/RunnerAdmission.integration.test.ts`      | Supply `MailWakeups`; keep assertions                                                                                                | tests                  | tests |
+| `next/apps/fabrika/src/door.integration.test.ts`                             | Supply `MailWakeups` in its shared settings; keep assertions                                                                         | tests                  | tests |
+| `next/apps/fabrika/src/door-recovery.integration.test.ts`                    | Supply `MailWakeups`; keep assertions                                                                                                | tests                  | tests |
+| `next/apps/fabrika/src/door-spans.test.ts`                                   | Supply `MailWakeups`; keep assertions                                                                                                | tests                  | tests |
+| `next/apps/fabrika/src/exam/agent-may.test.ts`                               | Supply `MailWakeups`; keep assertions                                                                                                | tests                  | tests |
+| `next/apps/fabrika/src/exam/runner-contract-replay.test.ts`                  | Supply `MailWakeups`; keep assertions                                                                                                | tests                  | tests |
+| `next/apps/fabrika/e2e/chaos-revoke.worker.test-support.ts`                  | Supply `MailWakeups`                                                                                                                 | tests                  | tests |
+| `next/packages/libfabrika/src/settings/StartsTest.ts`                        | The full values list gains `handsTarget`                                                                                             | tests                  | tests |
+| `next/packages/libfabrika/src/settings/Start.test.ts`                        | The declared paths list gains `hands.target`                                                                                         | tests                  | tests |
+| `next/packages/libfabrika/src/cloudflare/SettingsInput.test.ts`              | The values it builds gain `handsTarget`                                                                                              | tests                  | tests |
+| `next/apps/fabrika/src/settings-generated.test.ts`                           | Read-only: must pass on the regenerated files                                                                                        | 0                      | tests |
+| `fixtures/next/port-home`, `fixtures/next/port-home/`                        | Only if a law decodes its saved `INSTANCE` with the new declarations: regenerate it (see below)                                      | tests                  | tests |
+| `layer-rules.json`                                                           | Read-only import check; no change                                                                                                    | 0                      | tests |
+| `next/apps/fabrika/src/exam/layers.test.ts`                                  | Read-only boundary check; no change                                                                                                  | 0                      | tests |
+| `direction/follows/otp.md`                                                   | New row: "A call that waits on the hands", same as `gen_server:call`'s ref, differs on blocking and timeout                          | docs                   | lead  |
+| `.glossary/TERMS.md`                                                         | Rows: `hands (Cmd)`, `collected (job)`, `hands.target`                                                                               | docs                   | lead  |
+| `docs/plan/tier-1.md`                                                        | P39: slice 3 landed; row stays open                                                                                                  | docs                   | lead  |
+| `docs/plan/README.md`                                                        | Where we are now                                                                                                                     | docs                   | lead  |
 
 The test files that build `Gateway.layer` were found with `rg -n "Gateway\.layer\(" next` at the
 base. The tests step reruns that search before it starts and adds any new call site to its own
@@ -516,28 +545,28 @@ report; if none does, it stays.
 
 ## Is this a setting?
 
-| Choice | Setting? | Answer and why |
-|---|---|---|
-| Which hands key a request targets | Yes | `hands.target`, scope `["person"]`, reload `restart`, since `0.0.0`, schema a non-empty key fingerprint or `null`. `Setting.make` requires a default (`settings/Setting.ts`), so the default is `null`, meaning unset: TOML has no null, so a person sets it by writing the key and unsets it by leaving it out. The lead's call |
-| Retry spacing after a lost reply | No new one | The runner's existing backoff, `policy.backoff.minMs`, already a declared program or wiring policy (`runtime/Runner.ts:546-549`). A waiting job has no retry: it is asked on a wake |
-| A timeout on a waiting job | No | There is no timeout behavior in this slice. A job waits and stays observable until the hands finish it or a person reopens it. A timeout would be a new choice, and a setting, in the slice that adds it |
-| A cap on saved results | No | Results live in job streams on the ledger, which keeps every stream (C5). `Result` is a closed schema; slice 4's `output_limit` bounds its text |
-| The Cmd name and its one command | No | The implemented contract, not a choice between implemented behaviors |
-| `needs` of a command | No | A fact about the command, kept beside it |
-| Who may make a program's request | No | Authority, not a switch; see the calls to look at twice |
-| Waking on finish | No | The protocol (0103's "saves the mail before it schedules the target") |
+| Choice                            | Setting?   | Answer and why                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Which hands key a request targets | Yes        | `hands.target`, scope `["person"]`, reload `restart`, since `0.0.0`, schema a non-empty key fingerprint or `null`. `Setting.make` requires a default (`settings/Setting.ts`), so the default is `null`, meaning unset: TOML has no null, so a person sets it by writing the key and unsets it by leaving it out. The lead's call |
+| Retry spacing after a lost reply  | No new one | The runner's existing backoff, `policy.backoff.minMs`, already a declared program or wiring policy (`runtime/Runner.ts:546-549`). A waiting job has no retry: it is asked on a wake                                                                                                                                              |
+| A timeout on a waiting job        | No         | There is no timeout behavior in this slice. A job waits and stays observable until the hands finish it or a person reopens it. A timeout would be a new choice, and a setting, in the slice that adds it                                                                                                                         |
+| A cap on saved results            | No         | Results live in job streams on the ledger, which keeps every stream (C5). `Result` is a closed schema; slice 4's `output_limit` bounds its text                                                                                                                                                                                  |
+| The Cmd name and its one command  | No         | The implemented contract, not a choice between implemented behaviors                                                                                                                                                                                                                                                             |
+| `needs` of a command              | No         | A fact about the command, kept beside it                                                                                                                                                                                                                                                                                         |
+| Who may make a program's request  | No         | Authority, not a switch; see the calls to look at twice                                                                                                                                                                                                                                                                          |
+| Waking on finish                  | No         | The protocol (0103's "saves the mail before it schedules the target")                                                                                                                                                                                                                                                            |
 
 ## Records
 
 Facts that exist only when they happen, kept now:
 
-| Row | Where | Keeps | Why |
-|---|---|---|---|
-| `requested` (slice 1's event, now written from this path) | `job:<cmd-id>` | The request: Cmd id, exact process, registered name, pack-qualified program, command, `needs`, `target`, program build, settings hash, parent input, trace. The writer: `by` and `for` (the process owner's key and person), `sentAt` (the runner's clock), `seen`, `parent`, `traceId`, `build`. The referee's `rev` and `arrivedAt` | Which process and build asked, for whom, caused by which input, and which settings chose the host: none of it can be rebuilt later |
-| `collected` (new) | `job:<cmd-id>` | `process` (the generation that took the result), `letter` (the answer letter's id), the same writer facts, `rev`, `arrivedAt` | Which result went to which process generation, and when, on the job itself |
-| The answer letter (existing line, new body) | `<name>/inbox`, id `<cmd-id>/answer` | `m`: `hands_ok` with the typed `Result` and the Cmd echo, or `hands_err` with its reason, and `at` (the runner's clock); the line's `by`, `for`, `sentAt`, `seen`, `parent`, `traceId`, `build`; its `rev` and `pos` | The program's recorded input: a replay folds it and never asks the hands again. A refusal for an unset `hands.target` is kept here, the only row it gets |
-| `stepped:<cmd-id>/answer` (existing) | the process's own stream | The input, its `pos`, the build that folded it, and the writer facts | The confirmation that the answer folded: the delivery is done |
-| `cmd.answered` (existing) | the old process's stream | The answer, the Cmd id, the old build | When an answer is in flight across a restart, the old life keeps it, as today (`runtime/Runner.ts:1824-1845`) |
+| Row                                                       | Where                                | Keeps                                                                                                                                                                                                                                                                                                                                 | Why                                                                                                                                                      |
+| --------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requested` (slice 1's event, now written from this path) | `job:<cmd-id>`                       | The request: Cmd id, exact process, registered name, pack-qualified program, command, `needs`, `target`, program build, settings hash, parent input, trace. The writer: `by` and `for` (the process owner's key and person), `sentAt` (the runner's clock), `seen`, `parent`, `traceId`, `build`. The referee's `rev` and `arrivedAt` | Which process and build asked, for whom, caused by which input, and which settings chose the host: none of it can be rebuilt later                       |
+| `collected` (new)                                         | `job:<cmd-id>`                       | `process` (the generation that took the result), `letter` (the answer letter's id), the same writer facts, `rev`, `arrivedAt`                                                                                                                                                                                                         | Which result went to which process generation, and when, on the job itself                                                                               |
+| The answer letter (existing line, new body)               | `<name>/inbox`, id `<cmd-id>/answer` | `m`: `hands_ok` with the typed `Result` and the Cmd echo, or `hands_err` with its reason, and `at` (the runner's clock); the line's `by`, `for`, `sentAt`, `seen`, `parent`, `traceId`, `build`; its `rev` and `pos`                                                                                                                  | The program's recorded input: a replay folds it and never asks the hands again. A refusal for an unset `hands.target` is kept here, the only row it gets |
+| `stepped:<cmd-id>/answer` (existing)                      | the process's own stream             | The input, its `pos`, the build that folded it, and the writer facts                                                                                                                                                                                                                                                                  | The confirmation that the answer folded: the delivery is done                                                                                            |
+| `cmd.answered` (existing)                                 | the old process's stream             | The answer, the Cmd id, the old build                                                                                                                                                                                                                                                                                                 | When an answer is in flight across a restart, the old life keeps it, as today (`runtime/Runner.ts:1824-1845`)                                            |
 
 Would a later slice need a field these rows can never get? I checked each against slices 4 and 5
 and Tier 4's leases and found none: slice 4 reads only the job's own events; slice 5 reads the

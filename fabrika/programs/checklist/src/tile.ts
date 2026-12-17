@@ -1,5 +1,6 @@
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { Schema, String as Str } from "effect";
+
 import { ChecklistMsg, checklistMachine } from "./program.ts";
 
 const press = Cmd.make("press", {
@@ -22,6 +23,8 @@ export const tile = Machine.make({
     press_err: (s) => [s, []],
     typed: (_s, m) => [{ draft: Str.slice(0, 80)(m.text) }, []],
     submit: (s) =>
-      s.draft === "" ? [s, []] : [{ draft: "" }, [press({ m: ChecklistMsg.cases.add.make({ name: s.draft }) })]],
+      s.draft === ""
+        ? [s, []]
+        : [{ draft: "" }, [press({ m: ChecklistMsg.cases.add.make({ name: s.draft }) })]],
   },
 });

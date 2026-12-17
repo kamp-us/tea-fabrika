@@ -9,9 +9,9 @@ A test is a run like any other. Send the messages, collect the outputs, and chec
 
 ```ts
 import { describe, expect, it } from "@effect/vitest";
+import { Journal, Process, Program, State } from "@kalfa/program";
 import { Deferred, Effect, Fiber, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { Journal, Process, Program, State } from "@kalfa/program";
 
 const Add = Schema.TaggedStruct("add", { n: Schema.Finite });
 const Total = State.make("total", { schema: Schema.Finite, defaultValue: () => 0 });
@@ -28,7 +28,10 @@ const counter = Program.make("counter").pipe(
 describe("counter", () => {
   it.effect("shows the running total after each message", () =>
     Effect.gen(function* () {
-      const shown = yield* Stream.make(Add.make({ n: 1 }), Add.make({ n: 2 })).pipe(counter(), Stream.runCollect);
+      const shown = yield* Stream.make(Add.make({ n: 1 }), Add.make({ n: 2 })).pipe(
+        counter(),
+        Stream.runCollect,
+      );
 
       expect(shown).toEqual([1, 3]);
     }).pipe(Effect.provide(Journal.layerMemory)),

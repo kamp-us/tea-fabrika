@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+
 import { Schema } from "effect";
+
 import { CriterionId } from "../../ids.ts";
 import type { Check } from "../../primitives.ts";
 import { maybe } from "../../schema.ts";
@@ -138,7 +140,8 @@ export const Finding = Schema.Struct({
 export type Finding = typeof Finding.Type;
 
 /** Whether a finding says the reviewer disagrees with a person's decision, and no more. Pure. */
-export const isAgainstDecision = (finding: { readonly from: From }): boolean => finding.from.source === "decision";
+export const isAgainstDecision = (finding: { readonly from: From }): boolean =>
+  finding.from.source === "decision";
 
 /** Something the reviewer did not look at. */
 export const Skipped = Schema.Struct({ what: Schema.String, why: Schema.String });
@@ -210,7 +213,12 @@ export function idOf(found: Found): string {
 // ---------------------------------------------------------------- the Check on a form
 
 const badPlace = (place: Place) =>
-  !(Number.isInteger(place.first) && Number.isInteger(place.last) && place.first >= 1 && place.last >= place.first);
+  !(
+    Number.isInteger(place.first) &&
+    Number.isInteger(place.last) &&
+    place.first >= 1 &&
+    place.last >= place.first
+  );
 
 /**
  * What is wrong with a form, set against the brief it answers. Empty: it can
@@ -270,7 +278,9 @@ export const formProblems: Check<Form, Brief> = (form, brief) => {
     }
 
     if (found.from.source === "criterion" && !asked.includes(found.from.id)) {
-      problems.push(`${name} comes from criterion ${found.from.id}, and the ticket has no such criterion`);
+      problems.push(
+        `${name} comes from criterion ${found.from.id}, and the ticket has no such criterion`,
+      );
     }
 
     if (found.from.source === "decision" && !(brief.decisions ?? []).includes(found.from.id)) {

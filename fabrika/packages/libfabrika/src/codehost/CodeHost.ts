@@ -91,7 +91,10 @@ export const Merged = Schema.TaggedUnion({
  *
  * @category errors
  */
-export class Unavailable extends Schema.TaggedError<Unavailable, { readonly brand: unique symbol }>()("Unavailable", {
+export class Unavailable extends Schema.TaggedError<
+  Unavailable,
+  { readonly brand: unique symbol }
+>()("Unavailable", {
   cause: Schema.Defect(),
 }) {}
 
@@ -100,7 +103,10 @@ export class Unavailable extends Schema.TaggedError<Unavailable, { readonly bran
  *
  * @category errors
  */
-export class RateLimited extends Schema.TaggedError<RateLimited, { readonly brand: unique symbol }>()("RateLimited", {
+export class RateLimited extends Schema.TaggedError<
+  RateLimited,
+  { readonly brand: unique symbol }
+>()("RateLimited", {
   cause: Schema.Defect(),
 }) {}
 
@@ -109,21 +115,24 @@ export class RateLimited extends Schema.TaggedError<RateLimited, { readonly bran
  *
  * @category errors
  */
-export class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {
-  cause: Schema.Defect(),
-}) {}
+export class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "Refused",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * Error for a host fault outside the change that permits another attempt.
  *
  * @category errors
  */
-export class CodeHostError extends Schema.TaggedError<CodeHostError, { readonly brand: unique symbol }>()(
-  "CodeHostError",
-  {
-    reason: Schema.Union([Unavailable, RateLimited, Refused]),
-  },
-) {}
+export class CodeHostError extends Schema.TaggedError<
+  CodeHostError,
+  { readonly brand: unique symbol }
+>()("CodeHostError", {
+  reason: Schema.Union([Unavailable, RateLimited, Refused]),
+}) {}
 
 /**
  * Service for pinned changes. Every id in an answer uses the asked head's hash length. A moved
@@ -134,7 +143,9 @@ export class CodeHostError extends Schema.TaggedError<CodeHostError, { readonly 
 export class CodeHost extends Context.Service<
   CodeHost,
   {
-    readonly change: (change: typeof ChangeId.Type) => Effect.Effect<typeof Change.Type, CodeHostError>;
+    readonly change: (
+      change: typeof ChangeId.Type,
+    ) => Effect.Effect<typeof Change.Type, CodeHostError>;
     /** Pinned to head. While its resulting head remains, repeating an update returns that same updated answer. */
     readonly update: (
       change: typeof ChangeId.Type,

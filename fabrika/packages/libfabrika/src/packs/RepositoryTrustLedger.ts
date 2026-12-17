@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+
 import { Ledger } from "../ledger/Ledger.ts";
 import { lineFor, valueFor } from "../ledger/Log.ts";
 import * as Declarations from "../settings/Declarations.ts";
@@ -80,9 +81,9 @@ export const layer = Layer.effect(
         let repository: Event["repository"] | undefined;
 
         for (const row of rows) {
-          const event = yield* Schema.decodeUnknownEffect(Event)(valueFor(row), { onExcessProperty: "error" }).pipe(
-            Effect.mapError(invalid),
-          );
+          const event = yield* Schema.decodeUnknownEffect(Event)(valueFor(row), {
+            onExcessProperty: "error",
+          }).pipe(Effect.mapError(invalid));
 
           if (event.key !== key || row.for !== person) {
             return yield* invalid("identity mismatch");
@@ -132,7 +133,8 @@ export const layer = Layer.effect(
       }),
       write: Effect.fn("repositoryTrust.write")(function* (event: Event, recorded: Recorded) {
         const encoded = yield* Schema.encodeEffect(Event)(event).pipe(Effect.mapError(invalid));
-        const id = event._tag === "selected" ? event.request : `repository/${event._tag}/${event.request}`;
+        const id =
+          event._tag === "selected" ? event.request : `repository/${event._tag}/${event.request}`;
         let from = recorded;
 
         if (event._tag === "selected") {
@@ -153,9 +155,12 @@ export const layer = Layer.effect(
 
           const parent = stored.value;
 
-          const selected = yield* Schema.decodeUnknownEffect(Event.cases.selected)(valueFor(parent), {
-            onExcessProperty: "error",
-          }).pipe(Effect.mapError(invalid));
+          const selected = yield* Schema.decodeUnknownEffect(Event.cases.selected)(
+            valueFor(parent),
+            {
+              onExcessProperty: "error",
+            },
+          ).pipe(Effect.mapError(invalid));
 
           if (
             parent.parent !== null ||

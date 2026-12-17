@@ -3,7 +3,18 @@
 // no `cloudflare:workers`, so the package's vitest.config.ts aliases it to `workers.test-support.ts`. They run in Node on every pull request; real workerd
 // runs the same class in `Laws.integration.test.ts` (C10).
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Array as Arr, Context, Effect, Layer, Predicate, Result, Schema, Stream } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Context,
+  Effect,
+  Layer,
+  Predicate,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import { type Entry, Revision } from "../Entry.ts";
 import type { Failure } from "../Errors.ts";
@@ -55,7 +66,9 @@ const remoteOf = (made: Made) =>
   Effect.flatMap(channel(made.object, made.world), (wire) =>
     Effect.provide(
       Effect.service(RemoteLedger),
-      stub(wire.namespace, NAME, { recheck: "1 hour" }).pipe(Layer.provide(wire.readers.reader(READER))),
+      stub(wire.namespace, NAME, { recheck: "1 hour" }).pipe(
+        Layer.provide(wire.readers.reader(READER)),
+      ),
     ),
   );
 
@@ -65,7 +78,9 @@ const remoteOf = (made: Made) =>
 const throughClass: LedgerTest.RemoteSubject<Failure> = {
   ledger: (settings) =>
     Layer.unwrap(
-      Effect.map(standInScoped(), (standIn) => Layer.effect(RemoteLedger, remoteOf(constructed(standIn, settings)))),
+      Effect.map(standInScoped(), (standIn) =>
+        Layer.effect(RemoteLedger, remoteOf(constructed(standIn, settings))),
+      ),
     ),
 };
 const suiteOptions = { runs: { fast: 5, full: 100 }, timeout: 120_000 };
@@ -73,23 +88,33 @@ const suiteOptions = { runs: { fast: 5, full: 100 }, timeout: 120_000 };
 LedgerTest.suite("F1 the class through the stub", throughClass, suiteOptions);
 LedgerTest.waits("F1 the class through the stub", throughClass, suiteOptions);
 LedgerTest.streams("F1 the class through the stub", throughClass, suiteOptions);
-LedgerTest.follows("F1 the class through the stub", throughClass, { runs: { fast: 3, full: 50 }, timeout: 120_000 });
+LedgerTest.follows("F1 the class through the stub", throughClass, {
+  runs: { fast: 3, full: 50 },
+  timeout: 120_000,
+});
 
 /** A test admission that refuses every entry of a stream under `refused/`, with a reason. */
-class Refuses extends Context.Service<Refuses, LedgerAdmission>()("@kalfa/ledger/cloudflare/Class.test/Refuses") {}
+class Refuses extends Context.Service<Refuses, LedgerAdmission>()(
+  "@kalfa/ledger/cloudflare/Class.test/Refuses",
+) {}
 
 const refusesLayer = Layer.succeed(
   Refuses,
   Refuses.of({
-    admit: (entry) => (entry.stream.startsWith("refused/") ? Result.fail("no entry here") : Result.void),
+    admit: (entry) =>
+      entry.stream.startsWith("refused/") ? Result.fail("no entry here") : Result.void,
   }),
 );
 
 /** One list of (k): the class made with it, and the memory ledger made with it, for the same settings. */
-const listCase = <const List extends ReadonlyArray<AnyAdmission>>(id: string, admissions: Admissions<List>) => ({
+const listCase = <const List extends ReadonlyArray<AnyAdmission>>(
+  id: string,
+  admissions: Admissions<List>,
+) => ({
   id,
   object: (standIn: StandIn, settings: Settings) => constructed(standIn, settings, admissions),
-  memory: (settings: Settings) => MemoryLedger.layer(settings, admissions.list).pipe(Layer.provide(admissions.layer)),
+  memory: (settings: Settings) =>
+    MemoryLedger.layer(settings, admissions.list).pipe(Layer.provide(admissions.layer)),
 });
 
 /** (k): the admissions a class is made with, each a list with the layer that gives it. */
@@ -97,7 +122,10 @@ const LISTS = [
   listCase("{ list: [] }", { list: [], layer: Layer.empty }),
   listCase("[A]", { list: [CHARGES[0]], layer: chargesLayer }),
   listCase("[A, B]", { list: [CHARGES[0], CHARGES[1]], layer: chargesLayer }),
-  listCase("[refuses, A]", { list: [Refuses, CHARGES[0]], layer: Layer.merge(refusesLayer, chargesLayer) }),
+  listCase("[refuses, A]", {
+    list: [Refuses, CHARGES[0]],
+    layer: Layer.merge(refusesLayer, chargesLayer),
+  }),
 ];
 
 const STREAMS = ["a", "free/b", "refused/c"] as const;
@@ -150,16 +178,20 @@ it.effect.prop(
           Effect.gen(function* () {
             const standIn = yield* standInScoped();
             const remote = yield* remoteOf(each.object(standIn, settings));
-            const memory = yield* Effect.provide(Effect.service(RemoteLedger), each.memory(settings));
+            const memory = yield* Effect.provide(
+              Effect.service(RemoteLedger),
+              each.memory(settings),
+            );
 
             for (const [at, move] of texture.moves.entries()) {
               const stream = Arr.getUnsafe(STREAMS, move.stream);
               const id = Arr.getUnsafe(IDS, move.id);
               const entry = { type: "T", body: { n: move.body, word: move.word } };
 
-              expect(answered(yield* Effect.exit(send(remote, stream, id, entry))), `${each.id}, append ${at}`).toBe(
-                answered(yield* Effect.exit(send(memory, stream, id, entry))),
-              );
+              expect(
+                answered(yield* Effect.exit(send(remote, stream, id, entry))),
+                `${each.id}, append ${at}`,
+              ).toBe(answered(yield* Effect.exit(send(memory, stream, id, entry))));
             }
 
             expect(yield* logOf(remote), `${each.id}: the log`).toEqual(yield* logOf(memory));
@@ -186,7 +218,10 @@ it.effect(
         const made = constructed(standIn);
         const Class = LedgerObject(defaults, { waker: () => readers().waker });
 
-        expect(Object.getOwnPropertyNames(Class.prototype).toSorted(), "the prototype's members").toEqual(
+        expect(
+          Object.getOwnPropertyNames(Class.prototype).toSorted(),
+          "the prototype's members",
+        ).toEqual(
           [
             "append",
             "constructor",
@@ -208,7 +243,8 @@ it.effect(
 );
 
 /** What a constructor threw, as text: the message of an Error, or the value. */
-const thrownText = (thrown: unknown): string => (thrown instanceof Error ? thrown.message : String(thrown));
+const thrownText = (thrown: unknown): string =>
+  thrown instanceof Error ? thrown.message : String(thrown);
 
 /** Whether the stand-in holds the ledger's table. */
 const hasTable = (standIn: StandIn): boolean => Result.isSuccess(Result.try(() => standIn.rows()));
@@ -249,9 +285,10 @@ it.effect.prop(
             const made = Result.try(() => each.make(standIn));
 
             expect(Result.isFailure(made), `${each.id}: the constructor throws`).toBe(true);
-            expect(Result.isFailure(made) ? thrownText(made.failure) : "", `${each.id}: it names the cause`).toContain(
-              each.names,
-            );
+            expect(
+              Result.isFailure(made) ? thrownText(made.failure) : "",
+              `${each.id}: it names the cause`,
+            ).toContain(each.names);
             expect(standIn.counted().execs, `${each.id}: no statement ran`).toBe(0);
             expect(hasTable(standIn), `${each.id}: no table was made`).toBe(false);
           }),
@@ -263,11 +300,18 @@ it.effect.prop(
         readonly make: (standIn: StandIn) => Made;
       }> = [
         { id: "defaults", make: (standIn) => constructed(standIn) },
-        { id: `limits.bytes ${within}`, make: (standIn) => constructed(standIn, { limits: { bytes: within } }) },
-        { id: "ROW_LIMIT", make: (standIn) => constructed(standIn, { limits: { bytes: ROW_LIMIT } }) },
+        {
+          id: `limits.bytes ${within}`,
+          make: (standIn) => constructed(standIn, { limits: { bytes: within } }),
+        },
+        {
+          id: "ROW_LIMIT",
+          make: (standIn) => constructed(standIn, { limits: { bytes: ROW_LIMIT } }),
+        },
         {
           id: "[A]",
-          make: (standIn) => constructed(standIn, defaults, { list: [CHARGES[0]], layer: chargesLayer }),
+          make: (standIn) =>
+            constructed(standIn, defaults, { list: [CHARGES[0]], layer: chargesLayer }),
         },
       ];
 
@@ -287,9 +331,13 @@ it.effect.prop(
             const before = standIn.rows();
             const reader = yield* remoteOf(each.make(standIn));
 
-            expect(standIn.rows(), `${each.id}: a second construction changes no row`).toEqual(before);
+            expect(standIn.rows(), `${each.id}: a second construction changes no row`).toEqual(
+              before,
+            );
             expect(
-              (yield* logOf(reader)).filter((entry) => entry.stream === "kept").map((entry) => entry.id),
+              (yield* logOf(reader))
+                .filter((entry) => entry.stream === "kept")
+                .map((entry) => entry.id),
               `${each.id}: a second construction keeps every entry`,
             ).toEqual(["one", "two"]);
           }),
@@ -303,10 +351,13 @@ it.effect.prop(
 
 /** What F3 draws: appends over two streams, some with an expected revision, a word with text of every UTF-8 width, and where a read starts. */
 const sendTexture = Arbitrary.all({
-  moves: Arbitrary.array(Arbitrary.all({ stream: between(0, 1), id: between(0, 2), expected: between(-1, 3) }), {
-    minLength: 1,
-    maxLength: 10,
-  }),
+  moves: Arbitrary.array(
+    Arbitrary.all({ stream: between(0, 1), id: between(0, 2), expected: between(-1, 3) }),
+    {
+      minLength: 1,
+      maxLength: 10,
+    },
+  ),
   word: textBetween([...NAME_CHARS, "é", "€", "😀"], 1, 12),
   after: between(0, 3),
 });
@@ -322,19 +373,28 @@ const revisionOf = (line: unknown): unknown =>
     : undefined;
 
 /** A one-value answer as RPC carries it: what a structured clone and JSON both keep, and exactly what the wire's schema writes. */
-const expectOneValue = <S extends Schema.Codec<unknown, unknown>>(label: string, schema: S, answer: unknown) => {
+const expectOneValue = <S extends Schema.Codec<unknown, unknown>>(
+  label: string,
+  schema: S,
+  answer: unknown,
+) => {
   expect(structuredClone(answer), `${label}: a structured clone keeps it`).toEqual(answer);
   expect(JSON.parse(JSON.stringify(answer)), `${label}: it is JSON`).toEqual(answer);
   expect(rewritten(schema, answer), `${label}: it is what the wire writes`).toEqual(answer);
 };
 
 /** A read's or a list's answer as RPC carries it: a byte stream, whose bytes are the wire's lines, each its JSON and a newline. Gives the lines. */
-const expectLines = <S extends Schema.Codec<unknown, unknown>>(label: string, schema: S, answer: unknown) =>
+const expectLines = <S extends Schema.Codec<unknown, unknown>>(
+  label: string,
+  schema: S,
+  answer: unknown,
+) =>
   Effect.gen(function* () {
     expect(answer instanceof ReadableStream, `${label}: a stream`).toBe(true);
-    expect(Result.isSuccess(Result.try(() => carried(answer))), `${label}: a byte stream, as RPC carries one`).toBe(
-      true,
-    );
+    expect(
+      Result.isSuccess(Result.try(() => carried(answer))),
+      `${label}: a byte stream, as RPC carries one`,
+    ).toBe(true);
 
     const text = yield* bodyText(answer);
     const parts = text.split("\n");
@@ -381,9 +441,10 @@ it.effect.prop(
             yield* Effect.promise(() => object.read({ stream, after: texture.after })),
           );
 
-          expect(lines.map(revisionOf), `read ${stream}: in revision order, after ${texture.after}`).toEqual(
-            lines.map((_, index) => texture.after + index + 1),
-          );
+          expect(
+            lines.map(revisionOf),
+            `read ${stream}: in revision order, after ${texture.after}`,
+          ).toEqual(lines.map((_, index) => texture.after + index + 1));
 
           // A wait on a stream that holds an entry answers at once; one on an empty stream would hold its turn.
           if (
@@ -401,7 +462,11 @@ it.effect.prop(
           }
         }
 
-        yield* expectLines("streams", Name, yield* Effect.promise(() => object.streams({ prefix: "s/" })));
+        yield* expectLines(
+          "streams",
+          Name,
+          yield* Effect.promise(() => object.streams({ prefix: "s/" })),
+        );
 
         // A storage failure: the append's answer and the read's last line, as the wire writes them.
         standIn.arm({ at: "begin" }, new Error("the storage broke"));
@@ -409,7 +474,13 @@ it.effect.prop(
           "an append the storage failed",
           Appended,
           yield* Effect.promise(() =>
-            object.append({ stream: "s/a", id: `broken-${texture.word}`, type: "T", body: "{}", metadata: "{}" }),
+            object.append({
+              stream: "s/a",
+              id: `broken-${texture.word}`,
+              type: "T",
+              body: "{}",
+              metadata: "{}",
+            }),
           ),
         );
         standIn.arm({ at: "exec", n: 1 }, new Error("the storage broke"));

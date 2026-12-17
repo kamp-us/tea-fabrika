@@ -14,6 +14,7 @@ import {
   withDefaults,
 } from "@kampus/fabrika-old";
 import { Effect, Layer } from "effect";
+
 import { layerLanes } from "../asks/claims.ts";
 import { type Ledger, memoryLedger } from "../asks/ledger.ts";
 import { type Counted, gitHubCodeHost, prOf } from "../code-host-github.ts";
@@ -102,7 +103,9 @@ const flagsOf = (a: AgentPick) => ({
 
 /** An agent step's flags: the run's picks when it has them, else the config's. */
 const agentFlags = (config: Config, setup: Setup | null, step: keyof Setup["agents"]) =>
-  setup === null ? { model: config.model, effort: config.effort, budget: config.budget } : flagsOf(setup.agents[step]);
+  setup === null
+    ? { model: config.model, effort: config.effort, budget: config.budget }
+    : flagsOf(setup.agents[step]);
 
 /** The values for the flags the review programs take. */
 const reviewing = (config: Config, setup: Setup | null) => ({
@@ -117,7 +120,11 @@ const reviewing = (config: Config, setup: Setup | null) => ({
  * (../local-checks.ts). `counted`: which of GitHub's checks a review waits on
  * when the run has no pick of its own.
  */
-const gitHubReads = (config: Config, setup: Setup | null, counted: Counted | undefined): Layer.Layer<CodeHost> => {
+const gitHubReads = (
+  config: Config,
+  setup: Setup | null,
+  counted: Counted | undefined,
+): Layer.Layer<CodeHost> => {
   const accounts = { own: config.own, reviewers: config.reviewers };
 
   if (setup === null) {
@@ -172,11 +179,14 @@ function writingEntries(
     const at = prOf(pr);
     return at === null ? work : cloneIn(work, at);
   };
-  const building: BuildConfig = setup === null ? { work, ledger } : { work, ledger, install: setup.install.value };
+  const building: BuildConfig =
+    setup === null ? { work, ledger } : { work, ledger, install: setup.install.value };
   const told = setup?.told.value ?? [];
   const builder = () => liveBuilder(told.length === 0 ? {} : { checks: told });
   const agents =
-    setup === null ? {} : { agents: { build: flagsOf(setup.agents.build), review: flagsOf(setup.agents.review) } };
+    setup === null
+      ? {}
+      : { agents: { build: flagsOf(setup.agents.build), review: flagsOf(setup.agents.review) } };
   // deliver (experiment 105): one plan's lane to one pull request, on the one ledger. Listed when
   // the config names the repository it writes to, and the run's picks name what each review runs
   // at its head: the repository's install first, as fabrika's own checks run it (107), then
@@ -185,7 +195,9 @@ function writingEntries(
   const { repo } = config;
   const install = setup?.install.value ?? [];
   const [first, ...rest] = [
-    ...(install.length > 0 ? [{ name: INSTALL, run: install as readonly [string, ...string[]] }] : []),
+    ...(install.length > 0
+      ? [{ name: INSTALL, run: install as readonly [string, ...string[]] }]
+      : []),
     ...(setup?.run.value ?? []),
   ];
   const delivering =
@@ -290,7 +302,8 @@ export function fabrikaEntries(
   setup: Setup | null = null,
 ): readonly Entry[] {
   const host = reads ?? (() => gitHubReads(config, setup, undefined));
-  const reviewer = () => scriptedReviewer((brief) => ({ answer: "form", form: passing(brief), ...noRun })).layer;
+  const reviewer = () =>
+    scriptedReviewer((brief) => ({ answer: "form", form: passing(brief), ...noRun })).layer;
   const { clone, work } = config;
   const live =
     clone === null

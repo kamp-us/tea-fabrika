@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import * as fc from "fast-check";
+
 import { runsFor } from "./Depth.ts";
 import { setup } from "./GlobalSetup.ts";
 import { freshHome } from "./Home.ts";
@@ -54,7 +56,9 @@ it("RF1: each setup provides a new empty folder in the temp folder, and its tear
       fc.property(Setups, ({ setups, order }) => {
         const runs = setups.map((drawn) => {
           const provides: Array<readonly [string, unknown]> = [];
-          const teardown = setup({ provide: (key: string, value: unknown) => provides.push([key, value]) });
+          const teardown = setup({
+            provide: (key: string, value: unknown) => provides.push([key, value]),
+          });
 
           return { drawn, provides, teardown };
         });

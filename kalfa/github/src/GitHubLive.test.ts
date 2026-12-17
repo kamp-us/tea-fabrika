@@ -23,6 +23,7 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import {
   between,
   CreateIssue,
@@ -169,7 +170,9 @@ describe("H1, what a request carries", () => {
             expect(Exit.isSuccess(run.exit), label).toBe(true);
             expect(run.seen, label).toHaveLength(1);
             expect(seen?.method, label).toBe("GET");
-            expect(seen?.url, label).toBe(new URL(`${base}${path}${qs === "" ? "" : `?${qs}`}`).href);
+            expect(seen?.url, label).toBe(
+              new URL(`${base}${path}${qs === "" ? "" : `?${qs}`}`).href,
+            );
             expect(seen?.body, `${label}: no body`).toBeUndefined();
 
             assert.deepStrictEqual(
@@ -278,10 +281,18 @@ describe("H2, the token goes to one header", () => {
           );
 
           expect(Exit.isSuccess(asLogin.exit), `${each.name}: as the login`).toBe(true);
-          expect(asLogin.seen[0]?.headers.authorization, `${each.name}: as the login`).toBe(`Bearer ${each.token}`);
+          expect(asLogin.seen[0]?.headers.authorization, `${each.name}: as the login`).toBe(
+            `Bearer ${each.token}`,
+          );
 
           const asToken = yield* through(
-            send(makeRequest({ method: "GET", path, auth: GitHub.Auth.Token({ token: Redacted.make(each.token) }) })),
+            send(
+              makeRequest({
+                method: "GET",
+                path,
+                auth: GitHub.Auth.Token({ token: Redacted.make(each.token) }),
+              }),
+            ),
             { login },
             () => reply("{}"),
           );
@@ -297,7 +308,10 @@ describe("H2, the token goes to one header", () => {
           );
 
           expect(none.seen, `${each.name}: nobody`).toHaveLength(1);
-          expect(Object.hasOwn(none.seen[0]?.headers ?? {}, "authorization"), `${each.name}: nobody`).toBe(false);
+          expect(
+            Object.hasOwn(none.seen[0]?.headers ?? {}, "authorization"),
+            `${each.name}: nobody`,
+          ).toBe(false);
         }
 
         for (const each of bad) {
@@ -310,7 +324,9 @@ describe("H2, the token goes to one header", () => {
                   method: "GET",
                   path,
                   auth:
-                    way === "the login" ? GitHub.Auth.Login() : GitHub.Auth.Token({ token: Redacted.make(each.token) }),
+                    way === "the login"
+                      ? GitHub.Auth.Login()
+                      : GitHub.Auth.Token({ token: Redacted.make(each.token) }),
                 }),
               ),
               { login: way === "the login" ? each.token : login },
@@ -324,7 +340,10 @@ describe("H2, the token goes to one header", () => {
 
             if (found?.reason._tag === "Undecodable") {
               expect(found.reason.side, label).toBe("input");
-              expect(showsAny([found.reason.message, found.operation], forms), `${label}: the message`).toEqual([]);
+              expect(
+                showsAny([found.reason.message, found.operation], forms),
+                `${label}: the message`,
+              ).toEqual([]);
             }
 
             expect(run.seen, `${label}: fetch was never called`).toHaveLength(0);
@@ -364,7 +383,9 @@ describe("H3, one call's token stays with it", () => {
         const login = goodTokens(`l${drawn.marker}`, 1)[0]?.token ?? "";
 
         const own = (id: number): string | undefined =>
-          drawn.has[id] === true ? goodTokens(`${id}x${drawn.marker}`, id)[(id + 1) % 6]?.token : undefined;
+          drawn.has[id] === true
+            ? goodTokens(`${id}x${drawn.marker}`, id)[(id + 1) % 6]?.token
+            : undefined;
 
         // The replies are held back until every call has sent, then let go one at a time in the drawn order.
         const gates = ids.map(() => {
@@ -380,7 +401,9 @@ describe("H3, one call's token stays with it", () => {
         let arrived = 0;
 
         const release = async () => {
-          const order = ids.toSorted((a, b) => (drawn.keys[a] ?? 0) - (drawn.keys[b] ?? 0) || a - b);
+          const order = ids.toSorted(
+            (a, b) => (drawn.keys[a] ?? 0) - (drawn.keys[b] ?? 0) || a - b,
+          );
 
           for (const id of order) {
             gates[id]?.resolve();
@@ -463,7 +486,10 @@ const failingBody = (error: Error): Response =>
 const shownBy = <A, E>(
   run: {
     readonly exit: Exit.Exit<A, E>;
-    readonly seen: ReadonlyArray<{ readonly url: string; readonly headers: Readonly<Record<string, string>> }>;
+    readonly seen: ReadonlyArray<{
+      readonly url: string;
+      readonly headers: Readonly<Record<string, string>>;
+    }>;
     readonly spans: ReadonlyArray<Tracer.Span>;
     readonly logs: ReadonlyArray<string>;
   },
@@ -488,7 +514,12 @@ const shownBy = <A, E>(
     const held = Option.getOrUndefined(Cause.findErrorOption(run.exit.cause));
 
     if (Predicate.isObject(held)) {
-      shown.push(String(held), Inspectable.toStringUnknown(held), JSON.stringify(held), ...reachable(held));
+      shown.push(
+        String(held),
+        Inspectable.toStringUnknown(held),
+        JSON.stringify(held),
+        ...reachable(held),
+      );
     }
   }
 
@@ -514,7 +545,10 @@ describe("H4, the token never shows", () => {
           readonly script: (url: string, index: number) => Response | Promise<Response>;
         }> = [
           { name: "a 2xx", script: () => reply(JSON.stringify(REPO_JSON)) },
-          { name: "a 4xx", script: () => reply(JSON.stringify({ message: "Not Found", errors: "gone" }), 404) },
+          {
+            name: "a 4xx",
+            script: () => reply(JSON.stringify({ message: "Not Found", errors: "gone" }), 404),
+          },
           { name: "a 5xx", script: () => reply("{}", 502) },
           { name: "fetch rejects", script: () => Promise.reject(raised) },
           { name: "the body fails", script: () => failingBody(broken) },
@@ -529,11 +563,16 @@ describe("H4, the token never shows", () => {
           {
             name: "a redirect and a failure there",
             script: (_, index) =>
-              index === 0 ? reply(null, 307, { location: `https://${drawn.other}/logs` }) : Promise.reject(raised),
+              index === 0
+                ? reply(null, 307, { location: `https://${drawn.other}/logs` })
+                : Promise.reject(raised),
           },
         ];
 
-        for (const each of [...goodTokens(drawn.secret, drawn.length), ...badTokens(drawn.secret)]) {
+        for (const each of [
+          ...goodTokens(drawn.secret, drawn.length),
+          ...badTokens(drawn.secret),
+        ]) {
           const forms = tokenForms(each.token);
 
           for (const way of ["the login", "the call's own"] as const) {
@@ -544,7 +583,10 @@ describe("H4, the token never shows", () => {
                   { params },
                   way === "the login" ? undefined : { token: Redacted.make(each.token) },
                 ),
-                { login: way === "the login" ? each.token : "ghp_loginnotthistoken", apiUrl: address },
+                {
+                  login: way === "the login" ? each.token : "ghp_loginnotthistoken",
+                  apiUrl: address,
+                },
                 (seen, index) => outcome.script(seen.url, index),
               );
 
@@ -597,19 +639,24 @@ describe("H5, an exchange that failed", () => {
             const label = `${method}, ${way.name}`;
             const found = reasonHeld(run.exit);
 
-            expect(Exit.isFailure(run.exit) && !Cause.hasDies(run.exit.cause), `${label}: never a defect`).toBe(true);
+            expect(
+              Exit.isFailure(run.exit) && !Cause.hasDies(run.exit.cause),
+              `${label}: never a defect`,
+            ).toBe(true);
             expect(found?.reason._tag, label).toBe("Unavailable");
 
             if (found?.reason._tag === "Unavailable") {
               expect(found.reason.mayHaveApplied, label).toBe(method !== "GET");
-              expect(Predicate.isTagged(found.reason.cause, "HttpClientError"), `${label}: no HttpClientError`).toBe(
-                false,
-              );
+              expect(
+                Predicate.isTagged(found.reason.cause, "HttpClientError"),
+                `${label}: no HttpClientError`,
+              ).toBe(false);
               const cause = found.reason.cause;
 
-              expect(Predicate.isError(cause) ? cause.message : String(cause), `${label}: what fetch raised`).toContain(
-                drawn.marker,
-              );
+              expect(
+                Predicate.isError(cause) ? cause.message : String(cause),
+                `${label}: what fetch raised`,
+              ).toContain(drawn.marker);
             }
           }
 
@@ -631,7 +678,10 @@ describe("H5, an exchange that failed", () => {
           expect(unbuilt.seen, `${method}: no address, nothing reached fetch`).toHaveLength(0);
 
           if (refused?.reason._tag === "Unavailable") {
-            expect(refused.reason.mayHaveApplied, `${method}: a request never built never left`).toBe(false);
+            expect(
+              refused.reason.mayHaveApplied,
+              `${method}: a request never built never left`,
+            ).toBe(false);
           }
         }
       }),
@@ -648,11 +698,20 @@ describe("H6, the reply as GitHub sent it", () => {
     { drawn: drawn6 },
     ({ drawn }) =>
       Effect.gen(function* () {
-        const bytes: ReadonlyArray<{ readonly name: string; readonly body: Uint8Array<ArrayBuffer> }> = [
+        const bytes: ReadonlyArray<{
+          readonly name: string;
+          readonly body: Uint8Array<ArrayBuffer>;
+        }> = [
           { name: "v: ASCII", body: new TextEncoder().encode(drawn.marker) },
           {
             name: "v: not UTF-8",
-            body: Uint8Array.from([0xff, 0xfe, 0x80, ...new TextEncoder().encode(drawn.marker), 0xc3]),
+            body: Uint8Array.from([
+              0xff,
+              0xfe,
+              0x80,
+              ...new TextEncoder().encode(drawn.marker),
+              0xc3,
+            ]),
           },
           {
             name: "v: a byte order mark",
@@ -665,7 +724,10 @@ describe("H6, the reply as GitHub sent it", () => {
         // A header value is Latin-1 at most, so the drawn word goes in as its percent-encoding.
         const mark = encodeURIComponent(drawn.marker);
 
-        const headers: ReadonlyArray<{ readonly name: string; readonly init: Array<[string, string]> }> = [
+        const headers: ReadonlyArray<{
+          readonly name: string;
+          readonly init: Array<[string, string]>;
+        }> = [
           {
             name: "u: mixed case",
             init: [
@@ -694,7 +756,13 @@ describe("H6, the reply as GitHub sent it", () => {
               const expectedBody = new TextDecoder().decode(each.body);
 
               const run = yield* through(
-                send(makeRequest({ method: "GET", path: repoPath("o", "r"), auth: GitHub.Auth.None() })),
+                send(
+                  makeRequest({
+                    method: "GET",
+                    path: repoPath("o", "r"),
+                    auth: GitHub.Auth.None(),
+                  }),
+                ),
                 { login: "ghp_login", apiUrl: `https://${drawn.host}` },
                 () => make(),
               );
@@ -744,7 +812,10 @@ describe("H7, one span", () => {
           },
           {
             name: "a read with a query",
-            program: GitHub.call(ListCheckRuns, { params, query: { per_page: drawn.count, check_name: drawn.one } }),
+            program: GitHub.call(ListCheckRuns, {
+              params,
+              query: { per_page: drawn.count, check_name: drawn.one },
+            }),
             answer: answers.runs,
           },
           {
@@ -756,8 +827,10 @@ describe("H7, one span", () => {
         ];
 
         for (const each of calls) {
-          const run = yield* through(each.program, { login: "ghp_login", apiUrl: `https://${drawn.host}` }, () =>
-            each.answer(),
+          const run = yield* through(
+            each.program,
+            { login: "ghp_login", apiUrl: `https://${drawn.host}` },
+            () => each.answer(),
           );
 
           expect(
@@ -769,7 +842,11 @@ describe("H7, one span", () => {
           const keys = [...(only?.attributes.keys() ?? [])];
 
           expect(keys.toSorted(), each.name).toEqual(
-            ["http.request.method", "http.response.status_code", "kalfa.github.operation"].toSorted(),
+            [
+              "http.request.method",
+              "http.response.status_code",
+              "kalfa.github.operation",
+            ].toSorted(),
           );
 
           for (const key of ["url.full", "url.path", "url.query"]) {
@@ -798,9 +875,14 @@ describe("H8, nothing at build", () => {
     { drawn: drawn8 },
     ({ drawn }) =>
       Effect.gen(function* () {
-        for (const each of [...goodTokens(drawn.marker, drawn.length), ...badTokens(drawn.marker)]) {
-          const built = yield* through(Effect.void, { login: each.token, apiUrl: `https://${drawn.host}` }, () =>
-            reply("{}"),
+        for (const each of [
+          ...goodTokens(drawn.marker, drawn.length),
+          ...badTokens(drawn.marker),
+        ]) {
+          const built = yield* through(
+            Effect.void,
+            { login: each.token, apiUrl: `https://${drawn.host}` },
+            () => reply("{}"),
           );
 
           expect(Exit.isSuccess(built.exit), `${each.name}: the Layer builds`).toBe(true);
@@ -924,18 +1006,28 @@ describe("H9, a redirect keeps the token on GitHub's origin", () => {
           ),
           // A chain that leaves GitHub's origin and comes back: the token does not come back with it.
           ...STATUSES.flatMap((status) =>
-            (["other host", "same host, other scheme", "same host, other port"] as const).map((kind) => ({
-              name: `${status} to ${kind}, then back to the own origin, then on`,
-              chain: [
-                { status, kind, segment: drawn.secret },
-                { status, kind: "own origin, full" as const, segment: drawn.secret },
-                { status: 302 as const, kind: "own origin, relative" as const, segment: drawn.secret },
-              ],
-              limit: 20,
-            })),
+            (["other host", "same host, other scheme", "same host, other port"] as const).map(
+              (kind) => ({
+                name: `${status} to ${kind}, then back to the own origin, then on`,
+                chain: [
+                  { status, kind, segment: drawn.secret },
+                  { status, kind: "own origin, full" as const, segment: drawn.secret },
+                  {
+                    status: 302 as const,
+                    kind: "own origin, relative" as const,
+                    segment: drawn.secret,
+                  },
+                ],
+                limit: 20,
+              }),
+            ),
           ),
           { name: "the drawn chain", chain: drawn.chain, limit: drawn.limit },
-          { name: "a chain longer than the limit", chain: [...drawn.chain, ...drawn.chain], limit: drawn.chain.length },
+          {
+            name: "a chain longer than the limit",
+            chain: [...drawn.chain, ...drawn.chain],
+            limit: drawn.chain.length,
+          },
           { name: "no hop allowed", chain: drawn.chain, limit: 0 },
         ];
 
@@ -986,15 +1078,26 @@ describe("H9, a redirect keeps the token on GitHub's origin", () => {
               }
 
               if (originFrom(seen.url) !== address) {
-                expect(Object.hasOwn(seen.headers, "authorization"), `${at}: another origin has no token`).toBe(false);
-                expect(showsAny(Object.values(seen.headers), forms), `${at}: headers there`).toEqual([]);
+                expect(
+                  Object.hasOwn(seen.headers, "authorization"),
+                  `${at}: another origin has no token`,
+                ).toBe(false);
+                expect(
+                  showsAny(Object.values(seen.headers), forms),
+                  `${at}: headers there`,
+                ).toEqual([]);
               }
 
               if (model.keeps[index] === true) {
-                expect(seen.headers.authorization, `${at}: the token stays on this origin`).toBe(`Bearer ${token}`);
+                expect(seen.headers.authorization, `${at}: the token stays on this origin`).toBe(
+                  `Bearer ${token}`,
+                );
               } else {
                 // Once a chain has left GitHub's origin the token never comes back, even when a later hop returns to it.
-                expect(Object.hasOwn(seen.headers, "authorization"), `${at}: gone for good after leaving`).toBe(false);
+                expect(
+                  Object.hasOwn(seen.headers, "authorization"),
+                  `${at}: gone for good after leaving`,
+                ).toBe(false);
               }
 
               expect(showsAny([seen.url], forms), `${at}: the URL`).toEqual([]);
@@ -1048,7 +1151,10 @@ describe("F3, the fake and the live client agree", () => {
 
         const full = `${drawn.owner}/${drawn.repo}`;
         const repo = { id: 1296269, full_name: full, private: false };
-        const missing = { message: drawn.message, documentation_url: `https://docs.github.com/${drawn.documentation}` };
+        const missing = {
+          message: drawn.message,
+          documentation_url: `https://docs.github.com/${drawn.documentation}`,
+        };
         const params = { owner: drawn.owner, repo: drawn.repo } as const;
         const json = { "content-type": "application/json; charset=utf-8" };
 
@@ -1073,7 +1179,11 @@ describe("F3, the fake and the live client agree", () => {
 
         const cases: ReadonlyArray<{
           readonly name: string;
-          readonly program: Effect.Effect<unknown, GitHub.GitHubError | GitHub.RateLimited, GitHub.GitHub>;
+          readonly program: Effect.Effect<
+            unknown,
+            GitHub.GitHubError | GitHub.RateLimited,
+            GitHub.GitHub
+          >;
           readonly fake: GitHubTest.Answer;
           readonly answer: Response;
           readonly limited?: true;
@@ -1088,7 +1198,9 @@ describe("F3, the fake and the live client agree", () => {
             name: "/zen",
             program: GitHub.call(Zen, {}),
             fake: GitHubTest.answer(Zen, () => `${ZEN_TEXT} ${drawn.marker}`),
-            answer: reply(`${ZEN_TEXT} ${drawn.marker}`, 200, { "content-type": "text/plain;charset=utf-8" }),
+            answer: reply(`${ZEN_TEXT} ${drawn.marker}`, 200, {
+              "content-type": "text/plain;charset=utf-8",
+            }),
           },
           {
             name: "the 404",
@@ -1118,8 +1230,10 @@ describe("F3, the fake and the live client agree", () => {
             Effect.exit,
           );
 
-          const viaLive = yield* through(each.program, { login: "ghp_login", apiUrl: `https://${drawn.host}` }, () =>
-            each.answer.clone(),
+          const viaLive = yield* through(
+            each.program,
+            { login: "ghp_login", apiUrl: `https://${drawn.host}` },
+            () => each.answer.clone(),
           );
 
           const encoded = (error: GitHub.GitHubError | GitHub.RateLimited | undefined) =>
@@ -1166,7 +1280,10 @@ describe("H10, the live Layer sends the next page to GitHub's own address", () =
 
           const run = yield* through(
             Stream.runCollect(
-              GitHub.pages(ListBranches, { params: { owner: "octocat", repo: "Hello-World" }, query: { per_page: 1 } }),
+              GitHub.pages(ListBranches, {
+                params: { owner: "octocat", repo: "Hello-World" },
+                query: { per_page: 1 },
+              }),
             ),
             { login: token, apiUrl: address.value },
             (_seen, index) =>
@@ -1182,7 +1299,10 @@ describe("H10, the live Layer sends the next page to GitHub's own address", () =
 
           assert.deepStrictEqual(
             run.seen.map((each) => each.url),
-            [new URL(`${base}${path}?per_page=1`).href, new URL(`${base}${path}?per_page=1&page=2`).href],
+            [
+              new URL(`${base}${path}?per_page=1`).href,
+              new URL(`${base}${path}?per_page=1&page=2`).href,
+            ],
             address.name,
           );
 
@@ -1190,7 +1310,9 @@ describe("H10, the live Layer sends the next page to GitHub's own address", () =
             run.seen[0]?.headers.authorization,
           );
 
-          expect(run.seen[1]?.headers.authorization, `${address.name}: the login's token`).toBe(`Bearer ${token}`);
+          expect(run.seen[1]?.headers.authorization, `${address.name}: the login's token`).toBe(
+            `Bearer ${token}`,
+          );
         }
       }),
     { arbitrary: { seed: SEED, runs: 50 } },
@@ -1201,7 +1323,10 @@ const drawn11 = Arbitrary.all({ address: addresses, login: drawn });
 
 /** The token route's answer, as GitHub sends it. */
 const tokenAnswer = (token: string) =>
-  reply(JSON.stringify({ token, expires_at: "2026-12-01T00:00:00Z", repository_selection: "all" }), 201);
+  reply(
+    JSON.stringify({ token, expires_at: "2026-12-01T00:00:00Z", repository_selection: "all" }),
+    201,
+  );
 
 // H11. Plant: give auth-app its default `request` (global `fetch`): the stand-in never sees the token ask, and every class goes red.
 // Send the token ask's redirect with the JWT to the other host: the redirect class goes red.
@@ -1214,7 +1339,10 @@ describe("H11, the live Layer logs in through its own client", () => {
         const pair = keyAt(draw.login.key);
         const token = issuedToken(draw.login.appId, 0);
         const isJwt = (header: string | undefined) => {
-          const jwt = header?.startsWith("Bearer ") === true ? readJwt(header.slice(7), pair.publicPem) : undefined;
+          const jwt =
+            header?.startsWith("Bearer ") === true
+              ? readJwt(header.slice(7), pair.publicPem)
+              : undefined;
 
           return jwt?.verified === true && jwt.claims.iss === draw.login.appId;
         };
@@ -1227,8 +1355,13 @@ describe("H11, the live Layer logs in through its own client", () => {
 
             const run = yield* through(
               GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }),
-              { login: "", as: installation(draw.login, pair.privatePem, each), apiUrl: address.value },
-              (_seen, index) => (index === 0 ? tokenAnswer(token) : reply(JSON.stringify(REPO_JSON))),
+              {
+                login: "",
+                as: installation(draw.login, pair.privatePem, each),
+                apiUrl: address.value,
+              },
+              (_seen, index) =>
+                index === 0 ? tokenAnswer(token) : reply(JSON.stringify(REPO_JSON)),
             );
 
             const [ask, call] = run.seen;
@@ -1239,7 +1372,9 @@ describe("H11, the live Layer logs in through its own client", () => {
             expect(ask?.url, `${label}: the token route at the address`).toBe(
               new URL(`${base}/app/installations/${draw.login.installationId}/access_tokens`).href,
             );
-            expect(isJwt(ask?.headers.authorization), `${label}: the ask goes as the App`).toBe(true);
+            expect(isJwt(ask?.headers.authorization), `${label}: the ask goes as the App`).toBe(
+              true,
+            );
             expect(ask?.headers.accept, label).toBe("application/vnd.github+json");
             expect(ask?.headers["x-github-api-version"], label).toBe(API_VERSION);
             expect(ask?.headers["user-agent"], label).toBe("kalfa-github");
@@ -1249,23 +1384,34 @@ describe("H11, the live Layer logs in through its own client", () => {
               ...(each.permissions === undefined ? {} : { permissions: { ...each.permissions } }),
             });
             expect(call?.url, label).toBe(new URL(`${base}${repoPath("o", "r")}`).href);
-            expect(call?.headers.authorization, `${label}: the call goes with the installation token`).toBe(
-              `Bearer ${token}`,
-            );
+            expect(
+              call?.headers.authorization,
+              `${label}: the call goes with the installation token`,
+            ).toBe(`Bearer ${token}`);
           }
 
           const asApp = yield* through(
             GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }),
             { login: "", as: app(draw.login, pair.privatePem), apiUrl: address.value },
             (_seen, index) =>
-              index === 0 ? reply(JSON.stringify({ id: draw.login.appId })) : reply(JSON.stringify(REPO_JSON)),
+              index === 0
+                ? reply(JSON.stringify({ id: draw.login.appId }))
+                : reply(JSON.stringify(REPO_JSON)),
           );
 
           expect(Exit.isSuccess(asApp.exit), `${address.name}: the App`).toBe(true);
-          expect(asApp.seen[0]?.url, `${address.name}: GET /app at the address`).toBe(new URL(`${base}/app`).href);
+          expect(asApp.seen[0]?.url, `${address.name}: GET /app at the address`).toBe(
+            new URL(`${base}/app`).href,
+          );
           expect(asApp.seen[0]?.method, address.name).toBe("GET");
-          expect(isJwt(asApp.seen[0]?.headers.authorization), `${address.name}: GET /app goes as the App`).toBe(true);
-          expect(isJwt(asApp.seen[1]?.headers.authorization), `${address.name}: the call goes as the App`).toBe(true);
+          expect(
+            isJwt(asApp.seen[0]?.headers.authorization),
+            `${address.name}: GET /app goes as the App`,
+          ).toBe(true);
+          expect(
+            isJwt(asApp.seen[1]?.headers.authorization),
+            `${address.name}: the call goes as the App`,
+          ).toBe(true);
 
           // A redirect of the token ask to another host: the hop carries no JWT, and the login fails on what that host says.
           const away = yield* through(
@@ -1293,14 +1439,20 @@ describe("H11, the live Layer logs in through its own client", () => {
 // ---- 2677: a rate limit fails as RateLimited, read from the reply
 
 /** The stand-in's answer for a class's reply: a `Response` with its status, headers and body (no body for a 304 or an empty one). */
-const answering = (sent: Limited) => () => reply(sent.body === "" ? null : sent.body, sent.status, sent.headers);
+const answering = (sent: Limited) => () =>
+  reply(sent.body === "" ? null : sent.body, sent.status, sent.headers);
 
 /** A repository read, by hand through `send` and through `call`: the route text is not the path, so a limit naming the path is seen. */
 const repoReads = (): ReadonlyArray<{
   readonly name: string;
   readonly program: Effect.Effect<unknown, GitHub.GitHubError | GitHub.RateLimited, GitHub.GitHub>;
 }> => [
-  { name: "send", program: send(makeRequest({ method: "GET", path: repoPath("o", "r"), auth: GitHub.Auth.None() })) },
+  {
+    name: "send",
+    program: send(
+      makeRequest({ method: "GET", path: repoPath("o", "r"), auth: GitHub.Auth.None() }),
+    ),
+  },
   { name: "call", program: GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }) },
 ];
 
@@ -1319,9 +1471,16 @@ describe("H12, a limit is RateLimited", () => {
           for (const resource of resources(drawn.marker)) {
             for (const read of repoReads()) {
               const label = `${each.name}, ${resource.name}, ${read.name}`;
-              const run = yield* through(read.program, { login: "ghp_login" }, answering(withResource(each, resource)));
+              const run = yield* through(
+                read.program,
+                { login: "ghp_login" },
+                answering(withResource(each, resource)),
+              );
               const held = failure(run.exit);
-              const sent = resource.header === undefined || resource.header === "" ? undefined : resource.header;
+              const sent =
+                resource.header === undefined || resource.header === ""
+                  ? undefined
+                  : resource.header;
 
               expect(held?._tag, label).toBe("RateLimited");
               expect(run.seen, `${label}: one request`).toHaveLength(1);
@@ -1329,9 +1488,10 @@ describe("H12, a limit is RateLimited", () => {
               if (Predicate.isTagged(held, "RateLimited")) {
                 expect(held.operation, label).toBe("GET /repos/{owner}/{repo}");
                 expect(held.limit, label).toBe(each.limit);
-                expect(Object.hasOwn(held, "resource"), `${label}: a resource exactly when sent`).toBe(
-                  sent !== undefined,
-                );
+                expect(
+                  Object.hasOwn(held, "resource"),
+                  `${label}: a resource exactly when sent`,
+                ).toBe(sent !== undefined);
                 expect(held.resource, label).toBe(sent);
               }
             }
@@ -1405,7 +1565,11 @@ describe("H14, not a limit", () => {
           );
 
           if (each.status >= 400 && each.status < 500) {
-            const called = yield* through(byCall?.program ?? Effect.void, { login: "ghp_login" }, make);
+            const called = yield* through(
+              byCall?.program ?? Effect.void,
+              { login: "ghp_login" },
+              make,
+            );
             const held = reasonHeld(called.exit);
             const body: unknown = JSON.parse(each.body);
 
@@ -1421,11 +1585,17 @@ describe("H14, not a limit", () => {
         }
 
         for (const each of secondaryHits(drawn.marker)) {
-          const run = yield* through(repoReads()[0]?.program ?? Effect.void, { login: "ghp_login" }, answering(each));
+          const run = yield* through(
+            repoReads()[0]?.program ?? Effect.void,
+            { login: "ghp_login" },
+            answering(each),
+          );
           const held = failure(run.exit);
 
           expect(held?._tag, each.name).toBe("RateLimited");
-          expect(Predicate.isTagged(held, "RateLimited") ? held.limit : undefined, each.name).toBe("secondary");
+          expect(Predicate.isTagged(held, "RateLimited") ? held.limit : undefined, each.name).toBe(
+            "secondary",
+          );
         }
       }),
     { arbitrary: { seed: SEED, runs: 40 } },
@@ -1500,10 +1670,16 @@ const endsAs = (
 
   switch (ends._tag) {
     case "Repo":
-      expect(Exit.isSuccess(exit) ? exit.value : plainOf(exit), `${label}: the repository`).toStrictEqual(REPO_ANSWER);
+      expect(
+        Exit.isSuccess(exit) ? exit.value : plainOf(exit),
+        `${label}: the repository`,
+      ).toStrictEqual(REPO_ANSWER);
       break;
     case "GitHubError":
-      expect(Predicate.isTagged(held, "GitHubError") ? held.reason._tag : plainOf(exit), label).toBe(ends.reason);
+      expect(
+        Predicate.isTagged(held, "GitHubError") ? held.reason._tag : plainOf(exit),
+        label,
+      ).toBe(ends.reason);
       break;
     case "RateLimited":
       expect(held?._tag, label).toBe("RateLimited");
@@ -1511,7 +1687,9 @@ const endsAs = (
       if (Predicate.isTagged(held, "RateLimited")) {
         expect(held.operation, label).toBe(GetRepo.route);
         expect(held.limit, label).toBe(ends.limit);
-        expect(DateTime.toEpochMillis(held.until), `${label}: GitHub's time, with no margin`).toBe(now + ends.until);
+        expect(DateTime.toEpochMillis(held.until), `${label}: GitHub's time, with no margin`).toBe(
+          now + ends.until,
+        );
         expect(Object.hasOwn(held, "resource"), `${label}: a resource exactly when sent`).toBe(
           ends.resource !== undefined,
         );
@@ -1547,7 +1725,10 @@ const holds = (each: WaitCase, now: number) =>
 
     if (each.liveOnly === undefined) {
       yield* TestClock.setTime(now);
-      runs.push({ name: "fake", run: yield* waitedFake(program, [stepped(GetRepo.route, each.steps)], longestWait) });
+      runs.push({
+        name: "fake",
+        run: yield* waitedFake(program, [stepped(GetRepo.route, each.steps)], longestWait),
+      });
     }
 
     for (const { name, run } of runs) {
@@ -1559,7 +1740,11 @@ const holds = (each: WaitCase, now: number) =>
       ).toStrictEqual(each.sends);
 
       for (const later of run.sent.slice(1)) {
-        assert.deepStrictEqual(later.request, run.sent[0]?.request, `${label}: the same request again`);
+        assert.deepStrictEqual(
+          later.request,
+          run.sent[0]?.request,
+          `${label}: the same request again`,
+        );
       }
 
       endsAs(run.exit, each.ends, now, label);
@@ -1585,17 +1770,30 @@ const serverNow = 1_767_225_600_000; // Thu, 01 Jan 2026 00:00:00 GMT
 const received = serverNow + 400;
 const httpDate = "Thu, 01 Jan 2026 00:00:00 GMT";
 const future = "Thu, 01 Jan 2026 00:00:12 GMT";
-const spent = { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String((serverNow + 12_000) / 1000) };
-const anchors = [{}, { date: "" }, { date: "Thu, 31 Feb 2026 00:00:00 GMT" }, { date: "2026-01-01T00:00:00Z" }];
+const spent = {
+  "x-ratelimit-remaining": "0",
+  "x-ratelimit-reset": String((serverNow + 12_000) / 1000),
+};
+const anchors = [
+  {},
+  { date: "" },
+  { date: "Thu, 31 Feb 2026 00:00:00 GMT" },
+  { date: "2026-01-01T00:00:00Z" },
+];
 const badTiming = ["", "junk", "-1", "1.5", "0x10", "9".repeat(50)];
 
-const clockReply = (headers: GitHub.Reply["headers"], status = 403, message = "API rate limit exceeded"): Limited => ({
+const clockReply = (
+  headers: GitHub.Reply["headers"],
+  status = 403,
+  message = "API rate limit exceeded",
+): Limited => ({
   name: `${status} ${message}: ${JSON.stringify(headers)}`,
   status,
   headers: { "content-type": "application/json", ...headers },
   body: JSON.stringify({ message }),
 });
-const secondary = (headers: GitHub.Reply["headers"]) => clockReply(headers, 403, "secondary rate limit exceeded");
+const secondary = (headers: GitHub.Reply["headers"]) =>
+  clockReply(headers, 403, "secondary rate limit exceeded");
 const repoReply = { ...clockReply({}, 200), body: JSON.stringify(REPO_ANSWER) };
 
 const clockRuns = <A>(
@@ -1615,246 +1813,307 @@ const clockRuns = <A>(
       wallOffset,
     );
     yield* TestClock.setTime(received);
-    const fake = yield* waitedFake(program, [stepped(GetRepo.route, steps)], longestWait, wallOffset);
+    const fake = yield* waitedFake(
+      program,
+      [stepped(GetRepo.route, steps)],
+      longestWait,
+      wallOffset,
+    );
 
     return [live, fake];
   });
 
 const clockRead = GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } });
 
-it.effect("vector: typed rate-limit timing uses matching clock evidence and preserves the old error shape", () =>
-  Effect.gen(function* () {
-    const old = new GitHub.RateLimited({
-      operation: GetRepo.route,
-      until: DateTime.makeUnsafe(serverNow),
-      limit: "primary",
-    });
-    const encode = Schema.encodeSync(GitHub.RateLimited);
-    const decode = Schema.decodeUnknownSync(GitHub.RateLimited);
-    const legacy = encode(old);
-    expect(Object.hasOwn(old, "wait")).toBe(false);
-    expect(Object.hasOwn(legacy, "wait")).toBe(false);
-    expect(Object.hasOwn(decode(legacy), "wait")).toBe(false);
-    expect(encode(decode(legacy))).toStrictEqual(legacy);
-    const withWait = decode({ ...legacy, wait: 13_000 });
-    expect.soft(withWait).toMatchObject({ wait: Duration.seconds(13) });
-    expect.soft(encode(withWait)).toStrictEqual({ ...legacy, wait: 13_000 });
-    for (const wait of [-1, Infinity, NaN]) {
-      expect
-        .soft(
-          Option.isNone(Schema.decodeUnknownOption(GitHub.RateLimited)({ ...legacy, wait })),
-          `${wait} is not a wait`,
-        )
-        .toBe(true);
-    }
-
-    const cases: Array<
-      readonly [Limited, number | undefined | ((skew: number) => number), GitHub.RateLimited["limit"]]
-    > = [
-      ...[httpDate, "Thursday, 01-Jan-26 00:00:00 GMT", "Thu Jan  1 00:00:00 2026"].map(
-        (date) => [clockReply({ ...spent, date }), 13_000, "primary"] as const,
-      ),
-      [secondary({ ...spent, date: httpDate }), 13_000, "secondary"],
-      ...[future, "Thursday, 01-Jan-26 00:00:12 GMT", "Thu Jan  1 00:00:12 2026"].map(
-        (time) => [clockReply({ date: httpDate, "retry-after": time }), 13_000, "secondary"] as const,
-      ),
-      [clockReply({ ...spent, date: future }), 1_000, "primary"],
-      [clockReply({ ...spent, date: "Thu, 01 Jan 2026 00:00:13 GMT" }), 1_000, "primary"],
-      [clockReply({ date: future, "retry-after": httpDate }), 1_000, "secondary"],
-      [clockReply({ date: httpDate, "retry-after": httpDate }), 1_000, "secondary"],
-      [clockReply({}, 429), 61_000, "secondary"],
-      ...[{}, { "x-ratelimit-remaining": "1" }, { "x-ratelimit-remaining": "00" }].map(
-        (remaining) =>
-          [secondary({ "x-ratelimit-reset": spent["x-ratelimit-reset"], ...remaining }), 61_000, "secondary"] as const,
-      ),
-      [
-        secondary({
-          "x-ratelimit-remaining": "1",
-          "x-ratelimit-reset": spent["x-ratelimit-reset"],
-          "retry-after": "5",
-        }),
-        6_000,
-        "secondary",
-      ],
-      ...badTiming.flatMap((value) => [
-        [secondary({ "retry-after": value }), 61_000, "secondary"] as const,
-        [clockReply({ ...spent, "x-ratelimit-reset": value, "retry-after": "3" }), 4_000, "primary"] as const,
-        [clockReply({ ...spent, "x-ratelimit-reset": value, "retry-after": value }), 61_000, "primary"] as const,
-      ]),
-    ];
-    for (const date of anchors) {
-      cases.push(
-        [clockReply({ ...spent, ...date }), undefined, "primary"],
-        [clockReply({ ...date, "retry-after": future }), undefined, "secondary"],
-      );
-    }
-    for (const date of [anchors[0], anchors[2], { date: httpDate }]) {
-      cases.push(
-        [clockReply({ ...date, "retry-after": "0" }), 1_000, "secondary"],
-        [clockReply({ ...date, "retry-after": "5" }), 6_000, "secondary"],
-      );
-    }
-    for (const [answer, kind] of [
-      [clockReply, "primary"],
-      [secondary, "secondary"],
-    ] as const) {
-      cases.push(
-        [answer({ ...spent, date: httpDate, "retry-after": "8" }), 13_000, kind],
-        [answer({ ...spent, date: httpDate, "retry-after": "15" }), 16_000, kind],
-        [answer({ ...spent, date: httpDate, "retry-after": "Thu, 01 Jan 2026 00:00:15 GMT" }), 16_000, kind],
-      );
-    }
-    // Without Date, primary's legacy delay wins behind the server, numeric advice wins ahead.
-    cases.push(
-      [
-        clockReply({ ...spent, "retry-after": "5" }),
-        (skew) => (skew > 0 ? 6_000 : skew < 0 ? 192_600 : 12_600),
-        "primary",
-      ],
-      [secondary({ ...spent, "retry-after": "5" }), 6_000, "secondary"],
-    );
-
-    for (const offset of [0, 180_000, -180_000]) {
-      for (const [step, measured, kind] of cases) {
-        const wait = typeof measured === "function" ? measured(offset) : measured;
-        for (const { exit, sent, slept } of yield* clockRuns([step], 0, () => offset, clockRead)) {
-          const label = `${offset}ms host skew, ${step.name}`;
-          const held = failure(exit);
-          expect(held?._tag, label).toBe("RateLimited");
-          if (Predicate.isTagged(held, "RateLimited")) {
-            expect(held.limit, label).toBe(kind);
-            const wire = encode(held);
-            if (wait === undefined) {
-              expect.soft(wire, label).not.toHaveProperty("wait");
-            } else {
-              expect.soft(wire, label).toHaveProperty("wait", wait);
-            }
-          }
-          expect(
-            sent.map(({ at }) => at - received),
-            label,
-          ).toStrictEqual([0]);
-          expect(slept, label).toStrictEqual([]);
-        }
-      }
-    }
-  }),
-);
-
-it.effect("vector: the client waits after the reply and hands off the last limit without sleeping out of budget", () =>
-  Effect.gen(function* () {
-    const absolute = clockReply({ ...spent, date: httpDate });
-    const limitedAgain = clockReply({ "retry-after": "4", "x-ratelimit-resource": "search" });
-    const unanchored = [clockReply({ ...spent, date: "invalid" }), clockReply({ "retry-after": future })];
-    const observe = (
-      steps: ReadonlyArray<Step>,
-      budget: number,
-      offset: (at: number) => number,
-      slept: ReadonlyArray<number>,
-      end: string,
-    ) =>
-      Effect.gen(function* () {
-        for (const run of yield* clockRuns(steps, budget, offset, clockRead)) {
-          const label = `${steps[0] === "fails" ? "drop" : steps[0]?.name}; budget ${budget}; host offset ${offset(received)}`;
-          const sends = slept.reduce<Array<number>>((times, delay) => [...times, (times.at(-1) ?? 0) + delay], [0]);
-          expect
-            .soft(
-              run.sent.map(({ at }) => at - received),
-              label,
-            )
-            .toStrictEqual(sends);
-          expect.soft(run.slept, label).toStrictEqual(slept);
-          const error = failure(run.exit);
-          const outcome = Predicate.isTagged(error, "GitHubError") ? error.reason._tag : error?._tag;
-          expect.soft(Exit.isSuccess(run.exit) ? "Repo" : outcome, label).toBe(end);
-          if (Predicate.isTagged(error, "RateLimited") && steps[1] === limitedAgain) {
-            expect.soft(error.resource, label).toBe("search");
-            expect.soft(Schema.encodeSync(GitHub.RateLimited)(error), label).toHaveProperty("wait", 5_000);
-          }
-        }
+it.effect(
+  "vector: typed rate-limit timing uses matching clock evidence and preserves the old error shape",
+  () =>
+    Effect.gen(function* () {
+      const old = new GitHub.RateLimited({
+        operation: GetRepo.route,
+        until: DateTime.makeUnsafe(serverNow),
+        limit: "primary",
       });
+      const encode = Schema.encodeSync(GitHub.RateLimited);
+      const decode = Schema.decodeUnknownSync(GitHub.RateLimited);
+      const legacy = encode(old);
+      expect(Object.hasOwn(old, "wait")).toBe(false);
+      expect(Object.hasOwn(legacy, "wait")).toBe(false);
+      expect(Object.hasOwn(decode(legacy), "wait")).toBe(false);
+      expect(encode(decode(legacy))).toStrictEqual(legacy);
+      const withWait = decode({ ...legacy, wait: 13_000 });
+      expect.soft(withWait).toMatchObject({ wait: Duration.seconds(13) });
+      expect.soft(encode(withWait)).toStrictEqual({ ...legacy, wait: 13_000 });
+      for (const wait of [-1, Infinity, NaN]) {
+        expect
+          .soft(
+            Option.isNone(Schema.decodeUnknownOption(GitHub.RateLimited)({ ...legacy, wait })),
+            `${wait} is not a wait`,
+          )
+          .toBe(true);
+      }
 
-    for (const offset of [0, 180_000, -180_000]) {
-      for (const budget of [0, 12_999, 13_000, 13_001]) {
-        yield* observe(
-          [absolute, repoReply],
-          budget,
-          () => offset,
-          budget < 13_000 ? [] : [13_000],
-          budget < 13_000 ? "RateLimited" : "Repo",
+      const cases: Array<
+        readonly [
+          Limited,
+          number | undefined | ((skew: number) => number),
+          GitHub.RateLimited["limit"],
+        ]
+      > = [
+        ...[httpDate, "Thursday, 01-Jan-26 00:00:00 GMT", "Thu Jan  1 00:00:00 2026"].map(
+          (date) => [clockReply({ ...spent, date }), 13_000, "primary"] as const,
+        ),
+        [secondary({ ...spent, date: httpDate }), 13_000, "secondary"],
+        ...[future, "Thursday, 01-Jan-26 00:00:12 GMT", "Thu Jan  1 00:00:12 2026"].map(
+          (time) =>
+            [clockReply({ date: httpDate, "retry-after": time }), 13_000, "secondary"] as const,
+        ),
+        [clockReply({ ...spent, date: future }), 1_000, "primary"],
+        [clockReply({ ...spent, date: "Thu, 01 Jan 2026 00:00:13 GMT" }), 1_000, "primary"],
+        [clockReply({ date: future, "retry-after": httpDate }), 1_000, "secondary"],
+        [clockReply({ date: httpDate, "retry-after": httpDate }), 1_000, "secondary"],
+        [clockReply({}, 429), 61_000, "secondary"],
+        ...[{}, { "x-ratelimit-remaining": "1" }, { "x-ratelimit-remaining": "00" }].map(
+          (remaining) =>
+            [
+              secondary({ "x-ratelimit-reset": spent["x-ratelimit-reset"], ...remaining }),
+              61_000,
+              "secondary",
+            ] as const,
+        ),
+        [
+          secondary({
+            "x-ratelimit-remaining": "1",
+            "x-ratelimit-reset": spent["x-ratelimit-reset"],
+            "retry-after": "5",
+          }),
+          6_000,
+          "secondary",
+        ],
+        ...badTiming.flatMap((value) => [
+          [secondary({ "retry-after": value }), 61_000, "secondary"] as const,
+          [
+            clockReply({ ...spent, "x-ratelimit-reset": value, "retry-after": "3" }),
+            4_000,
+            "primary",
+          ] as const,
+          [
+            clockReply({ ...spent, "x-ratelimit-reset": value, "retry-after": value }),
+            61_000,
+            "primary",
+          ] as const,
+        ]),
+      ];
+      for (const date of anchors) {
+        cases.push(
+          [clockReply({ ...spent, ...date }), undefined, "primary"],
+          [clockReply({ ...date, "retry-after": future }), undefined, "secondary"],
         );
       }
-      for (const reply of [
-        secondary({ ...spent, date: httpDate }),
-        clockReply({ date: httpDate, "retry-after": future }),
-      ]) {
-        yield* observe([reply, repoReply], 13_000, () => offset, [13_000], "Repo");
+      for (const date of [anchors[0], anchors[2], { date: httpDate }]) {
+        cases.push(
+          [clockReply({ ...date, "retry-after": "0" }), 1_000, "secondary"],
+          [clockReply({ ...date, "retry-after": "5" }), 6_000, "secondary"],
+        );
       }
-      const legacy = offset === 180_000 ? 1_000 : offset === 0 ? 12_600 : 192_600;
-      for (const reply of unanchored) {
-        yield* observe([reply, repoReply], legacy, () => offset, [legacy], "Repo");
+      for (const [answer, kind] of [
+        [clockReply, "primary"],
+        [secondary, "secondary"],
+      ] as const) {
+        cases.push(
+          [answer({ ...spent, date: httpDate, "retry-after": "8" }), 13_000, kind],
+          [answer({ ...spent, date: httpDate, "retry-after": "15" }), 16_000, kind],
+          [
+            answer({ ...spent, date: httpDate, "retry-after": "Thu, 01 Jan 2026 00:00:15 GMT" }),
+            16_000,
+            kind,
+          ],
+        );
       }
-      // A wall-only step back would make Schedule's elapsed time negative and grant the second retry.
-      yield* observe(
-        [absolute, limitedAgain, repoReply],
-        17_999,
-        (at) => offset - (at > received ? 180_000 : 0),
-        [13_000],
-        "RateLimited",
+      // Without Date, primary's legacy delay wins behind the server, numeric advice wins ahead.
+      cases.push(
+        [
+          clockReply({ ...spent, "retry-after": "5" }),
+          (skew) => (skew > 0 ? 6_000 : skew < 0 ? 192_600 : 12_600),
+          "primary",
+        ],
+        [secondary({ ...spent, "retry-after": "5" }), 6_000, "secondary"],
       );
-    }
-    for (const refused of [
-      clockReply({}),
-      clockReply({ "x-ratelimit-reset": spent["x-ratelimit-reset"] }),
-      ...badTiming.map((value) => clockReply({ "retry-after": value })),
-      clockReply({ "retry-after": "1" }, 503),
-    ]) {
-      yield* observe(
-        [refused, repoReply],
-        60_000,
-        () => 180_000,
-        [],
-        refused.status === 503 ? "ServerError" : "ClientError",
-      );
-    }
 
-    const twice = GitHub.GitHub.use((github) => {
-      const ask = github.send(makeRequest({ method: "GET", path: repoPath("o", "r"), auth: GitHub.Auth.None() }));
-
-      return Effect.andThen(ask, ask);
-    });
-    for (const run of yield* clockRuns([absolute, repoReply, absolute, repoReply], 13_000, () => 180_000, twice)) {
-      expect.soft(Exit.isSuccess(run.exit)).toBe(true);
-      expect.soft(run.slept).toStrictEqual([13_000, 13_000]);
-      expect.soft(run.sent.map(({ at }) => at - received)).toStrictEqual([0, 13_000, 13_000, 26_000]);
-    }
-  }),
+      for (const offset of [0, 180_000, -180_000]) {
+        for (const [step, measured, kind] of cases) {
+          const wait = typeof measured === "function" ? measured(offset) : measured;
+          for (const { exit, sent, slept } of yield* clockRuns(
+            [step],
+            0,
+            () => offset,
+            clockRead,
+          )) {
+            const label = `${offset}ms host skew, ${step.name}`;
+            const held = failure(exit);
+            expect(held?._tag, label).toBe("RateLimited");
+            if (Predicate.isTagged(held, "RateLimited")) {
+              expect(held.limit, label).toBe(kind);
+              const wire = encode(held);
+              if (wait === undefined) {
+                expect.soft(wire, label).not.toHaveProperty("wait");
+              } else {
+                expect.soft(wire, label).toHaveProperty("wait", wait);
+              }
+            }
+            expect(
+              sent.map(({ at }) => at - received),
+              label,
+            ).toStrictEqual([0]);
+            expect(slept, label).toStrictEqual([]);
+          }
+        }
+      }
+    }),
 );
 
-it.effect("vector: zero budget refuses an unanchored limit even after its legacy delay reaches zero", () =>
-  Effect.gen(function* () {
-    const steps = [clockReply({ ...spent, "x-ratelimit-resource": "core" }), repoReply];
-    const options = { login: "ghp_login", longestWait: "0 seconds" };
-    // Past the reset plus margin, without advancing monotonic time.
-    const wallStep = () => stepWallAfterSample(20_000);
-    yield* TestClock.setTime(received);
-    const live = yield* waitedLive(clockRead, options, stepAnswer(steps), undefined, wallStep());
-    yield* TestClock.setTime(received);
-    const fake = yield* waitedFake(clockRead, [stepped(GetRepo.route, steps)], "0 seconds", wallStep());
+it.effect(
+  "vector: the client waits after the reply and hands off the last limit without sleeping out of budget",
+  () =>
+    Effect.gen(function* () {
+      const absolute = clockReply({ ...spent, date: httpDate });
+      const limitedAgain = clockReply({ "retry-after": "4", "x-ratelimit-resource": "search" });
+      const unanchored = [
+        clockReply({ ...spent, date: "invalid" }),
+        clockReply({ "retry-after": future }),
+      ];
+      const observe = (
+        steps: ReadonlyArray<Step>,
+        budget: number,
+        offset: (at: number) => number,
+        slept: ReadonlyArray<number>,
+        end: string,
+      ) =>
+        Effect.gen(function* () {
+          for (const run of yield* clockRuns(steps, budget, offset, clockRead)) {
+            const label = `${steps[0] === "fails" ? "drop" : steps[0]?.name}; budget ${budget}; host offset ${offset(received)}`;
+            const sends = slept.reduce<Array<number>>(
+              (times, delay) => [...times, (times.at(-1) ?? 0) + delay],
+              [0],
+            );
+            expect
+              .soft(
+                run.sent.map(({ at }) => at - received),
+                label,
+              )
+              .toStrictEqual(sends);
+            expect.soft(run.slept, label).toStrictEqual(slept);
+            const error = failure(run.exit);
+            const outcome = Predicate.isTagged(error, "GitHubError")
+              ? error.reason._tag
+              : error?._tag;
+            expect.soft(Exit.isSuccess(run.exit) ? "Repo" : outcome, label).toBe(end);
+            if (Predicate.isTagged(error, "RateLimited") && steps[1] === limitedAgain) {
+              expect.soft(error.resource, label).toBe("search");
+              expect
+                .soft(Schema.encodeSync(GitHub.RateLimited)(error), label)
+                .toHaveProperty("wait", 5_000);
+            }
+          }
+        });
 
-    for (const { sent, slept, exit } of [live, fake]) {
-      expect(sent.map(({ at }) => at - received)).toStrictEqual([0]);
-      expect(slept).toStrictEqual([]);
-      expect(failure(exit)).toStrictEqual(
-        new GitHub.RateLimited({
-          operation: GetRepo.route,
-          limit: "primary",
-          until: DateTime.makeUnsafe(serverNow + 12_000),
-          resource: "core",
-        }),
+      for (const offset of [0, 180_000, -180_000]) {
+        for (const budget of [0, 12_999, 13_000, 13_001]) {
+          yield* observe(
+            [absolute, repoReply],
+            budget,
+            () => offset,
+            budget < 13_000 ? [] : [13_000],
+            budget < 13_000 ? "RateLimited" : "Repo",
+          );
+        }
+        for (const reply of [
+          secondary({ ...spent, date: httpDate }),
+          clockReply({ date: httpDate, "retry-after": future }),
+        ]) {
+          yield* observe([reply, repoReply], 13_000, () => offset, [13_000], "Repo");
+        }
+        const legacy = offset === 180_000 ? 1_000 : offset === 0 ? 12_600 : 192_600;
+        for (const reply of unanchored) {
+          yield* observe([reply, repoReply], legacy, () => offset, [legacy], "Repo");
+        }
+        // A wall-only step back would make Schedule's elapsed time negative and grant the second retry.
+        yield* observe(
+          [absolute, limitedAgain, repoReply],
+          17_999,
+          (at) => offset - (at > received ? 180_000 : 0),
+          [13_000],
+          "RateLimited",
+        );
+      }
+      for (const refused of [
+        clockReply({}),
+        clockReply({ "x-ratelimit-reset": spent["x-ratelimit-reset"] }),
+        ...badTiming.map((value) => clockReply({ "retry-after": value })),
+        clockReply({ "retry-after": "1" }, 503),
+      ]) {
+        yield* observe(
+          [refused, repoReply],
+          60_000,
+          () => 180_000,
+          [],
+          refused.status === 503 ? "ServerError" : "ClientError",
+        );
+      }
+
+      const twice = GitHub.GitHub.use((github) => {
+        const ask = github.send(
+          makeRequest({ method: "GET", path: repoPath("o", "r"), auth: GitHub.Auth.None() }),
+        );
+
+        return Effect.andThen(ask, ask);
+      });
+      for (const run of yield* clockRuns(
+        [absolute, repoReply, absolute, repoReply],
+        13_000,
+        () => 180_000,
+        twice,
+      )) {
+        expect.soft(Exit.isSuccess(run.exit)).toBe(true);
+        expect.soft(run.slept).toStrictEqual([13_000, 13_000]);
+        expect
+          .soft(run.sent.map(({ at }) => at - received))
+          .toStrictEqual([0, 13_000, 13_000, 26_000]);
+      }
+    }),
+);
+
+it.effect(
+  "vector: zero budget refuses an unanchored limit even after its legacy delay reaches zero",
+  () =>
+    Effect.gen(function* () {
+      const steps = [clockReply({ ...spent, "x-ratelimit-resource": "core" }), repoReply];
+      const options = { login: "ghp_login", longestWait: "0 seconds" };
+      // Past the reset plus margin, without advancing monotonic time.
+      const wallStep = () => stepWallAfterSample(20_000);
+      yield* TestClock.setTime(received);
+      const live = yield* waitedLive(clockRead, options, stepAnswer(steps), undefined, wallStep());
+      yield* TestClock.setTime(received);
+      const fake = yield* waitedFake(
+        clockRead,
+        [stepped(GetRepo.route, steps)],
+        "0 seconds",
+        wallStep(),
       );
-    }
-  }),
+
+      for (const { sent, slept, exit } of [live, fake]) {
+        expect(sent.map(({ at }) => at - received)).toStrictEqual([0]);
+        expect(slept).toStrictEqual([]);
+        expect(failure(exit)).toStrictEqual(
+          new GitHub.RateLimited({
+            operation: GetRepo.route,
+            limit: "primary",
+            until: DateTime.makeUnsafe(serverNow + 12_000),
+            resource: "core",
+          }),
+        );
+      }
+    }),
 );
 
 it.effect("vector: the first reply's transit does not spend an exactly fitting retry budget", () =>
@@ -1864,14 +2123,18 @@ it.effect("vector: the first reply's transit does not spend an exactly fitting r
     const answer = stepAnswer([clockReply({ ...spent, date: httpDate }), repoReply]);
     yield* TestClock.setTime(serverNow);
     const run = yield* Effect.forkChild(
-      waitedLive(clockRead, { login: "ghp_login", longestWait: "13 seconds" }, async (seen, index) => {
-        if (index === 0) {
-          Deferred.doneUnsafe(sentFirst, Effect.void);
-          await Effect.runPromise(Deferred.await(releaseFirst));
-        }
+      waitedLive(
+        clockRead,
+        { login: "ghp_login", longestWait: "13 seconds" },
+        async (seen, index) => {
+          if (index === 0) {
+            Deferred.doneUnsafe(sentFirst, Effect.void);
+            await Effect.runPromise(Deferred.await(releaseFirst));
+          }
 
-        return answer(seen, index);
-      }),
+          return answer(seen, index);
+        },
+      ),
     );
 
     yield* Deferred.await(sentFirst);
@@ -2085,7 +2348,11 @@ describe("W6, the span", () => {
           );
 
           yield* TestClock.setTime(now);
-          const fake = yield* waitedFake(program, [stepped(GetRepo.route, each.steps)], longestText(each.longest));
+          const fake = yield* waitedFake(
+            program,
+            [stepped(GetRepo.route, each.steps)],
+            longestText(each.longest),
+          );
 
           for (const { name, run } of [
             { name: "live", run: live },
@@ -2103,7 +2370,11 @@ describe("W6, the span", () => {
             }
 
             expect(
-              showsAny(run.spans.map(spanText), [repoPath(owner, "r"), owner, ...tokenForms(token)]),
+              showsAny(run.spans.map(spanText), [
+                repoPath(owner, "r"),
+                owner,
+                ...tokenForms(token),
+              ]),
               `${label}: no path, query or token`,
             ).toEqual([]);
           }
@@ -2120,7 +2391,9 @@ const branchPage = (page: number, count: number): Response =>
   reply(JSON.stringify([{ name: `b${page}` }]), 200, {
     "content-type": "application/json; charset=utf-8",
     ...(page < count
-      ? { link: `<https://api.github.com/repos/o/r/branches?per_page=1&page=${page + 1}>; rel="next"` }
+      ? {
+          link: `<https://api.github.com/repos/o/r/branches?per_page=1&page=${page + 1}>; rel="next"`,
+        }
       : {}),
   });
 
@@ -2144,21 +2417,27 @@ describe("W7, where it waits", () => {
         const params = { owner: "o", repo: "r" } as const;
 
         // A list whose page `limited` is limited once, then answered.
-        const listed = Stream.runCollect(GitHub.pages(ListBranches, { params, query: { per_page: 1 } }));
+        const listed = Stream.runCollect(
+          GitHub.pages(ListBranches, { params, query: { per_page: 1 } }),
+        );
         let pageLimited = false;
 
         yield* TestClock.setTime(now);
-        const live = yield* waitedLive(listed, { login: "ghp_login", longestWait: longestText(resend) }, (seen) => {
-          const page = pageAsked(seen.url);
+        const live = yield* waitedLive(
+          listed,
+          { login: "ghp_login", longestWait: longestText(resend) },
+          (seen) => {
+            const page = pageAsked(seen.url);
 
-          if (page === limited && !pageLimited) {
-            pageLimited = true;
+            if (page === limited && !pageLimited) {
+              pageLimited = true;
 
-            return reply("{}", 429, { "retry-after": String(wait) });
-          }
+              return reply("{}", 429, { "retry-after": String(wait) });
+            }
 
-          return branchPage(page, count);
-        });
+            return branchPage(page, count);
+          },
+        );
 
         let fakeLimited = false;
         const pagesAnswer = GitHubTest.pages(ListBranches, [
@@ -2205,7 +2484,9 @@ describe("W7, where it waits", () => {
 
           expect(Exit.isSuccess(run.exit), label).toBe(true);
           expect(
-            Exit.isSuccess(run.exit) ? run.exit.value.flatMap((each) => each.map(({ name: branch }) => branch)) : [],
+            Exit.isSuccess(run.exit)
+              ? run.exit.value.flatMap((each) => each.map(({ name: branch }) => branch))
+              : [],
             `${label}: every page`,
           ).toStrictEqual(Array.from({ length: count }, (_, index) => `b${index + 1}`));
           expect(
@@ -2218,13 +2499,20 @@ describe("W7, where it waits", () => {
         // A POST with a payload, and a route sent as nobody: each sent again as it was.
         const others: ReadonlyArray<{
           readonly name: string;
-          readonly program: Effect.Effect<unknown, GitHub.GitHubError | GitHub.RateLimited, GitHub.GitHub>;
+          readonly program: Effect.Effect<
+            unknown,
+            GitHub.GitHubError | GitHub.RateLimited,
+            GitHub.GitHub
+          >;
           readonly route: GitHub.RouteName;
           readonly answer: Limited;
         }> = [
           {
             name: "a POST",
-            program: GitHub.call(CreateIssue, { params, payload: { title: draw.wait.marker, body: "b" } }),
+            program: GitHub.call(CreateIssue, {
+              params,
+              payload: { title: draw.wait.marker, body: "b" },
+            }),
             route: CreateIssue.route,
             answer: { name: "201", status: 201, headers: {}, body: "{}" },
           },
@@ -2252,7 +2540,11 @@ describe("W7, where it waits", () => {
           );
 
           yield* TestClock.setTime(now);
-          const viaFake = yield* waitedFake(each.program, [stepped(each.route, steps)], longestText(resend));
+          const viaFake = yield* waitedFake(
+            each.program,
+            [stepped(each.route, steps)],
+            longestText(resend),
+          );
 
           for (const { name, run } of [
             { name: "live", run: viaLive },
@@ -2265,7 +2557,11 @@ describe("W7, where it waits", () => {
               run.sent.map(({ at }) => at - now),
               `${label}: sent, then sent again at the wake`,
             ).toStrictEqual([0, resend]);
-            assert.deepStrictEqual(run.sent[1]?.request, run.sent[0]?.request, `${label}: the same request again`);
+            assert.deepStrictEqual(
+              run.sent[1]?.request,
+              run.sent[0]?.request,
+              `${label}: the same request again`,
+            );
           }
         }
 
@@ -2276,7 +2572,11 @@ describe("W7, where it waits", () => {
         yield* TestClock.setTime(now);
         const logged = yield* waitedLive(
           GitHub.call(GetRepo, { params }),
-          { login: "", as: installation(draw.login, pair.privatePem), longestWait: longestText(resend) },
+          {
+            login: "",
+            as: installation(draw.login, pair.privatePem),
+            longestWait: longestText(resend),
+          },
           () => reply("{}", 429, { "retry-after": String(wait) }),
         );
 
@@ -2350,7 +2650,10 @@ describe("W8, an installation's call waits above its login", () => {
               reads += 1;
 
               return reads === 2
-                ? reply("{}", 403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) })
+                ? reply("{}", 403, {
+                    "x-ratelimit-remaining": "0",
+                    "x-ratelimit-reset": String(reset),
+                  })
                 : reply(JSON.stringify(REPO_ANSWER));
             },
             both,
@@ -2404,7 +2707,9 @@ describe("W8, an installation's call waits above its login", () => {
             "(b) one wait, to one second past the retry-after",
           ).toStrictEqual([(draw.wait + 1) * 1000]);
           expect(
-            asked.sent.map(({ request }) => ((request as Seen).url.endsWith(TOKEN_ROUTE) ? "ask" : "read")),
+            asked.sent.map(({ request }) =>
+              (request as Seen).url.endsWith(TOKEN_ROUTE) ? "ask" : "read",
+            ),
             "(b) the sends",
           ).toStrictEqual(["ask", "read", "ask", "ask", "read"]);
 
@@ -2414,9 +2719,14 @@ describe("W8, an installation's call waits above its login", () => {
               .filter((span) => span.attributes.get("kalfa.github.operation") === operation)
               .map((span) => span.attributes.get("kalfa.github.waits"));
 
-          expect(waitsOf(GetRepo.route), "(b) the second read's span holds the one wait").toStrictEqual([undefined, 1]);
           expect(
-            waitsOf("POST /app/installations/{installation_id}/access_tokens").filter((each) => each !== undefined),
+            waitsOf(GetRepo.route),
+            "(b) the second read's span holds the one wait",
+          ).toStrictEqual([undefined, 1]);
+          expect(
+            waitsOf("POST /app/installations/{installation_id}/access_tokens").filter(
+              (each) => each !== undefined,
+            ),
             "(b) no token ask's span holds a wait",
           ).toStrictEqual([]);
         }),

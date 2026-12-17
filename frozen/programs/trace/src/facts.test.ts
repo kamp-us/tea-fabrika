@@ -5,6 +5,7 @@ import { OWNER, SEVEN, SEVEN_TITLE } from "@tea-fabrika/tracker/seven";
 import { Duration, Effect, Layer, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
+
 import { trace } from "./index.ts";
 import { memoryTraces } from "./memory.ts";
 
@@ -46,9 +47,12 @@ describe("the trace program on a ticket", () => {
         const facts = yield* Ref.make<readonly Entry[]>(SEVEN);
         const reads = yield* Ref.make<readonly number[]>([]);
         const flags = { id: undefined, ticket: 7 };
-        const started = yield* start(trace, flags, {}, { id: "trace:test", storage: memoryStorage() }).pipe(
-          Effect.provide(Layer.merge(counting(facts, reads), memoryTraces([]))),
-        );
+        const started = yield* start(
+          trace,
+          flags,
+          {},
+          { id: "trace:test", storage: memoryStorage() },
+        ).pipe(Effect.provide(Layer.merge(counting(facts, reads), memoryTraces([]))));
 
         if (started.kind !== "running") {
           return yield* Effect.die("the trace program did not start");

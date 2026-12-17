@@ -6,6 +6,7 @@
 // the exact-type line fails.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Schema } from "effect";
+
 import { Setting } from "./index.ts";
 
 const joinedTypes = () => {

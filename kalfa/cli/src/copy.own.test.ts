@@ -4,6 +4,7 @@
 // manifest names for the `kalfa` command.
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Option, Path, Schema } from "effect";
+
 import { decide, folderOf, kalfaBin, own } from "./internal/copy.ts";
 
 const check = { arbitrary: { seed: 119120, runs: 100 } };
@@ -12,7 +13,9 @@ const Folder = Schema.String.check(Schema.isPattern(/^\/[a-z]{2,6}$/u));
 
 const Places = Schema.Struct({ real: Folder, linkA: Folder, linkB: Folder, other: Folder }).check(
   Schema.makeFilter(
-    (all) => new Set([all.real, all.linkA, all.linkB, all.other]).size === 4 || "the four folders are different",
+    (all) =>
+      new Set([all.real, all.linkA, all.linkB, all.other]).size === 4 ||
+      "the four folders are different",
   ),
 );
 
@@ -36,14 +39,20 @@ it.effect.prop(
 
       const bin = Option.some(`${places.real}/bin.js`);
 
-      expect(decide({ skip: false, own: mine, nearest: Option.some({ folder: installed, bin }) })._tag).toBe("here");
-      expect(decide({ skip: false, own: mine, nearest: Option.some({ folder: elsewhere, bin }) })._tag).toBe("defer");
+      expect(
+        decide({ skip: false, own: mine, nearest: Option.some({ folder: installed, bin }) })._tag,
+      ).toBe("here");
+      expect(
+        decide({ skip: false, own: mine, nearest: Option.some({ folder: elsewhere, bin }) })._tag,
+      ).toBe("defer");
     }).pipe(
       Effect.provide([
         Path.layer,
         FileSystem.layerNoop({
           realPath: (path) =>
-            Effect.succeed({ [places.linkA]: places.real, [places.linkB]: places.real }[path] ?? path),
+            Effect.succeed(
+              { [places.linkA]: places.real, [places.linkB]: places.real }[path] ?? path,
+            ),
         }),
       ]),
     ),
@@ -53,7 +62,10 @@ it.effect.prop(
 const Bin = Schema.Union([
   Schema.Undefined,
   Schema.String.check(Schema.isPattern(/^\.\/[a-z]{1,6}\.js$/u)),
-  Schema.Struct({ kalfa: Schema.String.check(Schema.isPattern(/^\.\/[a-z]{1,6}\.js$/u)), other: Schema.String }),
+  Schema.Struct({
+    kalfa: Schema.String.check(Schema.isPattern(/^\.\/[a-z]{1,6}\.js$/u)),
+    other: Schema.String,
+  }),
   Schema.Struct({ kalfa: Schema.String.check(Schema.isPattern(/^\.\/[a-z]{1,6}\.js$/u)) }),
   Schema.Struct({ other: Schema.String }),
   Schema.Struct({ kalfa: Schema.Finite }),

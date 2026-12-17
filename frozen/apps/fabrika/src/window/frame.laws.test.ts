@@ -1,11 +1,18 @@
 import { applyCell } from "@demlik/tea";
-import { arbMsg, arbRecordMsg, propertyInvariant, stubCtxThrowingProxy, type Step } from "@demlik/tea/pbt";
+import {
+  arbMsg,
+  arbRecordMsg,
+  propertyInvariant,
+  stubCtxThrowingProxy,
+  type Step,
+} from "@demlik/tea/pbt";
 import { askShownOf, sealAsk, Rec } from "@kampus/pipeline/tickets/ask";
 import { Effect, Schema } from "effect";
 import * as fc from "fast-check";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+
 import { DRAFT } from "../../../../fixtures/ask-desk/cases.ts";
 import { property } from "../../../../fixtures/ask-desk/property.ts";
 import type { AsksNow } from "../asks.ts";
@@ -46,10 +53,12 @@ const every = (name: string, law: (step: MenuStep) => boolean | string): Law => 
   check: (machine) => propertyInvariant(machine, ctx, lists, law as never, OPTS),
 });
 
-const selectsWhatItNames = every("a select selects the row it names, and asks for nothing", (step) =>
-  step.next.selected !== step.msg.key
-    ? `selected ${step.next.selected}, not ${step.msg.key}`
-    : step.cmds.length === 0 || "a select sent a command",
+const selectsWhatItNames = every(
+  "a select selects the row it names, and asks for nothing",
+  (step) =>
+    step.next.selected !== step.msg.key
+      ? `selected ${step.next.selected}, not ${step.msg.key}`
+      : step.cmds.length === 0 || "a select sent a command",
 );
 
 const LAWS = [selectsWhatItNames];
@@ -59,7 +68,11 @@ const plant = (update: Partial<Machine["update"]>): Machine => ({
   update: { ...asksMenuMachine.update, ...update },
 });
 
-const PLANTS: readonly { readonly law: Law; readonly mistake: string; readonly machine: Machine }[] = [
+const PLANTS: readonly {
+  readonly law: Law;
+  readonly mistake: string;
+  readonly machine: Machine;
+}[] = [
   {
     law: selectsWhatItNames,
     mistake: "a second select keeps the first row",
@@ -88,9 +101,12 @@ describe("the asks menu's laws (asksMenuMachine)", () => {
     law.check(asksMenuMachine);
   });
 
-  it.each(PLANTS.map((p) => [p.mistake, p] as const))("the planted mistake %s is caught", (_, { law, machine }) => {
-    expect(() => law.check(machine)).toThrow();
-  });
+  it.each(PLANTS.map((p) => [p.mistake, p] as const))(
+    "the planted mistake %s is caught",
+    (_, { law, machine }) => {
+      expect(() => law.check(machine)).toThrow();
+    },
+  );
 
   it("every law has a planted mistake", () => {
     fc.assert(
@@ -157,7 +173,9 @@ describe("today's frame display laws", () => {
     "draws only the selected sealed ask, with its actions and the separate ask and stop counts",
     { sure: Rec.cases.pick.fields.sure },
     async ({ sure }) => {
-      const sealed = askShownOf(await Effect.runPromise(sealAsk({ ...DRAFT, rec: { ...DRAFT.rec, sure } })));
+      const sealed = askShownOf(
+        await Effect.runPromise(sealAsk({ ...DRAFT, rec: { ...DRAFT.rec, sure } })),
+      );
       const row = {
         key: "7/a-1",
         ticket: 7,
@@ -190,31 +208,37 @@ describe("today's frame display laws", () => {
       expect(html.match(/data-ask-place="menu"/g)).toHaveLength(1);
       expect(html).toContain("Recommended");
       expect(html).toContain("Open ticket");
-      expect(html.replace(/<!-- -->|<[^>]+>/g, " ").replace(/\s+/g, " ")).toContain("2 asks · 1 stop");
+      expect(html.replace(/<!-- -->|<[^>]+>/g, " ").replace(/\s+/g, " ")).toContain(
+        "2 asks · 1 stop",
+      );
     },
   );
-  property("a stop has reachable Open lane and Later actions", { later: Schema.Boolean }, ({ later }) => {
-    const row = {
-      key: "7/stuck/r-1",
-      ticket: 7,
-      title: "Keys",
-      what: "Read failed",
-      kind: "stuck" as const,
-      at: 0,
-      seen: false,
-    };
-    const html = show({
-      frame: { ...FRAME, over: { kind: "asks" } },
-      asks: { ...asks, asks: later ? [] : [row], later: later ? [row] : [] },
-    });
-    const buttons = [...html.matchAll(/<button\b[\s\S]*?<\/button>/g)].map(([button]) => button);
+  property(
+    "a stop has reachable Open lane and Later actions",
+    { later: Schema.Boolean },
+    ({ later }) => {
+      const row = {
+        key: "7/stuck/r-1",
+        ticket: 7,
+        title: "Keys",
+        what: "Read failed",
+        kind: "stuck" as const,
+        at: 0,
+        seen: false,
+      };
+      const html = show({
+        frame: { ...FRAME, over: { kind: "asks" } },
+        asks: { ...asks, asks: later ? [] : [row], later: later ? [row] : [] },
+      });
+      const buttons = [...html.matchAll(/<button\b[\s\S]*?<\/button>/g)].map(([button]) => button);
 
-    for (const label of ["Open lane", later ? "Bring back" : "Later"]) {
-      const button = buttons.find((b) => b.includes(label));
-      expect(button, label).toBeDefined();
-      expect(button).not.toContain('tabindex="-1"');
-    }
-  });
+      for (const label of ["Open lane", later ? "Bring back" : "Later"]) {
+        const button = buttons.find((b) => b.includes(label));
+        expect(button, label).toBeDefined();
+        expect(button).not.toContain('tabindex="-1"');
+      }
+    },
+  );
   it("shows attached agents only after the host answers, and marks only the active workspace", () => {
     const desk = fold({ type: "run", does: 'tezgah."workspace --to new"' });
     const html = renderToStaticMarkup(createElement(TopBar, props({ desk, host: null })));
@@ -303,7 +327,9 @@ describe("today's frame display laws", () => {
       frame: { ...FRAME, over: { kind: "jobs" } },
       desk: {
         ...fold(),
-        jobs: { t1: { running: [{ n: 1, text: "counter", since: 0, foreground: true }], ended: null } },
+        jobs: {
+          t1: { running: [{ n: 1, text: "counter", since: 0, foreground: true }], ended: null },
+        },
       },
     });
     expect(jobs).toMatch(/Esc<\/kbd>[\s\S]*?Close/);

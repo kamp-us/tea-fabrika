@@ -6,6 +6,7 @@
 // Every hello echoes the issued nonce. Its existing signature binds that nonce, the URL and tab.
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+
 import { Machine } from "@demlik/tea/effect";
 import { NodeServices } from "@effect/platform-node";
 import { afterAll, beforeEach, describe, expect, it } from "@effect/vitest";
@@ -77,7 +78,6 @@ import { Digest } from "effect/crypto";
 import { Base64 } from "effect/encoding";
 import { RateLimiter } from "effect/persistence";
 import { TestClock } from "effect/testing";
-
 import * as fc from "fast-check";
 import { vi } from "vitest";
 
@@ -161,14 +161,20 @@ const armor = (bytes: Uint8Array) =>
 
 /** One digest of some bytes, on Effect's Digest over WebCrypto. */
 const hashed = (algorithm: typeof Digest.sha256 | typeof Digest.sha512, bytes: Uint8Array) =>
-  Digest.Digest.use((digest) => digest.digest(algorithm, bytes)).pipe(Effect.provide(Digest.layerWebCrypto));
+  Digest.Digest.use((digest) => digest.digest(algorithm, bytes)).pipe(
+    Effect.provide(Digest.layerWebCrypto),
+  );
 
 const fingerprint = (bytes: Uint8Array) =>
-  hashed(Digest.sha256, bytes).pipe(Effect.map((sum) => `SHA256:${Str.replace(/=+$/, "")(Base64.encode(sum))}`));
+  hashed(Digest.sha256, bytes).pipe(
+    Effect.map((sum) => `SHA256:${Str.replace(/=+$/, "")(Base64.encode(sum))}`),
+  );
 
 const signedBytes = (text: string, space: string = SPACE) =>
   hashed(Digest.sha512, utf8(text)).pipe(
-    Effect.map((sum) => Buffer.concat([Buffer.from("SSHSIG"), field(space), field(""), field("sha512"), field(sum)])),
+    Effect.map((sum) =>
+      Buffer.concat([Buffer.from("SSHSIG"), field(space), field(""), field("sha512"), field(sum)]),
+    ),
   );
 
 const pack = (blob: Uint8Array, signature: Uint8Array, space: string = SPACE) =>
@@ -184,17 +190,26 @@ const pack = (blob: Uint8Array, signature: Uint8Array, space: string = SPACE) =>
     ]),
   );
 
-class WebCryptoError extends Schema.TaggedError<WebCryptoError, { readonly brand: unique symbol }>()("WebCryptoError", {
+class WebCryptoError extends Schema.TaggedError<
+  WebCryptoError,
+  { readonly brand: unique symbol }
+>()("WebCryptoError", {
   message: Schema.String,
 }) {}
 
 /** The fault a stand-in store throws, as SQLite throws an `Error` with its code in the message. */
-class StoreFault extends Schema.TaggedError<StoreFault, { readonly brand: unique symbol }>()("StoreFault", {
-  message: Schema.String,
-}) {}
+class StoreFault extends Schema.TaggedError<StoreFault, { readonly brand: unique symbol }>()(
+  "StoreFault",
+  {
+    message: Schema.String,
+  },
+) {}
 
 const web = <A>(call: () => Promise<A>): Effect.Effect<A, WebCryptoError> =>
-  Effect.tryPromise({ try: call, catch: () => WebCryptoError.make({ message: "test WebCrypto failed" }) });
+  Effect.tryPromise({
+    try: call,
+    catch: () => WebCryptoError.make({ message: "test WebCrypto failed" }),
+  });
 
 const key = Effect.fn("test.key")(function* () {
   const pair = yield* web(() => crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]));
@@ -208,8 +223,12 @@ const key = Effect.fn("test.key")(function* () {
     sshFingerprint: yield* fingerprint(blob),
     sign: (text: string, space: string = SPACE) =>
       signedBytes(text, space).pipe(
-        Effect.flatMap((signed) => web(() => crypto.subtle.sign("Ed25519", pair.privateKey, signed))),
-        Effect.map((raw) => pack(blob, Buffer.concat([field("ssh-ed25519"), field(new Uint8Array(raw))]), space)),
+        Effect.flatMap((signed) =>
+          web(() => crypto.subtle.sign("Ed25519", pair.privateKey, signed)),
+        ),
+        Effect.map((raw) =>
+          pack(blob, Buffer.concat([field("ssh-ed25519"), field(new Uint8Array(raw))]), space),
+        ),
       ),
   };
 });
@@ -223,7 +242,9 @@ const integer = (raw: Uint8Array) => {
 
   const bytes = Buffer.from(raw.slice(at));
 
-  return bytes[0] !== undefined && bytes[0] >= 128 ? Buffer.concat([Buffer.from([0]), bytes]) : bytes;
+  return bytes[0] !== undefined && bytes[0] >= 128
+    ? Buffer.concat([Buffer.from([0]), bytes])
+    : bytes;
 };
 
 const passkey = Effect.fn("test.passkey")(function* () {
@@ -236,7 +257,12 @@ const passkey = Effect.fn("test.passkey")(function* () {
   const rp = "fabrika.test",
     origin = `https://${rp}`;
 
-  const blob = Buffer.concat([field("sk-ecdsa-sha2-nistp256@openssh.com"), field("nistp256"), field(point), field(rp)]);
+  const blob = Buffer.concat([
+    field("sk-ecdsa-sha2-nistp256@openssh.com"),
+    field("nistp256"),
+    field(point),
+    field(rp),
+  ]);
 
   return {
     line: `sk-ecdsa-sha2-nistp256@openssh.com ${blob.toString("base64")}`,
@@ -278,10 +304,15 @@ const passkey = Effect.fn("test.passkey")(function* () {
         extensions,
       ]);
 
-      const bytes = Buffer.concat([authenticatorData, yield* hashed(Digest.sha256, clientDataJSON)]);
+      const bytes = Buffer.concat([
+        authenticatorData,
+        yield* hashed(Digest.sha256, clientDataJSON),
+      ]);
 
       const raw = new Uint8Array(
-        yield* web(() => crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, bytes)),
+        yield* web(() =>
+          crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, bytes),
+        ),
       );
 
       const r = integer(raw.slice(0, 32)),
@@ -341,16 +372,18 @@ beforeEach(async () => {
   ({ Gateway } = await vi.importActual<typeof import("@kampus/libfabrika/gateway/Gateway")>(
     "@kampus/libfabrika/gateway/Gateway",
   ));
-  ({ connectionLayer, ConnectionService } = await vi.importActual<typeof import("@kampus/libfabrika/workers/gateway")>(
-    "@kampus/libfabrika/workers/gateway",
-  ));
+  ({ connectionLayer, ConnectionService } = await vi.importActual<
+    typeof import("@kampus/libfabrika/workers/gateway")
+  >("@kampus/libfabrika/workers/gateway"));
   WaitsLive = await vi.importActual<typeof import("@kampus/libfabrika/workers/WaitsLive")>(
     "@kampus/libfabrika/workers/WaitsLive",
   );
 });
 
 // The real disk and paths, through Effect's FileSystem and Path.
-const disk = await Effect.runPromise(FileSystem.FileSystem.pipe(Effect.provide(NodeServices.layer)));
+const disk = await Effect.runPromise(
+  FileSystem.FileSystem.pipe(Effect.provide(NodeServices.layer)),
+);
 
 const { join } = Effect.runSync(Path.Path.pipe(Effect.provide(Path.layer)));
 
@@ -434,13 +467,21 @@ const world = Effect.fnUntraced(function* (
    * the one the door built from the checked connection, never anything the params named.
    */
   const processesFor = (caller: { owner: typeof Owner.Type; recipient: typeof Recipient.Type }) =>
-    ProcessManager.layer({ ...caller, by: BRAIN_KEY }, ids.next(Id.Process).pipe(Effect.orDie)).pipe(
-      Layer.provide(LedgerTransactionSql.layer(sql).pipe(Layer.provide(bell))),
-    );
+    ProcessManager.layer(
+      { ...caller, by: BRAIN_KEY },
+      ids.next(Id.Process).pipe(Effect.orDie),
+    ).pipe(Layer.provide(LedgerTransactionSql.layer(sql).pipe(Layer.provide(bell))));
 
-  const monitor = (ref: string, pid: string, to: typeof Recipient.cases.client.Type, from: ProcessFrom) =>
+  const monitor = (
+    ref: string,
+    pid: string,
+    to: typeof Recipient.cases.client.Type,
+    from: ProcessFrom,
+  ) =>
     ProcessManager.use((p) => p.monitor(ref, pid, from)).pipe(
-      Effect.provide(processesFor({ owner: Owner.cases.process.make({ process: to.session }), recipient: to })),
+      Effect.provide(
+        processesFor({ owner: Owner.cases.process.make({ process: to.session }), recipient: to }),
+      ),
     );
 
   const root = yield* key(),
@@ -484,13 +525,20 @@ const world = Effect.fnUntraced(function* (
     answer: undefined as typeof Sent.cases.refused.Type | undefined,
   };
 
-  const deliver = (process: string, envelope: Envelope, trace: { traceId: string; spanId: string }) =>
+  const deliver = (
+    process: string,
+    envelope: Envelope,
+    trace: { traceId: string; spanId: string },
+  ) =>
     Effect.gen(function* () {
       const delivery = { process, envelope, trace };
       deliveries.push(delivery);
       yield* controls.deliver(delivery);
 
-      if (Schema.is(Input.cases.keys)(envelope.input) || Schema.is(Schema.toType(Input.cases.secret))(envelope.input)) {
+      if (
+        Schema.is(Input.cases.keys)(envelope.input) ||
+        Schema.is(Schema.toType(Input.cases.secret))(envelope.input)
+      ) {
         return;
       }
 
@@ -543,7 +591,8 @@ const world = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         const checked = yield* Schema.decodeUnknownEffect(Schema.toType(Input))(message).pipe(
           Effect.mapError(
-            (cause) => new Audit.AuditError({ reason: new Audit.Input({ cause: Redacted.make(cause) }) }),
+            (cause) =>
+              new Audit.AuditError({ reason: new Audit.Input({ cause: Redacted.make(cause) }) }),
           ),
         );
 
@@ -617,7 +666,9 @@ const world = Effect.fnUntraced(function* (
   const layer = Gateway.layer(settings).pipe(Layer.provideMerge(env));
 
   const reopen = (storage: ReturnType<typeof nodeSql>) => {
-    const freshLedger = LedgerSql.layer(storage, { reader: "project-a" }).pipe(Layer.provide(quiet));
+    const freshLedger = LedgerSql.layer(storage, { reader: "project-a" }).pipe(
+      Layer.provide(quiet),
+    );
     const freshClients = ClientManagerLedger.layer(founder).pipe(Layer.provideMerge(freshLedger));
 
     return Gateway.layer({ ...settings, sql: storage }).pipe(
@@ -629,7 +680,9 @@ const world = Effect.fnUntraced(function* (
           SpanSink.layer(storage, { object: START }),
           records,
           Archive.memory,
-          Layer.succeed(MailWakeups, { wake: () => Effect.die("unexpected wake in legacy gateway law") }),
+          Layer.succeed(MailWakeups, {
+            wake: () => Effect.die("unexpected wake in legacy gateway law"),
+          }),
           Layer.succeed(Tasks, {
             request: () => Effect.die("unexpected task request in legacy gateway law"),
             take: () => Effect.die("unexpected task take in legacy gateway law"),
@@ -643,7 +696,9 @@ const world = Effect.fnUntraced(function* (
           ProcessIdGenerator.layer,
           Id.Generator.layer,
           RateLimiter.layer.pipe(
-            Layer.provide(RateLimiterSql.layer(storage, { build: "test-build", policy: settings.rateLimit })),
+            Layer.provide(
+              RateLimiterSql.layer(storage, { build: "test-build", policy: settings.rateLimit }),
+            ),
           ),
         ),
       ),
@@ -677,7 +732,9 @@ const world = Effect.fnUntraced(function* (
     /** Every file of this world, as bytes, read now. */
     bytes: disk.readDirectory(dir).pipe(
       Effect.flatMap((names) =>
-        Effect.forEach(names, (name) => disk.readFile(join(dir, name)), { concurrency: "unbounded" }),
+        Effect.forEach(names, (name) => disk.readFile(join(dir, name)), {
+          concurrency: "unbounded",
+        }),
       ),
       Effect.map((all) => Arr.map(all, (bytes) => Buffer.from(bytes))),
       Effect.orDie,
@@ -780,12 +837,18 @@ describe("P13 selected input recording", () => {
                   const prior = history[Math.floor(entropy / moves.length) % history.length]!;
                   mode = "selector";
                   const before = selections;
-                  const answer = yield* d.route(client, "process.send", request(prior.id, comment(prior.body)));
-                  expect(answer._tag).toBe("ok");
-                  expect(selections, "a recorded binding never reruns today's selector").toBe(before);
-                  expect(Arr.filter(rawRows(w.db, "gateway/inputs"), (row) => row._tag === "received")).toHaveLength(
-                    history.length,
+                  const answer = yield* d.route(
+                    client,
+                    "process.send",
+                    request(prior.id, comment(prior.body)),
                   );
+                  expect(answer._tag).toBe("ok");
+                  expect(selections, "a recorded binding never reruns today's selector").toBe(
+                    before,
+                  );
+                  expect(
+                    Arr.filter(rawRows(w.db, "gateway/inputs"), (row) => row._tag === "received"),
+                  ).toHaveLength(history.length);
                   continue;
                 }
 
@@ -795,7 +858,9 @@ describe("P13 selected input recording", () => {
                 const id = `audit-${n}`;
                 const before = rawRows(w.db, "gateway/inputs");
                 const delivered = w.deliveries.length;
-                const result = yield* Effect.result(d.route(client, "process.send", request(id, comment(body))));
+                const result = yield* Effect.result(
+                  d.route(client, "process.send", request(id, comment(body))),
+                );
 
                 if (move === "ok") {
                   expect(result).toMatchObject({ _tag: "Success", success: { _tag: "ok" } });
@@ -814,18 +879,25 @@ describe("P13 selected input recording", () => {
                   expect(w.deliveries).toHaveLength(delivered);
                   // Retry from the allocated binding, after repairing the selector.
                   mode = "ok";
-                  expect(yield* d.route(client, "process.send", request(id, comment(body)))).toMatchObject({
+                  expect(
+                    yield* d.route(client, "process.send", request(id, comment(body))),
+                  ).toMatchObject({
                     _tag: "ok",
                   });
                   history.push({ id, body, before: delivered });
                 }
 
-                const rows = Arr.filter(rawRows(w.db, "gateway/inputs"), (r) => r._tag === "received");
+                const rows = Arr.filter(
+                  rawRows(w.db, "gateway/inputs"),
+                  (r) => r._tag === "received",
+                );
                 expect(rows).toHaveLength(history.length);
 
                 for (const row of rows) {
                   expect(
-                    yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(String(row.body)),
+                    yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
+                      String(row.body),
+                    ),
                   ).toMatchObject({
                     input: { ...Tag.cases.comment.make({}), ticket: "ticket-7" },
                   });
@@ -855,7 +927,9 @@ describe("P13 selected input recording", () => {
       ),
       { seed: SEED, numRuns: runsFor({ fast: 10, full: 100 }) },
     );
-    expect([...reached]).toEqual(expect.arrayContaining(["ok", "decode", "selector", "output", "retry", "reopen"]));
+    expect([...reached]).toEqual(
+      expect.arrayContaining(["ok", "decode", "selector", "output", "retry", "reopen"]),
+    );
   });
 });
 
@@ -954,13 +1028,19 @@ const wire = Effect.fnUntraced(function* (
       put: (name: string, bytes: Uint8Array) => {
         archives.push({ name, body: new TextDecoder().decode(bytes) });
 
-        return archiveFailure === "unreachable" ? Promise.reject(new Error("archive unavailable")) : Promise.resolve();
+        return archiveFailure === "unreachable"
+          ? Promise.reject(new Error("archive unavailable"))
+          : Promise.resolve();
       },
       head: () => Promise.resolve(null),
     },
   };
 
-  const layer: ReturnType<typeof connectionLayer> = Reflect.apply(connectionLayer, undefined, [state, env, input]);
+  const layer: ReturnType<typeof connectionLayer> = Reflect.apply(connectionLayer, undefined, [
+    state,
+    env,
+    input,
+  ]);
   const context = yield* Layer.build(layer.pipe(Layer.provide(WaitsLive.layer)));
   const service = yield* ConnectionService.pipe(Effect.provideContext(context));
   let id = 0;
@@ -981,7 +1061,8 @@ const wire = Effect.fnUntraced(function* (
     archives,
     closes,
     send,
-    ring: (stream: string, rev: number) => service.ring(stream, rev).pipe(Effect.provideContext(context)),
+    ring: (stream: string, rev: number) =>
+      service.ring(stream, rev).pipe(Effect.provideContext(context)),
     read: () => attached,
     recover: Effect.suspend(() => send("process.send", request("recovery-probe"))),
   };
@@ -1006,10 +1087,9 @@ const failingTableWrites = (
 describe("T843 sender budget, fabrika/", () => {
   const small = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 6 }));
 
-  const schedule = Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))).check(
-    Schema.isMinLength(12),
-    Schema.isMaxLength(40),
-  );
+  const schedule = Schema.Array(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+  ).check(Schema.isMinLength(12), Schema.isMaxLength(40));
 
   it.effect.prop(
     "T843 attempts: reads, malformed calls, reserved stamps and letter retries spend the checked key's budget first (50 runs)",
@@ -1058,7 +1138,11 @@ describe("T843 sender budget, fabrika/", () => {
             );
 
             if (passed === limit) {
-              expect(answer).toEqual({ _tag: "refused", reason: "rate_limited", retryAfter: 42_000 });
+              expect(answer).toEqual({
+                _tag: "refused",
+                reason: "rate_limited",
+                retryAfter: 42_000,
+              });
               expect(w.usedInputs).toHaveLength(before);
               expect(w.deliveries).toHaveLength(sent);
             } else {
@@ -1108,7 +1192,9 @@ describe("T843 sender budget, fabrika/", () => {
           expect(yield* d.route(two, "ledger.read", { stream: "empty", after: 0 })).toMatchObject({
             reason: "rate_limited",
           });
-          expect((yield* d.route(other, "ledger.read", { stream: "empty", after: 0 }))._tag).toBe("ok");
+          expect((yield* d.route(other, "ledger.read", { stream: "empty", after: 0 }))._tag).toBe(
+            "ok",
+          );
           yield* d.disconnect(one);
           one = (yield* online(d, w, "reconnected")).client;
         }).pipe(w.provide);
@@ -1142,14 +1228,19 @@ describe("T843 sender budget, fabrika/", () => {
 
           const a = d.route(client, "ledger.read", { stream: "empty", after: 0 });
 
-          const b = Gateway.use((fresh) => fresh.route(client, "ledger.read", { stream: "empty", after: 0 })).pipe(
-            Effect.provide(w.reopen(w.sql)),
-          );
+          const b = Gateway.use((fresh) =>
+            fresh.route(client, "ledger.read", { stream: "empty", after: 0 }),
+          ).pipe(Effect.provide(w.reopen(w.sql)));
 
-          const replies = yield* Effect.all(reverse ? [b, a] : [a, b], { concurrency: "unbounded" });
+          const replies = yield* Effect.all(reverse ? [b, a] : [a, b], {
+            concurrency: "unbounded",
+          });
           expect(Arr.filter(replies, (answer) => answer._tag === "ok")).toHaveLength(1);
           expect(
-            Arr.filter(replies, (answer) => answer._tag === "refused" && answer.reason === "rate_limited"),
+            Arr.filter(
+              replies,
+              (answer) => answer._tag === "refused" && answer.reason === "rate_limited",
+            ),
           ).toHaveLength(1);
         }).pipe(w.provide);
       }),
@@ -1165,10 +1256,14 @@ describe("T843 sender budget, fabrika/", () => {
         yield* Effect.gen(function* () {
           const d = yield* Gateway;
           const fresh = yield* d.connect();
-          expect(yield* d.route(fresh, "process.send", { ...request("not-online"), by: "claimed" })).toMatchObject({
+          expect(
+            yield* d.route(fresh, "process.send", { ...request("not-online"), by: "claimed" }),
+          ).toMatchObject({
             reason: "not_granted",
           });
-          const tables = w.sql.exec("SELECT name FROM sqlite_schema WHERE type='table' AND name='gateway_limits'");
+          const tables = w.sql.exec(
+            "SELECT name FROM sqlite_schema WHERE type='table' AND name='gateway_limits'",
+          );
 
           if (tables.length > 0) {
             expect(w.sql.exec("SELECT * FROM gateway_limits")).toEqual([]);
@@ -1226,7 +1321,9 @@ describe("T843 sender budget, fabrika/", () => {
         const sql = failingTableWrites(w.sql, "gateway_limits", () => !corrupt, cause);
         yield* Effect.gen(function* () {
           const d = yield* Gateway;
-          const error = yield* Effect.flip(d.route(client, "process.send", request("blocked-by-store")));
+          const error = yield* Effect.flip(
+            d.route(client, "process.send", request("blocked-by-store")),
+          );
           expect(error).toHaveProperty("cause");
           expect(w.deliveries).toEqual([]);
         }).pipe(Effect.provide(w.reopen(sql)));
@@ -1241,7 +1338,12 @@ describe("T843 sender budget, fabrika/", () => {
       Effect.gen(function* () {
         const w = yield* world({ rateLimit: { limit: 1, window: 60_000 } });
         let broken = false;
-        const sql = failingTableWrites(w.sql, "sums", () => broken, StoreFault.make({ message: "SQLITE_FULL" }));
+        const sql = failingTableWrites(
+          w.sql,
+          "sums",
+          () => broken,
+          StoreFault.make({ message: "SQLITE_FULL" }),
+        );
         const sink = SpanSink.layer(sql, { object: START });
         yield* Effect.gen(function* () {
           const d = yield* Gateway;
@@ -1250,14 +1352,20 @@ describe("T843 sender budget, fabrika/", () => {
           broken = true;
 
           for (let n = 0; n < count; n++) {
-            expect(yield* Effect.flip(d.route(client, "process.send", request(`not-counted-${n}`)))).toMatchObject({
+            expect(
+              yield* Effect.flip(d.route(client, "process.send", request(`not-counted-${n}`))),
+            ).toMatchObject({
               _tag: "SinkError",
               reason: "storage",
             });
           }
 
           expect(w.deliveries).toEqual([]);
-        }).pipe(Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, sink)))));
+        }).pipe(
+          Effect.provide(
+            Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, sink))),
+          ),
+        );
       }),
     { arbitrary: { seed: SEED, runs: runsFor({ fast: 5, full: 50 }) } },
   );
@@ -1313,7 +1421,10 @@ describe("T843 sender budget, fabrika/", () => {
         const frames = c.frames.length;
 
         const sent = yield* Effect.result(
-          c.send(method, method === "ledger.wait" ? { stream: "empty", after: 0 } : request(`not-counted-${n}`)),
+          c.send(
+            method,
+            method === "ledger.wait" ? { stream: "empty", after: 0 } : request(`not-counted-${n}`),
+          ),
         );
 
         const status = yield* Effect.result(projectSink.check);
@@ -1327,7 +1438,9 @@ describe("T843 sender budget, fabrika/", () => {
         if (Result.isFailure(sent)) {
           // The public completion reports how much the connection holds after a full disk.
           expect(sent.failure).toMatchObject({ _tag: "SinkError", reason: "storage" });
-          const failed = yield* Schema.decodeUnknownEffect(Schema.Struct({ held: Schema.Int }))(sent.failure);
+          const failed = yield* Schema.decodeUnknownEffect(Schema.Struct({ held: Schema.Int }))(
+            sent.failure,
+          );
           expect(failed.held).toBeLessThanOrEqual(2);
         }
 
@@ -1352,9 +1465,17 @@ describe("T843 sender budget, fabrika/", () => {
       expect(c.saved).toHaveLength(recorded);
       yield* TestClock.setTime(REFUSED_HOUR + HOUR);
       expect(yield* projectSink.sums("gateway.route", REFUSED_HOUR, REFUSED_HOUR + HOUR)).toEqual([
-        { _tag: "sum", piece: "gateway.route", hour: REFUSED_HOUR, refused: "rate_limited", count: count + 3 },
+        {
+          _tag: "sum",
+          piece: "gateway.route",
+          hour: REFUSED_HOUR,
+          refused: "rate_limited",
+          count: count + 3,
+        },
       ]);
-    }).pipe(Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, sink)))));
+    }).pipe(
+      Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, sink)))),
+    );
   });
 
   for (const connectionFull of [false, true]) {
@@ -1437,7 +1558,9 @@ describe("T843 sender budget, fabrika/", () => {
 
               if (Result.isFailure(result)) {
                 expect(result.failure).toMatchObject({ _tag: "SinkError", reason: "storage" });
-                const failed = yield* Schema.decodeUnknownEffect(Schema.Struct({ held: Schema.Int }))(result.failure);
+                const failed = yield* Schema.decodeUnknownEffect(
+                  Schema.Struct({ held: Schema.Int }),
+                )(result.failure);
                 expect(failed.held).toBeLessThanOrEqual(2);
               }
 
@@ -1480,10 +1603,22 @@ describe("T843 sender budget, fabrika/", () => {
             expect(c.saved).toHaveLength(recorded);
             expect(c.archives).toHaveLength(archived);
             yield* TestClock.setTime(REFUSED_HOUR + HOUR);
-            expect(yield* projectSink.sums("gateway.route", REFUSED_HOUR, REFUSED_HOUR + HOUR)).toEqual([
-              { _tag: "sum", piece: "gateway.route", hour: REFUSED_HOUR, refused: "rate_limited", count: count + 4 },
+            expect(
+              yield* projectSink.sums("gateway.route", REFUSED_HOUR, REFUSED_HOUR + HOUR),
+            ).toEqual([
+              {
+                _tag: "sum",
+                piece: "gateway.route",
+                hour: REFUSED_HOUR,
+                refused: "rate_limited",
+                count: count + 4,
+              },
             ]);
-          }).pipe(Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, sink)))));
+          }).pipe(
+            Effect.provide(
+              Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, sink))),
+            ),
+          );
         }),
       { arbitrary: { seed: SEED, runs: runsFor({ fast: 5, full: 50 }) } },
     );
@@ -1537,7 +1672,10 @@ describe("T843 sender budget, fabrika/", () => {
           for (let n = 0; n <= count; n++) {
             const now = c.read();
             expect(now._tag).toBe("online");
-            const moves = now._tag === "online" && !now.busy ? ["send", "read", "stamped", "unknown"] : ["send"];
+            const moves =
+              now._tag === "online" && !now.busy
+                ? ["send", "read", "stamped", "unknown"]
+                : ["send"];
             const move = moves[choices[n % choices.length]! % moves.length]!;
 
             const method = Match.value(move).pipe(
@@ -1556,7 +1694,9 @@ describe("T843 sender budget, fabrika/", () => {
                   };
 
             yield* c.send(method, params);
-            expect(c.frames.at(-1)).toMatchObject({ error: { data: { reason: "rate_limited", retryAfter: 42_000 } } });
+            expect(c.frames.at(-1)).toMatchObject({
+              error: { data: { reason: "rate_limited", retryAfter: 42_000 } },
+            });
 
             const counts = tableCounts([...w.databases(), ["connection", c.db]]);
 
@@ -1569,12 +1709,17 @@ describe("T843 sender budget, fabrika/", () => {
           }
 
           yield* SpanSink.use((sink) => sink.flush);
-          const batches = yield* RecordManager.use((records) => Stream.runCollect(records.read({ _tag: "spans" })));
+          const batches = yield* RecordManager.use((records) =>
+            Stream.runCollect(records.read({ _tag: "spans" })),
+          );
           yield* TestClock.adjust("16 days");
           yield* SpanSink.use((sink) => sink.summaries(REFUSED_HOUR, REFUSED_HOUR + HOUR));
 
           const outputs = Formatter.formatJson({
-            sql: Arr.map([...w.databases(), ["connection", c.db] as const], ([name, db]) => [name, allObjectRows(db)]),
+            sql: Arr.map([...w.databases(), ["connection", c.db] as const], ([name, db]) => [
+              name,
+              allObjectRows(db),
+            ]),
             batches,
             archives: [...archives, ...c.archives],
             connectionBatches: c.saved,
@@ -1585,7 +1730,10 @@ describe("T843 sender budget, fabrika/", () => {
           for (const form of [
             markerValue,
             Str.slice(1, -1)(Formatter.formatJson(markerValue)),
-            Str.slice(1, -1)(Formatter.formatJson(Str.slice(1, -1)(Formatter.formatJson(markerValue)))),
+            Str.slice(
+              1,
+              -1,
+            )(Formatter.formatJson(Str.slice(1, -1)(Formatter.formatJson(markerValue)))),
             encodeURIComponent(markerValue),
             encodeURIComponent(Formatter.formatJson(markerValue)),
             Buffer.from(markerValue).toString("base64"),
@@ -1594,18 +1742,35 @@ describe("T843 sender budget, fabrika/", () => {
             expect(outputs).not.toContain(form);
           }
 
-          expect(yield* SpanSink.use((sink) => sink.sums("gateway.route", REFUSED_HOUR, REFUSED_HOUR + HOUR))).toEqual([
-            { _tag: "sum", piece: "gateway.route", hour: REFUSED_HOUR, refused: "rate_limited", count: count + 1 },
+          expect(
+            yield* SpanSink.use((sink) =>
+              sink.sums("gateway.route", REFUSED_HOUR, REFUSED_HOUR + HOUR),
+            ),
+          ).toEqual([
+            {
+              _tag: "sum",
+              piece: "gateway.route",
+              hour: REFUSED_HOUR,
+              refused: "rate_limited",
+              count: count + 1,
+            },
           ]);
           expect(
             Arr.map(
               c.db
-                .prepare("SELECT piece,hour,refused,count FROM sums WHERE refused='rate_limited' ORDER BY piece")
+                .prepare(
+                  "SELECT piece,hour,refused,count FROM sums WHERE refused='rate_limited' ORDER BY piece",
+                )
                 .all(),
               (row) => ({ ...row }),
             ),
           ).toEqual([
-            { piece: "connection.frame", hour: REFUSED_HOUR, refused: "rate_limited", count: count + 1 },
+            {
+              piece: "connection.frame",
+              hour: REFUSED_HOUR,
+              refused: "rate_limited",
+              count: count + 1,
+            },
             { piece: "runtime.rpc", hour: REFUSED_HOUR, refused: "rate_limited", count: count + 1 },
           ]);
         }).pipe(
@@ -1643,12 +1808,14 @@ const plainConnectionTypeLaw = (door: typeof Gateway.Service, wire: string) => {
 
 void plainConnectionTypeLaw;
 
-const entries = (stream: string) => Ledger.use((l: typeof Ledger.Service) => Stream.runCollect(l.read(stream, 0)));
+const entries = (stream: string) =>
+  Ledger.use((l: typeof Ledger.Service) => Stream.runCollect(l.read(stream, 0)));
 
 const stamped = () => entries("gateway/inputs");
 
 const rawRows = (db: DatabaseSync, stream: string) =>
-  db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='entries'").get() !== undefined
+  db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='entries'").get() !==
+  undefined
     ? db.prepare("SELECT * FROM entries WHERE stream=? ORDER BY rev").all(stream)
     : [];
 
@@ -1672,7 +1839,11 @@ const SpoofedWrite = Schema.Struct({
   marker: Schema.String,
 });
 
-const GoodWrite = Schema.Struct({ letter: Schema.NonEmptyString, id: Schema.String, text: Schema.String });
+const GoodWrite = Schema.Struct({
+  letter: Schema.NonEmptyString,
+  id: Schema.String,
+  text: Schema.String,
+});
 
 const WriteMix = Schema.Array(
   Schema.Struct({
@@ -1700,20 +1871,23 @@ const spoofedParams = (write: typeof SpoofedWrite.Type, letter: string) => {
 
 const perTable = <A>(db: DatabaseSync, read: (table: string) => A): Record<string, A> =>
   Rec.fromEntries(
-    Arr.map(db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all(), ({ name }) => [
-      String(name),
-      read(`"${Str.replaceAll('"', '""')(String(name))}"`),
-    ]),
+    Arr.map(
+      db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all(),
+      ({ name }) => [String(name), read(`"${Str.replaceAll('"', '""')(String(name))}"`)],
+    ),
   );
-const allObjectRows = (db: DatabaseSync) => perTable(db, (table) => db.prepare(`SELECT * FROM ${table}`).all());
+const allObjectRows = (db: DatabaseSync) =>
+  perTable(db, (table) => db.prepare(`SELECT * FROM ${table}`).all());
 // Each `database/table`'s row count, for laws that check after every call that no row was added. Counting, not reading
 // each row, keeps T843 [secrets] inside its limit (issue 3562).
 const tableCounts = (dbs: Iterable<readonly [string, DatabaseSync]>): Record<string, number> =>
   Rec.fromEntries(
     Arr.flatMap([...dbs], ([name, db]) =>
-      Rec.toEntries(perTable(db, (table) => Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.["n"]))).map(
-        ([table, total]) => [`${name}/${table}`, total] as const,
-      ),
+      Rec.toEntries(
+        perTable(db, (table) =>
+          Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.["n"]),
+        ),
+      ).map(([table, total]) => [`${name}/${table}`, total] as const),
     ),
   );
 
@@ -1877,7 +2051,11 @@ const enrolled = Effect.fnUntraced(function* (
 });
 
 describe("P10 review regressions", () => {
-  const signedHello = Effect.fnUntraced(function* (d: typeof Gateway.Service, k: World["window"], tab: string) {
+  const signedHello = Effect.fnUntraced(function* (
+    d: typeof Gateway.Service,
+    k: World["window"],
+    tab: string,
+  ) {
     const client = yield* d.connect();
     const nonce = yield* d.challenge(client);
 
@@ -1899,7 +2077,11 @@ describe("P10 review regressions", () => {
     return { client, hello, trusted };
   });
 
-  const pendingHello = Effect.fnUntraced(function* (d: typeof Gateway.Service, k: World["window"], tab: string) {
+  const pendingHello = Effect.fnUntraced(function* (
+    d: typeof Gateway.Service,
+    k: World["window"],
+    tab: string,
+  ) {
     const { client, hello, trusted } = yield* signedHello(d, k, tab);
     expect(yield* d.initialize(client, hello, trusted)).toMatchObject({
       _tag: "refused",
@@ -1939,12 +2121,16 @@ describe("P10 review regressions", () => {
                 for (const { keyIndex, tab, pass } of knocks) {
                   const k = keys[keyIndex]!;
                   const name = `${keyIndex}-${tab}`;
-                  const client = clients.get(name) ?? (yield* pendingHello(d, k, `tab-${name}`)).client;
+                  const client =
+                    clients.get(name) ?? (yield* pendingHello(d, k, `tab-${name}`)).client;
                   clients.set(name, client);
                   // The door keeps the newest `most` pending connections.
                   const kept = [...clients.keys()].slice(-w.settings.waiting.most);
                   const label = `browser ${keyIndex}`;
-                  const reply = yield* d.knock(client, pass === undefined ? { label } : { label, pass });
+                  const reply = yield* d.knock(
+                    client,
+                    pass === undefined ? { label } : { label, pass },
+                  );
 
                   if (!kept.includes(name)) {
                     expect(reply).toEqual({ _tag: "refused", reason: "not_waiting" });
@@ -1956,7 +2142,10 @@ describe("P10 review regressions", () => {
                   expect(new Set(Arr.map(rows, (r) => r.key)).size).toBe(rows.length);
                   const row = Option.getOrUndefined(Arr.findFirst(rows, (r) => r.key === k.raw));
                   assert(row);
-                  expect(reply).toEqual({ _tag: "ok", result: { code: row.code, until: row.until } });
+                  expect(reply).toEqual({
+                    _tag: "ok",
+                    result: { code: row.code, until: row.until },
+                  });
                 }
               }).pipe(w.provide);
             }),
@@ -2204,7 +2393,8 @@ describe("P10 review regressions", () => {
               const earlier = yield* online(d, w, "earlier");
               yield* d.disconnect(earlier.client);
               yield* pendingHello(d, w.otherWindow, "fill-cap");
-              const receipts = () => w.sql.exec("SELECT nonce,until FROM gateway_spent ORDER BY nonce");
+              const receipts = () =>
+                w.sql.exec("SELECT nonce,until FROM gateway_spent ORDER BY nonce");
 
               for (let n = 2; n < value; n++) {
                 yield* pendingHello(d, w.otherWindow, `fill-${n}`);
@@ -2215,7 +2405,9 @@ describe("P10 review regressions", () => {
               expect(full).toContainEqual(expect.objectContaining({ nonce: earlier.nonce }));
               const overflow = yield* signedHello(d, w.agent, "overflow");
               const before = w.sql.exec("SELECT total_changes() total")[0]?.total;
-              const result = yield* Effect.result(d.initialize(overflow.client, overflow.hello, overflow.trusted));
+              const result = yield* Effect.result(
+                d.initialize(overflow.client, overflow.hello, overflow.trusted),
+              );
               expect.soft(result).toMatchObject({
                 _tag: "Failure",
                 // The hello's admission wraps the door's error and keeps it as the cause. A full store
@@ -2268,58 +2460,66 @@ describe("P10 review regressions", () => {
     }),
   );
 
-  it.effect("review 2.2: a live unknown hello stays spent after a direct key grant before expiry", () =>
-    Effect.gen(function* () {
-      const w = yield* world();
-      yield* Effect.gen(function* () {
-        const d = yield* Gateway;
-        const { client } = yield* online(d, w);
-        const saved = yield* pendingHello(d, w.otherWindow, "pending");
-        expect((yield* d.watch(client)).rows).toEqual([]);
-        yield* TestClock.adjust(w.settings.waiting.ttl - 1);
+  it.effect(
+    "review 2.2: a live unknown hello stays spent after a direct key grant before expiry",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world();
+        yield* Effect.gen(function* () {
+          const d = yield* Gateway;
+          const { client } = yield* online(d, w);
+          const saved = yield* pendingHello(d, w.otherWindow, "pending");
+          expect((yield* d.watch(client)).rows).toEqual([]);
+          yield* TestClock.adjust(w.settings.waiting.ttl - 1);
 
-        const text = grantText({
-          id: "approve-key-without-knock",
-          key: w.otherWindow.raw,
-          for: PERSON,
-          to: "project-a",
-          as: "window",
-          saw: SAW,
-          sentAt: SENT,
-        });
+          const text = grantText({
+            id: "approve-key-without-knock",
+            key: w.otherWindow.raw,
+            for: PERSON,
+            to: "project-a",
+            as: "window",
+            saw: SAW,
+            sentAt: SENT,
+          });
 
-        expect((yield* d.grant({ text, armored: yield* w.root.sign(text) }))._tag).toBe("applied");
-        expect(w.notices).toEqual([]);
-        expect(w.sql.exec("SELECT name FROM gateway_state WHERE name=?", `client/${saved.client}`)).toHaveLength(1);
-        const before = yield* entries("gateway/hellos");
-        expect(yield* d.initialize(saved.client, saved.hello, saved.trusted)).toMatchObject({
-          _tag: "refused",
-        });
-        expect(yield* entries("gateway/hellos")).toEqual(before);
-        yield* online(d, w, "fresh-proof", w.otherWindow);
-      }).pipe(w.provide);
-    }),
+          expect((yield* d.grant({ text, armored: yield* w.root.sign(text) }))._tag).toBe(
+            "applied",
+          );
+          expect(w.notices).toEqual([]);
+          expect(
+            w.sql.exec("SELECT name FROM gateway_state WHERE name=?", `client/${saved.client}`),
+          ).toHaveLength(1);
+          const before = yield* entries("gateway/hellos");
+          expect(yield* d.initialize(saved.client, saved.hello, saved.trusted)).toMatchObject({
+            _tag: "refused",
+          });
+          expect(yield* entries("gateway/hellos")).toEqual(before);
+          yield* online(d, w, "fresh-proof", w.otherWindow);
+        }).pipe(w.provide);
+      }),
   );
 
-  it.effect("review 2.1: a verified waiting client can knock again after a stranger challenge flood", () =>
-    Effect.gen(function* () {
-      const w = yield* world();
-      yield* Effect.gen(function* () {
-        const d = yield* Gateway;
-        const { client } = yield* online(d, w);
-        const pending = yield* pendingHello(d, w.otherWindow, "pending");
-        expect((yield* d.knock(pending.client, { label: "Pending" }))._tag).toBe("ok");
-        const before = (yield* d.watch(client)).rows;
-        expect(before).toHaveLength(1);
+  it.effect(
+    "review 2.1: a verified waiting client can knock again after a stranger challenge flood",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world();
+        yield* Effect.gen(function* () {
+          const d = yield* Gateway;
+          const { client } = yield* online(d, w);
+          const pending = yield* pendingHello(d, w.otherWindow, "pending");
+          expect((yield* d.knock(pending.client, { label: "Pending" }))._tag).toBe("ok");
+          const before = (yield* d.watch(client)).rows;
+          expect(before).toHaveLength(1);
 
-        for (let i = 0; i <= w.settings.waiting.most; i++) {
-          yield* d.challenge(yield* d.connect());
-        }
+          for (let i = 0; i <= w.settings.waiting.most; i++) {
+            yield* d.challenge(yield* d.connect());
+          }
 
-        expect((yield* d.knock(pending.client, { label: "Pending" }))._tag).toBe("ok");
-        expect((yield* d.watch(client)).rows).toEqual(before);
-      }).pipe(w.provide);
-    }),
+          expect((yield* d.knock(pending.client, { label: "Pending" }))._tag).toBe("ok");
+          expect((yield* d.watch(client)).rows).toEqual(before);
+        }).pipe(w.provide);
+      }),
   );
 
   for (const attack of ["challenge only", "bad signature"] as const) {
@@ -2390,7 +2590,10 @@ describe("P10 review regressions", () => {
                 const d = yield* Gateway;
                 yield* online(d, w);
                 const issued = yield* d.challenge(client);
-                const nonce = source === "forged" ? `${issued[0] === "a" ? "b" : "a"}${Str.slice(1)(issued)}` : foreign;
+                const nonce =
+                  source === "forged"
+                    ? `${issued[0] === "a" ? "b" : "a"}${Str.slice(1)(issued)}`
+                    : foreign;
                 expect(nonce).not.toBe(issued);
                 const signed = yield* w.window.sign(`fabrika-hello\n${URL}\n${tab}\n${nonce}`);
                 expect(
@@ -2451,8 +2654,12 @@ describe("P10 review regressions", () => {
         );
         yield* d.disconnect(closed.client);
         expect(rows()).toEqual([]);
-        expect((yield* d.route(closed.client, "ledger.read", { stream: "empty", after: 0 }))._tag).toBe("refused");
-        expect((yield* d.route(client, "ledger.read", { stream: "empty", after: 0 }))._tag).toBe("ok");
+        expect(
+          (yield* d.route(closed.client, "ledger.read", { stream: "empty", after: 0 }))._tag,
+        ).toBe("refused");
+        expect((yield* d.route(client, "ledger.read", { stream: "empty", after: 0 }))._tag).toBe(
+          "ok",
+        );
       }).pipe(w.provide);
     }),
   );
@@ -2463,33 +2670,37 @@ describe("P10 review regressions", () => {
     ["spans.read", { chain: Chain.cases.job.make({ process: PROCESS }), after: 0 }, "ok"],
     ["unknown.method", {}, "refused"],
   ] as const) {
-    it.effect(`review 2: an agent can repeat ${method} beyond inputCap without exhausting authority`, () =>
-      Effect.gen(function* () {
-        const w = yield* world({ inputCap: 2 });
-        yield* Effect.gen(function* () {
-          const d = yield* Gateway;
-          const { client } = yield* online(d, w);
-          const reader = yield* grantWindow(d, w, "reader", "agent");
+    it.effect(
+      `review 2: an agent can repeat ${method} beyond inputCap without exhausting authority`,
+      () =>
+        Effect.gen(function* () {
+          const w = yield* world({ inputCap: 2 });
+          yield* Effect.gen(function* () {
+            const d = yield* Gateway;
+            const { client } = yield* online(d, w);
+            const reader = yield* grantWindow(d, w, "reader", "agent");
 
-          const attempts = yield* Effect.forEach(
-            Array.from({ length: w.settings.inputCap + 2 }, (_, i) => i),
-            () => Effect.exit(d.route(reader.client, method, params)),
-            { concurrency: 1 },
-          );
+            const attempts = yield* Effect.forEach(
+              Array.from({ length: w.settings.inputCap + 2 }, (_, i) => i),
+              () => Effect.exit(d.route(reader.client, method, params)),
+              { concurrency: 1 },
+            );
 
-          for (const attempt of attempts) {
-            expect(attempt).toMatchObject({ _tag: "Success", value: { _tag: answer } });
-          }
+            for (const attempt of attempts) {
+              expect(attempt).toMatchObject({ _tag: "Success", value: { _tag: answer } });
+            }
 
-          expect(w.sql.exec("SELECT count(*) total FROM gateway_bindings")[0]?.total).toBe(0);
+            expect(w.sql.exec("SELECT count(*) total FROM gateway_bindings")[0]?.total).toBe(0);
 
-          for (let i = 0; i < w.settings.inputCap; i++) {
-            expect((yield* d.route(client, "process.send", request(`after-reads-${i}`)))._tag).toBe("ok");
-          }
+            for (let i = 0; i < w.settings.inputCap; i++) {
+              expect(
+                (yield* d.route(client, "process.send", request(`after-reads-${i}`)))._tag,
+              ).toBe("ok");
+            }
 
-          expect((yield* d.route(reader.client, method, params))._tag).toBe(answer);
-        }).pipe(w.provide);
-      }),
+            expect((yield* d.route(reader.client, method, params))._tag).toBe(answer);
+          }).pipe(w.provide);
+        }),
     );
   }
 
@@ -2503,8 +2714,9 @@ describe("P10 review regressions", () => {
 
           const count = () =>
             Number(
-              w.sql.exec("SELECT count(*) total FROM gateway_state WHERE name LIKE 'client/%' OR name LIKE 'key/%'")[0]
-                ?.total ?? 0,
+              w.sql.exec(
+                "SELECT count(*) total FROM gateway_state WHERE name LIKE 'client/%' OR name LIKE 'key/%'",
+              )[0]?.total ?? 0,
             );
 
           const before = count();
@@ -2520,8 +2732,12 @@ describe("P10 review regressions", () => {
             yield* d.watch(client);
           }
 
-          expect(count() - before).toBeLessThanOrEqual(limit === "cap" ? 2 * w.settings.waiting.most : 0);
-          expect((yield* d.route(client, "ledger.read", { stream: "empty", after: 0 }))._tag).toBe("ok");
+          expect(count() - before).toBeLessThanOrEqual(
+            limit === "cap" ? 2 * w.settings.waiting.most : 0,
+          );
+          expect((yield* d.route(client, "ledger.read", { stream: "empty", after: 0 }))._tag).toBe(
+            "ok",
+          );
         }).pipe(w.provide);
       }),
     );
@@ -2588,7 +2804,10 @@ describe("P10 review regressions", () => {
           Schema.Struct({ ...Hello.fields, nonce: Schema.String, url: Schema.String }),
         )(rows[0]!.body);
 
-        const blob = Buffer.concat([field("ssh-ed25519"), field(Buffer.from(saved.key, "base64url"))]);
+        const blob = Buffer.concat([
+          field("ssh-ed25519"),
+          field(Buffer.from(saved.key, "base64url")),
+        ]);
         const line = `ssh-ed25519 ${blob.toString("base64")}`;
         expect(
           yield* checkSshsig({
@@ -2604,88 +2823,92 @@ describe("P10 review regressions", () => {
 });
 
 describe("P10 door admission and waiting", () => {
-  it.effect("p43: capped oldest-first waiting rows persist and unauthenticated knocks add no audit rows", () =>
-    Effect.gen(function* () {
-      const w = yield* world();
-      const pending = yield* Effect.forEach([0, 1, 2, 3], () => key(), { concurrency: 1 });
-      yield* Effect.gen(function* () {
-        const d = yield* Gateway;
-        const { client } = yield* online(d, w);
-        yield* d.watch(client);
-        const before = rawRows(w.db, "gateway/inputs");
-        const healthBefore = w.db.prepare("SELECT count(*) n FROM measurements").get()?.n;
-
-        for (const [index, k] of pending.entries()) {
-          yield* TestClock.setTime(1000 + index);
-
-          const pendingClient = yield* d.connect(),
-            tab = `pending-${index}`,
-            nonce = yield* d.challenge(pendingClient);
-
-          const signed = yield* k.sign(`fabrika-hello\n${URL}\n${tab}\n${nonce}`);
-          yield* d.initialize(
-            pendingClient,
-            {
-              versions: [1],
-              has: [],
-              ping: "30s",
-              key: k.raw,
-              tab,
-              nonce,
-              platform: "browser",
-              os: "ios",
-              sentAt: SENT,
-              signed,
-            },
-            { url: URL, tab, name: k.fingerprint },
-          );
-          yield* d.knock(pendingClient, { label: "Pending" });
-        }
-
-        expect(rawRows(w.db, "gateway/inputs")).toEqual(before);
-        expect(w.db.prepare("SELECT count(*) n FROM measurements").get()?.n).toBe(healthBefore);
-        const rows = (yield* d.watch(client)).rows;
-        expect(Arr.map(rows, (r) => r.key)).toEqual(Arr.map(pending.slice(1), (k) => k.raw));
-        const restarted = w.reopen(nodeSql(open(join(w.dir, "project.db"))));
+  it.effect(
+    "p43: capped oldest-first waiting rows persist and unauthenticated knocks add no audit rows",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world();
+        const pending = yield* Effect.forEach([0, 1, 2, 3], () => key(), { concurrency: 1 });
         yield* Effect.gen(function* () {
-          const next = yield* Gateway;
-          expect((yield* next.watch(client)).rows).toEqual(rows);
-        }).pipe(Effect.provide(restarted));
-      }).pipe(w.provide);
-    }),
+          const d = yield* Gateway;
+          const { client } = yield* online(d, w);
+          yield* d.watch(client);
+          const before = rawRows(w.db, "gateway/inputs");
+          const healthBefore = w.db.prepare("SELECT count(*) n FROM measurements").get()?.n;
+
+          for (const [index, k] of pending.entries()) {
+            yield* TestClock.setTime(1000 + index);
+
+            const pendingClient = yield* d.connect(),
+              tab = `pending-${index}`,
+              nonce = yield* d.challenge(pendingClient);
+
+            const signed = yield* k.sign(`fabrika-hello\n${URL}\n${tab}\n${nonce}`);
+            yield* d.initialize(
+              pendingClient,
+              {
+                versions: [1],
+                has: [],
+                ping: "30s",
+                key: k.raw,
+                tab,
+                nonce,
+                platform: "browser",
+                os: "ios",
+                sentAt: SENT,
+                signed,
+              },
+              { url: URL, tab, name: k.fingerprint },
+            );
+            yield* d.knock(pendingClient, { label: "Pending" });
+          }
+
+          expect(rawRows(w.db, "gateway/inputs")).toEqual(before);
+          expect(w.db.prepare("SELECT count(*) n FROM measurements").get()?.n).toBe(healthBefore);
+          const rows = (yield* d.watch(client)).rows;
+          expect(Arr.map(rows, (r) => r.key)).toEqual(Arr.map(pending.slice(1), (k) => k.raw));
+          const restarted = w.reopen(nodeSql(open(join(w.dir, "project.db"))));
+          yield* Effect.gen(function* () {
+            const next = yield* Gateway;
+            expect((yield* next.watch(client)).rows).toEqual(rows);
+          }).pipe(Effect.provide(restarted));
+        }).pipe(w.provide);
+      }),
   );
-  it.effect("p26/p42/p66: verified initialize records complete hello once, never rank from has", () =>
-    Effect.gen(function* () {
-      const w = yield* world();
-      yield* Effect.gen(function* () {
-        const d = yield* Gateway;
-        const h = yield* online(d, w);
-        const rows = yield* entries("gateway/hellos");
-        expect(rows).toHaveLength(1);
-        expect(rows[0]?.body).toMatchObject({
-          os: "ios",
-          platform: "browser",
-          has: ["verify", "seal"],
-          versions: [1, 2],
-          version: 2,
-          tab: "tab-w1",
-          nonce: h.nonce,
-          signed: h.hello.signed,
-          sentAt: SENT,
-          location: "test-instance",
-          build: "test-build",
-        });
-        expect(rows[0]?.by).toBe(w.window.fingerprint);
-        expect(
-          (yield* d.initialize(h.client, h.hello, {
-            url: URL,
+  it.effect(
+    "p26/p42/p66: verified initialize records complete hello once, never rank from has",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world();
+        yield* Effect.gen(function* () {
+          const d = yield* Gateway;
+          const h = yield* online(d, w);
+          const rows = yield* entries("gateway/hellos");
+          expect(rows).toHaveLength(1);
+          expect(rows[0]?.body).toMatchObject({
+            os: "ios",
+            platform: "browser",
+            has: ["verify", "seal"],
+            versions: [1, 2],
+            version: 2,
             tab: "tab-w1",
-            name: w.window.fingerprint,
-          }))._tag,
-        ).toBe("refused");
-        expect(yield* entries("gateway/hellos")).toHaveLength(1);
-      }).pipe(w.provide);
-    }),
+            nonce: h.nonce,
+            signed: h.hello.signed,
+            sentAt: SENT,
+            location: "test-instance",
+            build: "test-build",
+          });
+          expect(rows[0]?.by).toBe(w.window.fingerprint);
+          expect(
+            (yield* d.initialize(h.client, h.hello, {
+              url: URL,
+              tab: "tab-w1",
+              name: w.window.fingerprint,
+            }))._tag,
+          ).toBe("refused");
+          expect(yield* entries("gateway/hellos")).toHaveLength(1);
+        }).pipe(w.provide);
+      }),
   );
 
   for (const kind of ["unknown", "bad signature", "no version", "wrong name"] as const) {
@@ -2733,13 +2956,18 @@ describe("P10 door admission and waiting", () => {
                     Match.orElse(() => "bad_signature"),
                   ),
                 });
-                expect((yield* d.knock(client, { label: "Pending" }))._tag).toBe(kind === "unknown" ? "ok" : "refused");
+                expect((yield* d.knock(client, { label: "Pending" }))._tag).toBe(
+                  kind === "unknown" ? "ok" : "refused",
+                );
                 expect(rawRows(w.db, "gateway/access")).toEqual([]);
                 expect(rawRows(w.db, "gateway/hellos")).toEqual([]);
                 expect(rawRows(w.db, "gateway/inputs")).toEqual([]);
                 expect(
-                  w.db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name='measurements'").get()
-                    ?.n ?? 0,
+                  w.db
+                    .prepare(
+                      "SELECT count(*) n FROM sqlite_master WHERE type='table' AND name='measurements'",
+                    )
+                    .get()?.n ?? 0,
                 ).toBe(0);
               }).pipe(w.provide);
             }),
@@ -2749,59 +2977,61 @@ describe("P10 door admission and waiting", () => {
     );
   }
 
-  it.effect("p43: waiting tabs, cap, expiry and watcher registration survive reopening SQLite", () =>
-    Effect.gen(function* () {
-      const w = yield* world();
-      const pending = yield* key();
-      yield* Effect.gen(function* () {
-        const d = yield* Gateway;
-        const { client } = yield* online(d, w);
-        const rowsBefore = (yield* entries("gateway/access")).length;
-        yield* d.watch(client);
-
-        const t1 = yield* d.connect(),
-          t2 = yield* d.connect();
-
-        for (const [pendingClient, tab] of [
-          [t1, "t1"],
-          [t2, "t2"],
-          [t2, "t2"],
-        ] as const) {
-          const nonce = yield* d.challenge(pendingClient);
-          const signed = yield* pending.sign(`fabrika-hello\n${URL}\n${tab}\n${nonce}`);
-          yield* d.initialize(
-            pendingClient,
-            {
-              versions: [1],
-              has: ["verify"],
-              ping: "30s",
-              key: pending.raw,
-              tab,
-              nonce,
-              platform: "browser",
-              os: "ios",
-              sentAt: SENT,
-              signed,
-            },
-            { url: URL, tab, name: pending.fingerprint },
-          );
-          yield* d.knock(pendingClient, { label: "Pending" });
-        }
-
-        const waiting = yield* d.watch(client);
-        expect(waiting.rows).toHaveLength(1);
-        expect(waiting.rows[0]).toMatchObject({ tabs: 2, has: ["verify"] });
-        expect((yield* entries("gateway/access")).length).toBe(rowsBefore);
-        const reopened = open(join(w.dir, "project.db"));
-        const resumed = w.reopen(nodeSql(reopened));
+  it.effect(
+    "p43: waiting tabs, cap, expiry and watcher registration survive reopening SQLite",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world();
+        const pending = yield* key();
         yield* Effect.gen(function* () {
-          const next = yield* Gateway;
-          expect((yield* next.watch(client)).rows).toEqual(waiting.rows);
-          yield* TestClock.adjust("10 minutes");
-          expect((yield* next.watch(client)).rows).toEqual([]);
-        }).pipe(Effect.provide(resumed));
-      }).pipe(w.provide);
-    }),
+          const d = yield* Gateway;
+          const { client } = yield* online(d, w);
+          const rowsBefore = (yield* entries("gateway/access")).length;
+          yield* d.watch(client);
+
+          const t1 = yield* d.connect(),
+            t2 = yield* d.connect();
+
+          for (const [pendingClient, tab] of [
+            [t1, "t1"],
+            [t2, "t2"],
+            [t2, "t2"],
+          ] as const) {
+            const nonce = yield* d.challenge(pendingClient);
+            const signed = yield* pending.sign(`fabrika-hello\n${URL}\n${tab}\n${nonce}`);
+            yield* d.initialize(
+              pendingClient,
+              {
+                versions: [1],
+                has: ["verify"],
+                ping: "30s",
+                key: pending.raw,
+                tab,
+                nonce,
+                platform: "browser",
+                os: "ios",
+                sentAt: SENT,
+                signed,
+              },
+              { url: URL, tab, name: pending.fingerprint },
+            );
+            yield* d.knock(pendingClient, { label: "Pending" });
+          }
+
+          const waiting = yield* d.watch(client);
+          expect(waiting.rows).toHaveLength(1);
+          expect(waiting.rows[0]).toMatchObject({ tabs: 2, has: ["verify"] });
+          expect((yield* entries("gateway/access")).length).toBe(rowsBefore);
+          const reopened = open(join(w.dir, "project.db"));
+          const resumed = w.reopen(nodeSql(reopened));
+          yield* Effect.gen(function* () {
+            const next = yield* Gateway;
+            expect((yield* next.watch(client)).rows).toEqual(waiting.rows);
+            yield* TestClock.adjust("10 minutes");
+            expect((yield* next.watch(client)).rows).toEqual([]);
+          }).pipe(Effect.provide(resumed));
+        }).pipe(w.provide);
+      }),
   );
   it.effect("p43: grant accepts any comparison code, clears all tabs, fresh nonce required", () =>
     Effect.gen(function* () {
@@ -2859,8 +3089,12 @@ describe("P10 door admission and waiting", () => {
         const text = grantText(grant);
         expect((yield* d.grant({ text, armored: yield* w.root.sign(text) }))._tag).toBe("applied");
         expect((yield* d.watch(client)).rows).toEqual([]);
-        expect(Arr.some(w.notices, (n) => n.client === pending && News.guards.granted(n.news))).toBe(true);
-        expect(Arr.some(w.notices, (n) => n.client === pending2 && News.guards.granted(n.news))).toBe(true);
+        expect(
+          Arr.some(w.notices, (n) => n.client === pending && News.guards.granted(n.news)),
+        ).toBe(true);
+        expect(
+          Arr.some(w.notices, (n) => n.client === pending2 && News.guards.granted(n.news)),
+        ).toBe(true);
         expect(
           (yield* d.initialize(pending, hello, {
             url: URL,
@@ -2942,9 +3176,9 @@ const doorWalk = Effect.fnUntraced(function* (moves: ReadonlyArray<DoorMove>, cu
         // format: watch replies and the saved value keep the stored row bytes, and the saved
         // value keeps its flat rows-and-settings shape under the same gateway_state key.
         expect(Formatter.formatJson(reply.rows)).toBe(Formatter.formatJson(flat));
-        expect(w.db.prepare("SELECT value FROM gateway_state WHERE name='waiting'").get()?.value).toBe(
-          Formatter.formatJson({ rows: flat, most, ttl }),
-        );
+        expect(
+          w.db.prepare("SELECT value FROM gateway_state WHERE name='waiting'").get()?.value,
+        ).toBe(Formatter.formatJson({ rows: flat, most, ttl }));
 
         return reply.rows;
       });
@@ -2972,7 +3206,10 @@ const doorWalk = Effect.fnUntraced(function* (moves: ReadonlyArray<DoorMove>, cu
 
         if (move.kind === "time") {
           const row = kept[move.pick % Math.max(1, kept.length)];
-          const by = row === undefined || move.when === 2 ? 1 + (move.other % 1000) : row.until - now + move.when;
+          const by =
+            row === undefined || move.when === 2
+              ? 1 + (move.other % 1000)
+              : row.until - now + move.when;
           yield* TestClock.adjust(by);
           now += by;
           rows = yield* watch();
@@ -2987,20 +3224,25 @@ const doorWalk = Effect.fnUntraced(function* (moves: ReadonlyArray<DoorMove>, cu
             continue;
           }
 
-          const saved = w.db.prepare("SELECT value FROM gateway_state WHERE name=?").get(`client/${connection.client}`);
+          const saved = w.db
+            .prepare("SELECT value FROM gateway_state WHERE name=?")
+            .get(`client/${connection.client}`);
 
           const attached =
             saved !== undefined &&
-            (yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ _tag: Schema.String })))(
-              String(saved.value),
-            ))._tag === "waiting";
+            (yield* Schema.decodeEffect(
+              Schema.fromJsonString(Schema.Struct({ _tag: Schema.String })),
+            )(String(saved.value)))._tag === "waiting";
 
           yield* d.disconnect(connection.client);
           connections = Arr.filter(connections, (c) => c !== connection);
           rows = yield* watch();
 
           const row = Option.getOrUndefined(
-            Arr.findFirst(kept, (r) => r.key === connection.key && r.clients.includes(connection.client)),
+            Arr.findFirst(
+              kept,
+              (r) => r.key === connection.key && r.clients.includes(connection.client),
+            ),
           );
 
           const clients = Arr.filter(row?.clients ?? [], (c) => c !== connection.client);
@@ -3037,7 +3279,9 @@ const doorWalk = Effect.fnUntraced(function* (moves: ReadonlyArray<DoorMove>, cu
             sentAt: SENT,
           });
 
-          expect((yield* d.grant({ text, armored: yield* w.root.sign(text) }))._tag).toBe("applied");
+          expect((yield* d.grant({ text, armored: yield* w.root.sign(text) }))._tag).toBe(
+            "applied",
+          );
           granted.add(pick.k.raw);
           connections = Arr.filter(connections, (c) => c.key !== pick.k.raw);
           const row = Option.getOrUndefined(Arr.findFirst(kept, (r) => r.key === pick.k.raw));
@@ -3054,7 +3298,10 @@ const doorWalk = Effect.fnUntraced(function* (moves: ReadonlyArray<DoorMove>, cu
           continue;
         }
 
-        const repeat = move.kind === "knock" ? connections[move.pick % Math.max(1, connections.length)] : undefined;
+        const repeat =
+          move.kind === "knock"
+            ? connections[move.pick % Math.max(1, connections.length)]
+            : undefined;
         const p = free[move.pick % Math.max(1, free.length)];
         let connection = repeat;
 
@@ -3080,7 +3327,9 @@ const doorWalk = Effect.fnUntraced(function* (moves: ReadonlyArray<DoorMove>, cu
             signed: yield* p.k.sign(`fabrika-hello\n${URL}\n${tab}\n${nonce}`),
           };
 
-          expect(yield* d.initialize(client, hello, { url: URL, tab, name: p.k.fingerprint })).toMatchObject({
+          expect(
+            yield* d.initialize(client, hello, { url: URL, tab, name: p.k.fingerprint }),
+          ).toMatchObject({
             _tag: "refused",
             reason: "not_granted",
           });
@@ -3111,8 +3360,12 @@ const doorWalk = Effect.fnUntraced(function* (moves: ReadonlyArray<DoorMove>, cu
         expect(reply).toEqual({ _tag: "ok", result: { code: row.code, until: row.until } });
 
         if (old !== undefined) {
-          const clients = old.clients.includes(connection.client) ? old.clients : [...old.clients, connection.client];
-          expect(rows).toEqual(Arr.map(kept, (r) => (r === old ? { ...old, clients, tabs: clients.length } : r)));
+          const clients = old.clients.includes(connection.client)
+            ? old.clients
+            : [...old.clients, connection.client];
+          expect(rows).toEqual(
+            Arr.map(kept, (r) => (r === old ? { ...old, clients, tabs: clients.length } : r)),
+          );
           continue;
         }
 
@@ -3176,7 +3429,9 @@ describe("P10 signed membership changes", () => {
   it.effect.prop(
     "p42 recovery: the real P9 second fold's ignored result is not turned into applied",
     {
-      generated: Add.fields.id.check(Schema.isMinLength(1)).check(Schema.makeFilter((id) => id !== "recovery-loser")),
+      generated: Add.fields.id
+        .check(Schema.isMinLength(1))
+        .check(Schema.makeFilter((id) => id !== "recovery-loser")),
     },
     ({ generated }) =>
       Effect.forEach(
@@ -3226,7 +3481,9 @@ describe("P10 signed membership changes", () => {
               ),
             ).pipe(Layer.provide(w.env));
 
-            const clients = ClientManagerLedger.layer(w.founder).pipe(Layer.provideMerge(racedLedger));
+            const clients = ClientManagerLedger.layer(w.founder).pipe(
+              Layer.provideMerge(racedLedger),
+            );
             const env = Layer.mergeAll(w.env, clients, Mailbox.layer.pipe(Layer.provide(clients)));
             yield* Effect.gen(function* () {
               const d = yield* Gateway;
@@ -3314,7 +3571,9 @@ describe("P10 signed membership changes", () => {
               expect(yield* d.grant({ text, armored })).toEqual(first);
               expect(yield* entries("gateway/access")).toEqual(before);
               const changed = grantText({ ...grant, key: w.otherWindow.raw });
-              expect((yield* d.grant({ text: changed, armored: yield* w.root.sign(changed) }))._tag).toBe("refused");
+              expect(
+                (yield* d.grant({ text: changed, armored: yield* w.root.sign(changed) }))._tag,
+              ).toBe("refused");
             }).pipe(w.provide);
           }),
         { concurrency: 1, discard: true },
@@ -3340,7 +3599,10 @@ describe("P10 signed membership changes", () => {
                 reason: "person_only",
               });
 
-              for (const params of [{ key: w.otherWindow.raw }, { key: w.otherWindow.raw, saw: value, by: "forged" }]) {
+              for (const params of [
+                { key: w.otherWindow.raw },
+                { key: w.otherWindow.raw, saw: value, by: "forged" },
+              ]) {
                 expect(yield* d.deny(client, params)).toMatchObject({
                   _tag: "refused",
                   reason: "bad_input",
@@ -3432,7 +3694,11 @@ describe("P10 signed membership changes", () => {
                 // ledger check; the recorded `write` list is not [].
                 expect(yield* Recorder.calls(ClientManager, "write")).toEqual([]);
                 expect(yield* entries("gateway/access")).toEqual([]);
-              }).pipe(Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, clients)))));
+              }).pipe(
+                Effect.provide(
+                  Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, clients))),
+                ),
+              );
             }),
           { concurrency: 1, discard: true },
         ),
@@ -3476,37 +3742,41 @@ describe("P10 signed membership changes", () => {
     );
   }
 
-  it.effect("p42: original additive signed text re-verifies; exact resend reuses first placing", () =>
-    Effect.gen(function* () {
-      const w = yield* world();
-      yield* Effect.gen(function* () {
-        const d = yield* Gateway;
-        yield* online(d, w);
+  it.effect(
+    "p42: original additive signed text re-verifies; exact resend reuses first placing",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world();
+        yield* Effect.gen(function* () {
+          const d = yield* Gateway;
+          yield* online(d, w);
 
-        const value = {
-          id: "extra-fields",
-          key: w.otherWindow.raw,
-          for: PERSON,
-          to: "project-a",
-          as: "window",
-          saw: SAW,
-          sentAt: SENT,
-        } satisfies typeof Grant.Type;
+          const value = {
+            id: "extra-fields",
+            key: w.otherWindow.raw,
+            for: PERSON,
+            to: "project-a",
+            as: "window",
+            saw: SAW,
+            sentAt: SENT,
+          } satisfies typeof Grant.Type;
 
-        const text = `${Formatter.formatJson({ _tag: "granted", grant: value, future: { kept: true } }, { space: 2 })}\n`;
-        const armored = yield* w.root.sign(text);
-        const first = yield* d.grant({ text, armored });
-        expect(yield* d.grant({ text, armored })).toEqual(first);
-        const rows = yield* entries("gateway/access");
-        expect(rows.at(-1)?.body).toMatchObject({
-          signed: { text, armored, signer: w.root.line },
-          grant: { saw: SAW },
-        });
-        const changed = grantText({ ...value, key: w.agent.raw });
-        expect((yield* d.grant({ text: changed, armored: yield* w.root.sign(changed) }))._tag).toBe("refused");
-        expect((yield* entries("gateway/access")).length).toBe(rows.length);
-      }).pipe(w.provide);
-    }),
+          const text = `${Formatter.formatJson({ _tag: "granted", grant: value, future: { kept: true } }, { space: 2 })}\n`;
+          const armored = yield* w.root.sign(text);
+          const first = yield* d.grant({ text, armored });
+          expect(yield* d.grant({ text, armored })).toEqual(first);
+          const rows = yield* entries("gateway/access");
+          expect(rows.at(-1)?.body).toMatchObject({
+            signed: { text, armored, signer: w.root.line },
+            grant: { saw: SAW },
+          });
+          const changed = grantText({ ...value, key: w.agent.raw });
+          expect(
+            (yield* d.grant({ text: changed, armored: yield* w.root.sign(changed) }))._tag,
+          ).toBe("refused");
+          expect((yield* entries("gateway/access")).length).toBe(rows.length);
+        }).pipe(w.provide);
+      }),
   );
 
   for (const mutation of ["text", "namespace", "person"] as const) {
@@ -3533,12 +3803,15 @@ describe("P10 signed membership changes", () => {
                   sentAt: SENT,
                 });
 
-                const armored = yield* w.root.sign(text, mutation === "namespace" ? "other" : SPACE),
+                const armored = yield* w.root.sign(
+                    text,
+                    mutation === "namespace" ? "other" : SPACE,
+                  ),
                   before = yield* entries("gateway/access");
 
-                expect((yield* d.grant({ text: mutation === "text" ? `${text} ` : text, armored }))._tag).toBe(
-                  "refused",
-                );
+                expect(
+                  (yield* d.grant({ text: mutation === "text" ? `${text} ` : text, armored }))._tag,
+                ).toBe("refused");
                 expect(yield* entries("gateway/access")).toEqual(before);
               }).pipe(w.provide);
             }),
@@ -3557,8 +3830,12 @@ describe("P10 inputs, retries and signer", () => {
         const d = yield* Gateway;
         const { client } = yield* online(d, w);
         const before = (yield* stamped()).length;
-        expect((yield* d.route(client, "ledger.read", { stream: "empty", after: 0 }))._tag).toBe("ok");
-        expect((yield* d.route(client, "ledger.wait", { stream: "empty", after: 0 }))._tag).toBe("parked");
+        expect((yield* d.route(client, "ledger.read", { stream: "empty", after: 0 }))._tag).toBe(
+          "ok",
+        );
+        expect((yield* d.route(client, "ledger.wait", { stream: "empty", after: 0 }))._tag).toBe(
+          "parked",
+        );
         expect((yield* d.route(client, "unknown.method", {}))._tag).toBe("refused");
         const rows = (yield* stamped()).slice(before);
         expect(rows).toHaveLength(3);
@@ -3591,7 +3868,9 @@ describe("P10 inputs, retries and signer", () => {
               });
               const parent = w.deliveries[0]!.envelope.id;
               expect(
-                yield* Effect.flip(writeId("claimed-approval", d.signer(parent, PROCESS, "answered"))),
+                yield* Effect.flip(
+                  writeId("claimed-approval", d.signer(parent, PROCESS, "answered")),
+                ),
               ).toMatchObject({ _tag: "SigningRefused", reason: "person_only" });
             }).pipe(w.provide);
           }),
@@ -3650,21 +3929,31 @@ describe("P10 inputs, retries and signer", () => {
               const d = yield* Gateway;
               const { client } = yield* online(d, w);
               lose = true;
-              expect(yield* Effect.flip(d.route(client, "process.send", request(value)))).toMatchObject({
+              expect(
+                yield* Effect.flip(d.route(client, "process.send", request(value))),
+              ).toMatchObject({
                 _tag: "LedgerError",
                 reason: "unreachable",
               });
               expect(lose).toBe(false);
               expect(w.deliveries).toEqual([]);
-              const before = Arr.filter(rawRows(w.db, "gateway/inputs"), (r) => r._tag === "received");
+              const before = Arr.filter(
+                rawRows(w.db, "gateway/inputs"),
+                (r) => r._tag === "received",
+              );
               expect(before).toHaveLength(1);
               yield* d.route(client, "process.send", request(value));
-              const after = Arr.filter(rawRows(w.db, "gateway/inputs"), (r) => r._tag === "received");
+              const after = Arr.filter(
+                rawRows(w.db, "gateway/inputs"),
+                (r) => r._tag === "received",
+              );
               expect(after).toEqual(before);
               expect(w.deliveries[0]!.envelope.id).toBe(before[0]?.id);
               expect(w.deliveries[0]!.trace.traceId).toBe(before[0]?.traceId);
             }).pipe(
-              Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, transaction)))),
+              Effect.provide(
+                Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, transaction))),
+              ),
             );
           }),
         { concurrency: 1, discard: true },
@@ -3739,13 +4028,20 @@ describe("P10 inputs, retries and signer", () => {
           // Keep arbitrary values, including undefined, and also mark the forged field itself.
           for (const value of [write.value, forged]) {
             const params = spoofedParams({ ...write, value }, "spoof");
-            expect(yield* d.route(client, write.method, params)).toEqual({ _tag: "refused", reason: "reserved" });
+            expect(yield* d.route(client, write.method, params)).toEqual({
+              _tag: "refused",
+              reason: "reserved",
+            });
             expect(w.deliveries).toEqual([]);
             expect(w.usedInputs.length).toBe(before);
             expect(yield* stamped()).toEqual([]);
-            const saved = Formatter.formatJson(Arr.map([...w.databases()], ([name, db]) => [name, allObjectRows(db)]));
+            const saved = Formatter.formatJson(
+              Arr.map([...w.databases()], ([name, db]) => [name, allObjectRows(db)]),
+            );
             expect(saved).not.toContain(`t844-forged:${write.marker}`);
-            expect(saved).not.toContain(Str.slice(1, -1)(Formatter.formatJson(`t844-forged:${write.marker}`)));
+            expect(saved).not.toContain(
+              Str.slice(1, -1)(Formatter.formatJson(`t844-forged:${write.marker}`)),
+            );
             expect(saved).not.toContain(forged);
             expect(saved).not.toContain(Str.slice(1, -1)(Formatter.formatJson(forged)));
           }
@@ -3763,7 +4059,11 @@ describe("P10 inputs, retries and signer", () => {
             expect(saved).not.toContain(marker);
             expect(saved).not.toContain(Str.slice(1, -1)(Formatter.formatJson(marker)));
           }
-        }).pipe(Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, archive)))));
+        }).pipe(
+          Effect.provide(
+            Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, archive))),
+          ),
+        );
       }),
     { arbitrary: { seed: SEED, runs: runsFor({ fast: 10, full: 100 }) } },
   );
@@ -3779,8 +4079,12 @@ describe("P10 inputs, retries and signer", () => {
 
     type MessageState = { readonly schema: typeof schema; readonly m: Schema.JsonObject };
 
-    const editMessage = (state: MessageState, edit: typeof Broken.Type): Arbitrary.Arbitrary<MessageState> => {
-      const missing = edit._tag === "missing" || (edit._tag === "junk" && edit.reason === "missing");
+    const editMessage = (
+      state: MessageState,
+      edit: typeof Broken.Type,
+    ): Arbitrary.Arbitrary<MessageState> => {
+      const missing =
+        edit._tag === "missing" || (edit._tag === "junk" && edit.reason === "missing");
 
       const fields = Arr.filter(
         Rec.toEntries(state.schema.fields),
@@ -3799,7 +4103,9 @@ describe("P10 inputs, retries and signer", () => {
             ? Arbitrary.Constant(undefined)
             : // A wrong value is one the door's JSON params can carry; a missing one is the edit above.
               Arbitrary.schema(Schema.Json).pipe(
-                Arbitrary.filter((value) => Schema.decodeUnknownResult(field)(value)._tag === "Failure"),
+                Arbitrary.filter(
+                  (value) => Schema.decodeUnknownResult(field)(value)._tag === "Failure",
+                ),
               );
 
           const junk =
@@ -3828,7 +4134,10 @@ describe("P10 inputs, retries and signer", () => {
                 m[key] = value;
               }
 
-              return { schema: state.schema, m: { ...m, ...(junk === null ? {} : { [junk.key]: junk.value }) } };
+              return {
+                schema: state.schema,
+                m: { ...m, ...(junk === null ? {} : { [junk.key]: junk.value }) },
+              };
             }),
           );
         }),
@@ -3837,7 +4146,10 @@ describe("P10 inputs, retries and signer", () => {
 
     return Arbitrary.all({
       m: Arbitrary.schema(schema),
-      edits: Arbitrary.array(Arbitrary.schema(Broken), { minLength: 1, maxLength: Rec.keys(schema.fields).length }),
+      edits: Arbitrary.array(Arbitrary.schema(Broken), {
+        minLength: 1,
+        maxLength: Rec.keys(schema.fields).length,
+      }),
       key: Arbitrary.schema(SpoofedWrite.fields.key),
       inner: Arbitrary.schema(SpoofedWrite.fields.inner),
       // The stamp is a JSON value, as the door's params are (ticket 1057): JSON has no undefined.
@@ -3878,7 +4190,8 @@ describe("P10 inputs, retries and signer", () => {
           const { client } = yield* online(d, w);
           const sink = yield* SpanSink;
           yield* sink.flush;
-          const snapshot = () => Arr.map([...w.databases()], ([name, db]) => [name, allObjectRows(db)] as const);
+          const snapshot = () =>
+            Arr.map([...w.databases()], ([name, db]) => [name, allObjectRows(db)] as const);
 
           const unchangedRows = (databases: ReturnType<typeof snapshot>) =>
             Arr.map(databases, ([name, tables]) => [
@@ -3886,7 +4199,8 @@ describe("P10 inputs, retries and signer", () => {
               Rec.fromEntries(
                 Arr.filter(
                   Rec.toEntries(tables),
-                  ([table]) => name !== "object" || (table !== "sums" && table !== "gateway_limits"),
+                  ([table]) =>
+                    name !== "object" || (table !== "sums" && table !== "gateway_limits"),
                 ),
               ),
             ]);
@@ -3895,30 +4209,42 @@ describe("P10 inputs, retries and signer", () => {
           const usedInputs = [...w.usedInputs];
           const deliveries = [...w.deliveries];
           const uploaded = [...archives];
-          const beforeSums = Option.getOrThrow(Arr.findFirst(before, ([name]) => name === "object"))[1].sums!;
+          const beforeSums = Option.getOrThrow(
+            Arr.findFirst(before, ([name]) => name === "object"),
+          )[1].sums!;
           const target = { piece: "gateway.route", hour: REFUSED_HOUR, refused: "reserved" };
 
           const had = Option.getOrUndefined(
             Arr.findFirst(
               beforeSums,
-              (row) => row.piece === target.piece && row.hour === target.hour && row.refused === target.refused,
+              (row) =>
+                row.piece === target.piece &&
+                row.hour === target.hour &&
+                row.refused === target.refused,
             ),
           );
 
           const expectedSums =
             had === undefined
               ? [...beforeSums, { ...target, count: 1 }]
-              : Arr.map(beforeSums, (row) => (row === had ? { ...row, count: Number(row.count) + 1 } : row));
+              : Arr.map(beforeSums, (row) =>
+                  row === had ? { ...row, count: Number(row.count) + 1 } : row,
+                );
 
           const inner = { ...write.m, [write.key]: write.value };
-          expect(Schema.decodeUnknownResult(w.settings.inputs.schema)(write.m)._tag).toBe("Failure");
+          expect(Schema.decodeUnknownResult(w.settings.inputs.schema)(write.m)._tag).toBe(
+            "Failure",
+          );
           expect(Schema.decodeUnknownResult(w.settings.inputs.schema)(inner)._tag).toBe("Failure");
 
           const params = write.inner
             ? request("t860", inner)
             : { ...request("t860", write.m), [write.key]: write.value };
 
-          expect(yield* d.route(client, "process.send", params)).toEqual({ _tag: "refused", reason: "reserved" });
+          expect(yield* d.route(client, "process.send", params)).toEqual({
+            _tag: "refused",
+            reason: "reserved",
+          });
           yield* sink.flush;
           expect(w.usedInputs).toEqual(usedInputs);
           expect(w.deliveries).toEqual(deliveries);
@@ -3926,9 +4252,13 @@ describe("P10 inputs, retries and signer", () => {
           expect(unchangedRows(after)).toEqual(unchangedRows(before));
           const object = Option.getOrThrow(Arr.findFirst(after, ([name]) => name === "object"))[1];
           const until = REFUSED_HOUR + w.settings.rateLimit.window;
-          expect(object.gateway_limits).toEqual([{ sender: w.window.fingerprint, until, value: expect.any(String) }]);
+          expect(object.gateway_limits).toEqual([
+            { sender: w.window.fingerprint, until, value: expect.any(String) },
+          ]);
           expect(
-            yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(object.gateway_limits![0]!.value),
+            yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(
+              object.gateway_limits![0]!.value,
+            ),
           ).toEqual({
             v: 1,
             build: w.settings.build,
@@ -3946,7 +4276,11 @@ describe("P10 inputs, retries and signer", () => {
           expect(yield* sink.sums("gateway.route", REFUSED_HOUR, REFUSED_HOUR + HOUR)).toEqual([
             { _tag: "sum", ...target, count: 1 },
           ]);
-        }).pipe(Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, archive)))));
+        }).pipe(
+          Effect.provide(
+            Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, archive))),
+          ),
+        );
       }),
     { arbitrary: { seed: SEED, runs: runsFor({ fast: 10, full: 100 }) } },
   );
@@ -3954,8 +4288,12 @@ describe("P10 inputs, retries and signer", () => {
   it.effect.prop(
     "0140 bound: N stamped writes occupy exactly the rows of one and count N",
     {
-      writes: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))).pipe(
-        Arbitrary.flatMap((n) => Arbitrary.array(Arbitrary.schema(SpoofedWrite), { minLength: n, maxLength: n })),
+      writes: Arbitrary.schema(
+        Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 })),
+      ).pipe(
+        Arbitrary.flatMap((n) =>
+          Arbitrary.array(Arbitrary.schema(SpoofedWrite), { minLength: n, maxLength: n }),
+        ),
       ),
     },
     ({ writes }) =>
@@ -3968,7 +4306,9 @@ describe("P10 inputs, retries and signer", () => {
           let first: Record<string, number> | undefined;
 
           for (const [i, write] of writes.entries()) {
-            expect((yield* d.route(client, write.method, spoofedParams(write, `bound-${i}`)))._tag).toBe("refused");
+            expect(
+              (yield* d.route(client, write.method, spoofedParams(write, `bound-${i}`)))._tag,
+            ).toBe("refused");
 
             const counts = tableCounts(w.databases());
 
@@ -3981,7 +4321,13 @@ describe("P10 inputs, retries and signer", () => {
           yield* TestClock.setTime(REFUSED_HOUR + HOUR);
           const sink = yield* SpanSink;
           expect(yield* sink.sums("gateway.route", REFUSED_HOUR, REFUSED_HOUR + HOUR)).toEqual([
-            { _tag: "sum", piece: "gateway.route", hour: REFUSED_HOUR, refused: "reserved", count: writes.length },
+            {
+              _tag: "sum",
+              piece: "gateway.route",
+              hour: REFUSED_HOUR,
+              refused: "reserved",
+              count: writes.length,
+            },
           ]);
         }).pipe(w.provide);
       }),
@@ -4006,7 +4352,9 @@ describe("P10 inputs, retries and signer", () => {
             const answer = yield* d.route(
               client,
               write.spoof ? write.write.method : "process.send",
-              write.spoof ? spoofedParams(write.write, `mix-${i}`) : request(`mix-${i}`, comment(write.text)),
+              write.spoof
+                ? spoofedParams(write.write, `mix-${i}`)
+                : request(`mix-${i}`, comment(write.text)),
             );
 
             expect(answer._tag).toBe(write.spoof ? "refused" : "ok");
@@ -4036,10 +4384,12 @@ describe("P10 inputs, retries and signer", () => {
             Arr.filter(expected, (point) => point.hour < openHour),
           );
           yield* TestClock.setTime(openHour + HOUR);
-          expect(yield* sink.sums("gateway.route", REFUSED_HOUR, openHour + HOUR)).toEqual(expected);
-          expect(yield* sink.sums("gateway.route", REFUSED_HOUR + HOUR, REFUSED_HOUR + 2 * HOUR)).toEqual(
-            Arr.filter(expected, (point) => point.hour === REFUSED_HOUR + HOUR),
+          expect(yield* sink.sums("gateway.route", REFUSED_HOUR, openHour + HOUR)).toEqual(
+            expected,
           );
+          expect(
+            yield* sink.sums("gateway.route", REFUSED_HOUR + HOUR, REFUSED_HOUR + 2 * HOUR),
+          ).toEqual(Arr.filter(expected, (point) => point.hour === REFUSED_HOUR + HOUR));
         }).pipe(w.provide);
       }),
     { arbitrary: { seed: SEED, runs: runsFor({ fast: 5, full: 50 }) } },
@@ -4056,7 +4406,9 @@ describe("P10 inputs, retries and signer", () => {
           const { client } = yield* online(d, w);
           yield* TestClock.setTime(REFUSED_HOUR + 1000);
           const m = Input.cases.comment.make({ ticket: { id: write.id }, text: write.text });
-          expect((yield* d.route(client, "process.send", request(write.letter, m)))._tag).toBe("ok");
+          expect((yield* d.route(client, "process.send", request(write.letter, m)))._tag).toBe(
+            "ok",
+          );
           expect(w.deliveries).toHaveLength(1);
           const envelope = w.deliveries[0]!.envelope;
           expect(Rec.keys(envelope).sort()).toEqual(["arrivedAt", "by", "id", "input"]);
@@ -4067,8 +4419,13 @@ describe("P10 inputs, retries and signer", () => {
           const received = yield* stamped();
           expect(received).toHaveLength(1);
           expect(received[0]).toMatchObject({ _tag: "received", id: envelope.id });
-          expect(w.db.prepare("SELECT count(*) AS n FROM measurements WHERE piece='gateway.route'").get()?.n).toBe(1);
-          const rows = yield* RecordManager.use((records) => Stream.runCollect(records.read({ _tag: "spans" })));
+          expect(
+            w.db.prepare("SELECT count(*) AS n FROM measurements WHERE piece='gateway.route'").get()
+              ?.n,
+          ).toBe(1);
+          const rows = yield* RecordManager.use((records) =>
+            Stream.runCollect(records.read({ _tag: "spans" })),
+          );
           expect(Arr.filter(rows, (row) => row.name === "gateway.route")).toHaveLength(1);
           expect(Arr.filter(rows, (row) => row.name === "gateway.input")).toHaveLength(1);
         }).pipe(w.provide);
@@ -4090,64 +4447,74 @@ describe("P10 inputs, retries and signer", () => {
         expect(new Set(Arr.map(deliveries, (x) => x.envelope.id)).size).toBe(1);
         expect(new Set(Arr.map(deliveries, (x) => x.trace.traceId)).size).toBe(1);
         expect(yield* entries(`${PROCESS}/inbox`)).toHaveLength(1);
-        expect((yield* d.route(client, "process.send", request("stable-letter", comment("changed"))))._tag).toBe(
+        expect(
+          (yield* d.route(client, "process.send", request("stable-letter", comment("changed"))))
+            ._tag,
+        ).toBe("refused");
+        expect((yield* d.route(other.client, "process.send", request("stable-letter")))._tag).toBe(
           "refused",
         );
-        expect((yield* d.route(other.client, "process.send", request("stable-letter")))._tag).toBe("refused");
         expect(yield* entries(`${PROCESS}/inbox`)).toHaveLength(1);
       }).pipe(w.provide);
     }),
   );
-  it.effect("p67: a new door start retries an injected id collision and never reuses an input id", () =>
-    Effect.gen(function* () {
-      const w = yield* world();
-      const starts = [START, START, OTHER_PROCESS];
-      w.controls.next = () => Effect.succeed(starts.shift()!);
-      const ids: Array<string> = [];
+  it.effect(
+    "p67: a new door start retries an injected id collision and never reuses an input id",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world();
+        const starts = [START, START, OTHER_PROCESS];
+        w.controls.next = () => Effect.succeed(starts.shift()!);
+        const ids: Array<string> = [];
 
-      for (let i = 0; i < 2; i++) {
+        for (let i = 0; i < 2; i++) {
+          yield* Effect.gen(function* () {
+            const d = yield* Gateway;
+            const { client } = yield* online(d, w);
+            yield* d.route(client, "process.send", request(`letter-${i}`));
+            ids.push(w.deliveries.at(-1)!.envelope.id);
+            const body = (yield* stamped()).at(-1)!.body;
+            const recorded = Predicate.isObject(body) ? Rec.values(body) : [];
+            // P17a leaves the door's process and count as separate recorded fields.
+            // The plan leaves their key names to the builder.
+            expect(recorded).toContain(i === 0 ? START : OTHER_PROCESS);
+            expect(recorded).toContain(1);
+          }).pipe(w.provide);
+        }
+
+        expect(new Set(ids).size).toBe(2);
+
+        for (const id of ids) {
+          expect(id).toMatch(/^input_[0-7][0-9a-hjkmnp-tv-z]{25}$/);
+        }
+
+        expect(
+          Arr.map(w.sql.exec("SELECT id FROM gateway_starts ORDER BY rowid"), (row) => row.id),
+        ).toEqual([START, OTHER_PROCESS]);
+        expect(starts).toEqual([]);
+      }),
+  );
+  it.effect(
+    "p67: the authority storage cap fails before acknowledgment or delivery, without eviction",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world({ inputCap: 1 });
         yield* Effect.gen(function* () {
           const d = yield* Gateway;
           const { client } = yield* online(d, w);
-          yield* d.route(client, "process.send", request(`letter-${i}`));
-          ids.push(w.deliveries.at(-1)!.envelope.id);
-          const body = (yield* stamped()).at(-1)!.body;
-          const recorded = Predicate.isObject(body) ? Rec.values(body) : [];
-          // P17a leaves the door's process and count as separate recorded fields.
-          // The plan leaves their key names to the builder.
-          expect(recorded).toContain(i === 0 ? START : OTHER_PROCESS);
-          expect(recorded).toContain(1);
+          yield* d.route(client, "process.send", request("first"));
+          const parent = w.deliveries[0]!.envelope.id;
+          expect(
+            yield* Effect.flip(d.route(client, "process.send", request("second"))),
+          ).toMatchObject({
+            _tag: "LedgerError",
+          });
+          expect(w.deliveries).toHaveLength(1);
+          expect((yield* writeId("saved-a", d.signer(parent, PROCESS, "saved"))).parent).toBe(
+            parent,
+          );
         }).pipe(w.provide);
-      }
-
-      expect(new Set(ids).size).toBe(2);
-
-      for (const id of ids) {
-        expect(id).toMatch(/^input_[0-7][0-9a-hjkmnp-tv-z]{25}$/);
-      }
-
-      expect(Arr.map(w.sql.exec("SELECT id FROM gateway_starts ORDER BY rowid"), (row) => row.id)).toEqual([
-        START,
-        OTHER_PROCESS,
-      ]);
-      expect(starts).toEqual([]);
-    }),
-  );
-  it.effect("p67: the authority storage cap fails before acknowledgment or delivery, without eviction", () =>
-    Effect.gen(function* () {
-      const w = yield* world({ inputCap: 1 });
-      yield* Effect.gen(function* () {
-        const d = yield* Gateway;
-        const { client } = yield* online(d, w);
-        yield* d.route(client, "process.send", request("first"));
-        const parent = w.deliveries[0]!.envelope.id;
-        expect(yield* Effect.flip(d.route(client, "process.send", request("second")))).toMatchObject({
-          _tag: "LedgerError",
-        });
-        expect(w.deliveries).toHaveLength(1);
-        expect((yield* writeId("saved-a", d.signer(parent, PROCESS, "saved"))).parent).toBe(parent);
-      }).pipe(w.provide);
-    }),
+      }),
   );
   // Delivery returns Schema.Json, so non-finite numbers are not valid program replies.
   // Cross Sent's generated refusals with all four field-presence cases; dead and full from
@@ -4180,15 +4547,21 @@ describe("P10 inputs, retries and signer", () => {
                 const params = request(`answer-${n++}`);
 
                 const expected =
-                  reason === "dead" ? { _tag: "refused", reason: "dead" } : { _tag: "ok", result: answered };
+                  reason === "dead"
+                    ? { _tag: "refused", reason: "dead" }
+                    : { _tag: "ok", result: answered };
 
                 // These are JSON replies: -0 and 0 have the same wire representation.
                 const wire = (value: object) => JSON.parse(JSON.stringify(value));
-                expect(wire(yield* d.route(client, "process.send", params))).toEqual(wire(expected));
+                expect(wire(yield* d.route(client, "process.send", params))).toEqual(
+                  wire(expected),
+                );
                 const delivered = w.deliveries.length;
                 // A settled retry must use the saved result rather than call the program again.
                 w.controls.answer = Sent.cases.refused.make({ reason: "changed-after-settle" });
-                expect(wire(yield* d.route(client, "process.send", params))).toEqual(wire(expected));
+                expect(wire(yield* d.route(client, "process.send", params))).toEqual(
+                  wire(expected),
+                );
                 expect(w.deliveries).toHaveLength(delivered);
               }
             }
@@ -4212,7 +4585,10 @@ describe("P10 inputs, retries and signer", () => {
               let first = true;
               w.controls.deliver = ({ envelope }) =>
                 Effect.gen(function* () {
-                  const session = yield* writeId("queued-write", d.signer(envelope.id, PROCESS, "saved"));
+                  const session = yield* writeId(
+                    "queued-write",
+                    d.signer(envelope.id, PROCESS, "saved"),
+                  );
                   expect(session.by.key).toBe(w.window.fingerprint);
 
                   if (first) {
@@ -4233,7 +4609,13 @@ describe("P10 inputs, retries and signer", () => {
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 12 }) } },
   );
 
-  for (const method of ["signer", "session.signer", "ledger.append", "process.exit", "gateway.founded"]) {
+  for (const method of [
+    "signer",
+    "session.signer",
+    "ledger.append",
+    "process.exit",
+    "gateway.founded",
+  ]) {
     it.effect(`explicit method table: public ${method} cannot bypass authority`, () =>
       Effect.gen(function* () {
         const w = yield* world();
@@ -4297,7 +4679,9 @@ describe("P10 passkey roots and recovery", () => {
               const rows = yield* entries("gateway/access");
               expect(Arr.map(rows, (row) => row._tag)).toEqual(["founded", "granted"]);
               expect(
-                Option.getOrUndefined(Arr.findFirst(rows, (row) => row.id === "founding-passkey-approval"))?.body,
+                Option.getOrUndefined(
+                  Arr.findFirst(rows, (row) => row.id === "founding-passkey-approval"),
+                )?.body,
               ).toMatchObject({
                 signed: {
                   signer: sk.line,
@@ -4320,7 +4704,9 @@ describe("P10 passkey roots and recovery", () => {
   it.effect.prop(
     "question 19: an enrolled passkey root approves, removes and recovers a cleared window",
     {
-      generated: Grant.fields.id.check(Schema.isMinLength(1)).check(Schema.makeFilter((id) => id !== "remove-fresh")),
+      generated: Grant.fields.id
+        .check(Schema.isMinLength(1))
+        .check(Schema.makeFilter((id) => id !== "remove-fresh")),
     },
     ({ generated }) =>
       Effect.forEach(
@@ -4365,12 +4751,18 @@ describe("P10 passkey roots and recovery", () => {
               });
 
               const removal = yield* p.sk.sign(revoke);
-              expect((yield* d.grant({ text: revoke, armored: removal.armored }))._tag).toBe("applied");
-              expect((yield* d.route(cleared.client, "ledger.read", { stream: "x", after: 0 }))._tag).toBe("refused");
+              expect((yield* d.grant({ text: revoke, armored: removal.armored }))._tag).toBe(
+                "applied",
+              );
+              expect(
+                (yield* d.route(cleared.client, "ledger.read", { stream: "x", after: 0 }))._tag,
+              ).toBe("refused");
               const events = yield* entries("gateway/access");
 
               for (const id of [value, "remove-fresh"]) {
-                expect(Option.getOrUndefined(Arr.findFirst(events, (row) => row.id === id))?.body).toMatchObject({
+                expect(
+                  Option.getOrUndefined(Arr.findFirst(events, (row) => row.id === id))?.body,
+                ).toMatchObject({
                   signed: {
                     passkey: {
                       be: true,
@@ -4383,7 +4775,9 @@ describe("P10 passkey roots and recovery", () => {
                 });
               }
 
-              expect(Option.getOrUndefined(Arr.findFirst(events, (row) => row.id === p.add.id))?.body).toMatchObject({
+              expect(
+                Option.getOrUndefined(Arr.findFirst(events, (row) => row.id === p.add.id))?.body,
+              ).toMatchObject({
                 add: {
                   adds: { passkey: { proof: p.proof.armored, nonce: p.nonce, be: true, bs: true } },
                 },
@@ -4428,49 +4822,61 @@ describe("P10 passkey roots and recovery", () => {
           const text = addText(add),
             before = yield* entries("gateway/access");
 
-          expect((yield* d.grant({ text, armored: yield* w.root.sign(text) }))._tag).toBe("refused");
+          expect((yield* d.grant({ text, armored: yield* w.root.sign(text) }))._tag).toBe(
+            "refused",
+          );
           expect(yield* entries("gateway/access")).toEqual(before);
         }).pipe(w.provide);
       }),
     );
   }
 
-  for (const missing of ["proof", "verification", "backup metadata", "backup state", "origin"] as const) {
-    it.effect(`question 19: missing or inconsistent ${missing} cannot create an SK person root`, () =>
-      Effect.gen(function* () {
-        const w = yield* world();
-        yield* Effect.gen(function* () {
-          const d = yield* Gateway;
-          yield* online(d, w);
-          const p = yield* enrolled(d, w);
+  for (const missing of [
+    "proof",
+    "verification",
+    "backup metadata",
+    "backup state",
+    "origin",
+  ] as const) {
+    it.effect(
+      `question 19: missing or inconsistent ${missing} cannot create an SK person root`,
+      () =>
+        Effect.gen(function* () {
+          const w = yield* world();
+          yield* Effect.gen(function* () {
+            const d = yield* Gateway;
+            yield* online(d, w);
+            const p = yield* enrolled(d, w);
 
-          const noUv = yield* p.sk.sign(enrollmentText({ ...p.binding, nonce: p.nonce }), {
-            flags: 25,
-          });
+            const noUv = yield* p.sk.sign(enrollmentText({ ...p.binding, nonce: p.nonce }), {
+              flags: 25,
+            });
 
-          const extra =
-            missing === "proof"
-              ? {}
-              : {
-                  passkey: {
-                    ...p.add.adds.passkey!,
-                    ...Match.value(missing).pipe(
-                      Match.when("verification", () => ({ proof: noUv.armored })),
-                      Match.when("backup state", () => ({ bs: false })),
-                      Match.when("origin", () => ({ origin: "https://other.test" })),
-                      Match.orElse(() => ({ be: false })),
-                    ),
-                  },
-                };
+            const extra =
+              missing === "proof"
+                ? {}
+                : {
+                    passkey: {
+                      ...p.add.adds.passkey!,
+                      ...Match.value(missing).pipe(
+                        Match.when("verification", () => ({ proof: noUv.armored })),
+                        Match.when("backup state", () => ({ bs: false })),
+                        Match.when("origin", () => ({ origin: "https://other.test" })),
+                        Match.orElse(() => ({ be: false })),
+                      ),
+                    },
+                  };
 
-          const text = addText({
-            ...p.add,
-            adds: Adds.cases.person.make({ key: p.sk.line, window: p.freshWindow.raw, ...extra }),
-          });
+            const text = addText({
+              ...p.add,
+              adds: Adds.cases.person.make({ key: p.sk.line, window: p.freshWindow.raw, ...extra }),
+            });
 
-          expect((yield* d.grant({ text, armored: yield* w.root.sign(text) }))._tag).toBe("refused");
-        }).pipe(w.provide);
-      }),
+            expect((yield* d.grant({ text, armored: yield* w.root.sign(text) }))._tag).toBe(
+              "refused",
+            );
+          }).pipe(w.provide);
+        }),
     );
   }
 
@@ -4489,7 +4895,9 @@ describe("P10 passkey roots and recovery", () => {
               yield* sheet(d, w);
               const first = yield* enrolled(d, w, value, w.sheet);
               const second = yield* enrolled(d, w, "recovered-b", w.sheet);
-              expect((yield* d.grant({ text: first.text, armored: first.armored }))._tag).toBe("applied");
+              expect((yield* d.grant({ text: first.text, armored: first.armored }))._tag).toBe(
+                "applied",
+              );
               const result = yield* d.grant({ text: second.text, armored: second.armored });
               assert(result._tag !== "applied");
               expect(result.reason).toBe("used");
@@ -4534,20 +4942,29 @@ describe("P10 revocation and append", () => {
                 sentAt: SENT,
               });
 
-              expect((yield* d.grant({ text, armored: yield* w.otherRoot.sign(text) }))._tag).toBe("applied");
+              expect((yield* d.grant({ text, armored: yield* w.otherRoot.sign(text) }))._tag).toBe(
+                "applied",
+              );
 
               for (const revoked of [client, agent.client]) {
-                expect((yield* d.route(revoked, "ledger.read", { stream: "x", after: 0 }))._tag).toBe("refused");
+                expect(
+                  (yield* d.route(revoked, "ledger.read", { stream: "x", after: 0 }))._tag,
+                ).toBe("refused");
               }
 
-              expect((yield* Effect.flip(writeId("after-revoke", d.signer(parent, PROCESS, "saved"))))._tag).toBe(
-                "NotGranted",
-              );
-              expect((yield* d.route(other.client, "ledger.read", { stream: "x", after: 0 }))._tag).toBe("ok");
+              expect(
+                (yield* Effect.flip(writeId("after-revoke", d.signer(parent, PROCESS, "saved"))))
+                  ._tag,
+              ).toBe("NotGranted");
+              expect(
+                (yield* d.route(other.client, "ledger.read", { stream: "x", after: 0 }))._tag,
+              ).toBe("ok");
               const members = yield* ClientManager.use((m) => m.members);
               expect(members.keys.get(w.otherRoot.line)?.live).toBe(true);
               expect(members.keys.get(w.sheet.line)?.live).toBe(true);
-              expect(Arr.map(w.notices, (n) => n.news)).toContainEqual(News.cases.close.make({ code: 4003 }));
+              expect(Arr.map(w.notices, (n) => n.news)).toContainEqual(
+                News.cases.close.make({ code: 4003 }),
+              );
             }).pipe(w.provide);
           }),
         { concurrency: 1, discard: true },
@@ -4660,16 +5077,29 @@ describe("P33 the door never writes process lifecycle events", () => {
         const parent = w.deliveries.at(-1)!.envelope.id;
         yield* writeId("fact-a", d.signer(parent, PROCESS, kind));
         expect(
-          yield* Effect.flip(d.append({ id: "fact-a", parent, process: PROCESS, kind, stream, event: { _tag: kind } })),
+          yield* Effect.flip(
+            d.append({
+              id: "fact-a",
+              parent,
+              process: PROCESS,
+              kind,
+              stream,
+              event: { _tag: kind },
+            }),
+          ),
         ).toMatchObject({ _tag: "SigningRefused" });
         expect(yield* entries(stream)).toEqual([]);
       }).pipe(w.provide);
     });
 
-  it.effect("the door refuses any append to the processes stream", () => refusedAppend("saved", "processes"));
+  it.effect("the door refuses any append to the processes stream", () =>
+    refusedAppend("saved", "processes"),
+  );
 
   for (const stream of ["processes/counter:1", "processes/counter:1/inbox", "processes/a/b"]) {
-    it.effect(`the door refuses any append under processes/, here ${stream}`, () => refusedAppend("saved", stream));
+    it.effect(`the door refuses any append under processes/, here ${stream}`, () =>
+      refusedAppend("saved", stream),
+    );
   }
 
   for (const kind of Rec.keys(ProcessEvent.cases)) {
@@ -4715,7 +5145,9 @@ describe("P33 signal ids belong to the brain", () => {
       Effect.sync(() => next.shift()!),
     ).pipe(
       Layer.provide(
-        LedgerTransactionSql.layer(w.sql).pipe(Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void }))),
+        LedgerTransactionSql.layer(w.sql).pipe(
+          Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })),
+        ),
       ),
     );
   };
@@ -4743,7 +5175,9 @@ describe("P33 signal ids belong to the brain", () => {
                 const parent = w.deliveries.at(-1)!.envelope.id;
                 const event = { _tag: "send", m: { _tag: "DOWN", ref: "watch:1", reason: value } };
                 // The signer refuses a signal id outright, and the append refuses it if reached.
-                expect(yield* Effect.flip(writeId(id, d.signer(parent, PROCESS, "send")))).toMatchObject({
+                expect(
+                  yield* Effect.flip(writeId(id, d.signer(parent, PROCESS, "send"))),
+                ).toMatchObject({
                   _tag: "SigningRefused",
                 });
                 expect(
@@ -4811,13 +5245,21 @@ describe("P33 signal ids belong to the brain", () => {
                   );
                 }),
               ).pipe(Effect.provide(processes(w, asBrain, brainSeat)));
-              const watcher = processes(w, Owner.cases.process.make({ process: WATCHER }), toWatcher);
-              yield* ProcessManager.use((p) => p.monitor(value, TARGET, brainFrom)).pipe(Effect.provide(watcher));
+              const watcher = processes(
+                w,
+                Owner.cases.process.make({ process: WATCHER }),
+                toWatcher,
+              );
+              yield* ProcessManager.use((p) => p.monitor(value, TARGET, brainFrom)).pipe(
+                Effect.provide(watcher),
+              );
               const { client } = yield* online(d, w);
               yield* d.route(client, "process.send", request("press"));
               const parent = w.deliveries.at(-1)!.envelope.id;
               const taken = Formatter.formatJson(["DOWN", toWatcher, value]);
-              expect(yield* Effect.flip(writeId(taken, d.signer(parent, PROCESS, "send")))).toMatchObject({
+              expect(
+                yield* Effect.flip(writeId(taken, d.signer(parent, PROCESS, "send"))),
+              ).toMatchObject({
                 _tag: "SigningRefused",
               });
 
@@ -4849,9 +5291,9 @@ describe("P33 signal ids belong to the brain", () => {
                 body: { m: { _tag: "DOWN", ref: value, process: TARGET, reason: CRASHED } },
               });
 
-              const letters = yield* ProcessManager.use((p) => Stream.runCollect(p.receive(WATCHER, 0))).pipe(
-                Effect.provide(watcher),
-              );
+              const letters = yield* ProcessManager.use((p) =>
+                Stream.runCollect(p.receive(WATCHER, 0)),
+              ).pipe(Effect.provide(watcher));
 
               expect(Arr.map(letters, (letter) => letter.m)).toEqual([
                 { _tag: "DOWN", ref: value, process: TARGET, reason: CRASHED, to: toWatcher },
@@ -4912,13 +5354,20 @@ describe("P33 signal ids belong to the brain", () => {
               }
 
               // Pinned: a send with no m is skipped; any m is plain mail.
-              const watcher = processes(w, Owner.cases.process.make({ process: TARGET }), brainSeat);
-
-              const letters = yield* ProcessManager.use((p) => Stream.runCollect(p.receive(TARGET, 0))).pipe(
-                Effect.provide(watcher),
+              const watcher = processes(
+                w,
+                Owner.cases.process.make({ process: TARGET }),
+                brainSeat,
               );
 
-              expect(Arr.map(letters, (letter) => letter.m)).toEqual([{ _tag: "DOWN", ref: 5 }, value]);
+              const letters = yield* ProcessManager.use((p) =>
+                Stream.runCollect(p.receive(TARGET, 0)),
+              ).pipe(Effect.provide(watcher));
+
+              expect(Arr.map(letters, (letter) => letter.m)).toEqual([
+                { _tag: "DOWN", ref: 5 },
+                value,
+              ]);
             }).pipe(w.provide);
           }),
         { concurrency: 1, discard: true },
@@ -4991,7 +5440,11 @@ describe("P10 span reader and recording", () => {
               const page = yield* Schema.decodeUnknownEffect(SpanPage)(answer.result);
               expect(page.spans).toHaveLength(256);
               expect(poisoned).toBe(0);
-            }).pipe(Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, records)))));
+            }).pipe(
+              Effect.provide(
+                Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, records))),
+              ),
+            );
           }),
         { concurrency: 1, discard: true },
       ),
@@ -5024,70 +5477,80 @@ describe("P10 span reader and recording", () => {
               const d = yield* Gateway;
               const { client } = yield* online(d, w);
               block = true;
-              expect(yield* Effect.flip(d.route(client, "process.send", request("flush-failure")))).toMatchObject({
+              expect(
+                yield* Effect.flip(d.route(client, "process.send", request("flush-failure"))),
+              ).toMatchObject({
                 _tag: "SinkError",
               });
               expect(w.deliveries).toEqual([]);
               block = false;
               yield* d.route(client, "process.send", request("flush-failure"));
               expect(w.deliveries).toHaveLength(1);
-            }).pipe(Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, sink)))));
+            }).pipe(
+              Effect.provide(
+                Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, sink))),
+              ),
+            );
           }),
         { concurrency: 1, discard: true },
       ),
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 12 }) } },
   );
-  it.effect("P37 reader: a bounded page crosses rolled parts and outside-process spans in order", () =>
-    Effect.gen(function* () {
-      const w = yield* world({ recordCap: 64 * 1024 });
-      yield* Effect.gen(function* () {
-        const d = yield* Gateway;
-        const { client } = yield* online(d, w);
-        const records = yield* RecordManager;
-        const chain = Chain.cases.spans.make({});
+  it.effect(
+    "P37 reader: a bounded page crosses rolled parts and outside-process spans in order",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world({ recordCap: 64 * 1024 });
+        yield* Effect.gen(function* () {
+          const d = yield* Gateway;
+          const { client } = yield* online(d, w);
+          const records = yield* RecordManager;
+          const chain = Chain.cases.spans.make({});
 
-        for (let n = 0; n < 270; n++) {
-          const span = SpanRow.make({
-            traceId: TRACE,
-            spanId: Str.padStart(16, "0")(n.toString(16)),
-            parentSpanId: null,
-            name: `seed-${n}`,
-            kind: "internal",
-            startTimeUnixNano: "1",
-            endTimeUnixNano: "2",
-            attributes: {},
-            events: [],
-            links: [],
-            resource: { attributes: { "fab.object": START } },
-            ok: true,
-          });
+          for (let n = 0; n < 270; n++) {
+            const span = SpanRow.make({
+              traceId: TRACE,
+              spanId: Str.padStart(16, "0")(n.toString(16)),
+              parentSpanId: null,
+              name: `seed-${n}`,
+              kind: "internal",
+              startTimeUnixNano: "1",
+              endTimeUnixNano: "2",
+              attributes: {},
+              events: [],
+              links: [],
+              resource: { attributes: { "fab.object": START } },
+              ok: true,
+            });
 
-          let part = 0;
-          let result = yield* records.write(chain, part, [{ span, content: null }]);
+            let part = 0;
+            let result = yield* records.write(chain, part, [{ span, content: null }]);
 
-          while (result._tag === "rolled") {
-            result = yield* records.write(chain, ++part, [{ span, content: null }]);
+            while (result._tag === "rolled") {
+              result = yield* records.write(chain, ++part, [{ span, content: null }]);
+            }
           }
-        }
 
-        const baseline = yield* Stream.runCollect(records.read(chain));
-        expect(w.partCount()).toBeGreaterThan(1);
-        const first = yield* d.route(client, "spans.read", { chain, after: 0 });
-        assert(first._tag === "ok");
-        const firstPage = yield* Schema.decodeUnknownEffect(SpanPage)(first.result);
-        expect(firstPage.spans).toHaveLength(256);
-        expect(firstPage.next).toBe(256);
-        expect(Arr.map(firstPage.spans, (s) => s.spanId)).toEqual(Arr.map(baseline.slice(0, 256), (s) => s.spanId));
-        const second = yield* d.route(client, "spans.read", { chain, after: 256 });
-        assert(second._tag === "ok");
-        const secondPage = yield* Schema.decodeUnknownEffect(SpanPage)(second.result);
-        expect(Arr.map(secondPage.spans.slice(0, baseline.length - 256), (s) => s.spanId)).toEqual(
-          Arr.map(baseline.slice(256), (s) => s.spanId),
-        );
-        expect(secondPage.spans.length).toBeLessThanOrEqual(256);
-        expect(secondPage.next).toBe(256 + secondPage.spans.length);
-      }).pipe(w.provide);
-    }),
+          const baseline = yield* Stream.runCollect(records.read(chain));
+          expect(w.partCount()).toBeGreaterThan(1);
+          const first = yield* d.route(client, "spans.read", { chain, after: 0 });
+          assert(first._tag === "ok");
+          const firstPage = yield* Schema.decodeUnknownEffect(SpanPage)(first.result);
+          expect(firstPage.spans).toHaveLength(256);
+          expect(firstPage.next).toBe(256);
+          expect(Arr.map(firstPage.spans, (s) => s.spanId)).toEqual(
+            Arr.map(baseline.slice(0, 256), (s) => s.spanId),
+          );
+          const second = yield* d.route(client, "spans.read", { chain, after: 256 });
+          assert(second._tag === "ok");
+          const secondPage = yield* Schema.decodeUnknownEffect(SpanPage)(second.result);
+          expect(
+            Arr.map(secondPage.spans.slice(0, baseline.length - 256), (s) => s.spanId),
+          ).toEqual(Arr.map(baseline.slice(256), (s) => s.spanId));
+          expect(secondPage.spans.length).toBeLessThanOrEqual(256);
+          expect(secondPage.next).toBe(256 + secondPage.spans.length);
+        }).pipe(w.provide);
+      }),
   );
   it.effect.prop(
     "P37 reader: failure remains an Effect failure, never a domain err",
@@ -5113,9 +5576,15 @@ describe("P10 span reader and recording", () => {
               const d = yield* Gateway;
               const { client } = yield* online(d, w);
               expect(
-                yield* Effect.flip(d.route(client, "spans.read", { chain: { _tag: "spans" }, after: 0 })),
+                yield* Effect.flip(
+                  d.route(client, "spans.read", { chain: { _tag: "spans" }, after: 0 }),
+                ),
               ).toMatchObject({ _tag: "SinkError" });
-            }).pipe(Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, broken)))));
+            }).pipe(
+              Effect.provide(
+                Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, broken))),
+              ),
+            );
           }),
         { concurrency: 1, discard: true },
       ),
@@ -5183,55 +5652,66 @@ describe("P10 span reader and recording", () => {
                 by: w.window.fingerprint,
                 reason: value,
               });
-              expect(Arr.some(yield* Stream.runCollect(r.read(chain)), (s) => s.spanId === span.spanId)).toBe(true);
+              expect(
+                Arr.some(yield* Stream.runCollect(r.read(chain)), (s) => s.spanId === span.spanId),
+              ).toBe(true);
             }).pipe(w.provide);
           }),
         { concurrency: 1, discard: true },
       ),
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 12 }) } },
   );
-  it.effect("record first: input log and ended input span are flushed before delivery; route has a real link", () =>
-    Effect.gen(function* () {
-      const w = yield* world();
-      yield* Effect.gen(function* () {
-        const d = yield* Gateway;
-        const { client } = yield* online(d, w);
-        w.controls.deliver = ({ envelope, trace }) =>
-          Effect.gen(function* () {
-            const rows = yield* stamped();
-            expect(Arr.some(rows, (r) => r.id === envelope.id)).toBe(true);
+  it.effect(
+    "record first: input log and ended input span are flushed before delivery; route has a real link",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world();
+        yield* Effect.gen(function* () {
+          const d = yield* Gateway;
+          const { client } = yield* online(d, w);
+          w.controls.deliver = ({ envelope, trace }) =>
+            Effect.gen(function* () {
+              const rows = yield* stamped();
+              expect(Arr.some(rows, (r) => r.id === envelope.id)).toBe(true);
 
-            const spans = yield* RecordManager.use((r: typeof RecordManager.Service) =>
-              Stream.runCollect(r.read(Chain.cases.spans.make({}))),
-            );
+              const spans = yield* RecordManager.use((r: typeof RecordManager.Service) =>
+                Stream.runCollect(r.read(Chain.cases.spans.make({}))),
+              );
 
-            expect(
-              Arr.some(
-                spans,
-                (s) => s.name === "gateway.input" && s.spanId === trace.spanId && s.traceId === trace.traceId,
-              ),
-            ).toBe(true);
-          });
-        yield* d.route(client, "process.send", request("recorded"));
-        const rows = yield* stamped();
-        const received = Option.getOrThrow(Arr.findFirst(rows, (r) => r.id === w.deliveries[0]!.envelope.id));
-        expect(received.parent).toBeNull();
-        expect(received.by).toBe(w.window.fingerprint);
+              expect(
+                Arr.some(
+                  spans,
+                  (s) =>
+                    s.name === "gateway.input" &&
+                    s.spanId === trace.spanId &&
+                    s.traceId === trace.traceId,
+                ),
+              ).toBe(true);
+            });
+          yield* d.route(client, "process.send", request("recorded"));
+          const rows = yield* stamped();
+          const received = Option.getOrThrow(
+            Arr.findFirst(rows, (r) => r.id === w.deliveries[0]!.envelope.id),
+          );
+          expect(received.parent).toBeNull();
+          expect(received.by).toBe(w.window.fingerprint);
 
-        const spans = yield* RecordManager.use((r: typeof RecordManager.Service) =>
-          Stream.runCollect(r.read(Chain.cases.spans.make({}))),
-        );
+          const spans = yield* RecordManager.use((r: typeof RecordManager.Service) =>
+            Stream.runCollect(r.read(Chain.cases.spans.make({}))),
+          );
 
-        const route = Option.getOrUndefined(Arr.findFirst(spans, (s) => s.name === "gateway.route"));
-        expect(route?.links).toContainEqual(
-          expect.objectContaining({
-            traceId: w.deliveries[0]!.trace.traceId,
-            spanId: w.deliveries[0]!.trace.spanId,
-          }),
-        );
-        expect(route?.ok).toBe(true);
-      }).pipe(w.provide);
-    }),
+          const route = Option.getOrUndefined(
+            Arr.findFirst(spans, (s) => s.name === "gateway.route"),
+          );
+          expect(route?.links).toContainEqual(
+            expect.objectContaining({
+              traceId: w.deliveries[0]!.trace.traceId,
+              spanId: w.deliveries[0]!.trace.spanId,
+            }),
+          );
+          expect(route?.ok).toBe(true);
+        }).pipe(w.provide);
+      }),
   );
   it.effect.prop(
     "recording failure: failed input append or sink flush prevents delivery",
@@ -5271,7 +5751,9 @@ describe("P10 span reader and recording", () => {
               const d = yield* Gateway;
               const { client } = yield* online(d, w);
               block = true;
-              expect(yield* Effect.flip(d.route(client, "process.send", request(value)))).toMatchObject({
+              expect(
+                yield* Effect.flip(d.route(client, "process.send", request(value))),
+              ).toMatchObject({
                 _tag: "LedgerError",
                 reason: "storage",
               });
@@ -5279,7 +5761,9 @@ describe("P10 span reader and recording", () => {
               expect(rawRows(w.db, "gateway/inputs")).toEqual([]);
               expect(w.deliveries).toEqual([]);
             }).pipe(
-              Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, transaction)))),
+              Effect.provide(
+                Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, transaction))),
+              ),
             );
           }),
         { concurrency: 1, discard: true },
@@ -5344,7 +5828,11 @@ describe("P10 span reader and recording", () => {
           const d = yield* Gateway;
           const { client } = yield* online(d, w);
 
-          for (const [index, marker] of ["raw-key-marker", "terminal-byte-marker", "signature-marker"].entries()) {
+          for (const [index, marker] of [
+            "raw-key-marker",
+            "terminal-byte-marker",
+            "signature-marker",
+          ].entries()) {
             const result = yield* d.route(
               client,
               "process.send",
@@ -5354,7 +5842,10 @@ describe("P10 span reader and recording", () => {
             expect(result._tag).toBe("ok");
           }
 
-          yield* d.route(client, "process.send", { ...request("spoof"), by: "forged-sender-marker" });
+          yield* d.route(client, "process.send", {
+            ...request("spoof"),
+            by: "forged-sender-marker",
+          });
 
           const secret = yield* d.route(
             client,
@@ -5363,7 +5854,9 @@ describe("P10 span reader and recording", () => {
           );
 
           expect(secret._tag).toBe("ok");
-          expect(Schema.is(Schema.toType(Input.cases.secret))(w.deliveries.at(-1)!.envelope.input)).toBe(true);
+          expect(
+            Schema.is(Schema.toType(Input.cases.secret))(w.deliveries.at(-1)!.envelope.input),
+          ).toBe(true);
           yield* TestClock.adjust("16 days");
           // P37 rolls up the old hour when a later span ends, before archiving it.
           const later = yield* d.route(client, "ledger.read", { stream: "x", after: 0 });
@@ -5412,7 +5905,11 @@ describe("P10 span reader and recording", () => {
             }
           }
         }).pipe(
-          Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.mergeAll(w.env, archive, logger)))),
+          Effect.provide(
+            Gateway.layer(w.settings).pipe(
+              Layer.provideMerge(Layer.mergeAll(w.env, archive, logger)),
+            ),
+          ),
         );
       }),
   );
@@ -5504,7 +6001,11 @@ describe("P10 refusal records and checked writes", () => {
                       ? { _tag: "ok" }
                       : { _tag: "refused", reason: "not_waiting" },
                   );
-                }).pipe(Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, ledger)))));
+                }).pipe(
+                  Effect.provide(
+                    Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, ledger))),
+                  ),
+                );
               }),
             { discard: true },
           ),
@@ -5612,7 +6113,9 @@ describe("P10 refusal records and checked writes", () => {
     it.effect.prop(
       `p42: a queued change rechecks ${retry} after the preceding write`,
       {
-        generated: Grant.fields.id.check(Schema.isMinLength(1)).check(Schema.makeFilter((id) => id !== "enrolled")),
+        generated: Grant.fields.id
+          .check(Schema.isMinLength(1))
+          .check(Schema.makeFilter((id) => id !== "enrolled")),
       },
       ({ generated }) =>
         Effect.forEach(
@@ -5633,7 +6136,10 @@ describe("P10 refusal records and checked writes", () => {
                 exec: (...args: Parameters<typeof w.sql.exec>) => {
                   const answer = w.sql.exec(...args);
 
-                  if (args[0] === "SELECT value FROM gateway_state WHERE name=?" && args[1] === watching) {
+                  if (
+                    args[0] === "SELECT value FROM gateway_state WHERE name=?" &&
+                    args[1] === watching
+                  ) {
                     queueMicrotask(() => Deferred.doneUnsafe(checked, Effect.void));
                   }
 
@@ -5710,7 +6216,9 @@ describe("P10 refusal records and checked writes", () => {
                 }
               }).pipe(
                 Effect.provide(
-                  Gateway.layer({ ...w.settings, sql }).pipe(Layer.provideMerge(Layer.merge(w.env, clients))),
+                  Gateway.layer({ ...w.settings, sql }).pipe(
+                    Layer.provideMerge(Layer.merge(w.env, clients)),
+                  ),
                 ),
               );
             }),
@@ -5774,7 +6282,11 @@ describe("P10 refusal records and checked writes", () => {
                 reason: "id_reused",
               });
               expect((yield* d.grant({ text, armored }))._tag).toBe("applied");
-            }).pipe(Effect.provide(Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, clients)))));
+            }).pipe(
+              Effect.provide(
+                Gateway.layer(w.settings).pipe(Layer.provideMerge(Layer.merge(w.env, clients))),
+              ),
+            );
           }),
         { concurrency: 1, discard: true },
       ),
@@ -5876,7 +6388,10 @@ describe("P10 refusal records and checked writes", () => {
     {
       generated: Schema.String.check(
         Schema.makeFilter(
-          (key) => !Str.startsWith("ssh-")(key) && !Str.startsWith("ecdsa-")(key) && !Str.startsWith("sk-")(key),
+          (key) =>
+            !Str.startsWith("ssh-")(key) &&
+            !Str.startsWith("ecdsa-")(key) &&
+            !Str.startsWith("sk-")(key),
         ),
       ),
     },
@@ -6061,7 +6576,11 @@ describe("P10 refusal records and checked writes", () => {
                 }))._tag,
               ).toBe("ok");
               expect(w.deliveries.at(-1)?.envelope.by.key).toBe(w.agent.fingerprint);
-            }).pipe(Effect.provide(Gateway.layer({ ...w.settings, sql: storage.sql }).pipe(Layer.provideMerge(w.env))));
+            }).pipe(
+              Effect.provide(
+                Gateway.layer({ ...w.settings, sql: storage.sql }).pipe(Layer.provideMerge(w.env)),
+              ),
+            );
           }),
         { concurrency: 1, discard: true },
       ),
@@ -6107,7 +6626,9 @@ describe("P10 refusal records and checked writes", () => {
                 sentAt: SENT,
               });
 
-              expect(yield* Effect.flip(d.grant({ text, armored: yield* w.root.sign(text) }))).toMatchObject({
+              expect(
+                yield* Effect.flip(d.grant({ text, armored: yield* w.root.sign(text) })),
+              ).toMatchObject({
                 _tag: "LedgerError",
                 reason: "bad_row",
               });
@@ -6135,11 +6656,16 @@ describe("P10 refusal records and checked writes", () => {
 // the session's own process and whose recipient is the `to` the door built.
 describe("P18 slice 2 D1 to D3: a window monitors a process through the door", () => {
   const processRows = () => entries("processes");
-  const monitoredRows = () => Effect.map(processRows(), (rows) => Arr.filter(rows, (row) => row._tag === "monitored"));
+  const monitoredRows = () =>
+    Effect.map(processRows(), (rows) => Arr.filter(rows, (row) => row._tag === "monitored"));
   const inboxRows = (tab: string) => entries(clientInbox(tab));
 
   /** A key granted as hands, online on its own connection with a session. */
-  const handsOnline = Effect.fnUntraced(function* (d: typeof Gateway.Service, w: World, session: string) {
+  const handsOnline = Effect.fnUntraced(function* (
+    d: typeof Gateway.Service,
+    w: World,
+    session: string,
+  ) {
     const grant = {
       id: "grant-hands",
       key: w.agent.raw,
@@ -6187,7 +6713,9 @@ describe("P18 slice 2 D1 to D3: a window monitors a process through the door", (
           const { client, tab } = yield* online(d, w, "d1", w.window, session);
           const to = Recipient.cases.client.make({ client: tab, session });
           const before = yield* processRows();
-          expect(yield* d.route(client, "process.monitor", { ref: call.ref, pid: call.pid })).toEqual({
+          expect(
+            yield* d.route(client, "process.monitor", { ref: call.ref, pid: call.pid }),
+          ).toEqual({
             _tag: "ok",
             result: null,
           });
@@ -6195,10 +6723,18 @@ describe("P18 slice 2 D1 to D3: a window monitors a process through the door", (
           expect(
             Arr.map(added, (row) => [row._tag, row.by, row.body]),
             "one monitored line for the checked connection",
-          ).toEqual([["monitored", BRAIN_KEY, { ref: call.ref, process: call.pid, to, asked: w.window.fingerprint }]]);
+          ).toEqual([
+            [
+              "monitored",
+              BRAIN_KEY,
+              { ref: call.ref, process: call.pid, to, asked: w.window.fingerprint },
+            ],
+          ]);
           const once = yield* processRows();
           const letters = yield* inboxRows(tab);
-          expect(yield* d.route(client, "process.monitor", { ref: call.ref, pid: call.pid })).toEqual({
+          expect(
+            yield* d.route(client, "process.monitor", { ref: call.ref, pid: call.pid }),
+          ).toEqual({
             _tag: "ok",
             result: null,
           });
@@ -6207,26 +6743,41 @@ describe("P18 slice 2 D1 to D3: a window monitors a process through the door", (
           const extra = { ...call.extra, ref: `${call.ref}:x`, pid: call.pid };
           // A key every door call reserves (`id`, `by`, `for`, `arrivedAt`) keeps the door's own
           // `reserved` refusal; any other key is this method's `bad_input`.
-          const reserved = Arr.some(["id", "by", "for", "arrivedAt"], (k) => Rec.has<string, unknown>(extra, k));
-          expect(yield* d.route(client, "process.monitor", extra), Formatter.format(Rec.keys(extra))).toMatchObject({
+          const reserved = Arr.some(["id", "by", "for", "arrivedAt"], (k) =>
+            Rec.has<string, unknown>(extra, k),
+          );
+          expect(
+            yield* d.route(client, "process.monitor", extra),
+            Formatter.format(Rec.keys(extra)),
+          ).toMatchObject({
             _tag: "refused",
             reason: reserved ? "reserved" : "bad_input",
           });
           expect(yield* processRows(), "params with another key wrote a line").toEqual(once);
           // A well-formed recipient in the params is still a key the method does not take.
-          const forged = Recipient.cases.client.make({ client: "tab-forged", session: processId() });
+          const forged = Recipient.cases.client.make({
+            client: "tab-forged",
+            session: processId(),
+          });
           expect(
-            yield* d.route(client, "process.monitor", { ref: `${call.ref}:f`, pid: call.pid, to: forged }),
+            yield* d.route(client, "process.monitor", {
+              ref: `${call.ref}:f`,
+              pid: call.pid,
+              to: forged,
+            }),
           ).toMatchObject({ _tag: "refused", reason: "bad_input" });
           expect(yield* processRows(), "a recipient named in params wrote a line").toEqual(once);
           const hands = yield* handsOnline(d, w, processId());
           expect(
-            yield* d.route(hands.client, "process.monitor", { ref: `${call.ref}:h`, pid: call.pid }),
+            yield* d.route(hands.client, "process.monitor", {
+              ref: `${call.ref}:h`,
+              pid: call.pid,
+            }),
           ).toMatchObject({ _tag: "refused", reason: "not_allowed" });
           const bare = yield* online(d, w, "d1-bare");
-          expect(yield* d.route(bare.client, "process.monitor", { ref: `${call.ref}:b`, pid: call.pid })).toMatchObject(
-            { _tag: "refused", reason: "no_session" },
-          );
+          expect(
+            yield* d.route(bare.client, "process.monitor", { ref: `${call.ref}:b`, pid: call.pid }),
+          ).toMatchObject({ _tag: "refused", reason: "no_session" });
           expect(yield* processRows(), "a refused monitor wrote a line").toEqual(once);
         }).pipe(w.provide);
       }),
@@ -6271,15 +6822,20 @@ describe("P18 slice 2 D1 to D3: a window monitors a process through the door", (
           const { client, tab } = yield* online(d, w, "d2", w.window, session);
           const to = Recipient.cases.client.make({ client: tab, session });
           const inbox = clientInbox(tab);
-          expect(yield* d.route(client, "ledger.wait", { stream: inbox, after: 0 }), "nothing waits yet").toMatchObject(
-            {
-              _tag: "parked",
-            },
-          );
-          expect((yield* d.route(client, "process.monitor", { ref: "w9", pid: counter }))._tag).toBe("ok");
+          expect(
+            yield* d.route(client, "ledger.wait", { stream: inbox, after: 0 }),
+            "nothing waits yet",
+          ).toMatchObject({
+            _tag: "parked",
+          });
+          expect(
+            (yield* d.route(client, "process.monitor", { ref: "w9", pid: counter }))._tag,
+          ).toBe("ok");
           expect(yield* inboxRows(tab), "a live target's monitor wrote a letter").toEqual([]);
           const rang = w.rings.length;
-          yield* ProcessManager.use((p) => p.exit(counter, CRASHED, brainFrom)).pipe(Effect.provide(brain));
+          yield* ProcessManager.use((p) => p.exit(counter, CRASHED, brainFrom)).pipe(
+            Effect.provide(brain),
+          );
           const exited = yield* inboxRows(tab);
 
           const letter = (row: (typeof exited)[number]) => [
@@ -6289,21 +6845,36 @@ describe("P18 slice 2 D1 to D3: a window monitors a process through the door", (
           ];
 
           expect(Arr.map(exited, letter), "the exit's DOWN in the window's own inbox").toEqual([
-            [signalId(to, "w9", 1), BRAIN_KEY, Down.make({ ref: "w9", process: counter, reason: CRASHED, to })],
+            [
+              signalId(to, "w9", 1),
+              BRAIN_KEY,
+              Down.make({ ref: "w9", process: counter, reason: CRASHED, to }),
+            ],
           ]);
-          expect(w.rings.slice(rang), "the exit rang the parked wait on the window's inbox").toContain(inbox);
+          expect(
+            w.rings.slice(rang),
+            "the exit rang the parked wait on the window's inbox",
+          ).toContain(inbox);
           expect(yield* d.route(client, "ledger.wait", { stream: inbox, after: 0 })).toEqual({
             _tag: "ok",
             result: { rev: exited[0]!.rev },
           });
           const after = exited[0]!.rev;
-          expect(yield* d.route(client, "ledger.wait", { stream: inbox, after }), "past the DOWN").toMatchObject({
+          expect(
+            yield* d.route(client, "ledger.wait", { stream: inbox, after }),
+            "past the DOWN",
+          ).toMatchObject({
             _tag: "parked",
           });
           const before = w.rings.length;
-          expect((yield* d.route(client, "process.monitor", { ref: "w10", pid: counter }))._tag).toBe("ok");
+          expect(
+            (yield* d.route(client, "process.monitor", { ref: "w10", pid: counter }))._tag,
+          ).toBe("ok");
           const gone = (yield* inboxRows(tab)).slice(exited.length);
-          expect(Arr.map(gone, letter), "a gone pid's monitor wrote its noproc DOWN in the same call").toEqual([
+          expect(
+            Arr.map(gone, letter),
+            "a gone pid's monitor wrote its noproc DOWN in the same call",
+          ).toEqual([
             [
               signalId(to, "w10", 1),
               BRAIN_KEY,
@@ -6329,7 +6900,13 @@ describe("P18 slice 2 D1 to D3: a window monitors a process through the door", (
     {
       // Refs of 0 to 300 characters: short ones, ones about the 256 bound, and each bound itself.
       ref: Schema.Union([
-        Schema.Literals(["", "r", Str.repeat(255)("r"), Str.repeat(256)("r"), Str.repeat(257)("r")]),
+        Schema.Literals([
+          "",
+          "r",
+          Str.repeat(255)("r"),
+          Str.repeat(256)("r"),
+          Str.repeat(257)("r"),
+        ]),
         Schema.String.check(Schema.isMaxLength(24)),
         Schema.String.check(Schema.isMinLength(240), Schema.isMaxLength(300)),
       ]),
@@ -6345,7 +6922,10 @@ describe("P18 slice 2 D1 to D3: a window monitors a process through the door", (
           const answer = yield* d.route(client, "process.monitor", { ref, pid });
 
           if (ref.length === 0 || ref.length > 256) {
-            expect(answer, `a ${ref.length}-character ref`).toMatchObject({ _tag: "refused", reason: "bad_text" });
+            expect(answer, `a ${ref.length}-character ref`).toMatchObject({
+              _tag: "refused",
+              reason: "bad_text",
+            });
             expect(yield* processRows(), "a refused ref wrote a line").toEqual(before);
 
             return;
@@ -6353,7 +6933,9 @@ describe("P18 slice 2 D1 to D3: a window monitors a process through the door", (
 
           expect(answer._tag, `a ${ref.length}-character ref`).toBe("ok");
           const once = yield* processRows();
-          expect(yield* d.route(client, "process.monitor", { ref, pid: processId() })).toMatchObject({
+          expect(
+            yield* d.route(client, "process.monitor", { ref, pid: processId() }),
+          ).toMatchObject({
             _tag: "refused",
             reason: "bad_ref",
           });
